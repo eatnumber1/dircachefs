@@ -2417,6 +2417,7 @@ cc_library(
     hdrs = ["ci_runners.h"],
     deps = [
         ":guest_test_graph",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
     ],

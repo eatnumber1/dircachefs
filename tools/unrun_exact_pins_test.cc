@@ -6,6 +6,7 @@
 // that runs on its own: the history gate's formal stage (a manual TLC test),
 // or a CI job that selects it (a `--tag=` of ci.yml that the test carries, or
 // its label named there), or it has a row of tools/unrun_exact_pins.txt.
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -97,6 +98,40 @@ absl::btree_map<std::string, std::string> ReadRows(
   return rows;
 }
 
+// The pin a `_uml` twin reads: its own, or the baseline lists of the guest
+// script it names after `--e2e` (a UML guest's script is not one of its
+// inputs, and the twin is a cc_test).
+std::string TwinPinOf(const GuestRule &twin, ReadSource source) {
+  GuestRule seen = twin;
+  for (size_t i = 0; i + 1 < twin.args.size(); ++i) {
+    if (twin.args[i] == "--e2e") {
+      seen.inputs.push_back(
+          absl::StrCat("//test/qemu:guest/", twin.args[i + 1]));
+    }
+  }
+  return PinOf(seen, source);
+}
+
+// What runs the test: a runner of its own, or its `_uml` twin of the graph,
+// which reads the same pin (the baseline list or pinned value PinOf names,
+// compared) and has a runner itself: the QEMU target of a case that runs as
+// <name>_uml is the row-bearer of the list the UML guest reads.
+std::string RunnerOfOrOfItsUmlTwin(
+    const std::string &label, const GuestRule &rule,
+    const absl::btree_map<std::string, GuestRule> &rules, std::string_view ci,
+    const Suites &suites, ReadSource source) {
+  if (std::string runner = RunnerOf(label, rule, ci, suites); !runner.empty()) {
+    return runner;
+  }
+  auto twin = rules.find(absl::StrCat(label, "_uml"));
+  if (twin == rules.end() ||
+      TwinPinOf(twin->second, source) != PinOf(rule, source)) {
+    return "";
+  }
+  std::string runner = RunnerOf(twin->first, twin->second, ci, suites);
+  return runner.empty() ? "" : absl::StrCat(twin->first, ": ", runner);
+}
+
 std::vector<std::string> Problems(
     const absl::btree_map<std::string, GuestRule> &rules,
     const absl::btree_map<std::string, std::string> &rows, std::string_view ci,
@@ -105,7 +140,9 @@ std::vector<std::string> Problems(
   for (const auto &[label, rule] : rules) {
     if (!IsManualTest(rule)) continue;
     std::string pin = PinOf(rule, source);
-    if (pin.empty() || !RunnerOf(label, rule, ci, suites).empty() ||
+    if (pin.empty() ||
+        !RunnerOfOrOfItsUmlTwin(label, rule, rules, ci, suites, source)
+             .empty() ||
         rows.contains(label)) {
       continue;
     }
@@ -126,7 +163,8 @@ std::vector<std::string> Problems(
       stale = "is not a manual test of the graph";
     } else if (PinOf(test->second, source).empty()) {
       stale = "holds no exact pin";
-    } else if (std::string runner = RunnerOf(label, test->second, ci, suites);
+    } else if (std::string runner = RunnerOfOrOfItsUmlTwin(
+                   label, test->second, rules, ci, suites, source);
                !runner.empty()) {
       stale = absl::StrCat("is run by ", runner);
     }
@@ -154,7 +192,13 @@ std::vector<std::string> Check(
     const absl::btree_map<std::string, GuestRule> &rules,
     const absl::btree_map<std::string, std::string> &rows, std::string_view ci,
     ReadSource source = NoSource, const Suites &suites = {}) {
-  return Problems(rules, rows, ci, source, suites);
+  // A text of steps alone is the steps of a job of the workflow: tags,
+  // labels and suites are looked for in the jobs of a workflow only.
+  std::string workflow(ci);
+  if (!absl::StrContains(ci, "jobs:")) {
+    workflow = absl::StrCat("jobs:\n  job:\n", ci);
+  }
+  return Problems(rules, rows, workflow, source, suites);
 }
 
 TEST(UnrunExactPinsTest, AnExactPinOnAManualTestNothingRunsIsRefused) {
@@ -223,7 +267,7 @@ TEST(UnrunExactPinsTest, ACiTagOrLabelOfARunRunsATest) {
       {"//t:a_test", Pinned({"x-ext4"})}, {"//t:b_long_test_ext4", Pinned()}};
   EXPECT_THAT(
       Check(rules, {},
-            Steps(Step("go --tag=x-${{ matrix.b }}") +
+            Steps(Step("go --tag=x-${{ matrix.b }} --include-manual") +
                   Step("go --targets=//t:b_long_test_${{ matrix.fs }}"))),
       IsEmpty());
   EXPECT_THAT(Check(rules, {},
@@ -438,8 +482,70 @@ TEST(UnrunExactPinsTest, AFormOfTheWorkflowNotReadRunsNothing) {
   // An empty tag word (`--tag=`) selects nothing.
   absl::btree_map<std::string, GuestRule> tagged = {
       {"//t:a_test", Pinned({"x"})}};
-  EXPECT_THAT(Check(tagged, {}, Steps(Step("go --tag= //t:b")), NoSource),
+  EXPECT_THAT(Check(tagged, {}, Steps(Step("go --tag= --include-manual //t:b")),
+                    NoSource),
               ElementsAre(HasSubstr("//t:a_test is manual")));
+}
+
+// A tag or a label that only a person's job names runs nothing; and a
+// manual test is run by a tag only where the same command says
+// --include-manual (ci_test_driver leaves manual tests out of a listing
+// without it).
+TEST(UnrunExactPinsTest,
+     ATagOrLabelOfAPersonsJobOrWithoutIncludeManualRunsNothing) {
+  absl::btree_map<std::string, GuestRule> rules = {
+      {"//t:a_test", Pinned({"x"})}, {"//t:b_test", Pinned()}};
+  std::string person = absl::StrCat(
+      kSchedule, "jobs:\n",
+      Job("hand", "    if: ${{ github.event_name == 'workflow_dispatch' }}\n",
+          "go --tag=x --include-manual //t:b_test"));
+  EXPECT_THAT(Check(rules, {}, person, NoSource),
+              ElementsAre(HasSubstr("//t:a_test is manual"),
+                          HasSubstr("//t:b_test is manual")));
+  std::string without = Workflow(Job("full", "", "go --tag=x"));
+  EXPECT_THAT(Check(rules, {}, without, NoSource),
+              ElementsAre(HasSubstr("//t:a_test is manual"),
+                          HasSubstr("//t:b_test is manual")));
+  std::string with = absl::StrCat(
+      kSchedule, "jobs:\n  full:\n    steps:\n      - run: |\n",
+      "          go --tag=x \\\n", "            --include-manual //t:b_test\n");
+  EXPECT_THAT(Check(rules, {}, with, NoSource), IsEmpty());
+}
+
+// A UML guest: a cc_test whose script is named after `--e2e`.
+GuestRule UmlTwin(std::string_view script_label) {
+  GuestRule twin = Rule("cc_test", {"manual"});
+  twin.args = {"--e2e",
+               std::string(script_label.substr(script_label.rfind('/') + 1))};
+  return twin;
+}
+
+// The QEMU target X of a case that runs as X_uml is run when X_uml reads the
+// same pin and has a runner: the pin is compared, not assumed.
+TEST(UnrunExactPinsTest, ATestIsRunWhenItsUmlTwinReadsTheSamePinAndIsRun) {
+  auto source = [](const std::string &label) -> std::string {
+    if (label == "//test/qemu:guest/x.sh") return "diff expected_failures\n";
+    if (label == "//test/qemu:guest/y.sh") return "diff backing_divergences\n";
+    return "";
+  };
+  auto rules = [](std::string_view twin_script) {
+    return absl::btree_map<std::string, GuestRule>{
+        {"//t:a_test",
+         Rule("_host_sh_test", {"manual"}, "", {"//test/qemu:guest/x.sh"})},
+        {"//t:a_test_uml", UmlTwin(twin_script)}};
+  };
+  std::string ci = Workflow(Job("nightly", kNightly, "go -- //t:daily"));
+  Suites twin_in_suite = {{"//t:daily", {"//t:a_test_uml"}}};
+  EXPECT_THAT(
+      Check(rules("//test/qemu:guest/x.sh"), {}, ci, source, twin_in_suite),
+      IsEmpty());
+  // The twin has no runner: the QEMU target is refused.
+  EXPECT_THAT(Check(rules("//test/qemu:guest/x.sh"), {}, ci, source, {}),
+              ElementsAre(HasSubstr("//t:a_test is manual")));
+  // The twin reads another list: the QEMU target is refused.
+  EXPECT_THAT(
+      Check(rules("//test/qemu:guest/y.sh"), {}, ci, source, twin_in_suite),
+      ElementsAre(HasSubstr("//t:a_test is manual")));
 }
 
 TEST(UnrunExactPinsTest, ARowAcceptsATestAndAStaleRowIsRefused) {

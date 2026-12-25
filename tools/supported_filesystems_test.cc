@@ -199,7 +199,8 @@ std::optional<std::string> TargetProblem(const std::string &label,
         "; fix: it is run before a landing on ext4 without a journal "
         "(NO_JOURNAL_MKFS on its backing disk)");
   }
-  if (manual && !dcfs::RunnerOf(label, rule, ci, suites).empty()) {
+  if (manual &&
+      !dcfs::RunnerOf(label, rule, ci, suites, /*nightly=*/true).empty()) {
     return std::nullopt;
   }
   return absl::StrCat(
@@ -259,6 +260,7 @@ constexpr std::string_view kCi =
     "on:\n"
     "  schedule:\n"
     "    - cron: \"11 8 * * *\"\n"
+    "    - cron: \"17 5 * * 1\"\n"
     "jobs:\n"
     "  nightly:\n"
     "    if: ${{ github.event.schedule == '11 8 * * *' }}\n"
@@ -267,10 +269,105 @@ constexpr std::string_view kCi =
     "  kernels:\n"
     "    if: ${{ github.event.schedule == '11 8 * * *' }}\n"
     "    steps:\n"
-    "      - run: go --tag=dcfs-kernel-6-12\n";
+    "      - run: go --tag=dcfs-kernel-6-12 --include-manual\n"
+    "  weekly:\n"
+    "    if: ${{ github.event.schedule == '17 5 * * 1' }}\n"
+    "    steps:\n"
+    "      - run: go -- //test/qemu:weekly\n"
+    "  push:\n"
+    "    steps:\n"
+    "      - run: go --tag=xfstests\n"
+    "  notweekly:\n"
+    "    if: ${{ github.event.schedule != '17 5 * * 1' }}\n"
+    "    steps:\n"
+    "      - run: go -- //test/qemu:notweekly\n"
+    "  notnightly:\n"
+    "    if: ${{ github.event.schedule != '11 8 * * *' }}\n"
+    "    steps:\n"
+    "      - run: go -- //test/qemu:notnightly\n"
+    "  quoted:\n"
+    "    if: ${{ github.event.schedule == \"11 8 * * *\" }}\n"
+    "    steps:\n"
+    "      - run: go -- //test/qemu:quoted\n"
+    "  person:\n"
+    "    if: ${{ github.event_name == 'workflow_dispatch' }}\n"
+    "    steps:\n"
+    "      - run: go --tag=by-hand --include-manual\n";
 
 dcfs::Suites DailySuite(absl::btree_set<std::string> tests) {
   return {{"//test/qemu:daily", std::move(tests)}};
+}
+
+// What the guard must not let through (Main's read): a manual target whose
+// tag a push job selects without --include-manual is left out of that
+// listing; a tag only a person's job selects is run by nobody; a suite only
+// the weekly job runs is no night's.
+TEST(MovedFamiliesTest,
+     ATagWithoutIncludeManualAPersonsJobAndAWeeklyAreRefused) {
+  std::vector<std::string> fss = {"ext4", "xfs", "btrfs"};
+  auto family = [](std::vector<std::string> xfs_tags) {
+    return absl::btree_map<std::string, GuestRule>{
+        {"//test/qemu:a_test_ext4",
+         Target({}, {"'vdb:ext4:64M:-O ^has_journal'"})},
+        {"//test/qemu:a_test_ext4_journal", Target({"manual", "xfstests"})},
+        {"//test/qemu:a_test_xfs", Target(std::move(xfs_tags))}};
+  };
+  dcfs::Suites daily = DailySuite({"//test/qemu:a_test_ext4_journal"});
+  // The push job's --tag=xfstests selects no manual test: only a suite or a
+  // tag with --include-manual makes a manual target run.
+  EXPECT_THAT(MovedProblems(family({"manual", "xfstests"}), kCi, daily,
+                            {"a_test"}, fss),
+              ElementsAre(HasSubstr("a_test_xfs is a target of a moved family "
+                                    "that no landing runs and no night runs")));
+  EXPECT_THAT(
+      MovedProblems(family({"manual", "by-hand"}), kCi, daily, {"a_test"}, fss),
+      ElementsAre(HasSubstr("a_test_xfs is a target of a moved family")));
+  // Only the weekly job's suite holds a_test_xfs.
+  dcfs::Suites weekly = daily;
+  weekly["//test/qemu:weekly"] = {"//test/qemu:a_test_xfs"};
+  EXPECT_THAT(
+      MovedProblems(family({"manual"}), kCi, weekly, {"a_test"}, fss),
+      ElementsAre(HasSubstr("a_test_xfs is a target of a moved family")));
+  // The kernel variant's tag with --include-manual, in a nightly job, passes.
+  EXPECT_THAT(MovedProblems(family({"manual", "dcfs-kernel-6-12"}), kCi, daily,
+                            {"a_test"}, fss),
+              IsEmpty());
+  // A job that runs on every schedule but the weekly one, or whose condition
+  // quotes the nightly cron with double quotes, is a night's; one that runs
+  // on every schedule but the nightly one is not.
+  for (std::string_view name : {"notweekly", "quoted"}) {
+    SCOPED_TRACE(name);
+    dcfs::Suites held = daily;
+    held[absl::StrCat("//test/qemu:", name)] = {"//test/qemu:a_test_xfs"};
+    EXPECT_THAT(MovedProblems(family({"manual"}), kCi, held, {"a_test"}, fss),
+                IsEmpty());
+  }
+  dcfs::Suites not_nightly = daily;
+  not_nightly["//test/qemu:notnightly"] = {"//test/qemu:a_test_xfs"};
+  EXPECT_THAT(
+      MovedProblems(family({"manual"}), kCi, not_nightly, {"a_test"}, fss),
+      ElementsAre(HasSubstr("a_test_xfs is a target of a moved family")));
+  // A cron string that is not read counts as not nightly.
+  std::string odd(kCi);
+  constexpr std::string_view kDaily = "11 8 * * *";
+  for (size_t at = odd.find(kDaily); at != std::string::npos;
+       at = odd.find(kDaily, at)) {
+    odd.replace(at, kDaily.size(), "11 8 */2 * *");
+  }
+  // A cron string of four fields is no daily one either.
+  std::string four(kCi);
+  for (size_t at = four.find(kDaily); at != std::string::npos;
+       at = four.find(kDaily, at)) {
+    four.replace(at, kDaily.size(), "11 8 * *");
+  }
+  EXPECT_THAT(MovedProblems(family({"manual", "dcfs-kernel-6-12"}), four, daily,
+                            {"a_test"}, fss),
+              ElementsAre(HasSubstr("a_test_ext4_journal is a target"),
+                          HasSubstr("a_test_xfs is a target")));
+  EXPECT_THAT(MovedProblems(family({"manual", "dcfs-kernel-6-12"}), odd, daily,
+                            {"a_test"}, fss),
+              ElementsAre(HasSubstr("a_test_ext4_journal is a target"),
+                          HasSubstr("a_test_xfs is a target")));
 }
 
 TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeALandingAndEveryNight) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/ci_runners.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -8,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -71,7 +73,8 @@ class RunText {
  private:
   void Line(std::string_view raw) {
     std::string_view line = absl::StripLeadingAsciiWhitespace(raw);
-    if (line.empty() || line.front() == '#') return;
+    // No comment test: JobsOf has dropped the comment lines of a job's text.
+    if (line.empty()) return;
     size_t indent = Indent(raw);
     if (line == "steps:") {
       EndStep();
@@ -134,16 +137,41 @@ class RunText {
   std::string text_;
 };
 
-// What runs the rule on its own, or "": the formal stage for a manual TLC
-// test (it reruns those that depend on a model file the range changes), or
-// a CI job: a `--tag=` of a step's `run:` that the test carries (a tag that
-// goes on in a `${{ }}` expression is a prefix), or its label named there.
-std::string TagRunner(const GuestRule &rule, std::string_view runs) {
-  for (const auto &[tag, prefix] : CiWords(runs, "--tag=")) {
+// The commands of a `run:` text: a line that ends in a backslash goes on in
+// the next.
+std::vector<std::string> Commands(std::string_view runs) {
+  std::vector<std::string> commands;
+  commands.emplace_back();
+  for (std::string_view line : absl::StrSplit(runs, '\n')) {
+    bool goes_on = absl::ConsumeSuffix(&line, "\\");
+    commands.back().append(line).append(" ");
+    if (!goes_on) commands.emplace_back();
+  }
+  return commands;
+}
+
+// The tag of `command` that `rule` carries, or "".
+std::string TagOfCommand(const GuestRule &rule, const std::string &command) {
+  for (const auto &[tag, prefix] : CiWords(command, "--tag=")) {
     for (const std::string &own : rule.tags) {
       if (!tag.empty() && (prefix ? absl::StartsWith(own, tag) : own == tag)) {
-        return absl::StrCat("a CI job: --tag=", tag);
+        return tag;
       }
+    }
+  }
+  return "";
+}
+
+// What runs the rule on its own, or "": a CI command: a `--tag=` that the test
+// carries (a tag that goes on in a `${{ }}` expression is a prefix). Both
+// callers ask of a manual test, and ci_test_driver leaves a manual test out
+// of a listing unless the command says --include-manual: a tag runs it only
+// with that.
+std::string TagRunner(const GuestRule &rule, std::string_view runs) {
+  for (const std::string &command : Commands(runs)) {
+    if (!absl::StrContains(command, "--include-manual")) continue;
+    if (std::string tag = TagOfCommand(rule, command); !tag.empty()) {
+      return absl::StrCat("a CI job: --tag=", tag);
     }
   }
   return "";
@@ -163,6 +191,37 @@ std::vector<std::string> Crons(std::string_view ci) {
   return crons;
 }
 
+// Whether a cron string runs every day: five fields, the day of the month,
+// the month and the day of the week all `*`. Any other form (a weekly one, a
+// list, one this does not read) is not daily.
+constexpr size_t kCronFields = 5;
+constexpr size_t kDayOfMonthField = 2;
+bool IsDaily(std::string_view cron) {
+  std::vector<std::string_view> fields =
+      absl::StrSplit(cron, ' ', absl::SkipEmpty());
+  return fields.size() == kCronFields &&
+         std::all_of(fields.begin() + kDayOfMonthField, fields.end(),
+                     [](std::string_view field) { return field == "*"; });
+}
+
+// Whether a condition that leaves schedules out (`!=`) still holds on a
+// nightly one: it does unless it names a daily cron string itself.
+bool LeavesNightlyIn(std::string_view condition,
+                     const std::vector<std::string> &crons) {
+  return !absl::c_any_of(crons, [&](const std::string &cron) {
+    return IsDaily(cron) && absl::StrContains(condition, cron);
+  });
+}
+
+// Whether a condition names one of the crons as the schedule it runs on.
+bool NamesSchedule(std::string_view condition, const std::string &cron) {
+  return absl::StrContains(condition, absl::StrCat("github.event.schedule == '",
+                                                   cron, "'")) ||
+         absl::StrContains(
+             condition,
+             absl::StrCat("github.event.schedule == \"", cron, "\""));
+}
+
 // Whether a job whose `if:` is `condition` runs on a schedule the workflow
 // has or on a push: no condition (every trigger), a condition that names one
 // of the workflow's own cron strings, one that holds for a push because it is
@@ -170,23 +229,17 @@ std::vector<std::string> Crons(std::string_view ci) {
 // this cannot read counts as "not run", the safe side: the test then asks for
 // a runner or a row.
 bool RunsOnScheduleOrPush(std::string_view condition,
-                          const std::vector<std::string> &crons) {
+                          const std::vector<std::string> &crons, bool nightly) {
   condition = absl::StripAsciiWhitespace(condition);
   if (condition.empty()) return true;
   if (IsFalse(condition)) return false;
-  if (absl::StrContains(condition, "github.event.schedule != ") ||
-      absl::StrContains(condition, "github.event_name == 'push'")) {
-    return true;
+  if (absl::StrContains(condition, "github.event_name == 'push'")) return true;
+  if (absl::StrContains(condition, "github.event.schedule != ")) {
+    return !nightly || LeavesNightlyIn(condition, crons);
   }
-  for (const std::string &cron : crons) {
-    for (std::string_view quote : {"'", "\""}) {
-      if (absl::StrContains(condition, absl::StrCat("github.event.schedule == ",
-                                                    quote, cron, quote))) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return absl::c_any_of(crons, [&](const std::string &cron) {
+    return (!nightly || IsDaily(cron)) && NamesSchedule(condition, cron);
+  });
 }
 
 // A job of the workflow: its `if:` (as written, "" for none) and its lines.
@@ -230,12 +283,13 @@ std::vector<Job> JobsOf(std::string_view ci) {
 
 // What the jobs of the workflow that run on a schedule or a push run: the
 // `run:` text of their steps. A job that only a person starts, or that names
-// a schedule the workflow does not have, runs nothing here.
-std::string ScheduledRunText(std::string_view ci) {
+// a schedule the workflow does not have, runs nothing here; nor does one that
+// names only schedules that are not daily, when `nightly`.
+std::string ScheduledRunText(std::string_view ci, bool nightly) {
   std::vector<std::string> crons = Crons(ci);
   std::string text;
   for (const Job &job : JobsOf(ci)) {
-    if (RunsOnScheduleOrPush(job.condition, crons)) {
+    if (RunsOnScheduleOrPush(job.condition, crons, nightly)) {
       text.append(RunText().Of(job.text));
     }
   }
@@ -245,9 +299,11 @@ std::string ScheduledRunText(std::string_view ci) {
 }  // namespace
 
 std::string RunnerOf(const std::string &label, const GuestRule &rule,
-                     std::string_view ci, const Suites &suites) {
+                     std::string_view ci, const Suites &suites, bool nightly) {
   if (rule.kind == "_tlc_test") return "the history gate's formal stage";
-  std::string runs = RunText().Of(ci);
+  // Tags, labels and suites alike are looked for in the jobs a schedule or a
+  // push runs, not in one only a person starts.
+  std::string runs = ScheduledRunText(ci, nightly);
   if (std::string tag = TagRunner(rule, runs); !tag.empty()) return tag;
   for (const auto &[word, prefix] : CiWords(runs, "//")) {
     std::string name = absl::StrCat("//", word);
@@ -257,7 +313,7 @@ std::string RunnerOf(const std::string &label, const GuestRule &rule,
   }
   // A test_suite that a job on a schedule or a push runs, and Bazel expands
   // to this test: the test is run, whatever the suite's own name.
-  for (const auto &[word, prefix] : CiWords(ScheduledRunText(ci), "//")) {
+  for (const auto &[word, prefix] : CiWords(runs, "//")) {
     auto suite = suites.find(absl::StrCat("//", word));
     if (!prefix && suite != suites.end() && suite->second.contains(label)) {
       return absl::StrCat("the suite ", suite->first,

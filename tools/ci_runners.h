@@ -25,8 +25,12 @@ using Suites = absl::btree_map<std::string, absl::btree_set<std::string>>;
 // the test carries (a tag that goes on in a `${{ }}` expression is a prefix),
 // its label named there, or a test_suite of `suites` that a job on a schedule
 // or a push runs and that holds it.
+//
+// With `nightly`, only a job that runs on a daily schedule (or on every
+// trigger) counts, not one that only a weekly or another cron string runs.
 std::string RunnerOf(const std::string &label, const GuestRule &rule,
-                     std::string_view ci, const Suites &suites);
+                     std::string_view ci, const Suites &suites,
+                     bool nightly = false);
 
 }  // namespace dcfs
 
