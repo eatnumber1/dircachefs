@@ -1,0 +1,305 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# A one-off run of the `drop-branch` mutation operator over every branch of
+# dcfs (tools/mutation/README.md, "Drop-branch" and "The backfill"). russ,
+# 2026-12-25: "once it's built I want a one-off mutation of every branch in
+# dcfs, essentially a backfill". Started by hand (workflow_dispatch only); it
+# is not the nightly rotation (mutation.yml), whose groups, badge and
+# artifacts it does not touch.
+#
+# The `plan` job lists the shipped .cc and .h files of dcfs/ from Bazel's
+# build graph (no tests, no testonly: tools/mutation/scope_graph.py), makes
+# every drop-branch mutant of them once, and cuts them into shards of
+# MUTANTS_PER_SHARD in id order. A file no library owns, or that clang cannot
+# parse, is named in the report, never left out in silence. Each `mutate`
+# shard runs its slice (`run --shard K/N`) and uploads its result and its
+# manifest; `report` merges them with `mutate.py report` into the job
+# summary and one artifact, and is red when a shard is missing or was cut.
+#
+# Sizing (README, "The backfill"): about 3,800 mutants at about 156 s a
+# mutant on a runner (the rotation's measured 2.6 minutes) and 12 minutes for
+# a shard's baseline: 60 mutants are 156 + 12 = 168 minutes, and even at the
+# 277 s of a mutant that survives, 60 x 277 s + 12 = 289 minutes, under the
+# 350-minute limit (which only ends a hung shard). `max-parallel: 10` of the
+# account's 20 concurrent jobs leaves the other half to the ordinary CI.
+#
+# Inputs: `files`, a path prefix (empty: all of dcfs/), so that a small run
+# over one file can come before the big one; `outside_tests`, which runs the
+# small tests that only run the finished daemon (//test/...) before the usual
+# killers, to tell who notices (their cost is unmeasured: the small run is
+# how it gets measured); `count_killers`, which counts the tests that kill a
+# mutant only the tests linking the library kill (over 30 minutes for the
+# first mutant of a small file, remote). The setup steps are mutation.yml's,
+# copied, not shared: tools/ci_disk_cache_test.py reads them in that file.
+
+name: Mutation drop-branch backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: "Path prefix under dcfs/ (dcfs/backing.cc, dcfs/meta); empty: every shipped file"
+        required: false
+        default: ""
+        type: string
+      outside_tests:
+        description: "Run the small tests of the finished daemon (//test) first, to tell who notices"
+        required: false
+        default: false
+        type: boolean
+      count_killers:
+        description: "Count the tests that kill a mutant only tests linking the library kill (slow)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-drop-branch-backfill
+  cancel-in-progress: false
+
+env:
+  MUTANTS_PER_SHARD: "60"
+
+jobs:
+  plan:
+    # The files of the build graph and the mutants of them, made once: every
+    # shard takes its slice of this one list, so they cannot disagree.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      shard_list: ${{ steps.plan.outputs.shard_list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (Bazelisk, user.bazelrc)
+        env:
+          DCFS_CI_BAZELRC: "build --experimental_disk_cache_gc_max_size=0"
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      - name: Restore Bazel caches (presubmit shard 0, read-only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-mutation-backfill-plan-restore-only-0-${{ github.sha }}
+          restore-keys: |
+            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-0-
+            bazel-disk-v2-presubmit-
+            bazel-disk-v2-
+      - name: Plan the shards (the files from the build graph, every mutant)
+        id: plan
+        env:
+          FILES: ${{ inputs.files }}
+        run: |
+          set -euo pipefail
+          # A failed build or a missing compile action ends this step (red);
+          # only a file clang refuses is named in plan/problems.txt.
+          mkdir -p plan
+          python3 tools/mutation/mutate.py generate --from-graph \
+            --files "$FILES" --operator drop-branch --all \
+            --problems-out plan/problems.txt \
+            --skipped-out plan/skipped.json --out plan/mutants.json
+          count=$(python3 -c 'import json; print(len(json.load(open("plan/mutants.json"))))')
+          shards=$(( (count + MUTANTS_PER_SHARD - 1) / MUTANTS_PER_SHARD ))
+          if [ "$shards" -gt 256 ]; then
+            echo "$shards shards: a matrix holds 256 jobs; raise MUTANTS_PER_SHARD" >&2
+            exit 1
+          fi
+          echo "shards=$shards" >>"$GITHUB_OUTPUT"
+          echo "shard_list=$(python3 -c "import json; print(json.dumps(list(range(1, $shards + 1))))")" >>"$GITHUB_OUTPUT"
+          {
+            echo "$count drop-branch mutants in $shards shards of at most $MUTANTS_PER_SHARD."
+            echo "Files left out: $(wc -l <plan/problems.txt)."
+          } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: backfill-plan
+          path: |
+            plan/mutants.json
+            plan/problems.txt
+            plan/skipped.json
+
+  mutate:
+    needs: plan
+    if: ${{ needs.plan.outputs.shards != '0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      SHARDS: ${{ needs.plan.outputs.shards }}
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shard_list) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        # As mutation.yml: no server of this job trims the disk cache, the job
+        # saves none, and mutate.py starts no mutant with less than
+        # DISK_FLOOR_BYTES free.
+        env:
+          DCFS_CI_BAZELRC: "build --experimental_disk_cache_gc_max_size=0"
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      # One restore step per presubmit shard, all into the same directory (the
+      # disk cache is content addressed, so the union is a valid cache): as
+      # mutation.yml says, at greater length.
+      - name: Restore Bazel caches (presubmit shard 0, read-only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-mutation-backfill-restore-only-0-${{ github.sha }}-${{ matrix.shard }}
+          restore-keys: |
+            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-0-
+            bazel-disk-v2-presubmit-
+            bazel-disk-v2-
+      - name: Restore Bazel caches (presubmit shard 1, read-only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-mutation-backfill-restore-only-1-${{ github.sha }}-${{ matrix.shard }}
+          restore-keys: |
+            bazel-disk-v2-presubmit-1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-1-
+      - name: Restore Bazel caches (presubmit shard 2, read-only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-mutation-backfill-restore-only-2-${{ github.sha }}-${{ matrix.shard }}
+          restore-keys: |
+            bazel-disk-v2-presubmit-2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-2-
+      # The kernels the guests boot, linked into the disk cache so that the
+      # baseline finds them as hits (mutation.yml says why). The key is one
+      # nothing saves, so the newest plain kernels are restored; of a kernel
+      # that changed since, the baseline builds what they lack.
+      - name: Restore the kernel cache
+        id: kernels
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-kernel-cache
+          key: bazel-kernels-v1-plain-mutation-backfill-restore-only
+          restore-keys: |
+            bazel-kernels-v1-plain-
+      - name: Link the kernel cache into the disk cache
+        run: |
+          if [ -d ~/.cache/bazel-kernel-cache ]; then
+            mkdir -p ~/.cache/bazel-disk-cache
+            cp -alf ~/.cache/bazel-kernel-cache/. ~/.cache/bazel-disk-cache/
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: backfill-plan
+          path: plan
+      - name: Run shard ${{ matrix.shard }} of ${{ needs.plan.outputs.shards }}
+        env:
+          OUTSIDE_TESTS: ${{ inputs.outside_tests }}
+          COUNT_KILLERS: ${{ inputs.count_killers }}
+        run: |
+          set -euo pipefail
+          extra=()
+          [ "$OUTSIDE_TESTS" = true ] && extra+=(--outside-tests)
+          [ "$COUNT_KILLERS" = true ] && extra+=(--count-killers)
+          name="rotation-cpp-${{ matrix.shard }}of${SHARDS}"
+          python3 tools/mutation/mutate.py run --mutants plan/mutants.json \
+            --trim-disk-cache ~/.cache/bazel-disk-cache \
+            --shard "${{ matrix.shard }}/$SHARDS" \
+            --result "$name.json" --manifest-out "$name.manifest.json" \
+            "${extra[@]}"
+      - name: Disk left after the mutants
+        if: ${{ always() }}
+        run: |
+          df -h /
+          du -sh ~/.cache/bazel-disk-cache
+      - name: Upload the shard's result
+        # Also when the shard was cut by the limit: what it finished is in the
+        # file, and the manifest tells the report what it did not. (The file
+        # names are those of the rotation's shards: `report --shards-dir`
+        # reads them with the code that reads those.)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: backfill-shard-${{ matrix.shard }}
+          path: |
+            rotation-cpp-${{ matrix.shard }}of${{ needs.plan.outputs.shards }}.json
+            rotation-cpp-${{ matrix.shard }}of${{ needs.plan.outputs.shards }}.manifest.json
+          if-no-files-found: ignore
+
+  report:
+    # The shards in one table, the three lists, and the files left out. Red
+    # when a shard is missing or was cut, or a mutant ended in a tooling error;
+    # never on a survivor (a survivor is the finding).
+    runs-on: ubuntu-24.04
+    needs: [plan, mutate]
+    if: ${{ !cancelled() }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: backfill-plan
+          path: plan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: backfill-shard-*
+          merge-multiple: true
+          path: shards
+      - name: Merge the shards
+        id: merge
+        continue-on-error: true
+        run: |
+          mkdir -p merged shards
+          python3 src/tools/mutation/mutate.py report \
+            --shards-dir shards --plan-problems plan/problems.txt \
+            --plan-skipped plan/skipped.json \
+            --merged-out merged/result.json >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: backfill-result
+          path: merged/result.json
+          if-no-files-found: ignore
+      - name: Red when the run is incomplete
+        if: ${{ steps.merge.outcome == 'failure' }}
+        run: |
+          echo "a shard is missing or was cut: see the job summary" >&2
+          exit 1

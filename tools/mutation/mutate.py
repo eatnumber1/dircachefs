@@ -81,6 +81,7 @@ import time
 
 import arid as arid_lib
 import operators
+import scope_graph
 import tla_operators as tla
 
 FUNCTION_KINDS = operators.FUNCTION_KINDS
@@ -272,6 +273,13 @@ def stable_key(m):
                        normalize(m["before"]), normalize(m["replacement"])])
 
 
+def count_omitted(skipped, reason, sites):
+    """What a run leaves out is counted by reason, in `skipped` (a Counter
+    that `generate --skipped-out` writes and `report` prints)."""
+    if skipped is not None:
+        skipped[reason] += len(list(sites))
+
+
 def collect_mutants(functions, source, path, rules, arid=None, hunks=None,
                     ops=operators.ALL, skipped=None):
     """Every mutant of the selected functions, before sampling.
@@ -288,7 +296,10 @@ def collect_mutants(functions, source, path, rules, arid=None, hunks=None,
     for fn in functions:
         if not selected(fn, rules):
             continue
-        if arid and arid.function_reason(fn.get("name")):
+        why = arid.function_reason(fn.get("name")) if arid else None
+        if why:
+            count_omitted(skipped, "arid function: " + why,
+                          operators.sites_in(fn, source, ops))
             continue
         wanted = True
         if hunks is not None:
@@ -300,7 +311,9 @@ def collect_mutants(functions, source, path, rules, arid=None, hunks=None,
             if fn_span and not (fn_span[0] <= site.start
                                 and site.end <= fn_span[1]):
                 continue  # not in the function: an offset of a header
-            if arid_lib.overlaps(site, arid_spans):
+            why = arid_lib.overlaps(site, arid_spans)
+            if why:
+                count_omitted(skipped, "arid span: " + why, [site])
                 continue
             ident = (path, site.start, site.end, site.replacement)
             if ident in seen:
@@ -590,9 +603,11 @@ def bazel(args, workspace, *command, check=True):
 def prerequisites_args(target):
     """The bazel command that builds what compiling the target's sources
     needs and nothing else: generated headers (libfuse_config.h, ...) and
-    the external sources, not the objects."""
+    the external sources, not the objects. They are downloaded: a build
+    against a remote cache leaves a generated header there (a kernel's
+    fuse.h) unwritten, and clang then finds the sysroot's older one."""
     return ["build", "--output_groups=compilation_prerequisites_INTERNAL_",
-            target]
+            "--remote_download_toplevel", target]
 
 
 def build_prerequisites(args, workspace, target):
@@ -603,23 +618,38 @@ def build_prerequisites(args, workspace, target):
         fail("bazel could not build the compile prerequisites of %s" % target)
 
 
+def pick_action(actions, bin_dir, source):
+    """The compile action of `source` in the configuration the build uses
+    (whose `bin_dir` is `bazel-out/CONFIG/bin`): an aquery of a target lists
+    its actions of every configuration, and only this one's generated
+    headers (a kernel's, a library's) are built where its command looks for
+    them."""
+    prefix = bin_dir.rstrip("/") + "/"
+    for a in actions:
+        if source in a["arguments"] and any(
+                prefix in x for x in a["arguments"]):
+            return a["arguments"]
+    return None
+
+
 def compile_command(args, workspace, target, source):
     aq = bazel(args, workspace, "aquery", "--output=jsonproto",
                "mnemonic(CppCompile, %s)" % target).stdout
-    for a in json.loads(aq)["actions"]:
-        args = a["arguments"]
-        if source in args:
-            out, i = [], 0
-            while i < len(args):
-                if args[i] == "-MD":
-                    i += 1
-                elif args[i] in ("-MF", "-o", "-c"):
-                    i += 2
-                else:
-                    out.append(args[i])
-                    i += 1
-            return out
-    fail("no compile action for %s in %s" % (source, target))
+    info = bazel(args, workspace, "info", "bazel-bin").stdout.decode().strip()
+    found = pick_action(json.loads(aq)["actions"],
+                        "bazel-out" + info.split("/bazel-out", 1)[-1], source)
+    if found is None:
+        fail("no compile action for %s in %s" % (source, target))
+    out, i = [], 0
+    while i < len(found):
+        if found[i] == "-MD":
+            i += 1
+        elif found[i] in ("-MF", "-o", "-c"):
+            i += 2
+        else:
+            out.append(found[i])
+            i += 1
+    return out
 
 
 def extended_sources(directory, src, seen=None):
@@ -682,6 +712,85 @@ def tla_candidates(args):
     return mutants
 
 
+def graph_entries(args, workspace):
+    """(entries, problems) of the files of dcfs/ the build graph says are
+    shipped (scope_graph.py); `--files` is a path prefix."""
+    p = bazel(args, workspace, "query", 'kind("cc_.* rule", //dcfs/...)',
+              "--output=streamed_jsonproto", "--noimplicit_deps")
+    rules = scope_graph.rules_from(p.stdout.decode())
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--", "dcfs"], cwd=workspace,
+        capture_output=True, check=True).stdout.decode().split("\0")
+    def read(path):
+        try:
+            with open(os.path.join(workspace, path), "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+    entries, problems = scope_graph.entries_for(
+        rules, [f for f in listed if f], getattr(args, "files", ""), read)
+    for entry in entries:
+        entry["rules"] = [("all", [])]
+    return entries, problems
+
+
+class ParseFailure(Exception):
+    """clang refused the file, or its dump holds none of its functions: the
+    file is named in the report. Any other failure (a build, a download, a
+    missing compile action) is `fail`, which ends the run."""
+
+
+def mutants_of_entry(args, workspace, execroot, entry, arid, ops, skipped,
+                     commands):
+    """The mutants of one file of the scope: its AST from the compile
+    command of the file (or, for a header, of `compile_source`)."""
+    source_path = os.path.join(workspace, entry["file"])
+    # Offsets are bytes.
+    source = open(source_path, "rb").read().decode("latin-1")
+    compile_source = entry.get("compile_source", entry["file"])
+    key = (entry["target"], compile_source)
+    if key not in commands:
+        commands[key] = compile_command(args, workspace, entry["target"],
+                                        compile_source)
+    # The sources and generated headers must be in the execroot before clang
+    # runs (a cold checkout has none of them), and those of the target built
+    # last are the ones that stay (an earlier target's sqlite3.h was gone
+    # when a header came back to it), so a target is prepared again when
+    # another came between.
+    if commands.get("prepared") != entry["target"]:
+        build_prerequisites(args, workspace, entry["target"])
+        commands["prepared"] = entry["target"]
+    t = time.time()
+    p = subprocess.run(ast_dump_command(commands[key], compile_source),
+                       cwd=execroot, capture_output=True)
+    if p.returncode != 0:
+        sys.stderr.write(p.stderr.decode()[-2000:])
+        raise ParseFailure("could not be parsed (above)")
+    print("%s: AST dump %d MB in %.0fs" % (
+        entry["file"], len(p.stdout) >> 20, time.time() - t),
+        file=sys.stderr)
+    functions = parse_stream(p.stdout.decode("utf-8", "replace"),
+                             entry["file"])
+    if entry["file"].endswith(".h") and not functions and re.search(
+            r"\bif\s*\(", source):
+        # An #include inside an inactive #if, say: the text has branches
+        # and the dump holds none of them.
+        raise ParseFailure("its text has an `if (` and the AST dump holds "
+                           "no function of it")
+    hunks = None
+    if args.changed:
+        hunks = changed_hunks(workspace, args.changed, entry["file"])
+    found = collect_mutants(functions, source, entry["file"],
+                            entry["rules"], arid, hunks, ops, skipped)
+    for m in found:
+        # What the killers are told from: the library the file belongs to,
+        # not the one whose compile command dumped it.
+        m["target"] = entry.get("owner", entry["target"])
+    print("%s: %d functions, %d mutants" % (
+        entry["file"], len(functions), len(found)), file=sys.stderr)
+    return found
+
+
 def candidates(args):
     """Every mutant of the scope, unsampled (restricted to the functions
     the git range `args.changed` touches, if any)."""
@@ -694,36 +803,34 @@ def candidates(args):
     ops = chosen_operators(getattr(args, "operator", None))
     skipped = collections.Counter()
     mutants = []
-    for entry in read_scope(args.scope):
-        source_path = os.path.join(workspace, entry["file"])
-        # Offsets are bytes.
-        source = open(source_path, "rb").read().decode("latin-1")
-        base = compile_command(args, workspace, entry["target"],
-                               entry["file"])
-        # The sources and generated headers must be in the execroot before
-        # clang runs (a cold checkout has none of them).
-        build_prerequisites(args, workspace, entry["target"])
-        t = time.time()
-        p = subprocess.run(ast_dump_command(base, entry["file"]),
-                           cwd=execroot, capture_output=True)
-        if p.returncode != 0:
-            sys.stderr.write(p.stderr.decode()[-2000:])
-            fail("clang failed on %s" % entry["file"])
-        print("%s: AST dump %d MB in %.0fs" % (
-            entry["file"], len(p.stdout) >> 20, time.time() - t),
-            file=sys.stderr)
-        functions = parse_stream(p.stdout.decode("utf-8", "replace"),
-                                 entry["file"])
-        hunks = None
-        if args.changed:
-            hunks = changed_hunks(workspace, args.changed, entry["file"])
-        found = collect_mutants(functions, source, entry["file"],
-                                entry["rules"], arid, hunks, ops, skipped)
-        for m in found:
-            m["target"] = entry["target"]  # what the killers are told from
+    problems = [] if getattr(args, "from_graph", False) else None
+    if problems is None:
+        entries = read_scope(args.scope)
+    else:
+        entries, problems = graph_entries(args, workspace)
+    commands = {}
+    for entry in entries:
+        try:
+            found = mutants_of_entry(args, workspace, execroot, entry, arid,
+                                     ops, skipped, commands)
+        except ParseFailure as e:
+            # A file that cannot be parsed is named, never left out in
+            # silence (--from-graph); a hand-kept scope stops at it.
+            if problems is None:
+                fail("clang failed on %s: %s" % (entry["file"], e))
+            problems.append((entry["file"], str(e)))
+            continue
         mutants.extend(found)
+    if getattr(args, "problems_out", ""):
+        with open(args.problems_out, "w", encoding="utf-8") as f:
+            f.write("".join("%s: %s\n" % p for p in problems or []))
+    for path, why in problems or []:
+        print("NOT MUTATED %s: %s" % (path, why), file=sys.stderr)
     for reason, count in sorted(skipped.items()):
         print("no mutant made for %d: %s" % (count, reason), file=sys.stderr)
+    if getattr(args, "skipped_out", ""):
+        with open(args.skipped_out, "w", encoding="utf-8") as f:
+            json.dump(dict(sorted(skipped.items())), f)
     return mutants
 
 
@@ -1532,11 +1639,22 @@ def run(args):
 
 
 def report(args):
-    """Print the table and the grouped survivors of result files."""
-    results = []
+    """Print the table and the grouped survivors of result files, or of the
+    shards of one run (`--shards-dir`: the backfill's), which is then
+    checked for shards that are missing, cut or disagree: exit status 1."""
+    results, problems = [], []
+    if not args.results and not getattr(args, "shards_dir", ""):
+        fail("report: name result files or --shards-dir")
     for path in args.results:
         with open(path, encoding="utf-8") as f:
             results.extend(json.load(f))
+    shards_dir = getattr(args, "shards_dir", "")
+    if shards_dir:
+        found, problems = read_shards(shards_dir, ("cpp",))
+        results.extend(found)
+    if getattr(args, "merged_out", ""):
+        with open(args.merged_out, "w", encoding="utf-8") as f:
+            json.dump(results, f)
     print("## Mutation results\n")
     print(format_summary(summarize(results)))
     lines = format_survivors(results)
@@ -1550,7 +1668,29 @@ def report(args):
         print("\n## Who notices\n\n```")
         print("\n".join(who))
         print("```")
-    return 0
+    left = []
+    plan = getattr(args, "plan_problems", "")
+    if plan and os.path.exists(plan):
+        with open(plan, encoding="utf-8") as f:
+            left = [l.rstrip("\n") for l in f if l.strip()]
+    if left:
+        print("\n## Files not mutated (%d)\n\n```" % len(left))
+        print("\n".join(left))
+        print("```")
+    omitted = {}
+    counts = getattr(args, "plan_skipped", "")
+    if counts and os.path.exists(counts):
+        with open(counts, encoding="utf-8") as f:
+            omitted = json.load(f)
+    if omitted:
+        print("\n## %d branches not mutated\n\n```" % sum(omitted.values()))
+        for reason, count in sorted(omitted.items()):
+            print("%d: %s" % (count, reason))
+        print("```")
+    if problems:
+        print("\n## Problems: the run is incomplete\n")
+        print("\n".join("- " + p for p in problems))
+    return 1 if problems else 0
 
 
 # ---- the rotation's report -------------------------------------------------
@@ -1608,7 +1748,7 @@ def tiling_problems(lang, lists, slices):
     return out
 
 
-def read_shards(directory):
+def read_shards(directory, langs=LANGS):
     """(results, problems) of the shard files of one group's run. A shard
     is missing when its result or manifest file is, and a mutant when the
     manifest names it and the result does not (a cut or hung shard), and an
@@ -1623,7 +1763,7 @@ def read_shards(directory):
                 (k, n), {})["manifest" if manifest else "result"] = \
                 os.path.join(directory, name)
     results, problems = [], []
-    for lang in LANGS:
+    for lang in langs:
         shards = found.get(lang, {})
         lists, slices = set(), []
         counts = {n for _, n in shards}
@@ -1838,6 +1978,17 @@ def main(argv=None):
                    "No sample, seed or budget goes with it")
     g.add_argument("--all", action="store_true",
                    help="every candidate, unsampled (to look at them)")
+    g.add_argument("--from-graph", action="store_true",
+                   help="the files to mutate come from the build graph "
+                   "(every shipped .cc and .h of dcfs/, scope_graph.py), "
+                   "not from scope.txt")
+    g.add_argument("--files", default="", metavar="PREFIX",
+                   help="with --from-graph: only the files whose path "
+                   "starts with this")
+    g.add_argument("--problems-out", default="", metavar="FILE",
+                   help="with --from-graph: the files left out and why")
+    g.add_argument("--skipped-out", default="", metavar="FILE",
+                   help="the branches left out, counted by reason (JSON)")
     g.add_argument("--operator", action="append", default=[], metavar="NAME",
                    help="only this operator (repeatable; any in the README's "
                    "table, drop-branch too): the default is all but "
@@ -1931,7 +2082,17 @@ def main(argv=None):
     o.add_argument("--badge-out", required=True,
                    help="the C++ table over the latest result of each group")
     p = sub.add_parser("report", help="merge result files")
-    p.add_argument("results", nargs="+")
+    p.add_argument("results", nargs="*")
+    p.add_argument("--shards-dir", default="",
+                   help="the rotation-cpp-KofN[.manifest].json files of one "
+                   "run: exit status 1 when a shard is missing or was cut")
+    p.add_argument("--merged-out", default="",
+                   help="the merged results, one file")
+    p.add_argument("--plan-problems", default="",
+                   help="generate --problems-out's file: the files left out")
+    p.add_argument("--plan-skipped", default="",
+                   help="generate --skipped-out's file: the branches left "
+                   "out, by reason")
     a = ap.parse_args(argv)
     if a.cmd in ("generate", "changed"):
         a.scope = a.scope or (tla_scope if a.lang == "tla" else scope)

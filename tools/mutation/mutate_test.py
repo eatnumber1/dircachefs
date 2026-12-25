@@ -3,6 +3,7 @@
 the per-push mode, `run` end to end with a fake bazel. The operators are
 tested on a real AST in operators_test.py."""
 
+import collections
 import io
 import json
 import os
@@ -224,6 +225,284 @@ class WhoNoticesTest(unittest.TestCase):
             "before": "a", "killer": "//t:x", "killer_kind": "inside",
             "killers": None}]))
         self.assertIn("killed by //t:x; not counted", text)
+
+
+class BackfillTest(unittest.TestCase):
+    """The one-off run over every branch (--from-graph, report --shards-dir)."""
+
+    QUERY = "\n".join(json.dumps({"rule": {
+        "name": name, "ruleClass": kind, "attribute": [
+            {"name": "srcs", "stringListValue": srcs},
+            {"name": "hdrs", "stringListValue": hdrs},
+            {"name": "testonly", "booleanValue": False}]}})
+        for name, kind, srcs, hdrs in (
+            ("//dcfs:a", "cc_library", ["//dcfs:a.cc"], ["//dcfs:a.h"]),
+            ("//dcfs:b", "cc_library", ["//dcfs:b.cc"], [])))
+
+    def workspace(self, directory):
+        subprocess.run(["git", "init", "-q"], cwd=directory, check=True)
+        os.makedirs(os.path.join(directory, "dcfs"))
+        for name in ("a.cc", "a.h", "b.cc", "stray.cc"):
+            with open(os.path.join(directory, "dcfs", name), "w") as f:
+                f.write('#include "dcfs/a.h"\n' if name == "a.cc"
+                        else "// x\n")
+        subprocess.run(["git", "add", "-A"], cwd=directory, check=True)
+
+    def args(self, directory, **kw):
+        return mutate.argparse.Namespace(**dict(
+            dict(workspace=directory, from_graph=True, files="",
+                 problems_out="", changed=None, arid="",
+                 operator=["drop-branch"]), **kw))
+
+    def test_the_files_come_from_the_graph_not_from_a_list(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.workspace(d)
+            query = mock.Mock(stdout=self.QUERY.encode())
+            with mock.patch.object(mutate, "bazel", return_value=query):
+                entries, problems = mutate.graph_entries(self.args(d), d)
+        self.assertEqual([e["file"] for e in entries],
+                         ["dcfs/a.cc", "dcfs/a.h", "dcfs/b.cc"])
+        self.assertEqual([e["rules"] for e in entries], [[("all", [])]] * 3)
+        self.assertEqual([p for p, _ in problems], ["dcfs/stray.cc"])
+
+    def test_a_file_that_cannot_be_parsed_is_named_not_dropped(self):
+        def of_entry(args, workspace, execroot, entry, *rest):
+            if entry["file"] == "dcfs/b.cc":
+                raise mutate.ParseFailure("could not be parsed (above)")
+            return [mutant(file=entry["file"])]
+        with tempfile.TemporaryDirectory() as d:
+            self.workspace(d)
+            out = os.path.join(d, "problems.txt")
+            query = mock.Mock(stdout=self.QUERY.encode())
+            with mock.patch.object(mutate, "bazel", return_value=query), \
+                    mock.patch.object(mutate, "mutants_of_entry",
+                                      side_effect=of_entry), \
+                    redirect_stderr(io.StringIO()):
+                found = mutate.candidates(self.args(d, problems_out=out))
+            lines = read_lines(out)
+        self.assertEqual({m["file"] for m in found},
+                         {"dcfs/a.cc", "dcfs/a.h"})
+        self.assertEqual(sorted(l.split(":")[0] for l in lines),
+                         ["dcfs/b.cc", "dcfs/stray.cc"])
+
+    def test_a_target_is_prepared_again_when_another_came_between(self):
+        # Bazel keeps the generated and external headers of the target built
+        # last: after //dcfs:b, a header of //dcfs:a had no sqlite3.h.
+        prepared = []
+        with tempfile.TemporaryDirectory() as d:
+            self.workspace(d)
+            commands = {}
+            run = mock.Mock(return_value=mock.Mock(returncode=0, stdout=b""))
+            with mock.patch.object(mutate, "compile_command",
+                                   return_value=["clang"]), \
+                    mock.patch.object(
+                        mutate, "build_prerequisites",
+                        side_effect=lambda a, w, t: prepared.append(t)), \
+                    mock.patch.object(mutate, "parse_stream",
+                                      return_value=[]), \
+                    mock.patch.object(mutate.subprocess, "run", run), \
+                    redirect_stderr(io.StringIO()):
+                for name, target in (("a.cc", "//dcfs:a"),
+                                     ("a.h", "//dcfs:a"),
+                                     ("b.cc", "//dcfs:b"),
+                                     ("a.cc", "//dcfs:a")):
+                    mutate.mutants_of_entry(
+                        self.args(d, changed=None), d, d,
+                        {"file": "dcfs/" + name, "target": target,
+                         "rules": [("all", [])]},
+                        None, (), collections.Counter(), commands)
+        self.assertEqual(prepared, ["//dcfs:a", "//dcfs:b", "//dcfs:a"])
+
+    def candidates_with(self, d, build=None, clang=0, stdout=b"", text=None,
+                        **kw):
+        """`candidates` over a.cc, a.h and b.cc with the build and clang
+        faked: `build` is what build_prerequisites does, `clang` the status
+        of the AST dump."""
+        self.workspace(d)
+        for name, content in (text or {}).items():
+            with open(os.path.join(d, "dcfs", name), "w") as f:
+                f.write(content)
+        query = mock.Mock(stdout=self.QUERY.encode())
+        real_run = subprocess.run
+        dump = mock.Mock(returncode=clang, stdout=stdout, stderr=b"")
+        run = lambda cmd, **kw2: (real_run(cmd, **kw2) if cmd[0] == "git"
+                                  else dump)
+        with mock.patch.object(mutate, "bazel", return_value=query), \
+                mock.patch.object(mutate, "compile_command",
+                                  return_value=["clang"]), \
+                mock.patch.object(mutate, "build_prerequisites",
+                                  side_effect=build), \
+                mock.patch.object(mutate, "parse_stream", return_value=[]), \
+                mock.patch.object(mutate.subprocess, "run", run), \
+                redirect_stderr(io.StringIO()):
+            return mutate.candidates(self.args(d, **kw))
+
+    def test_a_failed_build_ends_generate_not_a_named_problem(self):
+        def build(args, workspace, target):
+            mutate.fail("bazel could not build the compile prerequisites")
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(SystemExit) as stop:
+                self.candidates_with(d, build=build)
+        self.assertEqual(stop.exception.code, 2)
+
+    def test_a_missing_compile_action_ends_generate_too(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.workspace(d)
+            query = mock.Mock(stdout=self.QUERY.encode())
+            with mock.patch.object(mutate, "bazel", return_value=query), \
+                    mock.patch.object(mutate, "compile_command",
+                                      side_effect=lambda *a: mutate.fail(
+                                          "no compile action")), \
+                    redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    mutate.candidates(self.args(d))
+
+    def test_a_clang_failure_is_still_a_named_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "problems.txt")
+            self.candidates_with(d, clang=1, problems_out=out)
+            lines = read_lines(out)
+        self.assertEqual(sorted(l.split(":")[0] for l in lines),
+                         ["dcfs/a.cc", "dcfs/a.h", "dcfs/b.cc",
+                          "dcfs/stray.cc"])
+        self.assertIn("could not be parsed", [
+            l for l in lines if l.startswith("dcfs/a.cc")][0])
+
+    def test_a_header_with_an_if_and_no_function_in_the_dump_is_named(self):
+        # An #include inside an inactive #if: the text of the header has
+        # branches and the dump holds none of them.
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "problems.txt")
+            self.candidates_with(
+                d, problems_out=out,
+                text={"a.h": "inline int f(int x) { if (x) return 1; }\n"})
+            lines = read_lines(out)
+        named = {l.split(":")[0]: l for l in lines}
+        self.assertIn("no function", named["dcfs/a.h"])
+        self.assertNotIn("dcfs/a.cc", named)
+
+    def test_a_header_with_no_if_and_no_function_is_not_a_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "problems.txt")
+            self.candidates_with(d, problems_out=out)
+            lines = read_lines(out)
+        self.assertEqual([l.split(":")[0] for l in lines], ["dcfs/stray.cc"])
+
+    def test_every_kind_of_omission_is_counted_by_reason(self):
+        class Arid:
+            def function_reason(self, name):
+                return "a string function" if name == "ToString" else None
+
+            def spans(self, fn, source):
+                return [(10, 20, "a log stream")]
+        site = lambda start: operators.Site(
+            "drop-branch", "if", start, start + 3, "x", "y")
+        fns = [{"kind": "FunctionDecl", "name": "ToString"},
+               {"kind": "FunctionDecl", "name": "f"}]
+        skipped = collections.Counter()
+        with mock.patch.object(operators, "sites_in",
+                               return_value=[site(12), site(30)]):
+            found = mutate.collect_mutants(
+                fns, "x" * 100, "dcfs/a.cc", [("all", [])], Arid(),
+                None, operators.ALL, skipped)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(skipped["arid function: a string function"], 2)
+        self.assertEqual(skipped["arid span: a log stream"], 1)
+
+    def test_the_counts_reach_the_plan_file_and_the_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            counts = os.path.join(d, "skipped.json")
+            self.candidates_with(d, skipped_out=counts)
+            self.assertEqual(read_json(counts), {})
+            with open(counts, "w") as f:
+                json.dump({"arid function: a": 3, "if constexpr": 2}, f)
+            self.shards(d)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                mutate.report(mutate.argparse.Namespace(
+                    results=[], shards_dir=d, plan_skipped=counts))
+        text = out.getvalue()
+        self.assertIn("5 branches not mutated", text)
+        self.assertIn("3: arid function: a", text)
+        self.assertIn("2: if constexpr", text)
+
+    def test_a_file_with_no_branches_is_not_a_problem(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.workspace(d)
+            out = os.path.join(d, "problems.txt")
+            query = mock.Mock(stdout=self.QUERY.encode())
+            with mock.patch.object(mutate, "bazel", return_value=query), \
+                    mock.patch.object(mutate, "mutants_of_entry",
+                                      return_value=[]), \
+                    redirect_stderr(io.StringIO()):
+                found = mutate.candidates(self.args(d, problems_out=out))
+            lines = read_lines(out)
+        self.assertEqual(found, [])
+        self.assertEqual([l.split(":")[0] for l in lines], ["dcfs/stray.cc"])
+
+    def test_the_compile_action_is_the_one_of_the_built_configuration(self):
+        # An aquery lists the actions of every configuration; the other
+        # one's command looks for kernel headers that were never built.
+        def action(config):
+            return {"arguments": [
+                "clang", "-isystem", "bazel-out/%s/bin/k/include" % config,
+                "dcfs/fuse_wire.cc", "-o",
+                "bazel-out/%s/bin/o.o" % config]}
+        actions = [action("k8-opt"), action("k8-fastbuild")]
+        found = mutate.pick_action(actions, "bazel-out/k8-fastbuild/bin",
+                                   "dcfs/fuse_wire.cc")
+        self.assertIn("bazel-out/k8-fastbuild/bin/k/include", found)
+        self.assertIsNone(mutate.pick_action(
+            actions, "bazel-out/k8-dbg/bin", "dcfs/fuse_wire.cc"))
+        self.assertIsNone(mutate.pick_action(
+            actions, "bazel-out/k8-fastbuild/bin", "dcfs/other.cc"))
+
+    def shards(self, directory, cut=False, missing=False):
+        """Two shards of four mutants; the second cut (a result short of its
+        manifest) or never started."""
+        mutants = [mutant(line=i, function="f%d" % i) for i in range(1, 5)]
+        for m in mutants:
+            m["status"], m["seconds"], m["killer"] = "killed", 5, ""
+        whole = [dict(m) for m in mutants]
+        for k, part in ((1, mutants[:2]), (2, mutants[2:])):
+            if missing and k == 2:
+                continue
+            mutate.write_manifest(os.path.join(
+                directory, "rotation-cpp-%dof2.manifest.json" % k), part, [],
+                whole)
+            with open(os.path.join(
+                    directory, "rotation-cpp-%dof2.json" % k), "w") as f:
+                json.dump(part[:1] if cut and k == 2 else part, f)
+
+    def reported(self, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            self.shards(d, **kw)
+            plan = os.path.join(d, "plan.txt")
+            with open(plan, "w") as f:
+                f.write("dcfs/stray.cc: no rule owns it\n")
+            merged = os.path.join(d, "merged.json")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = mutate.report(mutate.argparse.Namespace(
+                    results=[], shards_dir=d, merged_out=merged,
+                    plan_problems=plan))
+            return rc, out.getvalue(), len(read_json(merged))
+
+    def test_a_complete_run_is_green_and_names_the_files_left_out(self):
+        rc, text, merged = self.reported()
+        self.assertEqual((rc, merged), (0, 4))
+        self.assertIn("dcfs/stray.cc: no rule owns it", text)
+        self.assertNotIn("incomplete", text)
+
+    def test_a_cut_shard_is_red(self):
+        rc, text, _ = self.reported(cut=True)
+        self.assertEqual(rc, 1)
+        self.assertIn("shard 2 of 2 is missing 1 of its 2 mutants", text)
+
+    def test_a_shard_that_never_started_is_red(self):
+        rc, text, _ = self.reported(missing=True)
+        self.assertEqual(rc, 1)
+        self.assertIn("shard 2 of 2 never started", text)
 
 
 class ScopeTest(unittest.TestCase):
@@ -901,7 +1180,7 @@ class PrerequisitesTest(unittest.TestCase):
         self.assertEqual(mutate.prerequisites_args("//dcfs:dcfs_lib"),
                          ["build",
                           "--output_groups=compilation_prerequisites_INTERNAL_",
-                          "//dcfs:dcfs_lib"])
+                          "--remote_download_toplevel", "//dcfs:dcfs_lib"])
 
     def setUp(self):
         self.dir = tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR"))

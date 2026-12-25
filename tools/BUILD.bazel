@@ -1733,6 +1733,7 @@ py_test(
     args = [
         "workflow=$(rootpath //:.github/workflows/ci.yml)",
         "workflow=$(rootpath //:.github/workflows/mutation.yml)",
+        "workflow=$(rootpath //:.github/workflows/mutation-drop-branch-backfill.yml)",
         "prepare=$(rootpath //:.github/ci/prepare.sh)",
         "bazelrc=$(rootpath //:.bazelrc)",
         "kernel_target=//third_party/linux:uml_6_18",
@@ -1747,6 +1748,7 @@ py_test(
         "//:.bazelrc",
         "//:.github/ci/prepare.sh",
         "//:.github/workflows/ci.yml",
+        "//:.github/workflows/mutation-drop-branch-backfill.yml",
         "//:.github/workflows/mutation.yml",
         "BUILD.bazel",
         "ci_test_driver.cc",

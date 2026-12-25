@@ -165,8 +165,9 @@ def problems(text):
 
 
 # The saving steps of each workflow: ci.yml's fast, presubmit and full;
-# mutation.yml's.
-SAVES = {"ci.yml": 2, "mutation.yml": 0}
+# mutation.yml's and the backfill's, which save none.
+SAVES = {"ci.yml": 2, "mutation.yml": 0,
+         "mutation-drop-branch-backfill.yml": 0}
 
 GOOD = """\
 jobs:

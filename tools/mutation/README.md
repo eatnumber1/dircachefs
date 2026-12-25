@@ -103,6 +103,55 @@ knowing: a mutant that no outside test kills has run all of them. Without it
 the first list holds mutants outside tests might still notice, and the report
 says so.
 
+### The backfill
+
+`.github/workflows/mutation-drop-branch-backfill.yml` (started by hand: Actions,
+"Mutation drop-branch backfill", Run workflow; nothing schedules it) makes every
+`drop-branch` mutant of every shipped file of `dcfs/` once. Inputs: `files`, a
+path prefix (empty: all; start with one file, `dcfs/time_convert.cc`, to see
+the run work), `outside_tests` (default off: the small tests of the finished
+daemon run first; their cost is unmeasured, and a small run measures it) and
+`count_killers` (default off: slow).
+
+The files come from the build graph (`scope_graph.py`, `generate --from-graph`):
+a `.cc` or `.h` that a `cc_library` or `cc_binary` that is not `testonly` owns.
+A test file is out. A header is dumped with the compile command of a source
+that includes it (`includer_of`): first the sources of its own library, then
+those of every other shipped rule, in rule-name order, the first that includes
+it directly or through headers; that rule's own command, with its own include
+path, is the one used. A header with no branch is "0 mutants", not a gap. A
+file no rule owns, a header no shipped source includes, a file clang
+refuses, and a header whose text has an `if (` while its dump holds no function
+of it (an `#include` in an inactive `#if`) are named under "Files not mutated"
+in the job summary, never left out in silence. A failed build, a failed
+download or a missing compile action is not named: it ends `generate`, and the
+plan job is red. The branches left out inside the files that were mutated are
+counted by reason (arid function, arid span, a condition not spelled in the
+file, `if constexpr`) in `plan/skipped.json` and printed by `report` as "N
+branches not mutated". On 2026-12-25 `generate` found 68 files with 3,752
+mutants; two headers were named, `dcfs/concat.h` and `dcfs/log_open_flags.h`,
+which only tests include. The branches left out inside the mutated files
+were 2,399 conditions not spelled in the file (macros), 11 `if constexpr`, 38
+in arid spans (36 log or `DCHECK`, 2 error-builder messages) and 10 in arid
+functions (diagnostic strings): 2,458 in all.
+
+The `plan` job makes the list once; `mutate` runs it in shards of 60 mutants
+(`max-parallel: 10`: GitHub gives 20 jobs at once, the rest is the ordinary
+CI's), each uploading its result and manifest; `report` merges them
+(`mutate.py report --shards-dir`) into the summary and the artifact
+`backfill-result`, and is red when a shard is missing, was cut, or a mutant
+ended in a tooling error.
+
+Reading the summary, under "Who notices":
+
+- **nobody notices**: the tests that ran let the branch through. Its heading
+  says which ran. Delete the branch, or write the test that notices.
+- **only tests that link the library notice**: a unit test sees it and no
+  test of the finished daemon was asked (without `outside_tests` that is all
+  of them). With `count_killers`, how many tests.
+- **tests of the finished daemon notice**: an end-to-end test sees it, with
+  the first one that did.
+
 ## Arid nodes
 
 `arid.txt` lists, with a reason per rule, where a mutant is noise and none is
