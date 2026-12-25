@@ -97,6 +97,13 @@ functions of the decoder. The next function would need no more.
 3. The gain was the specification, not the tool: six breaks that no test of
    today sees are seen by either.
 
-This differs from what was agreed for the core on 2026-12-24 (every function
-of it with a crux proof). It lands with the native test alone, as a behaviour
-is tested one way. The crux harness is not kept; this note says how to make it.
+A proposal, no decision: it differs from what was agreed for the core on
+2026-12-24 (every function of it with a crux proof), which russ has not given up
+(row F3082 has his words). Rename lands with the native test alone, as a
+behaviour is tested one way. The crux harness is not kept; this note says how to
+make it.
+
+One other scattered decision was seen, "who may still write this file"
+(`IsKept`, `MayStoreUnseen`, `MayBePunched`, `MayRecordCapability`,
+`CanFillXattrs`, `KernelMayWrite`): left as it is, since each is tied to its own
+operator of `formal/dcfs_atime.tla`.
