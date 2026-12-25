@@ -420,11 +420,15 @@ absl::StatusOr<struct timespec> clock_gettime(clockid_t clock) {
 }
 
 struct timespec coarse_realtime() {
-  return clock_gettime(CLOCK_REALTIME_COARSE).value_or(timespec{});
+  struct timespec now{};
+  ::clock_gettime(CLOCK_REALTIME_COARSE, &now);
+  return now;
 }
 
 struct timespec fine_realtime() {
-  return clock_gettime(CLOCK_REALTIME).value_or(timespec{});
+  struct timespec now{};
+  ::clock_gettime(CLOCK_REALTIME, &now);
+  return now;
 }
 
 absl::StatusOr<struct rlimit> getrlimit(int resource) {

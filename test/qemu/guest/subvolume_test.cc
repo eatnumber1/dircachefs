@@ -846,8 +846,9 @@ void SubvolumeTest::APlaceholderIsMadeAsTheBackingMakesIt() {
                          return StatOf(Cached("s1/n")).status();
                        }));
   EXPECT_THAT(costs, Not(Contains(Key(kBackingCalls)))) << "a disk read";
+  // The clock of files' times, which dcfs's own are of (dcfs/file_clock.h).
   ASSERT_OK_AND_ASSIGN(struct timespec start,
-                       syscalls::clock_gettime(CLOCK_REALTIME));
+                       syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
   ASSERT_OK_AND_ASSIGN(struct stat served, StatOf(Cached("s1/n")));
   EXPECT_EQ(served.st_ino, first.st_ino);
   EXPECT_EQ(served.st_mode, native.st_mode);
