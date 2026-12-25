@@ -246,19 +246,7 @@ inode = ? AND reason = 'mutation'
 | todo
 DELETE FROM dirty WHERE inode = ? AND needs < 3
 | todo
-SELECT inode, seq FROM dirty WHERE reason = ? AND needs < 3 AND seq > ? ORDER BY
-seq LIMIT ?
-| todo
-UPDATE dirty SET carried = 1 WHERE carried = 0
-| todo
-UPDATE dirty SET carried = 0 WHERE carried = 1
-| todo
 SELECT 1 FROM dirty WHERE inode = ? AND reason = 'mutation'
-| todo
-SELECT d.inode, CASE d.reason WHEN 'mutation' THEN 0 WHEN 'atime' THEN 1 WHEN
-'store' THEN 1 ELSE 2 END AS reason, COALESCE(r.children_complete, 0) FROM dirty
-AS d LEFT JOIN directories AS r ON r.inode = d.inode WHERE d.carried = 0 ORDER
-BY d.inode
 | todo
 UPDATE dirty SET seq = ? WHERE inode = ? AND seq <= ?
 | todo
@@ -280,8 +268,6 @@ h.uid, h.gid, h.rdev, h.size, h.blocks, h.blksize, h.atime_s, h.atime_ns,
 h.mtime_s, h.mtime_ns, h.ctime_s, h.ctime_ns, h.btime_s, h.btime_ns FROM
 held_inodes AS h JOIN inodes AS i ON i.id = h.inode WHERE h.inode = ?
 | todo
-SELECT inode, written FROM held_inodes ORDER BY inode
-| todo
 INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 2
 FROM held_inodes WHERE true ON CONFLICT (inode) DO UPDATE SET reason =
 'mutation', needs = CASE WHEN needs < 2 THEN 2 ELSE needs END
@@ -292,18 +278,11 @@ ON CONFLICT (inode) DO NOTHING
 | todo
 UPDATE held_inodes SET copied = 0, written = 0 WHERE copied = 1 OR written = 1
 | todo
-SELECT h.inode FROM held_inodes AS h JOIN dirty AS d ON d.inode = h.inode WHERE
-d.reason = 'mutation' AND h.written = 0 ORDER BY h.inode
-| todo
 DELETE FROM dirty WHERE seq <= ? AND needs < 2
-| todo
-SELECT COALESCE(MAX(seq), 0) FROM dirty
 | todo
 DELETE FROM inodes WHERE id != ? AND nlink = 0 AND (mode & ?) != ? AND NOT
 EXISTS (SELECT 1 FROM dentries WHERE dentries.inode = inodes.id AND state =
 'present')
-| todo
-SELECT COUNT(*) FROM dirty
 | todo
 SELECT COUNT(*) FROM dirty WHERE carried = 0
 | todo

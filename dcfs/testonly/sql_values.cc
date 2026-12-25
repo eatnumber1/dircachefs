@@ -76,7 +76,7 @@ const absl::btree_map<std::string_view, SqlCells> &Lines() {
           {"xattrs.value", Texts({"x"})},
           {"xattrs.recorded", Numbers({0, 1})},
           {"dirty.reason", Texts({"mutation", "atime", "store"})},
-          {"dirty.seq", Numbers({0, 1})},
+          {"dirty.seq", Numbers({0, 1, 2})},
           {"dirty.carried", Numbers({0, 1})},
           {"dirty.needs", Numbers({0, 1, 2, 3})},
           // An errno of a failed write nobody has been told of, or none.

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "absl/base/no_destructor.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -223,6 +224,122 @@ SqlOutcome WithoutNamesNotKept(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// ListRowsToRecover: the rows the last run left (not carried), by inode, in
+// three lists as rows of a kind and an inode: those of a mutation, those of
+// the mutation rows that are directories with a complete listing (a flag of
+// 1), and those of an access time or an unseen store, the attributes alone.
+SqlOutcome RowsToRecoverOf(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  absl::btree_map<int64_t, int64_t> listing;
+  for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
+    listing[row.Int("inode")] = row.Int("children_complete");
+  }
+  absl::btree_map<int64_t, bool> mutation_row;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    if (row.Int("carried") == 0) {
+      mutation_row[row.Int("inode")] = Is(row["reason"], "mutation");
+    }
+  }
+  std::vector<SqlCells> mutated;
+  std::vector<SqlCells> listed;
+  std::vector<SqlCells> accessed;
+  for (const auto &[id, mutation] : mutation_row) {
+    if (!mutation) {
+      accessed.push_back({std::string("accessed"), id});
+      continue;
+    }
+    mutated.push_back({std::string("mutated"), id});
+    auto flag = listing.find(id);
+    if (flag != listing.end() && flag->second == 1) {
+      listed.push_back({std::string("listed"), id});
+    }
+  }
+  out.rows = std::move(mutated);
+  out.rows.insert(out.rows.end(), listed.begin(), listed.end());
+  out.rows.insert(out.rows.end(), accessed.begin(), accessed.end());
+  return out;
+}
+
+// A row of this `needs` or more stays through a sync point (schema.sql).
+constexpr int64_t kNeedsStays = 3;
+
+// `oldest` after a row of this seq: the least seq there is, 0 for none.
+void Older(int64_t &oldest, int64_t seq) {
+  oldest = oldest == 0 ? seq : std::min(oldest, seq);
+}
+
+// CarryDirty: every dirty row is carried (the last run's rows are the start's
+// own to keep); it returns how many dirty rows there are, and what the cache
+// knows of them in memory: the clock is at the largest seq, and the oldest
+// seq of a mutation's row a sync point may clear (needs below 3, a seq past
+// 0), and of an access time's, are the ones that drive it (0: none does).
+SqlOutcome AllCarried(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  int64_t rows = 0;
+  int64_t largest = 0;
+  int64_t oldest_mutation = 0;
+  int64_t oldest_atime = 0;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    row["carried"] = int64_t{1};
+    ++rows;
+    largest = std::max(largest, row.Int("seq"));
+    bool clearable = row.Int("needs") < kNeedsStays && row.Int("seq") > 0;
+    if (clearable && Is(row["reason"], "mutation")) {
+      Older(oldest_mutation, row.Int("seq"));
+    } else if (clearable && Is(row["reason"], "atime")) {
+      Older(oldest_atime, row.Int("seq"));
+    }
+  }
+  out.rows = {{rows},
+              {largest, int64_t{oldest_mutation != 0}, oldest_mutation,
+               int64_t{oldest_atime != 0}, oldest_atime}};
+  return out;
+}
+
+// UncarryDirty: no dirty row is carried.
+SqlOutcome NoneCarried(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    row["carried"] = int64_t{0};
+  }
+  return out;
+}
+
+// ListHeld: the holds, by inode, each with whether it is a written one's.
+SqlOutcome HoldsByInode(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  absl::btree_map<int64_t, int64_t> written;
+  for (const SqlRow &row : SqlRowsOf(out.after, "held_inodes")) {
+    written[row.Int("inode")] = row.Int("written");
+  }
+  for (const auto &[id, flag] : written) {
+    out.rows.push_back({id, flag});
+  }
+  return out;
+}
+
+// ListHeldMutationRows: the holds that are not a written one's and have a
+// dirty row of a mutation, by inode.
+SqlOutcome HeldWithAMutation(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  absl::btree_set<int64_t> mutated;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    if (Is(row["reason"], "mutation")) {
+      mutated.insert(row.Int("inode"));
+    }
+  }
+  absl::btree_set<int64_t> held;
+  for (const SqlRow &row : SqlRowsOf(out.after, "held_inodes")) {
+    if (row.Int("written") == 0 && mutated.contains(row.Int("inode"))) {
+      held.insert(row.Int("inode"));
+    }
+  }
+  for (int64_t id : held) {
+    out.rows.push_back({id});
+  }
+  return out;
+}
+
 std::vector<SqlEntry> MakeEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -365,13 +482,136 @@ std::vector<SqlEntry> MakeEntries() {
   return entries;
 }
 
+// The entries of the dirty group: the dirty set and what a start recovers.
+std::vector<SqlEntry> MakeDirtyEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(SqlEntry{
+      .name = "ListRowsToRecover",
+      .group = "dirty",
+      .tables = {"dirty", "directories"},
+      .statements = {kSqlSelectRowsToRecover},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(RowsToRecover found, ListRowsToRecover(ctx));
+        std::vector<SqlCells> rows;
+        rows.reserve(found.mutated.size() + found.listed.size() +
+                     found.accessed.size());
+        for (InodeId id : found.mutated) {
+          rows.push_back({std::string("mutated"), id});
+        }
+        for (InodeId id : found.listed) {
+          rows.push_back({std::string("listed"), id});
+        }
+        for (InodeId id : found.accessed) {
+          rows.push_back({std::string("accessed"), id});
+        }
+        return rows;
+      },
+      .spec = RowsToRecoverOf,
+      .equivalent = {
+          {.mutant = "SELECT d.inode, CASE d.reason WHEN 'muta: drop ORDER BY "
+                     "term d.inode",
+           .reason = "dirty's inode is its rowid, the order a scan has"}}});
+  entries.push_back(SqlEntry{
+      .name = "CarryDirty",
+      .group = "dirty",
+      .tables = {"dirty"},
+      .statements = {kSqlMaxDirtySeq, kSqlCarryDirty, kSqlOldestDirty,
+                     kSqlCountDirty},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ctx.dirty.seq = 0;  // the clock starts at the table's largest seq
+        ASSIGN_OR_RETURN(int64_t carried, CarryDirty(ctx));
+        const DirtyState &dirty = ctx.dirty;
+        return std::vector<SqlCells>{
+            {carried},
+            {static_cast<int64_t>(dirty.seq), int64_t{dirty.any},
+             static_cast<int64_t>(dirty.any_seq), int64_t{dirty.atime},
+             static_cast<int64_t>(dirty.atime_seq)}};
+      },
+      .spec = AllCarried,
+      .equivalent = {
+          {.mutant = "UPDATE dirty SET carried = 1 WHERE carri: drop conjunct "
+                     "after WHERE (carried ...)",
+           .reason = "a row already carried stays carried"}}});
+  entries.push_back(SqlEntry{
+      .name = "UncarryDirty",
+      .group = "dirty",
+      .tables = {"dirty"},
+      .statements = {kSqlUncarryDirty},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(UncarryDirty(ctx));
+        return std::vector<SqlCells>{};
+      },
+      .spec = NoneCarried,
+      .equivalent = {
+          {.mutant = "UPDATE dirty SET carried = 0 WHERE carri: drop conjunct "
+                     "after WHERE (carried ...)",
+           .reason = "a row not carried stays not carried"}}});
+  entries.push_back(SqlEntry{
+      .name = "ListHeld",
+      .group = "dirty",
+      .tables = {"held_inodes"},
+      .statements = {kSqlListHeld},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::vector<HeldRow> held, ListHeld(ctx));
+        std::vector<SqlCells> rows;
+        rows.reserve(held.size());
+        for (const HeldRow &hold : held) {
+          rows.push_back({hold.id, int64_t{hold.written}});
+        }
+        return rows;
+      },
+      .spec = HoldsByInode,
+      .equivalent = {
+          {.mutant = "SELECT inode, written FROM held_inodes O: drop ORDER BY "
+                     "term inode",
+           .reason =
+               "held_inodes' inode is its rowid, the order a scan has"}}});
+  entries.push_back(SqlEntry{
+      .name = "ListHeldMutationRows",
+      .group = "dirty",
+      .tables = {"held_inodes", "dirty"},
+      .statements = {kSqlHeldMutationRows},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::vector<InodeId> ids, ListHeldMutationRows(ctx));
+        std::vector<SqlCells> rows;
+        rows.reserve(ids.size());
+        for (InodeId id : ids) {
+          rows.push_back({id});
+        }
+        return rows;
+      },
+      .spec = HeldWithAMutation,
+      .equivalent = {
+          {.mutant = "SELECT h.inode FROM held_inodes AS h JOI: drop ORDER BY "
+                     "term h.inode",
+           .reason = "the inode is the rowid of both tables, and the join "
+                     "walks one of them in that order"}}});
+  return entries;
+}
+
 }  // namespace
 
-std::vector<SqlEntry> SqlMakeEntries() { return MakeEntries(); }
+std::vector<SqlEntry> SqlMakeEntries() {
+  std::vector<SqlEntry> entries = MakeEntries();
+  for (SqlEntry &entry : MakeDirtyEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  return entries;
+}
 
 const std::vector<SqlEntry> &SqlEntries() {
   static const absl::NoDestructor<std::vector<SqlEntry>> kEntries(
-      MakeEntries());
+      SqlMakeEntries());
   return *kEntries;
 }
 
