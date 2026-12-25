@@ -2462,10 +2462,6 @@ tools/ci_test_driver_main_test.cc|StartDriverOverSignalChild|failure_dropped|1
 tools/commit_subjects.cc|ReadTrailers|failure_dropped|1
 tools/duplicate_tests_test.cc|Slurp|failure_dropped|1
 tools/fuse_extract/decoder_check_test.cc|ShapeRow|failure_dropped|2
-tools/gate_child.cc|ExecChild|failure_dropped|2
-tools/gate_child.cc|KillTree|failure_dropped|1
-tools/gate_child.cc|ProcessParentOf|failure_dropped|1
-tools/gate_child.cc|RunWatched|failure_dropped|2
 tools/gate_child_test.cc|EndedBy|failure_dropped|2
 tools/gate_child_test.cc|Sleeper|failure_dropped|1
 tools/grows_main_test.cc|SetUp|failure_dropped|6

@@ -25,7 +25,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -64,7 +63,8 @@ constexpr int kSignalStatusBase = 128;
                             const FileDescriptor &fd) {
   sigset_t all;
   sigfillset(&all);
-  syscalls::pthread_sigmask(SIG_UNBLOCK, all).IgnoreError();
+  LogIfFailed(syscalls::pthread_sigmask(SIG_UNBLOCK, all),
+              "the program runs with the gate's signals blocked");
   bool out = options.streams != ChildStreams::kStderr;
   bool err = options.streams != ChildStreams::kStdout;
   if ((out && !syscalls::dup2(fd, STDOUT_FILENO).ok()) ||
@@ -78,7 +78,8 @@ constexpr int kSignalStatusBase = 128;
     }
   }
   // NOLINTEND(concurrency-mt-unsafe)
-  syscalls::execv(program, argv).IgnoreError();
+  // The line goes to the captured output, where the exit status 127 is read.
+  LogIfFailed(syscalls::execv(program, argv), "the program is not run");
   syscalls::_exit(kNotExecuted);
 }
 
@@ -117,7 +118,9 @@ void KillTree(pid_t pid, std::string_view path) {
     }
   }
   for (const auto &[victim, parent] : std::views::reverse(tree)) {
-    SignalChildOf(victim, parent, SIGTERM).IgnoreError();
+    // ESRCH: it ended since the snapshot.
+    LogIfFailed(OkIfErrno(SignalChildOf(victim, parent, SIGTERM), ESRCH),
+                "the process is left running");
   }
 }
 
@@ -134,7 +137,8 @@ pid_t ProcessParentOf(pid_t pid) {
   std::vector<std::string> fields =
       absl::StrSplit(rest, ' ', absl::SkipEmpty());
   pid_t parent = 0;
-  std::ignore = absl::SimpleAtoi(fields[1], &parent);
+  // 0, which no parent is, when the line is not one of a process's.
+  if (fields.size() < 2 || !absl::SimpleAtoi(fields[1], &parent)) return 0;
   return parent;
 }
 
@@ -154,7 +158,8 @@ absl::StatusOr<ChildResult> RunWatched(
   ASSIGN_OR_RETURN(auto pipe, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   ASSIGN_OR_RETURN(pid_t child, syscalls::fork());
   if (child == 0) ExecChild(program, argv, options, pipe.second);
-  pipe.second.Close().IgnoreError();
+  // Left open here, the child's end would keep the read below from ending.
+  LogIfFailed(pipe.second.Close(), "the child's end of the pipe is not closed");
   ChildResult result;
   // Chosen: one page, what a read of the pipe returns at most at once.
   constexpr size_t kChunkBytes = 4096;
@@ -175,7 +180,7 @@ absl::StatusOr<ChildResult> RunWatched(
     sink(std::string_view(buffer, n));
   }
   // Nothing reads the pipe now: a child blocked writing ends on EPIPE.
-  pipe.first.Close().IgnoreError();
+  LogIfFailed(pipe.first.Close(), "the read end of the child's pipe");
   int wait_status = 0;
   while (true) {
     absl::StatusOr<pid_t> reaped = syscalls::waitpid(child, &wait_status, 0);
