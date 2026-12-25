@@ -517,6 +517,14 @@ TraceRecorder::State TraceRecorder::SnapshotState(Context &ctx, Ino dir) {
       ",\"clean\":", Bool(*clean),
       ",\"durable\":", Bool(ctx.dirty.durable.contains(dir)), ",\"inflight\":",
       inflight == ctx.fills.inflight.end() ? 0 : inflight->second);
+  if (resolving_ != dir) return out;
+  for (auto &[name, value] : out.dent) {
+    if (absl::c_any_of(resolves_waiting_, [&](const auto &waiting) {
+          return waiting.first == name;
+        })) {
+      value = "unknown";
+    }
+  }
   return out;
 }
 
@@ -771,6 +779,8 @@ void TraceRecorder::RequestBegin(Context &ctx, const ProtocolRequest &r) {
 
 void TraceRecorder::RequestEnd(Context &ctx, const absl::Status &status) {
   Enter("RequestEnd");
+  resolving_.reset();
+  resolves_waiting_.clear();
   CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kRequest);
   Frame frame = std::move(frames_.back());
   frames_.pop_back();
@@ -1071,6 +1081,16 @@ void TraceRecorder::ResolveProbed(Context &ctx, Ino parent,
                                   std::string_view name,
                                   const NameProbe &probe) {
   Enter("ResolveProbed");
+  if (!resolves_waiting_.empty()) {
+    resolves_waiting_.back().second = probe;
+    return;
+  }
+  ProbeLine(ctx, parent, name, probe);
+  After(ctx);
+}
+
+void TraceRecorder::ProbeLine(Context &ctx, Ino parent, std::string_view name,
+                              const NameProbe &probe) {
   if (probe.kind == NameProbe::Kind::kPresent) {
     Resolved(
         ctx, parent, name,
@@ -1088,7 +1108,6 @@ void TraceRecorder::ResolveProbed(Context &ctx, Ino parent,
           absl::StrCat(",\"n\":", Name(name), ",\"what\":", ProbeValue(probe)));
     }
   }
-  After(ctx);
 }
 
 void TraceRecorder::AnsweredUnrecorded(Context &ctx, Ino id,
@@ -1099,9 +1118,14 @@ void TraceRecorder::AnsweredUnrecorded(Context &ctx, Ino id,
 }
 
 void TraceRecorder::ResolveCommitted(Context &ctx, Ino parent,
-                                     std::string_view /*name*/,
+                                     std::string_view name,
                                      uint64_t /*snapshot*/, bool recorded) {
   Enter("ResolveCommitted");
+  if (!resolves_waiting_.empty() && resolves_waiting_.front().first == name) {
+    ResolveLine(ctx, parent, name);
+    ProbeLine(ctx, parent, name, resolves_waiting_.front().second);
+    resolves_waiting_.erase(resolves_waiting_.begin());
+  }
   if (Traced(parent)) {
     Req *req = Find(parent);
     if (req == nullptr) {
@@ -1116,6 +1140,9 @@ void TraceRecorder::ResolveCommitted(Context &ctx, Ino parent,
   filling_dir_ = parent;
   After(ctx);
   filling_dir_ = 0;
+  // Unrecorded, the listing goes no further.
+  if (!recorded) resolves_waiting_.clear();
+  if (resolves_waiting_.empty()) resolving_.reset();
 }
 
 void TraceRecorder::ChildRowRecorded(Context & /*ctx*/, Ino dir, Ino child,
@@ -1123,6 +1150,11 @@ void TraceRecorder::ChildRowRecorded(Context & /*ctx*/, Ino dir, Ino child,
   Enter("ChildRowRecorded");
   // Inside the caller's transaction: its line once that committed.
   child_rows_[dir].emplace_back(child, filled);
+}
+
+void TraceRecorder::ResolvesUndone(Context & /*ctx*/, Ino dir) {
+  Enter("ResolvesUndone");
+  child_rows_.erase(dir);
 }
 
 void TraceRecorder::ChildFills(Context &ctx, Ino dir) {
@@ -1279,6 +1311,8 @@ void TraceRecorder::ListingStep(Context &ctx, Ino dir, std::string_view ev,
 
 void TraceRecorder::ListChecked(Context &ctx, Ino dir, bool complete) {
   Enter("ListChecked");
+  resolving_.reset();
+  resolves_waiting_.clear();
   ListingStep(ctx, dir, "list_check",
               absl::StrCat(",\"complete\":", Bool(complete)), complete);
   After(ctx);
@@ -1286,11 +1320,21 @@ void TraceRecorder::ListChecked(Context &ctx, Ino dir, bool complete) {
 
 void TraceRecorder::ListResolves(Context &ctx, Ino dir, std::string_view name) {
   Enter("ListResolves");
-  // ResolveName takes its fill snapshot after this, as after LookupDecided.
+  if (resolving_.has_value()) {
+    resolves_waiting_.emplace_back(name, NameProbe{});
+    return;
+  }
+  // The model's fill snapshot is taken after this, as after LookupDecided. (Of
+  // the names that wait, too: they are of one fill.)
   listing_marks_[dir] = mutation_seq_;
+  ResolveLine(ctx, dir, name);
+  After(ctx);
+}
+
+void TraceRecorder::ResolveLine(Context &ctx, Ino dir, std::string_view name) {
+  resolving_ = dir;
   ListingStep(ctx, dir, "list_resolve", absl::StrCat(",\"n\":", Name(name)),
               /*served=*/false);
-  After(ctx);
 }
 
 void TraceRecorder::AttrsStatted(Context &ctx, Ino id, bool bad) {

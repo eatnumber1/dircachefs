@@ -104,6 +104,9 @@ class Observers final : public ProtocolEvents {
       o->ChildRowRecorded(ctx, dir, child, filled, created);
     }
   }
+  void ResolvesUndone(Context &ctx, Ino dir) override {
+    for (ProtocolEvents *o : observers_) o->ResolvesUndone(ctx, dir);
+  }
   void PopulateStarted(Context &ctx, Ino dir) override {
     for (ProtocolEvents *o : observers_) o->PopulateStarted(ctx, dir);
   }

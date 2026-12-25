@@ -84,6 +84,7 @@ dcfs/backing.cc|ListXattrOPath|const_local_value|1
 dcfs/backing.cc|LogRefusedBoundary|pointer_without_nullability|1
 dcfs/backing.cc|LookupOrPopulate|readability-avoid-nested-conditional-operator|1
 dcfs/backing.cc|LookupOrPopulate|readability-function-cognitive-complexity|28
+dcfs/backing.cc|OpenToResolve|pointer_without_nullability|1
 dcfs/backing.cc|ParentOf|capturing_mutating_lambda|1
 dcfs/backing.cc|ParentOf|const_local_value|3
 dcfs/backing.cc|ParentOf|pointer_without_nullability|1
@@ -113,9 +114,7 @@ dcfs/backing.cc|RefreshXattr|const_local_value|2
 dcfs/backing.cc|RefreshXattr|pointer_without_nullability|1
 dcfs/backing.cc|RefreshXattrs|const_local_value|2
 dcfs/backing.cc|RefreshXattrs|pointer_without_nullability|1
-dcfs/backing.cc|ResolveName|capturing_mutating_lambda|1
-dcfs/backing.cc|ResolveName|const_local_value|3
-dcfs/backing.cc|ResolveName|pointer_without_nullability|2
+dcfs/backing.cc|ResolveName|pointer_without_nullability|1
 dcfs/backing.cc|SetAttr|pointer_without_nullability|1
 dcfs/backing.cc|SetAttrFd|pointer_without_nullability|1
 dcfs/backing.cc|SetAttrFd|readability-function-cognitive-complexity|17
@@ -863,7 +862,6 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::RequestReq|pointer_without_nullab
 dcfs/testonly/trace_recorder.cc|TraceRecorder::RunStarting|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|capturing_mutating_lambda|3
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|const_local_value|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::SnapshotState|readability-convert-member-functions-to-static|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::SyncPastSnapshot|pointer_without_nullability|1
 dcfs/testonly/trace_recorder.h|<file scope>|pointer_without_nullability|8
 dcfs/testonly/trace_recorder.h|<file scope>|readability-inconsistent-declaration-parameter-name|1

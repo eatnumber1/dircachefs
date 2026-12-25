@@ -174,6 +174,7 @@ class TraceRecorder final : public ProtocolEvents {
                         uint64_t snapshot, bool recorded) override;
   void ChildRowRecorded(Context &ctx, Ino dir, Ino child, bool filled,
                         bool created) override;
+  void ResolvesUndone(Context &ctx, Ino dir) override;
   void PopulateStarted(Context &ctx, Ino dir) override;
   void PopulateRead(Context &ctx, Ino dir, ListingFn listing) override;
   void PopulateCommitted(Context &ctx, Ino dir, uint64_t snapshot,
@@ -351,6 +352,10 @@ class TraceRecorder final : public ProtocolEvents {
   std::vector<Ino> MutatedDirs(const Frame &request);
   // The key of `id`'s row ("" if none).
   std::string KeyOf(Context &ctx, Ino id);
+  // The line of a listing that resolves `name` next, and a probe's.
+  void ResolveLine(Context &ctx, Ino dir, std::string_view name);
+  void ProbeLine(Context &ctx, Ino parent, std::string_view name,
+                 const NameProbe &probe);
   // Notes in the innermost request that (dir, name) resolved to `key`.
   void Resolved(Context &ctx, Ino dir, std::string_view name, std::string key);
   // A mutation names `dir` as an object in request `rf`: a dir-itself cut
@@ -471,6 +476,12 @@ class TraceRecorder final : public ProtocolEvents {
   // listing or resolve of a directory (PopulateStarted, LookupDecided
   // kResolve), by that directory; of ParentOf(dir), by dir.
   absl::btree_map<Ino, int64_t> listing_marks_;
+  // The names of the directory resolving_ that a listing resolves together with
+  // one before them: probed before that one's record, where the model resolves
+  // one after the other. So the lines of each wait for its own record, until
+  // which it counts as unknown. One whose probe failed has none.
+  std::optional<Ino> resolving_;
+  std::vector<std::pair<std::string, NameProbe>> resolves_waiting_;
   absl::btree_map<Ino, int64_t> parent_marks_;
   // The directory whose listing or resolve just committed (0 otherwise),
   // while After() writes the begin lines of the rows it inserted: their

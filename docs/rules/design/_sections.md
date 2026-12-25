@@ -1420,11 +1420,13 @@ failures cost one probe rather than a relist.
 
 **Readdir** needs the listing recorded, not merely read, because its
 offsets are dentry rowids: `DirCacheFS::ListCached` populates an incomplete
-directory. An unknown name of a complete one it resolves alone, when a
-reply gets to it; what can end a reply early (an interrupt, a name that
-cannot be read) ends it before that name, never with an empty reply, which
-would end the listing (`formal/listing.tla`). A name that it just found gone
-it leaves out, recorded or not (the cache's disk may be full).
+directory. The unknown names of a complete one that its reply has room for
+it resolves (`ResolveNames`): the probes first, then one transaction for all
+of them, since each writes some ten pages to the log. What can end a reply
+early (an interrupt, a name that cannot be read) ends it before that name,
+never with an empty reply, which would end the listing
+(`formal/listing.tla`). A name that it just found gone it leaves out,
+recorded or not (the cache's disk may be full).
 It takes the reply's entries from the cache right after the look for unknown
 names that vouches for them, before any backing syscall ("." and "..",
 which may need `ParentOf` or an attribute refresh, come after): a name made

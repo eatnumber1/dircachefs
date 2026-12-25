@@ -849,6 +849,27 @@ absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
 absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
                                          std::string_view name);
 
+// What ResolveNames found.
+struct ResolvedNames {
+  // What the first of the names are, in their order: those before `stopped`.
+  std::vector<LookupResult> results = {};
+  // A change of the directory overlapped the probes: nothing is recorded, and
+  // each of `results` may be the old one.
+  bool changed = false;
+  // Why it resolved no more. An error of one name's probe; EINTR; or that the
+  // names could not be recorded, if one is there: that needs its row.
+  absl::Status stopped = absl::OkStatus();
+};
+// ResolveName for the unknown `names`, one or more, of the complete listing
+// `parent`, for a listing: the probes first, then one transaction for all of
+// them, since each writes some ten pages to the log however little it records.
+// Stops at a name whose probe fails, and, once the listing has an entry
+// (`has_entry`, or a name found here), at an interrupt. What it has probed by
+// then is recorded. An error if the directory itself cannot be opened.
+absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, InodeId parent,
+                                           std::span<const std::string> names,
+                                           bool has_entry);
+
 // Whether the backing filesystem can list `dir`, a name of which `failed` to be
 // resolved: that name's inode alone, or the directory too? Reads its names, to
 // the last or to an interrupt, and records nothing. OK, and nothing is read, if

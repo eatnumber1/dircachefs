@@ -512,7 +512,8 @@ class ProtocolEvents {
                              std::string_view /*name*/,
                              const NameProbe & /*probe*/) {}
 
-  // ResolveName's transaction committed: the name was recorded iff
+  // The transaction of ResolveName, or of the ResolveNames that `name` is of
+  // (then once for each), committed: the name was recorded iff
   // `recorded` (CanFill of `parent`). `snapshot` is the fill
   // snapshot (FillSnapshot::seq). Model: ResolveCommit.
   virtual void ResolveCommitted(Context & /*ctx*/, Ino /*parent*/,
@@ -530,12 +531,17 @@ class ProtocolEvents {
   // a removed record's nodeid given its row back is too, row F1632; then
   // born dirty if `dir` has a mutation's mark, step 23.11), its attributes
   // recorded as current iff `filled` (CanFill, and not open for writing).
-  // PopulateCommitted or ResolveCommitted follows once it committed.
+  // PopulateCommitted or ResolveCommitted follows once it committed,
+  // ResolvesUndone if a resolve's failed.
   // Model: a whole getattr fill of `child` (and, for an inserted row,
   // FLCommit's FillMarks). No trace spec reads `created` as a new nodeid:
   // the trace recorder ignores it; the born-dirty check wants the insert.
   virtual void ChildRowRecorded(Context & /*ctx*/, Ino /*dir*/, Ino /*child*/,
                                 bool /*filled*/, bool /*created*/) {}
+
+  // The transaction that was to record names of `dir` was rolled back: no
+  // ChildRowRecorded in it holds. Model: none, nothing happened.
+  virtual void ResolvesUndone(Context & /*ctx*/, Ino /*dir*/) {}
 
   // PopulateDirectory took its fill snapshot and the directory's epoch;
   // its reads (getdents64, then a probe of every name) follow. Model: where
@@ -560,8 +566,8 @@ class ProtocolEvents {
   // not recorded. Model: ReaddirStep (or the Arrive of a readdir).
   virtual void ListChecked(Context & /*ctx*/, Ino /*dir*/, bool /*complete*/) {}
 
-  // DirCacheFS::ListCached resolves the unknown `name` of the complete listing
-  // of `dir` next (ResolveName). Model: ReaddirStep (or the Arrive), with
+  // ResolveNames probes the unknown `name` of the complete listing of `dir`
+  // next, for DirCacheFS::ListCached. Model: ReaddirStep (or the Arrive), with
   // ResolveProbe next.
   virtual void ListResolves(Context & /*ctx*/, Ino /*dir*/,
                             std::string_view /*name*/) {}

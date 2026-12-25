@@ -2941,84 +2941,219 @@ absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
 
 namespace {
 
-// ResolveName's writes, in its transaction: what the probe of `name` found
-// (`child`, a `refused` boundary, or neither: absent), its dentry only if
+// What the probe of a name found: `child`, a `refused` boundary, or neither: it
+// is not there.
+struct ProbedName {
+  std::string_view name;
+  std::optional<ChildRecord> child = std::nullopt;
+  std::optional<RefusedBoundary> refused = std::nullopt;
+};
+
+// Probes `name` in `parent` (openat O_PATH, statx, handle, generation, symlink
+// target, xattrs), as a population probes each of its names. A subvolume that
+// cannot be identified is an error: its name stays unknown.
+absl::StatusOr<ProbedName> ProbeToResolve(Context &ctx,
+                                          const FileDescriptor &parent_fd,
+                                          const struct statx &parent_stx,
+                                          InodeId parent,
+                                          std::string_view name) {
+  ProbedName probed = {.name = name};
+  BackingCall(ctx, "ProbeChild");
+  ASSIGN_OR_RETURN(probed.child,
+                   ProbeChild(ctx, parent_fd, parent_stx, parent, name,
+                              probed.refused, [&](const NameProbe &probe) {
+                                // Model: ResolveProbe.
+                                ctx.events->ResolveProbed(ctx, parent, name,
+                                                          probe);
+                              }));
+  if (probed.refused.has_value()) {
+    RETURN_IF_ERROR(probed.refused->identity.status());
+  }
+  return probed;
+}
+
+// Records what a probe found, in the caller's transaction: the dentry only if
 // `dir_ok` (CanFill of `parent`). Returns the lookup's answer.
-absl::StatusOr<LookupResult> RecordResolved(
-    Context &ctx, FillSnapshot snapshot, InodeId parent, std::string_view name,
-    absl::optional_ref<const ChildRecord> child,
-    absl::optional_ref<const RefusedBoundary> refused, bool dir_ok) {
-  if (child.has_value()) {
+absl::StatusOr<LookupResult> RecordResolved(Context &ctx, FillSnapshot snapshot,
+                                            InodeId parent,
+                                            const ProbedName &probed,
+                                            bool dir_ok) {
+  if (probed.child.has_value()) {
     std::optional<bool> parent_marked;
-    ASSIGN_OR_RETURN(InodeId id, RecordChild(ctx, snapshot, parent, *child,
-                                             dir_ok, parent_marked));
+    ASSIGN_OR_RETURN(InodeId id,
+                     RecordChild(ctx, snapshot, parent, *probed.child, dir_ok,
+                                 parent_marked));
     return LookupResult{.kind = LookupResult::Kind::kFound, .id = id};
   }
-  if (refused.has_value()) {
-    // A subvolume that could not be identified is the lookup's error, and
-    // its name stays unknown.
-    RETURN_IF_ERROR(refused->identity.status());
+  if (probed.refused.has_value()) {
     InodeId stub = 0;  // None unless recorded (see LookupOrPopulate).
     if (dir_ok) {
-      ASSIGN_OR_RETURN(stub, SetRefused(ctx, parent, name, refused->root,
-                                        *refused->identity));
+      ASSIGN_OR_RETURN(
+          stub, SetRefused(ctx, parent, probed.name, probed.refused->root,
+                           *probed.refused->identity));
     }
     return LookupResult{.kind = LookupResult::Kind::kRefused, .id = stub};
   }
-  if (dir_ok) RETURN_IF_ERROR(SetNegative(ctx, parent, name));
+  if (dir_ok) RETURN_IF_ERROR(SetNegative(ctx, parent, probed.name));
   return LookupResult{.kind = LookupResult::Kind::kNegative, .id = 0};
+}
+
+// RecordTogether's writes, in its transaction.
+absl::Status RecordResolvedAll(Context &ctx, FillSnapshot snapshot,
+                               InodeId parent,
+                               std::span<const ProbedName> probed,
+                               ResolvedNames &resolved) {
+  resolved.changed = !CanFill(ctx, snapshot, parent);
+  for (const ProbedName &name : probed) {
+    ASSIGN_OR_RETURN(LookupResult result,
+                     RecordResolved(ctx, snapshot, parent, name,
+                                    /*dir_ok=*/!resolved.changed));
+    resolved.results.push_back(result);
+  }
+  return absl::OkStatus();
+}
+
+// Records `probed`, names of `parent`, as a fill (CanFill): all of them, in one
+// transaction, or none.
+absl::StatusOr<ResolvedNames> RecordTogether(
+    Context &ctx, FillSnapshot snapshot, InodeId parent,
+    std::span<const ProbedName> probed) {
+  ResolvedNames resolved;
+  absl::Status committed = ctx.db.Transaction([&] {
+    return RecordResolvedAll(ctx, snapshot, parent, probed, resolved);
+  });
+  if (!committed.ok()) {
+    ctx.events->ResolvesUndone(ctx, parent);
+    return committed;
+  }
+  for (const ProbedName &name : probed) {
+    // Model: ResolveCommit.
+    ctx.events->ResolveCommitted(ctx, parent, name.name, snapshot.seq,
+                                 !resolved.changed);
+  }
+  return resolved;
+}
+
+// Records `probed` alone. If that fails, a name that is there stops with it: it
+// is answered with a node id, which is its row's. One that is not there needs
+// none. A recovering start asks for the record alone (RereadNames counts those
+// it could not make).
+ResolvedNames RecordAlone(Context &ctx, FillSnapshot snapshot, InodeId parent,
+                          const ProbedName &probed) {
+  absl::StatusOr<ResolvedNames> recorded =
+      RecordTogether(ctx, snapshot, parent, std::span(&probed, 1));
+  if (recorded.ok()) return *std::move(recorded);
+  if (probed.child.has_value() || probed.refused.has_value() || ctx.rereading) {
+    return {.stopped = std::move(recorded).status()};
+  }
+  AnswerUnrecorded(ctx, parent, "absence of a name", recorded.status());
+  return {.results = {{.kind = LookupResult::Kind::kNegative, .id = 0}},
+          .changed = !CanFill(ctx, snapshot, parent)};
+}
+
+// Records `probed` together. If that fails, it may be for one name alone (a
+// damaged row), which must not keep back the others: each is recorded alone,
+// up to the first that stops. A listing so gets as far as it can.
+ResolvedNames RecordNames(Context &ctx, FillSnapshot snapshot, InodeId parent,
+                          std::span<const ProbedName> probed) {
+  absl::StatusOr<ResolvedNames> together =
+      RecordTogether(ctx, snapshot, parent, probed);
+  if (together.ok()) return *std::move(together);
+  ResolvedNames resolved;
+  for (const ProbedName &name : probed) {
+    ResolvedNames alone = RecordAlone(ctx, snapshot, parent, name);
+    absl::c_copy(alone.results, std::back_inserter(resolved.results));
+    resolved.stopped = std::move(alone.stopped);
+    if (!resolved.stopped.ok()) break;
+  }
+  // Of them all, also of those before one that stopped.
+  resolved.changed = !CanFill(ctx, snapshot, parent);
+  return resolved;
+}
+
+// A directory opened for the probes of some of its names, and the fill's
+// snapshot, taken before them.
+struct OpenedToResolve {
+  FileDescriptor fd;
+  struct statx stx = {};
+  FillSnapshot snapshot;
+};
+
+// EINTR if the request is interrupted and its listing has an entry: without
+// one, the reply would be the listing's end.
+absl::Status ListingInterrupted(const Context &ctx, bool has_entry) {
+  if (!has_entry || !ctx.interrupts->Interrupted()) return absl::OkStatus();
+  return ErrnoToStatus(EINTR, "Interrupted before a listing's next name");
+}
+
+// `parent`, for the probes of `names` names, of which `name` is the first.
+absl::StatusOr<OpenedToResolve> OpenToResolve(Context &ctx, InodeId parent,
+                                              std::string_view name,
+                                              size_t names) {
+  // (Not VLOG(1): the style check counts a VLOG as a const local.)
+  LOG_IF(INFO, VLOG_IS_ON(1))
+      << "resolving " << EscapeBytes(name) << " in directory " << parent
+      << " (names: " << names << ")";
+  OpenedToResolve dir;
+  ASSIGN_OR_RETURN(dir.fd, OpenNode(ctx, parent, O_RDONLY | O_DIRECTORY));
+  dir.snapshot = BeginFill(ctx);
+  BackingCall(ctx, "statx");
+  ASSIGN_OR_RETURN(dir.stx,
+                   BackingStatx(dir.fd, "", AT_EMPTY_PATH, kDeviceMask));
+  return dir;
+}
+
+// ProbeToResolve for a listing's next `name`, unless it is interrupted.
+absl::StatusOr<ProbedName> ProbeForListing(Context &ctx,
+                                           const OpenedToResolve &dir,
+                                           InodeId parent,
+                                           const std::string &name,
+                                           bool has_entry) {
+  RETURN_IF_ERROR(ListingInterrupted(ctx, has_entry));
+  // Model: RDPartFrom resolving a name.
+  ctx.events->ListResolves(ctx, parent, name);
+  return ProbeToResolve(ctx, dir.fd, dir.stx, parent, name);
 }
 
 }  // namespace
 
 absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
                                          std::string_view name) {
-  // As PopulateDirectory, for one name: open the parent, probe `name` in
-  // it (openat O_PATH, statx, handle, generation, symlink target, xattrs),
-  // and record it as present, absent (ENOENT) or refused (a boundary), as
-  // a fill (CanFill).
-  ASSIGN_OR_RETURN(FileDescriptor dir_fd,
-                   OpenNode(ctx, parent, O_RDONLY | O_DIRECTORY));
-  const FillSnapshot snapshot = BeginFill(ctx);
-  BackingCall(ctx, "statx");
-  ASSIGN_OR_RETURN(struct statx dir_stx,
-                   BackingStatx(dir_fd, "", AT_EMPTY_PATH, kDeviceMask));
-  std::optional<RefusedBoundary> refused;
-  BackingCall(ctx, "ProbeChild");
-  ASSIGN_OR_RETURN(std::optional<ChildRecord> child,
-                   ProbeChild(ctx, dir_fd, dir_stx, parent, name, refused,
-                              [&](const NameProbe &probe) {
-                                // Model: ResolveProbe.
-                                ctx.events->ResolveProbed(ctx, parent, name,
-                                                          probe);
-                              }));
-  VLOG(1) << "resolving " << EscapeBytes(name) << " in directory " << parent;
+  ASSIGN_OR_RETURN(OpenedToResolve dir, OpenToResolve(ctx, parent, name, 1));
+  ASSIGN_OR_RETURN(ProbedName probed,
+                   ProbeToResolve(ctx, dir.fd, dir.stx, parent, name));
+  ResolvedNames resolved = RecordAlone(ctx, dir.snapshot, parent, probed);
+  RETURN_IF_ERROR(resolved.stopped);
+  LOG_IF(INFO, resolved.changed && VLOG_IS_ON(1))
+      << "directory " << parent << ": not caching " << EscapeBytes(name)
+      << ", read concurrently with a mutation of it";
+  return resolved.results.front();
+}
 
-  LookupResult result;
-  bool recorded = false;
-  absl::Status committed = ctx.db.Transaction([&]() -> absl::Status {
-    recorded = CanFill(ctx, snapshot, parent);
-    ASSIGN_OR_RETURN(result, RecordResolved(ctx, snapshot, parent, name, child,
-                                            refused, recorded));
-    return absl::OkStatus();
-  });
-  if (!committed.ok()) {
-    // A name that is there is answered with a node id, which is its row's; a
-    // name that is not needs none. A recovering start asks for the record alone
-    // (RereadNames counts those it could not make).
-    if (child.has_value() || refused.has_value() || ctx.rereading) {
-      return committed;
+absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, InodeId parent,
+                                           std::span<const std::string> names,
+                                           bool has_entry) {
+  // Before the directory is opened, and again before each name's probe.
+  absl::Status interrupted = ListingInterrupted(ctx, has_entry);
+  if (!interrupted.ok()) return ResolvedNames{.stopped = interrupted};
+  ASSIGN_OR_RETURN(OpenedToResolve dir,
+                   OpenToResolve(ctx, parent, names.front(), names.size()));
+  std::vector<ProbedName> found;
+  absl::Status stopped = absl::OkStatus();
+  for (const std::string &name : names) {
+    absl::StatusOr<ProbedName> probed =
+        ProbeForListing(ctx, dir, parent, name, has_entry);
+    if (!probed.ok()) {
+      stopped = std::move(probed).status();
+      break;
     }
-    AnswerUnrecorded(ctx, parent, "absence of a name", committed);
-    return LookupResult{.kind = LookupResult::Kind::kNegative, .id = 0};
+    has_entry |= probed->child.has_value() || probed->refused.has_value();
+    found.push_back(*std::move(probed));
   }
-  if (!recorded) {
-    VLOG(1) << "directory " << parent << ": not caching " << EscapeBytes(name)
-            << ", read concurrently with a mutation of it";
-  }
-  // Model: ResolveCommit.
-  ctx.events->ResolveCommitted(ctx, parent, name, snapshot.seq, recorded);
-  return result;
+  if (found.empty()) return ResolvedNames{.stopped = std::move(stopped)};
+  ResolvedNames resolved = RecordNames(ctx, dir.snapshot, parent, found);
+  resolved.stopped.Update(stopped);
+  return resolved;
 }
 
 absl::Status CheckNamesReadable(Context &ctx, InodeId dir,

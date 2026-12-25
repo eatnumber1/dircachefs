@@ -4504,47 +4504,46 @@ absl::Status DirCacheFS::ResolveForListing(
     InodeId dir, const std::vector<UnknownRow> &unknown, size_t room,
     absl::FunctionRef<size_t(std::string_view)> entry_size, bool has_entry,
     Resolved &resolved) {
+  std::vector<std::string> names;
   for (const UnknownRow &row : unknown) {
     size_t size = entry_size(row.name);
-    if (size > room) return absl::OkStatus();
-    // Never before the listing has an entry: an empty reply is its end. (So
-    // unknown names that are gone are resolved up to one that is there. They
-    // are of changes that were not recorded, so there are few.)
-    if (has_entry && ctx_.interrupts->Interrupted()) {
-      resolved.stopped =
-          ErrnoToStatus(EINTR, "Interrupted before a listing's next name");
-      return absl::OkStatus();
-    }
-    FillSnapshot snapshot = BeginFill(ctx_);
-    // Model: RDPartFrom resolving a name.
-    ctx_.events->ListResolves(ctx_, dir, row.name);
-    absl::StatusOr<LookupResult> result = ResolveName(ctx_, dir, row.name);
-    if (!result.ok()) {
-      // The listing ends before this name if it is that name alone. If the
-      // directory itself cannot be read, the backing's listing gives none.
-      resolved.stopped = std::move(result).status();
-      return CheckNamesReadable(ctx_, dir, resolved.stopped);
-    }
-    ASSIGN_OR_RETURN(LookupResult cached, CachedLookup(ctx_, dir, row.name));
-    // One that is there needs its row, whose number is its offset. One that is
-    // gone needs none (the cache's disk may be full), unless a change of the
-    // directory since may have made it.
-    bool gone = result->kind == LookupResult::Kind::kNegative;
-    if (cached.kind == LookupResult::Kind::kUnknown &&
-        !(gone && CanFill(ctx_, snapshot, dir))) {
-      // TODO(coroutines): wait for what kept it from being recorded instead.
-      resolved.stopped = ProducedErrnoToStatus(
-          EAGAIN, absl::StrCat("Directory ", dir, " changed while ",
-                               EscapeBytes(row.name),
-                               " was resolved for a listing of it"));
-      return absl::OkStatus();
-    }
-    resolved.asked = row.cursor;
-    if (gone) continue;
-    has_entry = true;
+    if (size > room) break;
     room -= size;
+    names.push_back(row.name);
   }
-  return absl::OkStatus();
+  // Never interrupted before the listing has an entry: an empty reply is its
+  // end. (So unknown names that are gone are resolved up to one that is there.
+  // They are of changes that were not recorded, so there are few.)
+  absl::StatusOr<ResolvedNames> resolves =
+      ResolveNames(ctx_, dir, names, has_entry);
+  if (!resolves.ok()) {
+    // The directory's own failure: the backing's listing gives no name either.
+    // One that is gone has no row any more: ENOENT, as getdents64 says of it
+    // (fs/readdir.c:iterate_dir, Linux v7.3. Read, not pinned: if that changes,
+    // this is another error than the backing's).
+    RETURN_IF_ERROR(GetAttr(ctx_, dir).status());
+    return std::move(resolves).status();
+  }
+  ResolvedNames &found = *resolves;
+  // One that is there needs its row, whose number is its offset. One that is
+  // gone needs none (the cache's disk may be full), unless a change of the
+  // directory since may have made it.
+  if (found.changed) {
+    // TODO(coroutines): wait for what kept them from being recorded instead.
+    resolved.stopped = ProducedErrnoToStatus(
+        EAGAIN, absl::StrCat("Directory ", dir, " changed while ",
+                             EscapeBytes(names.front()),
+                             " was resolved for a listing of it"));
+    return absl::OkStatus();
+  }
+  if (!found.results.empty()) {
+    resolved.asked = unknown[found.results.size() - 1].cursor;
+  }
+  resolved.stopped = std::move(found.stopped);
+  // The listing ends before a name that failed if it is that name alone. If the
+  // directory itself cannot be read, the backing's listing gives none.
+  if (resolved.stopped.ok()) return absl::OkStatus();
+  return CheckNamesReadable(ctx_, dir, resolved.stopped);
 }
 
 absl::StatusOr<ListingState> DirCacheFS::StateAfterResolving(

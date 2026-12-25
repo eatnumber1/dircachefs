@@ -25295,6 +25295,24 @@ class ListingPartsTest : public DirCacheFSTest {
     ASSERT_THAT(MarkUnknown(ctx_, d_, names), IsOk());
   }
 
+  // The cache cannot write the name's row.
+  void Damage(std::string_view name) {
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "CREATE TEMP TRIGGER damaged_", name,
+                    " BEFORE UPDATE ON dentries WHEN NEW.name = CAST('", name,
+                    "' AS BLOB) BEGIN SELECT RAISE(FAIL, 'damaged'); END")),
+                IsOk());
+  }
+
+  void RemoveDirectory() {
+    for (const std::string &name : From(kDots)) {
+      ASSERT_THAT(
+          BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", name)), 0),
+          IsOk());
+    }
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
+  }
+
   // The cache cannot record that a name is gone, as on a full disk.
   void RefuseAbsences() {
     ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_absent BEFORE UPDATE ON "
@@ -25337,9 +25355,13 @@ TEST_F(ListingPartsTest, AnInterruptedListingStopsAtTheFirstUnknownName) {
   StartTrace();
   interrupts_.at = 1;
   std::shared_ptr<int> probes = CountProbes();
+  CountBackingCalls opens("open_by_handle_at");
+  observers_->Add(&opens);
   ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
   EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
   EXPECT_EQ(*probes, 0);
+  observers_->Remove(&opens);
+  EXPECT_EQ(opens.count, 0);
   // The next one brings the listing on: a name, and those known behind it.
   ASSERT_OK_AND_ASSIGN(part, ListPart(d_, false, part.next));
   EXPECT_THAT(part.names, ElementsAre(Name(1), Name(2)));
@@ -25473,6 +25495,92 @@ TEST_F(ListingPartsTest, AReplyResolvesOnlyWhatItHolds) {
   EXPECT_EQ(*probes, 1);
 }
 
+// The names a reply resolves are recorded together: each transaction writes
+// some ten pages to the log, whatever it records.
+TEST_F(ListingPartsTest, TheNamesOfAReplyAreRecordedInOneTransaction) {
+  Build();
+  Lose(From(kDots));
+  StartTrace();
+  int commits = 0;
+  sqlite3_commit_hook(
+      HarnessDb(),
+      [](void *absl_nonnull count) {
+        ++*static_cast<int *>(count);
+        return 0;
+      },
+      &commits);
+  // (What follows the reply is not the listing's.)
+  after_reply_ = [] { sqlite3_commit_hook(HarnessDb(), nullptr, nullptr); };
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, kDots));
+  EXPECT_THAT(part.names, ElementsAreArray(From(kDots)));
+  EXPECT_EQ(commits, 1);
+}
+
+// The second probe of a name fails after its statx.
+class FailTheSecondProbe : public ProtocolEvents {
+ public:
+  void ResolveProbed(Context & /*ctx*/, Ino /*parent*/,
+                     std::string_view /*name*/,
+                     const NameProbe & /*probe*/) override {
+    if (++probes_ == 2) NameToHandleFailure() = EIO;
+  }
+
+ private:
+  int probes_ = 0;
+};
+
+// A name that cannot be read loses nothing of those probed before it: they are
+// recorded, and only it is asked for again.
+TEST_F(ListingPartsTest, WhatWasProbedBeforeABadNameIsRecorded) {
+  Build();
+  Lose({Name(1), Name(2), Name(kNames - 2)});
+  StartTrace();
+  CountBackingCalls asked("ProbeChild");
+  observers_->Add(&asked);
+  FailTheSecondProbe fail;
+  observers_->Add(&fail);
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
+  observers_->Remove(&fail);
+  EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 2)));
+  EXPECT_EQ(asked.count, 2);
+  EXPECT_THAT(List(d_, false, part.next),
+              IsOkAndHolds(ElementsAreArray(From(kDots + 2))));
+  observers_->Remove(&asked);
+  EXPECT_EQ(asked.count, 2 + 2);
+}
+
+// If the names cannot be recorded, one that is gone is left out, and the
+// listing ends before the first that is there.
+TEST_F(ListingPartsTest, OfUnrecordedNamesTheGoneAreLeftOut) {
+  Build();
+  Lose({Name(1), Name(2)});
+  ASSERT_THAT(
+      BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(1))), 0),
+      IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_present BEFORE UPDATE ON "
+                       "dentries WHEN NEW.state = 'present' "
+                       "BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
+  EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
+  EXPECT_THAT(List(d_, false, part.next), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_present"), IsOk());
+  EXPECT_THAT(List(d_, false, part.next),
+              IsOkAndHolds(ElementsAreArray(From(kDots + 2))));
+}
+
+// Makes the `at`-th statx from Arm on fail.
+struct FailNthStatx {
+  int at = 0;
+  int seen = 0;
+  void Arm() {
+    StatxHook() = [this] {
+      if (++seen == at) StatxFailure() = EIO;
+      Arm();
+    };
+  }
+};
+
 // Every statement of a listing fails in turn (a read error of the cache's
 // disk), and with it the request: never an end of the listing that is none. Of
 // a directory with an unknown name, and of one not listed.
@@ -25522,6 +25630,64 @@ TEST_F(ListingPartsTest, AFailedStatementIsNoEnd) {
   }
 }
 
+// Nor is a statx that fails, whichever of a listing's: the directory's before
+// the probes, or a name's.
+TEST_F(ListingPartsTest, AFailedStatxIsNoEnd) {
+  Build();
+  FailNthStatx statx;
+  int failed = 0;
+  do {
+    SCOPED_TRACE(++statx.at);
+    Lose({Name(0), Name(1)});
+    statx.seen = 0;
+    statx.Arm();
+    absl::StatusOr<ListingPart> part = ListPart(d_, false, kDots);
+    StatxHook() = {};
+    if (part.ok()) {
+      EXPECT_THAT(part->names, Not(IsEmpty()));
+    } else {
+      EXPECT_EQ(ErrnoOf(part.status()), EIO);
+      ++failed;
+    }
+  } while (statx.seen >= statx.at);
+  EXPECT_GT(failed, 1);
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(whole_)));
+}
+
+// One name that cannot be recorded, for a reason of its own (a damaged row),
+// keeps back none before it: they are listed, and known from then on. One that
+// is gone is left out, and the listing goes on.
+TEST_F(ListingPartsTest, ANameThatCannotBeRecordedKeepsNoneBeforeItBack) {
+  Build();
+  ASSERT_THAT(
+      BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(1))), 0),
+      IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, d_), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, true), IsOk());
+  Lose({Name(0), Name(1), Name(2), Name(kNames - 2)});
+  Damage(Name(1));
+  Damage(Name(kNames - 2));
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, kDots));
+  EXPECT_THAT(part.names, ElementsAre(Name(0), Name(2)));
+  EXPECT_THAT(List(d_, false, part.next), Not(IsOk()));
+  EXPECT_EQ(Cached(d_, Name(2)).first, LookupResult::Kind::kFound);
+}
+
+// What was undone of them together is no step: each is one of its own.
+TEST_F(ListingPartsTest, NamesBeforeOneThatCannotBeRecordedAreTraced) {
+  Build();
+  auto [made, s] = Mkdir(d_, "s");
+  ASSERT_EQ(made.error, 0);
+  ASSERT_THAT(List(d_, false),
+              IsOkAndHolds(::testing::SizeIs(kDots + kNames + 1)));
+  Lose({Name(0), Name(1), "s"});
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, s), IsOk());
+  Damage("s");
+  StartTrace();
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
+  EXPECT_THAT(part.names, ElementsAreArray(whole_));
+}
+
 // A directory that is gone when its unknown name is to be probed has no rows
 // left: that is no end of the listing. (ENOENT is what getdents64 says of a
 // removed directory, fs/readdir.c:iterate_dir, Linux v7.3.)
@@ -25531,13 +25697,25 @@ TEST_F(ListingPartsTest, ADirectoryThatIsGoneIsNoEndOfItsListing) {
   ASSERT_OK_AND_ASSIGN(ListingPart part,
                        ListPart(d_, false, 0, RoomFor(First(kDots + 1))));
   ASSERT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
-  for (const std::string &name : From(kDots)) {
-    ASSERT_THAT(
-        BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", name)), 0),
-        IsOk());
-  }
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
+  RemoveDirectory();
   EXPECT_EQ(ErrnoOf(ListPart(d_, false, part.next).status()), ENOENT);
+}
+
+// Nor are the names given that the cache still knows, also if an interrupt
+// comes while the directory is opened.
+TEST_F(ListingPartsTest, ADirectoryThatIsGoneGivesNoCachedName) {
+  Build();
+  Lose({Name(1)});
+  RemoveDirectory();
+  EXPECT_EQ(ErrnoOf(ListPart(d_, false, 0).status()), ENOENT);
+}
+
+TEST_F(ListingPartsTest, AnInterruptedOpenOfAGoneDirectoryGivesNoCachedName) {
+  Build();
+  Lose({Name(1)});
+  RemoveDirectory();
+  OpenByHandleHook() = [&] { interrupts_.at = interrupts_.checkpoints + 1; };
+  EXPECT_EQ(ErrnoOf(ListPart(d_, false, 0).status()), ENOENT);
 }
 
 // A directory whose times moved is found changed when its unknown name is to be
@@ -25585,8 +25763,8 @@ TEST_F(ListingPartsTest, ADirectoryThatCannotBeReadGivesNoNames) {
 // listing then ends before the name, as if that were bad alone.
 TEST_F(ListingPartsTest, AnInterruptEndsTheLookAtTheDirectory) {
   Build();
-  // Of the interruption points, the first is before the name's probe.
-  for (int at : {2, 3}) {
+  // Of the interruption points, the first two are before the name's probe.
+  for (int at : {3, 4}) {
     SCOPED_TRACE(at);
     Lose({Name(1)});
     NameToHandleFailure() = EIO;
@@ -25648,6 +25826,22 @@ TEST_F(ListingPartsTest, AnUnrecordedNameIsEagain) {
   observers_->Remove(&mutate);
   EXPECT_EQ(asked.count, 1);
   EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(whole_)));
+}
+
+// So are those before one that cannot be recorded: each may be the old one.
+TEST_F(ListingPartsTest, AChangeCountsForTheNamesBeforeABadOne) {
+  Build();
+  ASSERT_OK_AND_ASSIGN(LookupResult bad, CachedLookup(ctx_, d_, Name(1)));
+  Lose({Name(0), Name(1)});
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "CREATE TEMP TRIGGER damaged BEFORE UPDATE ON inodes WHEN "
+                  "NEW.id = ",
+                  bad.id, " BEGIN SELECT RAISE(FAIL, 'damaged'); END")),
+              IsOk());
+  MutateAfterTheProbe mutate;
+  observers_->Add(&mutate);
+  EXPECT_EQ(ErrnoOf(ListPart(d_, false, kDots).status()), EAGAIN);
+  observers_->Remove(&mutate);
 }
 
 // Interrupted on arrival (its first interruption point): a lookup that needs a
