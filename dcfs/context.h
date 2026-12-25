@@ -360,9 +360,10 @@ struct Context {
   // (InitRoot).
   AtimePolicy atime = AtimePolicy::kRelative;
   // Whether the source filesystem was read-only when this run started
-  // (InitRoot) and no sync point has found it writable since. If
-  // not, a sync point that finds it read-only fails (SyncBacking,
-  // steps 11.5, 11.5b).
+  // (InitRoot), and neither a sync point nor a change through dcfs has found it
+  // writable since (MutationReturned, OpenInode). A program's sync
+  // of such a one is answered as the source answers it, OK; no row is cleared
+  // (F3121). A sync that finds any other source read-only fails (SyncBacking).
   bool source_read_only_at_start = false;
   // What dcfs does differently for the source's file system, made once by
   // InitRoot (BackingFilesystemFor its f_type and the kernel's release). The

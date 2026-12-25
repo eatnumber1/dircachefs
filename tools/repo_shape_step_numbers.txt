@@ -14,10 +14,10 @@
 .github/ci/profile.sh 1
 dcfs/BUILD.bazel 37
 dcfs/asan_runtime_test.cc 1
-dcfs/backing.cc 9
+dcfs/backing.cc 8
 dcfs/backing.h 8
 dcfs/backing_test.cc 6
-dcfs/context.h 2
+dcfs/context.h 1
 dcfs/device_id_test.cc 1
 dcfs/dir_cache_fs.cc 11
 dcfs/dir_cache_fs.h 10

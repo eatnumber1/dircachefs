@@ -20321,15 +20321,22 @@ TEST_F(DirCacheFSTest, ReadOnlyAtStartExemptionEndsOnceWritable) {
   EXPECT_THAT(Dirty(), Contains(kRootInode));
 }
 
-// A source read-only from the start never had a change to lose: its sync
-// points clear the dirty set (of failed mutations) as usual.
-TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartClears) {
-  Start();
-  ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
-  ctx_.source_read_only_at_start = true;
+// F3121. A disk error may have made it read-only on this boot, after an earlier
+// run's changes: its syncfs and fsync then write nothing and say OK, so the
+// rows of those changes stay, for the start after a power loss. A program's
+// sync is answered as the source answers it.
+TEST_F(StopStartTest, AReadOnlySourcesSyncKeepsTheRowsOfTheRunBefore) {
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
   StatvfsReadOnly() = true;
-  EXPECT_THAT(SyncDirty(ctx_), IsOk());
-  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+  auto sync = [this](Context &ctx) {
+    ASSERT_TRUE(ctx.source_read_only_at_start);
+    EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx)), IsOkAndHolds(EROFS));
+    EXPECT_THAT(Dirty(), Contains(kRootInode));
+    EXPECT_THAT(SyncBacking(ctx), IsOk());
+    EXPECT_THAT(Dirty(), Contains(kRootInode));
+  };
+  EXPECT_THAT(Restart("boot", sync), IsOk());
+  StatvfsReadOnly() = false;
 }
 
 // An ext4 that stopped (FS_IOC_SHUTDOWN, or its own error under
@@ -20359,25 +20366,51 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
 }
 
-// A source read-only from the start is not fsynced at a sync point: it has
-// nothing to make durable, and a read-only filesystem may have no fsync of a
-// directory at all (erofs has none, fs/erofs/dir.c:125, so fsync fails with
-// EINVAL: fs/sync.c:182; both Linux v7.3-rc7).
-TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartDoesNotFsyncIt) {
+// A program's sync of one read-only from the start is answered OK, as natively,
+// with no fsync, which a read-only filesystem may not have (erofs has none of a
+// directory, fs/erofs/dir.c:125, so fsync fails with EINVAL: fs/sync.c:182;
+// both Linux v7.3-rc7).
+TEST_F(DirCacheFSTest, ASyncOfASourceReadOnlyFromTheStartIsOkWithNoFsync) {
   scheme_ = SyncScheme::kEachObjectAndAsk;
   Start();
   ctx_.syncfs_fails_if_stopped = false;  // As on 6.12: the fsync is due.
-  ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
   ctx_.source_read_only_at_start = true;
   StatvfsReadOnly() = true;
   ASSERT_OK_AND_ASSIGN(struct stat source,
                        BackingFstatat(DirFd::Cwd(), source_));
   FsyncFailsFor() = source.st_ino;
-  for (bool asked : {false, true}) {
-    ASSERT_THAT(MarkDirty(ctx_, std::vector<InodeId>{kRootInode}), IsOk());
-    EXPECT_THAT(asked ? SyncBacking(ctx_) : SyncDirty(ctx_), IsOk());
-    EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+  ASSERT_THAT(Dirty(), IsEmpty());
+  EXPECT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(SyncDirty(ctx_), IsOk());
+}
+
+// One read-only from the start that took a change since (an administrator made
+// it writable), and is read-only again before any sync point: an error may have
+// kept the change from the disk, so a program's sync fails.
+TEST_F(DirCacheFSTest, ASyncOfASourceThatTookAChangeSinceTheStartFails) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  int nodump = FS_NODUMP_FL;
+  std::string flags(reinterpret_cast<const char *>(&nodump), sizeof(nodump));
+  auto make = [this] { return Mkdir(kRootInode, "new").first.error; };
+  auto open_to_write = [this, f] {
+    auto [reply, opened] = Open(f, O_RDWR);
+    return reply.error != 0 ? reply.error : Release(f, opened).error;
+  };
+  auto set_flags = [this, f, &flags] {
+    return Ioctl(f, FS_IOC_SETFLAGS, flags, 0, 0).error;
+  };
+  for (absl::FunctionRef<int()> change :
+       std::to_array<absl::FunctionRef<int()>>(
+           {make, open_to_write, set_flags})) {
+    ctx_.source_read_only_at_start = true;
+    StatvfsReadOnly() = false;
+    EXPECT_EQ(change(), 0);
+    StatvfsReadOnly() = true;
+    EXPECT_THAT(GetErrnoFromStatus(SyncBacking(ctx_)), IsOkAndHolds(EROFS));
   }
+  StatvfsReadOnly() = false;
 }
 
 // An O_TMPFILE file left open by a crash: the next start (unclean) sweeps

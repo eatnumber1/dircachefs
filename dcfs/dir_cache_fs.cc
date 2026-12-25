@@ -2089,6 +2089,8 @@ void DirCacheFS::OnSyncTimer() {
 void DirCacheFS::MutationReturned(const Mutation &mutation,
                                   const absl::Status &status, bool journaled) {
   ctx_.events->MutationSyscall(ctx_, status);
+  // One that took a change since is not read-only from the start on.
+  if (status.ok()) ctx_.source_read_only_at_start = false;
   if (status.ok() && journaled) NoteProof(ctx_, mutation);
 }
 
@@ -3913,6 +3915,8 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   std::optional<int32_t> backing_id = IdOf(backing_it->second);
   if (writable) {
     CountWriter(id, backing_it->second);
+    // The source let the file be opened for writing (as MutationReturned).
+    ctx_.source_read_only_at_start = false;
     // Phase 1 for every write the kernel will make through the passthrough
     // fd, before the open is replied to: a crash while it is open leaves
     // "unknown", never the pre-write size/mtime marked current.
@@ -5769,7 +5773,9 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
       sets_flags ? FlagsSetFd(caller, fd, in, out_size)
                  : IoctlFd(caller, fd, cmd, in, out_size);
   // Model: AttrChangeSyscall (of a mutation; none for a removed object).
-  if (mutation.has_value()) ctx_.events->MutationSyscall(ctx_, out.status());
+  if (mutation.has_value()) {
+    MutationReturned(*mutation, out.status(), /*journaled=*/false);
+  }
   if (mutation.has_value() && out.ok()) {
     // Phase 3, one transaction (row F1513; AttrChangePhase3): the
     // attributes, read through `fd`. Failures are logged, never replied.

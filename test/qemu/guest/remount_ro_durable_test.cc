@@ -310,6 +310,36 @@ TEST_F(RemountReadOnlyDurableTest,
   ASSERT_THAT(RunHelper("remount,rw"), IsOk());
 }
 
+// A backing read-only from dcfs's start on, on purpose: natively its read-only
+// remount succeeds, and so do dcfs's and the ioctl, with rows left from a run
+// that wrote, and after a write that the backing refused.
+TEST_F(RemountReadOnlyDurableTest, ABackingReadOnlyFromTheStartIsRemounted) {
+  ASSERT_NO_FATAL_FAILURE(Write());
+  ASSERT_THAT(mount_->Unmount(), IsOk());
+  mount_.reset();
+  ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
+  // The mount has the flag itself, as ForcedReadOnly asks.
+  std::string disk = disk_->Path();
+  ASSERT_THAT(BackingMount(disk.c_str(), kSrc, std::string(kFstype).c_str(),
+                           MS_RDONLY, nullptr),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(mount_,
+                       DcfsMount::Start({.source = std::string(kSrc),
+                                         .mountpoint = std::string(kMnt),
+                                         .cache_db = CacheDb()}));
+  for (bool refused : {false, true}) {
+    SCOPED_TRACE(refused);
+    if (refused) {
+      EXPECT_EQ(StatusToErrno(Mkdir(Served("/new"))), EROFS);
+    }
+    EXPECT_THAT(
+        IoctlSync(std::string(kMnt), {.uid = 0, .gid = 0, .groups = {}}),
+        IsOk());
+    ASSERT_THAT(RunHelper("remount,ro"), IsOk());
+    ASSERT_THAT(RunHelper("remount,rw"), IsOk());
+  }
+}
+
 // Any other failed sync (here the cache's EIO) fails the remount and puts the
 // mount back as it was: read-write.
 TEST_F(RemountReadOnlyDurableTest, AFailedSyncPutsTheMountBackAsItWas) {

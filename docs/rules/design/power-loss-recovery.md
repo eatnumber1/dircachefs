@@ -190,10 +190,13 @@ on 6.12 to 6.14 does not go read-only: it stops, with the shutdown flag
 there), so to dcfs it is a shut-down ext4 (above: its sync points fail at
 the fsync of the root, and a start
 over it succeeds). Two guards (step 11.5): a sync point fails, keeping the
-dirty set, when `fstatvfs` reports the source read-only and it was
-writable when the run started or at any sync point since
-(`NotGoneReadOnly`, after each sync, a program's too; a source read-only at the
-start is exempt only until a sync point finds it writable, step 11.5b);
+dirty set, when `fstatvfs` reports the source read-only
+(`NotGoneReadOnly`, after each sync, a program's too). One that was so when the
+run started, and that no sync point has found writable since, answers a
+program's sync or its read-only remount of dcfs as natively, with success, and
+no sync point clears a row of it (`CanMakeDurable`): an error may have made it
+read-only on this boot before the start, after an earlier run's changes
+(F3121);
 and dcfs refuses to start over a source whose superblock is read-only (or
 `emergency_ro`) under a read-write mount (`ForcedReadOnly`,
 `dcfs/mounts_below.h`), since its memory may show recovery and the fills

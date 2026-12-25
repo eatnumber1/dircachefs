@@ -454,9 +454,7 @@ absl::StatusOr<bool> SyncPoint::Try(
   }
   // After the call, not before: the filesystem may stop between the two.
   RETURN_IF_ERROR(CheckStillRunning(ctx));
-  // (One read-only from the start has nothing to make durable, and may have no
-  // fsync of a directory: erofs says EINVAL.)
-  if (synced.ok() || ctx.source_read_only_at_start) return true;
+  if (synced.ok()) return true;
   NoteFailure(object.id, std::move(synced));
   return false;
 }

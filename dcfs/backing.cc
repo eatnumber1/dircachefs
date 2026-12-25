@@ -4011,7 +4011,8 @@ namespace {
 
 // Fails if the filesystem of `fd` went read-only during the run: it then makes
 // nothing durable, though its syncfs and fsync return 0. One read-only from the
-// start never had a change to lose.
+// start answers a sync as natively, OK, but no row is cleared by it
+// (CanMakeDurable).
 absl::Status NotGoneReadOnly(Context &ctx, const FileDescriptor &fd) {
   BackingCall(ctx, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(fd));
@@ -4026,6 +4027,19 @@ absl::Status NotGoneReadOnly(Context &ctx, const FileDescriptor &fd) {
   }
   ctx.source_read_only_at_start = false;
   return absl::OkStatus();
+}
+
+// The same for a sync point's own use, before it clears a row: also a
+// filesystem read-only from the start on may have an earlier run's change in
+// memory alone, if a disk error made it so (row F3121).
+absl::Status CanMakeDurable(Context &ctx, const FileDescriptor &fd) {
+  RETURN_IF_ERROR(NotGoneReadOnly(ctx, fd));
+  if (!ctx.source_read_only_at_start) return absl::OkStatus();
+  return ProducedErrnoToStatus(
+      EROFS,
+      "Backing filesystem has been read-only since the start, so a sync makes "
+      "nothing durable; the dirty set stays until it is writable, or a start "
+      "after the machine's");
 }
 
 absl::StatusOr<uint64_t> StartCommit(Context &ctx, const FileDescriptor &fd) {
@@ -4043,8 +4057,7 @@ absl::StatusOr<uint64_t> StartCommit(Context &ctx, const FileDescriptor &fd) {
 // xfs's from 5.17 (BackingFilesystem::syncfs_fails_when_stopped), so the root
 // of any other source is fsynced. docs/design.md, "A crashed backing
 // filesystem" and "A filesystem that went read-only by itself", has the
-// kernel's code for both. A source read-only from the start never had a change
-// to lose, until it is remounted read-write (step 11.5b), and is not fsynced:
+// kernel's code for both. A source read-only from the start is not fsynced:
 // some read-only filesystems have no fsync of a directory (erofs: EINVAL).
 absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
   RETURN_IF_ERROR(NotGoneReadOnly(ctx, fd));
@@ -4101,7 +4114,7 @@ absl::Status RootAnswers(Context &ctx, const FileDescriptor &root) {
 
 absl::Status CheckStillRunning(Context &ctx) {
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
-  RETURN_IF_ERROR(NotGoneReadOnly(ctx, *fd));
+  RETURN_IF_ERROR(CanMakeDurable(ctx, *fd));
   if (ctx.filesystem.sync_scheme != SyncScheme::kEachObjectAndAsk) {
     return absl::OkStatus();
   }
@@ -4115,7 +4128,7 @@ absl::Status CommitAll(Context &ctx) {
     // (fs/ext4/fsync.c:ext4_fsync_journal, Linux v6.18).
     BackingCall(ctx, "fsync");
     RETURN_IF_ERROR(BackingFsync(*fd));
-    return NotGoneReadOnly(ctx, *fd);
+    return CanMakeDurable(ctx, *fd);
   }
   ASSIGN_OR_RETURN(uint64_t transaction, StartCommit(ctx, *fd));
   BackingCall(ctx, "BTRFS_IOC_WAIT_SYNC");
@@ -4213,6 +4226,8 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
     ctx.events->SyncfsStarting(ctx);
     RETURN_IF_ERROR(SyncOrMarkWritten(ctx));
     ctx.events->SyncfsDone(ctx);
+    // The program has the source's own answer; the rows stay (CanMakeDurable).
+    if (ctx.source_read_only_at_start) return absl::OkStatus();
     // Kept: open for writing now, held with no held_inodes row
     // (Context::unmarked_holds), or kept for a dead connection
     // (Context::dead_held; formal/dcfs_sync.tla, SyncKeepsWriting).

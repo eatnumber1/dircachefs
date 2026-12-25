@@ -20,7 +20,7 @@ dcfs/backing_test.cc 4
 dcfs/capability_set.h 1
 dcfs/credentials.h 1
 dcfs/dir_cache_fs.cc 12
-dcfs/dir_cache_fs_test.cc 11
+dcfs/dir_cache_fs_test.cc 10
 dcfs/fuse_request.cc 5
 dcfs/fuse_request_channel_test.cc 3
 dcfs/metadata_cache.h 3
