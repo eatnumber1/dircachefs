@@ -19,9 +19,16 @@ startup --host_jvm_args=-Djava.net.preferIPv4Stack=true
 # `coverage --config=presubmit` --nobuild over //... was 318, 359 and
 # 343 MB, and of a real `bazel test //dcfs/... //tools/...` 450 MB. 2g is
 # about 4x that peak: headroom, since a server out of memory fails the build.
-# The periodic G1 collection returns a freed idle heap to the OS.
 startup --host_jvm_args=-Xmx2g
-startup --host_jvm_args=-XX:G1PeriodicGCInterval=60000
+# The parallel collector, with two threads for the machine's many servers
+# (russ, 2026-12-25: "ok to parallelgc"). A cold server's tree checks, six
+# BUILD edits and an analysis took 901 and 915 CPU seconds with it, 1014 and
+# 1012 with G1, Java's default. Its price: it returns next to nothing of an
+# idle heap, where G1 could collect periodically: 2.4 and 2.9 GB resident
+# after three idle minutes against 2.3 and 2.2. The heap's maximum above and
+# the idle server's exit below bound that.
+startup --host_jvm_args=-XX:+UseParallelGC
+startup --host_jvm_args=-XX:ParallelGCThreads=2
 # 45 minutes, not 15: in the 24 hours to 2026-12-24 09:00, 109 servers were
 # started again after idling out, 49 of them within 30 minutes of the last
 # one's end, each 4 CPU minutes or more of analysis on 8 cores that were the

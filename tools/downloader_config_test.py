@@ -104,11 +104,13 @@ class BazelServerMemoryTest(unittest.TestCase):
         self.assertEqual(len(maxima), 1, maxima)
         self.assertRegex(maxima[0], r"-Xmx\d+[gGmM]")
 
-    def test_an_idle_heap_is_returned_to_the_os(self):
-        prefix = "-XX:G1PeriodicGCInterval="
-        found = [a for a in self.jvm_args() if a.startswith(prefix)]
-        self.assertEqual(len(found), 1, found)
-        self.assertGreater(int(found[0][len(prefix) :]), 0)
+    def test_the_collector_is_the_parallel_one(self):
+        # Two collectors chosen at once, or an option of G1's without its use,
+        # is a server that does not start or a setting that does nothing.
+        options = [a for a in self.jvm_args() if "GC" in a]
+        self.assertEqual(
+            options, ["-XX:+UseParallelGC", "-XX:ParallelGCThreads=2"]
+        )
 
     def test_an_idle_server_exits(self):
         self.assertIn("startup --max_idle_secs=2700", read_lines(BAZELRC))
