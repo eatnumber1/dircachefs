@@ -151,7 +151,7 @@ class WhoNoticesTest(unittest.TestCase):
                          "outside")
 
     def test_a_kill_that_names_no_test_has_an_unknown_kind(self):
-        self.assertEqual(self.judged("run timed out")[2], "unknown")
+        self.assertEqual(self.judged("no test is named")[2], "unknown")
         self.assertEqual(self.judged("FAIL: //t:other (log)\n")[2],
                          "unknown")
 
@@ -1550,12 +1550,15 @@ class RunEndToEndTest(unittest.TestCase):
         self.assertEqual(self.run_tool(), 2)
         self.assertEqual(self.statuses(), ["error"])
 
-    def test_a_timeout_is_a_kill_and_is_not_rerun(self):
-        self.write_mutants(["SLOW"])
+    def test_a_run_out_of_time_is_not_judged(self):
+        # The invocation's limit, not a test's (Bazel names a test that hangs):
+        # slow tests that all pass would else look like a kill.
         self.timeout = 1
-        self.assertEqual(self.run_tool(), 0)
-        self.assertEqual(self.statuses(), ["killed"])
-        self.assertNotIn("--nocache_test_results", read_text(self.log))
+        self.write_mutants(["SLOW"])
+        self.assertEqual(self.run_tool(), 2)
+        r = read_json(os.path.join(self.dir, "res.json"))[0]
+        self.assertEqual((r["status"], r["killer"]), ("error", ""))
+        self.assertIn("out of time", r["tail"])
 
     def test_the_output_base_and_scratch_tree_are_removed(self):
         self.write_mutants(["KILL"])

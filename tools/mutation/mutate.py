@@ -1139,9 +1139,15 @@ def free_disk(path):
     return shutil.disk_usage(path).free
 
 
+# The exit status of a phase that ran out of time, which Bazel never gives.
+# Not a kill: a test that hangs is named by Bazel, within its own limit, so
+# this is an invocation of slow tests, whose verdicts are unknown.
+OUT_OF_TIME = -1
+
+
 def run_phases(args, src, phases, timeout, startup=()):
     """(exit status, output) of the killer phases in order, stopping at the
-    first that does not pass; a phase that times out is status 3 (a hang).
+    first that does not pass; OUT_OF_TIME for one that takes over `timeout`.
     No call names a disk cache: all use the one `.bazelrc` sets, for Bazel
     runs every action again when --disk_cache changes between builds."""
     rc, tail = 0, ""
@@ -1155,7 +1161,8 @@ def run_phases(args, src, phases, timeout, startup=()):
             rc = p.returncode
             tail = (p.stdout + p.stderr).decode("utf-8", "replace")
         except subprocess.TimeoutExpired:
-            rc, tail = 3, "run timed out (counted as killed: a hang)"
+            rc, tail = OUT_OF_TIME, "out of time after %d s: %s" % (
+                timeout, " ".join(killers)[:200])
         if rc != 0:
             break
     return rc, tail
@@ -1180,7 +1187,8 @@ def judge(rc, tail, m):
     passed (survived), 3 a test failed or timed out (killed), 1 a build
     error: invalid when the compiler's error is in the mutated file,
     otherwise a tooling error (a broken build elsewhere would make every
-    mutant look invalid); 4 no test ran and the rest are errors."""
+    mutant look invalid); 4 (no test ran), OUT_OF_TIME and the rest are
+    errors."""
     if rc == 0:
         return "survived", ""
     if rc == 3:
@@ -1442,7 +1450,7 @@ def judge_by_kind(args, src, startup, phases, library_kinds, m, timeout):
     none kills has run all of them, the cost of knowing; then the usual
     killers. `kind` is the graph's kind of the test that failed (not of the
     phase it was in: a usual killer can reach the library only through a
-    daemon), "unknown" when no test is named (a timeout), None when no test
+    daemon), "unknown" when the graph does not know it, None when no test
     failed."""
     outside = library_kinds["outside"]
     ran = bool(getattr(args, "outside_tests", False) and outside)

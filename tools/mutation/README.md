@@ -262,7 +262,9 @@ restores the file. Exit status 3 (a test failed or timed out) is `killed`, but
 the killing target is rerun with `--nocache_test_results` and a pass makes it
 `flaky` (listed as `FLAKY`, not a kill); 0 is `survived`; 1 is `invalid` (the
 mutant does not compile; not counted) only when the compiler's error is in the
-mutated file, otherwise `error`, a tooling failure (exit 2).
+mutated file, otherwise `error`, a tooling failure (exit 2). An invocation that
+runs over `--timeout` is an `error` too: Bazel names a test that hangs, so what
+is left is slow tests, which say nothing of the mutant.
 `--notest_keep_going` ends the mutant at its first failing test, so killed
 mutants are cheap and survivors cost the whole tier. The result file is
 rewritten after every mutant, so a long run can be read while it goes.
