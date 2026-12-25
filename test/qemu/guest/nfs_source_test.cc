@@ -31,6 +31,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
@@ -208,9 +209,12 @@ class NfsSourceTest : public Cthon04Test {
     absl::BitGen rng = SeededBitGen();
     Context ctx{.db = db, .mounts = mounts, .rng = rng};
     std::string source = Outside(kNfs);
-    ASSIGN_OR_RETURN(FileDescriptor root,
+    ASSIGN_OR_RETURN(FileDescriptor opened,
                      BackingOpenat(DirFd::Cwd(), source,
                                    O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened));
+    FileDescriptor root = std::move(clones.serving);
+    mounts.SetNoAtime(std::move(clones.no_atime));
     ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, root));
     EXPECT_EQ(identity.source.kind, SourceIdentity::Kind::kNfs);
     auto look_at =

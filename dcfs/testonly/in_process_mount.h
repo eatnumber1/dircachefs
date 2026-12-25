@@ -187,7 +187,7 @@ class InProcessMount {
   // Mounts `source` at the directory `mountpoint`, with a new cache at
   // `cache_db`.
   static absl::StatusOr<std::unique_ptr<InProcessMount>> Start(
-      std::string source, std::string mountpoint, std::string cache_db);
+      const std::string &source, std::string mountpoint, std::string cache_db);
   ~InProcessMount();
   InProcessMount(const InProcessMount &) = delete;
   InProcessMount &operator=(const InProcessMount &) = delete;

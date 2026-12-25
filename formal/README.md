@@ -3083,10 +3083,10 @@ Whether a read stamps an access time is the kernel's `atime_needs_update`'s
 (with `relatime_need_update`, Linux v6.18). A request dcfs serves from its
 cache makes no backing syscall, so it stamps nothing on the backing (a
 readlink stamps only the cache's own access time). The backing's stamps
-come from the population (`iterate_dir` calls `file_accessed`; a
-readlink's population through `do_readlinkat` calls `touch_atime`) and
-from the kernel's reads of a file's pages through passthrough (the page
-cache's `filemap_read`).
+come from the population of a directory (`iterate_dir` calls
+`file_accessed`; a symlink's target is read through a mount that is
+noatime, `CloneSourceNoAtime`) and from the kernel's reads of a file's
+pages through passthrough (the page cache's `filemap_read`).
 
 | Configuration or variant | Test | Expected | |
 |---|---|---|---|

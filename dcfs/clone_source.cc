@@ -3,10 +3,12 @@
 
 #include <fcntl.h>
 #include <linux/mount.h>
+#include <sys/mount.h>
 #include <sys/statvfs.h>
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -21,13 +23,15 @@
 namespace dcfs {
 namespace {
 
-// The clone, made in the private mount namespace the caller has entered.
+// The clone, changed as `changes` says and made in the private mount namespace
+// the caller has entered.
 // `source`'s mount is the former namespace's, which open_tree refuses to
 // clone from another (may_copy_tree), so SOURCE is found again at the path
 // its /proc fd link shows from the new namespace's root, which `read_link`
 // reads.
-absl::StatusOr<FileDescriptor> CloneInNewNamespace(const FileDescriptor &source,
-                                                   ReadFdLink read_link) {
+absl::StatusOr<FileDescriptor> CloneInNewNamespace(
+    const FileDescriptor &source, const struct mount_attr &changes,
+    ReadFdLink read_link) {
   // The descriptor's number, the last name of its /proc/self/fd path.
   std::string fd_path = ProcFdPath(source);
   ASSIGN_OR_RETURN(
@@ -58,17 +62,38 @@ absl::StatusOr<FileDescriptor> CloneInNewNamespace(const FileDescriptor &source,
   }
   constexpr unsigned int kClone = OPEN_TREE_CLONE | AT_EMPTY_PATH;
   ASSIGN_OR_RETURN(FileDescriptor clone, syscalls::open_tree(copy, "", kClone));
+  RETURN_IF_ERROR(syscalls::mount_setattr(clone, "", AT_EMPTY_PATH, changes));
   // The clone's own descriptor is O_PATH, which open_by_handle_at refuses
   // as a mount fd (kernel_facts_clone_test.cc, C2).
   return BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY);
 }
 
+absl::StatusOr<FileDescriptor> CloneWith(const FileDescriptor &source,
+                                         const struct mount_attr &changes) {
+  return InPrivateMountNamespace([&](ReadFdLink read_link) {
+    return CloneInNewNamespace(source, changes, read_link);
+  });
+}
+
 }  // namespace
 
 absl::StatusOr<FileDescriptor> CloneSource(const FileDescriptor &source) {
-  return InPrivateMountNamespace([&source](ReadFdLink read_link) {
-    return CloneInNewNamespace(source, read_link);
-  });
+  return CloneWith(source, {});
+}
+
+absl::StatusOr<FileDescriptor> CloneSourceNoAtime(
+    const FileDescriptor &source) {
+  return CloneWith(source, {.attr_set = MOUNT_ATTR_NOATIME,
+                            .attr_clr = MOUNT_ATTR__ATIME,
+                            .propagation = 0,
+                            .userns_fd = 0});
+}
+
+absl::StatusOr<SourceClones> CloneSourceToServe(const FileDescriptor &source) {
+  ASSIGN_OR_RETURN(FileDescriptor serving, CloneSource(source));
+  ASSIGN_OR_RETURN(FileDescriptor no_atime, CloneSourceNoAtime(source));
+  return SourceClones{.serving = std::move(serving),
+                      .no_atime = std::move(no_atime)};
 }
 
 }  // namespace dcfs

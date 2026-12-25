@@ -24,7 +24,7 @@ dcfs/backing.h|fs/fhandle.c|write|1
 dcfs/backing.h|fs/fuse/dev.c:fuse_dev_do_write|write|1
 dcfs/backing.h|fs/ext4/ioctl.c:ext4_ioctl_setflags|write|1
 dcfs/backing.h|fs/btrfs/ioctl.c:btrfs_ioctl_shutdown fs/ext4/ioctl.c:ext4_ioctl_shutdown fs/xfs/xfs_ioctl.c:xfs_file_ioctl|write|1
-dcfs/backing.h|fs/namei.c:may_open fs/stat.c:do_readlinkat include/linux/fs.h|write|1
+dcfs/backing.h|fs/namei.c:may_open include/linux/fs.h|write|1
 dcfs/backing.h|block/blk-core.c:blk_errors fs/buffer.c:generic_buffers_fsync_noflush|write|1
 dcfs/backing_filesystem.cc|fs/ext4/ioctl.c:ext4_ioctl_checkpoint|write|1
 dcfs/backing_filesystem.h|fs/xfs/xfs_file.c:xfs_dir_fsync|write|1
@@ -103,7 +103,6 @@ dcfs/write_error.h|fs/nfs/nfs4file.c:nfs4_file_flush|write|1
 dcfs/written_files.h|mm/mmap.c|write|1
 dcfs/backing.cc|fs/kernfs/inode.c fs/kernfs/symlink.c fs/namei.c fs/proc/base.c fs/proc/self.c|identity|1
 dcfs/backing.cc|fs/nfs/inode.c:nfs_fhget|identity|1
-dcfs/backing.cc|fs/stat.c:do_readlinkat|identity|1
 dcfs/backing.cc|fs/fat/inode.c:fat_read_root|identity|1
 dcfs/backing.cc|fs/nfs/export.c:nfs_fh_to_dentry|identity|1
 dcfs/backing.cc|fs/btrfs/inode.c fs/ext4/namei.c fs/xfs/xfs_iops.c|identity|1

@@ -15,6 +15,7 @@
 #include "absl/strings/str_format.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
@@ -59,12 +60,15 @@ TEST_F(NfsListingTest, AColdListingAsksForNothingInVain) {
       IsOk());
 
   ASSERT_OK_AND_ASSIGN(
-      FileDescriptor root,
+      FileDescriptor opened,
       BackingOpenat(DirFd::Cwd(), Outside(kNfs), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(SourceClones clones, CloneSourceToServe(opened));
+  FileDescriptor root = std::move(clones.serving);
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Connection db,
       sqlite3::ConnectionFactory{.path = "/cache/dcfs.db"}.Open());
   MountFds mounts;
+  mounts.SetNoAtime(std::move(clones.no_atime));
   absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
   ASSERT_OK_AND_ASSIGN(RootIdentity identity, ProbeRoot(ctx, root));

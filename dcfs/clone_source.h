@@ -20,6 +20,19 @@ namespace dcfs {
 // of `source`, and must be the same directory.
 absl::StatusOr<FileDescriptor> CloneSource(const FileDescriptor &source);
 
+// Another such clone, which moves no access time (MOUNT_ATTR_NOATIME, on this
+// mount alone), for what dcfs reads for itself: a readlinkat has no flag for
+// that.
+absl::StatusOr<FileDescriptor> CloneSourceNoAtime(const FileDescriptor &source);
+
+// The two, as a start makes them (PrepareDaemon in main.cc, and each test that
+// starts dcfs over a SOURCE in its own process).
+struct SourceClones {
+  FileDescriptor serving;
+  FileDescriptor no_atime;
+};
+absl::StatusOr<SourceClones> CloneSourceToServe(const FileDescriptor &source);
+
 }  // namespace dcfs
 
 #endif  // DCFS_CLONE_SOURCE_H_

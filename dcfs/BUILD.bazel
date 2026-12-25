@@ -3430,7 +3430,10 @@ qemu_cc_test(
 # does (dir_cache_fs_test).
 cc_library(
     name = "clone_source",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     srcs = ["clone_source.cc"],
     hdrs = ["clone_source.h"],
     deps = [
@@ -3465,6 +3468,8 @@ wrapped_qemu_cc_test(
       "traitsIcEEEE",
       "_ZN4dcfs8syscalls9open_treeENS_5DirFdENSt3__117basic_string_viewIcNS2" +
       "_11char_traitsIcEEEEj",
+      "_ZN4dcfs8syscalls13mount_setattrENS_5DirFdENSt3__117basic_string_" +
+      "viewIcNS2_11char_traitsIcEEEEjRK10mount_attr",
       "_ZN4dcfs8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcNS2_" +
       "11char_traitsIcEEEEij",
       "_ZN4dcfs8syscalls10readlinkatENS_5DirFdENSt3__117basic_string_viewIc" +

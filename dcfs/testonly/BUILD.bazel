@@ -716,6 +716,7 @@ cc_library(
         ":seeded_bitgen",
         "//dcfs:backing",
         "//dcfs:backing_syscalls",
+        "//dcfs:clone_source",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:fuse_dispatch",

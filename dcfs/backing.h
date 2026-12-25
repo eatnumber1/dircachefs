@@ -772,9 +772,8 @@ struct Populated {
 // natively would. The daemon's own (the re-read at a recovering start, which
 // no user asked for) moves none: O_NOATIME keeps getdents64 from touching it
 // (iterate_dir's file_accessed, include/linux/fs.h, Linux v7.3-rc7), and as
-// root dcfs passes that flag's ownership check (fs/namei.c:may_open). The
-// one access time the re-read may move is that of a symlink whose target the
-// recovery forgot: readlink has no such flag (fs/stat.c:do_readlinkat).
+// root dcfs passes that flag's ownership check (fs/namei.c:may_open). (A
+// symlink's target is read without moving one for either: ReadTarget.)
 // Tests: CrashedDaemonTest.ARecoveringStartMovesNoAccessTime*.
 enum class ListingFor { kRequest, kDaemon };
 // A request's listing (ListingFor::kRequest).

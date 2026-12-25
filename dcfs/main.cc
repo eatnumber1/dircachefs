@@ -441,6 +441,8 @@ struct PreparedDaemon {
   // The root of the clone of SOURCE's mount (CloneSource), which
   // every backing call goes through.
   FileDescriptor source_fd;
+  // The same of CloneSourceNoAtime.
+  FileDescriptor no_atime_fd;
   StackDepth backing_stack_depth;
   // The nosuid, nodev and noexec of the dcfs mount.
   MountFlags mount_flags;
@@ -466,8 +468,9 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
       FileDescriptor opened,
       BackingOpenat(DirFd::Cwd(), args.source, O_RDONLY | O_DIRECTORY),
       _ << "SOURCE " << args.source);
-  ASSIGN_OR_RETURN(FileDescriptor source_fd, CloneSource(opened),
+  ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened),
                    _ << "SOURCE " << args.source);
+  FileDescriptor source_fd = std::move(clones.serving);
   HeldSourceMount held_source(std::move(opened));
   RETURN_IF_ERROR(RefuseIfForcedReadOnly(held_source, args.source));
   // What Init() declares to the kernel for passthrough (F169). Every backing
@@ -571,6 +574,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
 
   return PreparedDaemon{.held_source = std::move(held_source),
                         .source_fd = std::move(source_fd),
+                        .no_atime_fd = std::move(clones.no_atime),
                         .backing_stack_depth = backing_stack_depth,
                         .mount_flags = choice.flags,
                         .context = std::move(choice.context),
@@ -734,6 +738,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   };
   RETURN_IF_ERROR(SqliteFilesAt::Reaches(db));
   MountFds mounts;
+  mounts.SetNoAtime(std::move(prepared.no_atime_fd));
   absl::BitGen bitgen;
   Context ctx{.db = db, .mounts = mounts, .rng = bitgen};
   // Observes nothing, except in the testonly checking and recording builds

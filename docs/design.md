@@ -1549,6 +1549,15 @@ guards the disk. The model checks it as `SourceBusyWhileServing`
 (`MC_ident_mounts.cfg`; `known_bugs/ident_source_not_held` is the clone
 alone).
 
+**A second clone, for dcfs's own reads.** `CloneSourceNoAtime` makes another
+such clone with `MOUNT_ATTR_NOATIME`. Through it dcfs reads the target of each
+symlink that it caches, which no program asked for (`ReadTarget`): a
+`readlinkat` moves the symlink's access time by its mount's rule, and has no
+flag against that. It is a mount of its own, so SOURCE and the first clone keep
+their flags, and a read-only SOURCE has it too. A btrfs subvolume below SOURCE
+is a stub, with nothing read through it. On NFS the server moves the time of a
+symlink that is read, whatever the client's mount says (row F3147).
+
 **A subvolume's identity** is derived from it and stored nowhere
 (`DeriveSubvolumeIdentity`, `dcfs/subvolume.h`): nodeid 2^63 plus its tree id,
 generation the XOR of the four little-endian 32-bit words of its uuid
@@ -3679,7 +3688,8 @@ file", `formal/dcfs.tla`):
 **Directories and symlinks: stamped in the cache only.** A listing and a
 symlink's target are served from the cache, so the backing filesystem's
 access time genuinely does not move (except at dcfs's own population, which
-reads the directory). dcfs applies the backing mount's rule
+reads the directory; a symlink's target is read through a clone that moves
+none: `CloneSourceNoAtime`). dcfs applies the backing mount's rule
 (`Context::atime`, from its `statvfs` flags at startup: relatime, the
 default: if the cached access time is not after the modification or change
 time, or is a day old; strictatime: always; noatime: never) at every

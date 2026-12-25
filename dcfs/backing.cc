@@ -150,6 +150,20 @@ absl::StatusOr<std::string> ReadLinkAt(const FileDescriptor &fd,
   return std::string(buf.data(), length);
 }
 
+// ReadLinkAt of the symlink of `handle`, for dcfs itself, which reads it before
+// a program asks or in place of one: the source's access time stays as it is,
+// since the row keeps the programs' (TouchAtime). A readlinkat has no flag for
+// that but the mount's (fs/inode.c:atime_needs_update, Linux v6.18).
+// Pinned: CloneFactsTest.ACloneMadeNoatimeAloneMovesNoAccessTime.
+absl::StatusOr<std::string> ReadTarget(const Context &ctx,
+                                       const FileHandle &handle,
+                                       uint64_t size) {
+  ASSIGN_OR_RETURN(const FileDescriptor *mount, ctx.mounts.GetNoAtime());
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   handle.OpenOn(*mount, O_PATH | O_NOFOLLOW));
+  return ReadLinkAt(fd, size);
+}
+
 // FS_IOC_GETVERSION: the inode generation of the file `fd` (not O_PATH)
 // refers to.
 absl::StatusOr<uint32_t> GetInodeGeneration(const FileDescriptor &fd) {
@@ -601,8 +615,7 @@ absl::StatusOr<bool> HoldsTargetOf(Context &ctx, const ChildRecord &record) {
 // knows: its file handle (identified by `device`, the containing
 // directory's device -- a boundary child never reaches here, see
 // ProbeChild), inode generation, its target if it is a symlink whose target
-// the cache does not hold (a readlink moves the symlink's access time:
-// fs/stat.c:do_readlinkat, Linux v7.3-rc7), and its xattrs. Shared by
+// the cache does not hold (ReadTarget), and its xattrs. Shared by
 // ProbeChild (an existing directory entry) and RecordNewChild (a freshly
 // created object, which cannot be a boundary).
 absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
@@ -619,7 +632,8 @@ absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
   if (S_ISLNK(stx.stx_mode)) {
     ASSIGN_OR_RETURN(bool held, HoldsTargetOf(ctx, record));
     if (!held) {
-      ASSIGN_OR_RETURN(record.symlink_target, ReadLinkAt(fd, stx.stx_size));
+      ASSIGN_OR_RETURN(record.symlink_target,
+                       ReadTarget(ctx, record.handle, stx.stx_size));
     }
   }
   // A value or the list grew while it was read (ERANGE, as for any program
@@ -1984,8 +1998,10 @@ absl::Status FsyncDir(Context &ctx, InodeId id, bool datasync) {
 
 absl::StatusOr<std::string> ReadSymlink(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
-  BackingCall(ctx, "ReadSymlinkFd");
-  return ReadSymlinkFd(fd);
+  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(fd));
+  BackingCall(ctx, "statx, open_by_handle_at, readlinkat");
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(fd));
+  return ReadTarget(ctx, handle, stx.stx_size);
 }
 
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(

@@ -13,10 +13,10 @@ namespace dcfs {
 
 // The source's mount fd, once the start has set it: handles open through it.
 // A real descriptor of SOURCE's root, not O_PATH, which open_by_handle_at
-// refuses with EBADF (fs/fhandle.c:get_path_from_fd). There is one: a
-// database serves one filesystem, the clone it is read through has no mount
-// below it (CloneSource), and a btrfs subvolume below it is a stub. Not
-// thread-safe.
+// refuses with EBADF (fs/fhandle.c:get_path_from_fd). There is one (and one
+// more clone of it, for reads that move no access time): a database serves one
+// filesystem, the clone it is read through has no mount below it (CloneSource),
+// and a btrfs subvolume below it is a stub. Not thread-safe.
 class MountFds {
  public:
   MountFds() = default;
@@ -35,11 +35,20 @@ class MountFds {
   // NotFound before the first.
   absl::StatusOr<const FileDescriptor *absl_nonnull> Get() const;
 
+  // The same directory on a mount that moves no access time, for what dcfs
+  // reads for itself where the call has no O_NOATIME (readlinkat).
+  void SetNoAtime(FileDescriptor fd) { no_atime_ = std::move(fd); }
+
+  // Returns that fd, as Get(). NotFound before the first SetNoAtime.
+  absl::StatusOr<const FileDescriptor *absl_nonnull> GetNoAtime() const;
+
   // The fd, if there is one, for a walk of what a sync point syncs.
   std::vector<const FileDescriptor *absl_nonnull> Fds() const;
 
  private:
-  FileDescriptor source_;  // Not valid until Set, nor once moved from.
+  // Neither is valid until set, nor once moved from.
+  FileDescriptor source_;
+  FileDescriptor no_atime_;
 };
 
 }  // namespace dcfs

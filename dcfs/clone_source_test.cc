@@ -9,6 +9,7 @@
 #include "dcfs/clone_source.h"
 
 #include <fcntl.h>
+#include <linux/mount.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
 
@@ -227,6 +228,30 @@ absl::StatusOr<FileDescriptor> WrapOpenTree(DirFd dirfd, std::string_view path,
   return RealOpenTree(dirfd, path, flags);
 }
 
+absl::Status
+RealMountSetattr(DirFd, std::string_view, unsigned int, const struct mount_attr &) asm(
+    "__real__ZN4dcfs8syscalls13mount_setattrENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEjRK10mount_attr");
+absl::Status
+WrapMountSetattr(DirFd dirfd, std::string_view path, unsigned int flags, const struct mount_attr &attr) asm(
+    "__wrap__ZN4dcfs8syscalls13mount_setattrENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEjRK10mount_attr");
+absl::Status WrapMountSetattr(DirFd dirfd, std::string_view path,
+                              unsigned int flags,
+                              const struct mount_attr &attr) {
+  if (FailsNow("mount_setattr")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs8syscalls13mount_setattrENS_5DirFdENSt3__117basic_"
+            "string_viewIcNS2_11char_traitsIcEEEEjRK10mount_attr"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("mount_setattr");
+  }
+  return RealMountSetattr(dirfd, path, flags, attr);
+}
+
 // The thin readlinkat and mount take char pointers;
 // their wrappers are declared with void pointers, which the ABI passes alike,
 // since no char * is written here (docs/style.md 1.2).
@@ -379,6 +404,7 @@ constexpr Case kCases[] = {
     {.call = "fstatvfs", .skip = 0, .back = true},
     {.call = "fstatvfs", .skip = 1, .back = true},
     {.call = "open_tree", .skip = 0, .back = true},
+    {.call = "mount_setattr", .skip = 0, .back = true},
     {.call = "openat", .skip = 6, .back = true},
     // The return itself.
     {.call = "setns", .skip = 1, .back = false},
@@ -450,6 +476,24 @@ TEST(CloneSourceTest, TheBackingSeesOnlySourceAndItsClone) {
   ASSERT_THAT(clone, IsOk());
   EXPECT_THAT(*g_backing_opens, ElementsAre(source_path, "."));
   EXPECT_EQ(g_backing_mounts, 0);
+}
+
+// The clone for dcfs's own reads differs from the other by noatime alone: it
+// refuses no less, and follows a noatime SOURCE.
+TEST(CloneSourceTest, TheNoAtimeCloneHasTheSourcesOtherFlags) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       BackingOpenat(DirFd::Cwd(), ::testing::TempDir(),
+                                     O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneSource(source));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, CloneSourceNoAtime(source));
+  ASSERT_OK_AND_ASSIGN(struct statvfs of_source, BackingFstatvfs(source));
+  ASSERT_OK_AND_ASSIGN(struct statvfs of_clone, BackingFstatvfs(clone));
+  ASSERT_OK_AND_ASSIGN(struct statvfs of_no_atime, BackingFstatvfs(no_atime));
+  EXPECT_EQ(of_clone.f_flag, of_source.f_flag);
+  constexpr uint64_t kAccessTimeRule = ST_RELATIME | ST_NODIRATIME | ST_NOATIME;
+  EXPECT_EQ(of_no_atime.f_flag & kAccessTimeRule, ST_NOATIME);
+  EXPECT_EQ(of_no_atime.f_flag | kAccessTimeRule,
+            of_source.f_flag | kAccessTimeRule);
 }
 
 }  // namespace

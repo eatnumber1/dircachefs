@@ -2881,6 +2881,8 @@ absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
   ASSIGN_OR_RETURN(std::string real_target, ReadSymlink(ctx_, id));
   AnswerUnrecorded(ctx_, id, "symlink target",
                    FillSymlink(ctx_, snapshot, id, real_target).status());
+  // That read of the source moved no access time (ReadTarget).
+  StampAtime(id);
   return req.ReplyReadlink(real_target);
 }
 

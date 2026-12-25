@@ -18,6 +18,15 @@ absl::StatusOr<const FileDescriptor *absl_nonnull> MountFds::Get() const {
   return &source_;
 }
 
+absl::StatusOr<const FileDescriptor *absl_nonnull> MountFds::GetNoAtime()
+    const {
+  if (!no_atime_.valid()) {
+    return NotFoundErrorBuilder()
+           << "The start has not set the mount fd that moves no access time";
+  }
+  return &no_atime_;
+}
+
 std::vector<const FileDescriptor *absl_nonnull> MountFds::Fds() const {
   if (!source_.valid()) return {};
   return {&source_};

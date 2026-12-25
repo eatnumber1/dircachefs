@@ -6,9 +6,8 @@
 // (test/qemu/kernel_warning.h).
 //
 // The daemon refuses NFS as a source for now, so the start here is the
-// library's, on a clone of the mount as CloneSource makes one.
+// library's, on the clones of the mount that a daemon makes.
 #include <fcntl.h>
-#include <linux/mount.h>
 
 #include <string>
 #include <utility>
@@ -19,6 +18,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
@@ -26,7 +26,6 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/mountpoints.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
@@ -61,15 +60,15 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
       IsOk());
 
   ASSERT_OK_AND_ASSIGN(
-      FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), Outside(kNfs), OPEN_TREE_CLONE));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                       BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY));
-  ASSERT_THAT(clone.Close(), IsOk());
+      FileDescriptor opened,
+      BackingOpenat(DirFd::Cwd(), Outside(kNfs), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(SourceClones clones, CloneSourceToServe(opened));
+  FileDescriptor root = std::move(clones.serving);
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Connection db,
       sqlite3::ConnectionFactory{.path = "/cache/dcfs.db"}.Open());
   MountFds mounts;
+  mounts.SetNoAtime(std::move(clones.no_atime));
   absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
   ASSERT_OK_AND_ASSIGN(RootIdentity identity, ProbeRoot(ctx, root));

@@ -34,6 +34,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <future>
 #include <string>
 #include <string_view>
@@ -49,6 +50,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -123,6 +125,35 @@ absl::StatusOr<std::pair<int, int>> KernelSeries() {
     }
   }
   return std::pair(version[0], version[1]);
+}
+
+// The access time of `name` in `dir`.
+absl::StatusOr<absl::Time> AccessTime(const FileDescriptor &dir,
+                                      std::string_view name) {
+  ASSIGN_OR_RETURN(struct stat st,
+                   BackingFstatat(dir, name, AT_SYMLINK_NOFOLLOW));
+  return absl::TimeFromTimespec(st.st_atim);
+}
+
+// Sets it to one long past, and returns that.
+absl::StatusOr<absl::Time> MakeAccessTimeOld(const FileDescriptor &dir,
+                                             std::string_view name) {
+  // chosen: a time well before any test runs.
+  constexpr absl::Time kOld = absl::FromUnixSeconds(1'000'000);
+  std::array times = {absl::ToTimespec(kOld),
+                      timespec{.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
+  RETURN_IF_ERROR(
+      BackingUtimensat(dir, name, times.data(), AT_SYMLINK_NOFOLLOW));
+  return kOld;
+}
+
+// Reads the symlink `name` in `dir`, or lists it if it is a directory.
+absl::Status ReadLinkOrList(const FileDescriptor &dir, std::string_view name) {
+  std::array<char, PATH_MAX> buffer = {};
+  absl::Status read =
+      BackingReadlinkat(dir, name, buffer.data(), buffer.size()).status();
+  if (StatusToErrno(read) != EINVAL) return read;
+  return ListDirectory(absl::StrCat(ProcFdPath(dir), "/", name)).status();
 }
 
 class CloneFactsTest : public ::testing::Test {
@@ -684,6 +715,38 @@ TEST_F(CloneFactsTest, ASuperblockRemountReadOnlyReachesTheClone) {
                                         O_CREAT | O_EXCL | O_WRONLY, 0644)
                               .status()),
             EROFS);
+}
+
+// The clone can be made noatime before it is attached anywhere
+// (fs/namespace.c:do_mount_setattr takes one of an anonymous namespace), and
+// the flag is that mount's alone: a readlink and a listing through it move no
+// access time, and through SOURCE's mount, a strictatime one, they do
+// (fs/inode.c:atime_needs_update).
+TEST_F(CloneFactsTest, ACloneMadeNoatimeAloneMovesNoAccessTime) {
+  ASSERT_THAT(BackingMount(nullptr, Source(), nullptr,
+                           MS_REMOUNT | MS_BIND | MS_STRICTATIME, nullptr),
+              IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(),
+                               absl::StrCat(Source(), "/symlink")),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_THAT(syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
+                                      {.attr_set = MOUNT_ATTR_NOATIME,
+                                       .attr_clr = MOUNT_ATTR__ATIME,
+                                       .propagation = 0,
+                                       .userns_fd = 0}),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor quiet, OpenRoot(clone));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       BackingOpenat(DirFd::Cwd(), Source(), O_PATH));
+  for (std::string_view name : {"symlink", "covered"}) {
+    SCOPED_TRACE(name);
+    ASSERT_OK_AND_ASSIGN(absl::Time old, MakeAccessTimeOld(source, name));
+    ASSERT_THAT(ReadLinkOrList(quiet, name), IsOk());
+    EXPECT_THAT(AccessTime(source, name), IsOkAndHolds(old));
+    ASSERT_THAT(ReadLinkOrList(source, name), IsOk());
+    EXPECT_THAT(AccessTime(source, name), IsOkAndHolds(Not(old)));
+  }
 }
 
 // C8. A file made through the clone in a directory the host has a mount on is

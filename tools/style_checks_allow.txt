@@ -359,7 +359,6 @@ dcfs/dir_cache_fs_test.cc|TEST_F|pointer_without_nullability|2
 dcfs/dir_cache_fs_test.cc|TEST_F|status_dropped|1
 dcfs/dir_cache_fs_test.cc|TEST|const_local_value|3
 dcfs/dir_cache_fs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
-dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-misplaced-widening-cast|1
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|6
 dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|11
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1

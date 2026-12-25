@@ -19,6 +19,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fd.h"
@@ -75,16 +76,15 @@ class ProgressObserver final : public ProtocolEvents {
 
 // Serves the mount until its device is gone; calls `mounted` once it is there,
 // and tells `progress` what it serves.
-absl::Status Serve(const std::string &source, const std::string &mountpoint,
+absl::Status Serve(SourceClones clones, const std::string &mountpoint,
                    const std::string &cache_db,
                    absl::FunctionRef<void()> mounted, ServedProgress &progress,
                    BetweenJobs &jobs) {
-  ASSIGN_OR_RETURN(
-      FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  FileDescriptor root = std::move(clones.serving);
   ASSIGN_OR_RETURN(sqlite3::Connection db,
                    sqlite3::ConnectionFactory{.path = cache_db}.Open());
   MountFds mounts;
+  mounts.SetNoAtime(std::move(clones.no_atime));
   absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
   ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, root));
@@ -132,13 +132,23 @@ absl::Status Serve(const std::string &source, const std::string &mountpoint,
 }  // namespace
 
 absl::StatusOr<std::unique_ptr<InProcessMount>> InProcessMount::Start(
-    std::string source, std::string mountpoint, std::string cache_db) {
+    const std::string &source, std::string mountpoint, std::string cache_db) {
+  // On this thread, as the daemon does on its main one: it opens files below
+  // /proc/thread-self. The last thread of a process to end drops its own such
+  // names after it has woken the process's parent (kernel/exit.c:release_task;
+  // Read, not pinned: a UML guest may hang at a test's end), which before
+  // Linux 7.1 waits for them without a sleep, for ever where time stands still
+  // meanwhile (F3191).
+  ASSIGN_OR_RETURN(
+      FileDescriptor opened,
+      BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened));
   std::unique_ptr<InProcessMount> mount(
       new InProcessMount(std::move(mountpoint)));
-  mount->thread_ = std::thread([raw = mount.get(), from = std::move(source),
-                                cache = std::move(cache_db)] {
+  mount->thread_ = std::thread([raw = mount.get(), from = std::move(clones),
+                                cache = std::move(cache_db)]() mutable {
     raw->served_ = Serve(
-        from, raw->mountpoint_, cache,
+        std::move(from), raw->mountpoint_, cache,
         [raw] {
           raw->mounted_ = true;
           raw->up_.Notify();

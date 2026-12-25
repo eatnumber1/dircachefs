@@ -21,6 +21,7 @@ namespace {
 using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
+using ::testing::SizeIs;
 
 // Any valid, harmless fd works: MountFds never dereferences it.
 absl::StatusOr<FileDescriptor> OpenPlaceholderFd() {
@@ -32,6 +33,7 @@ absl::StatusOr<FileDescriptor> OpenPlaceholderFd() {
 TEST(MountFdsTest, HoldsTheOneSetLast) {
   MountFds fds;
   EXPECT_THAT(fds.Get(), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(fds.GetNoAtime(), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(fds.Fds(), IsEmpty());
 
   for (int i = 0; i < 2; ++i) {
@@ -42,6 +44,14 @@ TEST(MountFdsTest, HoldsTheOneSetLast) {
     EXPECT_EQ(ProcFdPath(*got), path);
     EXPECT_THAT(fds.Fds(), ElementsAre(got));
   }
+
+  // The other clone is no second filesystem to sync.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, OpenPlaceholderFd());
+  std::string path = ProcFdPath(no_atime);
+  fds.SetNoAtime(std::move(no_atime));
+  ASSERT_OK_AND_ASSIGN(const FileDescriptor *got, fds.GetNoAtime());
+  EXPECT_EQ(ProcFdPath(*got), path);
+  EXPECT_THAT(fds.Fds(), SizeIs(1));
 }
 
 }  // namespace

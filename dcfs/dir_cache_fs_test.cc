@@ -1773,6 +1773,7 @@ class DirCacheFSTest : public ::testing::Test {
   void Start(bool after_startup = false) {
     if (!after_startup) {
       ASSERT_NO_FATAL_FAILURE(OpenCache());
+      ASSERT_THAT(SetNoAtime(mounts_), IsOk());
       ASSERT_OK_AND_ASSIGN(FileDescriptor owned, OpenSource());
       ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
       ASSERT_THAT(Migrate(db_, root), IsOk());
@@ -1895,6 +1896,7 @@ class DirCacheFSTest : public ::testing::Test {
     // The new process is checked too (step 26.2), and recorded.
     ctx.events = ctx_.events;
     ctx.mountpoints.names = ctx_.mountpoints.names;  // The same options.
+    RETURN_IF_ERROR(SetNoAtime(mounts));
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
     absl::Status started = Startup(ctx, std::move(source), boot_id, mount_id_,
                                    dead_connection_lives);
@@ -1922,6 +1924,17 @@ class DirCacheFSTest : public ::testing::Test {
         FileDescriptor opened,
         BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
     return CloneSource(opened);
+  }
+
+  // Gives `mounts` the source's clone that moves no access time, as main.cc
+  // does.
+  absl::Status SetNoAtime(MountFds &mounts) const {
+    ASSIGN_OR_RETURN(
+        FileDescriptor opened,
+        BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+    ASSIGN_OR_RETURN(FileDescriptor clone, CloneSourceNoAtime(opened));
+    mounts.SetNoAtime(std::move(clone));
+    return absl::OkStatus();
   }
 
   // Records this test's protocol events from here on (see the top of this
@@ -9935,6 +9948,7 @@ class DeadConnectionTest : public AtimeTest {
     fs_.reset();
     // A new process's MountFds is empty (Startup sets the source's).
     ctx_.mounts = MountFds();
+    ASSERT_THAT(SetNoAtime(ctx_.mounts), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
     ASSERT_THAT(Startup(ctx_, std::move(source), boot_id, kMountId,
                         /*dead_connection_lives=*/!connections.empty()),
@@ -14096,6 +14110,86 @@ TEST_F(ClockTest, ReadlinkStampsTheAtimeInTheCacheOnly) {
   EXPECT_EQ(BackingAtime(Path("s")), backing) << "written to the backing";
 }
 
+// F4074. dcfs reads a symlink's target before any program asks for it, and once
+// more if it was forgotten. Neither moves the source's access time, which
+// natively only a program's readlink does.
+TEST_F(ClockTest, ReadingATargetForTheCacheMovesNoAccessTime) {
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("probe")), IsOk());
+  SetTimes(Path("s"), kOldAtimeAgo, kOldMtimeAgo);
+  SetTimes(Path("probe"), kOldAtimeAgo, kOldMtimeAgo);
+  absl::Time old = BackingAtime(Path("s"));
+  std::array<char, PATH_MAX> target = {};
+  ASSERT_THAT(BackingReadlinkat(DirFd::Cwd(), Path("probe"), target.data(),
+                                target.size()),
+              IsOk());
+  ASSERT_GT(BackingAtime(Path("probe")), old)
+      << "a readlink on this backing filesystem does not move access times";
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
+  ASSERT_THAT(CachedReadlink(ctx_, s), IsOkAndHolds("target"));
+  EXPECT_EQ(BackingAtime(Path("s")), old) << "after the lookup";
+  ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
+  ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);
+  EXPECT_EQ(BackingAtime(Path("s")), old) << "after the target was read again";
+}
+
+// A step of the read of a forgotten target that fails is the readlink's answer.
+TEST_F(ClockTest, AReadOfAForgottenTargetThatFailsIsTheAnswer) {
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
+  ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
+  auto readlink = [&]() -> int {
+    return Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error;
+  };
+  NameToHandleFailure() = EIO;
+  EXPECT_EQ(readlink(), -EIO);
+  AtBackingCall stat("statx, open_by_handle_at, readlinkat",
+                     [](int /*n*/) { StatxFailure() = EIO; });
+  observers_->Add(&stat);
+  EXPECT_EQ(readlink(), -EIO);
+  observers_->Remove(&stat);
+  EXPECT_EQ(readlink(), 0);
+  ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
+  mounts_.SetNoAtime(FileDescriptor());
+  EXPECT_NE(readlink(), 0) << "a run without the mount that moves no time";
+}
+
+// The program's own readlink moves it, in the row, also where dcfs has to read
+// the target from the source for it.
+TEST_F(ClockTest, AReadlinkOfAForgottenTargetIsStamped) {
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  SetTimes(Path("s"), kOldAtimeAgo, kOldMtimeAgo);
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
+  ASSERT_LT(RowAtime(s), clock_.TimeNow());
+  ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
+  ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);
+  EXPECT_EQ(RowAtime(s), clock_.TimeNow());
+}
+
+// One without a name has no row: its target is read through the descriptor that
+// holds it, which moves the source's time by the mount's own rule.
+TEST_F(ClockTest, AReadlinkOfARemovedLinkIsTheSources) {
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  Start();
+  InodeId s = static_cast<InodeId>(Lookup(kRootInode, "s").second.nodeid);
+  ASSERT_NE(s, 0);
+  absl::Time set = absl::UnixEpoch() + absl::Seconds(1);
+  ASSERT_EQ(SetAtime(s, set).error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "s").error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(s));
+  auto atime = [&]() -> absl::Time {
+    auto [reply, attr] = Getattr(s);
+    EXPECT_EQ(reply.error, 0);
+    return absl::FromUnixSeconds(static_cast<int64_t>(attr.atime));
+  };
+  ASSERT_EQ(atime(), set);
+  ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);
+  EXPECT_GT(atime(), set);
+}
+
 // F4074. The access time dcfs replies for a directory it listed and a symlink
 // it read, where the row had to be read again from the source, which has an
 // older one: natively nothing but the listing, or the readlink, moves it.
@@ -14810,6 +14904,22 @@ int OpenFdCount() {
   return fds.ok() ? static_cast<int>(fds->size()) : 0;
 }
 
+// The RLIMIT_NOFILE under which `free` more descriptors can be opened: the
+// numbers in use may have holes, which are free ones too.
+absl::StatusOr<rlim_t> LimitThatLeaves(int free) {
+  ASSIGN_OR_RETURN(std::vector<std::string> fds,
+                   ListDirectory("/proc/self/fd"));
+  // The listing's own, closed now.
+  ASSIGN_OR_RETURN(int lowest_free, LowestFreeDescriptor());
+  std::erase(fds, absl::StrCat(lowest_free));
+  int limit = 0;
+  while (free > 0) {
+    if (!absl::c_linear_search(fds, absl::StrCat(limit))) --free;
+    ++limit;
+  }
+  return static_cast<rlim_t>(limit);
+}
+
 // A file the backing gives dcfs for reading and not for writing (EACCES: an NFS
 // server that maps root to nobody, of a file others may read) is opened for
 // reading.
@@ -15354,9 +15464,8 @@ TEST_F(DirCacheFSTest, HeldDescriptorsStopAtTheCap) {
   const InodeId later = lookup("later");
 
   ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
-  ASSERT_OK_AND_ASSIGN(int lowest_free, LowestFreeDescriptor());
   struct rlimit tight = saved;
-  tight.rlim_cur = static_cast<rlim_t>(lowest_free + kCap + kReaders + 2);
+  ASSERT_OK_AND_ASSIGN(tight.rlim_cur, LimitThatLeaves(kCap + kReaders + 2));
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
   std::vector<std::pair<InodeId, uint64_t>> opened;
   for (InodeId id : written) {
@@ -20025,9 +20134,6 @@ TEST_F(StopStartTest, ARecoveringStartsRereadMovesNoAccessTime) {
   ASSERT_TRUE(state.new_listed);
   EXPECT_EQ(BackingAtime(Path("new")), new_before);
   EXPECT_EQ(BackingAtime(Path("")), root_before);
-  // The listing of the root probed "link", whose target the cache still
-  // holds: reading it again would move its access time (fs/stat.c:
-  // do_readlinkat touches it always, Linux v7.3-rc7).
   EXPECT_EQ(BackingAtime(Path("link")), link_before);
   ASSERT_OK_AND_ASSIGN(InodeId link, Id("link"));
   EXPECT_THAT(CachedReadlink(ctx_, link), IsOkAndHolds("new"));
@@ -20079,6 +20185,7 @@ class RereadTest : public DirCacheFSTest {
     fs_.reset();
     // A new process's MountFds is empty (Startup sets the source's).
     ctx_.mounts = MountFds();
+    ASSERT_THAT(SetNoAtime(ctx_.mounts), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
     BackingCalls start;
     observers_->Add(&start);
@@ -28143,6 +28250,9 @@ class FaultIteration : public DirCacheFSTest {
     MountFds mounts;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     ctx.events = observers_.get();
+    if (absl::Status set = SetNoAtime(mounts); !set.ok()) {
+      return {set.ToString()};
+    }
     absl::StatusOr<FileDescriptor> source = OpenSource();
     absl::Status started =
         !source.ok() ? source.status()
@@ -28835,6 +28945,9 @@ class CrashIteration : public FaultIteration {
     MountFds mounts;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     ctx.events = observers_.get();
+    if (absl::Status set = SetNoAtime(mounts); !set.ok()) {
+      return {set.ToString()};
+    }
     absl::StatusOr<FileDescriptor> source = OpenSource();
     absl::Status started =
         source.ok() ? Startup(ctx, *std::move(source), kCrashBoot, kMountId)
@@ -29260,6 +29373,7 @@ class CrashIteration : public FaultIteration {
     MountFds mounts;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     ctx.events = observers_.get();
+    if (!SetNoAtime(mounts).ok()) return false;
     absl::StatusOr<FileDescriptor> source = OpenSource();
     return source.ok() &&
            Startup(ctx, *std::move(source), kCrashBoot, kMountId).ok();
