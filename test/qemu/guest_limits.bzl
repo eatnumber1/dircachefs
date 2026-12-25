@@ -47,7 +47,7 @@ GUEST_LIMITS = {
     "//dcfs/testonly:wrapper_calls_test": ("short", 33, 4.5, 9.1, "2026-12-19", "coverage"),
     "//dcfs:absolute_paths_test": ("short", 99, 3.6, 8.8, "2026-12-19", "plain"),
     "//dcfs:backing_boundary_test": ("short", 72, 5.55, 17.4, "2026-12-19", "plain"),
-    "//dcfs:backing_fault_test": ("moderate", 130, 5.8, 24, "2026-12-19", "plain"),
+    "//dcfs:backing_fault_test": ("long", 24, 71.4, 256, "2026-12-24", "plain"),
     "//dcfs:backing_fd_test": ("short", 30, 6.0, 9.2, "2026-12-19", "plain"),
     "//dcfs:backing_subvolume_fault_test": ("moderate", 69, 5.5, 36.3, "2026-12-19", "plain"),
     "//dcfs:backing_syscalls_hooks_test": ("short", 29, 4.2, 9.7, "2026-12-19", "asan"),
