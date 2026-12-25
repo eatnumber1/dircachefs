@@ -351,6 +351,30 @@ TEST(SqlPlants, GetSubvolumeThatAnswersAnotherStub) {
   EXPECT_THAT(ProblemsOf(nothing), Contains(HasSubstr("differ")));
 }
 
+// A listing that leaves out its last entry, and one that does not resume
+// after the cursor it hands out.
+TEST(SqlPlants, ListDirThatLeavesOutAnEntry) {
+  SqlEntry short_listing =
+      PlantedEntry("ListDir", [](const std::vector<SqlCells> &rows) {
+        std::vector<SqlCells> wrong = rows;
+        if (!wrong.empty()) {
+          wrong.pop_back();
+        }
+        return wrong;
+      });
+  EXPECT_THAT(ProblemsOf(short_listing), Contains(HasSubstr("differ")));
+  SqlEntry other_cursor =
+      PlantedEntry("ListDir", [](const std::vector<SqlCells> &rows) {
+        std::vector<SqlCells> wrong = rows;
+        for (SqlCells &entry : wrong) {
+          constexpr size_t kCursor = 2;
+          entry[kCursor] = std::get<int64_t>(entry[kCursor]) + 1;
+        }
+        return wrong;
+      });
+  EXPECT_THAT(ProblemsOf(other_cursor), Contains(HasSubstr("differ")));
+}
+
 // A record that is whole whatever the set.
 TEST(SqlPlants, XattrsRecordedWholeThatSaysYes) {
   SqlEntry entry =

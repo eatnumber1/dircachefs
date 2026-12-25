@@ -202,6 +202,16 @@ struct SqlScopeShape {
   std::vector<int64_t> id_values = {};
   std::vector<std::string_view> row_tables = {};
   int rows_max = kSqlDefaultRowsMax;
+  // How many of the attribute tuples the rows take, from the first (none, a
+  // directory's, a file's, ...); 0: all. For a scope that is about the rows'
+  // order or joins, not their attributes.
+  size_t attribute_tuples = 0;
+  // How many names the scope has (0: the entry's, or the default).
+  size_t names = 0;
+  // The values an argument of kind 'l' (a limit) takes (none: 1 and 2).
+  std::vector<int64_t> limits = {};
+  // As SqlEntry::values, for this scope.
+  absl::btree_map<std::string_view, SqlCells> values = {};
 };
 
 // The groups of entries, each with a target of its own (BUILD.bazel names
@@ -234,7 +244,8 @@ struct SqlEntry {
   // The texts the function prepares (checked: no more, no fewer).
   std::vector<std::string_view> statements;
   // The kinds of its arguments: 'i' an inode id, 'k' a set of names (the
-  // letters of them, as text), 'n' one name (each of the scope's), 'o' a
+  // letters of them, as text), 'n' one name (each of the scope's), 'l' a
+  // limit (a batch's rows: 1 or 2, or the scope's), 'o' a
   // backing inode number (each row's own key, the number rows share and one no
   // row has), 'u' a stub id (each stub's own, a shared one and an absent one),
   // 'b' a bound (0, 1 or 2: a seq), 'm' a set of inode ids (decimal, comma
@@ -244,6 +255,9 @@ struct SqlEntry {
   SqlSpec spec;
   // Where the default scope is too small (say why at the entry):
   int rows_max = kSqlDefaultRowsMax;
+  // As SqlScopeShape's, for the first scope.
+  size_t attribute_tuples = 0;
+  std::vector<int64_t> limits = {};
   // The values columns take, as `table.column`, in place of the line of the
   // values table: for a column whose rows must meet in this entry (two stubs
   // of one id) that no other entry wants to.
@@ -258,6 +272,9 @@ struct SqlEntry {
   std::vector<std::string_view> vary = {};
   // A second scope; a mutant is found if either finds it.
   std::optional<SqlScopeShape> second = std::nullopt;
+  // Further scopes, for a mutant that no one scope is both small enough and
+  // large enough to find.
+  std::vector<SqlScopeShape> more_scopes = {};
   std::vector<SqlEquivalent> equivalent = {};
   // Tables of its own, for the tests of the check to give a column no line.
   std::string_view schema = {};

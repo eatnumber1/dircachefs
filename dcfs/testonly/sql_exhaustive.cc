@@ -680,6 +680,8 @@ struct Plan {
   bool rowid_matters = false;              // one orders by rowid
   std::vector<std::string> problems = {};  // of the entry, found building it
   int rows_max = kSqlDefaultRowsMax;       // of this scope
+  size_t attribute_tuples = 0;             // of the tuples, the first these
+  std::vector<int64_t> limits = {};        // the values of a limit argument
   // The tables that may have rows in this scope (all, if none): the others
   // are in the plan, empty, and compared.
   std::vector<std::string> shape_tables = {};
@@ -824,6 +826,19 @@ std::optional<std::vector<SqlCell>> LineOf(const Plan &plan,
   if (own != plan.values.end()) {
     return own->second;
   }
+  if (SqlIsAttributeColumn(column) && plan.attribute_tuples > 0 &&
+      plan.attribute_tuples < SqlAttributeTuples().size()) {
+    // The values of the tuples the scope takes, each once, in their order.
+    std::vector<SqlCell> values;
+    for (size_t t = 0; t < plan.attribute_tuples; ++t) {
+      const SqlCell &value = SqlAttributeTuples()[t].at(column);
+      if (!std::holds_alternative<std::monostate>(value) &&
+          !absl::c_linear_search(values, value)) {
+        values.push_back(value);
+      }
+    }
+    return values;
+  }
   return SqlValuesOf(table, column);
 }
 
@@ -917,7 +932,8 @@ VaryingColumns ClassifyColumns(const TableInfo &table,
 // together), the others at their first.
 std::vector<SqlCells> OptionsFor(sqlite3::Connection &scratch,
                                  const TableInfo &table, const SqlCells &key,
-                                 const std::vector<ColumnScope> &columns) {
+                                 const std::vector<ColumnScope> &columns,
+                                 size_t tuples) {
   SqlCells row = key;
   VaryingColumns kinds = ClassifyColumns(table, columns, row);
   std::vector<size_t> sizes;
@@ -926,7 +942,7 @@ std::vector<SqlCells> OptionsFor(sqlite3::Connection &scratch,
     sizes.push_back(columns[c].values.size());
   }
   if (kinds.attributes_vary) {
-    sizes.push_back(SqlAttributeTuples().size());
+    sizes.push_back(tuples);
   }
   std::vector<SqlCells> options;
   std::vector<size_t> pick(sizes.size(), 0);
@@ -1035,7 +1051,8 @@ void SlotsOf(const SqlEntry &entry, const TableInfo &table,
     for (size_t k = 0; k < keys.size(); ++k) {
       key[keys[k]] = (*columns)[keys[k]].values[pick[k]];
     }
-    Slot slot = SlotOf(table, OptionsFor(scratch, table, key, *columns));
+    Slot slot = SlotOf(table, OptionsFor(scratch, table, key, *columns,
+                                         plan.attribute_tuples));
     all.insert(all.end(), slot.options.begin(), slot.options.end());
     if (!slot.options.empty()) {
       plan.slots.push_back(std::move(slot));
@@ -1200,15 +1217,10 @@ absl::StatusOr<std::string> ReadProgram(const SqlEntry &entry,
   return text;
 }
 
-absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
-                               const SqlScopeShape &shape) {
-  Plan plan;
-  plan.rows_max = shape.rows_max;
-  plan.shape_tables.assign(shape.row_tables.begin(), shape.row_tables.end());
-  ASSIGN_OR_RETURN(sqlite3::Connection base,
-                   EmptyConnection(WithSchema(entry, "")));
-  ASSIGN_OR_RETURN(std::vector<TableInfo> all, ReadSchema(base));
-  ASSIGN_OR_RETURN(std::string text, ReadProgram(entry, base, all, plan));
+// The ids, the names and the lines of values of a scope: the shape's where it
+// says, else the entry's, else the defaults.
+void SetIdsAndNames(const SqlEntry &entry, const SqlScopeShape &shape,
+                    Plan &plan) {
   plan.ids = {kFirstId, kSecondId, kThirdId};
   plan.ids.resize(std::min(plan.ids.size(), static_cast<size_t>(shape.ids)));
   if (!shape.id_values.empty()) {
@@ -1222,9 +1234,30 @@ absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
   if (!entry.names.empty()) {
     plan.names.assign(entry.names.begin(), entry.names.end());
   }
-  for (const auto &[column, line] : entry.values) {
-    plan.values[std::string(column)] = line;
+  if (shape.names > 0 && shape.names < plan.names.size()) {
+    plan.names.resize(shape.names);
   }
+  for (const auto &own : {&entry.values, &shape.values}) {
+    for (const auto &[column, line] : *own) {
+      plan.values[std::string(column)] = line;
+    }
+  }
+}
+
+absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
+                               const SqlScopeShape &shape) {
+  Plan plan;
+  plan.rows_max = shape.rows_max;
+  plan.limits = shape.limits;
+  plan.attribute_tuples = shape.attribute_tuples == 0
+                              ? SqlAttributeTuples().size()
+                              : shape.attribute_tuples;
+  plan.shape_tables.assign(shape.row_tables.begin(), shape.row_tables.end());
+  ASSIGN_OR_RETURN(sqlite3::Connection base,
+                   EmptyConnection(WithSchema(entry, "")));
+  ASSIGN_OR_RETURN(std::vector<TableInfo> all, ReadSchema(base));
+  ASSIGN_OR_RETURN(std::string text, ReadProgram(entry, base, all, plan));
+  SetIdsAndNames(entry, shape, plan);
   ReadOrdering(entry, plan);
   for (const TableInfo &table : plan.tables) {
     SqlTable &out = plan.empty[table.name];
@@ -1403,6 +1436,15 @@ std::vector<SqlCell> Subsets(const std::vector<std::string> &items) {
   return domain;
 }
 
+// The rows a batch has: the scope's, else one and two.
+std::vector<SqlCell> LimitDomain(const Plan &plan) {
+  std::vector<SqlCell> domain(plan.limits.begin(), plan.limits.end());
+  if (domain.empty()) {
+    domain = {int64_t{1}, int64_t{2}};
+  }
+  return domain;
+}
+
 // The stub ids a scope's rows may have: of each (parent, name), a shared one
 // and an absent one.
 std::vector<SqlCell> StubDomain(const Plan &plan) {
@@ -1431,6 +1473,8 @@ std::vector<SqlCell> ArgumentDomain(char kind, const Plan &plan) {
     domain.emplace_back(kSqlAbsentNumber);
   } else if (kind == 'u') {  // a stub id: the rows' own, a shared, an absent
     domain = StubDomain(plan);
+  } else if (kind == 'l') {  // a limit: a batch's rows
+    domain = LimitDomain(plan);
   } else if (kind == 'b') {  // a bound: a seq a row may be past
     domain.reserve(static_cast<size_t>(kBoundsMax) + 1);
     for (int64_t bound = 0; bound <= kBoundsMax; ++bound) {
@@ -2050,10 +2094,14 @@ void CheckMutantList(const SqlEntry &entry, const std::vector<Mutant> &mutants,
 absl::StatusOr<std::vector<Plan>> PlansOf(const SqlEntry &entry,
                                           SqlEntryReport &report) {
   std::vector<SqlScopeShape> shapes = {
-      SqlScopeShape{.rows_max = entry.rows_max}};
+      SqlScopeShape{.rows_max = entry.rows_max,
+                    .attribute_tuples = entry.attribute_tuples,
+                    .limits = entry.limits}};
   if (entry.second.has_value()) {
     shapes.push_back(*entry.second);
   }
+  shapes.insert(shapes.end(), entry.more_scopes.begin(),
+                entry.more_scopes.end());
   std::vector<Plan> plans;
   for (const SqlScopeShape &shape : shapes) {
     ASSIGN_OR_RETURN(Plan plan, BuildPlan(entry, shape));

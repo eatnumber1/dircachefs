@@ -23,6 +23,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
@@ -2469,6 +2470,109 @@ SqlOutcome TheStubOfId(const SqlDb &db, std::span<const SqlCell> args) {
 
 constexpr int kRowsForTwoStubsOnOneInode = 3;
 
+// ListDir stops a listing after this many entries, which no database of a
+// scope has: a listing a mutant makes endless is cut short there, and its
+// entries then differ from the specification.
+constexpr size_t kEntriesAtMost = 8;
+
+// The scopes of ListDir. The attributes: a directory, a name and its inode,
+// the first three attribute tuples, a batch of one row.
+constexpr int kRowsForAListedName = 3;
+constexpr size_t kTuplesOfAListing = 3;
+// The join of a stub with its name, by the name: one directory (its inode),
+// two names, a refused one with its stub and another stub (the name of an
+// unknown one); and the order, which a refused name before a present one
+// shows (the inode, the two names and the refused one's stub, four rows).
+constexpr int kRowsForTwoStubsOfADirectory = 5;
+// The join by the directory: two directories (their inodes), one name, a
+// refused name and its stub in one and an unknown name with a stub in the
+// other.
+constexpr int kRowsForTwoDirectoriesWithAStub = 6;
+// Both are about joins and order, so the attributes are one tuple (and the
+// none), the names present, refused or unknown, and no attribute valid.
+constexpr size_t kTuplesOfAJoin = 2;
+
+// What the scopes about joins leave out: a name that is absent, and
+// attributes that are valid.
+absl::btree_map<std::string_view, SqlCells> JoinValues() {
+  return {{"dentries.state", {"present", "refused", "unknown"}},
+          {"inodes.attrs_valid", {int64_t{0}}}};
+}
+
+// An inode that says its attributes are valid has them: a mode.
+bool ValidAttributesAreThere(const SqlDb &db) {
+  const SqlTable &inodes = db.at("inodes");
+  size_t valid =
+      static_cast<size_t>(std::ranges::find(inodes.columns, "attrs_valid") -
+                          inodes.columns.begin());
+  size_t mode = static_cast<size_t>(std::ranges::find(inodes.columns, "mode") -
+                                    inodes.columns.begin());
+  return std::ranges::all_of(inodes.rows, [&](const SqlCells &row) {
+    return row[valid] != SqlCell(int64_t{1}) ||
+           !std::holds_alternative<std::monostate>(row[mode]);
+  });
+}
+
+// The stub of a refused name, if it has one (the rules say it does).
+std::optional<SqlCell> StubOfName(SqlDb &db, const SqlRow &name) {
+  for (const SqlRow &stub : SqlRowsOf(db, "subvolumes")) {
+    if (stub.Int("parent") == name.Int("parent") &&
+        stub["name"] == name["name"]) {
+      return stub["id"];
+    }
+  }
+  return std::nullopt;
+}
+
+// What a listing says of an inode whose attributes are valid: that they are,
+// its identity and the attributes; else only that they are not.
+SqlCells ListedAttributes(SqlDb &db, int64_t id) {
+  for (const SqlRow &inode : SqlRowsOf(db, "inodes")) {
+    if (inode.Int("id") != id || inode.Int("attrs_valid") != 1) {
+      continue;
+    }
+    SqlCells cells = {int64_t{1}, inode["fuse_gen"], inode["backing_ino"],
+                      inode["backing_gen"]};
+    for (std::string_view column : kCopiedColumns) {
+      cells.push_back(inode[column]);
+    }
+    return cells;
+  }
+  return {int64_t{0}};
+}
+
+// ListDir: the present names of the directory after the cursor, and the
+// refused ones as their stubs, in the order the dentries were made (a rowid);
+// each with the cursor to resume after it, and the attributes of its inode
+// when they are valid. The size of a batch changes nothing.
+SqlOutcome TheListing(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t rowid = 0;
+  for (const SqlRow &name : SqlRowsOf(out.after, "dentries")) {
+    ++rowid;
+    if (name.Int("parent") != Number(args[0]) || rowid <= Number(args[1])) {
+      continue;
+    }
+    SqlCells entry = {name["name"], SqlCell{}, rowid};
+    SqlCells attributes = {int64_t{0}};
+    if (Is(name["state"], "refused")) {
+      std::optional<SqlCell> stub = StubOfName(out.after, name);
+      if (!stub.has_value()) {
+        continue;
+      }
+      entry[1] = *stub;
+    } else if (Is(name["state"], "present")) {
+      entry[1] = name["inode"];
+      attributes = ListedAttributes(out.after, name.Int("inode"));
+    } else {
+      continue;
+    }
+    entry.insert(entry.end(), attributes.begin(), attributes.end());
+    out.rows.push_back(std::move(entry));
+  }
+  return out;
+}
+
 std::vector<SqlEntry> MakeStubEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -2495,6 +2599,50 @@ std::vector<SqlEntry> MakeStubEntries() {
       // Two names may hold one nodeid (a subvolume moved behind dcfs's
       // back): the stub the answer is of is the one inserted last.
       .values = {{"subvolumes.id", {kSqlStubKey, kSqlSharedStub}}}});
+  entries.push_back(SqlEntry{
+      .name = "ListDir",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries", "subvolumes"},
+      .statements = {kSqlListDir},
+      // The directory, the cursor, and the rows of a batch (the answer is
+      // the same for each).
+      .arguments = "ibl",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        std::vector<SqlCells> listed;
+        RETURN_IF_ERROR(ListDir(
+            ctx, Number(args[0]), Number(args[1]),
+            [&](std::string_view name, InodeId child, int64_t next_cursor,
+                const CachedAttr *absl_nullable attr) -> absl::StatusOr<bool> {
+              SqlCells entry = {std::string(name), child, next_cursor,
+                                int64_t{attr != nullptr}};
+              if (attr != nullptr) {
+                entry.insert(entry.end(),
+                             {int64_t{attr->fuse_gen},
+                              static_cast<int64_t>(attr->backing_ino),
+                              static_cast<int64_t>(attr->backing_gen)});
+                AppendStat(entry, *attr);
+              }
+              listed.push_back(std::move(entry));
+              return listed.size() < kEntriesAtMost;
+            },
+            Number(args[2])));
+        return listed;
+      },
+      .spec = TheListing,
+      .rows_max = kRowsForAListedName,
+      .attribute_tuples = kTuplesOfAListing,
+      .limits = {1},
+      .second = SqlScopeShape{.ids = 1,
+                              .rows_max = kRowsForTwoStubsOfADirectory,
+                              .attribute_tuples = kTuplesOfAJoin,
+                              .values = JoinValues()},
+      .more_scopes = {SqlScopeShape{.ids = 2,
+                                    .rows_max = kRowsForTwoDirectoriesWithAStub,
+                                    .attribute_tuples = kTuplesOfAJoin,
+                                    .names = 1,
+                                    .values = JoinValues()}},
+      .precondition = ValidAttributesAreThere});
   return entries;
 }
 
