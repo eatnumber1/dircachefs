@@ -237,7 +237,7 @@ GUEST_LIMITS = {
     "//test/qemu:handles_test_ext4": ("moderate", 164, 5.85, 29.8, "2026-12-19", "plain"),
     "//test/qemu:handles_test_xfs": ("short", 164, 6.3, 18.7, "2026-12-19", "plain"),
     "//test/qemu:help_test": ("short", 163, 5.0, 15.2, "2026-12-19", "plain"),
-    "//test/qemu:host_mounts_kept_test": ("short", 92, 5.3, 16.9, "2026-12-19", "plain"),
+    "//test/qemu:host_mounts_kept_test": ("moderate", 8, 5.0, 44.7, "2026-12-25", "plain"),
     "//test/qemu:idle_long_test_uml": ("moderate", 151, 22.0, 62.6, "2026-12-19", "plain"),
     "//test/qemu:idle_short_test_btrfs": ("long", 166, 85.5, 158.9, "2026-12-19", "plain"),
     "//test/qemu:idle_short_test_ext4": ("long", 165, 84.4, 135.4, "2026-12-19", "plain"),
