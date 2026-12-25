@@ -1087,13 +1087,14 @@ qemu_cmd() {
 		-append "$append" \
 		$drive_args
 }
-# A normal boot with more than 20 s runs under `pressure_probe --sysrq-at`: 10 s
-# before the kill it records the time limit as passed (the file
-# $WORKDIR/timed-out, which cuts the log there: sysrq_dump.h) and has the guest
-# kernel dump its tasks. A boot with 20 s or less has none of it. WORKDIR and
-# LOG are exported for it: it takes no path, so none can be split by a space.
-# A boot with the dump is killed by --sysrq-at after the dump, not by a
-# `timeout` (a timer would cut the dump on a slow host): the wrapper says which.
+# A normal boot with more than 20 s runs under `pressure_probe --sysrq-at`:
+# 10 s before the limit it notes it (the file $WORKDIR/timed-out) and has the
+# guest kernel dump its tasks. A guest it then kills has its log cut there; one
+# that ends by itself is judged by its log but for the dump's traces
+# (sysrq_dump.h). A boot with 20 s or less has none of it. WORKDIR and LOG are
+# exported for it: it takes no path, so none can be split by a space. The kill
+# is its own, never in the dump, not a `timeout`'s (a timer would cut the dump
+# on a slow host): the wrapper says which.
 QEMU_TIMEOUT=$("$PRESSURE_PROBE" --limit-wrapper "$TIMEOUT_SECS")
 QEMU_WRAP="$PRESSURE_PROBE --sysrq-at $TIMEOUT_SECS"
 if [ -n "$KILL_ON" ]; then

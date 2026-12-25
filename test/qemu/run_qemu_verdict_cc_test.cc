@@ -68,11 +68,13 @@ esac
 cat "$d/canned"
 # With "plant-at", the notes the dumper makes at the limit (pressure_probe
 # --sysrq-at): the limit is at the number of bytes of the log the file holds,
-# whatever the clock does, so a test of the cut waits for no kill.
+# whatever the clock does, so a test of the cut waits for no kill. The guest is
+# noted as killed, but for one that "ended" by itself.
 if [ -f "$d/plant-at" ]; then
   at=$(cat "$d/plant-at")
   ln -sf "$at" "$d/timed-out.at"
   : >"$d/timed-out"
+  [ -f "$d/ended" ] || ln -sf 1 "$d/timed-out.killed"
 fi
 # QEMU's monitor, if the command line gives it as run-qemu.sh does (the
 # socket on descriptor 3) and the "monitor" file asks: the banner and a reply
@@ -691,15 +693,12 @@ TEST_F(RunQemuVerdictTest, AShortLimitHasNoKeysAndNoNote) {
 // sent to the console as a BREAK and a key), so that the log names what it was
 // stuck in. The verdict is the limit's, and the dump is no part of the log it
 // is judged by: serial.log is cut at the limit; the dump is in the output.
-// The fake answers at once and the kill is 10 s after the keys, slack enough
-// for a loaded host.
+// The guest stays up until the kill at its limit.
 TEST_F(RunQemuVerdictTest, AGuestKilledByItsLimitPrintsItsTasksFirst) {
   env_ = env_.With("TIMEOUT", "22");
   Write("stay", "", false);
-  Write("finish", "", false);  // after the replies: no race with the kill
   Outcome outcome = UnitRun(kMemLine);
   RemoveFile("stay");
-  RemoveFile("finish");
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
   EXPECT_TRUE(HasFile("keys-received")) << outcome.output;
   EXPECT_THAT(outcome.output, testing::HasSubstr(KernelsDump()));
@@ -737,12 +736,63 @@ TEST_F(RunQemuVerdictTest, AHangsQemuStateIsPrintedAfterTheDump) {
       << outcome.output;
 }
 
+// A slow guest that is asked for its dump, finishes its test after it and ends
+// by itself is no hang (tools:grows_main_test, 2026-12-25): it is judged by its
+// own result, and the dump's traces are no failure of its kernel.
+TEST_F(RunQemuVerdictTest, AGuestThatFinishesAfterItsDumpIsJudgedByItsResult) {
+  env_ = env_.With("TIMEOUT", "22");
+  Write("stay", "", false);
+  Write("finish", "", false);
+  Write("late", absl::StrCat(kMemLine, "DCFS-TEST-EXIT=0\n"), false);
+  Outcome outcome = UnitRun("[ RUN      ] Slow.Case\n");
+  RemoveFile("stay");
+  RemoveFile("finish");
+  RemoveFile("late");
+  EXPECT_TRUE(HasFile("keys-received")) << outcome.output;
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr("== RESULT: PASS"))
+      << outcome.output;
+}
+
+// The same with the notes planted, so with no clock: a failure of the kernel
+// before the dump, inside it or after it fails the guest that ended by itself,
+// whatever its exit line says; so does its own failure, or no exit line.
+TEST_F(RunQemuVerdictTest, AGuestThatEndedAfterItsDumpFailsOnAnyRealFailure) {
+  constexpr std::string_view kOops = "Oops: 0000 [#1] SMP\nCall Trace:\n";
+  constexpr std::string_view kExit = "DCFS-TEST-EXIT=0\n";
+  Write("plant-at", "0", false);
+  Write("ended", "", false);
+  std::string dump = KernelsDump();
+  std::string inside = dump;
+  inside.insert(inside.find("task:kworker"), kOops);
+  Outcome clean = UnitRun(absl::StrCat(dump, kMemLine, kExit));
+  EXPECT_EQ(clean.exit_code, 0) << clean.output;
+  for (const std::string &log :
+       {absl::StrCat(kOops, dump, kMemLine, kExit),
+        absl::StrCat(inside, kMemLine, kExit),
+        absl::StrCat(dump, "Call Trace:\n", kMemLine, kExit),
+        absl::StrCat(dump, kMemLine, kOops, kExit)}) {
+    Outcome outcome = UnitRun(log);
+    EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+    EXPECT_THAT(outcome.output, testing::HasSubstr("== RESULT: FAIL (kernel"))
+        << outcome.output;
+  }
+  for (const std::string &log :
+       {absl::StrCat(dump, kMemLine, "DCFS-TEST-EXIT=1\n"),
+        absl::StrCat(dump, kMemLine)}) {
+    Outcome outcome = UnitRun(log);
+    EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+    EXPECT_TRUE(absl::StartsWith(LastVerdict(outcome), "== RESULT: FAIL ("))
+        << outcome.output;
+  }
+}
+
 // The fake has the limit pass (the dumper's notes, "plant-at") at the byte of
 // the log it says, whatever the clock does, so that the cut's effect is tested
-// with no kill to wait for. A limit at the start: the exit line the guest then
-// prints came after it, so the run is a hang, as it would have been had the
-// limit killed the guest first.
-TEST_F(RunQemuVerdictTest, AGuestThatFinishesAfterTheLimitIsHangSuspected) {
+// with no kill to wait for. A limit at the start, and a guest the runner
+// killed: an exit line that came after the limit is not read, so the run is a
+// hang, as it would have been had the kill come first.
+TEST_F(RunQemuVerdictTest, AGuestKilledAfterItsLimitIsHangSuspected) {
   Write("plant-at", "0", false);
   Outcome outcome = UnitRun(absl::StrCat(kMemLine, "DCFS-TEST-EXIT=0\n"));
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
@@ -751,7 +801,7 @@ TEST_F(RunQemuVerdictTest, AGuestThatFinishesAfterTheLimitIsHangSuspected) {
       << outcome.output;
 }
 
-// A kernel failure printed after the limit is not judged, as it is not read.
+// Nor is a kernel failure printed after the limit of a guest that was killed.
 TEST_F(RunQemuVerdictTest, AKernelFailureAfterTheLimitIsHangSuspected) {
   Write("plant-at", "0", false);
   Outcome outcome = UnitRun(absl::StrCat("Oops: 0000 [#1] SMP\n", kMemLine));
@@ -782,10 +832,8 @@ TEST_F(RunQemuVerdictTest, AnEarlierBootsLimitIsNotThisBoots) {
 TEST_F(RunQemuVerdictTest, AHangMeantAndDumpedPasses) {
   env_ = env_.With("TIMEOUT", "21").With("DCFS_EXPECT_HANG", "1");
   Write("stay", "", false);
-  Write("finish", "", false);
   Outcome outcome = UnitRun("[ RUN      ] SysrqHangGuest.Waits\n");
   RemoveFile("stay");
-  RemoveFile("finish");
   EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
   EXPECT_THAT(outcome.output, testing::HasSubstr("HANG-SUSPECTED"))
       << outcome.output;
@@ -801,10 +849,8 @@ TEST_F(RunQemuVerdictTest, AShowStateInsideALineIsNoDump) {
         "Showing busy workqueues and worker pools:\n",
         false);
   Write("stay", "", false);
-  Write("finish", "", false);
   Outcome outcome = UnitRun("[ RUN      ] SysrqHangGuest.Waits\n");
   RemoveFile("stay");
-  RemoveFile("finish");
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
 }
 
@@ -812,13 +858,11 @@ TEST_F(RunQemuVerdictTest, AShowStateInsideALineIsNoDump) {
 TEST_F(RunQemuVerdictTest, AHangAfterAKernelFailureOrBeforeTheTestFails) {
   env_ = env_.With("TIMEOUT", "21").With("DCFS_EXPECT_HANG", "1");
   Write("stay", "", false);
-  Write("finish", "", false);
   Outcome failure =
       UnitRun("[ RUN      ] SysrqHangGuest.Waits\nBUG: kernel NULL pointer\n");
   EXPECT_EQ(failure.exit_code, 1) << failure.output;
   Outcome stuck = UnitRun("");
   RemoveFile("stay");
-  RemoveFile("finish");
   EXPECT_EQ(stuck.exit_code, 1) << stuck.output;
 }
 

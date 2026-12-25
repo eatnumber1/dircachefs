@@ -14,6 +14,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "test/qemu/kernel_warning.h"
+#include "test/qemu/state_dump.h"
 
 namespace dcfs {
 namespace {
@@ -110,10 +111,12 @@ void MarkAllocationFailureBlocks(const std::vector<std::string_view> &lines,
 void AppendFailures(const std::vector<std::string_view> &lines,
                     const std::vector<bool> &in_block,
                     std::vector<std::string> &report) {
+  // The host has the kernel dump its tasks near the guest's limit.
+  std::vector<bool> dumped = StateDumpTraces(lines);
   std::size_t first = lines.size();
   std::size_t matches = 0;
   for (std::size_t i = 0; i < lines.size() && matches < kMaxMatches; ++i) {
-    if (!IsFailure(lines[i], in_block[i])) continue;
+    if (dumped[i] || !IsFailure(lines[i], in_block[i])) continue;
     if (matches == 0) first = i;
     report.push_back(absl::StrCat("KERNEL-OOPS: ", lines[i]));
     ++matches;

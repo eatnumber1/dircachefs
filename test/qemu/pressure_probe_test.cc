@@ -770,6 +770,7 @@ TEST_F(SysrqAtTest,
                 ReadFileToString((work_ / "early").string()).value_or("?")),
             "0\n0");
   EXPECT_EQ(Noted(), "4");
+  EXPECT_TRUE(IsLink((work_ / "timed-out.killed").string()));
 }
 
 // The kill after the dump waits for the dump: a fake kernel that prints its
@@ -809,6 +810,32 @@ TEST_F(SysrqAtTest, TheKillComesAfterTheEndLineAndSoAfterTheDump) {
   EXPECT_THAT(log, testing::EndsWith(
                        "task:last\nShowing busy workqueues and worker pools:\n"
                        "pool 1\npool 2\n"));
+}
+
+// A guest that answers with its dump and then goes on is not hung: it has until
+// its limit to end by itself, and one that does is not killed, nor noted so.
+// The fake is quiet for two seconds after the dump (longer than the dump is
+// waited on to be quiet), then ends with a status of its own.
+constexpr std::string_view kFinishesAfterTheDump = R"sh(
+head -c 3 >>"$KEYS"
+echo "sysrq: Loglevel set to 9" >>"$LOG"
+head -c 1 >>"$KEYS"
+printf '^_' >>"$LOG"
+head -c 3 >>"$KEYS"
+printf 'sysrq: Show State\ntask:first\n' >>"$LOG"
+echo "Showing busy workqueues and worker pools:" >>"$LOG"
+timeout 2 cat >/dev/null
+exit 7
+)sh";
+
+TEST_F(SysrqAtTest, AGuestThatEndsAfterItsDumpIsNotKilled) {
+  std::vector<std::string> args =
+      SysrqAt("30", {"sh", "-c", std::string(kFinishesAfterTheDump)});
+  env_ = env_.With("KEYS", (work_ / "keys").string());
+  Outcome outcome = Probe(args);
+  EXPECT_EQ(outcome.exit_code, 7) << outcome.err;
+  EXPECT_EQ(Noted(), "4");
+  EXPECT_FALSE(IsLink((work_ / "timed-out.killed").string()));
 }
 
 // A guest that never answers a key (a lockup with interrupts off, a panic
@@ -1178,13 +1205,13 @@ TEST_F(SysrqAtTest, BeginFailsWhenAnEarlierNoteCannotBeForgotten) {
 // --begin forgets an earlier boot's limit, dump and hang beside STATE: boots
 // share the directory.
 TEST_F(SysrqAtTest, BeginForgetsAnEarlierBootsNotes) {
-  for (std::string_view name :
-       {"timed-out.at", "timed-out.dump", "timed-out.hung"}) {
+  for (std::string_view name : {"timed-out.at", "timed-out.dump",
+                                "timed-out.hung", "timed-out.killed"}) {
     Link("1", (work_ / name).string());
   }
   EXPECT_EQ(Probe({"--begin", (work_ / "pressure").string()}).exit_code, 0);
-  for (std::string_view name :
-       {"timed-out.at", "timed-out.dump", "timed-out.hung"}) {
+  for (std::string_view name : {"timed-out.at", "timed-out.dump",
+                                "timed-out.hung", "timed-out.killed"}) {
     EXPECT_FALSE(IsLink((work_ / name).string())) << name;
   }
 }
@@ -1217,14 +1244,18 @@ class CutLogTest : public PressureProbeTest {
 
   // Runs --end over `log`, a limit of `at` bytes (none if nullopt) noted
   // beside the file `timed-out`; returns what the log is after.
-  std::string Cut(std::string_view log, std::optional<int> at) {
+  // `killed`: the runner ended the guest, which did not end by itself.
+  std::string Cut(std::string_view log, std::optional<int> at,
+                  bool killed = true) {
     std::string log_path = Write(log, "log");
     std::string timed_out = (work_ / "timed-out").string();
-    for (std::string_view suffix : {"", ".at", ".dump"}) {
+    for (std::string_view suffix : {"", ".at", ".dump", ".killed"}) {
       RemovePath(absl::StrCat(timed_out, suffix));
     }
     if (at.has_value()) {
+      Write("", "timed-out");
       Link(absl::StrCat(*at), timed_out + ".at");
+      if (killed) Link("1", timed_out + ".killed");
     }
     Outcome end =
         Probe({"--end", (work_ / "pressure").string(), "100", "101", log_path});
@@ -1269,6 +1300,36 @@ TEST_F(CutLogTest, TheDumpIsNotedThroughTheKernelsStamps) {
 TEST_F(CutLogTest, NoDumpNoNote) {
   EXPECT_EQ(Cut("a\nb\nc\n", kOneLine), "a\n");
   EXPECT_FALSE(Dumped());
+}
+
+// A guest that ended by itself after its limit was noted is judged by all of
+// its log but the traces of the dump it was asked for, and its limit is not
+// passed.
+TEST_F(CutLogTest, AGuestThatEndedByItselfKeepsAllButTheDumpsTraces) {
+  EXPECT_EQ(Cut("a\nb\nsysrq: Show State\ntask:x state:S\nCall Trace:\n"
+                " <TASK>\ntask:y state:S\nCall Trace:\n"
+                "Showing busy workqueues and worker pools:\nc\n",
+                kTwoLines, /*killed=*/false),
+            "a\nb\nsysrq: Show State\ntask:x state:S\n"
+            " <TASK>\ntask:y state:S\n"
+            "Showing busy workqueues and worker pools:\nc\n");
+  EXPECT_FALSE(syscalls::stat((work_ / "timed-out").string()).ok());
+}
+
+// A log that cannot be written anew stays whole: nothing that came after the
+// dump is lost, and the dump's traces then fail the run.
+TEST_F(CutLogTest, ALogThatCannotBeWrittenAnewStaysWhole) {
+  MakeDirectory((work_ / "log.judged").string());
+  constexpr std::string_view kLog =
+      "a\nsysrq: Show State\ntask:x state:S\nCall Trace:\n"
+      "Showing busy workqueues and worker pools:\nOops: 0000 [#1] SMP\n";
+  EXPECT_EQ(Cut(kLog, kOneLine, /*killed=*/false), kLog);
+}
+
+TEST_F(CutLogTest, AGuestThatEndedByItselfWithNoDumpKeepsItsLog) {
+  constexpr std::string_view kLog =
+      "a\nb\nsysrq: Show State\ntask:x state:S\nCall Trace:\n";
+  EXPECT_EQ(Cut(kLog, kTwoLines, /*killed=*/false), kLog);
 }
 
 // The watchdog of kill mode makes the file and no note: nothing is cut.

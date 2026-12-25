@@ -1991,6 +1991,29 @@ qemu_cc_test(
     ],
 )
 
+# Which lines of a log are the traces of the kernel's dump of its tasks, and so
+# no failure: for the guest's report of its kernel's failures and for the
+# host's verdict.
+cc_library(
+    name = "state_dump",
+    srcs = ["state_dump.cc"],
+    hdrs = ["state_dump.h"],
+    visibility = ["//visibility:private"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_test(
+    name = "state_dump_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["state_dump_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":state_dump",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The kernel-failure lines of the guest's kernel log (guest/kernel_oops.h):
 # the KERNEL-OOPS: lines the host's verdict fails a boot on, and the log
 # around the first as KERNEL-LOG: lines. A pure function; no syscalls.
@@ -2001,6 +2024,7 @@ cc_library(
     hdrs = ["guest/kernel_oops.h"],
     deps = [
         ":kernel_warning",
+        ":state_dump",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
     ],
@@ -11217,9 +11241,11 @@ cc_library(
     ],
     deps = [
         ":deadlock_verdict",
+        ":state_dump",
         "//dcfs:backing_syscalls",
         "//dcfs:dirents",
         "//dcfs:proc_file",
+        "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "@absl//absl/algorithm:container",

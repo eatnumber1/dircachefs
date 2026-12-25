@@ -519,7 +519,10 @@ rule, which `uml_runner` calls too): short (60 s) gives 45 s, moderate
 (300 s) 240 s, long (900 s) 840 s and eternal (3600 s) 3540 s, which a
 manual run, with no Bazel limit, has too. So the order is the sysrq dump
 (10 s before the guest's end, for a boot of more than 20 s), the guest's
-kill, Bazel's. A boot of a test of several (`--boots`, `--power-cut`) has
+kill, Bazel's. A guest that ends by itself after its dump is judged by its own
+result (F4068): of the dump only its own traces are left out
+(`state_dump.h`), and a kernel failure before, inside or after it fails the
+run. A boot of a test of several (`--boots`, `--power-cut`) has
 what is left of that one limit. `TIMEOUT=<seconds>` in the environment
 overrides it (the harness's
 own tests). `uml_runner` has the same limit (`--limit` overrides it): a

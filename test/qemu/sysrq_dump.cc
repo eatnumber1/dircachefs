@@ -30,17 +30,20 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "re2/re2.h"
 #include "test/qemu/deadlock_verdict.h"
 #include "test/qemu/qemu_monitor.h"
 #include "test/qemu/qemu_threads.h"
+#include "test/qemu/state_dump.h"
 
 namespace dcfs {
 namespace {
@@ -105,7 +108,7 @@ Tail ScanTail(std::string_view text) {
       line.remove_prefix(kSentinelEcho.size());
     }
     line = WithoutKernelStamp(line);
-    header = header || absl::StartsWith(line, "sysrq: Show State");
+    header = header || absl::StartsWith(line, kStateDumpBegin);
     task = task || absl::StartsWith(line, "task:");
     if (absl::StrContains(line, "LLVM Profile Error")) {
       tail.kept.emplace_back(line);
@@ -373,37 +376,57 @@ void PrintThreadSamples(const ThreadSample &first, const ThreadSample &second) {
   static_cast<void>(std::fflush(stdout));
 }
 
-// The watcher: after `wait`, unless `parent_gone` (a pidfd of the command)
-// says the command has ended, makes `timed_out`, sends the keys on `keys` and
-// has QEMU's state (from the monitor on `monitor`) printed after the last
-// answer (or when `dump_allowance` past the limit has passed), then kills the
-// command (SIGTERM, as the limit's kill was); ends with the command.
+// Waits until the command ends (`parent_gone` is readable) or `deadline` on the
+// monotonic clock passes; true if it has ended.
+bool EndsBy(const FileDescriptor &parent_gone, absl::Duration deadline) {
+  std::array<syscalls::PollEntry, 1> entries = {
+      syscalls::PollEntry{.fd = parent_gone, .events = POLLIN}};
+  absl::StatusOr<int> ready = syscalls::poll(
+      entries, std::max(TimeLeft(deadline), absl::ZeroDuration()));
+  if (!ready.ok()) LOG(ERROR) << "sysrq: poll: " << ready.status();
+  return ready.ok() && *ready > 0;
+}
+
+// The watcher: SysrqWait(`limit`) after the start, unless `parent_gone` (a
+// pidfd of the command) says the command has ended, makes `timed_out` and sends
+// the keys on `keys`. A command that has not ended by `limit` (or, with no
+// answer, `dump_allowance` later) is noted as killed and killed (SIGTERM).
+// QEMU's state (from the monitor on `monitor`) and its threads are printed only
+// once the command has ended or is to be killed: the guest still prints, and a
+// line of its own must not be broken. Ends with the command.
 [[noreturn]] void Watch(const FileDescriptor &keys,
                         const FileDescriptor &monitor,
-                        const FileDescriptor &parent_gone, absl::Duration wait,
+                        const FileDescriptor &parent_gone, absl::Duration limit,
                         absl::Duration dump_allowance,
                         std::string_view timed_out, std::string_view log,
                         pid_t qemu, absl::Duration started) {
   auto events = syscalls::poll(
-      parent_gone, POLLIN, static_cast<int>(absl::ToInt64Milliseconds(wait)));
+      parent_gone, POLLIN,
+      static_cast<int>(absl::ToInt64Milliseconds(SysrqWait(limit))));
   if (events.ok() && *events == 0) {
-    // The verdict first: what the guest prints from here is not judged. With
-    // no note of the limit there is no cut, so no keys.
+    // The note first: if the guest is killed, what it prints from here is not
+    // judged. With no note of the limit there is no cut, so no keys.
     absl::Status marked = MarkTimedOut(timed_out, log);
     if (marked.ok()) {
       ThreadSample first = TakeThreadSample(1, qemu, started, log);
       std::optional<FileDescriptor> keys_done =
           StartPrinter(monitor, parent_gone);
-      SendKeys(keys, parent_gone, log,
-               Monotonic() + kBeforeLimit + dump_allowance);
+      absl::Duration end = Monotonic() + kBeforeLimit;
+      SendKeys(keys, parent_gone, log, end + dump_allowance);
+      ThreadSample second = TakeThreadSample(2, qemu, started, log);
+      if (!EndsBy(parent_gone, end)) {
+        // Without the note it is judged by its whole log, as if it had ended
+        // by itself: it passes only if it had printed that its test passed.
+        absl::Status noted = Note(absl::StrCat(timed_out, ".killed"), "1");
+        if (!noted.ok()) LOG(ERROR) << "sysrq: noting the kill: " << noted;
+      }
       keys_done.reset();
-      PrintThreadSamples(first, TakeThreadSample(2, qemu, started, log));
+      PrintThreadSamples(first, second);
     } else {
       LOG(ERROR) << "sysrq: no limit noted, no keys: " << marked;
     }
-    // The kill: the event it waits for is the dump's end (the line after the
-    // tasks, then a log with nothing more written) or the guest's end. A
-    // process that has gone is not an error.
+    // The kill, at the limit and after the dump's end. A process that has gone
+    // is not an error.
     static_cast<void>(syscalls::pidfd_send_signal(parent_gone, SIGTERM).ok());
     // The guest's keys are read as it takes them; the descriptor stays open
     // until the command ends.
@@ -464,7 +487,7 @@ bool KillsAfterDump(absl::Duration limit) {
 }
 
 absl::Status ForgetLimit(std::string_view timed_out) {
-  for (std::string_view suffix : {".at", ".dump", ".hung"}) {
+  for (std::string_view suffix : {".at", ".dump", ".hung", ".killed"}) {
     absl::Status gone = syscalls::unlink(absl::StrCat(timed_out, suffix));
     if (!gone.ok() && !absl::IsNotFound(gone)) return gone;
   }
@@ -498,10 +521,53 @@ absl::StatusOr<std::optional<size_t>> CutOffset(
   return keep;
 }
 
+// Makes `text` the content of `path`, whole or not at all: written beside it
+// and renamed over it.
+absl::Status Rewrite(const std::string &path, std::string_view text) {
+  std::string beside = absl::StrCat(path, ".judged");
+  absl::StatusOr<FileDescriptor> file = BackingOpenat(
+      DirFd::Cwd(), beside, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
+  if (!file.ok()) return file.status();
+  while (!text.empty()) {
+    absl::StatusOr<size_t> written =
+        BackingWrite(*file, text.data(), text.size());
+    if (!written.ok()) return written.status();
+    if (*written == 0) {
+      return InternalErrorBuilder() << "a write of no byte to " << beside;
+    }
+    text.remove_prefix(*written);
+  }
+  return BackingRenameat2(DirFd::Cwd(), beside, DirFd::Cwd(), path, 0);
+}
+
+// CutLogAtLimit for a guest that ended by itself after `timed_out` was noted.
+// On an error the log is as it was: the dump's traces in it fail the run.
+absl::Status DropDumpsTraces(std::string_view timed_out,
+                             const std::string &log) {
+  absl::Status forgotten = syscalls::unlink(timed_out);
+  if (!forgotten.ok() && !absl::IsNotFound(forgotten)) return forgotten;
+  absl::StatusOr<std::string> text = ReadProcFile(log);
+  if (!text.ok()) return text.status();
+  std::vector<std::string_view> lines = absl::StrSplit(*text, '\n');
+  std::vector<bool> traces = StateDumpTraces(lines);
+  std::vector<std::string_view> kept;
+  for (size_t i = 0; i < lines.size(); ++i) {
+    if (!traces[i]) kept.push_back(lines[i]);
+  }
+  if (kept.size() == lines.size()) return absl::OkStatus();
+  return Rewrite(log, absl::StrJoin(kept, "\n"));
+}
+
 }  // namespace
 
 absl::StatusOr<std::vector<std::string>> CutLogAtLimit(
     std::string_view timed_out, std::string_view log) {
+  if (NoteAt(absl::StrCat(timed_out, ".at")).has_value() &&
+      !NoteAt(absl::StrCat(timed_out, ".killed")).has_value()) {
+    absl::Status dropped = DropDumpsTraces(timed_out, std::string(log));
+    if (!dropped.ok()) return dropped;
+    return std::vector<std::string>();
+  }
   absl::StatusOr<std::string> text = ReadProcFile(log);
   absl::StatusOr<std::optional<size_t>> offset = CutOffset(timed_out, text);
   if (!offset.ok()) return offset.status();
@@ -572,8 +638,8 @@ int SysrqAt(absl::Duration limit, absl::Duration dump_allowance,
       // QEMU's end of the socket is not the watcher's.
       pair->second = FileDescriptor();
       monitor->second = FileDescriptor();
-      Watch(pair->first, monitor->first, *parent_gone, SysrqWait(limit),
-            dump_allowance, timed_out, log, qemu, started);
+      Watch(pair->first, monitor->first, *parent_gone, limit, dump_allowance,
+            timed_out, log, qemu, started);
     }
   }
   // The pidfd is not needed again, and closes before the dup2s: it may have

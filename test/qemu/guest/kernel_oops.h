@@ -19,7 +19,8 @@ constexpr std::size_t kMaxAdvisoryLines = 100;
 // (one message per line): `KERNEL-OOPS: <line>` for each of the first 20
 // lines with an oops, BUG, WARNING, call trace or panic in it (the host's
 // verdict fails a boot that prints one; hardware advisories "SRSO: WARNING:
-// See ..." are not), then `KERNEL-LOG: <line>` for the log from 20 lines
+// See ..." are not, nor the traces of a dump of the tasks, state_dump.h), then
+// `KERNEL-LOG: <line>` for the log from 20 lines
 // before the first match to 40 after it. A warn_alloc "page allocation
 // failure" block (no __GFP_NOFAIL), through its trace, is no failure (its
 // caller copes): it prints last as `KERNEL-ADVISORY:<line>`, with no timestamp

@@ -306,6 +306,35 @@ TEST(KernelOopsTest, ABareCallTraceStillFails) {
               Contains("KERNEL-OOPS: Call Trace:"));
 }
 
+// The kernel's dump of its tasks as the ring buffer has it, with more traces
+// than a report holds, and `inside` between two of its tasks.
+std::string StateDumpLog(std::string_view inside) {
+  constexpr int kTasks = 25;
+  std::string log = "[ 18.1] sysrq: Show State\n";
+  for (int task = 0; task < kTasks; ++task) {
+    if (task == 1) absl::StrAppend(&log, inside);
+    absl::StrAppend(&log, "[ 18.2] task:t", task,
+                    " state:S\n[ 18.2] Call Trace:\n[ 18.2]  <TASK>\n");
+  }
+  return absl::StrCat(log,
+                      "[ 18.9] Showing busy workqueues and worker pools:\n");
+}
+
+// The host asks a guest near its limit for the dump, and the guest may still
+// finish: the dump's own traces are no failure of its kernel.
+TEST(KernelOopsTest, TheTracesOfADumpOfTheTasksAreNoFailure) {
+  EXPECT_THAT(KernelOopsReport(StateDumpLog("")), IsEmpty());
+}
+
+// Nor do they use up the lines a report holds.
+TEST(KernelOopsTest, AFailureAfterOrInsideADumpOfTheTasksIsReported) {
+  EXPECT_THAT(
+      KernelOopsReport(absl::StrCat(StateDumpLog(""), "Oops: 0000 [#1]\n")),
+      Contains("KERNEL-OOPS: Oops: 0000 [#1]"));
+  EXPECT_THAT(KernelOopsReport(StateDumpLog("BUG: unable to handle\n")),
+              Contains("KERNEL-OOPS: BUG: unable to handle"));
+}
+
 TEST(KernelOopsTest, ACallTraceAfterTheAllocationFailureBlockEndedFails) {
   std::string log = AllocFailureLog();
   absl::StrAppend(&log, "Call Trace:\n <TASK>\n");

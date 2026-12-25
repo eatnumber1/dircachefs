@@ -332,7 +332,7 @@ GUEST_LIMITS = {
     "//test/qemu:power_test_btrfs": ("moderate", 166, 9.6, 26.2, "2026-12-19", "plain"),
     "//test/qemu:power_test_ext4": ("moderate", 166, 9.350000000000001, 51.7, "2026-12-19", "plain"),
     "//test/qemu:power_test_xfs": ("moderate", 166, 10.6, 38.4, "2026-12-19", "plain"),
-    "//test/qemu:pressure_probe_test": ("long", 107, 4.9, 145, "2026-12-23", "asan"),
+    "//test/qemu:pressure_probe_test": ("long", 108, 4.9, 282.1, "2026-12-25", "plain"),
     "//test/qemu:pynfs_0_test_uml": ("moderate", 35, 36.5, 44.6, "2026-12-19", "plain"),
     # Two boots under one limit, like pynfs_2_test_uml, which a slow host
     # killed at the short limit (boot 1 at 21.5 s against 7-10 s usually):
@@ -368,7 +368,7 @@ GUEST_LIMITS = {
     "//test/qemu:rename_test_ext4": ("moderate", 164, 22.05, 93.3, "2026-12-19", "plain"),
     "//test/qemu:rename_test_xfs": ("moderate", 164, 22.3, 73.8, "2026-12-19", "plain"),
     "//test/qemu:request_counts_test": ("moderate", 157, 9.8, 38.4, "2026-12-19", "plain"),
-    "//test/qemu:run_qemu_verdict_cc_test": ("long", 90, 31.8, 124.4, "2026-12-19", "asan"),
+    "//test/qemu:run_qemu_verdict_cc_test": ("long", 91, 31.8, 187.3, "2026-12-25", "plain"),
     "//test/qemu:scsi_disks_test": ("short", 99, 4.3, 13.7, "2026-12-19", "plain"),
     "//test/qemu:setattr_test_btrfs": ("moderate", 165, 11.7, 99.9, "2026-12-19", "plain"),
     "//test/qemu:setattr_test_ext4": ("moderate", 165, 10.5, 67.7, "2026-12-19", "plain"),

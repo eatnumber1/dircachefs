@@ -7,11 +7,10 @@
 // guest kernel (not its userspace, which may be stuck) prints every task's
 // state and stack. QEMU reads the console from its standard input, a socket
 // this program holds the other end of; a mux on the console turns Ctrl-A b
-// into the BREAK. The dump is no verdict: before the keys the run is timed out
-// (the file `timed-out`), and the log is cut there after QEMU ends (--end).
-// The dump is in the test's output, not in the log. Notes beside `timed-out`
-// (symlinks): .at the log's size at the limit, .dump the dump came after it,
-// .hung the verdict was HANG-SUSPECTED; --begin forgets them (a boot's own).
+// into the BREAK. The dump is no verdict (CutLogAtLimit). Notes beside the file
+// `timed-out` (symlinks): .at the log's size when the limit was noted, .killed
+// the guest was killed, .dump the dump is in what was cut, .hung the verdict
+// was HANG-SUSPECTED; --begin forgets them (a boot's own).
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -20,6 +19,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "test/qemu/state_dump.h"
 
 namespace dcfs {
 
@@ -55,7 +55,7 @@ inline constexpr std::string_view kSentinelEcho = "^_";
 // the log, and the probe says which.
 inline constexpr SysrqKey kSysrqKeys[] = {
     {.key = '9', .answer = "Loglevel set to 9"},
-    {.key = 't', .answer = "Showing busy workqueues and worker pools:"}};
+    {.key = 't', .answer = kStateDumpEnd}};
 
 // What QEMU's console mux reads as a BREAK, then the key: Ctrl-A b, `key`.
 std::string BreakAndKey(char key);
@@ -111,15 +111,14 @@ absl::Status ForgetLimit(std::string_view timed_out);
 // Notes that the verdict of the run was HANG-SUSPECTED (--verdict).
 void NoteHang(std::string_view timed_out);
 
-// Cuts `log` (pressure_probe --end) at the limit `timed_out`.at notes: after
-// its last whole line within that size. The dump note `timed_out`.dump is made
-// if the part cut off has the kernel's "sysrq: Show Blocked" line and a
-// task's. Returns the lines of the part cut off that run-qemu.sh must still
-// see (a lost coverage profile, "LLVM Profile Error"), to put back at the end.
-// Nothing is cut, and nothing returned, for a run with no such note (kill
-// mode's watchdog, a run that did not time out) or a log shorter than it, but
-// for a log with a guest's deadlock verdict (deadlock_verdict.h): that is cut
-// after TEST-FAILED, where the guest's own dump of the tasks begins.
+// The log the verdict reads (pressure_probe --end; docs in README.md, "Guest
+// timeout"). Noted .at and .killed: `log` is cut after its last whole line
+// within the limit. Noted .at alone (the guest ended by itself): `timed_out` is
+// removed, and so are the dump's own traces (state_dump.h). No note: only a
+// guest's own deadlock verdict cuts (deadlock_verdict.h), after TEST-FAILED.
+// Returns the lines of what was cut to put back at the end: a lost coverage
+// profile ("LLVM Profile Error"). Makes the note .dump if what was cut has the
+// kernel's dump of its tasks. On an error nothing is lost from the log.
 absl::StatusOr<std::vector<std::string>> CutLogAtLimit(
     std::string_view timed_out, std::string_view log);
 
@@ -138,16 +137,13 @@ bool HungAsExpected(std::string_view timed_out, std::string_view log,
 // time, mid-dump on a slow host. A limit of 20 s or less is `timeout`'s.
 bool KillsAfterDump(absl::Duration limit);
 
-// --sysrq-at LIMIT COMMAND...: runs COMMAND as this process (its exit status
-// is the command's) with a socket for its standard input. SysrqWait(LIMIT)
-// after the start it makes `timed_out` and its note of the size of `log`,
-// sends the keys, each after the answer to the one before is in `log`, and
-// kills it (SIGTERM) when the log has stopped growing after the answer to the
-// last, the dump's end; or `dump_allowance` after LIMIT for a guest that never
-// answers (a run that is already a hang). None of it if the command has ended
-// by then or LIMIT is 20 s or less. A command that cannot run is status 127;
-// one with no slash is looked for in `path`, a PATH (an empty one: the current
-// directory).
+// --sysrq-at LIMIT COMMAND...: runs COMMAND as this process, with its exit
+// status and a socket for its standard input. SysrqWait(LIMIT) after the start
+// it notes the limit and sends the keys. A command still running at LIMIT and
+// after its dump (or, with no answer, `dump_allowance` after LIMIT) is noted as
+// killed and killed (SIGTERM). None of it for a LIMIT of 20 s or less. A
+// command that cannot run is status 127; one with no slash is looked for in
+// `path`, a PATH (an empty one: the current directory).
 int SysrqAt(absl::Duration limit, absl::Duration dump_allowance,
             std::string_view timed_out, std::string_view log,
             const std::vector<std::string> &command, std::string_view path);
