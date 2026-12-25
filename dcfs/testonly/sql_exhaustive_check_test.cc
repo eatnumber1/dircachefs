@@ -517,5 +517,17 @@ TEST(SqlCheck, AnInsertOrIgnoreIsMutated) {
   EXPECT_EQ(report.mutants, 1);
 }
 
+// A held mount that is not added.
+TEST(SqlPlants, AddHeldMountThatAddsNothing) {
+  SqlEntry entry = EntryOf("AddHeldMount");
+  entry.function =
+      [](Context &,
+         std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
+    return std::vector<SqlCells>{};
+  };
+  entry.statements.clear();
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
 }  // namespace
 }  // namespace dcfs

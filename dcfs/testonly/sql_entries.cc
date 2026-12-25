@@ -519,7 +519,8 @@ SqlOutcome WithoutRemovalMarks(const SqlDb &db, std::span<const SqlCell>) {
 
 // What the function says of a directory's flag `children_complete`: the cache
 // reads any other flag than 0 as a listing that is complete, where
-// IsDirComplete refuses it as damaged (a question for Product, in the report).
+// IsDirComplete refuses it as damaged; until the next schema step's CHECK
+// (children_complete IN (0, 1)), F3078.
 bool IsListedWhole(int64_t flag) { return flag != 0; }
 
 // IsTreeKnownWhole: whether every directory that has a name (the root has
@@ -625,6 +626,19 @@ bool HasTheRootAlone(const SqlDb &db) {
       db.at("dentries").rows,
       [](const SqlCells &r) { return r.back() == SqlCell(kRootInode); });
   return row && !named;
+}
+
+// AddHeldMount: the connection is among the rows, once, however often it is
+// added.
+SqlOutcome WithHeldMount(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  bool held = SqlCount(out.after, "held_mounts", [&](const SqlRow &row) {
+                return row.Int("connection") == Number(args[0]);
+              }) > 0;
+  if (!held) {
+    out.after.at("held_mounts").rows.push_back({args[0]});
+  }
+  return out;
 }
 
 std::vector<SqlEntry> MakeEntries() {
@@ -1117,9 +1131,6 @@ std::vector<SqlEntry> MakeForgottenEntries() {
 }
 
 // The entries of the held mounts group: the connections of earlier runs.
-// AddHeldMount is left: its statement is INSERT OR IGNORE, whose logic is the
-// conflict clause, and no operator of the check changes one (it would be
-// INSERT without OR IGNORE, which fails on a connection already held).
 std::vector<SqlEntry> MakeHeldMountEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -1147,6 +1158,21 @@ std::vector<SqlEntry> MakeHeldMountEntries() {
                       "walks in order"}},
       // Rows with two connections that are numbers, and one that is not.
       .ids = {kFirstConnection, kSecondConnection, kNoConnection}});
+  entries.push_back(
+      SqlEntry{.name = "AddHeldMount",
+               .group = SqlGroup::kHeldMounts,
+               .tables = {"held_mounts"},
+               .statements = {kSqlAddHeldMount},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(AddHeldMount(
+                     ctx.db, static_cast<uint32_t>(Number(args[0]))));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WithHeldMount,
+               // Both connections are numbers of a uint32.
+               .ids = {kFirstConnection, kSecondConnection}});
   return entries;
 }
 
