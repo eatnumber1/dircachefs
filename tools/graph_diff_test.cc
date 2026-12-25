@@ -20,14 +20,17 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "simdjson.h"
+#include "tools/graph_attributes.h"
 
 namespace dcfs {
 namespace {
 
 using ::absl_testing::StatusIs;
 using ::testing::_;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::Eq;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Pair;
 using ::testing::SizeIs;
@@ -1620,6 +1623,56 @@ TEST(FormatGraphDiffReport, PrintsOneLineForEachFindingAndTheWayOut) {
       "//a:t: it is gone from the graph (a deleted test or suite; a rename "
       "is one gone and one added); fix: restore it, or say why in a "
       "`Weakens: REASON` trailer; see docs/rules/process/test-weakening.md\n");
+}
+
+// A graph of one rule of `rule_class` that prints each attribute of the
+// query but `left_out`; a test rule prints them all.
+std::string RuleWithAttributes(const std::string &rule_class,
+                               std::string_view left_out) {
+  std::vector<std::string> attributes;
+  for (std::string_view name : graph_attribute::kAll) {
+    if (name != left_out) attributes.push_back(Bool(std::string(name), false));
+  }
+  return Rule("//a:t", rule_class, attributes);
+}
+
+TEST(CheckGraphAttributes, AGraphThatPrintsEveryAttributeIsClean) {
+  EXPECT_THAT(CheckGraphAttributes(Stream({RuleWithAttributes("cc_test", "")})),
+              absl_testing::IsOk());
+}
+
+TEST(CheckGraphAttributes, AnAttributeNoRulePrintedIsRefused) {
+  // `env` is optional for a test, so the other check does not see it go.
+  EXPECT_THAT(
+      CheckGraphAttributes(Stream({RuleWithAttributes("cc_test", "env")})),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               AllOf(HasSubstr("env"), HasSubstr("no rule prints it"),
+                     HasSubstr("fix: "), HasSubstr("GRAPH_ATTRIBUTES"))));
+}
+
+TEST(CheckGraphAttributes, ATestRuleThatLacksWhatEveryTestPrintsIsRefused) {
+  // Another rule prints `size`, so it is not the first check that refuses.
+  EXPECT_THAT(
+      CheckGraphAttributes(Stream({RuleWithAttributes("filegroup", ""),
+                                   RuleWithAttributes("py_test", "size")})),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               AllOf(HasSubstr("//a:t"), HasSubstr("size"), HasSubstr("fix: "),
+                     HasSubstr("GRAPH_ATTRIBUTES"))));
+}
+
+TEST(CheckGraphAttributes, ATestSuiteNeedsNoSizeAndASourceFileNoAttribute) {
+  EXPECT_THAT(CheckGraphAttributes(Stream(
+                  {RuleWithAttributes("cc_test", ""),
+                   RuleWithAttributes("test_suite", "size"),
+                   R"({"type":"SOURCE_FILE","sourceFile":{"name":"//a:f"}})"})),
+              absl_testing::IsOk());
+}
+
+TEST(CheckGraphAttributes, ALineThatHoldsNoRuleIsLeftToTheParser) {
+  // Not JSON, and a `rule` that is no object: ParseTestGraph judges those.
+  EXPECT_THAT(CheckGraphAttributes(Stream({"not json", R"({"rule":3})",
+                                           RuleWithAttributes("cc_test", "")})),
+              absl_testing::IsOk());
 }
 
 }  // namespace

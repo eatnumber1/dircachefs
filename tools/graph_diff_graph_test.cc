@@ -43,6 +43,15 @@ const TestGraph &RealGraph() {
   return *kGraph;
 }
 
+TEST(RealGraph, PrintsEveryAttributeTheParserReadsAndEveryTestItsOwn) {
+  // The query prints only the attributes of GRAPH_ATTRIBUTES: one left out
+  // there would be read as absent from every test.
+  absl::StatusOr<std::string> text =
+      ReadFileToString(RequiredVariable("TEST_GRAPH_JSON"));
+  ASSERT_THAT(text.status(), IsOk());
+  EXPECT_THAT(CheckGraphAttributes(*text), IsOk());
+}
+
 TEST(RealGraph, AgainstItselfHasNoFindingAndHoldsTheTests) {
   const TestGraph &graph = RealGraph();
   EXPECT_GT(graph.tests.size(), kFewTests);

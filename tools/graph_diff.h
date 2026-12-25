@@ -130,6 +130,14 @@ absl::Status RefuseUnparsedLine(size_t line_number, simdjson::error_code error);
 // (a graph of nothing would let every test pass as new).
 absl::StatusOr<TestGraph> ParseTestGraph(std::string_view text);
 
+// Whether the graph holds what the query of tools/graph_query.bzl prints. The
+// query prints only GRAPH_ATTRIBUTES, so the parser would read an attribute
+// the query left out as an absent one (a test with no size is a medium one).
+// An error Status names the attribute of the list that no rule printed, or
+// the attribute that a test rule of the graph (a rule class ending in _test)
+// lacks though every test prints it, and says to fix GRAPH_ATTRIBUTES.
+absl::Status CheckGraphAttributes(std::string_view text);
+
 // The kinds of finding, in the order the report sorts them within a label.
 enum class GraphFindingKind {
   kGone,

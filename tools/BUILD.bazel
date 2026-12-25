@@ -10,6 +10,7 @@ load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
 load("//tools:first_party_objects.bzl", "linked_objects")
+load("//tools:graph_query.bzl", "GRAPH_QUERY_OPTS", "graph_attributes_header")
 load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
 load("//tools:remote_cpus.bzl", "remote_cpus")
 load("//tools:shipped_sources.bzl", "shipped_sources")
@@ -4576,6 +4577,14 @@ qemu_cc_test(
 
 # ---- F1603: the test-weakening check over the build graph -----------------
 
+# The attributes the graph query prints and the parser reads, as constants.
+graph_attributes_header(name = "graph_attributes_h")
+
+cc_library(
+    name = "graph_attributes",
+    hdrs = [":graph_attributes_h"],
+)
+
 # What a range loosens in the tests of the build graph (graph_diff.h), read
 # from two `bazel query --output=streamed_jsonproto` files.
 cc_library(
@@ -4583,6 +4592,7 @@ cc_library(
     srcs = ["graph_diff.cc"],
     hdrs = ["graph_diff.h"],
     deps = [
+        ":graph_attributes",
         "//dcfs:status",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
@@ -4604,6 +4614,7 @@ cc_test(
     srcs = ["graph_diff_test.cc"],
     deps = [
         "@absl//absl/container:btree",
+        ":graph_attributes",
         ":graph_diff",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -4708,33 +4719,15 @@ cc_test(
 # The graph of the tests as `bazel query --output=streamed_jsonproto` prints
 # it, for graph_diff_graph_test: the same query as :test_graph_query, with
 # --noproto:flatten_selects so that a select() keeps its conditions (the gate's
-# query for tools/graph_diff.h must use the same options).
+# query for tools/graph_diff.h must use the same options), and with only the
+# attributes the parser reads (tools/graph_query.bzl).
 genquery(
     name = "test_graph_jsonproto_query",
     expression = "filter('^//', deps(set(%s)))" % " ".join(
         TEST_ROOTS + MANUAL_TEST_ROOTS,
     ),
-    opts = [
-        "--output=streamed_jsonproto",
-        "--noimplicit_deps",
-        "--noproto:flatten_selects",
-    ],
+    opts = GRAPH_QUERY_OPTS,
     scope = TEST_ROOTS + MANUAL_TEST_ROOTS,
-)
-
-# Without the checkout's name, as GRAPH_WITHOUT_CHECKOUT drops it from the
-# XML (row F1580): the `location` of each target, and the generator_location
-# attribute's value.
-genrule(
-    name = "test_graph_jsonproto",
-    srcs = [":test_graph_jsonproto_query"],
-    outs = ["test_graph.jsonproto"],
-    cmd = (
-        "sed -e 's/,\"location\":\"[^\"]*\"//g' " +
-        "-e 's/\"location\":\"[^\"]*\",//g' " +
-        "-e 's/\\(\"name\":\"generator_location\",\"type\":\"STRING\"," +
-        "\"stringValue\":\"\\)[^\"]*\"/\\1\"/' $< > $@"
-    ),
 )
 
 # The comparison over this repository's own graph.
@@ -4746,8 +4739,8 @@ cc_test(
     # 59 s under load while protobuf's JSON reader read the graph, row F1616).
     timeout = "short",
     srcs = ["graph_diff_graph_test.cc"],
-    data = [":test_graph_jsonproto"],
-    env = {"TEST_GRAPH_JSON": "$(rootpath :test_graph_jsonproto)"},
+    data = [":test_graph_jsonproto_query"],
+    env = {"TEST_GRAPH_JSON": "$(rootpath :test_graph_jsonproto_query)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":graph_diff",

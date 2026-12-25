@@ -27,7 +27,9 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/status.h"
 #include "simdjson.h"
+#include "tools/graph_attributes.h"
 
 namespace dcfs {
 namespace {
@@ -208,16 +210,16 @@ absl::Status Refuse(size_t line_number, std::string_view why) {
 // The scalar attributes of a test rule; false if `name` is not one.
 bool ReadScalar(const std::string &name, const Json &attribute,
                 TestRecord &record) {
-  if (name == "size") {
+  if (name == graph_attribute::kSize) {
     record.size = StringField(attribute, "stringValue");
-  } else if (name == "timeout") {
+  } else if (name == graph_attribute::kTimeout) {
     record.timeout = StringField(attribute, "stringValue");
     record.timeout_explicit = BoolOf(Field(attribute, "explicitlySpecified"));
-  } else if (name == "flaky") {
+  } else if (name == graph_attribute::kFlaky) {
     record.flaky = BoolOf(Field(attribute, "booleanValue"));
-  } else if (name == "local") {
+  } else if (name == graph_attribute::kLocal) {
     record.local = BoolOf(Field(attribute, "booleanValue"));
-  } else if (name == "shard_count") {
+  } else if (name == graph_attribute::kShardCount) {
     Json count = Field(attribute, "intValue");
     const simdjson::dom::element *element =
         As(count, simdjson::dom::element_type::INT64);
@@ -363,24 +365,25 @@ void InsertKeyed(const std::vector<Branch> &branches,
 void ReadCollection(const std::string &name, const Json &attribute,
                     TestRecord &record, Inputs &inputs) {
   std::vector<Branch> branches = BranchesOf(attribute);
-  if (name == "tests") {
+  if (name == graph_attribute::kTests) {
     InsertKeyed(branches, record.explicit_members);
     InsertKeyed(branches, record.members);
-  } else if (name == "$implicit_tests") {
+  } else if (name == graph_attribute::kImplicitTests) {
     InsertKeyed(branches, record.members);
-  } else if (name == "tags") {
+  } else if (name == graph_attribute::kTags) {
     InsertKeyed(branches, record.tags);
-  } else if (name == "target_compatible_with") {
+  } else if (name == graph_attribute::kTargetCompatibleWith) {
     record.target_compatible_with = ElementsOf({branches}, true);
-  } else if (name == "deps") {
+  } else if (name == graph_attribute::kDeps) {
     record.deps = ElementsOf({branches}, false);
-  } else if (name == "args") {
+  } else if (name == graph_attribute::kArgs) {
     record.args = std::move(branches);
-  } else if (name == "exec_properties") {
+  } else if (name == graph_attribute::kExecProperties) {
     record.exec_properties = DictField(attribute, "stringDictValue");
-  } else if (name == "env") {
+  } else if (name == graph_attribute::kEnv) {
     record.env = DictElementsOf(attribute);
-  } else if (name == "actual" || name == "data" || name == "srcs") {
+  } else if (name == graph_attribute::kActual ||
+             name == graph_attribute::kData || name == graph_attribute::kSrcs) {
     inputs.push_back(std::move(branches));
   }
 }
@@ -389,11 +392,14 @@ constexpr std::string_view kRule = "docs/rules/process/test-weakening.md";
 
 // The attributes of a test the tool reads as one value, not branch by branch.
 constexpr std::string_view kReadWhole[] = {
-    "size", "timeout", "flaky", "local", "shard_count", "exec_properties",
+    graph_attribute::kSize,       graph_attribute::kTimeout,
+    graph_attribute::kFlaky,      graph_attribute::kLocal,
+    graph_attribute::kShardCount, graph_attribute::kExecProperties,
 };
 
 // The attributes of a filegroup or an alias the tool takes the labels of.
-constexpr std::string_view kReadAsLabels[] = {"srcs", "data", "actual"};
+constexpr std::string_view kReadAsLabels[] = {
+    graph_attribute::kSrcs, graph_attribute::kData, graph_attribute::kActual};
 
 bool IsReadWhole(std::string_view name) {
   return std::ranges::find(kReadWhole, name) != std::end(kReadWhole);
@@ -1329,6 +1335,71 @@ absl::StatusOr<TestGraph> ParseTestGraph(std::string_view text) {
         ExpandUnderConditions(name, builder.plain, expansions, inputs));
   }
   return std::move(builder.graph);
+}
+
+namespace {
+
+// The way out of a graph that lacks an attribute of the query.
+constexpr std::string_view kAttributeFix =
+    "fix: the query prints the attributes of GRAPH_ATTRIBUTES in "
+    "tools/graph_query.bzl; put the attribute there, or if Bazel names it "
+    "otherwise now, change it there and in tools/graph_diff.cc; see ";
+
+// The names of the attributes a rule prints.
+absl::flat_hash_set<std::string> PrintedBy(const simdjson::dom::element &rule) {
+  absl::flat_hash_set<std::string> names;
+  for (const Json &attribute : ListOf(Field(rule, "attribute"))) {
+    names.insert(StringField(attribute, "name"));
+  }
+  return names;
+}
+
+// Ok unless `rule` is a test (not a test_suite) that prints too little.
+absl::Status CheckTestPrints(const simdjson::dom::element &rule,
+                             const absl::flat_hash_set<std::string> &names) {
+  std::string rule_class = StringField(rule, "ruleClass");
+  if (rule_class == "test_suite" || !absl::EndsWith(rule_class, "_test")) {
+    return absl::OkStatus();
+  }
+  for (std::string_view name : graph_attribute::kOfEveryTest) {
+    if (!names.contains(name)) {
+      return InvalidArgumentErrorBuilder()
+             << StringField(rule, "name") << ": a " << rule_class
+             << " that prints no " << name << ", which every test prints; "
+             << kAttributeFix << kRule;
+    }
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status CheckGraphAttributes(std::string_view text) {
+  absl::flat_hash_set<std::string> printed;
+  simdjson::dom::parser parser;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    line = absl::StripAsciiWhitespace(line);
+    simdjson::dom::element document;
+    if (line.empty() || parser.parse(line.data(), line.size()).get(document) !=
+                            simdjson::SUCCESS) {
+      continue;  // ParseTestGraph refuses a line that is not an object
+    }
+    Json rule = Field(document, "rule");
+    if (!rule.has_value() || !IsObject(rule)) continue;
+    absl::flat_hash_set<std::string> names = PrintedBy(*rule);
+    RETURN_IF_ERROR(CheckTestPrints(*rule, names));
+    printed.insert(names.begin(), names.end());
+  }
+  for (std::string_view name : graph_attribute::kAll) {
+    if (!printed.contains(name)) {
+      return InvalidArgumentErrorBuilder()
+             << "the graph has no " << name
+             << " in any rule, though tools/graph_diff.cc reads it and no "
+                "rule prints it; "
+             << kAttributeFix << kRule;
+    }
+  }
+  return absl::OkStatus();
 }
 
 std::vector<GraphFinding> DiffTestGraphs(const TestGraph &base,
