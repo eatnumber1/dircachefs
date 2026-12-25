@@ -1665,7 +1665,9 @@ class SyncCount : public ProtocolEvents {
 };
 
 // Runs `hook` once, as a sync point is about to fsync `id`: what other
-// requests may do during it under coroutines.
+// requests may do during it under coroutines. (Only of a SyncPoint of the
+// test's own if it sends a request: one's end steps the daemon's own point,
+// which the loop never does inside a step.)
 class DuringSyncOf : public ProtocolEvents {
  public:
   DuringSyncOf(InodeId id, absl::AnyInvocable<void()> hook)
@@ -13508,10 +13510,10 @@ TEST_F(ClockTest, ThePeriodicSyncPointFollowsAChangedPeriod) {
   EXPECT_EQ(counter_.counts().cache_durable_points, 1) << "the new one has";
 }
 
-// Step 23.8 (review): a last release during a sync point's syncfs, after a
-// read, adds an atime-only row; ClearDirty must not delete it (its seq is
-// past BeginSync's, Context::dirty.seq, and the record touched its guard).
-TEST_F(ClockTest, ASyncPointKeepsARowAddedDuringItsSyncfs) {
+// Step 23.8 (review): a last release between two steps of a sync point, after a
+// read, adds an atime-only row, which the point must not clear: it is younger
+// than the point.
+TEST_F(ClockTest, ASyncPointKeepsARowAddedBetweenItsSteps) {
   MakeOldFileAt(Path("f"));
   WriteFile(Path("g"));
   Start();
@@ -13524,15 +13526,19 @@ TEST_F(ClockTest, ASyncPointKeepsARowAddedDuringItsSyncfs) {
   ASSERT_EQ(open.error, 0);
   ReadBacking(Path("f"));
   EXPECT_EQ(Chmod(g, 0600).error, 0);  // What drives the sync point.
-  std::optional<Reply> release;
-  DuringSyncOf hook(g, [&] { release = Release(f, fh); });
-  observers_->Add(&hook);
   clock_.AdvanceTime(absl::Seconds(6));
-  Tick();
-  observers_->Remove(&hook);
-  EXPECT_THAT(release, Optional(Field(&Reply::error, 0)))
-      << "the release during the fsync";
-  EXPECT_THAT(Dirty(), Contains(f));
+  SyncCount syncs;
+  observers_->Add(&syncs);
+  counter_.Reset();
+  // This request's end begins the point and takes its first step.
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  observers_->Remove(&syncs);
+  ASSERT_EQ(syncs.count, 1) << "the fsync of g";
+  ASSERT_EQ(counter_.counts().cache_durable_points, 0) << "it has not ended";
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EndSyncPoint();
+  EXPECT_EQ(counter_.counts().cache_durable_points, 1) << "it has ended";
+  EXPECT_THAT(Dirty(), ElementsAre(f));
 }
 
 // Step 23.8 (review): an explicit access time that the backing filesystem
@@ -30980,8 +30986,11 @@ class SyncTimerTest : public SyncPointTest {
     });
     Watch();
   }
-  // The time passes with no request; the timer comes when it is due.
-  void Idle(absl::Duration time) {
+  // The time passes with no request; the timer comes when it is due. Of a point
+  // that it begins, `between_steps` runs after the first step, if more is left:
+  // where the loop serves a request.
+  void Idle(
+      absl::Duration time, absl::FunctionRef<void()> between_steps = [] {}) {
     absl::Time end = clock_.TimeNow() + time;
     constexpr int kMost = 10;  // Chosen: more than any test's.
     for (int times = 0; timer_.due.has_value() && *timer_.due <= end;) {
@@ -30989,6 +30998,8 @@ class SyncTimerTest : public SyncPointTest {
       clock_.SetTime(*timer_.due);
       timer_.due.reset();
       fs_->OnSyncTimer();
+      if (!fs_->RunDueSyncPoint()) continue;
+      between_steps();
       EndSyncPoint();
     }
     clock_.SetTime(end);
@@ -31265,15 +31276,15 @@ TEST_F(SyncTimerTest, OnlyAChangeMadeDuringAPointSetsItAgain) {
     ASSERT_EQ(Chmod(kRootInode, changes ? 0700 : 0755).error, 0);
     if (!changes) ASSERT_EQ(Chmod(f, 0600).error, 0);
     TakeSet();
-    DuringSyncOf hook(kRootInode, [&test = *this, g, changes] {
+    int served = 0;
+    Idle(kAfterAChange, [&test = *this, g, changes, &served] {
+      ++served;
       auto [open, fh] = test.Open(g, O_RDONLY);
       ASSERT_EQ(open.error, 0);
       if (changes) ASSERT_EQ(test.Chmod(g, 0600).error, 0);
       ASSERT_EQ(test.Release(g, fh).error, 0);
     });
-    observers_->Add(&hook);
-    Idle(kAfterAChange);
-    observers_->Remove(&hook);
+    EXPECT_EQ(served, 1);
     EXPECT_THAT(TakeSet(), SizeIs(changes ? 1 : 0));
   }
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
