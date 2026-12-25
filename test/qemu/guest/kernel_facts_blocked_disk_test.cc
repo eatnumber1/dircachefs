@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What a signal does to a stat(2) and a getdents64(2) that wait for a local
-// disk (F3068): the wait is a buffer read, an uninterruptible sleep (fs/
-// buffer.c:__wait_on_buffer), so no signal ends it, a deadly one included.
-// Once the disk answers the stat returns and the signal acts on the way back;
-// a getdents64 with a signal pending delivers its first entry whatever comes
-// and stops after it (fs/readdir.c:filldir64), never with EINTR. The disk is
-// vdc's ext4 under a device-mapper device the test suspends
-// (dcfs/testonly/dm_device.h), the caches dropped first. The caller is
-// SCHED_FIFO on the one CPU the test is pinned to, so it has blocked in the
-// read before the test runs on. Linux v7.3-rc7; v6.18 and v6.12 the same.
+// What a signal does to a call that waits for a local disk (F3068). The wait
+// is a buffer read, an uninterruptible sleep (fs/buffer.c:__wait_on_buffer):
+// no signal ends it, a deadly one included; it acts once the disk answers. A
+// getdents64 with a signal pending stops after its first entry
+// (fs/readdir.c:filldir64), never with EINTR. The disks are under a
+// device-mapper device the test suspends (dcfs/testonly/dm_device.h), the
+// caches dropped first. The caller is SCHED_FIFO on the one CPU the test is
+// pinned to, so it has blocked in the read before the test runs on. Linux
+// v7.3-rc7; v6.18 and v6.12 the same.
 #include <fcntl.h>
 #include <linux/stat.h>
 #include <sched.h>
@@ -33,14 +32,18 @@
 
 #include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
+#include "absl/functional/any_invocable.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/dirents.h"
 #include "dcfs/fd.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/span_of.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -60,10 +63,10 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 
 // The caller's exit status.
-constexpr int kStatWorked = 20;
-constexpr int kStatWorkedAfterTheHandler = 25;
-constexpr int kStatInterrupted = 21;
-constexpr int kStatFailed = 22;
+constexpr int kCallWorked = 20;
+constexpr int kCallWorkedAfterTheHandler = 25;
+constexpr int kCallInterrupted = 21;
+constexpr int kCallFailed = 22;
 constexpr int kSetupFailed = 23;
 constexpr int kFifoPriority = 1;
 
@@ -170,10 +173,20 @@ absl::StatusOr<char> StateOf(pid_t pid) {
 
 class BlockedDiskTest : public ::testing::Test {
  protected:
-  void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(uint64_t sectors, DiskSectors("vdc"));
-    ASSERT_OK_AND_ASSIGN(DmDevice dm, DmDevice::Create("blocked_disk", sectors,
-                                                       "linear", "/dev/vdc 0"));
+  void SetUp() override { UseDisk("sda", "ext4"); }
+
+  // The device-mapper device over `link`, a SCSI disk found by its LUN (the
+  // kernel's own names of them differ from boot to boot), which holds a
+  // `fstype`.
+  void UseDisk(std::string_view link, std::string_view fstype) {
+    fstype_ = fstype;
+    ASSERT_OK_AND_ASSIGN(std::string node, syscalls::readlink(absl::StrCat(
+                                               "/dev/dcfs-scsi/", link)));
+    std::string_view disk = absl::StripPrefix(node, "/dev/");
+    ASSERT_OK_AND_ASSIGN(uint64_t sectors, DiskSectors(disk));
+    ASSERT_OK_AND_ASSIGN(DmDevice dm,
+                         DmDevice::Create("blocked_disk", sectors, "linear",
+                                          absl::StrCat("/dev/", disk, " 0")));
     dm_ = std::make_unique<DmDevice>(std::move(dm));
     ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
                                            TestTmp(), "/blocked_XXXXXX")));
@@ -196,8 +209,8 @@ class BlockedDiskTest : public ::testing::Test {
   }
 
   absl::Status Mount() {
-    RETURN_IF_ERROR(
-        BackingMount(dm_->path().c_str(), mount_point_, "ext4", 0, nullptr));
+    RETURN_IF_ERROR(BackingMount(dm_->path().c_str(), mount_point_,
+                                 fstype_.c_str(), 0, nullptr));
     mounted_ = true;
     return absl::OkStatus();
   }
@@ -278,19 +291,21 @@ class BlockedDiskTest : public ::testing::Test {
   }
 
   absl_nonnull std::unique_ptr<DmDevice> dm_;
+  std::string fstype_;
   std::string mount_point_;
   bool mounted_ = false;
   pid_t caller_pid_ = 0;  // a caller still to be reaped
 };
 
-// The caller: a child that stats the file (and handles SIGUSR1 if told to).
-// It is SCHED_FIFO, so that it has run on, into the stat, before the test.
+// The caller: a child that makes one call (and handles SIGUSR1 if told to).
+// It is SCHED_FIFO, so that it has run on, into the call, before the test.
 struct Caller {
   pid_t pid = 0;
   FileDescriptor pidfd;
 };
 
-absl::StatusOr<Caller> StartCaller(const std::string &path, bool handles) {
+absl::StatusOr<Caller> StartCaller(bool handles,
+                                   absl::FunctionRef<absl::Status()> call) {
   ASSIGN_OR_RETURN(auto ready, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) {
@@ -302,14 +317,13 @@ absl::StatusOr<Caller> StartCaller(const std::string &path, bool handles) {
     }
     constexpr char kReady = 'r';
     BackingWrite(ready.second, &kReady, sizeof(kReady)).IgnoreError();
-    absl::StatusOr<struct statx> stx =
-        BackingStatx(DirFd::Cwd(), path, 0, STATX_BASIC_STATS);
-    if (stx.ok()) {
-      syscalls::_exit(g_handler_ran != 0 ? kStatWorkedAfterTheHandler
-                                         : kStatWorked);
+    absl::Status status = call();
+    if (status.ok()) {
+      syscalls::_exit(g_handler_ran != 0 ? kCallWorkedAfterTheHandler
+                                         : kCallWorked);
     }
-    syscalls::_exit(StatusToErrno(stx.status()) == EINTR ? kStatInterrupted
-                                                         : kStatFailed);
+    syscalls::_exit(StatusToErrno(status) == EINTR ? kCallInterrupted
+                                                   : kCallFailed);
   }
   // The end that is the child's: a child that dies in its setup then ends
   // the parent's read, which would otherwise hang.
@@ -344,7 +358,11 @@ TEST_F(BlockedDiskTest, NoSignalEndsAStatWaitingForTheDisk) {
   for (const Case &c : cases) {
     SCOPED_TRACE(c.name);
     ASSERT_THAT(HoldTheDiskUncached(), IsOk());
-    ASSERT_OK_AND_ASSIGN(Caller caller, StartCaller(File(), c.handles));
+    ASSERT_OK_AND_ASSIGN(Caller caller, StartCaller(c.handles, [&] {
+                           return BackingStatx(DirFd::Cwd(), File(), 0,
+                                               STATX_BASIC_STATS)
+                               .status();
+                         }));
     caller_pid_ = caller.pid;
     EXPECT_THAT(StateOf(caller.pid), IsOkAndHolds('D'))
         << "blocked in the read";
@@ -360,7 +378,7 @@ TEST_F(BlockedDiskTest, NoSignalEndsAStatWaitingForTheDisk) {
       EXPECT_EQ(WTERMSIG(status), c.signal);
     } else {
       ASSERT_TRUE(WIFEXITED(status)) << DescribeWaitStatus(status);
-      EXPECT_EQ(WEXITSTATUS(status), kStatWorkedAfterTheHandler)
+      EXPECT_EQ(WEXITSTATUS(status), kCallWorkedAfterTheHandler)
           << "the handler ran";
     }
     ASSERT_THAT(Unmount(), IsOk());
@@ -385,6 +403,197 @@ TEST_F(BlockedDiskTest, AGetdentsWithASignalPendingEndsAfterItsFirstEntry) {
   EXPECT_EQ(signalled.entries, kFilesInTheDirectory + 2);
   EXPECT_EQ(signalled.names_twice, 0);
   EXPECT_EQ(signalled.handler_ran, 1);
+}
+
+// What a call below works on: its own directory with the file f (with an
+// xattr) in it, f's handle, and a descriptor opened before the disk was held:
+// the file system's root, or, for a call on a written file, f, written.
+struct CallTarget {
+  std::string dir;
+  FileHandle handle;
+  FileDescriptor opened;
+};
+
+struct BlockedCall {
+  std::string_view name;
+  absl::AnyInvocable<absl::Status(const CallTarget &target) const> make;
+  bool on_written_file = false;
+};
+
+constexpr std::string_view kXattr = "user.a";
+// chosen: room for the one short value and the one name.
+constexpr size_t kXattrRoom = 256;
+
+absl::Status OpenIt(const CallTarget &t) {
+  return BackingOpenat(DirFd::Cwd(), absl::StrCat(t.dir, "/f"), O_RDONLY)
+      .status();
+}
+absl::Status OpenByHandle(const CallTarget &t) {
+  return t.handle.OpenOn(t.opened, O_PATH).status();
+}
+absl::Status StatIt(const CallTarget &t) {
+  return BackingStatx(DirFd::Cwd(), absl::StrCat(t.dir, "/f"), 0,
+                      STATX_BASIC_STATS)
+      .status();
+}
+absl::Status UnlinkIt(const CallTarget &t) {
+  return BackingUnlinkat(DirFd::Cwd(), absl::StrCat(t.dir, "/f"), 0);
+}
+absl::Status RenameIt(const CallTarget &t) {
+  return BackingRenameat2(DirFd::Cwd(), absl::StrCat(t.dir, "/f"), DirFd::Cwd(),
+                          absl::StrCat(t.dir, "/g"), 0);
+}
+absl::Status MakeDirectoryThere(const CallTarget &t) {
+  return MakeDirectory(absl::StrCat(t.dir, "/new"));
+}
+absl::Status GetXattrOfIt(const CallTarget &t) {
+  std::array<char, kXattrRoom> value = {};
+  return BackingGetxattr(absl::StrCat(t.dir, "/f"), kXattr, value.data(),
+                         value.size())
+      .status();
+}
+absl::Status ListXattrsOfIt(const CallTarget &t) {
+  std::array<char, kXattrRoom> names = {};
+  return BackingListxattr(absl::StrCat(t.dir, "/f"), names.data(), names.size())
+      .status();
+}
+absl::Status SetXattrOfIt(const CallTarget &t) {
+  uint8_t value[] = {'n', 'e', 'w'};
+  return BackingSetxattr(absl::StrCat(t.dir, "/f"), kXattr, value, 0);
+}
+absl::Status RemoveXattrOfIt(const CallTarget &t) {
+  return BackingRemovexattr(absl::StrCat(t.dir, "/f"), kXattr);
+}
+absl::Status FsyncIt(const CallTarget &t) { return BackingFsync(t.opened); }
+
+class BlockedCallTest : public BlockedDiskTest {
+ protected:
+  void SetUp() override {}
+
+  // Each call of blocked_calls_ on `disk`, a `fstype`, with everything but the
+  // file system's root uncached and the disk held.
+  void ExpectNoneInterrupted(std::string_view disk, std::string_view fstype) {
+    UseDisk(disk, fstype);
+    if (HasFatalFailure()) return;
+    ASSERT_THAT(MakeTargets(), IsOk());
+    for (const BlockedCall &call : blocked_calls_) {
+      SCOPED_TRACE(absl::StrCat(fstype, " ", call.name));
+      ExpectNotInterrupted(call);
+      if (HasFatalFailure()) return;
+    }
+  }
+
+ private:
+  std::string DirOf(const BlockedCall &call) const {
+    return absl::StrCat(mount_point_, "/", call.name);
+  }
+
+  absl::Status MakeOtherFiles(std::string_view prefix) {
+    // chosen: a leaf of 16 KiB holds some 40 files, and an inode chunk of xfs
+    // 64.
+    constexpr int kFiles = 400;
+    for (int i = 0; i < kFiles; ++i) {
+      RETURN_IF_ERROR(
+          WriteStringToFile(absl::StrCat(mount_point_, "/", prefix, i), "o"));
+    }
+    return absl::OkStatus();
+  }
+
+  // One directory for each call, far from both ends of btrfs's one tree of
+  // names and inodes, whose blocks a mount reads: the root's at the start,
+  // and the highest inode number's at the end
+  // (fs/btrfs/disk-io.c:btrfs_init_root_free_objectid, Linux v7.3.9).
+  absl::Status MakeTargets() {
+    RETURN_IF_ERROR(Mount());
+    RETURN_IF_ERROR(MakeOtherFiles("before"));
+    for (const BlockedCall &call : blocked_calls_) {
+      std::string file = absl::StrCat(DirOf(call), "/f");
+      RETURN_IF_ERROR(MakeDirectory(DirOf(call)));
+      RETURN_IF_ERROR(WriteStringToFile(file, "f"));
+      uint8_t value[] = {'v'};
+      RETURN_IF_ERROR(BackingSetxattr(file, kXattr, value, 0));
+    }
+    RETURN_IF_ERROR(MakeOtherFiles("after"));
+    return Unmount();
+  }
+
+  // The file system mounted anew, nothing of the target cached but what a
+  // call on a descriptor needs, and the disk held.
+  absl::StatusOr<CallTarget> HoldTheDisk(const BlockedCall &call) {
+    RETURN_IF_ERROR(Mount());
+    ASSIGN_OR_RETURN(
+        FileDescriptor dir,
+        BackingOpenat(DirFd::Cwd(), DirOf(call), O_RDONLY | O_DIRECTORY));
+    ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromDirEntry(dir, "f"));
+    RETURN_IF_ERROR(dir.Close());
+    RETURN_IF_ERROR(Unmount());
+    RETURN_IF_ERROR(Mount());
+    ASSIGN_OR_RETURN(
+        FileDescriptor opened,
+        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+    if (call.on_written_file) {
+      ASSIGN_OR_RETURN(
+          opened,
+          BackingOpenat(DirFd::Cwd(), absl::StrCat(DirOf(call), "/f"), O_RDWR));
+      constexpr char kByte = 'w';
+      RETURN_IF_ERROR(BackingWrite(opened, &kByte, sizeof(kByte)).status());
+    }
+    RETURN_IF_ERROR(WriteStringToFile("/proc/sys/vm/drop_caches", "3\n"));
+    RETURN_IF_ERROR(dm_->Suspend());
+    return CallTarget{.dir = DirOf(call),
+                      .handle = std::move(handle),
+                      .opened = std::move(opened)};
+  }
+
+  void ExpectNotInterrupted(const BlockedCall &call) {
+    ASSERT_OK_AND_ASSIGN(CallTarget target, HoldTheDisk(call));
+    ASSERT_OK_AND_ASSIGN(Caller caller, StartCaller(/*handles=*/true, [&] {
+                           return call.make(target);
+                         }));
+    caller_pid_ = caller.pid;
+    ASSERT_THAT(StateOf(caller.pid), IsOkAndHolds('D'))
+        << "blocked on the disk";
+    ASSERT_THAT(syscalls::pidfd_send_signal(caller.pidfd, SIGUSR1), IsOk());
+    EXPECT_THAT(StateOf(caller.pid), IsOkAndHolds('D')) << "still blocked";
+    ASSERT_THAT(dm_->Resume(), IsOk());
+    int status = 0;
+    ASSERT_THAT(syscalls::waitpid(caller.pid, &status, 0), IsOk());
+    caller_pid_ = 0;
+    ASSERT_TRUE(WIFEXITED(status)) << DescribeWaitStatus(status);
+    EXPECT_EQ(WEXITSTATUS(status), kCallWorkedAfterTheHandler);
+    ASSERT_THAT(target.opened.Close(), IsOk());
+    ASSERT_THAT(Unmount(), IsOk());
+  }
+
+  const BlockedCall blocked_calls_[11] = {
+      {.name = "open", .make = OpenIt},
+      {.name = "open_by_handle_at", .make = OpenByHandle},
+      {.name = "statx", .make = StatIt},
+      {.name = "unlink", .make = UnlinkIt},
+      {.name = "rename", .make = RenameIt},
+      {.name = "mkdir", .make = MakeDirectoryThere},
+      {.name = "getxattr", .make = GetXattrOfIt},
+      {.name = "listxattr", .make = ListXattrsOfIt},
+      {.name = "setxattr", .make = SetXattrOfIt},
+      {.name = "removexattr", .make = RemoveXattrOfIt},
+      {.name = "fsync", .make = FsyncIt, .on_written_file = true},
+  };
+};
+
+// A signal with a handler that arrives in a call's first wait for the disk
+// stays pending until the call is on its way back, whatever the call waits for
+// meanwhile (its journal, a lock, more reads): a wait that a handled signal
+// can end would end at once and the call fail with EINTR. So one signal here
+// says what a timer that fires again and again does: more of the same signal
+// change nothing while one is pending. Each call works, then the handler runs.
+TEST_F(BlockedCallTest, NoCallIsInterruptedByAHandledSignalOnExt4) {
+  ExpectNoneInterrupted("sda", "ext4");
+}
+TEST_F(BlockedCallTest, NoCallIsInterruptedByAHandledSignalOnXfs) {
+  ExpectNoneInterrupted("sdb", "xfs");
+}
+TEST_F(BlockedCallTest, NoCallIsInterruptedByAHandledSignalOnBtrfs) {
+  ExpectNoneInterrupted("sdc", "btrfs");
 }
 
 }  // namespace

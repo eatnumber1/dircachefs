@@ -4979,21 +4979,24 @@ kernel_facts_test(
     ],
 )
 
-# What a signal does to a stat that waits for a local disk (F3068,
-# guest/kernel_facts_blocked_disk_test.cc): vdc's ext4 under a device-mapper
-# device the test holds. On each kernel.
+# What a signal does to a call that waits for a local disk (F3068,
+# guest/kernel_facts_blocked_disk_test.cc): sda's ext4, sdb's xfs or sdc's
+# btrfs under a device-mapper device the test holds. On each kernel.
 kernel_facts_test(
     name = "kernel_facts_blocked_disk_test",
     size = "small",
     srcs = ["guest/kernel_facts_blocked_disk_test.cc"],
     disks = [
         ("vdb", "ext4", "32M"),
-        ("vdc", "ext4", "32M"),
+        ("sda", "ext4", "32M"),
+        ("sdb", "xfs", "320M"),
+        ("sdc", "btrfs", "320M"),
     ],
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs:dirents",
+        "//dcfs:file_handle",
         "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
@@ -5003,6 +5006,8 @@ kernel_facts_test(
         "//dcfs/testonly:process",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
