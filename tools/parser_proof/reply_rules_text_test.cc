@@ -8,6 +8,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -33,10 +34,17 @@ std::string Rule(std::string_view kernel, std::string_view name) {
                       " | fs/fuse/dev.c:fuse_dev_do_write f.c:g? | words\n");
 }
 
-// The rows a kernel must have beside its conditions.
+// The condition of the answers to an INTERRUPT.
+std::string OfInterrupts(std::string_view kernel) {
+  return Row(
+      kernel,
+      absl::StrCat("4 if `nbytes != sizeof(struct fuse_out_header)`", kEnds));
+}
+
+// The rows a kernel must have beside its conditions of every answer.
 std::string KernelRows(std::string_view kernel) {
   return absl::StrCat(kernel, " op  3 FUSE_GETATTR | derived=1\n",
-                      Rule(kernel, "notify-code"),
+                      OfInterrupts(kernel), Rule(kernel, "notify-code"),
                       Rule(kernel, "answer-to-a-request"),
                       Rule(kernel, "error-is-the-header-alone"),
                       Rule(kernel, "notify-after-init"));
@@ -62,16 +70,17 @@ TEST(ReplyRulesTextTest, EachConditionOfAnyKernelIsInTheHeaderOnce) {
                                            "      oh.len != nbytes,\n"))));
 }
 
-TEST(ReplyRulesTextTest, TheConditionOfAnInterruptsAnswerIsLeftOut) {
-  std::string of_interrupts = Row(
-      "7.3",
-      absl::StrCat("4 if `nbytes != sizeof(struct fuse_out_header)`", kEnds));
-  EXPECT_THAT(ReplyRulesHeader(absl::StrCat(KernelRows("7.3"), Length("7.3"),
-                                            of_interrupts)),
+TEST(ReplyRulesTextTest, TheOneConditionOfAnInterruptsAnswerIsLeftOut) {
+  std::string known = absl::StrCat(KernelRows("7.3"), Length("7.3"));
+  EXPECT_THAT(ReplyRulesHeader(known),
               IsOkAndHolds(HasSubstr("bool, 1> WriteRefusals(")));
-  EXPECT_THAT(ReplyRulesHeader(absl::StrCat(KernelRows("7.3"), of_interrupts)),
+  EXPECT_THAT(ReplyRulesHeader(absl::StrCat(known, OfInterrupts("7.3"))),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("7.3 has no condition")));
+                       HasSubstr("7.3 has 2 conditions")));
+  EXPECT_THAT(
+      ReplyRulesHeader(absl::StrReplaceAll(known, {{OfInterrupts("7.3"), ""}})),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("7.3 has 0 conditions")));
 }
 
 TEST(ReplyRulesTextTest, ARowOfAnotherFormIsAnError) {
@@ -104,7 +113,7 @@ TEST(ReplyRulesTextTest, AnotherRuleThatAPersonReadIsAnError) {
   for (const std::string &table :
        {absl::StrCat(known, Rule("7.3", "a-fifth")),
         absl::StrCat("7.3 op  3 FUSE_GETATTR | derived=1\n", Length("7.3"),
-                     Rule("7.3", "notify-code"))}) {
+                     OfInterrupts("7.3"), Rule("7.3", "notify-code"))}) {
     EXPECT_THAT(ReplyRulesHeader(table),
                 StatusIs(absl::StatusCode::kInvalidArgument,
                          HasSubstr("7.3 has other rules")))

@@ -58,6 +58,7 @@ absl::StatusOr<std::string_view> ConditionOf(std::string_view row) {
 // What the table says of the write of an answer, for one kernel.
 struct KernelRules {
   std::vector<std::string_view> conditions;  // of every answer
+  int of_interrupts = 0;                     // how many are kOfInterrupts
   absl::btree_set<std::string_view> read;    // the names of the `rule` rows
 };
 using Kernels = absl::btree_map<std::string_view, KernelRules>;
@@ -72,8 +73,11 @@ absl::Status AddRow(std::string_view row, Kernels &kernels) {
   if (words[1] == "op") kernels.try_emplace(words[0]);
   if (words[1] == kWrite && absl::StartsWith(words[2], "reply#")) {
     ASSIGN_OR_RETURN(std::string_view condition, ConditionOf(row));
-    if (condition != kOfInterrupts) {
-      kernels[words[0]].conditions.push_back(condition);
+    KernelRules &rules = kernels[words[0]];
+    if (condition == kOfInterrupts) {
+      ++rules.of_interrupts;
+    } else {
+      rules.conditions.push_back(condition);
     }
   }
   if (words[1] == "rule" && absl::c_linear_search(words, kWrite)) {
@@ -97,6 +101,12 @@ absl::StatusOr<std::string> ReplyRulesHeader(std::string_view table) {
     if (rules.conditions.empty()) {
       return InvalidArgumentErrorBuilder()
              << kernel << " has no condition of an answer's write";
+    }
+    // It is known by its words alone: a second one may be of every answer.
+    if (rules.of_interrupts != 1) {
+      return InvalidArgumentErrorBuilder()
+             << kernel << " has " << rules.of_interrupts << " conditions `"
+             << kOfInterrupts << "`, not the one of an INTERRUPT's answer";
     }
     if (!absl::c_equal(rules.read, kRead)) {
       return InvalidArgumentErrorBuilder()

@@ -328,7 +328,7 @@ absl::Status SessionLoop::AnswerInit(uint64_t unique, const InitOffer &offer) {
   state_ = SessionState::kInitialized;
   WireBytes<kFuseInitOutSize> body = EncodeInit(choice.grants, choice.limits);
   WireBytes<kFuseOutHeaderSize> reply_header =
-      EncodeReplyHeader(unique, kFuseInitOutSize);
+      EncodeReplyHeader(unique, static_cast<uint32_t>(body.size()));
   std::array<struct iovec, 2> parts = {
       {{.iov_base = reply_header.data(), .iov_len = reply_header.size()},
        {.iov_base = body.data(), .iov_len = body.size()}}};

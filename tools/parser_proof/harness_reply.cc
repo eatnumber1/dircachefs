@@ -6,7 +6,9 @@
 // errno, or ERANGE where a kernel would refuse it; and so is the header of a
 // success with a body of any size that `len` can hold. Which are refused, the
 // kernel's own conditions say (reply_rules.h, from the table), and nothing of
-// dcfs's. What is assumed and what is trusted, main() says.
+// dcfs's. It is the header alone: whether the body has the size the request
+// asked for, fuse_copy_out_args judges next, and no proof here does. What is
+// assumed and what is trusted, main() says.
 #include <linux/fuse.h>
 
 #include <algorithm>
@@ -63,6 +65,7 @@ void CheckErrno(int errnum, uint64_t unique) {
   int want = KernelsTake(errnum, unique) ? errnum : ERANGE;
   Check(header.error == -want, "error");
   Check(header.unique == unique, "error-unique");
+  Check(header.len == reply.size(), "error-len");
   CheckTaken(header, reply.size());
 }
 
@@ -71,6 +74,7 @@ void CheckSuccess(uint32_t body, uint64_t unique) {
   auto header = Load<fuse_out_header>(reply);
   Check(header.error == 0, "success-error");
   Check(header.unique == unique, "success-unique");
+  Check(header.len == reply.size() + body, "success-len");
   CheckTaken(header, reply.size() + body);
 #ifdef VACUITY_ACCEPT
   Check(false, "vacuity-accept");
@@ -83,11 +87,16 @@ void CheckSuccess(uint32_t body, uint64_t unique) {
 int main() {
   auto unique = static_cast<uint64_t>(dcfs::CrucibleInt64("unique"));
   // Assumed: the unique is a request's. 0 makes a notification of the answer,
-  // and the lowest bit an INTERRUPT's. Trusted, not proved: that dcfs answers
-  // with the unique of the request it read, and no INTERRUPT; and that it
-  // writes the header and the body it encoded and nothing more
-  // (FuseRequest::SendBody, SendError).
+  // and the lowest bit an INTERRUPT's.
+  //
+  // Trusted, not proved: that dcfs answers with the unique of the request it
+  // read, and no INTERRUPT; and that each of its two senders, FuseRequest
+  // (SendBody, SendError) and SessionLoop (INIT, DESTROY, a refused request),
+  // writes the header and the body whose size it encoded, and nothing more.
   dcfs::Assume(unique != 0 && (unique & dcfs::kInterruptBit) == 0);
+  // SendBody cuts the size to 32 bits before this. No body comes near: it is no
+  // longer than its request asked for, which is at most max_pages pages (1 MiB,
+  // ChooseInit) or XATTR_SIZE_MAX.
   auto body = static_cast<uint32_t>(dcfs::CrucibleInt64("body"));
   dcfs::Assume(body <=
                std::numeric_limits<uint32_t>::max() - sizeof(fuse_out_header));
