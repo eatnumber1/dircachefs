@@ -1248,11 +1248,11 @@ absl::Status MarkUnknown(Context &ctx, InodeId parent,
 absl::Status ForgetNegativeDentries(Context &ctx, InodeId dir) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, dir));
-    RETURN_IF_ERROR(Execute(ctx, kSqlDeleteAbsentDentries, dir).status());
-    // A refusal is forgotten, not deleted: its subvolume row stays
-    // (schema.sql), so that a kernel holding the stub's nodeid is answered
-    // until the relisting finds what the name is now.
-    RETURN_IF_ERROR(Execute(ctx, kSqlRefusedDentriesToUnknown, dir).status());
+    // Not deleted. A deleted highest row's number, a reader's offset, would be
+    // the next new row's (formal/listing.tla). And a refusal's subvolume row
+    // stays with it (schema.sql), so that a kernel holding the stub's nodeid is
+    // answered until the relisting finds what the name is now.
+    RETURN_IF_ERROR(Execute(ctx, kSqlNegativeDentriesToUnknown, dir).status());
     return MarkIncomplete(ctx, dir);
   });
 }

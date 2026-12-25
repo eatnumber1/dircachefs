@@ -6184,6 +6184,7 @@ The rules:
    again it has the one it had, or a reader would get the name twice. What is
    forgotten becomes unknown and is not deleted: the highest number, once
    deleted, is given again, and a reader that is past it misses the name.
+   (`MetadataCacheTest.AReaderMissesNoNameAfterNegativeOnesAreForgotten`.)
 4. **An ended population has recorded something.** So each request brings the
    listing on, and a program that is interrupted at every one comes to the end.
    An interrupt during the reading of the names waits for their end.

@@ -269,15 +269,28 @@ absl::StatusOr<int64_t> CountRows(sqlite3::Connection &db,
   return count;
 }
 
-std::vector<std::string> ListNames(Context &ctx, InodeId dir) {
+std::vector<std::string> ListNames(Context &ctx, InodeId dir,
+                                   int64_t cursor = 0) {
   std::vector<std::string> names;
   absl::Status status =
-      ListDir(ctx, dir, 0, [&](std::string_view name, InodeId, int64_t) {
+      ListDir(ctx, dir, cursor, [&](std::string_view name, InodeId, int64_t) {
         names.emplace_back(name);
         return true;
       });
   EXPECT_THAT(status, IsOk());
   return names;
+}
+
+// The offsets of `dir`'s names, in the order of its listing.
+std::vector<int64_t> ListCursors(Context &ctx, InodeId dir) {
+  std::vector<int64_t> cursors;
+  absl::Status status =
+      ListDir(ctx, dir, 0, [&](std::string_view, InodeId, int64_t cursor) {
+        cursors.push_back(cursor);
+        return true;
+      });
+  EXPECT_THAT(status, IsOk());
+  return cursors;
 }
 
 // Runs `fn` and returns how many SQLite virtual-machine instructions it
@@ -687,6 +700,22 @@ TEST_F(MetadataCacheTest, ForgetNegativeDentriesKeepsPositiveOnes) {
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
   EXPECT_THAT(ForgetNegativeDentries(ctx_, 999),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A reader's offset is a row's number, and a new row's is the highest plus one:
+// a deleted highest row would give its number to the next name, which a reader
+// that is past it would miss (formal/known_bugs/listing_forget_deletes).
+TEST_F(MetadataCacheTest, AReaderMissesNoNameAfterNegativeOnesAreForgotten) {
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 20));
+  ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(30));
+  ASSERT_THAT(LinkDentry(ctx_, dir, "removed", file.id), IsOk());
+  std::vector<int64_t> cursors = ListCursors(ctx_, dir);
+  ASSERT_THAT(SetNegative(ctx_, dir, "removed"), IsOk());
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, dir), IsOk());
+
+  // The relisting finds a name that the cache had not met.
+  ASSERT_THAT(LinkDentry(ctx_, dir, "found", file.id), IsOk());
+  EXPECT_THAT(ListNames(ctx_, dir, cursors.back()), ElementsAre("found"));
 }
 
 TEST_F(MetadataCacheTest, RecycledBackingInodeGetsNewRow) {

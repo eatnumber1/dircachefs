@@ -178,11 +178,11 @@ unmapped: linkcreate_failed_phase3_eexist
 listing_drops_all | planned: F3068
 listing_ends_at_once | planned: F3068
 listing_ends_early | planned: F3068
-listing_forget_deletes | planned: F3068
-listing_gives_unknown | planned: F3068
+listing_forget_deletes | //dcfs:metadata_cache_test MetadataCacheTest.AReaderMissesNoNameAfterNegativeOnesAreForgotten
+listing_gives_unknown | //dcfs:metadata_cache_test MetadataCacheTest.ListDirOrderSurvivesStateChanges
 listing_passes_unknown | planned: F3068
 listing_prunes_unlisted | planned: F3068
-listing_renumbers | planned: F3068
+listing_renumbers | //dcfs:metadata_cache_test MetadataCacheTest.ListDirCursorSurvivesRenameOverAndFailedRemove
 nfs_removal_closes_serving | planned: F1628
 nfs_removal_count_missing | planned: F1628
 nfs_removal_count_retires | planned: F1628

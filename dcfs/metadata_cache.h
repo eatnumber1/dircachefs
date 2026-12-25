@@ -460,9 +460,9 @@ absl::Status PruneDentriesNotIn(Context &ctx, InodeId dir,
 absl::Status MarkUnknown(Context &ctx, InodeId parent,
                          std::span<const std::string> names);
 
-// Forgets every cached negative or refused dentry of `dir` (see
-// LookupResult::Kind::kRefused: a refused one becomes unknown and keeps its
-// row, so that a kernel holding its nodeid is answered meanwhile) and marks
+// Forgets every cached negative or refused dentry of `dir` (each becomes
+// unknown and keeps its row: a listing's offsets are rows' numbers, and a
+// kernel holding a refused one's nodeid is answered meanwhile) and marks
 // `dir` incomplete, leaving its positive dentries alone. For a directory found
 // to have changed on the backing filesystem behind dcfs's back (see
 // ReconcileAttrs): a new name may have appeared that a negative entry

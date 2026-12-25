@@ -1693,9 +1693,9 @@ SqlSpec MarksDirectory(bool complete) {
   };
 }
 
-// ForgetNegativeDentries: NotFound if no row; else the absent names of the
-// directory are gone, its refused ones are unknown (their stubs stay), and
-// its listing is incomplete, a generation on, if it has a record.
+// ForgetNegativeDentries: NotFound if no row; else the absent and the refused
+// names of the directory are unknown (the stubs stay), and its listing is
+// incomplete, a generation on, if it has a record.
 SqlOutcome WithoutNegativeNames(const SqlDb &db,
                                 std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
@@ -1703,11 +1703,9 @@ SqlOutcome WithoutNegativeNames(const SqlDb &db,
   if (!HasInode(out.after, dir)) {
     return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
   }
-  SqlEraseIf(out.after, "dentries", [&](const SqlRow &row) {
-    return row.Int("parent") == dir && Is(row["state"], "absent");
-  });
   for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
-    if (row.Int("parent") == dir && Is(row["state"], "refused")) {
+    if (row.Int("parent") == dir &&
+        (Is(row["state"], "absent") || Is(row["state"], "refused"))) {
       row["state"] = std::string("unknown");
     }
   }
@@ -1880,26 +1878,21 @@ std::vector<SqlEntry> MakeNameEntries() {
                                    "MarkDirIncomplete shows these")
                           : std::vector<SqlEquivalent>{}});
   }
-  entries.push_back(SqlEntry{
-      .name = "ForgetNegativeDentries",
-      .group = SqlGroup::kNames,
-      .tables = {"inodes", "dentries", "directories", "subvolumes"},
-      .statements = {kSqlRequireInode, kSqlDeleteAbsentDentries,
-                     kSqlRefusedDentriesToUnknown, kSqlMarkIncomplete},
-      .arguments = "i",
-      .function = [](Context &ctx, std::span<const SqlCell> args)
-          -> absl::StatusOr<std::vector<SqlCells>> {
-        RETURN_IF_ERROR(ForgetNegativeDentries(ctx, Number(args[0])));
-        return std::vector<SqlCells>{};
-      },
-      .spec = WithoutNegativeNames,
-      .equivalent = Joined(
-          {UnrefusingNeverFires(kWritesUnknown),
-           StubCounterNeverFires(kNoStubGoes),
-           Listed(
-               {"drop trigger dentries_refused_deleted"},
-               "it deletes absent names only; the trigger wants a refused or "
-               "an unknown one")})});
+  entries.push_back(
+      SqlEntry{.name = "ForgetNegativeDentries",
+               .group = SqlGroup::kNames,
+               .tables = {"inodes", "dentries", "directories", "subvolumes"},
+               .statements = {kSqlRequireInode, kSqlNegativeDentriesToUnknown,
+                              kSqlMarkIncomplete},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(ForgetNegativeDentries(ctx, Number(args[0])));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WithoutNegativeNames,
+               .equivalent = Joined({UnrefusingNeverFires(kWritesUnknown),
+                                     StubCounterNeverFires(kNoStubGoes)})});
   return entries;
 }
 
