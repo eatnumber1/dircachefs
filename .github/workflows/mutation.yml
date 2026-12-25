@@ -131,11 +131,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         # No server of this job trims the disk cache (0 is no limit). The one
-        # that computes the kernel key and lists the mutants idles while
-        # mutate.py's own works, and after 5 minutes it would trim to 4 GB
-        # what the three restores and the kernels make larger, the kernels
-        # first. The job saves no cache, and mutate.py starts no mutant with
-        # less than DISK_FLOOR_BYTES free.
+        # that lists the mutants idles while mutate.py's own works, and after
+        # 5 minutes it would trim to 4 GB what the three restores and the
+        # kernels make larger, the kernels first. The job saves no cache, and
+        # mutate.py starts no mutant with less than DISK_FLOOR_BYTES free.
         env:
           DCFS_CI_BAZELRC: "build --experimental_disk_cache_gc_max_size=0"
         run: ./.github/ci/prepare.sh
@@ -203,18 +202,16 @@ jobs:
       # disk cache it uses, so the kernel cache (presubmit's key, restored
       # and never saved here) is hard-linked into the disk cache, where the
       # baseline finds the kernels as cache hits instead of building them
-      # (35 to 56 minutes of baseline in run 51371972206).
-      - name: Compute the kernel cache key
-        id: kernelkey
-        if: ${{ matrix.lang == 'cpp' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
+      # (35 to 56 minutes of baseline in run 51371972206). The key is one
+      # nothing saves, so the newest plain kernels are restored; of a kernel
+      # that changed since, the baseline builds what they lack.
       - name: Restore the kernel cache
         id: kernels
         if: ${{ matrix.lang == 'cpp' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-mutation-rotation-restore-only
           restore-keys: |
             bazel-kernels-v1-plain-
       - name: Link the kernel cache into the disk cache

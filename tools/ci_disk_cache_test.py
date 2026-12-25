@@ -649,6 +649,17 @@ def restore_keys_problems(text, jobs):
     return out
 
 
+def key_without_targets(text):
+    """The jobs that run //tools:ci_kernel_key in a workflow with no
+    DCFS_KERNEL_TARGETS at its top level: the tool then ends with an error
+    (every C++ shard of the mutation rotation's first night, run
+    51773312134)."""
+    if re.search(r"^  DCFS_KERNEL_TARGETS: \S", text, re.M):
+        return []
+    return sorted({s["job"] for s in steps(text)
+                   if "ci_kernel_key" in run_text(s)})
+
+
 # Jobs whose tests boot no guest: TLC runs on the runner itself.
 NO_KERNEL_JOBS = ("formal-nightly",)
 
@@ -1194,6 +1205,19 @@ def runs(cond, kernels_result, event="push"):
     return eval(expr, {"__builtins__": {}})  # pylint: disable=eval-used
 
 
+class KernelKeyTargetsTest(unittest.TestCase):
+    def test_every_workflow_that_runs_the_tool_names_the_kernels(self):
+        for path in WORKFLOWS:
+            with self.subTest(path=path):
+                self.assertEqual(key_without_targets(read(path)), [])
+
+    def test_a_key_step_with_no_kernels_named_is_found(self):
+        text = read(WORKFLOWS[0])
+        without = text.replace("  DCFS_KERNEL_TARGETS: ", "  OTHER: ", 1)
+        self.assertNotEqual(text, without)
+        self.assertIn("kernels", key_without_targets(without))
+
+
 class AfterKernelsTest(unittest.TestCase):
     """Run 50674309721: fast failed on 7 tests and ten jobs were skipped,
     because `needs: fast` alone runs a job only when fast succeeded; so a job
@@ -1493,7 +1517,9 @@ def rotation_setup_problems(ci, mutate):
         if f"bazel-disk-v2-presubmit-{shard}-" not in mutate:
             out.append(f"the rotation does not restore the disk cache of "
                        f"presubmit shard {shard}")
-    for name in ("Compute the kernel cache key", "Restore the kernel cache",
+    if not re.search(r"restore-keys: \|\n +bazel-kernels-v1-plain-\n", mutate):
+        out.append("the rotation does not restore the newest plain kernels")
+    for name in ("Restore the kernel cache",
                  "Link the kernel cache into the disk cache"):
         m = re.search(r"- name: %s\n(?:        .*\n)*?        if: (.*)\n"
                       % re.escape(name), mutate)
@@ -1579,6 +1605,12 @@ class RotationTest(unittest.TestCase):
         text = self.text().replace(
             "          - {lang: tla, shard: 23, shards: 23}\n", "")
         self.refused(text, "tla shards are not 1..N")
+
+    def test_kernels_restored_by_an_exact_key_only_are_rejected(self):
+        text = self.text().replace(
+            "            bazel-kernels-v1-plain-\n",
+            "            bazel-kernels-v1-other-\n", 1)
+        self.refused(text, "newest plain kernels")
 
     def test_a_shard_that_leaves_its_builds_is_rejected(self):
         text = self.text().replace(
