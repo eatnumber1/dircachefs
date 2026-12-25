@@ -2126,8 +2126,10 @@ recovery protocol, concurrency, and the test strategy.
   EROFS once ext4's journal has aborted), nothing is recorded as having
   succeeded, and after the device recovers the same operations work
   (`//test/qemu:fault_recover_test`, `test/qemu/README.md`, "Fault
-  injection"). What it has in its cache dcfs goes on answering, a directory's
-  listing too, when the filesystem itself cannot read it any more. On xfs and
+  injection"). This differs from the backing filesystem: once that has failed,
+  btrfs lists nothing, while dcfs still lists the directories it has cached
+  in full and still gives the file details it has cached (russ, 2026-12-25:
+  "Yes that's fine"). On xfs and
   btrfs an inode the device cannot read makes the backing filesystem answer
   "stale handle"; dcfs then looks the name up in its directory and replies EIO
   while the name is still there, keeping what it cached (step 11.3b). One
