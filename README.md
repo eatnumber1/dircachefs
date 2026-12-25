@@ -2235,6 +2235,14 @@ recovery protocol, concurrency, and the test strategy.
   Natively xfs says the stripe's width when it is mounted with `largeio`, and
   the extent size for a file of its realtime volume, which need not be one. It
   is the I/O size a program is advised to use, and nothing else.
+- **A file's mtime or ctime can be more precise than it would be natively.**
+  On ext4, xfs and btrfs from Linux 6.13 the kernel gives a change a
+  fine-grained time only if somebody asked for the file's times since its last
+  change, and else the coarse time of the last clock tick
+  (`fs/inode.c:inode_set_ctime_current`). dcfs asks for them itself right after
+  it creates or truncates a file, so the write that follows can get the fine
+  one. Each is a time that the kernel could have given natively too, and the
+  times never go backwards.
 - **Something mounted on a file in dcfs, or on anything once dcfs has died,
   can be detached by a create of that name.** The kernel asks dcfs again for a
   name in the dcfs mount at each exclusive create of it, `mkdir` (so at a
