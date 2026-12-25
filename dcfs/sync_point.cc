@@ -401,7 +401,8 @@ absl::StatusOr<std::optional<DirtyRow>> SyncPoint::TopDirty(
     if (!above.ok()) {
       // (Its handle reaches another object, so it is gone: OpenNode has
       // forgotten it, and the walk of the others finds its dirty row alone.)
-      if (StatusToErrno(above.status()) != ESTALE) {
+      if (StatusToErrno(above.status()) != ESTALE ||
+          MayBeGone(above.status())) {
         NoteFailure(top.id, above.status());
       }
       return std::nullopt;
@@ -435,7 +436,9 @@ absl::StatusOr<bool> SyncPoint::Try(
   if (!fd.ok()) {
     // The object is gone, and OpenNode has forgotten its row in `inodes`: the
     // next point finds the dirty row alone.
-    if (StatusToErrno(fd.status()) == ESTALE) return false;
+    if (StatusToErrno(fd.status()) == ESTALE && !MayBeGone(fd.status())) {
+      return false;
+    }
     NoteFailure(object.id, fd.status());
     RETURN_IF_ERROR(CheckStillRunning(ctx));
     return false;

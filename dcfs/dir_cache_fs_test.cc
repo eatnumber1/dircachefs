@@ -5060,6 +5060,28 @@ TEST_F(EstaleParentTest, ATopNameGoneForgetsThePathBelow) {
   }
 }
 
+// The object itself has no cached name (EstaleWithNoNameKeepsTheRow has a file
+// of which the backing says ESTALE for a moment): a directory is as a file is,
+// and a file that is gone says so each time. (Its row costs its space.)
+TEST_F(EstaleParentTest, ADirectoryAndAGoneFileWithNoNameAreStale) {
+  SetUpTree();
+  for (InodeId id : {f_, e_}) {
+    ASSERT_THAT(
+        db_.Exec(absl::StrCat("DELETE FROM dentries WHERE inode = ", id)),
+        IsOk());
+  }
+  OpenByHandleFailures() = {ESTALE};
+  EXPECT_EQ(Getattr(e_).first.error, -ESTALE);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_THAT(OpenNode(ctx_, e_, O_RDONLY | O_DIRECTORY), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  for (int i = 0; i < 2; ++i) {
+    EXPECT_EQ(Getattr(f_).first.error, -ESTALE);
+    EXPECT_EQ(Open(f_, O_RDONLY).first.error, -ESTALE);
+    EXPECT_THAT(GetAttr(ctx_, f_), IsOk());
+  }
+}
+
 // The parent has no cached name (its own directory was forgotten after a
 // crash): nothing can say whether it is gone, so nothing says that the child
 // is: EIO, both kept.
@@ -5074,8 +5096,8 @@ TEST_F(EstaleParentTest, AParentWithNoNameKeepsTheChild) {
   EXPECT_THAT(GetAttr(ctx_, d_), IsOk());
 }
 
-// The same with the child's name unknown, the only unknown one there is: the
-// directory being asked about holds it, and asking has an end.
+// The same with the child's name unknown, the only unknown one there is: that
+// is no name to ask by, so the child is stale, and both are kept.
 TEST_F(EstaleParentTest, AParentWithNoNameIsAskedAboutOnce) {
   SetUpTree();
   ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = CAST('d' AS BLOB)"),
@@ -5084,7 +5106,7 @@ TEST_F(EstaleParentTest, AParentWithNoNameIsAskedAboutOnce) {
                        "WHERE name = CAST('f' AS BLOB)"),
               IsOk());
   OpenByHandleHook() = EveryOpenIsStale{};
-  EXPECT_EQ(Getattr(f_).first.error, -EIO);
+  EXPECT_EQ(Getattr(f_).first.error, -ESTALE);
   OpenByHandleHook() = {};
   OpenByHandleFailures().clear();
   EXPECT_THAT(GetAttr(ctx_, f_), IsOk());
@@ -6336,8 +6358,9 @@ TEST_F(DirCacheFSTest, AStaleStatxWithTheNameGoneForgetsTheRow) {
 }
 
 // No name at all: nothing says that the object is gone (a crash's recovery
-// drops the names of live ones), whichever call says ESTALE: EIO, the row
-// kept, its attributes unknown.
+// drops the names of live ones), whichever call says ESTALE: that is the reply,
+// as whoever asks has its handle or a descriptor. The row is kept, its
+// attributes unknown, and the next request finds the object.
 TEST_F(DirCacheFSTest, EstaleWithNoNameKeepsTheRow) {
   WriteFile(Path("f"));
   Start();
@@ -6351,7 +6374,7 @@ TEST_F(DirCacheFSTest, EstaleWithNoNameKeepsTheRow) {
     } else {
       StatxFailure() = ESTALE;
     }
-    EXPECT_EQ(Getattr(f).first.error, -EIO) << open;
+    EXPECT_EQ(Getattr(f).first.error, -ESTALE) << open;
     EXPECT_THAT(GetAttr(ctx_, f),
                 IsOkAndHolds(testing::Field(&CachedAttr::valid, false)))
         << open;
@@ -17406,6 +17429,28 @@ TEST_F(DirCacheFSTest, APlaceholderWhoseParentCannotBeReadIsTheHeldOne) {
   EXPECT_EQ(Lookup(kRootInode, "p").first.error, -EIO);
 }
 
+// The same of a parent that was renamed, which the cache could not record: it
+// has no known name, so its handle's ESTALE does not say that it is gone.
+TEST_F(DirCacheFSTest, APlaceholderWhoseParentHasNoNameIsTheHeldOne) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/p"), 0755), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  FakePlaceholder("d/p");
+  auto [first, entry] = Lookup(d, "p");
+  ASSERT_EQ(first.error, 0);
+  ASSERT_GE(entry.nodeid, kPlaceholderNodeidBase);
+  ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown', inode = NULL "
+                       "WHERE name = CAST('d' AS BLOB)"),
+              IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  auto [again, held] = Lookup(d, "p");
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_EQ(again.error, 0);
+  EXPECT_EQ(held.nodeid, entry.nodeid);
+}
+
 // A boundary whose subvolume cannot be read (BTRFS_IOC_GET_SUBVOL_INFO
 // fails) is left unknown, with the ioctl's errno for a lookup of it, and
 // the rest of the listing is served: the most useful answer. The listing is
@@ -18912,7 +18957,7 @@ TEST_F(DirCacheFSTest, ARefusedRetireLeavesTheIdentityTraceWhole) {
   // The nodeid again: a getattr of its unknown attributes reopens it by
   // its handle (OpenNode), which is stale; with no name to ask, that forgets
   // nothing.
-  EXPECT_EQ(Getattr(f).first.error, -EIO);
+  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   // The row goes at the next start after a crash, which probes it.
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());

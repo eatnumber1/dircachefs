@@ -619,7 +619,8 @@ on the detail:
   rows and lookups, and no step opens an object by handle, so no
   `known_bugs/` variant puts it back. The code guards it (step 11.3b:
   OpenNode asks the parent by name and replies EIO unless the name is
-  positively gone or names another handle; `dir_cache_fs_test`'s
+  positively gone or names another handle; an object with no present name
+  is ESTALE, as the backing says, and its row stays; `dir_cache_fs_test`'s
   `EstaleWith*` tests and `fault_recover_test` check it).
 - Failed cache writes are not modelled: every `Commit` succeeds. A create
   whose syscall succeeded but whose new row cannot be recorded replies

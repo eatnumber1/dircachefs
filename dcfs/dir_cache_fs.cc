@@ -1101,13 +1101,15 @@ void DirCacheFS::RetryRefusedDeletes() {
 namespace {
 
 // Whether a LOOKUP answers from what dcfs knows though the attributes could not
-// be read, for `unread`: not where the object is gone (ESTALE), nor for the two
-// errors at which the kernel keeps the name (fs/fuse/dir.c:
+// be read, for `unread`: not where the object is gone (ESTALE, unless it only
+// may be: a placeholder's parent whose rename the cache could not record), nor
+// for the two errors at which the kernel keeps the name (fs/fuse/dir.c:
 // fuse_dentry_revalidate).
 // Pinned: FuseRevalidateFactsTest.AFailedLookupDetachesWhatIsMountedOnTheName
 bool AnswersThoughUnread(const absl::Status &unread) {
   int err = StatusToErrno(unread);
-  return err != ESTALE && err != EINTR && err != ENOMEM;
+  if (err == ESTALE) return MayBeGone(unread);
+  return err != EINTR && err != ENOMEM;
 }
 
 }  // namespace

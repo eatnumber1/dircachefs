@@ -669,8 +669,10 @@ highest one's answer is every one's below it.
 An object with no present name in the cache cannot be asked about, and that
 is no evidence either: a crash's recovery drops the names of a directory that
 the crashed run changed, live objects' too, and the one cached link of a file
-can go while another was never listed. So that is `EIO`, the row kept. Until
-2026-12-24 it was believed to be gone.
+can go while another was never listed. So the row is kept, and the reply is the
+backing's own `ESTALE`: with no name, only a handle or a descriptor leads to it,
+and natively that says `ESTALE` too, whether the object is gone or cannot be
+read. If the way up ends at a directory with no name, it is `EIO`.
 
 If the object is there, a listing or a lookup of its name finds the row again
 by its handle and names it. If it is gone, the row costs its space and no

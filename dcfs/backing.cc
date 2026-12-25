@@ -1213,10 +1213,11 @@ struct StaleRow {
 
 // The way up from `lowest`: it and the directories above it whose handles
 // answer a bare ESTALE too, lowest first, if the highest of them is gone, and
-// all below it with it; else EIO. Each one's present name is asked for in the
-// next directory up (docs/design.md, "Matching a row to a backing object").
-// One with no present name in the cache, as the root, cannot be asked about.
-// The loop ends whatever the cache holds: it asks about each id once.
+// all below it with it; else EIO, or ESTALE if `lowest` has no name. Each one's
+// present name is asked for in the next directory up (docs/design.md, "Matching
+// a row to a backing object"). One with no present name in the cache, as the
+// root, cannot be asked about. The loop ends whatever the cache holds: it asks
+// about each id once.
 absl::StatusOr<std::vector<StaleRow>> GoneWithItsName(Context &ctx,
                                                       StaleRow lowest) {
   absl::flat_hash_set<InodeId> asked;
@@ -1225,7 +1226,16 @@ absl::StatusOr<std::vector<StaleRow>> GoneWithItsName(Context &ctx,
   while (asked.insert(stale.back().id).second) {
     ASSIGN_OR_RETURN(std::optional<NamedIn> named,
                      PresentName(ctx, stale.back().id));
-    if (!named.has_value()) break;
+    if (!named.has_value()) {
+      if (stale.size() > 1 || stale.back().id == kRootInode) break;
+      // No name leads to it, so whoever asks does so by its handle or by a
+      // descriptor: the backing says ESTALE of that, whether it is gone or
+      // cannot be read.
+      absl::Status status =
+          ErrnoToStatus(ESTALE, "no cached name can show whether it is gone");
+      status.SetPayload(kMayBeGoneTypeUrl, absl::Cord("yes"));
+      return status;
+    }
     OpenedOnce dir = OpenOnce(ctx, named->parent, O_PATH | O_DIRECTORY);
     if (dir.fd.ok()) {
       RETURN_IF_ERROR(
@@ -1252,8 +1262,8 @@ absl::StatusOr<std::vector<StaleRow>> GoneWithItsName(Context &ctx,
 }
 
 // After a bare ESTALE for `stale`: OK, and its row gone, if its object is;
-// else EIO, the row kept and its attributes unknown. Invariant (tri-state): a
-// record goes absent only on evidence of absence.
+// else GoneWithItsName's error, the row kept and its attributes unknown.
+// Invariant (tri-state): a record goes absent only on evidence of absence.
 //
 // No interruption point (dcfs/interruption_point.h) before the backing calls:
 // OpenNode runs inside some mutations' phase 3 (Setattr's RefreshAttrs), where

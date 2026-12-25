@@ -172,10 +172,11 @@ absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
 
 // Reopens inode `id` with open(2) `flags`, after checking that the object
 // reached is still the one the row describes (VerifyBackingIdentity). ESTALE
-// always means that the row went: another object was reached, or the handle is
-// stale and the object's cached name holds it no more. A stale handle whose
-// name still holds the object, cannot be checked or is not cached is EIO, the
-// row kept, its attributes unknown; so is an ESTALE of the root. The check's
+// means that the row went: another object was reached, or the handle is stale
+// and the object's cached name holds it no more. Or, if MayBeGone, that the
+// object has no cached name: its row stays, its attributes unknown. A stale
+// handle whose name still holds the object, or cannot be checked, is EIO, the
+// row kept the same way; so is an ESTALE of the root. The check's
 // statx fetches every cached attribute, so a matching object is also passed
 // through ReconcileAttrs.
 absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags);
