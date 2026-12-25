@@ -27,6 +27,9 @@ UPDATE dirty SET carried = 1 WHERE carried = 0
 UPDATE dirty SET carried = 0 WHERE carried = 1
 | A start that trusts none (a reboot, a remount) carries none any more.
 
+UPDATE inodes SET nlink = 1, attrs_valid = 0 WHERE nlink = 0
+| Partial index inodes_unlinked, at a start after a reboot (F3078).
+
 UPDATE dirty SET untold = 0 WHERE untold != 0
 | A start over another mount of the source alone (F3061).
 

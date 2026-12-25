@@ -4667,6 +4667,22 @@ absl::Status CloseHolds(Context &ctx, std::span<const HeldRow> held,
   return absl::OkStatus();
 }
 
+// Forgets the rows whose last release never came (review L5; ForgetUnnamedRows)
+// and returns how many. At every start, clean or not: a DESTROY with an
+// unlinked file still open for reading ends in a clean shutdown
+// (formal/findings/lifetime_destroy_with_open_files, step 12.4b); the partial
+// index keeps it from reading the whole table. Best effort: a row left behind
+// only costs a re-probe, so a failure is logged and startup goes on.
+int64_t SweepUnnamedRows(Context &ctx) {
+  absl::StatusOr<int64_t> forgotten = ForgetUnnamedRows(ctx);
+  if (forgotten.ok()) return *forgotten;
+  LOG(WARNING) << "could not forget the rows of unnamed or unlinked "
+                  "files left by the last run (they stay until a probe "
+                  "finds them gone): "
+               << forgotten.status();
+  return 0;
+}
+
 LastRun HowItEnded(bool unclean, bool rebooted) {
   if (rebooted) return LastRun::kAnotherBoot;
   return unclean ? LastRun::kDied : LastRun::kStopped;
@@ -4749,27 +4765,16 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   RETURN_IF_ERROR(ReviseNeeds(ctx, last, same_instance));
   // Model: Recover (with its LateClose).
   ctx.events->Recovered(ctx);
-  // Rows whose last release never came (review L5): see
-  // ForgetUnnamedRows. At every start, clean or not: a DESTROY with
-  // an unlinked file still open for reading ends in a clean shutdown
-  // (formal/findings/lifetime_destroy_with_open_files, step 12.4b); the
-  // partial index keeps it from reading the whole table. Best effort: a
-  // row left behind only costs a re-probe, so a failure is logged and
-  // startup goes on.
-  absl::StatusOr<int64_t> forgotten = ForgetUnnamedRows(ctx);
-  if (!forgotten.ok()) {
-    LOG(WARNING) << "could not forget the rows of unnamed or unlinked "
-                    "files left by the last run (they stay until a probe "
-                    "finds them gone): "
-                 << forgotten.status();
+  if (last_boot_id.has_value() && !same_instance) {
+    RETURN_IF_ERROR(DoubtUnlinkedRows(ctx));
   }
+  int64_t forgotten = SweepUnnamedRows(ctx);
   LOG(INFO) << "recovery: the last run ended "
             << (unclean ? "uncleanly" : "cleanly") << "; " << recovered
             << (trusted ? " dirty entries carried as they are (same boot and "
                           "instance of the backing filesystem), "
                         : " dirty entries made unknown, ")
-            << (forgotten.ok() ? *forgotten : 0)
-            << " rows of unnamed or unlinked files forgotten";
+            << forgotten << " rows of unnamed or unlinked files forgotten";
   if (unclean) {
     LOG(WARNING) << "the last run did not shut down cleanly ("
                  << (rebooted ? "the machine rebooted meanwhile: a crash or "

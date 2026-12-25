@@ -2668,6 +2668,10 @@ absl::StatusOr<int64_t> ForgetUnnamedRows(Context &ctx) {
   return count;
 }
 
+absl::Status DoubtUnlinkedRows(Context &ctx) {
+  return Execute(ctx, kSqlDoubtUnlinked).status();
+}
+
 absl::StatusOr<uint64_t> DirtySince(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(int64_t seq, ReadNumber(ctx, kSqlDirtySince, id));
   return static_cast<uint64_t>(seq);

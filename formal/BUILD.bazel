@@ -3009,6 +3009,7 @@ tlc_test(
 
 # Its known bugs: each rule left out.
 GONE_ROWS_KNOWN_BUGS = {
+    "gone_rows_count_outlives_boot": "Invariant NoLiveRowGoes is violated",
     "gone_rows_link_not_counted": "Invariant NoLiveRowGoes is violated",
     "gone_rows_no_count_off": "Temporal properties were violated",
     "gone_rows_no_retry": "Temporal properties were violated",

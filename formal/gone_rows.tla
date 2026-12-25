@@ -41,6 +41,8 @@ CONSTANTS
 BugLinkNotCounted == "link_not_counted" \in Bugs
 BugNoCountOff == "no_count_off" \in Bugs
 BugNoRetry == "no_retry" \in Bugs
+\* A count of 0 deletes the row on another boot too, as before F3078.
+BugCountOutlivesBoot == "count_outlives_boot" \in Bugs
 
 Places == {"a", "b"}
 
@@ -70,8 +72,6 @@ vars == <<holds, held, db, dbs, durable, pend, retry, linkable, run, clean,
 (*   above  (checking only) the count may be above the links: a LINK that  *)
 (*          did not happen, a removal of another link that was not         *)
 (*          recorded, or what a power loss undid, and no read since        *)
-(*   undone (checking only) a power loss gave back a name whose removal    *)
-(*          the cache had seen, until the cache finds one again            *)
 
 Live(h) == h # {}
 Links(h) == Cardinality(h)
@@ -98,9 +98,8 @@ Without(d) ==
     [d EXCEPT !.row = FALSE, !.cnt = 0, !.above = FALSE,
               !.dirty = @ \ {"f"},
               !.dent = [p \in Places |-> IF @[p] = "f" THEN "unknown" ELSE @[p]]]
-\* The row deleted by its count: wrong of a live file, but for one whose last
-\* name a power loss gave back after dcfs had removed it.
-Judge(gone) == wrong' = (wrong \/ (gone /\ Live(holds) /\ ~db.undone))
+\* The row deleted by its count: wrong of a live file.
+Judge(gone) == wrong' = (wrong \/ (gone /\ Live(holds)))
 
 Up == run = "up" /\ pend = <<>>
 
@@ -108,7 +107,7 @@ Init ==
     /\ holds \in SUBSET Places
     /\ held = holds
     /\ db = [row |-> FALSE, cnt |-> 0, dent |-> [p \in Places |-> "unknown"],
-             dirty |-> {}, above |-> FALSE, undone |-> FALSE]
+             dirty |-> {}, above |-> FALSE]
     /\ dbs = db
     /\ durable = {}
     /\ pend = <<>>
@@ -124,8 +123,7 @@ Init ==
 Resolve(p) ==
     /\ Up /\ db.dent[p] = "unknown"
     /\ Commit(IF p \in holds
-              THEN [Read(db) EXCEPT !.row = TRUE, !.dent[p] = "f",
-                                    !.undone = FALSE]
+              THEN [Read(db) EXCEPT !.row = TRUE, !.dent[p] = "f"]
               ELSE [db EXCEPT !.dent[p] = "absent"], FALSE)
     /\ UNCHANGED <<holds, held, durable, pend, retry, linkable, run, clean,
                    wrong, muts>>
@@ -248,16 +246,18 @@ Crash ==
     /\ Down
     /\ UNCHANGED <<holds, held, db, dbs, wrong, muts>>
 
+\* The next start is on another boot, and takes no recorded 0 for true: the
+\* power loss may have undone the removal (DoubtUnlinkedRows, taken here).
 PowerLoss ==
     /\ PowerLosses /\ clean' = FALSE
     /\ Commit([dbs EXCEPT !.above = TRUE,
-                          !.undone = Live(held) /\ (@ \/ ~Live(holds))], TRUE)
+                          !.cnt = IF @ = 0 /\ ~BugCountOutlivesBoot
+                                  THEN 1 ELSE @], TRUE)
     /\ holds' = held /\ held' = held
     /\ Down
     /\ UNCHANGED <<wrong, muts>>
 
-\* The sweep of every start: a row with no link and no name goes
-\* (ForgetUnnamedRows).
+\* The start's sweep: a row with no link and no name goes (ForgetUnnamedRows).
 Swept(d) == d.row /\ d.cnt = 0 /\ ~Named(d)
 
 \* The start after an orderly stop on the same boot forgets nothing else.

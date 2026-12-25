@@ -260,7 +260,8 @@ AfterProbe(s, gone) ==
     IF s.row /\ gone THEN [s EXCEPT !.row = FALSE, !.nl0 = FALSE] ELSE s
 
 \* The start's sweep (ForgetUnnamedRows): a row with nlink 0 and no
-\* name goes.
+\* name goes. (On another boot it stays until its handle is asked:
+\* DoubtUnlinkedRows, gone_rows.tla.)
 AfterSweep(s, named) ==
     IF s.row /\ s.nl0 /\ ~named THEN [s EXCEPT !.row = FALSE, !.nl0 = FALSE]
     ELSE s
