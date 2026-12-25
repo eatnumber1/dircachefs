@@ -27,6 +27,7 @@
 #include <array>
 #include <bit>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <functional>
@@ -1250,9 +1251,12 @@ TEST(CallerCapabilitiesTest, ProtectedLinksAndFilesGoAsNatively) {
 // that used it, so every test mounts it under a name of its own.
 class DiskUnderDcfs {
  public:
+  // `prepare` fills the source directory before dcfs has it.
   static absl::StatusOr<std::unique_ptr<DiskUnderDcfs>> Start(
       const std::string &device, const std::string &fstype,
-      const std::string &data, std::string_view name) {
+      const std::string &data, std::string_view name,
+      absl::FunctionRef<absl::Status(const std::string &)> prepare =
+          [](const std::string &) { return absl::OkStatus(); }) {
     std::string disk = Path(TestTmp(), name);
     RETURN_IF_ERROR(Mkdir(disk));
     RETURN_IF_ERROR(BackingMount(device.c_str(), disk, fstype.c_str(), 0,
@@ -1268,6 +1272,7 @@ class DiskUnderDcfs {
     for (const std::string &dir : {spec.source, mounted->dirs_.native}) {
       RETURN_IF_ERROR(MakeDir(dir, kAliceUid, kAliceGid, kDirMode));
     }
+    RETURN_IF_ERROR(prepare(spec.source));
     RETURN_IF_ERROR(Mkdir(spec.mountpoint));
     mounted->dirs_.mounted = spec.mountpoint;
     ASSIGN_OR_RETURN(mounted->dcfs_, DcfsMount::Start(std::move(spec)));
@@ -2366,6 +2371,106 @@ class CallerCapabilitiesEnvironment : public ::testing::Environment {
 
 ::testing::Environment *const kEnvironment =
     ::testing::AddGlobalTestEnvironment(new CallerCapabilitiesEnvironment);
+
+// The entries of the longest ACL whose xattr a 4 KiB page holds: a header of 4
+// bytes, then 8 for each (include/uapi/linux/posix_acl_xattr.h).
+constexpr size_t kEntriesOfAPage = 511;
+
+// An access ACL of `entries` entries in its xattr form: the owner may read and
+// write, so may each user it names (bob, and uids nobody has), and nobody else
+// anything.
+std::vector<uint8_t> AclNaming(size_t entries) {
+  constexpr uint16_t kReadWrite = ACL_READ | ACL_WRITE;
+  constexpr auto kNoId = static_cast<uint32_t>(ACL_UNDEFINED_ID);
+  constexpr size_t kNotNamed = 5;  // the owner, bob, the group, mask, others
+  constexpr uint32_t kFirstUid = 100'000;  // chosen: past every user here
+  posix_acl_xattr_header header = {.a_version = POSIX_ACL_XATTR_VERSION};
+  std::vector<posix_acl_xattr_entry> list = {
+      {.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
+      {.e_tag = ACL_USER, .e_perm = kReadWrite, .e_id = kBobUid}};
+  for (size_t i = 0; i < entries - kNotNamed; ++i) {
+    list.push_back({.e_tag = ACL_USER,
+                    .e_perm = kReadWrite,
+                    .e_id = static_cast<uint32_t>(kFirstUid + i)});
+  }
+  list.push_back({.e_tag = ACL_GROUP_OBJ, .e_perm = 0, .e_id = kNoId});
+  list.push_back({.e_tag = ACL_MASK, .e_perm = kReadWrite, .e_id = kNoId});
+  list.push_back({.e_tag = ACL_OTHER, .e_perm = 0, .e_id = kNoId});
+  auto start = std::bit_cast<std::array<uint8_t, sizeof(header)>>(header);
+  std::vector<uint8_t> bytes(start.begin(), start.end());
+  for (const posix_acl_xattr_entry &entry : list) {
+    auto one = std::bit_cast<std::array<uint8_t, sizeof(entry)>>(entry);
+    bytes.insert(bytes.end(), one.begin(), one.end());
+  }
+  return bytes;
+}
+
+absl::Status MakeAlicesFileWithAcl(const std::string &path, size_t entries) {
+  RETURN_IF_ERROR(WriteFile(path, "data"));
+  RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, kAliceUid, kAliceGid, 0));
+  return BackingSetxattr(path, "system.posix_acl_access", AclNaming(entries),
+                         0);
+}
+
+// What an open(2) of alice's file at `path` for reading comes to for her, for
+// bob, whom its ACL names, for a stranger and for root, and what its ACL's
+// getxattr(2) does.
+std::string UsesOfAcl(const std::string &path) {
+  constexpr uid_t kStranger = 4242;  // chosen: in no list
+  auto opened = [&]() -> absl::StatusOr<std::string> {
+    return Outcome(BackingOpenat(DirFd::Cwd(), path, O_RDONLY).status());
+  };
+  auto open_as = [&](const Identity &as) {
+    absl::StatusOr<std::string> got = InChildHolding(as, {}, opened);
+    return got.ok() ? *got : got.status().ToString();
+  };
+  absl::StatusOr<size_t> size =
+      BackingGetxattr(path, "system.posix_acl_access", nullptr, 0);
+  return absl::StrCat(
+      "owner ", open_as(Alice()), ", named ", open_as(Bob()), ", stranger ",
+      open_as({.uid = kStranger, .gid = kStranger, .groups = {kStranger}}),
+      ", root ", opened().value_or("?"), ", ACL ",
+      size.ok() ? absl::StrCat(*size) : Outcome(size.status()));
+}
+
+// A limit of the kernel's FUSE client (README, "Limitations"): it asks for an
+// ACL with one page of room (fs/fuse/acl.c:__fuse_get_acl (Linux v7.3-rc7)), so
+// that one byte more is E2BIG to each check of permissions that needs it,
+// root's too. The owner's needs none: the mode answers. xfs and btrfs hold such
+// an ACL, which is there before dcfs starts; ext4 holds none, as an inode's
+// attributes share a block (without the feature ea_inode).
+TEST(CallerCapabilitiesTest, AnAclLongerThanAPageIsE2bigOnlyThroughDcfs) {
+  auto prepare = [](const std::string &source) -> absl::Status {
+    RETURN_IF_ERROR(
+        MakeAlicesFileWithAcl(Path(source, "page"), kEntriesOfAPage));
+    return MakeAlicesFileWithAcl(Path(source, "more"), kEntriesOfAPage + 1);
+  };
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> xfs,
+                       DiskUnderDcfs::Start("/dev/dcfs-scsi/sdb", "xfs", "",
+                                            "long_acl_xfs", prepare));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> btrfs,
+                       DiskUnderDcfs::Start("/dev/dcfs-scsi/sdc", "btrfs", "",
+                                            "long_acl_btrfs", prepare));
+  constexpr std::string_view kOpens =
+      "owner ok, named ok, stranger EACCES, root ok, ACL ";
+  for (const DiskUnderDcfs *disk : {xfs.get(), btrfs.get()}) {
+    const CaseDirs &dirs = disk->dirs();
+    SCOPED_TRACE(dirs.src);
+    EXPECT_EQ(UsesOfAcl(Path(dirs.src, "page")), absl::StrCat(kOpens, "4092"));
+    EXPECT_EQ(UsesOfAcl(Path(dirs.src, "more")), absl::StrCat(kOpens, "4100"));
+    EXPECT_EQ(UsesOfAcl(Path(dirs.mounted, "page")),
+              absl::StrCat(kOpens, "4092"));
+    EXPECT_EQ(UsesOfAcl(Path(dirs.mounted, "more")),
+              "owner ok, named E2BIG, stranger E2BIG, root E2BIG, ACL E2BIG");
+    // Nor is one set through dcfs (fs/fuse/acl.c:fuse_set_acl).
+    EXPECT_EQ(Outcome(MakeAlicesFileWithAcl(Path(dirs.mounted, "set"),
+                                            kEntriesOfAPage + 1)),
+              "E2BIG");
+  }
+  EXPECT_EQ(Outcome(MakeAlicesFileWithAcl(Path(Native(), "long_acl"),
+                                          kEntriesOfAPage + 1)),
+            "ENOSPC");
+}
 
 }  // namespace
 }  // namespace dcfs

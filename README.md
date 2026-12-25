@@ -1908,6 +1908,13 @@ recovery protocol, concurrency, and the test strategy.
   other: the new daemon for the old one's exit, the old one for a path the
   unserved mount hides. Ctrl-C, or systemd's start timeout, breaks it. Keep
   cache databases and `/run/dcfs` out from under dcfs mount points.
+- **A POSIX ACL longer than a page (over 511 entries, with 4 KiB pages) is
+  `E2BIG`.** The kernel's FUSE client asks for an ACL with one page of room,
+  so every check of permissions that needs a longer one fails, root's too,
+  and none can be set through dcfs. xfs and btrfs can hold such an ACL, made
+  on the backing filesystem itself; ext4 cannot, unless it was made with
+  `ea_inode` (`test/qemu/guest/caller_capabilities_test.cc`:
+  `AnAclLongerThanAPageIsE2bigOnlyThroughDcfs`).
 - **File names are bytes, but only the logs show them escaped.** dcfs
   treats names, symlink targets and xattr names as unmodified bytes (any
   byte but NUL, and `/` in a name; no normalization, no case folding, no
