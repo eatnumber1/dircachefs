@@ -795,6 +795,7 @@ struct KernelVersion {
 };
 constexpr KernelVersion kLinux617 = {.major = 6, .minor = 17};
 constexpr KernelVersion kLinux618 = {.major = 6, .minor = 18};
+constexpr KernelVersion kLinux73 = {.major = 7, .minor = 3};
 
 // Whether the kernel is at least `least`, by its release string.
 bool KernelAtLeast(KernelVersion least) {
@@ -3794,6 +3795,88 @@ TEST_F(NfsFactsTest, OpenByHandleOfADotNfsFile) {
     ASSERT_OK_AND_ASSIGN(std::string where, WhereIs(*opened));
     Fact(absl::StrCat("m3c.", name, ".readlink"), where);
   }
+}
+
+// What nfsd counts of one operation: the number of the operation in its
+// "proc4ops" line of /proc/net/rpc/nfsd (fs/nfsd/stats.c:nfsd_show, one count
+// for each opnum from 0, which nfsd4_proc_compound raises for every operation
+// it executes: fs/nfsd/nfs4proc.c, Linux v6.12.122, v6.18.68 and v7.3.9).
+// The client's mountstats name a compound by its main operation, so they
+// do not show the SETATTR that a DELEGRETURN carries.
+constexpr size_t kOpDelegreturn = 8;
+constexpr size_t kOpSetattr = 34;
+
+absl::StatusOr<uint64_t> NfsdOpCount(size_t opnum) {
+  ASSIGN_OR_RETURN(std::string stats, ReadFileToString("/proc/net/rpc/nfsd"));
+  for (std::string_view line : absl::StrSplit(stats, '\n')) {
+    std::vector<std::string_view> words =
+        absl::StrSplit(line, ' ', absl::SkipEmpty());
+    if (words.empty() || words[0] != "proc4ops") continue;
+    // Words 0 and 1 are the name and the number of counts.
+    uint64_t calls = 0;
+    if (words.size() <= opnum + 2 ||
+        !absl::SimpleAtoi(words[opnum + 2], &calls)) {
+      return InternalErrorBuilder()
+             << "no count of operation " << opnum << " in: " << line;
+    }
+    return calls;
+  }
+  return InternalErrorBuilder() << "no proc4ops line in /proc/net/rpc/nfsd";
+}
+
+// The return of a write delegation carries a SETATTR of the times when the
+// server grants delegated timestamps (Linux 7.3's always,
+// fs/nfsd/nfs4state.c:nfs4_open_delegation, v7.3.9; 6.18's only with
+// CONFIG_NFSD_V4_DELEG_TIMESTAMPS, which is unset here; 6.12 has none), and
+// knfsd commits it on a sync export (fs/nfsd/vfs.c:nfsd_setattr). The
+// spin-up ratchet's windows rest on it: test/qemu/README.md has the rest.
+TEST_F(NfsFactsTest, TheReturnOfAWriteDelegationCarriesTheTimes) {
+  constexpr int kFiles = 8;
+  ASSERT_OK_AND_ASSIGN(std::string first, MountExport(NfsClientVersion::kV42));
+  std::string dir = absl::StrCat(first, "/d");
+  ASSERT_THAT(Mkdir(dir), IsOk());
+  for (int i = 0; i < kFiles; ++i) {
+    ASSERT_THAT(WriteFile(absl::StrCat(dir, "/f", i), "hello"), IsOk());
+  }
+  // A new mount has nothing cached, and the server grants a write
+  // delegation on the open of an existing file for reading and writing (an
+  // open for writing alone gets none from Linux 6.12's, which leases a
+  // file it has open for both: fs/nfsd/nfs4state.c:nfs4_set_delegation,
+  // find_rw_file, v6.12.122; v6.18 adds the read access:
+  // nfsd4_add_rdaccess_to_wrdeleg). No cache is dropped: a drop would run
+  // nfsd's shrinker, which recalls delegations on its own schedule.
+  ASSERT_OK_AND_ASSIGN(std::string nfs, Remount(NfsClientVersion::kV42));
+  dir = absl::StrCat(nfs, "/d");
+  std::vector<FileDescriptor> opened;
+  for (int i = 0; i < kFiles; ++i) {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor fd,
+        BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/f", i), O_RDWR));
+    ASSERT_THAT(BackingWrite(fd, "hello", 5).status(), IsOk());
+    opened.push_back(std::move(fd));
+  }
+  // The sync goes through a file's descriptor: with an open of the mount's
+  // directory for it, Linux 7.3 counted nine DELEGRETURNs, not eight.
+  ASSERT_THAT(BackingSyncfs(opened.back()), IsOk());
+  opened.clear();
+  ASSERT_OK_AND_ASSIGN(uint64_t setattrs_before, NfsdOpCount(kOpSetattr));
+  ASSERT_OK_AND_ASSIGN(uint64_t returns_before, NfsdOpCount(kOpDelegreturn));
+  // The unmount evicts every inode of the mount, and the eviction of an
+  // inode returns its delegation and waits for the answer
+  // (fs/nfs/nfs4super.c:nfs4_evict_inode, fs/nfs/delegation.c:
+  // nfs_inode_evict_delegation, issync 1; nfs_kill_super evicts before
+  // nfs_free_server returns what is left). The SETATTR of the times rides in
+  // the return of a delegation granted with timestamps whichever way it is
+  // returned (fs/nfs/nfs4proc.c:_nfs4_proc_delegreturn, Linux v7.3.9).
+  ASSERT_THAT(UnmountAll(), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t setattrs_after, NfsdOpCount(kOpSetattr));
+  ASSERT_OK_AND_ASSIGN(uint64_t returns_after, NfsdOpCount(kOpDelegreturn));
+  uint64_t setattrs = setattrs_after - setattrs_before;
+  uint64_t returns = returns_after - returns_before;
+  Fact("m13.delegreturns_of_eight_written_files", absl::StrCat(returns));
+  Fact("m13.setattrs_of_eight_written_files", absl::StrCat(setattrs));
+  EXPECT_EQ(returns, static_cast<uint64_t>(kFiles));
+  EXPECT_EQ(setattrs, KernelAtLeast(kLinux73) ? kFiles : 0u);
 }
 
 }  // namespace

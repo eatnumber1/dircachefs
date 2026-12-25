@@ -3147,6 +3147,59 @@ all is checked after the burst, by the process's descriptors: a guest's soft
 `RLIMIT_NOFILE` of 1024 gives a cap of none (`DirCacheFS::DefaultMaxHeldFds`),
 and `main.cc` raises it, so the test does the same.
 
+### A write delegation's return carries the file's times
+
+Over NFSv4.2 the client holds a write delegation on a file it opened for
+reading and writing, and returns it when its inode goes (a forget, or
+`drop_caches`; `fs/nfs/nfs4super.c:nfs4_evict_inode`,
+`nfs_inode_evict_delegation`, Linux v6.12.122, v6.18.68 and v7.3.9). When the
+server granted the delegation with timestamps the return is SEQUENCE, PUTFH,
+SETATTR (the times, `ATTR_DELEG`), GETATTR, DELEGRETURN
+(`fs/nfs/nfs4proc.c:_nfs4_proc_delegreturn`, v7.3.9), and knfsd commits that
+SETATTR on an export that is `sync` (`fs/nfsd/vfs.c:nfsd_setattr`,
+`commit_metadata`): the export's disk takes a journal commit for each return
+(returns that arrive together can share one: jbd2 batches them, and the counts
+of one window vary with it). Linux 7.3's server grants every write
+delegation so (`fs/nfsd/nfs4state.c:nfs4_open_delegation`,
+`OPEN_DELEGATE_WRITE_ATTRS_DELEG`, v7.3.9); 6.18's only if built with
+`CONFIG_NFSD_V4_DELEG_TIMESTAMPS` (`fs/nfsd/Kconfig`, `default n`, v6.18.68;
+the guests' kernel leaves it unset), and 6.12 cannot. The client of each kernel
+asks (`fs/nfs/nfs4proc.c:nfs4_map_atomic_open_share`,
+`NFS4_SHARE_WANT_DELEG_TIMESTAMPS`), so the server decides, not the client's
+kernel; that a 6.18 client of a newer server pays the same is read from the
+source, not measured. 6.12's server grants a write delegation only for an open
+for both reading and writing (`nfs4_set_delegation`, `find_rw_file`, v6.12.122;
+6.18 adds the read access, `nfsd4_add_rdaccess_to_wrdeleg`). What nfsd counts
+is its own: `/proc/net/rpc/nfsd`, the line `proc4ops`, a count for each
+operation number (`fs/nfsd/stats.c`), where the client's mountstats name a
+compound by its main operation and so hide the SETATTR. The kernel facts test
+`TheReturnOfAWriteDelegationCarriesTheTimes` pins it: eight files opened on a
+new mount and written, then the unmount, which evicts each inode and so
+returns its delegation synchronously (`nfs4_evict_inode`,
+`nfs_inode_evict_delegation`, issync 1) with no shrinker run: eight
+DELEGRETURNs, and eight SETATTRs on 7.3 and none on 6.12 and 6.18. No setting
+turns the SETATTR off except for all delegations (`fs.leases-enable` = 0,
+`fs/locks.c:generic_setlease`, v7.3.9) or an `async` export, which does not
+commit it; the client's mount options have none, and its module parameter
+`directory_delegations` (7.3) only covers directory delegations.
+
+Not every return is the task's own. In a guest, client and server share a
+kernel, so `drop_caches` also runs nfsd's shrinker: its count callback queues
+a worker (`fs/nfsd/nfs4state.c:nfsd4_state_shrinker_count`, `deleg_reaper`;
+Linux v6.12.122, v6.18.68, v7.3.9) that sends CB_RECALL_ANY with all but one
+of the client's delegations, unless the client was recalled less than five
+seconds before (`cl_ra_time`). The client's state manager thread then returns
+them one at a time (`fs/nfs/nfs4state.c:nfs4_run_state_manager`), after the
+drop has returned; on 7.3 each return waits for its SETATTR's journal commit,
+so they trail by up to seconds and the export's disk can write after a
+window's closing quiescence. A real client's `drop_caches` never reaches the
+server's shrinker. The kernel facts test does not meet it: its eight files
+are evicted, and returned, by the drop itself. No exact end for the manager's
+returns was found: an OPEN waits for `NFS4CLNT_MANAGER_RUNNING`
+(`nfs4_wait_clnt_recover`) only once the manager is scheduled; no call
+flushes nfsd's workqueues; a blocking read of the tracepoints needs a count
+that depends on whether the reaper runs. F4069 has the counts.
+
 ## Benchmarks
 
 Phase 10. `//bench:dcfs_bench` (google/benchmark, BCR `google_benchmark`)
