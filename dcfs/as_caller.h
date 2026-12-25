@@ -115,8 +115,8 @@ std::invoke_result_t<Op> AsCallerRaising(const Credentials &caller,
   RETURN_IF_ERROR(RunAsCaller(caller, required, root, [&answer, &op] {
     answer.emplace(std::forward<Op>(op)());
   }));
-  return std::move(answer).value_or(
-      absl::InternalError("the body did not run"));
+  // OK says that the body ran.
+  return std::move(answer).value_or(absl::InternalError(""));
 }
 
 // AsCallerRaising, requiring nothing.

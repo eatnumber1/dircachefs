@@ -141,14 +141,16 @@ ban _environ | every environment read is a setting (tools/approved_settings.txt)
 #
 # - setuid, setgid, setreuid, setregid, setresuid, setresgid, setfsuid,
 #   setfsgid, setgroups, capset, umask, unshare and setns (of a user
-#   namespace), and prctl's PR_CAPBSET_DROP: banned below, by the wrapper, or
-#   by the C library's name where there is none.
+#   namespace), and prctl's PR_CAPBSET_DROP: banned below, by the C library's
+#   name and by the wrapper, where there is one.
 # - execve and execveat: "No subprocesses or plugins", above.
 # - prctl's PR_SET_SECUREBITS, PR_SET_KEEPCAPS and PR_CAP_AMBIENT, keyctl,
 #   add_key and request_key (a keyring), landlock_restrict_self and
 #   lsm_set_self_attr: out of reach. syscalls::prctl takes no such option, the
-#   others have no wrapper, and nothing but a wrapper calls prctl(2) or
-#   syscall(2) (tools/raw_syscalls_names.txt).
+#   others have no wrapper, and nothing of ours but a wrapper calls prctl(2)
+#   or syscall(2) (tools/raw_syscalls_names.txt).
+# - a write to a file of /proc/PID/attr, where a security module reads a new
+#   label: dcfs opens none.
 ban _ZN4dcfs8syscalls8setfsuidEj | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
 ban _ZN4dcfs8syscalls8setfsgidEj | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
 ban _ZN4dcfs8syscalls9setgroups* | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
@@ -168,6 +170,15 @@ ban setegid | only the switch to the caller changes credentials (dcfs/as_caller.
 ban setreuid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
 ban setregid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
 ban initgroups | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban setresuid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban setresgid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban setfsuid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban setfsgid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban setgroups | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban umask | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban capset | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban unshare | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban setns | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
 
 # ---- Allowed uses ------------------------------------------------------
 # Each line names an origin (an object path glob), a symbol and why that
@@ -175,6 +186,14 @@ ban initgroups | only the switch to the caller changes credentials (dcfs/as_call
 # line that matches nothing, so this list only shrinks by deleting lines.
 
 # The switch to the caller, and what runs nothing as a caller.
+allow dcfs/_objs/syscalls/* setresuid | the syscalls::setresuid wrapper itself; its callers are gated by the wrapper's own ban
+allow dcfs/_objs/syscalls/* setresgid | the syscalls::setresgid wrapper itself; its callers are gated by the wrapper's own ban
+allow dcfs/_objs/syscalls/* setfsuid | the syscalls::setfsuid wrapper itself; its callers are gated by the wrapper's own ban
+allow dcfs/_objs/syscalls/* setfsgid | the syscalls::setfsgid wrapper itself; its callers are gated by the wrapper's own ban
+allow dcfs/_objs/syscalls/* umask | the syscalls::umask wrapper itself; its callers are gated by the wrapper's own ban
+allow dcfs/_objs/syscalls/* capset | the syscalls::capset wrapper itself; its callers are gated by the wrapper's own ban
+allow dcfs/_objs/syscalls/* unshare | the syscalls::unshare wrapper itself; its callers are gated by the wrapper's own ban
+allow dcfs/_objs/syscalls/* setns | the syscalls::setns wrapper itself; its callers are gated by the wrapper's own ban
 allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls8setfsuidEj | the switch itself
 allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls8setfsgidEj | the switch itself
 allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls9setgroups* | the switch itself
