@@ -717,7 +717,8 @@ TEST_F(HistoryGateTest, GroupTwoRunsTheTreeChecksBeforeTheCoverageStages) {
   ForgetLogs();
   Result run = Passes();
   std::vector<std::string> stages = {
-      "time: run set ", "time: analyzer dependents ", "time: tree checks ",
+      "time: run set ",           "time: analyzer dependents ",
+      "time: tree checks ",       "time: tree build ",
       "time: coverage analysis ", "time: AFTER remote part "};
   size_t at = 0;
   for (const std::string &stage : stages) {
@@ -726,6 +727,8 @@ TEST_F(HistoryGateTest, GroupTwoRunsTheTreeChecksBeforeTheCoverageStages) {
         << stage << " is out of order in " << run.out;
     at = found;
   }
+  EXPECT_THAT(run.out, Not(HasSubstr("No test targets were found")))
+      << "the build that holds no test showed that as an error";
 }
 
 TEST_F(HistoryGateTest, CachedPassesAreCountedAndFailuresRefuse) {
@@ -1063,8 +1066,8 @@ TEST_F(HistoryGateTest, TheTreeChecksRunFirstAndOnce) {
   ForgetLogs();
   Passes();
   EXPECT_EQ(Log(".order"),
-            "bazel //tools:repo_shape_test\nbazel //x:every_test\n"
-            "bazel //x:every_test\n")
+            "bazel //tools:repo_shape_test\nbazel //...\n"
+            "bazel //x:every_test\nbazel //x:every_test\n")
       << "the tree checks did not run once, first";
   EXPECT_EQ(Count(Log(), " -- //tools:repo_shape_test"), 1u)
       << "the tree checks did not run once: " << Log();
@@ -1100,6 +1103,27 @@ TEST_F(HistoryGateTest, ALibraryNoTestDependsOnThatDoesNotBuildIsRefused) {
   EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
 }
 
+// A target that does not build is refused before the coverage stages and the
+// tests, which take most of a gate: the whole tree is built first, with the
+// flags of the tests' run and a filter that leaves no test.
+TEST_F(HistoryGateTest, ATreeThatDoesNotBuildEndsTheGateBeforeTheCoverage) {
+  Branch("broken_early", base_);
+  Change("a library that does not compile",
+         [&] { Put("broken/lib.cc", "#error does not compile\n"); });
+  ForgetLogs();
+  Result run = Refuses(
+      "history gate: REFUSED so far: the build of //... "
+      "fails at");
+  EXPECT_THAT(run.out, HasSubstr("//broken:lib"));
+  EXPECT_THAT(run.out, Not(HasSubstr("No test targets were found")));
+  EXPECT_EQ(Log(".analysis"), "") << "the tree was analysed for coverage";
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran after the build failed";
+  EXPECT_THAT(
+      Log(".build"),
+      HasSubstr(absl::StrCat(" --test_tag_filters=dcfs-no-test-has-this-tag ",
+                             kRemoteDownload, " -- //...\n")));
+}
+
 // The remote run is given the roots and `//...`, with the outputs left on
 // BuildBuddy (the default downloads each target's, guest kernels among them);
 // the local run only the roots.
@@ -1127,7 +1151,7 @@ TEST_F(HistoryGateTest, TheRemoteRunBuildsTheWholeTree) {
 TEST_F(HistoryGateTest, ABuildFailureWithAFailingTestNamesBothAndEndsAtOnce) {
   Branch("broken_and_failing", base_);
   Change("a library that does not compile",
-         [&] { Put("broken/lib.cc", "#error does not compile\n"); });
+         [&] { Put("broken/lib.cc", "#error in the tests' run\n"); });
   ForgetLogs();
   Result run =
       Gate({base_, "HEAD"},
@@ -1173,7 +1197,7 @@ TEST_F(HistoryGateTest, ABuildFailureWithoutAFailedTargetShowsItsErrors) {
         "ERROR: Build did NOT complete successfully"}});
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("fails at"));
-  EXPECT_EQ(Count(run.out, "REFUSED: AFTER: the build"), 1u)
+  EXPECT_EQ(Count(run.out, "REFUSED: the build"), 1u)
       << "an error line was named twice: " << run.out;
   EXPECT_THAT(run.out, HasSubstr("/w/BUILD.bazel:3:1: Linking x failed "
                                  "(https://example.test/invocation/1)"));
@@ -1185,7 +1209,7 @@ TEST_F(HistoryGateTest, ABuildFailureWithoutAFailedTargetShowsItsErrors) {
                "(from cc_library rule target //x:y)\nERROR: /w/BUILD.bazel:"
                "1:1: Compiling b.cc failed: (Exit 1): c (from cc_library "
                "rule target //x:y)"}});
-  EXPECT_EQ(Count(run.out, "REFUSED: AFTER: the build"), 1u)
+  EXPECT_EQ(Count(run.out, "REFUSED: the build"), 1u)
       << "a failed target was named twice: " << run.out;
   EXPECT_THAT(run.out, HasSubstr("fails at "));
 }
@@ -1469,7 +1493,7 @@ TEST_F(FakeBazelBuildsTest, TheToolsAreBuiltAtBaseAndThePassIsRecorded) {
   EXPECT_EQ(absl::StrJoin(lines, "\n"),
             "commit_subjects remote\ngated_files_tool remote\n"
             "grows_tool remote\nhistory_gate remote\n"
-            "test\ntest\ntest\n"
+            "test\ntest\ntest\ntest\n"
             "weakens_tool remote");
 }
 
@@ -1829,9 +1853,10 @@ TEST_F(FakeBazelBuildsTest, ARecordedPassRanTheNamedTreeChecks) {
          {"--record-in", absl::StrCat(root_, "/main"), fakebase_, "HEAD"},
          Built());
   ASSERT_TRUE(Recorded(absl::StrCat(root_, "/main"), fakebase_));
-  // Three test runs: the named tree checks, then AFTER's remote and local
-  // parts (TheToolsAreBuiltAtBaseAndThePassIsRecorded lists them).
-  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 3u);
+  // Four test runs: the named tree checks, the build of the tree, then AFTER's
+  // remote and local parts (TheToolsAreBuiltAtBaseAndThePassIsRecorded lists
+  // them).
+  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 4u);
 }
 
 TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {
@@ -4454,9 +4479,10 @@ class RunSetTest : public HistoryGateTest {
     return std::string(id.substr(0, kShortIdLength));
   }
 
-  // The lines of the Bazel invocations of AFTER's tests of the tree (not its
-  // tree checks), as the fake logged them: its remote run (`//...` last) or
-  // its local part (the no-remote-exec tests), as the listing of them
+  // The lines of the Bazel invocations of AFTER's tests of the tree (not the
+  // tree checks nor the build without a test), as the fake logged them: its
+  // remote run (`//...` last) or its local part (the no-remote-exec tests), as
+  // the listing of them
   // (`--nobuild`) or the run.
   std::vector<std::string> Runs(bool listing, bool local_part = false) {
     std::vector<std::string> lines;
@@ -4465,6 +4491,7 @@ class RunSetTest : public HistoryGateTest {
       bool remote = absl::EndsWith(line, " //...");
       bool local = absl::StrContains(line, "--test_tag_filters=no-remote-exec");
       if (absl::StartsWith(line, "test ") &&
+          !absl::StrContains(line, "dcfs-no-test-has-this-tag") &&
           absl::StrContains(line, "--nobuild") == listing &&
           (local_part ? local : remote)) {
         lines.emplace_back(line);
@@ -5735,7 +5762,7 @@ TEST_F(FormalModelsTest, ADeletedFileARuleStillNamesIsRefusedByName) {
 TEST_F(FormalModelsTest, AMissingFileOfAnotherPackageIsTheBuildsFailure) {
   Touch({"formal/m.tla"});
   Result run = Expects(1,
-                       absl::StrCat("history gate: REFUSED: AFTER: the build "
+                       absl::StrCat("history gate: REFUSED: the build "
                                     "of //... fails at ",
                                     Short()),
                        Tests(absl::StrCat("//formal:m.tla=", kViewA),

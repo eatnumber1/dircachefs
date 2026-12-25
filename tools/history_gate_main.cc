@@ -55,6 +55,9 @@
 //   - the named tree checks of kAfterExtra, at TIP (not in CI's modes, see
 //     below): they need no build of the product, and one that fails is a
 //     refusal, with all their failures;
+//   - the build of every target of the tree, at TIP and with the flags of
+//     AFTER's first run, which builds nothing again (not in CI's modes): a
+//     target that does not compile ends the gate here, before the coverage;
 //   - the analysis of the tree under coverage (docs/coverage.md, "The analysis
 //     of the tree"), on every range: at TIP, CI's `bazel coverage` with
 //     --nobuild over the tests AFTER runs. A tree that cannot be analysed
@@ -276,6 +279,11 @@ constexpr size_t kErrorsShown = 3;
 // --nobuild (the coverage analysis stage).
 constexpr char kNothingToRun[] =
     "Couldn't start the build. Unable to run tests";
+// A tag no test has, and the error line with which Bazel ends a build that it
+// leaves no test to run (the tree build stage).
+constexpr char kNoTestFilter[] = "--test_tag_filters=dcfs-no-test-has-this-tag";
+constexpr char kNoTestTargets[] =
+    "No test targets were found, yet testing was requested";
 // The tool that tells which added lines change no behaviour, built at BASE
 // when a range needs it (it gives no refusal: any failure is no verdict).
 constexpr char kUnchangedTool[] = "unchanged_lines";
@@ -697,6 +705,9 @@ class Gate {
   std::vector<std::string> BazelTestArguments(
       std::string_view mode, const std::vector<std::string> &targets,
       const std::vector<std::string> &build_flags = {}) const;
+  // Shows a line of Bazel's worth reading. The error for a run that a filter
+  // left no test is none: the tree build asks for that.
+  static void ShowRunLine(std::string_view line);
   void TakeOutput(std::string_view chunk, std::string *output,
                   std::string *partial);
   void TakeFailures(const std::string &output);
@@ -805,6 +816,7 @@ class Gate {
                            std::vector<std::string> *tests);
   bool Group2();
   bool TreeChecks();
+  bool TreeBuild();
   void ReportNew();
   std::vector<std::string> RecordRepos() const;
   bool AnalyzerDependents();
@@ -921,6 +933,7 @@ class Gate {
   std::int64_t secs_remote_ = 0;
   std::int64_t secs_local_ = 0;
   std::int64_t secs_checks_ = 0;
+  std::int64_t secs_build_ = 0;
   bool ran_remote_ = false;
   bool ran_local_ = false;
 };
@@ -1385,8 +1398,9 @@ bool Gate::RefuseFailures() {
 
 // The flags of one AFTER run. MODE is `whole` (the flags as given), `remote`
 // (only the tests that run on BuildBuddy), `local` (only the no-remote-exec
-// tests, which Bazel exits 4 for when there are none: nothing to run) or
-// `checks` (the named tree checks, not timed as a part).
+// tests, which Bazel exits 4 for when there are none: nothing to run),
+// `checks` (the named tree checks, not timed as a part) or `build` (no test:
+// the targets are built as `remote` or `whole` builds them).
 std::vector<std::string> Gate::AfterFlags(
     std::string_view mode, const std::vector<std::string> &build_flags) const {
   std::vector<std::string> use = tree_flags_;
@@ -1399,6 +1413,9 @@ std::vector<std::string> Gate::AfterFlags(
     use.emplace_back("--remote_download_outputs=minimal");
   } else if (mode == "local") {
     use.emplace_back("--test_tag_filters=no-remote-exec");
+  } else if (mode == "build") {
+    use.emplace_back(kNoTestFilter);
+    if (!local_) use.emplace_back("--remote_download_outputs=minimal");
   }
   return use;
 }
@@ -1429,6 +1446,12 @@ std::vector<std::string> Gate::BazelTestArguments(
 // What the gate makes of the output of a Bazel run as it arrives: all of it
 // in the log file and in `output`, and the lines a reader needs on standard
 // error.
+void Gate::ShowRunLine(std::string_view line) {
+  if (dcfs::IsShownLine(line) && !absl::StrContains(line, kNoTestTargets)) {
+    Warn(line);
+  }
+}
+
 void Gate::TakeOutput(std::string_view chunk, std::string *output,
                       std::string *partial) {
   output->append(chunk);
@@ -1439,7 +1462,7 @@ void Gate::TakeOutput(std::string_view chunk, std::string *output,
   for (size_t newline = partial->find('\n'); newline != std::string::npos;
        newline = partial->find('\n')) {
     std::string_view line = std::string_view(*partial).substr(0, newline);
-    if (dcfs::IsShownLine(line)) Warn(line);
+    ShowRunLine(line);
     partial->erase(0, newline + 1);
   }
 }
@@ -1484,6 +1507,7 @@ std::string Gate::FormalRefusal(const std::vector<std::string> &failed,
 // and a refusal of the range must come from the build.
 bool Gate::TakeBuildFailures(const std::string &output) {
   std::vector<std::string> failed = dcfs::FailedBuilds(output);
+  std::erase(failed, kNoTestTargets);
   if (failed.empty()) return false;
   build_failed_ = true;
   std::string link = dcfs::InvocationLink(output);
@@ -1506,11 +1530,11 @@ bool Gate::TakeBuildFailures(const std::string &output) {
   size_t shown = std::min(failed.size(), kBuildFailuresShown);
   for (size_t n = 0; n < shown; ++n) {
     failures_.push_back(absl::StrCat(
-        "AFTER: the build of //... fails at ", Short(tip_), ": ", failed[n],
+        "the build of //... fails at ", Short(tip_), ": ", failed[n],
         link.empty() ? "" : absl::StrCat(" (", link, ")")));
   }
   if (failed.size() > shown) {
-    failures_.push_back(absl::StrCat("AFTER: the build of //... fails at ",
+    failures_.push_back(absl::StrCat("the build of //... fails at ",
                                      Short(tip_), ": and ",
                                      failed.size() - shown, " more"));
   }
@@ -1526,6 +1550,8 @@ void Gate::TakeTime(std::string_view mode, std::int64_t seconds,
     ran_remote_ = true;
   } else if (mode == "checks") {
     secs_checks_ += seconds;
+  } else if (mode == "build") {
+    secs_build_ += seconds;
   } else {
     secs_local_ += seconds;
     outs_local_.push_back(output);
@@ -1561,8 +1587,11 @@ bool Gate::TakeExit(std::string_view mode, int code, const std::string &output,
     return true;
   }
   // No test was left by a filter (Bazel's exit 4): nothing to run in the local
-  // part. The whole-tree roots always hold tests in the remote part.
-  if (code == kBazelNoTests && mode == "local") return true;
+  // part, and what the tree build asks for. The whole-tree roots always hold
+  // tests in the remote part.
+  if (code == kBazelNoTests && (mode == "local" || mode == "build")) {
+    return true;
+  }
   if (!NoKey(output)) return false;
   return Die(absl::StrCat(no_verdict, " (", ExitReason(code, output), ")"));
 }
@@ -1595,7 +1624,7 @@ bool Gate::AfterRun(std::string_view mode,
                           TakeOutput(chunk, &output, &partial);
                         })
                   : absl::StatusOr<dcfs::ChildResult>(python.status());
-  if (!partial.empty() && dcfs::IsShownLine(partial)) Warn(partial);
+  if (!partial.empty()) ShowRunLine(partial);
   std::string no_verdict =
       absl::StrCat("the tests gave no verdict at ", Short(tip_));
   if (!run.ok()) {
@@ -1725,7 +1754,7 @@ bool Gate::OpenLog(const std::vector<std::string> &modes) {
 // of their runs.
 std::vector<std::string> Gate::LogModes() const {
   std::string first_mode = local_ ? "whole" : "remote";
-  std::vector<std::string> modes = {"checks", first_mode};
+  std::vector<std::string> modes = {"checks", "build", first_mode};
   if (SplitRun()) modes.emplace_back("local");
   return modes;
 }
@@ -1752,6 +1781,19 @@ bool Gate::TreeChecks() {
   std::vector<std::string> extra(kAfterExtra.begin(), kAfterExtra.end());
   if (!AfterRun("checks", extra)) return false;
   StageTime("tree checks", secs_checks_);
+  refusals_.insert(refusals_.end(), failures_.begin(), failures_.end());
+  failures_.clear();
+  return true;
+}
+
+// Every target of the tree builds at TIP: `bazel test` with the flags of
+// AFTER's first run and no test, so that AFTER builds nothing again. A build
+// that fails is a refusal. It says so before the coverage stages, which on a
+// range that changes C++ take most of the gate's first half.
+bool Gate::TreeBuild() {
+  if (!mode_.empty()) return true;
+  if (!AfterRun("build", {"//..."})) return false;
+  StageTime("tree build", secs_build_);
   refusals_.insert(refusals_.end(), failures_.begin(), failures_.end());
   failures_.clear();
   return true;
@@ -2880,6 +2922,15 @@ bool Gate::Group2() {
   ReportNew();
   if (!TreeChecks()) return false;
   ReportNew();
+  // A tree that does not build has no test run and no coverage of it to read:
+  // the gate ends with what it has.
+  size_t before_build = refusals_.size();
+  if (!TreeBuild()) return false;
+  ReportNew();
+  if (refusals_.size() != before_build) {
+    FlushRefusals();
+    return false;
+  }
   size_t before_analysis = refusals_.size();
   if (!CoverageAnalysis()) return false;
   ReportNew();

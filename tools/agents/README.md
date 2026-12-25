@@ -320,7 +320,8 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   every refusal and ends the gate if there is one, in a minute or two. Group
   2 (the run set, which finds a test that no longer runs at TIP and
   `weakens_tool` alone cannot see; the
-  analyzer's dependents; the named tree checks; the analysis of the tree under
+  analyzer's dependents; the named tree checks; the build of every target,
+  which ends the gate if it fails; the analysis of the tree under
   coverage; diff coverage, both rounds for `dcfs/`) says each refusal whole,
   text and fix, the moment it is known (`history gate: REFUSED so far: ...`),
   goes on to its end and then ends the gate with all of them once more. Group

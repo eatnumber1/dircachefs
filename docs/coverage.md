@@ -163,14 +163,14 @@ record there either, and the gate leaves it to CI with a line saying why. Its
 refusal refuses the range, with the check's own message; its "no verdict" is the
 gate's. A range that changes no such file pays nothing.
 
-To know what this stage says of a range before taking a slot, run the gate
-with `--record-in ~/Sources/dircachefs --before-tests MAIN HEAD`
-(`tools/agents/README.md`,
-"The gate's cheap groups as a tool"): the same code runs it, as part of group
-2 (the run set, the analyzer's dependents, the tree checks, the analysis of the
-tree and this stage, in the order that brings the verdicts soonest), after
-group 1 (the range checks) passed; no formal models and no AFTER. It records
-nothing (F4051, F4055). It is a tool, not a step of a landing.
+To know what this stage says of a range before taking a slot, run the gate with
+`--record-in ~/Sources/dircachefs --before-tests MAIN HEAD`
+(`tools/agents/README.md`, "The gate's cheap groups as a tool"): the same code
+runs it, as part of group 2 (the run set, the analyzer's dependents, the tree
+checks, the build of the tree, its analysis and this stage, in the order that
+brings the verdicts soonest), after group 1 (the range checks) passed; no
+formal models and no AFTER. It records nothing (F4051, F4055). It is a tool,
+not a step of a landing.
 
 A change that only drops the qualifier of a namespace the range retires
 (`testonly::F(x)` to `F(x)`, and `dcfs::testonly::F` to `dcfs::F` or `F`,
