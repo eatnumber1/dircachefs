@@ -115,14 +115,16 @@ echo "$HOME/.local/bin" >>"$GITHUB_PATH"
 #   fixed                 about 4.5 GB, leaving about 5.5 GB for the disk caches
 
 # Which jobs save a disk cache, and how big, is in the budget table at the top
-# of tools/ci_disk_cache_test.py (a test fails if one push's saves can exceed
-# the quota). presubmit's shards save one each (2 GiB of files, trimmed), full's
-# 1 GiB each; every other job restores presubmit's first shard's read-only.
+# of tools/ci_disk_cache_test.py (a test fails if one push's artifacts can
+# exceed the declared bound). The disk caches are workflow artifacts, not part
+# of the cache quota. presubmit's shards save one each (2 GiB of files,
+# trimmed), full's 1 GiB each; every other job restores presubmit's first
+# shard's read-only.
 DISK_CACHE_MAX_GIB=4
 # The trim before a save may be tighter than Bazel's own limit above: a job
 # whose disk cache is one of many (presubmit's and full's shards) sets
-# DCFS_SAVED_DISK_CACHE_GIB, so that the saves of one push fit the quota
-# (tools/ci_disk_cache_test.py has the budget).
+# DCFS_SAVED_DISK_CACHE_GIB, so that the artifacts of one push stay within the
+# declared bound (tools/ci_disk_cache_test.py has the budget).
 SAVED_DISK_CACHE_GIB=${DCFS_SAVED_DISK_CACHE_GIB:-$DISK_CACHE_MAX_GIB}
 echo "DCFS_DISK_CACHE_MAX_BYTES=$((SAVED_DISK_CACHE_GIB * 1024 * 1024 * 1024))" \
 	>>"$GITHUB_ENV"

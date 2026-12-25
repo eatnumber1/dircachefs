@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Restores Bazel's disk cache (~/.cache/bazel-disk-cache) from a workflow
+# artifact, for every job of ci.yml, mutation.yml and the backfill that runs
+# Bazel; the matching save is ../disk-cache-save. The choice is made by
+# //tools:disk_cache_artifact (tools/disk_cache_artifact.h): the newest
+# unexpired artifact, of the first name that has one, whose workflow run is of
+# this repository, on main, of event push, schedule or workflow_dispatch and of
+# ci.yml, whatever that run's conclusion (a cancelled run's artifact serves).
+# Nothing here fails the job: a missing, broken or untrusted artifact leaves
+# the cache as it was and the job builds what it needs.
+#
+# Disk: download-artifact unpacks the zip as it arrives, so no zip lies beside
+# the tree (a runner has ~14 GB free); the tree is unpacked into a directory
+# of its own and hard-linked into the cache, so a download that dies half way
+# adds nothing and a finished one costs no second copy.
+#
+# The caller grants `actions: read` (the token lists and downloads artifacts of
+# other runs of this repository) and never anything wider.
+name: Restore Bazel's disk cache from an artifact
+description: >-
+  Unpacks the newest trusted artifact of the first of the given names into
+  Bazel's disk cache; builds the trim program for a job that saves.
+inputs:
+  artifacts:
+    description: >-
+      Artifact names, separated by spaces, in order of preference: the first
+      that has a usable artifact is taken.
+    required: true
+  save:
+    description: >-
+      `true` in a run that will save the cache afterwards: records when it
+      began and builds the trim program, before the tests.
+    default: "false"
+outputs:
+  epoch:
+    description: The second the run began (for the save), when `save` is true.
+    value: ${{ steps.trimtool.outputs.epoch }}
+  artifact-id:
+    description: The artifact that was taken, or empty.
+    value: ${{ steps.choose.outputs.artifact-id }}
+runs:
+  using: composite
+  steps:
+    - name: Choose the artifact of a trusted run
+      id: choose
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DCFS_DISK_ARTIFACTS: ${{ inputs.artifacts }}
+      run: |
+        mkdir -p ~/.cache/bazel-disk-cache
+        python3 -I tools/agents/bazel_gate.py bazel run //tools:disk_cache_artifact | grep -E '^(artifact-id|run-id|name)=[A-Za-z0-9_-]+$' >>"$GITHUB_OUTPUT" || true
+    - name: Download the artifact
+      id: download
+      if: ${{ steps.choose.outputs.artifact-id != '' }}
+      continue-on-error: true
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        artifact-ids: ${{ steps.choose.outputs.artifact-id }}
+        run-id: ${{ steps.choose.outputs.run-id }}
+        repository: ${{ github.repository }}
+        github-token: ${{ github.token }}
+        merge-multiple: true
+        path: ${{ runner.temp }}/disk-cache-artifact
+    - name: Put the artifact in the disk cache
+      id: install
+      if: ${{ steps.download.outcome == 'success' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        ARTIFACT_NAME: ${{ steps.choose.outputs.name }}
+        ARTIFACT_ID: ${{ steps.choose.outputs.artifact-id }}
+        RUN_ID: ${{ steps.choose.outputs.run-id }}
+      run: |
+        cp -alf "$RUNNER_TEMP/disk-cache-artifact/." ~/.cache/bazel-disk-cache/
+        rm -rf "$RUNNER_TEMP/disk-cache-artifact"
+        echo "Disk cache artifact $ARTIFACT_NAME (id $ARTIFACT_ID, run $RUN_ID): $(du -sm ~/.cache/bazel-disk-cache | cut -f1) MB in the cache now." | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: Say that none was restored
+      if: ${{ steps.install.outcome != 'success' }}
+      shell: bash
+      env:
+        ARTIFACTS: ${{ inputs.artifacts }}
+      run: |
+        echo "Disk cache artifact ($ARTIFACTS): none restored, see the lines above; going on without it." | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: Build the disk-cache trim
+      id: trimtool
+      if: ${{ inputs.save == 'true' }}
+      shell: bash
+      run: |
+        echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
+        python3 -I tools/agents/bazel_gate.py bazel build //tools:trim_disk_cache
+        cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"

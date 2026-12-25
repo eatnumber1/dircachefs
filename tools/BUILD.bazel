@@ -1202,8 +1202,8 @@ cc_test(
 )
 
 # The disk-cache artifact a CI job may unpack: only one of a trusted run of
-# this repository (tools/disk_cache_artifact.h), the pilot of
-# `manual-nightly (plain)`.
+# this repository (tools/disk_cache_artifact.h), for every job that restores
+# Bazel's disk cache (.github/actions/disk-cache-restore).
 cc_library(
     name = "disk_cache_artifact_lib",
     srcs = ["disk_cache_artifact.cc"],
@@ -1226,6 +1226,7 @@ cc_binary(
         ":disk_cache_artifact_lib",
         ":process_runner",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -1723,8 +1724,9 @@ cc_test(
     ],
 )
 
-# The disk-cache steps of the CI workflows: trimmed before every save, all keys
-# under one versioned prefix (run 40418654162).
+# The disk-cache steps of the CI workflows: trimmed before every save, all
+# artifact names under one versioned prefix (run 40418654162), no disk cache
+# in actions/cache.
 py_test(
     name = "ci_disk_cache_test",
     size = "small",
@@ -1735,6 +1737,8 @@ py_test(
         "workflow=$(rootpath //:.github/workflows/mutation.yml)",
         "workflow=$(rootpath //:.github/workflows/mutation-drop-branch-backfill.yml)",
         "prepare=$(rootpath //:.github/ci/prepare.sh)",
+        "save_action=$(rootpath //:.github/actions/disk-cache-save/action.yml)",
+        "restore_action=$(rootpath //:.github/actions/disk-cache-restore/action.yml)",
         "bazelrc=$(rootpath //:.bazelrc)",
         "kernel_target=//third_party/linux:uml_6_18",
         "gate_source=$(rootpath history_gate_main.cc)",
@@ -1746,6 +1750,8 @@ py_test(
     ],
     data = [
         "//:.bazelrc",
+        "//:.github/actions/disk-cache-restore/action.yml",
+        "//:.github/actions/disk-cache-save/action.yml",
         "//:.github/ci/prepare.sh",
         "//:.github/workflows/ci.yml",
         "//:.github/workflows/mutation-drop-branch-backfill.yml",

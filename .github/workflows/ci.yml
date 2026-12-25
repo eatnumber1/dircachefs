@@ -25,19 +25,35 @@
 # kernel, and a Bazel flag selecting it in the qemu_test macros. See
 # "Kernel matrix" in third_party/linux/README.md.
 #
-# Caches: the disk cache is content addressed, so a pin change invalidates
-# only the actions whose inputs changed; the cache keys therefore end in the
-# commit and restore the newest entry of the same job ("restore-keys"), and
-# the cache is saved even when tests fail (the kernel build takes half an
-# hour). A job with no cache of its own starts from the newest cache of any
-# job ("bazel-disk-v2-"), so a job with no cache of its own starts from the newest of any job.
+# Caches: the repository cache, the extracted LLVM, the kernels, the static
+# analyzer's and the Clang libraries' are actions/cache entries (10 GB per
+# repository: "Quota"). Bazel's disk cache, the compiled files and the test
+# results, is a workflow artifact, which does not count towards those 10 GB:
+# every job restores it with .github/actions/disk-cache-restore and the jobs
+# that save it (`presubmit` and `full` per shard, `manual-nightly (plain)`) use
+# .github/actions/disk-cache-save, so there is one implementation of each. The
+# disk cache is content addressed, so a pin change invalidates only the actions
+# whose inputs changed; a restore therefore takes the newest artifact of the
+# job's own shard (the shard's family when it has none), and the cache is saved
+# even when tests fail (the kernel build takes half an hour).
 #
-# Pilot, `manual-nightly (plain)` only: the repository cache, LLVM and kernels
-# stay in actions/cache (10 GB per repository); the disk cache, compiled files
-# and test results, goes in a workflow artifact (retention 3 days), which does
-# not count towards those 10 GB. Only a trusted run's artifact is restored
-# (this repository, main, push, schedule or workflow_dispatch, this file), never
-# in a pull request (tools/disk_cache_artifact.h). The `cold` input turns it off.
+# The artifact: a run takes the newest unexpired artifact of the first name
+# that has one, whatever its run's conclusion (a cancelled or timed-out run
+# saves what it has, so the next run starts from it), but only if its run is of
+# this repository, on main, of event push, schedule or workflow_dispatch and of
+# this file (//tools:disk_cache_artifact, tools/disk_cache_artifact.h); a fork's
+# pull request may upload the same name, and is passed over. A pull request
+# restores it too, read-only: that direction is safe, and it needs `actions:
+# read` in the job's permissions, the only one besides `contents: read` that
+# any job has (no job may write actions). The `cold` input turns the restore
+# and the save off; a missing, broken or untrusted artifact never fails a job.
+# Retention is 2 days (the save's `retention-days`): GitHub's documentation
+# gives public repositories no storage quota for artifacts, only a retention of
+# 1 to 90 days (docs.github.com, "Configuring the retention period for GitHub
+# Actions artifacts and logs"), so the days bound the total, about
+# 4.8 GB for each push that reaches its saves (tools/ci_disk_cache_test.py).
+# A restore unpacks as it downloads (no zip beside the tree) and the save
+# streams the zip, because a runner has ~14 GB free.
 #
 # Disk: a hosted runner has ~14 GB free, and run 40426289656 filled it in a cold
 # presubmit shard (the test step died with "No space left on device" before the trim).
@@ -47,29 +63,24 @@
 # after the test and before the trim (their sizes are not measured yet).
 #
 # Quota: GitHub keeps 10 GB of caches per repository and evicts the least
-# recently accessed beyond it. A push used to save 19 disk caches of ~1 GB,
-# which evicted the kernel caches and the extracted LLVM (run 50861432183's
-# day: kernels rebuilt cold, 34 to 60 minutes in presubmit and coverage). Now only
-# the shards of presubmit (2 GiB of files each, trimmed) and full (1 GiB) save
-# a disk cache; xfstests, asan, ubsan and msan restore presubmit's first
-# shard's read-only, as coverage restores presubmit's. (The `fast` job saved
-# one of 3 GiB; its tests were presubmit's, and presubmit's trim took its room.) The coverage and reproducible
-# jobs save none. The budget table, with the measurements behind it, is in
-# tools/ci_disk_cache_test.py, which fails when the declared saves plus the
-# fixed caches (repository 4.00, LLVM 0.58, two kernels 0.64, the static
-# analyzer's 0.45 GB) leave less
-# than 1 GB of the quota free. The premise: keys carry the commit, so every
-# push adds entries and GitHub evicts the least recently accessed across all of
-# them; the fixed caches survive only because every push's `kernels` and presubmit
-# jobs restore (touch) the kernel, LLVM and repository caches before any save,
-# and the test pins that. Only a push saves any cache (`github.event_name ==
-# 'push'`); pull requests restore read-only: an entry of theirs is scoped to
-# their ref, so main cannot restore it, yet it counts against the quota.
-# The repository cache (the downloaded
-# archives, without the 12 GB of extracted repositories that prepare.sh puts
-# in an unsaved directory) is saved once per lock-file change.
+# recently accessed beyond it. Until 2026-12-25 a push saved 5 GB of disk caches
+# as caches, which evicted the kernel caches within 90 minutes of a save (run
+# of that day: the coverage job built its six kernels cold, over 35 minutes,
+# and was the last job of every run) and the extracted LLVM before that (run
+# 50861432183's day). The disk caches are artifacts now, so what stays in the
+# quota is the fixed caches only (repository 1.80, LLVM 0.58, two kernels
+# 0.64, the Clang libraries 0.50, the static analyzer's 0.45: 3.97 GB), which
+# tools/ci_disk_cache_test.py holds at least 1 GB below the quota. The premise
+# that keeps them alive: keys carry the commit or the pins, so every push adds
+# entries and GitHub evicts the least recently accessed across all of them; the
+# fixed caches survive only because every push's `kernels` and presubmit jobs
+# restore (touch) the kernel, LLVM and repository caches, and the test pins
+# that. Only a push saves a cache or an artifact (`github.event_name ==
+# 'push'`); the nightly's artifact is the one other save. The repository cache
+# (the downloaded archives, without the 12 GB of extracted repositories that
+# prepare.sh puts in an unsaved directory) is saved once per lock-file change.
 #
-# The limit is enforced by the "Trim the Bazel disk cache" step before each save
+# The limit is enforced by the trim before each save, in the save action
 # (//tools:trim_disk_cache, built before the tests (at the end the
 # runner is too full for bazel_gate to run an action) and copied out of
 # bazel-bin, which keeps what the run used, the lightest actions first (the
@@ -82,8 +93,8 @@
 # GB in these comments (8.30, 7.15) is the compressed archive's size, as the
 # "Cache Size" line of actions/cache and `size_in_bytes` in the API give it;
 # the size of the extracted tree on disk was not measured. Every disk-cache
-# key starts with `bazel-disk-v2-`: an entry that grows too big is abandoned by
-# bumping that version, since a new key never matches the old entries.
+# artifact name starts with `bazel-disk-v2-`: one that grows too big is
+# abandoned by bumping that version, since a new name never matches the old.
 #
 # The repository cache (downloaded archives: the 1.9 GB LLVM tarball, the
 # Debian packages, the kernel sources) is a cache of its own, keyed by
@@ -423,6 +434,9 @@ jobs:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/presubmit-${{ matrix.shard }}.json.gz
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: kernels
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -448,20 +462,13 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches
+      - name: Restore the Bazel disk cache
         id: cache
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-presubmit-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-${{ matrix.shard }}-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-${{ matrix.shard }}
+          save: ${{ github.event_name == 'push' }}
       - name: Guard against a host Android SDK
         if: ${{ matrix.shard == 0 }}
         # Runs after the restores: the downloads of the module graph come from
@@ -478,13 +485,6 @@ jobs:
         run: |
           d=$(mktemp -d)
           ANDROID_HOME="$d" python3 -I tools/agents/bazel_gate.py bazel build --nobuild //tools:ci_profile
-      - name: Build the disk-cache trim
-        id: trimtool
-        if: ${{ inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
-        run: |
-          echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
-          python3 -I tools/agents/bazel_gate.py bazel build //tools:trim_disk_cache
-          cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"
       - name: Report disk use after the restores
         if: ${{ !cancelled() }}
         run: |
@@ -577,32 +577,18 @@ jobs:
       # `!cancelled()` skips it (docs.github.com, "Workflow cancellation";
       # "Expressions", status check functions). For a `timeout-minutes`
       # stop that is not documented and not yet seen in a run. A disk cache
-      # is content addressed, so a partial one is valid: a job whose tests
-      # did not all run saves it under a key of its own, which a re-run of
-      # the commit restores by prefix and then saves whole under the
-      # commit's key. The Test step skipped or never begun: nothing to save.
-      # If the restore failed too, the partial one is nearly empty and the
-      # next commit's job restores it: one slow run, accepted.
-      - name: Trim the Bazel disk cache
-        id: trim
-        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
-        env:
-          COMPLETE: ${{ contains(fromJSON('["success","failure"]'), steps.test.outcome) && (matrix.shard != 0 || contains(fromJSON('["success","failure"]'), steps.untested.outcome)) }}
-        run: |
-          key="${{ steps.cache.outputs.cache-primary-key }}"
-          test "$COMPLETE" = true || key="$key-partial-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          echo "key=$key" >>"$GITHUB_OUTPUT"
-          # Bazel may have been killed with the job: a failure here is not one.
-          python3 -I tools/agents/bazel_gate.py bazel shutdown || true
-          "$RUNNER_TEMP/trim_disk_cache" --used-since=${{ steps.trimtool.outputs.epoch }} "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
-      - name: Save Bazel caches
-        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.test.outcome != '' && steps.test.outcome != 'skipped' && steps.trim.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # is content addressed, so a partial one is valid: it is saved as the
+      # shard's artifact like a whole one, and the next run takes the newest
+      # artifact whatever its run's conclusion (the choice never asks), so a
+      # cancelled run's serves. The Test step skipped or never begun: nothing
+      # to save. If the restore failed too, the partial one is nearly empty
+      # and the next run restores it: one slow run, accepted.
+      - name: Save the Bazel disk cache
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        uses: ./.github/actions/disk-cache-save
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: ${{ steps.trim.outputs.key }}
+          name: bazel-disk-v2-presubmit-${{ matrix.shard }}
+          epoch: ${{ steps.cache.outputs.epoch }}
 
   coverage:
     # Source-based coverage of our code over the small and medium tests (step
@@ -665,19 +651,11 @@ jobs:
           key: bazel-clang-cov-v1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', '.bazelrc', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
             bazel-clang-cov-v1-
-      - name: Restore Bazel caches (presubmit's, read-only)
-        id: cache
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-presubmit-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -1078,18 +1056,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-history-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       # The range starts at the last commit of main this gate passed (the
       # artifact `history-judged` of its run), not at the previous push, so a
       # cancelled or red run's range is judged by the next (tools/last_judged.h).
@@ -1164,6 +1135,9 @@ jobs:
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: kernels
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1189,27 +1163,13 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches
+      - name: Restore the Bazel disk cache
         id: cache
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-full-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-full-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-full-${{ matrix.shard }}-
-            bazel-disk-v2-full-
-            bazel-disk-v2-
-      - name: Build the disk-cache trim
-        id: trimtool
-        if: ${{ inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
-        run: |
-          echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
-          python3 -I tools/agents/bazel_gate.py bazel build //tools:trim_disk_cache
-          cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"
+          artifacts: bazel-disk-v2-full-${{ matrix.shard }} bazel-disk-v2-presubmit-${{ matrix.shard }}
+          save: ${{ github.event_name == 'push' }}
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -1291,28 +1251,13 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
-      # Runs in a cancelled job too, and saves a partial cache under a key
-      # of its own: see the same steps in `presubmit`.
-      - name: Trim the Bazel disk cache
-        id: trim
-        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
-        env:
-          COMPLETE: ${{ contains(fromJSON('["success","failure"]'), steps.test.outcome) }}
-        run: |
-          key="${{ steps.cache.outputs.cache-primary-key }}"
-          test "$COMPLETE" = true || key="$key-partial-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          echo "key=$key" >>"$GITHUB_OUTPUT"
-          # Bazel may have been killed with the job: a failure here is not one.
-          python3 -I tools/agents/bazel_gate.py bazel shutdown || true
-          "$RUNNER_TEMP/trim_disk_cache" --used-since=${{ steps.trimtool.outputs.epoch }} "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
-      - name: Save Bazel caches
-        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' && steps.test.outcome != '' && steps.test.outcome != 'skipped' && steps.trim.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Runs in a cancelled job too: see the same step in `presubmit`.
+      - name: Save the Bazel disk cache
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        uses: ./.github/actions/disk-cache-save
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: ${{ steps.trim.outputs.key }}
+          name: bazel-disk-v2-full-${{ matrix.shard }}
+          epoch: ${{ steps.cache.outputs.epoch }}
 
   xfstests:
     # Step 17.1: xfstests' generic tests against dcfs, on one runner
@@ -1333,6 +1278,9 @@ jobs:
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: kernels
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1356,19 +1304,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (presubmit's, read-only)
-        id: cache
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-xfstests-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -1444,6 +1384,9 @@ jobs:
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: kernels
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1467,19 +1410,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (presubmit's, read-only)
-        id: cache
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-asan-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -1563,6 +1498,9 @@ jobs:
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: kernels
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1586,19 +1524,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (presubmit's, read-only)
-        id: cache
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-ubsan-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -1680,6 +1610,9 @@ jobs:
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: kernels
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1703,19 +1636,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (presubmit's, read-only)
-        id: cache
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-msan-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -2019,6 +1944,9 @@ jobs:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/noisy-${{ matrix.suite }}-${{ matrix.shard }}.json.gz
       # The ASan runners build with --config=asan; the plain ones with none.
       DCFS_NOISY_CONFIG: ${{ matrix.suite == 'asan' && '--config=asan' || '' }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -2040,23 +1968,15 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (the same shard's of `full`, or presubmit's first for asan, read-only)
+      - name: Restore the Bazel disk cache (the same shard's of `full`, or presubmit's first for asan, read-only)
         # The builds are the ones those jobs made (the knob changes the test
         # environment, not an action's inputs), so their disk caches hold
-        # everything but the test results. Nothing is saved: six more copies of
-        # 4 GB would not fit the quota, and the next run restores the same
-        # entry.
+        # everything but the test results. Nothing is saved: the next run
+        # restores the same artifact.
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-noisy-restore-only-${{ matrix.suite }}-${{ matrix.shard }}-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-${{ matrix.suite == 'asan' && 'presubmit-0' || format('full-{0}', matrix.shard) }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-${{ matrix.suite == 'asan' && 'presubmit-0' || format('full-{0}', matrix.shard) }}-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-${{ matrix.suite == 'asan' && 'presubmit-0' || format('full-{0}', matrix.shard) }} bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -2151,6 +2071,9 @@ jobs:
         shard: [0, 1, 2, 3]
     env:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/sibylfs-weekly-${{ matrix.shard }}.json.gz
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -2171,18 +2094,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-sibylfs-weekly-restore-only-${{ matrix.shard }}-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -2237,6 +2153,9 @@ jobs:
     timeout-minutes: 120
     env:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/kernels-push.json.gz
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -2257,18 +2176,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-kernels-push-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -2346,6 +2258,9 @@ jobs:
         shard: [0, 1]
     env:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/kernels-nightly-${{ matrix.kernel }}-${{ matrix.shard }}.json.gz
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -2366,18 +2281,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-kernels-nightly-restore-only-${{ matrix.kernel }}-${{ matrix.shard }}-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -2441,6 +2349,9 @@ jobs:
     timeout-minutes: 180
     env:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/kernels-sanitizers-nightly-${{ matrix.config }}.json.gz
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -2461,19 +2372,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (read-only)
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-kernels-sanitizers-nightly-${{ matrix.config }}-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-${{ matrix.config }}-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-${{ matrix.config }}-0-
-            bazel-disk-v2-${{ matrix.config }}-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -2539,13 +2442,12 @@ jobs:
         # runner without seeing the build (F4057): plain stays.
         build: [plain, asan, ubsan, msan]
     timeout-minutes: 300
-    # actions: read lets the pilot steps list and download this job's disk-cache
+    # actions: read lets the restore action list and download disk-cache
     # artifacts (tools/disk_cache_artifact.h); no job may write actions.
     permissions:
       contents: read
       actions: read
     env:
-      DCFS_DISK_ARTIFACT: bazel-disk-manual-nightly-plain
       BUILD_CONFIG: ${{ matrix.build != 'plain' && format('--config={0}', matrix.build) || '' }}
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/manual-nightly-${{ matrix.build }}.json.gz
     steps:
@@ -2568,41 +2470,22 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (read-only)
+      # `plain` is the build whose manual tests run nowhere else: it also
+      # restores and saves an artifact of its own, laid over presubmit's, which
+      # holds those tests' compiled files and results (a night's run adds them
+      # to what the last push left).
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
+        id: cache
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-manual-nightly-${{ matrix.build }}-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-${{ matrix.build == 'plain' && 'presubmit' || matrix.build }}-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-${{ matrix.build == 'plain' && 'presubmit' || matrix.build }}-0-
-            bazel-disk-v2-${{ matrix.build == 'plain' && 'presubmit' || matrix.build }}-
-            bazel-disk-v2-
-      # Pilot, `plain` only (and not when `cold`, and never in a pull request):
-      # Bazel's disk cache, compiled files and test results, also lives in an
-      # artifact, which does not count towards the 10 GB of actions/cache. The
-      # tool takes only an artifact of a trusted run of this file.
-      - name: Restore the disk cache artifact
-        id: diskrestore
-        if: ${{ matrix.build == 'plain' && inputs.cold != true && github.event_name != 'pull_request' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cache=~/.cache/bazel-disk-cache
-          mkdir -p "$cache"
-          (cd "$cache" && find . -type f | LC_ALL=C sort) >"$RUNNER_TEMP/disk-cache-base.txt"
-          start=$SECONDS
-          id=$(python3 -I tools/agents/bazel_gate.py bazel run //tools:disk_cache_artifact || true)
-          case "$id" in '' | *[!0-9]*) id= ;; esac
-          if [ -n "$id" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" >"$RUNNER_TEMP/disk.zip" && unzip -q -o "$RUNNER_TEMP/disk.zip" -d "$cache"; then
-            echo "Disk cache artifact $id restored in $((SECONDS - start)) s: $(du -sm "$RUNNER_TEMP/disk.zip" | cut -f1) MB zipped, $(du -sm "$cache" | cut -f1) MB in the cache now." | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Disk cache artifact: none restored (see the lines above), going on without it." | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
+          artifacts: bazel-disk-v2-presubmit-0
+          save: ${{ matrix.build == 'plain' && github.ref == 'refs/heads/main' }}
+      - name: Restore the nightly's own disk cache
+        if: ${{ matrix.build == 'plain' && inputs.cold != true }}
+        uses: ./.github/actions/disk-cache-restore
+        with:
+          artifacts: bazel-disk-v2-manual-nightly-plain
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -2621,6 +2504,7 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $BUILD_CONFIG $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.build }})
+        id: test
         run: |
           mkdir -p "$(dirname "$DCFS_CI_PROFILE")"
           python3 -I tools/agents/bazel_gate.py bazel test --keep_going $BUILD_CONFIG \
@@ -2632,50 +2516,14 @@ jobs:
               ./.github/ci/collect-logs.sh manual-${{ matrix.build }}
               exit "$status"
             }
-      # What is new or used since the restore step wrote its list of the
-      # actions/cache files, whether the tests passed or failed (a passed
-      # result is good); a cancelled job saves nothing. "Used": Bazel sets an
-      # entry's mtime on every read and write (DiskCacheClient.refresh, 9.2.0),
-      # and the list file is older than every Bazel call after it (the tool's,
-      # the kernel key's, the tests'). Unpacked files do not count as used,
-      # because unzip restores the entry times the zip holds (the upload takes
-      # them from the files, @actions/artifact zip.ts) and actions/cache's
-      # `tar -xf` has no --touch. The list is the newest presubmit cache, which
-      # changes: an entry in tonight's list and not in tomorrow's is missing
-      # once, then saved. Zip level 1: the
-      # entries are executables and archives, which level 1 already shrinks to
-      # most of what level 6 gets for a fraction of a 4-core runner's time (not
-      # measured yet; the summary prints the size and time).
-      - name: Stage the new disk cache entries
-        id: stage
-        if: ${{ !cancelled() && matrix.build == 'plain' && inputs.cold != true && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-        continue-on-error: true
-        run: |
-          echo "started=$(date +%s)" >>"$GITHUB_OUTPUT"
-          mkdir -p "$RUNNER_TEMP/disk-cache-new"
-          (cd ~/.cache/bazel-disk-cache && find . -type f -newer "$RUNNER_TEMP/disk-cache-base.txt" | LC_ALL=C sort | LC_ALL=C comm -23 - "$RUNNER_TEMP/disk-cache-base.txt" | cpio -pdl --quiet "$RUNNER_TEMP/disk-cache-new")
-          echo "Disk cache artifact: $(find "$RUNNER_TEMP/disk-cache-new" -type f | wc -l) new files, $(du -sm "$RUNNER_TEMP/disk-cache-new" | cut -f1) MB." | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Save the disk cache artifact
-        id: savedisk
-        if: ${{ !cancelled() && matrix.build == 'plain' && inputs.cold != true && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      # Runs in a cancelled job too (see `presubmit`). Only `plain` saves, and
+      # only a run of main: the tool takes no artifact of another branch.
+      - name: Save the Bazel disk cache
+        if: ${{ always() && matrix.build == 'plain' && inputs.cold != true && github.ref == 'refs/heads/main' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        uses: ./.github/actions/disk-cache-save
         with:
-          name: bazel-disk-manual-nightly-plain
-          path: ${{ runner.temp }}/disk-cache-new
-          retention-days: 3
-          compression-level: 1
-          overwrite: true
-          if-no-files-found: ignore
-      - name: Disk cache artifact summary
-        if: ${{ !cancelled() && matrix.build == 'plain' && steps.savedisk.outputs.artifact-id != '' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          size=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ steps.savedisk.outputs.artifact-id }}" --jq .size_in_bytes) || size=unknown
-          echo "Disk cache artifact saved: $size bytes zipped, $(($(date +%s) - ${{ steps.stage.outputs.started }})) s with staging." | tee -a "$GITHUB_STEP_SUMMARY"
-          grep -E 'Executed [0-9]+ out of [0-9]+ tests' "$RUNNER_TEMP/bazel-test.err" | tail -n 1 | tee -a "$GITHUB_STEP_SUMMARY" || true
+          name: bazel-disk-v2-manual-nightly-plain
+          epoch: ${{ steps.cache.outputs.epoch }}
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -2718,6 +2566,9 @@ jobs:
     env:
       MODELS: ${{ matrix.models }}
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/formal-nightly-${{ matrix.models }}.json.gz
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -2738,19 +2589,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (read-only)
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-formal-nightly-${{ matrix.models }}-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-0-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Test (${{ matrix.models }})
         run: |
           mkdir -p "$(dirname "$DCFS_CI_PROFILE")"
@@ -2799,6 +2642,9 @@ jobs:
     timeout-minutes: 180
     env:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/sanitizers-weekly-${{ matrix.config }}.json.gz
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -2819,19 +2665,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (read-only)
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-sanitizers-weekly-${{ matrix.config }}-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-${{ matrix.config }}-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-${{ matrix.config }}-0-
-            bazel-disk-v2-${{ matrix.config }}-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -2889,6 +2727,9 @@ jobs:
     timeout-minutes: 180
     env:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests-sanitizers-weekly-${{ matrix.config }}.json.gz
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -2909,19 +2750,11 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (read-only)
+      - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-xfstests-sanitizers-weekly-${{ matrix.config }}-restore-only-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-${{ matrix.config }}-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-${{ matrix.config }}-0-
-            bazel-disk-v2-${{ matrix.config }}-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}

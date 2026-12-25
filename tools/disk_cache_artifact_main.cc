@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The disk-cache artifact a CI job may unpack (tools/disk_cache_artifact.h),
-// as its id alone on standard output, or nothing; the notes and reasons go to
-// standard error. The exit code is 0 whatever the answer: a
-// cache that cannot be found is no reason to fail a job.
-//   GH_TOKEN=... DCFS_DISK_ARTIFACT=NAME python3 -I tools/agents/bazel_gate.py
-//       bazel run //tools:disk_cache_artifact
+// as `artifact-id=`, `run-id=` and `name=` lines on standard output, or
+// nothing; the notes and reasons go to standard error. The exit code is 0
+// whatever the answer: a cache that cannot be found is no reason to fail a job.
+//   GH_TOKEN=... DCFS_DISK_ARTIFACTS="NAME NAME" python3 -I \
+//       tools/agents/bazel_gate.py bazel run //tools:disk_cache_artifact
 // `gh` reads the token from the job's environment; this never touches it. The
-// repository is GITHUB_REPOSITORY, the artifact's name DCFS_DISK_ARTIFACT.
+// repository is GITHUB_REPOSITORY, the artifact names DCFS_DISK_ARTIFACTS,
+// separated by spaces, in order of preference.
 #include <string>
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "tools/base/environment.h"
 #include "tools/disk_cache_artifact.h"
 #include "tools/process_runner.h"
@@ -27,7 +29,8 @@ int main() {
   }
   dcfs::DiskArtifactRequest request = {
       .repository = (*environment)["GITHUB_REPOSITORY"],
-      .name = (*environment)["DCFS_DISK_ARTIFACT"]};
+      .names = absl::StrSplit((*environment)["DCFS_DISK_ARTIFACTS"],
+                              absl::ByAnyChar(" \t\n"), absl::SkipEmpty())};
   dcfs::ProcessRunner runner((*environment)["PATH"]);
   absl::StatusOr<dcfs::DiskArtifactChoice> choice =
       dcfs::ChooseDiskArtifact(request, runner);
@@ -45,6 +48,6 @@ int main() {
   }
   absl::FPrintF(stderr, "disk_cache_artifact: taking %s of run %s\n",
                 choice->taken->id, choice->taken->run_id);
-  absl::FPrintF(stdout, "%s\n", choice->taken->id);
+  absl::FPrintF(stdout, "%s", dcfs::GithubOutput(*choice->taken));
   return 0;
 }

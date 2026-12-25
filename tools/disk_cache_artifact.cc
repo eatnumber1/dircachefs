@@ -123,22 +123,17 @@ bool NameIsPlain(std::string_view name) {
   });
 }
 
-}  // namespace
-
-absl::StatusOr<DiskArtifactChoice> ChooseDiskArtifact(
-    const DiskArtifactRequest &request, CommandRunner &runner) {
-  if (request.repository.empty() || !NameIsPlain(request.name)) {
-    return InvalidArgumentErrorBuilder()
-           << "a repository and a plain artifact name are needed";
-  }
+// The newest trusted artifact of one name, or none; a skipped one is noted.
+absl::StatusOr<std::optional<DiskArtifact>> ChooseByName(
+    const DiskArtifactRequest &request, const std::string &name,
+    CommandRunner &runner, std::vector<std::string> &notes) {
   absl::StatusOr<std::string> listing =
       Ask(runner, absl::StrCat("repos/", request.repository,
-                               "/actions/artifacts?name=", request.name,
+                               "/actions/artifacts?name=", name,
                                "&per_page=", kListed));
   if (!listing.ok()) return listing.status();
   absl::StatusOr<std::vector<Candidate>> candidates = ParseListing(*listing);
   if (!candidates.ok()) return candidates.status();
-  DiskArtifactChoice choice;
   for (const Candidate &candidate : *candidates) {
     absl::StatusOr<std::string> answer =
         Ask(runner, absl::StrCat("repos/", request.repository, "/actions/runs/",
@@ -147,15 +142,41 @@ absl::StatusOr<DiskArtifactChoice> ChooseDiskArtifact(
     absl::StatusOr<Run> run = ParseRun(*answer);
     if (!run.ok()) return run.status();
     if (Trusted(*run, request.repository)) {
-      choice.taken =
-          DiskArtifact{.id = candidate.id, .run_id = candidate.run_id};
+      return DiskArtifact{
+          .id = candidate.id, .run_id = candidate.run_id, .name = name};
+    }
+    notes.push_back(absl::StrCat("artifact ", candidate.id,
+                                 " skipped: its run ", candidate.run_id,
+                                 " is not a trusted one"));
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
+absl::StatusOr<DiskArtifactChoice> ChooseDiskArtifact(
+    const DiskArtifactRequest &request, CommandRunner &runner) {
+  if (request.repository.empty() || request.names.empty() ||
+      !absl::c_all_of(request.names, NameIsPlain)) {
+    return InvalidArgumentErrorBuilder()
+           << "a repository and plain artifact names are needed";
+  }
+  DiskArtifactChoice choice;
+  for (const std::string &name : request.names) {
+    absl::StatusOr<std::optional<DiskArtifact>> found =
+        ChooseByName(request, name, runner, choice.notes);
+    if (!found.ok()) return found.status();
+    if (found->has_value()) {
+      choice.taken = **found;
       return choice;
     }
-    choice.notes.push_back(absl::StrCat("artifact ", candidate.id,
-                                        " skipped: its run ", candidate.run_id,
-                                        " is not a trusted one"));
   }
   return choice;
+}
+
+std::string GithubOutput(const DiskArtifact &taken) {
+  return absl::StrCat("artifact-id=", taken.id, "\nrun-id=", taken.run_id,
+                      "\nname=", taken.name, "\n");
 }
 
 }  // namespace dcfs

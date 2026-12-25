@@ -5,22 +5,31 @@ Every hosted job died with "No space left on device" while restoring
 `bazel-fast-*`, a disk cache of 8.30 GB. That figure, like the 7.15 GB that
 restored, is the compressed archive's size (the "Cache Size" line of
 actions/cache, `size_in_bytes` in the API); the size of the extracted tree on
-disk was not measured. actions/cache downloads the archive to the runner's
-temp directory and extracts it beside it (toolkit
+disk was not measured. actions/cache downloaded the archive to the runner's
+temp directory and extracted it beside it (toolkit
 packages/cache/src/cache.ts: downloadCache, extractTar, then the `finally`
-that unlinks the archive), so a restore needs the archive and the
+that unlinks the archive), so a restore needed the archive and the
 tree at once; the standard runner has 14 GB of SSD
 (docs.github.com, "Supported runners and hardware resources"). The cache had
 grown past 4 GB because `--experimental_disk_cache_gc_max_size` only acts
 while the Bazel server idles (bazel.build/remote/caching), which a job never
 does between its tests and the save.
 
-Two things keep it from happening again, and this checks both:
+Since 2026-12-25 the disk caches are workflow artifacts, not actions/cache
+entries (GitHub keeps 10 GB of caches per repository, and a push saved 5 GB of
+them, so the kernel caches were evicted within 90 minutes). Two composite
+actions hold the one implementation of the restore and of the save
+(.github/actions/disk-cache-restore, disk-cache-save); this checks:
 
-  * a job that saves a disk cache trims it first (//tools:trim_disk_cache);
-  * every disk-cache key lives under one versioned prefix, so that an entry
-    that grew too big is abandoned by bumping the version, since this
-    repository's entries cannot be deleted from a lane.
+  * a job that saves a disk cache trims it first (//tools:trim_disk_cache),
+    in the save action, whose upload runs only after a trim that succeeded;
+  * a cancelled or timed-out job still saves, and nothing in the save asks
+    whether the run passed;
+  * every disk-cache artifact name lives under one versioned prefix, so that
+    a cache that grew too big is abandoned by bumping the version;
+  * the only permission beyond `contents: read` is `actions: read`, the
+    artifact is chosen by //tools:disk_cache_artifact alone, and no disk
+    cache is an actions/cache entry any more.
 """
 
 import os
@@ -32,20 +41,24 @@ import unittest
 
 WORKFLOWS = []  # set from the command line: workflow=<path>, repeated
 PREPARE = []  # set from the command line: prepare=<path>
+SAVE_ACTION_FILE = []  # set from the command line: save_action=<path>
+RESTORE_ACTION_FILE = []  # set from the command line: restore_action=<path>
 
 # Bumped when a disk cache has to be abandoned. The value is the old
 # `bazel-<job>-` keys' successor; nothing else gives it meaning.
 PREFIX = "bazel-disk-v2-"
-# The script's two arguments: the directory and the limit that prepare.sh puts
-# in the environment (DCFS_DISK_CACHE_MAX_BYTES).
+SAVE_USES = "./.github/actions/disk-cache-save"
+RESTORE_USES = "./.github/actions/disk-cache-restore"
+# The trim program's call in the save action: the epoch the restore action
+# recorded, the directory and the limit that prepare.sh puts in the
+# environment (DCFS_DISK_CACHE_MAX_BYTES).
 TRIM_ARGS = (r'"\$RUNNER_TEMP/trim_disk_cache"[\s\\]+'
-             r'--used-since=\$\{\{ steps\.trimtool\.outputs\.epoch \}\}[\s\\]+'
+             r'--used-since="\$EPOCH"[\s\\]+'
              r'"\$HOME/\.cache/bazel-disk-cache"[\s\\]+'
              r'"\$DCFS_DISK_CACHE_MAX_BYTES"')
 RECORD_EPOCH = 'echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"'
 BUILD_TRIM = "bazel build //tools:trim_disk_cache"
 COPY_TRIM = 'cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"'
-TRIM_OUTCOME = " && steps.trim.outcome == 'success'"
 # What a cancelled or timed-out job may still do: GitHub runs the steps whose
 # `if` is true "even when canceled" (always()), for 5 minutes after the cancel
 # (docs.github.com, "Workflow cancellation" and "Expressions", status check
@@ -54,10 +67,11 @@ TRIM_OUTCOME = " && steps.trim.outcome == 'success'"
 # or the job is cancelled first, and `steps.<id>.outcome` is then `skipped`.
 NOT_SKIPPED = "steps.test.outcome != 'skipped'"
 TESTS_BEGAN = "steps.test.outcome != '' && " + NOT_SKIPPED
-TRIM_IF = "${{ always() && " + TESTS_BEGAN + " }}"
-SAVE_IF = ("${{ always() && " + TESTS_BEGAN +
-           " && steps.trim.outcome == 'success' }}")
-SAVE_KEY = "${{ steps.trim.outputs.key }}"
+SAVE_IF = ("${{ always() && inputs.cold != true && "
+           "github.event_name == 'push' && " + TESTS_BEGAN + " }}")
+# The artifacts' retention, in days: the only bound on what they add up to,
+# since GitHub documents no storage quota for a public repository's artifacts.
+MAX_RETENTION_DAYS = 3
 
 
 def read(path):
@@ -93,15 +107,39 @@ def steps(text):
     return out
 
 
+def action_steps(text):
+    """The steps of a composite action, as `steps` gives a workflow's: they
+    start at a four-space `- ` line."""
+    out = []
+    for line in text.split("\n  steps:\n", 1)[1].splitlines():
+        if line.startswith("    - "):
+            out.append({"body": "      " + line[6:] + "\n"})
+        elif out:
+            out[-1]["body"] += line + "\n"
+    for step in out:
+        for key in ("name", "id", "uses", "if", "run"):
+            m = re.search(rf"^      {key}: (.*)$", step["body"], re.M)
+            step[key] = m.group(1).strip() if m else None
+    return out
+
+
 def path_name(path):
     return path.rsplit("/", 1)[1]
 
 
 def saves(text):
-    """Every step that saves a disk cache, whatever its name: `uses`
-    actions/cache/save with the disk cache among its paths, or the combined
-    actions/cache, which saves in its post step. The repository cache's and
-    the toolchain's saves are other steps, of other paths."""
+    """Every step that saves a disk cache: a call of the save action."""
+    return [s for s in steps(text) if s["uses"] == SAVE_USES]
+
+
+def restores(text):
+    return [s for s in steps(text) if s["uses"] == RESTORE_USES]
+
+
+def cache_saves(text):
+    """Every step that saves a disk cache as an actions/cache entry, which
+    none may: whatever its name, `uses` actions/cache/save with the disk
+    cache among its paths, or the combined actions/cache."""
     return [
         s
         for s in steps(text)
@@ -111,174 +149,250 @@ def saves(text):
     ]
 
 
-def build_problems(all_steps, save, where):
-    """What is wrong with how the job builds the trim program: before its
-    tests, and copied out of bazel-bin, which a test run's --config may
-    re-point."""
-    job = [s for s in all_steps if s["job"] == save["job"]]
-    built = [i for i, s in enumerate(job) if BUILD_TRIM in s["body"]]
-    if not built:
-        return [f"{where}: the job never builds the trim program"]
-    if COPY_TRIM not in job[built[0]]["body"]:
-        return [f"{where}: the build step does not copy the program out of "
-                "bazel-bin"]
-    body = job[built[0]]["body"]
-    if job[built[0]]["id"] != "trimtool" or RECORD_EPOCH not in body or \
-            body.index(RECORD_EPOCH) > body.index(BUILD_TRIM):
-        return [f"{where}: the build step does not record first, as "
-                "`trimtool`, when the run began: the trim could not tell what "
-                "the run used from what old runs left"]
-    tests = [i for i, s in enumerate(job) if "ci_test_driver" in s["body"]]
-    if not tests or built[0] > tests[0]:
-        return [f"{where}: the trim program is built after the tests"]
-    return []
+def conjuncts(expression):
+    """The `&&` terms of a `${{ }}` expression (none for no expression)."""
+    m = re.search(r"\$\{\{ (.*) \}\}", expression or "")
+    return set(m.group(1).split(" && ")) if m else set()
 
 
-def cancel_problems(all_steps, save, trim, where):
-    """What keeps a cancelled or timed-out job from saving what it built: a
-    disk cache is content addressed, so a partial one is a valid one. The
-    key holds the commit, so a partial one is saved under a key of its own
-    and a re-run of the commit still saves the whole under the commit's."""
-    out = []
-    if not (save["if"] and trim["if"]):
-        return out  # reported by problems()
-    job = [s for s in all_steps if s["job"] == save["job"]]
-    for s in (trim, save):
-        cond = s["if"] or ""
-        if "always()" not in cond or "cancelled()" in cond:
-            out.append(f"{where}: the trim or the save does not run in a "
-                       "cancelled job: use always(), not !cancelled()")
-        if NOT_SKIPPED not in cond or "steps.test.outcome != ''" not in cond:
-            out.append(f"{where}: the trim or the save runs though the "
-                       "tests never began")
-    tests = [s for s in job if "ci_test_driver" in s["body"]
-             and s["id"] != "trimtool"]
-    if not tests or tests[0]["id"] != "test":
-        out.append(f"{where}: the test step has no `id: test`")
-    if f"key: {SAVE_KEY}" not in save["body"]:
-        out.append(f"{where}: the save does not take its key from the trim")
-    run = trim["body"].split("run:", 1)[-1]
-    if ("key=" not in run or "$GITHUB_OUTPUT" not in run
-            or "-partial-" not in run):
-        out.append(f"{where}: the trim step does not name a key of its own "
-                   "for a partial cache")
-    if "bazel shutdown" in run and not re.search(
-            r"bazel shutdown[^\n]*\|\| true", run):
-        out.append(f"{where}: the trim step stops on a Bazel that was "
-                   "killed: shutdown must be allowed to fail")
-    return out
+def direct_uploads(text, step_list):
+    """Steps other than the save action's upload that upload a disk cache
+    directly: nothing trims it."""
+    return [s for s in step_list
+            if (s["uses"] or "").startswith("actions/upload-artifact@")
+            and "bazel-disk-cache" in s["body"]]
 
 
-def problems(text):
-    """What is wrong with the trim before each disk-cache save, as strings."""
+def job_problems(text):
+    """What is wrong with the jobs that save a disk cache: the restore that
+    builds the trim program first, and the save that survives a cancel."""
     out = []
     all_steps = steps(text)
     for save in saves(text):
         where = f"job {save['job']}, step {save['name'] or save['uses']!r}"
-        if save["uses"].startswith("actions/cache@"):
-            out.append(f"{where}: the combined actions/cache saves in its post "
-                       "step, after no trim; use restore and save")
-            continue
-        before = [
-            s
-            for s in all_steps[: all_steps.index(save)]
-            if s["job"] == save["job"]
-            and re.search(r'"\$RUNNER_TEMP/trim_disk_cache" ', s["body"])
-        ]
+        job = [s for s in all_steps if s["job"] == save["job"]]
+        cond = save["if"] or ""
+        if not cond:
+            out.append(f"{where}: the save has no if:")
+        if "always()" not in cond or "cancelled()" in cond:
+            out.append(f"{where}: the save does not run in a cancelled job: "
+                       "use always(), not !cancelled()")
+        if NOT_SKIPPED not in cond or "steps.test.outcome != ''" not in cond:
+            out.append(f"{where}: the save runs though the tests never began")
+        if "inputs.cold != true" not in cond:
+            out.append(f"{where}: the save runs on `cold`")
+        if ("github.event_name == 'push'" not in cond
+                and "github.ref == 'refs/heads/main'" not in cond):
+            out.append(f"{where}: the save may run in a pull request")
+        tests = [i for i, s in enumerate(job)
+                 if re.search(r"ci_test_driver|bazel test", s["body"])]
+        if not tests or job[tests[0]]["id"] != "test":
+            out.append(f"{where}: the test step has no `id: test`")
+        m = re.search(r"epoch: \$\{\{ steps\.(\w+)\.outputs\.epoch \}\}",
+                      save["body"])
+        before = [s for s in job[: job.index(save)]
+                  if m and s["id"] == m.group(1) and s["uses"] == RESTORE_USES
+                  and re.search(r"^          save: (?!false)\S",
+                                s["body"], re.M)]
         if not before:
-            out.append(f"{where}: saves its disk cache untrimmed")
-            continue
-        trim = before[-1]
-        run = trim["body"].split("run:", 1)[-1]
-        if "bazel build" in run:
-            out.append(f"{where}: the trim step builds: at the end of a job "
-                       "the runner is too full for the gate to run an action")
-        out.extend(build_problems(all_steps, save, where))
-        out.extend(cancel_problems(all_steps, save, trim, where))
-        if not re.search(TRIM_ARGS, run):
-            out.append(f"{where}: the trim step does not pass when the run "
-                       "began, the cache directory and "
-                       "$DCFS_DISK_CACHE_MAX_BYTES")
-        if "bazel shutdown" not in run:
-            out.append(f"{where}: the trim step does not shut Bazel down")
-        if trim["id"] != "trim":
-            out.append(f"{where}: the trim step has no `id: trim`")
-        if not (save["if"] and trim["if"]):
-            out.append(f"{where}: the trim or the save has no if:")
-        elif TRIM_OUTCOME not in save["if"]:
-            out.append(f"{where}: the save ignores the trim's outcome")
-        elif save["if"].replace(TRIM_OUTCOME, "") != trim["if"]:
-            out.append(f"{where}: the trim and the save run on different terms")
+            out.append(f"{where}: the save's epoch is not the output of a "
+                       "restore that builds the trim program (`save:`)")
+        elif tests and job.index(before[0]) > tests[0]:
+            out.append(f"{where}: the trim program is built after the tests")
+        else:
+            # The restore builds the trim program on its `save:` and `if`;
+            # the save must not run unless both held, or its trim has no
+            # program and fails the job at its end.
+            need = conjuncts(before[0]["if"]) | conjuncts(
+                (re.search(r"^          save: (.*)$", before[0]["body"],
+                           re.M) or [0, ""])[1])
+            if not need <= conjuncts(cond):
+                out.append(f"{where}: the save may run where the restore "
+                           f"built no trim program (missing "
+                           f"{sorted(need - conjuncts(cond))})")
+        name = re.search(r"^          name: (\S.*)$", save["body"], re.M)
+        if not name or not name.group(1).startswith(PREFIX):
+            out.append(f"{where}: the artifact's name does not start with "
+                       f"{PREFIX!r}")
+    for s in cache_saves(text):
+        out.append(f"job {s['job']}, step {s['name']!r}: a disk cache saved "
+                   "as a cache: it is an artifact (disk-cache-save)")
+    for s in direct_uploads(text, all_steps):
+        out.append(f"job {s['job']}, step {s['name']!r}: uploads the disk "
+                   "cache untrimmed: only disk-cache-save may")
     return out
 
 
-# The saving steps of each workflow: ci.yml's fast, presubmit and full;
-# mutation.yml's and the backfill's, which save none.
-SAVES = {"ci.yml": 2, "mutation.yml": 0,
+def action_problems(save_text, restore_text):
+    """What is wrong with the two actions: the trim before the upload, the
+    one choice of artifact, the pins and the retention."""
+    out = []
+    save = action_steps(save_text)
+    trims = [s for s in save if s["id"] == "trim"]
+    uploads = [s for s in save
+               if (s["uses"] or "").startswith("actions/upload-artifact@")]
+    if len(trims) != 1 or len(uploads) != 1:
+        return ["the save action has not one trim step and one upload"]
+    trim, upload = trims[0], uploads[0]
+    run = trim["body"].split("run:", 1)[-1]
+    if save.index(trim) > save.index(upload):
+        out.append("the save uploads before it trims")
+    if "bazel build" in run:
+        out.append("the trim step builds: at the end of a job the runner is "
+                   "too full for the gate to run an action")
+    if not re.search(TRIM_ARGS, run):
+        out.append("the trim step does not pass when the run began, the "
+                   "cache directory and $DCFS_DISK_CACHE_MAX_BYTES")
+    if "bazel shutdown" not in run:
+        out.append("the trim step does not shut Bazel down")
+    if "bazel shutdown" in run and not re.search(
+            r"bazel shutdown[^\n]*\|\| true", run):
+        out.append("the trim step stops on a Bazel that was killed: "
+                   "shutdown must be allowed to fail")
+    for step in (trim, upload):
+        cond = step["if"] or ""
+        if "always()" not in cond or "cancelled()" in cond:
+            out.append("the trim or the upload does not run in a cancelled "
+                       "job: use always(), not !cancelled()")
+    if "steps.trim.outcome == 'success'" not in (upload["if"] or ""):
+        out.append("the upload ignores the trim's outcome")
+    if "name: ${{ inputs.name }}" not in upload["body"]:
+        out.append("the upload does not take the caller's name")
+    if "overwrite: true" not in upload["body"]:
+        out.append("the upload cannot replace a re-run's artifact")
+    if "compression-level: " not in upload["body"]:
+        out.append("the upload has no compression-level")
+    days = re.search(r"retention-days: (\d+)\n", upload["body"])
+    if not days or not 1 <= int(days.group(1)) <= MAX_RETENTION_DAYS:
+        out.append(f"the retention is not 1 to {MAX_RETENTION_DAYS} days")
+    code = "\n".join(line for line in save_text.splitlines()
+                     if not line.lstrip().startswith("#"))
+    for what in ("success()", "steps.test", "conclusion", "job.status"):
+        if what in code:
+            out.append(f"the save asks how the run went ({what}): a "
+                       "cancelled run's artifact must serve")
+    restore = action_steps(restore_text)
+    built = [s for s in restore if s["id"] == "trimtool"]
+    if len(built) != 1:
+        out.append("the restore action has not one `trimtool` step")
+    else:
+        body = built[0]["body"]
+        if RECORD_EPOCH not in body or BUILD_TRIM not in body or \
+                body.index(RECORD_EPOCH) > body.index(BUILD_TRIM):
+            out.append("the trim program's step does not record first when "
+                       "the run began")
+        if COPY_TRIM not in body:
+            out.append("the trim program is not copied out of bazel-bin")
+        if "inputs.save == 'true'" not in (built[0]["if"] or ""):
+            out.append("the trim program is built by a run that saves nothing")
+    chose = [s for s in restore if s["id"] == "choose"]
+    if len(chose) != 1 or "disk_cache_artifact" not in chose[0]["body"] or \
+            "GH_TOKEN: ${{ github.token }}" not in chose[0]["body"]:
+        out.append("the restore does not choose its artifact with the tool")
+    for s in direct_uploads(restore_text, restore):
+        out.append("the restore action uploads the disk cache untrimmed")
+    choose_run = chose[0]["body"].split("run:", 1)[-1] if chose else ""
+    if not re.search(
+            r"grep -E '\^\(artifact-id\|run-id\|name\)=\[A-Za-z0-9_-\]\+\$'",
+            choose_run):
+        out.append("the tool's output is not filtered to its three lines")
+    if not re.search(r"\|\| true\s*$", choose_run.strip()):
+        out.append("a failed lookup can fail the job (no `|| true`)")
+    for text in (save_text, restore_text):
+        for s in action_steps(text):
+            body = s["body"]
+            if "\n      run:" in body and "${{" in body.split(
+                    "\n      run:", 1)[1]:
+                out.append("a `run:` holds a ${{ }}: pass the value through "
+                           "`env:` and quote it")
+    if "continue-on-error: true" not in upload["body"]:
+        out.append("a failed upload can fail the job")
+    for what in ("artifacts?name", "actions/runs", "gh api"):
+        if what in restore_text:
+            out.append(f"the restore decides what to take itself ({what})")
+    down = [s for s in restore if s["id"] == "download"]
+    if len(down) != 1:
+        out.append("the restore action has not one `download` step")
+    else:
+        body = down[0]["body"]
+        if "continue-on-error: true" not in body:
+            out.append("a failed download can fail the job")
+        if "artifact-ids: ${{ steps.choose.outputs.artifact-id }}" not in body:
+            out.append("the download takes something but the tool's id")
+        if "run-id: ${{ steps.choose.outputs.run-id }}" not in body:
+            out.append("the download takes the run of something but the "
+                       "tool's id")
+    inst = [s for s in restore if s["id"] == "install"]
+    if len(inst) != 1 or "continue-on-error: true" not in inst[0]["body"] \
+            or "steps.download.outcome == 'success'" not in (
+                inst[0]["if"] or ""):
+        out.append("the install can fail the job, or runs after a failed "
+                   "download")
+    for text in (save_text, restore_text):
+        for s in action_steps(text):
+            u = s["uses"] or ""
+            if u and not u.startswith("./") and not re.search(
+                    r"@[0-9a-f]{40}( |$)", u + " "):
+                out.append(f"{u} is not pinned to a commit")
+    return out
+
+
+def problems(text):
+    """What is wrong with the disk-cache saves of a workflow."""
+    return job_problems(text)
+
+
+# The saving steps of each workflow: ci.yml's presubmit and full (a push) and
+# manual-nightly (a night); mutation.yml's and the backfill's save none.
+SAVES = {"ci.yml": 3, "mutation.yml": 0,
          "mutation-drop-branch-backfill.yml": 0}
 
 GOOD = """\
 jobs:
-  fast:
+  presubmit:
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - name: Build the disk-cache trim
-        id: trimtool
-        run: |
-          echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
-          bazel build //tools:trim_disk_cache
-          cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"
+      - name: Restore the Bazel disk cache
+        id: cache
+        if: ${{ inputs.cold != true }}
+        uses: ./.github/actions/disk-cache-restore
+        with:
+          artifacts: bazel-disk-v2-presubmit-0
+          save: ${{ github.event_name == 'push' }}
       - name: Test
         id: test
         run: exec bazel run //tools:ci_test_driver -- --config=fast
-      - name: Trim the Bazel disk cache
-        id: trim
-        if: ${{ always() && steps.test.outcome != '' && \
+      - name: Save the Bazel disk cache
+        if: ${{ always() && inputs.cold != true && \
+github.event_name == 'push' && steps.test.outcome != '' && \
 steps.test.outcome != 'skipped' }}
-        env:
-          COMPLETE: ${{ steps.test.outcome == 'success' }}
-        run: |
-          key=${{ steps.cache.outputs.cache-primary-key }}
-          test "$COMPLETE" = true || key="$key-partial-$GITHUB_RUN_ID"
-          echo "key=$key" >>"$GITHUB_OUTPUT"
-          bazel shutdown || true
-          "$RUNNER_TEMP/trim_disk_cache" \\
-            --used-since=${{ steps.trimtool.outputs.epoch }} \\
-            "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
-      - name: Save Bazel caches
-        if: ${{ always() && steps.test.outcome != '' && \
-steps.test.outcome != 'skipped' && steps.trim.outcome == 'success' }}
-        uses: actions/cache/save@0000000000000000000000000000000000000000
+        uses: ./.github/actions/disk-cache-save
         with:
-          path: ~/.cache/bazel-disk-cache
-          key: ${{ steps.trim.outputs.key }}
+          name: bazel-disk-v2-presubmit-0
+          epoch: ${{ steps.cache.outputs.epoch }}
 """
 
-UNNAMED_SAVE_NO_TRIM = """\
-jobs:
-  fast:
-    steps:
-      - uses: actions/cache/save@0000000000000000000000000000000000000000
+CACHE_SAVE = """\
+      - name: Store it
+        uses: actions/cache/save@0000000000000000000000000000000000000000
         with:
           path: ~/.cache/bazel-disk-cache
           key: bazel-disk-v2-x
 """
 
 
-def disk_cache_keys(text):
-    """Every key and restore-key of a step that caches ~/.cache/bazel-disk-cache."""
-    keys = []
-    for step in steps(text):
-        name, body = step["name"], step["body"]
-        if "bazel-disk-cache" not in body or "actions/cache" not in body:
-            continue
-        # `key:` of a save step is the restore step's output, not a literal.
-        for m in re.finditer(r"^\s+key: (\S.*)$", body, re.M):
-            if "steps." not in m.group(1):
-                keys.append((name, m.group(1)))
-        m = re.search(r"restore-keys: \|\n((?:\s{12}\S.*\n)+)", body)
-        if m:
-            keys += [(name, k.strip()) for k in m.group(1).splitlines()]
-    return keys
+def disk_cache_names(text):
+    """Every artifact name a workflow restores or saves a disk cache by, with
+    the expressions of the names blanked."""
+    names = []
+    for step in restores(text) + saves(text):
+        for m in re.finditer(r"^          (?:artifacts|name): (\S.*)$",
+                             step["body"], re.M):
+            blanked = re.sub(r"\$\{\{.*?\}\}", "X", m.group(1))
+            names += [(step["name"], n) for n in blanked.split()]
+    return names
 
 
 class CiDiskCacheTest(unittest.TestCase):
@@ -286,20 +400,21 @@ class CiDiskCacheTest(unittest.TestCase):
         # Guards the command line: with no workflow= argument every loop below
         # runs zero times and passes.
         self.assertTrue(WORKFLOWS)
+        self.assertTrue(SAVE_ACTION_FILE and RESTORE_ACTION_FILE)
 
-    def test_every_workflow_has_disk_cache_keys(self):
+    def test_every_workflow_has_disk_cache_names(self):
         # Guards the parser: a step regex that matched nothing would pass the
         # checks below.
         for path in WORKFLOWS:
-            self.assertTrue(disk_cache_keys(read(path)), path)
+            self.assertTrue(disk_cache_names(read(path)), path)
 
-    def test_disk_cache_keys_are_under_the_versioned_prefix(self):
+    def test_disk_cache_names_are_under_the_versioned_prefix(self):
         for path in WORKFLOWS:
-            for name, key in disk_cache_keys(read(path)):
+            for name, artifact in disk_cache_names(read(path)):
                 self.assertTrue(
-                    key.startswith(PREFIX),
-                    f"{path}: step {name!r}: key {key!r} does not start "
-                    f"with {PREFIX!r}",
+                    artifact.startswith(PREFIX),
+                    f"{path}: step {name!r}: name {artifact!r} does not "
+                    f"start with {PREFIX!r}",
                 )
 
     def test_every_saving_job_is_seen(self):
@@ -308,9 +423,13 @@ class CiDiskCacheTest(unittest.TestCase):
         for path in WORKFLOWS:
             self.assertEqual(len(saves(read(path))), SAVES[path_name(path)])
 
-    def test_a_saving_job_trims_before_it_saves_and_only_then(self):
+    def test_a_saving_job_is_right_and_only_then(self):
         for path in WORKFLOWS:
             self.assertEqual(problems(read(path)), [], path)
+
+    def test_the_actions_are_right(self):
+        self.assertEqual(action_problems(read(SAVE_ACTION_FILE[0]),
+                                         read(RESTORE_ACTION_FILE[0])), [])
 
     def assertRejected(self, text, message):
         # The message, not just a non-empty list: a fixture rejected for
@@ -319,127 +438,273 @@ class CiDiskCacheTest(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn(message, found[0])
 
-    def test_a_save_with_no_name_and_no_trim_is_rejected(self):
-        self.assertRejected(UNNAMED_SAVE_NO_TRIM,
-                            "saves its disk cache untrimmed")
+    def assertActionRejected(self, save_old, save_new, message,
+                             restore_old=None, restore_new=""):
+        save, restore = read(SAVE_ACTION_FILE[0]), read(RESTORE_ACTION_FILE[0])
+        if restore_old is None:
+            self.assertIn(save_old, save)
+            save = save.replace(save_old, save_new, 1)
+        else:
+            self.assertIn(restore_old, restore)
+            restore = restore.replace(restore_old, restore_new, 1)
+        self.assertIn(message, "\n".join(action_problems(save, restore)))
 
-    def test_a_save_under_another_name_and_no_trim_is_rejected(self):
-        self.assertRejected(UNNAMED_SAVE_NO_TRIM.replace(
-            "      - uses: actions/cache/save",
-            "      - name: Store it\n        uses: actions/cache/save"),
-            "step 'Store it': saves its disk cache untrimmed")
-
-    def test_a_combined_cache_action_and_no_trim_is_rejected(self):
-        # actions/cache saves in its post step.
-        self.assertRejected(UNNAMED_SAVE_NO_TRIM.replace(
+    def test_a_disk_cache_saved_as_a_cache_is_rejected(self):
+        # With no trim at all, as an unnamed step or a named one, and the
+        # combined actions/cache, which saves in its post step.
+        self.assertRejected(GOOD + CACHE_SAVE, "a disk cache saved as a cache")
+        self.assertRejected(GOOD + CACHE_SAVE.replace(
             "actions/cache/save@", "actions/cache@"),
-            "the combined actions/cache saves in its post step")
+            "a disk cache saved as a cache")
+        self.assertRejected(GOOD + CACHE_SAVE.replace(
+            "      - name: Store it\n        uses:", "      - uses:"),
+            "a disk cache saved as a cache")
 
     def test_a_job_that_never_builds_the_program_is_rejected(self):
-        self.assertRejected(GOOD.replace(BUILD_TRIM, "true"),
-                            "never builds the trim program")
+        self.assertRejected(GOOD.replace(
+            "save: ${{ github.event_name == 'push' }}", "save: false"),
+            "a restore that builds the trim")
+
+    def test_a_save_after_a_restore_that_builds_nothing_is_rejected(self):
+        self.assertRejected(GOOD.replace(
+            "epoch: ${{ steps.cache.outputs.epoch }}",
+            "epoch: ${{ steps.other.outputs.epoch }}"),
+            "not the output of a restore that builds the trim program")
 
     def test_a_program_built_after_the_tests_is_rejected(self):
-        build, test = GOOD.split("      - name: Test\n")
-        test, rest = test.split("      - name: Trim the Bazel disk cache\n")
-        head, build = build.split("      - name: Build the disk-cache trim\n")
+        restore, rest = GOOD.split("      - name: Test\n")
+        test, save = rest.split("      - name: Save the Bazel disk cache\n")
+        head, restore = restore.split(
+            "      - name: Restore the Bazel disk cache\n")
         swapped = (head + "      - name: Test\n" + test +
-                   "      - name: Build the disk-cache trim\n" + build +
-                   "      - name: Trim the Bazel disk cache\n" + rest)
+                   "      - name: Restore the Bazel disk cache\n" + restore +
+                   "      - name: Save the Bazel disk cache\n" + save)
         self.assertRejected(swapped, "built after the tests")
 
-    def test_a_program_not_copied_out_of_bazel_bin_is_rejected(self):
-        self.assertRejected(GOOD.replace(COPY_TRIM, "true"),
-                            "does not copy the program out of bazel-bin")
+    def test_a_program_not_built_and_copied_is_rejected(self):
+        self.assertActionRejected(
+            "", "", "not copied out of bazel-bin",
+            restore_old=COPY_TRIM, restore_new="true")
+        self.assertActionRejected(
+            "", "", "does not record first",
+            restore_old=RECORD_EPOCH, restore_new="true")
+        self.assertActionRejected(
+            "", "", "has not one `trimtool` step",
+            restore_old="id: trimtool", restore_new="id: other")
+        self.assertActionRejected(
+            "", "", "by a run that saves nothing",
+            restore_old="inputs.save == 'true'", restore_new="true")
 
     def test_a_trim_step_that_builds_is_rejected(self):
-        self.assertRejected(GOOD.replace(
-            "          bazel shutdown || true\n",
-            "          bazel build //tools:trim_disk_cache\n"
-            "          bazel shutdown || true\n"), "the trim step builds")
+        self.assertActionRejected(
+            "        python3 -I tools/agents/bazel_gate.py bazel shutdown",
+            "        bazel build //tools:trim_disk_cache\n"
+            "        python3 -I tools/agents/bazel_gate.py bazel shutdown",
+            "the trim step builds")
 
-    def test_a_trim_that_is_not_told_when_the_run_began_is_rejected(self):
-        self.assertRejected(GOOD.replace(
-            "--used-since=${{ steps.trimtool.outputs.epoch }}", ""),
-            "does not pass when the run began")
-        self.assertRejected(GOOD.replace(
-            "steps.trimtool.outputs", "steps.other.outputs"),
-            "does not pass when the run began")
+    def test_a_trim_that_is_not_told_the_run_began_is_rejected(self):
+        self.assertActionRejected('--used-since="$EPOCH"', "",
+                                  "does not pass when the run began")
+        self.assertActionRejected('--used-since="$EPOCH"',
+                                  '--used-since="$OTHER"',
+                                  "does not pass when the run began")
 
-    def test_a_job_that_does_not_record_when_it_began_is_rejected(self):
-        self.assertRejected(GOOD.replace(RECORD_EPOCH, "true"),
-                            "does not record first")
-        self.assertRejected(GOOD.replace("        id: trimtool\n", ""),
-                            "does not record first")
+    def test_a_trim_that_passes_no_or_another_limit_is_rejected(self):
+        self.assertActionRejected(' "$DCFS_DISK_CACHE_MAX_BYTES"', "",
+                                  "does not pass when the run began")
+        self.assertActionRejected('"$DCFS_DISK_CACHE_MAX_BYTES"', "1",
+                                  "does not pass when the run began")
 
-    def test_a_trim_step_that_does_not_shut_bazel_down_is_rejected(self):
-        self.assertRejected(GOOD.replace("bazel shutdown", "true"),
-                            "the trim step does not shut Bazel down")
+    def test_a_trim_that_passes_another_directory_is_rejected(self):
+        self.assertActionRejected('"$HOME/.cache/bazel-disk-cache" "$DCFS',
+                                  '"$HOME/.cache" "$DCFS',
+                                  "does not pass when the run began")
 
-    def test_a_trim_step_that_passes_no_limit_is_rejected(self):
-        self.assertRejected(GOOD.replace(' "$DCFS_DISK_CACHE_MAX_BYTES"', ""),
-                            "does not pass when the run began")
+    def test_a_trim_that_does_not_shut_bazel_down_is_rejected(self):
+        self.assertActionRejected(
+            "python3 -I tools/agents/bazel_gate.py bazel shutdown || true",
+            "true", "does not shut Bazel down")
 
-    def test_a_trim_step_that_passes_another_limit_is_rejected(self):
-        self.assertRejected(GOOD.replace('"$DCFS_DISK_CACHE_MAX_BYTES"', "1"),
-                            "does not pass when the run began")
+    def test_a_shutdown_that_may_not_fail_is_rejected(self):
+        self.assertActionRejected("bazel shutdown || true", "bazel shutdown",
+                                  "shutdown must be allowed to fail")
 
-    def test_a_trim_step_that_passes_another_directory_is_rejected(self):
-        self.assertRejected(GOOD.replace(
-            '"$HOME/.cache/bazel-disk-cache"', '"$HOME/.cache"'),
-            "does not pass when the run began")
+    def test_an_upload_before_the_trim_is_rejected(self):
+        save = read(SAVE_ACTION_FILE[0])
+        a = save.index("    - name: Trim the Bazel disk cache\n")
+        b = save.index("    - name: Upload the disk cache\n")
+        c = save.index("    - name: Say what was saved\n")
+        swapped = save[:a] + save[b:c] + save[a:b] + save[c:]
+        self.assertIn("uploads before it trims", "\n".join(
+            action_problems(swapped, read(RESTORE_ACTION_FILE[0]))))
 
-    def test_a_trim_step_with_no_id_is_rejected(self):
-        self.assertRejected(GOOD.replace("        id: trim\n", ""),
-                            "the trim step has no `id: trim`")
+    def test_an_upload_that_ignores_the_trim_outcome_is_rejected(self):
+        self.assertActionRejected(" && steps.trim.outcome == 'success'", "",
+                                  "ignores the trim's outcome")
 
-    def test_a_trim_step_with_no_if_is_rejected(self):
-        self.assertRejected(GOOD.replace(
-            "        if: " + TRIM_IF + "\n", ""),
-            "the trim or the save has no if:")
-
-    def test_a_trim_step_on_other_terms_than_the_save_is_rejected(self):
-        self.assertRejected(GOOD.replace(
-            "if: " + TRIM_IF, "if: ${{ always() && " + TESTS_BEGAN +
-            " && github.ref != 'x' }}"), "run on different terms")
-
-    def test_a_save_that_ignores_the_trim_outcome_is_rejected(self):
-        self.assertRejected(GOOD.replace(TRIM_OUTCOME, ""),
-                            "the save ignores the trim's outcome")
-
-    def test_a_trim_or_save_skipped_by_a_cancel_is_rejected(self):
+    def test_a_trim_or_upload_skipped_by_a_cancel_is_rejected(self):
         # `!cancelled()` is false after a cancel or a timeout.
-        for old in (TRIM_IF, SAVE_IF):
-            new = old.replace("always()", "!cancelled()")
-            self.assertIn("does not run in a cancelled job", "\n".join(
+        for old in ("if: ${{ always() }}",
+                    "if: ${{ always() && steps.trim"):
+            self.assertActionRejected(
+                old, old.replace("always()", "!cancelled()"),
+                "does not run in a cancelled job")
+
+    def test_a_save_that_asks_how_the_run_went_is_rejected(self):
+        # A cancelled run's artifact serves the next run: the save names no
+        # conclusion, and the choice (disk_cache_artifact_test.cc) asks none.
+        self.assertActionRejected(
+            "if: ${{ always() && steps.trim",
+            "if: ${{ success() && steps.trim",
+            "asks how the run went")
+
+    def test_an_upload_that_cannot_replace_or_keeps_long_is_rejected(self):
+        self.assertActionRejected("overwrite: true", "", "cannot replace")
+        self.assertActionRejected("retention-days: 2", "retention-days: 90",
+                                  "retention is not")
+        self.assertActionRejected("retention-days: 2\n", "", "retention is not")
+
+    def test_an_action_that_is_not_pinned_is_rejected(self):
+        self.assertActionRejected(
+            "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "actions/upload-artifact@v4", "is not pinned to a commit")
+        self.assertActionRejected(
+            "", "", "is not pinned to a commit",
+            restore_old="actions/download-artifact@d3f86a106a0bac45b974a628"
+                        "896c90dbdf5c8093",
+            restore_new="actions/download-artifact@v4")
+
+    def test_a_download_or_install_that_can_fail_the_job_is_rejected(self):
+        self.assertActionRejected(
+            "", "", "a failed download can fail the job",
+            restore_old="      id: download\n      if: ${{ steps.choose."
+                        "outputs.artifact-id != '' }}\n      "
+                        "continue-on-error: true\n",
+            restore_new="      id: download\n      if: ${{ steps.choose."
+                        "outputs.artifact-id != '' }}\n")
+        self.assertActionRejected(
+            "", "", "the install can fail the job",
+            restore_old="      id: install\n      if: ${{ steps.download."
+                        "outcome == 'success' }}\n      "
+                        "continue-on-error: true\n",
+            restore_new="      id: install\n      if: ${{ steps.download."
+                        "outcome == 'success' }}\n")
+
+    def test_a_download_of_anything_but_the_tools_choice_is_rejected(self):
+        self.assertActionRejected(
+            "", "", "takes something but the tool's id",
+            restore_old="artifact-ids: ${{ steps.choose.outputs."
+                        "artifact-id }}", restore_new="artifact-ids: 1")
+        self.assertActionRejected(
+            "", "", "takes the run of something but the tool's id",
+            restore_old="run-id: ${{ steps.choose.outputs.run-id }}",
+            restore_new="run-id: ${{ github.run_id }}")
+
+    def test_a_choice_not_made_by_the_tool_is_rejected(self):
+        self.assertActionRejected(
+            "", "", "does not choose its artifact with the tool",
+            restore_old="bazel run //tools:disk_cache_artifact",
+            restore_new="bazel run //tools:other")
+        self.assertActionRejected(
+            "", "", "decides what to take itself (artifacts?name)",
+            restore_old="        mkdir -p ~/.cache/bazel-disk-cache\n",
+            restore_new="        mkdir -p ~/.cache/bazel-disk-cache\n"
+                        "        gh api repos/o/r/actions/artifacts?name=x\n")
+
+    def test_a_lookup_that_can_fail_the_job_is_rejected(self):
+        self.assertActionRejected(
+            "", "", "a failed lookup can fail the job",
+            restore_old='>>"$GITHUB_OUTPUT" || true',
+            restore_new='>>"$GITHUB_OUTPUT"')
+
+    def test_an_unfiltered_tool_output_is_rejected(self):
+        self.assertActionRejected(
+            "", "", "not filtered to its three lines",
+            restore_old="grep -E '^(artifact-id|run-id|name)="
+                        "[A-Za-z0-9_-]+$'", restore_new="cat")
+
+    def test_a_run_that_holds_an_expression_is_rejected(self):
+        self.assertActionRejected(
+            '--used-since="$EPOCH"', "--used-since=${{ inputs.epoch }}",
+            "a `run:` holds a ${{ }}")
+        self.assertActionRejected(
+            "", "", "a `run:` holds a ${{ }}",
+            restore_old='"Disk cache artifact $ARTIFACT_NAME',
+            restore_new='"Disk cache artifact ${{ steps.choose.outputs.'
+                        'name }}')
+
+    def test_an_upload_that_can_fail_the_job_is_rejected(self):
+        self.assertActionRejected(
+            "      id: upload\n      if: ${{ always() && steps.trim."
+            "outcome == 'success' }}\n      continue-on-error: true\n",
+            "      id: upload\n      if: ${{ always() && steps.trim."
+            "outcome == 'success' }}\n", "a failed upload can fail the job")
+
+    def test_a_direct_upload_of_the_disk_cache_is_rejected(self):
+        upload = ("      - name: Upload it\n        uses: actions/"
+                  "upload-artifact@0000000000000000000000000000000000000000\n"
+                  "        with:\n          path: ~/.cache/bazel-disk-cache\n")
+        self.assertRejected(GOOD + upload, "uploads the disk cache untrimmed")
+        self.assertActionRejected(
+            "", "", "uploads the disk cache untrimmed",
+            restore_old="    - name: Download the artifact\n",
+            restore_new=upload.replace("      - name", "    - name")
+            .replace("\n        ", "\n      ") +
+            "    - name: Download the artifact\n")
+
+    def test_a_first_test_step_without_the_id_is_rejected(self):
+        # Any later step with the id is not the one that tells the save
+        # whether the tests began.
+        warm = ("      - name: Warm\n        run: bazel test //x:y\n")
+        found = "\n".join(problems(GOOD.replace(
+            "      - name: Test\n", warm + "      - name: Test\n")))
+        self.assertIn("the test step has no `id: test`", found)
+
+    def test_a_save_that_may_run_without_the_trim_program_is_rejected(self):
+        # The restore builds it on `save:` and its own `if`.
+        for old, new in (
+                ("save: ${{ github.event_name == 'push' }}",
+                 "save: ${{ github.event_name == 'push' && "
+                 "github.ref == 'refs/heads/other' }}"),
+                ("        if: ${{ inputs.cold != true }}\n        uses: "
+                 "./.github/actions/disk-cache-restore",
+                 "        if: ${{ inputs.cold != true && "
+                 "github.ref == 'refs/heads/other' }}\n        uses: "
+                 "./.github/actions/disk-cache-restore")):
+            self.assertIn(old, GOOD)
+            self.assertIn("built no trim program", "\n".join(
                 problems(GOOD.replace(old, new))))
 
-    def test_a_trim_or_save_of_a_job_whose_tests_never_began_is_rejected(self):
-        for old in (TRIM_IF, SAVE_IF):
-            found = problems(GOOD.replace(old, old.replace(
-                " && " + TESTS_BEGAN, "")))
-            self.assertIn("though the tests never began", "\n".join(found))
+    def test_a_save_with_no_name_or_the_wrong_prefix_is_rejected(self):
+        self.assertRejected(GOOD.replace(
+            "name: bazel-disk-v2-presubmit-0", "name: presubmit-0"),
+            "does not start with")
 
-    def test_a_trim_or_save_of_a_skipped_test_step_is_rejected(self):
-        for old in (TRIM_IF, SAVE_IF):
-            found = problems(GOOD.replace(old, old.replace(
-                " && " + NOT_SKIPPED, "")))
-            self.assertIn("though the tests never began", "\n".join(found))
-
-    def test_a_test_step_with_no_id_is_rejected(self):
+    def test_a_save_with_no_id_on_the_test_step_is_rejected(self):
         self.assertIn("the test step has no `id: test`", "\n".join(
             problems(GOOD.replace("        id: test\n", ""))))
 
-    def test_a_save_under_the_commits_key_when_partial_is_rejected(self):
-        self.assertIn("does not take its key from the trim", "\n".join(
-            problems(GOOD.replace(SAVE_KEY, "bazel-disk-v2-x"))))
-        self.assertIn("does not name a key of its own", "\n".join(
-            problems(GOOD.replace("-partial-", "-"))))
+    def test_a_save_without_an_if_is_rejected(self):
+        found = "\n".join(problems(GOOD.replace(
+            "        if: " + SAVE_IF + "\n", "")))
+        self.assertIn("the save has no if:", found)
 
-    def test_a_shutdown_that_may_not_fail_is_rejected(self):
-        self.assertIn("shutdown must be allowed to fail", "\n".join(
-            problems(GOOD.replace("bazel shutdown || true",
-                                  "bazel shutdown"))))
+    def test_a_save_skipped_by_a_cancel_is_rejected(self):
+        self.assertIn("does not run in a cancelled job", "\n".join(
+            problems(GOOD.replace("always()", "!cancelled()"))))
+
+    def test_a_save_of_a_job_whose_tests_never_began_is_rejected(self):
+        for old in (" && steps.test.outcome != ''",
+                    " && steps.test.outcome != 'skipped'"):
+            self.assertIn("though the tests never began", "\n".join(
+                problems(GOOD.replace(old, ""))))
+
+    def test_a_save_on_cold_or_in_a_pull_request_is_rejected(self):
+        self.assertIn("runs on `cold`", "\n".join(problems(GOOD.replace(
+            " && inputs.cold != true", "", 1))))
+        self.assertIn("may run in a pull request", "\n".join(problems(
+            GOOD.replace(" && github.event_name == 'push' && steps",
+                         " && steps"))))
 
     def test_the_good_fixture_is_accepted(self):
         # Guards the fixtures: a check that rejected everything would pass
@@ -557,7 +822,7 @@ class RunnerSpaceTest(unittest.TestCase):
         self.assertGreater(names.index(REPORTS[1]), test[0])
         self.assertGreater(names.index(REPORTS[2]), test[0])
         self.assertLess(names.index(REPORTS[2]),
-                        names.index("Trim the Bazel disk cache"))
+                        names.index("Save the Bazel disk cache"))
 
     def test_the_reports_run_even_when_the_test_fails(self):
         for s in steps(read(WORKFLOWS[0])):
@@ -1605,7 +1870,7 @@ def rotation_setup_problems(ci, mutate):
                    "mutants use")
     for shard in (shards.group(1).replace(" ", "").split(",")
                   if shards else []):
-        if f"bazel-disk-v2-presubmit-{shard}-" not in mutate:
+        if f"artifacts: bazel-disk-v2-presubmit-{shard}\n" not in mutate:
             out.append(f"the rotation does not restore the disk cache of "
                        f"presubmit shard {shard}")
     if not re.search(r"restore-keys: \|\n +bazel-kernels-v1-plain-\n", mutate):
@@ -1769,12 +2034,12 @@ class RotationTest(unittest.TestCase):
 # GitHub's cache quota is 10 GB for the repository (decimal, to be safe).
 # Run 50861432183 (2026-12-21): 19 disk caches a push, ~1 GB each, evicted the
 # kernel caches and the LLVM cache, which every later run rebuilt cold (the
-# kernels 34 to 60 minutes each in fast and coverage). The budget, in GB of
-# the compressed archives that actions/cache reports: the fixed caches here,
-# and below the saves of one push, which saved_bytes() counts from the
-# workflow (fast 3 GiB of files: 1.06 GB at most; presubmit's and full's six
-# shards 1 GiB each: 0.35 GB each; the sum 3.19 GB), so 8.86 GB in all with
-# the analyzer's 0.45 GB; fast's 4 GiB (1.41 GB) was too much with the margin.
+# kernels 34 to 60 minutes each in fast and coverage); on 2026-12-25 five
+# GB of disk caches a push still evicted the coverage job's kernels within 90
+# minutes. The budget, in GB of the compressed archives that actions/cache
+# reports: the fixed caches here, which are all that remain in the quota, since
+# the disk caches are artifacts now (below); the 3.97 GB leaves 6 GB, 1 GB of
+# it the margin, for a new kernel set or a changed lock file.
 QUOTA_BYTES = 10 * 1000**3
 FIXED_GB = (
     ("repository cache (1.74: the 3.68 of 2026-12-22 less the 1.94 GB LLVM "
@@ -1803,9 +2068,22 @@ FIXED_BYTES = int(sum(gb * n for _, gb, n in FIXED_GB) * 1000**3)
 # (msan) minutes in the test step, and the same shards restoring fast's
 # 21-31, 19-21 and 28-34: no gain from a cache of their own. presubmit's
 # shards took 22-39 minutes with their own cache and 76 and 106 without.
-# Compressed bytes per byte of files, the largest measured (full-0 of run
-# 50814093389: 1409529781 B for 4 GiB of files).
-COMPRESSION = 0.33
+
+# What the disk-cache artifacts add up to is no part of the cache quota. Of a
+# push: presubmit's three shards (DCFS_SAVED_DISK_CACHE_GIB 2) and full's three
+# (1) save an artifact each, trimmed to those GiB of files and zipped at level
+# 1; the ratio of zip to files is not measured yet (the nightly's artifact of
+# 2026-12-25, 1,277,929,883 B, is the only measured size, of a delta whose
+# files were not counted), so it is declared at 0.5, which the next push's
+# summary lines ("Disk cache artifact ... bytes zipped") confirm or correct.
+# zstd -3 got 0.33 (full-0 of run 50814093389: 1409529781 B for 4 GiB).
+ARTIFACT_COMPRESSION = 0.5
+# The most one push may add to the artifacts, over the artifacts' retention
+# days: GitHub documents no storage quota for a public repository's artifacts
+# (docs.github.com, "About billing for GitHub Actions", "Configuring the
+# retention period for GitHub Actions artifacts and logs": only the retention,
+# 1 to 90 days), so this is the declared bound; raising it is a decision.
+ARTIFACT_PER_PUSH_MAX_BYTES = 5 * 1000**3
 # Room for the next push's first save before the oldest entries go.
 MARGIN_BYTES = 1000**3
 
@@ -1824,30 +2102,42 @@ def job_texts(text):
     return out
 
 
-def saved_bytes(text, prepare_text):
-    """The most one push's disk-cache saves can add to the quota: for each
-    job, its saving steps times its matrix legs times its trim limit (the
-    job's DCFS_SAVED_DISK_CACHE_GIB, else prepare.sh's DISK_CACHE_MAX_GIB)
-    times the compression."""
+def artifact_bytes(text, prepare_text, pushes=True):
+    """What the saving steps of the jobs add in a run: for each job, its save
+    steps times its matrix legs times its trim limit (the job's
+    DCFS_SAVED_DISK_CACHE_GIB, else prepare.sh's DISK_CACHE_MAX_GIB) times
+    the zip ratio. `pushes`: the saves of a push; else those of other runs."""
     default = int(re.search(r"^DISK_CACHE_MAX_GIB=(\d+)$", prepare_text,
                             re.M).group(1))
     total = 0
     jobs = job_texts(text)
     for save in saves(text):
+        if ("github.event_name == 'push'" in (save["if"] or "")) != pushes:
+            continue
         body = jobs[save["job"]]
         m = re.search(r"DCFS_SAVED_DISK_CACHE_GIB: (\d+)", body)
         gib = int(m.group(1)) if m else default
-        total += int(matrix_count(body) * gib * 1024**3 * COMPRESSION)
+        legs = 1 if "matrix.build == 'plain'" in (save["if"] or "") \
+            else matrix_count(body)
+        total += int(legs * gib * 1024**3 * ARTIFACT_COMPRESSION)
     return total
 
 
 def quota_problems(text, prepare_text):
-    total = FIXED_BYTES + saved_bytes(text, prepare_text)
+    out = []
+    total = FIXED_BYTES
     if total + MARGIN_BYTES > QUOTA_BYTES:
-        return [f"the declared caches can take {total / 1e9:.2f} GB of the "
-                f"{QUOTA_BYTES / 1e9:.0f} GB quota with a margin of "
-                f"{MARGIN_BYTES / 1e9:.2f} GB: fewer saves or a lower limit"]
-    return []
+        out.append(f"the declared caches can take {total / 1e9:.2f} GB of "
+                   f"the {QUOTA_BYTES / 1e9:.0f} GB quota with a margin of "
+                   f"{MARGIN_BYTES / 1e9:.2f} GB: fewer or smaller caches")
+    if cache_saves(text):
+        out.append("a disk cache is saved as an actions/cache entry: it "
+                   "counts against the quota")
+    pushed = artifact_bytes(text, prepare_text)
+    if pushed > ARTIFACT_PER_PUSH_MAX_BYTES:
+        out.append(f"a push's artifacts can take {pushed / 1e9:.2f} GB, over "
+                   f"the declared {ARTIFACT_PER_PUSH_MAX_BYTES / 1e9:.0f} GB")
+    return out
 
 
 class QuotaTest(unittest.TestCase):
@@ -1868,25 +2158,51 @@ class QuotaTest(unittest.TestCase):
         text = read(WORKFLOWS[0])
         # presubmit's 3 legs of 2 GiB (what the removed `fast` had, 3 GiB,
         # went to them) and full's 3 legs of 1 GiB.
-        want = int((3 + 3 + 3) * 1024**3 * COMPRESSION)
-        self.assertAlmostEqual(saved_bytes(text, read(PREPARE[0])), want,
+        want = int((3 * 2 + 3 * 1) * 1024**3 * ARTIFACT_COMPRESSION)
+        self.assertAlmostEqual(artifact_bytes(text, read(PREPARE[0])), want,
                                delta=8)
+        # The nightly's artifact: one leg of prepare.sh's 4 GiB.
+        self.assertAlmostEqual(
+            artifact_bytes(text, read(PREPARE[0]), pushes=False),
+            int(4 * 1024**3 * ARTIFACT_COMPRESSION), delta=8)
 
     def test_every_job_that_does_not_save_still_restores_a_family_cache(self):
         jobs = job_texts(read(WORKFLOWS[0]))
         for job in ("coverage", "xfstests", "asan", "ubsan", "msan"):
             body = jobs[job]
-            self.assertRegex(body, r"bazel-disk-v2-(fast|presubmit)-",
+            self.assertRegex(body, r"artifacts: bazel-disk-v2-presubmit-",
                              f"job {job} restores no family's disk cache")
 
-    def test_the_old_one_save_per_leg_layout_is_rejected(self):
+    def test_every_job_that_runs_bazel_tests_restores_the_disk_cache(self):
+        # The jobs without one have a cache of their own or build no test:
+        # `kernels` builds the kernels only, `static-analyzer` and
+        # `reproducible` build in their own output bases, osv and lock-drift
+        # run no Bazel test.
+        own = {"kernels", "static-analyzer", "reproducible", "osv",
+               "lock-drift", "badges"}
         text = read(WORKFLOWS[0])
-        # Each of presubmit, full, xfstests, asan, ubsan and msan saving
-        # at 4 GiB, as before: 19 saves.
-        prepare = read(PREPARE[0])
-        self.assertTrue(quota_problems(
-            text.replace("DCFS_SAVED_DISK_CACHE_GIB: 1", "DCFS_SAVED_DISK_CACHE_GIB: 4"),
-            prepare))
+        for job, body in job_texts(text).items():
+            runs_bazel = re.search(
+                r"ci_test_driver|bazel test|bazel coverage|bazel_gate", body)
+            if runs_bazel and job not in own:
+                self.assertIn(RESTORE_USES, body,
+                              f"job {job} restores no disk cache")
+        self.assertGreaterEqual(len(restores(text)), 17)
+
+    def test_a_disk_cache_saved_as_a_cache_is_over_the_quota(self):
+        text = read(WORKFLOWS[0])
+        at = text.index("      - name: Save the Bazel disk cache\n")
+        bad = text[:at] + CACHE_SAVE + text[at:]
+        self.assertIn("counts against the quota",
+                      "\n".join(quota_problems(bad, read(PREPARE[0]))))
+
+    def test_a_push_that_saves_more_artifacts_than_declared_is_rejected(self):
+        # Each of full's shards at 4 GiB instead of 1.
+        text = read(WORKFLOWS[0])
+        self.assertIn("DCFS_SAVED_DISK_CACHE_GIB: 1", text)
+        self.assertTrue(quota_problems(text.replace(
+            "DCFS_SAVED_DISK_CACHE_GIB: 1", "DCFS_SAVED_DISK_CACHE_GIB: 4"),
+            read(PREPARE[0])))
 
 
 # The fixed caches live only if every push touches them (restores them)
@@ -1920,12 +2236,13 @@ def untouched(text):
 
 
 def pushless_saves(text):
-    """Disk-cache saves and trims that a pull request would run."""
+    """Disk-cache saves that a pull request would run: the restore reads, a
+    save is of a push or a run of main (a pull request's ref is not)."""
     out = []
-    names = ("Trim the Bazel disk cache", "Save Bazel caches")
-    for s in steps(text):
-        if s["name"] in names and "github.event_name == 'push'" not in (
-                s["if"] or ""):
+    for s in saves(text):
+        cond = s["if"] or ""
+        if ("github.event_name == 'push'" not in cond
+                and "github.ref == 'refs/heads/main'" not in cond):
             out.append(f"job {s['job']}, step {s['name']!r}: runs on pull "
                        "requests, which must restore read-only")
     return out
@@ -1947,7 +2264,8 @@ class FixedCachesTouchedTest(unittest.TestCase):
     def test_only_a_push_saves_a_disk_cache(self):
         self.assertEqual(pushless_saves(read(WORKFLOWS[0])), [])
         self.assertEqual(len([s for s in steps(read(WORKFLOWS[0]))
-                              if s["name"] == "Save Bazel caches"]), 2)
+                              if s["name"] == "Save the Bazel disk cache"]),
+                         3)
 
     def test_no_cache_save_runs_on_a_pull_request(self):
         # A pull request's entry is scoped to its ref, so main never restores
@@ -1962,7 +2280,7 @@ class FixedCachesTouchedTest(unittest.TestCase):
 
     def test_a_save_that_a_pull_request_would_run_is_rejected(self):
         text = read(WORKFLOWS[0])
-        at = text.index("name: Save Bazel caches")
+        at = text.index("name: Save the Bazel disk cache")
         text = text[:at] + text[at:].replace(
             " && github.event_name == 'push'", "", 1)
         self.assertTrue(pushless_saves(text))
@@ -2168,7 +2486,8 @@ def sibylfs_problems(text):
         out.append("the timeout is missing or not under GitHub's 360 minutes")
     for s in job_steps:
         if (s["uses"] or "").startswith(("actions/cache/save@",
-                                         "actions/cache@")):
+                                         "actions/cache@")) or (
+                s["uses"] == SAVE_USES):
             out.append(f"step {s['name']} saves a cache")
         if "trim_disk_cache" in run_text(s):
             out.append(f"step {s['name']} trims a cache it never saves")
@@ -2616,7 +2935,8 @@ def kernels_problems(text):
         out.append("the timeout is missing or not under GitHub's 360 minutes")
     for s in job_steps:
         if (s["uses"] or "").startswith(("actions/cache/save@",
-                                         "actions/cache@")):
+                                         "actions/cache@")) or (
+                s["uses"] == SAVE_USES):
             out.append(f"step {s['name']} saves a cache")
         if "trim_disk_cache" in run_text(s):
             out.append(f"step {s['name']} trims a cache it never saves")
@@ -2765,7 +3085,8 @@ def kernels_push_problems(text):
         out.append("a red kernel would not fail the push")
     for s in job_steps:
         if (s["uses"] or "").startswith(("actions/cache/save@",
-                                         "actions/cache@")):
+                                         "actions/cache@")) or (
+                s["uses"] == SAVE_USES):
             out.append(f"step {s['name']} saves a cache")
     return out
 
@@ -2913,7 +3234,8 @@ def kernels_sanitizers_problems(text):
         out.append("a red sanitizer would not fail the run")
     for s in job_steps:
         if (s["uses"] or "").startswith(("actions/cache/save@",
-                                         "actions/cache@")):
+                                         "actions/cache@")) or (
+                s["uses"] == SAVE_USES):
             out.append(f"step {s['name']} saves a cache")
     return out
 
@@ -2959,7 +3281,7 @@ def guard_order_problems(text):
     out = []
     for before in ("Restore the repository cache",
                    "Restore the extracted LLVM toolchain",
-                   "Restore Bazel caches"):
+                   "Restore the Bazel disk cache"):
         if before not in names or names.index(before) > at:
             out.append(f"the guard runs before `{before}`")
     guard = job_steps[at]
@@ -3321,9 +3643,12 @@ class LastJudgedBaseTest(unittest.TestCase):
         self.assertEqual(coverage_events_missed(broken), ["pull_request"])
 
     def mutated(self, old, new):
+        # From the coverage job on: the jobs before it have `actions: read`
+        # too, for the disk cache.
         text = read(WORKFLOWS[0])
-        self.assertIn(old, text)
-        return text.replace(old, new, 1)
+        at = text.index("\n  coverage:\n")
+        self.assertIn(old, text[at:])
+        return text[:at] + text[at:].replace(old, new, 1)
 
     def test_bad_workflows_are_rejected(self):
         for old, new in (
@@ -3380,129 +3705,84 @@ class DebianTreesTest(unittest.TestCase):
         self.assertTrue(tree_problems(narrowed))
 
 
-DISK_ARTIFACT = "bazel-disk-manual-nightly-plain"
-# What every step of the artifact pilot has in its `if`: plain only, not on
-# `cold`, never in a pull request. A save also needs a job that was not
-# cancelled and a run of main (an artifact of another branch is never taken).
-DISK_RESTORE_IF = ("matrix.build == 'plain'", "inputs.cold != true",
-                   "github.event_name != 'pull_request'")
-DISK_SAVE_IF = DISK_RESTORE_IF + ("!cancelled()",
-                                  "github.ref == 'refs/heads/main'")
-DISK_TOOL = "//tools:disk_cache_artifact"
+def job_permissions(text, job):
+    block = job_block(text, job) or ""
+    m = re.search(r"^    permissions:\n((?:      .*\n)+)", block, re.M)
+    return m.group(1) if m else ""
 
 
-def disk_artifact_problems(text):
-    """The rules of the disk cache in an artifact (the pilot of
-    `manual-nightly`): the artifact comes from the tool that checks its run
-    (tools/disk_cache_artifact_test.cc holds the source filter), no save or
-    restore in a pull request, `actions: read` in that job only, retention."""
+def disk_artifact_problems(text, is_ci):
+    """The rules of the disk cache in an artifact: the artifact comes from the
+    tool that checks its run (tools/disk_cache_artifact_test.cc holds the
+    source filter), `actions: read` and `contents: read` in the jobs that
+    restore or save and no write permission anywhere, and in ci.yml the
+    `cold` input turns every restore and save off."""
     out = []
-    block = job_block(text, "manual-nightly") or ""
-    perms = re.search(r"^    permissions:\n((?:      .*\n)+)", block, re.M)
-    if not perms or not re.search(r"^      actions: read$", perms.group(1),
-                                  re.M):
-        out.append("manual-nightly lacks `actions: read`")
     if re.search(r"^\s+actions: (write|admin)\s*$", text, re.M):
         out.append("a job has `actions: write`")
-    for job in {s["job"] for s in steps(text)} - {"manual-nightly"}:
-        other = job_block(text, job) or ""
-        if DISK_TOOL in other or DISK_ARTIFACT in other:
-            out.append(f"job {job} is not in the pilot")
-    mine = [s for s in steps(text) if s["job"] == "manual-nightly"]
-    restores = [s for s in mine if DISK_TOOL in s["body"]]
-    stages = [s for s in mine if "disk-cache-new" in run_text(s)]
-    saves = [s for s in mine if (s["uses"] or "").startswith(
-        "actions/upload-artifact") and DISK_ARTIFACT in s["body"]]
-    if len(restores) != 1 or len(saves) != 1 or len(stages) < 1:
-        out.append("not one restore step, one stage step and one save step")
-    for s in restores + stages + saves:
-        for word in (DISK_SAVE_IF if s not in restores else DISK_RESTORE_IF):
-            if word not in (s["if"] or ""):
-                out.append(f"step {s['name']} has no {word} in its `if`")
-        if "continue-on-error: true" not in s["body"]:
-            out.append(f"step {s['name']} can fail the job")
-    for s in restores:
-        run = run_text(s)
-        if "GH_TOKEN: ${{ github.token }}" not in s["body"]:
-            out.append("the restore has no token of its own")
-        # The id is the tool's output, never a listing of the workflow's own.
-        if "artifacts?name" in run or "actions/runs" in run or (
-                "disk_cache_artifact" not in run):
-            out.append("the restore decides what to take itself")
-        if "*[!0-9]*) id= ;; esac" not in run:
-            out.append("the restore does not check the id is digits")
-        if not re.search(r"actions/artifacts/\$id/zip", run):
-            out.append("the restore downloads something but the tool's id")
-    for s in saves:
-        if not re.search(r"@[0-9a-f]{40} ", s["uses"] + " "):
-            out.append("the save is not pinned to a commit")
-        for word in ("retention-days: 3\n", "overwrite: true\n",
-                     "compression-level: "):
-            if word not in s["body"]:
-                out.append(f"the save lacks {word.strip()}")
+    for job in {s["job"] for s in restores(text) + saves(text)}:
+        perms = job_permissions(text, job)
+        for want in ("contents: read", "actions: read"):
+            if not re.search(rf"^      {want}$", perms, re.M):
+                out.append(f"job {job} lacks `{want}`")
+    for s in restores(text) + saves(text):
+        cond = s["if"] or ""
+        if is_ci and "inputs.cold != true" not in cond:
+            out.append(f"step {s['name']} runs on `cold`")
+        if "continue-on-error" in s["body"]:
+            out.append(f"step {s['name']} hides a failure")
     return out
 
 
 class DiskArtifactTest(unittest.TestCase):
 
-    def test_the_workflow_holds_the_rules(self):
-        self.assertEqual(disk_artifact_problems(read(WORKFLOWS[0])), [])
+    def test_the_workflows_hold_the_rules(self):
+        for path in WORKFLOWS:
+            self.assertEqual(disk_artifact_problems(
+                read(path), path_name(path) == "ci.yml"), [], path)
 
     def test_planted_violations_are_refused(self):
         text = read(WORKFLOWS[0])
-        at = text.index("\n  manual-nightly:\n")
-        restore_if = ("name: Restore the disk cache artifact\n"
-                      "        id: diskrestore\n        if: ${{ "
-                      "matrix.build == 'plain' && inputs.cold != true && "
-                      "github.event_name != 'pull_request' }}")
+        at = text.index("\n  presubmit:\n")
         for old, new in (
+                # a write permission, or none to read artifacts
                 ("      actions: read\n", "      actions: write\n"),
                 ("      actions: read\n", ""),
-                # a restore in a pull request
-                (restore_if, restore_if.replace(
-                    " && github.event_name != 'pull_request'", "")),
-                # a save in a pull request
-                (" && github.event_name != 'pull_request' && github.ref ==",
-                 " && github.ref =="),
-                # a save from any branch
-                (" && github.ref == 'refs/heads/main' }}\n        "
-                 "continue-on-error: true\n        uses:",
-                 " }}\n        continue-on-error: true\n        uses:"),
-                # a save although the job was cancelled
-                ("if: ${{ !cancelled() && matrix.build == 'plain' && "
-                 "inputs.cold != true && github.event_name != "
-                 "'pull_request' && github.ref == 'refs/heads/main' }}\n"
-                 "        continue-on-error: true\n        uses:",
-                 "if: ${{ matrix.build == 'plain' && inputs.cold != true && "
-                 "github.event_name != 'pull_request' && github.ref == "
-                 "'refs/heads/main' }}\n        continue-on-error: true\n"
-                 "        uses:"),
-                # an artifact taken by name alone
-                ('id=$(python3 -I tools/agents/bazel_gate.py bazel run '
-                 '//tools:disk_cache_artifact || true)',
-                 'id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?'
-                 'name=$DCFS_DISK_ARTIFACT" --jq ".artifacts[0].id")'),
-                # an id that is not checked to be digits
-                ("          case \"$id\" in '' | *[!0-9]*) id= ;; esac\n", ""),
-                ("        continue-on-error: true\n        env:\n"
-                 "          GH_TOKEN: ${{ github.token }}\n        run: |\n"
-                 "          cache=", "        env:\n"
-                 "          GH_TOKEN: ${{ github.token }}\n        run: |\n"
-                 "          cache="),
-                ("          retention-days: 3\n", ""),
-                ("          overwrite: true\n", ""),
-                ("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43"
-                 "607fa02 # v4.6.2\n        with:\n          name: "
-                 "bazel-disk", "actions/upload-artifact@v4\n        with:\n"
-                 "          name: bazel-disk")):
+                ("      contents: read\n      actions: read\n",
+                 "      actions: read\n"),
+                # a restore that `cold` does not turn off
+                ("        if: ${{ inputs.cold != true }}\n        uses: "
+                 "./.github/actions/disk-cache-restore\n",
+                 "        uses: ./.github/actions/disk-cache-restore\n"),
+                # a save that `cold` does not turn off
+                ("always() && inputs.cold != true && github.event_name == "
+                 "'push' && steps.test.outcome != ''",
+                 "always() && github.event_name == 'push' && "
+                 "steps.test.outcome != ''")):
             with self.subTest(workflow=old):
                 self.assertIn(old, text[at:])
                 bad = text[:at] + text[at:].replace(old, new, 1)
-                self.assertNotEqual(disk_artifact_problems(bad), [])
-        # a second job that restores or saves is outside the pilot
-        bad = text.replace("  formal-nightly:\n", "  formal-nightly:\n"
-                           "    # //tools:disk_cache_artifact\n", 1)
-        self.assertNotEqual(disk_artifact_problems(bad), [])
+                self.assertNotEqual(disk_artifact_problems(bad, True), [])
+
+    def test_every_job_that_restores_is_listed(self):
+        # Every job that restores presubmit's cache read-only, and the two
+        # that save: the list the change's report gives, and a guard against
+        # a job that quietly keeps the old restore.
+        text = read(WORKFLOWS[0])
+        jobs = sorted({s["job"] for s in restores(text)})
+        self.assertEqual(jobs, sorted([
+            "presubmit", "full", "coverage", "history", "xfstests", "asan",
+            "ubsan", "msan", "noisy", "sibylfs-weekly", "kernels-push",
+            "kernels-nightly", "kernels-sanitizers-nightly",
+            "manual-nightly", "formal-nightly", "sanitizers-weekly",
+            "xfstests-sanitizers-weekly"]))
+        self.assertEqual(sorted({s["job"] for s in saves(text)}),
+                         ["full", "manual-nightly", "presubmit"])
+        for path in WORKFLOWS[1:]:
+            self.assertEqual(
+                [s for s in steps(read(path)) if "bazel-disk-cache" in
+                 s["body"] and (s["uses"] or "").startswith("actions/cache")],
+                [], path)
 
 
 if __name__ == "__main__":
@@ -3512,6 +3792,10 @@ if __name__ == "__main__":
                   if a.startswith("prepare=")]
     BAZELRC[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
                   if a.startswith("bazelrc=")]
+    SAVE_ACTION_FILE[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
+                           if a.startswith("save_action=")]
+    RESTORE_ACTION_FILE[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
+                              if a.startswith("restore_action=")]
     KERNEL_TARGETS[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
                          if a.startswith("kernel_target=")]
     GATE_SOURCE[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
@@ -3522,6 +3806,7 @@ if __name__ == "__main__":
                         if a.startswith("driver_source=")]
     sys.argv[1:] = [a for a in sys.argv[1:]
                     if not a.startswith(("workflow=", "prepare=", "bazelrc=",
+                                         "save_action=", "restore_action=",
                                          "kernel_target=", "gate_source=",
                                          "tools_build=", "driver_source="))]
     unittest.main()

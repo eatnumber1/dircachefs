@@ -127,6 +127,9 @@ jobs:
           - {lang: tla, shard: 21, shards: 23}
           - {lang: tla, shard: 22, shards: 23}
           - {lang: tla, shard: 23, shards: 23}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -159,44 +162,23 @@ jobs:
       # of a shard here would run again whatever the shards it did not
       # restore ran. One restore step per presubmit shard, all into the same
       # directory: the disk cache is content addressed, so the union is a
-      # valid cache, and each extraction adds to what is there. Each key is
-      # one nothing saves, so it falls to its restore-keys: the newest cache
-      # of that presubmit shard. `path` is the saving step's, exactly, or the
-      # cache version differs and nothing restores. A fourth presubmit shard
-      # needs a fourth step: tools/ci_disk_cache_test.py
-      # (RotationTest) reads the matrix and fails without it.
-      - name: Restore Bazel caches (presubmit shard 0, read-only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # valid cache, and each restore adds to what is there. Each takes the
+      # newest artifact of that presubmit shard (.github/actions/
+      # disk-cache-restore). A fourth presubmit shard needs a fourth step:
+      # tools/ci_disk_cache_test.py (RotationTest) reads the matrix and fails
+      # without it.
+      - name: Restore the Bazel disk cache (presubmit shard 0, read-only)
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-mutation-rotation-restore-only-0-${{ github.sha }}-${{ matrix.lang }}-${{ matrix.shard }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-0-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
-      - name: Restore Bazel caches (presubmit shard 1, read-only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          artifacts: bazel-disk-v2-presubmit-0
+      - name: Restore the Bazel disk cache (presubmit shard 1, read-only)
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-mutation-rotation-restore-only-1-${{ github.sha }}-${{ matrix.lang }}-${{ matrix.shard }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-1-
-      - name: Restore Bazel caches (presubmit shard 2, read-only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          artifacts: bazel-disk-v2-presubmit-1
+      - name: Restore the Bazel disk cache (presubmit shard 2, read-only)
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-mutation-rotation-restore-only-2-${{ github.sha }}-${{ matrix.lang }}-${{ matrix.shard }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-2-
+          artifacts: bazel-disk-v2-presubmit-2
       # The kernels the killers boot: mutate.py builds in a scratch output
       # base, and a build step of this job would reach neither it nor the
       # disk cache it uses, so the kernel cache (presubmit's key, restored

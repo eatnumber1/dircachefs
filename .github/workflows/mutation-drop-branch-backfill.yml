@@ -71,6 +71,9 @@ jobs:
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       shard_list: ${{ steps.plan.outputs.shard_list }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (Bazelisk, user.bazelrc)
@@ -91,18 +94,10 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-      - name: Restore Bazel caches (presubmit shard 0, read-only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Bazel disk cache (presubmit shard 0, read-only)
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-mutation-backfill-plan-restore-only-0-${{ github.sha }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-0-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
+          artifacts: bazel-disk-v2-presubmit-0
       - name: Plan the shards (the files from the build graph, every mutant)
         id: plan
         env:
@@ -148,6 +143,9 @@ jobs:
       max-parallel: 10
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shard_list) }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -174,38 +172,18 @@ jobs:
       # One restore step per presubmit shard, all into the same directory (the
       # disk cache is content addressed, so the union is a valid cache): as
       # mutation.yml says, at greater length.
-      - name: Restore Bazel caches (presubmit shard 0, read-only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Bazel disk cache (presubmit shard 0, read-only)
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-mutation-backfill-restore-only-0-${{ github.sha }}-${{ matrix.shard }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-0-
-            bazel-disk-v2-presubmit-
-            bazel-disk-v2-
-      - name: Restore Bazel caches (presubmit shard 1, read-only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          artifacts: bazel-disk-v2-presubmit-0
+      - name: Restore the Bazel disk cache (presubmit shard 1, read-only)
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-mutation-backfill-restore-only-1-${{ github.sha }}-${{ matrix.shard }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-1-
-      - name: Restore Bazel caches (presubmit shard 2, read-only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          artifacts: bazel-disk-v2-presubmit-1
+      - name: Restore the Bazel disk cache (presubmit shard 2, read-only)
+        uses: ./.github/actions/disk-cache-restore
         with:
-          path: |
-            ~/.cache/bazel-disk-cache
-            ~/.cache/bazelisk
-          key: bazel-disk-v2-mutation-backfill-restore-only-2-${{ github.sha }}-${{ matrix.shard }}
-          restore-keys: |
-            bazel-disk-v2-presubmit-2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
-            bazel-disk-v2-presubmit-2-
+          artifacts: bazel-disk-v2-presubmit-2
       # The kernels the guests boot, linked into the disk cache so that the
       # baseline finds them as hits (mutation.yml says why). The key is one
       # nothing saves, so the newest plain kernels are restored; of a kernel

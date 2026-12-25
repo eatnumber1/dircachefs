@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Trims Bazel's disk cache and saves it as a workflow artifact, the other half
+# of ../disk-cache-restore (which built the trim program and recorded `epoch`
+# before the tests). The caller runs it with `always()` and a test that began,
+# so a cancelled or timed-out job still saves what it has: a disk cache is
+# content addressed, so a partial one is a valid one, and the restore takes
+# the newest artifact whatever its run's conclusion.
+#
+# The limit (DCFS_DISK_CACHE_MAX_BYTES, from .github/ci/prepare.sh) is the
+# trim's, not Bazel's own flag, which acts only while the server idles. The
+# upload streams the zip (@actions/artifact), so none lies beside the tree on
+# a nearly full runner. Retention is short: GitHub documents no storage
+# quota for a public repository's artifacts, only the retention of 1 to 90
+# days (docs.github.com, "Configuring the retention period for GitHub Actions
+# artifacts and logs"), so the days bound what the artifacts add up to.
+#
+# The caller grants `actions: read` and the save needs no more: an upload is
+# the run's own artifact, not an Actions API write.
+name: Save Bazel's disk cache as an artifact
+description: >-
+  Shuts Bazel down, trims the disk cache to the limit and uploads it.
+inputs:
+  name:
+    description: The artifact's name (a run's earlier one of that name is replaced).
+    required: true
+  epoch:
+    description: The second the run began, from the restore action's output.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Trim the Bazel disk cache
+      id: trim
+      if: ${{ always() }}
+      shell: bash
+      env:
+        EPOCH: ${{ inputs.epoch }}
+      run: |
+        echo "dir=$HOME/.cache/bazel-disk-cache" >>"$GITHUB_OUTPUT"
+        # Bazel may have been killed with the job: a failure here is not one.
+        python3 -I tools/agents/bazel_gate.py bazel shutdown || true
+        "$RUNNER_TEMP/trim_disk_cache" --used-since="$EPOCH" "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
+    - name: Upload the disk cache
+      id: upload
+      if: ${{ always() && steps.trim.outcome == 'success' }}
+      continue-on-error: true
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ steps.trim.outputs.dir }}
+        retention-days: 2
+        compression-level: 1
+        overwrite: true
+        if-no-files-found: ignore
+    - name: Say what was saved
+      if: ${{ always() && steps.upload.outputs.artifact-id != '' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        ARTIFACT_NAME: ${{ inputs.name }}
+      run: |
+        size=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq .size_in_bytes) || size=unknown
+        echo "Disk cache artifact $ARTIFACT_NAME saved: $size bytes zipped." | tee -a "$GITHUB_STEP_SUMMARY"

@@ -4,6 +4,8 @@
 // this repository, on main, of event push, schedule or workflow_dispatch and
 // of ci.yml; a fork's pull request that uploads the same name, on a branch
 // that is called main too, is passed over; a lookup that fails is an error.
+// A run that was cancelled or failed serves as a passed one does; the first
+// requested name with a usable artifact wins.
 #include "tools/disk_cache_artifact.h"
 
 #include <cstddef>
@@ -101,7 +103,7 @@ class Scripted : public CommandRunner {
 };
 
 DiskArtifactRequest Request() {
-  return {.repository = "o/r", .name = "bazel-disk-x"};
+  return {.repository = "o/r", .names = {"bazel-disk-x"}};
 }
 
 TEST(DiskArtifactTest, TheNewestTrustedArtifactIsTaken) {
@@ -208,8 +210,8 @@ TEST(DiskArtifactTest, ALookupThatFailsIsAnError) {
 TEST(DiskArtifactTest, ANameThatIsNotPlainIsRefusedBeforeAnythingRuns) {
   Scripted runner;
   for (std::string_view name : {"", "a b", "a&b", "a/../b", "a?b"}) {
-    DiskArtifactRequest request = {.repository = "o/r",
-                                   .name = std::string(name)};
+    DiskArtifactRequest request = {
+        .repository = "o/r", .names = {"bazel-disk-x", std::string(name)}};
     EXPECT_THAT(ChooseDiskArtifact(request, runner),
                 StatusIs(absl::StatusCode::kInvalidArgument));
   }
@@ -228,10 +230,84 @@ TEST(DiskArtifactTest, TheRepositoryAndNameAreInTheListingRequest) {
 
 TEST(DiskArtifactTest, AnEmptyRepositoryIsRefused) {
   Scripted runner;
-  DiskArtifactRequest request = {.repository = "", .name = "bazel-disk-x"};
+  DiskArtifactRequest request = {.repository = "", .names = {"bazel-disk-x"}};
   EXPECT_THAT(ChooseDiskArtifact(request, runner),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(runner.asked, IsEmpty());
+}
+
+TEST(DiskArtifactTest, NoNameIsRefusedBeforeAnythingRuns) {
+  Scripted runner;
+  DiskArtifactRequest request = {.repository = "o/r", .names = {}};
+  EXPECT_THAT(ChooseDiskArtifact(request, runner),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(runner.asked, IsEmpty());
+}
+
+// A run's conclusion is not asked: a cancelled or timed-out job uploads what
+// it has, and the next run starts from it.
+TEST(DiskArtifactTest, ACancelledOrFailedRunServes) {
+  for (std::string_view conclusion :
+       {"cancelled", "failure", "timed_out", "success", "null"}) {
+    Scripted runner;
+    runner.listing =
+        Listing({Artifact(kFirst, kFirstRun, "2026-12-01T00:00:00Z")});
+    std::string object = RunObject({.event = "push"});
+    object.pop_back();
+    absl::StrAppend(
+        &object, R"(,"status":"completed","conclusion":)",
+        conclusion == "null" ? "null" : absl::StrCat("\"", conclusion, "\""),
+        "}");
+    runner.runs["101"] = object;
+    absl::StatusOr<DiskArtifactChoice> choice =
+        ChooseDiskArtifact(Request(), runner);
+    ASSERT_TRUE(choice.ok());
+    EXPECT_THAT(choice->taken, Optional(Field(&DiskArtifact::id, "1")))
+        << conclusion;
+  }
+}
+
+// The names are in order of preference, not of age: the job's own artifact is
+// taken though the family's is newer, and the family's when the job has none.
+TEST(DiskArtifactTest, TheFirstNameWithAnArtifactWins) {
+  Scripted runner;
+  runner.listing =
+      Listing({Artifact(kFirst, kFirstRun, "2026-12-01T00:00:00Z")});
+  runner.runs["101"] = RunObject({.event = "push"});
+  DiskArtifactRequest request = {.repository = "o/r",
+                                 .names = {"bazel-disk-a", "bazel-disk-b"}};
+  absl::StatusOr<DiskArtifactChoice> choice =
+      ChooseDiskArtifact(request, runner);
+  ASSERT_TRUE(choice.ok());
+  EXPECT_THAT(choice->taken,
+              Optional(Field(&DiskArtifact::name, "bazel-disk-a")));
+  EXPECT_THAT(runner.asked,
+              ElementsAre("gh api repos/o/r/actions/artifacts?name="
+                          "bazel-disk-a&per_page=30",
+                          "gh api repos/o/r/actions/runs/101"));
+}
+
+TEST(DiskArtifactTest, TheNextNameIsTriedWhenNoneIsUsable) {
+  Scripted runner;
+  runner.listing =
+      Listing({Artifact(kFirst, kFirstRun, "2026-12-03T00:00:00Z", true)});
+  DiskArtifactRequest request = {.repository = "o/r",
+                                 .names = {"bazel-disk-a", "bazel-disk-b"}};
+  absl::StatusOr<DiskArtifactChoice> choice =
+      ChooseDiskArtifact(request, runner);
+  ASSERT_TRUE(choice.ok());
+  EXPECT_FALSE(choice->taken.has_value());
+  EXPECT_THAT(runner.asked,
+              ElementsAre("gh api repos/o/r/actions/artifacts?name="
+                          "bazel-disk-a&per_page=30",
+                          "gh api repos/o/r/actions/artifacts?name="
+                          "bazel-disk-b&per_page=30"));
+}
+
+TEST(DiskArtifactTest, TheOutputLinesAreAllTheActionReads) {
+  EXPECT_EQ(GithubOutput(
+                DiskArtifact{.id = "7", .run_id = "9", .name = "bazel-disk-x"}),
+            "artifact-id=7\nrun-id=9\nname=bazel-disk-x\n");
 }
 
 TEST(DiskArtifactTest, ARunnerThatCannotStartGhIsAnError) {
@@ -274,7 +350,8 @@ TEST(DiskArtifactTest, ARunAnswerThatIsNotJsonIsAnError) {
 TEST(DiskArtifactTest, AnUnderscoreIsPartOfAPlainName) {
   Scripted runner;
   runner.listing = Listing({});
-  DiskArtifactRequest request = {.repository = "o/r", .name = "bazel_disk_x"};
+  DiskArtifactRequest request = {.repository = "o/r",
+                                 .names = {"bazel_disk_x"}};
   EXPECT_TRUE(ChooseDiskArtifact(request, runner).ok());
 }
 
