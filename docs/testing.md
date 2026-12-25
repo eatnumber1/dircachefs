@@ -264,8 +264,13 @@ all of them are `manual`, so no `bazel test //...` runs one. CI runs them by
 tag, `ci_test_driver --tag=T --include-manual`: `dcfs-kernel-push`, the push
 set (the `PUSH` table, chosen by what differs between kernels, and every
 kernel facts variant), on every push to main, and `dcfs-kernel-6-12` and
-`dcfs-kernel-7-3`, every variant, nightly. A variant that does not exist is in
-`NOT_ON` with its reason (`kernel_not_on.txt`, which only shrinks), and one
+`dcfs-kernel-7-3`, every variant, nightly. The history gate also runs, beside
+its tests, the variants of each guest test whose own source (a source or data
+file under `test/` or `dcfs/testonly/`, not a BUILD file, `.bzl` or `.md`) the
+range changed or added; a file that more than 40 variants depend on runs none,
+and the gate prints it with the command to run them by hand
+(`tools/history_gate_main.cc`, "kernel variants"). A variant that does not
+exist is in `NOT_ON` with its reason (`kernel_not_on.txt`, which only shrinks), and one
 that is off by `kernel_series = "reason"` is in `kernel_series_off.txt`, which
 only shrinks too.
 
@@ -1250,8 +1255,9 @@ or unmodelled and the planned step that would address it, if there is one.
 - Every test runs on 6.18, the default kernel, in development and in the
   local gate. Each QEMU guest test also has a variant on 6.12 (the minimum
   supported kernel) and one on the newest stable release
-  (`test/qemu/kernel_variants.bzl`), none of them in the local gate: CI runs
-  the push set on every push to main and every variant nightly
+  (`test/qemu/kernel_variants.bzl`), in the local gate only for a test whose
+  own source the range changed: CI runs the push set on every push to main and
+  every variant nightly
   ([Other kernels](#other-kernels)). Kernels between two
   tested ones are assumed to work (`docs/design.md`, "Kernels between two
   tested kernels are assumed to work"). The trace tests, and the UML and

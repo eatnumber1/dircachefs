@@ -5783,6 +5783,648 @@ TEST_F(FormalModelsTest, ASigintWhileTheTestsRunEndsTheGate) {
                          {{"FAKE_FORMAL_HANG", "1"}}));
 }
 
+// The kernel variants of the guest tests whose own source the range changed
+// (history_gate_main.cc, KernelVariants): found by one query of the graph of
+// the variants' dependencies, run as further labels of AFTER's first
+// invocation. The fake of history_gate_fixtures.cc answers FAKE_VARIANTS (the
+// variants) and FAKE_VARIANT_GRAPH (`FROM>TO` words) and logs the queries to
+// .variants, the listing to .variantlisting and the run to .variantrun.
+class KernelVariantsTest : public HistoryGateTest {
+ protected:
+  static constexpr std::string_view kA612 = "//test/qemu:a_test_6_12";
+  static constexpr std::string_view kALatest = "//test/qemu:a_test_latest";
+  static constexpr std::string_view kB612 = "//test/qemu:b_test_6_12";
+  static constexpr std::string_view kASource = "//test/qemu:a_test.cc";
+  static constexpr size_t kShortId = 12;
+  // The limit, one more, and the number of the variant that two files reach.
+  static constexpr size_t kLimit = 40;
+  static constexpr size_t kOver = kLimit + 1;
+  static constexpr size_t kShared = 7;
+
+  void SetUp() override {
+    HistoryGateTest::SetUp();
+    Branch("variants", base_);
+    Change("the tests", [&] {
+      Put("test/qemu/a_test.cc", "// a\n");
+      Put("test/qemu/b_test.cc", "// b\n");
+      Put("test/qemu/helpers.h", "// helpers\n");
+      Put("test/qemu/spinup_ratchet.txt", "1\n");
+      Put("test/qemu/qemu_test.bzl", "# macros\n");
+      Put("test/qemu/kernel_not_on.txt", "# rows\n");
+      Put("test/README.md", "docs\n");
+      Put("dcfs/testonly/BUILD.bazel", "# helpers\n");
+      Put("dcfs/testonly/files.h", "// files\n");
+    });
+    variants_base_ = Rev("HEAD");
+    Forget();
+  }
+
+  void Forget() {
+    ForgetLogs();
+    Remove({absl::StrCat(log_, ".variants"),
+            absl::StrCat(log_, ".variantlisting"),
+            absl::StrCat(log_, ".variantrun"), absl::StrCat(log_, ".targets")});
+  }
+
+  std::string Short() { return Rev("HEAD").substr(0, kShortId); }
+
+  Result RunRange(const Vars &extra = {}) {
+    return Succeeds({variants_base_, "HEAD"}, extra);
+  }
+
+  Result Expects(int status, std::string_view want, const Vars &extra = {}) {
+    return Expect(status, want, {variants_base_, "HEAD"}, extra);
+  }
+
+  // A commit that changes the files named, each with a line appended.
+  void Touch(const std::vector<std::string> &files) {
+    Change("a change", [&] {
+      for (const std::string &file : files) Append(file, "# more\n");
+    });
+    Forget();
+  }
+
+  static Vars Fake(std::string_view variants, std::string_view graph,
+                   Vars more = {}) {
+    more.emplace_back("FAKE_VARIANTS", std::string(variants));
+    more.emplace_back("FAKE_VARIANT_GRAPH", std::string(graph));
+    return more;
+  }
+
+  // The graph of `a_test`: its variants and base depend on the binary, which
+  // depends on a_test.cc and helpers.h.
+  static std::string Graph() {
+    return absl::StrCat(kA612, ">//test/qemu:a_bin ", kALatest,
+                        ">//test/qemu:a_bin ", kB612,
+                        ">//test/qemu:b_bin //test/qemu:a_bin>", kASource,
+                        " //test/qemu:a_bin>//test/qemu:helpers.h "
+                        "//test/qemu:b_bin>//test/qemu:b_test.cc "
+                        "//test/qemu:b_bin>//test/qemu:helpers.h");
+  }
+
+  static std::string All() {
+    return absl::StrCat(kA612, " ", kALatest, " ", kB612);
+  }
+
+  // The arguments of AFTER's first invocation after `//...`.
+  static std::string TestRun(std::string_view variants) {
+    return absl::StrCat(" --remote_download_outputs=minimal -- ",
+                        "//x:every_test //... ", variants, "\n");
+  }
+
+  std::string variants_base_;
+};
+
+TEST_F(KernelVariantsTest, NoTestSourceChangedRunsNothingAndQueriesNothing) {
+  Touch({"test/qemu/BUILD.bazel", "test/qemu/qemu_test.bzl", "test/README.md",
+         "dcfs/testonly/BUILD.bazel", "README.md"});
+  Result run = RunRange(Fake(All(), Graph()));
+  EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: ran nothing: "
+                                 "no test source or data file under test/ or "
+                                 "dcfs/testonly/ changed (BUILD files, .bzl "
+                                 "and .md files do not count)\n"));
+  EXPECT_EQ(Log(".variants"), "");
+  EXPECT_EQ(Log(".variantrun"), "");
+}
+
+TEST_F(KernelVariantsTest, AChangedSourceRunsItsVariantsInAftersFirstRun) {
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange(Fake(All(), Graph()));
+  EXPECT_THAT(Log(".variants"),
+              HasSubstr("query --output=label attr(tags, "
+                        "'dcfs-kernel-(6-12|7-3)', kind(\".*_test rule\", "
+                        "//test/...))\n"));
+  EXPECT_THAT(Log(".variants"),
+              HasSubstr("query --output=graph --nograph:factored "
+                        "--noimplicit_deps filter(\"^//(test|dcfs)[:/]\", "
+                        "deps(attr(tags, 'dcfs-kernel-(6-12|7-3)', "
+                        "kind(\".*_test rule\", //test/...))))\n"));
+  EXPECT_THAT(Log(".variantrun"),
+              HasSubstr(TestRun(absl::StrCat(kA612, " ", kALatest))));
+  EXPECT_EQ(Count(Log(".variantrun"), "--keep_going"), 1u);
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: kernel variants: "
+                                              "passed: ",
+                                              kA612, ", ", kALatest, "\n")));
+  EXPECT_THAT(run.out, HasSubstr("history gate: time: kernel variants "));
+  // Not in the run set nor in the list kept of it.
+  EXPECT_THAT(Log(".runset"), Not(HasSubstr("//test/qemu:a_test_")));
+}
+
+TEST_F(KernelVariantsTest, ADataFileRunsItsVariantsToo) {
+  Touch({"test/qemu/spinup_ratchet.txt"});
+  RunRange(Fake(All(), absl::StrCat(Graph(), " ", kB612,
+                                    ">//test/qemu:spinup_ratchet.txt")));
+  EXPECT_THAT(Log(".variantrun"), HasSubstr(TestRun(kB612)));
+}
+
+TEST_F(KernelVariantsTest, AFileNoTargetNamesRunsNothing) {
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange(
+      Fake(All(), Graph(), {{"FAKE_UNDECLARED", std::string(kASource)}}));
+  EXPECT_THAT(run.out,
+              HasSubstr("history gate: kernel variants: ran nothing: no "
+                        "changed test file is named by a Bazel target\n"));
+  EXPECT_EQ(Log(".variants"), "");
+}
+
+TEST_F(KernelVariantsTest, AFileNoVariantDependsOnRunsNothingAndSaysSo) {
+  Touch({"test/qemu/helpers.h"});
+  Result run = RunRange(Fake(All(), absl::StrCat(kA612, ">//test/qemu:a_bin")));
+  EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: ran nothing: "
+                                 "no kernel variant depends on a changed "
+                                 "file; AFTER runs the others\n"));
+  EXPECT_EQ(Log(".variantrun"), "");
+}
+
+TEST_F(KernelVariantsTest, NoVariantAtAllIsSaid) {
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange();
+  EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: ran nothing: "
+                                 "Bazel lists no kernel variant at TIP"));
+  EXPECT_THAT(Log(".variants"), Not(HasSubstr("--output=graph")));
+}
+
+// Only the scripts a test names itself bring its variants: every archive of
+// scripts takes all of them as inputs.
+TEST_F(KernelVariantsTest, AScriptBringsOnlyTheVariantsThatNameIt) {
+  Touch({"test/qemu/guest/atime.sh"});
+  std::string archive = "//test/qemu:scripts_atime_cpio";
+  RunRange(Fake(
+      All(), absl::StrCat(kA612, ">", archive, ".cpio.gz ", kB612, ">", archive,
+                          ".cpio.gz ", kA612, ">//test/qemu:guest/atime.sh ",
+                          archive, ".cpio.gz>", archive, " ", archive,
+                          ">//test/qemu:make_scripts_archive ", archive,
+                          ">//test/qemu:guest/atime.sh ", archive,
+                          ">//test/qemu:guest/idle.sh")));
+  EXPECT_THAT(Log(".variantrun"), HasSubstr(TestRun(kA612)));
+}
+
+// A variant list over the limit runs none of them, and the file is printed
+// with the count and the command; it is the case too when the archives are
+// not recognised (no edge to the tool).
+std::string Many(size_t count) {
+  std::string names;
+  for (size_t n = 0; n < count; ++n) {
+    absl::StrAppend(&names, n > 0 ? " " : "", "//test/qemu:v", n, "_6_12");
+  }
+  return names;
+}
+
+TEST_F(KernelVariantsTest, AFileOverTheLimitRunsNoneAndPrintsTheCommand) {
+  Touch({"test/qemu/guest/atime.sh"});
+  std::string archive = "//test/qemu:scripts_atime_cpio";
+  std::string graph = absl::StrCat(archive, ">//test/qemu:guest/atime.sh");
+  for (size_t n = 0; n < kOver; ++n) {
+    absl::StrAppend(&graph, " //test/qemu:v", n, "_6_12>", archive);
+  }
+  Result run = RunRange(Fake(Many(kOver), graph));
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat(
+                  "history gate: kernel variants: NOT run for "
+                  "//test/qemu:guest/atime.sh: ",
+                  kOver, " variants depend on it (the limit is ", kLimit,
+                  "); run them by hand: bazel test --config=remote "
+                  "--skip_incompatible_explicit_targets $(bazel query "
+                  "--output=label \"attr(tags, 'dcfs-kernel-(6-12|7-3)', "
+                  "rdeps(//test/..., //test/qemu:guest/atime.sh))\")\n")));
+  EXPECT_EQ(Log(".variantrun"), "");
+  EXPECT_THAT(run.out, Not(HasSubstr("kernel variants: passed")));
+}
+
+TEST_F(KernelVariantsTest, ExactlyTheLimitRuns) {
+  Touch({"test/qemu/a_test.cc"});
+  std::string graph;
+  for (size_t n = 0; n < kLimit; ++n) {
+    absl::StrAppend(&graph, n > 0 ? " " : "", "//test/qemu:v", n, "_6_12>",
+                    kASource);
+  }
+  Result run = RunRange(Fake(Many(kLimit), graph));
+  EXPECT_THAT(run.out, Not(HasSubstr("NOT run")));
+  EXPECT_THAT(Log(".variantrun"),
+              HasSubstr(absl::StrCat("//test/qemu:v", kLimit - 1, "_6_12")));
+}
+
+// A variant that another file, under the limit, reaches still runs.
+TEST_F(KernelVariantsTest, AVariantAnotherFileReachesStillRuns) {
+  Touch({"test/qemu/a_test.cc", "test/qemu/helpers.h"});
+  std::string shared = absl::StrCat("//test/qemu:v", kShared, "_6_12");
+  std::string graph = absl::StrCat(shared, ">//test/qemu:helpers.h");
+  for (size_t n = 0; n < kOver; ++n) {
+    absl::StrAppend(&graph, " //test/qemu:v", n, "_6_12>", kASource);
+  }
+  Result run = RunRange(Fake(Many(kOver), graph));
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
+                           "NOT run for //test/qemu:a_test.cc: ", kOver, " ")));
+  EXPECT_THAT(Log(".variantrun"), HasSubstr(TestRun(shared)));
+}
+
+// A variant Bazel would skip as incompatible with the platform is left out of
+// AFTER's labels, by name: an explicit label of one would end the run.
+TEST_F(KernelVariantsTest, AnIncompatibleVariantIsLeftOutByName) {
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange(
+      Fake(All(), Graph(), {{"FAKE_INCOMPATIBLE", std::string(kALatest)}}));
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: kernel variants: "
+                                              "left out, incompatible with "
+                                              "the platform: ",
+                                              kALatest, "\n")));
+  EXPECT_THAT(Log(".variantrun"), HasSubstr(TestRun(kA612)));
+  EXPECT_THAT(Log(".variantrun"), Not(HasSubstr(kALatest)));
+  EXPECT_THAT(Log(".variantlisting"),
+              HasSubstr("--skip_incompatible_explicit_targets"));
+  EXPECT_THAT(Log(".variantlisting"), HasSubstr(absl::StrCat(" -- ", kA612)));
+}
+
+TEST_F(KernelVariantsTest, OnlyIncompatibleVariantsRunNothing) {
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange(
+      Fake(All(), Graph(),
+           {{"FAKE_INCOMPATIBLE", absl::StrCat(kA612, " ", kALatest)}}));
+  EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: ran "
+                                 "nothing: every variant found is "
+                                 "left out above\n"));
+  EXPECT_EQ(Log(".variantrun"), "");
+}
+
+// A test that would run, with no variant on a kernel, is named; nothing is
+// refused.
+TEST_F(KernelVariantsTest, ATestWithNoVariantOnAKernelIsNamed) {
+  Change("a row", [&] {
+    Put("test/qemu/kernel_not_on.txt", "# rows\n//test/qemu:a_test | 6_12\n");
+  });
+  variants_base_ = Rev("HEAD");
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange(Fake(
+      All(), absl::StrCat(Graph(), " //test/qemu:a_test>//test/qemu:a_bin")));
+  EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: "
+                                 "//test/qemu:a_test has no variant on "
+                                 "kernel 6_12 (test/qemu/kernel_not_on.txt) "
+                                 "and depends on //test/qemu:a_test.cc: it "
+                                 "does not run there\n"));
+  EXPECT_THAT(Log(".variants"), HasSubstr("+ set(//test/qemu:a_test)"));
+  EXPECT_THAT(Log(".variantrun"),
+              HasSubstr(TestRun(absl::StrCat(kA612, " ", kALatest))));
+}
+
+TEST_F(KernelVariantsTest, ARowWhoseTestDependsOnNoChangedFileIsNotNamed) {
+  Change("a row", [&] {
+    Put("test/qemu/kernel_not_on.txt", "# rows\n//test/qemu:b_test | 6_12\n");
+  });
+  variants_base_ = Rev("HEAD");
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange(Fake(
+      All(), absl::StrCat(Graph(), " //test/qemu:b_test>//test/qemu:b_bin")));
+  EXPECT_THAT(run.out, Not(HasSubstr("has no variant on kernel")));
+}
+
+TEST_F(KernelVariantsTest, AFailedVariantRefusesByItsOwnNameWithTheCommand) {
+  Touch({"test/qemu/a_test.cc"});
+  Result run = Expects(
+      1,
+      absl::StrCat(
+          "history gate: REFUSED: kernel variants fail at ", Short(), ": ",
+          kALatest,
+          " (https://x.example/invocation/7); the test fails on that kernel; "
+          "fix: run `bazel test --config=remote ",
+          kALatest,
+          "` and fix the change or the test: it is fixed like any other red "
+          "test (AGENTS.md)\n"),
+      Fake(All(), Graph(),
+           {{"FAKE_VARIANT_FAIL", std::string(kALatest)},
+            {"FAKE_INVOCATION", "https://x.example/invocation/7"}}));
+  EXPECT_THAT(run.out,
+              Not(HasSubstr("AFTER: //test/qemu:a_test_latest fails")));
+  EXPECT_THAT(run.out, Not(HasSubstr("kernel variants: passed")));
+}
+
+TEST_F(KernelVariantsTest, AVariantWithNoVerdictIsNoVerdict) {
+  Touch({"test/qemu/a_test.cc"});
+  Expects(
+      2,
+      absl::StrCat("the kernel variant ", kA612,
+                   " has no verdict in AFTER's run at "),
+      Fake(All(), Graph(), {{"FAKE_VERDICTS", absl::StrCat(kA612, "=none")}}));
+}
+
+TEST_F(KernelVariantsTest, AVariantServedFromTheCacheIsAPass) {
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange(Fake(
+      All(), Graph(), {{"FAKE_VERDICTS", absl::StrCat(kA612, "=cached")}}));
+  EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: passed: "));
+}
+
+TEST_F(KernelVariantsTest, AQueryThatFailsIsNoVerdict) {
+  Touch({"test/qemu/a_test.cc"});
+  Expects(2, "the kernel variants cannot be listed at TIP ",
+          Fake(All(), Graph(), {{"FAKE_VARIANT_QUERY_STATUS", "7"}}));
+  Expects(2, "the dependencies of the kernel variants cannot be listed at TIP ",
+          Fake(All(), Graph(), {{"FAKE_VARIANT_GRAPH_STATUS", "7"}}));
+}
+
+TEST_F(KernelVariantsTest, AListingThatFailsIsNoVerdict) {
+  Touch({"test/qemu/a_test.cc"});
+  Expects(2, "cannot list the tests at ",
+          Fake(All(), Graph(), {{"FAKE_VARIANT_LISTING_STATUS", "1"}}));
+}
+
+TEST_F(KernelVariantsTest, AGitThatFailsToListTheFilesIsNoVerdict) {
+  Touch({"test/qemu/a_test.cc"});
+  Expects(2,
+          absl::StrCat("history gate: `git diff --name-only ",
+                       variants_base_.substr(0, kShortId), " ", Short(),
+                       " -- test/ dcfs/testonly/` failed (exit 128); fix: run "
+                       "the gate again"),
+          GitFailingWhen("\"dcfs/testonly/\" in sys.argv"));
+}
+
+TEST_F(KernelVariantsTest, AGitThatFailsToShowTheNotOnRowsIsNoVerdict) {
+  Touch({"test/qemu/a_test.cc"});
+  Vars git = GitFailingWhen(
+      "sys.argv[1] == \"show\" and "
+      "sys.argv[2].endswith(\"kernel_not_on.txt\")");
+  Expects(2, "test/qemu/kernel_not_on.txt` failed (exit 128)",
+          Fake(All(), Graph(), git));
+}
+
+TEST_F(KernelVariantsTest, CiModesSayTheyRunNoneOfIt) {
+  Touch({"test/qemu/a_test.cc"});
+  Git({"update-ref", "refs/remotes/origin/main", variants_base_});
+  Result run =
+      Succeeds({"--pushed", variants_base_, "HEAD"}, Fake(All(), Graph()));
+  EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: not run in "
+                                 "CI's modes\n"));
+  EXPECT_EQ(Log(".variants"), "");
+}
+
+TEST_F(KernelVariantsTest, LocalRunsThemInTheWholeRunWithLocalConfig) {
+  Touch({"test/qemu/a_test.cc"});
+  Succeeds({"--local", variants_base_, "HEAD"}, Fake(All(), Graph()));
+  EXPECT_THAT(Log(".variantrun"), HasSubstr(" --config=local "));
+  EXPECT_THAT(Log(".variantrun"), Not(HasSubstr("--config=remote")));
+  EXPECT_THAT(Log(".variantlisting"), HasSubstr(" --config=local "));
+  EXPECT_THAT(Log(".variants"), HasSubstr("query --config=local "));
+  ExpectEveryBazelLocal();
+}
+
+// The graph of an archive of scripts that takes `lib.sh` and `atime.sh`, with
+// a_test's variant naming atime.sh itself.
+std::string ArchiveGraph(std::string_view tool = "make_scripts_archive") {
+  std::string archive = "//test/qemu:scripts_atime_cpio";
+  return absl::StrCat(
+      "//test/qemu:a_test_6_12>", archive, ".cpio.gz //test/qemu:b_test_6_12>",
+      archive, ".cpio.gz ",
+      "//test/qemu:a_test_6_12>//test/qemu:guest/atime.sh ", archive,
+      ".cpio.gz>", archive, " ", archive, ">//test/qemu:", tool, " ", archive,
+      ">//test/qemu:guest/atime.sh ", archive, ">//test/qemu:guest/lib.sh");
+}
+
+// A script that other scripts source has no edge of a test's own: it is said,
+// not read as "no variant depends on it".
+TEST_F(KernelVariantsTest, ASourcedScriptIsNamedAndTheNightRunsItsVariants) {
+  Touch({"test/qemu/guest/lib.sh"});
+  Result run = RunRange(Fake(All(), ArchiveGraph()));
+  EXPECT_THAT(run.out,
+              HasSubstr("history gate: kernel variants: NOT run for "
+                        "//test/qemu:guest/lib.sh: a script that other "
+                        "scripts source; the night runs its variants\n"));
+  EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: ran nothing: "
+                                 "the changed files are named above\n"));
+  EXPECT_THAT(run.out, Not(HasSubstr("no kernel variant depends")));
+  EXPECT_EQ(Log(".variantrun"), "");
+}
+
+TEST_F(KernelVariantsTest, ATestsOwnScriptIsNotSaidToBeSourced) {
+  Touch({"test/qemu/guest/atime.sh"});
+  Result run = RunRange(Fake(All(), ArchiveGraph()));
+  EXPECT_THAT(run.out, Not(HasSubstr("a script that other scripts source")));
+  EXPECT_THAT(Log(".variantrun"), HasSubstr(TestRun(kA612)));
+}
+
+// A graph in which the archives are not recognised leaves the script over the
+// limit or with its tests: it never reads as sourced.
+TEST_F(KernelVariantsTest, AScriptInAnUnrecognisedArchiveIsNotSaidSourced) {
+  Touch({"test/qemu/guest/lib.sh"});
+  Result run = RunRange(Fake(All(), ArchiveGraph("another_tool")));
+  EXPECT_THAT(run.out, Not(HasSubstr("a script that other scripts source")));
+  EXPECT_THAT(Log(".variantrun"),
+              HasSubstr(TestRun(absl::StrCat(kA612, " ", kB612))));
+}
+
+// A variant tagged no-remote-exec gets no verdict in the remote part, so it is
+// left out by name with the command that runs it here.
+TEST_F(KernelVariantsTest, AVariantThatRunsOnlyHereIsLeftOutByName) {
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange(
+      Fake(All(), Graph(), {{"FAKE_VARIANT_LOCAL", std::string(kALatest)}}));
+  EXPECT_THAT(
+      run.out,
+      HasSubstr(absl::StrCat(
+          "history gate: kernel variants: left out, runs only on this machine "
+          "(tagged no-remote-exec): ",
+          kALatest, "; run it by hand: bazel test --config=local ", kALatest,
+          "\n")));
+  EXPECT_THAT(Log(".variantrun"), HasSubstr(TestRun(kA612)));
+  EXPECT_THAT(Log(".variantrun"), Not(HasSubstr(kALatest)));
+  EXPECT_THAT(Log(".variants"),
+              HasSubstr("query --output=label attr(tags, 'no-remote-exec', "
+                        "attr(tags, 'dcfs-kernel-(6-12|7-3)', "
+                        "kind(\".*_test rule\", //test/...)))\n"));
+}
+
+TEST_F(KernelVariantsTest, WithLocalAVariantThatRunsOnlyHereRunsInTheWholeRun) {
+  Touch({"test/qemu/a_test.cc"});
+  Succeeds(
+      {"--local", variants_base_, "HEAD"},
+      Fake(All(), Graph(), {{"FAKE_VARIANT_LOCAL", std::string(kALatest)}}));
+  EXPECT_THAT(Log(".variants"), Not(HasSubstr("no-remote-exec")));
+  EXPECT_THAT(Log(".variantrun"), HasSubstr(kALatest));
+}
+
+TEST_F(KernelVariantsTest, EveryVariantThatRunsOnlyHereRunsNothing) {
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange(
+      Fake(All(), Graph(),
+           {{"FAKE_VARIANT_LOCAL", absl::StrCat(kA612, " ", kALatest)}}));
+  EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: ran nothing: "
+                                 "every variant found is left out above\n"));
+  EXPECT_EQ(Log(".variantrun"), "");
+}
+
+// A file directly under test/ is in the root package, which holds it as any
+// package does.
+TEST_F(KernelVariantsTest, AFileOfTheRootPackageIsFoundByItsLabel) {
+  Change("data", [&] { Put("test/data.txt", "1\n"); });
+  variants_base_ = Rev("HEAD");
+  Touch({"test/data.txt"});
+  RunRange(Fake(All(), absl::StrCat(kA612, ">//:test/data.txt")));
+  EXPECT_THAT(Log(".variantrun"), HasSubstr(TestRun(kA612)));
+}
+
+// A graph that is no whole one never reads as "no variant depends on the
+// file": it is no verdict.
+TEST_F(KernelVariantsTest, AnEmptyGraphIsNoVerdict) {
+  Touch({"test/qemu/a_test.cc"});
+  Expects(2,
+          "the dependencies of the kernel variants are incomplete at TIP "
+          "(no node for ",
+          Fake(All(), "", {{"FAKE_VARIANT_GRAPH_EMPTY", "1"}}));
+}
+
+TEST_F(KernelVariantsTest, AGraphWithoutAVariantIsNoVerdictNamingIt) {
+  Touch({"test/qemu/a_test.cc"});
+  Expects(
+      2,
+      absl::StrCat("the dependencies of the kernel variants are "
+                   "incomplete at TIP (no node for ",
+                   kB612, ");"),
+      Fake(All(), Graph(), {{"FAKE_VARIANT_GRAPH_OMIT", std::string(kB612)}}));
+}
+
+// The lines that say what did not run stand again just before the pass.
+TEST_F(KernelVariantsTest, WhatDidNotRunIsSaidAgainBeforeThePass) {
+  Touch({"test/qemu/guest/lib.sh", "test/qemu/guest/atime.sh"});
+  std::string graph = ArchiveGraph();
+  for (size_t n = 0; n < kOver; ++n) {
+    absl::StrAppend(&graph, " //test/qemu:v", n,
+                    "_6_12>//test/qemu:guest/atime.sh");
+  }
+  Result run = RunRange(Fake(absl::StrCat(All(), " ", Many(kOver)), graph));
+  std::vector<std::string> lines = absl::StrSplit(run.out, '\n');
+  std::vector<std::string> said;
+  size_t pass = lines.size();
+  for (size_t n = 0; n < lines.size(); ++n) {
+    if (absl::StartsWith(lines[n], "history gate: kernel variants: NOT run")) {
+      said.push_back(lines[n]);
+    }
+    if (absl::StartsWith(lines[n], "history gate: PASSED ")) pass = n;
+  }
+  ASSERT_EQ(said.size(), 4u) << run.out;
+  ASSERT_LT(pass, lines.size()) << run.out;
+  EXPECT_EQ(said[0], said[2]);
+  EXPECT_EQ(said[1], said[3]);
+  EXPECT_EQ(lines[pass - 2], said[2]);
+  EXPECT_EQ(lines[pass - 1], said[3]);
+  EXPECT_THAT(said[2], HasSubstr("bazel test --config=remote"));
+}
+
+// Each gate keeps one line of what the stage did: the variants it ran, the
+// seconds it took and the ones that failed, in the common directory of the
+// repository (and of --record-in), beside the passes.
+TEST_F(KernelVariantsTest, TheStageKeepsALineOfWhatItDid) {
+  Touch({"test/qemu/a_test.cc"});
+  std::string record = absl::StrCat(
+      Trim(Git({"rev-parse", "--path-format=absolute", "--git-common-dir"})),
+      "/dcfs-history-gate/kernel_variants.log");
+  Expects(1, "kernel variants fail at ",
+          Fake(All(), Graph(), {{"FAKE_VARIANT_FAIL", std::string(kALatest)}}));
+  std::string range = absl::StrCat(variants_base_, "..", Rev("HEAD"));
+  std::string failed = ReadOrEmpty(record);
+  EXPECT_THAT(failed,
+              HasSubstr(absl::StrCat("Z ", range, " variants=2 seconds=")));
+  EXPECT_THAT(failed, HasSubstr(absl::StrCat(" failed=", kALatest, "\n")));
+  RunRange(Fake(All(), Graph()));
+  std::string both = ReadOrEmpty(record);
+  EXPECT_THAT(both, HasSubstr(failed));
+  EXPECT_EQ(Count(both, " failed=none\n"), 1u);
+  EXPECT_EQ(Count(both, "\n"), 2u);
+}
+
+TEST_F(KernelVariantsTest, ARangeThatQueriedNothingKeepsNoLine) {
+  Touch({"README.md"});
+  RunRange(Fake(All(), Graph()));
+  EXPECT_EQ(
+      ReadOrEmpty(absl::StrCat(Trim(Git({"rev-parse", "--path-format=absolute",
+                                         "--git-common-dir"})),
+                               "/dcfs-history-gate/kernel_variants.log")),
+      "");
+}
+
+// With --local the commands are the local configuration's.
+TEST_F(KernelVariantsTest, LocalSaysTheLocalCommandForAFailedVariant) {
+  Touch({"test/qemu/a_test.cc"});
+  Expect(1,
+         absl::StrCat("; the test fails on that kernel; fix: run `bazel test "
+                      "--config=local ",
+                      kALatest, "` and fix the change or the test"),
+         {"--local", variants_base_, "HEAD"},
+         Fake(All(), Graph(), {{"FAKE_VARIANT_FAIL", std::string(kALatest)}}));
+}
+
+TEST_F(KernelVariantsTest, LocalSaysTheLocalCommandForAFileOverTheLimit) {
+  Touch({"test/qemu/a_test.cc"});
+  std::string graph;
+  for (size_t n = 0; n < kOver; ++n) {
+    absl::StrAppend(&graph, n > 0 ? " " : "", "//test/qemu:v", n, "_6_12>",
+                    kASource);
+  }
+  Result run =
+      Succeeds({"--local", variants_base_, "HEAD"}, Fake(Many(kOver), graph));
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
+                           "NOT run for //test/qemu:a_test.cc: ", kOver,
+                           " variants depend on it (the limit is ", kLimit,
+                           "); run them by hand: bazel test --config=local "
+                           "--skip_incompatible_explicit_targets $(")));
+}
+
+// A query for the variants that run only here that fails is no verdict.
+TEST_F(KernelVariantsTest, AQueryForTheVariantsThatRunOnlyHereFailsNoVerdict) {
+  Touch({"test/qemu/a_test.cc"});
+  Expects(2, "the kernel variants that run only here cannot be listed at TIP (",
+          Fake(All(), Graph(), {{"FAKE_VARIANT_LOCAL_STATUS", "7"}}));
+}
+
+// More than three missing nodes are three names and the count of the rest.
+TEST_F(KernelVariantsTest, ManyMissingNodesAreThreeNamesAndTheCount) {
+  constexpr size_t kMissing = 5;
+  Touch({"test/qemu/a_test.cc"});
+  Expects(
+      2,
+      "the dependencies of the kernel variants are incomplete at TIP (no "
+      "node for //test/qemu:v0_6_12, //test/qemu:v1_6_12, "
+      "//test/qemu:v2_6_12 and 2 more);",
+      Fake(Many(kMissing), "", {{"FAKE_VARIANT_GRAPH_OMIT", Many(kMissing)}}));
+}
+
+// A package whose targets Bazel cannot list is no verdict.
+TEST_F(KernelVariantsTest, ATargetListThatFailsIsNoVerdict) {
+  Touch({"test/qemu/spinup_ratchet.txt"});
+  Expects(2, "the targets of test/qemu cannot be listed at TIP ",
+          Fake(All(), Graph(), {{"FAKE_TARGETS_STATUS", "7"}}));
+}
+
+// A line that cannot be kept is said, and the gate goes on.
+TEST_F(KernelVariantsTest, ALineThatCannotBeKeptIsSaidAndJudgesNothing) {
+  Touch({"test/qemu/a_test.cc"});
+  std::string log = absl::StrCat(
+      Trim(Git({"rev-parse", "--path-format=absolute", "--git-common-dir"})),
+      "/dcfs-history-gate/kernel_variants.log");
+  Run("mkdir", {"-p", log});
+  Result run = RunRange(Fake(All(), Graph()));
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: cannot keep the "
+                                              "line of the kernel variants "
+                                              "in ",
+                                              log)));
+  EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: passed: "));
+}
+
+TEST_F(KernelVariantsTest, ASigtermWhileTheVariantsAreListedEndsTheGate) {
+  Touch({"test/qemu/a_test.cc"});
+  ExpectSignalEnds("TERM", kSigtermExit, {variants_base_, "HEAD"},
+                   Fake(All(), Graph(), {{"FAKE_VARIANT_QUERY_HANG", "1"}}));
+}
+
+TEST_F(KernelVariantsTest, ASigintWhileTheGraphIsReadEndsTheGate) {
+  Touch({"test/qemu/a_test.cc"});
+  ExpectSignalEnds("INT", kSigintExit, {variants_base_, "HEAD"},
+                   Fake(All(), Graph(), {{"FAKE_VARIANT_GRAPH_HANG", "1"}}));
+}
+
+TEST_F(KernelVariantsTest, ASighupWhileTheListingRunsEndsTheGate) {
+  Touch({"test/qemu/a_test.cc"});
+  ExpectSignalEnds("HUP", kSighupExit, {variants_base_, "HEAD"},
+                   Fake(All(), Graph(), {{"FAKE_VARIANT_LISTING_HANG", "1"}}));
+}
+
 // The scratch directories of stopped gates (history_gate_main.cc,
 // RemoveStaleScratch): /tmp holds them, and a gate removes those whose owner is
 // gone. The directories the cases plant there have names of their own, and

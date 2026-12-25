@@ -1375,4 +1375,179 @@ std::vector<std::string> ListsToPrune(
   return prune;
 }
 
+bool IsVariantSource(std::string_view path) {
+  if (!absl::StartsWith(path, "test/") &&
+      !absl::StartsWith(path, "dcfs/testonly/")) {
+    return false;
+  }
+  std::string_view name = path.substr(path.rfind('/') + 1);
+  return name != "BUILD" && name != "BUILD.bazel" &&
+         !absl::EndsWith(name, ".bzl") && !absl::EndsWith(name, ".md");
+}
+
+DependencyGraph ParseDependencyGraph(std::string_view text) {
+  // A node is `  "A"` and an edge `  "A" -> "B"`: splitting on the quotes puts
+  // the labels at the odd places.
+  constexpr size_t kNodeParts = 3;
+  constexpr size_t kEdgeParts = 5;
+  constexpr size_t kFrom = 1;
+  constexpr size_t kTo = 3;
+  DependencyGraph graph;
+  for (std::string_view line : Lines(text)) {
+    line = absl::StripAsciiWhitespace(line);
+    if (!line.starts_with('"')) continue;
+    std::vector<std::string_view> quoted = absl::StrSplit(line, '"');
+    if (quoted.size() < kNodeParts) continue;
+    absl::btree_set<std::string> &edges = graph[std::string(quoted[kFrom])];
+    if (quoted.size() >= kEdgeParts && quoted[kFrom + 1] == " -> ") {
+      edges.emplace(quoted[kTo]);
+      graph[std::string(quoted[kTo])];
+    }
+  }
+  return graph;
+}
+
+namespace {
+
+// Whether a rule with these dependencies is an archive of guest scripts.
+bool IsArchive(const absl::btree_set<std::string> &edges) {
+  return edges.contains(kArchiveTool);
+}
+
+// For each label, the labels that depend on it. The archives of guest scripts
+// are the rules with an edge to their tool. Each takes every script of
+// test/qemu/guest as an input, so that by plain reverse dependencies one
+// changed script would reach every guest test; a shell test has an edge of its
+// own to its script, and the edges from an archive to a .sh file are not
+// followed. Recognised by the tool and not by the name, which a rename would
+// lose; if the tool is renamed, no edge is skipped and a script reaches every
+// variant, so that it falls over the limit and is printed.
+absl::btree_map<std::string, std::vector<std::string_view>> Dependents(
+    const DependencyGraph &graph) {
+  absl::btree_map<std::string, std::vector<std::string_view>> dependents;
+  for (const auto &[node, edges] : graph) {
+    bool archive = IsArchive(edges);
+    for (const std::string &edge : edges) {
+      if (archive && absl::EndsWith(edge, ".sh")) continue;
+      dependents[edge].push_back(node);
+    }
+  }
+  return dependents;
+}
+
+// `start` and every label that depends on it, through `dependents`.
+absl::btree_set<std::string> WithDependents(
+    const absl::btree_map<std::string, std::vector<std::string_view>>
+        &dependents,
+    const std::string &start) {
+  absl::btree_set<std::string> seen = {start};
+  std::vector<std::string_view> pending = {start};
+  while (!pending.empty()) {
+    std::string_view node = pending.back();
+    pending.pop_back();
+    auto found = dependents.find(node);
+    if (found == dependents.end()) continue;
+    for (std::string_view above : found->second) {
+      if (seen.emplace(above).second) pending.push_back(above);
+    }
+  }
+  return seen;
+}
+
+}  // namespace
+
+absl::btree_map<std::string, absl::btree_set<std::string>> TargetsReaching(
+    const DependencyGraph &graph, const absl::btree_set<std::string> &files,
+    const absl::btree_set<std::string> &targets) {
+  absl::btree_map<std::string, std::vector<std::string_view>> dependents =
+      Dependents(graph);
+  absl::btree_map<std::string, absl::btree_set<std::string>> reach;
+  for (const std::string &file : files) {
+    absl::btree_set<std::string> &reached = reach[file];
+    for (const std::string &node : WithDependents(dependents, file)) {
+      if (targets.contains(node)) reached.insert(node);
+    }
+  }
+  return reach;
+}
+
+VariantChoice ChooseVariants(
+    const absl::btree_map<std::string, absl::btree_set<std::string>> &reach,
+    const absl::btree_set<std::string> &variants, size_t limit) {
+  VariantChoice choice;
+  for (const auto &[file, reached] : reach) {
+    absl::btree_set<std::string> mine;
+    for (const std::string &target : reached) {
+      if (variants.contains(target)) mine.insert(target);
+    }
+    if (mine.size() > limit) {
+      choice.over[file] = mine.size();
+    } else {
+      choice.run.merge(mine);
+    }
+  }
+  return choice;
+}
+
+std::vector<std::string> SourcedScripts(
+    const DependencyGraph &graph,
+    const absl::btree_map<std::string, absl::btree_set<std::string>> &reach,
+    const absl::btree_set<std::string> &variants) {
+  absl::btree_set<std::string> inputs;
+  for (const auto &[node, edges] : graph) {
+    if (!IsArchive(edges)) continue;
+    for (const std::string &edge : edges) {
+      if (absl::EndsWith(edge, ".sh")) inputs.insert(edge);
+    }
+  }
+  std::vector<std::string> sourced;
+  for (const auto &[file, reached] : reach) {
+    if (!inputs.contains(file)) continue;
+    bool named = absl::c_any_of(
+        reached, [&](const std::string &t) { return variants.contains(t); });
+    if (!named) sourced.push_back(file);
+  }
+  return sourced;
+}
+
+std::vector<std::string> MissingNodes(
+    const DependencyGraph &graph,
+    const absl::btree_set<std::string> &variants) {
+  std::vector<std::string> missing;
+  for (const std::string &variant : variants) {
+    if (!graph.contains(variant)) missing.push_back(variant);
+  }
+  return missing;
+}
+
+std::vector<NotOnRow> ParseNotOn(std::string_view text) {
+  std::vector<NotOnRow> rows;
+  for (std::string_view line : Lines(text)) {
+    line = absl::StripAsciiWhitespace(line);
+    if (line.empty() || line.starts_with('#')) continue;
+    std::vector<std::string_view> parts = absl::StrSplit(line, '|');
+    if (parts.size() != 2) continue;
+    rows.push_back(
+        NotOnRow{.label = std::string(absl::StripAsciiWhitespace(parts[0])),
+                 .kernel = std::string(absl::StripAsciiWhitespace(parts[1]))});
+  }
+  return rows;
+}
+
+std::vector<std::pair<NotOnRow, std::string>> NotOnHits(
+    const std::vector<NotOnRow> &rows,
+    const absl::btree_map<std::string, absl::btree_set<std::string>> &reach,
+    const absl::btree_map<std::string, size_t> &over) {
+  std::vector<std::pair<NotOnRow, std::string>> hits;
+  for (const NotOnRow &row : rows) {
+    for (const auto &[file, reached] : reach) {
+      if (!over.contains(file) && reached.contains(row.label)) {
+        hits.emplace_back(row, file);
+        break;
+      }
+    }
+  }
+  return hits;
+}
+
 }  // namespace dcfs

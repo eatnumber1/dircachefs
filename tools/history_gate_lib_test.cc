@@ -1491,5 +1491,207 @@ TEST(PassedTargetsTest, AnyPassedLineOfTheSummaryNamesItsTarget) {
       ::testing::ElementsAre("//a:t", "//a:u", "//a:v"));
 }
 
+// The kernel variants a range's changed files bring along.
+TEST(IsVariantSourceTest, TestSourcesAndDataCountAndBuildFilesDoNot) {
+  for (std::string_view path :
+       {"test/qemu/foo_test.cc", "test/env/x.h", "test/qemu/guest/a.sh",
+        "test/qemu/spinup_ratchet.txt", "dcfs/testonly/files.cc",
+        "dcfs/testonly/files.h", "test/c/helper.c"}) {
+    EXPECT_TRUE(IsVariantSource(path)) << path;
+  }
+  for (std::string_view path :
+       {"test/qemu/BUILD.bazel", "test/BUILD", "test/qemu/qemu_test.bzl",
+        "test/README.md", "dcfs/testonly/BUILD.bazel", "dcfs/main.cc",
+        "tools/test_x.cc", "testing/a.cc", "dcfs/testonly_x/a.cc"}) {
+    EXPECT_FALSE(IsVariantSource(path)) << path;
+  }
+}
+
+constexpr std::string_view kGraph =
+    "digraph mygraph {\n"
+    "  node [shape=box];\n"
+    "  \"//t:a_6_12\"\n"
+    "  \"//t:a_6_12\" -> \"//t:a_bin\"\n"
+    "  \"//t:a_6_12\" -> \"//t:scripts_a_cpio.cpio.gz\"\n"
+    "  \"//t:a_6_12\" -> \"//t:guest/a.sh\"\n"
+    "  \"//t:a_bin\" -> \"//t:a.cc\"\n"
+    "  \"//t:b_latest\" -> \"//t:scripts_b_cpio.cpio.gz\"\n"
+    "  \"//t:b_latest\" -> \"//t:guest/b.sh\"\n"
+    "  \"//t:scripts_a_cpio.cpio.gz\" -> \"//t:scripts_a_cpio\"\n"
+    "  \"//t:scripts_b_cpio.cpio.gz\" -> \"//t:scripts_b_cpio\"\n"
+    "  \"//t:scripts_a_cpio\" -> \"//test/qemu:make_scripts_archive\"\n"
+    "  \"//t:scripts_a_cpio\" -> \"//t:guest/a.sh\"\n"
+    "  \"//t:scripts_a_cpio\" -> \"//t:guest/b.sh\"\n"
+    "  \"//t:scripts_a_cpio\" -> \"//t:guest/init\"\n"
+    "  \"//t:scripts_b_cpio\" -> \"//test/qemu:make_scripts_archive\"\n"
+    "  \"//t:scripts_b_cpio\" -> \"//t:guest/a.sh\"\n"
+    "  \"//t:scripts_b_cpio\" -> \"//t:guest/b.sh\"\n"
+    "  \"//t:scripts_b_cpio\" -> \"//t:guest/init\"\n"
+    "}\n";
+
+TEST(ParseDependencyGraphTest, EachEdgeIsADependencyOfItsFirstLabel) {
+  DependencyGraph graph = ParseDependencyGraph(kGraph);
+  EXPECT_THAT(graph.at("//t:a_6_12"),
+              ::testing::UnorderedElementsAre(
+                  "//t:a_bin", "//t:scripts_a_cpio.cpio.gz", "//t:guest/a.sh"));
+  // A label with no edge is a node with none.
+  EXPECT_THAT(graph.at("//t:guest/a.sh"), ::testing::IsEmpty());
+  EXPECT_THAT(ParseDependencyGraph("not a graph\n"), ::testing::IsEmpty());
+}
+
+TEST(TargetsReachingTest, ASourceReachesTheTargetsThatDependOnItThroughRules) {
+  absl::btree_map<std::string, absl::btree_set<std::string>> reach =
+      TargetsReaching(ParseDependencyGraph(kGraph), {"//t:a.cc"},
+                      {"//t:a_6_12", "//t:b_latest"});
+  EXPECT_THAT(reach.at("//t:a.cc"), ::testing::ElementsAre("//t:a_6_12"));
+}
+
+// Each archive takes every script as an input: a changed script reaches only
+// the tests that name it themselves.
+TEST(TargetsReachingTest, AnArchiveCarriesNoScriptToItsTests) {
+  absl::btree_map<std::string, absl::btree_set<std::string>> reach =
+      TargetsReaching(ParseDependencyGraph(kGraph),
+                      {"//t:guest/a.sh", "//t:guest/b.sh", "//t:guest/init"},
+                      {"//t:a_6_12", "//t:b_latest"});
+  EXPECT_THAT(reach.at("//t:guest/a.sh"), ::testing::ElementsAre("//t:a_6_12"));
+  EXPECT_THAT(reach.at("//t:guest/b.sh"),
+              ::testing::ElementsAre("//t:b_latest"));
+  // The archive's other inputs are followed: init is every test's.
+  EXPECT_THAT(reach.at("//t:guest/init"),
+              ::testing::ElementsAre("//t:a_6_12", "//t:b_latest"));
+}
+
+// A graph in which no rule has an edge to the archive tool leaves every
+// script reaching every test: the file is over the limit and is printed.
+TEST(TargetsReachingTest, AnArchiveNoToolNamesIsFollowed) {
+  std::string graph = absl::StrReplaceAll(
+      std::string(kGraph), {{"//test/qemu:make_scripts_archive", "//t:other"}});
+  absl::btree_map<std::string, absl::btree_set<std::string>> reach =
+      TargetsReaching(ParseDependencyGraph(graph), {"//t:guest/a.sh"},
+                      {"//t:a_6_12", "//t:b_latest"});
+  EXPECT_THAT(reach.at("//t:guest/a.sh"),
+              ::testing::ElementsAre("//t:a_6_12", "//t:b_latest"));
+}
+
+TEST(TargetsReachingTest, ALabelNoEdgeNamesReachesNothing) {
+  EXPECT_THAT(TargetsReaching(ParseDependencyGraph(kGraph), {"//t:gone.cc"},
+                              {"//t:a_6_12"})
+                  .at("//t:gone.cc"),
+              ::testing::IsEmpty());
+}
+
+absl::btree_set<std::string> Numbered(size_t from, size_t count) {
+  absl::btree_set<std::string> names;
+  for (size_t n = from; n < from + count; ++n) {
+    names.insert(absl::StrCat("//v:t", n));
+  }
+  return names;
+}
+
+// A limit of four, and the variants of a file counted against it.
+constexpr size_t kLimit = 4;
+constexpr size_t kAtLimit = kLimit;
+constexpr size_t kOverLimit = kLimit + 1;
+constexpr size_t kFew = 3;
+constexpr size_t kEveryVariant = 50;
+constexpr size_t kOtherStart = 10;
+
+TEST(ChooseVariantsTest, AFileWithMoreThanTheLimitBringsNoneOfItsVariants) {
+  VariantChoice choice =
+      ChooseVariants({{"//a:few.cc", Numbered(0, kFew)},
+                      {"//a:limit.cc", Numbered(kOtherStart, kAtLimit)},
+                      {"//a:many.cc", Numbered(0, kOverLimit)}},
+                     Numbered(0, kEveryVariant), kLimit);
+  EXPECT_THAT(choice.over, ::testing::ElementsAre(
+                               ::testing::Pair("//a:many.cc", kOverLimit)));
+  // The variants of the others run, also those the big file has.
+  absl::btree_set<std::string> want = Numbered(0, kFew);
+  want.merge(Numbered(kOtherStart, kAtLimit));
+  EXPECT_EQ(choice.run, want);
+}
+
+TEST(ChooseVariantsTest, AVariantOfAnOverFileRunsWhenAnotherFileReachesIt) {
+  VariantChoice choice = ChooseVariants(
+      {{"//a:many.cc", Numbered(0, kOverLimit)}, {"//a:one.cc", {"//v:t2"}}},
+      Numbered(0, kOverLimit), kLimit);
+  EXPECT_THAT(choice.run, ::testing::ElementsAre("//v:t2"));
+}
+
+// Only variants count: a base test that depends on the file is no variant.
+TEST(ChooseVariantsTest, OnlyVariantsAreCounted) {
+  constexpr size_t kTwo = 2;
+  VariantChoice choice =
+      ChooseVariants({{"//a:x.cc", {"//v:t1", "//v:t2", "//b:base_test"}}},
+                     {"//v:t1", "//v:t2"}, kTwo);
+  EXPECT_THAT(choice.over, ::testing::IsEmpty());
+  EXPECT_THAT(choice.run, ::testing::ElementsAre("//v:t1", "//v:t2"));
+}
+
+// A line that is not a whole node or edge says nothing: a quote that is not
+// closed, and two labels with no arrow between them.
+TEST(ParseDependencyGraphTest, ALineThatIsNoNodeOrEdgeSaysNothing) {
+  EXPECT_THAT(ParseDependencyGraph("\"//t:cut\n"), ::testing::IsEmpty());
+  DependencyGraph graph = ParseDependencyGraph("\"//t:a\" \"//t:b\"\n");
+  EXPECT_THAT(graph, ::testing::ElementsAre(
+                         ::testing::Pair("//t:a", ::testing::IsEmpty())));
+}
+
+TEST(ParseNotOnTest, ARowWithoutExactlyTwoPartsIsNoRow) {
+  EXPECT_THAT(ParseNotOn("//a:x_test\n//a:y_test | 6_12 | latest\n"),
+              ::testing::IsEmpty());
+}
+
+TEST(SourcedScriptsTest, AScriptOnlyAnArchiveTakesIsSourced) {
+  DependencyGraph graph = ParseDependencyGraph(kGraph);
+  absl::btree_set<std::string> variants = {"//t:a_6_12", "//t:b_latest"};
+  absl::btree_map<std::string, absl::btree_set<std::string>> reach =
+      TargetsReaching(
+          graph,
+          {"//t:guest/a.sh", "//t:guest/b.sh", "//t:guest/init", "//t:a.cc"},
+          variants);
+  // a.sh and b.sh are each a test's own; init is no script; a.cc no input of
+  // an archive.
+  EXPECT_THAT(SourcedScripts(graph, reach, variants), ::testing::IsEmpty());
+  reach = TargetsReaching(
+      ParseDependencyGraph(
+          "\"//t:s\" -> \"//t:guest/lib.sh\"\n"
+          "\"//t:s\" -> \"//test/qemu:make_scripts_archive\"\n"),
+      {"//t:guest/lib.sh"}, variants);
+  EXPECT_THAT(
+      SourcedScripts(ParseDependencyGraph(
+                         "\"//t:s\" -> \"//t:guest/lib.sh\"\n"
+                         "\"//t:s\" -> \"//test/qemu:make_scripts_archive\"\n"),
+                     reach, variants),
+      ::testing::ElementsAre("//t:guest/lib.sh"));
+}
+
+TEST(MissingNodesTest, AVariantWithNoNodeIsMissing) {
+  DependencyGraph graph = ParseDependencyGraph(kGraph);
+  EXPECT_THAT(MissingNodes(graph, {"//t:a_6_12", "//t:b_latest"}),
+              ::testing::IsEmpty());
+  EXPECT_THAT(MissingNodes(graph, {"//t:a_6_12", "//t:c_latest"}),
+              ::testing::ElementsAre("//t:c_latest"));
+  EXPECT_THAT(MissingNodes({}, {"//t:a_6_12"}),
+              ::testing::ElementsAre("//t:a_6_12"));
+}
+
+TEST(ParseNotOnTest, EachRowIsATestAndAKernel) {
+  EXPECT_THAT(ParseNotOn("# a comment\n# shrink-only: lines\n\n"
+                         "//a:x_test | 6_12\n//a:y_test|latest\n"),
+              ::testing::ElementsAre(
+                  NotOnRow{.label = "//a:x_test", .kernel = "6_12"},
+                  NotOnRow{.label = "//a:y_test", .kernel = "latest"}));
+}
+
+TEST(NotOnHitsTest, ATestOfAFileUnderTheLimitIsAHit) {
+  constexpr size_t kBig = 41;
+  NotOnRow x = {.label = "//a:x_test", .kernel = "6_12"};
+  NotOnRow y = {.label = "//a:y_test", .kernel = "latest"};
+  std::vector<std::pair<NotOnRow, std::string>> hits =
+      NotOnHits({x, y}, {{"//a:f.cc", {x.label}}, {"//a:g.cc", {y.label}}},
+                {{"//a:g.cc", kBig}});
+  EXPECT_THAT(hits, ::testing::ElementsAre(::testing::Pair(x, "//a:f.cc")));
+}
+
 }  // namespace
 }  // namespace dcfs

@@ -393,6 +393,87 @@ std::optional<KeptList> ParseKeptList(std::string_view text,
 std::vector<std::string> ListsToPrune(
     std::vector<std::pair<std::string, int64_t>> lists, size_t keep);
 
+// The kernel variants of guest tests (the gate's group 3, history_gate_main.cc
+// "kernel variants"): which of them a range's changed test files bring along.
+
+// How many variants one changed file may bring along: a file that more
+// variants depend on runs none of them and is left to the night run (measured
+// over 2,163 commits: with this limit a commit that changes a test source runs
+// a median of 4 variants, 0.9 guest minutes).
+inline constexpr size_t kVariantLimit = 40;
+
+// The tags of the variants as an attr() pattern (test/qemu/kernel_variants.bzl,
+// KERNEL_TAGS), and the tool that every archive of guest scripts runs.
+inline constexpr std::string_view kVariantTags = "dcfs-kernel-(6-12|7-3)";
+inline constexpr std::string_view kArchiveTool =
+    "//test/qemu:make_scripts_archive";
+
+// Whether `path`, a file a range changed, is a test source or data a variant
+// can depend on: under test/ or dcfs/testonly/, and not a BUILD file, a .bzl or
+// a .md.
+bool IsVariantSource(std::string_view path);
+
+// What `bazel query --output=graph --nograph:factored` prints: each label with
+// the labels it depends on (a line `"A" -> "B"` is an edge A to B).
+using DependencyGraph =
+    absl::btree_map<std::string, absl::btree_set<std::string>>;
+DependencyGraph ParseDependencyGraph(std::string_view text);
+
+// For each of `files` (labels), those of `targets` that depend on it, through
+// any chain of edges of `graph` but this: an archive of guest scripts (a rule
+// with an edge to kArchiveTool) takes every script of test/qemu/guest as an
+// input, so its edges to .sh files say nothing of which test needs which
+// script; a shell test has an edge of its own to its script. Recognised by its
+// tool, not by its name; if that stops matching, a script falls under
+// kVariantLimit and is printed.
+absl::btree_map<std::string, absl::btree_set<std::string>> TargetsReaching(
+    const DependencyGraph &graph, const absl::btree_set<std::string> &files,
+    const absl::btree_set<std::string> &targets);
+
+// The variants to run, and the files that bring too many: each with how many.
+struct VariantChoice {
+  absl::btree_set<std::string> run;
+  absl::btree_map<std::string, size_t> over;
+};
+
+// Of `reach` (TargetsReaching's answer), the variants of each file with at most
+// `limit` of them; a file with more is in `over`, and none of its variants
+// runs for it (another file's may).
+VariantChoice ChooseVariants(
+    const absl::btree_map<std::string, absl::btree_set<std::string>> &reach,
+    const absl::btree_set<std::string> &variants, size_t limit);
+
+// Of the files of `reach` (TargetsReaching's answer), the scripts (.sh) that an
+// archive of guest scripts takes as an input and that no variant of `variants`
+// reaches: no test names them itself, so they are scripts that other scripts
+// source, whose variants are left to the night run.
+std::vector<std::string> SourcedScripts(
+    const DependencyGraph &graph,
+    const absl::btree_map<std::string, absl::btree_set<std::string>> &reach,
+    const absl::btree_set<std::string> &variants);
+
+// The variants that are no node of `graph`: a graph that lacks them is
+// incomplete, and a file that no variant depends on cannot be told from one it
+// depends on through them.
+std::vector<std::string> MissingNodes(
+    const DependencyGraph &graph, const absl::btree_set<std::string> &variants);
+
+// A row of test/qemu/kernel_not_on.txt: the test that has no variant on a
+// kernel (`LABEL | KERNEL`). Comments and blank lines are not rows.
+struct NotOnRow {
+  std::string label;
+  std::string kernel;
+  bool operator==(const NotOnRow &) const = default;
+};
+std::vector<NotOnRow> ParseNotOn(std::string_view text);
+
+// Each row whose test depends on a file of `reach` that is not in `over`, with
+// that file: a test that would run on a kernel it has no variant on.
+std::vector<std::pair<NotOnRow, std::string>> NotOnHits(
+    const std::vector<NotOnRow> &rows,
+    const absl::btree_map<std::string, absl::btree_set<std::string>> &reach,
+    const absl::btree_map<std::string, size_t> &over);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_HISTORY_GATE_H_

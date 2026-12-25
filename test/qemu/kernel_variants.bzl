@@ -22,6 +22,15 @@ tagged `dcfs-kernel-push`, chosen by what differs between kernels, each with
 its reason, and runs on every push to main; the FULL SET is every variant,
 and runs nightly, one tag for each kernel.
 
+The history gate also runs the variants of a guest test whose own source the
+range changed or added (a .cc, .h, .c or .sh file or a data file under test/ or
+dcfs/testonly/, not a BUILD file, .bzl or .md), beside AFTER's tests. A file
+that more than 40 variants depend on runs none of them: the gate prints it with
+the command to run them by hand. It does not cover a change of dcfs/ product
+code that breaks only on another kernel (the push set and the night run it), a
+variant that a change of a BUILD file or .bzl alone creates or changes. A script
+that other scripts source is named and left to the night run.
+
 A variant is plain-only (PLAIN_ONLY_COMPATIBLE): the sanitizer and coverage
 builds run the test on the default kernel, where their findings are the same.
 The push set's are not: CI also runs that set under asan and ubsan, nightly,
