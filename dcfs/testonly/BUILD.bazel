@@ -1507,6 +1507,35 @@ cc_test(
     ],
 )
 
+# Which row of a backing inode number is the same object as a probe
+# (FindMatchingRows): every combination through RowOfBackingObject and
+# UpsertInode, and the sequences of UpsertInode calls that could leave two rows
+# a probe matches both of. SQLite only, so a host test.
+cc_test(
+    name = "matching_rows_test",
+    size = "medium",
+    timeout = "long",
+    srcs = ["matching_rows_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":seeded_bitgen",
+        "//dcfs:context",
+        "//dcfs:file_handle",
+        "//dcfs:metadata_cache",
+        "//dcfs:migrate",
+        "//dcfs:mount_fds",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).
 manual_guest_tests_suite(
