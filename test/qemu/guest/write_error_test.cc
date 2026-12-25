@@ -4,7 +4,8 @@
 // the mount over it (dcfs/write_error.h; lib/errseq.c, Linux v6.18). vdc is
 // under a device-mapper device on which the writes of the file's one block
 // fail, and no other's, so that the filesystem works on whenever it writes its
-// log. On xfs alone: the rule is generic code's.
+// log. On xfs, and on an ext4 without a journal, which dcfs syncs the generic
+// way: the kernel's rule is generic code's.
 
 #include <fcntl.h>
 

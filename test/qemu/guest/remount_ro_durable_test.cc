@@ -74,9 +74,14 @@ constexpr std::string_view kMnt = "/mnt";
 constexpr std::string_view kData = "written through dcfs with no fsync\n";
 
 // The backing filesystem commits only when asked (commit=2147483 for ext4 and
-// btrfs, as fault_lookup_test mounts it; xfs has no such option).
-constexpr std::string_view kMountOptions =
-    kFstype == "xfs" ? "" : "commit=2147483";
+// btrfs, as fault_lookup_test mounts it; xfs has no such option, and an ext4
+// without a journal refuses it).
+#ifdef DCFS_NO_JOURNAL
+constexpr bool kTakesCommit = false;
+#else
+constexpr bool kTakesCommit = kFstype != "xfs";
+#endif
+constexpr std::string_view kMountOptions = kTakesCommit ? "commit=2147483" : "";
 
 absl::Status MountBacking(const FaultDisk &disk) {
   std::string options(kMountOptions);

@@ -40,6 +40,12 @@ using ::testing::HasSubstr;
 
 constexpr std::string_view kMnt = "/mnt";
 constexpr std::string_view kTestutil = "/test/data/testutil";
+// Whether an ext4 here has a journal, as its disk is made (BUILD.bazel).
+#ifdef DCFS_NO_JOURNAL
+constexpr bool kJournal = false;
+#else
+constexpr bool kJournal = true;
+#endif
 
 TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
   std::string source = absl::StrCat(TestTmp(), "/src");
@@ -69,9 +75,11 @@ TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
                 IsOk());
     EXPECT_THAT(syscalls::statfs(kMnt), IsOk());
     ASSERT_THAT(mount->Alive(), IsOk());
-    // The three rows (the root, d and in) go while it is frozen, but on ext4,
-    // where the change that proves the commit has to wait for the thaw.
+    // The three rows (the root, d and in) go while it is frozen, but on an ext4
+    // with a journal, where the change that proves the commit has to wait for
+    // the thaw.
     ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(TestTmp()));
+    bool proved_later = kJournal && fs.f_type == EXT4_SUPER_MAGIC;
     std::string rows = absl::StrCat(TestTmp(), "-rows");
     ASSERT_THAT(
         RunCommand({"/bin/sh", "-c",
@@ -79,7 +87,7 @@ TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
                                  " 'SELECT count(*) FROM dirty' >", rows)}),
         IsOk());
     EXPECT_THAT(ReadFileToString(rows),
-                IsOkAndHolds(fs.f_type == EXT4_SUPER_MAGIC ? "3\n" : "0\n"));
+                IsOkAndHolds(proved_later ? "3\n" : "0\n"));
   }
   // The point did its work: its rows went with it, or on ext4 go with the next
   // change (a step after each request), whose own two are left for the start

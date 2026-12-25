@@ -4145,14 +4145,16 @@ qemu_cc_test(
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
 # A sync while SOURCE's filesystem is frozen keeps no request waiting
-# (guest/frozen_sync_test.cc), whichever way it is synced.
+# (guest/frozen_sync_test.cc), whichever way it is synced; the generic way on an
+# ext4 without a journal.
 [qemu_cc_test(
-    name = "frozen_sync_test_" + fstype,
+    name = name,
     size = "small",
     srcs = ["guest/frozen_sync_test.cc"],
     data = ["//tools/base:testutil"],
     dcfs = True,
-    disks = [("vdb", fstype, "320M")],
+    disks = [disk],
+    local_defines = defines,
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
@@ -4166,7 +4168,16 @@ qemu_cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-) for fstype in SUPPORTED_FILESYSTEMS]
+) for name, disk, defines in [
+    ("frozen_sync_test_" + fstype, ("vdb", fstype, "320M"), [])
+    for fstype in SUPPORTED_FILESYSTEMS
+] + [
+    (
+        "frozen_sync_nojournal_test",
+        fs_disk(("vdb", "ext4", "64M"), False),
+        ["DCFS_NO_JOURNAL"],
+    ),
+]]
 
 # The generic sync scheme on the one local filesystem here that gets it, an ext4
 # without a journal (guest/generic_sync_test.cc): a power cut and a failure.
@@ -4257,17 +4268,15 @@ qemu_cc_test(
 )
 
 # Who is told that a file's data could not be written, through dcfs and natively
-# on the same disk (guest/write_error_test.cc).
-qemu_cc_test(
-    name = "write_error_test",
+# on the same disk (guest/write_error_test.cc); and on an ext4 without a journal,
+# which gets the generic sync scheme.
+[qemu_cc_test(
+    name = name,
     size = "small",
     srcs = ["guest/write_error_test.cc"],
     data = ["//tools/base:testutil"],
     dcfs = True,
-    disks = [
-        ("vdb", "xfs", "320M"),
-        ("vdc", "xfs", "320M"),
-    ],
+    disks = disks,
     modules = ["dm_flakey"],
     deps = [
         ":fsync_facts",
@@ -4283,7 +4292,22 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
-)
+) for name, disks in [
+    (
+        "write_error_test",
+        [
+            ("vdb", "xfs", "320M"),
+            ("vdc", "xfs", "320M"),
+        ],
+    ),
+    (
+        "write_error_nojournal_test",
+        [
+            ("vdb", "ext4", "64M"),
+            fs_disk(("vdc", "ext4", "64M"), False),
+        ],
+    ),
+]]
 
 # What statmount(2) shows of a lazytime mount (guest/statmount_lazytime_test.cc).
 qemu_cc_test(
@@ -10027,6 +10051,52 @@ qemu_cc_test(
     )
     for fstype in SUPPORTED_FILESYSTEMS
 ]
+
+# The same two calls on an ext4 without a journal, whose sync is the generic one
+# (dcfs/backing_filesystem.h, SyncScheme::kEachObject). A shard for each: the cut
+# leaves a filesystem that nothing mends but an fsck.
+qemu_cc_test(
+    name = "remount_ro_durable_nojournal_test",
+    size = "small",
+    srcs = ["guest/remount_ro_durable_test.cc"],
+    args = [
+        "--gtest_filter=" +
+        "RemountReadOnlyDurableTest.AReadOnlyRemountMakesTheWritesDurable:" +
+        "RemountReadOnlyDurableTest.TheSyncIoctlMakesTheWritesDurable",
+    ],
+    dcfs = True,
+    dmsetup = True,
+    disks = [
+        ("sdb", "ext4", "64M"),
+        fs_disk(("sdc", "ext4", "64M"), False),
+        ("sdd", "ext4", "64M"),
+    ],
+    local_defines = [
+        "'DCFS_BACKING_FSTYPE=\"ext4\"'",
+        "DCFS_NO_JOURNAL",
+    ],
+    modules = ["dm_flakey"],
+    shard_count = 2,
+    deps = [
+        ":fault_disk",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:dcfs_ioctl",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
 
 # guest/kernel_facts_remount_test.cc (row F1643): natively, a read-only
 # remount of ext4, xfs and btrfs makes unsynced writes durable, and the power

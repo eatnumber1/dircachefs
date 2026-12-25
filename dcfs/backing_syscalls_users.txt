@@ -228,6 +228,9 @@
 //test/qemu:frozen_sync_test_ext4_bin
 //test/qemu:frozen_sync_test_xfs_bin
 //test/qemu:write_error_test_bin
+//test/qemu:frozen_sync_nojournal_test_bin
+//test/qemu:remount_ro_durable_nojournal_test_bin
+//test/qemu:write_error_nojournal_test_bin
 //test/qemu:sync_open_test_btrfs_bin
 //test/qemu:sync_open_test_ext4_bin
 //test/qemu:sync_open_test_xfs_bin
