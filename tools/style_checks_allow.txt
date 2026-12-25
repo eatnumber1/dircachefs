@@ -342,7 +342,7 @@ dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|6
 dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|11
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|119
-dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|167
+dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|166
 dcfs/dir_cache_fs_test.cc|TEST_F|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|TEST_F|misc-include-cleaner|2
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-inconsistent-ifelse-braces|35
@@ -825,7 +825,7 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::After|const_local_value|5
 dcfs/testonly/trace_recorder.cc|TraceRecorder::After|readability-function-cognitive-complexity|34
 dcfs/testonly/trace_recorder.cc|TraceRecorder::AllDirs|readability-convert-member-functions-to-static|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Close|const_local_value|2
-dcfs/testonly/trace_recorder.cc|TraceRecorder::Close|readability-function-cognitive-complexity|31
+dcfs/testonly/trace_recorder.cc|TraceRecorder::Close|readability-function-cognitive-complexity|24
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Emit|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Emit|pointer_without_nullability|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Enter|pointer_without_nullability|1
@@ -839,7 +839,7 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|const_local_value|4
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-avoid-nested-conditional-operator|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-function-cognitive-complexity|25
 dcfs/testonly/trace_recorder.cc|TraceRecorder::InnermostRequest|pointer_without_nullability|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::Interrupted|readability-function-cognitive-complexity|20
+dcfs/testonly/trace_recorder.cc|TraceRecorder::Interrupted|readability-function-cognitive-complexity|16
 dcfs/testonly/trace_recorder.cc|TraceRecorder::ItselfOrUnexplained|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|readability-convert-member-functions-to-static|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|status_dropped|1

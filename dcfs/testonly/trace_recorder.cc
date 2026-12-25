@@ -127,6 +127,8 @@ std::string ProbeValue(const NameProbe &probe) {
       return JsonStr("absent");
     case NameProbe::Kind::kRefused:
       return JsonStr("refused");
+    case NameProbe::Kind::kUnprobed:
+      return JsonStr("unprobed");
   }
   return JsonStr("?");
 }
@@ -356,26 +358,38 @@ void TraceRecorder::Defer(Ino dir, Req &req, std::string why) {
   dirs_.at(dir).pending = true;
 }
 
+void TraceRecorder::EndReading(Context &ctx, Ino dir, const Req &req,
+                               const absl::Status &status) {
+  Dir &state = dirs_.at(dir);
+  if (!state.reading || state.read_slot != req.slot) return;
+  if (status.ok()) {
+    Unexplained(ctx, dir,
+                "a listing's reads ended without their line, and its "
+                "request replied OK");
+    return;
+  }
+  if (!req.interrupted || ErrnoOf(status) != EINTR) {
+    Cut(ctx, dir,
+        absl::StrCat("failed: a listing failed half-way: ", status.ToString()));
+    return;
+  }
+  std::vector<std::string> held = std::move(state.held);
+  EndHeld(dir);
+  Write(dir, absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
+                          R"(,"ev":"interrupt","p":"p)", req.slot, R"(","db":)",
+                          state.read_db, "}"));
+  for (const std::string &json : held) Write(dir, json);
+  // The next line carries its state (the held lines changed it).
+  state.last.clear();
+  covered_.insert(dir);
+}
+
 void TraceRecorder::Close(
     Context &ctx, Frame &frame, const absl::Status &status,
     absl::FunctionRef<std::string(const Req &)> unmodelled_end) {
   constexpr std::string_view kUnexplainedPrefix = "unexplained: ";
   for (auto &[dir, req] : frame.reqs) {
-    if (Dir &state = dirs_.at(dir);
-        state.reading && state.read_slot == req.slot) {
-      // Its population never reported its reads: a failure ends the trace
-      // where the population began; a frame that returned OK anyway is
-      // unexplained.
-      if (status.ok()) {
-        Unexplained(ctx, dir,
-                    "a listing's reads ended without their line, and its "
-                    "request replied OK");
-      } else {
-        Cut(ctx, dir,
-            absl::StrCat("failed: a listing failed half-way: ",
-                         status.ToString()));
-      }
-    }
+    EndReading(ctx, dir, req, status);
     if (!req.pending.empty()) {
       dirs_.at(dir).pending = false;
       if (status.ok()) {
@@ -829,8 +843,7 @@ bool TraceRecorder::ModelReplies(const Req &req, int err) {
 
 void TraceRecorder::Replied(Context & /*ctx*/, int errnum) {
   // Only noted: no line, and no check of the directories (After), which
-  // RequestEnd, right after it, makes (a check here would see a state an
-  // interrupted population left for the next line to carry, as a change).
+  // RequestEnd, right after it, makes.
   if (Frame *rf = InnermostRequest(); rf != nullptr) rf->sent_errno = errnum;
 }
 
@@ -1280,7 +1293,9 @@ void TraceRecorder::PopulateCommitted(Context &ctx, Ino dir,
     if (req == nullptr) {
       Unexplained(ctx, dir, "a listing outside a request");
     } else {
-      Emit(ctx, dir, req, "populate_commit",
+      // An interrupted population's commit and the act on its interrupt are
+      // one step of the model (Interrupted).
+      Emit(ctx, dir, req, req->interrupted ? "interrupt" : "populate_commit",
            absl::StrCat(",\"recorded\":", Bool(recorded)));
       // A lookup request's answer; a readdir checks its listing again, a
       // mutation's resolve goes on.
@@ -2115,21 +2130,11 @@ void TraceRecorder::Interrupted(Context &ctx) {
         continue;
       }
       req.interrupted = true;
-      Dir &state = dirs_.at(dir);
-      if (state.reading && state.read_slot == req.slot) {
-        // Between a population's probe batches: its reads are abandoned.
-        // The line goes where the population started (as PopulateRead's
-        // would have), before the lines held since.
-        std::vector<std::string> held = std::move(state.held);
-        state.held.clear();
-        state.reading = false;
-        Write(dir, absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
-                                R"(,"ev":"interrupt","p":"p)", req.slot,
-                                R"(","db":)", state.read_db, "}"));
-        for (const std::string &json : held) Write(dir, json);
-        // The next line carries its state (the held lines changed it).
-        state.last.clear();
-        covered_.insert(dir);
+      if (const Dir &state = dirs_.at(dir);
+          state.reading && state.read_slot == req.slot) {
+        // Amid a population. Before a batch of probes: it commits what it
+        // has, and its line is written then (PopulateCommitted). Amid its
+        // reads: nothing follows but the reply (Close).
       } else if (req.begun && !req.syscall_seen) {
         // Between its phase 1 and its syscall: the interrupt is visible
         // from here on (step 22.5: the model's InterruptArrives, after

@@ -2434,10 +2434,13 @@ struct ListedChildren {
   // rather than just dropping the name -- see this file's top comment on why a
   // refused name must never be cached as a plain negative entry.
   std::vector<RefusedName> refused_names = {};
-  // The names whose subvolume could not be identified: left unknown, the rest
-  // of the listing served.
-  std::vector<std::string> unidentified = {};
+  // The names left unknown, the rest of the listing served: a boundary that
+  // could not be identified (kRefused), or one not probed (kUnprobed), these in
+  // the order of the probes that they need.
+  std::vector<std::pair<std::string, NameProbe::Kind>> unknown = {};
   size_t probed = 0;
+  // Why the probes ended before the names did: the request was interrupted.
+  absl::Status stopped = absl::OkStatus();
 };
 
 // Probes child `listed_name` of `dir_fd`, `dir`'s, into `listed`.
@@ -2445,12 +2448,7 @@ absl::Status ProbeName(Context &ctx, const FileDescriptor &dir_fd,
                        const struct statx &dir_stx, InodeId dir,
                        const ListedName &listed_name, ListedChildren &listed) {
   const std::string &name = listed_name.name;
-  // Between probe batches (formal/dcfs.tla's Interrupt at PD_commit):
-  // an interrupted population stops here and records nothing.
-  if (listed.probed++ % kProbesPerInterruptionPoint == 0) {
-    RETURN_IF_ERROR(
-        CheckInterrupted(ctx, InterruptionPoint("a directory's probes")));
-  }
+  ++listed.probed;
   std::optional<RefusedBoundary> refused;
   BackingCall(ctx, "ProbeChild");
   ASSIGN_OR_RETURN(std::optional<ChildRecord> child,
@@ -2462,7 +2460,7 @@ absl::Status ProbeName(Context &ctx, const FileDescriptor &dir_fd,
   } else if (refused.has_value() && !refused->identity.ok()) {
     LOG(ERROR) << "leaving " << EscapeBytes(name) << " in directory " << dir
                << " unknown: " << refused->identity.status();
-    listed.unidentified.push_back(name);
+    listed.unknown.emplace_back(name, NameProbe::Kind::kRefused);
   } else if (refused.has_value()) {
     listed.refused_names.push_back({.place = listed_name.place,
                                     .name = name,
@@ -2476,7 +2474,8 @@ absl::Status ProbeName(Context &ctx, const FileDescriptor &dir_fd,
 // disk, and nearly so xfs: getdents64 gives a large directory's by a hash of
 // the name, and an aged one probed so sends the head across the disk for each.
 // btrfs keeps its inodes by number too, but in a tree whose leaves are
-// anywhere: there it gains nothing, and costs nothing.
+// anywhere: there it gains nothing, and costs nothing. Once the request is
+// interrupted, a name goes unprobed.
 absl::Status ProbeNames(Context &ctx, const FileDescriptor &dir_fd,
                         const struct statx &dir_stx, InodeId dir,
                         std::vector<ListedName> &names,
@@ -2484,8 +2483,19 @@ absl::Status ProbeNames(Context &ctx, const FileDescriptor &dir_fd,
   std::ranges::sort(names, {}, [](const ListedName &name) {
     return std::pair(name.ino, name.place);
   });
-  for (const ListedName &name : names) {
-    RETURN_IF_ERROR(ProbeName(ctx, dir_fd, dir_stx, dir, name, listed));
+  for (ListedName &name : names) {
+    // Before each batch of probes (formal/dcfs.tla's Interrupt at PD_commit).
+    if (listed.stopped.ok() &&
+        listed.probed % kProbesPerInterruptionPoint == 0) {
+      listed.stopped =
+          CheckInterrupted(ctx, InterruptionPoint("a directory's probes"));
+    }
+    if (listed.stopped.ok()) {
+      RETURN_IF_ERROR(ProbeName(ctx, dir_fd, dir_stx, dir, name, listed));
+    } else {
+      listed.unknown.emplace_back(std::move(name.name),
+                                  NameProbe::Kind::kUnprobed);
+    }
   }
   return absl::OkStatus();
 }
@@ -2504,7 +2514,9 @@ absl::StatusOr<ListedChildren> ReadChildren(
   // is read, `dir_fd` goes on where it was.
   for (bool more = true; more;) {
     // formal/dcfs.tla's PopulateRead is all of a population's reads in one
-    // step, between its PD_read and PD_commit interruption points.
+    // step, between its PD_read and PD_commit interruption points. Interrupted
+    // here it keeps nothing: what it has can be recorded only once it knows
+    // every name (F3120).
     RETURN_IF_ERROR(
         CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
     ASSIGN_OR_RETURN(more, ReadNames(ctx, dir_fd, std::span<uint64_t>(buf),
@@ -2553,9 +2565,10 @@ absl::StatusOr<Populated> PopulateDirectory(
   // are the memory of a population.
   std::ranges::sort(listed.children, {}, &ChildRecord::place);
   std::ranges::sort(listed.refused_names, {}, &RefusedName::place);
-  const auto &[children, refused_names, unidentified, probed] = listed;
+  const auto &[children, refused_names, unknown, probed, stopped] = listed;
   VLOG(1) << "populating directory " << dir << ": " << children.size()
-          << " entries, " << refused_names.size() << " refused";
+          << " entries, " << refused_names.size() << " refused, "
+          << unknown.size() << " left unknown";
   // Model: PopulateRead (the snapshot, the epoch, getdents64 and every
   // probe, as one step: see formal/README.md).
   ctx.events->PopulateRead(
@@ -2567,11 +2580,7 @@ absl::StatusOr<Populated> PopulateDirectory(
         for (const auto &[place, name, boundary] : refused_names) {
           each(name, {.kind = NameProbe::Kind::kRefused});
         }
-        // Not cached as a child, as a refused one: the trace recorder cuts
-        // a listing with either (dcfs.tla has no boundaries).
-        for (const std::string &name : unidentified) {
-          each(name, {.kind = NameProbe::Kind::kRefused});
-        }
+        for (const auto &[name, kind] : unknown) each(name, {.kind = kind});
       });
 
   // Phase B: one transaction, no syscalls. What it may record is decided
@@ -2588,7 +2597,7 @@ absl::StatusOr<Populated> PopulateDirectory(
     const bool dir_ok = CanFill(ctx, snapshot, dir) && epoch_now == dir_epoch;
     std::optional<bool> dir_marked;  // Read by the first insert, if any.
     std::vector<std::string> seen;
-    seen.reserve(children.size() + refused_names.size() + unidentified.size());
+    seen.reserve(children.size() + refused_names.size() + unknown.size());
     for (const ChildRecord &child : children) {
       ASSIGN_OR_RETURN(InodeId id, RecordChild(ctx, snapshot, dir, child,
                                                dir_ok, dir_marked));
@@ -2610,7 +2619,7 @@ absl::StatusOr<Populated> PopulateDirectory(
     }
     // Named, so never absent, recorded or not (LookupOrPopulate resolves
     // such a name alone).
-    for (const std::string &name : unidentified) {
+    for (const auto &[name, kind] : unknown) {
       result.entries[name] =
           LookupResult{.kind = LookupResult::Kind::kUnknown, .id = 0};
       seen.push_back(name);
@@ -2622,19 +2631,21 @@ absl::StatusOr<Populated> PopulateDirectory(
       return absl::OkStatus();
     }
     // An unknown name keeps the listing from being complete
-    // (IsDirComplete), and a lookup of it resolves it alone. Written before
+    // (IsDirComplete), and a lookup of it resolves it alone. One that has a row
+    // keeps it: what a row says is true, listing or not. Written before
     // the prune, as every row of this listing: a new row gets the highest
     // number plus one, and must not get a pruned one's (formal/listing.tla).
-    if (!unidentified.empty()) {
-      RETURN_IF_ERROR(MarkUnknown(ctx, dir, unidentified));
+    for (const auto &[name, kind] : unknown) {
+      RETURN_IF_ERROR(EnsureDentry(ctx, dir, name));
     }
     RETURN_IF_ERROR(PruneDentriesNotIn(ctx, dir, seen));
     RETURN_IF_ERROR(MarkDirComplete(ctx, dir, true));
     result.cached = true;
     return absl::OkStatus();
   }));
-  // Model: PopulateCommit.
+  // Model: PopulateCommit, or Interrupt.
   ctx.events->PopulateCommitted(ctx, dir, snapshot.seq, result.cached);
+  RETURN_IF_ERROR(stopped);
   return result;
 }
 

@@ -1763,6 +1763,21 @@ SqlSpec PutsNames(std::string_view state, bool a_set, bool with_inode) {
   };
 }
 
+// EnsureDentry: the name is unknown if it had no row; else nothing changes. A
+// directory with no row is refused by the foreign key.
+SqlOutcome EnsuresName(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  if (!HasInode(out.after, Number(args[0]))) {
+    return {.code = absl::StatusCode::kFailedPrecondition, .after = db};
+  }
+  bool named =
+      absl::c_any_of(SqlRowsOf(out.after, "dentries"), [&](const SqlRow &row) {
+        return row["parent"] == args[0] && row["name"] == args[1];
+      });
+  if (!named) PutName(out.after, args[0], args[1], "unknown", SqlCell{});
+  return out;
+}
+
 // MarkDirComplete: NotFound if no row; else the directory's record says
 // `complete`, made if there was none, and a write of "incomplete" is a
 // generation on (the epoch of a record that was there).
@@ -1951,6 +1966,20 @@ std::vector<SqlEntry> MakeNameEntries() {
                   kInodeIsNull),
            UnrefusingNeverFires(kWritesUnknown),
            StubCounterNeverFires(kNoStubGoes)})});
+  entries.push_back(SqlEntry{
+      .name = "EnsureDentry",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries"},
+      .statements = {kSqlEnsureDentry},
+      .arguments = "in",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(EnsureDentry(ctx, Number(args[0]), Text(args[1])));
+        return std::vector<SqlCells>{};
+      },
+      .spec = EnsuresName,
+      // A present name, which must stay so, has an inode (the CHECK).
+      .vary = {"dentries.inode"}});
   for (bool complete : {true, false}) {
     entries.push_back(SqlEntry{
         .name = complete ? "MarkDirComplete" : "MarkDirIncomplete",

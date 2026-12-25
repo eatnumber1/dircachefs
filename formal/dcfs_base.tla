@@ -1200,41 +1200,49 @@ PDCommit(p) ==
                                         !.lk = None, !.cont = None])
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
 
-\* A population that ends early (F3068: an interrupt of its request), after
-\* some of its names were probed (`s`; how many is any number, and whether an
-\* interrupt came is no matter). In one commit, under the same guards: those
-\* are recorded, the other listed names are unknown, and D is complete, so that
-\* a name with no row is absent and each unknown one is resolved alone. Off
-\* unless a configuration overrides FillMayEnd (MC_fill_ends.cfg), so no other
-\* configuration's states change.
-FillMayEnd == FALSE
-\* For the configurations: the override of FillMayEnd.
-FillCanEnd == TRUE
 \* The row of a listed name that was not probed. (known_bugs/
 \* fill_ends_unprobed_absent overrides it with NoRowOfTheUnprobed.)
 UnprobedRow == Unknown
 \* Not the code: none, so the complete listing says that it is absent.
 NoRowOfTheUnprobed == NoRow
+\* The names a population read (request r's rdList).
+NamesRead(r) == {x \in DNames : r.rdList[x] # NoObj}
+\* Whether request r's population may be recorded.
+FillRecords(r) == CanFill(r.snap) /\ dbCur.epoch = r.esnap
+\* The cache after a population that ended early (F3068: an interrupt of its
+\* request), the names s probed. In one commit, under the same guards: those
+\* are recorded, each other listed name that has no row is unknown, and D is
+\* complete, so that a name with no row is absent and each unknown one is
+\* resolved alone.
+EndedFill(r, s) ==
+    [dbCur EXCEPT !.dent = [x \in Names |->
+                      IF x \in ENames THEN dbCur.dent[x]
+                      ELSE IF x \in s THEN r.rdList[x]
+                      ELSE IF x \notin NamesRead(r) THEN NoRow
+                      ELSE IF dbCur.dent[x] # NoRow THEN dbCur.dent[x]
+                      ELSE UnprobedRow],
+                  !.complete = TRUE]
+\* The names it may have probed by then: any, but not all.
+ProbedParts(r) == (SUBSET NamesRead(r)) \ {NamesRead(r)}
+\* Such an end with the request going on, whether an interrupt came or not.
+\* (With one, the request ends too: InterruptFrom.) Off unless a configuration
+\* overrides FillMayEnd (MC_fill_ends.cfg).
+FillMayEnd == FALSE
+\* For the configurations: the override of FillMayEnd.
+FillCanEnd == TRUE
 PDEnds(p) ==
     /\ FillMayEnd /\ At(p, "PD_commit")
     /\ LET r == ps[p]
            l == r.rdList
-           listed == {x \in DNames : l[x] # NoObj}
-           ok == CanFill(r.snap) /\ dbCur.epoch = r.esnap
+           listed == NamesRead(r)
+           ok == FillRecords(r)
            n == r.lk
            r2 == [r EXCEPT !.snap = 0, !.esnap = 0,
                            !.rdList = [x \in Names |-> NoObj]]
            answered(res) == [r2 EXCEPT !.pc = r.cont, !.res = res,
                                        !.lk = None, !.cont = None]
-       IN \E s \in (SUBSET listed) \ {{}, listed} :
-            LET new == [dbCur EXCEPT
-                          !.dent = [x \in Names |->
-                            IF x \in ENames THEN dbCur.dent[x]
-                            ELSE IF x \in s THEN l[x]
-                            ELSE IF x \notin listed THEN NoRow
-                            ELSE IF dbCur.dent[x] \in Objs THEN dbCur.dent[x]
-                            ELSE UnprobedRow],
-                          !.complete = TRUE]
+       IN \E s \in ProbedParts(r) :
+            LET new == EndedFill(r, s)
                 state == IF ok THEN ReadState(new, n)
                          ELSE IF n \in listed \ s THEN Unknown
                          ELSE l[n]

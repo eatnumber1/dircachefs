@@ -1281,6 +1281,10 @@ absl::Status MarkUnknown(Context &ctx, InodeId parent,
   });
 }
 
+absl::Status EnsureDentry(Context &ctx, InodeId parent, std::string_view name) {
+  return Execute(ctx, kSqlEnsureDentry, parent, Blob(name)).status();
+}
+
 absl::Status ForgetNegativeDentries(Context &ctx, InodeId dir) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, dir));

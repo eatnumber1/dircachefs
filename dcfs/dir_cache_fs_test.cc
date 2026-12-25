@@ -25869,43 +25869,112 @@ TEST_F(DirCacheFSTest, InterruptedLookupRepliesEintrWithoutTheBacking) {
   ctx_.interrupts = &NoInterrupts();
 }
 
-// A population interrupted between its probe batches stops: nothing of it
-// is recorded (the directory stays incomplete), no guard or transaction is
-// left, and the next listing populates it whole.
-TEST_F(DirCacheFSTest, InterruptedPopulationRecordsNothing) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  constexpr int kNames = 200;
-  for (int i = 0; i < kNames; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
-  // (Not traced: the trace spec's initial states range over every subset
-  // of the names, 2^200 here; InterruptedPopulationIsTraced is.)
-  // Its first interruption points pass (the population's, its first
-  // getdents64's, its first probe batch's): probes run, then the interrupt is
-  // seen.
-  interrupts.at = 5;
-  std::shared_ptr<int> probes = CountProbes();
-  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
+// A directory of more names than two batches of probes, whose population is
+// interrupted.
+class InterruptedPopulationTest : public DirCacheFSTest {
+ protected:
+  static constexpr size_t kNames = 40;
+  // Of its interruption points: one before it starts, one before each of its
+  // two getdents64 calls, one before each batch.
+  static constexpr int kBeforeSecondBatch = 5;
+
+  void Build() {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    for (size_t i = 0; i < kNames; ++i) {
+      WriteFile(Path(absl::StrCat("d/f", i)));
+    }
+    Start();
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ctx_.interrupts = &interrupts_;
+    observers_->Add(&probes_);
+  }
+  void TearDown() override {
+    observers_->Remove(&probes_);
+    ctx_.interrupts = &NoInterrupts();
+    DirCacheFSTest::TearDown();
+  }
+
+  // Lists d with an interrupt that the population sees before its second batch.
+  void ListInterrupted() {
+    interrupts_.checkpoints = 0;
+    interrupts_.at = kBeforeSecondBatch;
+    EXPECT_EQ(ErrnoOf(List(d_, false).status()), EINTR);
+    interrupts_.at = 0;
+    EXPECT_TRUE(ctx_.fills.inflight.empty());
+    EXPECT_FALSE(ctx_.db.InTransaction());
+  }
+  absl::StatusOr<std::vector<std::string>> Unknown() {
+    ASSIGN_OR_RETURN(std::vector<UnknownRow> rows,
+                     ListUnknownRows(ctx_, d_, 0, kNames));
+    std::vector<std::string> names;
+    names.reserve(rows.size());
+    for (UnknownRow &row : rows) names.push_back(std::move(row.name));
+    return names;
+  }
+
+  InodeId d_ = 0;
+  CountBackingCalls probes_ = CountBackingCalls("ProbeChild");
+  FakeInterrupts interrupts_;
+};
+
+// A population interrupted between its probe batches keeps what it probed: the
+// names are all known to be there, those not probed unknown, in the order of
+// their inode numbers, and nothing is read or probed twice.
+TEST_F(InterruptedPopulationTest, KeepsWhatItProbed) {
+  Build();
+  ListInterrupted();
   // The interruption point of the second batch is seen after the first
   // batch's probes, which are kProbesPerInterruptionPoint (not the one
   // before it, nor a probe later).
-  EXPECT_EQ(*probes, static_cast<int>(kProbesPerInterruptionPoint));
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
-  EXPECT_EQ(Cached(d, "f0").first, LookupResult::Kind::kUnknown);
-  EXPECT_TRUE(ctx_.fills.inflight.empty());
-  EXPECT_FALSE(ctx_.db.InTransaction());
-  interrupts.at = 0;
-  absl::StatusOr<std::vector<std::string>> names = List(d, false);
-  ASSERT_THAT(names, IsOk());
-  EXPECT_EQ(names->size(), static_cast<size_t>(kNames + 2));
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(true));
-  ctx_.interrupts = &NoInterrupts();
+  EXPECT_EQ(probes_.count, static_cast<int>(kProbesPerInterruptionPoint));
+  EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(true));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> unknown, Unknown());
+  EXPECT_THAT(unknown, SizeIs(kNames - kProbesPerInterruptionPoint));
+  std::vector<uint64_t> numbers;
+  numbers.reserve(unknown.size());
+  for (const std::string &name : unknown) {
+    numbers.push_back(InoOf(Path(absl::StrCat("d/", name))));
+  }
+  EXPECT_TRUE(absl::c_is_sorted(numbers));
+  // No name is absent for not being probed, and one that is not there costs no
+  // read.
+  EXPECT_EQ(Cached(d_, unknown.front()).first, LookupResult::Kind::kUnknown);
+  EXPECT_EQ(Lookup(d_, unknown.front()).first.error, 0);
+  EXPECT_EQ(probes_.count, static_cast<int>(kProbesPerInterruptionPoint) + 1);
+  EXPECT_EQ(Cached(d_, "none").first, LookupResult::Kind::kNegative);
+
+  CountBackingCalls reads("getdents64");
+  observers_->Add(&reads);
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(SizeIs(kNames + 2)));
+  observers_->Remove(&reads);
+  EXPECT_EQ(reads.count, 0);
+  EXPECT_EQ(probes_.count, static_cast<int>(kNames));
 }
 
-// The same at the population's first probe batch, traced (three names:
-// the trace's "interrupt" line goes where the population started).
+// A name that the cache knows already stays known, probed or not.
+TEST_F(InterruptedPopulationTest, KeepsWhatWasKnown) {
+  Build();
+  ASSERT_THAT(List(d_, false), IsOkAndHolds(SizeIs(kNames + 2)));
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  ListInterrupted();
+  EXPECT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true));
+}
+
+// One that a change of the directory overlapped records nothing of it, as one
+// that comes to its end: its names may be the old ones.
+TEST_F(InterruptedPopulationTest, IsDroppedIfTheDirectoryChanged) {
+  Build();
+  NameToHandleHook() = [&] {
+    ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  };
+  ListInterrupted();
+  EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(false));
+  EXPECT_THAT(Unknown(), IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(Cached(d_, "f0").first, LookupResult::Kind::kUnknown);
+}
+
+// One interrupted before its first probe, traced (three names, less than a
+// batch): each name is unknown, and the listing after it resolves them.
 TEST_F(DirCacheFSTest, InterruptedPopulationIsTraced) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   for (const char *name : {"a", "b", "c"}) {
@@ -25916,11 +25985,33 @@ TEST_F(DirCacheFSTest, InterruptedPopulationIsTraced) {
   FakeInterrupts interrupts;
   ctx_.interrupts = &interrupts;
   StartTrace();
-  interrupts.at = 1;
+  // After the population's own and those of its two getdents64 calls.
+  constexpr int kBeforeFirstBatch = 4;
+  interrupts.at = kBeforeFirstBatch;
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(true));
+  EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   interrupts.at = 0;
   EXPECT_THAT(List(d, false), IsOkAndHolds(::testing::SizeIs(5)));
+  ctx_.interrupts = &NoInterrupts();
+}
+
+// One interrupted amid the reading of its names records nothing, traced.
+TEST_F(DirCacheFSTest, APopulationInterruptedAmidTheNamesIsTraced) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/a"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  FakeInterrupts interrupts;
+  ctx_.interrupts = &interrupts;
+  StartTrace();
+  constexpr int kBeforeSecondRead = 3;  // the population's own is the first
+  interrupts.at = kBeforeSecondRead;
+  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ListUnknownRows(ctx_, d, 0, 1), IsOkAndHolds(IsEmpty()));
+  interrupts.at = 0;
+  EXPECT_THAT(List(d, false), IsOkAndHolds(ElementsAre(".", "..", "a")));
   ctx_.interrupts = &NoInterrupts();
 }
 
@@ -26033,6 +26124,40 @@ TEST_F(DirCacheFSTest, ListingIsInterruptedBetweenItsReads) {
   EXPECT_EQ(listing_reads.count, 3);
   observers_->Remove(&listing_reads);
   ctx_.interrupts = &NoInterrupts();
+}
+
+// The request is interrupted once it has made one of `calls`.
+class InterruptedAfter final : public Interrupts {
+ public:
+  explicit InterruptedAfter(const CountBackingCalls &calls) : calls_(calls) {}
+  bool Interrupted() override { return calls_.count > 0; }
+
+ private:
+  const CountBackingCalls &calls_;
+};
+
+// Where each batch of names is probed before the next is read, an interrupt
+// amid the first batch keeps nothing: the names after it are not known.
+TEST_F(DirCacheFSTest, APopulationInTurnInterruptedAmidItsBatchesKeepsNothing) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  // More than one getdents64 buffer of names (LongName).
+  constexpr int kNames = 1200;
+  for (int i = 0; i < kNames; ++i) {
+    WriteFile(Path(absl::StrCat("d/", LongName(i))));
+  }
+  Start();
+  ctx_.filesystem.attributes_come_with_names = true;
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  CountBackingCalls probes("ProbeChild");
+  observers_->Add(&probes);
+  InterruptedAfter interrupts(probes);
+  ctx_.interrupts = &interrupts;
+  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
+  ctx_.interrupts = &NoInterrupts();
+  observers_->Remove(&probes);
+  EXPECT_EQ(probes.count, static_cast<int>(kProbesPerInterruptionPoint));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ListUnknownRows(ctx_, d, 0, kNames), IsOkAndHolds(IsEmpty()));
 }
 
 // A GETATTR whose attributes must be refreshed has an
@@ -26350,13 +26475,15 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   SessionLoop &loop = LoopFor(se_);
   ctx_.interrupts = &loop;
-  // (Not traced, as InterruptedPopulationRecordsNothing.)
+  // (Not traced: the trace spec's initial states range over every subset of
+  // the names, 2^200 here.)
   // The readdir about to be sent is next_unique_; its caller is
   // interrupted during the first probe.
   const uint64_t readdir = NextUnique();
   NameToHandleHook() = [&] { QueueInterrupt(readdir); };
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(true));
+  EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_TRUE(KernelReadsEmpty());
   // Not interrupted: served.
   EXPECT_THAT(List(d, false), IsOk());

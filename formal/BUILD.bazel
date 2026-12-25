@@ -68,7 +68,7 @@ MODEL = [
 # and paste the count only if they agree; if not, that is the finding.
 PHASE1_DISTINCT_STATES = 1213185
 LONG_NAMES_DISTINCT_STATES = 152105
-INTERRUPT_DISTINCT_STATES = 338091
+INTERRUPT_DISTINCT_STATES = 454343
 SMALL_DISTINCT_STATES = 582977
 NOLOCK_SMALL_DISTINCT_STATES = 113679
 RENAME2_SMALL_DISTINCT_STATES = 23741
@@ -3287,6 +3287,18 @@ LISTING_VIOLATIONS = {
     )
     for config, violation in LISTING_VIOLATIONS.items()
 ]
+
+# What it does not keep yet (limitations/listing_limits.tla; F3120).
+tlc_test(
+    name = "limitation_listing_reading_interrupted_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/listing_reading_interrupted.cfg",
+    expect_violation = "Temporal properties were violated.",
+    spec = "limitations/listing_limits.tla",
+    srcs = ["listing.tla"],
+)
 
 # The kernel cache model (kcache.tla; README.md, "The kernel cache model";
 # plan 12.20a): what the kernel serves from its dentries and attributes with

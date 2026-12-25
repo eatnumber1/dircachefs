@@ -3163,24 +3163,38 @@ just processed was `INIT` and the session has ended, so the daemon exits
 non-zero instead of reporting a clean unmount.
 
 **The tri-state rule holds through it** (`formal/dcfs.tla`'s `Interrupt`,
-with `GuardsBalanced`; `formal/README.md`): an interrupted fill commits
-nothing (a population's probes so far are dropped, the directory stays
-incomplete); a mutation interrupted after its phase 1 and before its
-syscall ends (`Mutation::End`, releasing its guard) with its names and
-attributes still unknown and dirty, which is sound because the backing
-filesystem is unchanged; a mutation has no interruption point after its
-syscall, so it is never interrupted between its syscall and its phase 3:
-the change exists, phase 3 records it, and the request replies success.
-A failed mutation's re-resolution of its names (`ReresolveAfterFailure`)
-is a fill with interruption points of its own: its first `EINTR` ends the
-request with `EINTR` (the names stay unknown), and a rename skips its second
-name. An `FSYNC` has one interruption point, before the backing `fsync`; once
-the fsync has run, its durable point and the reply follow, so an `FSYNC`
-replied `EINTR` did not sync, and repeating it is harmless anyway.
-The model's variants show what breaks otherwise (an interrupt after the
-syscall that puts the old name back: `CacheNeverWrong`; the same before
-the syscall without the kernel's lock: `TriState`; an interrupted mutation
-that never Ends: `GuardsBalanced`).
+with `GuardsBalanced`; `formal/README.md`): an interrupted fill of one
+name or of attributes commits nothing. Nor does a population interrupted
+while it reads the names: only once it knows every name does "no row" say
+that a name is absent (row F3120 is to keep its place). One interrupted
+after that keeps what it has: it probes no more names and commits once,
+under the guards of a whole one: the names it probed, each other one as
+unknown, and the directory as complete. So nothing is probed twice, and
+each unknown name is probed when a request needs it
+(`formal/listing.tla`). On NFS, where each batch of names is probed before
+the next is read, that is so from the last batch on. A listing of such a
+directory gives the names that were not probed last, in the order of their
+inode numbers, so that their probes too go across the disk once; that of
+one not interrupted has the backing's order. The commit comes before the
+reply, so the interrupted program waits for it, and every other request
+with it, once for a directory: 80 ms for 20,000 names, 7 s for a million.
+It is not split: the interrupt that starts it is there already, so a split
+one would stop at its first part each time. A mutation
+interrupted after its phase 1 and before its syscall ends (`Mutation::End`,
+releasing its guard) with its names and attributes still unknown and dirty,
+which is sound because the backing filesystem is unchanged; a mutation has
+no interruption point after its syscall, so it is never interrupted between
+its syscall and its phase 3: the change exists, phase 3 records it, and the
+request replies success. A failed mutation's re-resolution of its names
+(`ReresolveAfterFailure`) is a fill with interruption points of its own: its
+first `EINTR` ends the request with `EINTR` (the names stay unknown), and a
+rename skips its second name. An `FSYNC` has one interruption point, before
+the backing `fsync`; once the fsync has run, its durable point and the reply
+follow, so an `FSYNC` replied `EINTR` did not sync, and repeating it is
+harmless anyway. The model's variants show what breaks otherwise (an
+interrupt after the syscall that puts the old name back: `CacheNeverWrong`;
+the same before the syscall without the kernel's lock: `TriState`; an
+interrupted mutation that never Ends: `GuardsBalanced`).
 
 **How soon, counted in work** (step 22.5; `formal/README.md`, "Timely
 interrupts"). The model makes acting on an interrupt an obligation: the
@@ -3201,7 +3215,8 @@ model's steps, each a few syscalls on one object; it leaves out work with
 no backing syscall (cache queries and commits), the syscall a request is
 blocked in when the interrupt comes (below), and the probes of one batch
 of a population (at most 15 after the interrupt: the model's `PD_commit`
-stands for the checks between batches only). `InterruptSweepTest` holds
+stands for the checks amid the reads and before each batch).
+`InterruptSweepTest` holds
 the code to the bound in its own calls, for each scenario it lists (each
 kind of request, F's included), interrupted from each of its backing
 calls on. Trace validation holds the code to the obligation where it sees

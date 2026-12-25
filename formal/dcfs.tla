@@ -483,6 +483,7 @@ CommitStep ==
          \/ GetattrFill(p) \/ CreatePhase3(p) \/ UnlinkPhase3(p)
          \/ RenamePhase3(p) \/ AttrChangePhase3(p) \/ EAttrChangePhase3(p)
          \/ FileCreatePhase3(p)
+         \/ ps[p].pc = "PD_commit" /\ InterruptFrom(p, ps[p])
     \/ OutOfSlotFill
 
 Serving == mode = "up" /\ mode' = "up"
@@ -509,7 +510,8 @@ BackingAtSyscall ==
             \/ \E p \in Procs : FileSetSyscall(p)]_vars
 
 \* The cache learns (a name it did not know, or D's attributes) only at a
-\* commit of what a request read; that changes nothing anyone sees
+\* commit of what a request read (an ended population's at its interrupt);
+\* that changes nothing anyone sees
 \* (EffectAtSyscall).
 CacheLearnsAtCommit ==
     [][(Serving /\ (Known(dbCur').names \ Known(dbCur).names # {}
@@ -980,8 +982,8 @@ InterruptedReplies == \A p \in Procs : ps[p].intr ~> ps[p].pc = "idle"
 \* ... and one at an interruption point replies EINTR: the interruption
 \* point acts on the interrupt, rather than going on to the syscall
 \* (known_bugs/interrupt_ignored). Read from the reply ghost (`rep`),
-\* unless the daemon went down first. At PD_commit, the code's checks
-\* between probe batches only.
+\* unless the daemon went down first. At PD_commit, the code's checks amid a
+\* population's reads and before each batch of its probes.
 InterruptActedOn ==
     \A p \in Procs :
         (ps[p].intr /\ ps[p].pc \in InterruptPcs)

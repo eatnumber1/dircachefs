@@ -402,12 +402,15 @@ T_PopulateRead ==
     /\ LET listed == {E.listing[k][1] : k \in DOMAIN E.listing}
            keyOf(x) == E.listing[CHOOSE k \in DOMAIN E.listing :
                                     E.listing[k][1] = x][2]
+           \* (A name not probed, as an interrupted population leaves it, is
+           \* there; which object it is nobody saw.)
+           probed == {x \in listed : keyOf(x) # "unprobed"}
        IN /\ \A x \in Names : (x \in listed) = (ps'[P].rdList[x] # NoObj)
-          /\ Matches(E, {<<ps'[P].rdList[x], keyOf(x)>> : x \in listed})
+          /\ Matches(E, {<<ps'[P].rdList[x], keyOf(x)>> : x \in probed})
 
 T_PopulateCommit ==
     /\ Ev("populate_commit")
-    /\ E.recorded = (CanFill(ps[P].snap) /\ dbCur.epoch = ps[P].esnap)
+    /\ E.recorded = FillRecords(ps[P])
     /\ PopulateCommit(P)
     /\ Matches(E, {})
 
@@ -643,6 +646,12 @@ T_Interrupt ==
     /\ Ev("interrupt")
     /\ \/ Interrupt(P)
        \/ CanArrive(P) /\ InterruptFrom(P, ps[P])
+    \* A population's line comes with its commit, or where it started if the
+    \* interrupt came amid its reads.
+    /\ Has(E, "recorded") = (ps[P].pc = "PD_commit")
+    /\ Has(E, "recorded") =>
+          /\ E.recorded = FillRecords(ps[P])
+          /\ E.recorded => dbCur'.complete
     /\ Matches(E, {})
 
 \* Step 22.5: the interrupt became visible before the request acts on it

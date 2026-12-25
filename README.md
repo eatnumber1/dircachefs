@@ -2181,14 +2181,25 @@ recovery protocol, concurrency, and the test strategy.
   syscall takes at most a few more short backing operations (a new name's
   probe, a refresh of attributes); a lookup may still refresh its answer's
   attributes; a directory being read into the cache may finish its current
-  batch of up to 16 names and then answer. An `ls` interrupted once the
-  directory is read gets the entries it has, at least one, as a short
-  listing (the next `getdents` continues), as the kernel's own `getdents`
-  does. A backing syscall already blocked in the kernel (a disk spinning
-  up, a hung network mount, a long `fsync`) is waited out first. A change
-  that already reached the backing filesystem is completed and reported as
-  done, never as `EINTR`. See
+  batch of up to 16 names and then records every name it has read, once for a
+  directory: 80 ms for 20,000 names, 7 s for a million, and other requests
+  wait as long. An `ls` interrupted once the directory is read gets the
+  entries it has, at least one, as a short listing (the next `getdents`
+  continues), as the kernel's own `getdents` does. A backing syscall already
+  blocked in the kernel (a disk spinning up, a hung network mount, a long
+  `fsync`) is waited out first. A change that already reached the backing
+  filesystem is completed and reported as done, never as `EINTR`. See
   docs/design.md, "Cancellation".
+- **Not yet mended: a listing interrupted while the names are read begins
+  again.** The first listing of a directory reads all its names, then looks
+  each up. A signal amid the reading ends it with `EINTR` and nothing is kept,
+  where the backing filesystem keeps its place and gives what it has. So a
+  program that a timer interrupts at every request may never come to the end
+  of a large directory: with a timer of 10 ms at about 14,000 names, even if
+  the kernel has them all in memory; if it has not, on a disk that takes 10 ms
+  for each read, with a timer of a second at about 100 blocks (some 20,000
+  names). Row F3120 (`docs/plan/followups`) mends it. An interrupt after the
+  reading loses nothing.
 - **Exclusive access to the backing tree is required.** Everything that
   changes the backing tree must go through dcfs. There is no fanotify
   watch and no time-based revalidation. Changes made behind dcfs's back

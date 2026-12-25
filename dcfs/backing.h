@@ -746,10 +746,11 @@ inline constexpr size_t kProbesPerInterruptionPoint = 16;
 // child (its row is upserted regardless, attributes unknown). The result
 // says whether the listing was recorded, and what it found.
 //
-// Interruptible (dcfs/interruption_point.h): an interruption point before
-// its first backing read, before each getdents64 and before each batch of
-// kProbesPerInterruptionPoint probes; interrupted, it records nothing and
-// fails with EINTR.
+// Interruptible (dcfs/interruption_point.h): an interruption point before its
+// first backing read and before each getdents64, where it records nothing and
+// fails with EINTR; and before each batch of kProbesPerInterruptionPoint
+// probes. There it probes no more, and once it has read every name it records
+// what it has, each name not probed as unknown, and fails with EINTR.
 struct Populated {
   // Whether `dir`'s listing was recorded (and `dir` is now complete).
   bool cached = false;

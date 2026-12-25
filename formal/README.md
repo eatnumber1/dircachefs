@@ -722,7 +722,7 @@ prints. A request's first step runs inside `Arrive`.
 | (fsync, fsyncdir, first step), `FsyncReply` | Step 25.28b: the kernel's FSYNC of the file a name holds (`fsync`, step 12.8) or its FSYNCDIR of D (`fsyncdir`): the fsync passed through (`FsyncOnly`: what the regime's fsync makes durable, nothing more), then the cache's durable point (`CacheDurable`'s effect; `FsyncedCacheDurable` checks it, `known_bugs/fsync_skips_durable_point` leaves it out) and the reply. A sync point of a file, with no syncfs, the dirty set stays (`FsyncSyncPoint` is FALSE; `known_bugs/sync_by_file_fsync` sets it) | Sync points (fsync) | `DirCacheFS::Fsync`, `Fsyncdir`, `FsyncFd`, `FsyncDir` |
 | (write, first step), `WriteSyscall`, `WriteReply` | Step 12.8: a write of new contents to the file a name holds, through its writable open (passthrough; `ENOENT` if the name holds none), then the reply. It changes the file's data only, which no record of D's covers (the open's phase 1 and release are the file's, not modelled); it gives the crash regimes data to reorder | | `fuse_dispatch.cc` WRITE through passthrough |
 | `InterruptArrives` | With `Interrupts` (step 22.5): the kernel's FUSE_INTERRUPT for a request in flight arrives, at any step, once (in the safety configurations, only where its next step reads it: `CanArriveWhereItMatters`). Nothing changes but the request's `intr`; it goes on to its next interruption point | Cancellation | libfuse's `do_interrupt` (`SessionLoop::Drain`) |
-| `Interrupt` | An interruption point, just before a backing syscall (`RN_probe`, `PD_read`, `PD_commit`: the population's reads abandoned, `PD_commit` standing for the checks between probe batches only; `GA_stat`: the refresh not taken; `C_sys`, `U_sys`, `R_sys`, `A_sys`; F's `FC_sys`, `FS_sys`, `FG_stat`, `FG_rstat`, a write's `W_sys`), finds the request's interrupt arrived: the request replies `EINTR`; a mutation past phase 1 `End`s (D's, or F's for F's setattr) without phase 3, its names and attributes left unknown and dirty, the backing unchanged. An obligation (step 22.5): at an interruption point an interrupted request has no other step (`Proceeds`, in `At`). Never between a syscall and its phase 3 | Cancellation | `CheckInterrupted` (`dcfs/interruption_point.h`), `SessionLoop` |
+| `Interrupt` | An interruption point, just before a backing syscall (`RN_probe`, `PD_read`; `PD_commit`, which stands for the checks amid a population's reads, where nothing is committed, and before each batch of its probes, where what was probed is committed first, the other names as unknown (`EndedFill`); `GA_stat`: the refresh not taken; `C_sys`, `U_sys`, `R_sys`, `A_sys`; F's `FC_sys`, `FS_sys`, `FG_stat`, `FG_rstat`, a write's `W_sys`), finds the request's interrupt arrived: the request replies `EINTR`; a mutation past phase 1 `End`s (D's, or F's for F's setattr) without phase 3, its names and attributes left unknown and dirty, the backing unchanged. An obligation (step 22.5): at an interruption point an interrupted request has no other step (`Proceeds`, in `At`). Never between a syscall and its phase 3 | Cancellation | `CheckInterrupted` (`dcfs/interruption_point.h`), `SessionLoop` |
 | `Crash` | A kernel crash or power loss (`PowerLoss`: each disk keeps any of its possible states, the backing filesystem's from `BCrash` under its regime, and that is now all there is) or a daemon crash (`DaemonCrash`: the disks keep everything, but nothing more is durable than before, step 12.6b); memory is lost. `Next` takes it as `CrashServing`, `CrashRecovering` (from `Restart` to `ProbesDone`) and `CrashStopping`, so that coverage shows each fires. On `MC_small.cfg` (one crash, starting up) `CrashRecovering` can only follow a clean shutdown, an empty recovery; `MC_recovery.cfg` (two crashes) has a crash during the recovery of a dirty database (step 12.6). The locks a crashed daemon held go in this one step; `instance.tla` releases them one at a time ([The instance model](#the-instance-model)) | Crashes, power loss and recovery | |
 | `Restart`, `Recover`, `StartRun`, `ProbesDone` | Start again. After a clean stop on the same boot (`~fm.reboot`) over the same instance of the backing filesystem (`~fm.newinst`: the unique mount id), the start is as if dcfs had never stopped (`StartTrusts`): it forgets nothing and makes no request to the backing device; the dirty rows it carries are cleared by the running rules (a sync point at a request; an atime-only row by its own). Otherwise (an unclean stop, a power loss, a remount) `RecoverDirty` (one transaction; it may also make unknown any present dentry, standing for those that point at dirty children, which the model does not track: `RecoverForgetting`; after a crash of the daemon alone, on the same boot and instance with no dead connection alive, only for the rows the crashed run touched: the ones it carried from an orderly stop and never marked again, `carried`, are carried once more (`CarriedAcross`; `known_bugs/carry_touched_row`, `known_bugs/crash_rows_carried`); it keeps the dirty set, which only a sync point clears: step 12.6b). Then `clean_shutdown = 0` with kSync, then (after `InitRoot`'s fill) the probe of the recovered rows ends (russ, 2026-12-22: "Ok to your option 2 recommendation") | Recovery; Startup | `StartRun`, `RecoverDirty`, `Startup` |
 | `BeginShutdown`, `StopCkpt`, `StopFlag` | Unmount, TRUNCATE checkpoint, `clean_shutdown = 1` with kSync unless a writer's hold outlives the stop (`StopKeepsF`), exit. No sync of the backing filesystem: the dirty set stays (russ, 2026-12-22: "One thing we should optimize around here is avoiding spinups during shutdown") | Shutdown; What the clean-shutdown flag adds | `FinishRun` |
@@ -762,7 +762,7 @@ prints. A request's first step runs inside `Arrive`.
 | `InterruptPrompt` | invariant (step 22.5, round 3) | `\A p \in Procs : ps[p].intr /\ ps[p].pc \in InterruptPcs => ps[p].nsys = 0`: a request at an interruption point with its interrupt arrived has taken no backing syscall since |
 | `QuietStepsUncounted` | action property (step 22.5, round 3; `MC_interrupt_liveness.cfg`) | no step from a pc of `QuietPcs` counts a backing syscall, which `CanArriveWhereItMatters` relies on (`<=`: a reply or a crash resets the slot) |
 | `InterruptedReplies` | temporal (step 22.5) | `\A p \in Procs : ps[p].intr ~> ps[p].pc = "idle"`: an interrupted request eventually replies (or goes with a crash), under `RequestFairness` |
-| `InterruptActedOn` | temporal (step 22.5) | `\A p \in Procs : (ps[p].intr /\ ps[p].pc \in InterruptPcs) ~> (ps[p].pc = "idle" /\ (ps[p].rep.e = "EINTR" \/ mode # "up"))`: one at an interruption point replies `EINTR` (the interruption point acts, rather than going on to its syscall), under `RequestFairness`; at `PD_commit`, which stands for the code's checks between probe batches only |
+| `InterruptActedOn` | temporal (step 22.5) | `\A p \in Procs : (ps[p].intr /\ ps[p].pc \in InterruptPcs) ~> (ps[p].pc = "idle" /\ (ps[p].rep.e = "EINTR" \/ mode # "up"))`: one at an interruption point replies `EINTR` (the interruption point acts, rather than going on to its syscall), under `RequestFairness`; at `PD_commit`, which stands for the code's checks amid a population's reads and before each batch of its probes |
 
 ### Replies: what `ReplyObservable` quantifies over
 
@@ -1325,7 +1325,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_bad_time_file.cfg` | `bad_time_file_test` (small) | as `MC_bad_time.cfg` for the file F: a statx of F may report a time that is no time (`rdBad`): the held fill and the refresh record nothing of it and take F's row to unknown; opens, releases, getattrs and a create (of D's name), 2 changes, no crash; `FileExact` among the invariants, and `NoBadTimeRow` over D's, E's and F's rows | 13,120 | 1 s (2026-12-10) |
 | `MC_bad_time_borndirty.cfg` | `bad_time_borndirty_test` (small) | as `MC_bad_time_file.cfg` for F's create (`RecordNewChild`) and lookup (`RecordChild`) fills: F not yet there, its create, lookups and getattrs, the kernel's lock, 2 changes, no crash; `BornDirty` and `NoBadTimeRow` among the invariants | 792 | under 1 s (2026-12-10) |
 | `MC_probe_fail.cfg` | `probe_fail_test` (small) | a lookup's probe may fail with EIO (`ProbeMayFail <- ProbeCanFail`) next to a create, no kernel lock; the lookup records nothing and replies EIO | 3,151 | about 7 s (2026-11-08) |
-| `MC_fill_ends.cfg` | `fill_ends_test` (medium) | a population may end early (`FillMayEnd <- FillCanEnd`, F3068: an interrupt of its request), some names recorded and the others unknown; then a listing goes out in parts, or resolves its unknown names one by one, where the record of an absence may fail (`AbsenceMayGoUnrecorded`; without the look for a change since, `CanFill` in `JustGone`, `ServedFromCacheIsCurrent` is violated); lookups, listings, creates and unlinks, 2 changes, 1 crash, no kernel lock | 995,733 | 62 s (2026-12-25) |
+| `MC_fill_ends.cfg` | `fill_ends_test` (medium) | a population may end early (`FillMayEnd <- FillCanEnd`, F3068: as an interrupt ends one, here with the request going on), some names recorded and the others unknown; then a listing goes out in parts, or resolves its unknown names one by one, where the record of an absence may fail (`AbsenceMayGoUnrecorded`; without the look for a change since, `CanFill` in `JustGone`, `ServedFromCacheIsCurrent` is violated); lookups, listings, creates and unlinks, 2 changes, 1 crash, no kernel lock | 995,733 | 62 s (2026-12-25) |
 | `MC_interrupt_muts2.cfg` | `interrupt_muts2_test` (large) | as small with `Interrupts`, no crash (a mutation after an interrupted one); `ReplyObservable`, `InterruptBound` | 1,755,235 (892,708; 3,908,815 with arrival anywhere) | 18.9 min at load 65 (2026-10-18) |
 | `MC_interrupt_nolock.cfg` | `interrupt_nolock_test` (large) | as nolock with `Interrupts`, 1 mutation; `ReplyObservable`, `InterruptBound` | 2,622,519 (1,036,982; 4,207,066 with arrival anywhere) | 33.7 min at load 65 (2026-10-18) |
 | `MC_interrupt_liveness.cfg` | `interrupt_liveness_test` (medium) | step 22.5: `FairSpec`, no VIEW; 2 names, 1 slot, every kind, 1 mutation, 1 crash; `InterruptBound`, `InterruptedReplies`, `InterruptActedOn` (the reply ghost keeps only `EINTR`: `RecordReply <- RecordEintr`) | 93,959 (65,261 on the earlier base) | 1.6 min at load 19 (2026-10-18; ~1.3 min at load 2, 2 min at load 60 before) |
@@ -1703,7 +1703,7 @@ right after the code the model's step stands for, with no backing syscall
 | `ResolveCommitted` | `ResolveName`, `ResolveNames`, after the transaction, for each name | `resolve_commit`; then the `child_fill` lines of its `ChildRowRecorded` | `ResolveCommit`; `T_GetattrWhole` (below) | Population policy |
 | `ChildRowRecorded` | `RecordChild` (in a listing's or resolve's transaction), with the code's decision `filled` | `child_fill` (written once the transaction committed), or `unexplained` if it filled against the guard's rule | `T_GetattrWhole` | Population policy |
 | `PopulateStarted`, `PopulateRead` | `PopulateDirectory`: after its snapshot and epoch; after phase A | `populate_read` (placed at `PopulateStarted`) | `PopulateRead` | Population policy |
-| `PopulateCommitted` | `PopulateDirectory`, after phase B | `populate_commit`; then its `child_fill` lines | `PopulateCommit` | Population policy; Concurrency (completeness epoch) |
+| `PopulateCommitted` | `PopulateDirectory`, after phase B | `populate_commit`, or `interrupt` if an interrupt ended its probes; then its `child_fill` lines | `PopulateCommit` | Population policy; Concurrency (completeness epoch) |
 | `ListChecked` | `DirCacheFS::ListCached`, when it takes the reply's names from the cache (`complete`) or cannot; `ListUntilComplete`, before and after its population | `list_check` | `ReaddirStep`, or the `Arrive` of a readdir (`RDFrom`) | Population policy (Readdir) |
 | `ListResolves` | `ResolveNames`, before each name's probe | `list_resolve`; the names of a transaction one after the other, as the model has them: the lines of each but the first are written with its record, until which it counts as unknown (`TraceRecorder::ResolveCommitted`) | the same, with `RN_probe` next (`RDPartFrom`) | Population policy (Readdir) |
 | `AttrsStatted` | `RefreshAttrs*` and `ReadPhase3Attrs`, after the statx; `bad` says the statx has a time that is no time | `stat` (`bad`) | `GetattrStat`, `ReaddirplusStat`, `CreateDirStat`, `UnlinkDirStat`, `RenameDirStat`, `AttrChangeDirStat` | Phase 3 |
@@ -1733,7 +1733,7 @@ right after the code the model's step stands for, with no backing syscall
 | `BackingStopped` | `DirCacheFS::StopBacking`, after a forwarded `FS_IOC_SHUTDOWN` stopped the backing filesystem (F1442) | `backing_stop` (`flag`: `default`, `logflush` or `nologflush`) | `BackingStop(flag)`; the next run's `crash` line `T_ExitedUnclean` (only after a run that did not end clean: `trace_crash_after_clean_test`); a `restart` may follow the remount (`RemountRestart`) | A crashed backing filesystem |
 | `LifetimeChanged` | after every `++lookups_` (`ReplyEntry`, `Readdirplus`'s entries, `Create`, `Tmpfile`), a successful `Open`, the end of `Release`, each `Forget` and `ForgetMulti` entry, phase 3 of `RemoveChild` and of a rename over an object (`RefreshAfterRename`), and `Startup`'s probe of a recovered row | (a nodeid's trace: `lookup`, `create`, `tmpfile`, `open`, `release`, `forget`, `removed`) | none in `dcfs.tla`; `lifetime.tla`'s ([below](#trace-validation-of-nodeids)) | Row lifetime; mmap after close |
 | `Destroyed` | the end of `DirCacheFS::Destroy` | (every nodeid's trace: `destroy`) | `lifetime.tla`'s `Destroy` | mmap after close |
-| `Interrupted` | `CheckInterrupted` (`dcfs/interruption_point.h`), when the request being served was interrupted | `interrupt` (a mutation's with its `End`, after an `interrupt_arrives` line at the interruption point, step 22.5; a population's where it started, its reads abandoned; none for a request whose model request has replied, a listing's later entries: the code replies a short listing), the request's `EINTR` reply is its `reply` | `T_Interrupt` (the arrival and the act, unless an `interrupt_arrives` line came first); `T_InterruptArrives`: from then on the interruption point's only step is `Interrupt`, so a syscall line there is rejected (`trace_fault_interruption_point_ignored_test`) | Cancellation |
+| `Interrupted` | `CheckInterrupted` (`dcfs/interruption_point.h`), when the request being served was interrupted | `interrupt` (a mutation's with its `End`, after an `interrupt_arrives` line at the interruption point, step 22.5; a population's with its commit, `recorded` saying whether it was made, `PopulateCommitted`, or, if it was amid its reads, where it started; none for a request whose model request has replied, a listing's later entries: the code replies a short listing), the request's `EINTR` reply is its `reply` | `T_Interrupt` (the arrival and the act, unless an `interrupt_arrives` line came first); `T_InterruptArrives`: from then on the interruption point's only step is `Interrupt`, so a syscall line there is rejected (`trace_fault_interruption_point_ignored_test`) | Cancellation |
 | `OutOfBandChange` | `ReconcileAttrs`, when it adopts a change | `cut` | none (no out-of-band changes in the model) | Out-of-band change detection |
 | `InodeForgetting`, `InodeForgotten` | `InvalidateInode` (and `DeleteInode`), before and after its DELETE | `gone`; `cut` (`invalidated`) | none. The recorder notes the present rows that point at the inode; once the (outermost) transaction has committed, a directory whose state changed by exactly those names becoming unknown is cut, any other change is `unexplained` | Identity model |
 
@@ -2899,7 +2899,7 @@ interruption point before a create's syscall, and the create takes 3;
 `known_bugs/interruption_point_removed_unlink` deletes an unlink's, which
 then takes 2 (its syscall and its refresh), past an unlink's 1, where the
 single bound of 2 found nothing. `PD_commit` stands for the code's
-interruption points between a population's probe batches only (the review of
+interruption points amid a population's reads and probes (the review of
 round 2 decided it): no count of the model's syscalls can see it removed,
 since nothing follows it
 but a commit and the reply, or the next `PD_read`; in the code it bounds
@@ -6188,9 +6188,13 @@ The rules:
    forgotten becomes unknown and is not deleted: the highest number, once
    deleted, is given again, and a reader that is past it misses the name.
    (`MetadataCacheTest.AReaderMissesNoNameAfterNegativeOnesAreForgotten`.)
-4. **An ended population has recorded something.** So each request brings the
-   listing on, and a program that is interrupted at every one comes to the end.
-   An interrupt during the reading of the names waits for their end.
+4. **A population that has read the names records something, however it
+   ends.** So each request brings the listing on, and a program that is
+   interrupted at every one comes to the end. One interrupted before the first
+   probe has recorded that the names are there.
+   (`InterruptedPopulationTest.KeepsWhatItProbed`.) One interrupted amid the
+   reading of the names (`ReadingInterrupted`) records nothing: it does not
+   know them all. (`DirCacheFSTest.ListingIsInterruptedBetweenItsReads`.)
 
 What it claims:
 
@@ -6199,12 +6203,13 @@ What it claims:
 | `GivenOnce`, `GivenByTheEnd` | a name that is there from the reader's start to its end is given exactly once |
 | `NoneThatNeverWas` | a name that was there at no time in between is not given: one removed before the start, say |
 | `RowsTrue` | a known row's name is there; an absent one's is not, nor, with the listing complete, one with no row |
-| `ReadingEnds` | the reader comes to its end, however many populations are interrupted |
+| `ReadingEnds` | the reader comes to its end, however many populations are interrupted, if the interrupts amid the reading of the names stop coming (`ReadingsGetThrough`, an assumption) |
 
 A name renamed meanwhile may be given under both its names or under neither,
 as natively.
 
-A change of the directory drops a population under way (`CanFill`). For these
+A change of the directory drops a population under way (`CanFill`;
+`InterruptedPopulationTest.IsDroppedIfTheDirectoryChanged`). For these
 properties it need not: a change writes its name's row first, so a listed name
 with no row is still as it was. The model has both.
 
@@ -6212,7 +6217,7 @@ Distinct states and TLC's time on a remote executor (2026-12-25):
 
 | Configuration | Checks | States | Time |
 |---|---|---|---|
-| `MC_listing.cfg` | every property; three names, two changes, one forgetting | 815,763 | 54 s |
+| `MC_listing.cfg` | every property; three names, two changes, one forgetting | 853,737 | 60 s |
 
 The witnesses, `MC_listing_reach_*.cfg`: a reader amid a directory whose
 population was interrupted (`fill_ended`), and one that gets a renamed file
@@ -6228,6 +6233,10 @@ under both its names (`renamed_twice`).
 | `gives_unknown` | `NoneThatNeverWas` | a name removed before the reader's start is given, its row unknown (rule 1) |
 | `drops_all` | `ReadingEnds` | the code before F3068: what an interrupted population had probed is dropped, and the next starts from nothing (rule 4) |
 | `ends_at_once` | `ReadingEnds` | a population ends before its first probe, at each request (rule 4) |
+
+| `limitations/listing_*` | Violates | The counterexample |
+|---|---|---|
+| `reading_interrupted` | `ReaderEnds`, which is `ReadingEnds` without the assumption | each request is interrupted amid the reading of the names, and the next begins again: a program whose timer is shorter than the reading. Not yet mended (row F3120) |
 
 Not covered: a crash. It ends the readers with the daemon; an NFS client's
 reader goes on over it, and a recovery deletes rows (row F3123).

@@ -276,7 +276,9 @@ struct ProtocolRequest {
 // nothing (0,0), whatever the reply held there -- a value the backing did
 // not report is never traced as known.
 struct NameProbe {
-  enum class Kind { kPresent, kAbsent, kRefused };
+  // kUnprobed: named by a listing whose request was interrupted before this
+  // name's probe.
+  enum class Kind { kPresent, kAbsent, kRefused, kUnprobed };
   Kind kind = Kind::kAbsent;
   uint64_t ino = 0;
   bool btime_known = false;

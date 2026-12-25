@@ -16,7 +16,8 @@
 (* What is claimed (the properties below): a name that is there from the   *)
 (* reader's start to its end is given exactly once; one that was there at  *)
 (* no time in between is never given; and the reader comes to its end      *)
-(* however many fills end early.                                           *)
+(* however many fills end early, if interrupts amid the reading of the     *)
+(* names stop coming (without that, limitations/listing_limits.tla).       *)
 (*                                                                         *)
 (* What a fill that ended leaves for the next: the names it has not probed *)
 (* are unknown rows, the listing is complete, and each unknown row is      *)
@@ -163,9 +164,9 @@ FillCompletes ==
     /\ fill' = "none" /\ listed' = {} /\ mine' = {}
     /\ UNCHANGED <<there, readv, changes, forgets>>
 
-\* A fill interrupted: it recorded something, so that each request brings the
-\* listing on. The read names with no row become unknown ones, in any order,
-\* and the listing is complete.
+\* A fill interrupted: the read names with no row become unknown ones, in any
+\* order, and the listing is complete. With nothing read it has recorded a name
+\* first, so that each request brings the listing on.
 RECURSIVE PutAll(_, _)
 PutAll(r, s) ==
     IF s = {} THEN {r}
@@ -176,7 +177,7 @@ TakenBack ==
     THEN <<num, [n \in Names |-> IF n \in mine THEN "unknown" ELSE st[n]]>>
     ELSE Without(Now, mine)
 FillEnds ==
-    /\ fill = "on" /\ (mine # {} \/ "ends_at_once" \in Bugs)
+    /\ fill = "on" /\ (mine # {} \/ ~complete \/ "ends_at_once" \in Bugs)
     /\ IF "drops_all" \in Bugs THEN Rows(TakenBack) /\ UNCHANGED complete
        ELSE /\ \E r \in PutAll(Now, listed \cap In(Now, "none")) :
                  Rows(IF complete THEN r ELSE Without(r, Pruned(r)))
@@ -184,6 +185,13 @@ FillEnds ==
     /\ fill' = "none" /\ listed' = {}
     /\ mine' = {}
     /\ UNCHANGED <<there, readv, changes, forgets>>
+
+\* A fill interrupted amid the reading of the names (which is one step here, in
+\* FillStart): it does not know them all, and records nothing.
+ReadingInterrupted ==
+    /\ fill = "on" /\ mine = {} /\ ~complete
+    /\ fill' = "none" /\ listed' = {}
+    /\ UNCHANGED <<there, rowv, mine, readv, changes, forgets>>
 
 -----------------------------------------------------------------------------
 (* What happens to D meanwhile. *)
@@ -272,7 +280,7 @@ ReadEnd ==
 
 -----------------------------------------------------------------------------
 Next ==
-    \/ FillStart \/ FillPart \/ FillCompletes \/ FillEnds
+    \/ FillStart \/ FillPart \/ FillCompletes \/ FillEnds \/ ReadingInterrupted
     \/ \E n \in Names : Make(n) \/ Remove(n)
     \/ \E n, m \in Names : Rename(n, m)
     \/ ForgetAbsent
@@ -297,8 +305,12 @@ NoneThatNeverWas == \A n \in Names : given[n] > 0 => n \in ever
 RowsTrue ==
     /\ In(Now, "known") \subseteq there /\ In(Now, "absent") \cap there = {}
     /\ complete => In(Now, "none") \cap there = {}
-\* However many fills end early, the reader comes to its end.
-ReadingEnds == (reader = "on") ~> (reader = "end")
+\* The reader comes to its end.
+ReaderEnds == (reader = "on") ~> (reader = "end")
+\* Assumed: there is a last interrupt amid the reading of the names. (Not of
+\* the others: however many fills end early.)
+ReadingsGetThrough == <>[][~ReadingInterrupted]_vars
+ReadingEnds == ReadingsGetThrough => ReaderEnds
 
 \* Reached (MC_listing_reach_*.cfg): a reader amid a directory whose fill
 \* ended early, and one that got a renamed file under both its names.
