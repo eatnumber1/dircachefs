@@ -1453,9 +1453,11 @@ class DirCacheFS : private Bookkeeping {
   // SETATTR, SETXATTR, REMOVEXATTR, FSYNCDIR) are served through `fd`,
   // which also keeps the backing object alive exactly as the kernel's
   // reference would on a local filesystem. `row` is the deleted row, for
-  // its nodeid generation and identity, and nothing else: the record
-  // caches no attribute or xattr (every read goes to `fd`), so a change
-  // through `fd` leaves nothing stale and needs no unknown state (23.2).
+  // its nodeid generation and identity, and the access time dcfs keeps of a
+  // directory or symlink (WithStatx; until one is set: DropAtimeStamp), and
+  // nothing else: the record caches no other attribute or xattr (every read
+  // goes to `fd`), so a change through `fd` leaves nothing stale and needs no
+  // unknown state (23.2).
   //
   // `named`: a LINK gave the object a name again but could not record it
   // (LinkRemoved, RecordRelinked failing after the linkat; row F1632). The
@@ -1487,6 +1489,8 @@ class DirCacheFS : private Bookkeeping {
     void Keep(InodeId id, Removed removed);
     // A LINK named id's object again, unrecorded (see Removed::named).
     void NoteNamed(InodeId id);
+    // A program set the access time of id's object: the source's is it.
+    void DropAtimeStamp(InodeId id);
     // Lets id's record go, if it has one: closes its descriptor.
     void Erase(InodeId id);
     // Lets every record go, closing their descriptors in nodeid order

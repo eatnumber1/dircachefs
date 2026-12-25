@@ -14042,6 +14042,162 @@ TEST_F(ClockTest, ReadlinkStampsTheAtimeInTheCacheOnly) {
   EXPECT_EQ(BackingAtime(Path("s")), backing) << "written to the backing";
 }
 
+// F4074. The access time dcfs replies for a directory it listed and a symlink
+// it read, where the row had to be read again from the source, which has an
+// older one: natively nothing but the listing, or the readlink, moves it.
+class KeptAtimeTest : public ClockTest {
+ protected:
+  // Not the one the directory is made with.
+  static constexpr mode_t kOtherMode = 0700;
+
+  // Starts dcfs over a directory d and a symlink s, listed and read.
+  void StartWithBothRead() {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+    Start();
+    d_ = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+    s_ = static_cast<InodeId>(Lookup(kRootInode, "s").second.nodeid);
+    ASSERT_NE(d_, 0);
+    ASSERT_NE(s_, 0);
+    ASSERT_THAT(List(d_, false), IsOk());
+    ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s_), "").error, 0);
+    read_at_ = clock_.TimeNow();
+    ASSERT_LT(BackingAtime(Path("d")), read_at_);
+    ASSERT_LT(BackingAtime(Path("s")), read_at_);
+  }
+
+  // Removes both, which stay held: the kernel has looked them up.
+  void RemoveBoth() {
+    ASSERT_EQ(Send(FUSE_RMDIR, static_cast<uint64_t>(kRootInode), NameBody("d"))
+                  .error,
+              0);
+    ASSERT_EQ(Unlink(kRootInode, "s").error, 0);
+    ASSERT_TRUE(fs_->bookkeeping().IsRemoved(d_));
+    ASSERT_TRUE(fs_->bookkeeping().IsRemoved(s_));
+  }
+
+  // The access time of a GETATTR's reply.
+  absl::Time Served(InodeId id) {
+    auto [reply, attr] = Getattr(id);
+    EXPECT_EQ(reply.error, 0);
+    return TimeOf(attr);
+  }
+
+  static absl::Time TimeOf(const struct fuse_attr &attr) {
+    return absl::FromUnixSeconds(static_cast<int64_t>(attr.atime)) +
+           absl::Nanoseconds(attr.atimensec);
+  }
+
+  // The source's access time of the object `held` is open on.
+  static absl::StatusOr<absl::Time> HeldAtime(const FileDescriptor &held) {
+    ASSIGN_OR_RETURN(struct statx stx,
+                     BackingStatx(held, "", AT_EMPTY_PATH, STATX_ATIME));
+    return absl::FromUnixSeconds(stx.stx_atime.tv_sec) +
+           absl::Nanoseconds(stx.stx_atime.tv_nsec);
+  }
+
+  InodeId d_ = 0;
+  InodeId s_ = 0;
+  absl::Time read_at_;
+};
+
+// What the rest compares with: the source's own time of a directory that was
+// listed and a symlink that was read stays through the same changes, and is the
+// one a program sets, before the removal and after it.
+TEST_F(KeptAtimeTest, NativelyAChangeOrARemovalMovesNone) {
+  constexpr absl::Time kSet = absl::FromUnixSeconds(1'000'000'000);
+  std::array times = {
+      timespec{.tv_sec = absl::ToUnixSeconds(kSet), .tv_nsec = 0},
+      timespec{.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  ASSERT_THAT(ListDirectory(Path("d")), IsOk());
+  std::array<char, PATH_MAX> target = {};
+  ASSERT_THAT(
+      BackingReadlinkat(DirFd::Cwd(), Path("s"), target.data(), target.size()),
+      IsOk());
+  absl::Time listed = BackingAtime(Path("d"));
+  absl::Time read = BackingAtime(Path("s"));
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("d"), kOtherMode, 0), IsOk());
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("s"), DirFd::Cwd(), Path("s2"), 0),
+      IsOk());
+  EXPECT_EQ(BackingAtime(Path("d")), listed);
+  EXPECT_EQ(BackingAtime(Path("s")), read);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::Cwd(), Path("d"),
+                                                       O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor s, BackingOpenat(DirFd::Cwd(), Path("s"),
+                                                       O_PATH | O_NOFOLLOW));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("s"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("s2"), 0), IsOk());
+  EXPECT_THAT(HeldAtime(d), IsOkAndHolds(listed));
+  EXPECT_THAT(HeldAtime(s), IsOkAndHolds(read));
+  for (const FileDescriptor *held : {&d, &s}) {
+    ASSERT_THAT(BackingUtimensat(*held, "", times.data(), AT_EMPTY_PATH),
+                IsOk());
+    EXPECT_THAT(HeldAtime(*held), IsOkAndHolds(kSet));
+  }
+}
+
+// As a recovery leaves them, and each change's phase 1.
+TEST_F(KeptAtimeTest, AfterTheAttributesBecameUnknown) {
+  StartWithBothRead();
+  for (InodeId id : {d_, s_}) {
+    EXPECT_EQ(Served(id), read_at_);
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
+    EXPECT_EQ(Served(id), read_at_) << "the reply that read the source";
+    EXPECT_EQ(Served(id), read_at_);
+  }
+}
+
+// The replies that carry a change's own read: a chmod's, and a link's.
+TEST_F(KeptAtimeTest, InTheReplyOfAChange) {
+  StartWithBothRead();
+  Reply chmod = Chmod(d_, kOtherMode);
+  ASSERT_EQ(chmod.error, 0);
+  struct fuse_attr_out changed = {};
+  ReadBytes(chmod.payload, changed);
+  EXPECT_EQ(TimeOf(changed.attr), read_at_);
+  Reply link = Link(s_, kRootInode, "s2");
+  ASSERT_EQ(link.error, 0);
+  struct fuse_entry_out linked = {};
+  ReadBytes(link.payload, linked);
+  EXPECT_EQ(TimeOf(linked.attr), read_at_);
+}
+
+TEST_F(KeptAtimeTest, AfterTheRemovalOfOneThatIsHeld) {
+  StartWithBothRead();
+  RemoveBoth();
+  EXPECT_EQ(Served(d_), read_at_);
+  EXPECT_EQ(Served(s_), read_at_);
+}
+
+// An access time a program sets is the time, earlier than the last read or not,
+// whether the attributes were known or not.
+TEST_F(KeptAtimeTest, ButNotOverOneThatAProgramSet) {
+  StartWithBothRead();
+  constexpr absl::Time kSet = absl::FromUnixSeconds(1'000'000'000);
+  for (InodeId id : {d_, s_}) {
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
+    ASSERT_EQ(SetAtime(id, kSet).error, 0);
+    EXPECT_EQ(Served(id), kSet);
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
+    EXPECT_EQ(Served(id), kSet);
+  }
+}
+
+// Nor through a descriptor of an object that is gone.
+TEST_F(KeptAtimeTest, ButNotOverOneSetAfterTheRemoval) {
+  StartWithBothRead();
+  RemoveBoth();
+  constexpr absl::Time kSet = absl::FromUnixSeconds(1'000'000'000);
+  for (InodeId id : {d_, s_}) {
+    ASSERT_EQ(SetAtime(id, kSet).error, 0);
+    EXPECT_EQ(Served(id), kSet);
+  }
+}
+
 // Step 23.8: the atime-only dirty rows (a last release's after a read) do
 // not drive the periodic sync point (its syncfs would force the backing
 // filesystem's lazy atime write-back, which lazytime defers by a day); one
@@ -15804,6 +15960,21 @@ TEST_F(DirCacheFSTest, AStubIsPinnedUntilDcfsStops) {
   EXPECT_EQ(OpenFdCount(), base + 1) << "a READDIRPLUS entry";
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   EXPECT_EQ(OpenFdCount(), base) << "after DESTROY";
+}
+
+// dcfs never lists a boundary, so it keeps no access time of its own for one:
+// the reply has the source's, an earlier one too.
+TEST_F(DirCacheFSTest, AStubsAccessTimeIsTheSourcesAlways) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  Start();
+  FakeSubvolume("mp");
+  auto [lookup, entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  SetTimes(Path("mp"), kOldAtimeAgo, kOldMtimeAgo);
+  auto [getattr, attr] = Getattr(static_cast<InodeId>(entry.nodeid));
+  ASSERT_EQ(getattr.error, 0);
+  EXPECT_EQ(absl::FromUnixSeconds(static_cast<int64_t>(attr.atime)),
+            BackingAtime(Path("mp")));
 }
 
 // A stub whose row went after the kernel forgot its nodeid (a relisting, or

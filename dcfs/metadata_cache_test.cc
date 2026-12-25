@@ -2647,6 +2647,43 @@ TEST_F(MetadataCacheTest, WithStatxTakesEachAttributeFromItsOwnField) {
   EXPECT_EQ(attr.backing_ino, 41u);
 }
 
+// What is replied is what is recorded, and what a record that failed would have
+// left: WithStatx over a row and a statx is the row that UpdateAttr makes of
+// them, for each type of object, and an access time that is earlier than the
+// row's, the same and later, by a second and by a nanosecond; also after the
+// row's was dropped (an access time set).
+TEST_F(MetadataCacheTest, WithStatxIsTheRowThatUpdateAttrMakes) {
+  constexpr int64_t kNewSeed = 9;
+  constexpr uint64_t kPastTheRoots = 1000;
+  uint64_t ino = kPastTheRoots;
+  for (mode_t type : std::to_array<mode_t>(
+           {S_IFREG, S_IFDIR, S_IFLNK, S_IFCHR, S_IFIFO, S_IFSOCK})) {
+    for (int64_t sec : {-1, 0, 1}) {
+      for (int64_t nsec : {-1, 0, 1}) {
+        for (bool dropped : {false, true}) {
+          ++ino;
+          SCOPED_TRACE(absl::StrFormat("type %o, %d s %d ns, dropped %d", type,
+                                       sec, nsec, dropped));
+          ASSERT_OK_AND_ASSIGN(UpsertResult made, Make(ino, type));
+          ASSERT_THAT(MarkAttrsUnknown(ctx_, made.id), IsOk());
+          if (dropped) ASSERT_THAT(DropAtimeStamp(ctx_, made.id), IsOk());
+          ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, made.id));
+          struct statx old = Stx(ino, type);
+          struct statx stx = Stx(ino, type, kNewSeed);
+          stx.stx_atime = old.stx_atime;
+          stx.stx_atime.tv_sec += sec;
+          stx.stx_atime.tv_nsec += static_cast<uint32_t>(nsec);
+          CachedAttr replied = WithStatx(row, stx).attr;
+          ASSERT_THAT(UpdateAttr(ctx_, made.id, stx), IsOk());
+          ASSERT_OK_AND_ASSIGN(CachedAttr recorded, GetAttr(ctx_, made.id));
+          EXPECT_THAT(replied.times, Eq(recorded.times));
+          EXPECT_TRUE(SameAttrs(recorded, stx));
+        }
+      }
+    }
+  }
+}
+
 TEST_F(MetadataCacheTest, Symlinks) {
   ASSERT_OK_AND_ASSIGN(UpsertResult l, Make(50, S_IFLNK | 0777));
   EXPECT_THAT(CachedReadlink(ctx_, l.id),

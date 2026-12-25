@@ -1141,6 +1141,11 @@ absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
     // F1357; SetRefused).
     reply = WithStatxLogged(id, stub->attr, root);
     reply.raw_times.reset();
+    // Its row keeps no access time of dcfs's (kSqlPutSubvolume), which never
+    // lists it.
+    if (std::optional<StatxTimeSet> times = StatxTimes(root)) {
+      reply.attr.times = times;
+    }
   }
   EntryReply entry{};
   entry.nodeid = static_cast<uint64_t>(id);
@@ -2522,9 +2527,10 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
                                         const AttrUpdate &update,
                                         Credentials &caller) {
   // No phase 1 or 3: nothing about a removed object is cached, in the
-  // database or in the record (whose every read goes to the descriptor), so
-  // there is nothing to mark unknown or record, and a crash loses nothing
-  // that could be stale (the record is in memory only).
+  // database or in the record (whose every read goes to the descriptor) but
+  // the access time the record keeps, so there is nothing to mark unknown or
+  // record, and a crash loses nothing that could be stale (the record is in
+  // memory only).
   ASSIGN_OR_RETURN(ReplyAttr before, RequireAttrOrRemoved(id));
   RETURN_IF_ERROR(SetCapFsetidOverInode(req, opts_.proc_dir, update,
                                         before.attr.st, caller));
@@ -2539,6 +2545,7 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
     if (changed) DropKernelAttrs(std::to_array({id}), "Setattr");
     return set;
   }
+  if (SetsAtime(update)) removed_.DropAtimeStamp(id);
   absl::StatusOr<ReplyAttr> fresh = RequireAttrOrRemoved(id);
   absl::StatusOr<struct stat> st =
       fresh.ok() ? StatOf(*fresh) : absl::StatusOr<struct stat>(fresh.status());
@@ -3249,6 +3256,12 @@ void DirCacheFS::RemovedRecords::Keep(InodeId id, Removed removed) {
 
 void DirCacheFS::RemovedRecords::NoteNamed(InodeId id) {
   if (auto it = table_.find(id); it != table_.end()) it->second.named = true;
+}
+
+void DirCacheFS::RemovedRecords::DropAtimeStamp(InodeId id) {
+  if (auto it = table_.find(id); it != table_.end()) {
+    it->second.row.times = std::nullopt;
+  }
 }
 
 void DirCacheFS::RemovedRecords::Erase(InodeId id) {

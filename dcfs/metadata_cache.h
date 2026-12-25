@@ -182,11 +182,12 @@ bool StatxTimesAreTimes(const struct statx &stx);
 std::optional<StatxTimeSet> StatxTimes(const struct statx &stx);
 
 // `attr` with its attributes (st, btime and times) replaced by `stx`'s, as a
-// row written from `stx` (UpdateAttr) would read back (GetAttr), except that
-// a birth time `stx` does not report keeps `attr`'s known one. `valid` is
-// left alone. For a fill's caller to answer from what it read even when the
-// cache did not record it. A statx time that is no time is kept apart in
-// `raw_times`, as reported (the caller logs it: FormatRawTimes), and the
+// row that held `attr` would read back (GetAttr) once `stx` is recorded
+// (UpdateAttr): a birth time `stx` does not report keeps `attr`'s known one,
+// and a directory or symlink keeps `attr`'s access time if that is later.
+// `valid` is left alone. For a fill's caller to answer from what it read even
+// when the cache did not record it. A statx time that is no time is kept apart
+// in `raw_times`, as reported (the caller logs it: FormatRawTimes), and the
 // result's times stay `attr`'s.
 ReplyAttr WithStatx(CachedAttr attr, const struct statx &stx);
 

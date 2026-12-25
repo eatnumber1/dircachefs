@@ -498,7 +498,26 @@ bool StatxTimesAreTimes(const struct statx &stx) {
   return StatxTimes(stx).has_value();
 }
 
+namespace {
+
+// The access time that a row holds once a statx with `mode` and `atime` is
+// recorded over `row`: the rule of kKeepStamp, for the reply.
+absl::Time KeptAtime(const CachedAttr &row, mode_t mode, absl::Time atime) {
+  mode_t type = mode & S_IFMT;
+  bool stamped = type == S_IFDIR || type == S_IFLNK;
+  if (!stamped || (row.st.st_mode & S_IFMT) != type || !row.times.has_value()) {
+    return atime;
+  }
+  return std::max(row.times->atime, atime);
+}
+
+}  // namespace
+
 ReplyAttr WithStatx(CachedAttr attr, const struct statx &stx) {
+  std::optional<StatxTimeSet> times = StatxTimes(stx);
+  if (times.has_value()) {
+    times->atime = KeptAtime(attr, stx.stx_mode, times->atime);
+  }
   StatFields &st = attr.st;
   st.st_mode = stx.stx_mode;
   st.st_nlink = stx.stx_nlink;
@@ -515,7 +534,7 @@ ReplyAttr WithStatx(CachedAttr attr, const struct statx &stx) {
   if (std::optional<absl::Time> reported = KnownBtime(stx)) {
     attr.btime = reported;
   }
-  if (std::optional<StatxTimeSet> times = StatxTimes(stx)) {
+  if (times.has_value()) {
     attr.times = times;
     return ReplyAttr{.attr = attr};
   }

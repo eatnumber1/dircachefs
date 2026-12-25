@@ -2059,7 +2059,9 @@ files (`FileClockNow`), and records the result in the database only
 (`TouchAtime`: a read,
 and a write transaction only when the time changes). Every later record of
 the row's attributes keeps the cached access time when it is the later one,
-so a refresh from the backing filesystem does not take it back; an explicit
+so a refresh from the backing filesystem does not take it back, and the reply
+that a refresh is for says the same (`WithStatx`, F4074), as does every reply
+of an object that was removed and is still held; an explicit
 access time (`SETATTR` with `ATIME` or `ATIME_NOW`) drops the stamp first
 (`DropAtimeStamp`), so the backing filesystem's value wins, earlier
 or not. The stamp survives restarts and is lost with the cache. It is never
