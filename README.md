@@ -1289,13 +1289,20 @@ sixth field, systemd does not (see [Running under systemd](#running-under-system
    (every dirty row names an inode that exists, and a clean-shutdown flag
    goes with no file held open for writing). A dirty set left by a crash or
    by a clean shutdown is not an error: the next mount recovers or keeps
-   it. A cache that is corrupt, or that cannot be
-   opened, is **rebuilt, not repaired**: with `-a`, `-p` or `-y` the file (with
-   its `-wal` and `-shm`) is deleted and one line on the standard error says
-   that the next mount starts cold; with `-n`, or with no mode flag, it is only
+   it. A cache that is corrupt is **rebuilt, not repaired**: with `-a`, `-p` or
+   `-y` the file (with its `-wal` and `-shm`) is deleted and one line on the
+   standard error says that the next mount starts cold; with `-n`, or with no
+   mode flag, it is only
    reported. Before a repair, unmount every dcfs mount of the source, or
    reboot, as before any deletion of the database
    ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)).
+   A cache that could not be checked for another reason (its disk did not
+   read, too little memory, somebody else has it locked) is never deleted:
+   the line says what it was (status 8). Mend that and check it again. If the
+   disk has a bad sector there, so that dcfs does not start and each check
+   says the same, delete the cache by hand
+   ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)):
+   that loses no file of the source.
    While an earlier dcfs mount of the source still lives, which a program's
    open file keeps, a repair deletes nothing and says so (status 4).
    A cache of an older schema gets one line, that the next mount brings it up
@@ -1305,8 +1312,8 @@ sixth field, systemd does not (see [Running under systemd](#running-under-system
 
 The exit status is `fsck(8)`'s: 0 no errors, 1 errors corrected (the cache was
 rebuilt), 4 errors left uncorrected, 8 operational error (a database a daemon
-holds, no fstab line, no `dcfs.cache_db`), 16 usage, 32
-cancelled; several are added together.
+holds or that could not be checked, no fstab line, no `dcfs.cache_db`), 16
+usage, 32 cancelled; several are added together.
 
 By hand, with the filesystem unmounted:
 

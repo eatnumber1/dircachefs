@@ -372,6 +372,15 @@ std::string DeleteDatabaseAdvice(std::string_view cache_db) {
                       cache_db, " to start a cold cache");
 }
 
+bool SaysDamage(const absl::Status &status) {
+  if (absl::StatusOr<int> code = sqlite3::GetSqliteCodeFromStatus(status);
+      code.ok()) {
+    // SQLITE_ERROR, of statements that never change: "no such table".
+    return sqlite3::SaysCorrupt(status) || *code == SQLITE_ERROR;
+  }
+  return absl::IsFailedPrecondition(status) || absl::IsInvalidArgument(status);
+}
+
 absl::Status RefuseDamagedDatabase(std::string_view cache_db,
                                    const absl::Status &status) {
   if (!absl::IsInvalidArgument(status)) return status;

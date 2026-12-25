@@ -92,9 +92,13 @@ absl::Status RefuseColdStartOverLiveMount(sqlite3::Connection &db,
                                           const FileDescriptor &fusectl,
                                           std::string_view why) {
   absl::StatusOr<std::vector<uint32_t>> held = HeldMountsOfThisBoot(db);
-  // The cache's disk failing is no fault of the file, nor cured by deleting it.
-  if (sqlite3::IsStorageFailure(held.status())) return held.status();
+  // The cache's disk failing is no fault of the file, nor cured by deleting it,
+  // and SQLite may call that corrupt.
   if (!held.ok()) {
+    if (sqlite3::IsStorageFailure(held.status()) ||
+        !SaysDamage(held.status())) {
+      return held.status();
+    }
     return FailedPreconditionErrorBuilder()
            << "Cache database " << cache_db << " " << why
            << ", and whether an earlier dcfs mount of it still lives cannot be "

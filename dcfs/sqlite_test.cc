@@ -491,6 +491,36 @@ TEST(StorageErrorTest, EveryIoErrorCodeIsEio) {
   }
 }
 
+// Too little memory says nothing of the database, and nothing of a disk: the
+// kernel gets ENOMEM, not RESOURCE_EXHAUSTED's own ENOSPC.
+TEST(StorageErrorTest, TooLittleMemoryIsEnomem) {
+  ASSERT_OK_AND_ASSIGN(Connection conn, OpenMemory());
+  sqlite3_hard_heap_limit64(1);
+  absl::Status status = conn.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+  sqlite3_hard_heap_limit64(0);
+  EXPECT_EQ(status.code(), absl::StatusCode::kResourceExhausted) << status;
+  EXPECT_EQ(StatusToErrno(status), ENOMEM);
+  EXPECT_FALSE(IsStorageFailure(status));
+}
+
+TEST(StorageErrorTest, OnlyCorruptAndNotADatabaseSayCorrupt) {
+  for (int code : {SQLITE_CORRUPT, SQLITE_CORRUPT_INDEX, SQLITE_NOTADB}) {
+    EXPECT_TRUE(SaysCorrupt(Sqlite3ErrorCodeToStatus(code))) << code;
+  }
+  for (int code : {SQLITE_ERROR, SQLITE_IOERR_READ, SQLITE_NOMEM}) {
+    EXPECT_FALSE(SaysCorrupt(Sqlite3ErrorCodeToStatus(code))) << code;
+  }
+  EXPECT_FALSE(SaysCorrupt(absl::InternalError("not from sqlite")));
+}
+
+TEST(StorageErrorTest, OnlyBusyAndLockedSayLocked) {
+  for (int code : {SQLITE_BUSY, SQLITE_BUSY_SNAPSHOT, SQLITE_LOCKED}) {
+    EXPECT_TRUE(SaysLocked(Sqlite3ErrorCodeToStatus(code))) << code;
+  }
+  EXPECT_FALSE(SaysLocked(Sqlite3ErrorCodeToStatus(SQLITE_IOERR_READ)));
+  EXPECT_FALSE(SaysLocked(absl::UnavailableError("not from sqlite")));
+}
+
 TEST(StorageErrorTest, AReadOnlyDatabaseIsEioToo) {
   // SQLITE_READONLY is what a database on a filesystem that went read-only
   // (an aborted journal) answers a write with; the user's own filesystem is

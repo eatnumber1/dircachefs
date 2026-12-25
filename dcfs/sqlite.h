@@ -436,6 +436,35 @@ absl::StatusOr<int> GetSqliteCodeFromStatus(const absl::Status &status);
 // and for one not built here.
 bool IsStorageFailure(const absl::Status &status);
 
+// Whether `status` is SQLite's word that what the database's file holds is
+// damaged. It says so too of a read that its filesystem answered with EIO
+// (unixRead, SQLITE_IOERR_CORRUPTFS): the two cannot be told apart here.
+bool SaysCorrupt(const absl::Status &status);
+// Whether SQLite says that another connection's lock is in the way.
+bool SaysLocked(const absl::Status &status);
+
+// While it lives, notes each time that SQLite, in any connection of the
+// process, asks for memory and gets none. It does not always say so to whom it
+// answers: integrity_check has a page that it got no memory for among its
+// findings. SQLite's allocator tells its error log (sqlite3MemMalloc and
+// sqlite3MemRealloc, mem1.c, SQLite 3.53.4; fsck_test,
+// TooLittleMemoryForAPageIsNoDamage). One at a time, in one thread.
+class OutOfMemoryWatch {
+ public:
+  OutOfMemoryWatch();
+  OutOfMemoryWatch(const OutOfMemoryWatch &) = delete;
+  OutOfMemoryWatch &operator=(const OutOfMemoryWatch &) = delete;
+  OutOfMemoryWatch(OutOfMemoryWatch &&) = delete;
+  OutOfMemoryWatch &operator=(OutOfMemoryWatch &&) = delete;
+  ~OutOfMemoryWatch();
+
+  // True too if it cannot tell.
+  bool ran_out() const { return ran_out_; }
+
+ private:
+  bool ran_out_;
+};
+
 // Implementation details below.
 
 template <typename T>

@@ -1961,6 +1961,7 @@ cc_library(
       ":syscalls",
       ":backing_syscalls",
       ":version",
+      "@absl//absl/container:fixed_array",
       "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -2037,8 +2038,8 @@ wrapped_qemu_cc_test(
     wrappers = "suite",
     size = "small",
     srcs = ["fsck_test.cc"],
-    # Step 26.22: fork, waitpid, dup2, flock, fsopen and unlinkat fail on
-    # demand.
+    # Step 26.22: fork, waitpid, dup2, flock, fsopen, unlinkat, and
+    # SQLite's steps, reads and allocations fail on demand.
     linkopts = [
       "-Wl,--wrap=fork",
       "-Wl,--wrap=waitpid",
@@ -2047,6 +2048,9 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_view" +
       "IcNS1_11char_traitsIcEEEEj",
       "-Wl,--wrap=unlinkat",
+      "-Wl,--wrap=sqlite3_step",
+      "-Wl,--wrap=pread64",
+      "-Wl,--wrap=malloc",
     ],
     deps = [
       "//dcfs/testonly:wrapper_calls",
@@ -2060,6 +2064,7 @@ wrapped_qemu_cc_test(
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/base:log_severity",
+      "@absl//absl/base:nullability",
       "@absl//absl/log:check",
       "@absl//absl/log:log_entry",
       "@absl//absl/log:log_sink",

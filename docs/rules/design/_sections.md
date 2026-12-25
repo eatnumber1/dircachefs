@@ -3963,17 +3963,22 @@ tri-state protocol already treats what the database says as possibly stale
 format knowledge dcfs has no use for and could keep a half-true cache, which is
 worse than none; deleting it costs a cold start, once, which the helper says on
 stderr. So with `-a`, `-p` or `-y` a database that fails SQLite's
-`integrity_check`, cannot be opened, has no readable schema version, names
+`integrity_check`, is no database, has no readable schema version, names
 dirty inodes that do not exist, or marks a clean shutdown with a writer's
 row (a `held_inodes` row with a mutation's row) is
 deleted (with its `-wal` and `-shm`), status 1; with `-n`, or no mode flag
-(nobody to ask), it is reported, status 4. Two things are never deleted: a
+(nobody to ask), it is reported, status 4. Three things are never deleted: a
 database a running daemon holds (the daemon's `flock`; status 8, never waited
-for: no timer), and one a *newer* dcfs wrote (schema version above this
-build's: not corrupt, status 4). A dirty set a crash left, with rows for inodes
-that exist, is normal and is recovered by the next start. The database is
-opened read-only, so a check changes nothing, and a missing file is nothing to
-check (a check never creates one).
+for: no timer), one that could not be checked, and one a *newer* dcfs wrote
+(schema version above this build's: not corrupt, status 4). A dirty set a crash
+left, with rows for inodes that exist, is normal and is recovered by the next
+start. Only what says damage is damage (`SaysDamage`): a lock, too little
+memory or a disk that does not read says nothing of the database (status 8).
+SQLite calls a read that got `EIO` malformed too, or has it among
+`integrity_check`'s findings, so before a cache counts as corrupt the helper
+reads its file and its `-wal` whole. The database is opened read-only, so a
+check changes nothing, and a missing file is nothing to check (a check never
+creates one).
 
 *Statuses* are fsck(8)'s bits, the backing's and the cache's or'ed as fsck(8)
 combines several checkers: 0 ok, 1 corrected, 4 uncorrected, 8 operational,

@@ -156,6 +156,16 @@ inline constexpr std::string_view kUnmountBeforeDeleting =
 // refusal that a cold cache cures.
 std::string DeleteDatabaseAdvice(std::string_view cache_db);
 
+// Whether `status`, of a read of an open cache database, says that what it
+// holds is not what dcfs writes: SQLite's word (SaysCorrupt), a table or a
+// column that is not there, or a value that dcfs's own checks refuse. Every
+// other failure (locked, no memory, the disk) says nothing of the database, and
+// is no reason to delete it. SQLite may call a failure of the disk damage too
+// (SaysCorrupt): fsck.dcfs, which deletes, reads the files whole and looks
+// again before it believes that. What stays is an error that passes and comes
+// at both looks, and not at the read between them.
+bool SaysDamage(const absl::Status &status);
+
 // Why a start over the cache database `cache_db` is refused, from `status`, the
 // failure of a read of it: an InvalidArgument (a stored value dcfs never
 // writes: the file is damaged, or another program's) as a FailedPrecondition

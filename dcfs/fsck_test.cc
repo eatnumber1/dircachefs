@@ -9,14 +9,18 @@
 #include <sys/types.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <ctime>
+#include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/base/log_severity.h"
+#include "absl/base/nullability.h"
 #include "absl/log/check.h"
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
@@ -24,8 +28,10 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/string_view.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
@@ -38,6 +44,7 @@
 #include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "sqlite3.h"
 
 extern "C" {
 pid_t __real_fork();
@@ -45,12 +52,20 @@ pid_t __real_waitpid(pid_t pid, int *status, int options);
 int __real_dup2(int oldfd, int newfd);
 int __real_flock(int fd, int operation);
 int __real_unlinkat(int dirfd, const char *path, int flags);
+int __real_sqlite3_step(sqlite3_stmt *absl_nonnull stmt);
+// pread(2) too: off_t has 64 bits.
+ssize_t __real_pread64(int fd, void *absl_nonnull buf, size_t count,
+                       off64_t offset);
+void *absl_nullable __real_malloc(size_t size);
 // The prototype of each function the linker's --wrap calls instead.
 decltype(__real_fork) __wrap_fork;
 decltype(__real_waitpid) __wrap_waitpid;
 decltype(__real_dup2) __wrap_dup2;
 decltype(__real_flock) __wrap_flock;
 decltype(__real_unlinkat) __wrap_unlinkat;
+decltype(__real_sqlite3_step) __wrap_sqlite3_step;
+decltype(__real_pread64) __wrap_pread64;
+decltype(__real_malloc) __wrap_malloc;
 }
 
 namespace {
@@ -67,6 +82,33 @@ Fault g_dup2;
 Fault g_flock;
 Fault g_fsopen;
 Fault g_unlinkat;
+Fault g_pread;  // Of what HasTheUnread.
+// The statement steps so far, and the first and last that fail with an SQLite
+// code.
+int g_steps = 0;
+int g_first_failed = 0;
+int g_last_failed = 0;
+int g_step_code = SQLITE_OK;
+// How many pages each integrity_check gets memory for in its first step, which
+// walks the trees, before it gets none.
+int g_pages_of_a_walk = std::numeric_limits<int>::max();
+// Those left to the walk that runs, if one does.
+std::optional<int> g_pages_left;
+bool g_was_short_of_memory = false;
+constexpr size_t kPageSize = 4096;
+// The offset in a cache's file whose reads g_pread fails.
+off64_t g_unread_offset = -1;
+
+bool HasTheUnread(ssize_t count, off64_t offset) {
+  return g_unread_offset >= offset && g_unread_offset < offset + count;
+}
+
+// Whether a statement of the text `sql` is SQLite's own, stepped inside another
+// call, which takes its error from elsewhere (sqlite3.c, sqlite3_exec): one
+// with no text, and its read of the schema (sqlite3InitOne).
+bool IsSqlitesOwn(std::string_view sql) {
+  return sql.empty() || sql.starts_with("SELECT*FROM");
+}
 
 bool Fails(Fault &fault) {
   if (fault.error == 0 || fault.times == 0) return false;
@@ -138,6 +180,55 @@ int __wrap_unlinkat(int dirfd, const char *path, int flags) {
   }
   return __real_unlinkat(dirfd, path, flags);
 }
+int __wrap_sqlite3_step(sqlite3_stmt *absl_nonnull stmt) {
+  std::string_view sql = absl::NullSafeStringView(sqlite3_sql(stmt));
+  if (!IsSqlitesOwn(sql)) ++g_steps;
+  if (!IsSqlitesOwn(sql) && g_steps >= g_first_failed &&
+      g_steps <= g_last_failed) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "sqlite3_step"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    sqlite3_set_errmsg(sqlite3_db_handle(stmt), g_step_code,
+                       absl::StrCat("injected into ", sql).c_str());
+    return g_step_code;
+  }
+  if (sql == "PRAGMA integrity_check" && sqlite3_stmt_busy(stmt) == 0) {
+    g_pages_left = g_pages_of_a_walk;
+  }
+  int code = __real_sqlite3_step(stmt);
+  g_pages_left.reset();
+  return code;
+}
+ssize_t __wrap_pread64(int fd, void *absl_nonnull buf, size_t count,
+                       off64_t offset) {
+  ssize_t got = __real_pread64(fd, buf, count, offset);
+  if (HasTheUnread(got, offset) && Fails(g_pread)) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "pread64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return got;
+}
+void *absl_nullable __wrap_malloc(size_t size) {
+  if (size >= kPageSize && g_pages_left.has_value() && --*g_pages_left < 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "malloc"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    g_was_short_of_memory = true;
+    return nullptr;
+  }
+  return __real_malloc(size);
+}
 }
 
 namespace dcfs {
@@ -169,6 +260,7 @@ absl::StatusOr<FileDescriptor> WrapFsopen(std::string_view fsname,
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 using ::testing::Not;
@@ -625,6 +717,282 @@ TEST(CheckCacheDatabaseTest, ADatabaseSQLiteHasLockedIsReportedNotTouched) {
     EXPECT_THAT(Joined(report), Not(HasSubstr("UNAVAILABLE")));
     EXPECT_TRUE(Exists(path)) << "a locked database is never deleted";
   }
+}
+
+// The codes that say nothing of what the database holds, and those that do.
+constexpr int kNoDamageCodes[] = {
+    SQLITE_BUSY,     SQLITE_LOCKED,        SQLITE_NOMEM,
+    SQLITE_READONLY, SQLITE_IOERR_READ,    SQLITE_FULL,
+    SQLITE_CANTOPEN, SQLITE_PROTOCOL,      SQLITE_INTERRUPT,
+    SQLITE_INTERNAL, SQLITE_IOERR_NOMEM,   SQLITE_BUSY_RECOVERY,
+    SQLITE_PERM,     SQLITE_IOERR_SHMOPEN, SQLITE_READONLY_CANTINIT,
+};
+constexpr int kPrimaryCodeBits = 0xFF;
+constexpr int kDamageCodes[] = {SQLITE_CORRUPT, SQLITE_NOTADB, SQLITE_ERROR};
+
+// A check of `path` whose statement step number `step` fails with `code`, and
+// if `on` every one after it; nullopt if it makes no so many.
+std::optional<CacheReport> CheckWithAFailedStep(const std::string &path,
+                                                FsckMode mode, int step,
+                                                int code, bool on = false) {
+  constexpr int kPast = 1000000;  // More than any check makes.
+  g_steps = 0;
+  g_first_failed = step;
+  g_last_failed = on ? kPast : step;
+  g_step_code = code;
+  CacheReport report = CheckCacheDatabase(path, mode);
+  g_first_failed = kPast;
+  g_last_failed = 0;
+  if (g_steps < step) return std::nullopt;
+  return report;
+}
+
+// Of sqlite.cc, ConnectionFactory::Open.
+constexpr int kStepsOfAnOpen = 5;
+
+// A healthy cache of which a look fails, whichever it is, at the open or after
+// it: only a code that says so means damage.
+TEST(CheckCacheDatabaseTest, AFailedLookIsNoDamage) {
+  std::string path = MakeCache("fsck_unread.db");
+  for (int code : kNoDamageCodes) {
+    int primary = code & kPrimaryCodeBits;
+    bool locked = primary == SQLITE_BUSY || primary == SQLITE_LOCKED;
+    int step = 1;
+    for (;; ++step) {
+      SCOPED_TRACE(absl::StrCat(sqlite3_errstr(code), ", step ", step));
+      std::optional<CacheReport> report =
+          CheckWithAFailedStep(path, FsckMode::kRepair, step, code);
+      if (!report.has_value()) break;
+      EXPECT_EQ(report->status, kFsckOperational) << Joined(*report);
+      EXPECT_THAT(Joined(*report), HasSubstr("injected"));
+      EXPECT_THAT(Joined(*report), Not(HasSubstr("corrupt")));
+      EXPECT_EQ(absl::StrContains(Joined(*report), "is locked"), locked);
+      // What to do, unless whoever has it locked will be done.
+      EXPECT_NE(absl::StrContains(Joined(*report), "delete the database"),
+                locked);
+      ASSERT_TRUE(Exists(path)) << "a healthy cache deleted";
+    }
+    EXPECT_GT(step, kStepsOfAnOpen + 1);
+  }
+}
+
+TEST(CheckCacheDatabaseTest, ALookThatSaysDamageIsDamage) {
+  for (int code : kDamageCodes) {
+    int step = 1;
+    for (;; ++step) {
+      SCOPED_TRACE(absl::StrCat(sqlite3_errstr(code), ", from step ", step));
+      std::string path = MakeCache("fsck_said.db");
+      std::optional<CacheReport> report = CheckWithAFailedStep(
+          path, FsckMode::kRepair, step, code, /*on=*/true);
+      if (!report.has_value()) break;
+      EXPECT_EQ(report->status, kFsckCorrected) << Joined(*report);
+      EXPECT_FALSE(Exists(path));
+    }
+    EXPECT_GT(step, kStepsOfAnOpen + 1);
+  }
+}
+
+// Damage that a second look does not find was a read that failed once.
+TEST(CheckCacheDatabaseTest, DamageThatPassesIsNoDamage) {
+  std::string path = MakeCache("fsck_passing.db");
+  for (int code : kDamageCodes) {
+    for (int step = 1;; ++step) {
+      SCOPED_TRACE(absl::StrCat(sqlite3_errstr(code), ", step ", step));
+      std::optional<CacheReport> report =
+          CheckWithAFailedStep(path, FsckMode::kRepair, step, code);
+      if (!report.has_value()) break;
+      EXPECT_EQ(report->status, kFsckOk) << Joined(*report);
+      ASSERT_TRUE(Exists(path)) << "a healthy cache deleted";
+    }
+  }
+}
+
+// A corrupt cache whose record of earlier mounts could not be read, for a
+// reason that is no damage: one of them may still live. Only the boot id's read
+// may fail: the mounts are then read whatever the boot (HeldMountsOfThisBoot).
+TEST(CheckCacheDatabaseTest, AnUnreadRecordOfEarlierMountsKeepsTheCache) {
+  constexpr std::string_view kMissing =
+      "INSERT INTO dirty (inode, seq) VALUES (9999, 1);";
+  std::string path = MakeCache("fsck_unread_mounts.db", std::string(kMissing));
+  g_steps = 0;
+  EXPECT_EQ(CheckCacheDatabase(path, FsckMode::kReport).status,
+            kFsckUncorrected);
+  int kept = 0;
+  int deleted = 0;
+  for (int step = g_steps + 1;; ++step) {
+    SCOPED_TRACE(step);
+    std::optional<CacheReport> report =
+        CheckWithAFailedStep(path, FsckMode::kRepair, step, SQLITE_NOMEM);
+    if (!report.has_value()) break;
+    if (Exists(path)) {
+      ++kept;
+      EXPECT_EQ(report->status, kFsckUncorrected) << Joined(*report);
+      EXPECT_THAT(Joined(*report), HasSubstr("but not deleted"));
+    } else {
+      ++deleted;
+      MakeCache("fsck_unread_mounts.db", std::string(kMissing));
+    }
+  }
+  EXPECT_GT(kept, kStepsOfAnOpen);
+  EXPECT_EQ(deleted, 1);
+  EXPECT_FALSE(Exists(path));
+}
+
+// A record of the earlier mounts that is damaged itself says nothing.
+TEST(CheckCacheDatabaseTest, ADamagedRecordOfEarlierMountsKeepsNoCache) {
+  ExpectCorruptThenRebuilt(
+      MakeCache("fsck_damaged_mounts.db",
+                "INSERT INTO dirty (inode, seq) VALUES (9999, 1);"
+                "PRAGMA ignore_check_constraints = ON;"
+                "INSERT INTO held_mounts (connection) VALUES (-1);"),
+      "9999");
+}
+
+// A cache that its open refuses though it is whole: SQLite cannot put it in
+// WAL mode, and says so, or, where the filesystem has no shared memory, dcfs
+// does (sqlite_test, FileBackedWithoutWalFailsToOpen).
+TEST(CheckCacheDatabaseTest, ACacheThatCannotUseAWalIsNoDamage) {
+  std::string path = MakeCache("fsck_no_wal.db", "PRAGMA journal_mode=DELETE;");
+  for (const std::string &vfs : Strings{"unix", "unix-none"}) {
+    ASSERT_EQ(
+        sqlite3_vfs_register(sqlite3_vfs_find(vfs.c_str()), /*makeDflt=*/1),
+        SQLITE_OK);
+    CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
+    ASSERT_EQ(sqlite3_vfs_register(sqlite3_vfs_find("unix"), /*makeDflt=*/1),
+              SQLITE_OK);
+    EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("could not be checked"));
+    ASSERT_TRUE(Exists(path)) << vfs;
+  }
+}
+
+// A file called no database, whose write-ahead log cannot be opened (SQLite
+// takes a dangling link for no log).
+TEST(CheckCacheDatabaseTest, AWalThatCannotBeOpenedKeepsTheCache) {
+  std::string path = TestFile("fsck_link_wal.db");
+  {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor fd,
+        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, 0600));
+    std::string_view junk = "no database";
+    ASSERT_THAT(BackingWrite(fd, junk.data(), junk.size()), IsOk());
+  }
+  ASSERT_THAT(BackingSymlinkat("nowhere", DirFd::Cwd(), path + "-wal"), IsOk());
+  CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
+  EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+  EXPECT_THAT(Joined(report), HasSubstr("could not be checked"));
+  EXPECT_TRUE(Exists(path));
+}
+
+// Whichever page of the file cannot be read: SQLite calls the database
+// malformed for some, and for others has the page among integrity_check's
+// findings, in words of its own. The free pages that the first of them lists it
+// never reads.
+TEST(CheckCacheDatabaseTest, APageThatCannotBeReadIsNoDamage) {
+  std::string path = MakeCache(
+      "fsck_unread_page.db",
+      "CREATE TABLE t (x BLOB); INSERT INTO t VALUES (zeroblob(9999));"
+      "DROP TABLE t;");
+  int64_t free = 0;
+  {
+    ASSERT_OK_AND_ASSIGN(sqlite3::Connection db,
+                         sqlite3::ConnectionFactory{.path = path}.Open());
+    ASSERT_OK_AND_ASSIGN(sqlite3::Statement * count,
+                         db.Prepared("PRAGMA freelist_count"));
+    ASSERT_THAT(count->Step(), IsOkAndHolds(true));
+    free = count->Column<int64_t>(0);
+  }
+  ASSERT_GT(free, 1);
+  ASSERT_OK_AND_ASSIGN(struct stat file, BackingFstatat(DirFd::Cwd(), path));
+  int clean = 0;
+  for (off64_t at = 0; at < file.st_size; at += off64_t{kPageSize}) {
+    SCOPED_TRACE(at);
+    // Once: what was wrong is over by the second look.
+    g_unread_offset = at;
+    g_pread = {.error = EIO, .times = 1};
+    CacheReport once = CheckCacheDatabase(path, FsckMode::kRepair);
+    g_pread = {};
+    ASSERT_TRUE(Exists(path)) << Joined(once);
+    g_unread_offset = at;
+    g_pread = {.error = EIO, .times = std::numeric_limits<int>::max()};
+    CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
+    g_pread = {};
+    ASSERT_TRUE(Exists(path)) << Joined(report);
+    if (report.status == kFsckOk) {
+      ++clean;
+      continue;
+    }
+    EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("could not be checked"));
+  }
+  EXPECT_EQ(clean, free - 1);
+}
+
+// A page that only the write-ahead log has: the file is read without an error.
+TEST(CheckCacheDatabaseTest, APageOfTheWalThatCannotBeReadIsNoDamage) {
+  std::string path = MakeCache("fsck_unread_wal.db");
+  // Open for as long as the test runs, so that the log stays and is not
+  // recovered, which reads it whole.
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection holder,
+                       sqlite3::ConnectionFactory{.path = path}.Open());
+  ASSERT_OK_AND_ASSIGN(struct stat file, BackingFstatat(DirFd::Cwd(), path));
+  // Each commit writes one page to the log: more of them than the file has.
+  for (int64_t at = 0; at <= file.st_size; at += int64_t{kPageSize}) {
+    ASSERT_THAT(
+        holder.Exec(absl::StrCat("UPDATE cache_state SET mount_id = ", at + 1)),
+        IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(struct stat wal,
+                       BackingFstatat(DirFd::Cwd(), path + "-wal"));
+  ASSERT_GT(wal.st_size, file.st_size);
+  g_unread_offset = wal.st_size - 1;  // The newest page; the file has no such.
+  for (int times : {1, std::numeric_limits<int>::max()}) {
+    g_pread = {.error = EIO, .times = times};
+    CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
+    g_pread = {};
+    EXPECT_EQ(report.status, times == 1 ? kFsckOk : kFsckOperational)
+        << Joined(report);
+    ASSERT_TRUE(Exists(path)) << "a healthy cache deleted";
+  }
+}
+
+// Too little memory for a page, while it walks the trees, is no error of
+// integrity_check's: it has the page among its findings, at each look.
+TEST(CheckCacheDatabaseTest, TooLittleMemoryForAPageIsNoDamage) {
+  // More pages than SQLite takes the memory of at once, before the check.
+  std::string path = MakeCache(
+      "fsck_no_memory.db",
+      "WITH RECURSIVE n (id) AS (SELECT 100 UNION ALL SELECT id + 1 FROM n "
+      "WHERE id < 3000) INSERT INTO inodes (id, backing_ino, backing_gen, "
+      "fuse_gen, handle_type, handle) SELECT id, id, 0, 1, 1, x'01' FROM n");
+  int pages = 0;
+  for (;; ++pages) {
+    SCOPED_TRACE(pages);
+    g_pages_of_a_walk = pages;
+    g_was_short_of_memory = false;
+    CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
+    g_pages_of_a_walk = std::numeric_limits<int>::max();
+    ASSERT_TRUE(Exists(path)) << "a healthy cache deleted: " << Joined(report);
+    EXPECT_EQ(report.status, g_was_short_of_memory ? kFsckOperational : kFsckOk)
+        << Joined(report);
+    if (!g_was_short_of_memory) break;
+    EXPECT_THAT(Joined(report), HasSubstr("memory"));
+  }
+  EXPECT_GT(pages, 1);
+}
+
+// A damaged number of the schema's format, in the file's header: SQLite then
+// says SQLITE_ERROR, at the open.
+TEST(CheckCacheDatabaseTest, ASchemaFormatThatSqliteDoesNotKnowIsCorrupt) {
+  constexpr off_t kLowByteOfTheFormat = 47;
+  std::string path = MakeCache("fsck_format.db");
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+    ASSERT_THAT(BackingPwrite(fd, "\x7f", 1, kLowByteOfTheFormat),
+                IsOkAndHolds(1));
+  }
+  ExpectCorruptThenRebuilt(path, "unsupported file format");
 }
 
 // O_NOFOLLOW: a link where the cache database should be is not followed (the

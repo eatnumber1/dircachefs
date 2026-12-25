@@ -704,8 +704,47 @@ TEST_F(MigrateTest, ADatabaseThatCannotBeAskedIsAnError) {
   EXPECT_THAT(LiveDeadConnections(db_, FileDescriptor()), Not(IsOk()));
   EXPECT_THAT(
       RefuseColdStartOverLiveMount(db_, "cache.db", FileDescriptor(), "is old"),
-      Not(IsOk()));
+      AllOf(Not(IsOk()),
+            StatusIs(testing::_, Not(HasSubstr("delete the database")))));
   sqlite3_progress_handler(db_.Get(), 0, nullptr, nullptr);
+}
+
+// What is damage: SQLite's word, what is not there, and dcfs's own checks.
+TEST_F(MigrateTest, WhatSaysThatACacheIsDamaged) {
+  for (int code : {SQLITE_CORRUPT, SQLITE_NOTADB, SQLITE_ERROR}) {
+    EXPECT_TRUE(SaysDamage(sqlite3::Sqlite3ErrorCodeToStatus(code))) << code;
+  }
+  EXPECT_TRUE(SaysDamage(absl::FailedPreconditionError("no cache_state row")));
+  EXPECT_TRUE(SaysDamage(absl::InvalidArgumentError("out of range")));
+  for (int code : {SQLITE_BUSY, SQLITE_NOMEM, SQLITE_RANGE}) {
+    EXPECT_FALSE(SaysDamage(sqlite3::Sqlite3ErrorCodeToStatus(code))) << code;
+  }
+  EXPECT_FALSE(SaysDamage(absl::NotFoundError("no boot id")));
+}
+
+// A record of the earlier mounts that is damaged is cured by a deletion; one
+// that a disk may not have read is not.
+TEST_F(MigrateTest, OnlyADamagedRecordOfMountsIsAdvisedToBeDeleted) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  auto refused = [&] {
+    return RefuseColdStartOverLiveMount(db_, "cache.db", FileDescriptor(),
+                                        "is old");
+  };
+  EXPECT_THAT(refused(), IsOk());
+  ASSERT_THAT(db_.ExecScript("PRAGMA ignore_check_constraints = ON;"
+                             "INSERT INTO held_mounts VALUES (-1);"),
+              IsOk());
+  EXPECT_THAT(refused(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                  HasSubstr("delete the database")));
+  ASSERT_THAT(db_.ExecScript("PRAGMA writable_schema = ON;"
+                             "UPDATE sqlite_schema SET rootpage = 99999 "
+                             "WHERE name = 'held_mounts';"
+                             "PRAGMA writable_schema = RESET;"),
+              IsOk());
+  absl::Status malformed = refused();
+  EXPECT_TRUE(sqlite3::IsStorageFailure(malformed)) << malformed;
+  EXPECT_THAT(malformed,
+              StatusIs(testing::_, Not(HasSubstr("delete the database"))));
 }
 
 // Which versions a start replaces: the ones before this build's, no other, and

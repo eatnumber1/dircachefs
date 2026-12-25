@@ -74,6 +74,10 @@ absl::Status MakeSqliteStatus(int extended_code, std::string_view message) {
     // (ProducedByDcfs), so the request's handler logs it at ERROR.
     status.SetPayload(kOriginTypeUrl, absl::Cord("dcfs"));
   }
+  // Not a full disk's ENOSPC, RESOURCE_EXHAUSTED's own.
+  if ((extended_code & kPrimaryCodeBits) == SQLITE_NOMEM) {
+    status.SetPayload(kErrnoTypeUrl, absl::Cord(ErrnoToErrorName(ENOMEM)));
+  }
   return status;
 }
 
@@ -105,6 +109,7 @@ absl::StatusCode Sqlite3ErrorCodeToCanonical(int err) {
     case SQLITE_MISMATCH:
       return absl::StatusCode::kInvalidArgument;
     case SQLITE_FULL:
+    case SQLITE_NOMEM:
       return absl::StatusCode::kResourceExhausted;
     case SQLITE_CANTOPEN:
     case SQLITE_IOERR:
@@ -146,6 +151,39 @@ absl::StatusOr<int> GetSqliteCodeFromStatus(const absl::Status &status) {
 bool IsStorageFailure(const absl::Status &status) {
   absl::StatusOr<int> code = GetSqliteCodeFromStatus(status);
   return code.ok() && StorageFailed(*code);
+}
+
+bool SaysCorrupt(const absl::Status &status) {
+  absl::StatusOr<int> code = GetSqliteCodeFromStatus(status);
+  return code.ok() && ((*code & kPrimaryCodeBits) == SQLITE_CORRUPT ||
+                       (*code & kPrimaryCodeBits) == SQLITE_NOTADB);
+}
+
+bool SaysLocked(const absl::Status &status) {
+  absl::StatusOr<int> code = GetSqliteCodeFromStatus(status);
+  return code.ok() && ((*code & kPrimaryCodeBits) == SQLITE_BUSY ||
+                       (*code & kPrimaryCodeBits) == SQLITE_LOCKED);
+}
+
+namespace {
+
+// SQLite's error log (SQLITE_CONFIG_LOG) while an OutOfMemoryWatch lives.
+void NoteOutOfMemory(void *absl_nonnull ran_out, int code,
+                     const char *absl_nullable /*message*/) {
+  if ((code & kPrimaryCodeBits) == SQLITE_NOMEM) {
+    *static_cast<bool *>(ran_out) = true;
+  }
+}
+
+}  // namespace
+
+// (The log may be set at any time: sqlite3_config, mAnytimeConfigOption.)
+OutOfMemoryWatch::OutOfMemoryWatch()
+    : ran_out_(sqlite3_config(SQLITE_CONFIG_LOG, &NoteOutOfMemory,
+                              static_cast<void *>(&ran_out_)) != SQLITE_OK) {}
+
+OutOfMemoryWatch::~OutOfMemoryWatch() {
+  sqlite3_config(SQLITE_CONFIG_LOG, nullptr, nullptr);
 }
 
 // --- Statement --------------------------------------------------------
