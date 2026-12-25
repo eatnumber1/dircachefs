@@ -64,6 +64,9 @@ class SyncPoint {
   // How many rows went, and the last object's failure, if any.
   int64_t cleared() const { return cleared_; }
   const absl::Status &object_failure() const { return object_failure_; }
+  // The objects it could not open that may be gone (MayBeGone): no failure of
+  // the point, and their rows stay.
+  const std::vector<InodeId> &may_be_gone() const { return may_be_gone_; }
 
  private:
   // The parts of a point, most of them a walk of the dirty table.
@@ -188,6 +191,7 @@ class SyncPoint {
   bool asked_backing_ = false;
   int64_t cleared_ = 0;
   absl::Status object_failure_ = absl::OkStatus();
+  std::vector<InodeId> may_be_gone_;
 };
 
 }  // namespace dcfs

@@ -52,6 +52,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/cord.h"
 #include "absl/strings/escaping.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -1415,6 +1416,10 @@ absl::Status ForgetGone(Context &ctx, InodeId id, const CachedAttr &attr) {
   return ForgetStale(ctx, id);
 }
 
+// The payload of MayBeGone's statuses.
+constexpr std::string_view kMayBeGoneTypeUrl =
+    "rus.har.mn/dcfs/backing/may-be-gone";
+
 // An object whose handle answers a bare ESTALE, and its row.
 struct StaleRow {
   InodeId id = 0;
@@ -1454,8 +1459,10 @@ absl::StatusOr<std::vector<StaleRow>> GoneWithItsName(Context &ctx,
     }
     stale.push_back({.id = named->parent, .row = std::move(dir.row)});
   }
-  return absl::StatusBuilder(ProducedErrnoToStatus(
-             EIO, "no cached name can show whether it is gone"))
+  absl::Status undecided =
+      ProducedErrnoToStatus(EIO, "no cached name can show whether it is gone");
+  undecided.SetPayload(kMayBeGoneTypeUrl, absl::Cord("yes"));
+  return absl::StatusBuilder(std::move(undecided))
          << "inode " << stale.back().id;
 }
 
@@ -1482,6 +1489,10 @@ absl::Status ForgetIfGone(Context &ctx, StaleRow stale) {
 }
 
 }  // namespace
+
+bool MayBeGone(const absl::Status &status) {
+  return status.GetPayload(kMayBeGoneTypeUrl).has_value();
+}
 
 absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags) {
   OpenedOnce opened = OpenOnce(ctx, id, flags);

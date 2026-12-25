@@ -479,6 +479,10 @@ absl::StatusOr<bool> SyncPoint::FsyncAndClear(Context &ctx,
 }
 
 void SyncPoint::NoteFailure(InodeId id, absl::Status failed) {
+  if (MayBeGone(failed)) {
+    may_be_gone_.push_back(id);
+    return;
+  }
   object_failure_ = absl::StatusBuilder(std::move(failed)) << "inode " << id;
 }
 

@@ -31116,6 +31116,59 @@ TEST_F(SyncTimerTest, AfterAFailureOnlyAChangeSetsItAgain) {
   EXPECT_THAT(Dirty(), IsEmpty()) << "all that was left";
 }
 
+// One whose handle says ESTALE, and of which no name in the cache tells whether
+// it is gone (a start may keep such a row for good), is no failure of the
+// point: it is said once, and each point goes on past it. One that a name still
+// holds is there and cannot be read: a failure.
+TEST_F(SyncTimerTest, AnObjectThatMayBeGoneFailsNoPoint) {
+  constexpr std::string_view kFailed = "periodic sync of the backing";
+  constexpr std::string_view kMayBeGone = "not known to be gone";
+  MakeOldFile();
+  MakeOldFileAt(Path("g"));
+  StartWithTimer();
+  InodeId f = Look("f");
+  InodeId d = MadeDir("d");
+  Idle(kDays);
+  AllLogCapture log;
+  int said = 0;
+  std::vector<InodeId> kept;
+  for (InodeId id : {f, d}) {
+    SCOPED_TRACE(id == f ? "a file" : "a directory");
+    ASSERT_EQ(Chmod(id, 0700).error, 0);
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(id == f ? "f" : "d"),
+                                id == f ? 0 : AT_REMOVEDIR),
+                IsOk());
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE dentries SET state = 'unknown', "
+                                      "inode = NULL WHERE inode = ",
+                                      id)),
+                IsOk());
+    kept.push_back(id);
+    ++said;
+    constexpr int kPoints = 2;
+    for (int i = 0; i < kPoints; ++i) {
+      // (No new object: it may get the inode number, which shows that the old
+      // one is gone.)
+      ASSERT_EQ(Chmod(kRootInode, 0755).error, 0);
+      Idle(kDays);
+      EXPECT_THAT(Dirty(), ::testing::UnorderedElementsAreArray(kept));
+      EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 0)
+          << log.Dump();
+      EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kMayBeGone), said)
+          << log.Dump();
+    }
+  }
+  InodeId g = Look("g");
+  ASSERT_EQ(Chmod(g, 0600).error, 0);
+  // (The directory's is tried first, and says so by itself.)
+  OpenByHandleFailures() = {ESTALE, ESTALE};
+  Idle(kDays);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_THAT(Dirty(), Contains(g));
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 1) << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kMayBeGone), said)
+      << log.Dump();
+}
+
 // A file held open for writing sets none, however long: no point may clear it.
 // Its close does.
 TEST_F(SyncTimerTest, AFileHeldOpenForWritingSetsNone) {

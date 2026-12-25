@@ -1863,6 +1863,7 @@ void DirCacheFS::EndSyncPoint(absl::Time now, const SyncPoint &point,
   LOG_IF(INFO, point.cleared() > 0)
       << "sync point: cleared " << point.cleared() << " dirty rows in "
       << absl::FormatDuration(now - last_sync_);
+  SayWhatMayBeGone(point.may_be_gone());
   // Only a sync point that ran says whether syncing fails: one not due (a
   // raised vm.dirty_expire_centisecs, with a period) leaves the last
   // failure standing, so the next failure is still a repeat
@@ -1872,6 +1873,21 @@ void DirCacheFS::EndSyncPoint(absl::Time now, const SyncPoint &point,
   if (synced.ok()) last_good_sync_ = now;
   failed_at_seq_ =
       synced.ok() ? std::nullopt : std::optional(point_began_at_seq_);
+}
+
+void DirCacheFS::SayWhatMayBeGone(std::span<const InodeId> met) {
+  int64_t first_met = 0;
+  InodeId example = 0;
+  for (InodeId id : met) {
+    if (!said_may_be_gone_.insert(id).second) continue;
+    ++first_met;
+    example = id;
+  }
+  LOG_IF(WARNING, first_met > 0)
+      << "sync point: passed over " << first_met
+      << " changed objects whose handles answer ESTALE, not known to be gone "
+         "(no name in the cache can tell; inode "
+      << example << " is one); their rows stay (said once of each)";
 }
 
 bool DirCacheFS::StepSyncPoint(absl::Time now) {

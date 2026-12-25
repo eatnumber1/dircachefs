@@ -363,6 +363,9 @@ class DirCacheFS : private Bookkeeping {
   // proof, has done.
   void EndSyncPoint(absl::Time now, const SyncPoint &point,
                     absl::Status synced);
+  // Logs, for the objects a point `met` that may be gone (SyncPoint::
+  // may_be_gone), one line if there is one it has not said yet.
+  void SayWhatMayBeGone(std::span<const InodeId> met);
   // Sets the timer for the oldest row that drives a point, if one does.
   void SetSyncTimer(absl::Time now);
   // What is left to sync after it.
@@ -1309,6 +1312,8 @@ class DirCacheFS : private Bookkeeping {
   // logged (StatusToErrno); none yet at first.
   absl::Time last_sync_warning_ = absl::InfinitePast();
   int last_sync_warning_errno_ = 0;
+  // What SayWhatMayBeGone has said.
+  absl::flat_hash_set<int64_t> said_may_be_gone_;
   // When the last sync point ran (or was attempted); see RunDueSyncPoint.
   // Set only by RunDueSyncPoint, which ends with a durable point: a reset
   // without one would let commits older than one period wait

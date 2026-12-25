@@ -169,6 +169,11 @@ absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
 // statx fetches every cached attribute, so a matching object is also passed
 // through ReconcileAttrs.
 absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags);
+// Whether OpenNode's error `status` is of an object that may be gone: its
+// handle is stale, and no name in the cache can tell. (Not one whose name still
+// holds it, or could not be read: that is there, or the backing filesystem has
+// failed.)
+bool MayBeGone(const absl::Status &status);
 
 // Fresh attributes of `id` from the backing filesystem (STATX_BASIC_STATS
 // and STATX_BTIME). Does not update the cache. Its errors are OpenNode's, or
