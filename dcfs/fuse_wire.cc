@@ -772,9 +772,10 @@ bool DirentWriter::AddPlus(std::string_view name, const EntryReply &entry,
 
 bool InitGrants::Grant(InitFlag flag) {
   uint64_t bit = static_cast<uint64_t>(flag);
-  if ((offered_ & bit) == 0) return false;
-  granted_ |= bit;
-  return true;
+  // Without a branch: the proof of the reply follows both ways of one for each
+  // flag (tools/parser_proof/harness_init.cc).
+  granted_ |= offered_ & bit;
+  return (offered_ & bit) != 0;
 }
 
 WireBytes<kFuseInitOutSize> EncodeInit(const InitGrants &grants,

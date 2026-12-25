@@ -326,25 +326,28 @@ proof_shape(
     defines = ["OPCODE_ANY=1"],
 )
 
-# The header of an answer to a request, a success or an error, for every int
-# that is said to be an errno: no kernel's write of it refuses it
-# (harness_reply.cc, which says what is assumed).
-REPLY_PROOFS = ["reply_header"]
+# The answers, each harness saying what is assumed: the header of any, a success
+# or an error, for every int that is said to be an errno; and the answer to INIT
+# for every offer.
+REPLY_PROOFS = {
+    "reply_header": ("harness_reply.cc", ":reply_rules_lib"),
+    "reply_init": ("harness_init.cc", "//dcfs:fuse_init_policy"),
+}
 
 [
     proof_shape(
         name = name,
-        source = "harness_reply.cc",
-        deps = [":reply_rules_lib"],
+        source = source,
+        deps = [dep],
     )
-    for name in REPLY_PROOFS
+    for name, (source, dep) in REPLY_PROOFS.items()
 ]
 
 # Their names, for reply_answers_test of tools/fuse_extract.
 write_file(
     name = "reply_proofs",
     out = "reply_proofs.txt",
-    content = REPLY_PROOFS + [""],
+    content = REPLY_PROOFS.keys() + [""],
     visibility = ["//tools/fuse_extract:__pkg__"],
 )
 
@@ -675,6 +678,81 @@ canary(
     },
     src = "//dcfs:fuse_wire.cc",
     deps = [":reply_rules_lib"],
+)
+
+canary(
+    name = "plant_a_grant_of_what_was_not_offered",
+    what = "granted-unoffered",
+    shape_source = "harness_init.cc",
+    plant = {"granted_ |= offered_ & bit;": "granted_ |= bit;"},
+    src = "//dcfs:fuse_wire.cc",
+    deps = ["//dcfs:fuse_init_policy"],
+)
+
+canary(
+    name = "plant_upper_flags_never_sent",
+    what = "passthrough",
+    shape_source = "harness_init.cc",
+    plant = {
+        "out.flags2 = static_cast<uint32_t>(grants.flags() >> kFlags2Shift);": (
+            "out.flags2 = 0;"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+    deps = ["//dcfs:fuse_init_policy"],
+)
+
+# FUSE_PARALLEL_DIROPS: a kernel offers it, and dcfs is not written for it.
+canary(
+    name = "plant_a_grant_of_parallel_dirops",
+    what = "not-written-for",
+    shape_source = "harness_init.cc",
+    plant = {
+        "  bool max_pages = choice.grants.Grant(InitFlag::kMaxPages);": (
+            "  choice.grants.Grant(InitFlag{uint64_t{1} << 18});\n" +
+            "  bool max_pages = choice.grants.Grant(InitFlag::kMaxPages);"
+        ),
+    },
+    src = "//dcfs:fuse_init_policy.cc",
+    deps = ["//dcfs:fuse_init_policy"],
+)
+
+# With what INIT_EXT stands for refused, the kernel reads no upper flag.
+canary(
+    name = "plant_no_init_ext_granted",
+    what = "passthrough",
+    shape_source = "harness_init.cc",
+    plant = {
+        "InitFlag::kCacheSymlinks, InitFlag::kInitExt}) {": (
+            "InitFlag::kCacheSymlinks}) {"
+        ),
+    },
+    src = "//dcfs:fuse_init_policy.cc",
+    deps = ["//dcfs:fuse_init_policy"],
+)
+
+canary(
+    name = "plant_a_write_longer_than_its_pages",
+    what = "max-write",
+    shape_source = "harness_init.cc",
+    plant = {
+        ".max_pages = max_pages ? kMaxWritePages : uint16_t{0},": (
+            ".max_pages = max_pages ? uint16_t{32} : uint16_t{0},"
+        ),
+    },
+    src = "//dcfs:fuse_init_policy.cc",
+    deps = ["//dcfs:fuse_init_policy"],
+)
+
+canary(
+    name = "plant_a_required_flag_that_is_not",
+    what = "verdict",
+    shape_source = "harness_init.cc",
+    plant = {"if (!choice.grants.Grant(flag)) {": (
+        "if (!choice.grants.Grant(flag) && flag != InitFlag::kDontMask) {"
+    )},
+    src = "//dcfs:fuse_init_policy.cc",
+    deps = ["//dcfs:fuse_init_policy"],
 )
 
 canary(

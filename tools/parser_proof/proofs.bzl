@@ -143,7 +143,7 @@ def canary(
     cc_library(
         name = name + "_plant_lib",
         srcs = [":" + name + "_plant"],
-        deps = ["//dcfs:fuse_wire"],
+        deps = ["//dcfs:fuse_wire", "//dcfs:status"] + deps,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     _harness(

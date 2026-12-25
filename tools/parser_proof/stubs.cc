@@ -174,6 +174,29 @@ void ForwardCopy(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
   ForwardMove(d, s, n);
 }
 
+// 6. libc++'s output stream, for the text streamed into a refusal: the base of
+// a stream and its locale are left as they are, and each write finds a stream
+// that is not good (the sentry's first byte is its answer) and writes nothing.
+// The stream belongs to the StatusBuilder of an error, whose code is set before
+// it and which no text makes OK.
+void IosBaseInit(void *absl_nonnull ios, void *absl_nullable buffer) __asm__(
+    "_ZNSt3__18ios_base4initEPv");
+void IosBaseDestroy(void *absl_nonnull ios) __asm__("_ZNSt3__18ios_baseD2Ev");
+void LocaleInit(void *absl_nonnull locale) __asm__("_ZNSt3__16localeC1Ev");
+void LocaleDestroy(void *absl_nonnull locale) __asm__("_ZNSt3__16localeD1Ev");
+void SentryInit(bool *absl_nonnull sentry, void *absl_nonnull stream) __asm__(
+    "_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEE6sentryC1ERS3_");
+void SentryDestroy(void *absl_nonnull sentry) __asm__(
+    "_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEE6sentryD1Ev");
+void IosBaseInit(void *absl_nonnull, void *absl_nullable) {}
+void IosBaseDestroy(void *absl_nonnull) {}
+void LocaleInit(void *absl_nonnull) {}
+void LocaleDestroy(void *absl_nonnull) {}
+void SentryInit(bool *absl_nonnull sentry, void *absl_nonnull) {
+  *sentry = false;
+}
+void SentryDestroy(void *absl_nonnull) {}
+
 // NOLINTEND(misc-use-internal-linkage)
 
 }  // namespace dcfs

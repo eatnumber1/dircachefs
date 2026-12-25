@@ -1103,7 +1103,10 @@ system_header(
 # The decoders' source, copied with one break planted for each canary of
 # tools/parser_proof.
 exports_files(
-    ["fuse_wire.cc"],
+    [
+      "fuse_init_policy.cc",
+      "fuse_wire.cc",
+    ],
     visibility = ["//tools/parser_proof:__pkg__"],
 )
 
