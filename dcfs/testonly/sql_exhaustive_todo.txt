@@ -395,5 +395,3 @@ clean_shutdown) FROM cache_state WHERE clean_shutdown NOT IN (0, 1) UNION ALL
 SELECT format('cache_state.sync_owed of row %d is %d', id, sync_owed) FROM
 cache_state WHERE sync_owed NOT IN (0, 1)
 | todo
-SELECT parent, name FROM dentries WHERE inode = ? AND state = 'present' LIMIT 1
-| todo

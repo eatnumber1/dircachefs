@@ -5,6 +5,7 @@
 // mutants and the comparison are derived (sql_exhaustive.cc).
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -169,6 +170,27 @@ SqlOutcome WithoutWhatIsBelow(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// PresentName: a present name of the inode (its parent and name), any one of
+// them, or none if there is none.
+SqlOutcome OnePresentName(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::vector<SqlCells> names;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    if (Is(row["state"], "present") && row["inode"] == args[0]) {
+      names.push_back({row["parent"], row["name"]});
+    }
+  }
+  if (names.empty()) {
+    return out;
+  }
+  out.rows = {names.front()};
+  for (SqlCells &name : names) {
+    out.alternatives.push_back(
+        SqlAnswer{.rows = {std::move(name)}, .after = db});
+  }
+  return out;
+}
+
 bool IsKept(const SqlCell &names, const SqlCell &name) {
   return Text(names).find(Text(name)) != std::string::npos;
 }
@@ -319,6 +341,25 @@ std::vector<SqlEntry> MakeEntries() {
           {.mutant = "SELECT 1 FROM inodes WHERE id = ?: = -> != after id",
            .reason = "an inode below the directory has the directory's own "
                      "row beside it, so some row is other than its own"}}});
+  entries.push_back(SqlEntry{
+      .name = "PresentName",
+      .tables = {"dentries"},
+      .statements = {kSqlPresentDentryByInode},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::optional<NamedIn> named,
+                         PresentName(ctx, Number(args[0])));
+        if (!named.has_value()) {
+          return std::vector<SqlCells>{};
+        }
+        return std::vector<SqlCells>{{named->parent, std::move(named->name)}};
+      },
+      .spec = OnePresentName,
+      .equivalent = {{.mutant = "SELECT parent, name FROM dentries WHERE : "
+                                "drop conjunct after AND (state ...)",
+                      .reason = "a name with an inode is present (the CHECK "
+                                "of dentries joins the two)"}}});
   return entries;
 }
 
