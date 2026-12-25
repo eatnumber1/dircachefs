@@ -859,6 +859,9 @@ struct ColumnScope {
 // A cell as the row has it: the row's own key where the line says so.
 SqlCell Resolved(const SqlCell &cell, const SqlCells &key) {
   const int64_t *number = std::get_if<int64_t>(&cell);
+  if (number != nullptr && *number == kSqlDerivedKey) {
+    return std::get<int64_t>(key.front()) + kSqlDerivedOffset;
+  }
   return number != nullptr && *number == kSqlOwnKey ? key.front() : cell;
 }
 
@@ -941,7 +944,7 @@ void CheckOptions(const TableInfo &table,
   for (size_t c = 0; c < table.columns.size(); ++c) {
     for (const SqlCell &value : columns[c].values) {
       bool stands = absl::c_any_of(options, [&](const SqlCells &row) {
-        return row[c] == value || !columns[c].varies;
+        return row[c] == Resolved(value, row) || !columns[c].varies;
       });
       if (!stands && table.columns[c].key == 0) {
         problems.push_back(absl::StrCat("the value ", Show(value), " of ",
@@ -1384,6 +1387,10 @@ std::vector<SqlCell> ArgumentDomain(char kind, const Plan &plan) {
     domain.assign(plan.ids.begin(), plan.ids.end());
   } else if (kind == 'n') {  // one name, each of the scope's
     domain.assign(plan.names.begin(), plan.names.end());
+  } else if (kind == 'o') {  // a backing inode number: the rows' and others
+    domain.assign(plan.ids.begin(), plan.ids.end());
+    domain.emplace_back(kSqlSharedNumber);
+    domain.emplace_back(kSqlAbsentNumber);
   } else if (kind == 'b') {  // a bound: a seq a row may be past
     domain.reserve(static_cast<size_t>(kBoundsMax) + 1);
     for (int64_t bound = 0; bound <= kBoundsMax; ++bound) {
@@ -2060,6 +2067,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "held_mounts";
     case SqlGroup::kXattrWrites:
       return "xattr_writes";
+    case SqlGroup::kIdentity:
+      return "identity";
     case SqlGroup::kCount:
       break;
   }

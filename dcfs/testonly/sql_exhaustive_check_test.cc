@@ -576,5 +576,13 @@ TEST(SqlPlants, AnXattrWriteThatWritesNothing) {
   }
 }
 
+// A row of the backing inode number that is never found.
+TEST(SqlPlants, RowOfBackingObjectThatFindsNone) {
+  SqlEntry entry = PlantedEntry(
+      "RowOfBackingObject",
+      [](const std::vector<SqlCells> &) { return std::vector<SqlCells>{}; });
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
 }  // namespace
 }  // namespace dcfs

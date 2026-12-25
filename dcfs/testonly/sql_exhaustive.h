@@ -214,6 +214,7 @@ enum class SqlGroup {
   kForgotten,
   kHeldMounts,
   kXattrWrites,
+  kIdentity,
   kCount
 };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
@@ -231,9 +232,10 @@ struct SqlEntry {
   // The texts the function prepares (checked: no more, no fewer).
   std::vector<std::string_view> statements;
   // The kinds of its arguments: 'i' an inode id, 'k' a set of names (the
-  // letters of them, as text), 'n' one name (each of the scope's), 'b' a bound
-  // (0, 1 or 2: a seq), 'm' a set of inode ids (decimal, comma between, as
-  // text).
+  // letters of them, as text), 'n' one name (each of the scope's), 'o' a
+  // backing inode number (each row's own key, the number rows share and one no
+  // row has), 'b' a bound (0, 1 or 2: a seq), 'm' a set of inode ids (decimal,
+  // comma between, as text).
   std::string_view arguments;
   SqlFunction function;
   SqlSpec spec;
@@ -270,6 +272,15 @@ struct SqlEntryReport {
 
 // The value that stands for the row's own key in a column's line.
 constexpr int64_t kSqlOwnKey = std::numeric_limits<int64_t>::min();
+// The value that stands for the row's own key plus kSqlDerivedOffset: another
+// number of its own, distinct for each row and never the key itself (a
+// generation that no two rows of one number share).
+constexpr int64_t kSqlDerivedKey = std::numeric_limits<int64_t>::min() + 1;
+constexpr int64_t kSqlDerivedOffset = 1000;
+// A backing inode number that several rows may have, and one that no row has
+// (the arguments of kind 'o' take these and each row's own).
+constexpr int64_t kSqlSharedNumber = 7;
+constexpr int64_t kSqlAbsentNumber = 9;
 
 // The attribute columns (statx's) take their values together: each tuple is a
 // row's attributes, a column's value by its name (none: all NULL; a

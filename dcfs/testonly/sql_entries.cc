@@ -3,6 +3,8 @@
 // statements it prepares, its arguments, the function itself and what it
 // does, as a plain function of the database before. The scope, the
 // mutants and the comparison are derived (sql_exhaustive.cc).
+#include <linux/stat.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -26,6 +28,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/context.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/sql_statements.h"
@@ -738,6 +741,28 @@ SqlSpec FillsAbsentXattr() {
   };
 }
 
+// RowOfBackingObject for a probe that every row of its number matches (an
+// unknown generation, no stored handle, no stored birth time): any one row
+// with that backing inode number, or none; every row with that number and no
+// other is what the statement finds.
+SqlOutcome SomeRowOfTheNumber(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::vector<int64_t> ids;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("backing_ino") == Number(args[0])) {
+      ids.push_back(row.Int("id"));
+    }
+  }
+  if (ids.empty()) {
+    return out;
+  }
+  out.rows = {{ids.front()}};
+  for (int64_t id : ids) {
+    out.alternatives.push_back(SqlAnswer{.rows = {{id}}, .after = db});
+  }
+  return out;
+}
+
 std::vector<SqlEntry> MakeEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -1412,6 +1437,68 @@ std::vector<SqlEntry> MakeXattrWriteEntries() {
   return entries;
 }
 
+// The columns the C++ decision reads (generation, handle, birth time) are not
+// what this probe varies: matching_rows_test has them.
+constexpr std::string_view kLeftToTable =
+    "the C++ decision reads this column; matching_rows_test varies it";
+
+// The entries of the identity group: the rows of a backing inode number.
+std::vector<SqlEntry> MakeIdentityEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(
+      SqlEntry{.name = "RowOfBackingObject",
+               .group = SqlGroup::kIdentity,
+               .tables = {"inodes"},
+               .statements = {kSqlFindMatchingInodes},
+               .arguments = "o",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 // A handle, an unknown generation and no birth time: whatever
+                 // the rows of the number say, they are the object (the table
+                 // of dcfs/testonly/matching_rows_test.cc has the decision).
+                 struct statx stx{};
+                 stx.stx_ino = static_cast<uint64_t>(Number(args[0]));
+                 FileHandle handle{.handle_type = 1, .bytes = {'x'}};
+                 ASSIGN_OR_RETURN(std::optional<InodeId> row,
+                                  RowOfBackingObject(ctx, handle, 0, stx));
+                 if (!row.has_value()) {
+                   return std::vector<SqlCells>{};
+                 }
+                 return std::vector<SqlCells>{{int64_t{*row}}};
+               },
+               .spec = SomeRowOfTheNumber,
+               .equivalent = {
+                   {.mutant = "SELECT id, fuse_gen, backing_gen, handle: "
+                              "selects backing_gen for fuse_gen",
+                    .reason = kLeftToTable},
+                   {.mutant = "SELECT id, fuse_gen, backing_gen, handle: "
+                              "selects handle_type for fuse_gen",
+                    .reason = kLeftToTable},
+                   {.mutant = "SELECT id, fuse_gen, backing_gen, handle: "
+                              "selects backing_ino for backing_gen",
+                    .reason = kLeftToTable},
+                   {.mutant = "SELECT id, fuse_gen, backing_gen, handle: "
+                              "selects fuse_gen for backing_gen",
+                    .reason = kLeftToTable},
+                   {.mutant = "SELECT id, fuse_gen, backing_gen, handle: "
+                              "selects fuse_gen for handle_type",
+                    .reason = kLeftToTable},
+                   {.mutant = "SELECT id, fuse_gen, backing_gen, handle: "
+                              "selects ctime_ns for btime_s",
+                    .reason = kLeftToTable},
+                   {.mutant = "SELECT id, fuse_gen, backing_gen, handle: "
+                              "selects btime_ns for btime_s",
+                    .reason = kLeftToTable},
+                   {.mutant = "SELECT id, fuse_gen, backing_gen, handle: "
+                              "selects btime_s for btime_ns",
+                    .reason = kLeftToTable},
+                   {.mutant = "SELECT id, fuse_gen, backing_gen, handle: "
+                              "selects xattrs_complete for btime_ns",
+                    .reason = kLeftToTable},
+               }});
+  return entries;
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
@@ -1429,6 +1516,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeXattrWriteEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeIdentityEntries()) {
     entries.push_back(std::move(entry));
   }
   return entries;

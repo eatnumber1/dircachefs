@@ -25,9 +25,6 @@ ORDER BY 1 LIMIT ?3
 SELECT d.parent FROM inodes i LEFT JOIN dentries d ON d.inode = i.id AND d.state
 = 'present' WHERE i.id = ? LIMIT 2
 | todo
-SELECT id, fuse_gen, backing_gen, handle_type, handle, btime_s, btime_ns FROM
-inodes WHERE backing_ino = ?
-| todo
 UPDATE inodes SET removing_only_link = 0, handle_type = ?, handle = ?,
 attrs_valid = 1, mode = :mode, nlink = ?, uid = ?, gid = ?, rdev = ?, size = ?,
 blocks = ?, blksize = ?, atime_s = CASE WHEN (mode & 61440) IN (16384, 40960)

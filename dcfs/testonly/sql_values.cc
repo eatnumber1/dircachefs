@@ -105,8 +105,8 @@ const absl::btree_map<std::string_view, SqlCells> &Lines() {
   static const absl::NoDestructor<absl::btree_map<std::string_view, SqlCells>>
       kLines(absl::btree_map<std::string_view, SqlCells>{
           // The row's own key, where a UNIQUE wants each row's distinct.
-          {"inodes.backing_ino", Numbers({kSqlOwnKey})},
-          {"inodes.backing_gen", Numbers({0})},
+          {"inodes.backing_ino", Numbers({kSqlOwnKey, kSqlSharedNumber})},
+          {"inodes.backing_gen", Numbers({kSqlDerivedKey})},
           {"*.fuse_gen", Numbers({1})},
           {"inodes.handle_type", {}},
           {"inodes.handle", {}},
