@@ -2193,6 +2193,7 @@ TEST(VariantTest, OnlyTheFamilyAndOnlySeriesKernelsHaveVariants) {
 std::vector<dcfs::NeedKernel> SeriesKernels() {
   return {{.label = "//test/env:kernel", .provides = {}},
           {.label = "//test/env:kernel_6_12", .provides = {}},
+          {.label = "//test/env:kernel_6_12_shrinker", .provides = {}},
           {.label = "//test/env:kernel_latest", .provides = {}}};
 }
 
@@ -2212,6 +2213,13 @@ TEST(KernelTagTest, ARuleTaggedForASeriesHasThatKernelAlone) {
                                    .data = {"//test/env:kernel_latest"}},
                              Guest{.name = "plain"}}),
               IsEmpty());
+  // The variant of a test on a flavour of the default kernel is on that
+  // flavour of the series' kernel.
+  EXPECT_THAT(
+      TagProblemsOf({Guest{.name = "f_6_12",
+                           .tag = "dcfs-kernel-6-12",
+                           .data = {"//test/env:kernel_6_12_shrinker"}}}),
+      IsEmpty());
   EXPECT_THAT(
       TagProblemsOf({Guest{.name = "a_6_12", .tag = "dcfs-kernel-6-12"}}),
       ElementsAre("test //t:a_6_12 is tagged dcfs-kernel-6-12 but names the "

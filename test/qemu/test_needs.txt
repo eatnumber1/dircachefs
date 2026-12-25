@@ -80,6 +80,8 @@
 #   fail_alloc        failslab (CONFIG_FAILSLAB, FAULT_INJECTION_DEBUG_FS): the
 #                     test makes the kernel's atomic allocations fail through
 #                     /sys/kernel/debug/failslab.
+#   shrinker_debug    CONFIG_SHRINKER_DEBUG: the test asks every shrinker but nfsd's
+#                     to scan through /sys/kernel/debug/shrinker.
 #   fuse_passthrough  FUSE passthrough (CONFIG_FUSE_PASSTHROUGH): the verdict
 #                     counts the daemon's READ or WRITE requests and fails
 #                     without it. dcfs itself falls back to its own reads and
@@ -808,6 +810,13 @@
 //test/qemu:nfs_listing_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_listing_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_listing_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_recall_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:nfs_recall_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:nfs_recall_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:nfs_recall_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_recall_test | nfs_server | the modules bundle has nfsd
+//test/qemu:nfs_recall_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_recall_test | shrinker_debug | guest/nfs_recall_test.cc reads nfsd's client shrinker count through /sys/kernel/debug/shrinker
 //test/qemu:nfs_removal_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_removal_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_removal_test | module_sd_mod | the modules bundle has sd_mod
@@ -1039,6 +1048,7 @@
 //test/qemu:spinup_ratchet_nfs_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:spinup_ratchet_nfs_test | nfs_server | the modules bundle has nfsd
 //test/qemu:spinup_ratchet_nfs_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:spinup_ratchet_nfs_test | shrinker_debug | guest/spinup_ratchet_nfs_test.cc scans the shrinkers through /sys/kernel/debug/shrinker
 //test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_uml | module_btrfs | the modules bundle has btrfs
 //test/qemu:spinup_ratchet_tt_btrfs_noatime_test_uml | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file

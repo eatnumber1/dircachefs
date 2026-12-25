@@ -55,6 +55,14 @@ load("//test/qemu:refusals.bzl", "kernel_series_refusal")
 # The series kernels a variant runs on, beside the default's.
 VARIANT_KERNELS = ["6_12", "latest"]
 
+# The kernels that are a series kernel with one more option, by label: the
+# name that follows the series in their variants' kernels (kernel_6_12_shrinker
+# is the 6.12 kernel with CONFIG_SHRINKER_DEBUG). A test on one has its
+# variants on the same flavour of each series, from the series' own list.
+FLAVOURS = {
+    "//test/env:kernel_shrinker": "shrinker",
+}
+
 # The tag of a kernel's variants: the version the kernel is.
 KERNEL_TAGS = {
     "6_12": "dcfs-kernel-6-12",
@@ -172,6 +180,12 @@ NOT_ON = {
                 "four lines of shell, which the shell list that only " +
                 "shrinks allows with russ's approval",
     },
+    "//test/qemu:nfs_recall_test": {
+        "latest": "there is no 7.3 kernel with CONFIG_SHRINKER_DEBUG " +
+                  "(need shrinker_debug) yet: the test needs it, and the " +
+                  "7.3 shrinker kernel comes with the 7.3 step " +
+                  "(row F4069)",
+    },
     "//test/qemu:readonly_test_btrfs": {"6_12": _DROP_CACHES},
     "//test/qemu:rename_diff_test_btrfs": {"6_12": _DROP_CACHES},
     "//test/qemu:spinup_ratchet_btrfs_lazytime_test": {"6_12": _DROP_CACHES},
@@ -209,7 +223,7 @@ def facts_variant_tags(series):
         return []
     return [KERNEL_TAGS[series], PUSH_TAG, "manual"]
 
-def kernel_variant_plan(label, name, tags, push, not_on):
+def kernel_variant_plan(label, name, tags, push, not_on, flavour = None):
     """The variants of the test `label`, as a list of their parts.
 
     Args:
@@ -218,6 +232,8 @@ def kernel_variant_plan(label, name, tags, push, not_on):
         tags: of the base test.
         push: the PUSH table.
         not_on: the NOT_ON table.
+        flavour: None, or the name of the kernel flavour the test is on
+            (FLAVOURS): its variants are on that flavour of each series.
 
     Returns:
         A list of dicts, one for each variant: name, kernel (its label),
@@ -237,7 +253,7 @@ def kernel_variant_plan(label, name, tags, push, not_on):
             variant_tags.append("manual")
         plan.append({
             "name": name + "_" + series,
-            "kernel": kernel_label(series),
+            "kernel": kernel_label(series + ("_" + flavour if flavour else "")),
             "release": KERNEL_RELEASES[series],
             "tags": variant_tags,
             "plain_only": PUSH_TAG not in variant_tags,
@@ -249,7 +265,7 @@ def kernel_series(name, kernel, tags, off, package):
 
     Every guest test on the default kernel has its variants, unless it gives
     the reason it has none; one on another kernel (no NFS, failslab) is not
-    of the series.
+    of the series, unless the kernel is a flavour of the series (FLAVOURS).
 
     Args:
         name: of the test.
@@ -266,13 +282,14 @@ def kernel_series(name, kernel, tags, off, package):
     problem = kernel_series_refusal(name, off)
     if problem:
         fail(problem)
-    if kernel != kernel_label(DEFAULT_KERNEL):
+    flavour = FLAVOURS.get(kernel)
+    if kernel != kernel_label(DEFAULT_KERNEL) and not flavour:
         return {"tags": tags, "variants": []}
     base_tags = tags + [DEFAULT_KERNEL_TAG]
     if off:
         return {"tags": base_tags + [OFF_TAG], "variants": []}
     label = "//%s:%s" % (package, name)
-    plan = kernel_variant_plan(label, name, tags, PUSH, NOT_ON)
+    plan = kernel_variant_plan(label, name, tags, PUSH, NOT_ON, flavour)
     for variant in plan:
         variant["target_compatible_with"] = (
             PLAIN_ONLY_COMPATIBLE if variant["plain_only"] else []

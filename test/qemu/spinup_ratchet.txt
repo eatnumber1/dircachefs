@@ -28,8 +28,8 @@ qemu-nfs.ext4.relatime.w01-mount-fresh.nfs-LISTXATTRS 1
 qemu-nfs.ext4.relatime.w01-mount-fresh.nfs-STATFS 6
 qemu-nfs.ext4.relatime.w03-forget.nfs-ACCESS 1
 qemu-nfs.ext4.relatime.w08-reclaim-pinned.nfs-ACCESS 1
-qemu-nfs.ext4.relatime.w08-reclaim-pinned.nfs-DELEGRETURN 18
 qemu-nfs.ext4.relatime.w11-forget-after-burst.nfs-ACCESS 1
+qemu-nfs.ext4.relatime.w11-forget-after-burst.nfs-DELEGRETURN 18
 qemu-nfs.ext4.relatime.w16-forget-after-write.nfs-ACCESS 1
 qemu-nfs.ext4.relatime.w16-forget-after-write.nfs-DELEGRETURN 26
 qemu-nfs.ext4.relatime.w19-forget-after-day.nfs-ACCESS 1

@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "test/qemu/guest/nfsd_delegations.h"
+
+#include <sys/stat.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/container/btree_set.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/testonly/files.h"
+
+namespace dcfs {
+namespace {
+
+constexpr std::string_view kSuperblockKey = "superblock: \"";
+constexpr std::string_view kAccessKey = "access: ";
+constexpr std::string_view kFilenameKey = "filename: \"";
+
+// What follows the key found at `at` in `line`.
+std::string_view AfterKey(std::string_view line, size_t at,
+                          std::string_view key) {
+  return line.substr(at + key.size());
+}
+
+}  // namespace
+
+absl::StatusOr<std::vector<Delegation>> ListDelegations(
+    std::string_view clients_dir) {
+  std::vector<Delegation> out;
+  ASSIGN_OR_RETURN(std::vector<std::string> clients,
+                   ListDirectory(std::string(clients_dir)));
+  for (const std::string &client : clients) {
+    ASSIGN_OR_RETURN(
+        std::string states,
+        ReadFileToString(absl::StrCat(clients_dir, "/", client, "/states")));
+    for (std::string_view line : absl::StrSplit(states, '\n')) {
+      if (!absl::StrContains(line, "type: deleg")) continue;
+      // `access: w, superblock: "08:10:77", filename: "d0/b0"`.
+      size_t sb_at = line.find(kSuperblockKey);
+      size_t access_at = line.find(kAccessKey);
+      size_t name_at = line.find(kFilenameKey);
+      if (sb_at == std::string_view::npos ||
+          access_at == std::string_view::npos ||
+          name_at == std::string_view::npos) {
+        return InternalErrorBuilder() << "unreadable delegation: " << line;
+      }
+      Delegation d;
+      std::string_view sb = AfterKey(line, sb_at, kSuperblockKey);
+      sb = sb.substr(0, sb.find('"'));
+      std::string_view access = AfterKey(line, access_at, kAccessKey);
+      std::string_view name = AfterKey(line, name_at, kFilenameKey);
+      d.access = std::string(access.substr(0, access.find(',')));
+      d.name = std::string(name.substr(0, name.find('"')));
+      if (!absl::SimpleAtoi(sb.substr(sb.rfind(':') + 1), &d.inode)) {
+        return InternalErrorBuilder() << "unreadable delegation: " << line;
+      }
+      out.push_back(std::move(d));
+    }
+  }
+  return out;
+}
+
+absl::StatusOr<absl::btree_set<uint64_t>> RegularFilesHeld(
+    std::string_view mount) {
+  ASSIGN_OR_RETURN(struct stat nfs,
+                   BackingFstatat(DirFd::Cwd(), std::string(mount), 0));
+  ASSIGN_OR_RETURN(std::vector<std::string> descriptors,
+                   ListDirectory("/proc/self/fd"));
+  absl::btree_set<uint64_t> held;
+  for (const std::string &fd : descriptors) {
+    absl::StatusOr<struct stat> st =
+        BackingFstatat(DirFd::Cwd(), absl::StrCat("/proc/self/fd/", fd), 0);
+    if (st.ok() && S_ISREG(st->st_mode) && st->st_dev == nfs.st_dev) {
+      held.insert(st->st_ino);
+    }
+  }
+  return held;
+}
+
+}  // namespace dcfs

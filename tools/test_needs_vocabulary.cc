@@ -63,6 +63,7 @@ const absl::btree_set<std::string> &NeedVocabulary() {
                                          "rseq",
                                          "scsi",
                                          "second_cpu",
+                                         "shrinker_debug",
                                          "smp",
                                          "stable_timing",
                                          "systemd_image",

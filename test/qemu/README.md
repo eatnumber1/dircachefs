@@ -3093,13 +3093,17 @@ way any admin would:
 each of which has to hold for the windows after it to count the same calls on
 every run.
 
-1. `drop_caches 3`, repeated until a pass frees nothing (step 3 says why one
-   pass may not be enough), frees the FUSE inodes and queues their FORGETs.
-   One left behind would have no FORGET, and the wait of step 2 would last to
-   the guest's limit. The NFS client's inodes of the files dcfs wrote are
-   pinned by dcfs's O_PATH descriptors (`DirCacheFS::HoldUntilForget`) until
-   the FORGET, so these passes free them or not, as dcfs's thread was first
-   or not.
+1. The drop (`DropAllBut`, `guest/spinup_actions.cc`): `drop_caches 1`, then
+   every shrinker but nfsd's is told to scan as many objects as it counts,
+   through `/sys/kernel/debug/shrinker/NAME-ID/scan` (need `shrinker_debug`,
+   `CONFIG_SHRINKER_DEBUG`), until a pass counts the same as the one before on
+   each shrinker and node. It frees the FUSE inodes and queues their
+   FORGETs. One left behind would have no FORGET, and the wait of step 2
+   would last to the guest's limit. The NFS client's inodes of the files
+   dcfs wrote are pinned by dcfs's O_PATH descriptors
+   (`DirCacheFS::HoldUntilForget`) until the FORGET, so these passes free
+   them or not, as dcfs's thread was first or not. Nfsd's shrinkers are
+   left out (see the end of this section).
 2. dcfs's thread ends the request after which it holds no lookup
    (`AwaitNoLookups`: the end of a forget is an event of the serving thread,
    not a request of the test's, since the kernel serves a batch of forgets
@@ -3116,23 +3120,31 @@ every run.
    call (`fs/nfs/nfs4state.c:__nfs4_close` sends one only if an open state
    bit is set), which pins the inode until it is answered: a CLOSE shows in
    the window's calls and fails the test by its name.
-3. `drop_caches 3` again until a pass leaves the kernel's counts of inodes and
-   of dentries as it found them. One pass can stop with something freeable
-   left: `mm/vmscan.c:drop_slab` runs rounds while the last freed more than
-   `1 >> its number`, and a round frees a file's dentry before the inode the
-   dentry held, and a directory's after its files'. A pass that frees no
-   dentry and no inode found none that was unreferenced (a round scans all
-   that the shrinker counts: `shrink_slab` with priority 0): what is left is
-   pinned, and the same on every run (the mount's root, held open). Every NFS
-   inode of a file dcfs held was freed by then, and its delegation returned by
-   the client as the inode went (`fs/nfs/nfs4super.c:nfs4_evict_inode`,
-   `nfs_inode_evict_delegation`). A fixed point of those counts shows only
-   that nothing moved between two readings, so the state the forget is for is
-   checked directly: the test's process holds the descriptors it held before
-   any file was written (the check of `test/qemu/guest/idle.sh`).
-   The loop ends only when two readings are equal, so a kernel thread that
-   kept allocating would hold it to the guest's limit: that ends red, not
-   green, and stays.
+3. The drop again. A pass can stop with something freeable left: a dentry
+   frees before the inode it held, and a directory's after its files'. Each
+   pass is made by the shrinkers' own counts, read from the same files that
+   the scan goes through (reading `/proc/sys/fs/inode-nr` would make an inode
+   of its own on every pass, and no pass would leave the count as it found
+   it); a fixed point shows only that nothing moved, so the
+   state the forget is for is checked directly, from nfsd and not from the
+   loop: after the last drop nfsd lists no delegation
+   (`/proc/fs/nfsd/clients/*/states`), and in `reclaim-pinned` it lists exactly
+   the files dcfs holds open (the regular files of the NFS mount among the
+   process's descriptors, by the server's inode number). If a forget leaves
+   one, the test is red and says why: it syncs the client's mount and drops
+   once more, and a delegation that is then gone was of a dirty inode (which
+   `fs/inode.c:__inode_add_lru` does not put on any LRU, so no drop reaches
+   it), one still listed is held. A pass is made of the shrinkers' own scan,
+   which visits an object twice at most (`fs/super.c:super_cache_scan`,
+   `mm/shrinker.c:do_shrink_slab`: twice the count at priority 0 with the
+   default seeks, as `mm/vmscan.c:drop_slab_node` calls it; Linux v6.18.68),
+   and spares one referenced since the last pass once
+   (`fs/dcache.c:dentry_lru_isolate`, `fs/inode.c:inode_lru_isolate`). A
+   case of 24 files looked up twice each, which marks the dentries, was
+   freed whole by one pass on 6.12.122 and on 6.18.68 (counts 25, 24 or 23,
+   0): the end is a pass that counts what the one before did. The loop fails
+   after `kMaxDropPasses` with the counts, so a kernel thread that kept
+   allocating ends red.
 
 The plain forget windows cannot show dcfs's hold. In one `drop_caches` the
 FUSE inode and the client's inode go together, and the FORGET may come before
@@ -3146,6 +3158,42 @@ user's descriptors are closed and the FORGET comes. That the hold exists at
 all is checked after the burst, by the process's descriptors: a guest's soft
 `RLIMIT_NOFILE` of 1024 gives a cap of none (`DirCacheFS::DefaultMaxHeldFds`),
 and `main.cc` raises it, so the test does the same.
+
+### The server's recall, asked for on purpose
+
+The spin-up ratchet's drop leaves nfsd's shrinkers out, so none of its
+windows has a recall. `//test/qemu:nfs_recall_test` has one, and nothing
+else: dcfs over NFSv4.2 on a shrinker kernel (`shrinker_debug`), written
+files that dcfs holds (written, synced and closed; written and closed with
+no sync of ours), one open through dcfs and one opened for reading. Nfsd's
+list names them first (by inode number: the test fails otherwise). A read of
+nfsd-client's `count` queues the reaper, which passes a client over within 5 s
+of the guest's boot or of its last recall (`cl_ra_time`, 0 in a new client),
+while its callback channel is not up and while an earlier callback runs
+(`fs/nfsd/nfs4state.c:deleg_reaper`, Linux v6.12.122, v6.18.68 and v7.3.9). So
+the test asks again, a read of `count` and one of nfsd's list by turns, until
+the files no open holds are gone, with no time: the guest's limit is the only
+bound. On 6.12 and 6.18 the list went from 6 to 2, the two that an open holds,
+and those leave it when dcfs's backing descriptor closes after the user's.
+The reaper's request names every delegation of the client, whatever number
+the server asks it to keep: 7.3's `fs/nfs/callback_proc.c:nfs4_callback_recallany`
+reads the type mask alone (6.12 and 6.18's was not read; the lists above are
+what was seen). The files no open holds (those written and closed through
+dcfs, which holds only an O_PATH descriptor on each: no open state) are
+returned by the state manager, which does not flush their data first
+(`fs/nfs/delegation.c:nfs_end_delegation_return`, v6.12.122; only
+`nfs4_inode_return_delegation` calls `nfs_wb_all`), so the data of a file
+written and not synced is not asked of the export before the forget. A file an
+open holds is marked to be returned at its last close
+(`nfs_mark_return_if_closed_delegation`).
+Then what dcfs and the client's mount say of each file is the same, a further
+write through dcfs reads back, and after the next forget no descriptor of the
+NFS mount is held, nfsd lists nothing and the data is on the export. A dcfs
+that kept its backing descriptor after the user's close is red: the wait never
+ends and the guest's limit says so (scratch break, 6.18). The return is the
+kernel client's work, so what a recall alone shows of dcfs is that: what it
+holds open. A conflicting open on the server is the second way to recall, and
+is not covered.
 
 ### A write delegation's return carries the file's times
 
@@ -3184,7 +3232,7 @@ commit it; the client's mount options have none, and its module parameter
 `directory_delegations` (7.3) only covers directory delegations.
 
 Not every return is the task's own. In a guest, client and server share a
-kernel, so `drop_caches` also runs nfsd's shrinker: its count callback queues
+kernel, so a `drop_caches` also runs nfsd's shrinker: its count callback queues
 a worker (`fs/nfsd/nfs4state.c:nfsd4_state_shrinker_count`, `deleg_reaper`;
 Linux v6.12.122, v6.18.68, v7.3.9) that sends CB_RECALL_ANY with all but one
 of the client's delegations, unless the client was recalled less than five
@@ -3193,12 +3241,20 @@ them one at a time (`fs/nfs/nfs4state.c:nfs4_run_state_manager`), after the
 drop has returned; on 7.3 each return waits for its SETATTR's journal commit,
 so they trail by up to seconds and the export's disk can write after a
 window's closing quiescence. A real client's `drop_caches` never reaches the
-server's shrinker. The kernel facts test does not meet it: its eight files
-are evicted, and returned, by the drop itself. No exact end for the manager's
-returns was found: an OPEN waits for `NFS4CLNT_MANAGER_RUNNING`
-(`nfs4_wait_clnt_recover`) only once the manager is scheduled; no call
-flushes nfsd's workqueues; a blocking read of the tracepoints needs a count
-that depends on whether the reaper runs. F4069 has the counts.
+server's shrinker. No exact end for the manager's returns was found (an OPEN
+waits for `NFS4CLNT_MANAGER_RUNNING`, `nfs4_wait_clnt_recover`, only once the
+manager is scheduled; no call flushes nfsd's workqueues; a blocking read of
+the tracepoints needs a count that depends on whether the reaper runs), so
+the cause is kept out instead: the drop never touches an nfsd shrinker's
+directory (reading `count` is what queues the worker), and the test fails
+unless exactly one shrinker is named `nfsd-client-*`. Nfsd's others are left
+out too: `nfsd-DRC-slot` (6.18 and later) lowers a session's target slots,
+which the client sees in a reply, and frees one slot for each pass (66 passes
+in the first drop of a run, 0.9 s; 4 to 12 passes in the others). With none of
+them scanned no `nfsd_cb_recall_any` event happened in 20 runs on 6.18, and
+the DELEGRETURNs left are the task's own synchronous returns at an eviction:
+18 in `forget-after-burst` (the files that `reclaim-pinned` kept), 26 in
+`forget-after-write`. F4069 has the counts of the 7.3 runs.
 
 ## Benchmarks
 

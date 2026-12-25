@@ -205,6 +205,16 @@ def _series_impl(ctx):
     series = kernel_series("t", "//test/env:kernel_no_nfs", ["x"], None, "p")
     asserts.equals(env, ["x"], series["tags"])
     asserts.equals(env, [], series["variants"])
+
+    # A test on a flavour of the default kernel has its variants on that
+    # flavour of each series.
+    series = kernel_series("t", "//test/env:kernel_shrinker", ["x"], None, "p")
+    asserts.equals(env, ["x", "dcfs-kernel-6-18"], series["tags"])
+    asserts.equals(
+        env,
+        ["//test/env:kernel_6_12_shrinker", "//test/env:kernel_latest_shrinker"],
+        [v["kernel"] for v in series["variants"]],
+    )
     return unittest.end(env)
 
 def _off_reason_impl(ctx):

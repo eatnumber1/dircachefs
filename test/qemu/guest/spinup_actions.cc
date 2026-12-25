@@ -18,10 +18,15 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
@@ -49,6 +54,41 @@ constexpr mode_t kPrivateMode = 0600;
 // The most bytes of xattr names a walk asks for.
 constexpr size_t kListBytes = 512;
 constexpr std::string_view kDropCaches = "/proc/sys/vm/drop_caches";
+constexpr std::string_view kShrinkerDir = "/sys/kernel/debug/shrinker";
+
+// Mounts debugfs if the shrinker directory is not there, and lists it.
+absl::StatusOr<std::vector<std::string>> ListShrinkers() {
+  if (!ListDirectory(kShrinkerDir).ok()) {
+    RETURN_IF_ERROR(
+        BackingMount("debugfs", "/sys/kernel/debug", "debugfs", 0, nullptr));
+  }
+  return ListDirectory(kShrinkerDir);
+}
+
+// Scans the shrinker in `dir`, once for each memcg and node that counts any,
+// and appends what each counted.
+absl::Status ScanShrinker(const std::string &dir,
+                          std::vector<uint64_t> &counted) {
+  ASSIGN_OR_RETURN(std::string counts,
+                   ReadFileToString(absl::StrCat(dir, "/count")));
+  for (std::string_view line :
+       absl::StrSplit(counts, '\n', absl::SkipEmpty())) {
+    std::vector<std::string_view> fields =
+        absl::StrSplit(line, ' ', absl::SkipEmpty());
+    for (size_t node = 1; node < fields.size(); ++node) {
+      uint64_t nr = 0;
+      if (!absl::SimpleAtoi(fields[node], &nr)) {
+        return InternalErrorBuilder() << "unreadable count: " << line;
+      }
+      counted.push_back(nr);
+      if (nr == 0) continue;
+      RETURN_IF_ERROR(
+          WriteStringToFile(absl::StrCat(dir, "/scan"),
+                            absl::StrCat(fields[0], " ", node - 1, " ", nr)));
+    }
+  }
+  return absl::OkStatus();
+}
 
 }  // namespace
 
@@ -154,6 +194,66 @@ absl::Status SayClocks(std::string_view when) {
 // with `whole` the inodes and dentries too (3).
 absl::Status DropCaches(bool whole) {
   return WriteStringToFile(kDropCaches, whole ? "3" : "1");
+}
+
+// A line of `count` is the memcg's inode and then one count for each node;
+// the write to `scan` is "inode node number" (mm/shrinker_debug.c:
+// shrinker_debugfs_scan_write), and calls scan_objects once, no count_objects.
+// The number written is the shrinker's own count, which visits every object
+// of a super_block at least once (fs/super.c:super_cache_scan: the share of
+// each of dentries, inodes and the fs's own is of the count, each scanned
+// plus one), at the vfs_cache_pressure of 100 the quiet guest has.
+absl::StatusOr<std::vector<uint64_t>> ScanShrinkersOnce(
+    std::string_view except_prefix) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListShrinkers());
+  std::vector<uint64_t> counted;
+  for (const std::string &name : names) {
+    if (absl::StartsWith(name, except_prefix)) continue;
+    RETURN_IF_ERROR(
+        ScanShrinker(absl::StrCat(kShrinkerDir, "/", name), counted));
+  }
+  return counted;
+}
+
+absl::StatusOr<std::string> ReadShrinkerCount(std::string_view name_prefix) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListShrinkers());
+  std::vector<std::string> found;
+  for (const std::string &name : names) {
+    if (absl::StartsWith(name, name_prefix)) found.push_back(name);
+  }
+  if (found.size() != 1) {
+    return InternalErrorBuilder() << found.size() << " shrinkers named "
+                                  << name_prefix << "*, not one";
+  }
+  return ReadFileToString(absl::StrCat(kShrinkerDir, "/", found[0], "/count"));
+}
+
+absl::Status DropAllBut(std::string_view except_prefix,
+                        std::string_view only_one) {
+  RETURN_IF_ERROR(DropCaches(false));
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListShrinkers());
+  size_t found = 0;
+  for (const std::string &name : names) {
+    if (absl::StartsWith(name, only_one)) ++found;
+  }
+  if (found != 1) {
+    return InternalErrorBuilder()
+           << found << " shrinkers named " << only_one << "*, not one: the "
+           << "drop must leave out " << except_prefix << "* by a name it knows";
+  }
+  std::vector<uint64_t> last;
+  for (int pass = 0;; ++pass) {
+    if (pass == kMaxDropPasses) {
+      return InternalErrorBuilder()
+             << "the caches do not settle after " << pass
+             << " passes; the last counts: " << absl::StrJoin(last, " ");
+    }
+    ASSIGN_OR_RETURN(std::vector<uint64_t> counted,
+                     ScanShrinkersOnce(except_prefix));
+    if (pass > 0 && counted == last) break;
+    last = std::move(counted);
+  }
+  return absl::OkStatus();
 }
 
 }  // namespace dcfs

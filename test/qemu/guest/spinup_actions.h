@@ -8,9 +8,13 @@
 #define TEST_QEMU_GUEST_SPINUP_ACTIONS_H_
 
 #include <cstddef>
+#include <cstdint>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 
 namespace dcfs {
 
@@ -40,6 +44,34 @@ absl::Status SayClocks(std::string_view when);
 // Drops the kernel's caches: the page cache and buffers (drop_caches 1), and
 // with `whole` the inodes and dentries too (3).
 absl::Status DropCaches(bool whole);
+
+// One pass over the kernel's shrinkers, through
+// /sys/kernel/debug/shrinker/NAME-ID/{count,scan} (CONFIG_SHRINKER_DEBUG):
+// each shrinker whose name does not start with `except_prefix` is told to
+// scan as many objects as it counts. Returns what each counted, one number for
+// each shrinker, memcg and node, in a fixed order.
+absl::StatusOr<std::vector<uint64_t>> ScanShrinkersOnce(
+    std::string_view except_prefix);
+
+// Reads the count of the one shrinker whose name starts with `name_prefix`
+// (/sys/kernel/debug/shrinker/NAME-ID/count) and returns the lines of it.
+// Fails unless exactly one shrinker's name starts so. Reading a count calls
+// the shrinker's count_objects, which nfsd's client shrinker uses to queue
+// its delegation reaper (fs/nfsd/nfs4state.c:nfsd4_state_shrinker_count).
+absl::StatusOr<std::string> ReadShrinkerCount(std::string_view name_prefix);
+
+// Drops the page cache, then scans every shrinker but those named
+// `except_prefix`* until a pass counts the same on each shrinker and node as
+// the one before. A pass may spare what was referenced since the last one
+// (fs/dcache.c:dentry_lru_isolate, fs/inode.c:inode_lru_isolate); the scan
+// visits each object twice at most (mm/shrinker.c:do_shrink_slab), and a case
+// of marked dentries was freed by one pass on 6.12 and 6.18. Fails unless
+// exactly one shrinker's name starts with `only_one`, so that what is left
+// alone is what was meant, and if the counts do not settle in `kMaxDropPasses`.
+absl::Status DropAllBut(std::string_view except_prefix,
+                        std::string_view only_one);
+
+inline constexpr int kMaxDropPasses = 300;
 
 }  // namespace dcfs
 

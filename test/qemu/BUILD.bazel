@@ -1412,10 +1412,30 @@ cc_library(
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# What nfsd lists as delegated, and which files of an NFS mount a process
+# holds open (guest/nfsd_delegations.h): the server's side of a client's
+# delegations, for the tests that judge them.
+cc_library(
+    name = "nfsd_delegations",
+    testonly = 1,
+    srcs = ["guest/nfsd_delegations.cc"],
+    hdrs = ["guest/nfsd_delegations.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:btree",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -6097,6 +6117,7 @@ qemu_cc_test(
 # carries the NFS userland cannot run under UML.
 qemu_cc_test(
     name = "spinup_ratchet_nfs_test",
+    kernel = "//test/env:kernel_shrinker",
     size = "small",
     srcs = ["guest/spinup_ratchet_nfs_test.cc"],
     data = ["spinup_ratchet.txt"],
@@ -6110,6 +6131,7 @@ qemu_cc_test(
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
         ":kernel_facts_nfs_stack",
+        ":nfsd_delegations",
         ":spinup_actions",
         ":spinup_disk",
         ":spinup_ratchet_judge",
@@ -6132,6 +6154,28 @@ qemu_cc_test(
         ":cthon04_fixture",
         ":timestamps",
         "//dcfs/testonly:in_process_mount",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# What dcfs does while the NFS client returns delegations to a server that
+# asked for them, as nfsd's own shrinker does (guest/nfs_recall_test.cc). On
+# the shrinker kernels: the test reads the shrinker's count through debugfs.
+qemu_cc_test(
+    name = "nfs_recall_test",
+    kernel = "//test/env:kernel_shrinker",
+    size = "small",
+    srcs = ["guest/nfs_recall_test.cc"],
+    disks = [("sda", "ext4", "64M")],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs4"],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":nfsd_delegations",
+        ":spinup_actions",
+        "//dcfs/testonly:in_process_mount",
+        "@absl//absl/container:btree",
         "@absl//absl/strings:str_format",
     ],
 )

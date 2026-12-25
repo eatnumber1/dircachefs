@@ -62,6 +62,8 @@
 # the C++ guest tests (step 25.34): the helpers read and write files through the mount, and the ports do the removed-object syscalls; since step 26.46 every guest test is in the universe (//test/qemu:every_test)
 //test/qemu:caller_capabilities_test_bin
 //test/qemu:clock_fails_test_bin
+//test/qemu:nfs_recall_test_bin
+//test/qemu:nfsd_delegations
 //test/qemu:rename_diff_test_bin
 //test/qemu:rename_diff_test_btrfs_bin
 //test/qemu:rename_diff_test_xfs_bin

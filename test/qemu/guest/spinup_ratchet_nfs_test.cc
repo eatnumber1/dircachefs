@@ -141,13 +141,16 @@
 //  10. Whether the server's disk spins up for a request the client makes: only
 //      the export's own requests are counted, over its quiescence control;
 //      nfsd's own state (its client records) is in memory.
-//  11. Two clients, and the server answering a recall.
+//  11. Two clients, and a conflicting open on the server that recalls a
+//      delegation. (nfs_recall_test asks for the recall of nfsd's own
+//      pressure.)
 //  12. NFSv3, NFSv4.0 and NFSv4.1 clients, and servers other than knfsd of
 //      Linux 6.12 and 6.18, the two kernels it runs on: the newest is left
 //      out (NOT_ON, test/qemu/kernel_variants.bzl, row F4069), the citations
 //      above that name v7.3 are of the code its rows will need.
 //  13. A server restart.
 
+#include <bits/time.h>
 #include <fcntl.h>
 #include <linux/fs.h>  // IWYU pragma: keep
 #include <sys/resource.h>
@@ -155,6 +158,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -163,6 +167,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -188,6 +193,7 @@
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/nfs_server.h"
+#include "test/qemu/guest/nfsd_delegations.h"
 #include "test/qemu/guest/spinup_actions.h"
 #include "test/qemu/guest/spinup_disk.h"
 #include "test/qemu/guest/spinup_ratchet_judge.h"
@@ -195,14 +201,40 @@
 namespace dcfs {
 namespace {
 
+absl::Status DropEverythingButNfsd();
+
+constexpr std::string_view kExport = "/export";  // in the image: the disk
+
+// Every inode of the export by number: its path.
+absl::StatusOr<absl::btree_map<uint64_t, std::string>> ExportInodes() {
+  absl::btree_map<uint64_t, std::string> inodes;
+  std::vector<std::string> pending = {Outside(kExport)};
+  while (!pending.empty()) {
+    std::string dir = std::move(pending.back());
+    pending.pop_back();
+    ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(dir));
+    for (const std::string &name : names) {
+      std::string path = absl::StrCat(dir, "/", name);
+      ASSIGN_OR_RETURN(struct stat st,
+                       BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+      inodes[st.st_ino] = path;
+      if (S_ISDIR(st.st_mode)) pending.push_back(std::move(path));
+    }
+  }
+  return inodes;
+}
+
+// The delegations nfsd lists, of the server in this guest's Debian root.
+absl::StatusOr<std::vector<Delegation>> Delegations() {
+  return ListDelegations(Outside("/proc/fs/nfsd/clients"));
+}
+
 using ::absl_testing::IsOk;
 
 using Action = absl::FunctionRef<absl::Status()>;
 using Ops = absl::btree_map<std::string, uint64_t>;
 
-constexpr std::string_view kExport = "/export";  // in the image: the disk
 constexpr std::string_view kTable = "/test/data/spinup_ratchet.txt";
-constexpr std::string_view kDropCachesFile = "/proc/sys/vm/drop_caches";
 constexpr std::string_view kCacheDb = "/cache/dcfs.db";
 constexpr std::string_view kLoneSequence = "SEQUENCE";
 constexpr std::string_view kExportDevice = "/dev/dcfs-scsi/sdb";
@@ -295,6 +327,7 @@ class Scenario {
   absl::Status CheckColdReads();
   absl::Status StartMount();
   absl::Status Forget();
+  static absl::Status ExplainLeft(const absl::Status &left);
   static absl::Status DropUntilStable();
   absl::Status PinFiles();
   static absl::StatusOr<std::vector<std::string>> RegularFiles(
@@ -398,7 +431,7 @@ absl::Status Scenario::MeasureBarrier() {
 absl::Status Scenario::CheckColdReads() {
   RETURN_IF_ERROR(disk_.Quiesce());
   RETURN_IF_ERROR(disk_.FlushBuffers());
-  RETURN_IF_ERROR(DropCaches(true));
+  RETURN_IF_ERROR(DropEverythingButNfsd());
   ASSIGN_OR_RETURN(Seen before, disk_.Read());
   RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(),
                                  absl::StrCat(Outside(kNfs), "/d1/f5"),
@@ -424,7 +457,8 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
   RETURN_IF_ERROR(disk_.StartQuiesce());
   RETURN_IF_ERROR(disk_.FlushBuffersAtStart());
   // With no dcfs mount the kernel's inodes and dentries go too.
-  RETURN_IF_ERROR(DropCaches(mount_ == nullptr));
+  RETURN_IF_ERROR(mount_ == nullptr ? DropEverythingButNfsd()
+                                    : DropCaches(false));
   ASSIGN_OR_RETURN(Seen before, disk_.Read());
   ASSIGN_OR_RETURN(Ops ops_before, CallsByOperation());
   RETURN_IF_ERROR(action());
@@ -457,6 +491,12 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
                    ListDirectory("/proc/self/fd"));
   absl::PrintF("SPINUP-FDS %s %zu\n", std::string(name).c_str(),
                descriptors.size());
+  {
+    ASSIGN_OR_RETURN(struct timespec boot,
+                     syscalls::clock_gettime(CLOCK_BOOTTIME));
+    absl::PrintF("SPINUP-BOOT %s %d\n", std::string(name).c_str(),
+                 static_cast<int64_t>(boot.tv_sec));
+  }
   last_descriptors_ = descriptors.size();
   Observed window =
       disk_.Count(Name(name), kind, End::kSync, Minus(after, before), costs);
@@ -471,24 +511,44 @@ absl::Status Scenario::StartMount() {
   return absl::OkStatus();
 }
 
-// How many inodes and dentries the kernel has allocated: the first fields of
-// /proc/sys/fs/inode-nr (fs/inode.c:proc_nr_inodes) and dentry-state
-// (fs/dcache.c:proc_nr_dentry), Linux v6.18.
-absl::StatusOr<int64_t> FirstField(std::string_view file) {
-  ASSIGN_OR_RETURN(std::string text, ReadFileToString(file));
-  std::vector<std::string_view> fields =
-      absl::StrSplit(text, absl::ByAsciiWhitespace(), absl::SkipEmpty());
-  int64_t first = 0;
-  if (fields.empty() || !absl::SimpleAtoi(fields.front(), &first)) {
-    return InternalErrorBuilder() << "unreadable " << file << ": " << text;
-  }
-  return first;
+constexpr std::string_view kNfsd = "nfsd";
+constexpr std::string_view kNfsdClientShrinker = "nfsd-client-";
+
+// Every shrinker but nfsd's. nfsd-client's count queues the client-recall work
+// (fs/nfsd/nfs4state.c:nfsd4_state_shrinker_count), which returns the
+// delegations at a time the test does not choose. The others of nfsd's
+// (nfsd-DRC-slot from Linux 6.18, nfsd-filecache and nfsd-reply from 7.3) are
+// the server's too: a scan of nfsd-DRC-slot lowers a session's target slots,
+// which the client sees in a reply, and measured, it frees one slot for each
+// pass, 66 passes in the first drop of a run. Left out, so that no pass of the
+// test changes what the client sees.
+absl::Status DropEverythingButNfsd() {
+  return DropAllBut(kNfsd, kNfsdClientShrinker);
 }
 
-absl::StatusOr<std::pair<int64_t, int64_t>> InodesAndDentries() {
-  ASSIGN_OR_RETURN(int64_t inodes, FirstField("/proc/sys/fs/inode-nr"));
-  ASSIGN_OR_RETURN(int64_t dentries, FirstField("/proc/sys/fs/dentry-state"));
-  return std::make_pair(inodes, dentries);
+// The postcondition of a drop, read from nfsd and not inferred from the end of
+// the loop: nfsd lists a delegation of exactly the files in `held` (by the
+// export's inode number: dcfs's own descriptors, and the NFS mount's device),
+// whatever its access, and of no other. The mismatch names what the list says.
+absl::Status CheckDelegations(const absl::btree_set<uint64_t> &held) {
+  ASSIGN_OR_RETURN(std::vector<Delegation> delegations, Delegations());
+  absl::btree_set<uint64_t> listed;
+  std::vector<std::string> extra;
+  for (const Delegation &d : delegations) {
+    listed.insert(d.inode);
+    if (!held.contains(d.inode)) {
+      extra.push_back(absl::StrCat(d.access, " ", d.inode, " ", d.name));
+    }
+  }
+  size_t missing = 0;
+  for (uint64_t inode : held) missing += listed.contains(inode) ? 0 : 1;
+  if (!extra.empty() || missing != 0) {
+    return InternalErrorBuilder()
+           << "after the drop nfsd lists " << extra.size()
+           << " delegations that dcfs does not hold, and does not list "
+           << missing << " files it holds: " << absl::StrJoin(extra, ", ");
+  }
+  return absl::OkStatus();
 }
 
 // How the kernel lets go of every dcfs inode (FORGET) and of its own inodes,
@@ -517,19 +577,37 @@ absl::Status Scenario::Forget() {
            << " descriptors, " << descriptors_unwritten_
            << " with no file written";
   }
-  return absl::OkStatus();
+  absl::Status left = CheckDelegations(/*held=*/{});
+  return left.ok() ? left : ExplainLeft(left);
+}
+
+// A forget left delegations (the test is red either way): why. A client inode
+// that is dirty is on no LRU (fs/inode.c:__inode_add_lru), so no drop reaches
+// it, and a sync of the client's mount cleans it; one that something holds is
+// kept by the hold. So the list is shown, the client synced, everything but
+// nfsd's dropped again, and the list read again: gone is "dirty", still there
+// is "held". Not done by a run that is green.
+absl::Status Scenario::ExplainLeft(const absl::Status &left) {
+  ASSIGN_OR_RETURN(std::vector<Delegation> before, Delegations());
+  ASSIGN_OR_RETURN(auto inodes, ExportInodes());
+  for (const Delegation &d : before) {
+    auto found = inodes.find(d.inode);
+    absl::PrintF("SPINUP-LEFT %s %d %s\n", d.access, d.inode,
+                 found == inodes.end() ? d.name : found->second);
+  }
+  RETURN_IF_ERROR(SyncClient());
+  RETURN_IF_ERROR(DropUntilStable());
+  ASSIGN_OR_RETURN(std::vector<Delegation> after, Delegations());
+  return InternalErrorBuilder()
+         << left << "; after a sync of the client and one more drop "
+         << (after.empty() ? "they are gone: the inodes were dirty, which no "
+                             "drop reaches"
+                           : "they are still listed: something holds them");
 }
 
 // Step 3 of Forget, alone: the kernel reclaims every inode and dentry that
 // nothing holds. What it cannot reclaim stays, and is the same on every run.
-absl::Status Scenario::DropUntilStable() {
-  while (true) {
-    ASSIGN_OR_RETURN(auto before, InodesAndDentries());
-    RETURN_IF_ERROR(WriteStringToFile(kDropCachesFile, "3"));
-    ASSIGN_OR_RETURN(auto after, InodesAndDentries());
-    if (after == before) return absl::OkStatus();
-  }
-}
+absl::Status Scenario::DropUntilStable() { return DropEverythingButNfsd(); }
 
 absl::StatusOr<std::vector<std::string>> Scenario::RegularFiles(
     const std::string &root) {
@@ -634,7 +712,14 @@ absl::Status Scenario::Run() {
   // inode, and the walk after shows what its loss costs.
   RETURN_IF_ERROR(Window("pin-files", kAwake, [this] { return PinFiles(); }));
   RETURN_IF_ERROR(Window(
-      "reclaim-pinned", kAsleep, [] { return DropUntilStable(); }, false));
+      "reclaim-pinned", kAsleep,
+      []() -> absl::Status {
+        RETURN_IF_ERROR(DropUntilStable());
+        ASSIGN_OR_RETURN(absl::btree_set<uint64_t> held,
+                         RegularFilesHeld(Outside(kNfs)));
+        return CheckDelegations(held);
+      },
+      false));
   RETURN_IF_ERROR(walk("walk-after-reclaim"));
   RETURN_IF_ERROR(Window("unpin", kAsleep, [this]() -> absl::Status {
     user_pins_.clear();

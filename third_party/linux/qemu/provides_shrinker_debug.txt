@@ -1,0 +1,9 @@
+# The needs (test/qemu/test_needs.txt) that only the QEMU guest kernels with
+# the shrinkers' debugfs (//test/env:kernel_shrinker and its series, the
+# kernels with `shrinker` in their name) provide, in the form of provides.txt.
+# Each is its series' kernel plus these options, so that the debugfs they need
+# changes no other guest's kernel, and with it the memory the guests are
+# measured against (test/qemu/guest_margin_boots.txt).
+# The needs a kernel provides, checked against its config.
+# shrink-only: no
+shrinker_debug | CONFIG_DEBUG_FS=y, CONFIG_DEBUG_KERNEL=y, CONFIG_SHRINKER_DEBUG=y (debugfs/shrinker, a scan file for each shrinker)

@@ -372,8 +372,12 @@ std::vector<Refusal> KernelTagProblems(
     for (const auto &[tag, suffix] : kVariants) {
       if (!absl::c_linear_search(rule.tags, tag)) continue;
       std::string want = absl::StrCat("//test/env:kernel", suffix);
+      // Or its flavour for a test of a kernel flavour (kernel_variants.bzl,
+      // FLAVOURS).
+      std::string flavoured = absl::StrCat(want, "_shrinker");
       std::vector<std::string> named = KernelsNamed(rule, kernels);
-      if (named != std::vector<std::string>{want}) {
+      if (named != std::vector<std::string>{want} &&
+          named != std::vector<std::string>{flavoured}) {
         problems.emplace_back(
             Phrase("test ", label, " is tagged ", tag,
                    " but names the "

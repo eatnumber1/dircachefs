@@ -146,6 +146,14 @@ absl::Status CheckFailAlloc() {
   return dcfs::Access("/sys/kernel/debug/failslab/probability", R_OK);
 }
 
+// shrinker_debug: the shrinkers' files are in debugfs (mm/Kconfig:
+// SHRINKER_DEBUG).
+absl::Status CheckShrinkerDebug() {
+  RETURN_IF_ERROR(MountPseudo("sysfs", "/sys"));
+  RETURN_IF_ERROR(MountPseudo("debugfs", "/sys/kernel/debug"));
+  return dcfs::Access("/sys/kernel/debug/shrinker", R_OK);
+}
+
 // aio: io_setup(2) exists and makes a context.
 absl::Status CheckAio() {
   ASSIGN_OR_RETURN(uint64_t context, dcfs::IoSetup(1));
@@ -425,13 +433,16 @@ constexpr NeedCheck kNeedChecks[] = {
     {.name = "CROSS_MEMORY_ATTACH", .check = CheckCrossMemoryAttach},
     {.name = "FAIL_ALLOC",
      .check = CheckFailAlloc,
-     .only_with = "/sys/kernel/debug"},
+     .only_with = "/sys/kernel/debug/failslab"},
     {.name = "FSCRYPT", .check = CheckFscrypt},
     {.name = "FUSE_IO_URING",
      .check = CheckFuseIoUring,
      .since_minor = kLinux618},
     {.name = "FUSE_PASSTHROUGH", .check = CheckFusePassthrough},
     {.name = "KPROBES", .check = CheckKprobes},
+    {.name = "SHRINKER_DEBUG",
+     .check = CheckShrinkerDebug,
+     .only_with = "/sys/kernel/debug/shrinker"},
     {.name = "MODULE_BTRFS", .check = CheckBtrfs},
     {.name = "MODULE_DM_DELAY", .check = CheckDmDelay},
     {.name = "MODULE_DM_FLAKEY", .check = CheckDmFlakey},
@@ -458,6 +469,15 @@ int main() {
   }
   absl::PrintF("QEMU-BOOT-RELEASE [%s]\n", name->release);
   absl::PrintF("QEMU-BOOT-BTF [%s]\n", HasBtf() ? "present" : "absent");
+  // debugfs, where the kernel has it: what the needs that only some kernels
+  // provide look for (only_with) is in it.
+  if (MountPseudo("sysfs", "/sys").ok() &&
+      dcfs::Access("/sys/kernel/debug", F_OK).ok()) {
+    absl::Status debugfs = MountPseudo("debugfs", "/sys/kernel/debug");
+    if (!debugfs.ok()) {
+      absl::PrintF("QEMU-BOOT-DEBUGFS [%s]\n", debugfs.ToString());
+    }
+  }
   for (const NeedCheck &need : kNeedChecks) {
     if (!ReleaseHas(name->release, need.since_minor)) continue;
     if (!need.only_with.empty() && !dcfs::Access(need.only_with, F_OK).ok()) {

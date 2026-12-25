@@ -114,6 +114,41 @@ qemu_kernel(
     visibility = ["//visibility:public"],
 )
 
+# The kernels of the tests that scan the kernel's shrinkers one by one
+# (qemu/provides_shrinker_debug.txt): a series' kernel with CONFIG_SHRINKER_DEBUG,
+# so that no other guest's kernel carries it.
+qemu_kernel(
+    name = "qemu_6_18_shrinker",
+    exceptions = ["qemu/required_exceptions.txt"],
+    provides = [
+        "qemu/provides.txt",
+        "qemu/provides_6_18.txt",
+        "qemu/provides_nfs.txt",
+        "qemu/provides_shrinker_debug.txt",
+    ],
+    boot_test = "qemu_boot_test_6_18_shrinker",
+    release = KERNEL_RELEASES["6_18"],
+    tarball = "@linux_6_18_tarball//file",
+    visibility = ["//visibility:public"],
+)
+
+qemu_kernel(
+    name = "qemu_6_12_shrinker",
+    exceptions = [
+        "qemu/required_exceptions.txt",
+        "qemu/required_exceptions_6_12.txt",
+    ],
+    provides = [
+        "qemu/provides.txt",
+        "qemu/provides_nfs.txt",
+        "qemu/provides_shrinker_debug.txt",
+    ],
+    boot_test = "qemu_boot_test_6_12_shrinker",
+    release = KERNEL_RELEASES["6_12"],
+    tarball = "@linux_6_12_tarball//file",
+    visibility = ["//visibility:public"],
+)
+
 qemu_kernel(
     name = "qemu_6_12",
     exceptions = [
