@@ -3722,6 +3722,13 @@ Step 23.4.
   unknown, durably dirty), the copy, then refreshes as fills. An error is
   replied as the backing filesystem gives it; for `EOPNOTSUPP` and `EXDEV`
   the kernel falls back to copying the data itself.
+- **Sync opens.** After a write on an `O_SYNC` or `O_DSYNC` open the kernel
+  sends an `FSYNC`; after a `copy_file_range` or an `fallocate` it sends
+  none, nor does it say that they need one. So dcfs keeps the flags of each
+  open and syncs the file itself before it replies (`SyncIfAsked`), as
+  natively, where the filesystem does so inside the call; and after an
+  `fallocate` on btrfs, which does not (`sync_open_test`, by a power cut). A
+  failed sync is the call's error, and is told like that of an `fsync`.
 - **`lseek`** (`DirCacheFS::Lseek`, `FUSE_LSEEK`): `SEEK_DATA` and
   `SEEK_HOLE` are the backing filesystem's answer on the open file's shared
   backing descriptor, and its error (`ENXIO` past the last data) is the

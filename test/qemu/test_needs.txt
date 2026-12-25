@@ -1089,6 +1089,30 @@
 //test/qemu:stress_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:stress_short_test_xfs | smp | fsstress -p 4 workers in parallel in the kernel
 //test/qemu:subvolume_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:sync_open_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:sync_open_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:sync_open_test_btrfs | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:sync_open_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:sync_open_test_btrfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:sync_open_test_btrfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:sync_open_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:sync_open_test_btrfs_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:sync_open_test_btrfs_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:sync_open_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:sync_open_test_ext4 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:sync_open_test_ext4_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:sync_open_test_ext4_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:sync_open_test_ext4_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:sync_open_test_ext4_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:sync_open_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:sync_open_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:sync_open_test_xfs | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:sync_open_test_xfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:sync_open_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:sync_open_test_xfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:sync_open_test_xfs_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:sync_open_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:sync_open_test_xfs_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:sync_point_cost_test | kprobes | opens a kprobe: test/qemu/guest/sync_point_cost_test.cc reads a kprobe
 //test/qemu:sync_point_cost_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:sync_point_cost_test | module_xfs | the modules bundle has xfs

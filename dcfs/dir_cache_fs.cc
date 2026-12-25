@@ -3763,6 +3763,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   open_files_.emplace(
       handle, OpenFile{.ino = id,
                        .writable = writable,
+                       .sync_flags = open_flags & O_SYNC,
                        .write_errors_seen = SampleWriteError(ctx_, id)});
   opened.fh = handle;
 
@@ -4184,26 +4185,13 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
   return req.ReplyErrno(0);
 }
 
-absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId /*ino*/,
-                               const FsyncRequest &request) {
-  auto it = open_files_.find(request.fh);
-  RET_CHECK(it != open_files_.end())
-      << "Fsync on unknown handle " << request.fh;
-  InodeId id = it->second.ino;
+absl::Status DirCacheFS::SyncOpenFile(OpenFile &open, bool datasync) {
+  InodeId id = open.ino;
   auto backing_it = backing_files_.find(id);
   RET_CHECK(backing_it != backing_files_.end())
       << "Fsync on inode " << id << " with no BackingFile";
-  const FileDescriptor &fd = backing_it->second.fd;
-  // A writable open's attributes are not recorded, as in Flush().
-  // Backing durability is the backing filesystem's own job; passing the
-  // sync through is still correct (and cheap) regardless of `writable`.
-  // An interruption point before the fsync (dcfs/interruption_point.h):
-  // an fsync replied EINTR did not run; after it only the cache's durable
-  // point and the reply follow.
-  RETURN_IF_ERROR(
-      CheckInterrupted(ctx_, InterruptionPoint("an fsync's syscall")));
   BackingCall("FsyncFd");
-  absl::Status synced = FsyncFd(fd, request.datasync);
+  absl::Status synced = FsyncFd(backing_it->second.fd, datasync);
   if (!synced.ok() && removed_.Contains(id)) {
     // (No row to mark, nor to make: nothing would clear it.)
     NoteWriteError(ctx_, id, StatusToErrno(synced));
@@ -4217,11 +4205,34 @@ absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId /*ino*/,
   }
   // To each open its own: the descriptor that was told is that of all of them,
   // or a sync point's.
-  int told = TellWriteError(ctx_, id, it->second.write_errors_seen);
+  int told = TellWriteError(ctx_, id, open.write_errors_seen);
   RETURN_IF_ERROR(synced);
   if (told != 0) {
     return ErrnoToStatus(told, "an earlier write of the file's data failed");
   }
+  return absl::OkStatus();
+}
+
+absl::Status DirCacheFS::SyncIfAsked(OpenFile &open, int sync_flags) {
+  // (O_SYNC has the bit of O_DSYNC, which alone asks for the data.)
+  if (sync_flags == 0) return absl::OkStatus();
+  return SyncOpenFile(open, /*datasync=*/sync_flags == O_DSYNC);
+}
+
+absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId /*ino*/,
+                               const FsyncRequest &request) {
+  auto it = open_files_.find(request.fh);
+  RET_CHECK(it != open_files_.end())
+      << "Fsync on unknown handle " << request.fh;
+  // A writable open's attributes are not recorded, as in Flush().
+  // Backing durability is the backing filesystem's own job; passing the
+  // sync through is still correct (and cheap) regardless of `writable`.
+  // An interruption point before the fsync (dcfs/interruption_point.h):
+  // an fsync replied EINTR did not run; after it only the cache's durable
+  // point and the reply follow.
+  RETURN_IF_ERROR(
+      CheckInterrupted(ctx_, InterruptionPoint("an fsync's syscall")));
+  RETURN_IF_ERROR(SyncOpenFile(it->second, request.datasync));
   // The fsync makes durable what the backing filesystem's fsync does, no
   // more (a sync point that runs no syncfs, so the dirty set stays; step
   // 25.28b).
@@ -5048,6 +5059,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   open_files_.emplace(
       handle, OpenFile{.ino = child.id,
                        .writable = writable,
+                       .sync_flags = open_flags & O_SYNC,
                        .write_errors_seen = SampleWriteError(ctx_, child.id)});
   opened.fh = handle;
 
@@ -5069,6 +5081,9 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
   auto backing_it = backing_files_.find(id);
   RET_CHECK(backing_it != backing_files_.end())
       << "Fallocate on inode " << id << " with no BackingFile";
+  auto open_it = open_files_.find(request.fh);
+  RET_CHECK(open_it != open_files_.end())
+      << "Fallocate on unknown handle " << request.fh;
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   const FileDescriptor &fd = backing_it->second.WriteFd();
 
@@ -5099,16 +5114,14 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
   absl::Status status = FallocateFd(caller, fd, static_cast<int>(request.mode),
                                     static_cast<off_t>(request.offset),
                                     static_cast<off_t>(request.length));
-  if (removed) {
-    RETURN_IF_ERROR(status);
-    return req.ReplyErrno(0);
-  }
   if (!status.ok()) {
     // A failure's refresh runs as an ordinary fill, after End() (hence
     // status is carried across it).
-    mutation->End();
-    NoteBestEffort("refresh after a failed fallocate",
-                   RefreshAttrsFromFd(ctx_, id, fd));
+    if (mutation.has_value()) {
+      mutation->End();
+      NoteBestEffort("refresh after a failed fallocate",
+                     RefreshAttrsFromFd(ctx_, id, fd));
+    }
     return absl::StatusBuilder(std::move(status));
   }
 
@@ -5116,7 +5129,10 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
   // attributes and the xattrs phase 1 forgot, read through `fd`; none while
   // the file is open for writing and phase 1 forgot none. Failures are
   // logged, never replied (audit-races F7).
-  AttrChangePhase3(*mutation, id, fd, read_back, "Fallocate");
+  if (mutation.has_value()) {
+    AttrChangePhase3(*mutation, id, fd, read_back, "Fallocate");
+  }
+  RETURN_IF_ERROR(SyncIfAsked(open_it->second, open_it->second.sync_flags));
   return req.ReplyErrno(0);
 }
 
@@ -5208,14 +5224,12 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
   absl::StatusOr<size_t> copied = CopyFileRangeFd(
       caller, in_backing->second.fd, request.off_in, out_fd, request.off_out,
       request.length, static_cast<unsigned int>(request.flags));
-  if (removed) {
-    RETURN_IF_ERROR(copied.status());
-    return req.ReplyWrite(*copied);
-  }
   if (!copied.ok()) {
-    mutation->End();
-    NoteBestEffort("refresh after a failed copy_file_range",
-                   RefreshAttrsFromFd(ctx_, out, out_fd));
+    if (mutation.has_value()) {
+      mutation->End();
+      NoteBestEffort("refresh after a failed copy_file_range",
+                     RefreshAttrsFromFd(ctx_, out, out_fd));
+    }
     return copied.status();
   }
   // Phase 3, at most one transaction (row F1513; AttrChangePhase3): the
@@ -5223,7 +5237,17 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
   // and the xattrs phase 1 forgot, read through `out_fd`; none while it is
   // open for writing and phase 1 forgot none. Failures are logged, never
   // replied.
-  AttrChangePhase3(*mutation, out, out_fd, read_back, "CopyFileRange");
+  if (mutation.has_value()) {
+    AttrChangePhase3(*mutation, out, out_fd, read_back, "CopyFileRange");
+  }
+  // At the source's end there was nothing to copy, and nothing is synced
+  // (fs/read_write.c:vfs_copy_file_range, Linux v6.12, v6.18): a disk may
+  // sleep.
+  if (*copied == 0) return req.ReplyWrite(0);
+  // (For the source's flags too, as xfs and btrfs sync a clone:
+  // fs/xfs/xfs_file.c:xfs_file_remap_range.)
+  RETURN_IF_ERROR(SyncIfAsked(
+      out_it->second, in_it->second.sync_flags | out_it->second.sync_flags));
   return req.ReplyWrite(*copied);
 }
 
@@ -5554,6 +5578,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   open_files_.emplace(
       handle, OpenFile{.ino = child.id,
                        .writable = true,
+                       .sync_flags = open_flags & O_SYNC,
                        .write_errors_seen = SampleWriteError(ctx_, child.id)});
   opened.fh = handle;
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));

@@ -13956,6 +13956,11 @@ TEST_F(DirCacheFSTest, RemovedFileCopyAndIoctl) {
   EXPECT_EQ(CopyFileRange(src, in_fh, f, out_fh, 100), 3);
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(held_fd));
   EXPECT_EQ(st.st_size, 3);
+  // What the backing refuses: a copy onto itself, an allocation of nothing.
+  EXPECT_EQ(CopyFileRange(f, out_fh, f, out_fh, 2, /*uid=*/0, /*gid=*/0,
+                          /*off_in=*/0, /*off_out=*/1),
+            -EINVAL);
+  EXPECT_EQ(Fallocate(f, out_fh, 0, 0, 0).error, -EINVAL);
   // Set the flags it has (ext4 refuses to clear its extents flag).
   const std::string set = get.payload.substr(sizeof(struct fuse_ioctl_out));
   ASSERT_EQ(set.size(), sizeof(int));
@@ -30866,6 +30871,118 @@ TEST_F(SyncPointTest, EveryOpenIsToldOnceOfDataThatWasNotWritten) {
   ASSERT_THAT(MarkSyncFailed(ctx_, f, EIO), IsOk());
   EXPECT_THAT(told_after_a_start("another boot", kMountId + 1),
               IsOkAndHolds(0));
+}
+
+// The kernel follows a write on an O_SYNC or O_DSYNC open with an FSYNC, and a
+// copy_file_range or an fallocate with none, nor says that they need one: dcfs
+// syncs the file before it answers, and only then (row F3087).
+TEST_F(SyncPointTest, ACopyOrAnAllocationOnASyncOpenIsSynced) {
+  constexpr off_t kLength = 4096;
+  MakeOldFile();
+  AppendToFile(Path("f"), "copied");
+  MakeOldFileAt(Path("g"));
+  Start();
+  InodeId f = Look("f");
+  InodeId g = Look("g");
+  ino_t g_ino = InoOf(Path("g"));
+  struct Case {
+    int in = O_RDONLY;
+    int out = O_WRONLY;
+    int fsyncs = 0;
+    int fdatasyncs = 0;
+  };
+  std::vector<Case> cases = {
+      {},
+      {.out = O_WRONLY | O_DSYNC, .fdatasyncs = 1},
+      {.out = O_WRONLY | O_SYNC, .fsyncs = 1},
+      {.in = O_RDONLY | O_SYNC, .fsyncs = 1},
+  };
+  for (const Case &c : cases) {
+    SCOPED_TRACE(absl::StrCat("open flags ", c.in, " and ", c.out));
+    auto [in, in_fh] = Open(f, c.in);
+    ASSERT_EQ(in.error, 0);
+    auto [out, out_fh] = Open(g, c.out);
+    ASSERT_EQ(out.error, 0);
+    for (bool copies : {true, false}) {
+      SCOPED_TRACE(copies ? "copy_file_range" : "fallocate");
+      Syncs() = {};
+      Syncs().recording = true;
+      if (copies) {
+        EXPECT_GT(CopyFileRange(f, in_fh, g, out_fh, kLength), 0);
+      } else {
+        EXPECT_EQ(Fallocate(g, out_fh, 0, 0, kLength).error, 0);
+      }
+      // (An allocation has no source.)
+      bool synced = copies || c.in == O_RDONLY;
+      EXPECT_EQ(absl::c_count(Syncs().fsync, g_ino), synced ? c.fsyncs : 0);
+      EXPECT_EQ(absl::c_count(Syncs().fdatasync, g_ino),
+                synced ? c.fdatasyncs : 0);
+      Syncs() = {};
+    }
+    // At the source's end there is nothing to copy, and the kernel natively
+    // returns before the filesystem could sync (fs/read_write.c:
+    // vfs_copy_file_range): so no disk is woken for it.
+    Syncs().recording = true;
+    EXPECT_EQ(CopyFileRange(f, in_fh, g, out_fh, kLength, 0, 0,
+                            /*off_in=*/kLength),
+              0);
+    EXPECT_THAT(Syncs().fsync, Not(Contains(g_ino)));
+    EXPECT_THAT(Syncs().fdatasync, Not(Contains(g_ino)));
+    Syncs() = {};
+    ASSERT_EQ(Release(f, in_fh).error, 0);
+    ASSERT_EQ(Release(g, out_fh).error, 0);
+  }
+}
+
+// Neither syncs for an open that dcfs has not: no kernel names one.
+TEST_F(SyncPointTest, AnFsyncOrAnAllocationOfAnUnknownOpenIsRefused) {
+  constexpr uint64_t kUnknownHandle = 999;
+  MakeOldFile();
+  Start();
+  InodeId f = Look("f");
+  auto [open, fh] = Open(f, O_WRONLY | O_SYNC);
+  ASSERT_EQ(open.error, 0);
+  int internal = -StatusToErrno(absl::InternalError("RET_CHECK"));
+  EXPECT_EQ(Fsync(f, kUnknownHandle).error, internal);
+  EXPECT_EQ(Fallocate(f, kUnknownHandle, 0, 0, 1).error, internal);
+  ASSERT_EQ(Release(f, fh).error, 0);
+}
+
+// If that sync fails so does the call, and its open has been told; the others
+// are told by their own fsync, and the file's row stays.
+TEST_F(SyncPointTest, AFailedSyncOfACopyOrAnAllocationIsTheCallsError) {
+  constexpr off_t kLength = 4096;
+  MakeOldFile();
+  AppendToFile(Path("f"), "copied");
+  for (std::string_view name : {"copy", "allocation"}) {
+    MakeOldFileAt(Path(name));
+  }
+  Start();
+  InodeId f = Look("f");
+  auto [in, in_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(in.error, 0);
+  for (std::string_view name : {"copy", "allocation"}) {
+    SCOPED_TRACE(name);
+    InodeId id = Look(name);
+    auto [out, out_fh] = Open(id, O_WRONLY | O_SYNC);
+    ASSERT_EQ(out.error, 0);
+    auto [open, other] = Open(id, O_RDONLY);
+    ASSERT_EQ(open.error, 0);
+    FsyncFailsFor() = InoOf(Path(name));
+    if (name == "copy") {
+      EXPECT_EQ(CopyFileRange(f, in_fh, id, out_fh, kLength), -EIO);
+    } else {
+      EXPECT_EQ(Fallocate(id, out_fh, 0, 0, kLength).error, -EIO);
+    }
+    FsyncFailsFor() = 0;
+    EXPECT_THAT(NeedsOf(id), Needs(DirtyNeeds::kFailed));
+    EXPECT_EQ(Fsync(id, out_fh).error, 0) << "it was told";
+    EXPECT_EQ(Fsync(id, other).error, -EIO);
+    EXPECT_EQ(Fsync(id, other).error, 0);
+    ASSERT_EQ(Release(id, out_fh).error, 0);
+    ASSERT_EQ(Release(id, other).error, 0);
+  }
+  ASSERT_EQ(Release(f, in_fh).error, 0);
 }
 
 // A removed file has no row to mark: its opens are told all the same.

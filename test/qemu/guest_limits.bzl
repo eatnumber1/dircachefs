@@ -590,6 +590,11 @@ GUEST_LIMITS = {
     "//test/qemu:frozen_sync_test_ext4": ("short", 1, 5, 10, "2026-12-24", "plain"),
     "//test/qemu:frozen_sync_test_xfs": ("short", 1, 5, 10, "2026-12-24", "plain"),
     "//test/qemu:generic_sync_test": ("short", 1, 6, 12, "2026-12-24", "plain"),
+    # Fourteen mounts, half of them dcfs's: on a slow host, where the boot took
+    # 34 s, btrfs's was killed at the short limit as it ended (2026-12-24).
+    "//test/qemu:sync_open_test_btrfs": ("moderate", 4, 11, 19, "2026-12-24", "plain"),
+    "//test/qemu:sync_open_test_ext4": ("moderate", 4, 11, 14, "2026-12-24", "plain"),
+    "//test/qemu:sync_open_test_xfs": ("moderate", 4, 8, 10, "2026-12-24", "asan"),
     "//test/qemu:file_data_error_test_btrfs": ("short", 10, 4, 8, "2026-12-23", "plain"),
     "//test/qemu:file_data_error_test_ext4": ("short", 10, 5, 8, "2026-12-23", "plain"),
     "//test/qemu:file_data_error_test_xfs": ("short", 10, 4.5, 9, "2026-12-23", "plain"),

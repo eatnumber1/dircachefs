@@ -117,7 +117,7 @@ STAYING_FAMILIES = {
         "fault_lookup_test", "fault_power_kill_test", "fault_power_test",
         "fault_recover_test", "fault_shutdown_test", "frozen_sync_test",
         "power_test", "remount_ro_durable_test", "sqlite_durability_test",
-        "stop_proof_test", "xfstests_generic_530_test",
+        "stop_proof_test", "sync_open_test", "xfstests_generic_530_test",
     ],
     # what each file system answers is its own (a known difference)
     "known difference": [

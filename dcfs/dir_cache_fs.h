@@ -1150,9 +1150,20 @@ class DirCacheFS : private Bookkeeping {
     // it was opened with.
     std::optional<FileDescriptor> own_fd = std::nullopt;
     int own_fd_flags = 0;
+    // O_SYNC or O_DSYNC if the program asked for it: no F_SETFL changes that
+    // (fs/fcntl.c:setfl).
+    int sync_flags = 0;
     // How far this open has been told of writes that failed (WriteError).
     uint64_t write_errors_seen = 0;
   };
+  // The fsync(2), or fdatasync(2), of `open`: through the descriptor that all
+  // opens of the file share. A failure is of what any of them wrote: it marks
+  // the file's row, and each open is told of it once, this one now.
+  absl::Status SyncOpenFile(OpenFile &open, bool datasync);
+  // The same if `sync_flags` ask for it, of a copy_file_range or an fallocate
+  // that `open` has just made. The kernel sends an FSYNC after a write on such
+  // an open (fs/fuse/file.c:fuse_cache_write_iter), and none after these.
+  absl::Status SyncIfAsked(OpenFile &open, int sync_flags);
 
   // The opens of directories, by handle: how far each has been told of writes
   // that failed (WriteError). In order, for a walk.
