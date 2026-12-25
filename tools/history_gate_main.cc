@@ -1771,16 +1771,12 @@ bool Gate::TreeChecks() {
         "runs them");
     return true;
   }
+  // Group2 has checked TIP out.
   if (!OpenLog(LogModes())) return false;
-  if (!AtTip()) return false;
   std::vector<std::string> extra(kAfterExtra.begin(), kAfterExtra.end());
   if (!AfterRun("checks", false, extra)) return false;
   StageTime("tree checks", secs_checks_);
-  for (const std::string &failure : failures_) {
-    if (!absl::c_linear_search(refusals_, failure)) {
-      refusals_.push_back(failure);
-    }
-  }
+  refusals_.insert(refusals_.end(), failures_.begin(), failures_.end());
   failures_.clear();
   return true;
 }

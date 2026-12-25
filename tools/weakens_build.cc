@@ -139,8 +139,9 @@ class BuildLines {
   // is the line's own.
   Place PlaceOf(int number) const {
     Place place;
-    if (number < 1 || static_cast<size_t>(number) > lines_.size()) return place;
+    // A number under 1 wraps round to one past the end.
     size_t at = static_cast<size_t>(number) - 1;
+    if (at >= lines_.size()) return place;
     Code own = Strip(lines_[at]);
     std::optional<std::string> attribute = AssignedName(own.text);
     std::vector<std::string_view> openers = OpenersAt(at);

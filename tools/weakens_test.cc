@@ -4138,6 +4138,18 @@ TEST(WeakensBuild, ADataFileMovedBetweenComprehensionsIsAFinding) {
   EXPECT_EQ(findings[0].new_text, "");
 }
 
+// A closing bracket with nothing open above it closes nothing: the target
+// below it is read as it stands.
+TEST(WeakensBuild, AClosingBracketWithNoOpenerHidesNoFinding) {
+  std::vector<WeakensFinding> findings =
+      SuiteChange(absl::StrCat(")\n", Comp("'a_' + f", kDataFG)),
+                  absl::StrCat(")\n", Comp("'a_' + f", kDataG)),
+                  "@@ -5 +4,0 @@\n-        'f.txt',\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 5);
+  EXPECT_EQ(findings[0].old_text, "        'f.txt',");
+}
+
 // A reorder stays free, and so does a name respaced or re-quoted.
 TEST(WeakensBuild, AReorderInAComprehensionWithARespacedNameIsNoFinding) {
   EXPECT_THAT(
