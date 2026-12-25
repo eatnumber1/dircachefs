@@ -5,7 +5,8 @@
 # number>" per line, sorted. Measured by pjdfstest_rest_native_test_nfs:
 #   - unlink/08.t:2: unlink(2) of a directory is EISDIR on Linux, not the
 #     EPERM pjdfstest's POSIX reading expects (as on ext4).
-#   - unlink/14.t:4: fails on the mount alone as well (measured; its
-#     cause is not examined).
+#   - unlink/14.t:4: "a deleted file's link count should be 0" (fstat of
+#     an open file after its unlink): the mount shows 1, for the .nfs name
+#     it keeps the file under. It changes with the new removal of dcfs.
 unlink/08.t:2
 unlink/14.t:4

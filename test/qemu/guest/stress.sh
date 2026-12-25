@@ -174,6 +174,15 @@ if [ "$FSTYPE" = 6969 ]; then
 	echo 'filesystem does not support fallocate mode FALLOC_FL_KEEP_SIZE' \
 		>>/tmp/fsx-expected.txt
 	sort -o /tmp/fsx-expected.txt /tmp/fsx-expected.txt
+	# and the zero-range mode on a 6.12 mount (measured the same way; the
+	# 6.18 and 7.3 mounts keep it).
+	case $(uname -r) in
+	6.12.*)
+		echo 'filesystem does not support fallocate mode FALLOC_FL_ZERO_RANGE' \
+			>>/tmp/fsx-expected.txt
+		sort -o /tmp/fsx-expected.txt /tmp/fsx-expected.txt
+		;;
+	esac
 fi
 fsx_disabled_verdict fsx-disabled-features /tmp/fsx.out /tmp/fsx-expected.txt
 if alive; then pass fsx-daemon-alive; else fail fsx-daemon-alive "the daemon died"; fi
