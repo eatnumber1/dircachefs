@@ -28,6 +28,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
@@ -69,7 +70,7 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
       sqlite3::Connection db,
       sqlite3::ConnectionFactory{.path = "/cache/dcfs.db"}.Open());
   MountFds mounts;
-  absl::BitGen rng;
+  absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
   ASSERT_OK_AND_ASSIGN(RootIdentity identity, ProbeRoot(ctx, root));
   ASSERT_THAT(Migrate(db, identity), IsOk());

@@ -48,6 +48,7 @@
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -192,7 +193,7 @@ class TraceRecorderTest : public ::testing::Test {
 
   sqlite3::Connection db_;
   MountFds mounts_;
-  absl::BitGen bitgen_;
+  absl::BitGen bitgen_ = SeededBitGen();
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
   std::string path_;
   // Declared before recorder_, which writes to it: destroyed after it.

@@ -39,6 +39,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -200,14 +201,12 @@ class BackingTest : public ::testing::Test {
   sqlite3::Connection db_;
   MountFds mounts_;
   // Fixed seed: generations are random, but tests should be reproducible.
-  absl::BitGen bitgen_{std::seed_seq{kSeedFirst, kSeedSecond}};
+  absl::BitGen bitgen_ = SeededBitGen();
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
 
  private:
   // The permission, setuid, setgid and sticky bits of st_mode.
   static constexpr mode_t kPermissionBits = 07777;
-  static constexpr unsigned kSeedFirst = 4;
-  static constexpr unsigned kSeedSecond = 10;
 };
 
 }  // namespace dcfs

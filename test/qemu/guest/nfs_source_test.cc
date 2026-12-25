@@ -39,6 +39,7 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
@@ -194,7 +195,7 @@ class NfsSourceTest : public Cthon04Test {
   absl::Status Start(bool fill = false, bool away = false) {
     ASSIGN_OR_RETURN(sqlite3::Connection db, OpenCache());
     MountFds mounts;
-    absl::BitGen rng;
+    absl::BitGen rng = SeededBitGen();
     Context ctx{.db = db, .mounts = mounts, .rng = rng};
     std::string source = Outside(kNfs);
     ASSIGN_OR_RETURN(FileDescriptor root,

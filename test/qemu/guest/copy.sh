@@ -78,7 +78,7 @@ mount /dev/vdb /src
 FSTYPE=$(backing_fstype "$SRC")
 echo "backing filesystem: $FSTYPE"
 # 1 MiB of data: enough for an extent the filesystems can share.
-dd if=/dev/urandom of=/src/data bs=64k count=16 2>/dev/null
+"$TESTUTIL" seedfile /src/data 1048576 2
 echo plain >/src/plain
 mkdir /src/dir /src/ref
 echo plain >/src/ref/plain

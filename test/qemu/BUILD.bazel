@@ -4231,6 +4231,31 @@ qemu_cc_test(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
+# testutil's seedfile, which the guest scripts use for the content of a file
+# in place of /dev/urandom (tools/base/testutil.c).
+qemu_cc_test(
+    name = "testutil_seedfile_test",
+    size = "small",
+    srcs = ["guest/testutil_seedfile_test.cc"],
+    # The guest runs testutil as a child: its profile is read for the lines of
+    # tools/base/testutil.c that this test runs.
+    cov_objects = ["//tools/base:testutil"],
+    data = ["//tools/base:testutil"],
+    deps = [
+        ":guest",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Who is told that a file's data could not be written, through dcfs and natively
 # on the same disk (guest/write_error_test.cc).
 qemu_cc_test(
@@ -5806,6 +5831,7 @@ cc_library(
     modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
     rootfs = "//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
+        "//dcfs/testonly:seeded_bitgen",
         ":cthon04_fixture",
         "//dcfs:backing",
         "//dcfs:context",
@@ -5848,6 +5874,7 @@ qemu_cc_test(
     modules = CTHON04_MODULES["nfs4"],
     rootfs = "//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
+        "//dcfs/testonly:seeded_bitgen",
         ":cthon04_fixture",
         "//dcfs:backing",
         "//dcfs:context",
@@ -5874,6 +5901,7 @@ qemu_cc_test(
     modules = CTHON04_MODULES["nfs4"],
     rootfs = "//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
+        "//dcfs/testonly:seeded_bitgen",
         ":cthon04_fixture",
         "//dcfs:backing",
         "//dcfs:context",

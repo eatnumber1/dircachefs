@@ -1,0 +1,17 @@
+# Files of dcfs/, bench/, tools/ and test/ that may take a random number or
+# read a random source, and why (russ, 2026-12-24: "The entirety of
+# dircachefs must be deterministic."). tools/repo_shape.py, unseeded_random,
+# refuses any other file; a row ends in `/` for a directory. FORMAT: path | reason
+# A row is a decision with its reason, not a count to shrink: the daemon, the
+# devices and the kernel's own stream stay.
+# shrink-only: no
+dcfs/main.cc | the daemon's own: the FUSE generation is what an NFS client keeps over the loss of the cache, when node ids begin anew, and random bits are its protection until the node id and the generation are the backing's own (plan phase 14); Context.rng is handed in, so every test has a fixed sequence
+dcfs/umount_helper.cc | the daemon's own: O_EXCL makes the name of the pending lock file right whatever it is, and random bits only keep two starts from meeting
+test/qemu/guest/stress_lib.sh | stress_seed gives the random mode of stress.sh a seed from the kernel's pool when the kernel command line has none (a run by hand, russ's weekly random run); every target of test/qemu/BUILD.bazel that runs stress_random.sh gives stress_seed= and stress_fsx_seed=
+test/qemu/guest/xfstests.sh | only changes the mode of the devices the guest gives xfstests, which it never reads
+test/qemu/guest/time_travel_random_test.cc | logs the numbers the UML kernel's seeded random stream gives (uuid, boot_id), which the run compares between two boots: that they are the same is what it shows
+test/qemu/uml_guest.cc | prints the first bytes the UML kernel's seeded random stream gives: the pin that shows the stream is the same in every run
+tools/repo_shape.py | names the sources the check refuses
+tools/repo_shape_self_check_test.py | plants the sources the check refuses
+tools/style_matchers/ | the known-bad inputs of the matchers, compiled for the matcher and never run
+third_party/ | not our code

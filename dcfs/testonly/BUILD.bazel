@@ -207,6 +207,19 @@ cc_library(
     ],
 )
 
+# A BitGen with a fixed seed, for the tests that need a generator (the
+# numbers are the same in every run).
+cc_library(
+    name = "seeded_bitgen",
+    testonly = 1,
+    hdrs = ["seeded_bitgen.h"],
+    visibility = [
+        "//dcfs:__subpackages__",
+        "//test/qemu:__pkg__",
+    ],
+    deps = ["@absl//absl/random"],
+)
+
 # The source directory, cache database and root of the backing layer's tests
 # (backing_test, backing_version_gate_test).
 cc_library(
@@ -216,6 +229,7 @@ cc_library(
     hdrs = ["backing_fixture.h"],
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":seeded_bitgen",
         ":assert_ok_and_assign",
         ":files",
         "//dcfs:backing",
@@ -698,6 +712,7 @@ cc_library(
     hdrs = ["in_process_mount.h"],
     visibility = ["//test/qemu:__pkg__"],
     deps = [
+        ":seeded_bitgen",
         "//dcfs:backing",
         "//dcfs:backing_syscalls",
         "//dcfs:context",
@@ -863,6 +878,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["cost_counter_test.cc"],
     deps = [
+        ":seeded_bitgen",
         "//dcfs:span_of",
         ":assert_ok_and_assign",
         ":cost_counter",
@@ -1014,6 +1030,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["trace_recorder_test.cc"],
     deps = [
+        ":seeded_bitgen",
         ":assert_ok_and_assign",
         ":files",
         ":trace_recorder",

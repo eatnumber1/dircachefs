@@ -2427,6 +2427,86 @@ def debug_logging(root, tracked=None):
         "docs/rules/style/abseil-logging.md")
 
 
+# Where a test may not take a number or a byte it cannot say beforehand
+# (russ, 2026-12-24: "The entirety of dircachefs must be deterministic."): an
+# absl::BitGen made without a seed (dcfs/testonly/seeded_bitgen.h has the
+# seeded one), std::random_device, getrandom(2), /dev/urandom, /dev/random and
+# /proc/sys/kernel/random/uuid read for content or a seed (`testutil seedfile`
+# gives the same bytes in every run), and an awk srand() with no argument. A
+# standard engine made without a seed (std::mt19937 rng;) is not refused: its
+# default seed is fixed, the same in every run. What is left out is in
+# tools/repo_shape_unseeded.txt, one row for each file with its reason.
+UNSEEDED_BITGEN_RE = re.compile(
+    r"\babsl::(?:Insecure)?BitGen(?:\s+\w+\s*(?:\{\s*\}|;)|"
+    r"\s*(?:\(\s*\)|\{\s*\}))|\bstd::random_device\b|\bgetrandom\s*\(")
+RANDOM_SOURCE_RE = re.compile(
+    r"/dev/u?random\b|/proc/sys/kernel/random/uuid|\bsrand\s*\(\s*\)")
+UNSEEDED_LIST = ("tools", "repo_shape_unseeded.txt")
+UNSEEDED_RULE = "docs/rules/process/nonreproducible-failure-ratchet.md"
+
+
+def unseeded_exempt(root):
+    """{path or directory/: reason} from tools/repo_shape_unseeded.txt."""
+    exempt = {}
+    for line in read(root, *UNSEEDED_LIST).splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        path, _, reason = line.partition("|")
+        exempt[path.strip()] = reason.strip()
+    return exempt
+
+
+def unseeded_random(root, tracked=None):
+    """No absl::BitGen without a seed, no std::random_device or getrandom, no
+    /dev/urandom, /dev/random or kernel uuid and no awk srand() in our code
+    and scripts: a test that takes what it cannot say beforehand is not the
+    same test twice. A row of tools/repo_shape_unseeded.txt leaves a file out
+    with its reason, and a row with no reason is a problem."""
+    problems = []
+    exempt = unseeded_exempt(root)
+    for path, reason in exempt.items():
+        if not reason:
+            problems.append(problem(
+                "%s:%s" % ("/".join(UNSEEDED_LIST), path),
+                "leaves a file out with no reason",
+                "say in the row why the file may take a random number",
+                UNSEEDED_RULE))
+    for path in tracked_files(root, tracked):
+        if (not path.startswith(CODE_SCAN_TOPS) or path in exempt or
+                any(path.startswith(name) for name in exempt
+                    if name.endswith("/"))):
+            continue
+        if path.endswith((".cc", ".h", ".c")):
+            for number, line in enumerate(
+                    code_only(read(root, path)).splitlines(), 1):
+                found = UNSEEDED_BITGEN_RE.search(line)
+                if found:
+                    problems.append(problem(
+                        "%s:%d" % (path, number),
+                        "takes a random number it cannot say beforehand (%s)"
+                        % found.group(0).rstrip(";{ ("),
+                        "use SeededBitGen() of dcfs/testonly/seeded_bitgen.h, "
+                        "or give the generator a std::seed_seq",
+                        UNSEEDED_RULE))
+        if path.endswith((".sh", ".py", ".cc", ".h", ".c", ".awk")) or (
+                path.endswith("/init")):
+            for number, line in enumerate(
+                    read(root, path).splitlines(), 1):
+                if line.lstrip().startswith(("#", "//", "/*", "*")):
+                    continue
+                found = RANDOM_SOURCE_RE.search(line.split(" #", 1)[0])
+                if found:
+                    problems.append(problem(
+                        "%s:%d" % (path, number),
+                        "reads a source whose bytes differ in every run (%s)"
+                        % found.group(0).rstrip("( )"),
+                        "write the content with `testutil seedfile PATH "
+                        "BYTES SEED`: the same bytes in every run",
+                        UNSEEDED_RULE))
+    return problems
+
+
 def absl_std_aliases(root, tracked=None):
     """The std name, not the absl alias of it, for string_view, optional,
     nullopt, variant and their kin: the alias is the std type, and none is
@@ -7197,7 +7277,7 @@ CHECKS = (
     fail_takes_refusals, repository_rules_reproducible,
     unsafe_buffer_pragma, warning_suppressions, code_after_main,
     node_hash_without_reason, filesystem_choices, debug_logging,
-    absl_std_aliases, errno_outside_wrappers)
+    absl_std_aliases, errno_outside_wrappers, unseeded_random)
 
 
 def all_problems(root):

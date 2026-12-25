@@ -479,6 +479,8 @@ GUEST_LIMITS = {
     "//test/qemu:subvolume_test": ("moderate", 82, 13.1, 32.6, "2026-12-19", "plain"),
     "//test/qemu:sync_point_counts_test": ("moderate", 102, 4.55, 23.9, "2026-12-19", "plain"),
     "//test/qemu:sync_timer_test_uml": ("short", 5, 4.7, 6.5, "2026-12-24", "plain"),
+    "//test/qemu:testutil_seedfile_test": ("short", 1, 6.0, 6.0, "2026-12-24", "plain"),
+    "//test/qemu:testutil_seedfile_test_latest": ("short", 1, 6.0, 6.0, "2026-12-24", "plain"),
     "//test/qemu:write_error_test": ("short", 20, 6.6, 9.8, "2026-12-24", "plain"),
     "//test/qemu:write_error_test_latest": ("short", 20, 6.0, 8.8, "2026-12-24", "plain"),
     "//test/qemu:syscall_traces_test": ("moderate", 156, 14.95, 85.2, "2026-12-19", "plain"),

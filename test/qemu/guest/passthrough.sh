@@ -3,7 +3,7 @@
 # dcfs step 3.3 acceptance test: file contents served via FUSE passthrough
 # (falling back to dcfs's own Read() when the kernel doesn't grant it).
 #
-# Builds small.txt (known content), a 64 MiB big.bin (from /dev/urandom),
+# Builds small.txt (known content), a 64 MiB big.bin (a seeded stream),
 # and a 200-file, 3-level tree on vdb; mounts dcfs over it; and checks:
 # content read through dcfs matches the backing files (both a small cat
 # and a 64 MiB md5sum); reading big.bin's *content* -- unlike metadata --
@@ -93,7 +93,7 @@ populate_tree() {
 
 mount /dev/vdb /src
 printf '%s' "$SMALL_CONTENT" >"$SRC/small.txt"
-dd if=/dev/urandom of="$SRC/big.bin" bs=1M count=64 2>/dev/null
+testutil seedfile "$SRC/big.bin" 67108864 3
 populate_tree "$SRC/tree"
 sync
 

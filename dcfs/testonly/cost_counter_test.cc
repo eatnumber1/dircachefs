@@ -36,6 +36,7 @@
 #include "dcfs/testonly/fake_bookkeeping.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/invariant_checker.h"
+#include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -77,7 +78,7 @@ class CostCounterTest : public ::testing::Test {
 
   sqlite3::Connection db_;
   MountFds mounts_;
-  absl::BitGen bitgen_;
+  absl::BitGen bitgen_ = SeededBitGen();
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
   std::string dir_path_;
   FileDescriptor dir_;

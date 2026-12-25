@@ -160,7 +160,7 @@ mkdir -p "$EXP" "$EXP2" "$OTHER" "$H"
 mount /dev/dcfs-scsi/sda "$EXP"
 echo "dcfs_nfs_backing_a" >"$EXP/a.txt"
 mkdir "$EXP/d"
-dd if=/dev/urandom of="$EXP/content.bin" bs=1M count=4 2>/dev/null
+"$TESTUTIL" seedfile "$EXP/content.bin" 4194304 1
 mount /dev/dcfs-scsi/sdb "$OTHER"
 echo "other filesystem" >"$OTHER/a.txt"
 sync

@@ -486,6 +486,54 @@ static int cmd_truncate(const char *path, const char *size_str) {
   return 0;
 }
 
+/* The next word of the splitmix64 stream of `*state` (Steele, Lea and Flood,
+ * "Fast splittable pseudorandom number generators", OOPSLA 2014):
+ * equidistributed and not compressible, and the same for the same seed on every
+ * machine. */
+static uint64_t splitmix64_next(uint64_t *state) {
+  uint64_t z = (*state += UINT64_C(0x9e3779b97f4a7c15));
+  z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+  z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
+  return z ^ (z >> 31);
+}
+
+/* seedfile PATH BYTES SEED: PATH holds BYTES bytes of the splitmix64_next
+ * stream of SEED, the content a test wants where it once took /dev/urandom: the
+ * same in every run, and as incompressible. */
+static int cmd_seedfile(const char *path, const char *bytes_str,
+                        const char *seed_str) {
+  uint64_t remaining = strtoull(bytes_str, NULL, 10);
+  uint64_t state = strtoull(seed_str, NULL, 10);
+  unsigned char chunk[65536];
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+  if (fd == -1) {
+    print_err(errno);
+    return 1;
+  }
+  while (remaining > 0) {
+    size_t n = remaining < sizeof(chunk) ? (size_t)remaining : sizeof(chunk);
+    size_t at = 0;
+    uint64_t word = 0;
+
+    for (size_t i = 0; i < n; i++) {
+      if (i % sizeof(word) == 0) word = splitmix64_next(&state);
+      chunk[i] = (unsigned char)(word >> (8 * (i % sizeof(word))));
+    }
+    while (at < n) {
+      ssize_t put = write(fd, chunk + at, n - at);
+      if (put == -1) {
+        print_err(errno);
+        close(fd);
+        return 1;
+      }
+      at += (size_t)put;
+    }
+    remaining -= n;
+  }
+  return close(fd) == -1;
+}
+
 static int cmd_utimens(const char *path, const char *sec_str,
                        const char *nsec_str) {
   struct timespec times[2];
@@ -3060,6 +3108,8 @@ int main(int argc, char *argv[]) {
     return NfsStockTrace(argv[2], strlen(argv[2]));
   if (argc == 4 && strcmp(argv[1], "truncate") == 0)
     return cmd_truncate(argv[2], argv[3]);
+  if (argc == 5 && strcmp(argv[1], "seedfile") == 0)
+    return cmd_seedfile(argv[2], argv[3], argv[4]);
   if (argc == 5 && strcmp(argv[1], "utimens") == 0)
     return cmd_utimens(argv[2], argv[3], argv[4]);
   if (argc == 5 && strcmp(argv[1], "utimes2") == 0)
@@ -3210,6 +3260,7 @@ int main(int argc, char *argv[]) {
   fprintf(
       stderr,
       "usage: testutil truncate <path> <size>\n"
+      "       testutil seedfile <path> <bytes> <seed>\n"
       "       testutil utimens <path> <sec> <nsec>\n"
       "       testutil lchmod <path> <octal-mode>\n"
       "       testutil lchown <path> <uid> <gid>\n"

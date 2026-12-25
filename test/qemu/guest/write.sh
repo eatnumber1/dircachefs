@@ -225,7 +225,7 @@ check_cold write-truncate-open '[ "$(stat -c %s /mnt/f)" = 0 ]'
 # (64) would have matched the 64 WRITEs a non-passthrough run adds.
 # The CPU ticks are only printed.
 
-dd if=/dev/urandom of=/tmp/big_src.bin bs=1M count=64 2>/dev/null
+"$TESTUTIL" seedfile /tmp/big_src.bin 67108864 5
 src_want_md5=$(md5sum /tmp/big_src.bin | cut -d' ' -f1)
 
 # The write runs in a background child that creates the file first, then

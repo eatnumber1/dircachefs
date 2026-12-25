@@ -269,7 +269,7 @@ mkdir -p /src /cache /mnt /nfs
 mount /dev/vdb /src
 populate_tree /src
 printf '%s' "$A_CONTENT" >/src/a.txt
-dd if=/dev/urandom of=/src/content.bin bs=1M count=4 2>/dev/null
+"$TESTUTIL" seedfile /src/content.bin 4194304 4
 sync
 set -- $(md5sum /src/content.bin)
 src_content_md5=$1

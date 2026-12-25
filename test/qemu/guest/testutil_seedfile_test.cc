@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// `testutil seedfile PATH BYTES SEED` (tools/base/testutil.c), which the
+// guest scripts use where they once read /dev/urandom for the content of a
+// file: the same size and the same bytes in every run, a different stream for
+// another seed, and every byte value in it.
+#include <sys/wait.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/container/flat_hash_set.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/status.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::testing::Eq;
+using ::testing::Ne;
+
+constexpr std::string_view kTestutil = "/test/data/testutil";
+// The sizes where the code changes: none, less than a word, a whole chunk
+// (64 KiB), one byte past it and several chunks with a tail.
+constexpr std::array<size_t, 6> kSizes = {0, 1, 1000, 65536, 65537, 200003};
+constexpr size_t kByteValues = 256;
+// The first word of the splitmix64 stream of seed 0 (Steele, Lea and Flood,
+// OOPSLA 2014; the reference implementation's first output), little-endian.
+constexpr uint64_t kFirstWordOfSeedZero = 0xe220a8397b1dcdafULL;
+constexpr size_t kWordBytes = 8;
+constexpr unsigned kByteBits = 8;
+constexpr unsigned kByteMask = 0xff;
+
+struct Outcome {
+  int exit_code;
+  std::string output;
+};
+
+absl::StatusOr<Outcome> Testutil(std::vector<std::string> args) {
+  args.insert(args.begin(), "testutil");
+  ASSIGN_OR_RETURN(ProgramRun run,
+                   RunProgram(std::string(kTestutil), args, Capture::kOutput));
+  return Outcome{.exit_code = WEXITSTATUS(run.wait_status),
+                 .output = run.output};
+}
+
+absl::StatusOr<std::string> Seeded(std::string_view name, size_t bytes,
+                                   uint64_t seed) {
+  std::string path = absl::StrCat(TestTmp(), "/", name);
+  ASSIGN_OR_RETURN(Outcome run, Testutil({"seedfile", path, absl::StrCat(bytes),
+                                          absl::StrCat(seed)}));
+  if (run.exit_code != 0) {
+    return InternalErrorBuilder() << "seedfile: " << run.output;
+  }
+  return ReadFileToString(path);
+}
+
+TEST(TestutilSeedfileTest, TheFileIsExactlyAsLongAsAsked) {
+  for (size_t size : kSizes) {
+    ASSERT_OK_AND_ASSIGN(std::string bytes, Seeded("sized", size, 1));
+    EXPECT_THAT(bytes.size(), Eq(size));
+  }
+}
+
+TEST(TestutilSeedfileTest, TheSameSeedGivesTheSameBytesAndAnotherSeedOthers) {
+  ASSERT_OK_AND_ASSIGN(std::string first, Seeded("a", 200003, 1));
+  ASSERT_OK_AND_ASSIGN(std::string again, Seeded("b", 200003, 1));
+  ASSERT_OK_AND_ASSIGN(std::string other, Seeded("c", 200003, 2));
+  EXPECT_THAT(again, Eq(first));
+  EXPECT_THAT(other, Ne(first));
+  // A shorter file is the start of the longer one: the stream does not depend
+  // on how it is cut into writes.
+  ASSERT_OK_AND_ASSIGN(std::string shorter, Seeded("d", 1000, 1));
+  EXPECT_THAT(first.substr(0, shorter.size()), Eq(shorter));
+}
+
+TEST(TestutilSeedfileTest, TheStreamStartsAsTheReferenceStreamOfSeedZero) {
+  ASSERT_OK_AND_ASSIGN(std::string bytes, Seeded("zero", kWordBytes, 0));
+  uint64_t word = 0;
+  for (size_t i = 0; i < kWordBytes; ++i) {
+    word |= static_cast<uint64_t>(static_cast<unsigned char>(bytes.at(i)))
+            << (kByteBits * i);
+  }
+  EXPECT_THAT(word, Eq(kFirstWordOfSeedZero));
+}
+
+TEST(TestutilSeedfileTest, EveryByteValueOccursInAChunk) {
+  ASSERT_OK_AND_ASSIGN(std::string bytes, Seeded("spread", 65536, 7));
+  absl::flat_hash_set<unsigned> seen;
+  for (char c : bytes) seen.insert(static_cast<unsigned char>(c) & kByteMask);
+  EXPECT_THAT(seen.size(), Eq(kByteValues));
+}
+
+TEST(TestutilSeedfileTest, AFailureIsNamedAndExitsOne) {
+  ASSERT_OK_AND_ASSIGN(
+      Outcome missing,
+      Testutil(
+          {"seedfile", absl::StrCat(TestTmp(), "/no/such/dir/x"), "8", "1"}));
+  EXPECT_THAT(missing.exit_code, Eq(1));
+  EXPECT_THAT(missing.output, testing::HasSubstr("ERR ENOENT"));
+  // A device that takes no byte.
+  ASSERT_OK_AND_ASSIGN(Outcome full,
+                       Testutil({"seedfile", "/dev/full", "8", "1"}));
+  EXPECT_THAT(full.exit_code, Eq(1));
+  EXPECT_THAT(full.output, testing::HasSubstr("ERR ENOSPC"));
+}
+
+TEST(TestutilSeedfileTest, AnUnknownCommandPrintsTheUsageAndExitsTwo) {
+  ASSERT_OK_AND_ASSIGN(Outcome usage, Testutil({"no-such-command"}));
+  EXPECT_THAT(usage.exit_code, Eq(2));
+}
+
+}  // namespace
+}  // namespace dcfs

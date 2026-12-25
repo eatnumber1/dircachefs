@@ -217,6 +217,7 @@ def good_tree(root):
     write(root, "tools/repo_shape_absl_macros.txt", "# known\n")
     write(root, "tools/repo_shape_filesystem_choices.txt", "# known\n")
     write(root, "tools/repo_shape_errno.txt", "# known\n")
+    write(root, "tools/repo_shape_unseeded.txt", "# known\n")
     write(root, "test/qemu/guest/init")
     write(root, "tools/repo_shape_guest_shell.txt",
           "# known\ntest/qemu/guest/lib.sh\ntest/qemu/guest/legacy.sh\n"
@@ -5345,6 +5346,9 @@ MUTATIONS = {
         write(root, "dcfs/e.cc", "int f() { return errno; }\n")),
     "debug_logging": lambda root: write(
         root, "dcfs/dlog.cc", "void f() { DLOG(INFO) << 1; }\n"),
+    "unseeded_random": lambda root: (
+        write(root, "tools/repo_shape_unseeded.txt", "# none\n"),
+        write(root, "dcfs/unseeded_test.cc", "absl::BitGen rng;\n")),
     "absl_std_aliases": lambda root: write(
         root, "dcfs/alias.cc", "absl::string_view f();\n"),
     "node_hash_without_reason": lambda root: write(
@@ -7959,6 +7963,97 @@ class DebugLoggingTest(unittest.TestCase):
             path="tools/style_matchers/x_bad.cc"))
         self.assertEqual([], self.problems(
             "void f() { DLOG(INFO) << 1; }\n", path="third_party/x.cc"))
+
+
+class UnseededRandomTest(unittest.TestCase):
+    """No absl::BitGen without a seed, no std::random_device, getrandom,
+    /dev/urandom or /dev/random, kernel uuid or awk srand() in a test (russ,
+    2026-12-24: "The entirety of dircachefs must be deterministic.")."""
+
+    LIST = "tools/repo_shape_unseeded.txt"
+
+    def problems(self, text, path="dcfs/x_test.cc", rows="# none\n"):
+        with tempfile.TemporaryDirectory() as root:
+            write(root, self.LIST, rows)
+            write(root, path, text)
+            return repo_shape.unseeded_random(root, tracked=[path])
+
+    def test_a_generator_made_without_a_seed_is_reported(self):
+        for decl in ("absl::BitGen rng;", "absl::BitGen bitgen_;",
+                     "absl::BitGen rng{};", "absl::InsecureBitGen rng;",
+                     "auto g = absl::BitGen();", "std::random_device rd;",
+                     "getrandom(buf, 8, 0);"):
+            with self.subTest(decl=decl):
+                found = self.problems("void f() {\n  %s\n}\n" % decl)
+                self.assertEqual(1, len(found), found)
+                self.assertIn("dcfs/x_test.cc:2", found[0])
+                self.assertIn("seed", found[0])
+
+    def test_a_seeded_generator_and_its_kin_are_not_reported(self):
+        self.assertEqual([], self.problems(
+            "absl::BitGen a{std::seed_seq{4, 10}};\n"
+            "absl::BitGen b = SeededBitGen();\n"
+            "absl::BitGen c(std::seed_seq{1});\n"
+            "absl::BitGenRef ref = a;\n"
+            "inline absl::BitGen SeededBitGen() { return absl::BitGen(s); }\n"
+            "void f(absl::BitGen &gen, absl::BitGen *other);\n"
+            "std::mt19937 fixed_by_default;\n"
+            "// absl::BitGen rng; in a comment\n"
+            'const char *k = "absl::BitGen rng;";\n'))
+
+    def test_a_read_of_a_random_source_in_a_script_is_reported(self):
+        for line in ("dd if=/dev/urandom of=/src/x bs=1M count=4",
+                     "head -c 8 /dev/random >/tmp/x",
+                     "id=$(cat /proc/sys/kernel/random/uuid)",
+                     "awk 'BEGIN { srand(); print rand() }'"):
+            with self.subTest(line=line):
+                found = self.problems(
+                    "echo start\n%s\n" % line, path="test/qemu/guest/x.sh")
+                self.assertEqual(1, len(found), found)
+                self.assertIn("test/qemu/guest/x.sh:2", found[0])
+                self.assertIn("seedfile", found[0])
+
+    def test_awk_with_a_seed_is_not_reported(self):
+        self.assertEqual([], self.problems(
+            "awk 'BEGIN { srand(7); print rand() }'\n",
+            path="test/qemu/guest/x.sh"))
+
+    def test_a_c_or_c_plus_plus_file_that_opens_a_device_is_reported(self):
+        for path in ("dcfs/x_test.cc", "tools/base/x.c"):
+            with self.subTest(path=path):
+                found = self.problems(
+                    'int fd = open("/dev/urandom", O_RDONLY);\n', path=path)
+                self.assertEqual(1, len(found), found)
+
+    def test_a_c_file_that_calls_getrandom_is_reported(self):
+        found = self.problems("n = getrandom(buf, 8, 0);\n",
+                              path="tools/base/x.c")
+        self.assertEqual(1, len(found), found)
+
+    def test_a_comment_is_not_a_use(self):
+        self.assertEqual([], self.problems(
+            "# /dev/urandom is not read here\n", path="test/qemu/guest/x.sh"))
+        self.assertEqual([], self.problems("// reads /dev/urandom\n"))
+        self.assertEqual([], self.problems(
+            "/* reads /dev/urandom */\n * and /dev/urandom\n",
+            path="tools/base/x.c"))
+
+    def test_a_listed_file_and_a_listed_directory_are_left_out(self):
+        rows = ("# rows\ndcfs/main.cc | the daemon's own\n"
+                "tools/style_matchers/ | known-bad inputs\n")
+        for path in ("dcfs/main.cc", "tools/style_matchers/x_bad.cc"):
+            with self.subTest(path=path):
+                self.assertEqual([], self.problems(
+                    "absl::BitGen rng;\nchmod 666 /dev/urandom\n",
+                    path=path, rows=rows))
+
+    def test_an_unlisted_file_is_reported_and_a_row_needs_its_reason(self):
+        self.assertEqual(1, len(self.problems(
+            "absl::BitGen rng;\n", path="dcfs/other.cc",
+            rows="dcfs/main.cc | the daemon\n")))
+        found = self.problems("int x;\n", rows="dcfs/main.cc |\n")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("no reason", found[0])
 
 
 class AbslStdAliasesTest(unittest.TestCase):

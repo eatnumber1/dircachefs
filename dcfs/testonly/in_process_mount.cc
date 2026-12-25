@@ -31,6 +31,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/termination_signals.h"
+#include "dcfs/testonly/seeded_bitgen.h"
 
 namespace dcfs {
 namespace {
@@ -45,7 +46,7 @@ absl::Status Serve(const std::string &source, const std::string &mountpoint,
   ASSIGN_OR_RETURN(sqlite3::Connection db,
                    sqlite3::ConnectionFactory{.path = cache_db}.Open());
   MountFds mounts;
-  absl::BitGen rng;
+  absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
   ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, root));
   RETURN_IF_ERROR(Migrate(db, identity));
