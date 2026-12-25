@@ -125,6 +125,10 @@ class PressureProbeTest : public testing::Test {
             .err = err_text};
   }
 
+  // The words every boot line gets after the caller's (F4064): what a
+  // one-byte line comes back with.
+  std::string TimerWords() { return Probe({"--boot-line", "a"}).out.substr(1); }
+
   fs::path work_;
   std::string probe_;
   // What the probe runs with: this process's own, less what a test changes.
@@ -466,12 +470,24 @@ TEST_F(PressureRunTest, AHostWithoutPressureFilesSaysNotAvailable) {
 // the rest without a word, so a line of 2048 bytes or more is refused.
 constexpr size_t kCommandLineSize = 2048;
 
-TEST_F(PressureProbeTest, ABootLineThatFitsIsPrintedAsItIs) {
+TEST_F(PressureProbeTest, ABootLineGetsTheWordsThatSilenceTheKernelsTimers) {
+  Outcome outcome = Probe({"--boot-line", "console=ttyS0"});
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_THAT(outcome.out, testing::StartsWith("console=ttyS0 "));
+  for (std::string_view word :
+       {"tsc=reliable", "rcupdate.rcu_cpu_stall_suppress=1",
+        "rcupdate.rcu_task_stall_timeout=0"}) {
+    EXPECT_THAT(absl::StrSplit(outcome.out, ' '), testing::Contains(word));
+  }
+}
+
+TEST_F(PressureProbeTest, ABootLineThatFitsIsKept) {
   std::string line = "console=ttyS0 a=b ";
-  line.resize(kCommandLineSize - 1, 'x');
+  line.resize(kCommandLineSize - 1 - TimerWords().size(), 'x');
   Outcome outcome = Probe({"--boot-line", line});
   EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
-  EXPECT_EQ(outcome.out, line);
+  EXPECT_EQ(outcome.out, line + TimerWords());
+  EXPECT_EQ(outcome.out.size(), kCommandLineSize - 1);
 }
 
 TEST_F(PressureProbeTest, ABootLineOfTheWholeSizeIsRefusedAndNamesTheSource) {
@@ -480,6 +496,13 @@ TEST_F(PressureProbeTest, ABootLineOfTheWholeSizeIsRefusedAndNamesTheSource) {
   EXPECT_EQ(outcome.out, "");
   EXPECT_THAT(outcome.err, testing::HasSubstr("COMMAND_LINE_SIZE"));
   EXPECT_THAT(outcome.err, testing::HasSubstr("arch/x86/include/asm/setup.h"));
+}
+
+TEST_F(PressureProbeTest, ALineTheWordsPushPastTheSizeIsRefused) {
+  std::string line(kCommandLineSize - TimerWords().size(), 'x');
+  Outcome outcome = Probe({"--boot-line", line});
+  EXPECT_EQ(outcome.exit_code, 1);
+  EXPECT_THAT(outcome.err, testing::HasSubstr("COMMAND_LINE_SIZE"));
 }
 
 // --taskset SYSFS LOG is what run-qemu.sh asks for the CPU pinning of QEMU

@@ -2450,6 +2450,23 @@ qemu_cc_test(
     ],
 )
 
+# The kernel command line's clocks settings, read back in a guest on each
+# kernel (guest/kernel_facts_guest_clocks_test.cc, F4064): no kernel timer
+# (RCU stall warnings, the clocksource watchdog, the real-time throttle)
+# judges a test.
+kernel_facts_test(
+    name = "kernel_facts_guest_clocks_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_guest_clocks_test.cc"],
+    deps = [
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The recorder, in the initramfs of every guest that runs guest/init (which
 # calls its start and stop): the e2e initramfs, the unit tests'
 # (qemu_cc_test.bzl) and the trace guests' (//dcfs:BUILD.bazel) put it in /bin,

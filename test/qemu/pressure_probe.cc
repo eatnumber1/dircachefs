@@ -343,26 +343,35 @@ int ShardWords(const Environment &env, std::string_view guest) {
   return 0;
 }
 
-// --boot-line LINE: LINE, the guest's whole kernel command line, as it is, or
-// status 1 and why. x86's COMMAND_LINE_SIZE is 2048, with the NUL (Linux v6.18
-// arch/x86/include/asm/setup.h), and the kernel copies that many bytes of the
-// line QEMU hands it and no more (arch/x86/kernel/head64.c copies
+// --boot-line LINE: LINE, the guest's whole kernel command line, and the words
+// that keep the kernel's own timers out of a test's verdict (kNoKernelTimers),
+// or status 1 and why. x86's COMMAND_LINE_SIZE is 2048, with the NUL (Linux
+// v6.18 arch/x86/include/asm/setup.h), and the kernel copies that many bytes of
+// the line QEMU hands it and no more (arch/x86/kernel/head64.c copies
 // COMMAND_LINE_SIZE; setup.c's strscpy cuts the rest), so a longer line loses
 // its last words without a word: a run of the wrong cases, or of none.
 constexpr size_t kCommandLineSize = 2048;
 
+// No kernel timer judges a test (F4064, test/qemu/README.md, "A quiet
+// kernel"): no clocksource watchdog (tsc=reliable) and no RCU stall report
+// (normal, expedited and tasks). They stand in front of a " -- " should a
+// boot line ever have one, or they would go to init (none does today).
+constexpr std::string_view kNoKernelTimers =
+    " tsc=reliable rcupdate.rcu_cpu_stall_suppress=1"
+    " rcupdate.rcu_task_stall_timeout=0";
+
 int BootLine(std::string_view line) {
-  if (line.size() >= kCommandLineSize) {
+  if (line.size() + kNoKernelTimers.size() >= kCommandLineSize) {
     absl::FPrintF(stderr,
                   "run-qemu.sh: the guest's kernel command line is %d bytes; "
                   "the kernel keeps %d of them (x86 COMMAND_LINE_SIZE = 2048 "
                   "with the NUL, Linux arch/x86/include/asm/setup.h) and cuts "
                   "the rest without a word: shorten --test_filter or the "
                   "target's words\n",
-                  line.size(), kCommandLineSize - 1);
+                  line.size() + kNoKernelTimers.size(), kCommandLineSize - 1);
     return 1;
   }
-  absl::PrintF("%s", line);
+  absl::PrintF("%s%s", line, kNoKernelTimers);
   return 0;
 }
 

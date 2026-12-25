@@ -32,7 +32,7 @@ constexpr int kLastOfFive = 4;
 // A filter that makes the kernel line longer than x86's 2048 bytes, and one
 // that leaves it shorter.
 constexpr int kPastTheCommandLine = 2100;
-constexpr int kWithinTheCommandLine = 1900;
+constexpr int kWithinTheCommandLine = 1700;
 
 class RunQemuShardsTest : public RunQemuFake {
  protected:

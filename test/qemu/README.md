@@ -322,6 +322,17 @@ address, so ASLR changes the iteration order of dcfs's `absl::flat_hash_*`
 members (`DirCacheFS::Destroy` reconciles the written files in that order);
 no test asserts that order.
 
+No kernel timer judges a test either (F4064): the kernel command line
+`run-qemu.sh` builds carries `tsc=reliable` (no clocksource watchdog),
+`rcupdate.rcu_cpu_stall_suppress=1` and `rcupdate.rcu_task_stall_timeout=0`
+(no RCU stall report, which `kernel_oops` would read as a failure on a slow
+emulated CPU). The real-time throttle stays: it limits real-time tasks and
+judges nothing, and a guest differs from a user's kernel only where a
+verdict needs it. The lockup, hung-task and workqueue watchdogs are not in
+the configs, and UML's kernel has none of these detectors.
+`kernel_facts_guest_clocks_test` reads them back on each kernel. A real hang
+still shows as a test that never ends.
+
 A test has one vCPU unless it needs two (`needs = ["smp"]`, below) or, as
 xfstests shard 15 does, its guest behaves differently on one: generic/650
 hot-plugs CPU 1 and is notrun on one vCPU, so shard 15 keeps two
