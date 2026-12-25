@@ -3975,6 +3975,131 @@ TEST_F(DirCacheFSTest, ARefusedRenameReresolvesBothNames) {
   EXPECT_EQ(counter_.counts().backing_calls, 0);
 }
 
+// The errno of each failed backing call of the mutating operations is the
+// backing's own: the night's mutation run replied a failed unlink as success,
+// and no unit test said so (row F3091). The errnos asked for elsewhere in this
+// file are not asked for again.
+class FailedBackingCallTest : public DirCacheFSTest {
+ protected:
+  // The directory "d" (0755), holding the file "f" (0644), the empty
+  // directory "e", the directory "full" with a file in it and the directory
+  // "sub" with a directory in it, as the cache knows them.
+  void SetUp() override {
+    DirCacheFSTest::SetUp();
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), kDirectoryMode),
+                IsOk());
+    WriteFile(Path("d/f"));
+    for (std::string_view name : {"d/e", "d/full", "d/sub", "d/sub/in"}) {
+      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), kDirectoryMode),
+                  IsOk());
+    }
+    WriteFile(Path("d/full/x"));
+    Start();
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    for (std::string_view name : {"f", "e", "full", "sub"}) {
+      ASSERT_THAT(Id(name, d_), IsOk());
+    }
+  }
+
+  // The request of a caller who is not the owner and may not write d.
+  static constexpr uid_t kStranger = 1000;
+  static constexpr mode_t kFileMode = 0644;
+  static constexpr mode_t kDirectoryMode = 0755;
+
+  Reply SendTo(uint32_t opcode, InodeId id, std::string_view body,
+               uid_t uid = 0, gid_t gid = 0) {
+    return Send(opcode, static_cast<uint64_t>(id), body, uid, gid);
+  }
+
+  InodeId d_ = 0;
+};
+
+TEST_F(FailedBackingCallTest, ARemovalTheBackingRefusesRepliesItsErrno) {
+  EXPECT_EQ(SendTo(FUSE_RMDIR, d_, NameBody("full")).error, -ENOTEMPTY);
+  EXPECT_EQ(Unlink(d_, "e").error, -EISDIR);
+  EXPECT_EQ(SendTo(FUSE_RMDIR, d_, NameBody("f")).error, -ENOTDIR);
+  EXPECT_EQ(SendTo(FUSE_UNLINK, d_, NameBody("f"), kStranger, kStranger).error,
+            -EACCES);
+  EXPECT_EQ(SendTo(FUSE_RMDIR, d_, NameBody("e"), kStranger, kStranger).error,
+            -EACCES);
+  // Nothing went: the backing has all four, and the cache finds them.
+  for (std::string_view name : {"f", "e", "full/x"}) {
+    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path(absl::StrCat("d/", name)),
+                               AT_SYMLINK_NOFOLLOW),
+                IsOk())
+        << name;
+  }
+  for (std::string_view name : {"f", "e", "full"}) {
+    EXPECT_THAT(Id(name, d_), IsOk()) << name;
+  }
+}
+
+TEST_F(FailedBackingCallTest, ACreationTheBackingRefusesRepliesItsErrno) {
+  struct fuse_create_in create = {};
+  create.flags = O_RDWR;
+  create.mode = S_IFREG | kFileMode;
+  std::string create_body;
+  AppendBytes(create_body, create);
+  EXPECT_EQ(
+      SendTo(FUSE_CREATE, d_, create_body + NameBody("n"), kStranger, kStranger)
+          .error,
+      -EACCES);
+  struct fuse_mkdir_in mkdir = {};
+  mkdir.mode = kDirectoryMode;
+  std::string mkdir_body;
+  AppendBytes(mkdir_body, mkdir);
+  EXPECT_EQ(
+      SendTo(FUSE_MKDIR, d_, mkdir_body + NameBody("n"), kStranger, kStranger)
+          .error,
+      -EACCES);
+  EXPECT_EQ(SendTo(FUSE_SYMLINK, d_, NameBody("n") + NameBody("t"), kStranger,
+                   kStranger)
+                .error,
+            -EACCES);
+  // (A link by that caller succeeds here: dcfs makes it with its own
+  // rights, the kernel's own check having refused it before the request.)
+  // A name that is there, and a directory that cannot be linked.
+  EXPECT_EQ(SendTo(FUSE_SYMLINK, d_, NameBody("f") + NameBody("t")).error,
+            -EEXIST);
+  ASSERT_OK_AND_ASSIGN(InodeId sub, Id("sub", d_));
+  EXPECT_EQ(Link(sub, d_, "n").error, -EPERM);
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d/n"), AT_SYMLINK_NOFOLLOW),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST_F(FailedBackingCallTest, ARenameTheBackingRefusesRepliesItsErrno) {
+  EXPECT_EQ(Rename(d_, "e", d_, "full").error, -ENOTEMPTY);
+  EXPECT_EQ(Rename(d_, "f", d_, "e").error, -EISDIR);
+  EXPECT_EQ(Rename(d_, "e", d_, "f").error, -ENOTDIR);
+  ASSERT_OK_AND_ASSIGN(InodeId sub, Id("sub", d_));
+  ASSERT_OK_AND_ASSIGN(InodeId in, Id("in", sub));
+  EXPECT_EQ(Rename(d_, "sub", in, "x").error, -EINVAL);
+  for (std::string_view name : {"e", "f", "full/x", "sub/in"}) {
+    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path(absl::StrCat("d/", name)),
+                               AT_SYMLINK_NOFOLLOW),
+                IsOk())
+        << name;
+  }
+}
+
+TEST_F(FailedBackingCallTest, ASetattrTheBackingRefusesRepliesItsErrno) {
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d_));
+  struct fuse_setattr_in chown = {};
+  chown.valid = FATTR_UID;
+  chown.uid = kStranger;
+  std::string chown_body;
+  AppendBytes(chown_body, chown);
+  EXPECT_EQ(SendTo(FUSE_SETATTR, f, chown_body, kStranger, kStranger).error,
+            -EPERM);
+  // A size of a directory (the kernel sends none; the backing says EISDIR).
+  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e", d_));
+  struct fuse_setattr_in resize = {};
+  resize.valid = FATTR_SIZE;
+  std::string resize_body;
+  AppendBytes(resize_body, resize);
+  EXPECT_EQ(SendTo(FUSE_SETATTR, e, resize_body).error, -EISDIR);
+}
+
 // A getattr and a readdirplus of directories whose attributes are unknown
 // (left so by the setup): each refreshes them (its statx, then a fill).
 TEST_F(DirCacheFSTest, UnknownAttributesAreRefreshed) {
