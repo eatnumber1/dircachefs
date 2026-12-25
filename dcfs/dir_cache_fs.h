@@ -1203,6 +1203,9 @@ class DirCacheFS : private Bookkeeping {
   // come and a statx after a yes is final. Waits for nothing and reads memory
   // only: the descriptors pin the inode. false too where it cannot tell.
   bool NoProgramHasOpen(InodeId id, BackingFile &file);
+  // Whether `none`, NoOpenFileLeft's answer for `id`, is yes. An answer that
+  // failed is not, and is said: the file stays held.
+  bool SaysNoOpenFile(InodeId id, const absl::StatusOr<bool> &none);
   // The writes of `id` end, at a RELEASE or without one: takes from `fd`, open
   // since before the first, what a program alone was told of them (O_SYNC, an
   // msync: past dcfs). A sync point's new descriptor would hear nothing

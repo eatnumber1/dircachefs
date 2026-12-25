@@ -488,6 +488,13 @@ void DirCacheFS::HearWriteError(InodeId id, const FileDescriptor &fd,
                << "; its row: " << marked;
 }
 
+bool DirCacheFS::SaysNoOpenFile(InodeId id, const absl::StatusOr<bool> &none) {
+  WarnUncached(ctx_, id, none.status(),
+               "could not ask at the stop who has the file open, left held for "
+               "the next start");
+  return none.ok() && *none;
+}
+
 bool DirCacheFS::NoProgramHasOpen(InodeId id, BackingFile &file) {
   bool writes = file.writable_refs > 0;
   if (mount_gone_) {
@@ -522,7 +529,11 @@ bool DirCacheFS::NoProgramHasOpen(InodeId id, BackingFile &file) {
   file.DropWriterState();
   file.fd = *std::move(path_fd);
   BackingCall("NoOpenFileLeft");
-  if (!reader.ok() || !NoOpenFileBeside(*reader)) return false;
+  if (!SaysNoOpenFile(id, reader.ok()
+                              ? NoOpenFileBeside(*reader)
+                              : absl::StatusOr<bool>(reader.status()))) {
+    return false;
+  }
   if (writes) HearWriteError(id, *reader, /*last=*/true);
   return true;
 }
@@ -581,7 +592,7 @@ void DirCacheFS::EndHoldsNothingCanStoreTo() {
       return;
     }
     BackingCall("NoOpenFileLeft");
-    if (NoOpenFileLeft(*held)) ended.push_back(id);
+    if (SaysNoOpenFile(id, NoOpenFileLeft(*held))) ended.push_back(id);
   });
   absl::c_sort(ended);
   ReconcileWritten(ended);
@@ -730,8 +741,11 @@ void DirCacheFS::OnDeadConnectionEvents() {
   constexpr size_t kEventBytes = 4096;
   alignas(inotify_event) char buf[kEventBytes];
   // Until EAGAIN: the descriptor is non-blocking.
-  while (ReadInotifyEvents(dead_events_, buf, sizeof(buf)).ok()) {
-  }
+  absl::StatusOr<size_t> read = 0;
+  while (read.ok()) read = ReadInotifyEvents(dead_events_, buf, sizeof(buf));
+  LogIfFailed(OkIfErrno(read.status(), EAGAIN),
+              "could not read the events of FUSE connections that end (each "
+              "request still looks)");
 }
 
 void DirCacheFS::CheckDeadConnections() {

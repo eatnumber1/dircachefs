@@ -10322,6 +10322,32 @@ TEST_F(DeadConnectionTest, AStartAfterARebootTracksNoConnection) {
   EXPECT_FALSE(fs_->DeadConnectionEvents().valid());
 }
 
+// The read of the watch's events that fails, here with no watch, is said:
+// only EAGAIN is their end.
+TEST_F(DeadConnectionTest, AFailedReadOfTheEventsIsSaid) {
+  Start();
+  WarningCapture capture;
+  fs_->OnDeadConnectionEvents();
+  EXPECT_THAT(capture.lines,
+              ElementsAre(HasSubstr("the events of FUSE connections")));
+}
+
+// The events are read to their end, which is no failure.
+TEST_F(DeadConnectionTest, TheEventsAreReadToTheirEnd) {
+  MakeOldFile();
+  ASSERT_THAT(KeepAHeldFile(), IsOk());
+  ASSERT_TRUE(fs_->DeadConnectionEvents().valid());
+  EndConnection(kConnection);
+  WarningCapture capture;
+  fs_->OnDeadConnectionEvents();
+  EXPECT_THAT(capture.lines, IsEmpty());
+  std::array<char, PATH_MAX> left = {};
+  EXPECT_EQ(ErrnoOf(ReadInotifyEvents(fs_->DeadConnectionEvents(), left.data(),
+                                      left.size())
+                        .status()),
+            EAGAIN);
+}
+
 // A start that cannot watch its fusectl mount (inotify_init1's EMFILE: the
 // per-user instance limit) says so and looks at each wake-up all the same.
 TEST_F(DeadConnectionTest, AStartThatCannotWatchStillLooks) {
@@ -32314,12 +32340,14 @@ TEST_F(StopEndsHoldsTest, AFileAProgramCanStillStoreToStaysHeld) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
                        BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
   BackingCalls stop;
+  WarningCapture capture;
   observers_->Add(&stop);
   ASSERT_NO_FATAL_FAILURE(Destroy());
   observers_->Remove(&stop);
   EXPECT_THAT(stop.calls,
               ElementsAre("NoOpenFileLeft", "NoOpenFileLeft", "StatFd"));
   EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
+  EXPECT_THAT(capture.lines, IsEmpty());
   EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(std::nullopt));
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
@@ -32420,9 +32448,28 @@ TEST_F(StopEndsHoldsTest, AnOpenThatCannotBeAskedAboutStaysHeld) {
   ASSERT_NO_FATAL_FAILURE(StartRunning());
   ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
   ReadReopenFailure() = EMFILE;
+  WarningCapture capture;
   ASSERT_NO_FATAL_FAILURE(Destroy());
   EXPECT_EQ(ReadReopenFailure(), 0);
   EXPECT_THAT(HeldRow(f_), IsHeldRow(true));
+  EXPECT_THAT(capture.lines,
+              Contains(AllOf(HasSubstr("could not ask at the stop who has"),
+                             HasSubstr("errno='EMFILE'"))));
+}
+
+// Nor a written file, closed. That a program has one open is no failure
+// (EAGAIN), and is not said.
+TEST_F(StopEndsHoldsTest, AWrittenFileThatCannotBeAskedAboutStaysHeld) {
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  OpenAndRelease(f_, O_RDWR);
+  ReadReopenFailure() = EMFILE;
+  WarningCapture capture;
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  EXPECT_EQ(ReadReopenFailure(), 0);
+  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
+  EXPECT_THAT(capture.lines,
+              Contains(AllOf(HasSubstr("could not ask at the stop who has"),
+                             HasSubstr("errno='EMFILE'"))));
 }
 
 // One that no program has but whose record cannot commit (its hold's delete

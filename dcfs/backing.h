@@ -1147,16 +1147,16 @@ absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags);
 // O_PATH descriptor) is left in the kernel, whoever has it: a write lease
 // (fcntl(2), F_SETLEASE) is granted only then
 // (test/qemu/guest/kernel_facts_lease_test.cc; design.md, "The stop's
-// proof"). False: one is left, or it cannot be told (no leases on this
-// filesystem or kernel, the open failed). The lease ends with this call; an
-// open of the file meanwhile, by a program that goes behind dcfs, would wait
-// for that. Reads no disk: the descriptor pins the inode.
-bool NoOpenFileLeft(const FileDescriptor &path_fd);
+// proof"). False: one is left (EAGAIN). A failure: it cannot be told (no
+// leases on this filesystem or kernel, the open failed). The lease ends with
+// this call; an open of the file meanwhile, by a program that goes behind
+// dcfs, would wait for that. Reads no disk: the descriptor pins the inode.
+absl::StatusOr<bool> NoOpenFileLeft(const FileDescriptor &path_fd);
 // Its two halves, for what has to happen between them: the open file that is to
 // take the lease; and whether it is the file's only one, which it stays until
 // it is closed.
 absl::StatusOr<FileDescriptor> OpenToAsk(const FileDescriptor &path_fd);
-bool NoOpenFileBeside(const FileDescriptor &reader);
+absl::StatusOr<bool> NoOpenFileBeside(const FileDescriptor &reader);
 
 // OK if this thread's effective and permitted sets hold every capability the
 // kernel headers name (kEveryCapability): dcfs requires a fully privileged

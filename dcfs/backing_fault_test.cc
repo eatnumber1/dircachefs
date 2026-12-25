@@ -172,8 +172,9 @@ struct FaultState {
   int capset_calls_before_errno = 0;
 
   // fcntl: the F_SETLEASE calls so far, and, if nonzero, the errno F_SETSIG
-  // fails with (ENOMEM: fs/fcntl.c:f_owner_sig (Linux v7.3-rc7)).
+  // (ENOMEM: fs/fcntl.c:f_owner_sig (Linux v7.3-rc7)) or F_SETLEASE fails with.
   int setsig_errno = 0;
+  int setlease_errno = 0;
   int setlease_calls = 0;
 
   // getgroups: if set, the call after the first (the read that follows the
@@ -444,14 +445,17 @@ int __wrap_fcntl64(int fd, int cmd, ...) {
   va_end(args);
   dcfs::FaultState &st = dcfs::GetFaultState();
   if (cmd == F_SETLEASE) ++st.setlease_calls;
-  if (cmd == F_SETSIG && st.setsig_errno != 0) {
+  int fails_with = 0;
+  if (cmd == F_SETSIG) fails_with = st.setsig_errno;
+  if (cmd == F_SETLEASE) fails_with = st.setlease_errno;
+  if (fails_with != 0) {
     [[gnu::section("dcfs_wrappers"),
       gnu::used]] static constinit dcfs::WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
             "fcntl64"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = st.setsig_errno;
+    errno = fails_with;
     return -1;
   }
   return __real_fcntl64(fd, cmd, arg);
@@ -710,11 +714,11 @@ TEST_F(BackingFaultTest, ASizeZeroLinkThatFillsTheBufferSaysItDoesNotFit) {
 }
 
 // An unappended write to an append-only file lands as an append when its
-// offset is the end of the file (WriteAt); where the size cannot be read
-// the refusal stands, as it does for any other offset: the write is not
-// made, and the caller gets the EPERM the file's flag gives, not the
-// failure of the read that was only to decide.
-TEST_F(BackingFaultTest, AnUnappendedWriteWhoseSizeCannotBeReadIsRefused) {
+// offset is the end of the file (WriteAt), and is refused at any other. Where
+// the size cannot be read nothing says which it is: the write is not made,
+// and the caller gets the failure of that read, not an EPERM that may be
+// untrue.
+TEST_F(BackingFaultTest, AnUnappendedWriteWhoseSizeCannotBeReadFailsAsTheRead) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor appending,
       BackingOpenat(tmpdir_fd_, "test_file", O_WRONLY | O_APPEND));
@@ -729,7 +733,7 @@ TEST_F(BackingFaultTest, AnUnappendedWriteWhoseSizeCannotBeReadIsRefused) {
   absl::StatusOr<size_t> refused =
       WriteFile(caller, appending, kText, 0, FileIo::kBuffered);
   GetFaultState().fstat_errno = 0;
-  EXPECT_EQ(StatusToErrno(refused.status()), EPERM);
+  EXPECT_EQ(StatusToErrno(refused.status()), EIO);
   absl::StatusOr<struct stat> after_refusal = BackingFstat(file_fd_);
   // The control: the same write, its size readable, is the append it is.
   absl::StatusOr<size_t> appended =
@@ -1113,16 +1117,30 @@ TEST_F(BackingFaultTest, AnIoctlAsACallerGoesWithItsOwnCapabilitiesAlone) {
 
 // The stop's question of a written file asks for no lease whose break would
 // send SIGIO, which ends the daemon: without the signal in its place it
-// answers that an open file may be left.
+// fails.
 TEST_F(BackingFaultTest, NoLeaseWithoutItsSignal) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        BackingOpenat(DirFd::Cwd(), ProcPath(), O_PATH));
   ASSERT_THAT(file_fd_.Close(), IsOk());
-  EXPECT_TRUE(NoOpenFileLeft(path));
+  EXPECT_THAT(NoOpenFileLeft(path), IsOkAndHolds(true));
   EXPECT_EQ(GetFaultState().setlease_calls, 1);
   GetFaultState().setsig_errno = ENOMEM;
-  EXPECT_FALSE(NoOpenFileLeft(path));
+  EXPECT_EQ(StatusToErrno(NoOpenFileLeft(path).status()), ENOMEM);
   EXPECT_EQ(GetFaultState().setlease_calls, 1);
+}
+
+// The refusal of a lease that says EAGAIN is of a file that is open; any other
+// says nothing of it (ENOMEM: fs/locks.c:lease_alloc, Linux v6.18).
+// Read, not pinned: ENOMEM takes a kernel that has no memory left, and no test
+// can make that for this one allocation.
+TEST_F(BackingFaultTest, ALeaseThatFailsIsNoAnswer) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor path,
+                       BackingOpenat(DirFd::Cwd(), ProcPath(), O_PATH));
+  ASSERT_THAT(file_fd_.Close(), IsOk());
+  GetFaultState().setlease_errno = ENOMEM;
+  EXPECT_EQ(StatusToErrno(NoOpenFileLeft(path).status()), ENOMEM);
+  GetFaultState().setlease_errno = EAGAIN;
+  EXPECT_THAT(NoOpenFileLeft(path), IsOkAndHolds(false));
 }
 
 // Root keeps every capability, as natively, and its call reads and sets no

@@ -201,9 +201,11 @@ absl::StatusOr<struct stat> WrapFstat(const FileDescriptor & /*fd*/) {
   OneRun &run = TheRun();
   EXPECT_TRUE(run.as_caller);
   if (TheChoices().Either()) {
-    // Read only to decide: the write's EPERM stands.
+    // Nothing says whether the write's EPERM is the caller's answer, or an
+    // append was owed.
     run.append_owed = false;
-    return ErrnoToStatus(EIO, "refused by the test");
+    run.error = EIO;
+    return ErrnoToStatus(run.error, "refused by the test");
   }
   struct stat st = {};
   st.st_size = static_cast<off_t>(run.file.size());

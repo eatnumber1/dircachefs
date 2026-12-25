@@ -461,21 +461,22 @@ TEST_F(BackingTest, ReadGenerationOnTmpfsFileIsZero) {
 TEST_F(BackingTest, NoOpenFileIsLeftOnlyWithoutAnotherOpen) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
                        BackingOpenat(DirFd::Cwd(), Path("file"), O_PATH));
-  EXPECT_TRUE(NoOpenFileLeft(path));
+  EXPECT_THAT(NoOpenFileLeft(path), IsOkAndHolds(true));
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer, ReopenFd(path, O_RDWR));
-  EXPECT_FALSE(NoOpenFileLeft(path));
+  EXPECT_THAT(NoOpenFileLeft(path), IsOkAndHolds(false));
   ASSERT_THAT(writer.Close(), IsOk());
-  EXPECT_TRUE(NoOpenFileLeft(path)) << "the lease was given up";
+  EXPECT_THAT(NoOpenFileLeft(path), IsOkAndHolds(true))
+      << "the lease was given up";
 }
 
 // One that cannot be asked about, here a symlink, which no open reopens
-// (ELOOP), may have an open file left.
-TEST_F(BackingTest, AnObjectThatCannotBeOpenedMayHaveAnOpenFileLeft) {
+// (ELOOP), is a failure and not one with an open file left.
+TEST_F(BackingTest, AnObjectThatCannotBeOpenedCannotBeAskedAbout) {
   ASSERT_THAT(BackingSymlinkat("file", DirFd::Cwd(), Path("asked")), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
       BackingOpenat(DirFd::Cwd(), Path("asked"), O_PATH | O_NOFOLLOW));
-  EXPECT_FALSE(NoOpenFileLeft(link));
+  EXPECT_EQ(ErrnoOf(NoOpenFileLeft(link).status()), ELOOP);
 }
 
 TEST_F(BackingTest, ReopenFdReopensAnOPathDescriptorForReal) {

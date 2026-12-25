@@ -1771,9 +1771,9 @@ namespace {
 // pwritev2(2) with RWF_NOAPPEND is. Every file system takes the flag (it is
 // the generic kiocb_set_rw_flags's, include/linux/fs.h, since 6.9, and
 // dcfs needs 6.12), but an append-only inode answers EPERM to it at any
-// offset. There the write is an append if `at` is the end of the file, and
-// is made as one; elsewhere the EPERM stands, as the caller's write at that
-// offset is refused natively (F3065).
+// offset. There the write is made as an append if `at` is the end of the file;
+// elsewhere the EPERM stands, as it does natively (F3065). Where the size
+// cannot be read, neither is known, and that failure is the answer.
 absl::StatusOr<size_t> WriteAt(const FileDescriptor &fd,
                                std::span<const char> buf, off_t at) {
   // iovec::iov_base is a non-const void *, and pwritev2 only reads it.
@@ -1782,11 +1782,9 @@ absl::StatusOr<size_t> WriteAt(const FileDescriptor &fd,
   absl::StatusOr<size_t> written =
       BackingPwritev2(fd, std::span(&iov, 1), at, RWF_NOAPPEND);
   if (written.ok() || ErrnoOf(written.status()) != EPERM) return written;
-  absl::StatusOr<struct stat> st = BackingFstat(fd);
-  if (st.ok() && st->st_size == at) {
-    written = BackingPwrite(fd, buf.data(), buf.size(), at);
-  }
-  return written;
+  ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));
+  if (st.st_size != at) return written;
+  return BackingPwrite(fd, buf.data(), buf.size(), at);
 }
 
 // All of `buf` at `at`, or the error that kept some of it out (FileIo's
@@ -3645,21 +3643,26 @@ absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags) {
   return BackingOpenat(DirFd::Cwd(), ProcFdPath(fd), flags);
 }
 
-bool NoOpenFileLeft(const FileDescriptor &path_fd) {
-  absl::StatusOr<FileDescriptor> reader = OpenToAsk(path_fd);
-  return reader.ok() && NoOpenFileBeside(*reader);
+absl::StatusOr<bool> NoOpenFileLeft(const FileDescriptor &path_fd) {
+  ASSIGN_OR_RETURN(FileDescriptor reader, OpenToAsk(path_fd));
+  return NoOpenFileBeside(reader);
 }
 
 absl::StatusOr<FileDescriptor> OpenToAsk(const FileDescriptor &path_fd) {
   return ReopenFd(path_fd, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 }
 
-bool NoOpenFileBeside(const FileDescriptor &reader) {
+absl::StatusOr<bool> NoOpenFileBeside(const FileDescriptor &reader) {
   // First the signal that would tell of the lease's break, SIGIO unless set,
   // which would end the daemon: no lease without it (ENOMEM: fs/fcntl.c:
   // f_owner_sig).
-  return syscalls::fcntl<F_SETSIG>(reader, SignalIgnoredByDefault()).ok() &&
-         syscalls::fcntl<F_SETLEASE>(reader, F_WRLCK).ok();
+  RETURN_IF_ERROR(syscalls::fcntl<F_SETSIG>(reader, SignalIgnoredByDefault()));
+  absl::Status lease = syscalls::fcntl<F_SETLEASE>(reader, F_WRLCK);
+  // Another open file (fs/locks.c:check_conflicting_open, Linux v6.18).
+  // Pinned: SyscallsTest.FcntlTakesALeaseAndItsSignal
+  if (ErrnoOf(lease) == EAGAIN) return false;
+  RETURN_IF_ERROR(lease);
+  return true;
   // (The close of `reader`, the lease's last descriptor, gives it up.)
 }
 

@@ -1017,8 +1017,8 @@ call_proof(
         (
             "append_not_at_the_end",
             "append-at-the-end",
-            "st.ok() && st->st_size == at",
-            "st.ok()",
+            "if (st.st_size != at) return written;",
+            "if (st.st_size < 0) return written;",
         ),
         (
             "an_error_after_bytes",
