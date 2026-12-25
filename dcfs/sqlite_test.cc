@@ -979,5 +979,27 @@ TEST(TransactionUnwindTest, OneThatSqliteUndidKeepsNoLaterStatement) {
   EXPECT_THAT(conn.Exec("INSERT INTO t (id) VALUES (3)"), IsOk());
 }
 
+// After a kSync one that could not be undone at once, no later commit fsyncs
+// the WAL: each would wake a disk that sleeps, for nobody.
+TEST(TransactionUnwindTest, ASyncOneLeavesNoLaterCommitAnFsync) {
+  absl::Cleanup no_limit = [] { sqlite3_hard_heap_limit64(0); };
+  bool done = false;
+  for (int64_t left = 0; left <= kEnough && !done; left += kLimitStep) {
+    SCOPED_TRACE(absl::StrCat(left, " bytes left"));
+    ASSERT_OK_AND_ASSIGN(Connection conn, OpenWithoutLookaside());
+    absl::Status status = conn.Transaction(
+        [&]() -> absl::Status {
+          sqlite3_hard_heap_limit64(sqlite3_memory_used() + left);
+          RETURN_IF_ERROR(conn.Exec("INSERT INTO t (id) VALUES (1)"));
+          return conn.Exec("INSERT INTO t (id) VALUES (2)");
+        },
+        Durability::kSync);
+    sqlite3_hard_heap_limit64(0);
+    done = status.ok();
+    EXPECT_THAT(Synchronous(conn), IsOkAndHolds(1)) << status;
+  }
+  EXPECT_TRUE(done);
+}
+
 }  // namespace
 }  // namespace dcfs::sqlite3

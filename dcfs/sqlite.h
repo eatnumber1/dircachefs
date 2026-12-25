@@ -364,14 +364,16 @@ class Connection {
   // connection's handle (sqlite3_extended_errcode + sqlite3_errmsg).
   absl::Status LastErrorStatus() const;
 
-  // Prepared() without its look at undo_failed_.
+  // Prepared() and Exec() without the look at undo_failed_.
   absl::StatusOr<Statement *absl_nonnull> Cached(std::string_view sql);
+  absl::Status Run(std::string_view sql);
 
   // Rolls back the transaction (`depth` 0) or the savepoint at nesting level
   // `depth` (see Transaction()) that a failure left open.
   absl::Status RollBack(int depth);
 
-  // RollBack(depth), whose failure undo_failed_ keeps.
+  // RollBack(depth), and at 0 the safety level of a kNormal transaction again;
+  // undo_failed_ keeps the failure of either.
   absl::Status Undo(int depth);
 
   // Undo(depth), its failure logged; returns `status`. Used by Transaction()
@@ -395,7 +397,8 @@ class Connection {
   // Whether the outermost open Transaction() was started with
   // Durability::kSync.
   bool sync_transaction_ = false;
-  // Why a failed transaction's changes could not be undone, if so: SQLite
+  // Why a failed transaction's changes could not be undone, or a kSync one's
+  // safety level, if so: SQLite
   // needs memory to prepare ROLLBACK, and to prepare it again once the schema
   // has changed. They are then in the open transaction yet, where a read would
   // see them and a COMMIT keep them. So Prepared gives out no statement before

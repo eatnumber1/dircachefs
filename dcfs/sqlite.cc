@@ -528,6 +528,11 @@ absl::StatusOr<uint32_t> Connection::DataVersion() const {
   return version;
 }
 
+absl::Status Connection::Run(std::string_view sql) {
+  ASSIGN_OR_RETURN(Statement * stmt, Cached(sql));
+  return stmt->ForEachRow([](Statement &) { return absl::OkStatus(); });
+}
+
 absl::Status Connection::Exec(std::string_view sql) {
   ASSIGN_OR_RETURN(Statement * stmt, Prepared(sql));
   return stmt->ForEachRow([](Statement &) { return absl::OkStatus(); });
@@ -605,8 +610,8 @@ absl::Status Connection::Transaction(absl::FunctionRef<absl::Status()> body,
   sync_transaction_ = true;
   absl::Status status = RunTransaction(body);
   sync_transaction_ = false;
-  // The transaction's own failure, if any, is the one returned.
-  status.Update(Exec("PRAGMA synchronous=NORMAL"));
+  // It is refused while a transaction that could not be undone is open.
+  undo_failed_.Update(Run("PRAGMA synchronous=NORMAL"));
   return status;
 }
 
@@ -665,20 +670,18 @@ absl::Status Connection::RunTransaction(
 absl::Status Connection::RollBack(int depth) {
   // SQLite may have rolled the whole transaction back itself (Prepared).
   if (!InTransaction()) return absl::OkStatus();
-  auto run = [this](std::string_view sql) -> absl::Status {
-    ASSIGN_OR_RETURN(Statement * stmt, Cached(sql));
-    return stmt->ForEachRow([](Statement &) { return absl::OkStatus(); });
-  };
-  if (depth == 0) return run("ROLLBACK");
-  RETURN_IF_ERROR(run(absl::StrCat("ROLLBACK TO SAVEPOINT sp_", depth)));
+  if (depth == 0) return Run("ROLLBACK");
+  RETURN_IF_ERROR(Run(absl::StrCat("ROLLBACK TO SAVEPOINT sp_", depth)));
   // ROLLBACK TO leaves the savepoint on the stack (so further statements
   // can retry within it); we always treat a failed Transaction() as fully
   // unwound, so also release it.
-  return run(absl::StrCat("RELEASE SAVEPOINT sp_", depth));
+  return Run(absl::StrCat("RELEASE SAVEPOINT sp_", depth));
 }
 
 absl::Status Connection::Undo(int depth) {
   undo_failed_ = RollBack(depth);
+  // A kSync one's level, which would make each later commit an fsync.
+  if (depth == 0) undo_failed_.Update(Run("PRAGMA synchronous=NORMAL"));
   return undo_failed_;
 }
 
