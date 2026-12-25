@@ -17,6 +17,10 @@ void LogIfFailed(const absl::Status &status, std::string_view what_is_lost) {
   if (!status.ok()) LOG(WARNING) << what_is_lost << ": " << status;
 }
 
+absl::Status OkIfErrno(const absl::Status &status, int expected) {
+  return StatusToErrno(status) == expected ? absl::OkStatus() : status;
+}
+
 absl::Status ErrnoToStatus(int error_number, std::string_view message) {
   absl::Status status = absl::ErrnoToStatus(error_number, message);
   status.SetPayload(kErrnoTypeUrl, absl::Cord(ErrnoToErrorName(error_number)));

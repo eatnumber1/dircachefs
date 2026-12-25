@@ -21,6 +21,7 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::_;
@@ -242,6 +243,13 @@ TEST(StatusToErrnoTest, AnUnreadablePayloadFallsBackToTheCode) {
   EXPECT_THAT(GetErrnoFromStatus(status),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(StatusToErrno(status), ENOENT);
+}
+
+TEST(OkIfErrnoTest, OnlyTheExpectedErrnoIsNoFailure) {
+  EXPECT_THAT(OkIfErrno(ErrnoToStatus(ENOENT, "unlink"), ENOENT), IsOk());
+  EXPECT_THAT(OkIfErrno(absl::OkStatus(), ENOENT), IsOk());
+  absl::Status other = ErrnoToStatus(EACCES, "unlink");
+  EXPECT_EQ(OkIfErrno(other, ENOENT), other);
 }
 
 TEST(LogIfFailedTest, AFailureLogsOneWarningWithTheTextAndTheStatus) {

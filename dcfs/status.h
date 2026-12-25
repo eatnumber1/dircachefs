@@ -120,6 +120,12 @@ void LogIfFailed(const absl::StatusOr<T> &result,
   LogIfFailed(result.status(), what_is_lost);
 }
 
+// `status`, but OK if its errno is `expected`: the one failure that a call may
+// give and that is none to its caller (an unlink of a file that is not there,
+// a signal to a process that ended). So the caller has one path:
+// LogIfFailed(OkIfErrno(call, ENOENT), "what is lost").
+absl::Status OkIfErrno(const absl::Status &status, int expected);
+
 }  // namespace dcfs
 
 #endif  // DCFS_STATUS_H_
