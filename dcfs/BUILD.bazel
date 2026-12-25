@@ -957,13 +957,7 @@ qemu_cc_test(
 # getxattr/listxattr/getgroups/readlinkat/statx/capget/capset and SQLite's
 # prepare, step and bind, in a target of its own so the wrapping cannot
 # affect any other test.
-wrapped_qemu_cc_test(
-    name = "backing_fault_test",
-    wrappers = "suite",
-    size = "small",
-    srcs = ["backing_fault_test.cc"],
-    disks = [("vdb", "ext4", "32M")],  # xattrs need a real filesystem
-    linkopts = [
+BACKING_FAULT_LINKOPTS = [
       "-Wl,--wrap=getxattr",
       "-Wl,--wrap=listxattr",
       "-Wl,--wrap=getgroups",
@@ -976,8 +970,9 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=sqlite3_prepare_v3",
       "-Wl,--wrap=sqlite3_step",
       "-Wl,--wrap=_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE",
-    ],
-    deps = [
+]
+
+BACKING_FAULT_DEPS = [
       ":span_of",
       "@absl//absl/base:nullability",
       "//dcfs/testonly:cache_rows",
@@ -1017,7 +1012,42 @@ wrapped_qemu_cc_test(
       "@absl//absl/strings",
       "@googletest//:gtest_main",
       "@sqlite//:sqlite3",
-    ],
+]
+
+# The two sweeps of the start's SQLite calls (StartFaultSweepTest, in
+# kSweepParts tests each) take most of the time, under MSan more than two
+# minutes of a CPU: they run in the shards of backing_fault_sweep_test and no
+# other test does; every other test runs in backing_fault_test, unsharded,
+# where each wrapper must fire (a sharded run cannot check that, and
+# the sweeps fire the SQLite ones). Both filters are made from this one list,
+# so no test is in neither.
+BACKING_FAULT_SWEEPS = ["StartFaultSweepTest.*"]
+
+wrapped_qemu_cc_test(
+    name = "backing_fault_test",
+    wrappers = "suite",
+    size = "small",
+    srcs = ["backing_fault_test.cc"],
+    args = ["--gtest_filter=-" + ":".join(BACKING_FAULT_SWEEPS)],
+    disks = [("vdb", "ext4", "32M")],  # xattrs need a real filesystem
+    linkopts = BACKING_FAULT_LINKOPTS,
+    deps = BACKING_FAULT_DEPS,
+)
+
+# The sweeps of backing_fault_test, in five shards (gtest deals the tests out
+# by index, so each shard has one part of each sweep). The wrappers are off:
+# shards are guests whose firings cannot be summed, and backing_fault_test
+# checks them.
+wrapped_qemu_cc_test(
+    name = "backing_fault_sweep_test",
+    wrappers = "off",
+    size = "small",
+    srcs = ["backing_fault_test.cc"],
+    args = ["--gtest_filter=" + ":".join(BACKING_FAULT_SWEEPS)],
+    disks = [("vdb", "ext4", "32M")],  # xattrs need a real filesystem
+    linkopts = BACKING_FAULT_LINKOPTS,
+    shard_count = 5,  # kSweepParts
+    deps = BACKING_FAULT_DEPS,
 )
 
 cc_library(

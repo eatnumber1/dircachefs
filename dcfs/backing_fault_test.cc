@@ -1608,6 +1608,8 @@ class StartFaultTest : public BackingFaultTest {
   struct SqliteRun {
     absl::Status status;
     bool failed = false;
+    // The SQLite calls the run made (all there are, if `failed` is false).
+    int calls = 0;
   };
   absl::StatusOr<SqliteRun> FailingCall(
       int n, bool clean, absl::FunctionRef<absl::Status(Context &)> body) {
@@ -1627,27 +1629,52 @@ class StartFaultTest : public BackingFaultTest {
     st.sqlite_counting = true;
     absl::Status status = body(ctx);
     st.sqlite_counting = false;
-    return SqliteRun{.status = status, .failed = st.sqlite_calls >= n};
+    return SqliteRun{.status = status,
+                     .failed = st.sqlite_calls >= n,
+                     .calls = st.sqlite_calls};
   }
 
-  // FailingCall for n from 1 until `body` makes fewer than n; after each,
-  // `after` on a new connection, with what `body` returned.
+  // The calls a sweep covers: n = first, first + stride, ... A sweep of one
+  // part is the whole (1, 1); the parts (1, k) .. (k, k) of k are the whole
+  // between them, each in a test of its own (StartFaultSweepTest).
+  struct Part {
+    int first;
+    int stride;
+  };
+
+  // FailingCall for the n of `part` until `body` makes fewer than n; after
+  // each, `after` on a new connection, with what `body` returned. The run
+  // that ends the sweep made every call there is, `calls` of them: the calls
+  // of the part failed one each, none is left out, and both numbers are
+  // logged for the report (the parts of a sweep add up to `calls`).
   void ForEachSqliteCall(
       bool clean, absl::FunctionRef<absl::Status(Context &)> body,
       absl::FunctionRef<void(sqlite3::Connection &, const absl::Status &)>
-          after) {
+          after,
+      Part part = {.first = 1, .stride = 1}) {
     bool failed = true;
-    for (int n = 1; failed; ++n) {
+    int injected = 0;
+    int calls = 0;
+    for (int n = part.first; failed; n += part.stride) {
       SCOPED_TRACE(absl::StrCat("SQLite call ", n));
       ASSERT_OK_AND_ASSIGN(SqliteRun run, FailingCall(n, clean, body));
       failed = run.failed;
-      if (!failed) {
+      calls = run.calls;
+      if (failed) {
+        ++injected;
+      } else {
         EXPECT_THAT(run.status, IsOk());
       }
       ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Open());
       after(db, run.status);
       if (HasFailure()) return;
     }
+    EXPECT_EQ(injected, calls >= part.first
+                            ? ((calls - part.first) / part.stride) + 1
+                            : 0)
+        << "of " << calls << " calls";
+    GTEST_LOG_(INFO) << "sweep " << sweeps_++ << ": " << injected
+                     << " faults of the " << calls << " SQLite calls";
   }
 
   absl::Status StartOn(Context &ctx, std::string_view boot) {
@@ -1703,15 +1730,40 @@ class StartFaultTest : public BackingFaultTest {
   std::string cache_;
   // Starts that succeeded though one of their SQLite calls failed.
   int started_over_a_fault_ = 0;
+  // The sweeps this test has made (ForEachSqliteCall).
+  int sweeps_ = 0;
   InodeId dir_ = 0;
   InodeId lost_ = 0;
   absl::BitGen bitgen_{std::seed_seq{4, 10}};
 };
 
+// The two sweeps that take most of the time (a start with each of its some
+// 300 calls failing in turn, from a prefix that grows with the call), in
+// kSweepParts tests each, side by side in the shards of their target
+// (backing_fault_sweep_test): test i of a sweep fails the calls that are i
+// past a multiple of kSweepParts, so the tests together fail every call, once.
+// Five, not four: the calls of a start repeat with period four, and of four
+// parts one took 1.7 times the others (measured 2026-12-25); five spread
+// them, and there is a shard of backing_fault_sweep_test for each part.
+constexpr int kSweepParts = 5;
+// The part i is the calls that are i past a multiple of kSweepParts (from 1).
+constexpr int kPart1 = 1;
+constexpr int kPart2 = 2;
+constexpr int kPart3 = 3;
+constexpr int kPart4 = 4;
+constexpr int kPart5 = 5;
+static_assert(kPart5 == kSweepParts);
+
+class StartFaultSweepTest : public StartFaultTest {
+ protected:
+  void ARecoveringStartSweep(Part part);
+  void AStartThatForgetsSweep(Part part);
+};
+
 // A start after a power loss. One that succeeds, whatever failed, serves
 // nothing the backing contradicts (what it could not re-read stays unknown);
 // one that fails leaves the next all it needs to recover.
-TEST_F(StartFaultTest, ARecoveringStartThatCannotReadItsCacheServesNoLie) {
+void StartFaultSweepTest::ARecoveringStartSweep(Part part) {
   LoseTheChanges();
   ForEachSqliteCall(
       /*clean=*/false,
@@ -1725,7 +1777,9 @@ TEST_F(StartFaultTest, ARecoveringStartThatCannotReadItsCacheServesNoLie) {
       },
       [&](sqlite3::Connection &db, const absl::Status &) {
         ExpectTheNextStartServesTheTruth(db, kNextBoot);
-      });
+      },
+      part);
+  GTEST_LOG_(INFO) << started_over_a_fault_ << " starts over a fault";
   EXPECT_GT(started_over_a_fault_, 0) << "the re-read is best effort";
 }
 
@@ -1757,7 +1811,7 @@ class DecisionBegins final : public absl::LogSink {
 // listed before, it knows the whole tree; with "clean" a closed mountpoint, the
 // whole tree but that. Whatever call fails from there on, no live object's row
 // goes, and the next start forgets lost's.
-TEST_F(StartFaultTest, AStartThatCannotReadItsCacheForgetsNoLiveRow) {
+void StartFaultSweepTest::AStartThatForgetsSweep(Part part) {
   constexpr std::string_view kNameless =
       "SELECT COUNT(*) FROM inodes WHERE backing_ino = 1000000";
   constexpr std::string_view kRows = "SELECT COUNT(*) FROM inodes WHERE id <= ";
@@ -1824,10 +1878,52 @@ TEST_F(StartFaultTest, AStartThatCannotReadItsCacheForgetsNoLiveRow) {
           // known whole, for the next too.)
           ASSERT_OK_AND_ASSIGN(int64_t nameless, ReadNumber(db, kNameless));
           nameless_left.push_back(nameless);
-        });
+        },
+        part);
     // The last run, of which no call failed, and only with the tree whole.
     EXPECT_EQ(nameless_left.back(), clean == Clean::kMountpoint ? 1 : 0);
   }
+}
+
+// The parts of the two sweeps, each a test (part i of kSweepParts: the calls
+// that are i past a multiple of it). Written out, one to a part, in this order:
+// gtest deals the tests to the shards by index, so each shard gets one part of
+// each sweep.
+TEST_F(StartFaultSweepTest,
+       ARecoveringStartThatCannotReadItsCacheServesNoLiePart1) {
+  ARecoveringStartSweep({.first = kPart1, .stride = kSweepParts});
+}
+TEST_F(StartFaultSweepTest,
+       ARecoveringStartThatCannotReadItsCacheServesNoLiePart2) {
+  ARecoveringStartSweep({.first = kPart2, .stride = kSweepParts});
+}
+TEST_F(StartFaultSweepTest,
+       ARecoveringStartThatCannotReadItsCacheServesNoLiePart3) {
+  ARecoveringStartSweep({.first = kPart3, .stride = kSweepParts});
+}
+TEST_F(StartFaultSweepTest,
+       ARecoveringStartThatCannotReadItsCacheServesNoLiePart4) {
+  ARecoveringStartSweep({.first = kPart4, .stride = kSweepParts});
+}
+TEST_F(StartFaultSweepTest,
+       ARecoveringStartThatCannotReadItsCacheServesNoLiePart5) {
+  ARecoveringStartSweep({.first = kPart5, .stride = kSweepParts});
+}
+
+TEST_F(StartFaultSweepTest, AStartThatCannotReadItsCacheForgetsNoLiveRowPart1) {
+  AStartThatForgetsSweep({.first = kPart1, .stride = kSweepParts});
+}
+TEST_F(StartFaultSweepTest, AStartThatCannotReadItsCacheForgetsNoLiveRowPart2) {
+  AStartThatForgetsSweep({.first = kPart2, .stride = kSweepParts});
+}
+TEST_F(StartFaultSweepTest, AStartThatCannotReadItsCacheForgetsNoLiveRowPart3) {
+  AStartThatForgetsSweep({.first = kPart3, .stride = kSweepParts});
+}
+TEST_F(StartFaultSweepTest, AStartThatCannotReadItsCacheForgetsNoLiveRowPart4) {
+  AStartThatForgetsSweep({.first = kPart4, .stride = kSweepParts});
+}
+TEST_F(StartFaultSweepTest, AStartThatCannotReadItsCacheForgetsNoLiveRowPart5) {
+  AStartThatForgetsSweep({.first = kPart5, .stride = kSweepParts});
 }
 
 // A start that trusts: it succeeds with every row it carries, or fails and
