@@ -13,6 +13,9 @@ indexes to read for which task.
 - Behave like the backing, only faster: the same results, incremental and
   interruptible where the backing is (russ, 2026-10-17).
   [design](/docs/rules/design/behave-like-backing.md)
+- Pay on the rare day, not on the normal day: what a file is comes first, then
+  no spin-up in daily use, then how a file was used after the cache is lost
+  (russ, 2026-12-25). [design](/docs/rules/design/pay-on-the-rare-day.md)
 - Each FUSE operation keeps the contract the backing syscall gives its caller
   (russ, 2026-10-10).
   [design](/docs/rules/design/fuse-op-keeps-backing-contract.md)

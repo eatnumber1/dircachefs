@@ -15,6 +15,8 @@ the guide. A rule a check enforces is in
 
 - [Behave like the backing, only
   faster](/docs/rules/design/behave-like-backing.md)
+- [Pay on the rare day, not on the normal
+  day](/docs/rules/design/pay-on-the-rare-day.md)
 - [FUSE op keeps backing
   contract](/docs/rules/design/fuse-op-keeps-backing-contract.md)
 - [Most useful result](/docs/rules/design/most-useful-result.md)

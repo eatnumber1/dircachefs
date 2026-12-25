@@ -91,7 +91,9 @@ Non-goals:
   v0.3"): a change of it after that release raises `kSchemaVersion` and adds
   a step from the version before (`kSchemaSteps`, `dcfs/migrate.h`);
   `//dcfs:schema_steps_test` fails without one. A cache from before v0.3
-  starts fresh.
+  starts fresh. For part of 2026-12-25 an update was to delete the cache; russ
+  took that back the same day, as
+  [losing the cache has to be rare](/docs/rules/design/pay-on-the-rare-day.md).
 
 ### Behave like the backing, only faster
 
@@ -202,6 +204,38 @@ it can be measured (`docs/style.md` 1.12).
     only when `STATX_BTIME` is set; an omission clears neither. This is a
     continuing decision for that live object, not an exception that ends
     at 25.40; it ends with the object's lifetime.
+
+**Pay on the rare day, not on the normal day.** Where goals conflict, this is
+the order:
+
+1. **Never wrong about what a file is, or whether it is safe.** Its contents,
+   name, size, owner and permissions, which file a handle means, and whether
+   what was written is on the disk. No spin-up saved is worth an error here,
+   on a rare day either: an `fsync` that says OK after a failed write, because
+   the cache that remembered the failure was deleted, is a defect.
+2. **No spin-up in normal daily operation** that the backing filesystem alone
+   would not need.
+3. **How a file was used,** once the cache is lost. This may suffer if all of
+   these hold:
+   - it happens only when the cache is lost;
+   - keeping it would cost spin-ups in daily use;
+   - dcfs falls back to what the backing filesystem itself says;
+   - the README says so.
+
+While the cache is there, dcfs
+[behaves like the backing](/docs/rules/design/behave-like-backing.md), and this
+rule excuses nothing. Each new case under 3 goes to russ before it is built.
+
+The one case so far: the access times that dcfs stamps for directories and
+symlinks live only in its cache (row F3150). russ, 2026-12-25: "it's ok with me
+because (1) cache loss should be rare, and (2) the alternative would involve
+writing to the disk, which would spin it up in the course of normal daily
+operation, and avoiding those "normal daily operation spinups" is more
+important to me than atime inaccuracy in the case of cache loss (as long as we
+document it)."
+
+Cache loss is rare only if an upgrade is none: an update
+[keeps the cache](/docs/rules/design/no-backcompat.md).
 
 - **Each FUSE operation keeps the backing's contract.** russ, 2026-10-10:
   "for each fuse operation, I prefer you implement the same contract that

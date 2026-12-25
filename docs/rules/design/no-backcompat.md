@@ -22,4 +22,6 @@ spelling. Not so the cache database's schema from v0.3 on (russ,
 v0.3"): a change of it after that release raises `kSchemaVersion` and adds
 a step from the version before (`kSchemaSteps`, `dcfs/migrate.h`);
 `//dcfs:schema_steps_test` fails without one. A cache from before v0.3
-starts fresh.
+starts fresh. For part of 2026-12-25 an update was to delete the cache; russ
+took that back the same day, as
+[losing the cache has to be rare](/docs/rules/design/pay-on-the-rare-day.md).
