@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/history_gate.h"
 
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <algorithm>
@@ -385,6 +386,43 @@ std::vector<std::string> FailedTargets(std::string_view output) {
     }
   }
   return failed;
+}
+
+std::string FormatScratchOwner(pid_t pid, std::string_view started) {
+  return absl::StrCat(pid, " ", started, "\n");
+}
+
+std::optional<ScratchOwner> ParseScratchOwner(std::string_view text) {
+  std::vector<std::string_view> words =
+      absl::StrSplit(absl::StripAsciiWhitespace(text), ' ');
+  ScratchOwner owner;
+  int pid = 0;
+  if (words.size() != 2 || !absl::SimpleAtoi(words[0], &pid) || pid <= 0 ||
+      words[1].empty() ||
+      !absl::c_all_of(words[1], [](char c) { return c >= '0' && c <= '9'; })) {
+    return std::nullopt;
+  }
+  owner.pid = pid;
+  owner.started = std::string(words[1]);
+  return owner;
+}
+
+std::optional<std::string> StartTimeOfStat(std::string_view stat_text) {
+  // After `pid (comm) ` the fields are numbered from 3 (the state); the start
+  // time is field 22, the 20th of those.
+  constexpr size_t kStartedAfterComm = 19;
+  size_t comm_end = stat_text.rfind(')');
+  if (comm_end == std::string_view::npos) return std::nullopt;
+  std::vector<std::string_view> fields = absl::StrSplit(
+      absl::StripAsciiWhitespace(stat_text.substr(comm_end + 1)), ' ');
+  if (fields.size() <= kStartedAfterComm || fields[kStartedAfterComm].empty()) {
+    return std::nullopt;
+  }
+  return std::string(fields[kStartedAfterComm]);
+}
+
+bool IsOwnDirectory(const struct stat &found, uid_t user) {
+  return S_ISDIR(found.st_mode) && found.st_uid == user;
 }
 
 std::vector<std::string> PassedTargets(std::string_view output) {

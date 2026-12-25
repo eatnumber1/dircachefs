@@ -20,6 +20,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
@@ -5778,6 +5779,159 @@ TEST_F(FormalModelsTest, ASigintWhileTheTestsRunEndsTheGate) {
   ExpectSignalEnds("INT", kSigintExit, {formal_base_, "HEAD"},
                    Tests(absl::StrCat("//formal:m.tla=", kViewA),
                          {{"FAKE_FORMAL_HANG", "1"}}));
+}
+
+// The scratch directories of stopped gates (history_gate_main.cc,
+// RemoveStaleScratch): /tmp holds them, and a gate removes those whose owner is
+// gone. The directories the cases plant there have names of their own, and
+// any gate that runs removes a stale one, so a case asserts only on the ones
+// that must stay, and that a stale one is gone.
+class ScratchCleanupTest : public HistoryGateTest {
+ protected:
+  void SetUp() override {
+    HistoryGateTest::SetUp();
+    Branch("scratch_cleanup", base_);
+    Append("README.md", "more\n");
+    Commit("docs", kNoCoAuthor);
+  }
+
+  void TearDown() override {
+    for (const std::string &path : planted_) Remove({path});
+    HistoryGateTest::TearDown();
+  }
+
+  // A directory of the name a gate's scratch directory has, with no owner
+  // file.
+  std::string Plant() {
+    std::string directory =
+        Trim(Run("mktemp", {"-d", "/tmp/history_gate_scratch.XXXXXX"}));
+    planted_.push_back(directory);
+    return directory;
+  }
+
+  // The same, which holds `owner` in its owner file.
+  std::string Plant(const std::string &owner) {
+    std::string directory = Plant();
+    EXPECT_THAT(ScriptWriteFile(absl::StrCat(directory, "/gate.pid"), owner),
+                IsOk());
+    return directory;
+  }
+
+  // The pid of this process: the first word of /proc/self/stat.
+  static int OwnPid() {
+    std::string text = ReadOrEmpty("/proc/self/stat");
+    int pid = 0;
+    EXPECT_TRUE(absl::SimpleAtoi(text.substr(0, text.find(' ')), &pid));
+    return pid;
+  }
+
+  // The start time (field 22 of /proc/PID/stat) of this process.
+  static std::string StartedAt() {
+    std::string text = ReadOrEmpty("/proc/self/stat");
+    std::vector<std::string> fields = absl::StrSplit(
+        absl::StripAsciiWhitespace(text.substr(text.rfind(')') + 1)), ' ');
+    return fields.at(kStartedField);
+  }
+
+  static std::string Owner(int pid, std::string_view started) {
+    return absl::StrCat(pid, " ", started, "\n");
+  }
+
+  bool Exists(const std::string &path) {
+    return Exec("test", {"-e", path}, {}).code == 0;
+  }
+
+  // A pid no process has: above the kernel's largest.
+  static constexpr int kNoProcess = 2147483647;
+  static constexpr size_t kStartedField = 19;
+  std::vector<std::string> planted_;
+};
+
+// A scratch directory whose owner is gone is removed, with what it holds.
+TEST_F(ScratchCleanupTest, ADirectoryWhoseOwnerIsGoneIsRemoved) {
+  std::string stale = Plant(Owner(kNoProcess, "1"));
+  Run("mkdir", {absl::StrCat(stale, "/agents")});
+  Succeeds({base_, "HEAD"});
+  EXPECT_FALSE(Exists(stale));
+}
+
+// A process that has the pid but not the start time is another process: the
+// pid was reused.
+TEST_F(ScratchCleanupTest, ADirectoryWhosePidWasReusedIsRemoved) {
+  std::string stale = Plant(Owner(OwnPid(), "1"));
+  Succeeds({base_, "HEAD"});
+  EXPECT_FALSE(Exists(stale));
+}
+
+TEST_F(ScratchCleanupTest, ADirectoryOfARunningGateStays) {
+  std::string running = Plant(Owner(OwnPid(), StartedAt()));
+  Succeeds({base_, "HEAD"});
+  EXPECT_TRUE(Exists(running));
+}
+
+TEST_F(ScratchCleanupTest, ADirectoryWithNoOwnerFileStays) {
+  std::string unknown = Plant();
+  Succeeds({base_, "HEAD"});
+  EXPECT_TRUE(Exists(unknown));
+}
+
+TEST_F(ScratchCleanupTest, AnOwnerFileThatSaysNothingUsableStays) {
+  std::string damaged = Plant("not a pid\n");
+  std::string cut = Plant(absl::StrCat(kNoProcess, "\n"));
+  Succeeds({base_, "HEAD"});
+  EXPECT_TRUE(Exists(damaged));
+  EXPECT_TRUE(Exists(cut));
+}
+
+// Another name is none of the gate's to remove, whoever it belonged to.
+TEST_F(ScratchCleanupTest, ADirectoryOfAnotherNameStays) {
+  std::string other =
+      Trim(Run("mktemp", {"-d", "/tmp/history_gate_other.XXXXXX"}));
+  planted_.push_back(other);
+  ASSERT_THAT(
+      ScriptWriteFile(absl::StrCat(other, "/gate.pid"), Owner(kNoProcess, "1")),
+      IsOk());
+  Succeeds({base_, "HEAD"});
+  EXPECT_TRUE(Exists(other));
+}
+
+// A link of that name is not followed to the directory it names, and the file
+// is not either: nothing outside is removed.
+TEST_F(ScratchCleanupTest, ALinkIsNeverFollowed) {
+  std::string target = Plant(Owner(kNoProcess, "1"));
+  // `outside` holds an owner file of a gone process, and a link names it.
+  std::string outside =
+      Trim(Run("mktemp", {"-d", absl::StrCat(root_, "/XXXXXX")}));
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(outside, "/gate.pid"),
+                              Owner(kNoProcess, "1")),
+              IsOk());
+  std::string link = absl::StrCat("/tmp/history_gate_scratch.link_", OwnPid());
+  Run("ln", {"-s", outside, link});
+  planted_.push_back(link);
+  // A real directory whose owner file is a link to a file that names a gone
+  // owner.
+  std::string linked_file = Plant();
+  Run("ln", {"-s", absl::StrCat(outside, "/gate.pid"),
+             absl::StrCat(linked_file, "/gate.pid")});
+  Succeeds({base_, "HEAD"});
+  EXPECT_FALSE(Exists(target));
+  EXPECT_TRUE(Exists(absl::StrCat(outside, "/gate.pid")));
+  EXPECT_TRUE(Exists(link));
+  EXPECT_TRUE(Exists(linked_file));
+}
+
+// A gate writes its own pid and start time where the next one finds them.
+TEST_F(ScratchCleanupTest, AGateNamesItselfInItsOwnDirectory) {
+  Succeeds({base_, "HEAD"});
+  std::vector<std::string> owners =
+      absl::StrSplit(Log(".owner"), '\n', absl::SkipEmpty());
+  ASSERT_FALSE(owners.empty());
+  for (const std::string &line : owners) {
+    std::vector<std::string> sides = absl::StrSplit(line, " | ");
+    ASSERT_EQ(sides.size(), 2u) << line;
+    EXPECT_EQ(sides[0], sides[1]);
+    EXPECT_NE(sides[0], "none");
+  }
 }
 
 // The CPU group the gate asks systemd for (history_gate_main.cc, "the CPU

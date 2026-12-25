@@ -307,6 +307,8 @@ constexpr size_t kCdPrefix = 3;
 // rw-r--r-- for a file, as git creates them.
 constexpr mode_t kExecutableMode = 0755;
 constexpr mode_t kFileMode = 0644;
+// Where a gate's scratch directory is made, and where the stale ones are.
+constexpr std::string_view kScratchRoot = "/tmp";
 // bash(1), "Exit Status": 128+N for a fatal signal N; the gate ends 143 on
 // SIGTERM, 130 on SIGINT and 129 on SIGHUP.
 constexpr int kSignalStatusBase = 128;
@@ -761,6 +763,8 @@ class Gate {
   bool RunBazelWatched(const std::vector<std::string> &argv,
                        std::string_view no_verdict, std::string *output,
                        int *code);
+  void WriteScratchOwner() const;
+  void RemoveStaleScratch() const;
   bool FormalModels();
   bool FormalQuery(std::string *expression);
   bool ListManualFormal(const std::string &expression,
@@ -1059,13 +1063,15 @@ bool Gate::Prepare() {
     head_ = Trimmed(symbolic.code == 0 ? symbolic.out
                                        : Git({"rev-parse", "HEAD"}).out);
   }
-  absl::StatusOr<std::string> scratch =
-      syscalls::mkdtemp("/tmp/history_gate_scratch.XXXXXX");
+  absl::StatusOr<std::string> scratch = syscalls::mkdtemp(
+      absl::StrCat(kScratchRoot, "/", dcfs::kScratchPrefix, "XXXXXX"));
   if (!scratch.ok()) {
     return Die(absl::StrCat("cannot make a scratch directory: ",
                             scratch.status().ToString()));
   }
   scratch_ = *scratch;
+  WriteScratchOwner();
+  RemoveStaleScratch();
   if (!Checkout(base_)) return false;
   CopyAgents();
   tools_ = Env(kToolsVariable);
@@ -3133,6 +3139,79 @@ absl::StatusOr<std::vector<std::string>> NamesIn(std::string_view path) {
     RETURN_IF_ERROR(dcfs::ForEachDirentName(
         std::span<const char>(buffer).first(static_cast<size_t>(count)),
         [&](std::string_view name) { names.emplace_back(name); }));
+  }
+}
+
+// Whether `directory` (a name of a scratch directory under kScratchRoot) is
+// one a stopped gate left: a directory of this user, not a link to one (lstat),
+// whose owner file (opened without following a link) names a process that is
+// gone, or one whose start time is not the owner's: its pid was reused. A
+// directory with no owner file, or one whose file says nothing usable, is
+// left alone; any other failure to look is the answer.
+absl::StatusOr<bool> ScratchIsStale(const std::string &directory) {
+  ASSIGN_OR_RETURN(
+      struct stat found,
+      dcfs::BackingFstatat(dcfs::DirFd::Cwd(), directory, AT_SYMLINK_NOFOLLOW));
+  if (!dcfs::IsOwnDirectory(found, syscalls::getuid())) return false;
+  ASSIGN_OR_RETURN(
+      dcfs::FileDescriptor file,
+      dcfs::BackingOpenat(dcfs::DirFd::Cwd(),
+                          absl::StrCat(directory, "/", dcfs::kScratchOwnerFile),
+                          O_RDONLY | O_NOFOLLOW));
+  ASSIGN_OR_RETURN(std::string text, dcfs::ReadAll(file));
+  std::optional<dcfs::ScratchOwner> owner = dcfs::ParseScratchOwner(text);
+  if (!owner.has_value()) return false;
+  std::string process = absl::StrCat("/proc/", owner->pid);
+  absl::StatusOr<struct stat> alive = syscalls::stat(process);
+  if (!alive.ok()) {
+    if (absl::IsNotFound(alive.status())) return true;
+    return alive.status();
+  }
+  ASSIGN_OR_RETURN(std::string stat, ReadFile(absl::StrCat(process, "/stat")));
+  std::optional<std::string> started = dcfs::StartTimeOfStat(stat);
+  return started.has_value() && *started != owner->started;
+}
+
+// The gate's pid and its start time, written into its scratch directory for
+// the gates that come after it (RemoveStaleScratch). Without them the
+// directory is never taken for a stopped gate's.
+void Gate::WriteScratchOwner() const {
+  absl::StatusOr<std::string> stat =
+      ReadFile(absl::StrCat("/proc/", syscalls::getpid(), "/stat"));
+  std::optional<std::string> started =
+      stat.ok() ? dcfs::StartTimeOfStat(*stat) : std::nullopt;
+  if (!started.has_value()) return;
+  WriteFile(absl::StrCat(scratch_, "/", dcfs::kScratchOwnerFile),
+            dcfs::FormatScratchOwner(syscalls::getpid(), *started), kFileMode)
+      .IgnoreError();
+}
+
+// A gate that is killed leaves its scratch directory behind (88 of them had
+// piled up in /tmp on 2026-12-24): at its start a gate removes the directories
+// of that name that ScratchIsStale names, with `rm -rf`, which never follows a
+// link out of one. Its own is never among them.
+void Gate::RemoveStaleScratch() const {
+  absl::StatusOr<std::vector<std::string>> names = NamesIn(kScratchRoot);
+  absl::StatusOr<std::string> rm = dcfs::ResolveProgram("rm", path_);
+  if (!names.ok() || !rm.ok()) return;
+  for (const std::string &name : *names) {
+    std::string directory = absl::StrCat(kScratchRoot, "/", name);
+    if (!absl::StartsWith(name, dcfs::kScratchPrefix) ||
+        directory == scratch_) {
+      continue;
+    }
+    absl::StatusOr<bool> stale = ScratchIsStale(directory);
+    if (!stale.ok()) {
+      // No owner file is the common case, and no failure.
+      if (!absl::IsNotFound(stale.status())) {
+        Warn(absl::StrCat("history gate: scratch directory ", directory,
+                          " left alone: ", stale.status()));
+      }
+      continue;
+    }
+    if (!*stale) continue;
+    std::vector<std::string> argv = {"rm", "-rf", directory};
+    dcfs::RunProgram(*rm, argv, dcfs::Capture::kNothing).IgnoreError();
   }
 }
 

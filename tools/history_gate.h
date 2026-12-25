@@ -6,6 +6,7 @@
 #ifndef DCFS_TOOLS_HISTORY_GATE_H_
 #define DCFS_TOOLS_HISTORY_GATE_H_
 
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cstddef>
@@ -21,6 +22,35 @@
 #include "absl/status/statusor.h"
 
 namespace dcfs {
+
+// The scratch directory of a gate is /tmp/history_gate_scratch.XXXXXX. The
+// gate writes its pid and the start time of its process (field 22 of
+// /proc/PID/stat, in clock ticks since boot) into kScratchOwnerFile in it, so
+// that a later gate can tell a directory of a gate that is gone (killed, and so
+// never cleaned up) from that of one that runs: the pid alone is reused.
+inline constexpr std::string_view kScratchPrefix = "history_gate_scratch.";
+inline constexpr std::string_view kScratchOwnerFile = "gate.pid";
+
+struct ScratchOwner {
+  pid_t pid = 0;
+  std::string started;
+  bool operator==(const ScratchOwner &) const = default;
+};
+
+// The text of kScratchOwnerFile: `PID STARTED` and a newline.
+std::string FormatScratchOwner(pid_t pid, std::string_view started);
+
+// The owner a file of that text names, nothing for any other text.
+std::optional<ScratchOwner> ParseScratchOwner(std::string_view text);
+
+// The start time (field 22) in the text of a /proc/PID/stat; nothing if it has
+// no such field. The command name, field 2, is in parentheses and may hold
+// spaces and parentheses itself, so the fields are counted after the last `)`.
+std::optional<std::string> StartTimeOfStat(std::string_view stat_text);
+
+// Whether `found` (an lstat, so a symlink is none) is a directory of `user`:
+// the only kind of scratch directory a gate removes.
+bool IsOwnDirectory(const struct stat &found, uid_t user);
 
 // The trailer of a commit that moves tests off this machine
 // (`Local-tests-deferred: REASON`, russ, 2026-12-11).

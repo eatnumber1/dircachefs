@@ -3,6 +3,7 @@
 // RemoteFailureKinds, which names why a Bazel run ended with exit 34, from the
 // lines Bazel printed on 2026-12-16, and FirstErrors, which quotes the errors
 // of a failed analysis of the tree under coverage.
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cstddef>
@@ -1099,6 +1100,61 @@ TEST(KeptListTest, ListsOfOneSecondArePrunedByNameSoThatTheChoiceIsFixed) {
   std::vector<std::pair<std::string, int64_t>> lists = {
       {"c", kSecond}, {"a", kSecond}, {"b", kSecond}};
   EXPECT_THAT(ListsToPrune(lists, 1), ::testing::ElementsAre("a", "b"));
+}
+
+constexpr pid_t kOwnerPid = 4242;
+constexpr uid_t kUser = 1000;
+constexpr uid_t kOtherUser = 1001;
+// st_mode of a directory, a symbolic link and a regular file, mode 0700
+// (inode(7): the type is the bits of S_IFMT).
+constexpr mode_t kDirectoryMode = 040700;
+constexpr mode_t kLinkMode = 0120700;
+constexpr mode_t kFileMode = 0100700;
+
+TEST(ScratchOwnerTest, TheFileIsThePidAndTheStartTime) {
+  EXPECT_EQ(FormatScratchOwner(kOwnerPid, "98765"), "4242 98765\n");
+  EXPECT_EQ(ParseScratchOwner("4242 98765\n"),
+            (ScratchOwner{kOwnerPid, "98765"}));
+}
+
+TEST(ScratchOwnerTest, AnyOtherTextNamesNoOwner) {
+  for (std::string_view text : {"", "4242", "4242 \n", "4242 98765 1",
+                                "x 98765", "0 98765", "-3 98765", "4242 9x"}) {
+    EXPECT_EQ(ParseScratchOwner(text), std::nullopt) << text;
+  }
+}
+
+// A command name holds spaces and parentheses; the fields are counted from the
+// last `)`.
+TEST(ScratchOwnerTest, TheStartTimeIsFieldTwentyTwoOfProcStat) {
+  std::string tail = "S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 20";
+  EXPECT_EQ(StartTimeOfStat(absl::StrCat("42 (history_gate) ", tail)), "777");
+  EXPECT_EQ(StartTimeOfStat(absl::StrCat("42 (a b) (c) ", tail)), "777");
+  EXPECT_EQ(StartTimeOfStat("42 (cut) S 1 2 3"), std::nullopt);
+  EXPECT_EQ(StartTimeOfStat("no parenthesis at all"), std::nullopt);
+}
+
+TEST(ScratchOwnerTest, OnlyADirectoryOfTheUserIsTheirs) {
+  struct stat found = {};
+  found.st_mode = kDirectoryMode;
+  found.st_uid = kUser;
+  EXPECT_TRUE(IsOwnDirectory(found, kUser));
+  EXPECT_FALSE(IsOwnDirectory(found, kOtherUser));
+  found.st_mode = kLinkMode;
+  EXPECT_FALSE(IsOwnDirectory(found, kUser));
+  found.st_mode = kFileMode;
+  EXPECT_FALSE(IsOwnDirectory(found, kUser));
+}
+
+TEST(PassedTargetsTest, AnyPassedLineOfTheSummaryNamesItsTarget) {
+  EXPECT_THAT(
+      PassedTargets("//a:t                                  PASSED in 1.0s\n"
+                    "//a:u                        (cached) PASSED in 0.1s\n"
+                    "//a:v                    (3/4 cached) PASSED in 0.1s\n"
+                    "//a:w                                  FAILED in 0.1s\n"
+                    "ERROR: //a:x PASSED\n"
+                    "PASSED //a:y\n"),
+      ::testing::ElementsAre("//a:t", "//a:u", "//a:v"));
 }
 
 }  // namespace
