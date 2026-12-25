@@ -26,6 +26,16 @@ import test_shards  # noqa: E402
 WRAPPER = "python3 -I tools/agents/bazel_gate.py "
 
 
+def setUpModule():
+    """No test sees which Bazel commands this host runs: main() says that on
+    stderr, which many cases compare whole. OthersRunningTest alone calls the
+    real function, with a /proc of its own."""
+    gate = importlib.import_module("bazel_gate")
+    OthersRunningTest.others_running = staticmethod(gate.others_running)
+    unittest.enterModuleContext(mock.patch.object(
+        gate, "others_running", return_value=None))
+
+
 class GuardTest(unittest.TestCase):
 
     def decide(self, command):
@@ -266,7 +276,7 @@ class OthersRunningTest(unittest.TestCase):
 
     def said(self, cpus=8):
         with mock.patch.object(self.gate.os, "cpu_count", return_value=cpus):
-            return self.gate.others_running("/lanes/mine", str(self.proc))
+            return self.others_running("/lanes/mine", str(self.proc))
 
     def test_each_other_checkout_with_a_client_counts_once(self):
         self.process(10, ["/cache/bin/bazel", "test", "//a"], "/lanes/one")
@@ -297,7 +307,7 @@ class OthersRunningTest(unittest.TestCase):
         self.assertIsNone(self.said())
 
     def test_a_proc_that_cannot_be_read_says_nothing(self):
-        self.assertIsNone(self.gate.others_running(
+        self.assertIsNone(self.others_running(
             "/lanes/mine", str(self.proc / "missing")))
 
     def test_a_command_says_it_and_a_runner_or_a_look_does_not(self):
@@ -381,6 +391,8 @@ class NoQueueTest(unittest.TestCase):
              str(pathlib.Path(self.gate.__file__).parent), self.client(),
              "test", "//dcfs:all"],
             env={"PATH": os.environ["PATH"], "HOME": str(self.root),
+                 # Says nothing of what else this host runs.
+                 "GITHUB_ACTIONS": "true",
                  "DCFS_BAZEL_GATE_LANDING": "1",
                  "DCFS_BAZEL_GATE_TRACE": str(trace),
                  "DCFS_BAZEL_GATE_TRACE_PARENT": "1.1",
@@ -1279,7 +1291,8 @@ class LauncherPinTest(unittest.TestCase):
     def run_gate(self, args, path=None, extra=None):
         environ = {"PATH": str(self.bin) if path is None else path,
                    "HOME": str(self.home), "ARGS": str(self.args_file),
-                   **(extra or {})}
+                   # Says nothing of what else this host runs.
+                   "GITHUB_ACTIONS": "true", **(extra or {})}
         # No timeout: nothing here waits for a clock.
         return subprocess.run(
             [sys.executable, "-I", str(self.gate_file())] + args,
