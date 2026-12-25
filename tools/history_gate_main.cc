@@ -38,12 +38,12 @@
 //     (a `# shrink-only:` line in its header), or raises a count in one,
 //     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h).
 //
-// Group 2, at TIP, in the order that brings the verdicts soonest. A refusal is
-// said whole, text and fix, the moment it is known (`REFUSED so far:`: a
-// session starts mending at the first it sees), the group goes on to its end,
-// and the gate then ends with all the refusals once more. A stage with no
-// verdict (exit 2) ends the gate at once, as does a tree that the tree checks
-// cannot build:
+// Group 2, at TIP, in the order that brings the verdicts soonest. A refusal,
+// here and in the groups after, is said whole, text and fix, the moment it is
+// known (`REFUSED so far:`: a session starts mending at the first it sees), the
+// stages go on, and the gate ends with all the refusals once more. A stage with
+// no verdict (exit 2) ends the gate at once, as does a tree that the tree
+// checks cannot build:
 //   - the run set: a test that AFTER would run at BASE and does not at TIP is
 //     refused unless a `Weakens:` entry names it and gives a reason that holds
 //     (TIP's list of tests is kept as soon as this comparison finds nothing
@@ -54,10 +54,17 @@
 //     too;
 //   - the named tree checks of kAfterExtra, at TIP (not in CI's modes, see
 //     below): they need no build of the product, and one that fails is a
-//     refusal, with all their failures;
-//   - the build of every target of the tree, at TIP and with the flags of
-//     AFTER's first run, which builds nothing again (not in CI's modes): a
-//     target that does not compile ends the gate here, before the coverage;
+//     refusal, with all their failures.
+//
+// The coverage stages and group 3 then run side by side, since each has a Bazel
+// server of its own (BothHalves): the first in a process forked for them, whose
+// refusals join the gate's when it ends. The range passes only if both do, and
+// a refusal of one does not stop the other. A range that group 2 refused, CI's
+// modes and --before-tests have the coverage stages alone (CoverageAlone),
+// after a build of every target of the tree (not in CI's modes), which
+// otherwise is AFTER's to do.
+//
+// The coverage stages, at TIP:
 //   - the analysis of the tree under coverage (docs/coverage.md, "The analysis
 //     of the tree"), on every range: at TIP, CI's `bazel coverage` with
 //     --nobuild over the tests AFTER runs. A tree that cannot be analysed
@@ -78,7 +85,7 @@
 //     pays it. The check is BASE's (//tools/diff_coverage:check). Not in CI's
 //     modes, see below.
 //
-// Group 3, only after groups 1 and 2 passed:
+// Group 3, at TIP, once groups 1 and 2 passed:
 //   - the manual formal model checks the range affects (FormalModels): the
 //     manual tests that depend on a .tla or .cfg under formal/ the range
 //     changed (every manual one if a BUILD file or .bzl under formal/, a file
@@ -212,6 +219,8 @@
 // The signal names.
 // NOLINTNEXTLINE(modernize-deprecated-headers): they are defined here.
 #include <signal.h>
+// The PR_ names.
+#include <linux/prctl.h>
 #include <sys/poll.h>
 #include <sys/signalfd.h>
 #include <sys/stat.h>
@@ -259,6 +268,7 @@
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "tools/analyzer_dependents.h"
 #include "tools/base/environment.h"
 #include "tools/command_runner.h"
@@ -383,11 +393,15 @@ constexpr size_t kMostRangeTests = 40;
 // refused takes few invocations (488 guests are four). The sizes decide cost
 // only, never the verdict.
 constexpr size_t kFirstBatchGuests = 40;
-// How many actions the remote part of AFTER, and the tree build before it, have
+// How many actions the remote part of AFTER, or the tree build without it, has
 // at BuildBuddy at once; .bazelrc's 64 is for every other command. It decides
 // cost only: AFTER is the gate's longest part. A test that a stalled executor
 // makes red at this number and not at 64 is the sign to go back to 64.
 constexpr char kAfterJobs[] = "--jobs=100";
+// What ends a refusal in the file the coverage stages leave for the gate, and
+// what ends that file: no refusal holds a NUL.
+constexpr char kRefusalEnd = '\0';
+constexpr char kJudgedEnd[] = "judged";
 constexpr char kUsage[] =
     "usage: history_gate [--local] [--record-in REPO] [--before-tests]"
     " [--pushed|--pull-request] BASE TIP";
@@ -398,7 +412,11 @@ void Say(std::string_view line) {
   static_cast<void>(std::fflush(stdout));
 }
 
-void Warn(std::string_view line) { absl::FPrintF(stderr, "%s\n", line); }
+// One write a line, however long: the two halves of the gate (BothHalves) say
+// theirs on the same descriptor.
+void Warn(std::string_view line) {
+  absl::FPrintF(stderr, "%s", absl::StrCat(line, "\n"));
+}
 
 absl::StatusOr<std::string> ReadFile(std::string_view path) {
   ASSIGN_OR_RETURN(dcfs::FileDescriptor fd, syscalls::open(path, O_RDONLY));
@@ -887,6 +905,25 @@ class Gate {
   bool NarrowToCoverageRun(const std::string &file,
                            std::vector<std::string> *tests);
   bool Group2();
+  bool BeforeCoverage();
+  bool CoverageStages();
+  bool CoverageAlone();
+  bool TestStages();
+  // The process that runs the coverage stages beside the tests.
+  struct CoverageChild {
+    // 0 in that process.
+    pid_t pid = 0;
+    // Readable once it has ended.
+    dcfs::FileDescriptor ended;
+  };
+  bool BuildCoverageTools();
+  bool QueryOnCoverageServer();
+  bool BothHalves();
+  static absl::StatusOr<CoverageChild> StartCoverage();
+  bool RunAsCoverageChild(pid_t gate);
+  bool JoinCoverage(const CoverageChild &child);
+  bool TakeCoverage();
+  std::string CoverageRefusals() const;
   bool TreeChecks();
   bool TreeBuild();
   void ReportNew();
@@ -937,7 +974,7 @@ class Gate {
   bool AfterRun(std::string_view mode, const std::vector<std::string> &targets);
   void FlushRefusals();
   void ReportTimes();
-  bool RefuseFailures();
+  void RefuseFailures();
   bool Record();
   bool Checkout(std::string_view commit);
   std::vector<std::string> AfterFlags(
@@ -961,12 +998,18 @@ class Gate {
   // The --output_base coverage names in CI's modes (CoverageAnalysis); here
   // the wrapper gives it one of its own.
   std::string coverage_base_;
+  // In the process of the coverage stages: that it is one, and the
+  // --output_base its queries name (QueryOnCoverageServer).
+  bool beside_tests_ = false;
+  std::string query_base_;
   std::string base_arg_;
   std::string tip_arg_;
 
   std::string base_;
   std::string tip_;
   std::string wt_;
+  // The commit the gate checked out last, "" before the first.
+  std::string at_;
   // The labels of the targets of each package that the queries have listed.
   // Boxed: PackageTargets hands out a pointer into it, and a btree moves
   // its elements when another package is added.
@@ -1131,10 +1174,15 @@ bool Gate::Resolve() {
   return true;
 }
 
+// Not again where it is already: the two halves of the gate share the checkout,
+// and git lets one process at a time write its index. (Who else moved it is
+// StillTip's to find.)
 bool Gate::Checkout(std::string_view commit) {
+  if (at_ == commit) return true;
   if (Git({"checkout", "-q", "--detach", std::string(commit)}).code != 0) {
     return Die(absl::StrCat("cannot check out ", commit));
   }
+  at_ = commit;
   return true;
 }
 
@@ -1468,16 +1516,14 @@ std::vector<std::string> Gate::Outputs() const {
 }
 
 // A refusal of AFTER: every failure so far, once, after what the stages took.
-bool Gate::RefuseFailures() {
+void Gate::RefuseFailures() {
   ReportTimes();
-  refusals_.clear();
   for (const std::string &failure : failures_) {
     if (!absl::c_linear_search(refusals_, failure)) {
       refusals_.push_back(failure);
     }
   }
-  FlushRefusals();
-  return false;
+  ReportNew();
 }
 
 // The flags of one AFTER run. MODE is `whole` (the flags as given), `remote`
@@ -1869,7 +1915,8 @@ bool Gate::OpenLog(const std::vector<std::string> &modes) {
 // of their runs.
 std::vector<std::string> Gate::LogModes() const {
   std::string first_mode = local_ ? "whole" : "remote";
-  std::vector<std::string> modes = {"checks", "build", first_mode};
+  if (before_tests_) return {"checks", "build"};
+  std::vector<std::string> modes = {"checks", first_mode};
   if (SplitRun()) modes.emplace_back("local");
   return modes;
 }
@@ -1902,9 +1949,9 @@ bool Gate::TreeChecks() {
 }
 
 // Every target of the tree builds at TIP: `bazel test` with the flags of
-// AFTER's first run and no test, so that AFTER builds nothing again. A build
-// that fails is a refusal. It says so before the coverage stages, which on a
-// range that changes C++ take most of the gate's first half.
+// AFTER's first run and no test. A build that fails is a refusal. Only where no
+// AFTER runs beside the coverage stages (CoverageAlone), whose run of `//...`
+// says the same.
 bool Gate::TreeBuild() {
   if (!mode_.empty()) return true;
   if (!AfterRun("build", {"//..."})) return false;
@@ -1938,9 +1985,11 @@ bool Gate::After() {
   if (!AfterRun(first_mode, AfterTargets())) return false;
   // A range whose build failed is refused now, with the tests of this run
   // that failed too: the run here is no use to it.
-  if (build_failed_) return RefuseFailures();
-  if (split && !AfterRun("local", roots_)) return false;
-  if (!failures_.empty()) return RefuseFailures();
+  if (!build_failed_ && split && !AfterRun("local", roots_)) return false;
+  if (!failures_.empty()) {
+    RefuseFailures();
+    return true;
+  }
   ReportTimes();
   if (!Judged(formal_, "the manual formal test", "formal models") ||
       !Judged(variants_, "the kernel variant", "kernel variants")) {
@@ -1978,6 +2027,7 @@ absl::StatusOr<std::string> Gate::BazelOutput(
   std::vector<std::string> argv = {
       "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"),
       "bazel"};
+  if (!query_base_.empty()) argv.push_back(query_base_);
   // A query or `info` expands a machine's remote default too: under --local
   // it says --config=local, right after the command.
   for (const std::string &arg : args) {
@@ -2374,8 +2424,6 @@ bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
                              const std::vector<std::string> &others) {
   absl::c_sort(tests);
   tests.erase(std::ranges::unique(tests).begin(), tests.end());
-  // The check is built at BASE like the other tools.
-  if (!BuildAtBase(kDiffCoverageTool)) return false;
   std::string report;
   size_t refusals = refusals_.size();
   if (tests.empty() && others.empty()) {
@@ -2422,8 +2470,7 @@ bool Gate::UnchangedLines(
     absl::btree_map<std::string, dcfs::AddedLines> *files) {
   std::string rows;
   bool refused = false;
-  if (!BuildAtBase(kUnchangedTool) ||
-      !RunBuiltTool(
+  if (!RunBuiltTool(
           kUnchangedTool,
           {absl::StrCat("--base=", base_), absl::StrCat("--head=", tip_)},
           kNoRefusal, &refused, &rows)) {
@@ -3351,51 +3398,198 @@ bool Gate::CoverageAnalysis() {
   return true;
 }
 
-// Group 2 (the header): the run set, the analyzer's dependents, the tree
-// checks, the analysis of the tree under coverage and diff coverage. A
-// refusal is said whole when it is found and the group goes on, so that the
-// session has every refusal of it; only a tree that cannot be analysed ends it
-// there, since diff coverage would fail on the same analysis. Coverage has a
-// Bazel server of its own (bazel_gate.py, apart), so its analysis costs AFTER
-// nothing.
+// Group 2 (the header): the run set, the analyzer's dependents and the tree
+// checks. A refusal is said whole when it is found and the group goes on, so
+// that the session has every refusal of it.
 bool Gate::Group2() {
   if (!RunSetStage()) return false;
   ReportNew();
   // Every stage from here reads the tree at TIP, and none leaves another
-  // commit checked out: diff coverage's BuildAtBase puts TIP back, and the
-  // stages that run tests only run them. The analyzer's dependents are a
-  // query or three, the tree checks a minute or two: they go before the
-  // analysis of the tree and the coverage run, which take longest.
+  // commit checked out: BuildAtBase puts TIP back, and the stages that run
+  // tests only run them. The analyzer's dependents are a query or three, the
+  // tree checks a minute or two.
   if (!AtTip() || !AnalyzerDependents()) return false;
   ReportNew();
   if (!TreeChecks()) return false;
   ReportNew();
-  // A tree that does not build has no test run and no coverage of it to read:
-  // the gate ends with what it has.
-  size_t before_build = refusals_.size();
-  if (!TreeBuild()) return false;
-  ReportNew();
-  if (refusals_.size() != before_build) {
-    FlushRefusals();
-    return false;
-  }
-  size_t before_analysis = refusals_.size();
+  return true;
+}
+
+// The analysis of the tree under coverage and diff coverage. A tree that cannot
+// be analysed cannot be measured either: diff coverage would fail on the same
+// analysis, and nothing it says is a verdict. False once there is no verdict; a
+// refusal is in refusals_.
+bool Gate::CoverageStages() {
+  size_t before = refusals_.size();
   if (!CoverageAnalysis()) return false;
   ReportNew();
-  // A tree that cannot be analysed under coverage cannot be measured either:
-  // diff coverage would fail on the same analysis, and nothing it says is a
-  // verdict. The gate ends with what it has.
-  if (refusals_.size() != before_analysis) {
-    FlushRefusals();
-    return false;
-  }
+  if (refusals_.size() != before) return true;
+  if (beside_tests_ && !QueryOnCoverageServer()) return false;
   if (!DiffCoverage()) return false;
   ReportNew();
-  // Every stage ran: the refusals together, once more, then the gate ends.
-  if (!refusals_.empty()) {
-    FlushRefusals();
+  return true;
+}
+
+// The coverage stages with no AFTER beside them: in CI's modes, with
+// --before-tests, and for a range that group 2 has refused, which gets its
+// other refusals and no test run. A tree that does not build has no coverage to
+// read, and nothing else would say so here: the build goes first. The refusals
+// so far end the gate.
+bool Gate::CoverageAlone() {
+  size_t before = refusals_.size();
+  if (!TreeBuild()) return false;
+  ReportNew();
+  if (refusals_.size() == before && !CoverageStages()) return false;
+  if (refusals_.empty()) return true;
+  FlushRefusals();
+  return false;
+}
+
+// Group 3: the models, the kernel variants and the tests. False once there is
+// no verdict; a refusal is in refusals_.
+bool Gate::TestStages() {
+  if (!FormalModels() || !KernelVariants()) return false;
+  bool done = After();
+  KeepVariantsLine();
+  return done;
+}
+
+// The tools diff coverage runs, built at BASE like the others, for a range that
+// changes a file it judges; before the stages that read TIP, since the build
+// checks BASE out.
+bool Gate::BuildCoverageTools() {
+  // CI's modes run no diff coverage.
+  if (!mode_.empty()) return true;
+  std::vector<std::string> changed;
+  if (!ChangedFiles(&changed)) return false;
+  if (absl::c_none_of(changed, dcfs::IsDiffCoverageFile)) return true;
+  return BuildAtBase(kUnchangedTool) && BuildAtBase(kDiffCoverageTool);
+}
+
+// Beside the tests the queries of diff coverage go to coverage's own Bazel
+// server, which the analysis has just used: the checkout's other one serves
+// one command at a time, and AFTER holds it to its end.
+bool Gate::QueryOnCoverageServer() {
+  absl::StatusOr<std::string> target =
+      syscalls::readlink(absl::StrCat(wt_, "/", kCoverageLink));
+  if (!target.ok()) {
+    return Die(absl::StrCat(
+        kCoverageNoVerdict, " (the link ", kCoverageLink, " in ", wt_,
+        " cannot be read: ", target.status().ToString(), ")"));
+  }
+  std::optional<std::string> base = dcfs::OutputBaseOfLink(*target);
+  if (!base) {
+    return Die(absl::StrCat(kCoverageNoVerdict, " (the link ", kCoverageLink,
+                            " in ", wt_, " names no output base: ", *target,
+                            ")"));
+  }
+  query_base_ = absl::StrCat("--output_base=", *base);
+  return true;
+}
+
+// The coverage stages and the tests, side by side: each has a Bazel server of
+// its own, and the longer one is what they take. The range passes only if both
+// do. A refusal of one lets the other go on, so that the session has the red
+// tests and the uncovered lines of one gate; a half with no verdict ends the
+// gate when the tests are it, and is waited for when the coverage is.
+bool Gate::BothHalves() {
+  pid_t gate = syscalls::getpid();
+  absl::StatusOr<CoverageChild> child = StartCoverage();
+  if (!child.ok()) return Die(child.status().ToString());
+  if (child->pid == 0) return RunAsCoverageChild(gate);
+  if (!TestStages()) {
+    // ESRCH: it ended by itself.
+    dcfs::LogIfFailed(
+        dcfs::OkIfErrno(dcfs::SignalChildOf(child->pid, gate, SIGTERM), ESRCH),
+        "the coverage stages run to their end");
+    dcfs::LogIfFailed(syscalls::waitpid(child->pid, nullptr, 0),
+                      "the coverage stages are not waited for");
     return false;
   }
+  if (!JoinCoverage(*child)) return false;
+  if (refusals_.empty()) return true;
+  FlushRefusals();
+  return false;
+}
+
+// Where the process of the coverage stages leaves its refusals.
+std::string Gate::CoverageRefusals() const {
+  return absl::StrCat(scratch_, "/coverage_refusals");
+}
+
+// Starts the process of the coverage stages, a fork: it knows all that the
+// stages before have found. Returns in both, with pid 0 in the new one.
+absl::StatusOr<Gate::CoverageChild> Gate::StartCoverage() {
+  ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
+  if (pid == 0) return CoverageChild{};
+  ASSIGN_OR_RETURN(dcfs::FileDescriptor ended, syscalls::pidfd_open(pid));
+  return CoverageChild{.pid = pid, .ended = std::move(ended)};
+}
+
+// The process of the coverage stages. A verdict is a file with its refusals and
+// kJudgedEnd last; with none it writes nothing, and has said why. It ends with
+// `gate`, by whose SIGTERM the Bazel it waits for ends too (RunWatched). It
+// unwinds (false) as every end of the gate does, but what that puts back and
+// removes (the checkout, the CPU group, the scratch directory) is the gate's.
+bool Gate::RunAsCoverageChild(pid_t gate) {
+  head_.clear();
+  scope_.clear();
+  dcfs::LogIfFailed(syscalls::prctl<PR_SET_PDEATHSIG>(SIGTERM),
+                    "the coverage stages outlive a gate that is killed");
+  beside_tests_ = true;
+  // The gate may have ended before the call above.
+  bool judged = syscalls::getppid() == gate && CoverageStages();
+  if (judged) {
+    std::string verdict;
+    for (const std::string &refusal : refusals_) {
+      absl::StrAppend(&verdict, refusal, std::string_view(&kRefusalEnd, 1));
+    }
+    dcfs::LogIfFailed(WriteFile(CoverageRefusals(),
+                                absl::StrCat(verdict, kJudgedEnd), kFileMode),
+                      "the coverage stages have no verdict");
+  }
+  scratch_.clear();
+  return false;
+}
+
+// Waits for the process of the coverage stages, or for a signal, which ends it
+// too.
+bool Gate::JoinCoverage(const CoverageChild &child) {
+  syscalls::PollEntry entries[] = {{.fd = child.ended, .events = POLLIN},
+                                   {.fd = signals_, .events = POLLIN}};
+  absl::StatusOr<int> ready = syscalls::poll(entries, absl::InfiniteDuration());
+  dcfs::LogIfFailed(ready, "a signal does not end the wait");
+  bool interrupted = SignalPending();
+  if (interrupted) {
+    // ESRCH: it ended by itself.
+    dcfs::LogIfFailed(
+        dcfs::OkIfErrno(
+            dcfs::SignalChildOf(child.pid, syscalls::getpid(), SIGTERM), ESRCH),
+        "the coverage stages run to their end");
+  }
+  dcfs::LogIfFailed(syscalls::waitpid(child.pid, nullptr, 0),
+                    "the coverage stages are not waited for");
+  return interrupted ? Interrupted() : TakeCoverage();
+}
+
+// What the process of the coverage stages found: its refusals, which it has
+// said, join the gate's. Only its whole file is a verdict: one that is missing
+// or cut (it was killed, a stage had no verdict) never passes for a verdict
+// without a refusal.
+bool Gate::TakeCoverage() {
+  absl::StatusOr<std::string> file = ReadFile(CoverageRefusals());
+  std::string_view found;
+  if (file.ok()) found = *file;
+  if (!absl::ConsumeSuffix(&found, kJudgedEnd)) {
+    return Die(
+        "the coverage stages gave no verdict (their reason, if they had time "
+        "to say one, is above)");
+  }
+  for (std::string_view refusal :
+       absl::StrSplit(found, kRefusalEnd, absl::SkipEmpty())) {
+    refusals_.emplace_back(refusal);
+  }
+  reported_ = refusals_.size();
   return true;
 }
 
@@ -3886,16 +4080,18 @@ bool Gate::CheckTheRange() {
   return true;
 }
 
+// The stages that come before those of the coverage, and what these need.
+bool Gate::BeforeCoverage() {
+  return CheckRange() && Prepare() && CheckTheRange() && Group2() &&
+         BuildCoverageTools();
+}
+
 // Judges BASE..TIP: this process is BASE's own gate.
 bool Gate::Judge() {
-  if (!CheckRange() || !Prepare() || !CheckTheRange() || !Group2()) {
-    return false;
-  }
-  // Group 3, after the cheap groups passed: the models and the tests.
-  if (!FormalModels() || !KernelVariants()) return false;
-  bool after = After();
-  KeepVariantsLine();
-  if (!after) return false;
+  if (!BeforeCoverage()) return false;
+  bool alone = !mode_.empty() || !refusals_.empty();
+  if (alone && !CoverageAlone()) return false;
+  if (alone ? !TestStages() : !BothHalves()) return false;
   StageTime("total", SinceStart());
   if (!mode_.empty()) {
     // Without AFTER the range is not passed for a landing: no record.
@@ -3915,9 +4111,7 @@ bool Gate::JudgeHere() { return before_tests_ ? JudgeBeforeTests() : Judge(); }
 // the tree and diff coverage), whose refusals come together; the formal
 // models and AFTER are left out, and nothing is recorded.
 bool Gate::JudgeBeforeTests() {
-  if (!CheckRange() || !Prepare() || !CheckTheRange() || !Group2()) {
-    return false;
-  }
+  if (!BeforeCoverage() || !CoverageAlone()) return false;
   StageTime("total", SinceStart());
   Say(absl::StrCat(
       "history gate: before tests: ", base_, "..", tip_,

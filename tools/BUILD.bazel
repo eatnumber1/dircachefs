@@ -1538,6 +1538,7 @@ cc_binary(
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",

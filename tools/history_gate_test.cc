@@ -709,17 +709,15 @@ TEST_F(HistoryGateTest, TheCheapGroupEndsTheGateBeforeTheRunSet) {
 }
 
 // The stages of group 2 come in the order that brings the verdicts soonest:
-// the run set, the analyzer's dependents, the tree checks, then the analysis
-// of the tree and diff coverage; and AFTER after them all.
+// the run set, the analyzer's dependents, the tree checks; the analysis of the
+// tree and AFTER come after them all, side by side.
 TEST_F(HistoryGateTest, GroupTwoRunsTheTreeChecksBeforeTheCoverageStages) {
   Branch("order", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
   Result run = Passes();
   std::vector<std::string> stages = {
-      "time: run set ",           "time: analyzer dependents ",
-      "time: tree checks ",       "time: tree build ",
-      "time: coverage analysis ", "time: AFTER remote part "};
+      "time: run set ", "time: analyzer dependents ", "time: tree checks "};
   size_t at = 0;
   for (const std::string &stage : stages) {
     size_t found = run.out.find(stage, at);
@@ -727,8 +725,13 @@ TEST_F(HistoryGateTest, GroupTwoRunsTheTreeChecksBeforeTheCoverageStages) {
         << stage << " is out of order in " << run.out;
     at = found;
   }
-  EXPECT_THAT(run.out, Not(HasSubstr("No test targets were found")))
-      << "the build that holds no test showed that as an error";
+  for (std::string_view half :
+       {"time: coverage analysis ", "time: AFTER remote part "}) {
+    EXPECT_NE(run.out.find(half, at), std::string::npos)
+        << half << " does not follow the tree checks in " << run.out;
+  }
+  EXPECT_THAT(run.out, Not(HasSubstr("time: tree build ")))
+      << "the tree was built apart from AFTER, which builds it";
 }
 
 TEST_F(HistoryGateTest, CachedPassesAreCountedAndFailuresRefuse) {
@@ -1066,7 +1069,7 @@ TEST_F(HistoryGateTest, TheTreeChecksRunFirstAndOnce) {
   ForgetLogs();
   Passes();
   EXPECT_EQ(Log(".order"),
-            "bazel //tools:repo_shape_test\nbazel //...\n"
+            "bazel //tools:repo_shape_test\n"
             "bazel //x:every_test\nbazel //x:every_test\n")
       << "the tree checks did not run once, first";
   EXPECT_EQ(Count(Log(), " -- //tools:repo_shape_test"), 1u)
@@ -1103,17 +1106,18 @@ TEST_F(HistoryGateTest, ALibraryNoTestDependsOnThatDoesNotBuildIsRefused) {
   EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
 }
 
-// A target that does not build is refused before the coverage stages and the
-// tests, which take most of a gate: the whole tree is built first, with the
+// With no AFTER beside the coverage stages (--before-tests), a target that does
+// not build is refused before them: the whole tree is built first, with the
 // flags of the tests' run and a filter that leaves no test.
 TEST_F(HistoryGateTest, ATreeThatDoesNotBuildEndsTheGateBeforeTheCoverage) {
   Branch("broken_early", base_);
   Change("a library that does not compile",
          [&] { Put("broken/lib.cc", "#error does not compile\n"); });
   ForgetLogs();
-  Result run = Refuses(
-      "history gate: REFUSED so far: the build of //... "
-      "fails at");
+  Result run = Expect(1,
+                      "history gate: REFUSED so far: the build of //... "
+                      "fails at",
+                      {"--before-tests", base_, "HEAD"});
   EXPECT_THAT(run.out, HasSubstr("//broken:lib"));
   EXPECT_THAT(run.out, Not(HasSubstr("No test targets were found")));
   EXPECT_EQ(Log(".analysis"), "") << "the tree was analysed for coverage";
@@ -1495,7 +1499,7 @@ TEST_F(FakeBazelBuildsTest, TheToolsAreBuiltAtBaseAndThePassIsRecorded) {
   EXPECT_EQ(absl::StrJoin(lines, "\n"),
             "commit_subjects remote\ngated_files_tool remote\n"
             "grows_tool remote\nhistory_gate remote\n"
-            "test\ntest\ntest\ntest\n"
+            "test\ntest\ntest\n"
             "weakens_tool remote");
 }
 
@@ -1855,10 +1859,9 @@ TEST_F(FakeBazelBuildsTest, ARecordedPassRanTheNamedTreeChecks) {
          {"--record-in", absl::StrCat(root_, "/main"), fakebase_, "HEAD"},
          Built());
   ASSERT_TRUE(Recorded(absl::StrCat(root_, "/main"), fakebase_));
-  // Four test runs: the named tree checks, the build of the tree, then AFTER's
-  // remote and local parts (TheToolsAreBuiltAtBaseAndThePassIsRecorded lists
-  // them).
-  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 4u);
+  // Three test runs: the named tree checks, then AFTER's remote and local parts
+  // (TheToolsAreBuiltAtBaseAndThePassIsRecorded lists them).
+  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 3u);
 }
 
 TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {
@@ -2088,10 +2091,33 @@ TEST_F(BuiltCheckTest, TheCheckIsBuiltAtBaseAndRunOverTheTipsReport) {
             7u);
   // The coverage run and the check ran at TIP again, over its changed file.
   EXPECT_THAT(Log(".coverage"), HasSubstr(tip_));
+  EXPECT_TRUE(Recorded(repo_, fakebase_));
   EXPECT_THAT(Log(".diffcov"), HasSubstr(absl::StrCat("--base=", fakebase_)));
   EXPECT_THAT(Log(".diffcov"), HasSubstr("--prefix=tools/widget.cc"));
   // With the `env` of its target, which only Bazel's script names.
   EXPECT_EQ(Log(".diffenv"), "diff_coverage/check");
+}
+
+// The tests pass beside a coverage half that refuses, or has no verdict: no
+// pass is recorded.
+TEST_F(BuiltCheckTest, APassOfTheTestsAloneIsNotRecorded) {
+  Expect(1, "diff_coverage/check refused", {fakebase_, "HEAD"},
+         Judged({{"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_FALSE(Recorded(repo_, fakebase_));
+  Expect(2, "the coverage stages gave no verdict", {fakebase_, "HEAD"},
+         Judged({{"DIFF_COVERAGE_EXIT", "2"}}));
+  EXPECT_FALSE(Recorded(repo_, fakebase_));
+}
+
+// The build of the check has BASE checked out: no test runs until TIP is back,
+// or a pass of BASE's tests would count for TIP's.
+TEST_F(BuiltCheckTest, EveryTestRunIsAtTheTipOnceTheCheckIsBuilt) {
+  Expect(0, "PASSED", {fakebase_, "HEAD"}, Judged());
+  std::vector<std::string> heads =
+      absl::StrSplit(ReadOrEmpty(absl::StrCat(root_, "/fake.testhead")), '\n',
+                     absl::SkipEmpty());
+  EXPECT_THAT(heads, ::testing::SizeIs(3));
+  EXPECT_THAT(heads, ::testing::Each(Eq(tip_)));
 }
 
 TEST_F(BuiltCheckTest, ACheckThatCannotBeBuiltIsNoVerdict) {
@@ -2128,10 +2154,9 @@ TEST_F(BuiltCheckTest, ATipThatCannotBeCheckedOutAgainIsNoVerdict) {
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", tip_)));
 }
 
-// A query leaves a file at TIP that BASE tracks: BASE cannot be checked out
-// to build the check.
-TEST_F(BuiltCheckTest, ABaseThatCannotBeCheckedOutIsNoVerdict) {
-  Expect(2, absl::StrCat("cannot check out ", fakebase_), {fakebase_, "HEAD"},
+// A query leaves a file in the checkout: what is measured there may not be TIP.
+TEST_F(BuiltCheckTest, AFileThatAQueryLeavesInTheCheckoutIsNoVerdict) {
+  Expect(2, "the tree changed under the gate", {fakebase_, "HEAD"},
          Judged({{"FAKE_QUERY_STRAY", "README.md"}}));
 }
 
@@ -2695,7 +2720,75 @@ TEST_F(DiffCoverageTest, AnUntakenBranchRefusesTheRangeWithTheChecksMessage) {
                                               "/bazel-coverage-out/_coverage/"
                                               "_coverage_report.dat")));
   EXPECT_THAT(checked, HasSubstr("--prefix=tools/widget.cc"));
-  EXPECT_EQ(AfterLog(), "") << "AFTER ran after diff coverage refused";
+}
+
+// The coverage stages and the tests run side by side: one gate says both an
+// uncovered line and a red test, whichever is found first.
+TEST_F(DiffCoverageTest, ARedTestAndAnUncoveredLineAreRefusedByOneGate) {
+  ChangeWidget();
+  Result run = Refuses(
+      "REFUSED: AFTER: //tools:x_test fails at",
+      Dependents("//tools:widget_test", {{"DIFF_COVERAGE_EXIT", "1"},
+                                         {"TREE_FAIL", "//tools:x_test"},
+                                         {"TREE_STATUS_REMOTE", "3"}}));
+  EXPECT_THAT(run.out, HasSubstr("REFUSED: diff_coverage/check refused"));
+  EXPECT_THAT(run.out, HasSubstr("REFUSED so far: diff_coverage/check refused"))
+      << "the refusal was not said when it was found";
+  EXPECT_THAT(run.out, Not(HasSubstr("history gate: PASSED")));
+}
+
+// Coverage's server answers the queries of diff coverage, since the checkout's
+// other one is AFTER's.
+TEST_F(DiffCoverageTest, TheQueriesBesideTheTestsGoToCoveragesServer) {
+  ChangeWidget();
+  Passes(Dependents("//tools:widget_test"));
+  int queries = 0;
+  for (std::string_view line : absl::StrSplit(Log(".argv"), '\n')) {
+    if (!absl::StrContains(line, "rdeps(//..., //tools:widget.cc)")) continue;
+    ++queries;
+    EXPECT_THAT(line, HasSubstr(absl::StrCat("--output_base=", log_,
+                                             ".outputs query ")));
+  }
+  EXPECT_EQ(queries, 1) << Log(".argv");
+  // An analysis that leaves no link names no server: no verdict, not a wait.
+  Remove({Path("bazel-coverage-out")});
+  Vars no_link =
+      Dependents("//tools:widget_test", {{"FAKE_ANALYSIS_NOLINK", "1"}});
+  Expect(2, "cannot be read: ", {base_, "HEAD"}, no_link);
+  // Nor does one that points elsewhere.
+  Run("ln", {"-s", "/nowhere", Path("bazel-coverage-out")});
+  Expect(2, "names no output base: /nowhere", {base_, "HEAD"}, no_link);
+}
+
+// Either half with no verdict is no verdict of the gate. The coverage stages
+// are ended when the tests have none (here they would never end), and a red
+// test is named when the coverage has none.
+TEST_F(DiffCoverageTest, AHalfWithNoVerdictIsNoVerdictOfTheGate) {
+  ChangeWidget();
+  Result run = Expect(2, "the tests gave no verdict", {base_, "HEAD"},
+                      Dependents("//tools:widget_test",
+                                 {{"TREE_STATUS_REMOTE", "4"},
+                                  {"FIXTURE_FIFO", absl::StrCat(root_, "/pid")},
+                                  {"FAKE_COVERAGE_HANG", "1"}}));
+  EXPECT_THAT(run.out, Not(HasSubstr("REFUSED")));
+  run = Expect(
+      2, "the coverage run gave no verdict (bazel exit 36)", {base_, "HEAD"},
+      Dependents("//tools:widget_test", {{"FAKE_COVERAGE_STATUS", "36"},
+                                         {"TREE_FAIL", "//tools:x_test"},
+                                         {"TREE_STATUS_REMOTE", "3"}}));
+  EXPECT_THAT(run.out, HasSubstr("the coverage stages gave no verdict"));
+  EXPECT_THAT(run.out, HasSubstr("also refused: AFTER: //tools:x_test fails"));
+}
+
+// The coverage half passes by its word alone: one that is killed has said
+// nothing, no refusal either, and that is no pass.
+TEST_F(DiffCoverageTest, ACoverageHalfThatIsKilledIsNoVerdict) {
+  ChangeWidget();
+  Result run =
+      Expect(2, "the coverage stages gave no verdict", {base_, "HEAD"},
+             Dependents("//tools:widget_test", {{"FAKE_COVERAGE_KILL", "1"}}));
+  EXPECT_THAT(run.out, HasSubstr("AFTER: PASSED"));
+  EXPECT_THAT(run.out, Not(HasSubstr("history gate: PASSED")));
 }
 
 // CI's coverage job judges the same files on the same push: here the stage was
@@ -2803,7 +2896,6 @@ TEST_F(ProductCoverageTest, WhatNeitherRoundCoversRefusesTheRangeOnce) {
                        Tests({{"DIFF_COVERAGE_EXIT", "1"}}));
   EXPECT_EQ(Count(run.out, "was never taken"), 1u) << run.out;
   EXPECT_THAT(run.out, HasSubstr("diff_coverage/check refused"));
-  EXPECT_EQ(AfterLog(), "") << "AFTER ran after diff coverage refused";
 }
 
 // The others cover lines of dcfs/ alone (a tool's own tests are all in the
@@ -3162,7 +3254,8 @@ TEST_F(OwnGuestsTest, OnlyTheTestsThatDependOnDcfsAreBrought) {
 
 TEST_F(OwnGuestsTest, APackageThatCannotBeListedIsNoVerdict) {
   Expect(2, "test/qemu/guest/new_guest.cc: its tests cannot be queried",
-         {base_, "HEAD"}, Guests({{"FAKE_TARGETS_FAIL_PACKAGE", "test/qemu"}}));
+         {"--before-tests", base_, "HEAD"},
+         Guests({{"FAKE_TARGETS_FAIL_PACKAGE", "test/qemu"}}));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
@@ -3340,6 +3433,10 @@ TEST_F(BeforeTestsTest, RunsTheRangeChecksAndTheCoverageAndNothingElse) {
   EXPECT_THAT(Log(), HasSubstr("//tools:repo_shape_test"));
   EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"));
   EXPECT_EQ(AfterLog(), "") << "AFTER ran";
+  // With no AFTER to build the tree, a build of it with no test does.
+  EXPECT_THAT(run.out, HasSubstr("time: tree build "));
+  EXPECT_THAT(run.out, Not(HasSubstr("No test targets were found")))
+      << "the build that holds no test showed that as an error";
   EXPECT_EQ(ReadOrEmpty(BusctlLog()), "") << "a CPU group was asked for";
 }
 
@@ -3362,6 +3459,15 @@ TEST_F(BeforeTestsTest, SaysItIsNoPassAndRecordsNothing) {
   EXPECT_THAT(Run("ls", {"-A", Trim(Git({"rev-parse", "--path-format=absolute",
                                          "--git-common-dir"}))}),
               Not(HasSubstr("dcfs-history-gate")));
+}
+
+// The build of the tree that Bazel gives no answer about is no verdict, and
+// nothing is measured after it.
+TEST_F(BeforeTestsTest, ATreeBuildWithNoVerdictIsNoVerdict) {
+  ChangeWidget();
+  Expect(2, "the tests gave no verdict", Only(),
+         Dependents("//tools:widget_test", {{"FAKE_BUILD_STATUS", "36"}}));
+  EXPECT_EQ(Log(".analysis"), "") << "the tree was analysed for coverage";
 }
 
 TEST_F(BeforeTestsTest, ARefusalIsTheGatesOwn) {
@@ -3775,7 +3881,6 @@ TEST_F(DiffCoverageTest, ATestThatFailsUnderCoverageRefusesTheRange) {
                    "build results to: https://x.example/invocation/9"},
                   {"DIFF_COVERAGE_EXIT", "1"}}));
   EXPECT_EQ(Log(".diffcov"), "") << "the report of a failed run was judged";
-  EXPECT_EQ(AfterLog(), "") << "AFTER ran after the refusal";
   // A failure that names no test still refuses, with the set.
   ForgetLogs();
   Refuses("fail under coverage at ",
@@ -3825,12 +3930,15 @@ TEST_F(DiffCoverageTest, ARunThatLeavesNoLinkToItsReportIsNoVerdict) {
 }
 
 // A link of an earlier run that cannot be removed (a directory stands where it
-// goes) might stay, and its report be judged as this run's: no verdict.
+// goes) might stay, and its report be judged as this run's: no verdict. (Beside
+// the tests the queries need the link first, and say so.)
 TEST_F(DiffCoverageTest, ALinkOfAnEarlierRunThatCannotBeRemovedIsNoVerdict) {
   ChangeWidget();
   Run("mkdir", {Path("bazel-coverage-out")});
-  Expect(2, "of an earlier run cannot be removed from", {base_, "HEAD"},
+  Expect(2, "cannot be read: ", {base_, "HEAD"},
          Dependents("//tools:widget_test"));
+  Expect(2, "of an earlier run cannot be removed from",
+         {"--before-tests", base_, "HEAD"}, Dependents("//tools:widget_test"));
   EXPECT_EQ(Log(".diffcov"), "") << "a report was judged";
 }
 
@@ -4089,12 +4197,12 @@ TEST_F(CoverageAnalysisTest,
   EXPECT_THAT(run.out, HasSubstr("ERROR: Build did NOT complete"));
 }
 
-// The analysis takes a minute or two and the tests ten times that, so a tree
-// that cannot be analysed is refused before them, whatever the range changes.
-TEST_F(CoverageAnalysisTest, ARangeWithNoFileToMeasureHasItBeforeTheTests) {
+// A tree that cannot be analysed is refused whatever the range changes, and the
+// tests beside the analysis run to their end.
+TEST_F(CoverageAnalysisTest, ARangeWithNoFileToMeasureHasItBesideTheTests) {
   ChangeDocs();
   Refuses(BrokenRefusal(), Broken());
-  EXPECT_EQ(AfterLog(), "") << "AFTER ran before the analysis";
+  EXPECT_THAT(AfterLog(), HasSubstr("//x:every_test"));
 }
 
 // With no link in the output the refusal names none, and an error that is
@@ -4126,7 +4234,6 @@ TEST_F(CoverageAnalysisTest, AFailingAnalysisEndsTheGateBeforeDiffCoverage) {
   EXPECT_EQ(Count(Log(".analysis"), "\n"), 1u);
   EXPECT_EQ(Log(".coverage"), "") << "a coverage run followed the analysis";
   EXPECT_EQ(Log(".rdeps"), "") << "diff coverage began";
-  EXPECT_EQ(AfterLog(), "") << "AFTER ran after the analysis refused";
   // And a passing analysis is followed by it.
   Forget();
   Passes(widget);
