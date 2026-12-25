@@ -2181,7 +2181,6 @@ bench/process.cc|BenchDcfsProcess::Start|failure_dropped|3
 bench/process.cc|BenchDcfsProcess::Stop|failure_dropped|3
 bench/process.cc|BenchSleepMicros|failure_dropped|1
 dcfs/absolute_paths_test.cc|TearDown|failure_dropped|1
-dcfs/backing.cc|ErrnoOf|failure_dropped|1
 dcfs/backing.cc|ListAsked|failure_dropped|1
 dcfs/backing_fault_test.cc|ExpectsAnExitAtOnce|failure_dropped|2
 dcfs/backing_fault_test.cc|Flush|failure_dropped|1
@@ -2195,14 +2194,7 @@ dcfs/backing_syscalls_test.cc|Names|failure_dropped|1
 dcfs/backing_test.cc|ErrnoOf|failure_dropped|1
 dcfs/backing_test.cc|TEST|failure_dropped|1
 dcfs/dir_cache_fs.cc|DirCacheFS::AppendDirEntriesPlus|failure_dropped|1
-dcfs/dir_cache_fs.cc|DirCacheFS::CreateChild|failure_dropped|1
-dcfs/dir_cache_fs.cc|DirCacheFS::MakeBackingFile|failure_dropped|1
-dcfs/dir_cache_fs.cc|DirCacheFS::PinnedRootStat|failure_dropped|1
-dcfs/dir_cache_fs.cc|DirCacheFS::RegisterBackingFile|failure_dropped|1
-dcfs/dir_cache_fs.cc|DirCacheFS::SweepPins|failure_dropped|1
-dcfs/dir_cache_fs.cc|IsXattrRace|failure_dropped|1
 dcfs/dir_cache_fs.cc|ShortListingOnInterrupt|failure_dropped|1
-dcfs/dir_cache_fs.cc|StepLifetime|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|CrashPoint|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|DirtyReason|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|ErrnoOf|failure_dropped|1

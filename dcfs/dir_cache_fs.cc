@@ -113,13 +113,14 @@ std::vector<typename Table::key_type> SortedKeys(const Table &table) {
 // Step refuses an input only while a hold it asked for (OpenHold) is not
 // answered, and DirCacheFS asks for none yet: the table holds only the
 // counts (dir_cache_fs.h, lookups_). A refusal is a broken invariant,
-// logged as NoteRowBack's is, and changes nothing.
+// logged, and changes nothing.
 DaemonLifetimes::Effects StepLifetime(DaemonLifetimes &table,
                                       DaemonLifetimes::Input input) {
   absl::StatusOr<DaemonLifetimes::Effects> stepped =
       table.Step(std::move(input));
-  if (!stepped.ok()) LOG(ERROR) << "lifetime table: " << stepped.status();
-  return std::move(stepped).value_or(DaemonLifetimes::Effects{});
+  if (stepped.ok()) return *std::move(stepped);
+  LOG(ERROR) << "lifetime table: " << stepped.status();
+  return DaemonLifetimes::Effects{};
 }
 
 // The inode flags (FS_*_FL) of `bytes`, what a FS_IOC_GETFLAGS answered or a
@@ -1244,7 +1245,7 @@ absl::StatusOr<struct statx> DirCacheFS::PinnedRootStat(
     // kernel_facts_btrfs_subvol_test; formal/subvol_pins.tla,
     // DeadNotServed).
     absl::Status live = CheckPinLive(ctx_, stub, pin->second.handle);
-    if (GetErrnoFromStatus(live).value_or(0) == ESTALE) pins_.erase(pin);
+    if (CarriedErrno(live) == ESTALE) pins_.erase(pin);
     RETURN_IF_ERROR(live);
     BackingCall(kPinnedRootCall);
     return StatFd(pin->second.fd);
@@ -1279,10 +1280,12 @@ void DirCacheFS::SweepPins() {
       LOG(WARNING) << "could not check the pin of subvolume nodeid "
                    << static_cast<uint64_t>(id)
                    << " with no row: " << gone.status();
+      all_checked = false;
+      continue;
     }
     // A live subvolume's pin without a row stays, and is asked about again
     // at the next sweep: the subvolume may be deleted meanwhile.
-    if (gone.value_or(false)) {
+    if (*gone) {
       pins_.erase(pin);
     } else {
       all_checked = false;
@@ -1799,7 +1802,7 @@ namespace {
 // from a sizing and a read that disagree (getxattr(2)). An ordinary writer
 // causes it, so it is not logged as an error.
 bool IsXattrRace(const absl::Status &status) {
-  return GetErrnoFromStatus(status).value_or(0) == ERANGE;
+  return CarriedErrno(status) == ERANGE;
 }
 
 // Says, if verbose logging is on, that an xattr read raced a writer and
@@ -2235,7 +2238,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     // A probe that found the name gone again (ENOENT, before any statx saw
     // the object) is replied as it is: the kernel's negative entry is then
     // right, and EEXIST would not be true.
-    if (!probed && GetErrnoFromStatus(child.status()).value_or(0) == ENOENT) {
+    if (!probed && CarriedErrno(child.status()) == ENOENT) {
       // An errno in it is the backing filesystem's (the probe), but not
       // recording a backing change that happened is dcfs's failure: marked,
       // so the handler logs it at ERROR.
@@ -3588,7 +3591,7 @@ absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
   absl::StatusOr<FileDescriptor> fd = open_node(O_RDWR | O_CLOEXEC);
   bool writable = true;
   if (!fd.ok()) {
-    int err = GetErrnoFromStatus(fd.status()).value_or(0);
+    int err = CarriedErrno(fd.status());
     // Only an error that specifically means "this object cannot be opened
     // for writing" (an immutable or append-only file, a read-only backing
     // filesystem, or the file of a program that runs from the backing, not
@@ -3720,7 +3723,7 @@ std::optional<BackingId> DirCacheFS::RegisterBackingFile(
   if (id.ok()) return *std::move(id);
   // Not libfuse's fuse_passthrough_open, which logs every refusal at ERR:
   // EPERM is the connection's (passthrough off), the rest the file's.
-  int err = GetErrnoFromStatus(id.status()).value_or(0);
+  int err = CarriedErrno(id.status());
   if (err == EPERM) {
     if (!passthrough_off_.exchange(true)) {
       LOG(INFO) << "the kernel left FUSE passthrough off for this connection ("

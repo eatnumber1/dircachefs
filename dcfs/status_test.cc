@@ -171,6 +171,16 @@ TEST(ErrnoPayloadTest, SurvivesAbslReturnIfErrorAnnotation) {
   EXPECT_THAT(GetErrnoFromStatus(wrapped), IsOkAndHolds(ENOENT));
 }
 
+TEST(CarriedErrnoTest, IsTheErrnoOrNone) {
+  EXPECT_EQ(CarriedErrno(ErrnoToStatus(EMFILE, "open")), EMFILE);
+  // One with no name.
+  constexpr int kNameless = 4000;
+  EXPECT_EQ(CarriedErrno(ErrnoToStatus(kNameless, "?")), kNameless);
+  EXPECT_EQ(CarriedErrno(absl::OkStatus()), 0);
+  // StatusToErrno would say ENOENT.
+  EXPECT_EQ(CarriedErrno(absl::NotFoundError("no row")), 0);
+}
+
 TEST(StatusToErrnoTest, OkStatusIsZero) {
   EXPECT_EQ(StatusToErrno(absl::OkStatus()), 0);
 }
@@ -250,6 +260,9 @@ TEST(OkIfErrnoTest, OnlyTheExpectedErrnoIsNoFailure) {
   EXPECT_THAT(OkIfErrno(absl::OkStatus(), ENOENT), IsOk());
   absl::Status other = ErrnoToStatus(EACCES, "unlink");
   EXPECT_EQ(OkIfErrno(other, ENOENT), other);
+  // One that carries no errno is not the call's answer.
+  absl::Status no_row = absl::NotFoundError("no row");
+  EXPECT_EQ(OkIfErrno(no_row, ENOENT), no_row);
 }
 
 TEST(LogIfFailedTest, AFailureLogsOneWarningWithTheTextAndTheStatus) {

@@ -18,7 +18,7 @@ void LogIfFailed(const absl::Status &status, std::string_view what_is_lost) {
 }
 
 absl::Status OkIfErrno(const absl::Status &status, int expected) {
-  return StatusToErrno(status) == expected ? absl::OkStatus() : status;
+  return CarriedErrno(status) == expected ? absl::OkStatus() : status;
 }
 
 absl::Status ErrnoToStatus(int error_number, std::string_view message) {
@@ -69,6 +69,12 @@ absl::StatusOr<int> GetErrnoFromStatus(const absl::Status &status) {
   }
 
   return ErrorNameToErrno(std::string(*payload));
+}
+
+int CarriedErrno(const absl::Status &status) {
+  absl::StatusOr<int> carried = GetErrnoFromStatus(status);
+  // That there is none is the answer: a payload is always an errno's name.
+  return carried.ok() ? *carried : 0;
 }
 
 namespace {

@@ -103,9 +103,7 @@ constexpr unsigned int kDeviceMask = 0;
 // one or two calls.
 constexpr size_t kDirentBufferBytes = 64 * 1024;
 
-int ErrnoOf(const absl::Status &status) {
-  return GetErrnoFromStatus(status).value_or(0);
-}
+int ErrnoOf(const absl::Status &status) { return CarriedErrno(status); }
 
 // The runtime invariant checks' hook (ProtocolEvents::BackingCall). Called
 // right before every backing syscall made by a function of this file that

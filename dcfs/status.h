@@ -97,6 +97,11 @@ inline absl::StatusBuilder OutOfRangeErrorBuilder(
 
 absl::StatusOr<int> GetErrnoFromStatus(const absl::Status &status);
 
+// The errno `status` carries (ErrnoToStatus), to ask whether it is a given
+// one; 0, which is none, for OK and for a failure that carries none (the
+// cache's own, say). For the errno to reply, StatusToErrno.
+int CarriedErrno(const absl::Status &status);
+
 absl::StatusOr<int> ErrorNameToErrno(std::string_view error_name);
 std::string ErrnoToErrorName(int error_number);
 
