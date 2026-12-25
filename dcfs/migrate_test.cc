@@ -48,6 +48,9 @@ using ::testing::Ne;
 using ::testing::Not;
 using ::testing::SizeIs;
 
+// The last schema whose caches this build does not keep.
+constexpr int kTooOld = OldestKept(kSchemaVersion, kSchemaSteps) - 1;
+
 SourceIdentity TestSource(uint8_t fill) {
   SourceIdentity id;
   id.uuid.fill(fill);
@@ -146,10 +149,9 @@ TEST(MigrateWalTest, TheFirstCommitOfAStartWritesANewWalHeader) {
     ASSERT_OK_AND_ASSIGN(sqlite3::Connection last_run,
                          sqlite3::ConnectionFactory{.path = path}.Open());
     ASSERT_THAT(Migrate(last_run, TestRoot()), IsOk());
-    ASSERT_THAT(
-        last_run.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
-                                   kSchemaVersion - 1)),
-        IsOk());
+    ASSERT_THAT(last_run.Exec(absl::StrCat(
+                    "UPDATE cache_state SET schema_version = ", kTooOld)),
+                IsOk());
     ASSERT_OK_AND_ASSIGN(last_run_salts, WalSalts(last_run));
     // A stop with no checkpoint: closing the last connection otherwise
     // checkpoints and deletes the WAL (SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
@@ -330,9 +332,8 @@ absl::Status DowngradeToV1(sqlite3::Connection &db,
   return stmt->ExecuteOnce();
 }
 
-// A v1 cache starts fresh: dcfs keeps no migrations before it ships (russ,
-// 2026-12-10, "We haven't shipped dcfs yet, so schema migrations are not yet
-// necessary."). Its tables are gone and the new one holds only the root.
+// A v1 cache starts fresh: an update keeps only those from v0.3's schema on
+// (IsKept). Its tables are gone and the new one holds only the root.
 TEST_F(MigrateTest, AV1CacheStartsFresh) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());
@@ -418,18 +419,16 @@ TEST_F(MigrateTest, EveryFreshDatabaseOwesASync) {
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
   // An older cache whose last run ended cleanly with no dirty row.
-  ASSERT_THAT(
-      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
-                            kSchemaVersion - 1, ", clean_shutdown = 1")),
-      IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                    kTooOld, ", clean_shutdown = 1")),
+              IsOk());
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
   // An older cache whose last run ended cleanly but holds a dirty row.
   ASSERT_THAT(SetSyncOwed(db_, false), IsOk());
-  ASSERT_THAT(
-      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
-                            kSchemaVersion - 1, ", clean_shutdown = 1")),
-      IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                    kTooOld, ", clean_shutdown = 1")),
+              IsOk());
   ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode, seq) VALUES (1, 1)"), IsOk());
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
@@ -450,7 +449,7 @@ TEST_F(MigrateTest, AnOlderCacheWithASubvolumeRowStartsFresh) {
           "x'73', 7, 16877, 2, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0);"),
       IsOk());
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
-                                    kSchemaVersion - 1)),
+                                    kTooOld)),
               IsOk());
 
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
@@ -477,7 +476,7 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
                      "UPDATE cache_state SET clean_shutdown = 0;"),
       IsOk());
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
-                                    kSchemaVersion - 1)),
+                                    kTooOld)),
               IsOk());
   // chosen: another filesystem than TestRoot's: a btrfs whose root is the
   // top-level subvolume's root directory (BTRFS_FIRST_FREE_OBJECTID).
@@ -719,8 +718,7 @@ TEST_F(MigrateTest, OnlyAKnownEarlierVersionIsReplacedAndOnlyIfItMayBe) {
   };
   StartFacts facts = {.may_start_cold = refuse};
   EXPECT_THAT(Migrate(db_, TestRoot(), facts), IsOk()) << "no cache";
-  for (int version :
-       {0, 1, kSchemaVersion - 1, kSchemaVersion, kSchemaVersion + 1}) {
+  for (int version : {0, 1, kTooOld, kSchemaVersion, kSchemaVersion + 1}) {
     asked.clear();
     ASSERT_THAT(db_.Exec(absl::StrCat(
                     "UPDATE cache_state SET schema_version = ", version)),

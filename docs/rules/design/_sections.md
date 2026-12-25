@@ -344,7 +344,9 @@ refuses, saying which:
   decode on this filesystem, would be served under the new one;
 - on NFS, a cache of which nothing is as SOURCE has it (below).
 
-A cache of an older schema is replaced without a look at whose it is.
+All of this is judged before a kept cache of an older schema takes any step
+("The schema" below), so that a refused one stays as it was. One from before
+v0.3 is replaced without a look at whose it is.
 
 ### Backings without a filesystem UUID (network filesystems)
 
@@ -913,9 +915,8 @@ gives 2^63 plus the tree id for both. The cache still has a `refused` dentry
 and a `subvolumes` row for each stub name (see the schema), which a request
 that names the stub by its nodeid is answered from; the `stubs` table, its
 counter `cache_state.last_stub_id` and the high-water mark `SetRefused` kept are gone,
-with no migration: dcfs has not shipped (russ, 2026-12-10, "We haven't shipped
-dcfs yet, so schema migrations are not yet necessary."), so a cache of an
-older schema starts fresh (`Migrate`, with a WARNING).
+with no migration: a cache of a schema before v0.3's starts fresh (`Migrate`,
+with a WARNING).
 
 **Attributes are live.** Writes inside a subvolume never pass through dcfs
 (it refuses them; the administrator's bind of the subvolume carries them), so
@@ -994,11 +995,15 @@ comment at `LogRefusedBoundary()` in `backing.cc` marks the spot.
 
 ## The schema
 
-`dcfs/schema.sql` is the full definition, schema version 18. All tables are
-`STRICT`. `Migrate()` (`dcfs/migrate.cc`) creates a fresh database in one
-transaction, keeps one of this version, and refuses a version newer than the
-build's. A cache of an older version is not upgraded: dcfs keeps no
-migrations before it ships (russ, 2026-12-10), so every table goes and the
+`dcfs/schema.sql` is the full definition, of the version `kSchemaVersion`. All
+tables are `STRICT`. `Migrate()` (`dcfs/migrate.cc`) creates a fresh database
+in one transaction, keeps one of this version, and refuses a version newer than
+the build's. An update keeps the cache from v0.3 on (russ, 2026-12-24: "Yes
+after v0.3"): an older schema takes the steps from its version to the build's
+(`kSchemaSteps`, one for each version), all in one transaction, so that a crash
+leaves the old schema or the new one. `dcfs/released_schemas` has the schema of
+each release, and `schema_steps_test` fails when `schema.sql` changes without a
+step from the last. Of a cache from before v0.3 every table goes and the
 database is created again for the source, in one transaction, with a
 WARNING. Every fresh database, this one or the first mount's, has
 `sync_owed` set, so the start syncs the backing once before it caches
@@ -3812,8 +3817,8 @@ fork):
 7. `Migrate()`: refuse a database that is damaged, of a newer schema, or
    another source's ("Whose cache it is" above), with nothing in it changed;
    then checkpoint the WAL. Create the schema and seed the `cache_state` row
-   and the root row, or start a cache of an older schema fresh in the same
-   way.
+   and the root row, or start a cache from before v0.3 fresh in the same
+   way, or take a later one's schema to this build's.
 8. Look up in fusectl (which dcfs mounted for
    itself first thing, before step 2) each FUSE connection `held_mounts`
    records, forgetting the gone ones; `StartRun`: recover the dirty set if

@@ -3575,6 +3575,33 @@ qemu_cc_test(
     ],
 )
 
+# The steps from an older schema to this build's (schema_steps_test.cc). The
+# README is among the data so that there is some before the first release has
+# left its schema.
+qemu_cc_test(
+    name = "schema_steps_test",
+    size = "small",
+    srcs = ["schema_steps_test.cc"],
+    data = glob(["released_schemas/*"]),
+    deps = [
+      ":device_id",
+      ":migrate",
+      ":schema",
+      ":sqlite",
+      ":version",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:files",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/time",
+      "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "interrupts",
     visibility = ["//dcfs/testonly:__pkg__"],

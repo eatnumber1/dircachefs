@@ -17,14 +17,9 @@ index_text: No backward compatibility until the first deployment (russ, 2026-10-
 times, 2026-10-10/11: "we've never shipped dcfs", "we haven't shipped. No
 need for back-compat"): a removed option, format or behaviour is simply
 gone, with no shim, deprecation message, migration or test of the old
-spelling. That includes the cache database schema: a schema change before
-the first deployment bumps the version and starts fresh, no migration
-(russ, 2026-10-11: "I don't own trial databases. I don't care about
-migration until we ship ... back-compat is *irrelevant* right now"). The
-migration machinery (`migrate.cc`) stays in place for the day it matters
-and stays tested (russ: "The migration machinery should still be
-tested though"): `migrate_test.cc` (19 cases today) keeps exercising it
-against synthetic older-schema databases built by the test, and keeps
-passing under the coverage gate; what pre-ship schema changes skip is
-writing a migration for the real previous version, not the tests of the
-mechanism.
+spelling. Not so the cache database's schema from v0.3 on (russ,
+2026-12-24, asked whether updates should keep the cache: "Yes after
+v0.3"): a change of it after that release raises `kSchemaVersion` and adds
+a step from the version before (`kSchemaSteps`, `dcfs/migrate.h`);
+`//dcfs:schema_steps_test` fails without one. A cache from before v0.3
+starts fresh.

@@ -431,11 +431,11 @@ step 8 (export off, binds off, dcfs off, dcfs on, binds on, export on,
 `exportfs -f`); stop programs that use the mount first, or the unmount
 fails with `EBUSY` (README "Upgrading dcfs").
 
-A new schema means a cold cache: a version whose schema is newer than the
-database's starts an empty cache in its place and logs a WARNING (dcfs
-keeps no migrations before it ships). NFS clients get `ESTALE`. Plan a
-maintenance window: the whole pool is re-listed and the disks spin up
-(step 5). A downgrade over a newer database refuses to start: wipe it.
+From 0.3.0 on an update keeps the cache, whose schema the first start brings
+up to the new version's. An update from 0.2 means a cold cache: it starts an
+empty one in its place and logs a WARNING. NFS clients get `ESTALE`. Plan a
+maintenance window for that one: the whole pool is re-listed and the disks
+spin up (step 5). A downgrade over a newer database refuses to start: wipe it.
 Not tested on this layout.
 
 ## 10. The final hardware check (21.2)

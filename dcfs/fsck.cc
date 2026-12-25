@@ -170,14 +170,15 @@ Finding Inspect(const std::string &path) {
                        DeleteDatabaseAdvice(EscapeBytes(path)))};
   }
   if (*version >= 1 && *version < kSchemaVersion) {
-    // Nothing below is looked at: Migrate reads no more of such a cache, and
-    // its schema need not have the tables and columns.
-    return Finding{.kind = Finding::Kind::kOk,
-                   .detail = "",
-                   .notes = {absl::StrCat(
-                       "the cache database has schema version ", *version,
-                       ", older than this dcfs's ", kSchemaVersion,
-                       ": the next mount starts it cold")}};
+    // Nothing below is looked at: its schema need not have the tables and
+    // columns.
+    return Finding{
+        .kind = Finding::Kind::kOk,
+        .detail = "",
+        .notes = {absl::StrCat(
+            "the cache database has schema version ", *version,
+            ", older than this dcfs's ", kSchemaVersion, ": the next mount ",
+            WhatAStartDoes(*version, kSchemaVersion, kSchemaSteps))}};
   }
 
   // The flags that are neither 0 nor 1, and the reasons (dirty.reason) of no

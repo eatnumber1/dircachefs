@@ -4213,9 +4213,8 @@ descriptor on SOURCE's own mount in the caller's namespace (russ,
 host cannot unmount it while dcfs runs (`srcMounted`, `srcHeld`,
 `SourceUmount`; modelled where `MountRoots` is not empty). There is no
 upgrade path from
-the stubs (russ, 2026-12-10: "We haven't shipped dcfs yet, so schema
-migrations are not yet necessary."): a cache of the old schema starts
-fresh, so no handle of an old stub is modelled. The kernel side, at
+the stubs: a cache of a schema before v0.3's starts fresh, so no handle of
+an old stub is modelled. The kernel side, at
 Linux v6.18 (the release tag, read with `git show v6.18:PATH`, as every kernel
 citation of this model): `fs/fuse/inode.c:fuse_inode_eq` finds an inode by
 nodeid alone, `fs/fuse/inode.c:fuse_iget` marks it bad on another generation

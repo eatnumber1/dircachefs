@@ -205,6 +205,8 @@ namespace {
 // The unique mount id the tests' starts pass as SOURCE's (SourceMountId),
 // one instance of the backing filesystem, unless a test says otherwise.
 constexpr uint64_t kMountId = 1;
+// The last schema whose caches this build does not keep.
+constexpr int kTooOld = OldestKept(kSchemaVersion, kSchemaSteps) - 1;
 
 // Where __wrap_close appends the backing inode of each descriptor it closes,
 // while a CloseRecorder lives (null: nothing is recorded).
@@ -16354,10 +16356,9 @@ TEST_F(DirCacheFSTest, AFreshStartOverAnOlderCacheSyncsTheSourceOnce) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
   // An older cache whose run did not end cleanly.
-  ASSERT_THAT(
-      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
-                            kSchemaVersion - 1, ", clean_shutdown = 0")),
-      IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                    kTooOld, ", clean_shutdown = 0")),
+              IsOk());
   ASSERT_THAT(Migrate(db_, root), IsOk());
   SyncfsCalls unclean;
   ctx_.events = &unclean;
@@ -16370,10 +16371,9 @@ TEST_F(DirCacheFSTest, AFreshStartOverAnOlderCacheSyncsTheSourceOnce) {
   EXPECT_EQ(again.count, 0);
 
   // A clean older cache: a syncfs too.
-  ASSERT_THAT(
-      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
-                            kSchemaVersion - 1, ", clean_shutdown = 1")),
-      IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                    kTooOld, ", clean_shutdown = 1")),
+              IsOk());
   ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
   ASSERT_THAT(Migrate(db_, root), IsOk());
   SyncfsCalls clean;
@@ -16406,10 +16406,9 @@ TEST_F(DirCacheFSTest, AFreshDatabaseSyncsTheBackingBeforeItRecordsTheRoot) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
   // An older cache, so that Migrate starts a fresh one.
-  ASSERT_THAT(
-      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
-                            kSchemaVersion - 1, ", clean_shutdown = 1")),
-      IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                    kTooOld, ", clean_shutdown = 1")),
+              IsOk());
   ASSERT_THAT(Migrate(db_, root), IsOk());
   StartOrder order;
   ctx_.events = &order;
@@ -16473,10 +16472,9 @@ TEST_F(DirCacheFSTest, AnOwedSyncThatFailsFailsTheStartAndStaysOwed) {
   Start();
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
-  ASSERT_THAT(
-      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
-                            kSchemaVersion - 1, ", clean_shutdown = 0")),
-      IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                    kTooOld, ", clean_shutdown = 0")),
+              IsOk());
   ASSERT_THAT(Migrate(db_, root), IsOk());
   SyncfsHook() = [] { StatvfsReadOnly() = true; };
   SyncfsCalls failed;

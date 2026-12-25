@@ -90,6 +90,7 @@ GUEST_LIMITS = {
     "//dcfs:lifetime_table_test": ("short", 5, 7.0, 7.6, "2026-12-21", "plain"),
     "//dcfs:metadata_cache_test": ("moderate", 116, 8.1, 23.4, "2026-12-19", "plain"),
     "//dcfs:migrate_test": ("short", 107, 4.7, 16.7, "2026-12-19", "plain"),
+    "//dcfs:schema_steps_test": ("short", 1, 5, 10, "2026-12-24", "plain"),
     "//dcfs:mount_dcfs_test": ("short", 102, 4.35, 19.6, "2026-12-19", "plain"),
     "//dcfs:mount_holders_test": ("short", 3, 3.5, 8.2, "2026-12-24", "plain"),
     "//dcfs:mount_fds_test": ("short", 99, 4.0, 15.1, "2026-12-19", "plain"),

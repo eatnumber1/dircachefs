@@ -1207,8 +1207,8 @@ sixth field, systemd does not (see [Running under systemd](#running-under-system
    ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)).
    While an earlier dcfs mount of the source still lives, which a program's
    open file keeps, a repair deletes nothing and says so (status 4).
-   A cache of an older schema gets one line, that the next mount starts it
-   cold.
+   A cache of an older schema gets one line, that the next mount brings it up
+   to this version's, or, one from before 0.3.0, that it starts it cold.
    A cache a newer dcfs wrote is not corrupt and never deleted. No
    cache file is nothing to check.
 
@@ -1249,8 +1249,8 @@ database also records the FUSE connections of its earlier mounts: after
 go on writing it through the old mount. A new cache does not know of that
 mount, and can go on serving the size and times from before such a write.
 
-For that reason dcfs refuses to start over a cache of an older schema (the
-first start after an upgrade that changed it) while such a mount lives. A
+For that reason dcfs refuses to start a cold cache in place of one from before
+0.3.0 (the first start after that upgrade) while such a mount lives. A
 mount detached with `umount -l` is in no mount table, and `stat` of a file
 on it fails with `ENOTCONN`, so `lsof` and `fuser` may name nobody; the
 refusal names the programs itself. It gives the connection's number in
@@ -1318,11 +1318,13 @@ sudo mount -a      # or per instance, parents first
 `/sbin/fsck.dcfs` (and `/sbin/umount.fuse`, if you chose it) are symbolic links to the
 binary (see [Building](#building)) and need no change. Unmounting shuts the
 daemon down cleanly (see "Shutdown, crashes and restarts"), so the cache is
-kept; a version with a newer schema than the database's starts a cold cache
-in its place (dcfs keeps no migrations before it ships; a WARNING says so),
+kept, by a version with a newer schema than the database's too, which brings
+the database up to its own at the first start, in one transaction. That is so
+from 0.3.0 on: over a cache of 0.2 a newer version starts a cold cache
+in its place (a WARNING says so),
 but refuses to start while an earlier dcfs mount of the source still lives,
-which a program's open file keeps after a dead daemon or `umount -l`,
-and one refuses a database whose schema is newer than it knows (after a
+which a program's open file keeps after a dead daemon or `umount -l`.
+A version refuses a database whose schema is newer than it knows (after a
 downgrade, delete the database as
 [Wiping the cache of one instance](#wiping-the-cache-of-one-instance)
 says). Exported instances need `sudo exportfs

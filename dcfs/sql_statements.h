@@ -794,6 +794,9 @@ inline constexpr std::string_view kSqlCreateSchemaDirectory =
 inline constexpr std::string_view kSqlGetSchemaVersion =
     "SELECT schema_version FROM cache_state WHERE id = 1";
 
+inline constexpr std::string_view kSqlSetSchemaVersion =
+    "UPDATE cache_state SET schema_version = ? WHERE id = 1";
+
 inline constexpr std::string_view kSqlGetSourceIdentity =
     "SELECT source_identity FROM cache_state WHERE id = 1";
 
@@ -1018,6 +1021,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlCreateSchemaDirectory,
     kSqlListTables,
     kSqlGetSchemaVersion,
+    kSqlSetSchemaVersion,
     kSqlGetSourceIdentity,
     kSqlGetCleanShutdown,
     kSqlSetCleanShutdown,

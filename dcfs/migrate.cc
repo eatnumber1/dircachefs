@@ -334,15 +334,16 @@ absl::StatusOr<bool> CheckCacheIsOfSource(sqlite3::Connection &db,
   return HasProof(db, stored, root, facts);
 }
 
-// Why the existing cache is replaced with a cold one, completing "the cache
-// database ..."; empty if it is kept. An older schema is: dcfs has no
-// migrations before it ships (russ, 2026-12-10, "We haven't shipped dcfs yet,
-// so schema migrations are not yet necessary."), and a cold cache only reads
-// the backing again. Whose the older cache was does not matter then.
+// Why the existing cache, of the schema `version`, is replaced with a cold one,
+// completing "the cache database ..."; empty if it is kept. Whose a cache was
+// that is too old to keep does not matter: a cold one only reads the backing
+// again. One that is kept is judged as it is, before any step, so that a
+// refused one stays as it was: what judges it reads only what every schema
+// that is kept has (schema_steps_test, over dcfs/released_schemas).
 absl::StatusOr<std::string> JudgeExistingCache(sqlite3::Connection &db,
+                                               int64_t version,
                                                const RootIdentity &root,
                                                const StartFacts &facts) {
-  ASSIGN_OR_RETURN(int64_t version, ExistingSchemaVersion(db));
   if (version < 1 || version > kSchemaVersion) {
     return FailedPreconditionErrorBuilder()
            << "dcfs cache schema version mismatch: found " << version
@@ -351,7 +352,7 @@ absl::StatusOr<std::string> JudgeExistingCache(sqlite3::Connection &db,
            << DeleteDatabaseAdvice(DatabaseFile(db));
   }
   std::string why;
-  if (version < kSchemaVersion) {
+  if (!IsKept(version, kSchemaVersion, kSchemaSteps)) {
     why = absl::StrCat("is of an older schema (version ", version,
                        ", this build's is ", kSchemaVersion, ")");
   } else {
@@ -380,12 +381,32 @@ absl::Status RefuseDamagedDatabase(std::string_view cache_db,
          << status << "); " << DeleteDatabaseAdvice(cache_db);
 }
 
+absl::Status TakeSchemaSteps(sqlite3::Connection &db, int64_t version,
+                             std::span<const SchemaStep> steps) {
+  if (steps.empty() || steps.back().from < version) return absl::OkStatus();
+  LOG(INFO) << "the cache database is of schema version " << version
+            << ": taking it to " << steps.back().from + 1;
+  return db.Transaction([&]() -> absl::Status {
+    for (const SchemaStep &step : steps) {
+      if (step.from < version) continue;
+      RETURN_IF_ERROR(db.ExecScript(step.sql))
+          << "the step from schema version " << step.from;
+    }
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                     db.Prepared(kSqlSetSchemaVersion));
+    RETURN_IF_ERROR(stmt->Bind(1, steps.back().from + 1));
+    return stmt->ExecuteOnce();
+  });
+}
+
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
                      const StartFacts &facts) {
   ASSIGN_OR_RETURN(bool exists, CacheExists(db));
+  int64_t version = kSchemaVersion;
   std::string why_cold;
   if (exists) {
-    ASSIGN_OR_RETURN(why_cold, JudgeExistingCache(db, root, facts));
+    ASSIGN_OR_RETURN(version, ExistingSchemaVersion(db));
+    ASSIGN_OR_RETURN(why_cold, JudgeExistingCache(db, version, root, facts));
   }
 
   // A TRUNCATE checkpoint before anything commits (this transaction, then
@@ -399,7 +420,9 @@ absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
   // instance lock), so no reader holds the checkpoint back.
   RETURN_IF_ERROR(db.Checkpoint())
       << "the start's checkpoint of the cache database";
-  if (exists && why_cold.empty()) return absl::OkStatus();
+  if (exists && why_cold.empty()) {
+    return TakeSchemaSteps(db, version, kSchemaSteps);
+  }
   return db.Transaction([&]() -> absl::Status {
     if (exists) {
       LOG(WARNING) << "the cache database " << why_cold

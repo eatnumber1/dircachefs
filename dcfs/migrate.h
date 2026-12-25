@@ -2,6 +2,8 @@
 #ifndef DCFS_MIGRATE_H_
 #define DCFS_MIGRATE_H_
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -20,14 +22,68 @@
 namespace dcfs {
 
 // The schema version this build of dcfs creates, one up at each change of
-// schema.sql: an older cache starts fresh (Migrate), with no migrations before
-// dcfs ships (russ, 2026-12-10). Of late: v8 `subvolumes` for `stubs`,
+// schema.sql, which needs a step once a release has the version before it
+// (kSchemaSteps). Of late: v8 `subvolumes` for `stubs`,
 // sync_owed; v9 subvolume_rows_dropped; v10 `held_mounts`; v11 dirty.seq; v12
 // `held_inodes`; v13 held_mounts by connection alone; v14 mount_id,
 // dirty.carried; v15 dirty.reason, held_inodes.written, xattrs.recorded; v16
 // dirty.needs; v17 source_identity (v18: its kind); v19 removing_only_link,
 // `kept_rows`; v20 dirty.needs's failed, dirty.untold; v21 closed_mountpoints.
 inline constexpr int kSchemaVersion = 21;
+
+// What makes a database of schema version `from` one of `from` + 1.
+struct SchemaStep {
+  int from = 0;
+  std::string_view sql;
+};
+
+// The steps from the oldest schema whose caches an update keeps to this
+// build's, one for each version between: none before the first change after
+// v0.3 (russ, 2026-12-24: "Yes after v0.3"). dcfs/released_schemas has each
+// schema that a release has made, and schema_steps_test holds what the steps
+// make of it to schema.sql.
+//
+// A step runs inside a transaction, with foreign keys on, so it cannot rebuild
+// a table that others refer to the plain way: DROP TABLE deletes the rows
+// first, and the deletion of `inodes`'s takes every name and xattr along.
+inline constexpr std::array<SchemaStep, 0> kSchemaSteps = {};
+
+// Whether `steps` go one version at a time and end at `version`.
+constexpr bool LeadTo(std::span<const SchemaStep> steps, int version) {
+  for (size_t i = 0; i < steps.size(); ++i) {
+    int next = i + 1 < steps.size() ? steps[i + 1].from : version;
+    if (steps[i].from + 1 != next) return false;
+  }
+  return true;
+}
+static_assert(LeadTo(kSchemaSteps, kSchemaVersion));
+
+// The oldest schema whose caches an update to `newest`, which `steps` lead to,
+// keeps.
+constexpr int OldestKept(int newest, std::span<const SchemaStep> steps) {
+  return steps.empty() ? newest : steps.front().from;
+}
+
+// Whether that update keeps a cache of the schema `version`, or starts a cold
+// one in its place.
+constexpr bool IsKept(int64_t version, int newest,
+                      std::span<const SchemaStep> steps) {
+  return version >= OldestKept(newest, steps) && version <= newest;
+}
+
+// The same of a cache of an older schema, in words that complete "the next
+// mount ...".
+constexpr std::string_view WhatAStartDoes(int64_t version, int newest,
+                                          std::span<const SchemaStep> steps) {
+  return IsKept(version, newest, steps) ? "brings it up to that"
+                                        : "starts it cold";
+}
+
+// Brings `db`, of the schema `version`, up by the `steps` from there on, all in
+// one transaction with the version it then has: a crash leaves the old schema
+// or the new one. Writes nothing if there is none.
+absl::Status TakeSchemaSteps(sqlite3::Connection &db, int64_t version,
+                             std::span<const SchemaStep> steps);
 
 // What a start's probe of SOURCE's root finds (ProbeRoot): the filesystem,
 // and the root's backing identity, handle and change time. A fresh cache is
@@ -114,7 +170,8 @@ absl::Status RefuseDamagedDatabase(std::string_view cache_db,
 // log too. FailedPrecondition, naming the file and the way out, if it holds
 // what no mount can be served over (a schema of a later build,
 // RefuseDamagedDatabase) or is another filesystem's or directory's; what says
-// so is in docs/design.md, "Whose cache it is". A cache of an older schema, or
+// so is in docs/design.md, "Whose cache it is". Then a cache of an older schema
+// that is kept (IsKept) takes the steps to this build's. One that is not, or
 // one on NFS with nothing to compare, is replaced with a cold one if
 // `facts.may_start_cold`.
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,

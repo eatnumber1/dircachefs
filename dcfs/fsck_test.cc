@@ -516,9 +516,9 @@ TEST(CheckCacheDatabaseTest, ANewerSchemaIsNeverDeleted) {
   }
 }
 
-// The next mount starts a cache of an older schema cold whatever it holds, so
-// nothing in it is damage, or for -y to delete: here a table that its schema
-// did not have yet (held_inodes came with 12).
+// The next mount starts a cache of a schema before the first kept one cold
+// whatever it holds, so nothing in it is damage, or for -y to delete: here a
+// table that its schema did not have yet (held_inodes came with 12).
 TEST(CheckCacheDatabaseTest, AnOlderSchemaIsLeftToTheNextMount) {
   const std::string path =
       MakeCache("fsck_older.db",
