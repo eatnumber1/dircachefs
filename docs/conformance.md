@@ -210,7 +210,7 @@ Step 4.7 fixed it; see below.
 now runs with the thread's filesystem credentials switched to the FUSE
 caller's (`setfsgid`, the caller's supplementary groups via the raw
 per-thread `SYS_setgroups`, then `setfsuid`; root restored right after;
-`AsCaller` in `dcfs/backing.cc`, credentials from
+`AsCaller` in `dcfs/as_caller.h`, credentials from
 `FuseRequest::Caller()`): `mkdirat`, `mknodat`, `symlinkat`,
 `openat(O_CREAT)`, `unlinkat`, `renameat2`, `fchownat`, `futimens`,
 `ftruncate`, `fsetxattr`/`fremovexattr` (and their `/proc` path forms).

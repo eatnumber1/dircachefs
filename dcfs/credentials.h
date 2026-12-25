@@ -25,7 +25,7 @@ inline constexpr CapabilitySet kFilesystemCapabilities =
         (uint64_t{1} << CAP_LINUX_IMMUTABLE));
 
 // Every capability this kernel's headers name: what a caller other than root
-// may hold, and what a backing call made as it (backing.cc's AsCaller) carries
+// may hold, and what a backing call made as it (as_caller.h's AsCaller) carries
 // exactly as the caller holds it.
 inline constexpr CapabilitySet kEveryCapability =
     CapabilitySet::FromKernel((uint64_t{1} << (CAP_LAST_CAP + 1)) - 1);
@@ -35,7 +35,7 @@ inline constexpr CapabilitySet kEveryCapability =
 // (fuse_req_ctx) plus the caller's supplementary groups (read from
 // /proc/<pid>/task/<pid>/status: see FuseRequest::Caller). The backing
 // layer switches the thread's filesystem credentials to this around the
-// syscalls whose outcome depends on who asks (see backing.cc's AsCaller).
+// syscalls whose outcome depends on who asks (see as_caller.h's AsCaller).
 struct Credentials {
   uid_t uid;
   gid_t gid;
@@ -68,7 +68,7 @@ struct Credentials {
   // without group execute outside the caller's groups, and a native ACL set
   // keeps it outside them (fs/attr.c:setattr_should_drop_sgid,
   // fs/posix_acl.c:posix_acl_update_mode (Linux v7.3-rc7)). Only those two
-  // consult it (backing.cc's AsCallerWithCapFsetidOf); false everywhere else.
+  // consult it (as_caller.h's AsCallerWithCapFsetidOf); false everywhere else.
   bool cap_fsetid_wrt_inode = false;
   // The capabilities a caller other than root holds in dcfs's user
   // namespace, its whole effective set as its /proc status shows it

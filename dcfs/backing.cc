@@ -45,7 +45,6 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
-#include "absl/log/log_sink_registry.h"
 #include "absl/log/vlog_is_on.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -60,6 +59,7 @@
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "absl/types/source_location.h"
+#include "dcfs/as_caller.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/capability_set.h"
 #include "dcfs/clock_reading.h"
@@ -68,7 +68,6 @@
 #include "dcfs/device_id.h"
 #include "dcfs/dirents.h"
 #include "dcfs/escape.h"
-#include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/fuse_wire.h"
@@ -86,7 +85,6 @@
 #include "dcfs/status.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
 #include "dcfs/termination_signals.h"
 #include "dcfs/time_convert.h"
 #include "dcfs/written_files.h"
@@ -277,268 +275,6 @@ absl::Status FchmodOPath(const FileDescriptor &fd, mode_t mode) {
 absl::Status FutimensOPath(const FileDescriptor &fd,
                            const struct timespec times[2]) {
   return BackingUtimensat(fd, "", times, AT_EMPTY_PATH);
-}
-
-// --- Taking on the caller's identity -----------------------------------------
-//
-// dcfs runs as root, but a backing syscall made on behalf of a FUSE request
-// must behave as if the caller had made it: a new object must be owned by
-// the caller (and get its group from the caller's fsgid, or from a setgid
-// parent), chown/utimes/truncate/xattr rules must be decided for the
-// caller, and a sticky directory must protect other users' entries from
-// it. So the syscalls whose outcome depends on who asks run inside
-// AsCaller, which switches the thread's filesystem credentials to the
-// caller's for just that syscall -- the approach virtiofsd and nfsd take.
-//
-// Only the one syscall: never the open_by_handle_at (OpenNode) or /proc
-// reopen (ReopenFd) that reaches the object first, nor the phase-3
-// probes after it. open_by_handle_at needs CAP_DAC_READ_SEARCH, which the
-// kernel removes from the effective set while fsuid is not 0 (together
-// with every other filesystem capability: CAP_CHOWN, CAP_DAC_OVERRIDE,
-// CAP_FOWNER, CAP_FSETID, CAP_LINUX_IMMUTABLE, CAP_MAC_OVERRIDE, CAP_MKNOD;
-// security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7); AsCaller raises
-// again those of them the caller holds (Credentials::capabilities),
-// AsCallerKeepingCapFsetid raises CAP_FSETID again for the calls whose
-// removal of setuid and setgid the kernel has already decided, and
-// AsCallerWithCapFsetidOf leaves it in the running thread's effective set
-// for a chown or an access ACL's set exactly when the caller holds it), and
-// restores when it returns to 0. Reaching the object is dcfs's own business
-// (identity-checked by OpenNode); what the caller may do to it is the kernel's,
-// and default_permissions has the kernel check that on the FUSE side too before
-// the request is even sent. Capabilities outside that set the switch leaves, so
-// AsCaller takes out those a caller other than root lacks and puts them back
-// itself (CallerEffective): CAP_SYS_RESOURCE would give the caller ext4's
-// blocks reserved for root and skip quota hard limits, where the native call
-// would not. All but CAP_SETFCAP, which the kernel's own killpriv removal of
-// security.capability, sent as the caller, needs (no caller's request can
-// use it otherwise: the kernel has checked the caller's own for its
-// security.capability xattrs on the FUSE side).
-//
-// The switch is per thread: setfsuid/setfsgid are, and so is the raw
-// setgroups system call (glibc's setgroups() is not: it signals every
-// thread to apply it process-wide). dcfs serves requests on one thread
-// today; with one thread per io_uring queue later, each thread switches
-// only itself, so this stays correct as long as a switch never spans a
-// suspension point (a co_await) -- AsCaller wraps one synchronous syscall.
-
-// The caller's umask (Credentials::umask) is switched to as well, and back
-// to 0 (main.cc's) afterwards: the kernel sends the mode of a create
-// unmasked (dcfs requests FUSE_CAP_DONT_MASK, which POSIX ACLs need), and
-// the backing filesystem applies the umask only where the parent has no
-// default ACL. Unlike the credentials, the umask is per process (the
-// fs_struct); worker threads will need unshare(CLONE_FS), as virtiofsd
-// does. Outside a switch it is whatever it was (0 in the daemon: main.cc).
-
-// The thread's supplementary groups before a switch, to restore after it.
-using SavedGroups = std::vector<gid_t>;
-
-// The one intentional crash in dcfs (russ, 2026-12-17: "I agree, and I
-// permit this to be the only place in dcfs with an intentional crash."). A
-// thread whose restore of root's credentials failed "is now poison because
-// it's running as the wrong user, and must not touch the backing again": this
-// logs why, flushes the log sinks (stderr, syslog's socket connected before
-// the mount, an in-memory sink: no file, no SQLite) and ends the process with
-// _Exit(3) and mount(8)'s failure status, as any destructor or atexit function
-// may touch the backing. A step fails for root on ENOMEM, or EPERM from a
-// security module or a lost capability (Linux v7.3-rc7 kernel/groups.c
-// setgroups, kernel/sys.c setfsuid).
-[[noreturn, gnu::noinline]] void ExitAfterFailedCredentialRestore(
-    const absl::Status &restored) {
-  LOG(ERROR) << "cannot restore root's filesystem credentials after a "
-                "request, exiting at once: "
-             << restored;
-  absl::FlushLogSinks();
-  syscalls::_Exit(kMountExitFailure);
-}
-
-// One step of RestoreRoot, and of the capability steps beside it: one that
-// failed leaves the thread with some of the caller's credentials, and every
-// later backing syscall would run with them. The credential switch brackets
-// one backing syscall (switch, the call, restore), and does no SQLite and
-// creates no file while switched, so nothing but the call is made that way.
-void ExitIfNotRestored(const absl::Status &restored) {
-  if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);
-}
-
-// Puts the thread's credentials back after a switch: fsuid, then groups, then
-// fsgid. The first step that fails ends the process (ExitIfNotRestored), so
-// none after it is tried.
-void RestoreRoot(const SavedGroups &groups) {
-  ExitIfNotRestored(syscalls::setfsuid(0));
-  ExitIfNotRestored(syscalls::setgroups(groups));
-  ExitIfNotRestored(syscalls::setfsgid(0));
-}
-
-// Switches to `caller`. fsgid and groups go before fsuid so the thread is
-// never "the caller" with root's groups (setgroups would work after
-// setfsuid too: a nonzero fsuid does not drop CAP_SETGID).
-absl::StatusOr<SavedGroups> SwitchTo(const Credentials &caller) {
-  RET_CHECK_EQ(syscalls::fsuid(), 0u) << "credential switch already active";
-  RET_CHECK_EQ(syscalls::fsgid(), 0u) << "credential switch already active";
-  ASSIGN_OR_RETURN(SavedGroups saved, GetGroups());
-  absl::Cleanup restore_root = [&saved] { RestoreRoot(saved); };
-  RETURN_IF_ERROR(syscalls::setfsgid(caller.gid));
-  RETURN_IF_ERROR(syscalls::setgroups(caller.groups));
-  RETURN_IF_ERROR(syscalls::setfsuid(caller.uid));
-  std::move(restore_root).Cancel();
-  return saved;
-}
-
-// Whose capabilities a root caller's backing call carries (docs/design.md,
-// "Caller credentials"). A check the kernel's FUSE side made before it sent
-// the request saw the request's true credentials, which /proc may not show
-// (overlayfs acts with its mounter's inside the calling task), so those keep
-// the daemon's; a check only the backing makes gets the caller's own, as /proc
-// shows them in `caller.capabilities` (FuseRequest::CallerWithItsCapabilities).
-enum class RootCapabilities {
-  // The daemon's: every call but those below.
-  kTheDaemons,
-  // Its own: the calls whose one check is the caller's capability (FITRIM and
-  // a label set: FilesystemIoctlFd; FS_IOC_SHUTDOWN: StopFilesystemFd).
-  kItsOwn,
-  // The daemon's, but CAP_SYS_RESOURCE only if its own holds it: an
-  // FS_IOC_SETFLAGS (FlagsSetFd), whose ownership and immutable checks the
-  // kernel made on the FUSE side, and whose journal-data flag only the
-  // backing checks.
-  kTheDaemonsButItsOwnSysResource,
-};
-
-// The effective set for a backing call as `caller`, from `sets` (the
-// thread's after the switch), plus `required`. Root keeps its own (less
-// CAP_SYS_RESOURCE where its own lacks it, with
-// kTheDaemonsButItsOwnSysResource); any other caller, and root with kItsOwn,
-// gets its own: the filesystem ones the switch took out come back, and the
-// rest it lacks go, CAP_SYS_RESOURCE among them (ext4's reserve, quota hard
-// limits). But CAP_SETFCAP stays: the kernel's own killpriv REMOVEXATTR of
-// security.capability comes as the caller (docs/design.md, "Caller
-// credentials"). The daemon's permitted set holds every capability
-// (RequireFullPrivileges) and never loses one, so capset(2) allows this set.
-CapabilitySet CallerEffective(const Credentials &caller,
-                              const syscalls::CapabilitySets &sets,
-                              CapabilitySet required, RootCapabilities root) {
-  if (caller.uid == 0 && root != RootCapabilities::kItsOwn) {
-    CapabilitySet effective = CapabilitySet::FromKernel(
-        sets.effective.ToKernel() | required.ToKernel());
-    if (root == RootCapabilities::kTheDaemonsButItsOwnSysResource &&
-        !caller.capabilities.Has(CAP_SYS_RESOURCE)) {
-      effective.Remove(CAP_SYS_RESOURCE);
-    }
-    return effective;
-  }
-  CapabilitySet effective = CapabilitySet::FromKernel(
-      caller.capabilities.ToKernel() | required.ToKernel());
-  effective.Add(CAP_SETFCAP);
-  return effective;
-}
-
-// Runs `op` (one backing syscall, returning absl::Status or
-// absl::StatusOr<T>) as `caller`, with CallerEffective's capabilities, and
-// switches back to root afterwards, whatever `op` returned. The switch back
-// to fsuid 0 raises the filesystem capabilities alone
-// (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)), so a call
-// that took others out puts the sets read before back first (the switch back
-// needs CAP_SETUID and CAP_SETGID); a failure there ends the process (see
-// ExitIfNotRestored). Where
-// capget(2) fails, so does the call, and `op` is not made.
-template <typename Op>
-std::invoke_result_t<Op> AsCallerRaising(const Credentials &caller,
-                                         CapabilitySet required,
-                                         RootCapabilities root, Op &&op) {
-  ASSIGN_OR_RETURN(SavedGroups saved, SwitchTo(caller));
-  mode_t saved_umask =
-      syscalls::umask(caller.umask & (S_IRWXU | S_IRWXG | S_IRWXO));
-  // The thread's sets before the call took a capability out, if it did.
-  std::optional<syscalls::CapabilitySets> put_back;
-  absl::Cleanup restore = [&saved, saved_umask, &put_back] {
-    syscalls::umask(saved_umask);
-    if (put_back.has_value()) {
-      ExitIfNotRestored(syscalls::capset(*put_back));
-    }
-    RestoreRoot(saved);
-  };
-  if (caller.uid != 0 || root != RootCapabilities::kTheDaemons ||
-      required.ToKernel() != 0) {
-    ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
-    syscalls::CapabilitySets over = sets;
-    over.effective = CallerEffective(caller, sets, required, root);
-    if (over.effective.ToKernel() != sets.effective.ToKernel()) {
-      RETURN_IF_ERROR(syscalls::capset(over));
-      if ((sets.effective.ToKernel() & ~over.effective.ToKernel()) != 0) {
-        put_back = sets;
-      }
-    }
-  }
-  return std::forward<Op>(op)();
-}
-
-// AsCallerRaising, requiring nothing.
-template <typename Op>
-std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
-  return AsCallerRaising(caller, CapabilitySet(), RootCapabilities::kTheDaemons,
-                         std::forward<Op>(op));
-}
-
-// AsCaller, keeping CAP_FSETID, for a write, fallocate, copy_file_range or
-// truncate: their own removal of setuid and setgid would decide by the
-// fsuid's capabilities, where the kernel has decided by the caller's on the
-// FUSE side (docs/design.md, "Caller credentials", "Run as the caller").
-// AsCallerWithCapFsetidOf runs a chown by a caller that holds CAP_FSETID
-// through it too: there the backing chown decides, with the caller's
-// capability. CAP_FSETID goes into AsCallerRaising's one capset(2).
-template <typename Op>
-std::invoke_result_t<Op> AsCallerKeepingCapFsetid(const Credentials &caller,
-                                                  Op &&op) {
-  CapabilitySet fsetid;
-  fsetid.Add(CAP_FSETID);
-  return AsCallerRaising(caller, fsetid, RootCapabilities::kTheDaemons,
-                         std::forward<Op>(op));
-}
-
-// Takes CAP_FSETID out of the calling thread's effective set and returns the
-// sets that put it back: those read before, with CAP_FSETID in the effective
-// set. A thread at fsuid 0 keeps it otherwise, and from fsuid 0 to 0 the
-// switch back raises nothing (security/commoncap.c:cap_task_fix_setuid (Linux
-// v7.3-rc7)). A failed capget or capset changes nothing and is returned.
-absl::StatusOr<syscalls::CapabilitySets> LowerCapFsetid() {
-  ASSIGN_OR_RETURN(syscalls::CapabilitySets raised, syscalls::capget());
-  syscalls::CapabilitySets lowered = raised;
-  lowered.effective.Remove(CAP_FSETID);
-  // What a capget after the call would read, with CAP_FSETID: the lowering
-  // changes the effective set alone, and the call, a chown or an access ACL's
-  // setxattr (SetAttrFd, SetXattrAsCaller), changes no credentials (they
-  // change only through kernel/cred.c:commit_creds (Linux v7.3-rc7), which
-  // neither calls).
-  raised.effective.Add(CAP_FSETID);
-  RETURN_IF_ERROR(syscalls::capset(lowered));
-  return raised;
-}
-
-// AsCaller, with CAP_FSETID in the effective set exactly when the caller
-// holds it over the inode (Credentials::cap_fsetid_wrt_inode), for a chown
-// or an access ACL's set, whose backing removal of setgid asks the fsuid's
-// capabilities where the native one asks the caller's (docs/design.md,
-// "Caller credentials"). A nonzero fsuid has none
-// (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)): for a
-// non-holder other than root the switch alone is right. Root's fsuid 0 keeps
-// it, so it is lowered, and raised before the switch back (from fsuid 0 to 0
-// the switch raises nothing); a failure there would leave the thread without
-// it, so it ends the process (see ExitIfNotRestored).
-template <typename Op>
-std::invoke_result_t<Op> AsCallerWithCapFsetidOf(const Credentials &caller,
-                                                 Op &&op) {
-  if (caller.cap_fsetid_wrt_inode) {
-    return AsCallerKeepingCapFsetid(caller, std::forward<Op>(op));
-  }
-  if (caller.uid != 0) return AsCaller(caller, std::forward<Op>(op));
-  return AsCaller(caller, [&]() -> std::invoke_result_t<Op> {
-    ASSIGN_OR_RETURN(syscalls::CapabilitySets raised, LowerCapFsetid());
-    // The raise is the one capset(2) of sets computed before `op`: no code
-    // of dcfs's runs between a failed capset and the exit.
-    absl::Cleanup raise = [raised] {
-      ExitIfNotRestored(syscalls::capset(raised));
-    };
-    return std::forward<Op>(op)();
-  });
 }
 
 // Whether `child` is an automount point: a directory where the filesystem
@@ -3508,21 +3244,6 @@ bool NoOpenFileBeside(const FileDescriptor &reader) {
   return syscalls::fcntl<F_SETSIG>(reader, SignalIgnoredByDefault()).ok() &&
          syscalls::fcntl<F_SETLEASE>(reader, F_WRLCK).ok();
   // (The close of `reader`, the lease's last descriptor, gives it up.)
-}
-
-absl::StatusOr<std::vector<gid_t>> GetGroups() {
-  // Counted once and read once: getgroups(2) fails with EINVAL if the list
-  // has grown past the buffer, which only this thread's own credential change
-  // can make happen (getgroups(2), "C library/kernel differences": at the
-  // kernel level the group list is a per-thread attribute), and none runs
-  // here, so it is reported as it is.
-  // Neither count is negative: -1 is the wrapper's error.
-  ASSIGN_OR_RETURN(int n, syscalls::getgroups(0, nullptr));
-  absl::FixedArray<gid_t> groups(static_cast<size_t>(n));
-  ASSIGN_OR_RETURN(int got, syscalls::getgroups(n, groups.data()));
-  std::span<const gid_t> read =
-      std::span(groups).first(static_cast<size_t>(got));
-  return std::vector<gid_t>(read.begin(), read.end());
 }
 
 namespace {

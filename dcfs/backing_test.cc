@@ -47,6 +47,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
+#include "dcfs/as_caller.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/clock_reading.h"

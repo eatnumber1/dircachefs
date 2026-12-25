@@ -973,6 +973,7 @@ BACKING_FAULT_LINKOPTS = [
 ]
 
 BACKING_FAULT_DEPS = [
+      ":as_caller",
       ":span_of",
       "@absl//absl/base:nullability",
       "//dcfs/testonly:cache_rows",
@@ -3935,6 +3936,28 @@ qemu_cc_test(
 )
 
 cc_library(
+    name = "as_caller",
+    srcs = ["as_caller.cc"],
+    hdrs = ["as_caller.h"],
+    deps = [
+      ":capability_set",
+      ":credentials",
+      ":exit_status",
+      ":ret_check",
+      ":syscalls",
+      ":syscalls_process",
+      "@absl//absl/cleanup",
+      "@absl//absl/container:fixed_array",
+      "@absl//absl/functional:function_ref",
+      "@absl//absl/log",
+      "@absl//absl/log:log_sink_registry",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
     name = "backing",
     visibility = [
         "//dcfs/testonly:__pkg__",
@@ -3943,6 +3966,7 @@ cc_library(
     srcs = ["backing.cc"],
     hdrs = ["backing.h"],
     deps = [
+      ":as_caller",
       ":capability_set",
       ":dirents",
       ":interruption_point",
@@ -3964,9 +3988,7 @@ cc_library(
       ":status",
       ":subvolume",
       ":syscalls",
-      ":syscalls_process",
       ":backing_syscalls",
-      ":exit_status",
       ":time_convert",
       ":written_files",
       "@absl//absl/algorithm:container",
@@ -3979,7 +4001,6 @@ cc_library(
       "@absl//absl/functional:function_ref",
       "@absl//absl/log",
       "@absl//absl/log:check",
-      "@absl//absl/log:log_sink_registry",
       "@absl//absl/log:vlog_is_on",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -3990,6 +4011,49 @@ cc_library(
       "@absl//absl/time",
       "@absl//absl/types:optional_ref",
       "@absl//absl/types:source_location",
+    ],
+)
+
+# The switch to the caller over every outcome of each system call it makes.
+wrapped_cc_test(
+    name = "as_caller_test",
+    wrappers = "suite",
+    size = "small",
+    timeout = "short",
+    visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads it
+    srcs = ["as_caller_test.cc"],
+    linkopts = ["-Wl,--wrap=_ZN4dcfs8syscalls" + function for function in [
+      "5fsuidEv",
+      "5fsgidEv",
+      "8setfsuidEj",
+      "8setfsgidEj",
+      "9setgroupsENSt3__14spanIKjLm18446744073709551615EEE",
+      "9getgroupsEiPj",
+      "5umaskEj",
+      "6capgetEv",
+      "6capsetERKNS0_14CapabilitySetsE",
+    ]],
+    deps = [
+      ":as_caller",
+      ":capability_set",
+      ":credentials",
+      ":exit_status",
+      ":status",
+      ":syscalls",
+      ":syscalls_process",
+      "//dcfs/testonly:wrapper_calls",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/base:no_destructor",
+      "@absl//absl/base:nullability",
+      "@absl//absl/container:btree",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/strings:str_format",
+      "@googletest//:gtest_main",
     ],
 )
 
@@ -4137,6 +4201,7 @@ wrapped_qemu_cc_test(
         ("vdc", "ext4", "32M"),
     ],
     deps = [
+      ":as_caller",
       ":span_of",
       "//dcfs/testonly:wrapper_calls",
       ":backing",
@@ -4587,6 +4652,25 @@ flags_test(
     ],
     present = ["-fno-exceptions"],
     target_under_test = ":backing",
+)
+
+# The same for //dcfs:as_caller, which has the function that
+# exit_after_failed_restore.query judges; and a throw out of a body of
+# //dcfs:backing would leave the switch (RunAsCaller).
+flags_test(
+    name = "as_caller_no_exceptions_test",
+    size = "small",
+    timeout = "short",
+    mnemonic = "CppCompile",
+    # -fcxx-exceptions brings throw and try back under -fno-exceptions,
+    # also as -Xclang's argument: an entry of its own, or joined to it.
+    absent = [
+        "-Xclang=-fcxx-exceptions",
+        "-fcxx-exceptions",
+        "-fexceptions",
+    ],
+    present = ["-fno-exceptions"],
+    target_under_test = ":as_caller",
 )
 
 flags_test(

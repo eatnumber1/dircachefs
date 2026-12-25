@@ -1425,7 +1425,7 @@ absl::Status FallocateBlock(std::string_view path) {
   return BackingFallocate(fd, 0, 0, kBlock);
 }
 
-// The backing calls dcfs makes as the caller (backing.cc's AsCaller) decide
+// The backing calls dcfs makes as the caller (as_caller.h's AsCaller) decide
 // the reserve as natively: ext4 lets a holder of CAP_SYS_RESOURCE have it
 // (fs/ext4/balloc.c:ext4_has_free_clusters (Linux v7.3-rc7)), and dcfs takes
 // the capability out of its thread's effective set over the call for a caller

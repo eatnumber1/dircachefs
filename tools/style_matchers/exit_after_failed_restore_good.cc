@@ -1,5 +1,5 @@
 // Known-good input of exit_after_failed_restore.query: the real shape of
-// ExitAfterFailedCredentialRestore (dcfs/backing.cc), which logs a literal
+// ExitAfterFailedCredentialRestore (dcfs/as_caller.cc), which logs a literal
 // and the Status it was given, flushes the sinks and exits.
 #include <span>
 #include <string>

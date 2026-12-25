@@ -1485,7 +1485,7 @@ TEST(SetidFactsTest, ANonOwnersChownOfNothingOfASetidFileFails) {
 
 // A caller at bob's filesystem ids that raised CAP_FSETID back into its
 // effective set after the switch, as dcfs's backing thread does for a chown
-// by a holder (dcfs/backing.cc:AsCallerKeepingCapFsetid), may
+// by a holder (dcfs/as_caller.h:AsCallerKeepingCapFsetid), may
 // chown(path, -1, -1) root's setgid file outside its group, and setgid stays:
 // fs/attr.c:setattr_should_drop_sgid asks
 // kernel/capability.c:capable_wrt_inode_uidgid for CAP_FSETID, of the
@@ -3708,7 +3708,7 @@ TEST(ProcessVmReadvFactsTest, NoSuchTaskIsEsrch) {
 // v7.3-rc7). dcfs grants FUSE_POSIX_ACL and not FUSE_SETXATTR_EXT (whose flag
 // libfuse 3.18.2 would not hand over anyway: lib/fuse_lowlevel.c:
 // _do_setxattr), so its backing setxattr has to decide setgid with the
-// caller's CAP_FSETID itself (backing.cc's AsCallerWithCapFsetidOf).
+// caller's CAP_FSETID itself (as_caller.h's AsCallerWithCapFsetidOf).
 // ---------------------------------------------------------------------------
 
 // The setxattr_flags bit of the removal (include/uapi/linux/fuse.h:

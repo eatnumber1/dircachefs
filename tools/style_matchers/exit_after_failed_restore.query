@@ -1,5 +1,5 @@
 # docs/style.md 1.6b: the one intentional crash, ExitAfterFailedCredentialRestore
-# (dcfs/backing.cc), runs as a thread whose filesystem credentials are the
+# (dcfs/as_caller.cc), runs as a thread whose filesystem credentials are the
 # caller's, so it may do nothing but log, flush the log sinks and _Exit
 # (russ, 2026-12-17: future code added there would run as the wrong user).
 # Each rule allows a closed list, so a form not on it is refused.

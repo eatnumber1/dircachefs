@@ -124,7 +124,7 @@ class BannedSymbolsSelfCheckTest(unittest.TestCase):
         self.assertFalse([p for p in problems if " in main:" in p], allowed)
 
     def test_the_exit_allow_names_the_one_exit_function_not_a_longer_name(self):
-        # The one intentional crash (dcfs/backing.cc, in an anonymous
+        # The one intentional crash (dcfs/as_caller.cc, in an anonymous
         # namespace): a function whose name only starts with the same words
         # is not it, so it may not call _Exit.
         _, allows = banned_symbols.parse_deny_list(deny_text())

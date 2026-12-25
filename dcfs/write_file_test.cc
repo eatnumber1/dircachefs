@@ -4,10 +4,7 @@
 // through. The calls are fakes (-Wl,--wrap) of a kernel with one thread and one
 // file: no disk gives most of these outcomes. Not among them is a restore of
 // root's credentials that fails, which ends the process: that is
-// dir_cache_fs_failed_restore_test's for the ids and groups. For the
-// capabilities (AsCallerRaising's capset of the sets it read before) no test
-// yet fails if the exit is taken out: BackingFaultTest's caller without
-// CAP_SETGID then ends at the setgroups after it.
+// as_caller_test's.
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <linux/capability.h>
@@ -118,7 +115,7 @@ bool Within(CapabilitySet some, CapabilitySet all) {
 
 // What a write as `caller` runs with: root's keeps every capability, another's
 // has its own, what a write needs whose privileges the kernel has removed, and
-// CAP_SETFCAP (backing.cc:CallerEffective).
+// CAP_SETFCAP (as_caller.cc:CallerEffective).
 CapabilitySet EffectiveOf(const Credentials &caller) {
   if (caller.uid == 0) return kEveryCapability;
   CapabilitySet effective = caller.capabilities;

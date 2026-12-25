@@ -133,10 +133,62 @@ ban environ | every environment read is a setting (tools/approved_settings.txt)
 ban __environ | every environment read is a setting (tools/approved_settings.txt)
 ban _environ | every environment read is a setting (tools/approved_settings.txt)
 
+# What runs as the caller changes no credentials itself, so what
+# //dcfs:as_caller_test shows of the switch holds whatever runs in it. These
+# are the system calls that change the calling thread's credentials or umask
+# (every caller of commit_creds and every write of fs->umask in Linux v6.12 and
+# v6.18):
+#
+# - setuid, setgid, setreuid, setregid, setresuid, setresgid, setfsuid,
+#   setfsgid, setgroups, capset, umask, unshare and setns (of a user
+#   namespace), and prctl's PR_CAPBSET_DROP: banned below, by the wrapper, or
+#   by the C library's name where there is none.
+# - execve and execveat: "No subprocesses or plugins", above.
+# - prctl's PR_SET_SECUREBITS, PR_SET_KEEPCAPS and PR_CAP_AMBIENT, keyctl,
+#   add_key and request_key (a keyring), landlock_restrict_self and
+#   lsm_set_self_attr: out of reach. syscalls::prctl takes no such option, the
+#   others have no wrapper, and nothing but a wrapper calls prctl(2) or
+#   syscall(2) (tools/raw_syscalls_names.txt).
+ban _ZN4dcfs8syscalls8setfsuidEj | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban _ZN4dcfs8syscalls8setfsgidEj | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban _ZN4dcfs8syscalls9setgroups* | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban _ZN4dcfs8syscalls5umaskEj | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban _ZN4dcfs8syscalls6capset* | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban _ZN4dcfs8syscalls9setresuid* | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban _ZN4dcfs8syscalls9setresgid* | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban _ZN4dcfs8syscalls24setresuid_of_this_thread* | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban _ZN4dcfs8syscalls24setresgid_of_this_thread* | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban _ZN4dcfs8syscalls7unshare* | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban _ZN4dcfs8syscalls5setns* | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban _ZN4dcfs8syscalls5prctlILi24E* | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller); 24 is PR_CAPBSET_DROP
+ban setuid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban setgid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban seteuid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban setegid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban setreuid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban setregid | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+ban initgroups | only the switch to the caller changes credentials (dcfs/as_caller.h: RunAsCaller)
+
 # ---- Allowed uses ------------------------------------------------------
 # Each line names an origin (an object path glob), a symbol and why that
 # use does not break the rule. //tools:banned_symbols_test fails on an allow
 # line that matches nothing, so this list only shrinks by deleting lines.
+
+# The switch to the caller, and what runs nothing as a caller.
+allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls8setfsuidEj | the switch itself
+allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls8setfsgidEj | the switch itself
+allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls9setgroups* | the switch itself
+allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls5umaskEj | the switch itself
+allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls6capset* | the switch itself
+allow dcfs/_objs/main/* _ZN4dcfs8syscalls5umaskEj via _ZN4dcfs*4MainE* | the daemon's own umask, once at its start, before it serves
+allow dcfs/_objs/subprocess/* _ZN4dcfs8syscalls9setgroups* via _ZN4dcfs*11SetIdentityE* | the child that RunProgram forks, before its exec: no thread that serves
+allow dcfs/_objs/subprocess/* _ZN4dcfs8syscalls24setresuid_of_this_thread* via _ZN4dcfs*11SetIdentityE* | the child that RunProgram forks, before its exec: no thread that serves
+allow dcfs/_objs/subprocess/* _ZN4dcfs8syscalls24setresgid_of_this_thread* via _ZN4dcfs*11SetIdentityE* | the child that RunProgram forks, before its exec: no thread that serves
+allow dcfs/_objs/clone_namespace/* _ZN4dcfs8syscalls7unshare* | a mount namespace, for a clone of SOURCE at the start (CLONE_FS copies the umask)
+allow dcfs/_objs/clone_namespace/* _ZN4dcfs8syscalls5setns* | into that mount namespace and back
+allow <runtime> _ZN4dcfs8syscalls9setresuid* | the wrapper's own definition: :syscalls is linked whole, and no object of the daemon calls it (a caller is refused by the ban); tests of the guest call it
+allow <runtime> _ZN4dcfs8syscalls9setresgid* | the wrapper's own definition: :syscalls is linked whole, and no object of the daemon calls it (a caller is refused by the ban); tests of the guest call it
+allow <runtime> _ZN4dcfs8syscalls5prctlILi24E* | the wrapper's own definition: :syscalls is linked whole, and no object of the daemon calls it (a caller is refused by the ban); tests of the guest call it
 
 # First party, startup only: "no paths after startup" permits these.
 allow dcfs/_objs/syscalls/* realpath | the syscalls::realpath wrapper itself; its callers are gated by the wrapper's own ban
@@ -173,7 +225,7 @@ allow abseil-cpp+/* snprintf | Abseil's own number, float, stack-trace and Mutex
 allow abseil-cpp+/* strerror_r | absl::base_internal::StrError
 allow abseil-cpp+/absl/strings/_objs/str_format_internal/parser* fprintf | the `#if defined(__clang__)` debug dump in str_format/constexpr_parser.h (clang only)
 allow dcfs/_objs/syscalls_process/* _Exit | the syscalls::_Exit wrapper itself; its callers are gated by the wrapper's own ban
-allow dcfs/_objs/backing/* _ZN4dcfs8syscalls5_ExitEi via _ZN4dcfs12_GLOBAL__N_132ExitAfterFailedCredentialRestoreE* | the one intentional crash in dcfs: russ, 2026-12-17: "I permit this to be the only place in dcfs with an intentional crash"
+allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls5_ExitEi via _ZN4dcfs12_GLOBAL__N_132ExitAfterFailedCredentialRestoreE* | the one intentional crash in dcfs: russ, 2026-12-17: "I permit this to be the only place in dcfs with an intentional crash"
 allow abseil-cpp+/* __assert_fail | Abseil's own asserts (the fastbuild does not define NDEBUG)
 allow abseil-cpp+/absl/base/_objs/throw_delegate/* abort | absl/base/throw_delegate.cc, ThrowStd* functions: upstream's ABSL_HAVE_EXCEPTIONS-disabled branches log fatally and abort instead of throwing; the global no-exceptions policy selects them, not a first-party abort
 allow <runtime> _ZSt9terminatev | still defined in the prebuilt C++ runtime with exceptions disabled in source builds; no scanned object references it, so any first-party reference remains banned

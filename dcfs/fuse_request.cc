@@ -351,7 +351,7 @@ absl::StatusOr<Credentials> FuseRequest::CallerShowing(const ProcDir &proc_dir,
       CallerProcCredentials(proc_dir, *pid);
   if (proc.ok()) caller.groups = proc->groups;
   caller.groups_unknown = !proc.ok() || proc->fsuid != caller.uid;
-  // Root's calls keep every capability (backing.cc's AsCaller): it asks for
+  // Root's calls keep every capability (as_caller.h's AsCaller): it asks for
   // none, which spares it the lookup of the namespace, unless `root_too`.
   absl::StatusOr<CapabilitySet> capabilities = CapabilitiesShown(
       proc_dir, proc, *pid, caller.uid,
@@ -405,7 +405,7 @@ CapabilitySet FuseRequest::CallerModeCapabilitiesOver(const ProcDir &proc_dir,
                                                       uid_t file_uid,
                                                       gid_t file_gid) const {
   std::optional<pid_t> pid = CallerPid(header_);
-  // Uid 0's calls keep every capability (backing.cc's AsCaller). Caller() has
+  // Uid 0's calls keep every capability (as_caller.h's AsCaller). Caller() has
   // logged a caller without a pid.
   if (header_.uid == 0 || !pid.has_value()) return {};
   CapabilitySet wanted;

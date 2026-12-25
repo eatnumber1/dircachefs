@@ -4199,7 +4199,7 @@ dcfs runs as root, but a backing syscall made for a FUSE request must
 behave as if the caller had made it: new objects must belong to the caller
 (and take their group from the caller or from a setgid parent), and the
 rules for chown, utimes, truncate, xattrs and sticky directories must be
-decided for the caller. `AsCaller` in `backing.cc` switches the thread's
+decided for the caller. `AsCaller` in `as_caller.h` switches the thread's
 filesystem credentials around exactly one syscall, the approach virtiofsd
 and nfsd take:
 
@@ -4212,7 +4212,7 @@ and nfsd take:
   (`RestoreRoot`), the first that fails ending the process. A
   restore that fails (`setgroups` can fail with `ENOMEM`) leaves the thread
   running as the wrong user, so the process ends at once:
-  `ExitAfterFailedCredentialRestore` (`dcfs/backing.cc`, style 1.6b) logs
+  `ExitAfterFailedCredentialRestore` (`dcfs/as_caller.cc`, style 1.6b) logs
   why, flushes the log sinks and `_Exit`s with `kMountExitFailure`, running
   no destructor and no shutdown code, which could touch the backing as the
   wrong user (russ, 2026-12-17: "Running as the wrong user is a huge risk
@@ -4224,6 +4224,13 @@ and nfsd take:
   just leave a dead mount."). What the
   request had made unknown stays unknown and dirty: the tri-state rule
   holds.
+
+One function does this for every such syscall (`RunAsCaller`), and
+`tools/banned_symbols.txt` lets nothing else that serves a request change
+credentials, so what `//dcfs:as_caller_test` shows holds for each of them:
+whatever the calls of the switch answer, the syscall runs as the caller or
+not at all, and afterwards the thread is root's again or the process has
+ended.
 
 Caller identity comes from the FUSE request (`fuse_req_ctx`), and the
 supplementary groups from `<pid>/task/<pid>/status` for the
@@ -4825,7 +4832,7 @@ does not ask for it. The backing setxattr decides instead, run as the
 caller (its fsgid and groups) and with `CAP_FSETID` exactly where the
 caller holds it over the file, as for a chown
 (`Credentials::cap_fsetid_wrt_inode`, `DirCacheFS::Setxattr`'s
-`SetCapFsetidForAcl`, backing.cc's `AsCallerWithCapFsetidOf`): a root
+`SetCapFsetidForAcl`, as_caller.h's `AsCallerWithCapFsetidOf`): a root
 without it, or the root of a user namespace that does not map the file's
 owner and group, loses setgid as natively (`caller_capabilities_test`'s
 `AnAccessAclClearsSetgidAsNativelyForRoot`,

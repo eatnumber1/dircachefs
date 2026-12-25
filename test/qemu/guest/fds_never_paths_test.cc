@@ -646,7 +646,7 @@ TEST(FdsNeverPathsTest, TheDaemonStoppedBySignalLeavesADeadMount) {
 }
 
 // A restore of root's credentials that fails while the daemon runs ends it at
-// once (backing.cc, ExitAfterFailedCredentialRestore), and it leaves its
+// once (as_caller.cc, ExitAfterFailedCredentialRestore), and it leaves its
 // mount for umount (russ, 2026-12-11: "On a backing failure do not unmount.
 // We can be a dead mount until the administrator intervenes.") and says why
 // first, in its flushed log. The restore fails as in a real failure, because

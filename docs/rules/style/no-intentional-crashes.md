@@ -48,11 +48,11 @@ until 2026-10-10; this section is it.)
   user, and must not touch the backing again." So the process ends at once
   and runs no destructor, `atexit` function or shutdown code, present or
   added later. The site is `ExitAfterFailedCredentialRestore` in
-  `dcfs/backing.cc` (`[[noreturn, gnu::noinline]]`: it logs, calls
+  `dcfs/as_caller.cc` (`[[noreturn, gnu::noinline]]`: it logs, calls
   `absl::FlushLogSinks` and `syscalls::_Exit(kMountExitFailure)`). The
   mechanism is `tools/banned_symbols.txt`: `_Exit` and the `syscalls::_Exit`
   wrapper are banned, with an `allow` for the wrapper's own object and one
-  for that function in `backing`'s objects, so no other function of dcfs
+  for that function in `as_caller`'s objects, so no other function of dcfs
   can call it; and `tools/style_matchers/exit_after_failed_restore.query`
   fails the build if that function does anything but log, flush the log
   sinks and `_Exit` (code added there would run as the wrong user). Every

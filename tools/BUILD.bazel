@@ -3416,6 +3416,7 @@ cc_test(
 # fails it until its binary is added here, and an entry that has no --wrap
 # linkopts, or is no cc rule of a test's closure, fails it until it is removed.
 WRAP_BINARIES = [
+    "//dcfs:as_caller_test",
     "//dcfs:backing_fault_sweep_test_bin",
     "//dcfs:backing_fault_test_bin",
     "//dcfs:backing_subvolume_fault_test_bin",

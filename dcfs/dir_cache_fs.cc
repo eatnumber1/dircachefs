@@ -4873,7 +4873,7 @@ bool IsTrustedXattr(std::string_view name) {
 
 // Whether a backing listxattr(2) made as `caller` lists the trusted.* names
 // root does: for root, whose backing calls keep the daemon's capabilities
-// (backing.cc's AsCaller), and for a caller /proc shows holding
+// (as_caller.h's AsCaller), and for a caller /proc shows holding
 // CAP_SYS_ADMIN in dcfs's user namespace (Credentials::capabilities: none
 // where /proc cannot vouch for them, or where the caller is in another
 // user namespace, whose capabilities capable() does not count). Root's

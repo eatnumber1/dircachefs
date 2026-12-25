@@ -1,6 +1,7 @@
 // Known-bad input of raw_syscall.query: a call of a libc function (a name of
 // tools/raw_syscalls_names.txt declared outside our sources) anywhere in our
 // C++, also beside a dcfs::syscalls overload of the same name.
+#include <grp.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -34,6 +35,12 @@ inline int via_a_macro() { return RAW_FSYNC(1); }  // HIT
 
 int Plain(int fd) {
   return close(fd);  // HIT
+}
+
+int Credentials() {
+  return setreuid(0, 0) +     // HIT
+         setregid(0, 0) +     // HIT
+         initgroups("a", 0);  // HIT
 }
 
 int Qualified(int fd) {

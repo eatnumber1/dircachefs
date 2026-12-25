@@ -13,7 +13,6 @@
 # shrink-only: bar-count
 dcfs/backing.cc|security/commoncap.c:cap_task_fix_setuid|write|1
 dcfs/backing.cc|kernel/groups.c kernel/sys.c|write|1
-dcfs/backing.cc|kernel/cred.c:commit_creds|write|1
 dcfs/backing.cc|fs/fuse/dev.c:fuse_copy_args fs/fuse/file.c:fuse_get_user_pages|write|1
 dcfs/backing.cc|fs/fuse/file.c:fuse_write_flags include/linux/fs.h|write|1
 dcfs/backing.cc|fs/fs-writeback.c:dirtytime_expire_interval mm/page-writeback.c:dirty_writeback_interval|write|1
@@ -103,7 +102,6 @@ dcfs/termination_signals.h|kernel/signal.c:flush_signal_handlers|write|1
 dcfs/write_error.h|fs/nfs/nfs4file.c:nfs4_file_flush|write|1
 dcfs/written_files.h|mm/mmap.c|write|1
 dcfs/backing.cc|fs/kernfs/inode.c fs/kernfs/symlink.c fs/namei.c fs/proc/base.c fs/proc/self.c|identity|1
-dcfs/backing.cc|security/commoncap.c:cap_task_fix_setuid|identity|1
 dcfs/backing.cc|fs/nfs/inode.c:nfs_fhget|identity|1
 dcfs/backing.cc|fs/stat.c:do_readlinkat|identity|1
 dcfs/backing.cc|fs/fat/inode.c:fat_read_root|identity|1
@@ -181,7 +179,7 @@ dcfs/syscalls.h|fs/namei.c|identity|1
 dcfs/syscalls.h|fs/quota/quota.c:quotactl_block fs/super.c:user_get_super|identity|1
 dcfs/syscalls.h|fs/fuse/inode.c|identity|1
 dcfs/termination_signals.cc|kernel/signal.c:sig_ignored|identity|1
-dcfs/backing.cc|security/commoncap.c:cap_task_fix_setuid|other|2
+dcfs/backing.cc|security/commoncap.c:cap_task_fix_setuid|other|1
 dcfs/backing.cc|fs/btrfs/super.c fs/ext4/super.c fs/xfs/xfs_super.c|other|1
 dcfs/backing.cc|block/blk-settings.c:blk_validate_limits|other|1
 dcfs/backing.cc|fs/fuse/backing.c:fuse_backing_open|other|1

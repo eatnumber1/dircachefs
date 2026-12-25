@@ -58,7 +58,7 @@
 // object (its owner and group), removing or renaming an entry (sticky
 // directories), chown, utimes, truncate, setxattr/removexattr -- are made
 // with the thread's filesystem credentials switched to the FUSE caller's
-// (the `caller` argument; see backing.cc's AsCaller); everything else,
+// (the `caller` argument; see as_caller.h's AsCaller); everything else,
 // including reaching the object by handle, runs as root.
 //
 // After startup no paths are used: objects are reopened from their cached
@@ -352,7 +352,7 @@ absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
 // written, which may be fewer than `buf` has, but not with kWriteback (FileIo).
 // It writes at `offset`
 // even through an O_APPEND `fd` (an append-only file: see WriteAt). Runs as
-// the caller keeping CAP_FSETID (backing.cc:AsCallerKeepingCapFsetid), so it
+// the caller keeping CAP_FSETID (as_caller.h:AsCallerKeepingCapFsetid), so it
 // removes no setuid or setgid itself: the SETATTR before it did.
 absl::StatusOr<size_t> WriteFile(const Credentials &caller,
                                  const FileDescriptor &fd,
@@ -1056,10 +1056,6 @@ bool NoOpenFileLeft(const FileDescriptor &path_fd);
 // it is closed.
 absl::StatusOr<FileDescriptor> OpenToAsk(const FileDescriptor &path_fd);
 bool NoOpenFileBeside(const FileDescriptor &reader);
-
-// The calling thread's supplementary groups (getgroups(2): counted, then
-// read, once each; EINVAL if the list grew in between).
-absl::StatusOr<std::vector<gid_t>> GetGroups();
 
 // OK if this thread's effective and permitted sets hold every capability the
 // kernel headers name (kEveryCapability): dcfs requires a fully privileged

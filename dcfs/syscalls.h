@@ -81,7 +81,7 @@ absl::Status close(FileDescriptor fd);
 // fcntl(fd, F_DUPFD_CLOEXEC, 0).
 absl::StatusOr<FileDescriptor> dup(const FileDescriptor &fd);
 
-// --- Per-thread filesystem credentials (see backing.cc's AsCaller) ---------
+// --- Per-thread filesystem credentials (see as_caller.h's AsCaller) ---------
 //
 // setfsuid(2)/setfsgid(2): set the calling thread's filesystem uid/gid.
 // The system calls report no error: an id the kernel does not accept is

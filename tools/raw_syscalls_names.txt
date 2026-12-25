@@ -104,6 +104,9 @@ seteuid
 setegid
 setfsuid
 setfsgid
+setreuid
+setregid
+initgroups
 umask
 getrlimit
 setrlimit

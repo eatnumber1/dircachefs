@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The kernel facts that the overloads of backing_syscalls.h with no Backing*
-// twin (dcfs/backing_syscalls_test.cc, backing_fd.h) and their tests rest on,
-// pinned: each test fails when its fact stops being true, so that a kernel
-// update which changes one is noticed here. Kernel citations are path:symbol
-// in Linux v7.3-rc7. Run in the guest as a qemu_cc_test on ext4; no dcfs is
-// mounted.
+// twin (dcfs/backing_syscalls_test.cc, backing_fd.h), their tests and the
+// switch to a request's caller (dcfs/as_caller.cc) rest on, pinned: each test
+// fails when its fact stops being true, so that a kernel update which changes
+// one is noticed here. Kernel citations are path:symbol in Linux v7.3-rc7. Run
+// in the guest as a qemu_cc_test on ext4; no dcfs is mounted.
 #include <fcntl.h>
 #include <linux/fuse.h>
 #include <linux/limits.h>
@@ -460,6 +460,14 @@ TEST_F(BackingCallsFactsTest, FusePassthroughRegistersRegularFilesOnly) {
       StatusToErrno(
           BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, not_open).status()),
       EBADF);
+}
+
+// umask(2) takes the permission bits alone (kernel/sys.c:umask), so a caller's
+// umask is given to it as it came.
+TEST(UmaskFactsTest, OnlyThePermissionBitsAreKept) {
+  constexpr mode_t kEveryBit = 07777;
+  mode_t before = syscalls::umask(kEveryBit);
+  EXPECT_EQ(syscalls::umask(before), S_IRWXU | S_IRWXG | S_IRWXO);
 }
 
 }  // namespace
