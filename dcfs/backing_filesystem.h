@@ -123,7 +123,7 @@ struct BackingFilesystem {
   // The prefix of the names of the xattrs that the filesystem makes from an
   // object's other attributes, empty if it has none (the generic answer). They
   // change with those, so dcfs records none, and asks for one each time:
-  // NFSv4's access lists, which the server makes from the mode where there is
+  // NFSv4's ACLs, which the server makes from the mode where there is
   // no list (fs/nfsd/nfs4acl.c:nfsd4_get_nfs4_acl, Linux v6.18). The filesystem
   // lists the same ones for every object but a symlink (Context::
   // derived_xattr_names).
@@ -152,6 +152,21 @@ struct BackingFilesystem {
   // written file's (DirCacheFS::HoldForRemoval), and what else refers to the
   // object by the kernel gets ESTALE.
   bool removal_renames_held_files = false;
+
+  // Whether the server decides who gets in by an NFSv4 ACL, which the client
+  // shows as system.nfs4_acl and never checks itself: the kernel, which checks
+  // by the mode alone where it has no ACL, is given it as a POSIX one
+  // (dcfs/nfs4_acl.h; kernel_facts_nfs_test, AnAclBehindAModeOfTheGroupsMask).
+  bool nfs4_acls = false;
+
+  // Whether the filesystem itself decides what the requester may do, by the
+  // identity that the call goes out with: an NFS server does, for which the
+  // check that the kernel made of the caller is not the last word (DirCacheFS::
+  // AskAsCaller), and an ftruncate goes as who opened its descriptor
+  // (fs/nfs/nfs4proc.c:nfs4_proc_setattr's ATTR_FILE, Linux v6.18), so a
+  // truncate(2) goes by path. On a disk the check is the last.
+  // Pinned: NfsFactsTest.AnFtruncateGoesAsWhoOpenedTheDescriptor
+  bool checks_the_requester = false;
 
   // Generically an fsync of each object.
   SyncScheme sync_scheme = SyncScheme::kEachObject;

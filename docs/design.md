@@ -1062,7 +1062,7 @@ which is asked for while the server's disk is up (`nfs_listing_test`). Three
 more answers of `BackingFilesystem` keep the rest away:
 
 - `has_generations`, false: no open for a generation.
-- `derived_xattrs`, `system.nfs4_`: the access lists that the server makes from
+- `derived_xattrs`, `system.nfs4_`: the ACLs that the server makes from
   the mode where an object has no list of its own
   (`fs/nfsd/nfs4acl.c:nfsd4_get_nfs4_acl`). A `chmod` changes them, so dcfs
   records none, asks the backing at each `getxattr`, and adds their names to
@@ -1071,6 +1071,102 @@ more answers of `BackingFilesystem` keep the rest away:
 - `mount_flags_rule_atime`, false: the client moves no access time
   (`S_NOATIME`), the server does by its own mount's flags. So dcfs predicts none
   (`AtimePolicy::kNever`), and shows the access time that it last read.
+
+**Who gets in.** On a network filesystem two have to say yes: the kernel, by
+the mode and the ACL that dcfs gives it, and the server, asked as the caller.
+The kernel alone would let in whom only this machine knows to have the right:
+the holder of a capability, and a member of a 17th group, of which `AUTH_SYS`
+tells the server sixteen. Neither has the kernel all that the server decides
+by. So where `BackingFilesystem::checks_the_requester` is true, dcfs asks as
+the caller before it does as root what the caller wants
+(`DirCacheFS::AskAsCaller`, `faccessat(2)` with `AT_EACCESS`): at an open what
+the open is for, the right to run where an `execve(2)` opens; at an `opendir`,
+a `listxattr` and a `getxattr` of `user.*` the right to read; at a `link(2)`
+the right to change the directory. The NFS client asks the server and remembers
+the answer for these credentials. Everything else that changes something runs
+as the caller already, on NFS a `truncate(2)` too, by the object's path, as the
+client sends an `ftruncate(2)` with the identity of the descriptor's open.
+
+Such a question may wake the server's disk, where the listing itself comes from
+dcfs's cache. So a read of what the cache has, a listing or `user.*` xattrs, is
+asked about only if the server's yes is not sure (`ServerSurelyLetsRead`). It
+is sure where the mode says all that the ACL does, and lets the owner read, or
+the group and everybody else alike. A right that hangs on a group never is: the
+server may take the groups that the client sends or look up its own for the
+user (`mountd(8)`, `--manage-gids`; `net/sunrpc/svcauth_unix.c:unix_gid_find`,
+Linux v6.18). What only this machine knows of the caller, its groups, its
+capabilities and its user namespace, makes nothing sure and is not looked at.
+The mode is the one that the kernel was told: the ACL is recorded as the server
+has it, and compared with that mode when it is used (`ModeSaysAll`), as the
+mode may be older. Attributes that are marked unknown make nothing sure, nor
+does an owner whom the client cannot map (`nobody`). A file's ACL is read and
+recorded with its xattrs if it has a `user.*` one, else at the first such
+question. `nfs4_acl_test` tries every ACL of up to three entries with every
+mode, whatever groups the server knows. All of it rests on a uid meaning the
+same user on both sides, and 0 root: `sec=sys`, `no_root_squash` and no
+`all_squash`, which the start has to check (step 10 of row F1628) before NFS is
+allowed. An open of a file is always asked about, as the client sends the
+server an `OPEN` then anyway, and so is a `link(2)`.
+
+What the kernel says yes to without a request to dcfs stays the kernel's
+answer: `stat`, `access(2)`, `chdir(2)`, the open of a device or a FIFO, and
+the walk along a path. The walk gives contents away: dcfs asks the server about
+the object, by its handle, and not about the directories that lead to it. The
+owner's home directory of mode 0700 with a file of mode 0644 in it is closed to
+the root of a container whose ids the kernel maps over the owner's
+(`CAP_DAC_OVERRIDE` in its user namespace), and to a member of a 17th group
+where the directory is open to that group alone. The kernel lets both walk, the
+server says yes to the file, and they read it through dcfs, not natively. Row
+F3093 decides what to do about it. A walk through such a directory can be asked
+about if the kernel does not remember the names in it, which costs everybody
+with a closed directory a request for each step of each path. Or the server can
+be asked at each `OPEN` and `OPENDIR` whether the caller may search the parent:
+that costs others nothing, but covers one level and no names or attributes,
+refuses a descriptor that was handed to the caller and is opened again through
+`/proc/self/fd`, and has no one parent to ask about for a file with several
+names.
+
+The kernel's own check needs the ACL: with one the mode's group bits are the
+ACL's mask, and the mode alone would let in a member of a group whom the ACL
+refuses, or keep out somebody named. So where `BackingFilesystem::nfs4_acls` is
+true, dcfs answers the kernel's question for `system.posix_acl_access` with the
+POSIX ACL that it makes of the server's `system.nfs4_acl` (`dcfs/nfs4_acl.h`),
+and records it, an empty value for none. A file's is read when the kernel first
+asks (no row: not asked for yet), so a listing pays nothing for it. A
+directory's is read with its name: walks through it ask the server nothing
+else, and would wake its disk. What the POSIX ACL cannot say, or dcfs cannot
+know, is refused: the test `NobodyGetsInWhomTheServerRefuses` tries every ACL
+of up to four entries with every mode and everybody who may ask. Of the ACLs
+that a Linux server makes of its own POSIX ones nothing is lost
+(`nfs_acl_test`). An ACL that cannot be read is an error of the kernel's
+question, and of nothing beside it. A `chmod`, a `chown`, a removal of the
+setuid bit and a set of `system.nfs4_acl` forget the recorded one.
+
+After a set of `system.nfs4_acl` the client may show the mode from before it:
+it does not mark the mode then, and while it holds a delegation of the file it
+asks only for what is marked (`fs/nfs/nfs4proc.c:__nfs4_proc_set_acl`,
+`nfs4_bitmap_copy_adjust`, Linux v6.18), `AT_STATX_FORCE_SYNC` or not. dcfs
+shows and keeps that mode. It does not make one of the ACL instead: that would
+be right for a Linux server, whose group bits are the ACL's mask, and wrong for
+one that takes them from `GROUP@`. Where that mode gives the group nothing, the
+kernel does not ask for the ACL, so it goes on refusing somebody whom the ACL
+lets in now.
+
+The removal of the setuid and setgid bits by a write is dcfs's own, as root:
+the write goes to the server with dcfs's identity, for which it leaves them. A
+`chmod` would set the ACL's mask and the others' rights by a mode that may be
+older than the ACL. So dcfs sends a chown to the group that the file has, or to
+its owner: the server takes the bits from its own mode, and the reply brings
+that mode (`ClearSuidgidOnServer`). It names no id that the client may have
+failed to map (`nobody`, `nogroup`), as that would change the file's; if both
+are such, the write is refused with `EPERM`. Only what is left then goes by a
+`chmod` of the mode by then. At a truncate dcfs leaves the bits to the server,
+as the NFS client does (`fs/nfs/inode.c:nfs_setattr`, Linux v6.18); a Linux one
+keeps them.
+
+A server that refuses root (`root_squash`, the default of exports(5)) refuses
+dcfs its own opens and listings. dcfs says so once in the log, with the option
+that the export needs (`NoteIfRootIsRefused`).
 
 **A close.** A `close(2)` of a file open for writing writes its pages to the
 server and answers with what that gave (`fs/nfs/nfs4file.c:nfs4_file_flush`,
@@ -2931,7 +3027,8 @@ syscall:
 - before every mutation's phase-2 syscall (create, unlink, rename, link,
   setattr, the xattr changes, a fallback write, fallocate,
   copy_file_range, ioctl);
-- before a cold open's open by handle, and before `FSYNC`'s and
+- before a cold open's open by handle, before the question to a server whether
+  it lets the caller (`DirCacheFS::AskAsCaller`), and before `FSYNC`'s and
   `FSYNCDIR`'s fsync.
 
 How an interruption point learns of the interrupt: the kernel queues a
@@ -4637,6 +4734,9 @@ The tests: `dir_cache_fs_test`'s `ChmodAfterAnUnrecordedChownTest` and
 - the setuid and setgid removal for a write (below): a mode change that a
   non-owner's own chmod would be refused;
 - opening an existing file, and every probe, read and refresh.
+
+On NFS the server is asked as the caller before the open and the `linkat`, and
+a `chmod` runs as the caller ("Who gets in").
 
 **Setuid and setgid on writes** (steps 17.2b, 17.2e). A write, fallocate,
 copy_file_range, truncate or chown by a caller without `CAP_FSETID`

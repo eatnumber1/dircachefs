@@ -12,6 +12,8 @@
 #include <linux/fs.h>
 #include <linux/fuse.h>
 #include <linux/limits.h>
+#include <linux/posix_acl.h>
+#include <linux/posix_acl_xattr.h>
 #include <linux/stat.h>
 #include <sched.h>
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
@@ -63,6 +65,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
@@ -71,6 +74,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
+#include "dcfs/nfs4_acl.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/span_of.h"
 #include "dcfs/status.h"
@@ -2075,13 +2079,36 @@ void PutLittleEndian(std::vector<uint8_t> &out, uint32_t value, size_t width) {
   }
 }
 
-// M5: a file with an access list on the server. The server's mode shows the
+constexpr uint16_t kReadWrite = ACL_READ | ACL_WRITE;
+constexpr uint16_t kReadExecute = ACL_READ | ACL_EXECUTE;
+
+// An entry of a POSIX ACL in its xattr form: `perm` for `tag`, and for `id`
+// where the tag has one.
+struct PosixEntry {
+  uint16_t tag = ACL_OTHER;
+  uint16_t perm = 0;
+  uint32_t id = static_cast<uint32_t>(ACL_UNDEFINED_ID);
+};
+
+// system.posix_acl_access's value of `entries` (acl(5)'s order).
+std::vector<uint8_t> PosixAcl(std::initializer_list<PosixEntry> entries) {
+  std::vector<uint8_t> acl;
+  PutLittleEndian(acl, POSIX_ACL_XATTR_VERSION, sizeof(uint32_t));
+  for (const PosixEntry &entry : entries) {
+    PutLittleEndian(acl, entry.tag, sizeof(uint16_t));
+    PutLittleEndian(acl, entry.perm, sizeof(uint16_t));
+    PutLittleEndian(acl, entry.id, sizeof(uint32_t));
+  }
+  return acl;
+}
+
+// M5: a file with an ACL on the server. The server's mode shows the
 // list's mask where the group's bits are; NFSv4 has no POSIX ACL to show the
 // client, so a kernel that decides by the mode alone (dcfs's, with
 // default_permissions) lets in a member of the group (not in the list,
 // group::---) whom the server refuses: as a mode of 0640 with no list does.
 // The refusals here are the server's, through the client.
-TEST_F(NfsFactsTest, AnAccessListBehindAModeOfTheGroupsMask) {
+TEST_F(NfsFactsTest, AnAclBehindAModeOfTheGroupsMask) {
   constexpr uid_t kOwner = 1000;
   constexpr uid_t kListed = 3000;
   constexpr uid_t kMember = 4000;
@@ -2094,24 +2121,13 @@ TEST_F(NfsFactsTest, AnAccessListBehindAModeOfTheGroupsMask) {
     ASSERT_THAT(BackingFchownat(DirFd::Cwd(), path, kOwner, kGroup, 0), IsOk());
     ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), path, 0600, 0), IsOk());
   }
-  // The POSIX ACL of acl(5) in its xattr form (fs/posix_acl.c, posix_acl_xattr
-  // header version 2, then (tag, perm, id) entries, little-endian): user::rw-,
-  // user:3000:r--, group::---, mask::r--, other::---.
-  auto entry = [](uint16_t tag, uint16_t perm, uint32_t id) {
-    std::vector<uint8_t> bytes;
-    for (uint32_t field : {uint32_t{tag}, uint32_t{perm}}) {
-      PutLittleEndian(bytes, field, sizeof(uint16_t));
-    }
-    PutLittleEndian(bytes, id, sizeof(uint32_t));
-    return bytes;
-  };
-  constexpr uint32_t kNoId = 0xffffffff;
-  std::vector<uint8_t> acl = {2, 0, 0, 0};
-  for (const std::vector<uint8_t> &e :
-       {entry(0x01, 6, kNoId), entry(0x02, 4, kListed), entry(0x04, 0, kNoId),
-        entry(0x10, 4, kNoId), entry(0x20, 0, kNoId)}) {
-    acl.insert(acl.end(), e.begin(), e.end());
-  }
+  // user::rw-, user:3000:r--, group::---, mask::r--, other::---.
+  std::vector<uint8_t> acl =
+      PosixAcl({{.tag = ACL_USER_OBJ, .perm = kReadWrite},
+                {.tag = ACL_USER, .perm = ACL_READ, .id = kListed},
+                {.tag = ACL_GROUP_OBJ, .perm = 0},
+                {.tag = ACL_MASK, .perm = ACL_READ},
+                {.tag = ACL_OTHER, .perm = 0}});
   ASSERT_THAT(BackingSetxattr(with_list, "system.posix_acl_access", acl, 0),
               IsOk());
   ASSERT_OK_AND_ASSIGN(struct statx on_server, Fresh(with_list));
@@ -2173,6 +2189,236 @@ TEST_F(NfsFactsTest, AnAccessListBehindAModeOfTheGroupsMask) {
       Describe(open_as(kMember, kGroup, v3_with)), "EACCES");
   Pin("m5.v3.listed_opens_with_list",
       Describe(open_as(kListed, kOtherGroup, v3_with)), "OK");
+}
+
+// Users of these cases: the owner of the file, and one who is nobody to it.
+constexpr uid_t kOwnerUid = 1000;
+constexpr gid_t kOwnerGid = 2000;
+constexpr uid_t kStrangerUid = 4000;
+constexpr gid_t kStrangerGid = 5000;
+
+// Makes `path` a file of kOwnerUid and kOwnerGid with `mode`.
+absl::Status MakeOwned(const std::string &path, mode_t mode) {
+  RETURN_IF_ERROR(WriteFile(path, "text"));
+  RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, kOwnerUid, kOwnerGid, 0));
+  return BackingFchmodat(DirFd::Cwd(), path, mode, 0);
+}
+
+// What `fn` gives a program that is `uid` in `gid` and holds nothing more.
+std::string ResultAs(uid_t uid, gid_t gid,
+                     absl::FunctionRef<absl::Status()> fn) {
+  return Describe(InChild(
+      [&]() -> absl::StatusOr<std::string> {
+        RETURN_IF_ERROR(fn());
+        return std::string();
+      },
+      Identity{.uid = uid, .gid = gid, .groups = {}}));
+}
+
+std::string ModeOf(const absl::StatusOr<struct statx> &stx) {
+  if (!stx.ok()) return Describe(stx);
+  return absl::StrFormat("%o", stx->stx_mode & kPermissionBits);
+}
+
+// access(2) through a descriptor that root opened is the server's answer for
+// who asks, by the ACL and not by the mode, asked once by each process: the
+// client remembers it (fs/nfs/dir.c:nfs_do_access).
+TEST_F(NfsFactsTest, AccessThroughADescriptorIsTheServersAnswerForTheCaller) {
+  constexpr uid_t kListed = 3000;
+  std::string on_server = absl::StrCat(ServerDir(), "/f");
+  ASSERT_THAT(MakeOwned(on_server, 0600), IsOk());
+  ASSERT_THAT(BackingSetxattr(
+                  on_server, "system.posix_acl_access",
+                  PosixAcl({{.tag = ACL_USER_OBJ, .perm = kReadWrite},
+                            {.tag = ACL_USER, .perm = ACL_READ, .id = kListed},
+                            {.tag = ACL_GROUP_OBJ, .perm = 0},
+                            {.tag = ACL_MASK, .perm = ACL_READ},
+                            {.tag = ACL_OTHER, .perm = 0}}),
+                  0),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), absl::StrCat(nfs, "/f"), O_PATH));
+  auto ask_twice = [&](uid_t uid, gid_t gid) {
+    return InChild(
+        [&]() -> absl::StatusOr<std::string> {
+          auto ask = [&] {
+            return Describe(
+                BackingFaccessat(fd, "", R_OK, AT_EMPTY_PATH | AT_EACCESS));
+          };
+          std::string first = ask();
+          return absl::StrCat(first, ",", ask());
+        },
+        Identity{.uid = uid, .gid = gid, .groups = {}});
+  };
+  ASSERT_OK_AND_ASSIGN(OpCounts before, MountOps(nfs));
+  EXPECT_THAT(ask_twice(kListed, kStrangerGid),
+              absl_testing::IsOkAndHolds("OK,OK"));
+  EXPECT_THAT(ask_twice(kStrangerUid, kOwnerGid),
+              absl_testing::IsOkAndHolds("EACCES,EACCES"));
+  ASSERT_OK_AND_ASSIGN(OpCounts after, MountOps(nfs));
+  EXPECT_EQ(CallsOf(Delta(before, after), "ACCESS"), 2u)
+      << Describe(Delta(before, after));
+}
+
+// A truncate by path is asked of the server as the caller. One by a descriptor
+// goes as who opened that, whoever calls (fs/nfs/nfs4proc.c:
+// nfs4_proc_setattr's ATTR_FILE).
+TEST_F(NfsFactsTest, AnFtruncateGoesAsWhoOpenedTheDescriptor) {
+  std::string on_server = absl::StrCat(ServerDir(), "/f");
+  ASSERT_THAT(MakeOwned(on_server, 0600), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string path = absl::StrCat(nfs, "/f");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor roots,
+                       BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+  Pin("truncate.stranger_by_path",
+      ResultAs(kStrangerUid, kStrangerGid,
+               [&] { return BackingTruncate(path, 1); }),
+      "EACCES");
+  Pin("truncate.stranger_by_roots_descriptor",
+      ResultAs(kStrangerUid, kStrangerGid,
+               [&] { return BackingFtruncate(roots, 1); }),
+      "OK");
+  ASSERT_OK_AND_ASSIGN(struct statx now, Fresh(on_server));
+  EXPECT_EQ(now.stx_size, 1u);
+}
+
+// A truncate by a caller without CAP_FSETID takes setuid and setgid off a file
+// on a disk. The NFS client leaves that to the server (fs/nfs/inode.c:
+// nfs_setattr), and a Linux one keeps them (fs/nfsd/vfs.c:
+// nfsd_sanitize_attrs).
+TEST_F(NfsFactsTest, ATruncateKeepsSetuidOnTheServer) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  for (std::string_view where : {"disk", "nfs"}) {
+    std::string on_server = absl::StrCat(ServerDir(), "/", where);
+    ASSERT_THAT(MakeOwned(on_server, 06777), IsOk());
+    std::string path =
+        where == "disk" ? on_server : absl::StrCat(nfs, "/", where);
+    EXPECT_EQ(ResultAs(kStrangerUid, kStrangerGid,
+                       [&] { return BackingTruncate(path, 1); }),
+              "OK")
+        << where;
+    Pin(absl::StrCat("truncate.setuid.", where), ModeOf(Fresh(on_server)),
+        where == "disk" ? "777" : "6777");
+  }
+}
+
+// A chown to the group that a file has, or to the owner, takes setuid, and
+// setgid where the group may execute, from the mode that the server has by then
+// (fs/nfsd/vfs.c: nfsd_sanitize_attrs), and its reply brings that mode to a
+// client that had an older one (fs/nfs/nfs4proc.c:nfs4_do_setattr).
+TEST_F(NfsFactsTest, AChownToTheIdItHasTakesSetuidFromTheServersMode) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  struct Case {
+    std::string_view name;
+    mode_t before;
+    mode_t on_server;
+    std::string_view after;
+  };
+  for (const Case &c : {Case{.name = "group_executes",
+                             .before = 06755,
+                             .on_server = 06715,
+                             .after = "715"},
+                        Case{.name = "group_does_not",
+                             .before = 06755,
+                             .on_server = 06705,
+                             .after = "2705"}}) {
+    for (bool by_owner : {false, true}) {
+      std::string name = absl::StrCat(c.name, by_owner ? ".owner" : ".group");
+      std::string on_server = absl::StrCat(ServerDir(), "/", name);
+      std::string path = absl::StrCat(nfs, "/", name);
+      ASSERT_THAT(MakeOwned(on_server, c.before), IsOk());
+      auto known = [&] {
+        return ModeOf(
+            BackingStatx(DirFd::Cwd(), path, AT_STATX_DONT_SYNC, STATX_MODE));
+      };
+      ASSERT_THAT(Fresh(path), IsOk());
+      ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), on_server, c.on_server, 0),
+                  IsOk());
+      EXPECT_EQ(known(), "6755") << name;
+      ASSERT_THAT(
+          BackingFchownat(DirFd::Cwd(), path,
+                          by_owner ? kOwnerUid : static_cast<uid_t>(-1),
+                          by_owner ? static_cast<gid_t>(-1) : kOwnerGid, 0),
+          IsOk());
+      Pin(absl::StrCat("chown.", name, ".on_the_server"),
+          ModeOf(Fresh(on_server)), c.after);
+      Pin(absl::StrCat("chown.", name, ".known_to_the_client"), known(),
+          c.after);
+    }
+  }
+}
+
+// The names of an object's xattrs, for one who may not read it: a disk gives
+// them all, a server refuses (fs/nfsd/nfs4proc.c:nfsd4_listxattrs), and a
+// client that has already heard so leaves the user.* ones out
+// (fs/nfs/nfs4proc.c:nfs4_listxattr_nfs4_user).
+TEST_F(NfsFactsTest, ListingXattrsNeedsTheRightToReadTheObject) {
+  std::string on_server = absl::StrCat(ServerDir(), "/f");
+  ASSERT_THAT(MakeOwned(on_server, 0600), IsOk());
+  ASSERT_THAT(
+      BackingSetxattr(on_server, "user.a", std::vector<uint8_t>{'1'}, 0),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string path = absl::StrCat(nfs, "/f");
+  auto names = [](const std::string &of, bool ask_first) {
+    return InChild(
+        [&]() -> absl::StatusOr<std::string> {
+          if (ask_first) {
+            EXPECT_EQ(
+                Describe(BackingFaccessat(DirFd::Cwd(), of, R_OK, AT_EACCESS)),
+                "EACCES");
+          }
+          std::string list(kXattrBuffer, 0);
+          ASSIGN_OR_RETURN(size_t size,
+                           BackingListxattr(of, list.data(), list.size()));
+          list.resize(size);
+          return absl::StrReplaceAll(list, {{std::string(1, 0), ";"}});
+        },
+        Identity{.uid = kStrangerUid, .gid = kStrangerGid, .groups = {}});
+  };
+  EXPECT_THAT(names(on_server, /*ask_first=*/false),
+              absl_testing::IsOkAndHolds("user.a;"));
+  Pin("listxattr.first", Describe(names(path, /*ask_first=*/false)), "EACCES");
+  EXPECT_THAT(names(path, /*ask_first=*/true),
+              absl_testing::IsOkAndHolds("system.nfs4_acl;"));
+}
+
+// The list that a Linux server makes of its own POSIX one
+// (fs/nfsd/nfs4acl.c:_posix_to_nfsv4_one) names users and groups by their
+// numbers (sec=sys; fs/nfsd/nfs4idmap.c:encode_name_from_id), and says, read as
+// dcfs/nfs4_acl.h reads it, what that one did, but for the bits of each entry
+// that the mask takes away.
+TEST_F(NfsFactsTest, AnAclOfTheServersIsThePosixOneLessItsMasksBits) {
+  constexpr uid_t kUser = 3000;
+  constexpr gid_t kGroup = 6000;
+  std::string on_server = absl::StrCat(ServerDir(), "/f");
+  ASSERT_THAT(MakeOwned(on_server, 0600), IsOk());
+  auto list = [&](uint16_t user, uint16_t group) {
+    return PosixAcl({{.tag = ACL_USER_OBJ, .perm = kReadWrite},
+                     {.tag = ACL_USER, .perm = user, .id = kUser},
+                     {.tag = ACL_GROUP_OBJ, .perm = ACL_READ},
+                     {.tag = ACL_GROUP, .perm = group, .id = kGroup},
+                     {.tag = ACL_MASK, .perm = kReadExecute},
+                     {.tag = ACL_OTHER, .perm = 0}});
+  };
+  ASSERT_THAT(BackingSetxattr(
+                  on_server, "system.posix_acl_access",
+                  list(kReadWrite | ACL_EXECUTE, ACL_WRITE | ACL_EXECUTE), 0),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string nfs4(kXattrBuffer, 0);
+  ASSERT_OK_AND_ASSIGN(
+      size_t size, BackingGetxattr(absl::StrCat(nfs, "/f"), "system.nfs4_acl",
+                                   nfs4.data(), nfs4.size()));
+  nfs4.resize(size);
+  EXPECT_THAT(nfs4, testing::HasSubstr("3000"));
+  EXPECT_THAT(nfs4, testing::HasSubstr("6000"));
+  ASSERT_OK_AND_ASSIGN(std::string posix,
+                       PosixAclOf(nfs4, /*is_directory=*/false));
+  EXPECT_THAT(std::vector<uint8_t>(posix.begin(), posix.end()),
+              testing::ElementsAreArray(list(kReadExecute, ACL_EXECUTE)));
 }
 
 // The calls made between one Note and the next, by the step it names.
@@ -2241,7 +2487,7 @@ void ExpectColdCalls(const absl::btree_map<std::string, OpCounts> &steps) {
 
 // M11: the calls of a cold listing, per regular file, as dcfs makes it
 // (dcfs/backing.cc: an O_PATH open of the name, statx, the handle, the
-// reopen for FS_IOC_GETVERSION, the access list and the xattr names): the
+// reopen for FS_IOC_GETVERSION, the ACL and the xattr names): the
 // operations each step sends, summed over ten files on a client with nothing
 // cached (the ioctl itself is nfs_backing.sh's: ENOTTY).
 TEST_F(NfsFactsTest, TheCallsOfAColdListingPerFile) {
@@ -2408,12 +2654,12 @@ TEST_F(NfsFactsTest, ACloneOfAnNfsMountAndOfItsAutomountedChild) {
   EXPECT_EQ(describe(after), describe(child_by_fd));
 }
 
-// listxattr names the access lists that NFSv4 makes from an object's other
+// listxattr names the ACLs that NFSv4 makes from an object's other
 // attributes for every object alike, but a symlink, which lists none: what it
 // asks is the server's abilities, not the inode (fs/nfs/nfs4proc.c:
 // nfs4_xattr_list_nfs4_acl and its two neighbours, Linux v6.18), and a
 // symlink's inode has no listxattr. dcfs reads the names of the root alone.
-TEST_F(NfsFactsTest, EveryObjectButASymlinkListsTheAccessList) {
+TEST_F(NfsFactsTest, EveryObjectButASymlinkListsTheAcl) {
   ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/file")), IsOk());
   ASSERT_THAT(Mkdir(absl::StrCat(ServerDir(), "/directory")), IsOk());
   ASSERT_THAT(BackingSymlinkat("file", DirFd::Cwd(),

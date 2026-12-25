@@ -879,6 +879,15 @@ absl::StatusOr<struct stat> fstatat(DirFd dirfd, std::string_view pathname,
   return buf;
 }
 
+absl::Status faccessat(DirFd dirfd, std::string_view pathname, int mode,
+                       int flags) {
+  if (::faccessat(FdAccess::Get(dirfd), std::string(pathname).c_str(), mode,
+                  flags) != 0) {
+    return ErrnoToStatus(errno, "faccessat");
+  }
+  return absl::OkStatus();
+}
+
 absl::Status name_to_handle_at(DirFd dirfd, std::string_view pathname,
                                file_handle &handle, int &mount_id, int flags) {
   int rc =

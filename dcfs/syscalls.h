@@ -439,6 +439,8 @@ absl::StatusOr<struct statvfs> fstatvfs(const FileDescriptor &fd);
 absl::StatusOr<struct stat> fstat(const FileDescriptor &fd);
 absl::StatusOr<struct stat> fstatat(DirFd dirfd, std::string_view pathname,
                                     int flags = 0);
+absl::Status faccessat(DirFd dirfd, std::string_view pathname, int mode,
+                       int flags);
 
 absl::Status name_to_handle_at(DirFd dirfd, std::string_view pathname,
                                file_handle &handle, int &mount_id,

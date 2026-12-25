@@ -77,6 +77,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_flags.h"
+#include "dcfs/nfs4_acl.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
@@ -403,13 +404,48 @@ std::string FormatTime(const struct timespec &ts) {
   return FormatTime(ts.tv_sec, static_cast<uint32_t>(ts.tv_nsec));
 }
 
+// The one xattr whose set changes the mode: the backing filesystem sets the
+// permission bits from it, and clears setgid for a caller outside the file's
+// group without CAP_FSETID over it (fs/posix_acl.c:posix_acl_update_mode,
+// fs/inode.c:in_group_or_capable (Linux v7.3-rc7)). On NFS it is dcfs's own,
+// made of the server's list (AclOf).
+// Pinned: BackingCallsFactsTest.AnAccessAclSetsTheModeAsAChmodDoes
+constexpr std::string_view kAclAccessXattr = "system.posix_acl_access";
+
+// Whether `status` says the object has no such xattr: ENODATA, or
+// ENOTSUP/EOPNOTSUPP, a filesystem without xattrs (as XattrsOf).
+bool IsNoSuchXattr(const absl::Status &status) {
+  return ErrnoOf(status) == ENODATA || IsXattrUnsupported(status);
+}
+
+// The server's ACL of `fd`'s object as system.nfs4_acl has it, in one call if
+// it fits the usual room: empty where the server has none.
+absl::StatusOr<std::string> Nfs4AclOf(const FileDescriptor &fd) {
+  constexpr char kNfs4Acl[] = "system.nfs4_acl";
+  // chosen: room for some fifty ACEs.
+  constexpr size_t kUsualBytes = 2048;
+  absl::StatusOr<XattrBytes> acl = GetXattrOPath(fd, kNfs4Acl, kUsualBytes);
+  if (ErrnoOf(acl.status()) == ERANGE) return GetXattrWhole(fd, kNfs4Acl);
+  if (IsNoSuchXattr(acl.status())) return "";
+  RETURN_IF_ERROR(acl.status());
+  return std::move(acl->bytes);
+}
+
+// The same as the POSIX ACL that dcfs records, of an object of type `mode`. The
+// kernel is given it where the mode does not say as much (ModeSaysAll).
+absl::StatusOr<std::string> AclOf(const FileDescriptor &fd, mode_t mode) {
+  ASSIGN_OR_RETURN(std::string acl, Nfs4AclOf(fd));
+  if (acl.empty()) return acl;
+  return PosixAclOf(acl, S_ISDIR(mode));
+}
+
 // All xattrs of the object `fd` (any fd, including O_PATH on a symlink or
 // device) refers to. Reads through /proc/self/fd rather than reopening the
 // object, so it works for every file type, never blocks on a FIFO or
 // touches a device, and needs no read permission on the object. Each list and
 // value is sized once and read once (ListXattrNamesWhole): ERANGE if one grew
 // in between. Without the derived ones, which no caller may record.
-absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
+absl::StatusOr<std::vector<std::pair<std::string, std::string>>> OwnXattrsOf(
     const BackingFilesystem &filesystem, const FileDescriptor &fd) {
   std::vector<std::pair<std::string, std::string>> xattrs;
   // Where the filesystem has derived ones no list is empty, so a sizing never
@@ -434,6 +470,37 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
   return xattrs;
 }
 
+// OwnXattrsOf, and the ACL that dcfs makes for the kernel
+// (BackingFilesystem::nfs4_acls) of an object of mode `mode`.
+absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
+    Context &ctx, const FileDescriptor &fd, mode_t mode) {
+  const BackingFilesystem &filesystem = ctx.filesystem;
+  absl::StatusOr<std::vector<std::pair<std::string, std::string>>> own =
+      OwnXattrsOf(filesystem, fd);
+  NoteIfRootIsRefused(ctx, own.status());
+  ASSIGN_OR_RETURN((std::vector<std::pair<std::string, std::string>> xattrs),
+                   std::move(own));
+  // Of a directory, as each walk asks for it, and of a file with user.* xattrs,
+  // whose readers it decides about, while the server's disk is up. Another
+  // file's is read when the kernel first asks, with an open to come (Getxattr).
+  // One that cannot be read is not known, for the question to meet the error,
+  // and its siblings are listed.
+  bool has_user_xattr = absl::c_any_of(xattrs, [](const auto &xattr) {
+    return xattr.first.starts_with("user.");
+  });
+  if (filesystem.nfs4_acls && (S_ISDIR(mode) || has_user_xattr)) {
+    absl::StatusOr<std::string> acl = AclOf(fd, mode);
+    if (acl.ok()) {
+      xattrs.emplace_back(kAclAccessXattr, *std::move(acl));
+    } else {
+      LOG(WARNING) << "could not read an NFSv4 ACL of a listing, asked again "
+                      "at its next use: "
+                   << acl.status();
+    }
+  }
+  return xattrs;
+}
+
 // A name as getdents64 gives it.
 struct ListedName {
   uint64_t ino = 0;
@@ -453,8 +520,10 @@ absl::StatusOr<bool> ReadNames(Context &ctx, const FileDescriptor &dir_fd,
   RETURN_IF_ERROR(
       CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
   BackingCall(ctx, "getdents64");
-  ASSIGN_OR_RETURN(ssize_t nbytes,
-                   BackingGetdents64(dir_fd, buf.data(), buf.size_bytes()));
+  absl::StatusOr<ssize_t> got =
+      BackingGetdents64(dir_fd, buf.data(), buf.size_bytes());
+  NoteIfRootIsRefused(ctx, got.status());
+  ASSIGN_OR_RETURN(ssize_t nbytes, std::move(got));
   if (nbytes == 0) return false;
   // A record that does not fit fails the listing: the names before it are
   // not all of them, and a listing recorded without the rest would make
@@ -564,7 +633,7 @@ absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
   // answer that on the backing, so the xattrs stay unknown and a client's own
   // request reads them (RecordXattrs).
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
-      XattrsOf(ctx.filesystem, fd);
+      XattrsOf(ctx, fd, stx.stx_mode);
   if (xattrs.ok()) {
     record.xattrs = *std::move(xattrs);
   } else if (ErrnoOf(xattrs.status()) != ERANGE) {
@@ -1210,12 +1279,25 @@ bool MayBeGone(const absl::Status &status) {
   return status.GetPayload(kMayBeGoneTypeUrl).has_value();
 }
 
+void NoteIfRootIsRefused(Context &ctx, const absl::Status &status) {
+  if (!ctx.filesystem.checks_the_requester || ErrnoOf(status) != EACCES ||
+      ctx.said_root_is_refused) {
+    return;
+  }
+  ctx.said_root_is_refused = true;
+  LOG(ERROR) << "the NFS server refuses root what dcfs has to do as root: "
+                "export SOURCE with no_root_squash (exports(5): root_squash is "
+                "the default). Said once: "
+             << status;
+}
+
 absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags) {
   OpenedOnce opened = OpenOnce(ctx, id, flags);
   if (IsBareEstale(ctx, id, opened.fd.status())) {
     RETURN_IF_ERROR(
         ForgetIfGone(ctx, {.id = id, .row = std::move(opened.row)}));
   }
+  NoteIfRootIsRefused(ctx, opened.fd.status());
   return std::move(opened.fd);
 }
 
@@ -1742,6 +1824,13 @@ absl::StatusOr<int> StopFilesystemFd(const Credentials &caller,
                          });
 }
 
+absl::Status AccessFdAs(const Credentials &caller, const FileDescriptor &fd,
+                        int mode) {
+  return AsCaller(caller, [&] {
+    return BackingFaccessat(fd, "", mode, AT_EACCESS | AT_EMPTY_PATH);
+  });
+}
+
 absl::Status FlushFd(const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(FileDescriptor closed, syscalls::dup(fd));
   return closed.Close();
@@ -1772,8 +1861,14 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
 
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
     Context &ctx, const FileDescriptor &fd) {
+  mode_t mode = 0;
+  if (ctx.filesystem.nfs4_acls) {
+    ASSIGN_OR_RETURN(struct statx stx,
+                     BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE));
+    mode = stx.stx_mode;
+  }
   BackingCall(ctx, "XattrsOf");
-  return XattrsOf(ctx.filesystem, fd);
+  return XattrsOf(ctx, fd, mode);
 }
 
 std::optional<std::vector<std::pair<std::string, std::string>>>
@@ -1805,12 +1900,6 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> RefreshXattrs(
 
 namespace {
 
-// Whether `status` says the object has no such xattr: ENODATA, or
-// ENOTSUP/EOPNOTSUPP, a filesystem without xattrs (as XattrsOf).
-bool IsNoSuchXattr(const absl::Status &status) {
-  return ErrnoOf(status) == ENODATA || IsXattrUnsupported(status);
-}
-
 // `open_fd` if given, else an O_PATH fd on `id` kept alive in `opened`.
 absl::StatusOr<const FileDescriptor *absl_nonnull> XattrFdOf(
     Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> open_fd,
@@ -1823,8 +1912,13 @@ absl::StatusOr<const FileDescriptor *absl_nonnull> XattrFdOf(
 // Xattr `name` of the object `fd` (any fd, including O_PATH) refers to, read
 // whole (sized once, read once: GetXattrWhole): its value, or nullopt if it
 // does not exist.
-absl::StatusOr<std::optional<std::string>> XattrOf(const FileDescriptor &fd,
-                                                   std::string_view name) {
+absl::StatusOr<std::optional<std::string>> XattrOf(
+    const BackingFilesystem &filesystem, const FileDescriptor &fd,
+    std::string_view name) {
+  if (filesystem.nfs4_acls && name == kAclAccessXattr) {
+    // Empty if the server has none: known, where no row is not.
+    return ReadAclFd(fd);
+  }
   absl::StatusOr<std::string> value = GetXattrWhole(fd, name);
   if (!value.ok()) {
     if (IsNoSuchXattr(value.status())) return std::nullopt;
@@ -1874,7 +1968,8 @@ absl::StatusOr<std::optional<std::string>> RefreshXattr(
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
                    XattrFdOf(ctx, id, open_fd, opened));
   BackingCall(ctx, "XattrOf");
-  ASSIGN_OR_RETURN(std::optional<std::string> value, XattrOf(*fd, name));
+  ASSIGN_OR_RETURN(std::optional<std::string> value,
+                   XattrOf(ctx.filesystem, *fd, name));
   ASSIGN_OR_RETURN(
       bool filled,
       FillXattr(ctx, snapshot, id, name,
@@ -1887,6 +1982,16 @@ absl::StatusOr<std::optional<std::string>> RefreshXattr(
   return value;
 }
 
+absl::Status AccessAs(Context &ctx, const Credentials &caller, InodeId id,
+                      int mode,
+                      absl::optional_ref<const FileDescriptor> open_fd) {
+  std::optional<FileDescriptor> opened;
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
+                   XattrFdOf(ctx, id, open_fd, opened));
+  BackingCall(ctx, "AccessFdAs");
+  return AccessFdAs(caller, *fd, mode);
+}
+
 absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
     Context &ctx, InodeId id, std::string_view name,
     absl::optional_ref<const FileDescriptor> open_fd) {
@@ -1894,7 +1999,7 @@ absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
                    XattrFdOf(ctx, id, open_fd, opened));
   BackingCall(ctx, "XattrOf");
-  return XattrOf(*fd, name);
+  return XattrOf(ctx.filesystem, *fd, name);
 }
 
 absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
@@ -1924,13 +2029,13 @@ absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
 }
 
 absl::StatusOr<XattrBytes> ReadDerivedXattr(
-    Context &ctx, InodeId id, std::string_view name, size_t size,
-    absl::optional_ref<const FileDescriptor> open_fd) {
+    Context &ctx, const Credentials &caller, InodeId id, std::string_view name,
+    size_t size, absl::optional_ref<const FileDescriptor> open_fd) {
   std::optional<FileDescriptor> opened;
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
                    XattrFdOf(ctx, id, open_fd, opened));
   BackingCall(ctx, "ReadXattrFdSized");
-  return GetXattrOPath(*fd, name, size);
+  return AsCaller(caller, [&] { return GetXattrOPath(*fd, name, size); });
 }
 
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
@@ -2008,7 +2113,9 @@ absl::Status ApplyXattrOpOn(const FileDescriptor &opath_fd,
   } else {
     RETURN_IF_ERROR(apply_opath(opath_fd));
   }
-  if (read_back != nullptr) *read_back = XattrOf(opath_fd, name);
+  // A backing's own, never the ACL that dcfs makes on NFS, which no
+  // set there can name.
+  if (read_back != nullptr) *read_back = XattrOf({}, opath_fd, name);
   return absl::OkStatus();
 }
 
@@ -2024,12 +2131,6 @@ absl::Status ApplyXattrOp(Context &ctx, InodeId id,
   return ApplyXattrOpOn(opath_fd, open_fd, name, apply_real, apply_opath,
                         read_back);
 }
-
-// The one xattr whose set changes the mode: the backing filesystem sets the
-// permission bits from it, and clears setgid for a caller outside the file's
-// group without CAP_FSETID over it (fs/posix_acl.c:posix_acl_update_mode,
-// fs/inode.c:in_group_or_capable (Linux v7.3-rc7)).
-constexpr std::string_view kAclAccessXattr = "system.posix_acl_access";
 
 // `op` as `caller`: for the access ACL with CAP_FSETID exactly where the
 // caller holds it over the inode (AsCallerWithCapFsetidOf), so that the
@@ -3188,6 +3289,12 @@ absl::Status CheckPinLive(Context &ctx, const SubvolumeRow &stub,
                           const FileHandle &handle) {
   ASSIGN_OR_RETURN(bool gone, PinGone(ctx, handle));
   return gone ? StubNameMoved(ctx, stub) : absl::OkStatus();
+}
+
+absl::StatusOr<std::string> ReadAclFd(const FileDescriptor &fd) {
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(fd, "", AT_EMPTY_PATH, STATX_TYPE));
+  return AclOf(fd, stx.stx_mode);
 }
 
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrFdSized(
@@ -4686,18 +4793,85 @@ mode_t SuidgidClearedByWrite(const Credentials &caller, mode_t mode,
   return S_ISUID | (clears_setgid ? S_ISGID : 0);
 }
 
+// Clears `cleared`, setuid and setgid bits, of `fd`'s object on a server, and
+// nothing else. A chmod of the mode in `stx`, which may be older than the ACL
+// (docs/design.md, "Who gets in"), would set the ACL's mask. A chown to the
+// group that it has, or to the owner, takes the bits from the server's mode
+// (fs/nfsd/vfs.c:nfsd_sanitize_attrs) and brings that back (fs/nfs/nfs4proc.c:
+// nfs4_do_setattr, Linux v6.18); setgid without the group's execute bit is left
+// to a chmod of the mode by then. An id that would not reach the server as it
+// came is not named: EPERM if neither would. `changed` is called then.
+// Pinned: NfsFactsTest.AChownToTheIdItHasTakesSetuidFromTheServersMode
+absl::Status ClearSuidgidOnServer(const FileDescriptor &fd,
+                                  const struct statx &stx, mode_t cleared,
+                                  absl::FunctionRef<void()> changed) {
+  uid_t owner = static_cast<uid_t>(-1);
+  gid_t group = static_cast<gid_t>(-1);
+  if (!IsUnmappedId(stx.stx_gid)) {
+    group = stx.stx_gid;
+  } else if (!IsUnmappedId(stx.stx_uid)) {
+    owner = stx.stx_uid;
+  } else {
+    return ProducedErrnoToStatus(
+        EPERM, "setuid or setgid of a file of nobody's and nogroup's");
+  }
+  RETURN_IF_ERROR(BackingFchownat(fd, "", owner, group, AT_EMPTY_PATH));
+  changed();
+  ASSIGN_OR_RETURN(struct statx now,
+                   BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE));
+  mode_t mode = now.stx_mode & ALLPERMS;
+  if ((mode & cleared) == 0) return absl::OkStatus();
+  return FchmodOPath(fd, mode & ~cleared);
+}
+
+// The part of `update` that changes the mode of `fd`'s object, whose statx was
+// `stx`: a chmod that the caller asked for, or the removal of setuid and setgid
+// (AttrUpdate::kill_priv) where a write by the caller, without CAP_FSETID,
+// clears them; no chmod where none is set, the mode every truncate by such a
+// caller asks this for. Calls `changed` once the object is.
+absl::Status ChangeMode(const Credentials &caller, const FileDescriptor &fd,
+                        const struct statx &stx, const AttrUpdate &update,
+                        NamespacedCapabilitiesOver in_own_namespace,
+                        absl::FunctionRef<void()> changed) {
+  if (update.request.changes.mode) {
+    mode_t asked = static_cast<mode_t>(update.request.mode);
+    // (A server of NFS hears of the caller's uid alone: what more it is given
+    // here makes no difference there.)
+    RETURN_IF_ERROR(ChmodAsCaller(caller, fd, stx, asked, in_own_namespace));
+    changed();
+    return absl::OkStatus();
+  }
+  mode_t mode = stx.stx_mode & ALLPERMS;
+  mode_t cleared = mode & SuidgidClearedByWrite(caller, mode, stx.stx_gid);
+  if (!update.kill_priv || cleared == 0) return absl::OkStatus();
+  if (update.filesystem_checks_caller) {
+    return ClearSuidgidOnServer(fd, stx, cleared, changed);
+  }
+  // As root: a mode change that the caller, who need not own the file, could
+  // not make.
+  RETURN_IF_ERROR(FchmodOPath(fd, mode & ~cleared));
+  changed();
+  return absl::OkStatus();
+}
+
 // A SETATTR's size: only ever valid for a regular file, same as the
 // kernel's own VFS-level check (notify_change() rejects ATTR_SIZE on
-// anything else before a filesystem ever sees it).
+// anything else before a filesystem ever sees it). As the caller to a server
+// that decides (`by_path`, a truncate(2)): an NFS client sends one through a
+// descriptor as who opened it.
 absl::Status ApplySize(const Credentials &caller,
-                       const FileDescriptor &opath_fd, mode_t type,
-                       off_t size) {
+                       const FileDescriptor &opath_fd, mode_t type, off_t size,
+                       bool by_path) {
   if (S_ISDIR(type)) {
     return ErrnoToStatus(EISDIR, "truncate on a directory");
   }
   if (!S_ISREG(type)) {
     return ErrnoToStatus(EINVAL,
                          "truncate on a non-regular, non-directory file");
+  }
+  if (by_path) {
+    return AsCaller(
+        caller, [&] { return BackingTruncate(ProcFdPath(opath_fd), size); });
   }
   ASSIGN_OR_RETURN(FileDescriptor fd, ReopenFd(opath_fd, O_WRONLY | O_CLOEXEC));
   return AsCallerKeepingCapFsetid(caller,
@@ -4741,8 +4915,8 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
                        bool *changed) {
   const SetattrRequest &attr = update.request;
   const AttrChanges &set = attr.changes;
-  // Each step below is one backing call that changes the object or fails
-  // having changed nothing; a later one's failure comes after a change.
+  // Each step below begins with one backing call that changes the object or
+  // fails having changed nothing; a failure after it comes after a change.
   auto step_changed = [changed] {
     if (changed != nullptr) *changed = true;
   };
@@ -4755,7 +4929,10 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
   mode_t type = stx.stx_mode & S_IFMT;
 
   if (set.size) {
-    RETURN_IF_ERROR(ApplySize(caller, fd, type, static_cast<off_t>(attr.size)));
+    // An ftruncate(2) goes by its descriptor's open.
+    bool by_path = update.filesystem_checks_caller && !attr.fh.has_value();
+    RETURN_IF_ERROR(
+        ApplySize(caller, fd, type, static_cast<off_t>(attr.size), by_path));
     step_changed();
   }
 
@@ -4771,22 +4948,8 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
     step_changed();
   }
 
-  // Setuid and setgid cleared where a write by the caller, without
-  // CAP_FSETID, clears them, from the mode read above (a truncate before
-  // this, with CAP_FSETID, clears nothing); no chmod where none is set,
-  // the mode every truncate by such a caller asks this for.
-  mode_t mode = stx.stx_mode & 07777;
-  mode_t cleared = mode & SuidgidClearedByWrite(caller, mode, stx.stx_gid);
-  if (set.mode) {
-    RETURN_IF_ERROR(ChmodAsCaller(
-        caller, fd, stx, static_cast<mode_t>(attr.mode), in_own_namespace));
-    step_changed();
-  } else if (update.kill_priv && cleared != 0) {
-    // As root: a mode change that the caller, who need not own the file, could
-    // not make.
-    RETURN_IF_ERROR(FchmodOPath(fd, mode & ~cleared));
-    step_changed();
-  }
+  RETURN_IF_ERROR(
+      ChangeMode(caller, fd, stx, update, in_own_namespace, step_changed));
 
   if (set.atime || set.mtime || set.atime_now || set.mtime_now) {
     struct timespec times[2] = {

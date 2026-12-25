@@ -5,6 +5,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdlib.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -12,11 +13,14 @@
 
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
+#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
 
 namespace dcfs {
@@ -96,6 +100,23 @@ std::vector<std::string> NfsMountArgs(NfsClientVersion version,
                            : absl::StrCat(options, ",", extra_options);
   return {"-t",   std::string(type),   "-o",
           joined, std::string(source), std::string(target)};
+}
+
+absl::StatusOr<int64_t> NfsClientCalls(std::string_view op) {
+  ASSIGN_OR_RETURN(std::string stats,
+                   ReadFileToString("/proc/self/mountstats"));
+  std::string field = absl::StrCat(op, ":");
+  int64_t calls = 0;
+  for (std::string_view line : absl::StrSplit(stats, '\n')) {
+    std::vector<std::string_view> words =
+        absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
+    int64_t count = 0;
+    if (words.size() > 1 && words[0] == field &&
+        absl::SimpleAtoi(words[1], &count)) {
+      calls += count;
+    }
+  }
+  return calls;
 }
 
 }  // namespace dcfs

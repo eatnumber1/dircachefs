@@ -50,6 +50,7 @@ dcfs/backing.cc | ListXattrOPath | the rule's item 5: listxattr on /proc/self/fd
 dcfs/backing.cc | GetXattrOPath | the rule's item 5: getxattr on /proc/self/fd/N of a held O_PATH descriptor
 dcfs/backing.cc | SetXattrOPath | the rule's item 5: setxattr on /proc/self/fd/N of a held O_PATH descriptor
 dcfs/backing.cc | RemoveXattrOPath | the rule's item 5: removexattr on /proc/self/fd/N of a held O_PATH descriptor
+dcfs/backing.cc | ApplySize | the rule's item 5: truncate on /proc/self/fd/N of a held O_PATH descriptor
 dcfs/backing.cc | ReopenFd | the rule's item 5: reopens a held O_PATH descriptor through /proc/self/fd/N
 dcfs/ioctl_allowing_o_path.h | IoctlAllowingOPath | the rule's item 5: reopens a held O_PATH descriptor through /proc/self/fd/N for an ioctl that refuses O_PATH
 #

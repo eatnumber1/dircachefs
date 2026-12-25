@@ -2366,6 +2366,7 @@ cc_library(
       ":kernel_cache",
       ":metadata_cache",
       ":mount_options",
+      ":nfs4_acl",
       ":ret_check",
       ":sqlite",
       ":status",
@@ -3543,6 +3544,40 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "nfs4_acl",
+    srcs = ["nfs4_acl.cc"],
+    hdrs = ["nfs4_acl.h"],
+    visibility = ["//test/qemu:__pkg__"],
+    deps = [
+        ":span_of",
+        ":status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "nfs4_acl_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["nfs4_acl_test.cc"],
+    deps = [
+        ":nfs4_acl",
+        ":span_of",
+        ":status",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "dirents_test",
     size = "small",
@@ -3969,6 +4004,7 @@ cc_library(
     hdrs = ["backing.h"],
     deps = [
       ":as_caller",
+      ":nfs4_acl",
       ":capability_set",
       ":dirents",
       ":interruption_point",

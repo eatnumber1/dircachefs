@@ -152,6 +152,9 @@ class FuseRequest {
   // the request; must be called before a Reply*.
   absl::StatusOr<bool> CallerHasCapFsetid(const ProcDir &proc) const;
 
+  // The filesystem uid that the request came with, in the init user namespace.
+  uid_t caller_uid() const { return header_.uid; }
+
   // Whether the caller holds CAP_FSETID in a user namespace of its own, not
   // dcfs's, that maps an inode's owner `file_uid` and group `file_gid`: what
   // the kernel's capable_wrt_inode_uidgid counts beyond CallerHasCapFsetid's

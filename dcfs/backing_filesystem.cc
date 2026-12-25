@@ -130,6 +130,8 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.derived_xattrs = "system.nfs4_";
       fs.mount_flags_rule_atime = false;
       fs.attributes_come_with_names = true;
+      fs.nfs4_acls = true;
+      fs.checks_the_requester = true;
       fs.removal_renames_held_files = true;
       fs.has_own_choices = true;
       break;

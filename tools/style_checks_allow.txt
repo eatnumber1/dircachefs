@@ -118,9 +118,8 @@ dcfs/backing.cc|ResolveName|capturing_mutating_lambda|1
 dcfs/backing.cc|ResolveName|const_local_value|4
 dcfs/backing.cc|ResolveName|pointer_without_nullability|2
 dcfs/backing.cc|SetAttr|pointer_without_nullability|1
-dcfs/backing.cc|SetAttrFd|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing.cc|SetAttrFd|pointer_without_nullability|1
-dcfs/backing.cc|SetAttrFd|readability-function-cognitive-complexity|19
+dcfs/backing.cc|SetAttrFd|readability-function-cognitive-complexity|17
 dcfs/backing.cc|StartRun|const_local_value|2
 dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
 dcfs/backing.cc|FindsTheCopy|optional_ref_argument|1

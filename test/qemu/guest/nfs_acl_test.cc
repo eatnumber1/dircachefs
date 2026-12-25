@@ -1,0 +1,767 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Who gets into the files of an NFS server that have ACLs, through dcfs
+// and natively, on the client's own mount beside it. The server is the guest's
+// knfsd over ext4. dcfs is served by a thread of the test, as the daemon
+// refuses NFS as a source for now.
+#include <endian.h>
+#include <fcntl.h>
+#include <linux/capability.h>
+#include <linux/posix_acl.h>
+#include <linux/posix_acl_xattr.h>
+#include <linux/stat.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
+#include "absl/log/log.h"
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/span_of.h"
+#include "dcfs/status.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "dcfs/testonly/in_process_mount.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/nfs_server.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::StartsWith;
+
+constexpr uid_t kOwner = 1000;
+constexpr gid_t kOwningGroup = 2000;
+constexpr uid_t kListed = 3000;
+constexpr gid_t kListedGroup = 5000;
+constexpr gid_t kNoGroup = 6000;
+constexpr uint32_t kNoId = static_cast<uint32_t>(ACL_UNDEFINED_ID);
+constexpr mode_t kModeBits = 07777;
+
+constexpr uid_t kMember = 4000;
+constexpr uid_t kListedMember = 4001;
+constexpr uid_t kTwiceMember = 4002;
+constexpr uid_t kOther = 4003;
+constexpr uid_t kLateMember = 4004;
+// In kOwningGroup on this machine alone.
+constexpr uid_t kMemberHere = 4005;
+// AUTH_SYS sends sixteen groups (RFC 5531, 8.1), the first of the sorted ones:
+// the last of these seventeen is not among them.
+constexpr gid_t kFirstOfMany = 100;
+constexpr int kSentGroups = 16;
+constexpr gid_t kLateGroup = kFirstOfMany + kSentGroups;
+constexpr size_t kXattrRoom = 1024;
+
+using List = std::vector<struct posix_acl_xattr_entry>;
+
+// An entry of a POSIX ACL.
+struct posix_acl_xattr_entry Entry(int tag, int permissions,
+                                   uint32_t id = kNoId) {
+  return {.e_tag = htole16(static_cast<uint16_t>(tag)),
+          .e_perm = htole16(static_cast<uint16_t>(permissions)),
+          .e_id = htole32(id)};
+}
+
+// Sets the ACL of `path`.
+absl::Status SetList(std::string_view path, const List &entries) {
+  struct posix_acl_xattr_header header = {.a_version =
+                                              htole32(POSIX_ACL_XATTR_VERSION)};
+  std::string value(
+      sizeof header + (entries.size() * sizeof(struct posix_acl_xattr_entry)),
+      '\0');
+  std::span<char> left(value);
+  Store(left, header);
+  left = left.subspan(sizeof header);
+  for (const struct posix_acl_xattr_entry &entry : entries) {
+    Store(left, entry);
+    left = left.subspan(sizeof entry);
+  }
+  return BackingSetxattr(path, "system.posix_acl_access", BlobOf(value), 0);
+}
+
+struct Asker {
+  std::string_view name;
+  Identity who;
+};
+
+std::vector<Asker> Askers() {
+  auto asker = [](std::string_view name, uid_t uid, gid_t gid,
+                  std::vector<gid_t> groups = {}) {
+    return Asker{.name = name,
+                 .who = {.uid = uid, .gid = gid, .groups = std::move(groups)}};
+  };
+  std::vector<gid_t> many(kSentGroups + 1);
+  absl::c_iota(many, kFirstOfMany);
+  return {asker("root", 0, 0),
+          asker("late_member", kLateMember, kNoGroup, many),
+          asker("owner", kOwner, kNoGroup),
+          asker("listed", kListed, kNoGroup),
+          asker("member", kMember, kOwningGroup),
+          asker("listed_group", kListedMember, kListedGroup),
+          asker("both_groups", kTwiceMember, kNoGroup,
+                {kOwningGroup, kListedGroup}),
+          asker("member_here", kMemberHere, kNoGroup, {kOwningGroup}),
+          asker("other", kOther, kNoGroup)};
+}
+
+// "ok", or the errno's name.
+std::string Outcome(const absl::Status &status) {
+  if (status.ok()) return "ok";
+  absl::StatusOr<int> error = GetErrnoFromStatus(status);
+  return error.ok() ? ErrnoToErrorName(*error) : status.ToString();
+}
+
+// What a child of InChild answered, or why there was none.
+std::string Told(absl::StatusOr<std::string> child) {
+  if (!child.ok()) return child.status().ToString();
+  return *std::move(child);
+}
+
+// How `who` fares with `path`: to read it, to open it for writing, to give it
+// the length that it has, and to run it.
+std::string Fares(const Identity &who, const std::string &path) {
+  return Told(InChild(
+      [&]() -> absl::StatusOr<std::string> {
+        absl::Status read = [&]() -> absl::Status {
+          ASSIGN_OR_RETURN(FileDescriptor fd,
+                           BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+          char byte = 0;
+          return BackingPread(fd, &byte, 1, 0).status();
+        }();
+        absl::Status write =
+            BackingOpenat(DirFd::Cwd(), path, O_WRONLY).status();
+        ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), path));
+        absl::Status truncated = BackingTruncate(path, st.st_size);
+        std::vector<std::string> argv = {"true"};
+        ASSIGN_OR_RETURN(ProgramRun run,
+                         RunProgram(path, argv, Capture::kNothing));
+        return absl::StrCat("read=", Outcome(read), " write=", Outcome(write),
+                            " truncate=", Outcome(truncated),
+                            " run=", WEXITSTATUS(run.wait_status));
+      },
+      who));
+}
+
+// Whether one who fares as `through` is let do nothing that `native` refuses. A
+// member of a group that this machine alone knows may be let do less: the
+// kernel goes by what the group has, the server by what all others have.
+bool IsNoMore(std::string_view through, std::string_view native) {
+  std::vector<std::string_view> mine = absl::StrSplit(through, ' ');
+  std::vector<std::string_view> its = absl::StrSplit(native, ' ');
+  if (mine.size() != its.size()) return false;
+  for (size_t i = 0; i < mine.size(); ++i) {
+    if (mine[i] != its[i] && !mine[i].ends_with("=EACCES")) return false;
+  }
+  return true;
+}
+
+std::string ModeOf(const std::string &path) {
+  absl::StatusOr<struct statx> stx =
+      BackingStatx(DirFd::Cwd(), path, AT_STATX_FORCE_SYNC, STATX_MODE);
+  if (!stx.ok()) return Outcome(stx.status());
+  return absl::StrFormat("%o", stx->stx_mode & kModeBits);
+}
+
+// The names of `path`'s xattrs, as listxattr(2) gives them.
+std::string Names(const std::string &path) {
+  std::string names(kXattrRoom, '\0');
+  absl::StatusOr<size_t> size =
+      BackingListxattr(path, names.data(), names.size());
+  if (!size.ok()) return Outcome(size.status());
+  names.resize(*size);
+  return names;
+}
+
+// How many lines with `text` are logged in its lifetime, by any thread.
+class LinesWith : public absl::LogSink {
+ public:
+  explicit LinesWith(std::string text) : text_(std::move(text)) {
+    absl::AddLogSink(this);
+  }
+  ~LinesWith() override { absl::RemoveLogSink(this); }
+  LinesWith(const LinesWith &) = delete;
+  LinesWith &operator=(const LinesWith &) = delete;
+  LinesWith(LinesWith &&) = delete;
+  LinesWith &operator=(LinesWith &&) = delete;
+  void Send(const absl::LogEntry &entry) override {
+    if (absl::StrContains(entry.text_message(), text_)) ++count_;
+  }
+  int count() const { return count_; }
+
+ private:
+  const std::string text_;
+  std::atomic<int> count_ = 0;
+};
+
+class NfsAclTest : public Cthon04Test {
+ protected:
+  void SetUp() override {
+    ASSERT_THAT(EnterDebian(), IsOk());
+    server_ = absl::StrCat(Outside(kSrc), "/d");
+    ASSERT_THAT(Mkdir(server_), IsOk());
+    // The server looks up the groups of each user whom it knows itself
+    // (mountd(8)): kMemberHere has none there.
+    ASSERT_THAT(
+        WriteFile(Outside("/etc/nfs.conf"), "[mountd]\nmanage-gids=1\n"),
+        IsOk());
+    ASSERT_THAT(
+        WriteFile(Outside("/etc/group"),
+                  absl::StrCat("owning:x:", kOwningGroup,
+                               ":twice\nlisted:x:", kListedGroup, ":twice\n")),
+        IsOk());
+    ASSERT_THAT(StartServer(NfsVersion::kV4), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string users,
+                         ReadFileToString(Outside("/etc/passwd")));
+    ASSERT_THAT(
+        WriteFile(Outside("/etc/passwd"),
+                  absl::StrCat(users, "twice:x:", kTwiceMember, ":", kNoGroup,
+                               "::/:/bin/sh\nhere:x:", kMemberHere, ":",
+                               kNoGroup, "::/:/bin/sh\n")),
+        IsOk());
+    ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
+                          "rw,fsid=0,no_subtree_check,no_root_squash",
+                          absl::StrCat("127.0.0.1:", kSrc)}),
+                IsOk());
+    ASSERT_THAT(
+        InDebian(Command("/bin/mount", NfsMountArgs(NfsClientVersion::kV42,
+                                                    "127.0.0.1:/", kNfs))),
+        IsOk());
+  }
+
+  // Mounts dcfs, again with a new cache if it is mounted: what the server has
+  // by then is what it finds.
+  void MountDcfs() {
+    if (mount_ != nullptr) ASSERT_THAT(mount_->Stop(), IsOk());
+    ++mounts_;
+    ASSERT_OK_AND_ASSIGN(
+        mount_, InProcessMount::Start(Outside(kNfs), Outside(kMnt),
+                                      absl::StrCat("/cache/", mounts_, ".db")));
+  }
+  void TearDown() override {
+    if (mount_ != nullptr) EXPECT_THAT(mount_->Stop(), IsOk());
+    Cthon04Test::TearDown();
+  }
+
+  std::string OnServer(std::string_view name) const {
+    return absl::StrCat(server_, "/", name);
+  }
+  static std::string Natively(std::string_view name) {
+    return absl::StrCat(Outside(kNfs), "/d/", name);
+  }
+  static std::string Through(std::string_view name) {
+    return absl::StrCat(Outside(kMnt), "/d/", name);
+  }
+
+  // A file of kOwner's and kOwningGroup's on the server.
+  absl::Status MakeFile(std::string_view name, mode_t mode,
+                        const List &list = {}) {
+    std::string path = OnServer(name);
+    RETURN_IF_ERROR(WriteFile(path, "secret"));
+    RETURN_IF_ERROR(
+        BackingFchownat(DirFd::Cwd(), path, kOwner, kOwningGroup, 0));
+    RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), path, mode, 0));
+    if (list.empty()) return absl::OkStatus();
+    return SetList(path, list);
+  }
+
+  // Everybody fares through dcfs as natively with `name`, whose mode shows as
+  // natively.
+  static void ExpectTheSame(std::string_view name, std::string_view when = "") {
+    EXPECT_EQ(ModeOf(Through(name)), ModeOf(Natively(name))) << name << when;
+    // Natively first: dcfs may have the file open for writing a moment longer
+    // than who wrote it, and nobody runs a file that is.
+    std::vector<std::string> natively;
+    for (const Asker &asker : Askers()) {
+      natively.push_back(Fares(asker.who, Natively(name)));
+      LOG(INFO) << "FACT " << name << when << " " << asker.name << ": "
+                << natively.back();
+    }
+    auto native = natively.begin();
+    for (const Asker &asker : Askers()) {
+      SCOPED_TRACE(absl::StrCat(asker.name, " with ", name, when));
+      std::string through = Fares(asker.who, Through(name));
+      if (asker.who.uid == kMemberHere) {
+        EXPECT_TRUE(IsNoMore(through, *native))
+            << through << " and natively " << *native;
+      } else {
+        EXPECT_EQ(through, *native);
+      }
+      ++native;
+    }
+  }
+
+  // The cases, each with files of its own. One test runs them, as the fixture
+  // is one guest's.
+  void WhoGetsInNativelyGetsInAndNobodyElse();
+  void AChangeOfTheListIsSeenAtOnce();
+  void TheServerDecidesForTheUser();
+  void ACachedListingIsTheServersAnswer();
+  void AServerThatRefusesRootIsNamed();
+  void AFullServerIsToldAtTheClose();
+
+  std::string server_;
+  absl_nullable std::unique_ptr<InProcessMount> mount_;
+  int mounts_ = 0;
+};
+
+constexpr int kR = ACL_READ;
+constexpr int kRW = ACL_READ | ACL_WRITE;
+constexpr int kRX = ACL_READ | ACL_EXECUTE;
+constexpr int kAll = ACL_READ | ACL_WRITE | ACL_EXECUTE;
+
+// user:3000:r--, group::---, mask::r--, other::---
+List OneMoreReader() {
+  return {Entry(ACL_USER_OBJ, kRW), Entry(ACL_USER, kR, kListed),
+          Entry(ACL_GROUP_OBJ, 0), Entry(ACL_MASK, kR), Entry(ACL_OTHER, 0)};
+}
+
+void NfsAclTest::WhoGetsInNativelyGetsInAndNobodyElse() {
+  ASSERT_THAT(MakeFile("no_list", 0640), IsOk());
+  // The mode shows 0640, the mask: by the mode alone the group reads.
+  ASSERT_THAT(MakeFile("one_more_reader", 0600, OneMoreReader()), IsOk());
+  // A mode cannot say this: all but one.
+  ASSERT_THAT(MakeFile("all_but_one", 0644,
+                       {Entry(ACL_USER_OBJ, kRW), Entry(ACL_USER, 0, kListed),
+                        Entry(ACL_GROUP_OBJ, kR), Entry(ACL_MASK, kR),
+                        Entry(ACL_OTHER, kR)}),
+              IsOk());
+  ASSERT_THAT(
+      MakeFile("groups", 0660,
+               {Entry(ACL_USER_OBJ, kRW), Entry(ACL_USER, kRW, kListed),
+                Entry(ACL_GROUP_OBJ, kR), Entry(ACL_GROUP, kRW, kListedGroup),
+                Entry(ACL_MASK, kRW), Entry(ACL_OTHER, 0)}),
+      IsOk());
+  // The mask takes writing from everybody named.
+  ASSERT_THAT(
+      MakeFile("masked", 0640,
+               {Entry(ACL_USER_OBJ, kRW), Entry(ACL_USER, kRW, kListed),
+                Entry(ACL_GROUP_OBJ, kR), Entry(ACL_GROUP, kRW, kListedGroup),
+                Entry(ACL_MASK, kR), Entry(ACL_OTHER, 0)}),
+      IsOk());
+  // Of which the server does not know the 17th group's member.
+  ASSERT_THAT(MakeFile("late_group", 0660), IsOk());
+  ASSERT_THAT(
+      BackingFchownat(DirFd::Cwd(), OnServer("late_group"), 0, kLateGroup, 0),
+      IsOk());
+  // One that everybody may run and only its owner read.
+  ASSERT_THAT(MakeFile("program", 0711), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string program, ReadFileToString("/bin/busybox"));
+  ASSERT_THAT(WriteFile(OnServer("program"), program), IsOk());
+  // The group has nothing, so the kernel asks no ACL, the server's neither:
+  // the one it refuses reads as one of the others.
+  ASSERT_THAT(MakeFile("group_nothing", 0604,
+                       {Entry(ACL_USER_OBJ, kRW), Entry(ACL_USER, 0, kListed),
+                        Entry(ACL_GROUP_OBJ, 0), Entry(ACL_MASK, 0),
+                        Entry(ACL_OTHER, kR)}),
+              IsOk());
+  // A directory that one may not enter, though all others may.
+  std::string closed = OnServer("closed_to_one");
+  ASSERT_THAT(Mkdir(closed), IsOk());
+  ASSERT_THAT(MakeFile("closed_to_one/f", 0644), IsOk());
+  ASSERT_THAT(
+      SetList(closed, {Entry(ACL_USER_OBJ, kRX), Entry(ACL_USER, 0, kListed),
+                       Entry(ACL_GROUP_OBJ, kRX), Entry(ACL_MASK, kRX),
+                       Entry(ACL_OTHER, kRX)}),
+      IsOk());
+  MountDcfs();
+  for (std::string_view name :
+       {"no_list", "one_more_reader", "all_but_one", "groups", "masked",
+        "group_nothing", "late_group", "program", "closed_to_one/f"}) {
+    ExpectTheSame(name);
+  }
+  // The names of its xattrs too are the server's to refuse, though a local
+  // filesystem gives them to everybody.
+  for (std::string_view name : {"names_native", "names_through"}) {
+    ASSERT_THAT(MakeFile(name, 0600), IsOk());
+    ASSERT_THAT(BackingSetxattr(OnServer(name), "user.k", BlobOf("v"), 0),
+                IsOk());
+  }
+  MountDcfs();
+  auto names_by_other = [](const std::string &path) {
+    return Told(
+        InChild([&]() -> absl::StatusOr<std::string> { return Names(path); },
+                Identity{.uid = kOther, .gid = kNoGroup, .groups = {}}));
+  };
+  EXPECT_EQ(names_by_other(Natively("names_native")), "EACCES");
+  EXPECT_EQ(names_by_other(Through("names_through")), "EACCES");
+  // dcfs lists what the client does.
+  EXPECT_EQ(Names(Through("one_more_reader")),
+            Names(Natively("one_more_reader")));
+  // From the cache too, once the kernel's are gone.
+  ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
+  ExpectTheSame("one_more_reader", " again");
+}
+
+void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
+  ASSERT_THAT(MakeFile("pattern", 0600, OneMoreReader()), IsOk());
+  ASSERT_THAT(MakeFile("changed", 0660), IsOk());
+  ASSERT_THAT(MakeFile("narrowed", 0600, OneMoreReader()), IsOk());
+  ASSERT_THAT(MakeFile("widened", 0600), IsOk());
+  MountDcfs();
+  ExpectTheSame("changed", " before");
+  ExpectTheSame("narrowed", " before");
+  ExpectTheSame("widened", " before");
+
+  // A list set through dcfs takes the group's right away.
+  constexpr char kList[] = "system.nfs4_acl";
+  std::string list(kXattrRoom, '\0');
+  ASSERT_OK_AND_ASSIGN(size_t size, BackingGetxattr(Natively("pattern"), kList,
+                                                    list.data(), list.size()));
+  list.resize(size);
+  ASSERT_THAT(BackingSetxattr(Through("changed"), kList, BlobOf(list), 0),
+              IsOk());
+  ExpectTheSame("changed", " with a list");
+  // The mode is the client's, which may not be the server's: it does not mark
+  // the mode when it sets a list (fs/nfs/nfs4proc.c:__nfs4_proc_set_acl, Linux
+  // v6.18), and with a delegation asks for no more than what is marked. Who
+  // gets in goes by the list all the same.
+  LOG(INFO) << "FACT the mode with a list: server "
+            << ModeOf(OnServer("changed")) << " natively "
+            << ModeOf(Natively("changed"));
+
+  // Widened from a mode that gives the group nothing, which is what the client
+  // goes on showing: the kernel asks for no ACL, and refuses whom it lets in
+  // (README, "Who gets in"), until the owner's chmod.
+  Identity listed = {.uid = kListed, .gid = kNoGroup, .groups = {}};
+  ASSERT_THAT(BackingSetxattr(Through("widened"), kList, BlobOf(list), 0),
+              IsOk());
+  EXPECT_EQ(ModeOf(OnServer("widened")), "640");
+  EXPECT_EQ(ModeOf(Natively("widened")), "600");
+  EXPECT_THAT(Fares(listed, Natively("widened")), StartsWith("read=ok"));
+  EXPECT_THAT(Fares(listed, Through("widened")), StartsWith("read=EACCES"));
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Through("widened"), 0640, 0),
+              IsOk());
+  ExpectTheSame("widened", " after a chmod to 0640");
+
+  // A chmod is one of the list's mask.
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Through("narrowed"), 0600, 0),
+              IsOk());
+  ExpectTheSame("narrowed", " after a chmod to 0600");
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Through("narrowed"), 0664, 0),
+              IsOk());
+  ExpectTheSame("narrowed", " after a chmod to 0664");
+
+  // Nor by anybody but the owner the server's.
+  for (const Asker &asker : Askers()) {
+    auto set = [&](const std::string &path) {
+      return Told(InChild(
+          [&]() -> absl::StatusOr<std::string> {
+            return Outcome(BackingSetxattr(path, kList, BlobOf(list), 0));
+          },
+          asker.who));
+    };
+    EXPECT_EQ(set(Through("changed")), set(Natively("changed"))) << asker.name;
+  }
+
+  // A write takes setuid from what the server has, not from a mode that is
+  // older than the ACL: it stays as wide as it was made.
+  for (std::string_view name : {"stale_native", "stale_through"}) {
+    ASSERT_THAT(MakeFile(name, 04700), IsOk());
+  }
+  MountDcfs();
+  Identity owner = {.uid = kOwner, .gid = kNoGroup, .groups = {}};
+  auto write_after_acl = [&](const std::string &path) {
+    // The first open for writing gets the client a delegation, as the owner's
+    // write below would, before the ACL is set.
+    EXPECT_THAT(BackingOpenat(DirFd::Cwd(), path, O_RDWR), IsOk());
+    EXPECT_THAT(BackingSetxattr(path, kList, BlobOf(list), 0), IsOk());
+    return Told(InChild(
+        [&]() -> absl::StatusOr<std::string> {
+          ASSIGN_OR_RETURN(FileDescriptor fd,
+                           BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+          RETURN_IF_ERROR(BackingPwrite(fd, "x", 1, 0).status());
+          return Outcome(fd.Close());
+        },
+        owner));
+  };
+  EXPECT_EQ(write_after_acl(Natively("stale_native")), "ok");
+  EXPECT_EQ(write_after_acl(Through("stale_through")), "ok");
+  EXPECT_EQ(ModeOf(OnServer("stale_native")), "640");
+  EXPECT_EQ(ModeOf(OnServer("stale_through")), "640");
+  ExpectTheSame("stale_through", " after a write");
+
+  // A write takes setuid from the mode, a truncate does not, and neither gives
+  // anybody more than before.
+  List listed_writes = {Entry(ACL_USER_OBJ, kRW), Entry(ACL_USER, kRW, kListed),
+                        Entry(ACL_GROUP_OBJ, 0), Entry(ACL_MASK, kRW),
+                        Entry(ACL_OTHER, kRW)};
+  for (std::string_view name :
+       {"write_native", "write_through", "cut_native", "cut_through"}) {
+    ASSERT_THAT(MakeFile(name, 0666, listed_writes), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), OnServer(name), 04666, 0),
+                IsOk());
+  }
+  MountDcfs();
+  auto by_other = [](absl::FunctionRef<absl::Status()> change) {
+    return Told(InChild(
+        [&]() -> absl::StatusOr<std::string> { return Outcome(change()); },
+        Identity{.uid = kOther, .gid = kNoGroup, .groups = {}}));
+  };
+  auto write = [&](const std::string &path) {
+    return by_other([&]() -> absl::Status {
+      ASSIGN_OR_RETURN(FileDescriptor fd,
+                       BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+      RETURN_IF_ERROR(BackingPwrite(fd, "x", 1, 0).status());
+      return fd.Close();
+    });
+  };
+  auto cut = [&](const std::string &path) {
+    return by_other([&] { return BackingTruncate(path, 1); });
+  };
+  EXPECT_EQ(write(Natively("write_native")), "ok");
+  EXPECT_EQ(write(Through("write_through")), "ok");
+  EXPECT_EQ(ModeOf(OnServer("write_native")), "666");
+  EXPECT_EQ(ModeOf(OnServer("write_through")), "666");
+  ExpectTheSame("write_through", " after a write");
+  EXPECT_EQ(cut(Natively("cut_native")), "ok");
+  EXPECT_EQ(cut(Through("cut_through")), "ok");
+  EXPECT_EQ(ModeOf(OnServer("cut_through")), ModeOf(OnServer("cut_native")));
+
+  // A POSIX ACL cannot be set, as natively.
+  EXPECT_EQ(Outcome(SetList(Through("changed"), OneMoreReader())),
+            Outcome(SetList(Natively("changed"), OneMoreReader())));
+}
+
+// What a user does with an object goes to the server as that user's.
+void NfsAclTest::TheServerDecidesForTheUser() {
+  ASSERT_THAT(MakeFile("chmod_native", 0644), IsOk());
+  ASSERT_THAT(MakeFile("chmod_through", 0644), IsOk());
+  ASSERT_THAT(MakeFile("times_native", 0644), IsOk());
+  ASSERT_THAT(MakeFile("times_through", 0644), IsOk());
+  // One directory may be written by kListed, by its list.
+  std::string shared = OnServer("shared");
+  ASSERT_THAT(Mkdir(shared), IsOk());
+  ASSERT_THAT(SetList(shared, {Entry(ACL_USER_OBJ, kAll),
+                               Entry(ACL_USER, kAll, kListed),
+                               Entry(ACL_GROUP_OBJ, kRX), Entry(ACL_MASK, kAll),
+                               Entry(ACL_OTHER, kRX)}),
+              IsOk());
+  for (std::string_view name : {"native_by_listed", "through_by_listed",
+                                "native_by_other", "through_by_other"}) {
+    ASSERT_THAT(MakeFile(absl::StrCat("shared/", name), 0644), IsOk());
+  }
+  MountDcfs();
+  auto remove = [](uid_t uid, const std::string &path) {
+    return Told(InChild(
+        [&]() -> absl::StatusOr<std::string> {
+          return Outcome(BackingUnlinkat(DirFd::Cwd(), path, 0));
+        },
+        Identity{.uid = uid, .gid = kNoGroup, .groups = {}}));
+  };
+  EXPECT_EQ(remove(kListed, Natively("shared/native_by_listed")), "ok");
+  EXPECT_EQ(remove(kListed, Through("shared/through_by_listed")), "ok");
+  EXPECT_EQ(remove(kOther, Natively("shared/native_by_other")), "EACCES");
+  EXPECT_EQ(remove(kOther, Through("shared/through_by_other")), "EACCES");
+
+  // One who may do more on this machine than on the server: CAP_FOWNER passes
+  // the kernel's check, and the server knows of none.
+  auto as_fowner = [](absl::FunctionRef<absl::Status()> change) {
+    return Told(InChild([&]() -> absl::StatusOr<std::string> {
+      RETURN_IF_ERROR(syscalls::setresgid(kNoGroup, kNoGroup, kNoGroup));
+      RETURN_IF_ERROR(syscalls::setgroups({}));
+      RETURN_IF_ERROR(syscalls::setresuid(kListed, kListed, 0));
+      syscalls::CapabilitySets sets;
+      sets.effective.Add(CAP_FOWNER);
+      sets.permitted.Add(CAP_FOWNER);
+      RETURN_IF_ERROR(syscalls::capset(sets));
+      return Outcome(change());
+    }));
+  };
+  auto chmod = [&](const std::string &path) {
+    return as_fowner(
+        [&] { return BackingFchmodat(DirFd::Cwd(), path, kModeBits, 0); });
+  };
+  EXPECT_EQ(chmod(Natively("chmod_native")), "EPERM");
+  EXPECT_EQ(chmod(Through("chmod_through")), "EPERM");
+  EXPECT_EQ(ModeOf(OnServer("chmod_through")), "644");
+  EXPECT_EQ(ModeOf(Through("chmod_through")), "644");
+  auto set_times = [&](const std::string &path) {
+    struct timespec times[2] = {{.tv_sec = 1, .tv_nsec = 0},
+                                {.tv_sec = 1, .tv_nsec = 0}};
+    return as_fowner(
+        [&] { return BackingUtimensat(DirFd::Cwd(), path, times, 0); });
+  };
+  std::string native = set_times(Natively("times_native"));
+  LOG(INFO) << "FACT times by CAP_FOWNER natively: " << native;
+  EXPECT_NE(native, "ok");
+  EXPECT_EQ(set_times(Through("times_through")), native);
+}
+
+// The client's requests, but for those of its lease.
+int64_t Requests() {
+  int64_t requests = 0;
+  for (std::string_view op : {"ACCESS", "GETACL", "GETATTR", "GETXATTR",
+                              "LISTXATTRS", "LOOKUP", "OPEN", "READDIR"}) {
+    absl::StatusOr<int64_t> calls = NfsClientCalls(op);
+    EXPECT_THAT(calls, IsOk());
+    if (calls.ok()) requests += *calls;
+  }
+  return requests;
+}
+
+// A listing and an xattr that dcfs has in its cache go to whom the server would
+// give them, and to whom it surely would, without a request.
+void NfsAclTest::ACachedListingIsTheServersAnswer() {
+  for (std::string_view name : {"dir_group", "dir_all"}) {
+    std::string dir = OnServer(name);
+    ASSERT_THAT(Mkdir(dir), IsOk());
+    ASSERT_THAT(MakeFile(absl::StrCat(name, "/f"), 0644), IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), dir, kOwner, kOwningGroup, 0),
+                IsOk());
+    ASSERT_THAT(
+        BackingFchmodat(DirFd::Cwd(), dir, name == "dir_all" ? 0755 : 0750, 0),
+        IsOk());
+  }
+  ASSERT_THAT(BackingSetxattr(OnServer("dir_all/f"), "user.k", BlobOf("v"), 0),
+              IsOk());
+  MountDcfs();
+  auto lists = [](const Identity &who, const std::string &path) {
+    return Told(InChild(
+        [&]() -> absl::StatusOr<std::string> {
+          return Outcome(ListDirectory(path).status());
+        },
+        who));
+  };
+  for (std::string_view name : {"dir_group", "dir_all"}) {
+    for (const Asker &asker : Askers()) {  // Root first: it fills the cache.
+      EXPECT_EQ(lists(asker.who, Through(name)),
+                lists(asker.who, Natively(name)))
+          << asker.name << " with " << name;
+    }
+  }
+
+  Identity other = {.uid = kOther, .gid = kNoGroup, .groups = {}};
+  auto reads_xattr = [&] {
+    return Told(InChild(
+        [&]() -> absl::StatusOr<std::string> {
+          return Outcome(
+              BackingGetxattr(Through("dir_all/f"), "user.k", nullptr, 0)
+                  .status());
+        },
+        other));
+  };
+  EXPECT_EQ(reads_xattr(), "ok");
+  // Neither kernel remembers anything of them now.
+  ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
+  ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
+  int64_t before = Requests();
+  EXPECT_EQ(lists(other, Through("dir_all")), "ok");
+  EXPECT_EQ(reads_xattr(), "ok");
+  EXPECT_EQ(Requests(), before);
+}
+
+// Where the server refuses root, nobody gets what only root's opens would read,
+// and the log says what the export needs.
+void NfsAclTest::AServerThatRefusesRootIsNamed() {
+  ASSERT_THAT(MakeFile("squashed", 0600), IsOk());
+  ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
+                        "rw,fsid=0,no_subtree_check,root_squash",
+                        absl::StrCat("127.0.0.1:", kSrc)}),
+              IsOk());
+  MountDcfs();
+  Identity owner = {.uid = kOwner, .gid = kNoGroup, .groups = {}};
+  LinesWith named("no_root_squash");
+  EXPECT_THAT(Fares(owner, Natively("squashed")), StartsWith("read=ok"));
+  EXPECT_EQ(ModeOf(Through("squashed")), "EACCES");
+  EXPECT_EQ(named.count(), 1);
+  ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
+                        "rw,fsid=0,no_subtree_check,no_root_squash",
+                        absl::StrCat("127.0.0.1:", kSrc)}),
+              IsOk());
+}
+
+// The close of a file that the server's full disk refused, through dcfs beside
+// the native one (kernel_facts_nfs_test, AFullServerThroughPassthroughIsThe
+// Backings).
+void NfsAclTest::AFullServerIsToldAtTheClose() {
+  constexpr size_t kPage = 4096;
+  ASSERT_THAT(MakeFile("full_native", 0644), IsOk());
+  ASSERT_THAT(MakeFile("full_through", 0644), IsOk());
+  MountDcfs();
+  // Pages until the disk has none left, for root too.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor filler,
+                       BackingOpenat(DirFd::Cwd(), OnServer("filler"),
+                                     O_WRONLY | O_CREAT, 0600));
+  std::string page(kPage, 'p');
+  off_t at = 0;
+  for (int pass = 0; pass < 2; ++pass) {
+    while (BackingPwrite(filler, page.data(), page.size(), at).ok()) {
+      at += static_cast<off_t>(kPage);
+    }
+    ASSERT_THAT(BackingSyncfs(filler), IsOk());
+  }
+  auto write_and_close = [&](const std::string &path) {
+    absl::StatusOr<FileDescriptor> fd =
+        BackingOpenat(DirFd::Cwd(), path, O_WRONLY);
+    if (!fd.ok()) return Outcome(fd.status());
+    absl::Status written =
+        BackingPwrite(*fd, page.data(), page.size(), 2 * kPage).status();
+    absl::Status closed = fd->Close();
+    LOG(INFO) << "FACT " << path << ": write=" << Outcome(written)
+              << " close=" << Outcome(closed);
+    // On Linux 6.12 the write may be told in place of the close.
+    written.Update(closed);
+    return Outcome(written);
+  };
+  EXPECT_EQ(write_and_close(Natively("full_native")), "ENOSPC");
+  EXPECT_EQ(write_and_close(Through("full_through")), "ENOSPC");
+}
+
+TEST_F(NfsAclTest, ThroughDcfsAsNatively) {
+  {
+    SCOPED_TRACE("WhoGetsInNativelyGetsInAndNobodyElse");
+    WhoGetsInNativelyGetsInAndNobodyElse();
+  }
+  {
+    SCOPED_TRACE("AChangeOfTheListIsSeenAtOnce");
+    AChangeOfTheListIsSeenAtOnce();
+  }
+  {
+    SCOPED_TRACE("TheServerDecidesForTheUser");
+    TheServerDecidesForTheUser();
+  }
+  {
+    SCOPED_TRACE("ACachedListingIsTheServersAnswer");
+    ACachedListingIsTheServersAnswer();
+  }
+  {
+    SCOPED_TRACE("AServerThatRefusesRootIsNamed");
+    AServerThatRefusesRootIsNamed();
+  }
+  {
+    SCOPED_TRACE("AFullServerIsToldAtTheClose");
+    AFullServerIsToldAtTheClose();
+  }
+}
+
+}  // namespace
+}  // namespace dcfs

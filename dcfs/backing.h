@@ -76,6 +76,9 @@ namespace dcfs {
 struct AttrUpdate {
   SetattrRequest request;
   bool kill_priv = false;
+  // BackingFilesystem::checks_the_requester: a truncate(2) goes as the caller,
+  // by the object's path, not through a descriptor of root's.
+  bool filesystem_checks_caller = false;
 };
 
 // The capabilities a caller holds in a user namespace of its own over an inode
@@ -491,6 +494,21 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
 // link gives it one (DirCacheFS::Link, recorded by RecordNewLink).
 absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, const FileDescriptor &fd);
 
+// Whether the source's filesystem lets `caller` do `mode` (R_OK, W_OK, X_OK)
+// with `fd`'s object, or `id`'s: asked as the caller (AsCaller), of an NFS
+// client, which asks the server and remembers the answer for these credentials
+// (fs/nfs/dir.c:nfs_do_access). EACCES if not.
+// Pinned: NfsFactsTest.AccessThroughADescriptorIsTheServersAnswerForTheCaller
+absl::Status AccessFdAs(const Credentials &caller, const FileDescriptor &fd,
+                        int mode);
+absl::Status AccessAs(Context &ctx, const Credentials &caller, InodeId id,
+                      int mode,
+                      absl::optional_ref<const FileDescriptor> open_fd);
+
+// Says once, at ERROR, that the server refuses root (`status` is EACCES of
+// something that dcfs did as root), as root_squash makes it.
+void NoteIfRootIsRefused(Context &ctx, const absl::Status &status);
+
 // What close(2) of a program's descriptor of `fd`'s file does on the backing
 // filesystem (BackingFilesystem::flushes_at_close): a dup of `fd`, which has to
 // be open for writing, is closed, and its error is the answer.
@@ -601,10 +619,11 @@ absl::StatusOr<std::vector<std::string>> UnsupportedXattrs(
     const FileDescriptor &fd);
 
 // As ReadXattrSized, of a derived one (BackingFilesystem::derived_xattrs), with
-// the backing's own error where there is none: ENODATA or EOPNOTSUPP.
+// the backing's own error where there is none, ENODATA or EOPNOTSUPP, or where
+// it refuses `caller`.
 absl::StatusOr<XattrBytes> ReadDerivedXattr(
-    Context &ctx, InodeId id, std::string_view name, size_t size,
-    absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
+    Context &ctx, const Credentials &caller, InodeId id, std::string_view name,
+    size_t size, absl::optional_ref<const FileDescriptor> open_fd);
 
 // Xattr `name` of `id` for a client's getxattr(2) that offers `size` bytes,
 // the cache not knowing it: RefreshXattr (sized once, read once, recorded),
@@ -1013,6 +1032,9 @@ absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd);
 // ListXattrsSized): nullopt if `name` is absent.
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrFdSized(
     const FileDescriptor &fd, std::string_view name, size_t size);
+// The ACL that a server decides by about `fd`'s object, as a POSIX one
+// (PosixAclOf; BackingFilesystem::nfs4_acls): empty where it has none.
+absl::StatusOr<std::string> ReadAclFd(const FileDescriptor &fd);
 absl::StatusOr<XattrBytes> ListXattrsFdSized(const FileDescriptor &fd,
                                              size_t size);
 // ListXattrsFdSized as `caller` (AsCaller), for a client's listxattr(2).
@@ -1229,10 +1251,10 @@ absl::Status FinishRun(Context &ctx,
 // removal of the kernel's own.
 // Pinned: FuseSetattrFactsTest.OnlyAChmodSendsAMode
 //
-// The steps run in that order: size, owner, mode, times, each one backing
-// call that changes the object or fails having changed nothing. `changed`
-// (if given) is set once a step has changed it: a failure with it set is a
-// later step's, after the backing changed (DirCacheFS::Setattr drops the
+// The steps run in that order: size, owner, mode, times, each beginning with
+// one backing call that changes the object or fails having changed nothing.
+// `changed` (if given) is set once a step has changed it: a failure with it set
+// came after the backing changed (DirCacheFS::Setattr drops the
 // kernel's attributes then: formal/kcache.tla's setattr_error).
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
                      const AttrUpdate &update,

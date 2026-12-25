@@ -9,11 +9,14 @@
 #include <linux/fuse.h>
 #include <linux/limits.h>
 #include <linux/mount.h>
+#include <linux/posix_acl.h>
+#include <linux/posix_acl_xattr.h>
 #include <linux/stat.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
 
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -26,9 +29,11 @@
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
@@ -50,6 +55,7 @@ using ::absl_testing::IsOkAndHolds;
 constexpr mode_t kFileMode = 0600;
 constexpr mode_t kChangedMode = 0640;
 constexpr mode_t kDirMode = 0700;
+constexpr mode_t kOpenDirMode = 0755;
 constexpr time_t kAccessTime = 100;
 constexpr time_t kModifyTime = 200;
 // A name of this many bytes (NAME_MAX is 255).
@@ -191,6 +197,78 @@ TEST_F(BackingCallsFactsTest, TheXattrAndTimeCallsSucceedThroughTheLink) {
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_));
   EXPECT_EQ(st.st_atim.tv_sec, kAccessTime);
   EXPECT_EQ(st.st_mtim.tv_sec, kModifyTime);
+}
+
+// Users of the cases below: the owner of "f", in another group than the file's,
+// and one who is nobody to it.
+constexpr uid_t kOwnerUid = 1000;
+constexpr uid_t kStrangerUid = 4000;
+constexpr gid_t kOwnGroup = 1000;
+constexpr gid_t kFileGroup = 2000;
+
+// Reading a user.* xattr needs the right to read the object, and reading one of
+// another class needs none (fs/xattr.c:xattr_permission).
+TEST_F(BackingCallsFactsTest, OnlyAUsersXattrNeedsTheRightToReadTheObject) {
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), path_, kOpenDirMode, 0), IsOk());
+  std::string file = absl::StrCat(path_, "/f");
+  std::vector<uint8_t> value = {1, 2};
+  auto read = [&](std::string_view name) {
+    absl::Status status =
+        InChild(
+            [&]() -> absl::StatusOr<std::string> {
+              RETURN_IF_ERROR(BackingGetxattr(file, name, nullptr, 0).status());
+              return std::string();
+            },
+            Identity{.uid = kStrangerUid, .gid = kOwnGroup, .groups = {}})
+            .status();
+    return StatusToErrno(status);
+  };
+  for (std::string_view name : {"user.facts", "security.facts"}) {
+    ASSERT_THAT(BackingSetxattr(file, name, value, 0), IsOk());
+  }
+  EXPECT_EQ(read("user.facts"), EACCES);
+  EXPECT_EQ(read("security.facts"), 0);
+}
+
+// Setting an access ACL sets the permission bits, and clears setgid as a chmod
+// does for a caller outside the file's group without CAP_FSETID
+// (fs/posix_acl.c:posix_acl_update_mode, fs/inode.c:in_group_or_capable).
+TEST_F(BackingCallsFactsTest, AnAccessAclSetsTheModeAsAChmodDoes) {
+  constexpr mode_t kSetgidMode = 02600;
+  constexpr uint32_t kNoId = static_cast<uint32_t>(ACL_UNDEFINED_ID);
+  constexpr size_t kMinimalEntries = 3;
+  struct MinimalAcl {
+    posix_acl_xattr_header header;
+    std::array<posix_acl_xattr_entry, kMinimalEntries> entries;
+  };
+  // kChangedMode's.
+  constexpr MinimalAcl kAcl = {
+      .header = {.a_version = POSIX_ACL_XATTR_VERSION},
+      .entries = {{{.e_tag = ACL_USER_OBJ,
+                    .e_perm = ACL_READ | ACL_WRITE,
+                    .e_id = kNoId},
+                   {.e_tag = ACL_GROUP_OBJ, .e_perm = ACL_READ, .e_id = kNoId},
+                   {.e_tag = ACL_OTHER, .e_perm = 0, .e_id = kNoId}}}};
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), path_, kOpenDirMode, 0), IsOk());
+  std::string file = absl::StrCat(path_, "/f");
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), file, kOwnerUid, kFileGroup, 0),
+              IsOk());
+  for (gid_t group : {kOwnGroup, kFileGroup}) {
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), file, kSetgidMode, 0), IsOk());
+    EXPECT_THAT(
+        InChild(
+            [&]() -> absl::StatusOr<std::string> {
+              RETURN_IF_ERROR(BackingSetxattr(
+                  file, "system.posix_acl_access",
+                  std::bit_cast<std::array<uint8_t, sizeof(kAcl)>>(kAcl), 0));
+              return std::string();
+            },
+            Identity{.uid = kOwnerUid, .gid = group, .groups = {}}),
+        IsOk());
+    ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_));
+    EXPECT_EQ(st.st_mode & ALLPERMS,
+              kChangedMode | (group == kFileGroup ? S_ISGID : 0u));
+  }
 }
 
 // fchmodat2 and utimensat with an empty path and AT_EMPTY_PATH change the

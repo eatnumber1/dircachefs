@@ -38,6 +38,7 @@
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/time.h>
 #include <bits/types/struct_iovec.h>
+#include <endian.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>
@@ -48,7 +49,9 @@
 #include <linux/fuse.h>
 #include <linux/limits.h>
 #include <linux/magic.h>
+#include <linux/nfs4.h>
 #include <linux/posix_acl.h>
+#include <linux/posix_acl_xattr.h>
 #include <linux/stat.h>
 // include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
@@ -675,6 +678,30 @@ bool FailsWith(int err) {
   return err != 0;
 }
 
+// What a getxattr of system.nfs4_acl answers, as on an NFS client; ext4's own
+// answer if none is set. The next ones fail with Nfs4AclFailures' errnos.
+std::optional<std::string> &FakeNfs4Acl() {
+  static absl::NoDestructor<std::optional<std::string>> list;
+  return *list;
+}
+std::deque<int> &Nfs4AclFailures() {
+  static absl::NoDestructor<std::deque<int>> failures;
+  return *failures;
+}
+
+// getxattr(2) of `list`, FakeNfs4Acl's, into `value`.
+ssize_t GetFakeNfs4Acl(const std::string &list, std::span<char> value) {
+  if (!Nfs4AclFailures().empty()) {
+    int err = Nfs4AclFailures().front();
+    Nfs4AclFailures().pop_front();
+    if (FailsWith(err)) return -1;
+  }
+  if (value.empty()) return static_cast<ssize_t>(list.size());
+  if (list.size() > value.size() && FailsWith(ERANGE)) return -1;
+  absl::c_copy(list, value.begin());
+  return static_cast<ssize_t>(list.size());
+}
+
 // The failure asked for an openat(2) of `path` with `flags`, taken: 0 if none.
 int TakeReopenFailure(std::string_view path, int flags) {
   if (path == ".") return std::exchange(RootOpenFailure(), 0);
@@ -1146,6 +1173,10 @@ ssize_t __wrap_getxattr(const char *p, const char *n, void *v, size_t s) {
   dcfs::NoTransactionAt("getxattr");
   if (dcfs::FailInjected("getxattr")) return -1;
   dcfs::Calls().getxattr.push_back(s);
+  if (const std::optional<std::string> &fake = dcfs::FakeNfs4Acl();
+      fake.has_value() && std::string_view(n) == "system.nfs4_acl") {
+    return dcfs::GetFakeNfs4Acl(*fake, dcfs::SpanOf(static_cast<char *>(v), s));
+  }
   ssize_t ret = __real_getxattr(p, n, v, s);
   if (v == nullptr && s == 0) {
     absl::AnyInvocable<void()> hook =
@@ -1803,6 +1834,8 @@ class DirCacheFSTest : public ::testing::Test {
     StatxFailure() = 0;
     PathReopenFailure() = 0;
     ReadReopenFailure() = 0;
+    FakeNfs4Acl().reset();
+    Nfs4AclFailures().clear();
     RootOpenFailure() = 0;
     WriteReopenFailure() = 0;
     StatxHook() = {};
@@ -16033,7 +16066,7 @@ TEST_F(DirCacheFSTest, ACloseIsOfTheDescriptorThatWrites) {
 }
 
 // An xattr that the filesystem makes from other attributes
-// (BackingFilesystem::derived_xattrs; NFSv4's access list, which a chmod
+// (BackingFilesystem::derived_xattrs; NFSv4's ACL, which a chmod
 // changes) is the backing's at each request, and in no record; every object
 // lists it.
 TEST_F(DirCacheFSTest, ADerivedXattrIsTheBackingsEachTime) {
@@ -16096,6 +16129,564 @@ TEST_F(DirCacheFSTest, ADerivedXattrIsTheBackingsEachTime) {
   EXPECT_EQ(Getxattr(f, kMade, kRoom).error, -ESTALE);
 }
 
+// --- The ACL of an NFSv4 server (BackingFilesystem::nfs4_acls) ---------------
+
+// An NFSv4 ACL as system.nfs4_acl has it: the owner reads and writes, each of
+// `refused`, users by number, may not read, the group and all others may.
+std::string Nfs4AclRefusing(const std::vector<int> &refused) {
+  constexpr uint32_t kRead = NFS4_ACE_READ_DATA;
+  constexpr uint32_t kReadWrite =
+      kRead | NFS4_ACE_WRITE_DATA | NFS4_ACE_APPEND_DATA;
+  std::string list;
+  auto word = [&list](uint32_t value) {
+    std::array<char, sizeof(uint32_t)> bytes{};
+    Store(std::span<char>(bytes), htobe32(value));
+    list.append(bytes.begin(), bytes.end());
+  };
+  auto entry = [&](uint32_t type, std::string_view who, uint32_t rights) {
+    word(type);
+    word(0);
+    word(rights);
+    word(static_cast<uint32_t>(who.size()));
+    list.append(who);
+    while (list.size() % sizeof(uint32_t) != 0) list.push_back('\0');
+  };
+  constexpr uint32_t kEntriesOfNobody = 3;
+  word(kEntriesOfNobody + static_cast<uint32_t>(refused.size()));
+  entry(NFS4_ACE_ACCESS_ALLOWED_ACE_TYPE, "OWNER@", kReadWrite);
+  for (int user : refused) {
+    entry(NFS4_ACE_ACCESS_DENIED_ACE_TYPE, absl::StrCat(user), kRead);
+  }
+  entry(NFS4_ACE_ACCESS_ALLOWED_ACE_TYPE, "GROUP@", kRead);
+  entry(NFS4_ACE_ACCESS_ALLOWED_ACE_TYPE, "EVERYONE@", kRead);
+  return list;
+}
+
+class Nfs4AclsTest : public DirCacheFSTest {
+ protected:
+  static constexpr char kPosixAcl[] = "system.posix_acl_access";
+  static constexpr uint32_t kRoom = 4096;
+  static constexpr int kRefused = 3000;
+  static constexpr mode_t kAllRead = S_IFREG | 0644;
+  // Of which the kernel asks no ACL.
+  static constexpr mode_t kGroupless = S_IFREG | 0604;
+  // A POSIX ACL with one user: an entry for each of the owner, the user, the
+  // group, the mask and the others.
+  static constexpr size_t kEntries = 5;
+  static constexpr size_t kOneUsersBytes =
+      sizeof(struct posix_acl_xattr_header) +
+      (kEntries * sizeof(struct posix_acl_xattr_entry));
+
+  void StartOnNfs() {
+    Start();
+    ctx_.filesystem.nfs4_acls = true;
+    ctx_.filesystem.derived_xattrs = "system.nfs4_";
+    ctx_.derived_xattr_names = {"system.nfs4_acl"};
+  }
+  void MakeFile(std::string_view name, mode_t mode) {
+    WriteFile(Path(name));
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path(name), mode & ALLPERMS, 0),
+                IsOk());
+  }
+};
+
+// The kernel is given the ACL when it asks for it, which no listxattr shows,
+// and the mode as it is.
+TEST_F(Nfs4AclsTest, TheKernelIsGivenTheAclItAsksFor) {
+  MakeFile("f", kAllRead);
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
+  StartOnNfs();
+  Calls().getxattr.clear();
+  auto [found, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(found.error, 0);
+  EXPECT_EQ(entry.attr.mode, kAllRead);
+  EXPECT_THAT(Calls().getxattr, IsEmpty()) << "not asked for with the names";
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).payload.size(), kOneUsersBytes);
+  Calls().getxattr.clear();
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).payload.size(), kOneUsersBytes);
+  EXPECT_THAT(Calls().getxattr, IsEmpty()) << "known by now";
+  EXPECT_EQ(Listxattr(f, kRoom).payload,
+            std::string_view("system.nfs4_acl", sizeof("system.nfs4_acl")));
+
+  // A chmod has the ACL read again.
+  EXPECT_EQ(Chmod(f, kGroupless).error, 0);
+  EXPECT_THAT(Calls().getxattr, testing::Not(IsEmpty()));
+  EXPECT_EQ(Getattr(f).second.mode, kGroupless);
+
+  // Nor does a chown leave the ACL as it was read before.
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused, kRefused + 1});
+  struct fuse_setattr_in chown = {};
+  chown.valid = FATTR_UID;
+  chown.uid = kRefused;
+  std::string body;
+  AppendBytes(body, chown);
+  EXPECT_EQ(Send(FUSE_SETATTR, static_cast<uint64_t>(f), body).error, 0);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).payload.size(),
+            kOneUsersBytes + sizeof(struct posix_acl_xattr_entry));
+
+  // Longer than the room of the first question.
+  constexpr size_t kMany = 100;
+  std::vector<int> many(kMany);
+  absl::c_iota(many, kRefused);
+  FakeNfs4Acl() = Nfs4AclRefusing(many);
+  EXPECT_EQ(Chmod(f, kAllRead).error, 0);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).payload.size(),
+            kOneUsersBytes +
+                ((many.size() - 1) * sizeof(struct posix_acl_xattr_entry)));
+
+  // That there is none is known too, once asked.
+  FakeNfs4Acl() = Nfs4AclRefusing({});
+  MakeFile("none", kAllRead);
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId none, Id("none"));
+  EXPECT_EQ(Getxattr(none, kPosixAcl, kRoom).error, -ENODATA);
+  Calls().getxattr.clear();
+  EXPECT_EQ(Getxattr(none, kPosixAcl, kRoom).error, -ENODATA);
+  EXPECT_THAT(Calls().getxattr, IsEmpty());
+}
+
+// Another xattr is read as it is: one whose value is unknown, as after a set
+// that failed (XATTR_CREATE of a name that the file has).
+TEST_F(Nfs4AclsTest, AnotherXattrIsReadAsItIs) {
+  MakeFile("f", kAllRead);
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", BlobOf("v"), 0), IsOk());
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
+  StartOnNfs();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  struct fuse_setxattr_in create = {};
+  create.size = 1;
+  create.flags = XATTR_CREATE;
+  std::string body(reinterpret_cast<const char *>(&create),
+                   FUSE_COMPAT_SETXATTR_IN_SIZE);
+  body.append("user.k\0w", sizeof("user.k\0w") - 1);
+  ASSERT_EQ(Send(FUSE_SETXATTR, static_cast<uint64_t>(f), body).error, -EEXIST);
+  EXPECT_EQ(Getxattr(f, "user.k", kRoom).payload, "v");
+}
+
+// A directory's ACL is read with its name. One that cannot be read is an error
+// of the question for it, and of nothing beside it.
+TEST_F(Nfs4AclsTest, AnUnreadableAclIsAnErrorOfTheQuestionForIt) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  MakeFile("f", kGroupless);
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
+  StartOnNfs();
+  Nfs4AclFailures() = {EIO};
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  EXPECT_THAT(Nfs4AclFailures(), IsEmpty())
+      << "the directory's, in the listing";
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  Nfs4AclFailures() = {EIO};
+  EXPECT_EQ(Getxattr(d, kPosixAcl, kRoom).error, -EIO);
+  EXPECT_EQ(Getxattr(d, kPosixAcl, kRoom).payload.size(), kOneUsersBytes);
+  Nfs4AclFailures() = {EIO};
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).error, -EIO);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).payload.size(), kOneUsersBytes);
+  // Bytes that are no ACL are an error too.
+  FakeNfs4Acl() = "no list";
+  EXPECT_EQ(Chmod(f, kAllRead).error, 0);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).error, -EIO);
+
+  // One that came with the names needs no question.
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e"));
+  Calls().getxattr.clear();
+  EXPECT_EQ(Getxattr(e, kPosixAcl, kRoom).payload.size(), kOneUsersBytes);
+  EXPECT_THAT(Calls().getxattr, IsEmpty());
+}
+
+// A removed object that the kernel still has is no less guarded.
+TEST_F(Nfs4AclsTest, ARemovedObjectKeepsItsAcl) {
+  MakeFile("f", kGroupless);
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.empty", BlobOf(""), 0), IsOk());
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
+  StartOnNfs();
+  auto [found, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(found.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).payload.size(), kOneUsersBytes);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, 1).error, -ERANGE);
+  Nfs4AclFailures() = {EIO};
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).error, -EIO);
+  FakeNfs4Acl().reset();
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).error, -ENODATA) << "ext4 has none";
+  EXPECT_EQ(Getxattr(f, "user.empty", kRoom).error, 0) << "there, and empty";
+  EXPECT_EQ(Getxattr(f, "user.none", kRoom).error, -ENODATA);
+}
+
+// The kernel is given the ACL wherever the mode that it was told says something
+// else, though the server's agrees with the ACL by now.
+TEST_F(Nfs4AclsTest, AnOlderModeDoesNotHideTheAcl) {
+  constexpr mode_t kOlder = 0664;
+  MakeFile("f", kOlder);
+  // As the server has it by now, whose mode is 0644.
+  FakeNfs4Acl() = Nfs4AclRefusing({});
+  StartOnNfs();
+  auto [found, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(found.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).error, 0);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, 0).error, 0) << "how long it is";
+  EXPECT_EQ(Getxattr(f, kPosixAcl, 1).error, -ERANGE);
+  // An error of the cache is not taken for none.
+  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE xattrs RENAME TO taken"), IsOk());
+  EXPECT_THAT(Getxattr(f, kPosixAcl, kRoom).error,
+              testing::Not(testing::AnyOf(0, -ENODATA)));
+  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE taken RENAME TO xattrs"), IsOk());
+  // Told the mode that says the same, it needs none.
+  EXPECT_EQ(Chmod(f, kAllRead).error, 0);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).error, -ENODATA);
+}
+
+// The ACL through a descriptor: of an object that has no row, and with all its
+// xattrs.
+TEST_F(Nfs4AclsTest, TheAclOfADescriptor) {
+  MakeFile("f", kAllRead);
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
+  StartOnNfs();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor dir,
+      BackingOpenat(DirFd::Cwd(), Path("d"), O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(ReadAclFd(fd), IsOkAndHolds(testing::SizeIs(kOneUsersBytes)));
+  EXPECT_THAT(ReadXattrs(ctx_, fd), IsOkAndHolds(IsEmpty())) << "of no file";
+  EXPECT_THAT(ReadXattrs(ctx_, dir), IsOkAndHolds(testing::SizeIs(1)));
+  // The type or the ACL cannot be read.
+  StatxFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(ReadAclFd(fd).status()), EIO);
+  StatxFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(ReadXattrs(ctx_, fd).status()), EIO);
+  Nfs4AclFailures() = {EIO};
+  EXPECT_EQ(StatusToErrno(ReadAclFd(fd).status()), EIO);
+  Nfs4AclFailures() = {ERANGE, EIO};
+  EXPECT_EQ(StatusToErrno(ReadAclFd(fd).status()), EIO);
+
+  // A change of the times has none read again.
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  Nfs4AclFailures() = {EIO};
+  EXPECT_EQ(SetAtime(f, absl::FromUnixSeconds(1)).error, 0);
+  EXPECT_THAT(Nfs4AclFailures(), testing::SizeIs(1)) << "not asked";
+}
+
+// A write takes setuid and setgid by what the server has, and has the kernel
+// ask for the ACL again. A truncate leaves both to the server.
+TEST_F(Nfs4AclsTest, AWriteTakesSetuidAndNothingElse) {
+  constexpr mode_t kBefore = 06666;
+  MakeFile("f", kBefore);
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
+  StartOnNfs();
+  ctx_.filesystem.checks_the_requester = true;
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).payload.size(), kOneUsersBytes);
+  auto set = [&](uint32_t valid) {
+    struct fuse_setattr_in in = {};
+    in.valid = valid;
+    std::string body;
+    AppendBytes(body, in);
+    ThreadAtFsuid thread(kThreadFsuid, CapFsetid::kDropped);
+    request_pid_ = thread.tid();
+    int error = Send(FUSE_SETATTR, static_cast<uint64_t>(f), body, kThreadFsuid,
+                     kThreadFsuid)
+                    .error;
+    request_pid_.reset();
+    return error;
+  };
+  auto mode = [&]() -> absl::StatusOr<mode_t> {
+    ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), Path("f")));
+    return st.st_mode & ALLPERMS;
+  };
+  EXPECT_EQ(set(FATTR_SIZE | FATTR_FH | FATTR_KILL_SUIDGID), 0);
+  EXPECT_THAT(mode(), IsOkAndHolds(kBefore));
+  // Before a write the kernel sends a SETATTR of nothing.
+  ASSERT_EQ(Open(f, O_WRONLY).first.error, 0);
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused, kRefused + 1});
+  EXPECT_EQ(set(0), 0);
+  EXPECT_THAT(mode(), IsOkAndHolds(0666));
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kRoom).payload.size(),
+            kOneUsersBytes + sizeof(struct posix_acl_xattr_entry));
+  // By a chown to the same group or owner, which takes the file's capabilities
+  // too, as a write does; never to one that the client could not map, which
+  // would be a change of it.
+  struct vfs_cap_data capability = {};
+  capability.magic_etc = htole32(VFS_CAP_REVISION_2);
+  std::string bytes;
+  AppendBytes(bytes, capability);
+  bytes.resize(XATTR_CAPS_SZ_2);
+  constexpr uint32_t kId = 5000;
+  constexpr uint32_t kNobody = 65534;
+  constexpr uint32_t kMinusTwo = 0xfffffffe;
+  struct Case {
+    uid_t owner;
+    gid_t group;
+    int error;
+  };
+  for (const Case &c :
+       {Case{.owner = kNobody, .group = kId, .error = 0},
+        Case{.owner = kId, .group = kNobody, .error = 0},
+        Case{.owner = kId, .group = kMinusTwo, .error = 0},
+        Case{.owner = kMinusTwo, .group = kNobody, .error = -EPERM}}) {
+    SCOPED_TRACE(absl::StrCat(c.owner, ":", c.group));
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("f"), c.owner, c.group, 0),
+                IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 04640, 0), IsOk());
+    ASSERT_THAT(
+        BackingSetxattr(Path("f"), "security.capability", BlobOf(bytes), 0),
+        IsOk());
+    EXPECT_EQ(set(0), c.error);
+    EXPECT_THAT(mode(), IsOkAndHolds(c.error == 0 ? 0640 : 04640));
+    ASSERT_OK_AND_ASSIGN(struct stat st,
+                         BackingFstatat(DirFd::Cwd(), Path("f")));
+    EXPECT_EQ(st.st_uid, c.owner);
+    EXPECT_EQ(st.st_gid, c.group);
+    EXPECT_EQ(
+        BackingGetxattr(Path("f"), "security.capability", nullptr, 0).ok(),
+        c.error != 0);
+  }
+
+  // A failure after the chown is one after a change: the kernel is not left
+  // with the setuid that it had.
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("f"), 0, 0, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 04640, 0), IsOk());
+  WatchDrops();
+  auto fail_next = std::make_shared<absl::AnyInvocable<void()>>();
+  *fail_next = [&, fail_next] {
+    absl::StatusOr<mode_t> now = mode();
+    ASSERT_THAT(now, IsOk());
+    if (*now & S_ISUID) {
+      StatxHook() = [fail_next] { (*fail_next)(); };
+    } else {
+      StatxFailure() = EIO;
+    }
+  };
+  StatxHook() = [fail_next] { (*fail_next)(); };
+  EXPECT_EQ(set(0), -EIO);
+  StatxHook() = {};
+  EXPECT_THAT(mode(), IsOkAndHolds(0640));
+  ExpectDrops({f});
+}
+
+// --- What the server refuses the caller (AskAsCaller) ------------------------
+
+class AskedAsTheCallerTest : public DirCacheFSTest {
+ protected:
+  static constexpr uid_t kStranger = 4000;
+  // <linux/fs.h>:__FMODE_EXEC, an execve(2)'s.
+  static constexpr int kForExec = 1 << 5;
+
+  // What a request of `uid`'s is answered.
+  template <typename In>
+  int As(uid_t uid, uint32_t opcode, InodeId id, const In &in,
+         std::string_view name = {}) {
+    std::string body;
+    AppendBytes(body, in);
+    if (!name.empty()) {
+      body.append(name);
+      body.push_back('\0');
+    }
+    return Send(opcode, static_cast<uint64_t>(id), body, uid, uid).error;
+  }
+  int OpenAs(uid_t uid, InodeId id, int flags) {
+    struct fuse_open_in in = {};
+    in.flags = static_cast<uint32_t>(flags);
+    return As(uid, FUSE_OPEN, id, in);
+  }
+  int TruncateAs(uid_t uid, InodeId id, uint32_t with) {
+    struct fuse_setattr_in in = {};
+    in.valid = FATTR_SIZE | with;
+    return As(uid, FUSE_SETATTR, id, in);
+  }
+  int GetxattrAs(uid_t uid, InodeId id, std::string_view name) {
+    return As(uid, FUSE_GETXATTR, id, fuse_getxattr_in{}, name);
+  }
+  int ListxattrAs(uid_t uid, InodeId id) {
+    return As(uid, FUSE_LISTXATTR, id, fuse_getxattr_in{});
+  }
+};
+
+// The kernel let the caller through, by what the server does not know of; the
+// file is dcfs's to open, and in the cache.
+TEST_F(AskedAsTheCallerTest, WhatTheServerRefusesIsRefused) {
+  WriteFile(Path("secret"), "data");
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("secret"), 0600, 0), IsOk());
+  ASSERT_THAT(BackingSetxattr(Path("secret"), "user.k", BlobOf("v"), 0),
+              IsOk());
+  WriteFile(Path("program"), "data");
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("program"), 0711, 0), IsOk());
+  WriteFile(Path("log"), "data");
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("log"), 0622, 0), IsOk());
+  WriteFile(Path("never"), "data");
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("never"), 0711, 0), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("closed"), 0700), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId secret, Id("secret"));
+  ASSERT_OK_AND_ASSIGN(InodeId program, Id("program"));
+  ASSERT_OK_AND_ASSIGN(InodeId log, Id("log"));
+  ASSERT_OK_AND_ASSIGN(InodeId closed, Id("closed"));
+
+  // On a disk the kernel's check is the last word.
+  EXPECT_EQ(OpenAs(kStranger, secret, O_RDONLY), 0);
+  EXPECT_EQ(ListxattrAs(kStranger, secret), 0);
+
+  ctx_.filesystem.checks_the_requester = true;
+  EXPECT_EQ(OpenAs(kStranger, secret, O_RDONLY), -EACCES);
+  EXPECT_EQ(OpenAs(0, secret, O_RDWR), 0);
+  EXPECT_EQ(GetxattrAs(kStranger, secret, "user.k"), -EACCES);
+  EXPECT_EQ(GetxattrAs(0, secret, "user.k"), 0);
+  EXPECT_EQ(GetxattrAs(kStranger, secret, "security.none"), -ENODATA)
+      << "of which nobody asks";
+  EXPECT_EQ(ListxattrAs(kStranger, secret), -EACCES);
+  EXPECT_EQ(TruncateAs(kStranger, secret, 0), -EACCES);
+  EXPECT_EQ(TruncateAs(kStranger, secret, FATTR_FH), 0)
+      << "by the descriptor's open";
+
+  // Each open asks for what it is for.
+  EXPECT_EQ(OpenAs(kStranger, program, O_RDONLY), -EACCES);
+  EXPECT_EQ(OpenAs(kStranger, program, O_RDONLY | kForExec), 0);
+  EXPECT_EQ(OpenAs(kStranger, log, O_RDONLY), -EACCES);
+  EXPECT_EQ(OpenAs(kStranger, log, O_RDWR), -EACCES);
+  EXPECT_EQ(OpenAs(kStranger, log, O_WRONLY), 0);
+
+  EXPECT_EQ(As(kStranger, FUSE_OPENDIR, closed, fuse_open_in{}), -EACCES);
+  EXPECT_EQ(As(0, FUSE_OPENDIR, closed, fuse_open_in{}), 0);
+  struct fuse_link_in link = {.oldnodeid = static_cast<uint64_t>(log)};
+  EXPECT_EQ(As(kStranger, FUSE_LINK, closed, link, "l"), -EACCES);
+  EXPECT_EQ(As(0, FUSE_LINK, closed, link, "l"), 0);
+
+  // One whose bytes no cache has is read as the caller.
+  ctx_.filesystem.checks_the_requester = false;
+  ctx_.filesystem.derived_xattrs = "user.";
+  EXPECT_EQ(GetxattrAs(kStranger, secret, "user.k"), -EACCES);
+  EXPECT_EQ(GetxattrAs(0, secret, "user.k"), 0);
+  ctx_.filesystem.derived_xattrs = "";
+  ctx_.filesystem.checks_the_requester = true;
+
+  // A server without xattrs is asked for none.
+  ctx_.unsupported_xattrs = {"user."};
+  EXPECT_EQ(GetxattrAs(kStranger, secret, "user.none"), -EOPNOTSUPP);
+
+  // One that is removed and open is asked by its descriptor.
+  ASSERT_NE(Lookup(kRootInode, "secret").second.nodeid, 0u);
+  ASSERT_EQ(Unlink(kRootInode, "secret").error, 0);
+  EXPECT_EQ(OpenAs(kStranger, secret, O_RDONLY), -EACCES);
+  EXPECT_EQ(OpenAs(0, secret, O_RDONLY), 0);
+  // As is one that is removed and was never opened.
+  auto [found, never] = Lookup(kRootInode, "never");
+  ASSERT_EQ(found.error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "never").error, 0);
+  InodeId removed = static_cast<InodeId>(never.nodeid);
+  EXPECT_EQ(OpenAs(kStranger, removed, O_RDONLY), -EACCES);
+  EXPECT_EQ(OpenAs(kStranger, removed, O_RDONLY | kForExec), 0);
+
+  // One that is gone from the server cannot be asked about.
+  WriteFile(Path("gone"));
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId gone, Id("gone"));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone"), 0), IsOk());
+  // Each time: the first takes its row.
+  EXPECT_EQ(OpenAs(kStranger, gone, O_RDONLY), -ESTALE);
+  EXPECT_EQ(OpenAs(kStranger, gone, O_RDONLY), -ESTALE);
+  EXPECT_EQ(ListxattrAs(kStranger, gone), -ESTALE);
+  EXPECT_EQ(GetxattrAs(kStranger, gone, "user.k"), -ESTALE);
+}
+
+// Where the server's yes is sure nothing is asked, and the cache answers alone;
+// a mode that is older than the ACL makes nothing sure.
+TEST_F(AskedAsTheCallerTest, WhatIsSureIsNotAsked) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("open"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("group"), 0755), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("open"), 0444, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("group"), 0440, 0), IsOk());
+  WriteFile(Path("plain"));
+  for (std::string_view name : {"user", "stale"}) {
+    WriteFile(Path(name));
+    ASSERT_THAT(BackingSetxattr(Path(name), "user.k", BlobOf("v"), 0), IsOk());
+  }
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("user"), 0644, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("stale"), 0664, 0), IsOk());
+  // Everybody may read, the owner write: as 0644 says, and 0444 of a directory.
+  FakeNfs4Acl() = Nfs4AclRefusing({});
+  Start();
+  ctx_.filesystem.nfs4_acls = true;
+  ctx_.filesystem.checks_the_requester = true;
+  ASSERT_OK_AND_ASSIGN(InodeId open, Id("open"));
+  ASSERT_OK_AND_ASSIGN(InodeId group, Id("group"));
+  ASSERT_OK_AND_ASSIGN(InodeId plain, Id("plain"));
+  ASSERT_OK_AND_ASSIGN(InodeId user, Id("user"));
+  ASSERT_OK_AND_ASSIGN(InodeId stale, Id("stale"));
+  for (InodeId id : {plain, user, stale}) EXPECT_EQ(ListxattrAs(0, id), 0);
+  // A server that refuses everybody: whoever is refused was asked about.
+  for (std::string_view name : {"open", "group", "plain", "user", "stale"}) {
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path(name), 0, 0), IsOk());
+  }
+  EXPECT_EQ(As(kStranger, FUSE_OPENDIR, open, fuse_open_in{}), 0);
+  EXPECT_EQ(As(kStranger, FUSE_OPENDIR, group, fuse_open_in{}), -EACCES);
+  // Not for the ACL either, which was read with the xattrs.
+  Calls().getxattr.clear();
+  EXPECT_EQ(GetxattrAs(kStranger, user, "user.k"), 0);
+  EXPECT_THAT(Calls().getxattr, IsEmpty());
+  EXPECT_EQ(ListxattrAs(kStranger, user), 0);
+  EXPECT_EQ(ListxattrAs(kStranger, plain), 0) << "it has no user.* names";
+  EXPECT_EQ(GetxattrAs(kStranger, stale, "user.k"), -EACCES);
+  EXPECT_EQ(ListxattrAs(kStranger, stale), -EACCES);
+  EXPECT_EQ(OpenAs(kStranger, plain, O_RDONLY), -EACCES) << "asked always";
+  // One that cannot be read settles nothing.
+  ASSERT_THAT(ctx_.db.Exec("DELETE FROM xattrs WHERE name = "
+                           "CAST('system.posix_acl_access' AS BLOB)"),
+              IsOk());
+  // Root's yes is sure without it.
+  Calls().getxattr.clear();
+  EXPECT_EQ(GetxattrAs(0, user, "user.k"), 0);
+  EXPECT_THAT(Calls().getxattr, IsEmpty());
+  Nfs4AclFailures() = {EIO};
+  EXPECT_EQ(GetxattrAs(kStranger, user, "user.k"), -EACCES);
+}
+
+// Attributes that are marked unknown, as after a chown whose outcome could not
+// be read, settle nothing: the owner may be another.
+TEST_F(AskedAsTheCallerTest, UnknownAttributesSettleNothing) {
+  constexpr uid_t kOldOwner = 1000;
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", BlobOf("v"), 0), IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("f"), kOldOwner, 0, 0),
+              IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 0600, 0), IsOk());
+  Start();
+  ctx_.filesystem.checks_the_requester = true;
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  EXPECT_EQ(GetxattrAs(kOldOwner, f, "user.k"), 0);
+  // While a change is on its way nothing that is read is recorded, so the row
+  // keeps the old owner.
+  ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, f, {}));
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("f"), 0, 0, 0), IsOk());
+  EXPECT_EQ(GetxattrAs(kOldOwner, f, "user.k"), -EACCES);
+  EXPECT_EQ(ListxattrAs(kOldOwner, f), -EACCES);
+  mutation.End();
+}
+
+// The log says once that the server refuses root, in the administrator's words.
+TEST_F(AskedAsTheCallerTest, ARefusalOfRootIsSaidOnce) {
+  Start();
+  AllLogCapture log;
+  NoteIfRootIsRefused(ctx_, ErrnoToStatus(EACCES, "open"));
+  EXPECT_EQ(log.Count(absl::LogSeverity::kInfo, "no_root_squash"), 0)
+      << "a disk's refusal";
+  ctx_.filesystem.checks_the_requester = true;
+  for (int i = 0; i < 2; ++i) {
+    NoteIfRootIsRefused(ctx_, ErrnoToStatus(EACCES, "open"));
+    NoteIfRootIsRefused(ctx_, ErrnoToStatus(EIO, "open"));
+  }
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, "no_root_squash"), 1);
+}
+
 // The names of the derived xattrs, which the start asks for: none from a server
 // that has no xattrs, and an error where the question fails.
 TEST_F(DirCacheFSTest, TheDerivedXattrNamesOfAFilesystemWithoutXattrsAreNone) {
@@ -16115,7 +16706,7 @@ TEST_F(DirCacheFSTest, TheDerivedXattrNamesOfAFilesystemWithoutXattrsAreNone) {
 }
 
 // What the source's mount does not support at all is EOPNOTSUPP, as there, and
-// what an object lacks ENODATA. The kernel's own question for an access list is
+// what an object lacks ENODATA. The kernel's own question for an ACL is
 // always the latter: it takes no other answer for "none" (fs/fuse/acl.c:
 // __fuse_get_acl, Linux v6.12 and v6.18).
 TEST_F(DirCacheFSTest, AnXattrThatTheMountDoesNotSupportIsAnotherAnswer) {
@@ -23862,6 +24453,27 @@ class FakeInterrupts final : public Interrupts {
   int at = 0;
   int checkpoints = 0;
 };
+
+// A program that waits for the server's answer whether it may open a file can
+// be interrupted.
+TEST_F(DirCacheFSTest, TheServersCheckCanBeInterrupted) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ctx_.filesystem.checks_the_requester = true;
+  FakeInterrupts interrupts;
+  interrupts.at = 1;
+  ctx_.interrupts = &interrupts;
+  struct fuse_open_in in = {};
+  std::string body;
+  AppendBytes(body, in);
+  constexpr uid_t kStranger = 4000;
+  EXPECT_EQ(
+      Send(FUSE_OPEN, static_cast<uint64_t>(f), body, kStranger, kStranger)
+          .error,
+      -EINTR);
+  ctx_.interrupts = &NoInterrupts();
+}
 
 // Counts the probes (name_to_handle_at) from now on.
 std::shared_ptr<int> CountProbes() {

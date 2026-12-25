@@ -7,6 +7,7 @@
 // (guest/cthon04_test.cc), so nfs_server_test.cc can check
 // them without a server.
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -62,6 +63,10 @@ std::vector<std::string> NfsMountArgs(NfsClientVersion version,
                                       std::string_view source,
                                       std::string_view target,
                                       std::string_view extra_options = "");
+
+// How often this machine's NFS client has called `op` ("LOOKUP"), over all its
+// mounts (/proc/self/mountstats).
+absl::StatusOr<int64_t> NfsClientCalls(std::string_view op);
 
 }  // namespace dcfs
 

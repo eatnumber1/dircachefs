@@ -64,6 +64,11 @@ absl::StatusOr<struct stat> BackingFstatat(DirFd dirfd,
   return syscalls::fstatat(dirfd, pathname, flags);
 }
 
+absl::Status BackingFaccessat(DirFd dirfd, std::string_view pathname, int mode,
+                              int flags) {
+  return syscalls::faccessat(dirfd, pathname, mode, flags);
+}
+
 absl::Status BackingNameToHandleAt(DirFd dirfd, std::string_view pathname,
                                    file_handle &handle, int &mount_id,
                                    int flags) {

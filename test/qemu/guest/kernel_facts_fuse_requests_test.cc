@@ -13,6 +13,7 @@
 #include <sys/utsname.h>
 
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -38,7 +39,9 @@
 #include "dcfs/fuse_wire.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/span_of.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/fuse_init_offers.h"
@@ -330,6 +333,33 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOfAFileAreDecodedAsSent) {
 // ---------------------------------------------------------------------------
 // The requests that make or change names
 // ---------------------------------------------------------------------------
+
+// The OPEN of an execve(2) carries the kernel's own flag for it
+// (include/linux/fs.h:__FMODE_EXEC), which an open(2) that asks for it does not
+// (fs/open.c:build_open_how).
+TEST(KernelFactsFuseRequestsTest, OnlyTheOpenOfAnExecSaysThatItIsOne) {
+  constexpr int kForExec = 1 << 5;
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("exec_open", {}));
+  std::string file = fuse->In("f");
+  size_t before = fuse->LogSize();
+  // The file is no program: the execve fails once it has read it.
+  EXPECT_THAT(fuse->Serve([&]() -> absl::Status {
+    RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), file, kDirMode, 0));
+    RETURN_IF_ERROR(
+        BackingOpenat(DirFd::Cwd(), file, O_RDONLY | kForExec).status());
+    std::vector<std::string> argv = {file};
+    EXPECT_EQ(StatusToErrno(syscalls::execve(file, argv, {})), ENOEXEC);
+    return Barrier(*fuse);
+  }),
+              IsOk());
+  std::vector<bool> for_exec;
+  for (const auto &[header, open] :
+       FindAll<OpenRequest>(fuse->Decoded(before))) {
+    for_exec.push_back((open.flags & kForExec) != 0);
+  }
+  EXPECT_THAT(for_exec, testing::ElementsAre(false, true));
+}
 
 TEST(KernelFactsFuseRequestsTest, TheRequestsOnNamesAreDecodedAsSent) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,

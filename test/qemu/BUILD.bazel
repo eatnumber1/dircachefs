@@ -5037,9 +5037,11 @@ kernel_facts_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/cleanup",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )
@@ -5867,6 +5869,7 @@ cc_library(
         "//dcfs:ret_check",
         "//dcfs:status",
         "//dcfs:subprocess",
+        "//dcfs/testonly:files",
         "//dcfs/testonly:process",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -6042,6 +6045,29 @@ cc_library(
     ("btrfs", "128M"),
 ]]
 
+# Who gets into the files of an NFS server that have ACLs, through dcfs
+# beside the client's own mount (guest/nfs_acl_test.cc).
+qemu_cc_test(
+    name = "nfs_acl_test",
+    size = "small",
+    srcs = ["guest/nfs_acl_test.cc"],
+    disks = [("sda", "ext4", "64M")],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs4"],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        "//dcfs:span_of",
+        "//dcfs:subprocess",
+        "//dcfs/testonly:in_process_mount",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/log:log_entry",
+        "@absl//absl/log:log_sink",
+        "@absl//absl/log:log_sink_registry",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # The spin-up ratchet over NFS (guest/spinup_ratchet_nfs_test.cc): the scenario
 # of spinup_ratchet_test over a mount by NFSv4.2 of an export of the disk sdb,
 # served by a thread of the test. A QEMU guest only: the Debian image that
@@ -6154,6 +6180,7 @@ cc_library(
         
         ":kernel_facts_nfs_stack",
         "//dcfs:dirents",
+        "//dcfs:nfs4_acl",
         "//dcfs:span_of",
         "//dcfs:subprocess",
         "@absl//absl/base:no_destructor",

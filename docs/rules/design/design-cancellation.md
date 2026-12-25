@@ -39,7 +39,8 @@ syscall:
 - before every mutation's phase-2 syscall (create, unlink, rename, link,
   setattr, the xattr changes, a fallback write, fallocate,
   copy_file_range, ioctl);
-- before a cold open's open by handle, and before `FSYNC`'s and
+- before a cold open's open by handle, before the question to a server whether
+  it lets the caller (`DirCacheFS::AskAsCaller`), and before `FSYNC`'s and
   `FSYNCDIR`'s fsync.
 
 How an interruption point learns of the interrupt: the kernel queues a

@@ -50,6 +50,8 @@ absl::StatusOr<struct stat> BackingFstat(const FileDescriptor &fd);
 absl::StatusOr<struct stat> BackingFstatat(DirFd dirfd,
                                            std::string_view pathname,
                                            int flags = 0);
+absl::Status BackingFaccessat(DirFd dirfd, std::string_view pathname, int mode,
+                              int flags);
 
 absl::Status BackingNameToHandleAt(DirFd dirfd, std::string_view pathname,
                                    file_handle &handle, int &mount_id,

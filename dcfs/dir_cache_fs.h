@@ -543,9 +543,11 @@ class DirCacheFS : private Bookkeeping {
   // formal/subvol_pins.tla, Sweep.
   void SweepPins();
 
-  // Phase 1 of a set or removal of `id`'s xattr `name`.
-  absl::StatusOr<Mutation> BeginChangeOfXattr(InodeId id,
-                                              std::string_view name);
+  // Phase 1 of a set or removal of `id`'s xattr `name`; phase 3 reads back
+  // what it adds to `read_back`.
+  absl::StatusOr<Mutation> BeginChangeOfXattr(
+      InodeId id, std::string_view name,
+      std::vector<std::string_view> &read_back);
 
   // Drops `id`'s placeholder instance if the kernel holds no lookup of it: a
   // reply that made it did not reach the kernel. A pin stays.
@@ -592,6 +594,34 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<EntryReply> EntryFor(
       InodeId id,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
+  // The ACL that the server decides by about `id` (ReadAclFd), from the cache,
+  // or read and recorded.
+  absl::StatusOr<std::string> AclOf(InodeId id);
+
+  // OK if the server lets `req`'s caller do `mode` (R_OK, W_OK, X_OK) with
+  // `id`, asked as the caller, or if the source has no server that decides
+  // (BackingFilesystem::checks_the_requester).
+  absl::Status AskAsCaller(FuseRequest &req, InodeId id, int mode);
+
+  // The same for reading what the cache has of `id`, where a question could
+  // wake the server's disk: not asked if its yes is sure
+  // (ServerSurelyLetsRead).
+  absl::Status AskToRead(FuseRequest &req, InodeId id, const CachedAttr &attr);
+
+  // Getxattr of the ACL that the kernel checks by, of an object whose mode the
+  // kernel was told as `mode`: ENODATA if that says as much (ModeSaysAll).
+  absl::Status ReplyAcl(FuseRequest &req, InodeId id, size_t size, mode_t mode);
+
+  // `id`'s xattr `name` for a getxattr(2) of `size` bytes, from the cache or
+  // resolved: nullopt if there is none.
+  absl::StatusOr<std::optional<XattrBytes>> ReadKnownXattr(
+      InodeId id, std::string_view name, size_t size);
+
+  // Getxattr of one that is the backing's own (IsDerivedXattr), as the caller:
+  // the cache has none of them (XattrsOf in backing.cc).
+  absl::Status ReplyDerivedXattr(FuseRequest &req, InodeId id,
+                                 std::string_view name, size_t size);
+
   // EntryFor with `id`'s row already read (`attr`): the same reply, the
   // same getattr events, without the second read.
   absl::StatusOr<EntryReply> EntryForAttr(

@@ -27,10 +27,8 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
@@ -51,24 +49,6 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
-
-// How often the client has called `op`.
-absl::StatusOr<int64_t> Calls(std::string_view op) {
-  ASSIGN_OR_RETURN(std::string stats,
-                   ReadFileToString("/proc/self/mountstats"));
-  std::string field = absl::StrCat(op, ":");
-  int64_t calls = 0;
-  for (std::string_view line : absl::StrSplit(stats, '\n')) {
-    std::vector<std::string_view> words =
-        absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
-    int64_t count = 0;
-    if (words.size() > 1 && words[0] == field &&
-        absl::SimpleAtoi(words[1], &count)) {
-      calls += count;
-    }
-  }
-  return calls;
-}
 
 // What a stat of `path` tells that a removal changes.
 std::string Stat(const std::string &path) {
@@ -157,8 +137,8 @@ void NfsRemovalTest::ExpectUnlinksAsTheServer() {
                   IsOk());
       ExpectTheServers("a", "after a link");
     }
-    ASSERT_OK_AND_ASSIGN(int64_t renames, Calls("RENAME"));
-    ASSERT_OK_AND_ASSIGN(int64_t removes, Calls("REMOVE"));
+    ASSERT_OK_AND_ASSIGN(int64_t renames, NfsClientCalls("RENAME"));
+    ASSERT_OK_AND_ASSIGN(int64_t removes, NfsClientCalls("REMOVE"));
     for (std::string_view name : {"a", "e", "c"}) {
       ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through(name), 0), IsOk());
       std::string when = absl::StrCat("after the removal of ", name);
@@ -171,8 +151,8 @@ void NfsRemovalTest::ExpectUnlinksAsTheServer() {
     ExpectTheServers("", "after the last removal");
     EXPECT_THAT(Names(), testing::IsEmpty());
     // One request for each, no rename.
-    EXPECT_THAT(Calls("REMOVE"), IsOkAndHolds(removes + 4));
-    EXPECT_THAT(Calls("RENAME"), IsOkAndHolds(renames));
+    EXPECT_THAT(NfsClientCalls("REMOVE"), IsOkAndHolds(removes + 4));
+    EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames));
   }
 }
 
@@ -187,7 +167,7 @@ void NfsRemovalTest::ExpectRenamesAsTheServer() {
               IsOk());
   ExpectTheServers("new", "before");
   ExpectTheServers("over", "before");
-  ASSERT_OK_AND_ASSIGN(int64_t renames, Calls("RENAME"));
+  ASSERT_OK_AND_ASSIGN(int64_t renames, NfsClientCalls("RENAME"));
   // Over one of two names, and over an only one.
   ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Through("new"), DirFd::Cwd(),
                                Through("old2"), 0),
@@ -199,7 +179,7 @@ void NfsRemovalTest::ExpectRenamesAsTheServer() {
               IsOk());
   ExpectTheServers("over", "after a rename over it");
   ExpectTheServers("", "after a rename over an only name");
-  EXPECT_THAT(Calls("RENAME"), IsOkAndHolds(renames + 2));
+  EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames + 2));
   EXPECT_THAT(Names(), testing::ElementsAre("old", "over"));
 }
 
@@ -225,7 +205,7 @@ void NfsRemovalTest::ExpectWrittenFilesAsTheServer() {
   auto write = [](std::string_view name, std::string_view text) {
     return WriteFile(Through(name), text);
   };
-  ASSERT_OK_AND_ASSIGN(int64_t renames, Calls("RENAME"));
+  ASSERT_OK_AND_ASSIGN(int64_t renames, NfsClientCalls("RENAME"));
   ASSERT_THAT(Mkdir(Through("sub")), IsOk());
   for (std::string_view text : {"", "text"}) {  // `touch`, and a write
     ASSERT_THAT(write("sub/x", text), IsOk());
@@ -243,12 +223,12 @@ void NfsRemovalTest::ExpectWrittenFilesAsTheServer() {
               IsOk());
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("two"), 0), IsOk());
   ExpectTheClients("one", "after its other name went");
-  EXPECT_THAT(Calls("RENAME"), IsOkAndHolds(renames));
+  EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames));
   ASSERT_THAT(write("over", "over"), IsOk());
   ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Through("one"), DirFd::Cwd(),
                                Through("over"), 0),
               IsOk());
-  EXPECT_THAT(Calls("RENAME"), IsOkAndHolds(renames + 1));
+  EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames + 1));
   ExpectTheClients("over", "after a rename over it");
   ExpectTheServers("", "after a rename over a written file");
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("over"), 0), IsOk());
@@ -349,7 +329,7 @@ void NfsRemovalTest::ExpectAFileThatCannotBeRemovedToStay() {
 int64_t Questions() {
   int64_t questions = 0;
   for (std::string_view op : {"GETATTR", "LOOKUP", "ACCESS", "OPEN"}) {
-    absl::StatusOr<int64_t> calls = Calls(op);
+    absl::StatusOr<int64_t> calls = NfsClientCalls(op);
     EXPECT_THAT(calls, IsOk());
     if (calls.ok()) questions += *calls;
   }
@@ -369,7 +349,7 @@ void NfsRemovalTest::ExpectForgottenFilesToBeKnown() {
     ASSERT_THAT(WriteFile(native(i), "text"), IsOk());
   }
   int64_t before = Questions();
-  ASSERT_OK_AND_ASSIGN(int64_t opens, Calls("OPEN"));
+  ASSERT_OK_AND_ASSIGN(int64_t opens, NfsClientCalls("OPEN"));
   ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
   // The kernel hands the daemon at least two FORGETs for each other request
   // (fs/fuse/dev.c:fuse_dev_do_read), so this many see all of them served.
@@ -391,7 +371,7 @@ void NfsRemovalTest::ExpectForgottenFilesToBeKnown() {
   // chosen: a tenth, for the directories on the way.
   EXPECT_LE(forgotten - before, natively + (kFiles / 10));
   EXPECT_LE(asked - forgotten, kFiles / 10);
-  EXPECT_THAT(Calls("OPEN"), IsOkAndHolds(opens));
+  EXPECT_THAT(NfsClientCalls("OPEN"), IsOkAndHolds(opens));
 }
 
 // Not right yet (docs/design.md, "A removal"; row F1628): the removal of a file

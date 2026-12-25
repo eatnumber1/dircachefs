@@ -106,7 +106,6 @@ dcfs/backing.cc|fs/nfs/inode.c:nfs_fhget|identity|1
 dcfs/backing.cc|fs/stat.c:do_readlinkat|identity|1
 dcfs/backing.cc|fs/fat/inode.c:fat_read_root|identity|1
 dcfs/backing.cc|fs/nfs/export.c:nfs_fh_to_dentry|identity|1
-dcfs/backing.cc|fs/inode.c:in_group_or_capable fs/posix_acl.c:posix_acl_update_mode|identity|1
 dcfs/backing.cc|fs/btrfs/inode.c fs/ext4/namei.c fs/xfs/xfs_iops.c|identity|1
 dcfs/backing.cc|fs/namei.c:follow_dotdot|identity|1
 dcfs/backing.cc|fs/fhandle.c:do_handle_to_path|identity|1

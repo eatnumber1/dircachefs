@@ -375,6 +375,7 @@ struct Context {
   // derived_xattrs has any; empty elsewhere: not asked): a getxattr of one is
   // EOPNOTSUPP, not ENODATA.
   std::vector<std::string> unsupported_xattrs = {};
+  bool said_root_is_refused = false;  // NoteIfRootIsRefused
   // The unique id of SOURCE's own mount (StartRun), which statmount(2) can ask
   // for its superblock's flags; the clone dcfs serves from is in no namespace.
   uint64_t source_mount_id = 0;
