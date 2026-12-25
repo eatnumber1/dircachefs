@@ -312,6 +312,7 @@ SHIPPED_BINARIES = [
     "//tools:buildbuddy_log",
     "//tools:ci_kernel_key",
     "//tools:ci_test_driver",
+    "//tools:disk_cache_artifact",
     "//tools:commit_subjects",
     "//tools/base:fhtest",
     "//tools:gated_files_tool",
@@ -1174,6 +1175,53 @@ cc_test(
     deps = [
         ":command_runner",
         ":last_judged_lib",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The disk-cache artifact a CI job may unpack: only one of a trusted run of
+# this repository (tools/disk_cache_artifact.h), the pilot of
+# `manual-nightly (plain)`.
+cc_library(
+    name = "disk_cache_artifact_lib",
+    srcs = ["disk_cache_artifact.cc"],
+    hdrs = ["disk_cache_artifact.h"],
+    deps = [
+        ":command_runner",
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+cc_binary(
+    name = "disk_cache_artifact",
+    srcs = ["disk_cache_artifact_main.cc"],
+    deps = [
+        "//tools/base:environment",
+        ":disk_cache_artifact_lib",
+        ":process_runner",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "disk_cache_artifact_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["disk_cache_artifact_test.cc"],
+    deps = [
+        ":command_runner",
+        ":disk_cache_artifact_lib",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",

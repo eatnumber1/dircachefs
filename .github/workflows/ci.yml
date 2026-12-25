@@ -32,6 +32,13 @@
 # hour). A job with no cache of its own starts from the newest cache of any
 # job ("bazel-disk-v2-"), so a job with no cache of its own starts from the newest of any job.
 #
+# Pilot, `manual-nightly (plain)` only: the repository cache, LLVM and kernels
+# stay in actions/cache (10 GB per repository); the disk cache, compiled files
+# and test results, goes in a workflow artifact (retention 3 days), which does
+# not count towards those 10 GB. Only a trusted run's artifact is restored
+# (this repository, main, push, schedule or workflow_dispatch, this file), never
+# in a pull request (tools/disk_cache_artifact.h). The `cold` input turns it off.
+#
 # Disk: a hosted runner has ~14 GB free, and run 40426289656 filled it in a cold
 # presubmit shard (the test step died with "No space left on device" before the trim).
 # prepare.sh deletes the preinstalled Android SDK, .NET, GHC and CodeQL on
@@ -2504,7 +2511,13 @@ jobs:
         # runner without seeing the build (F4057): plain stays.
         build: [plain, asan, ubsan, msan]
     timeout-minutes: 300
+    # actions: read lets the pilot steps list and download this job's disk-cache
+    # artifacts (tools/disk_cache_artifact.h); no job may write actions.
+    permissions:
+      contents: read
+      actions: read
     env:
+      DCFS_DISK_ARTIFACT: bazel-disk-manual-nightly-plain
       BUILD_CONFIG: ${{ matrix.build != 'plain' && format('--config={0}', matrix.build) || '' }}
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/manual-nightly-${{ matrix.build }}.json.gz
     steps:
@@ -2540,6 +2553,28 @@ jobs:
             bazel-disk-v2-${{ matrix.build == 'plain' && 'presubmit' || matrix.build }}-0-
             bazel-disk-v2-${{ matrix.build == 'plain' && 'presubmit' || matrix.build }}-
             bazel-disk-v2-
+      # Pilot, `plain` only (and not when `cold`, and never in a pull request):
+      # Bazel's disk cache, compiled files and test results, also lives in an
+      # artifact, which does not count towards the 10 GB of actions/cache. The
+      # tool takes only an artifact of a trusted run of this file.
+      - name: Restore the disk cache artifact
+        id: diskrestore
+        if: ${{ matrix.build == 'plain' && inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cache=~/.cache/bazel-disk-cache
+          mkdir -p "$cache"
+          (cd "$cache" && find . -type f | LC_ALL=C sort) >"$RUNNER_TEMP/disk-cache-base.txt"
+          start=$SECONDS
+          id=$(python3 -I tools/agents/bazel_gate.py bazel run //tools:disk_cache_artifact || true)
+          case "$id" in '' | *[!0-9]*) id= ;; esac
+          if [ -n "$id" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" >"$RUNNER_TEMP/disk.zip" && unzip -q -o "$RUNNER_TEMP/disk.zip" -d "$cache"; then
+            echo "Disk cache artifact $id restored in $((SECONDS - start)) s: $(du -sm "$RUNNER_TEMP/disk.zip" | cut -f1) MB zipped, $(du -sm "$cache" | cut -f1) MB in the cache now." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Disk cache artifact: none restored (see the lines above), going on without it." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -2563,11 +2598,56 @@ jobs:
           python3 -I tools/agents/bazel_gate.py bazel test --keep_going $BUILD_CONFIG \
             --local_test_jobs=4 --test_output=errors "--profile=$DCFS_CI_PROFILE" \
             --generate_json_trace_profile --experimental_profile_include_target_label \
-            -- //test/qemu:daily_manual_tests || {
+            -- //test/qemu:daily_manual_tests \
+            2> >(tee "$RUNNER_TEMP/bazel-test.err" >&2) || {
               status=$?
               ./.github/ci/collect-logs.sh manual-${{ matrix.build }}
               exit "$status"
             }
+      # What is new or used since the restore step wrote its list of the
+      # actions/cache files, whether the tests passed or failed (a passed
+      # result is good); a cancelled job saves nothing. "Used": Bazel sets an
+      # entry's mtime on every read and write (DiskCacheClient.refresh, 9.2.0),
+      # and the list file is older than every Bazel call after it (the tool's,
+      # the kernel key's, the tests'). Unpacked files do not count as used,
+      # because unzip restores the entry times the zip holds (the upload takes
+      # them from the files, @actions/artifact zip.ts) and actions/cache's
+      # `tar -xf` has no --touch. The list is the newest presubmit cache, which
+      # changes: an entry in tonight's list and not in tomorrow's is missing
+      # once, then saved. Zip level 1: the
+      # entries are executables and archives, which level 1 already shrinks to
+      # most of what level 6 gets for a fraction of a 4-core runner's time (not
+      # measured yet; the summary prints the size and time).
+      - name: Stage the new disk cache entries
+        id: stage
+        if: ${{ !cancelled() && matrix.build == 'plain' && inputs.cold != true && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        run: |
+          echo "started=$(date +%s)" >>"$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/disk-cache-new"
+          (cd ~/.cache/bazel-disk-cache && find . -type f -newer "$RUNNER_TEMP/disk-cache-base.txt" | LC_ALL=C sort | LC_ALL=C comm -23 - "$RUNNER_TEMP/disk-cache-base.txt" | cpio -pdl --quiet "$RUNNER_TEMP/disk-cache-new")
+          echo "Disk cache artifact: $(find "$RUNNER_TEMP/disk-cache-new" -type f | wc -l) new files, $(du -sm "$RUNNER_TEMP/disk-cache-new" | cut -f1) MB." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Save the disk cache artifact
+        id: savedisk
+        if: ${{ !cancelled() && matrix.build == 'plain' && inputs.cold != true && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bazel-disk-manual-nightly-plain
+          path: ${{ runner.temp }}/disk-cache-new
+          retention-days: 3
+          compression-level: 1
+          overwrite: true
+          if-no-files-found: ignore
+      - name: Disk cache artifact summary
+        if: ${{ !cancelled() && matrix.build == 'plain' && steps.savedisk.outputs.artifact-id != '' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          size=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ steps.savedisk.outputs.artifact-id }}" --jq .size_in_bytes) || size=unknown
+          echo "Disk cache artifact saved: $size bytes zipped, $(($(date +%s) - ${{ steps.stage.outputs.started }})) s with staging." | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -E 'Executed [0-9]+ out of [0-9]+ tests' "$RUNNER_TEMP/bazel-test.err" | tail -n 1 | tee -a "$GITHUB_STEP_SUMMARY" || true
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh

@@ -3257,6 +3257,131 @@ class DebianTreesTest(unittest.TestCase):
         self.assertTrue(tree_problems(narrowed))
 
 
+DISK_ARTIFACT = "bazel-disk-manual-nightly-plain"
+# What every step of the artifact pilot has in its `if`: plain only, not on
+# `cold`, never in a pull request. A save also needs a job that was not
+# cancelled and a run of main (an artifact of another branch is never taken).
+DISK_RESTORE_IF = ("matrix.build == 'plain'", "inputs.cold != true",
+                   "github.event_name != 'pull_request'")
+DISK_SAVE_IF = DISK_RESTORE_IF + ("!cancelled()",
+                                  "github.ref == 'refs/heads/main'")
+DISK_TOOL = "//tools:disk_cache_artifact"
+
+
+def disk_artifact_problems(text):
+    """The rules of the disk cache in an artifact (the pilot of
+    `manual-nightly`): the artifact comes from the tool that checks its run
+    (tools/disk_cache_artifact_test.cc holds the source filter), no save or
+    restore in a pull request, `actions: read` in that job only, retention."""
+    out = []
+    block = job_block(text, "manual-nightly") or ""
+    perms = re.search(r"^    permissions:\n((?:      .*\n)+)", block, re.M)
+    if not perms or not re.search(r"^      actions: read$", perms.group(1),
+                                  re.M):
+        out.append("manual-nightly lacks `actions: read`")
+    if re.search(r"^\s+actions: (write|admin)\s*$", text, re.M):
+        out.append("a job has `actions: write`")
+    for job in {s["job"] for s in steps(text)} - {"manual-nightly"}:
+        other = job_block(text, job) or ""
+        if DISK_TOOL in other or DISK_ARTIFACT in other:
+            out.append(f"job {job} is not in the pilot")
+    mine = [s for s in steps(text) if s["job"] == "manual-nightly"]
+    restores = [s for s in mine if DISK_TOOL in s["body"]]
+    stages = [s for s in mine if "disk-cache-new" in run_text(s)]
+    saves = [s for s in mine if (s["uses"] or "").startswith(
+        "actions/upload-artifact") and DISK_ARTIFACT in s["body"]]
+    if len(restores) != 1 or len(saves) != 1 or len(stages) < 1:
+        out.append("not one restore step, one stage step and one save step")
+    for s in restores + stages + saves:
+        for word in (DISK_SAVE_IF if s not in restores else DISK_RESTORE_IF):
+            if word not in (s["if"] or ""):
+                out.append(f"step {s['name']} has no {word} in its `if`")
+        if "continue-on-error: true" not in s["body"]:
+            out.append(f"step {s['name']} can fail the job")
+    for s in restores:
+        run = run_text(s)
+        if "GH_TOKEN: ${{ github.token }}" not in s["body"]:
+            out.append("the restore has no token of its own")
+        # The id is the tool's output, never a listing of the workflow's own.
+        if "artifacts?name" in run or "actions/runs" in run or (
+                "disk_cache_artifact" not in run):
+            out.append("the restore decides what to take itself")
+        if "*[!0-9]*) id= ;; esac" not in run:
+            out.append("the restore does not check the id is digits")
+        if not re.search(r"actions/artifacts/\$id/zip", run):
+            out.append("the restore downloads something but the tool's id")
+    for s in saves:
+        if not re.search(r"@[0-9a-f]{40} ", s["uses"] + " "):
+            out.append("the save is not pinned to a commit")
+        for word in ("retention-days: 3\n", "overwrite: true\n",
+                     "compression-level: "):
+            if word not in s["body"]:
+                out.append(f"the save lacks {word.strip()}")
+    return out
+
+
+class DiskArtifactTest(unittest.TestCase):
+
+    def test_the_workflow_holds_the_rules(self):
+        self.assertEqual(disk_artifact_problems(read(WORKFLOWS[0])), [])
+
+    def test_planted_violations_are_refused(self):
+        text = read(WORKFLOWS[0])
+        at = text.index("\n  manual-nightly:\n")
+        restore_if = ("name: Restore the disk cache artifact\n"
+                      "        id: diskrestore\n        if: ${{ "
+                      "matrix.build == 'plain' && inputs.cold != true && "
+                      "github.event_name != 'pull_request' }}")
+        for old, new in (
+                ("      actions: read\n", "      actions: write\n"),
+                ("      actions: read\n", ""),
+                # a restore in a pull request
+                (restore_if, restore_if.replace(
+                    " && github.event_name != 'pull_request'", "")),
+                # a save in a pull request
+                (" && github.event_name != 'pull_request' && github.ref ==",
+                 " && github.ref =="),
+                # a save from any branch
+                (" && github.ref == 'refs/heads/main' }}\n        "
+                 "continue-on-error: true\n        uses:",
+                 " }}\n        continue-on-error: true\n        uses:"),
+                # a save although the job was cancelled
+                ("if: ${{ !cancelled() && matrix.build == 'plain' && "
+                 "inputs.cold != true && github.event_name != "
+                 "'pull_request' && github.ref == 'refs/heads/main' }}\n"
+                 "        continue-on-error: true\n        uses:",
+                 "if: ${{ matrix.build == 'plain' && inputs.cold != true && "
+                 "github.event_name != 'pull_request' && github.ref == "
+                 "'refs/heads/main' }}\n        continue-on-error: true\n"
+                 "        uses:"),
+                # an artifact taken by name alone
+                ('id=$(python3 -I tools/agents/bazel_gate.py bazel run '
+                 '//tools:disk_cache_artifact || true)',
+                 'id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?'
+                 'name=$DCFS_DISK_ARTIFACT" --jq ".artifacts[0].id")'),
+                # an id that is not checked to be digits
+                ("          case \"$id\" in '' | *[!0-9]*) id= ;; esac\n", ""),
+                ("        continue-on-error: true\n        env:\n"
+                 "          GH_TOKEN: ${{ github.token }}\n        run: |\n"
+                 "          cache=", "        env:\n"
+                 "          GH_TOKEN: ${{ github.token }}\n        run: |\n"
+                 "          cache="),
+                ("          retention-days: 3\n", ""),
+                ("          overwrite: true\n", ""),
+                ("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43"
+                 "607fa02 # v4.6.2\n        with:\n          name: "
+                 "bazel-disk", "actions/upload-artifact@v4\n        with:\n"
+                 "          name: bazel-disk")):
+            with self.subTest(workflow=old):
+                self.assertIn(old, text[at:])
+                bad = text[:at] + text[at:].replace(old, new, 1)
+                self.assertNotEqual(disk_artifact_problems(bad), [])
+        # a second job that restores or saves is outside the pilot
+        bad = text.replace("  formal-nightly:\n", "  formal-nightly:\n"
+                           "    # //tools:disk_cache_artifact\n", 1)
+        self.assertNotEqual(disk_artifact_problems(bad), [])
+
+
 if __name__ == "__main__":
     args =[a for a in sys.argv[1:] if a.startswith("workflow=")]
     WORKFLOWS[:] = [a.split("=", 1)[1] for a in args]

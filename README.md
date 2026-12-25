@@ -1641,6 +1641,13 @@ than another shard; neither is done until a `cold` run measures the shards.
   is saved on a miss only, and a stale entry is refetched, never trusted
   (Bazel checks the repository's marker).
   The coverage, reproducible and mutation jobs save no disk cache.
+  Pilot: the nightly `manual-nightly (plain)` job also keeps its disk cache
+  (compiled files and test results) in a workflow artifact, which does not
+  count towards those 10 GB: after its tests it uploads what was new or used
+  (3 days, never from a pull request or a cancelled job), and the next run
+  unpacks the newest artifact of a run of this repository on `main`
+  (push, schedule or dispatch) and no other, on top of the actions/cache
+  restore. The `cold` input skips both. See `tools/disk_cache_artifact.h`.
 - **Cold runs.** Caches are evicted (10 GB per repository, seven days idle)
   and a lock-file change starts from nothing, so every job's limit covers
   the cold path. Measured on this 4-core machine at load 18 (2026-10-07):
