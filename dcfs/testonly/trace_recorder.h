@@ -168,6 +168,8 @@ class TraceRecorder final : public ProtocolEvents {
                      LookupOutcome outcome, Ino child) override;
   void ResolveProbed(Context &ctx, Ino parent, std::string_view name,
                      const NameProbe &probe) override;
+  void AnsweredUnrecorded(Context &ctx, Ino id,
+                          const absl::Status &recorded) override;
   void ResolveCommitted(Context &ctx, Ino parent, std::string_view name,
                         uint64_t snapshot, bool recorded) override;
   void ChildRowRecorded(Context &ctx, Ino dir, Ino child, bool filled,

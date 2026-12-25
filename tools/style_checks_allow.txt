@@ -115,7 +115,7 @@ dcfs/backing.cc|RefreshXattr|pointer_without_nullability|1
 dcfs/backing.cc|RefreshXattrs|const_local_value|2
 dcfs/backing.cc|RefreshXattrs|pointer_without_nullability|1
 dcfs/backing.cc|ResolveName|capturing_mutating_lambda|1
-dcfs/backing.cc|ResolveName|const_local_value|4
+dcfs/backing.cc|ResolveName|const_local_value|3
 dcfs/backing.cc|ResolveName|pointer_without_nullability|2
 dcfs/backing.cc|SetAttr|pointer_without_nullability|1
 dcfs/backing.cc|SetAttrFd|pointer_without_nullability|1

@@ -279,8 +279,8 @@ absl::Status MakeSnapshotWithAPlaceholder() {
       .status();
 }
 
-// A mounted name whose object's attributes dcfs does not know and cannot read
-// or record. Everything else is answered from the cache.
+// A mounted name whose object's attributes dcfs does not know, and cannot read
+// or cannot record. Everything else is answered from the cache.
 class MountOverANameTest : public FaultLookupTest {
  protected:
   void SetUp() override {
@@ -362,11 +362,14 @@ class MountOverANameTest : public FaultLookupTest {
     // The open dcfs makes, natively: a failed read leaves nothing in memory.
     ASSERT_THAT(far_handle_.OpenOn(backing_, O_RDONLY), Not(IsOk()))
         << "kFar was in memory: something had read it";
-    ASSERT_EQ(
-        StatusToErrno(
-            BackingOpenat(far_, "new", O_CREAT | O_WRONLY, kFileMode).status()),
-        EIO);
+    ASSERT_EQ(CreateInFar(), "EIO");
     ASSERT_EQ(FarAsDcfsHasIt(), "EIO");
+  }
+
+  // What a create in kFar says.
+  std::string CreateInFar() {
+    return ErrnoToErrorName(StatusToErrno(
+        BackingOpenat(far_, "new", O_CREAT | O_WRONLY, kFileMode).status()));
   }
 
   // What a stat of kFar says that the kernel does not answer itself. The kernel
@@ -430,7 +433,10 @@ TEST_F(MountOverANameTest, OutlivesAWalkOfAPlaceholderWithItsParentUnreadable) {
   ExpectEachMountOutlivesAMkdir("OK");
 }
 
-// The backing answers again, and dcfs cannot record what it says.
+// The backing answers again, and dcfs cannot record what it says. No LOOKUP
+// fails for that: kFar's attributes are read again for each and answered as
+// they are, unrecorded, so the kernel has no error to detach a mount at. Only a
+// change fails, which dcfs records before it makes it.
 TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheCachesDiskFull) {
   if (OnBtrfs()) names_.emplace_back("/sub");
   ASSERT_NO_FATAL_FAILURE(ServeWithFarUnknown(kSrc));
@@ -452,8 +458,12 @@ TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheCachesDiskFull) {
     }
   }
   fill = FileDescriptor();
-  ASSERT_EQ(FarAsDcfsHasIt(), "ENOSPC");
-  ExpectEachMountOutlivesAMkdir("ENOSPC");
+  // The disk is full before the mkdirs and still after them: any record needs
+  // a block, as the create's does, so none was made in between.
+  ASSERT_EQ(CreateInFar(), "ENOSPC");
+  ASSERT_EQ(FarAsDcfsHasIt(), "OK");
+  ExpectEachMountOutlivesAMkdir("OK");
+  EXPECT_EQ(CreateInFar(), "ENOSPC");
 }
 
 }  // namespace

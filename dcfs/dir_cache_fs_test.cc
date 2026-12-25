@@ -4763,6 +4763,41 @@ TEST_F(DirCacheFSTest, ALookupWhoseListingCannotBeRecordedIsAnsweredFromIt) {
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
 }
 
+// A change of the directory that begins and ends between the probe of a name
+// and its record.
+class MutateAfterTheProbe : public ProtocolEvents {
+ public:
+  void ResolveProbed(Context &ctx, Ino parent, std::string_view /*name*/,
+                     const NameProbe & /*probe*/) override {
+    absl::StatusOr<Mutation> mutation = BeginAttrChange(ctx, parent);
+    ASSERT_THAT(mutation, IsOk());
+    mutation->End();
+  }
+};
+
+// A name resolved while its directory changed is not recorded: that it is not
+// there is answered all the same, but a boundary's stub needs its row.
+TEST_F(DirCacheFSTest, ANameResolvedDuringAChangeStaysUnknown) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  Start();
+  FakeSubvolume("mp");
+  ASSERT_THAT(List(kRootInode, false), IsOk());
+  std::vector<std::string> names = {"missing", "mp"};
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, names), IsOk());
+  MutateAfterTheProbe mutate;
+  observers_->Add(&mutate);
+  auto [missing, entry] = Lookup(kRootInode, "missing");
+  Reply boundary = Lookup(kRootInode, "mp").first;
+  observers_->Remove(&mutate);
+  EXPECT_EQ(missing.error, 0);
+  EXPECT_EQ(entry.nodeid, 0u) << "a negative entry";
+  EXPECT_EQ(boundary.error, -EAGAIN);
+  for (const std::string &name : names) {
+    EXPECT_EQ(Cached(kRootInode, name).first, LookupResult::Kind::kUnknown)
+        << name;
+  }
+}
+
 // Takes away the row of the object at `path` once a create's phase 3 has
 // recorded it, so that the reply's read of the row (EntryAfterPhase2)
 // fails: ESTALE, as a row that is gone reads (RequireAttr).
@@ -5629,6 +5664,29 @@ TEST_F(GoneRowsTest, ADirectoryThatCannotBeReadKeepsTheRows) {
   }
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_FALSE(HasRow(f_)) << "the next start that can read it forgets it";
+}
+
+// A name the start looked up and could not record stays unknown, though it was
+// found absent: it counts as not read, and no request was answered.
+TEST_F(GoneRowsTest, ANameTheRereadCannotRecordCountsAsNotRead) {
+  SetUpTree();
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  std::vector<std::string> names = {"missing"};
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, names), IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_absent BEFORE UPDATE ON "
+                       "dentries WHEN NEW.state = 'absent' "
+                       "BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  AllLogCapture log;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_EQ(log.Count(absl::LogSeverity::kInfo, ", 1 parts could not be read"),
+            1)
+      << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, "answered with"), 0)
+      << log.Dump();
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_absent"), IsOk());
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "missing"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 }
 
 // So does an unknown name that cannot be looked up: f is still there, and the
@@ -24484,6 +24542,347 @@ std::vector<std::string> XattrNamesIn(std::string_view list) {
 // A buffer far bigger than any xattr of these tests, for a client that "asks
 // again" after a race, or asks big enough in the first place.
 constexpr size_t kRoomyXattrBuffer = 64;
+
+// What dcfs read of the backing answers a request though the cache cannot
+// record it (F3104): the cache's disk full, here a connection that refuses
+// every write.
+class UnrecordableReadTest : public DirCacheFSTest {
+ protected:
+  // f and s (a symlink) and the directory d with d/a, all listed.
+  void MakeListed() {
+    WriteFile(Path("f"));
+    uint8_t value[] = {'v', 'a'};
+    ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", value, 0), IsOk());
+    ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    WriteFile(Path("d/a"));
+    Start();
+    ASSERT_OK_AND_ASSIGN(f_, Id("f"));
+    ASSERT_OK_AND_ASSIGN(s_, Id("s"));
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_THAT(Id("a", d_), IsOk());
+  }
+
+  // Makes unknown all that the cache can read again without a listing.
+  void ForgetAll() {
+    for (std::string_view sql :
+         {"UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0",
+          "DELETE FROM symlinks", "DELETE FROM xattrs"}) {
+      ASSERT_THAT(db_.Exec(sql), IsOk()) << sql;
+    }
+    ASSERT_THAT(
+        MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"missing"}),
+        IsOk());
+  }
+
+  void RefuseWrites(bool refuse) {
+    ASSERT_THAT(db_.Exec(absl::StrCat("PRAGMA query_only = ", refuse ? 1 : 0)),
+                IsOk());
+  }
+
+  // A READDIRPLUS of d_, its reply as the kernel gets it.
+  Reply Readdirplus() {
+    struct fuse_read_in in = {};
+    in.size = kRoomyListing;
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_READDIRPLUS, static_cast<uint64_t>(d_), body);
+  }
+
+  Reply RawGetattr(InodeId id) {
+    std::string body;
+    AppendBytes(body, fuse_getattr_in{});
+    return Send(FUSE_GETATTR, static_cast<uint64_t>(id), body);
+  }
+
+  // chosen: more than the three entries of d take.
+  static constexpr uint32_t kRoomyListing = 4096;
+
+  InodeId f_ = 0;
+  InodeId s_ = 0;
+  InodeId d_ = 0;
+};
+
+// Each request's reply is byte for byte the one it gets when the cache can
+// record: the backing's answer, with the same timeouts. Nothing is recorded,
+// and once the cache can record again, the next request does.
+TEST_F(UnrecordableReadTest, EachReadIsAnsweredAsIfItWereRecorded) {
+  MakeListed();
+  struct Case {
+    std::string_view name;
+    absl::AnyInvocable<Reply()> send;
+    int error = 0;
+  };
+  std::vector<Case> cases;
+  cases.push_back({.name = "getattr", .send = [&] { return RawGetattr(f_); }});
+  cases.push_back({.name = "lookup",
+                   .send = [&] { return Lookup(kRootInode, "f").first; }});
+  cases.push_back({.name = "no name", .send = [&] {
+                     return Lookup(kRootInode, "missing").first;
+                   }});
+  cases.push_back(
+      {.name = "readdirplus", .send = [&] { return Readdirplus(); }});
+  cases.push_back({.name = "readlink", .send = [&] {
+                     return Send(FUSE_READLINK, static_cast<uint64_t>(s_), "");
+                   }});
+  cases.push_back({.name = "getxattr", .send = [&] {
+                     return Getxattr(f_, "user.a", kRoomyXattrBuffer);
+                   }});
+  cases.push_back({.name = "getxattr of none",
+                   .send = [&] { return Getxattr(f_, "user.none"); },
+                   .error = -ENODATA});
+  cases.push_back({.name = "listxattr",
+                   .send = [&] { return Listxattr(f_, kRoomyXattrBuffer); }});
+  for (Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    ForgetAll();
+    Reply recorded = c.send();
+    ASSERT_EQ(recorded.error, c.error);
+
+    ForgetAll();
+    RefuseWrites(true);
+    Reply unrecorded = c.send();
+    RefuseWrites(false);
+    EXPECT_EQ(unrecorded.error, c.error);
+    EXPECT_EQ(unrecorded.payload, recorded.payload);
+    // The answer came from the backing and left the cache as it was: the
+    // same request asks again, and is recorded.
+    counter_.Reset();
+    EXPECT_EQ(c.send().payload, recorded.payload);
+    EXPECT_GT(counter_.counts().backing_calls, 0);
+    counter_.Reset();
+    EXPECT_EQ(c.send().payload, recorded.payload);
+    EXPECT_EQ(counter_.counts().backing_calls, 0);
+  }
+}
+
+// The attributes of an unrecorded answer, and how long the kernel may keep
+// them.
+struct fuse_attr_out AttrOutOf(const Reply &reply) {
+  struct fuse_attr_out out{};
+  EXPECT_EQ(reply.error, 0);
+  EXPECT_GE(reply.payload.size(), sizeof(out));
+  if (reply.payload.size() >= sizeof(out)) ReadBytes(reply.payload, out);
+  return out;
+}
+
+// Why an unrecorded answer may keep the usual timeout, first: what the kernel
+// may write with no request is known from the daemon's memory, not from the
+// row, so a file open for writing has none, though nothing can be recorded.
+TEST_F(UnrecordableReadTest, AFileOpenForWritingHasNoTimeout) {
+  MakeListed();
+  ForgetAll();
+  RefuseWrites(true);
+  EXPECT_NE(AttrOutOf(RawGetattr(f_)).attr_valid, 0u) << "nobody writes it";
+  RefuseWrites(false);
+  auto [open, fh] = Open(f_, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  RefuseWrites(true);
+  struct fuse_attr_out out = AttrOutOf(RawGetattr(f_));
+  RefuseWrites(false);
+  EXPECT_EQ(out.attr_valid, 0u);
+  EXPECT_EQ(out.attr_valid_nsec, 0u);
+  EXPECT_EQ(Release(f_, fh).error, 0);
+}
+
+// And second: a change dcfs makes drops the kernel's copy once it is made,
+// though neither the answer before it nor the change's own new attributes
+// could be recorded, so the next stat sees it. (The drop's own GETATTR is the
+// one a stat sends then: SeenDrop.)
+TEST_F(UnrecordableReadTest, AChangeAfterwardsIsSeenByTheNextStat) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  MakeListed();
+  ForgetAll();
+  // Phase 1, which makes the attributes unknown, goes through.
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_attrs BEFORE UPDATE ON "
+                       "inodes WHEN NEW.attrs_valid = 1 "
+                       "BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  EXPECT_EQ(AttrOutOf(RawGetattr(f_)).attr.nlink, 2u);
+  WatchDrops();
+  EXPECT_EQ(Unlink(kRootInode, "g").error, 0);
+  auto drop = absl::c_find_if(drop_watch_->drops,
+                              [&](const SeenDrop &d) { return d.id == f_; });
+  ASSERT_NE(drop, drop_watch_->drops.end());
+  EXPECT_FALSE(drop->after_reply);
+  EXPECT_EQ(AttrOutOf(drop->getattr).attr.nlink, 1u);
+  EXPECT_EQ(AttrOutOf(RawGetattr(f_)).attr.nlink, 1u);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_attrs"), IsOk());
+}
+
+// The cache's disk full, for real: SQLite undoes the whole transaction by
+// itself, and the next record, once there is room, goes through. The target
+// is as long as one row of a page, and another such row is on the page, so its
+// row needs a page more than the database may have.
+TEST_F(UnrecordableReadTest, IsAnsweredWithTheDatabaseFull) {
+  // chosen: over half a page of 4096 bytes.
+  constexpr size_t kTargetBytes = 3000;
+  std::string target(kTargetBytes, 't');
+  for (std::string_view name : {"long1", "long2"}) {
+    ASSERT_THAT(BackingSymlinkat(target, DirFd::Cwd(), Path(name)), IsOk());
+  }
+  MakeListed();
+  ASSERT_OK_AND_ASSIGN(InodeId link, Id("long1"));
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("DELETE FROM symlinks WHERE inode = ", link)),
+      IsOk());
+  // As many pages as it has, and none of them free.
+  ASSERT_THAT(db_.Exec("CREATE TABLE filler (b BLOB)"), IsOk());
+  ASSERT_THAT(db_.Exec("PRAGMA max_page_count = 1"), IsOk());
+  absl::Status filled = absl::OkStatus();
+  while (filled.ok()) {
+    filled = db_.Exec("INSERT INTO filler VALUES (zeroblob(3000))");
+  }
+  ASSERT_EQ(StatusToErrno(filled), ENOSPC) << filled;
+
+  AllLogCapture log;
+  Reply full = Send(FUSE_READLINK, static_cast<uint64_t>(link), "");
+  EXPECT_EQ(full.error, 0);
+  EXPECT_EQ(full.payload, target);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, "answered with"), 1)
+      << log.Dump();
+  EXPECT_FALSE(db_.InTransaction());
+  EXPECT_THAT(fs_->CacheFailure(), IsOk()) << "a full disk does not end dcfs";
+
+  // chosen: room for more than the one row.
+  ASSERT_THAT(db_.Exec("PRAGMA max_page_count = 100000"), IsOk());
+  for (bool recorded : {false, true}) {
+    counter_.Reset();
+    EXPECT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(link), "").payload,
+              target);
+    EXPECT_EQ(counter_.counts().backing_calls == 0, recorded);
+  }
+}
+
+// A record that fails on the cache's storage: the answer goes out, right, and
+// the run ends before the next request (the loop's end check in main.cc reads
+// CacheFailure after each: SessionLoopEndCheckTest). The COMMIT is the first
+// after a TRUNCATE checkpoint, which fsyncs the WAL's header.
+TEST_F(UnrecordableReadTest, IsAnsweredBeforeAFailedStorageEndsTheRun) {
+  MakeListed();
+  ForgetAll();
+  Reply recorded = RawGetattr(f_);
+  ForgetAll();
+  ASSERT_THAT(db_.Checkpoint(), IsOk());
+  ASSERT_THAT(fs_->CacheFailure(), IsOk());
+  FsyncFailsFor() = WalInode();
+  Reply unrecorded = RawGetattr(f_);
+  FsyncFailsFor() = 0;
+  EXPECT_EQ(unrecorded.error, 0);
+  EXPECT_EQ(unrecorded.payload, recorded.payload);
+  EXPECT_EQ(StatusToErrno(fs_->CacheFailure()), EIO);
+}
+
+// An opendir only looks at the type.
+TEST_F(UnrecordableReadTest, AnOpendirIsAnswered) {
+  MakeListed();
+  ForgetAll();
+  RefuseWrites(true);
+  EXPECT_EQ(Opendir(d_).error, 0);
+  RefuseWrites(false);
+}
+
+// A reply that carries a node id, or a listing's offsets, needs the row the
+// cache cannot write; and an open its hold's.
+TEST_F(UnrecordableReadTest, AReplyThatNeedsANewRowFails) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("cold"), 0755), IsOk());
+  WriteFile(Path("cold/a"));
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  MakeListed();
+  ASSERT_OK_AND_ASSIGN(InodeId cold, Id("cold"));
+  FakeSubvolume("mp");
+  std::vector<std::string> names = {"f", "mp", "missing"};
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, names), IsOk());
+  // The write of a name, inside the transaction that has begun.
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_names BEFORE UPDATE ON "
+                       "dentries BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  EXPECT_NE(Lookup(kRootInode, "f").first.error, 0);
+  EXPECT_NE(Lookup(kRootInode, "mp").first.error, 0);
+  EXPECT_EQ(Lookup(kRootInode, "missing").first.error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_names"), IsOk());
+  RefuseWrites(true);
+  EXPECT_NE(Lookup(kRootInode, "f").first.error, 0);
+  EXPECT_NE(Open(f_, O_RDONLY).first.error, 0);
+  EXPECT_THAT(List(cold, false), Not(IsOk()));
+  EXPECT_THAT(List(cold, true), Not(IsOk()));
+  RefuseWrites(false);
+  EXPECT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  EXPECT_THAT(List(cold, false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "a")));
+}
+
+// The failing cache is logged at ERROR, once a minute for the whole daemon.
+TEST_F(UnrecordableReadTest, IsLoggedUnderTheDaemonsLimit) {
+  MakeListed();
+  ForgetAll();
+  AllLogCapture log;
+  RefuseWrites(true);
+  EXPECT_EQ(Getattr(f_).first.error, 0);
+  EXPECT_EQ(Getattr(d_).first.error, 0);
+  EXPECT_EQ(Getxattr(f_, "user.a").error, 0);
+  RefuseWrites(false);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError,
+                      absl::StrCat("inode ", f_,
+                                   ": answered with the attributes the "
+                                   "backing gave")),
+            1)
+      << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError), 1) << log.Dump();
+}
+
+// The model has no record that fails: the directory's trace ends with a
+// "failed" cut, with no reply line that T_Reply would reject.
+TEST_F(UnrecordableReadTest, EndsTheDirectorysTraceFailed) {
+  MakeListed();
+  struct Case {
+    std::string_view name;
+    absl::AnyInvocable<Reply()> send;
+  };
+  std::vector<Case> cases;
+  cases.push_back(
+      {.name = "getattr", .send = [&] { return RawGetattr(kRootInode); }});
+  cases.push_back({.name = "no-name", .send = [&] {
+                     return Lookup(kRootInode, "missing").first;
+                   }});
+  for (Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    ForgetAll();
+    std::string path =
+        absl::StrCat(::testing::TempDir(), "/", c.name, ".trace");
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor fd,
+        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
+    {
+      TraceRecorder recorder(fd, "selfcheck", /*files=*/false,
+                             /*lifetimes=*/false, /*identities=*/false,
+                             /*directories=*/true);
+      observers_->Add(&recorder);
+      absl::Cleanup remove = [&] { observers_->Remove(&recorder); };
+      recorder.BeginAll(ctx_);
+      RefuseWrites(true);
+      EXPECT_EQ(c.send().error, 0);
+      RefuseWrites(false);
+    }
+    std::vector<std::string> root;
+    for (std::string_view line :
+         absl::StrSplit(ReadWholeFile(path), '\n', absl::SkipEmpty())) {
+      if (line.starts_with(
+              absl::StrCat("DCFS-TRACE selfcheck ", kRootInode, " "))) {
+        root.emplace_back(line);
+      }
+    }
+    ASSERT_FALSE(root.empty());
+    EXPECT_THAT(root.back(),
+                AllOf(HasSubstr("\"ev\":\"cut\""),
+                      HasSubstr("failed: a record of what a request read")));
+    EXPECT_THAT(root, Not(Contains(HasSubstr("\"ev\":\"reply\""))));
+    EXPECT_THAT(root, Not(Contains(HasSubstr("\"ev\":\"unexplained\""))));
+  }
+}
 
 // A client whose buffer fits the value that a writer made of it after the
 // refresh's sizing gets the value: its own size reaches the backing, not the

@@ -154,7 +154,7 @@ and an inode the kernel holds no lookup of is not recorded, so a stat of it
 warns every time), and at most one a minute for the whole daemon, the limit
 that [an error is worse than a cache
 miss](/docs/rules/design/error-worse-than-miss.md) sets
-(`DirCacheFS::MayWarnUncached`; an inode's warning that limit held back is
+(`backing.h:MayWarnUncached`; an inode's warning that limit held back is
 not recorded, so a later stat names it). It replies the statx to the request
 exactly as the backing reported it, so dcfs behaves like the backing. It
 caches nothing from that

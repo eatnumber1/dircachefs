@@ -13,10 +13,9 @@
 #    name is not served. Once space is freed the next create works, and
 #    after a restart everything served matches the backing filesystem.
 # 1b. A file created and held open while the cache fills: its RELEASE, after
-#    the fill, cannot record the refreshed attributes, so they stay unknown and
-#    a listing of the directory, which must refresh them to reply, fails with
-#    ENOSPC every time. (Section 3's file is closed before the fill and races
-#    its release: that listing is right or fails.) Listings are read with
+#    the fill, cannot record the refreshed attributes, so they stay unknown. A
+#    listing of the directory reads them again, answers with them, and is
+#    right though it cannot record them either. Listings are read with
 #    testutil readdir-ino: busybox ls ends a listing at a readdir error with
 #    rc 0 and no output.
 # 2. During a create held in phase 2 (the backing filesystem frozen: phase 1
@@ -218,11 +217,11 @@ served_equals_backing phase1-served-equals-backing
 # --- 1b. a release cannot refresh the attributes --------------------------------
 
 # See 1b in the header: the close comes after the fill.
-ls "$MNT/d4" >/dev/null
 exec 3>"$MNT/d4/held"
 fill_cache
 exec 3>&-
-right_or_nospace release-listing "held keep " list_names "$MNT/d4"
+[ "$(list_names "$MNT/d4" | tr '\n' ' ')" = "held keep " ] &&
+	pass release-listing || fail release-listing "$(list_names "$MNT/d4")"
 free_cache
 
 # --- 2. phase 3 cannot commit -------------------------------------------------

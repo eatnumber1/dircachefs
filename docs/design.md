@@ -266,11 +266,14 @@ it can be measured (`docs/style.md` 1.12).
   (A reading, 2026-11-17, not russ's words:)
   - When dcfs cannot cache what the backing filesystem reported (a value it
     cannot store, or a refresh it cannot record), it serves the backing's
-    answer uncached: it commits nothing of what it could not cache, sets the
-    attribute timeout its reply carries to 0, and logs a WARNING (an ERROR
-    where the cause is the cache's own failure to record), at most one such
-    line per minute for the whole daemon (one limit shared by every case:
-    `DirCacheFS::MayWarnUncached`).
+    answer uncached: it commits nothing of what it could not cache, and logs a
+    WARNING (an ERROR where the cause is the cache's own failure to record), at
+    most one such line per minute for the whole daemon (one limit shared by
+    every case: `backing.h:MayWarnUncached`). A value it cannot store, and an
+    old one, go out with an attribute timeout of 0. The backing's own answer
+    that only the record failed for keeps the usual timeout: the kernel's copy
+    of it is as right as one the cache holds too
+    (`DirCacheFS::ReplyTimeoutFor`).
   - An entry reply's entry timeout stays dcfs's usual one, forever
     (`dir_cache_fs.cc:kKernelCacheTimeout`): what dcfs could not cache is
     attributes, and the entry timeout covers the name's binding to the
@@ -2018,6 +2021,16 @@ phase 1's durable commit through, and that ends the loop with `ENOSPC`. A create
 row was recorded but whose attributes cannot be refreshed is replied as
 done, with the row's last attributes and a zero attribute timeout
 (`EntryAfterPhase2`), as a link is.
+
+**A read whose record fails is answered.** What a request read from the
+backing it replies, whether or not the cache could record it
+(`AnswerUnrecorded`, `backing.h`): attributes, a symlink's target, xattrs,
+and that a name is not there. The record stays `unknown`, and the next
+request that needs it reads again. A reply that cannot do without the record
+still fails: a name that is there is answered with a node id, which is its
+row's, and a listing with offsets, which are its rows' numbers. So does an
+open, which records its hold first ([access
+times](/docs/design.md#access-times)).
 
 **Phase 3 never removes dirty rows.** Only a sync point does.
 
@@ -6124,7 +6137,7 @@ and an inode the kernel holds no lookup of is not recorded, so a stat of it
 warns every time), and at most one a minute for the whole daemon, the limit
 that [an error is worse than a cache
 miss](/docs/rules/design/error-worse-than-miss.md) sets
-(`DirCacheFS::MayWarnUncached`; an inode's warning that limit held back is
+(`backing.h:MayWarnUncached`; an inode's warning that limit held back is
 not recorded, so a later stat names it). It replies the statx to the request
 exactly as the backing reported it, so dcfs behaves like the backing. It
 caches nothing from that
@@ -6206,7 +6219,7 @@ database. "Zero sectors" below means the backing device's read counter in
 | `caller_capabilities_test` | Where the answer turns on capabilities (a daemon without `CAP_SYS_PTRACE`, a namespaced caller), natively and through dcfs, with the known divergences pinned; `mount.dcfs` refuses a child user namespace. |
 | `crash_test` | `SIGKILL` while files are open for writing with unflushed passthrough writes: after a restart, sizes and mtimes match the backing files (this failed before writable opens marked attributes unknown). An out-of-band change is noticed on open and logged exactly once; dcfs's own mutations log no false positive. |
 | `power_test` | The state a power loss leaves, produced deterministically: mutate through the mount, `SIGKILL`, undo each mutation directly on the backing filesystem, restart. Recovery logs a warning, every touched entry shows the backing filesystem's truth, untouched entries stay warm. A sync point empties the dirty set, so a crash after it recovers nothing. It cannot produce a real power loss, since a guest's page cache survives anything short of a reboot. |
-| `enospc_backing_test`, `enospc_cache_test` | Out of space (step 11.4): the backing filesystem full (create, write, mkdir, setxattr, rename through dcfs fail with `ENOSPC`, as on the backing filesystem, and nothing is served as done; btrfs reserves metadata apart, so only the write must fail there), and the cache database's filesystem full before a create's phase 1, between a create and its close (the release cannot record the attributes, so a listing of the directory fails), during a create's phase 3 and a rename's, and before a sync point. Requests fail with `ENOSPC` or are replied as done; the kernel never answers "no such file" for a created file; the dirty set survives; after space is freed (and a restart) everything served matches the backing filesystem. |
+| `enospc_backing_test`, `enospc_cache_test` | Out of space (step 11.4): the backing filesystem full (create, write, mkdir, setxattr, rename through dcfs fail with `ENOSPC`, as on the backing filesystem, and nothing is served as done; btrfs reserves metadata apart, so only the write must fail there), and the cache database's filesystem full before a create's phase 1, between a create and its close (the release cannot record the attributes; a listing of the directory is right all the same), during a create's phase 3 and a rename's, and before a sync point. Requests fail with `ENOSPC` or are replied as done; the kernel never answers "no such file" for a created file; the dirty set survives; after space is freed (and a restart) everything served matches the backing filesystem. |
 | `fault_shutdown_test` | An instant crash of the backing filesystem under a running dcfs (`FS_IOC_SHUTDOWN` in each flavour on ext4 and xfs; a dead disk on btrfs): completed unsynced mutations, a create held in phase 1 and in phase 2, an idle crash, a daemon crash before the backing crash, starts without a remount. Mutations and reads of contents fail, nothing new is served, the dirty set survives the failed clean shutdown, and after the remount everything served matches the backing filesystem. |
 | `fault_backing_test`, `fault_lookup_test`, `fault_cache_test`, `fault_power_test` | Real disk failures through dm-flakey and dm-error (`test/qemu/README.md`, "Fault injection"): read and write errors on the backing disk, write errors on the cache disk, and power cuts (both disks drop writes at one instant) placed in a create's phases and in a sync point with fsfreeze. The error goes back to the caller, the mutation does not reach the backing filesystem when phase 1 failed, the dirty set survives a failed clearing, and after a restart everything served matches the backing filesystem. The power cuts also run as real ones (`fault_power_kill_test`: the host kills QEMU at the cut and a second boot checks), and as bounded sequences of operations with a cut after them (`fault_ace_a_test`, `fault_ace_b_test`, `fault_ace_fs_test`). |
 | `release_leak_test` | Failed cache writes at a written file's last close and at its last FORGET, which records its attributes (forced by holding the SQLite write lock across both), leak no descriptor (the backing one, its passthrough registration, the O_PATH one held until the FORGET) and leave the row unknown. |

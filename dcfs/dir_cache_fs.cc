@@ -241,31 +241,13 @@ std::span<const std::string_view> XattrsRemovedBySetattr(
 // sources.
 constexpr absl::Duration kKernelCacheTimeout = absl::InfiniteDuration();
 
-// How often the daemon as a whole may warn that it served something uncached:
-// "at most one such line per minute for the whole daemon", one limit shared
-// by every case (docs/rules/design/error-worse-than-miss.md). A clock
-// decides log volume here, never what is served (AGENTS.md, "What protects
-// the product", item 6).
-constexpr absl::Duration kUncachedWarningInterval = absl::Minutes(1);
-
 // How often a periodic sync point that fails again may be warned about, so
 // that a backing that cannot be made durable logs a line a minute, not one
-// a period (row F150: "once a minute, like DirCacheFS::MayWarnUncached").
+// a period (row F150: "once a minute", as MayWarnUncached).
 // The first failure after a success, and one of a new errno, are always
 // logged (WarnFailedSync). A clock decides log volume here, never what is
 // synced.
 constexpr absl::Duration kFailedSyncWarningInterval = absl::Minutes(1);
-
-// Whether a line limited to one per `interval` may be logged at `now`,
-// `last` being when the last one was (InfinitePast: none yet); if so,
-// records `now` as the last. A clock set back since the last line (the
-// real clock is the wall clock) allows one at once, rather than none until
-// it catches up.
-bool MayLogAgain(absl::Time now, absl::Duration interval, absl::Time &last) {
-  if (now >= last && now - last < interval) return false;
-  last = now;
-  return true;
-}
 
 // The symbolic name of `err` ("EBUSY"), for log lines.
 std::string ErrnoName(int err) {
@@ -847,7 +829,7 @@ void DirCacheFS::LogBadTimes(InodeId id, const ReplyAttr &reply) {
   if (bad_time_warned_.contains(id)) return;
   // Recorded only once logged: an inode whose warning the daemon's limit held
   // back is named at a later stat.
-  if (!MayWarnUncached()) return;
+  if (!MayWarnUncached(ctx_)) return;
   if (lookups_.Counted(id).has_value()) bad_time_warned_.insert(id);
   LOG(WARNING) << "inode " << id
                << ": the backing reports a time that is no time (a "
@@ -856,16 +838,9 @@ void DirCacheFS::LogBadTimes(InodeId id, const ReplyAttr &reply) {
                << "; caching nothing of it (a reply carries it as reported)";
 }
 
-bool DirCacheFS::MayWarnUncached() {
-  ClockReading now = ctx_.now();
-  // Without a time, rather one line too many than none.
-  return !now.ok() ||
-         MayLogAgain(*now, kUncachedWarningInterval, last_uncached_warning_);
-}
-
 void DirCacheFS::LogUncachedReply(std::string_view op,
                                   const absl::Status &status) {
-  if (!IsPhase3Failure(status) || !MayWarnUncached()) return;
+  if (!IsPhase3Failure(status) || !MayWarnUncached(ctx_)) return;
   LogPhase3Failure(op, status);
 }
 
@@ -1553,6 +1528,12 @@ absl::Duration DirCacheFS::ReplyTimeoutFor(InodeId id,
   // A reply that carries times as the backing reported them, uncached, is
   // asked for again.
   if (reply.raw_times.has_value()) return absl::ZeroDuration();
+  // Whether the row records the attributes (a record can fail, or a mutation
+  // overlap the read: CanFill) changes nothing here. They are what the
+  // backing said at this reply, and the kernel's copy stays right until the
+  // object changes: a change dcfs makes drops that copy after its phase 3,
+  // recorded or not (DropKernelAttrs), and what changes with no request is
+  // known from memory, not from the row (AttrTimeoutFor).
   return AttrTimeoutFor(id);
 }
 
@@ -1715,7 +1696,10 @@ absl::StatusOr<ReplyAttr> DirCacheFS::FreshAttr(
     } else if (MayStoreUnseen(ctx_, id)) {
       ASSIGN_OR_RETURN(stx, StatNode(ctx_, id));
     } else {
-      RETURN_IF_ERROR(RefreshAttrsOf(id, &stx));
+      absl::Status refreshed = RefreshAttrsOf(id, &stx);
+      // Nothing read (stx_mask 0): there is nothing to answer with.
+      if (stx.stx_mask == 0) RETURN_IF_ERROR(refreshed);
+      AnswerUnrecorded(ctx_, id, "attributes", refreshed);
     }
     // The row itself (fuse_gen, identity) may have changed meanwhile, e.g.
     // an invalidation by the open's identity check: re-read it.
@@ -2853,7 +2837,8 @@ absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
 
   const FillSnapshot snapshot = BeginFill(ctx_);
   ASSIGN_OR_RETURN(std::string real_target, ReadSymlink(ctx_, id));
-  RETURN_IF_ERROR(FillSymlink(ctx_, snapshot, id, real_target).status());
+  AnswerUnrecorded(ctx_, id, "symlink target",
+                   FillSymlink(ctx_, snapshot, id, real_target).status());
   return req.ReplyReadlink(real_target);
 }
 
@@ -4996,17 +4981,20 @@ bool ListsTrustedXattrs(const Credentials &caller) {
   return caller.uid == 0 || caller.capabilities.Has(CAP_SYS_ADMIN);
 }
 
-// The names of `id`'s xattrs, refreshed as root (RefreshXattrs,
-// which records the whole set), or nullopt where the refresh raced a writer
-// (IsXattrRace) and recorded nothing.
+// The names of `id`'s xattrs, read as root and recorded with their values as
+// RefreshXattrs does (or not: AnswerUnrecorded), or nullopt where the read
+// raced a writer (IsXattrRace) and nothing is recorded.
 absl::StatusOr<std::optional<std::vector<std::string>>> RefreshedXattrNames(
     Context &ctx, InodeId id) {
+  FillSnapshot snapshot = BeginFill(ctx);
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
-      RefreshXattrs(ctx, id);
+      ReadXattrs(ctx, id);
   if (!xattrs.ok()) {
     if (IsXattrRace(xattrs.status())) return std::nullopt;
     return xattrs.status();
   }
+  AnswerUnrecorded(ctx, id, "xattrs",
+                   FillXattrs(ctx, snapshot, id, *xattrs).status());
   std::vector<std::string> names;
   for (auto &[name, value] : *xattrs) names.push_back(std::move(name));
   return names;

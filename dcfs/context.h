@@ -350,7 +350,8 @@ struct Context {
   // Whether a recovering start is reading what it forgot (Startup). A
   // directory first found now may be one that a power loss gave back, with
   // names in it that the cache once knew (EnsureDirectory;
-  // formal/known_bugs/gone_rows_found_dir_not_asked).
+  // formal/known_bugs/gone_rows_found_dir_not_asked). And no request waits for
+  // what a look-up finds: one that cannot be recorded has failed (ResolveName).
   bool rereading = false;
   FillGuards fills = {};
   // What the sync points follow (DirCacheFS::RunDueSyncPoint, SyncDue).
@@ -418,6 +419,9 @@ struct Context {
   absl::AnyInvocable<ClockReading() const> now = FileClockNow;
   // For a time after a change that `now` is before (TouchAtime), alone.
   absl::AnyInvocable<ClockReading() const> fine_now = FineClockNow;
+  // When MayWarnUncached (backing.h) last allowed a warning; none yet at
+  // first.
+  absl::Time last_uncached_warning = absl::InfinitePast();
   // How often a request reached the backing filesystem so far (each
   // ProtocolEvents::BackingCall site), and the first such call since
   // `first_backing_call` was last cleared. The request handler

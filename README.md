@@ -1463,6 +1463,7 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | INFO `The daemon of an earlier mount (device M:N) is still shutting down (/run/dcfs/M_N.lock is locked); waiting for it to exit` | A mount got the device number an earlier mount had, and that mount's daemon is still finishing (closing its database). The new daemon waits for it, with no timeout, and goes on; the mount point is not served until then. Ctrl-C ends `mount`, not the daemon: `kill` it to cancel. See [Limitations](#limitations). |
 | WARNING `clean shutdown incomplete, the next start will recover the dirty set: ...` | The shutdown could not record a clean stop: a file was still open for writing through the mount (a program may go on writing it through the dead mount), or the cache database's checkpoint or commit failed. The next start recovers by itself. |
 | WARNING `the last run stopped cleanly, but (the machine rebooted meanwhile / the backing filesystem was mounted again meanwhile / a FUSE connection of an earlier run lives); recovered N dirty cache entries` | At start: the clean shutdown syncs nothing, so some changes may never have reached the backing disk: those entries are the N. dcfs forgot what it had cached about them and reads them again before it serves the mount. Nothing to do. |
+| ERROR `inode N: answered with the ... the backing gave, but recording it in the cache failed; leaving it unknown: ...` | A read was answered from the backing filesystem, but the cache database could not record it (disk full or I/O error on the cache's disk). The answer is right; the next request reads the backing filesystem again. At most once a minute. Free space or fix the cache's disk. |
 | ERROR `OP: the backing change happened, but recording it in the cache failed; leaving it unknown: ...` | The change is on the backing filesystem but the cache database could not record it (disk full or I/O error on the cache's disk). The entry is re-read later. Free space or fix the cache's disk. |
 | ERROR lines that are a bare status (`INTERNAL: ...`, `RESOURCE_EXHAUSTED: ...`), logged once by the request that failed | A request failed inside dcfs, such as the cache database or running out of descriptors; the caller got an error. Errno answers like `ENOENT`, `ESTALE` and `EINTR` are not logged. The message carries the cause. |
 | WARNING `could not raise RLIMIT_NOFILE ...` or `holding no descriptors on written files ...` | dcfs could not raise its open-file limit, or the limit is 16,384 or less, so it holds no descriptors on written files. It works, but the re-read of a written file's attributes waits for the next access and reads the disk (see the shared writable `mmap` limitation). Raise the hard open-file limit of the environment that runs `mount`. |
@@ -2472,9 +2473,15 @@ recovery protocol, concurrency, and the test strategy.
   change that needs space fails with `ENOSPC`, as on the backing
   filesystem itself, and nothing about it is cached (on btrfs, which
   keeps metadata space apart, only writes of data may fail). With the
-  cache database's disk full, a request that has to record something in
-  the cache fails with `ENOSPC`, including reads that would fill it; what
-  is cached already is still served. A create that reached the backing
+  cache database's disk full, a change fails with `ENOSPC`, and so does
+  opening a file (dcfs must first record that its access time may change
+  unseen), the first listing of a directory, or a look-up of a name that is
+  there and that the cache does not know: in a directory that was never
+  listed, or one that an interrupted change left to be looked up again (dcfs
+  has to record what it finds). What is cached already is still served, and
+  what dcfs has to read again of an object it
+  knows (attributes, extended attributes, a symlink's target) is read from
+  the backing filesystem at each request. A create that reached the backing
   filesystem but could not be recorded fails with `EEXIST`: the file
   exists, and the kernel then asks dcfs about the name again instead of
   remembering it as absent. A program that creates names until one is

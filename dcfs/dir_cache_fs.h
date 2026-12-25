@@ -744,11 +744,6 @@ class DirCacheFS : private Bookkeeping {
   // error-worse-than-miss.md).
   void LogUncachedReply(std::string_view op, const absl::Status &status);
 
-  // Whether a warning that dcfs served something uncached may be logged now,
-  // by the one limit for the whole daemon (kUncachedWarningInterval, by
-  // Context::now); true counts it as logged.
-  bool MayWarnUncached();
-
   // AttrTimeoutFor, but none for a reply of times as the backing reported
   // them, uncached (ReplyAttr::raw_times).
   absl::Duration ReplyTimeoutFor(InodeId id, const ReplyAttr &reply) const;
@@ -1552,9 +1547,6 @@ class DirCacheFS : private Bookkeeping {
   // records only an inode the kernel holds a lookup of, and its last FORGET
   // erases it, which bounds the set by the live inodes.
   absl::flat_hash_set<InodeId> bad_time_warned_;
-
-  // When MayWarnUncached last allowed a warning; none yet at first.
-  absl::Time last_uncached_warning_ = absl::InfinitePast();
 };
 
 }  // namespace dcfs

@@ -111,6 +111,16 @@ row was recorded but whose attributes cannot be refreshed is replied as
 done, with the row's last attributes and a zero attribute timeout
 (`EntryAfterPhase2`), as a link is.
 
+**A read whose record fails is answered.** What a request read from the
+backing it replies, whether or not the cache could record it
+(`AnswerUnrecorded`, `backing.h`): attributes, a symlink's target, xattrs,
+and that a name is not there. The record stays `unknown`, and the next
+request that needs it reads again. A reply that cannot do without the record
+still fails: a name that is there is answered with a node id, which is its
+row's, and a listing with offsets, which are its rows' numbers. So does an
+open, which records its hold first ([access
+times](/docs/design.md#access-times)).
+
 **Phase 3 never removes dirty rows.** Only a sync point does.
 
 **Born-dirty create** (step 23.11; russ, 2026-10-09: "mirror the way a

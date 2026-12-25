@@ -31,11 +31,14 @@ if dcfs's cache fails to become durable is the correct choice."
 (A reading, 2026-11-17, not russ's words:)
 - When dcfs cannot cache what the backing filesystem reported (a value it
   cannot store, or a refresh it cannot record), it serves the backing's
-  answer uncached: it commits nothing of what it could not cache, sets the
-  attribute timeout its reply carries to 0, and logs a WARNING (an ERROR
-  where the cause is the cache's own failure to record), at most one such
-  line per minute for the whole daemon (one limit shared by every case:
-  `DirCacheFS::MayWarnUncached`).
+  answer uncached: it commits nothing of what it could not cache, and logs a
+  WARNING (an ERROR where the cause is the cache's own failure to record), at
+  most one such line per minute for the whole daemon (one limit shared by
+  every case: `backing.h:MayWarnUncached`). A value it cannot store, and an
+  old one, go out with an attribute timeout of 0. The backing's own answer
+  that only the record failed for keeps the usual timeout: the kernel's copy
+  of it is as right as one the cache holds too
+  (`DirCacheFS::ReplyTimeoutFor`).
 - An entry reply's entry timeout stays dcfs's usual one, forever
   (`dir_cache_fs.cc:kKernelCacheTimeout`): what dcfs could not cache is
   attributes, and the entry timeout covers the name's binding to the

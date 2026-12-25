@@ -288,6 +288,28 @@ void LogPhase3Failure(std::string_view op, const absl::Status &status);
 // Whether LogPhase3Failure logs `status`: a failure, but not NotFound.
 bool IsPhase3Failure(const absl::Status &status);
 
+// Whether a line limited to one per `interval` may be logged at `now`,
+// `last` being when the last one was (InfinitePast: none yet); if so,
+// records `now` as the last. A clock set back since the last line (the
+// real clock is the wall clock) allows one at once, rather than none until
+// it catches up.
+bool MayLogAgain(absl::Time now, absl::Duration interval, absl::Time &last);
+
+// Whether a warning that dcfs served something uncached may be logged now,
+// by the one limit for the whole daemon (kUncachedWarningInterval, by
+// Context::now); true counts it as logged.
+bool MayWarnUncached(Context &ctx);
+
+// A request that read `what` of `id` from the backing answers with it,
+// whether or not the cache could record it (`recorded`, the fill's status):
+// an error would be worse for the caller than a miss at the next request
+// (docs/rules/design/error-worse-than-miss.md). After a failure, reports it
+// (ProtocolEvents::AnsweredUnrecorded; an ERROR under MayWarnUncached).
+// Invariant: a fill that failed left the record unknown, never wrong (its
+// transaction is undone whole).
+void AnswerUnrecorded(Context &ctx, InodeId id, std::string_view what,
+                      const absl::Status &recorded);
+
 // One step of a mutation's phase-3 transaction (inside it): a failure is
 // undone alone and logged (LogPhase3Failure), and OK returned. `step` must
 // be atomic: one statement, or one call whose writes run in a Transaction
@@ -596,11 +618,10 @@ ReadReleasedXattrs(Context &ctx, InodeId id, const FileDescriptor &fd);
 
 // Refreshes `id`'s cached xattr set from the backing filesystem (ReadXattrs
 // followed by FillXattrs, as a fill: see CanFill). Called when
-// the cached set is unknown (ListXattrs returned nullopt). Returns what it
-// read, for the caller to answer from; ERANGE if the backing changed between
-// its sizing and its read, which records nothing and leaves the set unknown.
-absl::StatusOr<std::vector<std::pair<std::string, std::string>>> RefreshXattrs(
-    Context &ctx, InodeId id);
+// the cached set is unknown (ListXattrs returned nullopt). ERANGE if the
+// backing changed between its sizing and its read, which records nothing and
+// leaves the set unknown.
+absl::Status RefreshXattrs(Context &ctx, InodeId id);
 
 // The names of `id`'s xattrs for `caller`'s listxattr(2) that offers a
 // buffer of `size` bytes (0: only the length), from one call on the backing

@@ -92,6 +92,12 @@ class Observers final : public ProtocolEvents {
       o->ResolveCommitted(ctx, parent, name, snapshot, recorded);
     }
   }
+  void AnsweredUnrecorded(Context &ctx, Ino id,
+                          const absl::Status &recorded) override {
+    for (ProtocolEvents *o : observers_) {
+      o->AnsweredUnrecorded(ctx, id, recorded);
+    }
+  }
   void ChildRowRecorded(Context &ctx, Ino dir, Ino child, bool filled,
                         bool created) override {
     for (ProtocolEvents *o : observers_) {

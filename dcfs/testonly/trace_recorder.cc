@@ -1091,6 +1091,13 @@ void TraceRecorder::ResolveProbed(Context &ctx, Ino parent,
   After(ctx);
 }
 
+void TraceRecorder::AnsweredUnrecorded(Context &ctx, Ino id,
+                                       const absl::Status &recorded) {
+  Enter("AnsweredUnrecorded");
+  Cut(ctx, id, FrameEnd("a record of what a request read", recorded));
+  After(ctx);
+}
+
 void TraceRecorder::ResolveCommitted(Context &ctx, Ino parent,
                                      std::string_view /*name*/,
                                      uint64_t /*snapshot*/, bool recorded) {

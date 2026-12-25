@@ -1487,6 +1487,36 @@ void LogPhase3Failure(std::string_view op, const absl::Status &status) {
              << "in the cache failed; leaving it unknown: " << status;
 }
 
+bool MayLogAgain(absl::Time now, absl::Duration interval, absl::Time &last) {
+  if (now >= last && now - last < interval) return false;
+  last = now;
+  return true;
+}
+
+bool MayWarnUncached(Context &ctx) {
+  // "at most one such line per minute for the whole daemon", one limit shared
+  // by every case (docs/rules/design/error-worse-than-miss.md). A clock
+  // decides log volume here, never what is served (AGENTS.md, "What protects
+  // the product", item 6).
+  constexpr absl::Duration kUncachedWarningInterval = absl::Minutes(1);
+  ClockReading now = ctx.now();
+  // Without a time, rather one line too many than none.
+  return !now.ok() ||
+         MayLogAgain(*now, kUncachedWarningInterval, ctx.last_uncached_warning);
+}
+
+void AnswerUnrecorded(Context &ctx, InodeId id, std::string_view what,
+                      const absl::Status &recorded) {
+  // NotFound: the row went meanwhile (as LogPhase3Failure).
+  if (!IsPhase3Failure(recorded)) return;
+  ctx.events->AnsweredUnrecorded(ctx, id, recorded);
+  if (!MayWarnUncached(ctx)) return;
+  LOG(ERROR) << "inode " << id << ": answered with the " << what
+             << " the backing gave, but recording it in the cache failed; "
+                "leaving it unknown: "
+             << recorded;
+}
+
 absl::Status Phase3Step(Context &ctx, std::string_view op,
                         absl::FunctionRef<absl::Status()> step) {
   RET_CHECK(ctx.db.InTransaction()) << op << ": a phase-3 step outside "
@@ -1977,8 +2007,7 @@ ReadReleasedXattrs(Context &ctx, InodeId id, const FileDescriptor &fd) {
   return *std::move(read);
 }
 
-absl::StatusOr<std::vector<std::pair<std::string, std::string>>> RefreshXattrs(
-    Context &ctx, InodeId id) {
+absl::Status RefreshXattrs(Context &ctx, InodeId id) {
   const FillSnapshot snapshot = BeginFill(ctx);
   ASSIGN_OR_RETURN((std::vector<std::pair<std::string, std::string>> xattrs),
                    ReadXattrs(ctx, id));
@@ -1987,7 +2016,7 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> RefreshXattrs(
     VLOG(1) << "inode " << id
             << ": not caching xattrs read concurrently with a mutation of it";
   }
-  return xattrs;
+  return absl::OkStatus();
 }
 
 namespace {
@@ -2062,12 +2091,12 @@ absl::StatusOr<std::optional<std::string>> RefreshXattr(
   BackingCall(ctx, "XattrOf");
   ASSIGN_OR_RETURN(std::optional<std::string> value,
                    XattrOf(ctx.filesystem, *fd, name));
-  ASSIGN_OR_RETURN(
-      bool filled,
+  absl::StatusOr<bool> filled =
       FillXattr(ctx, snapshot, id, name,
                 value.has_value() ? std::optional<std::string_view>(*value)
-                                  : std::nullopt));
-  if (!filled) {
+                                  : std::nullopt);
+  AnswerUnrecorded(ctx, id, "xattr", filled.status());
+  if (filled.ok() && !*filled) {
     VLOG(1) << "inode " << id << ": not caching xattr " << EscapeBytes(name)
             << " read concurrently with a mutation of it";
   }
@@ -2912,6 +2941,38 @@ absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
   return ParentOf(ctx, snapshot, id, found.holder);
 }
 
+namespace {
+
+// ResolveName's writes, in its transaction: what the probe of `name` found
+// (`child`, a `refused` boundary, or neither: absent), its dentry only if
+// `dir_ok` (CanFill of `parent`). Returns the lookup's answer.
+absl::StatusOr<LookupResult> RecordResolved(
+    Context &ctx, FillSnapshot snapshot, InodeId parent, std::string_view name,
+    absl::optional_ref<const ChildRecord> child,
+    absl::optional_ref<const RefusedBoundary> refused, bool dir_ok) {
+  if (child.has_value()) {
+    std::optional<bool> parent_marked;
+    ASSIGN_OR_RETURN(InodeId id, RecordChild(ctx, snapshot, parent, *child,
+                                             dir_ok, parent_marked));
+    return LookupResult{.kind = LookupResult::Kind::kFound, .id = id};
+  }
+  if (refused.has_value()) {
+    // A subvolume that could not be identified is the lookup's error, and
+    // its name stays unknown.
+    RETURN_IF_ERROR(refused->identity.status());
+    InodeId stub = 0;  // None unless recorded (see LookupOrPopulate).
+    if (dir_ok) {
+      ASSIGN_OR_RETURN(stub, SetRefused(ctx, parent, name, refused->root,
+                                        *refused->identity));
+    }
+    return LookupResult{.kind = LookupResult::Kind::kRefused, .id = stub};
+  }
+  if (dir_ok) RETURN_IF_ERROR(SetNegative(ctx, parent, name));
+  return LookupResult{.kind = LookupResult::Kind::kNegative, .id = 0};
+}
+
+}  // namespace
+
 absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
                                          std::string_view name) {
   // As PopulateDirectory, for one name: open the parent, probe `name` in
@@ -2937,36 +2998,26 @@ absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
 
   LookupResult result;
   bool recorded = false;
-  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    const bool dir_ok = CanFill(ctx, snapshot, parent);
-    recorded = dir_ok;
-    if (child.has_value()) {
-      std::optional<bool> parent_marked;
-      ASSIGN_OR_RETURN(InodeId id, RecordChild(ctx, snapshot, parent, *child,
-                                               dir_ok, parent_marked));
-      result = {LookupResult::Kind::kFound, id};
-    } else if (refused.has_value()) {
-      // A subvolume that could not be identified is the lookup's error, and
-      // its name stays unknown.
-      RETURN_IF_ERROR(refused->identity.status());
-      InodeId stub = 0;  // None unless recorded (see LookupOrPopulate).
-      if (dir_ok) {
-        ASSIGN_OR_RETURN(stub, SetRefused(ctx, parent, name, refused->root,
-                                          *refused->identity));
-      }
-      result = {LookupResult::Kind::kRefused, stub};
-    } else {
-      if (dir_ok) {
-        RETURN_IF_ERROR(SetNegative(ctx, parent, name));
-      }
-      result = {LookupResult::Kind::kNegative, 0};
-    }
-    if (!dir_ok) {
-      VLOG(1) << "directory " << parent << ": not caching " << EscapeBytes(name)
-              << ", read concurrently with a mutation of it";
-    }
+  absl::Status committed = ctx.db.Transaction([&]() -> absl::Status {
+    recorded = CanFill(ctx, snapshot, parent);
+    ASSIGN_OR_RETURN(result, RecordResolved(ctx, snapshot, parent, name, child,
+                                            refused, recorded));
     return absl::OkStatus();
-  }));
+  });
+  if (!committed.ok()) {
+    // A name that is there is answered with a node id, which is its row's; a
+    // name that is not needs none. A recovering start asks for the record alone
+    // (RereadNames counts those it could not make).
+    if (child.has_value() || refused.has_value() || ctx.rereading) {
+      return committed;
+    }
+    AnswerUnrecorded(ctx, parent, "absence of a name", committed);
+    return LookupResult{.kind = LookupResult::Kind::kNegative, .id = 0};
+  }
+  if (!recorded) {
+    VLOG(1) << "directory " << parent << ": not caching " << EscapeBytes(name)
+            << ", read concurrently with a mutation of it";
+  }
   // Model: ResolveCommit.
   ctx.events->ResolveCommitted(ctx, parent, name, snapshot.seq, recorded);
   return result;
@@ -4483,7 +4534,7 @@ int64_t RereadXattrs(Context &ctx, InodeId id) {
   absl::StatusOr<std::optional<std::vector<std::string>>> xattrs =
       ListXattrs(ctx, id);
   if (xattrs.ok() && xattrs->has_value()) return 0;
-  return RereadFailed(id, "xattrs", RefreshXattrs(ctx, id).status());
+  return RereadFailed(id, "xattrs", RefreshXattrs(ctx, id));
 }
 
 // The re-read of the unknown names in listings the recovery left complete:

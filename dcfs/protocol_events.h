@@ -519,6 +519,12 @@ class ProtocolEvents {
                                 std::string_view /*name*/,
                                 uint64_t /*snapshot*/, bool /*recorded*/) {}
 
+  // A request answers with what it read of `id` from the backing though
+  // recording it failed (AnswerUnrecorded in backing.h): the record stays
+  // unknown. The model has no failing record: its trace of `id` ends here.
+  virtual void AnsweredUnrecorded(Context & /*ctx*/, Ino /*id*/,
+                                  const absl::Status & /*recorded*/) {}
+
   // Inside a listing's or a resolve's transaction (RecordChild): the row of
   // `child`, an entry of `dir`, was upserted (inserted iff `created`, which
   // a removed record's nodeid given its row back is too, row F1632; then
