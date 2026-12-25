@@ -69,7 +69,7 @@
 # and was the last job of every run) and the extracted LLVM before that (run
 # 50861432183's day). The disk caches are artifacts now, so what stays in the
 # quota is the fixed caches only (repository 1.80, LLVM 0.58, two kernels
-# 0.64, the Clang libraries 0.50, the static analyzer's 0.45: 3.97 GB), which
+# 0.86, the Clang libraries 0.50, the static analyzer's 0.45: 4.19 GB), which
 # tools/ci_disk_cache_test.py holds at least 1 GB below the quota. The premise
 # that keeps them alive: keys carry the commit or the pins, so every push adds
 # entries and GitHub evicts the least recently accessed across all of them; the
@@ -103,16 +103,16 @@
 # of the archives for every commit. A lock-file change misses once, restores
 # the newest older copy (restore-keys) and saves the new one.
 #
-# The kernels (row F1615): the six kernel builds (DCFS_KERNEL_TARGETS below:
-# test/env/kernel.bzl's kernels and uml_6_18) took about 75 of 120 minutes of a
-# test run. Every job that runs tests restores `bazel-kernels-v1-<hash>`, a
+# The kernels (row F1615): the kernel builds (DCFS_KERNEL_TARGETS below:
+# test/env/kernel.bzl's kernels and uml_6_18) took, when they were six, about
+# 75 of 120 minutes of a test run. Every job that runs tests restores `bazel-kernels-v1-<hash>`, a
 # disk cache of those builds' outputs only (~/.cache/bazel-kernel-cache), and,
 # on a hit, builds them from it in seconds, so its tests find them in the
 # output base. The hash is //tools:ci_kernel_key's (what it hashes is in
 # tools/ci_kernel_key.h; its unit test changes each input). The build and the
 # key take the job's config, never a test-only one (`--config=fast` is defined
 # for `test` only). On a miss only the jobs that compute a key of their own
-# build all six and save it, right after the build and only if it succeeded:
+# build them all and save it, right after the build and only if it succeeded:
 # `kernels` (the plain key, which asan and ubsan share: their action keys for
 # the kernels equal the plain ones, measured; the job does nothing else, so
 # the jobs that run tests wait for it, not for another job's tests) and `coverage` (its options change
@@ -136,7 +136,8 @@
 # (DiskCacheClient.refresh, called by download, checkDigestExists and, for the
 # blobs of an action result, checkActionResult; bazel 9.2.0), so what is older
 # than START was not used by this build and goes, and what remains is the
-# actions this key's build read or wrote: one kernel set, 0.32 GB compressed.
+# actions this key's build read or wrote: one kernel set, 0.32 GB
+# compressed with six kernels, about 0.43 with eight.
 # (The trim by weight, tools/trim_disk_cache.h, keeps the lightest actions
 # first and would evict the kernels.)
 #
@@ -327,7 +328,7 @@ permissions:
 # The kernels of //test/env:kernel.bzl and the UML kernel, built by every job
 # that runs tests (the top of this file, "The kernels").
 env:
-  DCFS_KERNEL_TARGETS: //third_party/linux:uml_6_18 //third_party/linux:qemu_6_18 //third_party/linux:qemu_6_18_no_nfs //third_party/linux:qemu_6_18_failslab //third_party/linux:qemu_6_12 //third_party/linux:qemu_latest
+  DCFS_KERNEL_TARGETS: //third_party/linux:uml_6_18 //third_party/linux:qemu_6_18 //third_party/linux:qemu_6_18_no_nfs //third_party/linux:qemu_6_18_failslab //third_party/linux:qemu_6_18_shrinker //third_party/linux:qemu_6_12 //third_party/linux:qemu_6_12_shrinker //third_party/linux:qemu_latest
 
 jobs:
   kernels:
