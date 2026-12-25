@@ -1372,6 +1372,11 @@ working directory that only one thread of a program has. `fsck.dcfs`
 refuses a repair while the mount lives, as above, and names the
 connection but no programs.
 
+The access times that dcfs stamped for directories and symlinks go with the
+cache: `stat` then shows the backing filesystem's own, which may be older.
+dcfs keeps them only in its cache because writing them to the backing
+filesystem would spin its disk up in daily use.
+
 The next start has a cold cache: the first listing of each directory reads
 the backing disk again. Nothing is lost on the backing filesystem. NFS
 clients holding handles from before the wipe get `ESTALE` (`EBADF`
