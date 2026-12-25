@@ -304,9 +304,10 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   quoted).
 - Exemptions are the table under `## Exempt changed lines` in
   `docs/coverage.md`: file, a substring of the line's text, a reason.
-- **Everything the gate judges before its tests** (F4051, F4055): to know
-  whether the gate would refuse `MAIN..HEAD` before a slot is taken, run the
-  gate itself with the one flag, from the clean lane:
+- **The gate's cheap groups as a tool** (F4051, F4055): to know whether the
+  gate would refuse `MAIN..HEAD` before a slot is taken, run the gate itself
+  with the one flag, from the clean lane. It is a tool, not a step of a
+  landing:
 
   ```bash
   cd ~/Sources/dircachefs/lanes/lane-N
@@ -314,23 +315,29 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
       --before-tests MAIN HEAD
   ```
 
-  It runs the stages of the gate that need no test of AFTER, with the gate's
-  own code, so the answer is the gate's: the tools built at BASE, the range
-  checks and the run set (a test that no longer runs at TIP, which
-  `weakens_tool` alone cannot see), and diff coverage (the files, the tests,
-  both rounds for `dcfs/`), all refusals together. It leaves out the analysis
-  of the tree, the formal models and AFTER, says so in its last line, asks for
+  The gate runs in three groups. Group 1 (the tools built at BASE, the commit
+  subjects, the baseline, `weakens_tool`, `grows_tool` and the
+  `Local-tests-deferred:` rules) runs whole, says every refusal and ends the
+  gate if there is one, in a minute or two. Group 2 (the run set, which finds a
+  test that no longer runs at TIP and `weakens_tool` alone cannot see; the
+  analyzer's dependents; the named tree checks; the analysis of the tree under
+  coverage; diff coverage, both rounds for `dcfs/`) says each refusal whole,
+  text and fix, the moment it is known (`history gate: REFUSED so far: ...`),
+  goes on to its end and then ends the gate with all of them once more. Group
+  3 (the formal models, AFTER) runs only when the others passed.
+  `--before-tests` runs groups 1 and 2 with the gate's own code, so the answer
+  is the gate's; it leaves out group 3, says so in its last line, asks for
   no CPU group (it is no landing) and records nothing: that line is
   `history gate: before tests: ...: no pass of the range, nothing recorded`,
-  never `PASSED`; CI's modes are refused with it, and `--record-in REPO` only
-  names where it reads the kept lists of passed gates (BASE's list lies in the
-  repository its pass was recorded in, as a rule another lane's): it keeps and
-  records nothing there either. Exit
-  0, 1, 2 as the gate's. Warm it took about 90 s for a range with no coverage
-  run to make (10 to 26 s the tools, 44 to 74 s the run set, 7 s diff
-  coverage), against minutes for the gate; a cold output base takes longer.
-  BASE's gate judges, as for the whole gate; a BASE from before the flag is
-  told to rebase on main, and nothing runs.
+  never `PASSED`; CI's modes are
+  refused with it, and `--record-in REPO` only names where it reads the kept
+  lists of passed gates (BASE's list lies in the repository its pass was
+  recorded in, as a rule another lane's): it keeps and records nothing there
+  either. Exit 0, 1, 2 as the gate's. BASE's gate judges, as for the whole
+  gate; a BASE from before the flag is told to rebase on main, and nothing
+  runs. The whole gate keeps TIP's list of tests (F4059) for the next one as
+  soon as the run set found nothing lost, also if it refuses later; it is
+  `--before-tests` that never writes one.
 - Self-checks: `//tools/diff_coverage:diff_coverage_test` (an lcov file and
   diffs: an uncovered new branch, line and block refused; a covered change, a
   listed line, a deletion and an untouched uncovered line accepted),

@@ -320,6 +320,19 @@ class HistoryGateTest : public ::testing::Test {
     return ReadOrEmpty(absl::StrCat(log_, suffix));
   }
 
+  // The test runs of Log() other than the named tree checks, which group 2
+  // runs before its coverage stages: the runs of AFTER itself.
+  std::string AfterLog() {
+    std::string kept;
+    for (std::string_view line :
+         absl::StrSplit(Log(), '\n', absl::SkipEmpty())) {
+      if (!absl::StrContains(line, "//tools:repo_shape_test")) {
+        absl::StrAppend(&kept, line, "\n");
+      }
+    }
+    return kept;
+  }
+
   // Expects every Bazel invocation since ForgetLogs (queries, `info`, tool
   // builds, tests, coverage) to carry --config=local and none --config=remote:
   // a machine whose own rc makes remote the default would otherwise expand
@@ -685,6 +698,40 @@ TEST_F(HistoryGateTest, AnInheritedWorkingDirectoryIsNotJudged) {
   std::string other = absl::StrCat(root_, "/other");
   Run("git", {"init", "-q", other});
   Passes({{"BUILD_WORKING_DIRECTORY", other}});
+}
+
+// Group 1 ends the gate: the cheap refusals, all of them said, and no run set,
+// analysis or tree check after them (russ, 2026-12-24: cheap refusals within a
+// minute or two).
+TEST_F(HistoryGateTest, TheCheapGroupEndsTheGateBeforeTheRunSet) {
+  Branch("weak", base_);
+  Change("weaken a test",
+         [&] { Replace("lib_test.py", "value(), 1)", "value(), 2)"); });
+  ForgetLogs();
+  Refuses("weakens_tool refused");
+  EXPECT_EQ(Log(".runset"), "") << "the run set was listed after a refusal";
+  EXPECT_EQ(Log(".analyzer"), "");
+  EXPECT_EQ(Log(), "") << "a tree check ran after a refusal of group 1";
+}
+
+// The stages of group 2 come in the order that brings the verdicts soonest:
+// the run set, the analyzer's dependents, the tree checks, then the analysis
+// of the tree and diff coverage; and AFTER after them all.
+TEST_F(HistoryGateTest, GroupTwoRunsTheTreeChecksBeforeTheCoverageStages) {
+  Branch("order", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Result run = Passes();
+  std::vector<std::string> stages = {
+      "time: run set ", "time: analyzer dependents ", "time: tree checks ",
+      "time: coverage analysis ", "time: AFTER remote part "};
+  size_t at = 0;
+  for (const std::string &stage : stages) {
+    size_t found = run.out.find(stage, at);
+    ASSERT_NE(found, std::string::npos)
+        << stage << " is out of order in " << run.out;
+    at = found;
+  }
 }
 
 TEST_F(HistoryGateTest, CachedPassesAreCountedAndFailuresRefuse) {
@@ -1610,6 +1657,53 @@ TEST_F(KeptListGateTest, TheLastFiftyListsStay) {
   EXPECT_EQ(kept.size(), kStay);
   EXPECT_TRUE(absl::c_linear_search(kept, Rev("HEAD"))) << "TIP's list went";
   EXPECT_TRUE(absl::c_linear_search(kept, "old60"));
+  EXPECT_FALSE(absl::c_linear_search(kept, "old11"));
+}
+
+// TIP's list is kept as soon as the run set found nothing lost, also if the
+// gate refuses later (the next gate reads only the list of its own BASE, and
+// nothing lands on a tip that has not passed).
+TEST_F(KeptListGateTest, AGateThatRefusesInGroupTwoKeepsTheListAllTheSame) {
+  Result run =
+      Gate({fakebase_, "HEAD"},
+           Built({{"FAKE_ANALYZER",
+                   "cc_library rule //x:lib;cc_test rule //x:lib_t"}}));
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("untagged targets depend on a "));
+  EXPECT_TRUE(ScriptReadFile(ListPath(Rev("HEAD"))).ok())
+      << "a refused gate kept no list";
+  EXPECT_FALSE(Recorded(repo_, fakebase_)) << "a refusal was recorded";
+}
+
+// A range the cheap group refuses never reaches the run set: no list.
+TEST_F(KeptListGateTest, AGateThatRefusesInGroupOneKeepsNoList) {
+  Append("README.md", "more\n");
+  Commit("no co-author", "");
+  Result run = Gate({fakebase_, "HEAD"}, Built());
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_FALSE(ScriptReadFile(ListPath(Rev("HEAD"))).ok());
+}
+
+// The pruning to the newest fifty covers the lists of refused tips too.
+TEST_F(KeptListGateTest, TheLastFiftyListsStayAlsoWhenTheGateRefuses) {
+  constexpr int kOld = 60;
+  constexpr int kEpoch = 1000;
+  constexpr size_t kStay = 50;
+  std::string dir = ListPath("");
+  Run("mkdir", {"-p", dir});
+  for (int n = 1; n <= kOld; ++n) {
+    Run("touch",
+        {"-d", absl::StrCat("@", kEpoch + n), absl::StrCat(dir, "old", n)});
+  }
+  Result run =
+      Gate({fakebase_, "HEAD"},
+           Built({{"FAKE_ANALYZER",
+                   "cc_library rule //x:lib;cc_test rule //x:lib_t"}}));
+  EXPECT_EQ(run.code, 1) << run.out;
+  std::vector<std::string> kept =
+      absl::StrSplit(Trim(Run("ls", {dir})), '\n', absl::SkipEmpty());
+  EXPECT_EQ(kept.size(), kStay);
+  EXPECT_TRUE(absl::c_linear_search(kept, Rev("HEAD")));
   EXPECT_FALSE(absl::c_linear_search(kept, "old11"));
 }
 
@@ -2785,7 +2879,7 @@ TEST_F(DiffCoverageTest, AnUntakenBranchRefusesTheRangeWithTheChecksMessage) {
                                               "/bazel-coverage-out/_coverage/"
                                               "_coverage_report.dat")));
   EXPECT_THAT(checked, HasSubstr("--prefix=tools/widget.cc"));
-  EXPECT_EQ(Log(), "") << "AFTER ran after diff coverage refused";
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran after diff coverage refused";
 }
 
 // CI's coverage job judges the same files on the same push: here the stage was
@@ -2893,7 +2987,7 @@ TEST_F(ProductCoverageTest, WhatNeitherRoundCoversRefusesTheRangeOnce) {
                        Tests({{"DIFF_COVERAGE_EXIT", "1"}}));
   EXPECT_EQ(Count(run.out, "was never taken"), 1u) << run.out;
   EXPECT_THAT(run.out, HasSubstr("diff_coverage/check refused"));
-  EXPECT_EQ(Log(), "") << "AFTER ran after diff coverage refused";
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran after diff coverage refused";
 }
 
 // The others cover lines of dcfs/ alone (a tool's own tests are all in the
@@ -3305,16 +3399,18 @@ TEST_F(BeforeTestsTest, RunsTheRangeChecksAndTheCoverageAndNothingElse) {
     EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr(tool));
   }
   EXPECT_THAT(Log(".runset"), Not(Eq(""))) << "the run set was not listed";
-  EXPECT_EQ(Log(".analysis"), "") << "the tree was analysed";
-  EXPECT_EQ(Log(), "") << "AFTER ran";
+  // Groups 1 and 2: the tree checks and the analysis ran; AFTER did not.
+  EXPECT_THAT(Log(), HasSubstr("//tools:repo_shape_test"));
+  EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"));
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran";
   EXPECT_EQ(ReadOrEmpty(BusctlLog()), "") << "a CPU group was asked for";
 }
 
 // What it judged and what it did not, in its last line.
 constexpr std::string_view kBeforeTestsEnd =
-    ": judged the range checks, the run set and diff coverage; not judged "
-    "the analysis of the tree, the formal models and AFTER; no refusal; no "
-    "pass of the range, nothing recorded";
+    ": judged the range checks, the run set, the tree checks, the analysis "
+    "of the tree and diff coverage; not judged the formal models and AFTER; "
+    "no refusal; no pass of the range, nothing recorded";
 
 // It is no pass of the range: neither the closing line nor a record says so,
 // which the main checkout's guard reads.
@@ -3338,7 +3434,19 @@ TEST_F(BeforeTestsTest, ARefusalIsTheGatesOwn) {
              Dependents("//tools:widget_test", {{"DIFF_COVERAGE_EXIT", "1"}}));
   EXPECT_THAT(run.out, HasSubstr("diff_coverage/check refused"));
   EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
-  EXPECT_EQ(Log(), "") << "AFTER ran after diff coverage refused";
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran after diff coverage refused";
+}
+
+// Group 1 ends the tool too: a cheap refusal is said alone, before the run
+// set and the stages that cost.
+TEST_F(BeforeTestsTest, ACheapRefusalEndsItBeforeTheRunSet) {
+  Change("weaken a test",
+         [&] { Replace("lib_test.py", "value(), 1)", "value(), 2)"); });
+  ForgetLogs();
+  Expect(1, "weakens_tool refused", Only());
+  EXPECT_EQ(Log(".runset"), "") << "the run set was listed";
+  EXPECT_EQ(Log(".analysis"), "");
+  EXPECT_EQ(Log(), "") << "a tree check ran";
 }
 
 TEST_F(BeforeTestsTest, NoRangeIsUsage) {
@@ -3730,7 +3838,7 @@ TEST_F(DiffCoverageTest, ATestThatFailsUnderCoverageRefusesTheRange) {
                    "build results to: https://x.example/invocation/9"},
                   {"DIFF_COVERAGE_EXIT", "1"}}));
   EXPECT_EQ(Log(".diffcov"), "") << "the report of a failed run was judged";
-  EXPECT_EQ(Log(), "") << "AFTER ran after the refusal";
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran after the refusal";
   // A failure that names no test still refuses, with the set.
   ForgetLogs();
   Refuses("fail under coverage at ",
@@ -4039,7 +4147,7 @@ TEST_F(CoverageAnalysisTest,
 TEST_F(CoverageAnalysisTest, ARangeWithNoFileToMeasureHasItBeforeTheTests) {
   ChangeDocs();
   Refuses(BrokenRefusal(), Broken());
-  EXPECT_EQ(Log(), "") << "AFTER ran before the analysis";
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran before the analysis";
 }
 
 // With no link in the output the refusal names none, and an error that is
@@ -4071,7 +4179,7 @@ TEST_F(CoverageAnalysisTest, AFailingAnalysisEndsTheGateBeforeDiffCoverage) {
   EXPECT_EQ(Count(Log(".analysis"), "\n"), 1u);
   EXPECT_EQ(Log(".coverage"), "") << "a coverage run followed the analysis";
   EXPECT_EQ(Log(".rdeps"), "") << "diff coverage began";
-  EXPECT_EQ(Log(), "") << "AFTER ran after the analysis refused";
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran after the analysis refused";
   // And a passing analysis is followed by it.
   Forget();
   Passes(widget);
@@ -4388,9 +4496,41 @@ TEST_F(AnalyzerDependentsTest, AnUntaggedDependentRefusesTheRangeBeforeAnyRun) {
         "cc_test rule //x:lib_test"}});
   // Three rounds: the chain is followed to its end, and each layer is named.
   EXPECT_EQ(Count(Log(".analyzer"), "\n"), 3u);
-  EXPECT_EQ(Log(".analysis"), "") << "the analysis ran after the refusal";
-  EXPECT_EQ(Log(), "") << "AFTER ran after the refusal";
+  // Group 2 goes on after a refusal: the tree checks and the analysis run.
+  EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"));
+  EXPECT_THAT(Log(), HasSubstr("//tools:repo_shape_test"));
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran after the refusal";
   EXPECT_THAT(run.out, HasSubstr("history gate: time: analyzer dependents "));
+}
+
+// A refusal of group 2 is said whole, text and fix, the moment it is known, and
+// the group goes on; at its end the gate says all of them again.
+TEST_F(AnalyzerDependentsTest, ARefusalOfGroupTwoIsSaidAtOnceAndAgainAtTheEnd) {
+  Result run = Refuses(
+      "history gate: REFUSED so far: untagged targets depend on a "
+      "llvm_static_analyzer target",
+      {{"FAKE_ANALYZER", "cc_library rule //x:lib;cc_test rule //x:lib_test"}});
+  constexpr std::string_view kFix = "; fix: tag them llvm_static_analyzer";
+  EXPECT_EQ(Count(run.out, kFix), 2u) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("history gate: REFUSED: untagged targets "
+                                 "depend on a llvm_static_analyzer target"));
+  // At once: before the stages that follow it.
+  EXPECT_LT(run.out.find("REFUSED so far: untagged"),
+            run.out.find("time: tree checks "));
+}
+
+// A tree check that fails is a refusal like the others, said at once; the
+// group goes on to the analysis of the tree.
+TEST_F(AnalyzerDependentsTest, AFailingTreeCheckIsRefusedAndTheGroupGoesOn) {
+  Result run = Refuses(
+      "history gate: REFUSED so far: AFTER: //tools:repo_shape_test "
+      "fails at",
+      {{"TREE_FAIL", "//tools:repo_shape_test"}, {"TREE_STATUS", "3"}});
+  EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"))
+      << "the analysis did not run after a failing tree check";
+  EXPECT_LT(run.out.find("REFUSED so far: AFTER"),
+            run.out.find("time: coverage analysis "));
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran after a refusal of group 2";
 }
 
 TEST_F(AnalyzerDependentsTest, NoDependentPassesAndTheAnalysisFollows) {
@@ -4699,7 +4839,12 @@ TEST_F(RunSetTest, ATrailerGitCannotReadIsNoVerdictNotAnEmptyOne) {
 TEST_F(RunSetTest, AWeakensLineOfABodyParagraphWaivesNothing) {
   Put("run_set.txt", "//a:t\n");
   Commit("drop u", absl::StrCat("Weakens: //a:u is gone\n\n", kNoCoAuthor));
-  Refuses(Refusal(kLostU));
+  // The line stands outside the final trailer block: commit_subjects refuses
+  // it, in group 1, which ends the gate before the run set, so the lost test
+  // is never judged and nothing waives it.
+  Result run = Refuses("starts a line outside the final trailer block");
+  EXPECT_THAT(run.out, Not(HasSubstr("no longer runs at TIP")));
+  EXPECT_EQ(Log(".runset"), "");
 }
 
 TEST_F(RunSetTest, AWeakensLineOfACommitAtOrBeforeBaseWaivesNothing) {
@@ -5021,9 +5166,10 @@ class BeforeTestsRunSetTest : public RunSetTest {
 TEST_F(BeforeTestsRunSetTest, ADroppedTestWithNoWeakensLineIsRefused) {
   DropU("");
   Result run = Expect(1, Refusal(kLostU), Only(), Widget());
-  // The refusal came before the tests: none of AFTER, the analysis.
-  EXPECT_EQ(Log(), "");
-  EXPECT_EQ(Log(".analysis"), "");
+  // Group 2 went on after the refusal, as far as the tool goes: the tree
+  // checks and the analysis ran, and none of AFTER.
+  EXPECT_EQ(AfterLog(), "");
+  EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"));
   EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
 }
 

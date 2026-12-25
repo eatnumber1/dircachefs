@@ -20,8 +20,14 @@
 // no ancestor of TIP rewrote the branch and is refused, since main only
 // fast-forwards (AGENTS.md).
 
-// TIP must descend from BASE with no merge commit between. Over BASE..TIP,
-// once, not once per commit:
+// TIP must descend from BASE with no merge commit between. The stages run in
+// three groups, cheapest first (russ, 2026-12-24: the cheap refusals within a
+// minute or two, and the uncovered lines before the long run):
+//
+// Group 1, over BASE..TIP, once, not once per commit; they all run, every
+// refusal is said, and if there is one the gate ends there, before the run
+// set:
+//   - the tools built at BASE;
 //   - //tools:commit_subjects: every commit names its co-author (a
 //     `Co-Authored-By:` trailer, N/A if none);
 //   - //tools:gated_files_tool: the coverage baseline never drops (a raise
@@ -31,17 +37,29 @@
 //   - //tools:grows_tool: a commit that adds a row to a list that only shrinks
 //     (a `# shrink-only:` line in its header), or raises a count in one,
 //     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h);
-//   - the conditions of `Local-tests-deferred:` (history_gate.h);
+//   - the conditions of `Local-tests-deferred:` (history_gate.h).
+//
+// Group 2, at TIP, in the order that brings the verdicts soonest. A refusal is
+// said whole, text and fix, the moment it is known (`REFUSED so far:`: a
+// session starts mending at the first it sees), the group goes on to its end,
+// and the gate then ends with all the refusals once more. A stage with no
+// verdict (exit 2) ends the gate at once, as does a tree that the tree checks
+// cannot build:
+//   - the run set: a test that AFTER would run at BASE and does not at TIP is
+//     refused unless a `Weakens:` line names it (TIP's list of tests is kept
+//     as soon as this comparison finds nothing lost, see RunSetStage);
 //   - the untagged targets that depend on the static analyzer's library
 //     (tools/analyzer_dependents.h, F4024), as CI's test driver refuses them:
 //     one to three `bazel query` calls at TIP, on every range and in CI's modes
-//     too, before the analysis of the tree;
+//     too;
+//   - the named tree checks of kAfterExtra, at TIP (not in CI's modes, see
+//     below): they need no build of the product, and one that fails is a
+//     refusal, with all their failures;
 //   - the analysis of the tree under coverage (docs/coverage.md, "The analysis
 //     of the tree"), on every range: at TIP, CI's `bazel coverage` with
 //     --nobuild over the tests AFTER runs. A tree that cannot be analysed
 //     fails CI's coverage job, which no build of the tests of a changed tools/
-//     file reads (F1609). It runs before diff coverage and AFTER, in CI's
-//     modes and with --local too;
+//     file reads (F1609). It runs in CI's modes and with --local too;
 //   - diff coverage, a subset of CI's check by construction (docs/coverage.md,
 //     "Diff coverage"): for the changed .cc, .h and .c files of tools/
 //     (not tools/agents/ nor tools/kernel_bugs/), .cc and .h files of dcfs/
@@ -53,21 +71,17 @@
 //     (guest tests included), then the check's own run over those files. A file
 //     none of whose tests CI runs (no test, only HOST_ONLY ones, or only large
 //     ones) has no record in CI either and is left to it, with a line saying
-//     why. It runs right after the range checks and their refusals, before
-//     AFTER: it costs a coverage run, and only a range that changes such a file
+//     why. It costs a coverage run, and only a range that changes such a file
 //     pays it. The check is BASE's (//tools/diff_coverage:check). Not in CI's
-//     modes, see below;
-
+//     modes, see below.
+//
+// Group 3, only after groups 1 and 2 passed:
 //   - the manual formal model checks the range affects (FormalModels): `bazel
 //     test` of the manual tests that depend on a .tla or .cfg under formal/
 //     the range changed (every manual one if a BUILD file or .bzl under
 //     formal/, a file of third_party/tlaplus/ or the pin of the TLC jar in
-//     MODULE.bazel changed); AFTER leaves out the manual ones. Right after
-//     diff coverage, before AFTER; a failure refuses the range;
-//   - the named checks of kAfterExtra, at TIP, right after the cheap checks
-//     (not in CI's modes, see below): they need no build of the product, and
-//     one that fails refuses the range, with all their failures, before the
-//     whole tree runs;
+//     MODULE.bazel changed); AFTER leaves out the manual ones. A failure
+//     refuses the range;
 //   - AFTER (not in CI's modes, see below): at TIP, `bazel test
 //     --keep_going` of the test roots (tools/test_roots.bzl) and `//...`: the
 //     tests build only what they need, so a library no test depends on could
@@ -98,22 +112,19 @@
 // range passed so is no landing pass: it is never recorded, and --record-in
 // is refused with the modes. The mode is what skips AFTER, not a flag, so no
 // landing can skip it; the gate of BASE is handed the mode with the range.
-// `--before-tests` (F4051, F4055) runs what the gate judges before any test
-// of AFTER, over BASE..TIP in the lane, so that a worker knows what the gate
-// would refuse before it takes a slot: the tools built at BASE, the range
-// checks and the run set (a test that no longer runs at TIP), then diff
-// coverage, the same code as the gate's stages, and all the refusals together.
-// No analysis of the tree, no formal stage and no AFTER, and no CPU group,
-// since it is no landing. It records nothing and says so: its closing line is
-// no "PASSED" (the main checkout's guard reads that); CI's modes are refused
-// with it, and --record-in only says where to read the kept lists of passed
-// gates (F4059), which it never writes. The gate that judges is BASE's, as for
-// the whole gate, so the verdict is BASE's own; a BASE whose gate does not know
-// the flag would run a whole gate for it, so that is said and nothing runs.
-// Exit status as the gate's. Every refusal that needs no test run is found in
-// one pass and printed together; if there is one, the gate stops there, before
-// AFTER. AFTER keeps going and prints every test that failed. A gate with no
-// verdict (exit 2) ends at once.
+// `--before-tests` (F4051, F4055) is a tool, not a step of a landing: it runs
+// groups 1 and 2 over BASE..TIP in the lane (the tools built at BASE, the range
+// checks, the run set, the analyzer's dependents, the tree checks, the analysis
+// of the tree and diff coverage: the same code as the gate's stages), so that
+// a worker knows what the gate would refuse before it takes a slot. No formal
+// stage and no AFTER, and no CPU group, since it is no landing. It records
+// nothing and says so: its closing line is no "PASSED" (the main checkout's
+// guard reads that); CI's modes are refused with it, and --record-in only says
+// where to read the kept lists of passed gates (F4059), which it never writes.
+// The gate that judges is BASE's, as for the whole gate, so the verdict is
+// BASE's own; a BASE whose gate does not know the flag would run a whole gate
+// for it, so that is said and nothing runs. Exit status as the gate's. A gate
+// with no verdict (exit 2) ends at once.
 
 // AFTER's whole-tree test run is two Bazel invocations (russ, 2026-12-12, the
 // design note of that date, section 7): the tests that run on BuildBuddy
@@ -658,6 +669,7 @@ class Gate {
   std::vector<std::string> ListKey(const std::string &commit,
                                    const std::vector<std::string> &roots);
   void KeepList(const std::string &repo);
+  void KeepTipList();
   bool WeakensLines(std::vector<std::pair<std::string, std::string>> *lines);
   bool DeferredReason(const std::string &commit, std::string *reason);
   std::vector<std::string> BazelTestArguments(
@@ -674,6 +686,7 @@ class Gate {
                 const std::string &output);
   bool CheckRange();
   bool OpenLog(const std::vector<std::string> &modes);
+  std::vector<std::string> LogModes() const;
   bool After();
   std::string ProfilePath(std::string_view mode) const;
   std::vector<std::string> Outputs() const;
@@ -762,7 +775,10 @@ class Gate {
       const std::vector<std::string> &flags) const;
   bool NarrowToCoverageRun(const std::string &file,
                            std::vector<std::string> *tests);
-  bool TestStages();
+  bool Group2();
+  bool TreeChecks();
+  void ReportNew();
+  std::vector<std::string> RecordRepos() const;
   bool AnalyzerDependents();
   bool CoverageAnalysis();
   void RefuseFailedCoverage(const std::vector<std::string> &judged,
@@ -812,6 +828,12 @@ class Gate {
   std::string path_;
   int exit_ = 0;
   std::vector<std::string> refusals_;
+  // How many of refusals_ have been printed as they were found (ReportNew).
+  size_t reported_ = 0;
+  // Whether every commit defers its local tests (RangeChecks), and why: read
+  // by group 2, which asks for the tests the range leaves out.
+  bool deferred_ = false;
+  std::string deferred_reasons_;
 
   // The command line.
   bool local_ = false;
@@ -1338,14 +1360,15 @@ bool Gate::RangeChecks() {
       refusals_.push_back(std::move(refusal));
     }
   }
-  // A refused range reads no tags: it is refused whatever they say.
-  bool deferred = !commits_.empty() && commits_.size() == deferred_commits &&
-                  refusals_.empty();
+  // A refused range reads no tags: it is refused whatever they say, and the
+  // gate ends after this group.
+  deferred_ = !commits_.empty() && commits_.size() == deferred_commits &&
+              refusals_.empty();
+  deferred_reasons_ = reasons;
   // The run-set stage lists what AFTER will run, which a deferred range
   // filters; DeferRange sets the same filter once it has asked for the tests.
-  if (deferred) filter_flags_ = {kDeferFilter};
-  if (!RunSetStage()) return false;
-  return !deferred || DeferRange(reasons);
+  if (deferred_) filter_flags_ = {kDeferFilter};
+  return true;
 }
 
 // Every refusal that needs no test run, together, before the expensive
@@ -1639,6 +1662,14 @@ bool Gate::StillTip() {
       "tree right and run the gate again"));
 }
 
+// The repositories a gate that records writes in: the lane's own and the one
+// --record-in names.
+std::vector<std::string> Gate::RecordRepos() const {
+  std::vector<std::string> repos = {common_};
+  if (!record_dir_.empty()) repos.push_back(record_dir_);
+  return repos;
+}
+
 bool Gate::Record() {
   if (!Env(kToolsVariable).empty()) {
     Say(absl::StrCat("history gate: PASSED ", base_, "..", tip_,
@@ -1650,16 +1681,13 @@ bool Gate::Record() {
       absl::FormatTime("%Y-%m-%dT%H:%M:%SZ", absl::FromUnixSeconds(Realtime()),
                        absl::UTCTimeZone()),
       "\n");
-  std::vector<std::string> repos = {common_};
-  if (!record_dir_.empty()) repos.push_back(record_dir_);
-  for (const std::string &repo : repos) {
+  for (const std::string &repo : RecordRepos()) {
     std::string dir = absl::StrCat(repo, "/dcfs-history-gate/passed");
     MakeDirectories(dir);
     if (!WriteFile(absl::StrCat(dir, "/", base_, "..", tip_), stamp, kFileMode)
              .ok()) {
       return Die(absl::StrCat("cannot record the pass in ", dir));
     }
-    KeepList(repo);
   }
   Say(absl::StrCat("history gate: PASSED ", base_, "..", tip_));
   return true;
@@ -1717,19 +1745,51 @@ bool Gate::OpenLog(const std::vector<std::string> &modes) {
   return true;
 }
 
-// AFTER: the named tree checks at TIP first, then the test roots as one run,
-// or as the remote and the local part. Every Bazel command goes through
+// The log Bazel's output of the tree checks and AFTER goes to, and the modes
+// of their runs.
+std::vector<std::string> Gate::LogModes() const {
+  std::string first_mode = local_ ? "whole" : "remote";
+  std::vector<std::string> modes = {"checks", first_mode};
+  if (SplitRun()) modes.emplace_back("local");
+  return modes;
+}
+
+// The named tree checks at TIP (kAfterExtra), in group 2: they need no build
+// of the product and take a minute or so, so they run before the coverage
+// stages, which take longest. A check that fails is a refusal, said at once
+// like the others, and the group goes on; a tree they cannot be built from is
+// no verdict, and ends the gate: nothing after it can be judged. Every Bazel
+// command goes through tools/agents/bazel_gate.py, which starts it at once.
+bool Gate::TreeChecks() {
+  if (!mode_.empty()) {
+    // CI's modes run neither the named tree checks nor the tests. presubmit
+    // runs the eight checks on the same push and pull request (a runner with
+    // presubmit's disk cache only rebuilt nearly all of style_checks_test
+    // here: 5690 s of the 5805 s of run 51099173520), and it, full, asan and
+    // ubsan run the tests.
+    Say("history gate: tree checks: not run in CI's modes; CI's presubmit "
+        "runs them");
+    return true;
+  }
+  if (!OpenLog(LogModes())) return false;
+  if (!AtTip()) return false;
+  std::vector<std::string> extra(kAfterExtra.begin(), kAfterExtra.end());
+  if (!AfterRun("checks", false, extra)) return false;
+  StageTime("tree checks", secs_checks_);
+  for (const std::string &failure : failures_) {
+    if (!absl::c_linear_search(refusals_, failure)) {
+      refusals_.push_back(failure);
+    }
+  }
+  failures_.clear();
+  return true;
+}
+
+// AFTER: the test roots as one run, or as the remote and the local part, once
+// the tree checks of group 2 have passed. Every Bazel command goes through
 // tools/agents/bazel_gate.py, which starts it at once.
 bool Gate::After() {
   if (!mode_.empty()) {
-    // CI's modes run neither the named tree checks nor the tests. presubmit
-    // runs the eight checks on the same push and pull request (a
-    // runner with presubmit's disk cache only rebuilt nearly all of
-    // style_checks_test here: 5690 s of the 5805 s of run 51099173520), and
-    // it, full, asan and ubsan run the tests. TestStages has put TIP
-    // out already, and nothing after this reads Bazel's log.
-    Say("history gate: tree checks: not run in CI's modes; CI's presubmit "
-        "runs them");
     Say("history gate: AFTER: not run in CI's modes; presubmit, full, asan "
         "and ubsan run the tests");
     return true;
@@ -1739,18 +1799,7 @@ bool Gate::After() {
   // the no-remote-exec tests out, so its one is the remote part.
   bool split = SplitRun();
   std::string first_mode = local_ ? "whole" : "remote";
-  std::vector<std::string> modes = {"checks", first_mode};
-  if (split) modes.emplace_back("local");
-  if (!OpenLog(modes)) return false;
-  // The named tree checks need no build of the product, and they take a
-  // minute or so: they run at TIP first (a comment-block or line-length
-  // refusal should not wait for the tests), and one that fails refuses the
-  // range, with all their failures, before the whole tree runs.
   if (!AtTip()) return false;
-  std::vector<std::string> extra(kAfterExtra.begin(), kAfterExtra.end());
-  if (!AfterRun("checks", false, extra)) return false;
-  StageTime("tree checks", secs_checks_);
-  if (!failures_.empty()) return RefuseFailures();
   // `//...` joins the roots in the first run, so that a target no test
   // depends on (a library, a binary) is built too, as `bazel test //...` does
   // when it is not --build_tests_only: a build failure refuses with the
@@ -2730,8 +2779,7 @@ bool Gate::AnalyzerDependents() {
   refusals_.push_back(absl::StrCat(dcfs::UntaggedDependentsProblem(*named),
                                    " at ", Short(tip_),
                                    "; fix: ", dcfs::UntaggedDependentsFix()));
-  FlushRefusals();
-  return false;
+  return true;
 }
 
 // The analysis of the tree under coverage (the header): `bazel coverage
@@ -2787,28 +2835,59 @@ bool Gate::CoverageAnalysis() {
       "; fix: make `bazel coverage --config=presubmit --nobuild //...` "
       "analyse cleanly at TIP, which CI's coverage job needs too; see "
       "docs/coverage.md"));
-  FlushRefusals();
-  return false;
+  return true;
 }
 
-// The stages that run tests, after the range checks: the untagged dependents
-// of the static analyzer, the analysis of the tree under coverage, diff
-// coverage, the formal models and AFTER. A refusal of the analysis or of diff
-// coverage ends the run before the tests. Coverage has a Bazel server of its
-// own (bazel_gate.py, apart), so its analysis costs AFTER nothing.
-bool Gate::TestStages() {
-  // Every stage after this one reads the tree at TIP, and none leaves another
+// Group 2 (the header): the run set, the analyzer's dependents, the tree
+// checks, the analysis of the tree under coverage and diff coverage. A
+// refusal is said whole when it is found and the group goes on, so that the
+// session has every refusal of it; only a tree that cannot be analysed ends it
+// there, since diff coverage would fail on the same analysis. Coverage has a
+// Bazel server of its own (bazel_gate.py, apart), so its analysis costs AFTER
+// nothing.
+bool Gate::Group2() {
+  if (!RunSetStage()) return false;
+  ReportNew();
+  // A deferred range asks for the tests it leaves out, now that TIP's roots
+  // are read.
+  if (deferred_ && !DeferRange(deferred_reasons_)) return false;
+  ReportNew();
+  // Every stage from here reads the tree at TIP, and none leaves another
   // commit checked out: diff coverage's BuildAtBase puts TIP back, and the
-  // stages that run tests only run them.
-  if (!AtTip() || !AnalyzerDependents() || !CoverageAnalysis() ||
-      !DiffCoverage()) {
+  // stages that run tests only run them. The analyzer's dependents are a
+  // query or three, the tree checks a minute or two: they go before the
+  // analysis of the tree and the coverage run, which take longest.
+  if (!AtTip() || !AnalyzerDependents()) return false;
+  ReportNew();
+  if (!TreeChecks()) return false;
+  ReportNew();
+  size_t before_analysis = refusals_.size();
+  if (!CoverageAnalysis()) return false;
+  ReportNew();
+  // A tree that cannot be analysed under coverage cannot be measured either:
+  // diff coverage would fail on the same analysis, and nothing it says is a
+  // verdict. The gate ends with what it has.
+  if (refusals_.size() != before_analysis) {
+    FlushRefusals();
     return false;
   }
+  if (!DiffCoverage()) return false;
+  ReportNew();
+  // Every stage ran: the refusals together, once more, then the gate ends.
   if (!refusals_.empty()) {
     FlushRefusals();
     return false;
   }
-  return FormalModels() && After();
+  return true;
+}
+
+// Says the refusals found since the last call, whole (text and fix), the
+// moment they are known: a session starts mending at the first it sees. The
+// group goes on, and FlushRefusals repeats them at its end.
+void Gate::ReportNew() {
+  for (; reported_ < refusals_.size(); ++reported_) {
+    Warn(absl::StrCat("history gate: REFUSED so far: ", refusals_[reported_]));
+  }
 }
 
 // The tests of the events in `text` (a file that could not be read is its
@@ -3069,6 +3148,20 @@ bool Gate::ListBase(absl::btree_set<std::string> *absl_nonnull tests) {
   return UseKeptList(tests) || (ReadRoots(base_) && ListRun(base_, tests));
 }
 
+// TIP's list is kept as soon as it has been compared with BASE's and no test
+// is lost (a waived loss is no refusal), also if the gate refuses later: the
+// list says what Bazel lists at TIP, which no stage after the run set changes,
+// and a list of a tip that never passes hurts nobody: the next gate reads only
+// the list of its own BASE, and nothing lands on a tip that has not passed
+// (the guard of main's checkout reads the passed record, which only Record
+// writes). A gate that records only: not --before-tests, not CI's modes, not
+// one run with HISTORY_GATE_TOOLS. A pass confirms it and writes nothing more.
+// The pruning to the newest kKeptLists covers these lists too.
+void Gate::KeepTipList() {
+  if (before_tests_ || !mode_.empty() || !Env(kToolsVariable).empty()) return;
+  for (const std::string &repo : RecordRepos()) KeepList(repo);
+}
+
 // The tests the gate runs: a test of what AFTER would run at BASE that it does
 // not run at TIP stopped running, whatever replaced it (a deletion, a rename,
 // a `manual` tag, an incompatibility, a filter, the local part of a deferred
@@ -3110,6 +3203,7 @@ bool Gate::RunSetStage() {
                      Short(weakens[*waiver].first),
                      ": Weakens: ", weakens[*waiver].second));
   }
+  if (unwaived.empty()) KeepTipList();
   if (!unwaived.empty()) {
     refusals_.push_back(absl::StrCat(
         base_, "..", tip_, ": ", dcfs::FormatLostTests(unwaived),
@@ -3120,9 +3214,10 @@ bool Gate::RunSetStage() {
   return true;
 }
 
-// The tools built at BASE and the range checks, the run set among them, whose
-// refusals are in `refusals_` (the caller says them). False once the gate has
-// ended.
+// Group 1: the tools built at BASE and the range checks (commit_subjects,
+// gated_files, weakens, grows and the `Local-tests-deferred:` rules), which
+// all run; every refusal is said and the gate ends there. False once the gate
+// has ended.
 bool Gate::CheckTheRange() {
   std::int64_t tools_start = Monotonic();
   if (Env(kToolsVariable).empty()) {
@@ -3134,17 +3229,22 @@ bool Gate::CheckTheRange() {
   std::int64_t range_start = Monotonic();
   if (!RangeChecks()) return false;
   StageTime("range checks", Monotonic() - range_start);
+  // Group 1 is cheap and every refusal of it is found: they are all said, and
+  // the gate ends here, before the run set.
+  if (!refusals_.empty()) {
+    FlushRefusals();
+    return false;
+  }
   return true;
 }
 
 // Judges BASE..TIP: this process is BASE's own gate.
 bool Gate::Judge() {
-  if (!CheckRange() || !Prepare() || !CheckTheRange()) return false;
-  if (!refusals_.empty()) {
-    FlushRefusals();
+  if (!CheckRange() || !Prepare() || !CheckTheRange() || !Group2()) {
     return false;
   }
-  if (!TestStages()) return false;
+  // Group 3, after the cheap groups passed: the models and the tests.
+  if (!FormalModels() || !After()) return false;
   StageTime("total", SinceStart());
   if (!mode_.empty()) {
     // Without AFTER the range is not passed for a landing: no record.
@@ -3158,25 +3258,21 @@ bool Gate::Judge() {
 // This gate is BASE's: it judges the range, or only what precedes its tests.
 bool Gate::JudgeHere() { return before_tests_ ? JudgeBeforeTests() : Judge(); }
 
-// What the gate judges before its tests (--before-tests): this process is
-// BASE's own gate. The range checks with the run set, and then diff coverage
-// whatever they found, so that the refusals come together; the analysis of
-// the tree, the formal models and AFTER are left out, and nothing is
-// recorded.
+// The gate's groups 1 and 2 as a tool (--before-tests): this process is BASE's
+// own gate. Group 1 (the range checks), which ends it on a refusal, and group 2
+// (the run set, the tree checks, the analyzer's dependents, the analysis of
+// the tree and diff coverage), whose refusals come together; the formal
+// models and AFTER are left out, and nothing is recorded.
 bool Gate::JudgeBeforeTests() {
-  if (!CheckRange() || !Prepare() || !CheckTheRange() || !DiffCoverage()) {
-    return false;
-  }
-  if (!refusals_.empty()) {
-    FlushRefusals();
+  if (!CheckRange() || !Prepare() || !CheckTheRange() || !Group2()) {
     return false;
   }
   StageTime("total", SinceStart());
   Say(absl::StrCat(
       "history gate: before tests: ", base_, "..", tip_,
-      ": judged the range checks, the run set and diff coverage; not judged "
-      "the analysis of the tree, the formal models and AFTER; no refusal; no "
-      "pass of the range, nothing recorded"));
+      ": judged the range checks, the run set, the tree checks, the "
+      "analysis of the tree and diff coverage; not judged the formal models "
+      "and AFTER; no refusal; no pass of the range, nothing recorded"));
   return true;
 }
 

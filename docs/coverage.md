@@ -135,9 +135,11 @@ gate's. A range that changes no such file pays nothing.
 To know what this stage says of a range before taking a slot, run the gate
 with `--record-in ~/Sources/dircachefs --before-tests MAIN HEAD`
 (`tools/agents/README.md`,
-"diff_coverage_check"): the same code runs this stage after the range checks
-and the run set, and before nothing else of the gate's: no analysis of the
-tree, no formal models, no AFTER. It records nothing (F4051, F4055).
+"The gate's cheap groups as a tool"): the same code runs it, as part of group
+2 (the run set, the analyzer's dependents, the tree checks, the analysis of the
+tree and this stage, in the order that brings the verdicts soonest), after
+group 1 (the range checks) passed; no formal models and no AFTER. It records
+nothing (F4051, F4055). It is a tool, not a step of a landing.
 
 A change that only drops the qualifier of a namespace the range retires
 (`testonly::F(x)` to `F(x)`, and `dcfs::testonly::F` to `dcfs::F` or `F`,
