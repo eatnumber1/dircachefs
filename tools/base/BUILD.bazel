@@ -62,7 +62,9 @@ cc_binary(
     # unstripped, 4,480,632 stripped, with judge-summary).
     linkopts = ["-Wl,--strip-all"],
     linkstatic = True,
-    visibility = ["//test/qemu:__pkg__"],
+    # Public, as :kernel_oops and :mem_sampler: guest/init runs it in every
+    # guest, so every initramfs that qemu_cc_test builds (any package) has it.
+    visibility = ["//visibility:public"],
     deps = [
         ":nfs_stock_trace",
         ":progress",

@@ -404,15 +404,13 @@ echo "PASS: --kill-on: a QEMU that was not killed at the marker fails"
 # empties the file first, as that kill would find it.
 MEMSTAT_FILE=$WORK/memstat
 echo "MEM total=1 min_avail=1 peak_used=1 peak_cached=1 peak_anon=1 peak_shmem=1 peak_slab=1 dcfs_hwm=0 top=x:1:1 samples=1 up=1.00" >"$MEMSTAT_FILE"
-{
-	sed -n '/^reclaim_counters() {/,/^}/p' "$INIT"
-	sed -n '/^mem_report() {/,/^}/p' "$INIT"
-} >"$WORK/mem_report.sh"
+sed -n '/^mem_report() {/,/^}/p' "$INIT" >"$WORK/mem_report.sh"
 MEM_OUT=$(
 	MEMSTAT=$MEMSTAT_FILE RECLAIM_BASE="0 0" MEM_SAMPLER_PID=$$
 	# shellcheck disable=SC1091
 	. "$WORK/mem_report.sh"
 	kill() { : >"$MEMSTAT_FILE"; return 0; }
+	testutil() { echo "reclaim_scans=0 slabs_scanned=0"; }
 	dmesg() { return 0; }
 	kernel_oops() { return 0; }
 	mem_report
@@ -432,6 +430,7 @@ for status in 1 127; do
 		kill() { return 0; }
 		dmesg() { return 0; }
 		kernel_oops() { return "$status"; }
+		testutil() { echo "reclaim_scans=0 slabs_scanned=0"; }
 		mem_report
 	)
 	echo "$OUT" | grep -qx "KERNEL-OOPS: kernel_oops status $status" ||

@@ -77,6 +77,24 @@
  *   testutil catnoatime <path>
  *       open(2)s <path> O_RDONLY | O_NOATIME, copies it to standard output
  *       and closes it (busybox cannot ask for O_NOATIME).
+ *   testutil reclaim-counters
+ *       The reclaim counters of the kernel, "<pgscan_kswapd + pgscan_direct>
+ *       <slabs_scanned>", read from /proc/vmstat (or the file the variable
+ *       VMSTAT_FILE names, for a host test). The one place that names them:
+ *       guest/init's sampler and MEM line, lib.sh's require_no_reclaim and
+ *       guest/systemd_run.sh call it. A /proc/vmstat without pgscan_kswapd or
+ *       pgscan_direct (a kernel built without CONFIG_VM_EVENT_COUNTERS, or one
+ *       that renamed one) prints the KERNEL-OOPS: line that says which and
+ *       exits 1: a sum over lines that are not there is 0, which passes any
+ *       amount of reclaim. slabs_scanned is printed, not judged: 0 if absent.
+ *   testutil reclaim-report <base-pages> <base-slabs>
+ *       "reclaim_scans=N slabs_scanned=N pgscan_now=N pgscan_base=N": the
+ *       counters now less the base, and the two readings of the pages (the
+ *       MEM line of guest/init and guest/systemd_run.sh); or the error above.
+ *   testutil reclaim-check <base-pages>
+ *       Exits 0 and prints "pgscan <now>, base <base>" if no page was scanned
+ *       since the base; else exits 1 and prints how many were (lib.sh's
+ *       require_no_reclaim), or the error of reclaim-counters.
  *   testutil mmapread <path>
  *       open(2)s <path> O_RDONLY, maps its first page MAP_PRIVATE, close(2)s
  *       the descriptor, reads one byte through the mapping and unmaps it: a
@@ -749,6 +767,88 @@ static int cmd_mmapwrite(const char *path, const char *delay_str,
   printf("STORED\n");
   fflush(stdout);
   for (;;) pause();
+}
+
+/* The pages scanned by kswapd and by direct reclaim, and the slab objects
+ * scanned, from /proc/vmstat (or $VMSTAT_FILE). 0 if the two page counters
+ * are there; else the KERNEL-OOPS: line that names the missing one is printed
+ * and the result is -1 (an error that prints ERR is -1 as well). */
+static int read_reclaim(long long *pages, long long *slabs) {
+  const char *file = getenv("VMSTAT_FILE");
+  FILE *f;
+  char name[64];
+  long long value;
+  long long kswapd = 0, direct = 0;
+  int have_kswapd = 0, have_direct = 0;
+
+  if (file == NULL) file = "/proc/vmstat";
+  f = fopen(file, "r");
+  if (f == NULL) {
+    printf("KERNEL-OOPS: %s could not be read: %s\n", file, strerror(errno));
+    return -1;
+  }
+  *slabs = 0;
+  while (fscanf(f, "%63s %lld", name, &value) == 2) {
+    if (strcmp(name, "pgscan_kswapd") == 0) {
+      kswapd = value;
+      have_kswapd = 1;
+    } else if (strcmp(name, "pgscan_direct") == 0) {
+      direct = value;
+      have_direct = 1;
+    } else if (strcmp(name, "slabs_scanned") == 0) {
+      *slabs = value;
+    }
+  }
+  fclose(f);
+  if (!have_kswapd || !have_direct) {
+    printf(
+        "KERNEL-OOPS: /proc/vmstat of this kernel has no%s%s%s line "
+        "(CONFIG_VM_EVENT_COUNTERS=y, mm/Kconfig): a sum over reclaim "
+        "counters that are not there is 0 and passes any amount of reclaim\n",
+        have_kswapd ? "" : " pgscan_kswapd",
+        (!have_kswapd && !have_direct) ? " and" : "",
+        have_direct ? "" : " pgscan_direct");
+    return -1;
+  }
+  *pages = kswapd + direct;
+  return 0;
+}
+
+static int cmd_reclaim_counters(void) {
+  long long pages, slabs;
+
+  if (read_reclaim(&pages, &slabs) != 0) return 1;
+  printf("%lld %lld\n", pages, slabs);
+  return 0;
+}
+
+static int cmd_reclaim_report(const char *base_pages, const char *base_slabs) {
+  long long pages, slabs;
+  long long bp = strtoll(base_pages, NULL, 10);
+  long long bs = strtoll(base_slabs, NULL, 10);
+
+  if (read_reclaim(&pages, &slabs) != 0) return 1;
+  printf(
+      "reclaim_scans=%lld slabs_scanned=%lld pgscan_now=%lld "
+      "pgscan_base=%lld\n",
+      pages - bp, slabs - bs, pages, bp);
+  return 0;
+}
+
+static int cmd_reclaim_check(const char *base_pages) {
+  long long pages, slabs;
+  long long bp = strtoll(base_pages, NULL, 10);
+
+  if (read_reclaim(&pages, &slabs) != 0) return 1;
+  if (pages == bp) {
+    printf("pgscan %lld, base %lld\n", pages, bp);
+    return 0;
+  }
+  printf(
+      "%lld pages reclaimed (pgscan %lld, base %lld); fix: raise the target's "
+      "mem; see test/qemu/README.md, \"Guest memory\"\n",
+      pages - bp, pages, bp);
+  return 1;
 }
 
 static int cmd_catnoatime(const char *path) {
@@ -3154,6 +3254,12 @@ int main(int argc, char *argv[]) {
     return cmd_mmapwrite(argv[2], argv[3], 0);
   if (argc == 4 && strcmp(argv[1], "mmapwrite-closed") == 0)
     return cmd_mmapwrite(argv[2], argv[3], 1);
+  if (argc == 2 && strcmp(argv[1], "reclaim-counters") == 0)
+    return cmd_reclaim_counters();
+  if (argc == 4 && strcmp(argv[1], "reclaim-report") == 0)
+    return cmd_reclaim_report(argv[2], argv[3]);
+  if (argc == 3 && strcmp(argv[1], "reclaim-check") == 0)
+    return cmd_reclaim_check(argv[2]);
   if (argc == 3 && strcmp(argv[1], "catnoatime") == 0)
     return cmd_catnoatime(argv[2]);
   if (argc == 3 && strcmp(argv[1], "mmapread") == 0)

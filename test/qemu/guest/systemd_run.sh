@@ -44,12 +44,12 @@ kill -0 "$sampler" 2>/dev/null && read -r first_sample <&3
 memline=$(cat /dev/memstat 2>/dev/null)
 kill "$sampler" 2>/dev/null
 if [ -n "$memline" ]; then
-	now=$(awk '/^pgscan_(kswapd|direct) / { p += $2 } /^slabs_scanned / { s += $2 } END { print p + 0, s + 0 }' /proc/vmstat)
-	echo "$memline $(awk -v now="$now" -v base="$RECLAIM_BASE" 'BEGIN {
-		split(now, n, " ")
-		split(base, b, " ")
-		printf "reclaim_scans=%d slabs_scanned=%d", n[1] - b[1], n[2] - b[2]
-	}')"
+	if reclaim_line=$(/usr/local/bin/testutil reclaim-report $RECLAIM_BASE); then
+		echo "$memline $reclaim_line"
+	else
+		echo "$memline"
+		echo "${reclaim_line:-KERNEL-OOPS: testutil reclaim-report gave no line}"
+	fi
 fi
 dmesg_oom_lines
 /usr/local/bin/kernel_oops || echo "KERNEL-OOPS: kernel_oops status $?"

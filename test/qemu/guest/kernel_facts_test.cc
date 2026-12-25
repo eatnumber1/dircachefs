@@ -134,6 +134,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::AnyOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
@@ -3813,6 +3814,51 @@ TEST(ProcFactsTest, AKernelThreadIsMarkedAndAUserThreadIsNot) {
                                " Kthread:0"));
 }
 
+// The pages kswapd and direct reclaim scanned, from the text of /proc/vmstat.
+// Both counters must be there: a kernel built without
+// CONFIG_VM_EVENT_COUNTERS prints neither (Linux 6.12 and 6.18), and a sum
+// over lines that are not there is 0, which is no proof that nothing was
+// reclaimed. (testutil's reclaim-counters, tools/base/testutil.c, is the
+// shell's.)
+absl::StatusOr<uint64_t> PagesScannedIn(std::string_view vmstat) {
+  constexpr std::string_view kKswapd = "pgscan_kswapd";
+  constexpr std::string_view kDirect = "pgscan_direct";
+  std::optional<uint64_t> kswapd;
+  std::optional<uint64_t> direct;
+  for (std::string_view line : absl::StrSplit(vmstat, '\n')) {
+    std::vector<std::string_view> kv = absl::StrSplit(line, ' ');
+    uint64_t n = 0;
+    if (kv.size() != 2 || !absl::SimpleAtoi(kv[1], &n)) continue;
+    if (kv[0] == kKswapd) kswapd = n;
+    if (kv[0] == kDirect) direct = n;
+  }
+  if (kswapd.has_value() && direct.has_value()) return *kswapd + *direct;
+  std::vector<std::string_view> missing;
+  if (!kswapd.has_value()) missing.push_back(kKswapd);
+  if (!direct.has_value()) missing.push_back(kDirect);
+  return FailedPreconditionErrorBuilder()
+         << "/proc/vmstat has no " << absl::StrJoin(missing, " and no ")
+         << " line: the kernel is built without CONFIG_VM_EVENT_COUNTERS, or "
+            "renamed the counter, and a sum of 0 would pass any amount of "
+            "reclaim";
+}
+
+TEST(ReclaimCountersTest, BothCountersAreSummedAndEitherMissingIsAnError) {
+  constexpr std::string_view kFull =
+      "nr_free_pages 5\npgscan_kswapd 10\npgscan_direct 3\n"
+      "pgscan_khugepaged 100\n";
+  EXPECT_THAT(PagesScannedIn(kFull), IsOkAndHolds(13));
+  EXPECT_THAT(PagesScannedIn("pgscan_kswapd 10\n"),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("pgscan_direct")));
+  EXPECT_THAT(PagesScannedIn("pgscan_direct 3\n"),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("pgscan_kswapd")));
+  EXPECT_THAT(PagesScannedIn("nr_free_pages 5\n"),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("pgscan_kswapd and no pgscan_direct")));
+}
+
 // The mount, and the check that the guest never ran short of memory: the
 // residency checks read the backing's page cache, which reclaim would empty
 // (the cc-test form of lib.sh's require_no_reclaim; /proc/vmstat counts pages
@@ -3858,17 +3904,7 @@ class FactsEnvironment : public ::testing::Environment {
 
   static absl::StatusOr<uint64_t> PagesScanned() {
     ASSIGN_OR_RETURN(std::string vmstat, ReadFileToString("/proc/vmstat"));
-    uint64_t scanned = 0;
-    for (std::string_view line : absl::StrSplit(vmstat, '\n')) {
-      std::vector<std::string_view> kv = absl::StrSplit(line, ' ');
-      uint64_t n = 0;
-      if (kv.size() == 2 &&
-          (kv[0] == "pgscan_kswapd" || kv[0] == "pgscan_direct") &&
-          absl::SimpleAtoi(kv[1], &n)) {
-        scanned += n;
-      }
-    }
-    return scanned;
+    return PagesScannedIn(vmstat);
   }
 
   std::unique_ptr<DcfsMount> mount_;

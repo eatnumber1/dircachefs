@@ -223,6 +223,7 @@
 //test/qemu:kernel_facts_fuse_test_bin
 //test/qemu:kernel_facts_held_fd_lib
 //test/qemu:kernel_facts_mount_id_test_bin
+//test/qemu:kernel_facts_reclaim_test_bin
 //test/qemu:kernel_facts_remount_test_btrfs_bin
 //test/qemu:kernel_facts_remount_test_ext4_bin
 //test/qemu:kernel_facts_remount_test_xfs_bin

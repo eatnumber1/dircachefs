@@ -2955,6 +2955,7 @@ TRACE_GROUP_FILTERS = {
             "//test/qemu:guest_bin/kernel_oops",
             "//test/qemu:guest_bin/quiet_kernel",
             "//test/qemu:guest_bin/mem_sampler",
+            "//tools/base:testutil",
             ":dir_cache_fs_test_bin",
         ],
         outs = ["dir_cache_fs_trace_%s.cpio.gz" % group],
@@ -2974,6 +2975,7 @@ TRACE_GROUP_FILTERS = {
             "../../bin/kernel_oops:$(location //test/qemu:guest_bin/kernel_oops)",
             "../../bin/quiet_kernel:$(location //test/qemu:guest_bin/quiet_kernel)",
             "../../bin/mem_sampler:$(location //test/qemu:guest_bin/mem_sampler)",
+            "../../bin/testutil:$(location //tools/base:testutil)",
         ]),
         tools = ["//test/qemu:scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
     )

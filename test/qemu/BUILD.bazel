@@ -2581,6 +2581,32 @@ kernel_facts_test(
     ],
 )
 
+# The reclaim check fails on reclaim, on each kernel: the guest reads a sparse
+# file of twice its memory (guest/kernel_facts_reclaim_test.cc). Without
+# CONFIG_VM_EVENT_COUNTERS a kernel prints no pgscan_* line and every check
+# that nothing was reclaimed passed.
+kernel_facts_test(
+    name = "kernel_facts_reclaim_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_reclaim_test.cc"],
+    data = ["//tools/base:testutil"],
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs:subprocess",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The recorder, in the initramfs of every guest that runs guest/init (which
 # calls its start and stop): the e2e initramfs, the unit tests'
 # (qemu_cc_test.bzl) and the trace guests' (//dcfs:BUILD.bazel) put it in /bin,
@@ -8346,6 +8372,42 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+    ],
+)
+
+# The reclaim checks over canned /proc/vmstat files (reclaim_counters_test.cc):
+# a kernel without CONFIG_VM_EVENT_COUNTERS has no pgscan counters, and the
+# checks must fail on that, not read 0.
+cc_test(
+    name = "reclaim_counters_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reclaim_counters_test.cc"],
+    data = [
+        "guest/init",
+        "guest/lib.sh",
+        "guest/systemd_run.sh",
+        "//test/env:busybox",
+        "//tools/base:testutil",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "INIT": "$(rootpath guest/init)",
+        "LIB_SH": "$(rootpath guest/lib.sh)",
+        "SYSTEMD_RUN": "$(rootpath guest/systemd_run.sh)",
+        "TESTUTIL": "$(rootpath //tools/base:testutil)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        ":test_environment_value",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 

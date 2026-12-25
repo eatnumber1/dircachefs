@@ -188,7 +188,8 @@ export DM_DISABLE_UDEV=1
 # whose meaning depends on nothing being evicted.
 MEMSTAT=${MEMSTAT:-/dev/memstat}
 start_mem_sampler() {
-  RECLAIM_BASE=$(reclaim_counters)
+  # (A kernel that lacks a counter fails the run in mem_report.)
+  RECLAIM_BASE=$(testutil reclaim-counters) || RECLAIM_BASE="0 0"
   export RECLAIM_BASE
   # A time-travel guest (UML's `time-travel` word) must stay idle for its
   # clock to jump: a sampler waking it ten times a second would keep it
@@ -199,11 +200,6 @@ start_mem_sampler() {
   ramdisks=$(grep -c ' dcfs_ramdisks=' /proc/cmdline)
   /bin/mem_sampler $slow "$MEMSTAT" "$ramdisks" &
   MEM_SAMPLER_PID=$!
-}
-
-# reclaim_counters: "<pgscan_kswapd + pgscan_direct> <slabs_scanned>" now.
-reclaim_counters() {
-  awk '/^pgscan_(kswapd|direct) / { p += $2 } /^slabs_scanned / { s += $2 } END { print p + 0, s + 0 }' /proc/vmstat
 }
 
 # Stop the sampler and print its last line (nothing if it never completed a
@@ -225,11 +221,14 @@ mem_report() {
   [ -n "${MEM_SAMPLER_PID:-}" ] && kill "$MEM_SAMPLER_PID" 2>/dev/null
   MEM_SAMPLER_PID=
   if [ -n "$memline" ]; then
-    echo "$memline $(awk -v now="$(reclaim_counters)" -v base="$RECLAIM_BASE" 'BEGIN {
-			split(now, n, " ")
-			split(base, b, " ")
-			printf "reclaim_scans=%d slabs_scanned=%d", n[1] - b[1], n[2] - b[2]
-		}')"
+    # testutil reclaim-report: the counters, the base and the reading, or the
+    # KERNEL-OOPS: line of a kernel that lacks a counter.
+    if reclaim_line=$(testutil reclaim-report $RECLAIM_BASE); then
+      echo "$memline $reclaim_line"
+    else
+      echo "$memline"
+      echo "${reclaim_line:-KERNEL-OOPS: testutil reclaim-report gave no line}"
+    fi
   fi
   # The console runs at loglevel=3, which hides the OOM killer's own lines
   # (they are KERN_ERR): fetch them from the kernel log so a run that lost a

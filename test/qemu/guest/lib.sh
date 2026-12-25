@@ -54,12 +54,11 @@ require_commands() {
 # form of a refusal, "WHAT; fix: ...; see ..."). Step 23.7: destroy_test
 # lost 30% of its held descriptors to it at 832 MiB.
 require_no_reclaim() {
-	rnr_n=$(awk -v b="${RECLAIM_BASE%% *}" '/^pgscan_(kswapd|direct) / { p += $2 } END { print p - b }' /proc/vmstat)
-	if [ "$rnr_n" -eq 0 ]; then
+	if rnr=$(testutil reclaim-check "${RECLAIM_BASE%% *}"); then
+		echo "require_no_reclaim: $1: $rnr"
 		pass "$1"
 	else
-		fail "$1" "$rnr_n pages reclaimed; fix: raise the target's mem;\
- see test/qemu/README.md, \"Guest memory\""
+		fail "$1" "${rnr#KERNEL-OOPS: }"
 	fi
 }
 

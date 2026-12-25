@@ -26,6 +26,9 @@
 //test/qemu:fault_ace_mixed_long_test_xfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test
 //test/qemu:kernel_bug_ext4_casefold_tune_test
+//test/qemu:kernel_facts_reclaim_test
+//test/qemu:kernel_facts_reclaim_test_6_12
+//test/qemu:kernel_facts_reclaim_test_latest
 //test/qemu:memory_selection_test_unit_fixture_test
 //test/qemu:mount_dcfs_systemd_test
 //test/qemu:noisy_kernel_test

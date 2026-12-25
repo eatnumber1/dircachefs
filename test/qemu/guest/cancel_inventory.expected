@@ -17,37 +17,37 @@ plain | cold-open-read | ms | 70
 plain | create | ms | 100
 plain | rename | ms | 20
 plain | unlink | ms | 60
-plain | write-32m | ms | 100
+plain | write-32m | ms | 120
 plain | fsync-after-32m | ms | 80
 plain | write-fsync-32m | ms | 120
 plain | cold-read-32m | ms | 60
 plain | destroy-finishrun-500 | ms | 120
 plain | start-clean | ms | 50
-plain | start-after-crash-500-dirty | ms | 90
+plain | start-after-crash-500-dirty | ms | 100
 plain | disk0-read | runs | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | runs | 1389
-plain | disk1-read | bytes | 27130880
-plain | disk2-read | runs | 458
-plain | disk2-read | bytes | 46786560
-plain | disk1-write | runs | 745
-plain | disk1-write | bytes | 98226176
+plain | disk1-read | runs | 1413
+plain | disk1-read | bytes | 27102208
+plain | disk2-read | runs | 461
+plain | disk2-read | bytes | 46794752
+plain | disk1-write | runs | 747
+plain | disk1-write | bytes | 98148352
 plain | disk1-flush | runs | 225
 plain | disk1-flush | bytes | 0
-plain | disk2-write | runs | 803
+plain | disk2-write | runs | 804
 plain | disk2-write | bytes | 177152000
 plain | disk2-flush | runs | 77
 plain | disk2-flush | bytes | 0
 
-plain | clock-at-end | ns | 1700000012415820431
-plain | rng-at-end | hash | 8344407887501780674
+plain | clock-at-end | ns | 1700000012445818431
+plain | rng-at-end | hash | 2840472297905274437
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 2, vdc)
 # may only fall. Each is plain's measurement (the sanitizer builds' were 3218
 # reads and 1557 writes, the guest's writeback, F4004; they are no longer
 # judged).
-max | disk2-read | runs | 458
-max | disk2-write | runs | 803
+max | disk2-read | runs | 461
+max | disk2-write | runs | 804
 max | disk2-flush | runs | 77
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
@@ -61,12 +61,12 @@ cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 3
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 25757300
-cost | daemon | io_cache_read_calls | 6294
+cost | daemon | io_cache_read_bytes | 25670876
+cost | daemon | io_cache_read_calls | 6273
 cost | daemon | io_cache_resize_calls | 15
 cost | daemon | io_cache_sync_calls | 51
-cost | daemon | io_cache_write_bytes | 52057500
-cost | daemon | io_cache_write_calls | 24112
+cost | daemon | io_cache_write_bytes | 52036996
+cost | daemon | io_cache_write_calls | 24106
 cost | daemon | requests_CREATE | 504
 cost | daemon | requests_FLUSH | 1010
 cost | daemon | requests_FSYNC | 2

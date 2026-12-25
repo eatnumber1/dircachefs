@@ -415,6 +415,8 @@ def qemu_cc_test(
     # (no disk, or a raw one) mounts nothing.
     mounted = disks and disks[0][1] != "raw"
     disk0 = disks[0][0] + ":" + disks[0][1] if mounted else "-"
+    testutil = "//tools/base:testutil"
+    extra_testutil = [] if testutil in data else [testutil]
     data_pairs = ["%s:$(location %s)" % (_relpath(d), d) for d in data]
     # Data paths are relative to /test/data; these programs belong in /bin.
     data_pairs.append("../../bin/cost_report:$(location //test/qemu:guest_bin/cost_report)")
@@ -432,6 +434,11 @@ def qemu_cc_test(
 
     # And guest/init's memory sampler.
     data_pairs.append("../../bin/mem_sampler:$(location //test/qemu:guest_bin/mem_sampler)")
+
+    # And the reclaim counters that its sampler and MEM line read
+    # (testutil reclaim-counters, reclaim-report): guest/init runs it in every
+    # guest.
+    data_pairs.append("../../bin/testutil:$(location %s)" % testutil)
     debian_data = []
     debian_pairs = []
     if dmsetup:
@@ -484,7 +491,7 @@ def qemu_cc_test(
             "//test/qemu:guest_bin/quiet_kernel",
             "//test/qemu:guest_bin/mem_sampler",
             guest_bin,
-        ] + data + dcfs_label + debian_data + snapraid_data,
+        ] + extra_testutil + data + dcfs_label + debian_data + snapraid_data,
         outs = [initramfs_out],
         cmd = " ".join([
             GUEST_LIBS_ENV,
