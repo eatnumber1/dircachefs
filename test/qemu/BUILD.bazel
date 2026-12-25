@@ -6081,6 +6081,7 @@ qemu_cc_test(
     rootfs = "//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
+        ":timestamps",
         "//dcfs/testonly:in_process_mount",
         "@absl//absl/strings:str_format",
     ],

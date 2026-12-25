@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/log/check.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -143,6 +144,35 @@ TEST(WrittenFilesTest, AddKeepsAnEntryThatHoldsADescriptor) {
   files.Add(kFirst);
   EXPECT_TRUE(files.Holds(kFirst));
   EXPECT_EQ(files.held(), 1);
+}
+
+TEST(WrittenFilesTest, AFileThatLosesANameHoldsNoneUntilItsTake) {
+  WrittenFiles files(kCap);
+  files.Add(kFirst);
+  ASSERT_THAT(HoldNew(files, kFirst).status, IsOk());
+  size_t open_before = OpenDescriptors();
+  files.LoseName(kFirst);
+  EXPECT_EQ(OpenDescriptors(), open_before - 1);
+  EXPECT_TRUE(files.Contains(kFirst));
+  EXPECT_FALSE(files.Holds(kFirst));
+  EXPECT_EQ(files.held(), 0);
+  // One without an entry gets none by that, and holds none once it has one.
+  files.LoseName(kSecond);
+  EXPECT_FALSE(files.Contains(kSecond));
+  for (int64_t id : {kFirst, kSecond}) {
+    files.Add(id);
+    EXPECT_TRUE(files.LostAName(id));
+    EXPECT_THAT(HoldNew(files, id).status,
+                StatusIs(absl::StatusCode::kFailedPrecondition,
+                         HasSubstr("has lost a name")));
+    EXPECT_FALSE(files.Take(id).has_value());
+    EXPECT_FALSE(files.LostAName(id));
+    files.Add(id);
+    EXPECT_THAT(HoldNew(files, id).status, IsOk());
+  }
+  files.LoseName(kThird);
+  files.Clear();
+  EXPECT_FALSE(files.LostAName(kThird));
 }
 
 TEST(WrittenFilesTest, HeldOfGivesTheHeldDescriptor) {
@@ -295,6 +325,7 @@ TEST(WrittenFilesTest, ForEachVisitsEveryEntryWithWhetherItHolds) {
 struct Model {
   // Entry -> the inode of the file whose descriptor it holds, if it holds one.
   absl::flat_hash_map<int64_t, std::optional<ino_t>> entries;
+  absl::flat_hash_set<int64_t> lost_a_name;
 
   size_t Holding() const {
     size_t holding = 0;
@@ -310,7 +341,7 @@ void ApplyHold(int64_t id, size_t cap, WrittenFiles &files, Model &model) {
   HoldResult held = HoldNew(files, id);
   auto entry = model.entries.find(id);
   bool allowed = entry != model.entries.end() && !entry->second.has_value() &&
-                 model.Holding() < cap;
+                 !model.lost_a_name.contains(id) && model.Holding() < cap;
   EXPECT_EQ(held.status.ok(), allowed);
   EXPECT_EQ(held.stayed_open, allowed);
   if (allowed) entry->second = held.ino;
@@ -320,6 +351,7 @@ void ApplyHold(int64_t id, size_t cap, WrittenFiles &files, Model &model) {
 // back is the one that entry was given.
 void ApplyTake(int64_t id, WrittenFiles &files, Model &model) {
   std::optional<FileDescriptor> taken = files.Take(id);
+  model.lost_a_name.erase(id);
   auto entry = model.entries.find(id);
   ino_t expected = 0;
   if (entry != model.entries.end()) expected = entry->second.value_or(0);
@@ -328,23 +360,34 @@ void ApplyTake(int64_t id, WrittenFiles &files, Model &model) {
   if (entry != model.entries.end()) model.entries.erase(entry);
 }
 
-// One operation on `files` and on the model, chosen by `choice`.
-void Apply(int choice, int64_t id, size_t cap, WrittenFiles &files,
+enum class Operation : uint8_t { kAdd, kHold, kTake, kLoseName, kClear };
+constexpr int kOperations = static_cast<int>(Operation::kClear) + 1;
+
+// One operation on `files` and on the model.
+void Apply(Operation operation, int64_t id, size_t cap, WrittenFiles &files,
            Model &model) {
-  switch (choice) {
-    case 0:
+  switch (operation) {
+    case Operation::kAdd:
       files.Add(id);
       model.entries.try_emplace(id);
       return;
-    case 1:
+    case Operation::kHold:
       ApplyHold(id, cap, files, model);
       return;
-    case 2:
+    case Operation::kTake:
       ApplyTake(id, files, model);
       return;
-    default:
+    case Operation::kLoseName:
+      files.LoseName(id);
+      model.lost_a_name.insert(id);
+      if (auto entry = model.entries.find(id); entry != model.entries.end()) {
+        entry->second.reset();
+      }
+      return;
+    case Operation::kClear:
       files.Clear();
       model.entries.clear();
+      model.lost_a_name.clear();
       return;
   }
 }
@@ -383,7 +426,6 @@ TEST(WrittenFilesTest, TheCountEqualsTheEntriesHoldingAfterEveryOperation) {
   constexpr size_t kMaxHeld = 5;
   constexpr int kIds = 12;
   constexpr int kSteps = 20000;
-  constexpr int kOperations = 4;
   constexpr int kClearOneIn = 40;
   constexpr uint64_t kSeed = 20261213;
   Sequence random(kSeed);
@@ -391,18 +433,19 @@ TEST(WrittenFilesTest, TheCountEqualsTheEntriesHoldingAfterEveryOperation) {
   Model model;
   for (int step = 0; step < kSteps; ++step) {
     int64_t id = random.Below(kIds);
-    int choice = random.Below(kOperations);
+    auto operation = static_cast<Operation>(random.Below(kOperations));
     // Clear is rare, so that the entries pile up between.
-    if (choice == kOperations - 1 && random.Below(kClearOneIn) != 0) {
-      choice = 0;
+    if (operation == Operation::kClear && random.Below(kClearOneIn) != 0) {
+      operation = Operation::kAdd;
     }
-    Apply(choice, id, kMaxHeld, files, model);
+    Apply(operation, id, kMaxHeld, files, model);
     ASSERT_EQ(files.held(), model.Holding()) << "step " << step;
     ASSERT_EQ(files.entries(), model.entries.size()) << "step " << step;
     ASSERT_LE(files.held(), kMaxHeld) << "step " << step;
     for (int64_t entry = 0; entry < kIds; ++entry) {
       auto expected = model.entries.find(entry);
       ASSERT_EQ(files.Contains(entry), expected != model.entries.end());
+      ASSERT_EQ(files.LostAName(entry), model.lost_a_name.contains(entry));
       ASSERT_EQ(files.Holds(entry), expected != model.entries.end() &&
                                         expected->second.has_value());
     }

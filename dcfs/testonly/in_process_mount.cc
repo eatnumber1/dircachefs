@@ -88,13 +88,18 @@ absl::Status Serve(const std::string &source, const std::string &mountpoint,
   ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
   std::vector<std::string> options = {std::string(kDefaultPermissions),
                                       std::string(kAllowOther)};
+  // As a daemon has, whose limit of descriptors main.cc raises: by default a
+  // process with a small one holds none.
+  constexpr size_t kMaxHeldFds = 1024;
   FileDescriptor device;
   ProgressObserver observer(progress);
   Observe(ctx, &observer);
-  DirCacheFS fs(
-      ctx,
-      {.mount_options = options, .backing_stack_depth = {}, .proc_dir = proc},
-      ctx.dirty.moved_at);
+  DirCacheFS fs(ctx,
+                {.max_held_fds = kMaxHeldFds,
+                 .mount_options = options,
+                 .backing_stack_depth = {},
+                 .proc_dir = proc},
+                ctx.dirty.moved_at);
   ASSIGN_OR_RETURN(
       device, BackingOpenat(DirFd::Cwd(), kFuseDevice, O_RDWR | O_CLOEXEC));
   std::string data = FuseMountData(options, syscalls::FuseDeviceOption(device),

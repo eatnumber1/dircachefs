@@ -148,8 +148,9 @@ struct BackingFilesystem {
   // nobody waits for: an NFS client's .nfsXXXX (fs/nfs/dir.c:nfs_unlink and
   // nfs_rename, Linux v6.12 and v6.18). The link count and the directory's
   // times that dcfs reads after the removal are then not the last
-  // (nfs_removal_test), so it takes no descriptor before one, and what else
-  // refers to the object by the kernel gets ESTALE.
+  // (nfs_removal_test), so it takes no descriptor before one, and lets go of a
+  // written file's (DirCacheFS::HoldForRemoval), and what else refers to the
+  // object by the kernel gets ESTALE.
   bool removal_renames_held_files = false;
 
   // Generically an fsync of each object.

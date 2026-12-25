@@ -16376,6 +16376,146 @@ TEST_F(DirCacheFSTest, ARemovalHoldsNothingWhereThatWouldRenameTheFile) {
   EXPECT_EQ(Getattr(file).first.error, -ESTALE);
 }
 
+// A written file is held until its FORGET there as elsewhere, but not over the
+// removal of a name of it: then dcfs lets go, before the syscall, whatever that
+// answers. A file that lives on reads right without a descriptor, and is to be
+// read again after its FORGET.
+TEST_F(DirCacheFSTest, AWrittenFileIsLetGoOfBeforeItsRemovalWouldRenameIt) {
+  struct HeldAtTheSyscall : ProtocolEvents {
+    explicit HeldAtTheSyscall(const DirCacheFS &served) : fs(served) {}
+    void MutationSyscallStarting(Context & /*ctx*/) override {
+      held = fs.bookkeeping().HeldFdCount();
+    }
+    const DirCacheFS &fs;
+    size_t held = 0;
+  };
+  constexpr std::string_view kNames[] = {"gone", "one_of_two", "refused",
+                                         "stays", "source"};
+  constexpr uid_t kStranger = 1000;
+  for (std::string_view name : kNames) WriteFile(Path(name));
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("one_of_two"), DirFd::Cwd(),
+                            Path("other"), 0),
+              IsOk());
+  Start();
+  ctx_.filesystem.removal_renames_held_files = true;
+  absl::flat_hash_map<std::string_view, InodeId> ids;
+  for (std::string_view name : kNames) {
+    ids[name] = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+    auto [opened, fh] = Open(ids[name], O_WRONLY);
+    ASSERT_EQ(opened.error, 0);
+    ASSERT_EQ(Release(ids[name], fh).error, 0);
+  }
+  auto held = [&] { return fs_->bookkeeping().HeldFdCount(); };
+  auto known = [&](std::string_view name) {
+    InodeId id = ids[name];
+    Forget(id, fs_->bookkeeping().Lookups(id).value_or(0));
+    absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+    EXPECT_THAT(row, IsOk()) << name;
+    return row.ok() && row->valid;
+  };
+  ASSERT_EQ(held(), 5u);
+  HeldAtTheSyscall at_syscall(*fs_);
+  observers_->Add(&at_syscall);
+  EXPECT_EQ(Unlink(kRootInode, "gone").error, 0);
+  EXPECT_EQ(at_syscall.held, 4u);
+  EXPECT_EQ(held(), 4u);
+  EXPECT_EQ(Unlink(kRootInode, "one_of_two").error, 0);
+  EXPECT_EQ(Getattr(ids["one_of_two"]).second.nlink, 1u);
+  EXPECT_FALSE(known("one_of_two"));
+  EXPECT_EQ(Send(FUSE_UNLINK, static_cast<uint64_t>(kRootInode),
+                 std::string("refused\0", sizeof("refused")), kStranger)
+                .error,
+            -EACCES);
+  EXPECT_EQ(Getattr(ids["refused"]).first.error, 0);
+  EXPECT_FALSE(known("refused"));
+  EXPECT_EQ(held(), 2u);
+  EXPECT_EQ(Rename(kRootInode, "source", kRootInode, "stays").error, 0);
+  observers_->Remove(&at_syscall);
+  EXPECT_EQ(at_syscall.held, 1u);
+  EXPECT_EQ(held(), 1u);
+  EXPECT_TRUE(known("source"));
+  EXPECT_EQ(held(), 0u);
+}
+
+// Nor is one held again before its FORGET, whether or not a program has it open
+// as its name goes: the kernel may map a file after its last close, with no
+// request, and what it has of the file may be on the name that the removal gave
+// it, and so may the next descriptor.
+TEST_F(DirCacheFSTest, AFileThatLostANameIsNotHeldUntilItsForget) {
+  constexpr std::string_view kNames[] = {"written", "open", "read", "unopened"};
+  auto other = [](std::string_view name) { return absl::StrCat(name, "2"); };
+  for (std::string_view name : kNames) {
+    WriteFile(Path(name));
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                              Path(other(name)), 0),
+                IsOk());
+  }
+  Start();
+  ctx_.filesystem.removal_renames_held_files = true;
+  auto held = [&] { return fs_->bookkeeping().HeldFdCount(); };
+  auto write = [&](InodeId id) {
+    auto [opened, fh] = Open(id, O_WRONLY);
+    EXPECT_EQ(opened.error, 0);
+    EXPECT_EQ(Release(id, fh).error, 0);
+  };
+  std::vector<std::pair<InodeId, uint64_t>> forgets;
+  for (std::string_view name : kNames) {
+    SCOPED_TRACE(name);
+    InodeId id = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+    if (name == "written") {
+      write(id);
+      EXPECT_EQ(held(), 1u);
+    }
+    std::optional<uint64_t> fh;
+    if (name == "open" || name == "read") {
+      auto [opened, handle] = Open(id, name == "open" ? O_WRONLY : O_RDONLY);
+      ASSERT_EQ(opened.error, 0);
+      fh = handle;
+    }
+    EXPECT_EQ(Unlink(kRootInode, name).error, 0);
+    if (fh.has_value()) EXPECT_EQ(Release(id, *fh).error, 0);
+    EXPECT_EQ(held(), 0u);
+    write(id);
+    EXPECT_EQ(held(), 0u);
+    forgets.emplace_back(id, fs_->bookkeeping().Lookups(id).value_or(0));
+  }
+  // One alone, the others in a batch: then each may be held again.
+  Forget(forgets.back().first, forgets.back().second);
+  forgets.pop_back();
+  BatchForget(forgets);
+  size_t expected = 0;
+  for (std::string_view name : kNames) {
+    SCOPED_TRACE(name);
+    write(static_cast<InodeId>(Lookup(kRootInode, other(name)).second.nodeid));
+    EXPECT_EQ(held(), ++expected);
+  }
+}
+
+// Where a held file is removed as any other it keeps its descriptor: one of two
+// names going changes nothing of what the kernel may map, and its FORGET then
+// asks no disk.
+TEST_F(DirCacheFSTest, AFileThatLostANameStaysHeldElsewhere) {
+  WriteFile(Path("a"));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("a"), DirFd::Cwd(), Path("b"), 0),
+      IsOk());
+  Start();
+  InodeId file = static_cast<InodeId>(Lookup(kRootInode, "a").second.nodeid);
+  auto write = [&] {
+    auto [opened, fh] = Open(file, O_WRONLY);
+    ASSERT_EQ(opened.error, 0);
+    ASSERT_EQ(Release(file, fh).error, 0);
+    EXPECT_EQ(fs_->bookkeeping().HeldFdCount(), 1u);
+  };
+  write();
+  EXPECT_EQ(Unlink(kRootInode, "a").error, 0);
+  EXPECT_EQ(fs_->bookkeeping().HeldFdCount(), 1u);
+  write();
+  Forget(file, fs_->bookkeeping().Lookups(file).value_or(0));
+  EXPECT_THAT(GetAttr(ctx_, file),
+              IsOkAndHolds(testing::Field(&CachedAttr::valid, true)));
+}
+
 // A directory that goes while it is listed: the listing is an error, and what
 // it had read is not recorded.
 TEST_F(DirCacheFSTest, AListingOfADirectoryThatGoesFails) {
@@ -31580,6 +31720,21 @@ TEST_F(SyncPointTest, ARemovedFilesLastCloseKeepsNoFailure) {
   EXPECT_TRUE(ctx_.dirty.write_errors.empty());
   SyncAll();
   EXPECT_THAT(Dirty(), Not(Contains(f))) << "a failed one would stay";
+}
+
+// The last release's own statx may be what sends the data, over NFS
+// (fs/nfs/inode.c:nfs_getattr, Linux v6.18: a store through a mapping, after
+// the last close(2)): a failure that it meets is heard too.
+TEST_F(SyncPointTest, AFailureThatTheLastReleasesStatxMeetsIsHeard) {
+  MakeOldFile();
+  Start();
+  InodeId f = Look("f");
+  auto [open, fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(open.error, 0);
+  StatxHook() = [] { UnheardErrorAtCall() = 1; };
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_EQ(std::exchange(UnheardErrorAtCall(), 0), 0);
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
 }
 
 // ... by a sync point that ran before the program's fsync.

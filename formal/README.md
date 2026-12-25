@@ -3803,6 +3803,12 @@ phase 3, and whether `HoldForRemoval` held the object), `run`, `clean` (the
 clean-shutdown flag), `crashes`, `forgetErr` (a `FORGET` forgot more than
 dcfs counted).
 
+The model is of a local backing. On NFS `HoldForRemoval` holds nothing, and a
+file's `written_` entry lets go of its descriptor before a removal, the refused
+one too, and takes none until the last `FORGET` (`WrittenFiles::LoseName`):
+from `held` to `nofd` there is no step here, so a trace recorded on NFS would be
+refused at the next event. The traces validated are of local file systems.
+
 | Action | What it does | dcfs |
 |---|---|---|
 | `Lookup(n)` | the row of n's object, found or made (a new id), handed out | `Lookup`, a `READDIRPLUS` entry (`ReplyEntry`) |

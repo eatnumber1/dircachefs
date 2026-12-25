@@ -895,7 +895,10 @@ absl::Status DirCacheFS::ReplyEntry(FuseRequest &req, const EntryReply &entry) {
 }
 
 std::optional<FileDescriptor> DirCacheFS::HoldForRemoval(InodeId id) {
-  if (ctx_.filesystem.removal_renames_held_files) return std::nullopt;
+  if (ctx_.filesystem.removal_renames_held_files) {
+    written_.LoseName(id);
+    return std::nullopt;
+  }
   if (!lookups_.Counted(id).has_value()) return std::nullopt;
   absl::StatusOr<FileDescriptor> fd = OpenNode(ctx_, id, O_PATH | O_NOFOLLOW);
   if (!fd.ok()) {
@@ -2623,7 +2626,10 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
   };
   std::vector<Forgotten> forgotten;
   for (InodeId id : ids) {
-    if (!written_.Contains(id)) continue;
+    if (!written_.Contains(id)) {
+      written_.Take(id);  // Its LoseName, if any.
+      continue;
+    }
     std::optional<WrittenFiles::StoreFields> released = written_.ReleasedOf(id);
     std::optional<FileDescriptor> held = written_.Take(id);
     AdvanceGuard(ctx_, id);
@@ -2738,7 +2744,6 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
                              std::span<const ForgetOne> forgets) {
   // The batch's written files are reconciled together: one transaction
   // (see ReconcileWritten).
-  std::vector<InodeId> forgotten;
   std::vector<InodeId> dropped;
   for (const ForgetOne &forget : forgets) {
     InodeId id = static_cast<InodeId>(forget.nodeid);
@@ -2746,10 +2751,9 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
       ForgetRecord(id, ReinstatedHold::kNone);
       placeholders_.erase(id);
       dropped.push_back(id);
-      if (written_.Contains(id)) forgotten.push_back(id);
     }
   }
-  ReconcileWritten(forgotten);
+  ReconcileWritten(dropped);
   for (InodeId id : dropped) bad_time_warned_.erase(id);
   for (const ForgetOne &forget : forgets) {
     NoteLifetime(static_cast<InodeId>(forget.nodeid),
@@ -3246,8 +3250,9 @@ void DirCacheFS::NoteRowBack(InodeId id, const Removed &removed) {
     return;
   }
   // Hold refuses only an inode with no entry, one that holds a descriptor,
-  // or no room, each excluded above: a refusal is a broken invariant,
-  // logged, not replied, the link having happened.
+  // one that has lost a name (RetiredInMemory's Take forgot that, and the
+  // record is of an object retired so), or no room, each excluded: a refusal
+  // is a broken invariant, logged, not replied, the link having happened.
   if (absl::Status held = written_.Hold(id, *std::move(path_fd)); !held.ok()) {
     LOG(ERROR) << "NoteRowBack: " << held;
   }
@@ -4062,7 +4067,11 @@ void DirCacheFS::HoldUntilForget(InodeId id, const FileDescriptor &fd) {
   // holds none, and its FORGET is the phase 1 alone. One held since an earlier
   // close is the same object (it pins it) and stays: no reopen, and none
   // lost to EMFILE.
-  if (!written_.Contains(id) || written_.Holds(id)) return;
+  // Nor any that may be on a name that is to go with the last descriptor on it
+  // (WrittenFiles::LoseName).
+  if (!written_.Contains(id) || written_.Holds(id) || written_.LostAName(id)) {
+    return;
+  }
   if (!written_.HasRoom()) {
     // At cap 0 the constructor said so already.
     if (!held_cap_logged_ && written_.max_held() > 0) {
@@ -4155,11 +4164,12 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
   if (last) EndWriteErrors(ctx_, id);
   bool writes_end = writable && backing_file.writable_refs == 0;
   if (writes_end) {
-    HearWriteError(id, backing_file.fd, last);
     // For the row lifetime below, at the last release: a read of the
     // still-open shared fd (the last writer's release records no attributes:
     // its written hold keeps them unknown until the kernel's last FORGET).
     if (last) released = AttrsAtLastWriterEnd(id, backing_file.fd);
+    // After that: over NFS a stat sends the data that is left.
+    HearWriteError(id, backing_file.fd, last);
     // Its xattrs, while the file still counts as open for writing: only then
     // may a capability it has not got be recorded (MayRecordCapability). Not
     // of a file whose row is gone, or goes with this release (no link left).

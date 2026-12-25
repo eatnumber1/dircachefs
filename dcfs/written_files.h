@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/types/optional_ref.h"
@@ -20,9 +21,9 @@ namespace dcfs {
 // whose last FORGET has not come, each with the O_PATH descriptor held from
 // its last close, if any (design.md, "mmap after close"; at most `max_held`
 // hold one: review M-1). The entries and the count of those holding a
-// descriptor are one thing: only Add, Hold, Take and Clear change either,
-// so that no caller can break it and no check counts them again.
-// Not thread-safe.
+// descriptor are one thing: only Add, Hold, LoseName, Take and Clear change
+// them, so that no caller can break it and no check counts them again. Not
+// thread-safe.
 class WrittenFiles {
  public:
   // What a mapping may change of a file and a statx shows: its stores the
@@ -79,11 +80,20 @@ class WrittenFiles {
   // What NoteReleased noted for `id` since its entry's last Add, if anything.
   std::optional<StoreFields> ReleasedOf(int64_t id) const;
   // Gives `id`'s entry `fd`. A caller that has not checked what it needs
-  // (an entry that holds none, room under the cap: Contains, Holds,
-  // HasRoom) gets a FailedPrecondition naming what is missing; nothing
-  // changes and `fd` is closed.
+  // (an entry that holds none and lost no name, room under the cap: Contains,
+  // Holds, LostAName, HasRoom) gets a FailedPrecondition naming what is
+  // missing; nothing changes and `fd` is closed.
   absl::Status Hold(int64_t id, FileDescriptor fd);
-  // Removes `id`'s entry and returns its descriptor, if it held one.
+  // A name of `id`, with an entry or not, is about to go where that renames a
+  // held file (BackingFilesystem::removal_renames_held_files): closes the
+  // descriptor that its entry holds, if any, and Hold gives it none until its
+  // Take. The kernel may have the file mapped with no request, on the name that
+  // the removal gives it, and so any later descriptor may be on that one
+  // (docs/design.md, "A removal").
+  void LoseName(int64_t id);
+  bool LostAName(int64_t id) const { return lost_a_name_.contains(id); }
+  // `id` is forgotten, or gone: removes its entry and returns its descriptor,
+  // if it held one.
   std::optional<FileDescriptor> Take(int64_t id);
   // Removes every entry, closing the descriptors.
   void Clear();
@@ -94,6 +104,8 @@ class WrittenFiles {
     std::optional<StoreFields> released;
   };
   absl::flat_hash_map<int64_t, Entry> entries_;
+  // Those that LoseName named since their last Take.
+  absl::flat_hash_set<int64_t> lost_a_name_;
   size_t held_ = 0;
   const size_t max_held_;
 };

@@ -278,8 +278,8 @@ ioctl(backing)
 close(backing)
 statx(backing)
 getxattr(procfd) !ENODATA
-sync_file_range(backing)
 statx(backing)
+sync_file_range(backing)
 openat(procfd)
 close(backing)
 EOT

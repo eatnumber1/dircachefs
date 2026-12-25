@@ -575,7 +575,10 @@ class DirCacheFS : private Bookkeeping {
   // An O_PATH descriptor on `id` to hold across its removal, if the kernel
   // holds its nodeid (otherwise nothing will ask about it afterwards);
   // nullopt if not, or if it cannot be opened (logged; the removal goes
-  // ahead without it, and the object is then gone at once).
+  // ahead without it, and the object is then gone at once). None where the
+  // removal of a held file only renames it
+  // (BackingFilesystem::removal_renames_held_files): there written_ lets go of
+  // its one until the last FORGET, whatever the removal then answers.
   std::optional<FileDescriptor> HoldForRemoval(InodeId id);
 
   // The EntryReply for `id`: current cached attributes (refreshed

@@ -176,8 +176,8 @@ unmapped: linkcreate_failed_phase3_eexist
 nfs_removal_closes_serving | planned: F1628
 nfs_removal_count_missing | planned: F1628
 nfs_removal_count_retires | planned: F1628
-nfs_removal_keeps_own | planned: F1628
-nfs_removal_keeps_own_rmdir | planned: F1628
+nfs_removal_keeps_own | //dcfs:dir_cache_fs_test DirCacheFSTest.AWrittenFileIsLetGoOfBeforeItsRemovalWouldRenameIt
+nfs_removal_keeps_own_rmdir | //test/qemu:nfs_removal_test NfsRemovalTest.WhatIsLeftIsTheServers
 nfs_removal_kernel_caches | planned: F1628
 nfs_removal_mark_lost | planned: F1628
 nfs_removal_no_proof | planned: F1628

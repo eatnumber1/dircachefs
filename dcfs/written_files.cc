@@ -73,6 +73,10 @@ absl::Status WrittenFiles::Hold(int64_t id, FileDescriptor fd) {
     return FailedPreconditionErrorBuilder()
            << "WrittenFiles::Hold: inode " << id << " holds a descriptor";
   }
+  if (LostAName(id)) {
+    return FailedPreconditionErrorBuilder()
+           << "WrittenFiles::Hold: inode " << id << " has lost a name";
+  }
   if (!HasRoom()) {
     return FailedPreconditionErrorBuilder()
            << "WrittenFiles::Hold: " << held_
@@ -83,7 +87,15 @@ absl::Status WrittenFiles::Hold(int64_t id, FileDescriptor fd) {
   return absl::OkStatus();
 }
 
+void WrittenFiles::LoseName(int64_t id) {
+  lost_a_name_.insert(id);
+  if (!Holds(id)) return;
+  entries_.at(id).fd.reset();
+  --held_;
+}
+
 std::optional<FileDescriptor> WrittenFiles::Take(int64_t id) {
+  lost_a_name_.erase(id);
   auto node = entries_.extract(id);
   if (node.empty()) return std::nullopt;
   if (node.mapped().fd.has_value()) --held_;
@@ -92,6 +104,7 @@ std::optional<FileDescriptor> WrittenFiles::Take(int64_t id) {
 
 void WrittenFiles::Clear() {
   entries_.clear();
+  lost_a_name_.clear();
   held_ = 0;
 }
 
