@@ -391,6 +391,11 @@ common:remote --local_test_jobs=2
 # the analysis away: 124 s instead of 17 for //dcfs/... and //test/qemu/...
 # (2026-12-23), 117 times in the logs of that afternoon.
 build:remote --run_under=//tools:stage
+# A target's tags go to all its actions, so the `no-remote-exec` of a cc_test
+# that has to run here kept its compile, link and lint here too:
+# //tools:tree_files_test's took 58 s and 45 s of this machine in each checkout
+# (2026-12-25). Only the test's run needs this machine.
+build:remote --modify_execution_info=(CppCompile|CppLink|CcStrip|Style.*)=-no-remote-exec
 
 # `--config=local`: for a machine whose own rc makes remote the default, so
 # that nothing leaves it and nothing runs elsewhere. A command line is read
