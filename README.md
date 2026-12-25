@@ -2113,6 +2113,16 @@ recovery protocol, concurrency, and the test strategy.
   sees `EIO`.** The kernel opens the backing file itself for each open of a
   file through dcfs, and answers any failure of that with `EIO`, not with
   the refusal's own error (`EPERM`, `EACCES`).
+- **A `mkdir` of a name that has something mounted on it can detach that
+  mount, when dcfs cannot answer for the name.** The kernel asks dcfs again
+  for a name in the dcfs mount at each `mkdir` (so at a `mkdir -p` of a path
+  through it), exclusive create or rename onto it, and at an error it drops
+  the name, with the bind mount on it. That is so when the backing cannot be
+  read or the cache database's disk is full, and dcfs does not hold the
+  directory's attributes; and when dcfs has died. Later writes then go to the
+  directory below. Mount it again (`findmnt` shows whether it is there). A
+  name of SOURCE's root that is in `dcfs.mountpoints` is not at risk while
+  dcfs runs: it is answered without the backing.
 - **inotify and fanotify on the mount see only changes made through the
   mount.** A change made on the backing raises no event on the mount, as
   the exclusive-access rule above implies.
