@@ -180,6 +180,7 @@ TEST(AddedLinesOfTest, AnIncludeOfAHeaderOrAGuardIsNoLineToJudge) {
                                   "#define A 1",
                                   "#endif",
                                   "#endif  // NDEBUG",
+                                  "#endif A_H_",
                                   "#if A_H_",
                                   "#else",
                                   "#undef A_H_",
