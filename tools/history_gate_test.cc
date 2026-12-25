@@ -5203,9 +5203,10 @@ TEST_F(BeforeTestsRunSetTest, ARangeThatChangesNothingInTheRunSetPasses) {
 
 // The manual formal model checks a range affects (history_gate_main.cc,
 // FormalModels): the manual tests that depend on a .tla or .cfg of formal/ the
-// range changed, which AFTER (`//...`) leaves out. The fake of
-// history_gate_fixtures.cc answers FAKE_FORMAL_TESTS to the query and logs the
-// query and the run to .formal.
+// range changed, which AFTER (`//...`) leaves out, run as further labels of
+// AFTER's first invocation. The fake of history_gate_fixtures.cc answers
+// FAKE_FORMAL_TESTS to the query and logs the query and the invocation that
+// is given them to .formal.
 class FormalModelsTest : public HistoryGateTest {
  protected:
   static constexpr std::string_view kViewA = "//formal:atime_view_a_test";
@@ -5279,10 +5280,11 @@ os.execv(")py",
         labels, "))))\n");
   }
 
-  // The arguments after `bazel test` of the run of `tests`.
+  // The end of the arguments of AFTER's first invocation, given `tests`
+  // after `//...`, the targets of the tree.
   static std::string TestRun(std::string_view tests) {
-    return absl::StrCat(RunPrefix(), " --remote_download_outputs=minimal -- ",
-                        tests, "\n");
+    return absl::StrCat(" --remote_download_outputs=minimal -- ",
+                        "//x:every_test", " //... ", tests, "\n");
   }
 
   static Vars Tests(std::string_view table, Vars more = {}) {
@@ -5328,8 +5330,9 @@ TEST_F(FormalModelsTest, NoFormalChangeRunsNothing) {
   EXPECT_EQ(Log(".formal"), "");
 }
 
-// A changed .tla runs exactly the manual tests that depend on it, in one run,
-// before AFTER; a test that depends on another file does not.
+// A changed .tla runs exactly the manual tests that depend on it, as labels of
+// AFTER's first invocation and in no run of their own; a test that depends on
+// another file does not.
 TEST_F(FormalModelsTest, AChangedTlaRunsItsManualDependents) {
   Touch({"formal/m.tla"});
   Result run =
@@ -5342,10 +5345,14 @@ TEST_F(FormalModelsTest, AChangedTlaRunsItsManualDependents) {
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: formal models: "
                                               "passed: ",
                                               kViewA, ", ", kViewB, "\n")));
-  EXPECT_THAT(run.out, ::testing::ContainsRegex(
-                           "history gate: time: formal models [0-9]+ s"));
-  EXPECT_LT(run.out.find("history gate: time: formal models"),
-            run.out.find("history gate: time: AFTER"));
+  // One invocation holds them: the tests' own log has them once, and no
+  // stage of its own is timed.
+  EXPECT_EQ(Count(Log(), std::string(kViewA)), 1u);
+  EXPECT_THAT(run.out, Not(HasSubstr("history gate: time: formal models")));
+  EXPECT_LT(run.out.find("history gate: time: AFTER"),
+            run.out.find("history gate: formal models: passed"));
+  // The run set and the list kept of it hold no manual test.
+  EXPECT_THAT(Log(".runset"), Not(HasSubstr("//formal:")));
 }
 
 // Every changed model file is asked about in the one query, a file of a
@@ -5391,7 +5398,7 @@ TEST_F(FormalModelsTest, NoManualDependentRunsNothingAndSaysSo) {
                                  "no manual test depends on a changed model "
                                  "file; AFTER runs the others\n"));
   EXPECT_THAT(run.out, Not(HasSubstr("formal models: passed")));
-  EXPECT_THAT(Log(".formal"), Not(HasSubstr(" -- //formal:")));
+  EXPECT_THAT(Log(), Not(HasSubstr("//formal:")));
 }
 
 // A model file that no Bazel target names (Bazel fails its query) has no test.
@@ -5404,14 +5411,54 @@ TEST_F(FormalModelsTest, AModelFileNoTargetNamesRunsNothing) {
   EXPECT_EQ(Log(".formal"), "");
 }
 
-// A failed test refuses the range with the whole text; AFTER does not run.
+// A failed test refuses the range with the whole text, by its own name; the
+// tests of AFTER ran in the same invocation.
 TEST_F(FormalModelsTest, AFailedTestRefusesWithTheWholeText) {
   Touch({"formal/m.tla"});
-  Expects(1, Failed(kViewB, kViewB),
-          Invocation({{"FAKE_FORMAL_TESTS",
-                       absl::StrCat("//formal:m.tla=", kViewA, ",", kViewB)},
-                      {"FAKE_FORMAL_FAIL", std::string(kViewB)}}));
-  EXPECT_THAT(Log(), Not(HasSubstr("every_test")));
+  Result run = Expects(
+      1, Failed(kViewB, kViewB),
+      Invocation({{"FAKE_FORMAL_TESTS",
+                   absl::StrCat("//formal:m.tla=", kViewA, ",", kViewB)},
+                  {"FAKE_FORMAL_FAIL", std::string(kViewB)}}));
+  EXPECT_THAT(Log(), HasSubstr("//x:every_test"));
+  EXPECT_THAT(run.out, Not(HasSubstr("AFTER: //formal:")));
+  EXPECT_THAT(run.out, Not(HasSubstr("formal models: passed")));
+}
+
+// A model that fails and a test of the tree that fails are both refused, each
+// in its own words.
+TEST_F(FormalModelsTest, AFailedModelAndAFailedTestAreBothRefused) {
+  Touch({"formal/m.tla"});
+  Result run = Expects(1, Failed(kViewB, kViewB),
+                       Invocation({{"FAKE_FORMAL_TESTS",
+                                    absl::StrCat("//formal:m.tla=", kViewB)},
+                                   {"FAKE_FORMAL_FAIL", std::string(kViewB)},
+                                   {"TREE_FAIL", "//x:every_test"}}));
+  EXPECT_THAT(run.out, HasSubstr("history gate: REFUSED: AFTER: "
+                                 "//x:every_test fails at "));
+}
+
+// A model Bazel reports no verdict for (a filter or a skip left it out) is no
+// pass.
+TEST_F(FormalModelsTest, AModelWithNoVerdictLineIsNoVerdict) {
+  Touch({"formal/m.tla"});
+  Expects(2,
+          absl::StrCat("the manual formal test ", kViewA,
+                       " has no verdict in AFTER's run at "),
+          Tests(absl::StrCat("//formal:m.tla=", kViewA),
+                {{"FAKE_VERDICTS", absl::StrCat(kViewA, "=none")}}));
+}
+
+// A passing model served from Bazel's cache is a pass.
+TEST_F(FormalModelsTest, AModelServedFromTheCacheIsAPass) {
+  Touch({"formal/m.tla"});
+  Result run =
+      Succeeds({formal_base_, "HEAD"},
+               Tests(absl::StrCat("//formal:m.tla=", kViewA),
+                     {{"FAKE_VERDICTS", absl::StrCat(kViewA, "=cached")}}));
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: formal models: "
+                                              "passed: ",
+                                              kViewA, "\n")));
 }
 
 TEST_F(FormalModelsTest, EveryFailedTestIsNamed) {
@@ -5425,21 +5472,22 @@ TEST_F(FormalModelsTest, EveryFailedTestIsNamed) {
                   {"FAKE_FORMAL_FAIL", absl::StrCat(kViewA, " ", kViewB)}}));
 }
 
-// Bazel's exit 3 with no failed test in its summary still refuses.
+// Bazel's exit 3 with no failed test in its summary still refuses: no name
+// says which test of the run it was.
 TEST_F(FormalModelsTest, AFailureWithNoNamedTestStillRefuses) {
   Touch({"formal/m.tla"});
-  Result run = Expects(1, "manual formal model checks fail at ",
-                       Tests(absl::StrCat("//formal:m.tla=", kViewA),
-                             {{"FAKE_FORMAL_STATUS", "3"}}));
-  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(Short(),
-                                              ": a manual formal "
-                                              "test")));
+  Expects(1,
+          absl::StrCat("history gate: REFUSED: AFTER: a test of the tree "
+                       "fails at ",
+                       Short(), "\n"),
+          Tests(absl::StrCat("//formal:m.tla=", kViewA),
+                {{"FAKE_FORMAL_STATUS", "3"}}));
 }
 
 // Any other exit of the run is no verdict, and so is a query that fails.
 TEST_F(FormalModelsTest, AnyOtherExitOfTheRunIsNoVerdict) {
   Touch({"formal/m.tla"});
-  Expects(2, "the manual formal tests gave no verdict at ",
+  Expects(2, "the tests gave no verdict at ",
           Tests(absl::StrCat("//formal:m.tla=", kViewA),
                 {{"FAKE_FORMAL_STATUS", "1"}}));
 }
@@ -5471,13 +5519,36 @@ TEST_F(FormalModelsTest, CiModesSayTheyRunNoneOfIt) {
   EXPECT_EQ(Log(".formal"), "");
 }
 
-TEST_F(FormalModelsTest, LocalRunsTheStageWithLocalConfig) {
+// With --local the one whole-tree invocation holds them, in the local
+// configuration.
+TEST_F(FormalModelsTest, LocalRunsThemInTheWholeRunWithLocalConfig) {
   Touch({"formal/m.tla"});
   Succeeds({"--local", formal_base_, "HEAD"},
            Tests(absl::StrCat("//formal:m.tla=", kViewA)));
-  EXPECT_THAT(Log(".formal"),
-              HasSubstr(absl::StrCat(" --config=local -- ", kViewA, "\n")));
+  EXPECT_THAT(Log(".formal"), HasSubstr(" --config=local "));
+  EXPECT_THAT(Log(".formal"), Not(HasSubstr("--config=remote")));
+  EXPECT_THAT(Log(".formal"), HasSubstr(absl::StrCat(
+                                  " -- //x:every_test //... ", kViewA, "\n")));
+  EXPECT_EQ(Count(Log(".formal"), "--keep_going"), 1u);
   ExpectEveryBazelLocal();
+}
+
+// A deferred range's tag filter (-no-remote-exec) leaves no model out: they
+// carry no such tag, and the one invocation of a deferred range is the remote
+// part.
+TEST_F(FormalModelsTest, ADeferredRangeStillRunsTheModelsItChanged) {
+  MakeDeferredBase();
+  DeferredCommit("a model", "smp: one cpu",
+                 {"test/qemu/run-qemu.sh", "formal/m.tla"});
+  ForgetLogs();
+  Result run = DeferredGate(Tests(absl::StrCat("//formal:m.tla=", kViewA)));
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(Log(".formal"), HasSubstr("--test_tag_filters=-no-remote-exec"));
+  EXPECT_THAT(Log(".formal"), HasSubstr(absl::StrCat(" //... ", kViewA, "\n")));
+  EXPECT_EQ(Count(Log(".formal"), "--keep_going"), 1u);
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: formal models: "
+                                              "passed: ",
+                                              kViewA, "\n")));
 }
 
 // A deferred range changes no model file, and the stage runs nothing.

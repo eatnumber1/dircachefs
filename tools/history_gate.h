@@ -145,6 +145,10 @@ TestAttempts AttemptsOf(std::string_view output);
 // (`//x:y FAILED in 1.2s`).
 std::vector<std::string> FailedTargets(std::string_view output);
 
+// The targets of `output` that Bazel reports PASSED in its summary, run or
+// served from its cache (`//x:y (cached) PASSED in 1.2s`).
+std::vector<std::string> PassedTargets(std::string_view output);
+
 // What a failed `bazel build --keep_going` of the whole tree says failed: for
 // each of its `ERROR:` lines (Bazel's `Build did NOT complete` one aside), the
 // target the line names (`(from cc_library rule target //x:y)`), else the line

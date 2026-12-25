@@ -387,6 +387,19 @@ std::vector<std::string> FailedTargets(std::string_view output) {
   return failed;
 }
 
+std::vector<std::string> PassedTargets(std::string_view output) {
+  std::vector<std::string> passed;
+  for (std::string_view line : Lines(output)) {
+    std::string_view label = LabelOf(line);
+    if (label.empty()) continue;
+    std::string_view rest = line.substr(label.size());
+    if (rest.empty() || rest[0] != ' ') continue;
+    // `(cached) PASSED` and `(3/4 cached) PASSED` are passes too.
+    if (absl::StrContains(rest, " PASSED")) passed.emplace_back(label);
+  }
+  return passed;
+}
+
 std::vector<std::string> FailedBuilds(std::string_view output) {
   constexpr std::string_view kRule = "rule target ";
   constexpr std::string_view kExit = ": (Exit ";
