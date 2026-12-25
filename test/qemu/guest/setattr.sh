@@ -367,7 +367,7 @@ for node in p1 l1; do
 		fail "setxattr-$node-matches-src" "got '$got'"
 	fi
 	got=$("$TESTUTIL" getxattr "$MNT/$node" trusted.dcfs)
-	if [ "$got" = opath ]; then
+	if [ "$got" = "$("$TESTUTIL" getxattr "$SRC/$node" trusted.dcfs)" ]; then
 		pass "getxattr-$node-through-dcfs"
 	else
 		fail "getxattr-$node-through-dcfs" "got '$got'"

@@ -1742,9 +1742,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/nfs_backing_main.cc"],
     features = select({
-        ":asan_build": [],
-        ":ubsan_build": [],
-        ":msan_build": [],
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -12298,7 +12298,7 @@ cc_library(
     size = "small" if fstype == "ext4" else "medium",
     srcs = [],
     # testutil: waithandles waits on the daemon's counters file.
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     tags = fs_tags,
     disks = [fs_disk(("vdb", fstype, "320M"), journal)],
@@ -12348,7 +12348,7 @@ cc_library(
     name = "access_test_" + fstype,
     size = "medium",
     srcs = [],
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [("vdb", fstype, "320M")],
     deps = [
@@ -12386,7 +12386,7 @@ qemu_cc_test(
     name = "root_squash_test_nfs",
     size = "medium",
     srcs = [],
-    data = ["//tools:testutil"],
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [("vdb", "nfs", "320M")],
     deps = [
