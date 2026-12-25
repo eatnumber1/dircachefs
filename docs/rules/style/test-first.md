@@ -42,30 +42,8 @@ builds every target too (a library no test depends on cannot break the build
 unseen), and all pass, a result Bazel serves from its
 cache counting as a pass. The commits may come
 in any order and none need build or pass alone. `Weakens:` counts wherever in
-the range it appears; `Local-tests-deferred:` applies to the range only if
-every commit of it carries it (russ, 2026-12-12: "Every commit in the stack
-needs the trailer"). AFTER keeps going past a failure (`--keep_going`), so
+the range it appears. AFTER keeps going past a failure (`--keep_going`), so
 one attempt caches every pass and names every failure; the gate is then only
 as green as main (russ, 2026-12-12, asked to accept that: "I'll take your
 recommendation."), and a test that fails intermittently on main is a red test
 on main and is fixed first.
-
-**A gate exemption for moving tests off this machine** (russ, 2026-12-11:
-"Yes. The trailer does not need my approval per commit, but only covers
-this work to move tests off of local." And: "Yes though, I am granting a
-gate exemption to work that moves tests off of local. The gate is *WAY* too
-slow, and we need to fix that ASAP."). The trailer is
-`Local-tests-deferred: <reason>`. It covers only work that moves tests off
-local, and needs no approval of russ's per commit. The history gate
-(`//tools:history_gate`) refuses it on a commit that changes anything
-under `dcfs/`, whose reason names neither `no-remote-exec` nor a need, or
-that changes nothing under `test/qemu/` or `third_party/linux/`; it leaves
-the tests tagged `no-remote-exec` out of the range's BEFORE and AFTER
-runs and prints them, if every commit of the range carries it; the named
-tree checks are not left out. Each commit that carries it meets the
-refusals above as stated, except that, for a commit that changes neither
-code nor tests (docs or rows only), the change under `test/qemu/` or
-`third_party/linux/` is not asked for: it needs the trailer with a
-reason naming a need. (That is Mechanization's reading of "every
-commit"; russ may correct it.) The tests left out are run on main after
-the landing, and a red one is fixed first.

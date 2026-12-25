@@ -70,28 +70,6 @@ absl::StatusOr<bool> ScratchIsStale(
     absl::FunctionRef<absl::StatusOr<std::string>()> owner_text,
     absl::FunctionRef<absl::StatusOr<std::string>(pid_t)> stat_text);
 
-// The trailer of a commit that moves tests off this machine
-// (`Local-tests-deferred: REASON`, russ, 2026-12-11).
-inline constexpr std::string_view kLocalTestsDeferred = "Local-tests-deferred";
-
-// Whether `path` is no code and no test: docs, the rows of the plan and the
-// ratchet lists. A deferred commit that changes only these needs no change
-// under test/qemu.
-bool IsNoCode(std::string_view path);
-
-// Whether `reason` names no-remote-exec or a need of test/qemu/test_needs.txt
-// as a whole word (a word that only contains a need is no need).
-bool NamesANeed(std::string_view reason);
-
-// The refusals of a `Local-tests-deferred:` commit: `commit` (its id), the
-// `reason` of the trailer, the `changed` paths. Empty when the commit meets
-// the conditions: nothing under dcfs/ changes, the reason names a need, and
-// a commit that changes code or tests changes a path under test/qemu or
-// third_party/linux.
-std::vector<std::string> DeferredRefusals(
-    std::string_view commit, std::string_view reason,
-    const std::vector<std::string> &changed);
-
 // Whether the gate measures the coverage of a change to `path` itself: a C++
 // source or header, or a C guest helper, under tools/ (the check reads no
 // other kind), not under tools/agents/ (it has its own records) nor

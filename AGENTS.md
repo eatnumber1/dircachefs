@@ -97,9 +97,7 @@ code, not as rules. Each item below links the rule files it replaces.
    cache is a pass. So the gate is only as green as main: a test that
    fails intermittently on main is a red test on main and is fixed first
    (russ, 2026-12-12, on that: "I'll take your recommendation.").
-   `Local-tests-deferred:` leaves the local tests out only if every commit
-   of the range carries it (russ, 2026-12-12: "Every commit in the stack
-   needs the trailer"). The gate does not prove test-first: that is the
+   The gate does not prove test-first: that is the
    one review's question (item 2), by russ's ruling (2026-12-14, asked "What
    should happen to the test-first proof?", chose "Delete it now": "Remove
    the test-first proof outright (thousands of lines and its tests).
@@ -116,9 +114,6 @@ code, not as rules. Each item below links the rule files it replaces.
    did not touch comes from the cache. A session whose pass was voided
    this way may send "next: TIP"; the others still gate, and may stack
    on that tip, but fast-forward only after its tip line.
-   A session that lands a `Local-tests-deferred:` range runs the tests
-   the gate listed on main right after its tip line, and fixes a red
-   one first.
 7. Each session russ talks to lands its own branches, and may land
    other sessions' ready branches too, stacked and gated as one range
    (russ, 2026-12-10); only by a fast-forward

@@ -33,18 +33,12 @@
 #include "absl/strings/strip.h"
 #include "absl/time/civil_time.h"
 #include "simdjson.h"
-#include "tools/command_runner.h"
 #include "tools/test_label.h"
 #include "tools/verdict_lines.h"
 #include "tools/weakens.h"
 
 namespace dcfs {
 namespace {
-
-// What a reason names: the tag, or a need of test/qemu/test_needs.txt (its
-// vocabulary, spelled here because the list may not be in the tree yet).
-constexpr std::array<std::string_view, 5> kNeeds = {
-    "no-remote-exec", "smp", "real_time", "stable_timing", "cpus_faster"};
 
 // How many lines of a failing test's log the gate shows: chosen, enough for
 // the assertion that failed and what led to it.
@@ -54,13 +48,6 @@ constexpr size_t kLogTailLines = 20;
 constexpr size_t kVerdictLines = 30;
 // Seconds over which a test is listed as slow: a report only, chosen.
 constexpr double kSlowSeconds = 300;
-
-// A character of a word of the reason: the complement of
-// `[^A-Za-z0-9_-]`.
-bool IsWordChar(char c) {
-  return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_' ||
-         c == '-';
-}
 
 std::vector<std::string_view> Lines(std::string_view text) {
   std::vector<std::string_view> lines = absl::StrSplit(text, '\n');
@@ -74,73 +61,7 @@ std::string_view LabelOf(std::string_view line) {
   return line.substr(0, line.find(' '));
 }
 
-bool IsRepoShapeList(std::string_view path) {
-  constexpr std::string_view kPrefix = "tools/repo_shape_";
-  constexpr std::string_view kSuffix = ".txt";
-  if (!absl::ConsumePrefix(&path, kPrefix) ||
-      !absl::ConsumeSuffix(&path, kSuffix)) {
-    return false;
-  }
-  return !path.empty() && absl::c_all_of(path, [](char c) {
-    return (c >= 'a' && c <= 'z') || c == '_';
-  });
-}
-
 }  // namespace
-
-bool IsNoCode(std::string_view path) {
-  return absl::EndsWith(path, ".md") || absl::StartsWith(path, "docs/") ||
-         IsRepoShapeList(path);
-}
-
-bool NamesANeed(std::string_view reason) {
-  for (std::string_view need : kNeeds) {
-    for (size_t at = reason.find(need); at != std::string_view::npos;
-         at = reason.find(need, at + 1)) {
-      bool before = at == 0 || !IsWordChar(reason[at - 1]);
-      size_t end = at + need.size();
-      if (before && (end == reason.size() || !IsWordChar(reason[end]))) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-std::vector<std::string> DeferredRefusals(
-    std::string_view commit, std::string_view reason,
-    const std::vector<std::string> &changed) {
-  std::string_view shortened = commit.substr(0, kShortIdLength);
-  for (const std::string &path : changed) {
-    if (absl::StartsWith(path, "dcfs/")) {
-      return {absl::StrCat(shortened, ": ", kLocalTestsDeferred,
-                           ": covers only work that moves tests off this "
-                           "machine, and this commit changes ",
-                           path,
-                           "; fix: drop the trailer, or move the change to a "
-                           "commit without it")};
-    }
-  }
-  if (!NamesANeed(reason)) {
-    return {absl::StrCat(shortened, ": the reason of ", kLocalTestsDeferred,
-                         ": must name no-remote-exec or a need (",
-                         absl::StrJoin(kNeeds, ", "), "): '", reason,
-                         "'; fix: reword the reason to name one of them")};
-  }
-  bool code = absl::c_any_of(
-      changed, [](const std::string &path) { return !IsNoCode(path); });
-  bool qemu = absl::c_any_of(changed, [](const std::string &path) {
-    return absl::StartsWith(path, "test/qemu/") ||
-           absl::StartsWith(path, "third_party/linux/");
-  });
-  if (code && !qemu) {
-    return {absl::StrCat(shortened, ": ", kLocalTestsDeferred,
-                         ": needs a change under test/qemu or "
-                         "third_party/linux; fix: drop the trailer, or move "
-                         "the code change to a commit without it")};
-  }
-  return {};
-}
 
 bool IsProductFile(std::string_view path) {
   return absl::StartsWith(path, "dcfs/");

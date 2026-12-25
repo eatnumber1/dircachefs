@@ -222,8 +222,7 @@ TEST_F(CommitSubjectsTest, SomeLongBodyLinesAreExempt) {
 // refused, naming the key: the gate reads these keys from the last paragraph
 // only (git interpret-trailers --parse), so one elsewhere would be ignored.
 TEST_F(CommitSubjectsTest, AKnownKeyOutsideTheFinalTrailerBlockIsRefused) {
-  for (std::string_view key :
-       {"Weakens", "Russ-approved", "Local-tests-deferred"}) {
+  for (std::string_view key : {"Weakens", "Russ-approved"}) {
     RejectsMessage(
         "26.13: short",
         absl::StrCat("Did the work.\n\n", key, ": a value\n\nMore text.\n\n",

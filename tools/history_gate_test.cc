@@ -335,8 +335,8 @@ os.execv(")py",
 
   void ForgetLogs() {
     for (std::string_view suffix :
-         {"", ".order", ".tagged", ".env", ".analysis", ".argv", ".listing",
-          ".runset", ".analyzer", ".ownsources"}) {
+         {"", ".order", ".env", ".analysis", ".argv", ".listing", ".runset",
+          ".analyzer", ".ownsources"}) {
       Remove({absl::StrCat(log_, suffix)});
     }
     Remove({cheap_});
@@ -524,36 +524,6 @@ os.execv(")py",
            " --ui_event_filters=+info,+error,+warning --config=remote";
   }
 
-  // A branch from `base_` for the tests of `Local-tests-deferred:`: with a
-  // runner under test/qemu, a kernel config, and a BUILD file under dcfs/.
-  void MakeDeferredBase() {
-    Branch("deferred-base", base_);
-    Put("test/qemu/run-qemu.sh", "# runner\n");
-    Put("third_party/linux/config", "# kernel\n");
-    Put("dcfs/BUILD.bazel", "# daemon\n");
-    Commit("a runner", kNoCoAuthor);
-    deferred_base_ = Rev("HEAD");
-  }
-
-  // A deferred commit on its own branch from the deferred base: appends a
-  // line to each of `files`, adds a test (so that it is judged) and a line of
-  // code (so that it has behaviour), and carries the trailer with `reason`.
-  void DeferredCommit(std::string_view subject, std::string_view reason,
-                      const std::vector<std::string> &files) {
-    Branch(absl::StrCat("deferred-", ++deferred_count_), deferred_base_);
-    for (const std::string &file : files) {
-      Append(file, absl::StrCat("# ", subject, "\n"));
-    }
-    Append("more_test.py", "def test_more(self):\n    pass\n");
-    Append("lib.py", absl::StrCat("# ", subject, "\n"));
-    Commit(subject,
-           absl::StrCat("Local-tests-deferred: ", reason, "\n", kNoCoAuthor));
-  }
-
-  Result DeferredGate(const Vars &extra = {}) {
-    return Gate({deferred_base_, "HEAD"}, extra);
-  }
-
   std::string root_;
   std::string repo_;
   std::string tools_;
@@ -562,8 +532,6 @@ os.execv(")py",
   std::string cheap_;
   std::string gate_;
   std::string base_;
-  std::string deferred_base_;
-  int deferred_count_ = 0;
 };
 
 // The columns ci.yml indents the lines of a `run: |` block by.
@@ -2205,217 +2173,26 @@ TEST_F(HistoryGateTest, TheHookMovesMainOnlyOverAPassedRange) {
       << "the guard's copy was not refreshed";
 }
 
-TEST_F(HistoryGateTest, ADeferredRangeLeavesTheTaggedTestsOutAndListsThem) {
-  MakeDeferredBase();
-  ForgetLogs();
-  DeferredCommit("the runner moves to one cpu", "smp: one cpu",
-                 {"test/qemu/run-qemu.sh"});
-  Result run =
-      DeferredGate({{"FAKE_TAGGED", "//test/qemu:a_test\n//test/qemu:b_test"}});
-  EXPECT_EQ(run.code, 0) << "a deferred commit was refused: " << run.out;
-  for (std::string_view want :
-       {"Local-tests-deferred: smp: one cpu", "//test/qemu:a_test",
-        "//test/qemu:b_test", "not run for this range",
-        "bazel test --config=remote //test/qemu:a_test //test/qemu:b_test"}) {
-    EXPECT_THAT(run.out, HasSubstr(want));
-  }
-  // AFTER leaves them out too (the range's own tests and the roots), but not
-  // the named tree checks, which are all tagged: they run, unfiltered.
-  std::string roots_run;
-  std::string checks_run;
-  for (std::string_view line : absl::StrSplit(Log(), '\n')) {
-    (absl::StrContains(line, "every_test") ? roots_run : checks_run)
-        .append(line);
-  }
-  EXPECT_THAT(roots_run, HasSubstr(kRemoteFilter))
-      << "AFTER ran the tagged tests";
-  EXPECT_THAT(checks_run, HasSubstr("//tools:format_test"));
-  EXPECT_THAT(checks_run, HasSubstr("//tools:test_scope_test"));
-  EXPECT_THAT(checks_run, Not(HasSubstr("test_tag_filters")))
-      << "a deferred range filtered out the tree checks";
-  EXPECT_THAT(Log(".tagged"),
-              HasSubstr("attr(tags, 'no-remote-exec', tests(set("))
-      << "the tagged tests were not asked for";
-  EXPECT_THAT(roots_run, HasSubstr("--config=remote"))
-      << "a deferred commit lost its other flags";
-  // A deferred commit with an ordinary one that touches tests too: the range
-  // is not deferred, and no run leaves a test out.
-  ForgetLogs();
-  Append("lib.py", "# ordinary\n");
-  Append("more_test.py", "def test_other(self):\n    pass\n");
-  Commit("an ordinary commit", kNoCoAuthor);
-  run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << "a deferred then an ordinary commit: " << run.out;
-  EXPECT_THAT(Log(),
-              HasSubstr(absl::StrCat(kLocalFilter, " -- //x:every_test")));
-  EXPECT_THAT(run.out, Not(HasSubstr("not run for this range")))
-      << "the filter reached a range with an ordinary commit";
-}
-
-TEST_F(HistoryGateTest, TwoDeferredCommitsAreOneDeferredRange) {
-  MakeDeferredBase();
-  Branch("two_deferred", deferred_base_);
-  for (std::string_view n : {"1", "2"}) {
-    Append("test/qemu/run-qemu.sh", absl::StrCat("# ", n, "\n"));
-    Append("more_test.py", absl::StrCat("def test_", n, "(self):\n    pass\n"));
-    Append("lib.py", absl::StrCat("# ", n, "\n"));
-    Commit(absl::StrCat("deferred ", n),
-           "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
-  }
-  ForgetLogs();
-  Result run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << "two deferred commits were refused: " << run.out;
-  EXPECT_EQ(Count(Log(), "test_tag_filters"), 1u)
-      << "a deferred range did not leave the tests out: " << run.out;
-  // Run with --local the trailer leaves the tagged tests out all the same.
-  Git({"checkout", "-q", "HEAD~1"});
-  ForgetLogs();
-  run = Gate({"--local", deferred_base_, "HEAD"});
-  EXPECT_EQ(run.code, 0) << "a deferred commit was refused with --local: "
-                         << run.out;
-  EXPECT_THAT(Log(),
-              HasSubstr(absl::StrCat(kRemoteFilter, " -- //x:every_test")))
-      << "--local";
-}
-
-TEST_F(HistoryGateTest, WithoutTheTrailerNothingIsLeftOutAndNoQueryReadsTags) {
-  MakeDeferredBase();
-  Branch("plain", deferred_base_);
-  Append("test/qemu/run-qemu.sh", "# plain\n");
+// The trailer `Local-tests-deferred:` is retired (russ, 2026-12-25: "Yes, you
+// may remove the local tests deferred option"): a range in which every commit
+// still carries it runs its local tests, and the gate does not ask which tests
+// are tagged no-remote-exec.
+TEST_F(HistoryGateTest, ARetiredTrailerSkipsNoLocalTests) {
+  Branch("retired_trailer", base_);
+  Put("test/qemu/run-qemu.sh", "# runner\n");
+  Commit("a runner", "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
+  Append("test/qemu/run-qemu.sh", "# one cpu\n");
   Append("more_test.py", "def test_more(self):\n    pass\n");
-  Append("lib.py", "# plain\n");
-  Commit("a plain commit", kNoCoAuthor);
+  Append("lib.py", "# one cpu\n");
+  Commit("the runner moves to one cpu",
+         "Local-tests-deferred: smp: one cpu\nCo-Authored-By: N/A");
   ForgetLogs();
-  Result run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << "a plain commit was refused: " << run.out;
+  Result run = Gate({base_, "HEAD"});
+  EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(Log(),
               HasSubstr(absl::StrCat(kLocalFilter, " -- //x:every_test")))
-      << "a commit without the trailer left tests out";
+      << "the local tests were left out";
   EXPECT_THAT(run.out, Not(HasSubstr("not run for this range")));
-  EXPECT_EQ(Log(".tagged"), "") << "a plain commit reads the tags";
-}
-
-TEST_F(HistoryGateTest, ADeferredCommitMeetsItsConditions) {
-  MakeDeferredBase();
-  std::string need = "must name no-remote-exec or a need";
-  // A reason that names neither the tag nor a need is refused, and a word that
-  // only contains a need is no need.
-  DeferredCommit("a vague reason", "it is faster", {"test/qemu/run-qemu.sh"});
-  Expect(1, need, {deferred_base_, "HEAD"});
-  DeferredCommit("a part of a word", "smpx and xsmp",
-                 {"test/qemu/run-qemu.sh"});
-  Expect(1, need, {deferred_base_, "HEAD"});
-  // Nothing under dcfs/ may change, a BUILD file included.
-  DeferredCommit("a product change", "smp: one cpu",
-                 {"test/qemu/run-qemu.sh", "dcfs/product.cc"});
-  Expect(
-      1,
-      "covers only work that moves tests off this machine, and this commit "
-      "changes dcfs/product.cc; fix: drop the trailer, or move the change to "
-      "a commit without it",
-      {deferred_base_, "HEAD"});
-  // A path git quotes (a byte beyond ASCII) is still a path under dcfs/.
-  std::string quoted = "dcfs/na\303\257ve.cc";
-  DeferredCommit("a quoted product path", "smp: one cpu",
-                 {"test/qemu/run-qemu.sh", quoted});
-  Expect(1, absl::StrCat("changes ", quoted), {deferred_base_, "HEAD"});
-  DeferredCommit("the daemon's build", "no-remote-exec: untag",
-                 {"test/qemu/run-qemu.sh", "dcfs/BUILD.bazel"});
-  Expect(1, "changes dcfs/BUILD.bazel", {deferred_base_, "HEAD"});
-  // It needs a change under test/qemu or third_party/linux, and either will
-  // do.
-  DeferredCommit("an unrelated change", "smp: one cpu",
-                 {"tools/other_tool.py"});
-  Expect(1, "needs a change under test/qemu", {deferred_base_, "HEAD"});
-  Expect(1,
-         "needs a change under test/qemu or third_party/linux; fix: drop the "
-         "trailer, or move the code change to a commit without it",
-         {deferred_base_, "HEAD"});
-  DeferredCommit("an own kernel", "real_time: an own kernel",
-                 {"third_party/linux/config"});
-  Expect(0, "PASSED", {deferred_base_, "HEAD"});
-  // A tag set that cannot be read refuses the commit: nothing is left out
-  // unseen.
-  DeferredCommit("the runner once more", "smp: one cpu",
-                 {"test/qemu/run-qemu.sh"});
-  Expect(1, "cannot be read at the commit, so none is left out",
-         {deferred_base_, "HEAD"}, {{"FAKE_TAGGED_STATUS", "1"}});
-  Expect(1, "; fix: what the query error names, at TIP",
-         {deferred_base_, "HEAD"}, {{"FAKE_TAGGED_STATUS", "1"}});
-}
-
-// A deferred range is one whose every code commit carries the trailer: a
-// commit that changes dcfs/ with no trailer beside a deferred one is no
-// deferred range, and nothing is left out.
-TEST_F(HistoryGateTest, ADcfsCommitWithoutTheTrailerRidesNoDeferredRange) {
-  MakeDeferredBase();
-  Branch("deferred_beside_dcfs", deferred_base_);
-  Append("test/qemu/run-qemu.sh", "# test\n");
-  Append("more_test.py", "def test_d(self):\n    pass\n");
-  Append("lib.py", "# d\n");
-  Commit("deferred", "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
-  Put("dcfs/x.cc", "// x\n");
-  Commit("daemon change", kNoCoAuthor);
-  ForgetLogs();
-  Result run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << "a deferred commit beside a dcfs one: " << run.out;
-  EXPECT_THAT(Log(),
-              HasSubstr(absl::StrCat(kLocalFilter, " -- //x:every_test")));
-  EXPECT_THAT(run.out, Not(HasSubstr("not run for this range")))
-      << "a dcfs/ commit rode in a deferred range";
-}
-
-// A deferred range is one whose EVERY commit carries the trailer (russ,
-// 2026-12-12: "Every commit in the stack needs the trailer"): a docs-only
-// commit without it, beside a deferred code commit, leaves nothing out.
-TEST_F(HistoryGateTest, ADocsCommitWithoutTheTrailerRidesNoDeferredRange) {
-  MakeDeferredBase();
-  Branch("deferred_docs_without", deferred_base_);
-  Append("test/qemu/run-qemu.sh", "# test\n");
-  Append("more_test.py", "def test_d(self):\n    pass\n");
-  Append("lib.py", "# d\n");
-  Commit("deferred", "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
-  Append("README.md", "more\n");
-  Commit("docs", kNoCoAuthor);
-  ForgetLogs();
-  Result run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << "a deferred commit beside a docs one: " << run.out;
-  EXPECT_THAT(Log(),
-              HasSubstr(absl::StrCat(kLocalFilter, " -- //x:every_test")));
-  EXPECT_THAT(run.out, Not(HasSubstr("not run for this range")))
-      << "a docs commit without the trailer rode in a deferred range";
-  // With the trailer on the docs commit too, the range is deferred; a
-  // docs-only commit changes nothing under test/qemu, and needs only a reason
-  // naming a need.
-  Git({"commit", "-q", "--amend", "-m", "docs", "-m",
-       "Local-tests-deferred: smp: docs\nCo-Authored-By: N/A"});
-  ForgetLogs();
-  run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << "a docs commit with the trailer was refused: "
-                         << run.out;
-  EXPECT_THAT(run.out, HasSubstr("not run for this range"))
-      << "a range whose every commit carries the trailer";
-  // Its reason must still name a need.
-  Git({"commit", "-q", "--amend", "-m", "docs", "-m",
-       "Local-tests-deferred: it is faster\nCo-Authored-By: N/A"});
-  Expect(1, "must name no-remote-exec or a need", {deferred_base_, "HEAD"});
-  Expect(1, "; fix: reword the reason to name one of them",
-         {deferred_base_, "HEAD"});
-}
-
-// A deferred commit that changes only a row (evidence, no test) needs no
-// change under test/qemu: the row its subject names is no test.
-TEST_F(HistoryGateTest, ADeferredRowOnlyCommitIsDeferred) {
-  MakeDeferredBase();
-  Branch("deferred_row", deferred_base_);
-  Put("docs/plan/followups/F9999.tsv", "F9999\t2026-12-12\tx\ty\tz\topen\n");
-  Commit("F9999: a row",
-         "Local-tests-deferred: smp: a row\nCo-Authored-By: N/A");
-  Result run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << "a deferred row-only commit was refused: "
-                         << run.out;
-  EXPECT_THAT(run.out, HasSubstr("not run for this range"))
-      << "a deferred row-only commit was not deferred";
 }
 
 // A TIP without tools/test_roots.bzl has no test roots to run: no verdict, not
@@ -2687,27 +2464,13 @@ TEST_F(SplitAfterTest, AFailureInEitherPartRefusesAndTheOtherPartStillRuns) {
 }
 
 // With --local there is one invocation of the tree, with no filter: nothing is
-// split. A deferred range runs its remote part alone.
-TEST_F(SplitAfterTest, LocalAndDeferredRangesAreNotSplit) {
+// split.
+TEST_F(SplitAfterTest, ALocalRunIsNotSplit) {
   ForgetLogs();
   Expect(0, "PASSED", {"--local", base_, "HEAD"});
   std::string env = Log(".env");
   EXPECT_EQ(CountLines(env, "every_test"), 1u);
   EXPECT_THAT(env, Not(HasSubstr("test_tag_filters")));
-  MakeDeferredBase();
-  Branch("split_deferred", deferred_base_);
-  Append("test/qemu/run-qemu.sh", "# one\n");
-  Append("more_test.py", "def test_one(self):\n    pass\n");
-  Append("lib.py", "# one\n");
-  Commit("deferred", "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
-  ForgetLogs();
-  Result run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << "a deferred range was refused: " << run.out;
-  EXPECT_THAT(Log(".env"), Not(HasSubstr(absl::StrCat(kLocalFilter, " "))))
-      << "a deferred range ran a local part";
-  EXPECT_EQ(CountLines(Log(".env"), "every_test"), 1u);
-  EXPECT_THAT(run.out, Not(HasSubstr("AFTER local part")))
-      << "a deferred range reported a local part";
 }
 
 // The gate shows what a reader needs, not a line per test: all of Bazel's
@@ -4469,33 +4232,6 @@ TEST_F(HistoryGateTest, EveryRefusalThatNeedsNoTestRunIsPrintedTogether) {
   EXPECT_EQ(Log(), "") << "AFTER ran after the cheap checks refused";
 }
 
-// A weakened test and the refusals of two deferred commits are listed
-// together.
-TEST_F(HistoryGateTest, TheRefusalsOfDeferredCommitsAreListedTogether) {
-  MakeDeferredBase();
-  Branch("three_deferred", deferred_base_);
-  Append("test/qemu/run-qemu.sh", "# vague\n");
-  Replace("lib_test.py", "value(), 1)", "value(), 2)");
-  Commit("vague and weakened",
-         "Local-tests-deferred: it is faster\nCo-Authored-By: N/A");
-  Put("dcfs/x.cc", "// x\n");
-  Append("test/qemu/run-qemu.sh", "# smp\n");
-  Commit("daemon change", "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
-  ForgetLogs();
-  Result run = DeferredGate();
-  EXPECT_NE(run.code, 0) << "a range with three deferred problems passed";
-  for (std::string_view want :
-       {"weakens_tool refused", "must name no-remote-exec or a need",
-        "changes dcfs/x.cc"}) {
-    EXPECT_THAT(run.out, HasSubstr(want)) << "in the refusals";
-  }
-  EXPECT_THAT(run.out,
-              HasSubstr("; fix: the report above from weakens_tool says "
-                        "what to change"));
-  EXPECT_EQ(Log(), "");
-  EXPECT_EQ(Log(".tagged"), "") << "a stage ran after the cheap checks refused";
-}
-
 // A refusal collected before a step that gives no verdict is not lost: the
 // gate exits 2 and says what it had found.
 TEST_F(HistoryGateTest, ANoVerdictKeepsTheRefusalsFoundBeforeIt) {
@@ -4564,13 +4300,6 @@ TEST_F(HistoryGateTest, ASigtermWhileTheTestsRunPutsTheBranchBack) {
   Change("docs", [&] { Append("README.md", "more\n"); });
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
                    {{"FAKE_TEST_HANG", "1"}});
-}
-
-TEST_F(HistoryGateTest, ASighupWhileTheTaggedTestsAreQueriedPutsTheBranchBack) {
-  MakeDeferredBase();
-  DeferredCommit("the runner again", "smp: one cpu", {"test/qemu/run-qemu.sh"});
-  ExpectSignalEnds("HUP", kSighupExit, {deferred_base_, "HEAD"},
-                   {{"FAKE_TAGGED_HANG", "1"}});
 }
 
 // The untagged targets that depend on the static analyzer's library
@@ -4796,18 +4525,6 @@ os.execv(")py",
         IsOk());
     Run("chmod", {"+x", absl::StrCat(directory, "/git")});
     return {{"PATH", directory}};
-  }
-
-  // A deferred commit (the helper's, on its own branch) that also sets the
-  // tests of the checkout to `tests`.
-  void DeferredCommitWithTests(std::string_view tests) {
-    Branch(absl::StrCat("deferred-", ++deferred_count_), deferred_base_);
-    Append("test/qemu/run-qemu.sh", "# smp\n");
-    Append("more_test.py", "def test_more(self):\n    pass\n");
-    Append("lib.py", "# smp\n");
-    Put("run_set.txt", tests);
-    Commit("smp",
-           absl::StrCat("Local-tests-deferred: smp: one cpu\n", kNoCoAuthor));
   }
 };
 
@@ -5173,13 +4890,6 @@ TEST_F(WaiverTest, ADateGitCannotReadIsNoVerdictNotARefusal) {
   EXPECT_THAT(run.out, HasSubstr("cannot read the date of "));
 }
 
-TEST_F(WaiverTest, ATrailerGitCannotReadIsNoVerdictNotAnEmptyOne) {
-  Change("docs", [&] { Append("README.md", "more\n"); });
-  Result run = Gate({base_, "HEAD"}, FailingGitLog("trailers"));
-  EXPECT_EQ(run.code, 2) << run.out;
-  EXPECT_THAT(run.out, HasSubstr("cannot read the trailers of "));
-}
-
 TEST_F(WaiverTest, AWeakensLineOfABodyParagraphWaivesNothing) {
   DropUForV("Weakens: //a:u: moved to //a:v\n\n");
   // The line stands outside the final trailer block: commit_subjects refuses
@@ -5272,61 +4982,13 @@ TEST_F(RunSetTest, ATagFilterTheTipAddsLosesTheTestsItLeavesOut) {
 }
 
 TEST_F(RunSetTest, ATestMovedToTheLocalPartStillRuns) {
-  // Not deferred: the local part runs the no-remote-exec tests.
+  // The local part runs the no-remote-exec tests.
   Put("run_set.txt", "//a:t small\n//a:u small\n");
   Commit("tests", kNoCoAuthor);
   std::string base = Rev("HEAD");
   Put("run_set.txt", "//a:t small\n//a:u small no-remote-exec\n");
   Commit("u runs locally", kNoCoAuthor);
   Expect(0, "PASSED", {base, "HEAD"});
-}
-
-TEST_F(RunSetTest, ADeferredRangeIsListedUnderTheFilterAfterRunsItWith) {
-  MakeDeferredBase();
-  DeferredCommit("the runner again", "smp: one cpu", {"test/qemu/run-qemu.sh"});
-  ForgetLogs();
-  Result run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << run.out;
-  // One part at each end: the remote one, with the filter, and no local part
-  // (the deferred range leaves the local tests to after landing).
-  std::vector<std::string> listings = Runs(true);
-  ASSERT_EQ(listings.size(), 2u) << Log(".argv");
-  ASSERT_THAT(Runs(true, true), ::testing::IsEmpty());
-  ASSERT_THAT(Runs(false), ::testing::Not(::testing::IsEmpty()));
-  for (const std::string &listing : listings) {
-    EXPECT_THAT(listing, HasSubstr("--test_tag_filters=-no-remote-exec"));
-    EXPECT_EQ(WithoutListingFlags(listing),
-              WithoutListingFlags(Runs(false).front()));
-  }
-}
-
-TEST_F(RunSetTest, ACommitWithTwoDeferredTrailersGivesBothReasons) {
-  MakeDeferredBase();
-  Branch("deferred-two", deferred_base_);
-  Append("test/qemu/run-qemu.sh", "# smp\n");
-  Append("more_test.py", "def test_more(self):\n    pass\n");
-  Append("lib.py", "# smp\n");
-  Commit("smp",
-         absl::StrCat("Local-tests-deferred: smp: one cpu\n",
-                      "Local-tests-deferred: smp: two cpus\n", kNoCoAuthor));
-  Result run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << run.out;
-  EXPECT_THAT(run.out, HasSubstr("smp: one cpu\nsmp: two cpus"));
-}
-
-TEST_F(RunSetTest, AMoveToLocalOnlyInADeferredRangeIsALossToName) {
-  MakeDeferredBase();
-  DeferredCommitWithTests("//a:t small\n//a:u small no-remote-exec\n");
-  Result run = DeferredGate();
-  EXPECT_EQ(run.code, 1) << run.out;
-  EXPECT_THAT(run.out, HasSubstr("TIP:\n  //a:u; fix:"));
-}
-
-TEST_F(RunSetTest, ADeferredRangeThatKeepsEveryTestInTheRemotePartPasses) {
-  MakeDeferredBase();
-  DeferredCommitWithTests("//a:t small\n//a:u small\n//a:v small\n");
-  Result run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << run.out;
 }
 
 TEST_F(RunSetTest, TheListingIsAftersRunsWithTwoFlagsAdded) {
@@ -5862,35 +5524,6 @@ TEST_F(FormalModelsTest, LocalRunsThemInTheWholeRunWithLocalConfig) {
                                   " -- //x:every_test //... ", kViewA, "\n")));
   EXPECT_EQ(Count(Log(".formal"), "--keep_going"), 1u);
   ExpectEveryBazelLocal();
-}
-
-// A deferred range's tag filter (-no-remote-exec) leaves no model out: they
-// carry no such tag, and the one invocation of a deferred range is the remote
-// part.
-TEST_F(FormalModelsTest, ADeferredRangeStillRunsTheModelsItChanged) {
-  MakeDeferredBase();
-  DeferredCommit("a model", "smp: one cpu",
-                 {"test/qemu/run-qemu.sh", "formal/m.tla"});
-  ForgetLogs();
-  Result run = DeferredGate(Tests(absl::StrCat("//formal:m.tla=", kViewA)));
-  EXPECT_EQ(run.code, 0) << run.out;
-  EXPECT_THAT(Log(".formal"), HasSubstr("--test_tag_filters=-no-remote-exec"));
-  EXPECT_THAT(Log(".formal"), HasSubstr(absl::StrCat(" //... ", kViewA, "\n")));
-  EXPECT_EQ(Count(Log(".formal"), "--keep_going"), 1u);
-  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: formal models: "
-                                              "passed: ",
-                                              kViewA, "\n")));
-}
-
-// A deferred range changes no model file, and the stage runs nothing.
-TEST_F(FormalModelsTest, ADeferredRangeRunsNothing) {
-  MakeDeferredBase();
-  DeferredCommit("the runner again", "smp: one cpu", {"test/qemu/run-qemu.sh"});
-  ForgetLogs();
-  Result run = DeferredGate();
-  EXPECT_EQ(run.code, 0) << run.out;
-  EXPECT_THAT(run.out, HasSubstr("history gate: formal models: ran nothing: "
-                                 "no model file of formal/"));
 }
 
 // Targets of formal/ that Bazel cannot list, or a git that cannot list the

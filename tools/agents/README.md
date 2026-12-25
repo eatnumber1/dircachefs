@@ -316,10 +316,10 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   ```
 
   The gate runs in three groups. Group 1 (the tools built at BASE, the commit
-  subjects, the baseline, `weakens_tool`, `grows_tool` and the
-  `Local-tests-deferred:` rules) runs whole, says every refusal and ends the
-  gate if there is one, in a minute or two. Group 2 (the run set, which finds a
-  test that no longer runs at TIP and `weakens_tool` alone cannot see; the
+  subjects, the baseline, `weakens_tool` and `grows_tool`) runs whole, says
+  every refusal and ends the gate if there is one, in a minute or two. Group
+  2 (the run set, which finds a test that no longer runs at TIP and
+  `weakens_tool` alone cannot see; the
   analyzer's dependents; the named tree checks; the analysis of the tree under
   coverage; diff coverage, both rounds for `dcfs/`) says each refusal whole,
   text and fix, the moment it is known (`history gate: REFUSED so far: ...`),

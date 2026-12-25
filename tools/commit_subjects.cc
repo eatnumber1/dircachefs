@@ -26,8 +26,8 @@ namespace {
 
 // The trailer keys the history gate (tools/history_gate.cc) and this check
 // read.
-constexpr std::array<std::string_view, 4> kTrailerKeys = {
-    "Weakens", "Russ-approved", "Local-tests-deferred", "Co-Authored-By"};
+constexpr std::array<std::string_view, 3> kTrailerKeys = {
+    "Weakens", "Russ-approved", "Co-Authored-By"};
 
 bool IsSpace(char c) {
   return absl::ascii_isspace(static_cast<unsigned char>(c));

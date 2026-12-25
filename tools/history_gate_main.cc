@@ -36,8 +36,7 @@
 //     expected value carries a `Weakens: REASON` trailer;
 //   - //tools:grows_tool: a commit that adds a row to a list that only shrinks
 //     (a `# shrink-only:` line in its header), or raises a count in one,
-//     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h);
-//   - the conditions of `Local-tests-deferred:` (history_gate.h).
+//     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h).
 //
 // Group 2, at TIP, in the order that brings the verdicts soonest. A refusal is
 // said whole, text and fix, the moment it is known (`REFUSED so far:`: a
@@ -136,9 +135,9 @@
 // (--test_tag_filters=-no-remote-exec), a remote run that runs nothing here;
 // and then the no-remote-exec tests alone, which run here. Neither waits for
 // another landing: the wrapper (tools/agents/bazel_gate.py) queues nothing.
-// With --local, or for a deferred range (which leaves those tests out), there
-// is one invocation. Each stage prints `history gate: time: STAGE N s`;
-// the times are a report: no verdict reads them, and nothing here waits on a
+// With --local there is one invocation. Each stage prints `history gate: time:
+// STAGE N s`; the times are a report: no verdict reads them, and nothing here
+// waits on a
 
 // clock.
 
@@ -244,7 +243,7 @@ namespace syscalls = dcfs::syscalls;
 
 // What the gate runs at TIP before the whole tree, and not again: the checks
 // that read the whole tree, named so that they run even if TIP tags them
-// manual, and without the tag filter of a deferred range (they are all tagged
+// manual, and without the tag filter of the remote part (they are all tagged
 // no-remote-exec). The roots leave out the PyPI lock check, whose unpinned
 // numpy moves with PyPI, not with the range. A refusal is a verdict too: they
 // test with the flags of tree_flags.
@@ -258,8 +257,6 @@ constexpr auto kAfterExtra = std::to_array<std::string_view>(
 constexpr auto kBuiltTools = std::to_array<std::string_view>(
     {"weakens_tool", "gated_files_tool", "grows_tool", "commit_subjects"});
 constexpr int kToolRefusal = 3;
-// The tag filter of the remote part of AFTER, and of a deferred range's run.
-constexpr char kDeferFilter[] = "--test_tag_filters=-no-remote-exec";
 // What a refusal of a push to main says: CI runs --pushed only on a push that
 // already landed, so only russ can put main back (never-push.md).
 constexpr char kPushedFix[] =
@@ -697,10 +694,8 @@ class Gate {
   void KeepTipList();
   bool WeakensLines(
       std::vector<std::pair<std::string, dcfs::WeakensEntry>> *lines);
-  bool DeferredReason(const std::string &commit, std::string *reason);
   std::vector<std::string> BazelTestArguments(
-      std::string_view mode, bool filtered,
-      const std::vector<std::string> &targets,
+      std::string_view mode, const std::vector<std::string> &targets,
       const std::vector<std::string> &build_flags = {}) const;
   void TakeOutput(std::string_view chunk, std::string *output,
                   std::string *partial);
@@ -740,7 +735,6 @@ class Gate {
   bool Delegate(std::vector<std::string> command,
                 const std::vector<std::string> &args, const std::string &head);
   bool RunLegacy();
-  bool RangeChecks();
   absl::StatusOr<std::string> BazelOutput(std::vector<std::string> args) const;
   bool ChangedFiles(std::vector<std::string> *absl_nonnull files);
   bool OwnFileLabels(const std::vector<std::string> &changed,
@@ -803,7 +797,7 @@ class Gate {
   bool CoverageRunSet(const std::vector<std::string> &candidates,
                       std::vector<std::string> *run,
                       std::vector<std::string> *dropped);
-  std::vector<std::string> CoverageTestFlags() const;
+  static std::vector<std::string> CoverageTestFlags();
   std::vector<std::string> CoverageArguments(
       const std::vector<std::string> &tests,
       const std::vector<std::string> &flags) const;
@@ -847,23 +841,20 @@ class Gate {
                          const std::vector<std::string> &others);
   bool UnchangedLines(absl::btree_map<std::string, dcfs::AddedLines> *files);
   bool DiffCoverage();
-  bool DeferRange(std::string_view reasons);
   bool ReadRoots(const std::string &commit);
   bool SplitRun() const;
   bool ListRun(const std::string &commit, absl::btree_set<std::string> *run);
   bool AtTip();
   bool StillTip();
   bool NoKey(std::string_view output);
-  bool AfterRun(std::string_view mode, bool filtered,
-                const std::vector<std::string> &targets);
+  bool AfterRun(std::string_view mode, const std::vector<std::string> &targets);
   void FlushRefusals();
   void ReportTimes();
   bool RefuseFailures();
   bool Record();
   bool Checkout(std::string_view commit);
   std::vector<std::string> AfterFlags(
-      std::string_view mode, bool filtered,
-      const std::vector<std::string> &build_flags) const;
+      std::string_view mode, const std::vector<std::string> &build_flags) const;
 
   absl::flat_hash_map<std::string, std::string> environment_;
   dcfs::FileDescriptor signals_;
@@ -872,10 +863,6 @@ class Gate {
   std::vector<std::string> refusals_;
   // How many of refusals_ have been printed as they were found (ReportNew).
   size_t reported_ = 0;
-  // Whether every commit defers its local tests (RangeChecks), and why: read
-  // by group 2, which asks for the tests the range leaves out.
-  bool deferred_ = false;
-  std::string deferred_reasons_;
 
   // The command line.
   bool local_ = false;
@@ -916,7 +903,6 @@ class Gate {
   // runs beside the roots (FormalModels).
   std::vector<std::string> formal_;
   std::vector<std::string> tree_flags_;
-  std::vector<std::string> filter_flags_;
   // TIP's listing, the key it depends on and its roots, for the kept list a
   // pass writes.
   absl::btree_set<std::string> tip_list_;
@@ -1300,41 +1286,6 @@ bool Gate::ReadRoots(const std::string &commit) {
   return true;
 }
 
-// A deferred range leaves the tests tagged no-remote-exec out of AFTER and
-// lists them, with the command that runs them after it lands.
-bool Gate::DeferRange(std::string_view reasons) {
-  // TIP is checked out and its roots read: the run-set stage ends there.
-  absl::StatusOr<std::string> found =
-      BazelOutput({"query", "--output=label",
-                   absl::StrCat("attr(tags, 'no-remote-exec', tests(set(",
-                                absl::StrJoin(roots_, " "), ")))")});
-  if (!found.ok()) {
-    if (SignalPending()) return Interrupted();
-    refusals_.push_back(
-        absl::StrCat(dcfs::kLocalTestsDeferred,
-                     ": the tests tagged no-remote-exec cannot be read at the "
-                     "commit, so none is left out (",
-                     found.status().ToString(),
-                     "); fix: what the query error names, at TIP"));
-    return true;
-  }
-  filter_flags_ = {kDeferFilter};
-  std::vector<std::string> tagged;
-  Say(absl::StrCat("history gate: ", dcfs::kLocalTestsDeferred, ": ", reasons));
-  Say("  not run for this range (tagged no-remote-exec); run those this change "
-      "can affect on main after landing, a red one is fixed first:");
-  for (std::string_view line : SplitLines(*found)) {
-    Say(absl::StrCat("    ", line));
-    tagged.emplace_back(line);
-  }
-  std::vector<std::string> command = {
-      "python3 -I tools/agents/bazel_gate.py bazel test"};
-  for (const std::string &flag : tree_flags_) command.push_back(flag);
-  command.emplace_back(absl::StrJoin(tagged, " "));
-  Say(absl::StrCat("    ", absl::StrJoin(command, " ")));
-  return true;
-}
-
 // The tools of the range checks over the range: the commit messages, then the
 // baseline, the weakened tests and the grown lists over the commits.
 bool Gate::RunRangeTools() {
@@ -1363,58 +1314,6 @@ bool Gate::RunRangeTools() {
                                        " says what to change"));
     }
   }
-  return true;
-}
-
-// The `Local-tests-deferred:` reason of `commit` in `reason`, empty if it has
-// none; a commit git cannot read is no verdict.
-bool Gate::DeferredReason(const std::string &commit, std::string *reason) {
-  GitResult trailers =
-      Git({"log", "-1",
-           absl::StrCat("--format=%(trailers:key=", dcfs::kLocalTestsDeferred,
-                        ",valueonly,unfold)"),
-           commit});
-  if (trailers.code != 0) {
-    return Die(absl::StrCat("cannot read the trailers of ", Short(commit),
-                            " (git exit ", trailers.code, ")"));
-  }
-  reason->clear();
-  for (const std::string &line : SplitLines(trailers.out)) {
-    if (line.empty()) continue;
-    absl::StrAppend(reason, reason->empty() ? "" : "\n", line);
-  }
-  return true;
-}
-
-// The tools' checks and the conditions of `Local-tests-deferred:` over the
-// range.
-bool Gate::RangeChecks() {
-  if (!RunRangeTools()) return false;
-  // Whether every commit carries `Local-tests-deferred:`, and its reason.
-  size_t deferred_commits = 0;
-  std::string reasons;
-  for (const std::string &commit : commits_) {
-    std::string reason;
-    if (!DeferredReason(commit, &reason)) return false;
-    if (reason.empty()) continue;
-    ++deferred_commits;
-    absl::StrAppend(&reasons, reasons.empty() ? "" : "; ", reason);
-    GitResult names =
-        Git({"-c", "core.quotePath=false", "diff-tree", "--no-commit-id",
-             "--name-only", "-r", "--no-renames", commit});
-    for (std::string &refusal :
-         dcfs::DeferredRefusals(commit, reason, SplitLines(names.out))) {
-      refusals_.push_back(std::move(refusal));
-    }
-  }
-  // A refused range reads no tags: it is refused whatever they say, and the
-  // gate ends after this group.
-  deferred_ = !commits_.empty() && commits_.size() == deferred_commits &&
-              refusals_.empty();
-  deferred_reasons_ = reasons;
-  // The run-set stage lists what AFTER will run, which a deferred range
-  // filters; DeferRange sets the same filter once it has asked for the tests.
-  if (deferred_) filter_flags_ = {kDeferFilter};
   return true;
 }
 
@@ -1487,11 +1386,9 @@ bool Gate::RefuseFailures() {
 // The flags of one AFTER run. MODE is `whole` (the flags as given), `remote`
 // (only the tests that run on BuildBuddy), `local` (only the no-remote-exec
 // tests, which Bazel exits 4 for when there are none: nothing to run) or
-// `checks` (the named tree checks, not timed as a part). A `filtered` run is
-// the one a deferred range's tag filter applies to.
+// `checks` (the named tree checks, not timed as a part).
 std::vector<std::string> Gate::AfterFlags(
-    std::string_view mode, bool filtered,
-    const std::vector<std::string> &build_flags) const {
+    std::string_view mode, const std::vector<std::string> &build_flags) const {
   std::vector<std::string> use = tree_flags_;
   use.insert(use.end(), build_flags.begin(), build_flags.end());
   if (mode == "remote") {
@@ -1502,8 +1399,6 @@ std::vector<std::string> Gate::AfterFlags(
     use.emplace_back("--remote_download_outputs=minimal");
   } else if (mode == "local") {
     use.emplace_back("--test_tag_filters=no-remote-exec");
-  } else if (filtered) {
-    use.insert(use.end(), filter_flags_.begin(), filter_flags_.end());
   }
   return use;
 }
@@ -1511,8 +1406,7 @@ std::vector<std::string> Gate::AfterFlags(
 // The arguments of `bazel test` through BASE's wrapper for one AFTER run (see
 // AfterFlags).
 std::vector<std::string> Gate::BazelTestArguments(
-    std::string_view mode, bool filtered,
-    const std::vector<std::string> &targets,
+    std::string_view mode, const std::vector<std::string> &targets,
     const std::vector<std::string> &build_flags) const {
   std::vector<std::string> argv = {
       "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"), "bazel",
@@ -1524,7 +1418,7 @@ std::vector<std::string> Gate::BazelTestArguments(
       // the whole output.
       "--test_summary=short", "--test_output=errors",
       "--ui_event_filters=+info,+error,+warning"};
-  for (std::string &flag : AfterFlags(mode, filtered, build_flags)) {
+  for (std::string &flag : AfterFlags(mode, build_flags)) {
     argv.push_back(std::move(flag));
   }
   argv.emplace_back("--");
@@ -1678,10 +1572,10 @@ bool Gate::TakeExit(std::string_view mode, int code, const std::string &output,
 // other failure is no verdict. Every run keeps going, so one attempt caches
 // every pass and names every failure. A summary line this cannot read can only
 // refuse, never pass.
-bool Gate::AfterRun(std::string_view mode, bool filtered,
+bool Gate::AfterRun(std::string_view mode,
                     const std::vector<std::string> &targets) {
   std::int64_t started = Monotonic();
-  std::vector<std::string> argv = BazelTestArguments(mode, filtered, targets);
+  std::vector<std::string> argv = BazelTestArguments(mode, targets);
   // A profile of this run, which Bazel writes and nothing here reads, after
   // the arguments BazelTestArguments always starts with (the interpreter, the
   // script, `bazel test` and the four flags it names) and before the flags
@@ -1856,7 +1750,7 @@ bool Gate::TreeChecks() {
   // Group2 has checked TIP out.
   if (!OpenLog(LogModes())) return false;
   std::vector<std::string> extra(kAfterExtra.begin(), kAfterExtra.end());
-  if (!AfterRun("checks", false, extra)) return false;
+  if (!AfterRun("checks", extra)) return false;
   StageTime("tree checks", secs_checks_);
   refusals_.insert(refusals_.end(), failures_.begin(), failures_.end());
   failures_.clear();
@@ -1873,8 +1767,7 @@ bool Gate::After() {
     return true;
   }
   // Where the whole-tree run goes (the header): `remote` and `local` are the
-  // two invocations; with --local there is one, and a deferred range leaves
-  // the no-remote-exec tests out, so its one is the remote part.
+  // two invocations; with --local there is one.
   bool split = SplitRun();
   std::string first_mode = local_ ? "whole" : "remote";
   if (!AtTip()) return false;
@@ -1885,11 +1778,11 @@ bool Gate::After() {
   // roots hold, is run once.
   // The manual formal tests the range affects (FormalModels) are labels of
   // this run too.
-  if (!AfterRun(first_mode, true, AfterTargets())) return false;
+  if (!AfterRun(first_mode, AfterTargets())) return false;
   // A range whose build failed is refused now, with the tests of this run
   // that failed too: the run here is no use to it.
   if (build_failed_) return RefuseFailures();
-  if (split && !AfterRun("local", true, roots_)) return false;
+  if (split && !AfterRun("local", roots_)) return false;
   if (!failures_.empty()) return RefuseFailures();
   ReportTimes();
   if (!FormalJudged()) return false;
@@ -2680,13 +2573,11 @@ bool Gate::FormalJudged() {
 
 // The flags of a coverage run of tests (diff coverage's), and of the listing
 // that tells what it would run, besides CI's own (CoverageArguments): the
-// tests', and the tag filter of a deferred range. The one list, so that the
-// listing and the run cannot differ.
-std::vector<std::string> Gate::CoverageTestFlags() const {
+// tests'. The one list, so that the listing and the run cannot differ.
+std::vector<std::string> Gate::CoverageTestFlags() {
   std::vector<std::string> flags = {"--test_summary=short",
                                     "--test_output=errors",
                                     "--ui_event_filters=+info,+error,+warning"};
-  flags.insert(flags.end(), filter_flags_.begin(), filter_flags_.end());
   return flags;
 }
 
@@ -2980,10 +2871,6 @@ bool Gate::CoverageAnalysis() {
 bool Gate::Group2() {
   if (!RunSetStage()) return false;
   ReportNew();
-  // A deferred range asks for the tests it leaves out, now that TIP's roots
-  // are read.
-  if (deferred_ && !DeferRange(deferred_reasons_)) return false;
-  ReportNew();
   // Every stage from here reads the tree at TIP, and none leaves another
   // commit checked out: diff coverage's BuildAtBase puts TIP back, and the
   // stages that run tests only run them. The analyzer's dependents are a
@@ -3106,9 +2993,8 @@ bool Gate::WeakensLines(
 }
 
 // Whether AFTER runs the tests in two parts: the remote one, and the local one
-// for the tests tagged no-remote-exec. Not with --local (one run), and not for
-// a deferred range (it leaves the local tests to after landing).
-bool Gate::SplitRun() const { return !local_ && filter_flags_.empty(); }
+// for the tests tagged no-remote-exec. Not with --local (one run).
+bool Gate::SplitRun() const { return !local_; }
 
 // The tests AFTER would run at the checkout, as this gate run would run
 // them: each of its parts listed with its own arguments (the same functions
@@ -3119,14 +3005,14 @@ bool Gate::ListRun(const std::string &commit,
                    absl::btree_set<std::string> *run) {
   std::string first_mode = local_ ? "whole" : "remote";
   absl::btree_set<std::string> part;
-  if (!ListTests(BazelTestArguments(first_mode, true, TreeTargets()),
-                 Short(commit), &part, true)) {
+  if (!ListTests(BazelTestArguments(first_mode, TreeTargets()), Short(commit),
+                 &part, true)) {
     return false;
   }
   run->insert(part.begin(), part.end());
   if (!SplitRun()) return true;
   part.clear();
-  if (!ListTests(BazelTestArguments("local", true, roots_),
+  if (!ListTests(BazelTestArguments("local", roots_),
                  absl::StrCat(Short(commit), "-local"), &part, true)) {
     return false;
   }
@@ -3160,7 +3046,6 @@ std::vector<std::string> Gate::ListKey(const std::string &commit,
                                blob.code == 0 ? Trimmed(blob.out) : "-"));
   }
   key.push_back(absl::StrCat("split ", SplitRun() ? 1 : 0));
-  key.push_back(absl::StrCat("filters ", absl::StrJoin(filter_flags_, " ")));
   std::vector<std::string> targets = roots;
   targets.emplace_back("//...");
   auto words = [&](const std::vector<std::string> &argv) {
@@ -3169,10 +3054,10 @@ std::vector<std::string> Gate::ListKey(const std::string &commit,
   };
   key.push_back(absl::StrCat(
       "remote ",
-      words(BazelTestArguments(local_ ? "whole" : "remote", true, targets))));
+      words(BazelTestArguments(local_ ? "whole" : "remote", targets))));
   if (SplitRun()) {
-    key.push_back(absl::StrCat(
-        "local ", words(BazelTestArguments("local", true, roots))));
+    key.push_back(
+        absl::StrCat("local ", words(BazelTestArguments("local", roots))));
   }
   return key;
 }
@@ -3369,13 +3254,13 @@ void Gate::KeepTipList() {
 
 // The tests the gate runs: a test of what AFTER would run at BASE that it does
 // not run at TIP stopped running, whatever replaced it (a deletion, a rename,
-// a `manual` tag, an incompatibility, a filter, the local part of a deferred
-// range), and is refused unless a `Weakens:` entry of the range names its
-// label and gives one of the three reasons that hold (history_gate.h,
-// WaiverProblem). A test BASE skipped as incompatible was never run, and a test
-// added is no loss. BASE's listing (a kept one, if BASE's gate passed with one)
-// is made where BASE is checked out, after the tools are built, and TIP's where
-// TIP is, which AFTER and the coverage analysis then find loaded.
+// a `manual` tag, an incompatibility, a filter), and is refused unless a
+// `Weakens:` entry of the range names its label and gives one of the three
+// reasons that hold (history_gate.h, WaiverProblem). A test BASE skipped as
+// incompatible was never run, and a test added is no loss. BASE's listing (a
+// kept one, if BASE's gate passed with one) is made where BASE is checked out,
+// after the tools are built, and TIP's where TIP is, which AFTER and the
+// coverage analysis then find loaded.
 bool Gate::RunSetStage() {
   if (commits_.empty()) return true;
   std::int64_t started = Monotonic();
@@ -3471,7 +3356,7 @@ bool Gate::JudgeLosses(const absl::btree_set<std::string> &base_tests,
 }
 
 // Group 1: the tools built at BASE and the range checks (commit_subjects,
-// gated_files, weakens, grows and the `Local-tests-deferred:` rules), which
+// gated_files, weakens, grows), which
 // all run; every refusal is said and the gate ends there. False once the gate
 // has ended.
 bool Gate::CheckTheRange() {
@@ -3483,7 +3368,7 @@ bool Gate::CheckTheRange() {
   }
   StageTime("tools built", Monotonic() - tools_start);
   std::int64_t range_start = Monotonic();
-  if (!RangeChecks()) return false;
+  if (!RunRangeTools()) return false;
   StageTime("range checks", Monotonic() - range_start);
   // Group 1 is cheap and every refusal of it is found: they are all said, and
   // the gate ends here, before the run set.
