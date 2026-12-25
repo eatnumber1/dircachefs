@@ -268,12 +268,6 @@ constexpr char kNothingToRun[] =
 constexpr char kUnchangedTool[] = "unchanged_lines";
 // What DiffCoverageSkip answers for a file that no Bazel target names.
 constexpr char kNoTarget[] = "no Bazel target names it";
-// The manual formal tests the formal stage leaves out by name, one row each
-// (`target | reason`): a test whose run takes so much of its timeout that a
-// verdict would depend on executor load, until its model is split or bounded,
-// or one the stage runs a smaller test for (the file's header).
-// A list that only shrinks; the stage refuses a row for a test that is none.
-constexpr char kUnboundedList[] = "tools/formal_stage_unbounded.txt";
 constexpr int kNoRefusal = -1;
 constexpr int kSubjectsRefusal = 1;
 // What Bazel exits with when a test failed, and when a tag filter left no test
@@ -754,11 +748,6 @@ class Gate {
   bool FormalQuery(std::string *expression);
   bool ListManualFormal(const std::string &expression,
                         std::vector<std::string> *tests);
-  bool UnboundedFormal(absl::btree_map<std::string, std::string> *rows,
-                       std::vector<std::string> *malformed);
-  bool CheckUnboundedFormal(
-      const absl::btree_map<std::string, std::string> &unbounded,
-      const std::vector<std::string> &malformed);
   bool CheckerPinChanged(bool *changed);
   bool CheckerCalls(const std::string &rev, std::vector<std::string> *calls);
   bool RefuseFormal(int code, const std::string &output);
@@ -2676,101 +2665,15 @@ bool Gate::ListManualFormal(const std::string &expression,
   return true;
 }
 
-// The rows of the list of manual formal tests the stage leaves out
-// (kUnboundedList: `target | reason`), at the checkout, by target; the lines
-// that are no row (no bar, or no reason) in `malformed`. A tree with no such
-// file leaves none out; one that cannot be read is no verdict. False once a
-// failure ended the gate.
-bool Gate::UnboundedFormal(absl::btree_map<std::string, std::string> *rows,
-                           std::vector<std::string> *malformed) {
-  absl::StatusOr<std::string> text = ReadFile(kUnboundedList);
-  if (absl::IsNotFound(text.status())) return true;
-  if (!text.ok()) {
-    return Die(absl::StrCat("cannot read ", kUnboundedList, " at TIP (",
-                            text.status().ToString(),
-                            "); fix: run the gate again"));
-  }
-  for (const std::string &raw : SplitLines(*text)) {
-    std::string line = Trimmed(raw);
-    if (line.empty() || line.starts_with('#')) continue;
-    std::pair<std::string_view, std::string_view> row =
-        absl::StrSplit(line, absl::MaxSplits('|', 1));
-    std::string target = Trimmed(row.first);
-    std::string reason = Trimmed(row.second);
-    if (reason.empty() || target.empty()) {
-      malformed->push_back(line);
-    } else {
-      (*rows)[target] = reason;
-    }
-  }
-  return true;
-}
-
-// Refuses the lines of the list that are no row (`malformed`) and the rows of
-// `unbounded` that name no manual formal test (the list would rot otherwise).
-// False once a failure or a refusal ended the gate.
-bool Gate::CheckUnboundedFormal(
-    const absl::btree_map<std::string, std::string> &unbounded,
-    const std::vector<std::string> &malformed) {
-  for (const std::string &line : malformed) {
-    refusals_.push_back(absl::StrCat(
-        kUnboundedList, " has the row `", line,
-        "`, which is not `target | reason`; fix: write the target, a bar and "
-        "the reason"));
-  }
-  std::vector<std::string> manual;
-  if (!unbounded.empty() &&
-      !ListManualFormal(
-          "attr(tags, 'manual', kind(\".*_test rule\", //formal/...))",
-          &manual)) {
-    return false;
-  }
-  for (const auto &[target, reason] : unbounded) {
-    if (absl::c_linear_search(manual, target)) continue;
-    refusals_.push_back(absl::StrCat(
-        kUnboundedList, " names ", target,
-        ", which is no manual formal test; fix: delete its row (the test was "
-        "split, bounded or removed)"));
-  }
-  if (refusals_.empty()) return true;
-  FlushRefusals();
-  return false;
-}
-
-// Takes the tests of `unbounded` out of `tests`, returning a line for each
-// (a test of the list that no changed model reaches is not in `tests` and is
-// not said).
-std::vector<std::string> LeaveOutFormal(
-    const absl::btree_map<std::string, std::string> &unbounded,
-    std::vector<std::string> *tests) {
-  std::vector<std::string> said;
-  std::erase_if(*tests, [&](const std::string &test) {
-    auto row = unbounded.find(test);
-    if (row == unbounded.end()) return false;
-    said.push_back(absl::StrCat("history gate: formal models: left out: ", test,
-                                " (", row->second, ")"));
-    return true;
-  });
-  return said;
-}
-
 // The manual formal model checks the range affects (the header): the manual
-// tests FormalQuery finds, less those of kUnboundedList, run once. AFTER runs
-// the tests not tagged manual. A failed test is a refusal; CI's modes run none
-// of it, as they run no AFTER.
+// tests FormalQuery finds, run once. AFTER runs the tests not tagged manual. A
+// failed test is a refusal; CI's modes run none of it, as they run no AFTER.
 bool Gate::FormalModels() {
   if (!mode_.empty()) {
     Say("history gate: formal models: not run in CI's modes");
     return true;
   }
   std::int64_t started = Monotonic();
-  absl::btree_map<std::string, std::string> unbounded;
-  std::vector<std::string> malformed;
-  if (!UnboundedFormal(&unbounded, &malformed) ||
-      ((!unbounded.empty() || !malformed.empty()) &&
-       !CheckUnboundedFormal(unbounded, malformed))) {
-    return false;
-  }
   std::string expression;
   if (!FormalQuery(&expression)) return false;
   if (expression.empty()) return true;
@@ -2779,12 +2682,6 @@ bool Gate::FormalModels() {
   if (tests.empty()) {
     Say("history gate: formal models: ran nothing: no manual test depends on a "
         "changed model file; AFTER runs the others");
-    return true;
-  }
-  for (const std::string &line : LeaveOutFormal(unbounded, &tests)) Say(line);
-  if (tests.empty()) {
-    Say("history gate: formal models: ran nothing: every dependent is left "
-        "out");
     return true;
   }
   // The outputs of a remote run stay on BuildBuddy, as the host tests' do.

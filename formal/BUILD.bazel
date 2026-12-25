@@ -4053,12 +4053,9 @@ VIEW_DISTINCT_STATES = 1354595
 # Step 23.8b (formal/README.md, on `view_bisect/`): MC_atime.cfg with
 # MC.tla's View at 1 and 4 TLC workers; with only D's epoch folded (the
 # ground truth of View's other folds); and with no VIEW while that epoch
-# moves at most three times (the ground truth of its fold). Then the smaller
-# pair of the last two (row F3063; README.md says what each constant must
-# reach). Manual: the formal gate stage runs them when a model file they
-# depend on changes, but for the two full ground truths, which
-# tools/formal_stage_unbounded.txt leaves to CI's nightly job
-# (formal-nightly); it runs every manual test.
+# moves at most three times (the ground truth of its fold). Manual: the
+# formal gate stage runs them when a model file they depend on changes, and
+# CI's nightly job (formal-nightly) runs every manual test.
 [
     tlc_test(
         name = "atime_view_%s_w%s_test" % (variant, workers),
@@ -4075,16 +4072,13 @@ VIEW_DISTINCT_STATES = 1354595
         expect_distinct_states = VIEW_DISTINCT_STATES if variant == "view" else 0,
         # tlc_test asks the executor for the workers' CPUs (remote_cpus): with
         # them TLC reports 19 cores and the 16 workers take an eighth. Measured
-        # so (2026-12-23): unfolded 1713 s, epoch 1548 s, of 3600; the smaller
-        # pair 123 s and 126 s.
+        # so (2026-12-24): unfolded 3 min 16 s, epoch 3 min 45 s.
     )
     for variant, workers in [
         ("view", 1),
         ("view", 4),
         ("unfolded", 16),
         ("epoch", 16),
-        ("small_unfolded", 16),
-        ("small_epoch", 16),
     ]
 ]
 
@@ -4093,9 +4087,7 @@ VIEW_DISTINCT_STATES = 1354595
 # constants that do (README.md, "What the pair does not reach"): with the
 # variables kept whole, and under the view the model's own configurations
 # have, whose count is pinned: an edit of the view that merges more moves it.
-# Manual, as above; the unfolded mapping run takes 6 minutes, so
-# tools/formal_stage_unbounded.txt leaves it to CI's
-# formal-nightly job.
+# Manual, as above; the unfolded mapping run takes 11 s.
 VIEW_FOLDED_DISTINCT_STATES = {
     "mapping": 298786,
     "dirs": 55329,
@@ -4146,11 +4138,12 @@ VIEW_FOLDED_DISTINCT_STATES = {
 ]
 
 # Row F3063: one plant for each fold of View (known_bugs/view_fold.tla): a
-# step that reads what the fold forgets, under the constants and properties
-# of the smaller pair above, which must find it. One worker where the plant
-# breaks several properties at about the same depth, so that TLC names the
-# same first in every run; the clock's and the epoch's break one alone, at
-# 17 and 25 steps, and named it with 16 workers too (2026-12-23).
+# step that reads what the fold forgets, under smaller constants than the
+# atime view tests above (two mutations, and the epoch at most 2:
+# MCview.tla, EpochBoundedSmall), which must find it. One worker where the
+# plant breaks several properties at about the same depth, so that TLC names
+# the same first in every run; the clock's and the epoch's break one alone,
+# at 17 and 25 steps, and named it with 16 workers too (2026-12-23).
 VIEW_FOLD_BUGS = {
     "epoch": "Invariant CacheNeverWrong is violated",
     "snapshot": "Invariant CacheNeverWrong is violated",

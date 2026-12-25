@@ -5,8 +5,9 @@
 (* the fold forgets, so that the fold merges states with different futures *)
 (* (row F3063). MCview.tla's configurations keep what View folds, so they  *)
 (* must find what such a step breaks: each view_fold_*.cfg here is         *)
-(* view_bisect/MC_atime_small_unfolded.cfg, or for the two folds of the    *)
-(* epoch MC_atime_small_epoch.cfg, with one step replaced.                 *)
+(* view_bisect/MC_atime_unfolded.cfg, or for the two folds of the epoch    *)
+(* MC_atime_epoch.cfg, with MaxMutations 2 (and, for the epoch,            *)
+(* EpochBoundedSmall) and one step replaced.                               *)
 (***************************************************************************)
 EXTENDS MCview
 

@@ -43,7 +43,8 @@ ClockBounded == fm.seq <= 4
 \* path moved D's epoch at most this often. A snapshot differs from the
 \* epoch after one move, and stays below it after more.
 EpochBounded == dbCur.epoch <= 3
-\* The smaller configuration's (row F3063): 1, where a snapshot can first
-\* differ, and one recovery more, whose start finds an epoch that is not 0.
+\* The plants' (known_bugs/view_fold.tla; row F3063): 1, where a snapshot can
+\* first differ, and one recovery more, whose start finds an epoch that is not
+\* 0.
 EpochBoundedSmall == dbCur.epoch <= 2
 =============================================================================

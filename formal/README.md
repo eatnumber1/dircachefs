@@ -2414,23 +2414,21 @@ state and transition any of them checked. What stays:
   over every state whose path moved the epoch at most three times. One move
   already makes a snapshot differ from the epoch, and more keep it so.
 
-**The smaller pair** (row F3063). The two ground truths take 27 and 26 minutes
-(70,191,983 and 115,087,755 distinct states, 2026-12-24), so only CI's nightly
-job `formal-nightly` runs them (`tools/formal_stage_unbounded.txt`). When the
-model changes the history gate runs `atime_view_small_unfolded_w16_test` and
-`atime_view_small_epoch_w16_test`: the same constants but `MaxMutations` 2, not
-3, and D's epoch at most 2, not 3 (9,035,811 and 11,547,960 distinct states; TLC
-took 112 to 123 s and 123 to 148 s on the executors). All four have the
-invariants and properties of `MC_atime.cfg`, and `FSnapNotAhead`.
+**What runs when.** The two ground truths take 13,807,048 and 25,760,819
+distinct states, 3 min 16 s and 3 min 45 s at 16 workers on the executors
+(2026-12-24), so the history gate runs them like every other manual test when
+a model file they depend on changes, and CI's nightly job `formal-nightly`
+runs them with the rest. Both have the invariants and properties of
+`MC_atime.cfg`, and `FSnapNotAhead`.
 
-Neither pair uses `View`, so neither sees an edit of `View` itself; the
-pinned counts do (`atime_view_view_*`, `atime_test`). What they see is a
-change of `dcfs.tla` after which a step reads a value `View` forgets. Each
-fold has a plant that does so (`known_bugs/view_fold.tla`,
-`known_bug_view_fold_*_test`, under the smaller pair's constants). Run at
-both sizes, each of the four configurations finds each of the eleven
-(steps to the violation at 16 workers, full and small, of the
-configuration the test has):
+Neither uses `View`, so neither sees an edit of `View` itself; the pinned
+counts do (`atime_view_view_*`, `atime_test`). What they see is a change of
+`dcfs.tla` after which a step reads a value `View` forgets. Each fold has a
+plant that does so (`known_bugs/view_fold.tla`, `known_bug_view_fold_*_test`),
+under smaller constants: `MaxMutations` 2, not 3, and D's epoch at most 2, not
+3 (`EpochBoundedSmall`). Every state of the model under those is one of the
+full model's. Each plant was run under both sizes, and each configuration found
+each of the eleven (steps to the violation at 16 workers, full and small):
 
 | Plant | The fold | Violated | Full | Small | Under `View` |
 |---|---|---|---|---|---|
@@ -2461,7 +2459,7 @@ it), and it is wrong only if F changes after the statx (a read). With
 or none, and one crash is enough for all. The epoch's bound of 2 is
 the 1 at which a snapshot can first differ, and one recovery more.
 
-**What the pair does not reach** (row F3063). Neither pair has a mapping, a
+**What the pair does not reach** (row F3063). Neither has a mapping, a
 second directory, F's name, its capability, a remount or a second slot, so
 the folds of those have configurations of their own, each with the variables
 whole (`view_*_unfolded_test`), under the view the model's configurations

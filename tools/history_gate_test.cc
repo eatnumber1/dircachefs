@@ -5082,17 +5082,6 @@ class FormalModelsTest : public HistoryGateTest {
     Remove({absl::StrCat(log_, ".formal")});
   }
 
-  // Commits the list of manual formal tests the stage leaves out, with
-  // `rows` after its header.
-  void Unbounded(std::string_view rows) {
-    Put("tools/formal_stage_unbounded.txt",
-        absl::StrCat("# the list\n# shrink-only: bars:1\n\n", rows));
-    Commit("the list",
-           absl::StrCat("Grows: tools/formal_stage_unbounded.txt a test\n",
-                        kNoCoAuthor));
-    Forget();
-  }
-
   // A `git` first on PATH that fails when `condition` (Python, over argv)
   // holds and is git otherwise.
   Vars GitFailingWhen(std::string_view condition) {
@@ -5515,75 +5504,6 @@ TEST_F(FormalModelsTest, APlainBuildFileRunsEveryManualFormalTest) {
   EXPECT_THAT(Log(".formal"), HasSubstr(TestRun(kViewA)));
 }
 
-// The manual formal tests the stage leaves out by name
-// (tools/formal_stage_unbounded.txt, a list that only shrinks): each row is
-// subtracted from the selection and said, and a row that names no manual
-// formal test is refused, so that the list cannot rot.
-TEST_F(FormalModelsTest, AListedTestIsLeftOutByNameAndWhy) {
-  Unbounded(absl::StrCat(kViewB, " | F3015: ran 2831 s of 3600 s\n"));
-  Touch({"formal/m.tla"});
-  Result run = RunRange(Tests(absl::StrCat(
-      "//formal:m.tla=", kViewA, ",", kViewB, " ALL=", kViewA, ",", kViewB)));
-  EXPECT_THAT(Log(".formal"), HasSubstr(TestRun(kViewA)));
-  EXPECT_THAT(Log(".formal"),
-              Not(HasSubstr(TestRun(absl::StrCat(kViewA, " ", kViewB)))));
-  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
-                           "history gate: formal models: left out: ", kViewB,
-                           " (F3015: ran 2831 s of 3600 s)\n")));
-  EXPECT_THAT(run.out,
-              HasSubstr(absl::StrCat("formal models: passed: ", kViewA, "\n")));
-}
-
-// A listed test that no changed file reaches is not said: nothing was left
-// out of this run.
-TEST_F(FormalModelsTest, AListedTestTheChangeDoesNotReachIsNotSaid) {
-  Unbounded(absl::StrCat(kViewB, " | F3015: ran 2831 s of 3600 s\n"));
-  Touch({"formal/m.tla"});
-  Result run = RunRange(Tests(
-      absl::StrCat("//formal:m.tla=", kViewA, " ALL=", kViewA, ",", kViewB)));
-  EXPECT_THAT(run.out, Not(HasSubstr("left out")));
-}
-
-TEST_F(FormalModelsTest, WhenEveryDependentIsLeftOutNothingRuns) {
-  Unbounded(absl::StrCat(kViewB, " | F3015: ran 2831 s of 3600 s\n"));
-  Touch({"formal/m.tla"});
-  Result run = RunRange(Tests(
-      absl::StrCat("//formal:m.tla=", kViewB, " ALL=", kViewA, ",", kViewB)));
-  EXPECT_THAT(run.out, HasSubstr("history gate: formal models: left out: "));
-  EXPECT_THAT(run.out, HasSubstr("history gate: formal models: ran nothing: "
-                                 "every dependent is left out\n"));
-  EXPECT_THAT(Log(".formal"), Not(HasSubstr(" -- //formal:")));
-}
-
-// A row for a test that is no manual formal test any more is refused, on any
-// range that is judged, whether or not a model changed.
-TEST_F(FormalModelsTest, ARowForNoManualFormalTestIsRefused) {
-  Unbounded("//formal:gone_test | F3015: split\n");
-  Touch({"README.md"});
-  Result run = Expects(
-      1,
-      "history gate: REFUSED: tools/formal_stage_unbounded.txt names "
-      "//formal:gone_test, which is no manual formal test; fix: delete its "
-      "row (the test was split, bounded or removed)\n",
-      Tests(absl::StrCat("ALL=", kViewA)));
-  EXPECT_THAT(Log(".formal"), Not(HasSubstr(" -- //formal:")));
-}
-
-// The list only shrinks: a row added without a `Grows:` line is refused.
-TEST_F(FormalModelsTest, ARowAddedToTheListNeedsAGrowsLine) {
-  Put("tools/formal_stage_unbounded.txt",
-      absl::StrCat("# the list\n# shrink-only: bars:1\n", kViewA,
-                   " | F3015: x\n"));
-  Commit("the list",
-         absl::StrCat("Grows: tools/formal_stage_unbounded.txt F3015's row\n",
-                      kNoCoAuthor));
-  std::string listed = Rev("HEAD");
-  Change("a row", [&] {
-    Append("tools/formal_stage_unbounded.txt", absl::StrCat(kViewB, " | x\n"));
-  });
-  Expect(1, "grows_tool refused", {listed, "HEAD"});
-}
-
 // Either quote and any spacing name the call; an indented comment inside it
 // is no change.
 TEST_F(FormalModelsTest, ARespelledCallIsStillTheCallOfThePin) {
@@ -5620,49 +5540,6 @@ TEST_F(FormalModelsTest, ADeletedFileARuleStillNamesIsRefusedByName) {
           Tests(absl::StrCat("//formal:m.tla=", kViewA),
                 {{"FAKE_TARGETS_EXTRA", "//formal:m.tla"},
                  {"FAKE_FORMAL_MISSING", "//formal:m.tla"}}));
-}
-
-// A listing that fails while the list is checked is no verdict.
-TEST_F(FormalModelsTest, AListingThatFailsWhileTheListIsCheckedIsNoVerdict) {
-  Unbounded(absl::StrCat(kViewB, " | F3015: x\n"));
-  Touch({"README.md"});
-  Expects(2, "the manual formal tests cannot be listed at TIP ",
-          {{"FAKE_FORMAL_QUERY_STATUS", "7"}});
-}
-
-// A row of the list is `target | reason`; one with no bar or no reason is
-// refused, and a line of blanks is no row.
-TEST_F(FormalModelsTest, ARowWithNoBarOrNoReasonIsRefused) {
-  Unbounded(absl::StrCat(kViewA, "\n", kViewB, " |  \n| a reason\n"));
-  Touch({"README.md"});
-  Result run = Expects(
-      1,
-      absl::StrCat("history gate: REFUSED: tools/formal_stage_unbounded.txt "
-                   "has the row `",
-                   kViewA,
-                   "`, which is not `target | reason`; fix: write the target, "
-                   "a bar and the reason\n"),
-      Tests(absl::StrCat("ALL=", kViewA, ",", kViewB)));
-  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("has the row `", kViewB, " |`")));
-  EXPECT_THAT(run.out, HasSubstr("has the row `| a reason`"));
-}
-
-TEST_F(FormalModelsTest, ALineOfBlanksInTheListIsNoRow) {
-  Unbounded(absl::StrCat("   \n", kViewB, " | F3015: x\n"));
-  Touch({"formal/m.tla"});
-  Result run = RunRange(Tests(absl::StrCat(
-      "//formal:m.tla=", kViewA, ",", kViewB, " ALL=", kViewA, ",", kViewB)));
-  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("left out: ", kViewB,
-                                              " (F3015: "
-                                              "x)\n")));
-}
-
-// Only an absent list is no list: one that cannot be read is no verdict.
-TEST_F(FormalModelsTest, AListThatCannotBeReadIsNoVerdict) {
-  Change("a directory",
-         [&] { Put("tools/formal_stage_unbounded.txt/keep", "x\n"); });
-  Forget();
-  Expects(2, "cannot read tools/formal_stage_unbounded.txt ");
 }
 
 TEST_F(FormalModelsTest, ASigtermWhileTheQueryRunsEndsTheGate) {
