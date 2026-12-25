@@ -614,7 +614,10 @@ cc_library(
 # A set of capabilities (capability_set.h): what capget(2) and /proc report.
 cc_library(
     name = "capability_set",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+      "//dcfs/testonly:__pkg__",
+      "//test/qemu:__pkg__",
+    ],
     hdrs = ["capability_set.h"],
 )
 
@@ -1053,7 +1056,10 @@ wrapped_qemu_cc_test(
 
 cc_library(
     name = "credentials",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+      "//dcfs/testonly:__pkg__",
+      "//test/qemu:__pkg__",
+    ],
     hdrs = ["credentials.h"],
     deps = [":capability_set"],
 )

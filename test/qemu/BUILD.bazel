@@ -5048,6 +5048,26 @@ kernel_facts_test(
     ],
 )
 
+# What setfsuid, setfsgid, setgroups and capset do to a thread's ids and
+# capabilities (guest/kernel_facts_credentials_test.cc), which the switch to a
+# request's caller rests on and the proofs of it assume. In the default gate.
+kernel_facts_test(
+    name = "kernel_facts_credentials_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_credentials_test.cc"],
+    deps = [
+        "//dcfs:capability_set",
+        "//dcfs:credentials",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What the kernel does with a file still open on a dcfs mount whose daemon is
 # gone (guest/kernel_facts_dead_mount_test.cc, F1555): passthrough writes go
 # on; the writer can be found (fdinfo's mount id, flags and inode, the handle
