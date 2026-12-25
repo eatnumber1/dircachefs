@@ -178,8 +178,9 @@ class FakeSource final : public MessageSource {
     if (request.empty()) {
       absl::StatusOr<int> flags = syscalls::fcntl<F_GETFL>(device_);
       EXPECT_THAT(flags, absl_testing::IsOk());
-      script_.empty_reads.emplace_back(
-          (flags.value_or(0) & O_NONBLOCK) != 0 ? "non-blocking" : "blocking");
+      bool non_blocking = flags.ok() && (*flags & O_NONBLOCK) != 0;
+      script_.empty_reads.emplace_back(non_blocking ? "non-blocking"
+                                                    : "blocking");
       if (script_.pausing != nullptr) {
         EXPECT_THAT(syscalls::eventfd_read(*script_.pausing), IsOk());
       }
@@ -519,7 +520,7 @@ int PipeDuringIdleWait(struct pollfd *fds, nfds_t nfds) {
   EXPECT_THAT(syscalls::kill(syscalls::getpid(), SIGPIPE), IsOk());
   int n = ppoll(fds, nfds, nullptr, &*before);
   int error = errno;
-  syscalls::pthread_sigmask(SIG_SETMASK, *before).IgnoreError();
+  EXPECT_THAT(syscalls::pthread_sigmask(SIG_SETMASK, *before), IsOk());
   if (n == -1 && error == EINTR) ++g_interrupted_waits;
   // RunLoop owns the idle device's eventfd.
   BorrowedFd device(fds[0].fd);
@@ -564,6 +565,12 @@ bool SigactionFails(int sig, const struct sigaction *absl_nullable action) {
                                    ? SigactionFault::kRestore
                                    : SigactionFault::kInstall);
 }
+
+// The errno the next restore of the signal mask (pthread_sigmask with
+// SIG_SETMASK) and the next read of a signalfd fail with (0: none); each is
+// cleared as it is used.
+int g_restore_mask_error = 0;
+int g_signalfd_read_error = 0;
 
 }  // namespace
 }  // namespace dcfs
@@ -851,7 +858,7 @@ TEST(SessionLoopOnInitTest, AnInitOfAnotherMajorLeavesNoInitAnswered) {
 TEST(SessionLoopOnInitTest, RunsAtMostOnce) {
   Script script;
   script.requests = {InitRequest(), InitRequest()};
-  RunLoop(script).IgnoreError();
+  EXPECT_THAT(RunLoop(script), IsOk());
   int calls = 0;
   for (const std::string &event : script.events) calls += event == "on_init";
   EXPECT_EQ(calls, 1);
@@ -1818,5 +1825,82 @@ TEST(TerminationSignalsTest, AHandlerThatStaysAfterTheEndSetsNothing) {
               ::testing::HasSubstr("the signal's handler stays installed"));
 }
 
+// Run puts the mask it found back when it ends. If that fails the daemon's
+// termination signals stay blocked, which the log says; the test puts the
+// mask back itself.
+TEST(SessionLoopSignalTest, AMaskThatCannotBeRestoredIsLogged) {
+  WarningLines log;
+  sigset_t none;
+  sigemptyset(&none);
+  absl::StatusOr<sigset_t> before =
+      syscalls::pthread_sigmask_old(SIG_BLOCK, none);
+  ASSERT_THAT(before, IsOk());
+  Script script;
+  g_restore_mask_error = EINVAL;
+  EXPECT_THAT(RunLoop(script, /*set_callback=*/true, {.exited = true}), IsOk());
+  EXPECT_EQ(g_restore_mask_error, 0) << "the restore was not attempted";
+  EXPECT_THAT(syscalls::pthread_sigmask(SIG_SETMASK, *before), IsOk());
+  ASSERT_EQ(log.lines.size(), 1);
+  EXPECT_THAT(log.lines[0], ::testing::HasSubstr("stay blocked"));
+}
+
+// The read of the signalfd that a ready poll was followed by fails: the
+// signal stays pending, which the log says, and the session ends as for any
+// termination signal (the handler runs when Run restores the mask).
+TEST(SessionLoopSignalTest, ASignalThatCannotBeReadStillEndsTheSession) {
+  WarningLines log;
+  Script script;
+  g_signalfd_read_error = EINVAL;
+  EXPECT_THAT(
+      RunLoop(
+          script, /*set_callback=*/true,
+          {.handle_signals = true, .term_before_wait = 1, .idle_device = true}),
+      IsOk());
+  EXPECT_EQ(g_signalfd_read_error, 0) << "the read was not attempted";
+  EXPECT_TRUE(script.exited);
+  ASSERT_EQ(log.lines.size(), 1);
+  EXPECT_THAT(log.lines[0], ::testing::HasSubstr("stays pending"));
+}
+
 }  // namespace
+
+// The calls of SessionLoop that the fault tests fail, by their mangled
+// names, as subprocess_test's do.
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names
+absl::Status RealSigmask(int how, const sigset_t &set) asm(
+    "__real__ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t");
+absl::Status WrapSigmask(int how, const sigset_t &set) asm(
+    "__wrap__ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t");
+absl::StatusOr<int> RealSignalfdRead(const FileDescriptor &fd) asm(
+    "__real__ZN4dcfs8syscalls13signalfd_readERKNS_14FileDescriptorE");
+absl::StatusOr<int> WrapSignalfdRead(const FileDescriptor &fd) asm(
+    "__wrap__ZN4dcfs8syscalls13signalfd_readERKNS_14FileDescriptorE");
+// NOLINTEND(misc-use-internal-linkage)
+
+absl::Status WrapSigmask(int how, const sigset_t &set) {
+  if (how != SIG_SETMASK || g_restore_mask_error == 0) {
+    return RealSigmask(how, set);
+  }
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t"){
+          WrapperScope::kScenario, ""};
+  calls.Fired();
+  return ErrnoToStatus(std::exchange(g_restore_mask_error, 0),
+                       "pthread_sigmask");
+}
+
+absl::StatusOr<int> WrapSignalfdRead(const FileDescriptor &fd) {
+  if (g_signalfd_read_error == 0) return RealSignalfdRead(fd);
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs8syscalls13signalfd_readERKNS_14FileDescriptorE"){
+          WrapperScope::kScenario, ""};
+  calls.Fired();
+  return ErrnoToStatus(std::exchange(g_signalfd_read_error, 0),
+                       "signalfd read");
+}
+
 }  // namespace dcfs

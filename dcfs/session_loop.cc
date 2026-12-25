@@ -127,7 +127,8 @@ absl::Status SessionLoop::Run() {
   // A signal still pending (one that came after the last poll) is delivered
   // here to the daemon's handler, which sets the flag again.
   absl::Cleanup restore_mask = [this] {
-    syscalls::pthread_sigmask(SIG_SETMASK, mask_before_run_).IgnoreError();
+    LogIfFailed(syscalls::pthread_sigmask(SIG_SETMASK, mask_before_run_),
+                "the termination signals stay blocked in this thread");
   };
   // EMFILE, ENFILE, ENOMEM (signalfd(2)): the loop cannot learn of a signal.
   ASSIGN_OR_RETURN(signals_, syscalls::signalfd(TeardownSignals()),
@@ -449,9 +450,10 @@ void SessionLoop::TakeTerminationSignals() {
   // One read takes one of the pending signals; any other is taken by the
   // next poll's read, or, if Run returns first, delivered to the daemon's
   // handler when Run restores the mask, which sets the flag too. The read
-  // follows a POLLIN, so it does not wait; its failure leaves the signal
-  // pending, with the same end.
-  syscalls::signalfd_read(signals_).IgnoreError();
+  // follows a POLLIN, so it does not wait; its failure is logged and leaves
+  // the signal pending, with the same end.
+  LogIfFailed(syscalls::signalfd_read(signals_),
+              "the termination signal stays pending until Run ends");
   // What the handler does (dcfs/termination_signals.h).
   termination_.Set();
 }

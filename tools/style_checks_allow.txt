@@ -2247,11 +2247,6 @@ dcfs/metadata_cache.cc|XattrsRecordedWhole|failure_dropped|1
 dcfs/mount_dcfs.cc|DaemonOutcome|failure_dropped|1
 dcfs/mounts_below_test.cc|TearDown|failure_dropped|1
 dcfs/schema_steps_test.cc|TEST|failure_dropped|1
-dcfs/session_loop.cc|SessionLoop::Run|failure_dropped|1
-dcfs/session_loop.cc|SessionLoop::TakeTerminationSignals|failure_dropped|1
-dcfs/session_loop_test.cc|PipeDuringIdleWait|failure_dropped|1
-dcfs/session_loop_test.cc|Read|failure_dropped|1
-dcfs/session_loop_test.cc|TEST|failure_dropped|1
 dcfs/sqlite.cc|Connection::~Connection|failure_dropped|1
 dcfs/sqlite.cc|Statement::ExecuteOnce|failure_dropped|1
 dcfs/sqlite.cc|Statement::ForEachRow|failure_dropped|1

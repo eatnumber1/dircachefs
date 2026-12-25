@@ -2154,6 +2154,8 @@ wrapped_qemu_cc_test(
     linkopts = [
       "-Wl,--wrap=poll",
       "-Wl,--wrap=sigaction",
+      "-Wl,--wrap=_ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t",
+      "-Wl,--wrap=_ZN4dcfs8syscalls13signalfd_readERKNS_14FileDescriptorE",
     ],
     deps = [
       ":span_of",
