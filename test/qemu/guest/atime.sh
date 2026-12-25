@@ -182,8 +182,8 @@ expect_eq cached-is-backing "$(atime "$SRC/cached")" "$served"
 # dcfs puts both back two days, then a listing from the cache stamps the
 # relatime rule's "now" in dcfs's database and leaves the backing alone.
 ls "$MNT/d" >/dev/null
-"$TESTUTIL" utimes2 "$MNT/d" "$old" "$older"
 "$TESTUTIL" utimens "$MNT/l" "$old" 0
+"$TESTUTIL" utimes2 "$MNT/d" "$old" "$older"  # last: it waits out the tick
 d_backing=$(atime "$SRC/d")
 l_backing=$(atime "$SRC/l")
 ls "$MNT/d" >/dev/null

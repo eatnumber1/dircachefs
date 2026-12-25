@@ -24,7 +24,10 @@
  *       timestamp, without following a symlink.
  *   testutil utimes2 <path> <atime-sec> <mtime-sec>
  *       utimensat(2) with different access and modification times
- *       (whole seconds), following a symlink.
+ *       (whole seconds), following a symlink. Returns in a later tick of
+ *       the clock of files' times (CLOCK_REALTIME_COARSE) than the change:
+ *       relatime moves an access time that equals the change time, so of a
+ *       read in the same tick the next read would move it again.
  *   testutil lchmod <path> <octal-mode>
  *       fchmodat(AT_FDCWD, <path>, mode, AT_SYMLINK_NOFOLLOW): chmod
  *       without following a symlink. On Linux this always fails with
@@ -549,6 +552,21 @@ static int cmd_utimens(const char *path, const char *sec_str,
   return 0;
 }
 
+/* Returns when CLOCK_REALTIME_COARSE has moved: 0, or 1 if it cannot be read
+ * (a first read that fails leaves -1, so the loop ends then too). As NextTick
+ * of test/qemu/guest/coarse_clock.h: busy, at most a tick (10 ms), and not for
+ * a time-travel guest, whose clock moves by events alone. */
+static int next_tick(void) {
+  struct timespec began = {.tv_nsec = -1};
+  struct timespec now = {.tv_nsec = 0};
+  int failed = clock_gettime(CLOCK_REALTIME_COARSE, &began);
+
+  do {
+    failed |= clock_gettime(CLOCK_REALTIME_COARSE, &now);
+  } while (now.tv_nsec == began.tv_nsec); /* a tick is no whole second */
+  return -failed;
+}
+
 static int cmd_utimes2(const char *path, const char *atime_str,
                        const char *mtime_str) {
   struct timespec times[2] = {
@@ -560,7 +578,7 @@ static int cmd_utimes2(const char *path, const char *atime_str,
     print_err(errno);
     return 1;
   }
-  return 0;
+  return next_tick();
 }
 
 static int cmd_lchmod(const char *path, const char *mode_str) {
