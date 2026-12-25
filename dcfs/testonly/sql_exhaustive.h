@@ -243,6 +243,11 @@ struct SqlEntry {
   SqlSpec spec;
   // Where the default scope is too small (say why at the entry):
   int rows_max = kSqlDefaultRowsMax;
+  // Why the scopes have more than kSqlDatabasesMax databases in all, when it
+  // has: the entry says what the larger scope finds that a smaller one would
+  // not, and what it costs. Empty for an entry under the limit (and one that is
+  // under it must leave this empty).
+  std::string_view large_scope = {};
   // Columns, as `table.column`, that vary though no statement names them (a
   // CHECK that joins them to one that does).
   std::vector<std::string_view> vary = {};
@@ -270,6 +275,9 @@ struct SqlEntry {
   // Before listing a mutant as equivalent, try this.
   bool every_argument = false;
 };
+
+// The databases a scope has before its entry must say why (large_scope).
+constexpr int64_t kSqlDatabasesMax = 100'000;
 
 struct SqlEntryReport {
   std::vector<std::string> problems;  // empty: the entry holds

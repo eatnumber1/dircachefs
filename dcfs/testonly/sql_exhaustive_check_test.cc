@@ -111,6 +111,20 @@ TEST(SqlCheck, TheSecondScopeFindsWhatTheFirstCannot) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("inodes_delete_unknowns")));
 }
 
+TEST(SqlCheck, ReportsAReasonForAScopeThatIsSmall) {
+  SqlEntry entry = EntryOf("IsDirComplete");
+  entry.large_scope = "no reason to";
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("take .large_scope")));
+}
+
+TEST(SqlCheck, ReportsALargeScopeWithoutItsReason) {
+  SqlEntry entry = EntryOf("FindOldestDirty");
+  ASSERT_FALSE(entry.large_scope.empty());
+  entry.large_scope = "";
+  EXPECT_THAT(ProblemsOf(entry),
+              Contains(HasSubstr("an entry has without a reason")));
+}
+
 TEST(SqlCheck, ReportsAStatementThatIsNotDeclared) {
   SqlEntry entry = EntryOf("IsDirComplete");
   entry.function = [right = std::move(entry.function)](

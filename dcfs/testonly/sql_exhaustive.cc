@@ -2033,6 +2033,24 @@ absl::StatusOr<std::vector<Plan>> PlansOf(const SqlEntry &entry,
   return plans;
 }
 
+// The databases of all the entry's scopes are over the limit exactly when it
+// says why.
+void CheckScopeSize(const SqlEntry &entry, SqlEntryReport &report) {
+  if (report.databases > kSqlDatabasesMax && entry.large_scope.empty()) {
+    report.problems.push_back(absl::StrCat(
+        "the scopes have ", report.databases, " databases, over the ",
+        kSqlDatabasesMax,
+        " an entry has without a reason: make a scope smaller (rows_max, "
+        ".vary, .ids, .second), or say in .large_scope what the larger "
+        "scope finds that a smaller one does not"));
+  }
+  if (report.databases <= kSqlDatabasesMax && !entry.large_scope.empty()) {
+    report.problems.emplace_back(
+        "the scopes are within the limit of databases: take .large_scope "
+        "off");
+  }
+}
+
 absl::Status CheckEntry(const SqlEntry &entry, SqlEntryReport &report) {
   ASSIGN_OR_RETURN(std::vector<Plan> plans, PlansOf(entry, report));
   if (!report.problems.empty()) {
@@ -2041,6 +2059,7 @@ absl::Status CheckEntry(const SqlEntry &entry, SqlEntryReport &report) {
   for (const Plan &plan : plans) {
     RETURN_IF_ERROR(CheckBaseline(entry, plan, report));
   }
+  CheckScopeSize(entry, report);
   ASSIGN_OR_RETURN(std::vector<Mutant> mutants,
                    MutantsOf(entry, plans.front()));
   CheckMutantList(entry, mutants, report.problems);
