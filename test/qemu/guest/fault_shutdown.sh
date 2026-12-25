@@ -586,9 +586,8 @@ crashed ro
 	sh -c 'ls "$1/a"; touch "$1/y"; ls "$1/a"' sh "$MNT/ro" >/dev/null 2>&1
 echo "fault_shutdown.sh: ro: sync points: $(grep -c 'sync of the backing filesystems failed' "$LOG") failed"
 # On btrfs a START_SYNC says that the filesystem went read-only (a syncfs
-# would not). On ext4 stopped without a mark the sync points are the
-# fsync guard's (6.12's syncfs succeeds; 6.13 and 6.14 fail it first). ext4
-# from 6.15 keeps failing syncfs, and xfs shuts down.
+# would not). ext4 stopped without a mark fails the fsync that commits, ext4
+# from 6.15 every sync, and xfs shuts down.
 guarded=$(grep -c "sync of the backing filesystems failed.*BTRFS_IOC_START_SYNC: Read-only" "$LOG")
 if [ "$FSTYPE" = btrfs ]; then
 	if [ "$guarded" -ge 1 ]; then
@@ -624,13 +623,15 @@ elif [ "$FSTYPE" != xfs ]; then
 		fail ro-forced-read-only "$FSTYPE did not go read-only by itself: the case did not reach the start refusal"
 	fi
 fi
+refused=$(for _ in 1 2; do "$TESTUTIL" fsync "$SRC"; done 2>&1 | tr '\n' ' ')
 if start; then
 	if [ "$forced" = yes ]; then
 		fail ro-no-remount-refused "dcfs started over a backing filesystem forced read-only"
 	else
 		pass ro-no-remount-refused
 	fi
-	"$TESTUTIL" sync-point "$MNT" -- ls "$MNT/ro/a" >/dev/null 2>&1
+	# What failed to sync is not tried again: the create marks a new row.
+	"$TESTUTIL" sync-point "$MNT" -- touch "$MNT/ro/w" >/dev/null 2>&1
 	stop ro-no-remount
 else
 	DAEMON_PID=""
@@ -643,20 +644,17 @@ else
 		fail ro-no-remount-refused "dcfs did not start, for another reason"
 	fi
 fi
-# On 6.12 the syncfs of a stopped ext4 succeeds (ext4_sync_fs returns 0 once
-# EXT4_FLAGS_SHUTDOWN is set, v6.12 fs/ext4/super.c), and the fsync of the
-# root after it fails. The run before met the write error itself first
-# ("syncfs: Input/output error"), and a later failure with that errno is not
-# logged within a minute (DirCacheFS::WarnFailedSync), so the guard shows at
-# the sync point of the run after it, over the same stopped ext4.
-fsync_guarded=$(grep -c "refuses an fsync after its syncfs succeeded" "$LOG")
+# The run over the stopped ext4 of 6.12 has its sync point refused by the
+# fsync that commits (dcfs/backing.cc, CommitAll). That is the stop and not
+# the write error before it, which is told once: a native fsync was refused
+# twice before that run began.
 case "$FSTYPE $(uname -r)" in
 ext4\ 6.12.*)
-	if [ "$fsync_guarded" -ge 1 ]; then
+	if [ "$refused" = "ERR EIO ERR EIO " ] &&
+		grep -q "periodic sync of.* fsync: Input/output error" "$LOG"; then
 		pass ro-fsync-guard-fired
 	else
-		ro_why="no sync point failed at the fsync of the stopped ext4"
-		fail ro-fsync-guard-fired "$ro_why: the case did not reach the guard"
+		fail ro-fsync-guard-fired "no fsync was refused; natively: $refused"
 	fi
 	;;
 esac
