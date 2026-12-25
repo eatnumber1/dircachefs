@@ -758,7 +758,8 @@ MATCHER_FIXES = {
     "failure_dropped": (
         "handle the failure: return it, log it with what is lost "
         "(`dcfs::LogIfFailed(call, \"what is lost\")`), or branch on ok() or "
-        "its code before a default (not `.value_or`)",
+        "its code (a variable that LogIfFailed was given may then take a "
+        "default by `.value_or`)",
         "docs/rules/style/failure-handled.md"),
     "function_pointer": (
         "take an absl::FunctionRef for a callable that is only called within "

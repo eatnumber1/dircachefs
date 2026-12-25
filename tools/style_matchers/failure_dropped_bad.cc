@@ -29,6 +29,27 @@ timespec CoarseRealtimeByValueOr() {
   return ClockOf(CLOCK_REALTIME_COARSE).value_or(timespec{});  // HIT
 }
 
+// Another variable's failure is logged, not this one's; and the one of a call
+// that is made twice is not the one that was logged.
+timespec AnotherIsLogged() {
+  absl::StatusOr<int> count = Count();
+  absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
+  dcfs::LogIfFailed(count, "the count is not known");
+  return now.value_or(timespec{});  // HIT
+}
+// Logged in one branch only: the value_or is reached without it.
+timespec LoggedInABranch(bool loud) {
+  absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
+  if (loud) {
+    dcfs::LogIfFailed(now, "the clock reads zero");
+  }
+  return now.value_or(timespec{});  // HIT
+}
+timespec AskedTwice() {
+  dcfs::LogIfFailed(ClockOf(CLOCK_REALTIME_COARSE), "the clock reads zero");
+  return ClockOf(CLOCK_REALTIME_COARSE).value_or(timespec{});  // HIT
+}
+
 // The second form: the int of clock_gettime is a statement of its own.
 timespec CoarseRealtimeBare() {
   timespec now = {};

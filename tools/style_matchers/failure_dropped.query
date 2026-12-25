@@ -12,7 +12,10 @@
 #    a cast to void (`(void)X`, `static_cast<void>(X)`, `void(X)`) of one: use
 #    LogIfFailed(X, "what is lost") (dcfs/status.h);
 #  - `.value_or(...)` of a StatusOr, which turns a failure into a default with
-#    no word: branch on ok(), log what is lost, then take the default;
+#    no word: log what is lost, then take the default. So it is not reported
+#    of a variable that a statement of the same block, or of one around it,
+#    gives to LogIfFailed, itself or in the call that is logged
+#    (`LogIfFailed(OkIfErrno(x.status(), ENOENT), ...)`);
 #  - a call of a libc or syscall function of tools/raw_syscalls_names.txt (the
 #    prelude's `failingLibc`, generated from that file) whose result is a
 #    statement of its own (also under a case, a default or a label, in the
@@ -29,8 +32,9 @@
 # russ's one exception (a call that cannot fail, with a proof, a promise and a
 # kernel-facts test) has no form yet: it comes with the first call that needs
 # it and the check of F4066 (docs/rules/style/failure-handled.md).
-# What it does not see is in the rule: a status stored and never asked, and an
-# ok() whose false branch returns another value. A new finding fails
+# What it does not see is in the rule: a status stored and never asked, an
+# ok() whose false branch returns another value, and a LogIfFailed that stands
+# after the value_or. A new finding fails
 # //tools:style_checks_test; the findings of the day it was switched on are in
 # tools/style_checks_allow.txt, which only shrinks.
 let statusClass hasAnyName("::absl::Status", "::absl::StatusOr")
@@ -39,7 +43,10 @@ let nonEmptyLiteral ignoringImplicit(anyOf(ignoringParenImpCasts(stringLiteral(u
 let droppedNode anyOf(compoundStmt(), ifStmt(), whileStmt(), forStmt(), doStmt(), cxxForRangeStmt(), caseStmt(), defaultStmt(), labelStmt(), explicitCastExpr(hasDestinationType(voidType())))
 let droppedPlace hasParent(anyOf(droppedNode, parenExpr(hasParent(droppedNode)), exprWithCleanups(anyOf(hasParent(droppedNode), hasParent(parenExpr(hasParent(droppedNode)))))))
 match cxxMemberCallExpr(callee(cxxMethodDecl(hasName("IgnoreError"), ofClass(statusClass))), ours).bind("failure_dropped")
-match cxxMemberCallExpr(callee(cxxMethodDecl(hasName("value_or"), ofClass(hasName("::absl::StatusOr")))), ours).bind("failure_dropped")
+let theVariable declRefExpr(to(varDecl(equalsBoundNode("logged"))))
+let logsTheVariable callExpr(callee(functionDecl(hasName("::dcfs::LogIfFailed"))), hasArgument(0, anyOf(theVariable, hasDescendant(theVariable))))
+let valueOfLogged cxxMemberCallExpr(on(ignoringParenImpCasts(declRefExpr(to(varDecl().bind("logged"))))), hasAncestor(compoundStmt(has(expr(anyOf(logsTheVariable, exprWithCleanups(has(logsTheVariable))))))))
+match cxxMemberCallExpr(callee(cxxMethodDecl(hasName("value_or"), ofClass(hasName("::absl::StatusOr")))), unless(valueOfLogged), ours).bind("failure_dropped")
 match cxxOperatorCallExpr(hasOverloadedOperatorName("="), hasArgument(0, declRefExpr(to(namedDecl(hasName("::std::ignore"))))), ours).bind("failure_dropped")
 match explicitCastExpr(hasDestinationType(voidType()), hasSourceExpression(anyOf(statusValue, ignoringParenImpCasts(statusValue), ignoringImplicit(statusValue))), ours).bind("failure_dropped")
 let noFailureToHandle hasAnyName("execv", "execve", "pause", "setfsuid", "setfsgid")

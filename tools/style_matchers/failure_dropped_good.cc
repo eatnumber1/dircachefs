@@ -40,6 +40,31 @@ timespec Decided() {
 
 void Logged() { dcfs::LogIfFailed(Fetch(), "the cache is not flushed"); }
 
+// Logged, then the default: one path, with no branch of its own.
+timespec LoggedThenDefault() {
+  absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
+  dcfs::LogIfFailed(now, "the coarse clock reads zero");
+  return now.value_or(timespec{});
+}
+
+// The log stands in a block around the one of the default.
+timespec LoggedInTheBlockAround(bool early) {
+  absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
+  dcfs::LogIfFailed(now, "the coarse clock reads zero");
+  if (early) {
+    return now.value_or(timespec{});
+  }
+  return timespec{};
+}
+
+// The same where one failure is expected, and none to log.
+absl::Status OkIfExpected(absl::Status status);
+timespec LoggedUnlessExpected() {
+  absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
+  dcfs::LogIfFailed(OkIfExpected(now.status()), "the coarse clock reads zero");
+  return now.value_or(timespec{});
+}
+
 // A libc function that is not in the list, or whose result is void, is not
 // this check's.
 void Others() { ::tzset(); }
