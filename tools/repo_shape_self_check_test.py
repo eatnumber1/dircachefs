@@ -1119,6 +1119,19 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("tools/n.cc: has 1 local buffer", problems[0])
 
+    def test_a_buffer_in_a_directory_below_is_reported(self):
+        # The four files that went to tools/base were judged no more: the scan
+        # read one level (2026-12-24).
+        for path in ("dcfs/base/m.cc", "dcfs/base/m.h", "tools/base/n.cc",
+                     "tools/a/b/n.cc"):
+            with self.subTest(path=path):
+                write(self.root, path,
+                      "void f(int n) {\n  std::vector<int> v(n);\n}\n")
+                problems = repo_shape.fixed_arrays(self.root)
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn(path + ": has 1 local buffer", problems[0])
+                os.unlink(os.path.join(self.root, path))
+
     def test_iterator_pairs_and_brace_inits_are_not_reported(self):
         write(self.root, "dcfs/o.cc",
               "void f(const std::vector<int>& a) {\n"
@@ -1126,7 +1139,10 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
               "  std::vector<int> w{a.size()};\n"
               "  std::vector<int> x = a;\n"
               "  std::string s(3, 'x');\n"
-              "}\n")
+              "}\n"
+              "class Rows {\n"
+              "  std::vector<int> Of(const int& root);\n"
+              "};\n")
         self.assertEqual([], repo_shape.fixed_arrays(self.root))
 
     def test_a_test_or_testonly_file_is_not_scanned(self):

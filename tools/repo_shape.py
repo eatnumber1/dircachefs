@@ -20,7 +20,7 @@ Each function takes the root of a source tree and returns a list of problems
 - disabled_checks_listed: every `disabled NAME ...` check of the guest
   scripts is named in README.md's Limitations section;
 - fixed_arrays: a local buffer sized once (`std::vector<T> v(n);`,
-  `std::string s(n, '\0');`) in dcfs/*.h, dcfs/*.cc and tools/*.cc is an
+  `std::string s(n, '\0');`) in dcfs/ and in a .cc file of tools/ is an
   absl::FixedArray (docs/style.md, 1.2), except the known ones counted per
   file in tools/repo_shape_fixed_arrays.txt, a list that only shrinks;
 - no_new_guest_shell: every `*.sh` under test/qemu/ is listed in
@@ -1176,7 +1176,9 @@ FIXED_ARRAYS_LIST_PATH = "/".join(FIXED_ARRAYS_LIST)
 # `std::vector<T> name(expr);` (one argument: a comma outside brackets
 # refuses it, so iterator pairs do not match) and `std::string name(expr,
 # '\0');`. Both are a local buffer sized once (docs/style.md, 1.2).
-VECTOR_SIZED_RE = re.compile(r"std::vector<.+>\s+\w+\((.*)\);")
+# A name that starts with a capital is a function's: a method declared in a
+# class of a .cc file (`std::vector<Row> RowsOf(const Root &root);`).
+VECTOR_SIZED_RE = re.compile(r"std::vector<.+>\s+[a-z_]\w*\((.*)\);")
 STRING_FILLED_RE = re.compile(r"std::string\s+\w+\(.*,\s*'\\0'\);")
 
 
@@ -1208,13 +1210,17 @@ def fixed_array_sites(text):
 
 
 def fixed_array_files(root):
-    """dcfs/*.h, dcfs/*.cc and tools/*.cc, not *_test.cc (testonly/ is a
-    subdirectory and is not listed)."""
+    """The .h and .cc files under dcfs/ and the .cc files under tools/, at any
+    depth, but not *_test.cc nor what is in a testonly/ directory."""
     for top, exts in (("dcfs", (".h", ".cc")), ("tools", (".cc",))):
-        for name in sorted(listdir(os.path.join(root, top))):
-            if (name.endswith(exts) and not name.endswith("_test.cc") and
-                    isfile(os.path.join(root, top, name))):
-                yield "%s/%s" % (top, name)
+        paths = []
+        for directory, _, names in walk(os.path.join(root, top)):
+            below = os.path.relpath(directory, root)
+            if "testonly" not in below.split(os.sep):
+                paths.extend("%s/%s" % (below, name) for name in names
+                             if name.endswith(exts)
+                             and not name.endswith("_test.cc"))
+        yield from sorted(paths)
 
 
 def known_fixed_arrays(root):
