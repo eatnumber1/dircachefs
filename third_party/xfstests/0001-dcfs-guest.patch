@@ -175,3 +175,54 @@ diff -u -r a/tests/generic/705 b/tests/generic/705
  	if grep -Eq ': 0 extents found' $tmp.filefrag;then
  		echo " - $f get no extents, but its di_size > 0"
  		cat $tmp.filefrag
+diff -u -r a/src/t_truncate_cmtime.c b/src/t_truncate_cmtime.c
+--- a/src/t_truncate_cmtime.c
++++ b/src/t_truncate_cmtime.c
+@@ -13,6 +13,17 @@
+ 
+ #define TEST_MSG "this is a test string"
+ 
++/*
++ * dcfs (row F3007): whole seconds are too coarse for a stamp taken a second
++ * later. The kernel stamps from a clock that lags by up to a tick, unless the
++ * inode's times were asked for since the last change (6.13 and later): 10.0002
++ * and then 10.9980 are a second of sleep apart, and one second by st_ctime.
++ */
++static int same_stamp(struct timespec a, struct timespec b)
++{
++	return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
++}
++
+ int do_test(const char *file, int is_ftrunc)
+ {
+ 	int ret;
+@@ -64,12 +75,12 @@
+ 	}
+ 
+ 	/* Check whether timestamps got updated on [f]truncate(2) down */
+-	if (statbuf1.st_ctime == statbuf2.st_ctime) {
++	if (same_stamp(statbuf1.st_ctim, statbuf2.st_ctim)) {
+ 		fprintf(stderr, "ctime not updated after %s\n",
+ 			is_ftrunc ? "ftruncate" : "truncate" " down");
+ 		ret++;
+ 	}
+-	if (statbuf1.st_mtime == statbuf2.st_mtime) {
++	if (same_stamp(statbuf1.st_mtim, statbuf2.st_mtim)) {
+ 		fprintf(stderr, "mtime not updated after %s\n",
+ 			is_ftrunc ? "ftruncate" : "truncate" " down");
+ 		ret++;
+@@ -96,12 +107,12 @@
+ 		exit(EXIT_FAILURE);
+ 	}
+ 	/* Check whether timestamps got updated on [f]truncate(2) up */
+-	if (statbuf1.st_ctime == statbuf2.st_ctime) {
++	if (same_stamp(statbuf1.st_ctim, statbuf2.st_ctim)) {
+ 		fprintf(stderr, "ctime not updated after %s\n",
+ 			is_ftrunc ? "ftruncate" : "truncate" " up");
+ 		ret++;
+ 	}
+-	if (statbuf1.st_mtime == statbuf2.st_mtime) {
++	if (same_stamp(statbuf1.st_mtim, statbuf2.st_mtim)) {
+ 		fprintf(stderr, "mtime not updated after %s\n",
+ 			is_ftrunc ? "ftruncate" : "truncate" " up");
+ 		ret++;

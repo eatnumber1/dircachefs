@@ -48,7 +48,11 @@ What is here:
   backing filesystem: README.md, "Limitations"), so that its other 17 cases
   still decide. The access time is written all the same when the read's close
   drops the backing inode's last reference (`fs/inode.c:iput`); a name in the
-  backing's dentry cache, which a listing or a lookup puts there, keeps it.
+  backing's dentry cache, which a listing or a lookup puts there, keeps it; and
+  `src/t_truncate_cmtime.c` (generic/313) compares whole stamps, nanoseconds
+  included, not seconds: the kernel's coarse clock lags by up to a tick, so a
+  stamp taken after `sleep(1)` can have the second of the one before it (row
+  F3007).
 
 - `BUILD.xfstests`: the Bazel overlay for `@xfstests`. The autoconf build is
   not used; `config.h` is written by hand for Linux and glibc. `ltp/fsstress.c`
