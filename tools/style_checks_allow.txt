@@ -2235,9 +2235,7 @@ dcfs/dir_cache_fs_test.cc|Reread|failure_dropped|4
 dcfs/dir_cache_fs_test.cc|Run|bugprone-unused-return-value|3
 dcfs/dir_cache_fs_test.cc|Run|failure_dropped|3
 dcfs/dir_cache_fs_test.cc|Serve|failure_dropped|2
-dcfs/dir_cache_fs_test.cc|Shutdown|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|StopAndStart|failure_dropped|1
-dcfs/dir_cache_fs_test.cc|SyncWithAMkdir|failure_dropped|2
 dcfs/dir_cache_fs_test.cc|TEST_F|failure_dropped|10
 dcfs/dir_cache_fs_test.cc|TearDown|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|__wrap_close|failure_dropped|1

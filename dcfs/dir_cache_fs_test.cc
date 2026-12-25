@@ -2033,6 +2033,9 @@ class DirCacheFSTest : public ::testing::Test {
     if (it == replies_.end()) return Reply{.error = -EIO};
     Reply reply = std::move(it->second);
     replies_.erase(it);
+    if (reply.error != 0) {
+      failed_requests_.emplace_back(opcode, -reply.error);
+    }
     return reply;
   }
 
@@ -2937,6 +2940,8 @@ class DirCacheFSTest : public ::testing::Test {
   uint64_t next_unique_ = 1;
 
  protected:
+  // The requests Send has had an error for, in order: opcode and errno.
+  std::vector<std::pair<uint32_t, int>> failed_requests_;
   // The mutations in flight when the last reply was written (Capture).
   size_t in_flight_at_reply_ = 0;
   // The errno the next reply's write fails with (0: none), as the kernel's
@@ -26765,7 +26770,10 @@ class FaultIteration : public DirCacheFSTest {
 
   InodeId L(InodeId parent, std::string_view name) {
     auto [reply, entry] = Lookup(parent, name);
-    return reply.error == 0 ? static_cast<InodeId>(entry.nodeid) : 0;
+    if (reply.error != 0) return 0;
+    // A name that is not there is no error to the kernel, but a miss here.
+    if (entry.nodeid == 0) failed_requests_.emplace_back(FUSE_LOOKUP, ENOENT);
+    return static_cast<InodeId>(entry.nodeid);
   }
 
   Reply Simple(uint32_t opcode, InodeId id, std::string_view name) {
@@ -26789,6 +26797,23 @@ class FaultIteration : public DirCacheFSTest {
     if (id == 0) return;
     auto [open, fh] = Open(id, flags);
     if (open.error == 0) Release(id, fh);
+  }
+
+  void OpensAndReleases() {
+    InodeId f = L(kRootInode, "f1");
+    OpenRelease(f, O_RDONLY);
+    OpenRelease(f, O_RDWR);
+    if (f != 0) {
+      // O_TRUNC, as the kernel sends it.
+      auto [open, fh] = Open(f, O_WRONLY);
+      Setattr(f, FATTR_SIZE, 0);
+      if (open.error == 0) Release(f, fh);
+    }
+    OpenRelease(L(kRootInode, "f2"), O_RDWR | O_APPEND);
+    if (InodeId d = L(kRootInode, "d"); d != 0) {
+      Opendir(d);
+      Releasedir(d);
+    }
   }
 
   // The workloads: about ten requests each, ignoring their replies (a
@@ -26895,12 +26920,7 @@ class FaultIteration : public DirCacheFSTest {
         Releasedir(d);
       }
     } else if (workload == "open-release") {
-      InodeId f = L(kRootInode, "f1");
-      OpenRelease(f, O_RDONLY);
-      OpenRelease(f, O_RDWR);
-      OpenRelease(f, O_WRONLY | O_TRUNC);
-      OpenRelease(L(kRootInode, "f2"), O_RDWR | O_APPEND);
-      OpenRelease(L(kRootInode, "d"), O_RDONLY | O_DIRECTORY);
+      OpensAndReleases();
     } else if (workload == "forget") {
       InodeId f1 = L(kRootInode, "f1");
       L(kRootInode, "f1");
@@ -27574,6 +27594,7 @@ class CrashIteration : public FaultIteration {
   struct Recorded {
     std::vector<std::string> points;
     std::vector<std::string> autocommit_writes;
+    std::vector<std::pair<uint32_t, int>> failed_requests;
   };
   Recorded Record(std::string_view workload) {
     Crashes() = CrashSweep{.recording = true};
@@ -27583,7 +27604,8 @@ class CrashIteration : public FaultIteration {
     if (observers_ != nullptr) observers_->Remove(&points_);
     Recorded recorded{
         .points = std::move(Crashes().points),
-        .autocommit_writes = std::move(Crashes().autocommit_writes)};
+        .autocommit_writes = std::move(Crashes().autocommit_writes),
+        .failed_requests = std::exchange(failed_requests_, {})};
     Crashes() = CrashSweep();
     TearDown();
     return recorded;
@@ -27682,7 +27704,10 @@ class CrashIteration : public FaultIteration {
 
   // FaultIteration's workloads, and a mutation of each kind the harness
   // can drive that they leave out, and the traced crashes' one-mutation
-  // workloads.
+  // workloads. That a mutation marks an object shows only if both its unknown
+  // record and its dirty row are missing, the object was cached and valid
+  // before, and nothing in the workload marked it earlier. The root's
+  // attributes never show, because a start reads them anew; its names do.
   void RunCrashWorkload(std::string_view workload) {
     using Method = void (CrashIteration::*)();
     static const auto *const kMethods =
@@ -27694,6 +27719,8 @@ class CrashIteration : public FaultIteration {
             {"tmpfile", &CrashIteration::Tmpfiles},
             {"written-forget", &CrashIteration::WrittenForget},
             {"relink", &CrashIteration::Relink},
+            {"link-closed-tmpfile", &CrashIteration::LinkClosedTmpfile},
+            {"removexattr", &CrashIteration::RemoveAnXattr},
             {"sync", &CrashIteration::SyncWithAMkdir},
             {"shutdown", &CrashIteration::Shutdown},
             {"one-create", &CrashIteration::OneCreate},
@@ -27817,6 +27844,21 @@ class CrashIteration : public FaultIteration {
     }
   }
 
+  // A closed tmpfile linked into a directory nothing changed before.
+  void LinkClosedTmpfile() {
+    InodeId d = L(kRootInode, "d");
+    if (d == 0) return;
+    Created tmp = Tmpfile(d, O_RDWR);
+    if (tmp.reply.error != 0) return;
+    Release(tmp.id, tmp.fh);
+    Link(tmp.id, d, "t");
+  }
+
+  // The first change of a file: MakeTree gave it the xattr.
+  void RemoveAnXattr() {
+    if (InodeId f = L(kRootInode, "f1"); f != 0) Removexattr(f, "user.k");
+  }
+
   // A sync point with a mkdir between its snapshot and its clear (the
   // dirty table's seq clock), and the next sync point.
   void SyncWithAMkdir() {
@@ -27825,8 +27867,8 @@ class CrashIteration : public FaultIteration {
       SyncfsHook() = {};
       Mkdir(kRootInode, "m2");
     };
-    SyncWhole(ctx_).IgnoreError();
-    SyncWhole(ctx_).IgnoreError();
+    EXPECT_THAT(SyncWhole(ctx_), IsOk());
+    EXPECT_THAT(SyncWhole(ctx_), IsOk());
   }
 
   // Mutations, then DESTROY and FinishRun's steps.
@@ -27835,7 +27877,7 @@ class CrashIteration : public FaultIteration {
     L(kRootInode, "f2");
     Unlink(kRootInode, "f2");
     Send(FUSE_DESTROY, 0, "");
-    FinishRun(ctx_).IgnoreError();
+    EXPECT_THAT(FinishRun(ctx_), IsOk());
   }
 
   void OneCreate() {
@@ -27995,10 +28037,18 @@ class CrashIteration : public FaultIteration {
       if (HasFatalFailure() || !StartRun(ctx_, kCrashBoot, kMountId).ok()) {
         syscalls::_exit(kChildSetupFailed);
       }
+      // "unlink" last: it takes the files that the others change.
       for (std::string_view workload :
-           {"unlink", "mkdir", "setattr", "xattr", "forget"}) {
+           {"mkdir", "setattr", "xattr", "forget", "unlink"}) {
         Run(workload);
       }
+      // This process's list, which the recording run cannot see: a wrong one
+      // ends it with kChildTestFailed, and the start is not watched.
+      EXPECT_THAT(failed_requests_,
+                  ElementsAre(::testing::Pair(FUSE_MKDIR, EEXIST),
+                              ::testing::Pair(FUSE_GETXATTR, ENODATA),
+                              ::testing::Pair(FUSE_REMOVEXATTR, ENODATA),
+                              ::testing::Pair(FUSE_UNLINK, ENOENT)));
       EndCrashedChild(kWorkloadEnded);
     }
     int status = -1;
@@ -28075,6 +28125,8 @@ std::vector<std::string> CrashOnce(
 struct CrashResult {
   int points = 0;
   std::vector<std::string> findings = {};
+  // Of the recording run, which has no fault.
+  std::vector<std::pair<uint32_t, int>> failed_requests = {};
 };
 
 // A crash at each point `workload` reaches, and one after it. `breaker`
@@ -28086,7 +28138,8 @@ CrashResult SweepCrashes(
         [](sqlite3::Connection &) {}) {
   CrashIteration::Recorded recorded = CrashIteration().Record(workload);
   const std::vector<std::string> &points = recorded.points;
-  CrashResult result{.points = static_cast<int>(points.size())};
+  CrashResult result{.points = static_cast<int>(points.size()),
+                     .failed_requests = recorded.failed_requests};
   for (const std::string &sql : recorded.autocommit_writes) {
     result.findings.push_back(
         absl::StrCat(workload, ": a write outside any transaction: ", sql));
@@ -28106,35 +28159,66 @@ CrashResult SweepCrashes(
   return result;
 }
 
-// The sweep of one workload: no finding.
-void ExpectCrashesRecover(std::string_view workload) {
+// The sweep of one workload: no finding. With no fault its requests succeed,
+// but for `failures` (opcode and errno, in order): one that failed unnoticed
+// would leave a mutation unswept.
+void ExpectCrashesRecover(
+    std::string_view workload,
+    const std::vector<std::pair<uint32_t, int>> &failures = {}) {
   CrashResult r = SweepCrashes(workload);
   std::cout << "CRASH-SWEEP " << workload << ": " << r.points << " points, "
             << r.points + 1 << " crashes\n";
   EXPECT_GT(r.points, 0);
   EXPECT_THAT(r.findings, ::testing::IsEmpty());
+  EXPECT_EQ(r.failed_requests, failures);
 }
 
 // One test per workload: the target's shards divide them.
-TEST(CrashSitesTest, Lookup) { ExpectCrashesRecover("lookup"); }
-TEST(CrashSitesTest, Create) { ExpectCrashesRecover("create"); }
+TEST(CrashSitesTest, Lookup) {
+  ExpectCrashesRecover("lookup",
+                       {{FUSE_LOOKUP, ENOENT}, {FUSE_LOOKUP, ENOENT}});
+}
+TEST(CrashSitesTest, Create) {
+  ExpectCrashesRecover("create", {{FUSE_CREATE, EEXIST}});
+}
 TEST(CrashSitesTest, Write) { ExpectCrashesRecover("write"); }
-TEST(CrashSitesTest, Unlink) { ExpectCrashesRecover("unlink"); }
-TEST(CrashSitesTest, Rename) { ExpectCrashesRecover("rename"); }
-TEST(CrashSitesTest, Mkdir) { ExpectCrashesRecover("mkdir"); }
-TEST(CrashSitesTest, Rmdir) { ExpectCrashesRecover("rmdir"); }
+TEST(CrashSitesTest, Unlink) {
+  ExpectCrashesRecover("unlink", {{FUSE_UNLINK, ENOENT}});
+}
+TEST(CrashSitesTest, Rename) {
+  ExpectCrashesRecover("rename", {{FUSE_RENAME, ENOENT}});
+}
+TEST(CrashSitesTest, Mkdir) {
+  ExpectCrashesRecover("mkdir", {{FUSE_MKDIR, EEXIST}});
+}
+TEST(CrashSitesTest, Rmdir) {
+  ExpectCrashesRecover(
+      "rmdir",
+      {{FUSE_RMDIR, ENOTEMPTY}, {FUSE_RMDIR, ENOENT}, {FUSE_RMDIR, ENOTDIR}});
+}
 TEST(CrashSitesTest, Setattr) { ExpectCrashesRecover("setattr"); }
-TEST(CrashSitesTest, Xattr) { ExpectCrashesRecover("xattr"); }
+TEST(CrashSitesTest, Xattr) {
+  ExpectCrashesRecover("xattr",
+                       {{FUSE_GETXATTR, ENODATA}, {FUSE_REMOVEXATTR, ENODATA}});
+}
 TEST(CrashSitesTest, Readdir) { ExpectCrashesRecover("readdir"); }
 TEST(CrashSitesTest, OpenRelease) { ExpectCrashesRecover("open-release"); }
 TEST(CrashSitesTest, Forget) { ExpectCrashesRecover("forget"); }
 TEST(CrashSitesTest, MknodSymlink) { ExpectCrashesRecover("mknod-symlink"); }
-TEST(CrashSitesTest, Link) { ExpectCrashesRecover("link"); }
-TEST(CrashSitesTest, Exchange) { ExpectCrashesRecover("exchange"); }
+TEST(CrashSitesTest, Link) {
+  ExpectCrashesRecover("link", {{FUSE_LINK, EEXIST}});
+}
+TEST(CrashSitesTest, Exchange) {
+  ExpectCrashesRecover("exchange", {{FUSE_RENAME2, EEXIST}});
+}
 TEST(CrashSitesTest, IoctlFlags) { ExpectCrashesRecover("ioctl-flags"); }
 TEST(CrashSitesTest, Tmpfile) { ExpectCrashesRecover("tmpfile"); }
 TEST(CrashSitesTest, WrittenForget) { ExpectCrashesRecover("written-forget"); }
 TEST(CrashSitesTest, Relink) { ExpectCrashesRecover("relink"); }
+TEST(CrashSitesTest, LinkClosedTmpfile) {
+  ExpectCrashesRecover("link-closed-tmpfile");
+}
+TEST(CrashSitesTest, RemoveXattr) { ExpectCrashesRecover("removexattr"); }
 TEST(CrashSitesTest, Sync) { ExpectCrashesRecover("sync"); }
 TEST(CrashSitesTest, Shutdown) { ExpectCrashesRecover("shutdown"); }
 TEST(CrashSitesTest, CrashedStart) { ExpectCrashesRecover(kCrashedStart); }
