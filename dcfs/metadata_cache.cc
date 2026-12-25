@@ -1519,20 +1519,18 @@ absl::StatusOr<int64_t> ForgetBelow(Context &ctx, InodeId dir) {
   while (!to_visit.empty()) {
     InodeId at = to_visit.back();
     to_visit.pop_back();
-    // A name leads to a row only if it is present; a refused, unknown or
-    // absent one leads to none (what CachedLookup would say of it, as kFound
-    // or not, and no more is wanted here).
-    std::vector<std::pair<std::string, std::optional<InodeId>>> names;
+    // A name leads to a row only if it is present (schema.sql's CHECK); a
+    // refused, unknown or absent one leads to none (what CachedLookup would
+    // say of it, as kFound or not, and no more is wanted here).
+    std::vector<std::optional<InodeId>> names;
     ASSIGN_OR_RETURN(Statement * stmt,
                      Query(ctx, kSqlSelectDentriesInParent, at));
     RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
-      names.emplace_back(row.Column<std::string>(0),
-                         row.Column<std::optional<int64_t>>(1));
+      names.push_back(row.Column<std::optional<int64_t>>(0));
       return absl::OkStatus();
     }));
-    for (const auto &[state, inode] : names) {
-      if (state == "present" && inode.has_value() &&
-          seen.insert(*inode).second) {
+    for (std::optional<InodeId> inode : names) {
+      if (inode.has_value() && seen.insert(*inode).second) {
         below.push_back(*inode);
         to_visit.push_back(*inode);
       }
