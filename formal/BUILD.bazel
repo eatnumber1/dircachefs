@@ -3220,6 +3220,18 @@ tlc_test(
     workers = LONG_WORKERS,
 )
 
+# kcache_unread_test: a LOOKUP of a directory whose attributes cannot be read
+# (README.md, "The gaps, and the fixes", 6).
+tlc_test(
+    name = "kcache_unread_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_kcache_unread.cfg",
+    spec = "MCkcache.tla",
+    srcs = ["kcache.tla"],
+)
+
 # kcache_relink_test: removed objects and the relink (README.md, "The gaps,
 # and the fixes", 5): 5,513,189 distinct states, 98 s remotely with 16
 # workers (2026-12-23; 10 min 34 s with 3), and longer on a CI runner's 4
@@ -3296,6 +3308,7 @@ KCACHE_KNOWN_BUGS = {
     "kcache_create_eexist": "Invariant KernelServesCurrent is violated",
     "kcache_setattr_error": "Invariant KernelServesCurrent is violated",
     "kcache_map_store_after_close": "Invariant KernelServesCurrent is violated",
+    "kcache_unread_lookup_timeout": KCACHE_SERVES_STALE,
 }
 
 [

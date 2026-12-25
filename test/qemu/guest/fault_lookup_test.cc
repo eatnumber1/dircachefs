@@ -11,15 +11,20 @@
 // One target per backing filesystem; DCFS_BACKING_FSTYPE (BUILD.bazel) names
 // it.
 
+#include <fcntl.h>
+#include <linux/btrfs.h>
 #include <sys/stat.h>
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
@@ -29,6 +34,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -131,9 +137,11 @@ class FaultLookupTest : public ::testing::Test {
 };
 
 // Makes the layout the cold lookup needs on the mounted backing filesystem
-// (the comments at kPaddingFilesPerSide and kXfsInodesPerChunk) and syncs it.
+// (the comments at kPaddingFilesPerSide and kXfsInodesPerChunk) and syncs it,
+// once: the tests share the disk.
 void MakeLayout() {
   std::string backing_known = absl::StrCat(kSrc, kKnown);
+  if (StatErrno(backing_known) == 0) return;
   for (std::string_view dir : {"/d1", "/pad", "/pad2"}) {
     ASSERT_THAT(Mkdir(absl::StrCat(kSrc, dir)), IsOk());
   }
@@ -204,6 +212,132 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
   EXPECT_THAT(ListDirectory(absl::StrCat(kMnt, "/d1")),
               IsOkAndHolds(ElementsAre("known")));
   EXPECT_THAT(mount_->Running(), IsOk()) << "the daemon died after the heal";
+}
+
+// The file that shows which filesystem a path leads to: the one mounted there.
+constexpr std::string_view kOnTop = "on_top";
+
+// What a mkdir(2) of `path`, a directory with a filesystem mounted on it, says,
+// and whether that is still there: a kernel that asks again for the name, as it
+// does for a create, detaches what is mounted on it when it gets no answer
+// (fs/namei.c:lookup_dcache, fs/dcache.c:d_invalidate, Linux v7.3).
+std::string MkdirOverAMount(std::string_view path) {
+  std::string made = ErrnoToErrorName(StatusToErrno(Mkdir(path)));
+  bool mounted = StatErrno(absl::StrCat(path, "/", kOnTop)) == 0;
+  return absl::StrCat(made, mounted ? ", mounted" : ", DETACHED");
+}
+
+absl::Status MountOnTop(std::string_view path) {
+  RETURN_IF_ERROR(
+      BackingMount("tmpfs", std::string(path), "tmpfs", 0, nullptr));
+  return WriteFile(absl::StrCat(path, "/", kOnTop));
+}
+
+// A function, not a constant: the branch it guards is built everywhere.
+bool OnBtrfs() { return kFstype == "btrfs"; }
+
+// Makes the subvolume `name` in kSrc.
+absl::Status MakeSubvolume(std::string_view name) {
+  struct btrfs_ioctl_vol_args args = {};
+  name.copy(args.name, sizeof(args.name) - 1);
+  ASSIGN_OR_RETURN(FileDescriptor source,
+                   BackingOpenat(DirFd::Cwd(), kSrc, O_RDONLY));
+  return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(source, &args).status();
+}
+
+// dcfs with names the kernel holds, on which something is mounted next: d1,
+// whose attributes dcfs does not know; pad2, a name of dcfs.mountpoints; and on
+// btrfs sub, a subvolume's stub.
+class MountOverANameTest : public FaultLookupTest {
+ protected:
+  void SetUp() override {
+    ASSERT_NO_FATAL_FAILURE(FaultLookupTest::SetUp());
+    ASSERT_NO_FATAL_FAILURE(MakeLayout());
+    if (OnBtrfs()) {
+      names_.emplace_back("/sub");
+      if (StatErrno(absl::StrCat(kSrc, "/sub")) != 0) {
+        ASSERT_THAT(MakeSubvolume("sub"), IsOk());
+      }
+    }
+    // Afresh, as in the test above.
+    ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
+    backing_mounted_ = false;
+    ASSERT_THAT(MountBacking(*disk_), IsOk());
+    backing_mounted_ = true;
+    ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+    quiet_.emplace(std::move(quiet));
+    ASSERT_OK_AND_ASSIGN(
+        mount_, DcfsMount::Start(
+                    {.source = std::string(kSrc),
+                     .mountpoint = std::string(kMnt),
+                     .cache_db = absl::StrCat(TestTmp(), "/",
+                                              ::testing::UnitTest::GetInstance()
+                                                  ->current_test_info()
+                                                  ->name(),
+                                              ".db"),
+                     .flags = {"mountpoints=pad2"}}));
+    // The kernel keeps the names while the caches are dropped, as it keeps one
+    // that has something mounted on it.
+    std::vector<std::string> paths = {absl::StrCat(kSrc, "/pad")};
+    for (const std::string &name : names_) {
+      paths.push_back(absl::StrCat(kMnt, name));
+    }
+    for (const std::string &path : paths) {
+      ASSERT_OK_AND_ASSIGN(FileDescriptor name,
+                           BackingOpenat(DirFd::Cwd(), path, O_PATH));
+      held_.push_back(std::move(name));
+    }
+    ASSERT_THAT(DropCachesQuiesced(kSrc), IsOk());
+    ASSERT_THAT(disk_->ErrorReads(), IsOk());
+    ASSERT_THAT(DropCaches(kSrc), IsOk());
+    // The create marks d1's attributes unknown, fails, and cannot read them
+    // again.
+    ASSERT_EQ(StatusToErrno(WriteFile(absl::StrCat(kMnt, "/d1/new"))), EIO);
+    ASSERT_THAT(DropCaches(kSrc), IsOk());
+  }
+
+  void ExpectEachMountOutlivesAMkdir() {
+    std::string native = absl::StrCat(kSrc, "/pad");
+    ASSERT_THAT(MountOnTop(native), IsOk());
+    EXPECT_EQ(MkdirOverAMount(native), "EEXIST, mounted") << "natively";
+    EXPECT_THAT(BackingUmount2(native, 0), IsOk());
+    for (const std::string &name : names_) {
+      std::string path = absl::StrCat(kMnt, name);
+      ASSERT_THAT(MountOnTop(path), IsOk());
+      EXPECT_EQ(MkdirOverAMount(path), "EEXIST, mounted") << name;
+      // Not there where the kernel detached it.
+      BackingUmount2(path, 0).IgnoreError();
+    }
+    held_.clear();
+  }
+
+  std::vector<std::string> names_ = {"/d1", "/pad2"};
+  std::vector<FileDescriptor> held_;
+  std::optional<QuietWriteback> quiet_;
+};
+
+TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheBackingsReadsFailing) {
+  ExpectEachMountOutlivesAMkdir();
+  EXPECT_THAT(disk_->Heal(), IsOk());
+}
+
+// The backing answers again, and dcfs cannot record what it says.
+TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheCachesDiskFull) {
+  ASSERT_THAT(disk_->Heal(), IsOk());
+  // Every block, the last ones by ever smaller writes.
+  constexpr size_t kChunk = size_t{1} << 20;
+  std::string filler = absl::StrCat(TestTmp(), "/filler");
+  ASSERT_THAT(WriteFile(filler), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fill,
+                       BackingOpenat(DirFd::Cwd(), filler, O_WRONLY));
+  std::string chunk(kChunk, 'f');
+  while (!chunk.empty()) {
+    if (!BackingWrite(fill, chunk.data(), chunk.size()).ok()) {
+      chunk.resize(chunk.size() / 2);
+    }
+  }
+  ExpectEachMountOutlivesAMkdir();
+  EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
 }
 
 }  // namespace

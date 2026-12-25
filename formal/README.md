@@ -6256,14 +6256,17 @@ SibylFS's model, `third_party/sibylfs`, and no `Ideal.tla` yet). dcfs's
 records of files' attributes are in the state for the place the
 assumption failed (26.40b), and `DcfsRecordsCurrent` checks them.
 
-**What it says.** Six client behaviours need dcfs to act for the kernel's
+**What it says.** Seven client behaviours need dcfs to act for the kernel's
 cached attributes; without it each is stale until the timeout, with an
 infinite one until the inode is evicted. For five dcfs drops them
 (kcache-drops: `DirCacheFS::DropKernelAttrs`). For the sixth, 26.40b's
 mapping that outlives its open, no drop can come at the right time (dcfs
 sees no store), so dcfs keeps the file's attributes unknown and every reply
-of them at a zero timeout until the kernel's last FORGET of it. The real
-configurations check all six; each is red without its fix (`known_bugs/`).
+of them at a zero timeout until the kernel's last FORGET of it. For the
+seventh, a LOOKUP of a directory whose attributes cannot be read, the reply
+itself has a zero timeout. The real configurations check the first six,
+`kcache_unread_test` the seventh among them; each is red without its fix
+(`known_bugs/`).
 
 ```sh
 bazel test //formal:kcache_test //formal:kcache_expiring_test
@@ -6304,6 +6307,7 @@ fields without moving it: `fuse_dir_changed`, `fuse_update_ctime`,
 | Action | What it does | Kernel (fs/fuse) | dcfs |
 |---|---|---|---|
 | `Lookup(n)` | LOOKUP when the kernel has no unexpired dentry: the entry (a negative one for its timeout) and the attributes installed | `dir.c`: `fuse_lookup`, `fuse_dentry_revalidate` | `Lookup`, `EntryFor`, `AttrTimeoutFor` |
+| with `unread_lookup`, `LookupUnread(n)` | LOOKUP of a name the kernel may still hold (a `mkdir` of it), its object's attributes unknown to dcfs and unreadable: the entry, with old attributes | `dir.c:fuse_dentry_revalidate` | `Lookup`'s `EntryOfKnownDirectory` |
 | `Getattr(i)`; with `getattr_race`, `GetattrSend(i)` and `GetattrInstall` | GETATTR of an inode whose stat needs dcfs: in one step, or dcfs's reply and, later, the install, skipped if `attr_version` moved | `dir.c:fuse_do_getattr`, `inode.c:fuse_change_attributes` | `Getattr` |
 | `ExpireEntry`, `ExpireAttrs` | a timeout ends, only with `Expires` | `fuse_dentry_time`, `i_time` | none: `kKernelCacheTimeout` is infinite |
 | `Evict(n)` | the kernel drops an unused dentry | the dcache's shrinker | `Forget` |
@@ -6512,6 +6516,16 @@ concurrent, and no configuration can show it.
    `MC_kcache_relink_retry.cfg`): the rule holds there; the EEXIST itself
    is a code finding (row F3004).
 
+6. **A LOOKUP of a directory whose attributes cannot be read** (gap
+   `unread_lookup`; row F3103). The kernel asks for a name it holds, valid
+   entry or not (a `mkdir` of it), and dcfs answers the entry from its row,
+   with attributes of any time before, since an error would have the kernel
+   drop the name and detach what is mounted on it. Fix
+   (`unread_zero_timeout`): a zero attribute timeout, so that the next stat or
+   permission check asks. Red without it
+   (`known_bugs/kcache_unread_lookup_timeout`). Only for an object that never
+   had a writable open or a mapping, as a directory never has.
+
 The model has no entry invalidation (`notify_inval_entry`,
 `notify_delete`): every name change goes through the kernel, which updates
 its own dentries, and the one error path that leaves a dentry wrong (3a)
@@ -6528,6 +6542,7 @@ empty, so no element of either is special).
 |---|---|---|---|---|
 | `MC_kcache.cfg` | `kcache_test` (largest class, eternal timeout: 3 min 2 s) | the code as it is, every fix, against every gap: 2 names, 3 objects, 4 changes, nothing expires; every invariant | 3,393,029 | 32 |
 | `MC_kcache_expiring.cfg` | `kcache_expiring_test` (default class, 2 min 35 s) | the same with any timeout ending at any step, 2 objects, 3 changes: dcfs sends no finite timeout but zero (`kKernelCacheTimeout`), so this shows only that no fix needs the cache to be kept | 1,532,034 | 26 |
+| `MC_kcache_unread.cfg` | `kcache_unread_test` (small, 56 s) | gap 6 with every other gap and fix but the relink's: 1 name, 2 objects, 4 changes; every invariant | 231,309 | |
 | `MC_kcache_relink.cfg` | `kcache_relink_test` (default class, large, eternal timeout: 10 min 34 s with the executors shared, 2026-12-20) | the code with the relink's rule (gap 5), the failed-record road and every resolve that ends it included: `Relinks`, 1 name, 2 objects, 4 changes; every invariant and `MappedTracked`. With 2 names (and an earlier form of the rule) it took 13 min 31 s | 5,513,189 | 30 |
 | `MC_kcache_relink_retry.cfg` | `kcache_relink_retry_test` (medium, long timeout: 2 min 45 s) | the same with 2 names, 1 object and 5 changes: a relink retried after EEXIST gives the object a second name, and a write or a store can follow the unlink of one of them (`known_bugs/kcache_relink_unlink_drops_written`, which drops `written_` there, is red: 12 states, the last a store after a GETATTR's current record) | 2,676,225 | 27 |
 | `MC_kcache_relink_reach_*.cfg` | `kcache_relink_reach_{mapped,reinstated,twonames}_test` (small) | each its witness: a relinked object with a mapping that outlived its open (7 states), a row given back by a resolve after a failed record (7), an object with two names after a retried relink (8) | | |
@@ -6574,6 +6589,7 @@ second each). Lengths in states, the initial one included.
 | `known_bugs/kcache_create_eexist` | gap 3b, every fix but `error_paths` (before kcache-drops) | 4: lookup, getattr of D, a create that replies EEXIST after its syscall |
 | `known_bugs/kcache_setattr_error` | gap 3c, every fix but `error_paths` (before kcache-drops) | 4: lookup, create, a setattr that fails after changing the size |
 | `known_bugs/kcache_map_store_after_close` | gap 4, every fix but `unknown_until_forget` (before 26.40b) | 8: lookup, create, writable open, mmap, release (dcfs records the fields), getattr (cached), a store |
+| `known_bugs/kcache_unread_lookup_timeout` | gap 6, every fix but `unread_zero_timeout` (never in the code) | 5: lookup, create, a setattr that fails after changing the object, the lookup |
 | `known_bugs/kcache_relink_writer_untracked` | gap 5: the code on main, with no mapping at all (`Gaps = {}`); expected `DcfsRecordsCurrent` | 8: lookup (negative), tmpfile, its `O_PATH` descriptor, the release (retired), a writable open of the removed object, the link (its row recorded current with the writer open), a passthrough write |
 | `known_bugs/kcache_relink_reinstated_current` | gap 5 on the other road: the relink's record fails, and the resolve that gives the row back records it current with no `written_` entry (main's `ReinstateInode`), with no mapping at all; expected `DcfsRecordsCurrent` | 9: lookup, tmpfile, `O_PATH`, release (retired), writable open of the removed object, the link whose record fails (EEXIST), the lookup (row back current), a passthrough write |
 | `known_bugs/kcache_relink_reinstated_by_resolve`, `_by_readdirplus` | the same on the other roads: an unlink's or rename's own resolve, and a READDIRPLUS's populate (which installs the entry's attributes), each main's `ReinstateInode`; expected `DcfsRecordsCurrent` | 9: as above, the reinstatement by `ResolveReinstates` |

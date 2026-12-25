@@ -1570,13 +1570,32 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryAfterPhase2(
   ReplyAttr reply = probed.has_value() ? WithStatxLogged(id, row, *probed)
                                        : ReplyAttr{.attr = row};
   LogUncachedReply("reply", entry.status());
-  EntryReply fallback{};
-  fallback.nodeid = static_cast<uint64_t>(id);
-  fallback.generation = reply.attr.fuse_gen;
-  ASSIGN_OR_RETURN(fallback.attr, StatOf(reply));
-  fallback.attr_timeout = absl::ZeroDuration();
-  fallback.entry_timeout = kKernelCacheTimeout;
-  return fallback;
+  return EntryForThisReply(id, reply);
+}
+
+absl::StatusOr<EntryReply> DirCacheFS::EntryForThisReply(
+    InodeId id, const ReplyAttr &reply) {
+  EntryReply entry{};
+  entry.nodeid = static_cast<uint64_t>(id);
+  entry.generation = reply.attr.fuse_gen;
+  ASSIGN_OR_RETURN(entry.attr, StatOf(reply));
+  entry.attr_timeout = absl::ZeroDuration();
+  entry.entry_timeout = kKernelCacheTimeout;
+  return entry;
+}
+
+absl::StatusOr<EntryReply> DirCacheFS::EntryOfKnownDirectory(
+    InodeId parent, std::string_view name, InodeId id,
+    const absl::Status &unread) {
+  int err = StatusToErrno(unread);
+  if (err == ESTALE || err == EINTR || err == ENOMEM) return unread;
+  if (IsStub(id)) return unread;
+  ASSIGN_OR_RETURN(LookupResult now, CachedLookup(ctx_, parent, name));
+  if (now.kind != LookupResult::Kind::kFound || now.id != id) return unread;
+  ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
+  if (!S_ISDIR(row.st.st_mode) || !row.times.has_value()) return unread;
+  LogUncachedReply("Lookup", unread);
+  return EntryForThisReply(id, ReplyAttr{.attr = row});
 }
 
 absl::StatusOr<ReplyAttr> DirCacheFS::FreshAttr(
@@ -2481,8 +2500,12 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     remaking_placeholder_.reset();
     remade_placeholder_.reset();
   };
-  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(result.id));
-  RETURN_IF_ERROR(ReplyEntry(req, entry));
+  absl::StatusOr<EntryReply> entry = EntryFor(result.id);
+  if (!entry.ok()) {
+    entry = EntryOfKnownDirectory(parent, name, result.id, entry.status());
+  }
+  RETURN_IF_ERROR(entry.status());
+  RETURN_IF_ERROR(ReplyEntry(req, *entry));
   if (remade_placeholder_.has_value()) {
     placeholders_.insert_or_assign(result.id, *std::move(remade_placeholder_));
   }

@@ -110,7 +110,10 @@ GapKinds == {"map_store",              \* stores through a live mapping
              "create_error",           \* a create that fails after the
                                        \* backing made the object (3a)
              "create_eexist",          \* CreatedButNotCompleted's EEXIST
-             "setattr_error"}          \* a setattr that fails part way
+             "setattr_error",          \* a setattr that fails part way
+             "unread_lookup"}          \* a LOOKUP of a directory whose
+                                       \* attributes dcfs does not know
+                                       \* and cannot read (F3103)
 \* Each fix's notify_inval_inode comes after the change it covers (the
 \* backing call, dcfs's record and writer state: BeginWriting, phase 3)
 \* and before the reply. A drop before the change would let a GETATTR sent
@@ -131,7 +134,7 @@ FixKinds == {"drop_at_open",       \* notify_inval_inode at a writable
              "error_paths",        \* after a backing change, an error
                                    \* reply drops what it changed: EEXIST
                                    \* for a create, notify_inval_inode
-             "unknown_until_forget"} \* 26.40b: no drop. A file with a
+             "unknown_until_forget", \* 26.40b: no drop. A file with a
                                    \* writable open in this run keeps its
                                    \* record unknown, and every reply of
                                    \* its attributes a zero timeout, until
@@ -139,6 +142,9 @@ FixKinds == {"drop_at_open",       \* notify_inval_inode at a writable
                                    \* (written_; MayStoreUnseen): what a
                                    \* mapping that outlived its open
                                    \* stores, the next stat reads
+             "unread_zero_timeout"} \* the entry an "unread_lookup" gets
+                                   \* carries the row's last known
+                                   \* attributes with a zero timeout
 
 ASSUME /\ Gaps \subseteq GapKinds /\ Fixes \subseteq FixKinds
 
@@ -411,6 +417,23 @@ Lookup(n) ==
                IF r \in Objs THEN KInstall(KNow, r, Reply(r), Zero(r))
                ELSE KNow,
                wOpen, mapped, changes)
+
+\* "unread_lookup": the kernel asks for a name it may still hold (a mkdir
+\* or an exclusive create of it, a rename onto it, the retry after ESTALE:
+\* fs/namei.c's LOOKUP_EXCL, LOOKUP_RENAME_TARGET, LOOKUP_REVAL), and dcfs
+\* knows the name and its object but not the object's attributes, and cannot
+\* read them. An error would have the kernel drop the name and detach what is
+\* mounted on it (d_invalidate), so dcfs answers the entry from the row
+\* (DirCacheFS::EntryOfKnownDirectory): attributes of any time before. Only
+\* for a directory, which no open for writing or mapping ever has.
+LookupUnread(n) ==
+    /\ Gap("unread_lookup") /\ bN[n] \in Objs
+    /\ LET o == bN[n]
+       IN /\ dA[o] = Unknown /\ rl[o] = "none"
+          /\ ~wOpen[o] /\ ~written[o] /\ mapped[o] = NoMap
+          /\ \E v \in {w \in Values : \A f \in Fields : w[f] <= b[o][f]} :
+               KernelStep([kE EXCEPT ![n] = o], [kEV EXCEPT ![n] = TRUE],
+                          KInstall(KNow, o, v, Fix("unread_zero_timeout")))
 
 \* GETATTR of an inode whose stat needs dcfs, in one step.
 Getattr(i) ==
@@ -866,7 +889,8 @@ DropEarly(n, o) ==
              mapped, changes, early \cup {o})
 
 Next ==
-    \/ \E n \in Names : Lookup(n) \/ ExpireEntry(n) \/ Evict(n)
+    \/ \E n \in Names :
+          Lookup(n) \/ LookupUnread(n) \/ ExpireEntry(n) \/ Evict(n)
     \/ \E n \in Names, o \in Objs : DropEarly(n, o)
     \/ \E i \in Inodes : Getattr(i) \/ GetattrSend(i) \/ ExpireAttrs(i)
     \/ GetattrInstall

@@ -612,6 +612,23 @@ class DirCacheFS : private Bookkeeping {
       InodeId id, const struct statx &fetched = {},
       absl::optional_ref<const struct statx> probed = std::nullopt);
 
+  // The entry of `id` with `reply`'s attributes, which may be old: with
+  // attr_timeout 0, so that the kernel serves nobody from them.
+  static absl::StatusOr<EntryReply> EntryForThisReply(InodeId id,
+                                                      const ReplyAttr &reply);
+
+  // The entry a LOOKUP of `name` in `parent` gets though the attributes of its
+  // object `id` could not be read (`unread` says why): the row's last known
+  // ones, for this reply alone. An error would have the kernel drop the name
+  // and detach what is mounted on it (docs/design.md, "A name whose attributes
+  // cannot be read"; formal/kcache.tla, LookupUnread). Returns `unread` for
+  // what is no known directory, or whose object is gone (ESTALE), and where the
+  // kernel keeps the name anyway (EINTR, ENOMEM).
+  absl::StatusOr<EntryReply> EntryOfKnownDirectory(InodeId parent,
+                                                   std::string_view name,
+                                                   InodeId id,
+                                                   const absl::Status &unread);
+
   // Whether the kernel may write to `id` with no request: a writable open
   // of it is outstanding (open_for_write_), or one was during this run and
   // its last FORGET has not come (written_), so a MAP_SHARED mapping that

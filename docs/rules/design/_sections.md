@@ -2514,7 +2514,9 @@ this run until the kernel's last `FORGET` of it, and a removed object
 (`DirCacheFS::AttrTimeoutFor`); times the backing reported that are no
 times (`ReplyTimeoutFor`); a btrfs subvolume's stub, and a placeholder's
 entry (`StubEntry`); a reply made from the row when phase 3 failed
-(`EntryAfterPhase2`, `Link`).
+(`EntryAfterPhase2`, `Link`), or for a directory whose attributes cannot be
+read (["A name whose attributes cannot be
+read"](#a-name-whose-attributes-cannot-be-read)).
 
 The value on the wire: libfuse turns the infinite `absl::Duration` into
 `+inf` seconds and replies `ULONG_MAX` seconds and 999999999 ns
@@ -2532,6 +2534,43 @@ pins it: with that timeout a second stat of a name, a missing name and
 attributes asks nothing. A finite count of seconds near 2^64 would not do:
 2^64 is exactly a double, `t > (double) ULONG_MAX` is false for it, and its
 conversion to `unsigned long` is undefined.
+
+### A name whose attributes cannot be read
+
+The kernel asks dcfs again for a name it holds at each `mkdir` or exclusive
+create of it, at a rename onto it and when it retries after `ESTALE`, whatever
+the entry's timeout (`fuse_dentry_revalidate`, Linux v7.3-rc7 and v6.12). An
+error but `ENOMEM` and `EINTR` has it drop the name, and detach every mount on
+it or below (`fs/dcache.c:d_invalidate`), without a word: a `mkdir -p` through a
+bind mount over a dcfs directory could take the mount away when the backing
+could not be read, or the cache's disk was full (row F3103).
+
+So a LOOKUP whose name and object the cache knows does not fail for the
+object's attributes, if that is a directory
+(`DirCacheFS::EntryOfKnownDirectory`): it gets the entry with the row's last
+known ones and an attribute timeout of 0. The node id, the generation and the
+type, which the kernel compares (`fuse_stale_inode`), are the row's own and
+never change; the others may be old, and nobody is served them:
+
+- a `stat` sends a GETATTR, which gets the error;
+- so does every walk through the directory: `fuse_permission` asks again first
+  when the timeout has ended, before it looks at the mode. In an RCU walk
+  `fuse_perm_getattr` says `-ECHILD`, and the walk is done again with a
+  reference; one that starts at a descriptor already open begins with the same
+  check (`fs/namei.c:may_lookup`, whose shortcuts are for filesystems that ask
+  for them, which FUSE does not). Only the directory descriptor's own reads
+  need no permission, as natively.
+
+`formal/kcache.tla`'s `LookupUnread` is this step: with the usual timeout the
+kernel serves the old attributes (`known_bugs/kcache_unread_lookup_timeout`).
+
+A file gets the error still. The kernel installs a reply's size whatever the
+timeout, and without passthrough an `O_APPEND` write goes to the size it holds
+(`fuse_cache_write_iter`), so an old one could have it write over data. A stub
+and a `dcfs.mountpoints` name need none of this: they are answered without the
+disk. A daemon that has died answers nothing (README, "Limitations").
+`test/qemu/guest/fault_lookup_test.cc:MountOverANameTest` shows each beside the
+native answer.
 
 ### Why the kernel is not told
 
