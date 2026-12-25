@@ -181,7 +181,6 @@ dcfs/termination_signals.cc|kernel/signal.c:sig_ignored|identity|1
 dcfs/backing.cc|security/commoncap.c:cap_task_fix_setuid|other|1
 dcfs/backing.cc|fs/btrfs/super.c fs/ext4/super.c fs/xfs/xfs_super.c|other|1
 dcfs/backing.cc|block/blk-settings.c:blk_validate_limits|other|1
-dcfs/backing.cc|fs/fuse/backing.c:fuse_backing_open|other|1
 dcfs/backing.cc|fs/fcntl.c|other|1
 dcfs/backing.cc|include/uapi/linux/capability.h|other|1
 dcfs/backing.cc|kernel/pid.c:alloc_pid|other|1

@@ -1751,9 +1751,26 @@ absl::FixedArray<char> IoctlBuffer(std::string_view in, size_t out_size) {
 
 }  // namespace
 
-absl::StatusOr<int> RegisterPassthroughBackingFile(
-    const FileDescriptor &device, const FileDescriptor &backing) {
-  return BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, backing);
+absl::StatusOr<BackingId> BackingId::Register(const FileDescriptor &device,
+                                              const FileDescriptor &backing) {
+  ASSIGN_OR_RETURN(int id,
+                   BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, backing));
+  return BackingId(device, id);
+}
+
+BackingId::BackingId(BackingId &&other) noexcept
+    : device_(other.device_),
+      value_(other.value_),
+      moved_from_(std::exchange(other.moved_from_, true)) {}
+
+BackingId::~BackingId() {
+  if (moved_from_) return;
+  // The number the kernel gave, as BACKING_CLOSE takes it.
+  auto id = static_cast<uint32_t>(value_);
+  absl::Status closed =
+      BackingIoctl<FUSE_DEV_IOC_BACKING_CLOSE>(device_, &id).status();
+  LOG_IF(ERROR, !closed.ok())
+      << "closing passthrough backing id " << value_ << ": " << closed;
 }
 
 absl::Status WriteFuseDevice(const FileDescriptor &device,
@@ -1765,13 +1782,6 @@ absl::Status WriteFuseDevice(const FileDescriptor &device,
 absl::StatusOr<size_t> ReadFuseDevice(const FileDescriptor &device,
                                       std::span<char> buffer) {
   return BackingRead(device, buffer.data(), buffer.size());
-}
-
-absl::Status ClosePassthroughBackingFile(const FileDescriptor &device,
-                                         int backing_id) {
-  // A backing id is positive (fs/fuse/backing.c:fuse_backing_open).
-  auto id = static_cast<uint32_t>(backing_id);
-  return BackingIoctl<FUSE_DEV_IOC_BACKING_CLOSE>(device, &id).status();
 }
 
 absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,

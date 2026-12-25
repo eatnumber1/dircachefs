@@ -1108,13 +1108,12 @@ class DirCacheFS : private Bookkeeping {
   // access mode.
   struct BackingFile {
     FileDescriptor fd;
-    // The passthrough backing id fuse_passthrough_open() returned when this
-    // BackingFile was created (0 if the kernel did not grant
-    // FUSE_CAP_PASSTHROUGH, or the open otherwise failed to register one --
-    // every open of this inode is then declined, and Read()/Write() serve
-    // the data themselves, through `fd` (WriteFd() for a write) or the
-    // open's own descriptor (IoFd)).
-    int backing_id = 0;
+    // The registration made when this BackingFile was, whose id every open of
+    // the inode is answered with; none if the kernel did not grant
+    // FUSE_PASSTHROUGH or refused the file -- every open of this inode is
+    // then declined, and Read()/Write() serve the data themselves, through
+    // `fd` (WriteFd() for a write) or the open's own descriptor (IoFd).
+    std::optional<BackingId> backing_id;
     // Whether EndPassthrough has ended the registration: the kernel opened
     // the backing file itself for each open of this one.
     bool passthrough_ended = false;
@@ -1247,6 +1246,9 @@ class DirCacheFS : private Bookkeeping {
   // and writable_refs == 0; the caller (Open()/Create()) sets those.
   absl::StatusOr<BackingFile> MakeBackingFile(InodeId id);
 
+  // What an open's reply says of `file`'s registration: its id, or none.
+  static std::optional<int32_t> IdOf(const BackingFile &file);
+
   // For a writable OPEN or CREATE with `flags` that joins `shared`, a
   // read-only shared backing file (MakeBackingFile's fallback), which
   // cannot carry dcfs's own writes: `shared` reopened with this open's
@@ -1276,7 +1278,7 @@ class DirCacheFS : private Bookkeeping {
   // this create put `id` in open_files_held_ (GiveBackFailedOpen's
   // `held_here`).
   struct CountedOpen {
-    int backing_id = 0;
+    std::optional<int32_t> backing_id;
     bool held_here = false;
   };
   absl::StatusOr<CountedOpen> CountCreatedOpen(InodeId id, int flags,
@@ -1303,20 +1305,13 @@ class DirCacheFS : private Bookkeeping {
                           HoldRow row);
 
   // Asks the kernel to serve `fd`'s object's reads and writes itself
-  // (FUSE_DEV_IOC_BACKING_OPEN on the session's device): its backing id, or 0
-  // for dcfs to serve them. Never an error: a refusal is a fallback. Needs
+  // (FUSE_DEV_IOC_BACKING_OPEN on the session's device): its backing id, or
+  // none for dcfs to serve them. Never an error: a refusal is a fallback. Needs
   // the device: its callers ask CheckDevice first.
-  int RegisterBackingFile(const FileDescriptor &fd);
+  std::optional<BackingId> RegisterBackingFile(const FileDescriptor &fd);
   // A failed RET_CHECK if the DirCacheFS has no device (set_device), which
   // main.cc rules out: it sets one before the loop serves.
   absl::Status CheckDevice() const;
-  // Undoes RegisterBackingFile's registration of `backing_id`, a positive id
-  // it returned (FUSE_DEV_IOC_BACKING_CLOSE on the session's device).
-  absl::Status CloseBackingFile(int backing_id);
-  // CloseBackingFile where nothing else reports a failure: logged at ERROR,
-  // as libfuse 3.18.2's fuse_passthrough_close logged it, which dcfs called
-  // here before it closed registrations itself.
-  void CloseBackingFileOrLog(int backing_id);
 
   Context &ctx_;
   Options opts_;

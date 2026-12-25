@@ -483,8 +483,8 @@ void DirCacheFS::Destroy() {
 void DirCacheFS::EndPassthrough() {
   for (InodeId id : SortedKeys(backing_files_)) {
     BackingFile &file = backing_files_.at(id);
-    if (file.backing_id <= 0) continue;
-    CloseBackingFileOrLog(std::exchange(file.backing_id, 0));
+    if (!file.backing_id.has_value()) continue;
+    file.backing_id.reset();
     file.passthrough_ended = true;
   }
 }
@@ -3598,15 +3598,21 @@ absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
   // Ask the kernel to serve reads and writes itself, through its own
   // backing file on `fd`'s object, opened with each client's flags
   // (fs/fuse/passthrough.c:fuse_passthrough_open, Linux v7.3-rc7): `fd`
-  // names the object; no client I/O goes through it. A 0 backing_id means
+  // names the object; no client I/O goes through it. No backing id means
   // the kernel refused (RegisterBackingFile), not a dcfs-level error:
   // Read()/Write() below serve the data themselves. This is called at most
   // once per inode (see BackingFile's comment): every later Open()/Create()
   // of the same inode reuses the backing_id this call returns.
-  int backing_id = RegisterBackingFile(*fd);
+  std::optional<BackingId> backing_id = RegisterBackingFile(*fd);
 
-  return BackingFile{
-      .fd = *std::move(fd), .backing_id = backing_id, .writable = writable};
+  return BackingFile{.fd = *std::move(fd),
+                     .backing_id = std::move(backing_id),
+                     .writable = writable};
+}
+
+std::optional<int32_t> DirCacheFS::IdOf(const BackingFile &file) {
+  if (!file.backing_id.has_value()) return std::nullopt;
+  return file.backing_id->value();
 }
 
 absl::StatusOr<DirCacheFS::CountedOpen> DirCacheFS::CountCreatedOpen(
@@ -3629,7 +3635,7 @@ absl::StatusOr<DirCacheFS::CountedOpen> DirCacheFS::CountCreatedOpen(
   BackingFile &file = backing_files_.find(id)->second;
   ++file.refs;
   if (writable) ++file.writable_refs;
-  return CountedOpen{.backing_id = file.backing_id, .held_here = held_here};
+  return CountedOpen{.backing_id = IdOf(file), .held_here = held_here};
 }
 
 absl::Status DirCacheFS::HoldCreatedOpen(InodeId id, bool writable,
@@ -3651,7 +3657,6 @@ void DirCacheFS::GiveBackFailedOpen(InodeId id, bool writable, bool held_here,
   if (writable && --file.writable_refs == 0) EndFailedWriter(id, file);
   // Others' opens keep their entry, registration, hold and held_inodes row.
   if (--file.refs > 0) return;
-  if (file.backing_id > 0) CloseBackingFileOrLog(file.backing_id);
   backing_files_.erase(id);
   if (!held_here) return;
   open_files_held_.erase(id);
@@ -3699,11 +3704,12 @@ absl::Status DirCacheFS::CheckDevice() const {
   return absl::OkStatus();
 }
 
-int DirCacheFS::RegisterBackingFile(const FileDescriptor &fd) {
+std::optional<BackingId> DirCacheFS::RegisterBackingFile(
+    const FileDescriptor &fd) {
   // device_ is set: each caller's CheckDevice.
-  if (passthrough_off_.load()) return 0;
-  absl::StatusOr<int> id = RegisterPassthroughBackingFile(*device_, fd);
-  if (id.ok()) return *id;
+  if (passthrough_off_.load()) return std::nullopt;
+  absl::StatusOr<BackingId> id = BackingId::Register(*device_, fd);
+  if (id.ok()) return *std::move(id);
   // Not libfuse's fuse_passthrough_open, which logs every refusal at ERR:
   // EPERM is the connection's (passthrough off), the rest the file's.
   int err = GetErrnoFromStatus(id.status()).value_or(0);
@@ -3718,20 +3724,7 @@ int DirCacheFS::RegisterBackingFile(const FileDescriptor &fd) {
               << id.status()
               << "); dcfs serves such files' I/O itself, and says so once";
   }
-  return 0;
-}
-
-absl::Status DirCacheFS::CloseBackingFile(int backing_id) {
-  // A positive id came from RegisterBackingFile, which has a device.
-  RET_CHECK(device_ != nullptr)
-      << "backing id " << backing_id << " with no device";
-  return ClosePassthroughBackingFile(*device_, backing_id);
-}
-
-void DirCacheFS::CloseBackingFileOrLog(int backing_id) {
-  absl::Status closed = CloseBackingFile(backing_id);
-  LOG_IF(ERROR, !closed.ok())
-      << "closing passthrough backing id " << backing_id << ": " << closed;
+  return std::nullopt;
 }
 
 namespace {
@@ -3833,7 +3826,6 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   // reuse it if some other open of `id` is already outstanding, else
   // create it fresh.
   auto backing_it = backing_files_.find(id);
-  int backing_id = 0;
   bool writable = (open_flags & O_ACCMODE) != O_RDONLY;
   const bool shared = backing_it != backing_files_.end();
   // Whether this open put `id` in open_files_held_ (its undo takes it out).
@@ -3852,21 +3844,15 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     // back (ReconcileAttrs: a fill, then the open, as the model allows).
     ASSIGN_OR_RETURN(BackingFile backing_file, MakeBackingFile(id));
     if (!writable) {
-      if (absl::Status held = HoldInode(ctx_, id); !held.ok()) {
-        // No open: the passthrough registration goes with the descriptor.
-        if (backing_file.backing_id > 0) {
-          CloseBackingFileOrLog(backing_file.backing_id);
-        }
-        return held;
-      }
+      // If it fails, there is no open: the passthrough registration goes with
+      // the descriptor.
+      RETURN_IF_ERROR(HoldInode(ctx_, id));
     }
-    backing_id = backing_file.backing_id;
     backing_it = backing_files_.emplace(id, std::move(backing_file)).first;
     // Already there if a last release's record failed: that hold goes on
     // until a record ends it, whatever becomes of this open.
     held_here = open_files_held_.insert(id).second;
   } else {
-    backing_id = backing_it->second.backing_id;
     // An open joining a hold that no writer keeps finds its held_inodes
     // row, or writes it (the last writer's leaving could not: Release), as
     // the writer's leaving would have (formal/dcfs_atime.tla, FOpen). With
@@ -3890,7 +3876,6 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     if (absl::Status allowed = ReopenToWrite(shared_file, open_flags);
         !allowed.ok()) {
       if (!shared) {
-        if (backing_id > 0) CloseBackingFileOrLog(backing_id);
         backing_files_.erase(backing_it);
         if (held_here) open_files_held_.erase(id);
       }
@@ -3898,6 +3883,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     }
   }
   backing_it->second.refs++;
+  std::optional<int32_t> backing_id = IdOf(backing_it->second);
   if (writable) {
     CountWriter(backing_it->second);
     // Phase 1 for every write the kernel will make through the passthrough
@@ -3923,8 +3909,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   // passthrough open must drop any stale page cache for this file, and
   // passthrough requires the default cache mode, which the declined path
   // benefits from too, with the normal page cache like any other file.
-  OpenReply opened;
-  if (backing_id > 0) opened.backing_id = backing_id;
+  OpenReply opened{.backing_id = backing_id};
 
   uint64_t handle = next_handle_++;
   open_files_.emplace(
@@ -4326,19 +4311,11 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
                  << id << ", keeping its row: " << attr->status();
   }
 
-  if (backing_file.backing_id > 0) {
-    if (absl::Status closed = CloseBackingFile(backing_file.backing_id);
-        !closed.ok()) {
-      LOG(ERROR) << "Release: closing passthrough backing id "
-                 << backing_file.backing_id << " of inode " << id
-                 << " failed: " << closed;
-    }
-  }
-  // Erasing drops the BackingFile, whose FileDescriptor closes our own fd
-  // (the kernel took its own reference to the backing file back in
-  // RegisterBackingFile, independent of this one) -- unless the file is gone
-  // and the kernel still holds its nodeid: then the fd is kept for the
-  // removed record (RetireRemoved).
+  // Erasing drops the BackingFile, which ends its passthrough registration, and
+  // whose FileDescriptor closes our own fd (the kernel took its own reference
+  // to the backing file back in RegisterBackingFile, independent of this one)
+  // -- unless the file is gone and the kernel still holds its nodeid: then the
+  // fd is kept for the removed record (RetireRemoved).
   std::optional<FileDescriptor> held;
   if (delete_row) {
     held = std::move(backing_file.fd);
@@ -5274,8 +5251,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
     return CreatedButNotCompleted(parent, name, entry.status());
   }
 
-  OpenReply opened;
-  if (counted->backing_id > 0) opened.backing_id = counted->backing_id;
+  OpenReply opened{.backing_id = counted->backing_id};
 
   uint64_t handle = next_handle_++;
   open_files_.emplace(
@@ -5376,7 +5352,7 @@ absl::Status DirCacheFS::Lseek(FuseRequest &req, InodeId ino,
       << "Lseek on inode " << open->second.ino << " with no BackingFile";
   const BackingFile &backing_file = backing_it->second;
   if ((whence == SEEK_DATA || whence == SEEK_HOLE) &&
-      backing_file.backing_id == 0 && backing_file.writable_refs > 0) {
+      !backing_file.backing_id.has_value() && backing_file.writable_refs > 0) {
     // No passthrough and a writer: its stores through a shared mapping sit
     // in the kernel's page cache and reach the backing at writeback or at
     // the unmap (fs/fuse/file.c: fuse_vma_close), so the backing's holes may
@@ -5764,17 +5740,18 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, fd));
   // The descriptor is the file's shared backing file (it is O_RDWR, and a
   // brand new inode cannot have another): registered once, as Create's.
-  int backing_id = RegisterBackingFile(fd);
-  backing_files_.emplace(child.id, BackingFile{.fd = std::move(fd),
-                                               .backing_id = backing_id,
-                                               .writable = true,
-                                               .writable_refs = 1,
-                                               .refs = 1});
+  std::optional<BackingId> registered = RegisterBackingFile(fd);
+  BackingFile made{.fd = std::move(fd),
+                   .backing_id = std::move(registered),
+                   .writable = true,
+                   .writable_refs = 1,
+                   .refs = 1};
+  OpenReply opened{.backing_id = IdOf(made)};
+  backing_files_.emplace(child.id, std::move(made));
   open_files_held_.insert(child.id);
   tmpfiles_.insert(child.id);
   auto undo = [&] {
     EndWriting(child.id, /*stored=*/true);
-    if (backing_id > 0) CloseBackingFileOrLog(backing_id);
     backing_files_.erase(child.id);
     open_files_held_.erase(child.id);
     tmpfiles_.erase(child.id);
@@ -5794,8 +5771,6 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
     undo();
     return entry.status();
   }
-  OpenReply opened;
-  if (backing_id > 0) opened.backing_id = backing_id;
   uint64_t handle = next_handle_++;
   open_files_.emplace(
       handle, OpenFile{.ino = child.id,

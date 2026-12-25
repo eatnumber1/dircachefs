@@ -21900,6 +21900,20 @@ TEST_F(DirCacheFSTest,
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
+// With passthrough a writer's stores go to the backing file itself, so its
+// holes are the file's: a writable open is answered by the backing too.
+TEST_F(DirCacheFSTest, LseekOfAWritableFilePassedThroughAsksTheBacking) {
+  MakeSparseFile(Path("f"));
+  Start();
+  Passthrough().enabled = true;
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  EXPECT_GT(Lseek(f, fh, kLseekSize / 2, SEEK_DATA), kLseekSize / 2);
+  EXPECT_EQ(Lseek(f, fh, kLseekSize / 2, SEEK_HOLE), kLseekSize / 2);
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
 // A fallocate's phase 3, like a copy_file_range's, reads the attributes in
 // flight, then Ends (see CopyFileRangeReadsItsAttributesInFlightThenEnds).
 TEST_F(DirCacheFSTest, FallocateReadsItsAttributesInFlightThenEnds) {
@@ -23753,8 +23767,7 @@ TEST_F(DirCacheFSTest, ReleaseReportsAFailedPassthroughClose) {
     EXPECT_EQ(Release(f, fh).error, 0);
     if (fails) {
       EXPECT_THAT(capture.lines,
-                  ElementsAre(HasSubstr("Release: closing "
-                                        "passthrough backing id")));
+                  ElementsAre(HasSubstr("closing passthrough backing id")));
     } else {
       EXPECT_THAT(capture.lines, testing::IsEmpty())
           << absl::StrJoin(capture.lines, "\n");

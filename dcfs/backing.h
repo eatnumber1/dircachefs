@@ -388,11 +388,37 @@ absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
                                        off_t off_out, size_t len,
                                        unsigned int flags);
 
-// Registers `backing` as a passthrough backing file with the kernel on
-// `device`, the FUSE device (FUSE_DEV_IOC_BACKING_OPEN): its backing id, or the
-// kernel's errno (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7).
-absl::StatusOr<int> RegisterPassthroughBackingFile(
-    const FileDescriptor &device, const FileDescriptor &backing);
+// A file registered with the kernel for passthrough, by the id it gave
+// (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7). The registration ends
+// with it, once: a reply may say the id of one that is there, and there is none
+// that the kernel did not give.
+class BackingId {
+ public:
+  // Registers `backing` on `device`, the FUSE device, which outlives the result
+  // (FUSE_DEV_IOC_BACKING_OPEN): or the kernel's errno.
+  static absl::StatusOr<BackingId> Register(const FileDescriptor &device,
+                                            const FileDescriptor &backing);
+
+  BackingId(BackingId &&other) noexcept;
+  BackingId &operator=(BackingId &&other) = delete;
+  BackingId(const BackingId &) = delete;
+  BackingId &operator=(const BackingId &) = delete;
+  // Ends the registration (FUSE_DEV_IOC_BACKING_CLOSE;
+  // fs/fuse/backing.c:fuse_backing_close). A failure is logged at ERROR, as
+  // libfuse 3.18.2's fuse_passthrough_close logged it.
+  ~BackingId();
+
+  int32_t value() const { return value_; }
+
+ private:
+  BackingId(const FileDescriptor &device, int32_t value)
+      : device_(device), value_(value) {}
+
+  const FileDescriptor &device_;
+  int32_t value_;
+  bool moved_from_ = false;
+};
+
 // Writes one message to `device`, the FUSE device: `parts` in order by one
 // writev(2), whole or not at all (fs/fuse/dev.c:fuse_dev_do_write, Linux
 // v7.3-rc7); OK, or the kernel's errno, its answer to the message.
@@ -403,11 +429,6 @@ absl::Status WriteFuseDevice(const FileDescriptor &device,
 // fs/fuse/dev.c:fuse_dev_do_read, Linux v7.3-rc7), or the kernel's errno.
 absl::StatusOr<size_t> ReadFuseDevice(const FileDescriptor &device,
                                       std::span<char> buffer);
-// Undoes a registration on `device` by its backing id
-// (FUSE_DEV_IOC_BACKING_CLOSE): OK, or the kernel's errno
-// (fs/fuse/backing.c:fuse_backing_close, Linux v7.3-rc7).
-absl::Status ClosePassthroughBackingFile(const FileDescriptor &device,
-                                         int backing_id);
 
 // The ioctls DirCacheFS::Ioctl forwards (step 23.4), on a real fd on the
 // object: `cmd` with `in` as its input and an output buffer of `out_size`
