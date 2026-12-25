@@ -22,9 +22,6 @@ NULL, NULL, NULL, NULL FROM dentries d JOIN subvolumes s ON s.parent = d.parent
 AND s.name = d.name WHERE d.parent = ?1 AND d.rowid > ?2 AND d.state = 'refused'
 ORDER BY 1 LIMIT ?3
 | todo
-DELETE FROM xattrs WHERE inode = ?1 AND name = ?2 AND state = 'absent' AND
-EXISTS (SELECT 1 FROM inodes WHERE id = ?1 AND xattrs_complete)
-| todo
 SELECT d.parent FROM inodes i LEFT JOIN dentries d ON d.inode = i.id AND d.state
 = 'present' WHERE i.id = ? LIMIT 2
 | todo
@@ -138,12 +135,6 @@ atime_s = ? AND atime_ns = ?
 | todo
 INSERT INTO symlinks (inode, target) VALUES (?, ?) ON CONFLICT (inode) DO UPDATE
 SET target = excluded.target
-| todo
-INSERT INTO xattrs (inode, name, state, recorded, value) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (inode, name) DO UPDATE SET state = excluded.state, value =
-excluded.value, recorded = excluded.recorded
-| todo
-DELETE FROM xattrs WHERE inode = ?
 | todo
 INSERT INTO dirty (inode, reason, seq) VALUES (?, 'atime', ?) ON CONFLICT
 (inode) DO UPDATE SET needs = 1 WHERE needs = 0

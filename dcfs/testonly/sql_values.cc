@@ -120,7 +120,7 @@ const absl::btree_map<std::string_view, SqlCells> &Lines() {
           {"directories.epoch", Numbers({0, 1})},
           {"symlinks.target", Texts({"x"})},
           {"xattrs.state", Texts({"present", "absent", "unknown"})},
-          {"xattrs.value", Texts({"x"})},
+          {"xattrs.value", Texts({"x", "y"})},
           {"xattrs.recorded", Numbers({0, 1})},
           {"dirty.reason", Texts({"mutation", "atime", "store"})},
           {"dirty.seq", Numbers({0, 1, 2})},

@@ -641,6 +641,103 @@ SqlOutcome WithHeldMount(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// The value the writes of an xattr give it, the second of its values.
+constexpr std::string_view kNewValue = "y";
+
+// The xattr `name` of the inode set to `state` (with `value` and `recorded`):
+// its row replaced, or made.
+void PutXattrRow(SqlDb &db, int64_t id, const std::string &name,
+                 std::string_view state, const SqlCell &value) {
+  bool found = false;
+  for (const SqlRow &row : SqlRowsOf(db, "xattrs")) {
+    if (row.Int("inode") == id && Is(row["name"], name)) {
+      found = true;
+      row["state"] = std::string(state);
+      row["value"] = value;
+      row["recorded"] = int64_t{0};
+    }
+  }
+  if (!found) {
+    db.at("xattrs").rows.push_back(
+        {id, name, std::string(state), value, int64_t{0}});
+  }
+}
+
+// The specification of a write of one xattr (CachedSetXattr and its kin):
+// NotFound if the inode has no row, else the name's row is as `state` and
+// `value` say, and nothing else changes (not whether the set is complete).
+SqlSpec WritesOneXattr(std::string_view state,
+                       std::optional<std::string> written) {
+  return [state, value = std::move(written)](const SqlDb &db,
+                                             std::span<const SqlCell> args) {
+    SqlOutcome out{.after = db};
+    if (!HasInode(out.after, Number(args[0]))) {
+      return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+    }
+    PutXattrRow(out.after, Number(args[0]), Text(args[1]), state,
+                value.has_value() ? SqlCell(*value) : SqlCell{});
+    return out;
+  };
+}
+
+// MarkXattrsUnknown: NotFound if no row; else every xattr of the inode goes
+// and the set is not complete.
+SqlOutcome XattrsForgotten(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t id = Number(args[0]);
+  if (!HasInode(out.after, id)) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  SqlEraseIf(out.after, "xattrs",
+             [&](const SqlRow &row) { return row.Int("inode") == id; });
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") == id) {
+      row["xattrs_complete"] = int64_t{0};
+    }
+  }
+  return out;
+}
+
+// ReplaceXattrs: NotFound if no row; else the inode's xattrs are exactly the
+// names (the letters), each present with the value, and the set is complete.
+SqlOutcome XattrsReplaced(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out = XattrsForgotten(db, args);
+  if (out.code != absl::StatusCode::kOk) {
+    return out;
+  }
+  int64_t id = Number(args[0]);
+  for (char name : Text(args[1])) {
+    PutXattrRow(out.after, id, std::string(1, name), "present",
+                SqlCell(std::string(kNewValue)));
+  }
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") == id) {
+      row["xattrs_complete"] = int64_t{1};
+    }
+  }
+  return out;
+}
+
+// FillXattr of a name with no value: the name is recorded absent, and a row
+// that says what a complete set says anyway (absent) is not kept.
+SqlSpec FillsAbsentXattr() {
+  return [](const SqlDb &db, std::span<const SqlCell> args) {
+    SqlOutcome out = WritesOneXattr("absent", std::nullopt)(db, args);
+    if (out.code != absl::StatusCode::kOk) {
+      return out;
+    }
+    int64_t id = Number(args[0]);
+    if (IsComplete(out.after, id)) {
+      SqlEraseIf(out.after, "xattrs", [&](const SqlRow &row) {
+        return row.Int("inode") == id && Is(row["name"], Text(args[1])) &&
+               Is(row["state"], "absent");
+      });
+    }
+    out.rows = {{int64_t{1}}};
+    return out;
+  };
+}
+
 std::vector<SqlEntry> MakeEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -1176,6 +1273,145 @@ std::vector<SqlEntry> MakeHeldMountEntries() {
   return entries;
 }
 
+// The entries of the xattr writes group.
+std::vector<SqlEntry> MakeXattrWriteEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(
+      SqlEntry{.name = "CachedSetXattr",
+               .group = SqlGroup::kXattrWrites,
+               .tables = {"inodes", "xattrs"},
+               .statements = {kSqlRequireInode, kSqlPutXattr},
+               .arguments = "in",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(CachedSetXattr(ctx, Number(args[0]),
+                                                Text(args[1]), kNewValue));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WritesOneXattr("present", std::string(kNewValue))});
+  entries.push_back(SqlEntry{
+      .name = "CachedRemoveXattr",
+      .group = SqlGroup::kXattrWrites,
+      .tables = {"inodes", "xattrs"},
+      .statements = {kSqlRequireInode, kSqlPutXattr},
+      .arguments = "in",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(CachedRemoveXattr(ctx, Number(args[0]), Text(args[1])));
+        return std::vector<SqlCells>{};
+      },
+      .spec = WritesOneXattr("absent", std::nullopt)});
+  entries.push_back(SqlEntry{
+      .name = "ForgetXattr",
+      .group = SqlGroup::kXattrWrites,
+      .tables = {"inodes", "xattrs"},
+      .statements = {kSqlRequireInode, kSqlPutXattr},
+      .arguments = "in",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(ForgetXattr(ctx, Number(args[0]), Text(args[1])));
+        return std::vector<SqlCells>{};
+      },
+      .spec = WritesOneXattr("unknown", std::nullopt)});
+  entries.push_back(
+      SqlEntry{.name = "MarkXattrsUnknown",
+               .group = SqlGroup::kXattrWrites,
+               .tables = {"inodes", "xattrs"},
+               .statements = {kSqlRequireInode, kSqlDeleteAllXattrs,
+                              kSqlSetXattrsComplete},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(MarkXattrsUnknown(ctx, Number(args[0])));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = XattrsForgotten,
+               // A present name has a value, by a CHECK.
+               .vary = {"xattrs.state", "xattrs.value"}});
+  entries.push_back(SqlEntry{
+      .name = "ReplaceXattrs",
+      .group = SqlGroup::kXattrWrites,
+      .tables = {"inodes", "xattrs"},
+      .statements = {kSqlRequireInode, kSqlDeleteAllXattrs, kSqlPutXattr,
+                     kSqlSetXattrsComplete},
+      .arguments = "ik",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        std::vector<std::pair<std::string, std::string>> xattrs;
+        for (char name : Text(args[1])) {
+          xattrs.emplace_back(std::string(1, name), std::string(kNewValue));
+        }
+        RETURN_IF_ERROR(ReplaceXattrs(ctx, Number(args[0]), xattrs));
+        return std::vector<SqlCells>{};
+      },
+      .spec = XattrsReplaced,
+      // A present name has a value, by a CHECK.
+      .vary = {"xattrs.state", "xattrs.value"},
+      .equivalent = {
+          {.mutant =
+               "INSERT INTO xattrs (inode, name, state, : drop SET term state",
+           .reason = "every row of the inode is deleted first and the "
+                     "names of the call are distinct, so no insert meets "
+                     "a row"},
+          {.mutant =
+               "INSERT INTO xattrs (inode, name, state, : drop SET term value",
+           .reason = "every row of the inode is deleted first and the "
+                     "names of the call are distinct, so no insert meets "
+                     "a row"},
+          {.mutant = "INSERT INTO xattrs (inode, name, state, : drop SET term "
+                     "recorded",
+           .reason = "every row of the inode is deleted first and the "
+                     "names of the call are distinct, so no insert meets "
+                     "a row"},
+          {.mutant = "INSERT INTO xattrs (inode, name, state, : drop ON "
+                     "CONFLICT clause",
+           .reason = "every row of the inode is deleted first and the "
+                     "names of the call are distinct, so no insert meets "
+                     "a row"}}});
+  entries.push_back(SqlEntry{
+      .name = "FillXattr",
+      .group = SqlGroup::kXattrWrites,
+      .tables = {"inodes", "xattrs"},
+      .statements = {kSqlRequireInode, kSqlPutXattr},
+      .arguments = "in",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(bool filled,
+                         FillXattr(ctx, BeginFill(ctx), Number(args[0]),
+                                   Text(args[1]), kNewValue));
+        return std::vector<SqlCells>{{int64_t{filled}}};
+      },
+      .spec =
+          [](const SqlDb &db, std::span<const SqlCell> args) {
+            SqlOutcome out =
+                WritesOneXattr("present", std::string(kNewValue))(db, args);
+            if (out.code == absl::StatusCode::kOk) {
+              out.rows = {{int64_t{1}}};
+            }
+            return out;
+          }});
+  entries.push_back(SqlEntry{
+      .name = "FillXattrAbsent",
+      .group = SqlGroup::kXattrWrites,
+      .tables = {"inodes", "xattrs"},
+      .statements = {kSqlRequireInode, kSqlPutXattr,
+                     kSqlDropImpliedAbsentXattr},
+      .arguments = "in",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(bool filled,
+                         FillXattr(ctx, BeginFill(ctx), Number(args[0]),
+                                   Text(args[1]), std::nullopt));
+        return std::vector<SqlCells>{{int64_t{filled}}};
+      },
+      .spec = FillsAbsentXattr(),
+      .equivalent = {{.mutant =
+                          "DELETE FROM xattrs WHERE inode = ?1 AND : drop "
+                          "conjunct after AND (state ...)",
+                      .reason = "the row was written absent just before"}}});
+  return entries;
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
@@ -1190,6 +1426,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeHeldMountEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeXattrWriteEntries()) {
     entries.push_back(std::move(entry));
   }
   return entries;

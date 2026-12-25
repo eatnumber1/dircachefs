@@ -207,7 +207,15 @@ struct SqlScopeShape {
 // The groups of entries, each with a target of its own (BUILD.bazel names
 // them; sql_exhaustive_check_test checks that it does, and that each group has
 // an entry).
-enum class SqlGroup { kCore, kDirty, kXattrs, kForgotten, kHeldMounts, kCount };
+enum class SqlGroup {
+  kCore,
+  kDirty,
+  kXattrs,
+  kForgotten,
+  kHeldMounts,
+  kXattrWrites,
+  kCount
+};
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
 // The name of the group, as BUILD.bazel gives it to its target.
 std::string_view SqlGroupName(SqlGroup group);
@@ -223,8 +231,9 @@ struct SqlEntry {
   // The texts the function prepares (checked: no more, no fewer).
   std::vector<std::string_view> statements;
   // The kinds of its arguments: 'i' an inode id, 'k' a set of names (the
-  // letters of them, as text), 'b' a bound (0, 1 or 2: a seq), 'm' a set of
-  // inode ids (decimal, comma between, as text).
+  // letters of them, as text), 'n' one name (each of the scope's), 'b' a bound
+  // (0, 1 or 2: a seq), 'm' a set of inode ids (decimal, comma between, as
+  // text).
   std::string_view arguments;
   SqlFunction function;
   SqlSpec spec;

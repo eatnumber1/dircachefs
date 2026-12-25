@@ -1425,6 +1425,7 @@ SQL_GROUPS = {
     "xattrs": "sql_exhaustive_xattrs_test",
     "forgotten": "sql_exhaustive_forgotten_test",
     "held_mounts": "sql_exhaustive_held_mounts_test",
+    "xattr_writes": "sql_exhaustive_xattr_writes_test",
 }
 
 # The exhaustive tests of the functions that run statements with logic

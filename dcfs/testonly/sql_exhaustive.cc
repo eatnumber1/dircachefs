@@ -1382,6 +1382,8 @@ std::vector<SqlCell> ArgumentDomain(char kind, const Plan &plan) {
   std::vector<SqlCell> domain;
   if (kind == 'i') {
     domain.assign(plan.ids.begin(), plan.ids.end());
+  } else if (kind == 'n') {  // one name, each of the scope's
+    domain.assign(plan.names.begin(), plan.names.end());
   } else if (kind == 'b') {  // a bound: a seq a row may be past
     domain.reserve(static_cast<size_t>(kBoundsMax) + 1);
     for (int64_t bound = 0; bound <= kBoundsMax; ++bound) {
@@ -2056,6 +2058,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "forgotten";
     case SqlGroup::kHeldMounts:
       return "held_mounts";
+    case SqlGroup::kXattrWrites:
+      return "xattr_writes";
     case SqlGroup::kCount:
       break;
   }

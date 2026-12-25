@@ -4,6 +4,7 @@
 // report.
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -11,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -32,6 +34,7 @@ using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::UnorderedElementsAre;
 using ::testing::UnorderedElementsAreArray;
 
 // A flag no database has: the main outcome of a spec that is right only by its
@@ -527,6 +530,50 @@ TEST(SqlPlants, AddHeldMountThatAddsNothing) {
   };
   entry.statements.clear();
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+// An argument 'n' is one name, each of the scope's once (a 'k' is a set of
+// them, the empty one included).
+TEST(SqlCheck, AnArgumentNIsOneNameEachOfTheScopes) {
+  auto seen = std::make_shared<absl::btree_set<std::string>>();
+  SqlEntry entry = {
+      .name = "names",
+      .tables = {"extra"},
+      .statements = {kRead},
+      .arguments = "in",
+      .function = [seen](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        seen->insert(std::get<std::string>(args[1]));
+        ASSIGN_OR_RETURN(sqlite3::Statement * read, ctx.db.Prepared(kRead));
+        RETURN_IF_ERROR(read->Bind(1, std::get<int64_t>(args[0])));
+        RETURN_IF_ERROR(read->ForEachRow(
+            [](sqlite3::Statement &) { return absl::OkStatus(); }));
+        return std::vector<SqlCells>{};
+      },
+      .spec = [](const SqlDb &db,
+                 std::span<const SqlCell>) { return SqlOutcome{.after = db}; },
+      .schema =
+          "CREATE TABLE extra (k INTEGER PRIMARY KEY, uid INTEGER NOT "
+          "NULL, gid INTEGER NOT NULL) STRICT"};
+  static_cast<void>(ProblemsOf(entry));
+  EXPECT_THAT(*seen, UnorderedElementsAre("a", "b"));
+}
+
+// A write of an xattr that writes nothing: each entry of the xattr writes is
+// red for it.
+TEST(SqlPlants, AnXattrWriteThatWritesNothing) {
+  for (std::string_view name :
+       {"CachedSetXattr", "CachedRemoveXattr", "ForgetXattr",
+        "MarkXattrsUnknown", "ReplaceXattrs", "FillXattr", "FillXattrAbsent"}) {
+    SCOPED_TRACE(name);
+    SqlEntry entry = EntryOf(name);
+    entry.function =
+        [](Context &,
+           std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
+      return std::vector<SqlCells>{};
+    };
+    EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+  }
 }
 
 }  // namespace
