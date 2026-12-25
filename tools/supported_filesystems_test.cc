@@ -32,6 +32,7 @@
 namespace {
 
 using ::dcfs::GuestRule;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -211,11 +212,62 @@ std::optional<std::string> TargetProblem(const std::string &label,
       "the tag a scheduled job selects");
 }
 
+// The targets a test_suite expands to, those of the suites it holds too.
+absl::btree_set<std::string> ExpandedBy(
+    const absl::btree_map<std::string, GuestRule> &suites,
+    const std::string &suite) {
+  absl::btree_set<std::string> expanded;
+  std::vector<std::string> work = {suite};
+  absl::btree_set<std::string> seen;
+  while (!work.empty()) {
+    std::string at = std::move(work.back());
+    work.pop_back();
+    if (!seen.insert(at).second) continue;
+    auto found = suites.find(at);
+    if (found == suites.end()) continue;
+    for (const std::string &member : found->second.inputs) {
+      expanded.insert(member);
+      work.push_back(member);
+    }
+  }
+  return expanded;
+}
+
+// `bazel test //...` expands a test_suite that is not manual to the tests it
+// holds, whatever their own tags: a manual night target of a moved family
+// that such a suite holds is run before every landing, on every file system
+// (F3064). `suites` are the test_suites of the tree, by label.
+std::vector<std::string> SuiteProblems(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const absl::btree_map<std::string, GuestRule> &suites,
+    const absl::btree_set<std::string> &moved,
+    const std::vector<std::string> &filesystems) {
+  std::vector<std::string> problems;
+  for (const auto &[suite, rule] : suites) {
+    if (absl::c_linear_search(rule.tags, "manual")) continue;
+    for (const std::string &member : ExpandedBy(suites, suite)) {
+      auto target = rules.find(member);
+      auto family = FamilyOf(member, filesystems);
+      if (target == rules.end() || !family.has_value() ||
+          !moved.contains(family->first) ||
+          !absl::c_linear_search(target->second.tags, "manual")) {
+        continue;
+      }
+      problems.push_back(absl::StrCat(
+          suite, " is not manual, so a landing expands it and runs ", member,
+          ", a night target of a moved family; fix: tag the suite manual (it "
+          "stays runnable by name), or take the target out of it"));
+    }
+  }
+  return problems;
+}
+
 std::vector<std::string> MovedProblems(
     const absl::btree_map<std::string, GuestRule> &rules, std::string_view ci,
     const dcfs::Suites &suites, const absl::btree_set<std::string> &moved,
     const std::vector<std::string> &filesystems,
-    const absl::btree_set<std::string> &exceptions = {}) {
+    const absl::btree_set<std::string> &exceptions = {},
+    const absl::btree_map<std::string, GuestRule> &tree_suites = {}) {
   std::vector<std::string> problems;
   absl::btree_set<std::string> has_journal_target;
   for (const auto &[label, rule] : rules) {
@@ -235,6 +287,10 @@ std::vector<std::string> MovedProblems(
             TargetProblem(label, rule, parsed->first, ci, suites)) {
       problems.push_back(*std::move(problem));
     }
+  }
+  for (std::string &problem :
+       SuiteProblems(rules, tree_suites, moved, filesystems)) {
+    problems.push_back(std::move(problem));
   }
   for (const std::string &family : moved) {
     if (!has_journal_target.contains(family)) {
@@ -507,6 +563,61 @@ TEST(SupportedFilesystemsTest, TheTreeNamesExactlyWhatItRuns) {
               IsEmpty());
 }
 
+GuestRule Suite(std::vector<std::string> tests,
+                std::vector<std::string> tags = {}) {
+  GuestRule rule;
+  rule.kind = "test_suite";
+  rule.inputs = std::move(tests);
+  rule.tags = std::move(tags);
+  return rule;
+}
+
+// `bazel test //...` expands a suite that is not manual to the manual tests it
+// holds, and a landing runs them: the guard read the tags of the rules and not
+// what the landing expands to.
+TEST(MovedFamiliesTest, ASuiteWithoutManualThatHoldsANightTargetIsRefused) {
+  std::vector<std::string> fss = {"ext4", "xfs", "btrfs"};
+  absl::btree_map<std::string, GuestRule> rules = {
+      {"//test/qemu:a_test_ext4",
+       Target({}, {"'vdb:ext4:64M:-O ^has_journal'"})},
+      {"//test/qemu:a_test_ext4_journal", Target({"manual"})},
+      {"//test/qemu:a_test_xfs", Target({"manual"})},
+      {"//test/qemu:b_test_xfs", Target({})},
+      {"//test/qemu:c_test_xfs", Target({"manual"})}};
+  dcfs::Suites daily =
+      DailySuite({"//test/qemu:a_test_ext4_journal", "//test/qemu:a_test_xfs"});
+  absl::btree_set<std::string> moved = {"a_test"};
+  // No suite named: nothing to say (the suites of the tree are not read).
+  EXPECT_THAT(MovedProblems(rules, kCi, daily, moved, fss), IsEmpty());
+  absl::btree_map<std::string, GuestRule> suites = {
+      {"//test/qemu:a_test_xfs_suite",
+       Suite({"//test/qemu:a_test_xfs", "//test/qemu:b_test_xfs"})}};
+  EXPECT_THAT(
+      MovedProblems(rules, kCi, daily, moved, fss, {}, suites),
+      ElementsAre(AllOf(
+          HasSubstr("//test/qemu:a_test_xfs_suite is not manual, so a landing "
+                    "expands it and runs //test/qemu:a_test_xfs, a night "
+                    "target of a moved family"),
+          HasSubstr("fix: tag the suite manual"))));
+  // A manual suite, the landing's ext4 target, a target of another family
+  // (c_test has not moved) and a non-manual target are no problem.
+  suites = {{"//test/qemu:manual_suite",
+             Suite({"//test/qemu:a_test_xfs"}, {"manual"})},
+            {"//test/qemu:landing_suite", Suite({"//test/qemu:a_test_ext4"})},
+            {"//test/qemu:other_suite", Suite({"//test/qemu:c_test_xfs"})},
+            {"//test/qemu:plain_suite", Suite({"//test/qemu:b_test_xfs"})}};
+  EXPECT_THAT(MovedProblems(rules, kCi, daily, moved, fss, {}, suites),
+              IsEmpty());
+  // A suite that holds a suite expands it, whatever the inner one's tags.
+  suites = {
+      {"//test/qemu:outer", Suite({"//test/qemu:inner"})},
+      {"//test/qemu:inner", Suite({"//test/qemu:a_test_xfs"}, {"manual"})}};
+  EXPECT_THAT(
+      MovedProblems(rules, kCi, daily, moved, fss, {}, suites),
+      ElementsAre(HasSubstr("//test/qemu:outer is not manual, so a landing "
+                            "expands it and runs //test/qemu:a_test_xfs")));
+}
+
 TEST(MovedFamiliesTest,
      EveryMovedFamilyOfTheTreeIsRunBeforeALandingAndEveryNight) {
   std::string bzl = Slurp("FILESYSTEMS_BZL");
@@ -535,7 +646,8 @@ TEST(MovedFamiliesTest,
   EXPECT_THAT(MovedProblems(rules, Slurp("CI_YML"), suites, moved,
                             ListOf(bzl, "SUPPORTED_FILESYSTEMS"),
                             absl::btree_set<std::string>(exceptions.begin(),
-                                                         exceptions.end())),
+                                                         exceptions.end()),
+                            dcfs::ReadGuestGraph(Slurp("QEMU_SUITES"))),
               IsEmpty());
 }
 

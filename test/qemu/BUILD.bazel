@@ -36,6 +36,7 @@ load(
 load(":stripped.bzl", "stripped")
 load(
     ":manual_tests.bzl",
+    "all_suites_suite",
     "daily_manual_tests_suite",
     "manual_guest_tests_suite",
     "postsubmit_tests_suite",
@@ -12771,6 +12772,11 @@ daily_manual_tests_suite(
 # A family on several file systems that filesystems.bzl does not name is
 # refused at load (row F3064).
 check_fs_families()
+
+all_suites_suite(
+    name = "every_suite",
+    visibility = ["//tools:__pkg__"],
+)
 
 manual_guest_tests_suite(
     name = "every_manual_test",

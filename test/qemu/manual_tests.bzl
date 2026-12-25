@@ -39,6 +39,31 @@ def _on_other_kernel(tags):
     # so that losing the tag shows in tools:manual_tests_accounted_test.
     return [tag for tag in tags if tag in KERNEL_TAGS.values()]
 
+def all_suites_suite(name, visibility):
+    """A manual test_suite of the test_suites declared above this call.
+
+    It is the scope of the genquery that reads what each suite holds
+    (//tools:qemu_suites), as a genquery's scope takes labels, not package
+    patterns. Manual, so that `bazel test //...` does not expand it: it
+    would run every test the suites hold. Put it after the last test_suite
+    of a BUILD file.
+
+    Args:
+        name: the suite's name.
+        visibility: its visibility.
+    """
+    suites = [
+        ":" + rule["name"]
+        for rule in native.existing_rules().values()
+        if rule["kind"] == "test_suite"
+    ]
+    native.test_suite(
+        name = name,
+        tags = ["manual"],
+        tests = sorted(suites),
+        visibility = visibility,
+    )
+
 def manual_guest_tests_suite(name, visibility):
     """A manual test_suite of the manual tests declared above this call.
 

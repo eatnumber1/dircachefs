@@ -3148,6 +3148,20 @@ genrule(
     scope = [suite],
 ) for index, suite in enumerate(DAILY_TEST_ROOTS)]
 
+# The test_suites of test/qemu and what each holds (supported_filesystems_test:
+# a suite without `manual` is expanded by `bazel test //...`, so a manual
+# target it holds runs in every landing).
+genquery(
+    name = "qemu_suites",
+    expression = "kind('test_suite rule', deps(//test/qemu:every_suite)) " +
+                 "except //test/qemu:every_suite",
+    opts = [
+        "--output=xml",
+        "--noimplicit_deps",
+    ],
+    scope = ["//test/qemu:every_suite"],
+)
+
 # README.md's "Supported file systems" line, the one list of file systems of
 # test/qemu/filesystems.bzl and the targets a landing or the nightly runs
 # name the same file systems (row F3064).
@@ -3162,10 +3176,12 @@ cc_test(
         "//:.github/workflows/ci.yml",
         "//:README.md",
         "//test/qemu:filesystems.bzl",
+        ":qemu_suites",
     ] + [":daily_suite_tests_%d" % index for index in range(len(DAILY_TEST_ROOTS))],
     env = {
         "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
         "DAILY_TESTS": "$(rootpath :daily_suite_tests_0)",
+        "QEMU_SUITES": "$(rootpath :qemu_suites)",
         "SUITE_TESTS": " ".join([
             "%s=$(rootpath :daily_suite_tests_%d)" % (suite, index)
             for index, suite in enumerate(DAILY_TEST_ROOTS)
