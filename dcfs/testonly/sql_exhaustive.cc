@@ -1244,9 +1244,9 @@ absl::StatusOr<Observed> Observe(Harness &h, const Plan &plan,
   return seen;
 }
 
-// Whether what the function did is what the specification says: the code,
-// the rows if it was OK, and every table of the plan.
-bool Same(SqlOutcome want, const Observed &got) {
+// Whether what the function did is one outcome: the code, the rows if it was
+// OK, and every table of the plan.
+bool SameAnswer(SqlAnswer want, const Observed &got) {
   if (want.code != got.code) {
     return false;
   }
@@ -1261,6 +1261,18 @@ bool Same(SqlOutcome want, const Observed &got) {
     }
   }
   return want.after.size() == got.after.size();
+}
+
+// Whether what the function did is what the specification says: its outcome
+// or one of its alternatives.
+bool Same(const SqlOutcome &want, const Observed &got) {
+  return SameAnswer(
+             SqlAnswer{
+                 .code = want.code, .rows = want.rows, .after = want.after},
+             got) ||
+         absl::c_any_of(want.alternatives, [&](const SqlAnswer &other) {
+           return SameAnswer(other, got);
+         });
 }
 
 std::string Show(const SqlCell &cell) {
@@ -1291,6 +1303,16 @@ std::string Show(const SqlDb &db) {
     if (!table.rows.empty()) {
       absl::StrAppend(&out, " ", name, Show(table.rows));
     }
+  }
+  return out;
+}
+
+// What the specification allows besides its main outcome, one by one.
+std::string ShowAlternatives(const SqlOutcome &want) {
+  std::string out;
+  for (const SqlAnswer &other : want.alternatives) {
+    absl::StrAppend(&out, "; or ", absl::StatusCodeToString(other.code), " ",
+                    Show(other.rows), Show(other.after));
   }
   return out;
 }
@@ -1386,7 +1408,7 @@ class ScopeRun {
         Show(got.after),
         got.impossible_after ? " (a database the invariant rules refuse)" : "",
         "; specification says ", absl::StatusCodeToString(want.code), " ",
-        Show(want.rows), Show(want.after));
+        Show(want.rows), Show(want.after), ShowAlternatives(want));
   }
 
   const Plan &plan_;

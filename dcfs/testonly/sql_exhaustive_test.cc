@@ -26,6 +26,11 @@ namespace {
 using ::testing::Contains;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
+
+// A flag no database has: the main outcome of a spec that is right only by its
+// alternative.
+constexpr int64_t kAnswerNobodyGives = 7;
 
 class EntryTest : public testing::Test {
  public:
@@ -75,6 +80,36 @@ TEST(SqlCheck, ReportsAWrongSpecification) {
     return SqlOutcome{.rows = {{int64_t{1}}}, .after = db};
   };
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+TEST(SqlCheck, AcceptsTheAlternativeOfAnOutcome) {
+  // The outcome says one thing the function never does, an alternative what
+  // it does: the baseline has nothing to report.
+  SqlEntry entry = EntryOf("IsDirComplete");
+  entry.spec = [right = std::move(entry.spec)](const SqlDb &db,
+                                               std::span<const SqlCell> args) {
+    SqlOutcome out = right(db, args);
+    SqlOutcome wrong = out;
+    wrong.rows = {{kAnswerNobodyGives}};
+    wrong.alternatives = {SqlAnswer{.code = out.code,
+                                    .rows = std::move(out.rows),
+                                    .after = std::move(out.after)}};
+    return wrong;
+  };
+  EXPECT_THAT(ProblemsOf(entry), Not(Contains(HasSubstr("differ"))));
+}
+
+TEST(SqlCheck, ReportsAnOutcomeWhoseAlternativesAreNoneRight) {
+  // The report of the difference shows the alternatives too.
+  SqlEntry entry = EntryOf("IsDirComplete");
+  entry.spec = [](const SqlDb &db, std::span<const SqlCell>) {
+    return SqlOutcome{
+        .rows = {{kAnswerNobodyGives}},
+        .after = db,
+        .alternatives = {SqlAnswer{.rows = {{kAnswerNobodyGives + 1}},
+                                   .after = db}}};
+  };
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("; or OK (8)")));
 }
 
 TEST(SqlCheck, ReportsAStatementThatIsNotDeclared) {

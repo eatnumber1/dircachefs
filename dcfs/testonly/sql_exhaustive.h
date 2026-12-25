@@ -157,10 +157,19 @@ inline int64_t SqlEraseIf(SqlDb &db, std::string_view table,
 // What a function does: the status code it returned, the rows it returned (a
 // number, a flag or a list as rows of cells) if it was OK, and the tables of
 // the plan afterwards.
+struct SqlAnswer {
+  absl::StatusCode code = absl::StatusCode::kOk;
+  std::vector<SqlCells> rows = {};
+  SqlDb after = {};
+};
 struct SqlOutcome {
   absl::StatusCode code = absl::StatusCode::kOk;
   std::vector<SqlCells> rows = {};
   SqlDb after = {};
+  // Other answers that are as right, for a function that returns any one of
+  // several (one of the present names of an inode): what the function did is
+  // right if it is this outcome or one of these.
+  std::vector<SqlAnswer> alternatives = {};
 };
 // The specification: the database before, the function's arguments. (An
 // entry holds one, so an entry is moved, not copied; the tests of the check
