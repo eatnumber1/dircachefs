@@ -1348,15 +1348,23 @@ absl::StatusOr<bool> TouchAtime(Context &ctx, InodeId id, struct timespec now) {
            (a.tv_sec == b.tv_sec && a.tv_nsec <= b.tv_nsec);
   };
   if (!not_after(ctime, now)) now = absl::ToTimespec(ctx.fine_now());
-  // fs/inode.c relatime_need_update: an atime not after mtime or ctime,
-  // or 24 hours old or more, is updated. (The difference cannot overflow for a
-  // time that a program has set: one so old is before the ctime, which only the
-  // clock sets. And atime_needs_update: not one that is `now` already.)
-  const bool update = ctx.atime == AtimePolicy::kStrict ||
-                      not_after(atime, mtime) || not_after(atime, ctime) ||
-                      now.tv_sec - atime.tv_sec >= 24 * 60 * 60;
+  // An atime not after mtime or ctime is updated, equal included
+  // (fs/inode.c:relatime_need_update, Linux v6.18).
+  // Pinned: FileClockFactsTest.AnAccessTimeEqualToAChangesIsDue
+  bool due = ctx.atime == AtimePolicy::kStrict || not_after(atime, mtime) ||
+             not_after(atime, ctime);
+  // And one 24 hours old or more (the same function). The difference cannot
+  // overflow for a time that a program has set: one so old is before the ctime,
+  // which only the clock sets.
+  // Read, not pinned: of a directory unchanged for a day, a listing would show
+  // an access time that is natively older, or newer.
+  constexpr time_t kDaySeconds = 24 * 60 * 60;
+  bool old = now.tv_sec - atime.tv_sec >= kDaySeconds;
+  // But not one that is `now` already (fs/inode.c:atime_needs_update).
+  // Read, not pinned: one write of the row too few or too many, of the same
+  // time.
   bool is_now = atime.tv_sec == now.tv_sec && atime.tv_nsec == now.tv_nsec;
-  if (!update || is_now) return false;
+  if ((!due && !old) || is_now) return false;
   // The write only if the row still holds what was read (nothing runs in
   // between today; under coroutines nothing suspends between these SQLite
   // calls either, and the compare keeps it right regardless).

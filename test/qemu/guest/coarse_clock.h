@@ -16,6 +16,8 @@
 #include <string_view>
 
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/time/time.h"
 
 namespace dcfs {
 
@@ -37,6 +39,12 @@ absl::Status WaitOutACoarseStamp(const struct timespec &time,
 
 // The same on the running kernel's release.
 absl::Status WaitOutACoarseStamp(const struct timespec &time);
+
+// CLOCK_REALTIME_COARSE's time.
+absl::StatusOr<absl::Time> CoarseNow();
+
+// Its next time, once that has come, on any kernel.
+absl::StatusOr<absl::Time> NextTick();
 
 }  // namespace dcfs
 

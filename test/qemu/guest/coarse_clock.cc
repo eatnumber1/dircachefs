@@ -10,8 +10,10 @@
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
+#include "absl/time/time.h"
 #include "dcfs/syscalls.h"
 
 namespace dcfs {
@@ -62,6 +64,20 @@ absl::Status WaitOutACoarseStamp(const struct timespec &time,
 absl::Status WaitOutACoarseStamp(const struct timespec &time) {
   ASSIGN_OR_RETURN(auto kernel, syscalls::uname());
   return WaitOutACoarseStamp(time, kernel.release);
+}
+
+absl::StatusOr<absl::Time> CoarseNow() {
+  ASSIGN_OR_RETURN(auto now, syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
+  return absl::TimeFromTimespec(now);
+}
+
+absl::StatusOr<absl::Time> NextTick() {
+  ASSIGN_OR_RETURN(absl::Time before, CoarseNow());
+  absl::Time now = before;
+  while (now == before) {
+    ASSIGN_OR_RETURN(now, CoarseNow());
+  }
+  return now;
 }
 
 }  // namespace dcfs

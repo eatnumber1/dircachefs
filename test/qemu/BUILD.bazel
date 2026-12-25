@@ -3540,6 +3540,31 @@ cc_library(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
+# From which clock the kernel takes the times of files
+# (guest/kernel_facts_clock_test.cc), natively.
+[kernel_facts_test(
+    name = "kernel_facts_clock_test_" + fstype,
+    size = "small",
+    srcs = ["guest/kernel_facts_clock_test.cc"],
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":coarse_clock",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
+
 # FITRIM (fstrim) and the label ioctls through dcfs answer as on the backing
 # filesystem (guest/trim_label_test.cc; russ, 2026-12-11: "Behave like the
 # backing"), on each backing file system.
@@ -6480,9 +6505,9 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":coarse_clock",
         ":guest",
         "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/status",
@@ -10437,7 +10462,9 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
     ],
 )
 

@@ -10,6 +10,7 @@ namespace dcfs {
 // coarse one, which moves with the tick (fs/inode.c:current_time, Linux v6.12,
 // v6.18): what dcfs compares with those, or serves beside them, has to be of
 // it.
+// Pinned: FileClockFactsTest.AChangeAndAListingHaveTheCoarseTime
 absl::Time FileClockNow();
 
 // The time by the fine clock, from which the kernel takes the time of a change
@@ -18,6 +19,7 @@ absl::Time FileClockNow();
 // Linux v6.18). The kernel's coarse time is not before any such time it gave
 // (kernel/time/timekeeping.c:ktime_get_coarse_real_ts64_mg); FileClockNow may
 // be, by up to a tick, and then what dcfs dates after the change is of this.
+// Pinned: FileClockFactsTest.AChangeAfterAnAskedOneInItsTickHasAFineTime
 absl::Time FineClockNow();
 
 }  // namespace dcfs
