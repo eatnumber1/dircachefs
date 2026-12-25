@@ -106,8 +106,13 @@ absl::Status StartServer(const NfsExport &source) {
       RunCommand({"/bin/mkdir", "-p", Outside(kExport), Outside(kClient),
                   Outside("/var/lib/nfs/rpc_pipefs"), "/proc/fs/nfsd"}));
   if (source.directory.empty()) {
+    // no_prefetch_block_bitmaps: the lazyinit thread the mount starts reads
+    // block bitmaps a few seconds in, at a time that differs from run to run,
+    // and a test that counts the disk's reads then fails by chance (testutil's
+    // mount-no-prefetch, the other backings', says the same).
     RETURN_IF_ERROR(
-        Busybox({"mount", "-t", "ext4", source.device, Outside(kExport)}));
+        Busybox({"mount", "-t", "ext4", "-o", "no_prefetch_block_bitmaps",
+                 source.device, Outside(kExport)}));
   } else {
     RETURN_IF_ERROR(
         Busybox({"mount", "--bind", source.directory, Outside(kExport)}));
