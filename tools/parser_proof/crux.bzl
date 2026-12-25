@@ -77,10 +77,37 @@ _MEASURE = ("import resource, subprocess, sys, time; t = time.monotonic(); " +
             "wall_s %.1f\\n\" % (r.ru_maxrss, r.ru_utime, " +
             "time.monotonic() - t)); sys.exit(p.returncode)")
 
-def crux_run(name, module, limit = 900):
-    """The output of crux-llvm on `module`, then "exit N" and the clock."""
+def crux_run(name, module, limit = 900, keep = None):
+    """The output of crux-llvm on `module`, then "exit N" and the clock.
+
+    With `keep` (what a canary's verdict names: "memory" for the error of a
+    read outside an allocation) the output is cut to the lines the verdict
+    reads (verdict_main keep): a run that prints its whole memory for each
+    find wrote 36 MB, which every new run stores in the caches. The status of
+    the genrule is the tool's, as without it.
+    """
+    run = ("(export PATH=" +
+           "$$(dirname $$PWD/$(location @dcfs_llvm//:bin/llvm-link)):" +
+           "$$(dirname $$PWD/$(location " + Z3 + ")):$$PATH; " +
+           "export BLDDIR=$$PWD/crux-build; mkdir -p $$BLDDIR; " +
+           "python3 -c '" + _MEASURE + "' $$PWD/$(location " + name +
+           ".measure) timeout -s KILL " + str(limit) +
+           " $$PWD/$(location " + CRUX +
+           "/bin/crux-llvm) --solver=z3 --no-compile " + _FLAGS +
+           " $$PWD/$(location " + module + ") || rc=$$?; " +
+           "echo exit $${rc:-0}; test $${rc:-0} -lt 128)")
+    out = "OUT=$$PWD/$(location " + name + ".txt); "
+    cmd = out + run + " > $$OUT 2>&1"
+    if keep:
+        # The whole output goes beside the kept one, in the sandbox, where no
+        # rule declares it.
+        cmd = (out + run + " > $$OUT.full 2>&1; status=$$?; " +
+               "$(location //tools/parser_proof:verdict_keep) keep " +
+               "$$OUT.full " + keep + " > $$OUT; exit $$status")
     native.genrule(
         name = name,
+        testonly = 1 if keep else None,
+        tools = ["//tools/parser_proof:verdict_keep"] if keep else [],
         srcs = [
             module,
             "@crux_llvm//:all",
@@ -91,16 +118,6 @@ def crux_run(name, module, limit = 900):
             "@dcfs_llvm//:bin/llvm-link",
         ],
         outs = [name + ".txt", name + ".measure"],
-        cmd = ("OUT=$$PWD/$(location " + name + ".txt); " +
-               "(export PATH=" +
-               "$$(dirname $$PWD/$(location @dcfs_llvm//:bin/llvm-link)):" +
-               "$$(dirname $$PWD/$(location " + Z3 + ")):$$PATH; " +
-               "export BLDDIR=$$PWD/crux-build; mkdir -p $$BLDDIR; " +
-               "python3 -c '" + _MEASURE + "' $$PWD/$(location " + name +
-               ".measure) timeout -s KILL " + str(limit) +
-               " $$PWD/$(location " + CRUX +
-               "/bin/crux-llvm) --solver=z3 --no-compile " + _FLAGS +
-               " $$PWD/$(location " + module + ") || rc=$$?; " +
-               "echo exit $${rc:-0}; test $${rc:-0} -lt 128) > $$OUT 2>&1"),
+        cmd = cmd,
         target_compatible_with = TARGETS,
     )

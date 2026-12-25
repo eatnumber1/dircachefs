@@ -149,6 +149,23 @@ cc_library(
     ],
 )
 
+# The lines of a crux output that the verdict reads, for a canary whose run
+# prints its whole memory (crux.bzl, crux_run's keep).
+cc_binary(
+    name = "verdict_keep",
+    testonly = True,
+    srcs = ["verdict_main.cc"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        ":verdict",
+        "//dcfs:span_of",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 cc_test(
     name = "verdict_unit_test",
     size = "small",
@@ -156,6 +173,7 @@ cc_test(
     srcs = ["verdict_unit_test.cc"],
     deps = [
         ":verdict",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

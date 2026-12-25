@@ -36,7 +36,7 @@ plant_source = rule(
 def _defines(name_max):
     return ["NAME_MAX_LEN=%d" % name_max]
 
-def _harness(name, source, defines, overrides):
+def _harness(name, source, defines, overrides, keep = None):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -62,7 +62,7 @@ def _harness(name, source, defines, overrides):
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     crux_module(name + "_module", ":" + name + "_bc")
-    crux_run(name + "_crux", ":" + name + "_module")
+    crux_run(name + "_crux", ":" + name + "_module", keep = keep)
 
 def proof_shape(
         name,
@@ -147,6 +147,9 @@ def canary(
         shape_source,
         _defines(name_max) + defines,
         [":" + name + "_plant_lib"],
+        # A run that prints its whole memory for each find keeps the lines the
+        # verdict reads (crux_run).
+        keep = what if what == "memory" else None,
     )
     cc_test(
         name = name + "_canary_test",

@@ -25,6 +25,14 @@ struct Verdict {
 Verdict Judge(std::string_view mode, std::string_view text,
               std::string_view what);
 
+// The lines of `text` that Judge reads for `what`, and no other: the counts,
+// the overall status, the exit line, an internal error, a failed assertion
+// and the line of the check or the memory error `what` names. A canary whose
+// run prints its whole memory for each find (36 MB for a read past the end)
+// keeps only these, and Judge of the kept lines says what Judge of the whole
+// text says (verdict_unit_test).
+std::string KeepScanned(std::string_view text, std::string_view what);
+
 }  // namespace dcfs
 
 #endif  // TOOLS_PARSER_PROOF_VERDICT_H_

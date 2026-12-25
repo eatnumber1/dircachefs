@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Judge, on canned outputs of crux-llvm: what is a proof, and what is not.
+#include <cstddef>
 #include <string>
 #include <string_view>
 
+#include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
 #include "tools/parser_proof/verdict.h"
 
@@ -96,6 +98,80 @@ TEST(VerdictTest, OnlyAValidProofOfNothingIsAProofOfNothing) {
   EXPECT_TRUE(Judge("empty", nothing, "").green);
   EXPECT_FALSE(Judge("empty", kDisproved, "").green);
   EXPECT_FALSE(Judge("empty", kProof, "").green);
+}
+
+// A canary that prints its whole memory for each find: the lines under the
+// memory error are most of the output.
+std::string BigMemoryFind() {
+  std::string text =
+      "[Crux] Using pointer width: 64 for file x.bc\n"
+      "[Crux] Found counterexample for verification goal\n"
+      "[Crux]   internal: error: in proof_memchr\n"
+      "[Crux]   Error during memory load\n";
+  constexpr int kPrintedBlocks = 50;
+  for (int i = 0; i < kPrintedBlocks; ++i) {
+    absl::StrAppend(
+        &text, "    0x000000000000", i,
+        " memory: a whole allocation's bytes, printed for each find\n");
+  }
+  text +=
+      "[Crux] Overall status: Invalid.\n[Crux]   Total: 3\n"
+      "[Crux]   Proved: 2\n[Crux]   Disproved: 1\n"
+      "[Crux]   Incomplete: 0\n[Crux]   Unknown: 0\n"
+      "[Crux] Total paths explored: 1\nexit 1\n";
+  return text;
+}
+
+TEST(VerdictTest, KeptLinesGiveTheVerdictOfTheWholeText) {
+  std::string whole = BigMemoryFind();
+  std::string kept = KeepScanned(whole, "memory");
+  constexpr size_t kAtLeastFourTimesShorter = 4;
+  EXPECT_LT(kept.size(), whole.size() / kAtLeastFourTimesShorter);
+  for (std::string_view what : {"memory", "fh", ""}) {
+    for (std::string_view mode : {"found", "valid", "empty"}) {
+      Verdict a = Judge(mode, whole, what);
+      Verdict b = Judge(mode, kept, what);
+      EXPECT_EQ(a.green, b.green) << mode << " " << what;
+    }
+  }
+  EXPECT_TRUE(Judge("found", kept, "memory").green);
+  // The same for a check of the harness, a proof and the run that gave up.
+  for (std::string_view text :
+       {std::string_view(kDisproved), std::string_view(kProof)}) {
+    for (std::string_view what : {"fh", "", "memory"}) {
+      EXPECT_EQ(Judge("found", text, what).green,
+                Judge("found", KeepScanned(text, what), what).green);
+      EXPECT_EQ(Judge("valid", text, what).green,
+                Judge("valid", KeepScanned(text, what), what).green);
+    }
+  }
+}
+
+TEST(VerdictTest, TheKeptLinesAreTheMemoryErrorAndTheSummaryAlone) {
+  std::string kept = KeepScanned(BigMemoryFind(), "memory");
+  EXPECT_NE(kept.find("[Crux]   Error during memory load\n"),
+            std::string::npos);
+  EXPECT_NE(kept.find("[Crux] Overall status: Invalid.\n"), std::string::npos);
+  EXPECT_NE(kept.find("exit 1\n"), std::string::npos);
+  EXPECT_EQ(kept.find("0x0000"), std::string::npos);
+  EXPECT_EQ(kept.find("pointer width"), std::string::npos);
+}
+
+TEST(VerdictTest, ARunWithNeitherTheMemoryErrorNorTheSummaryIsNoVerdict) {
+  // What a crux that died before it printed anything leaves, kept or not.
+  for (std::string_view text :
+       {std::string_view(""), std::string_view("exit 1\n"),
+        std::string_view("[Crux] banner only\n")}) {
+    EXPECT_FALSE(Judge("found", text, "memory").green);
+    EXPECT_FALSE(Judge("found", KeepScanned(text, "memory"), "memory").green);
+  }
+  // The summary without the memory error is no find, and the memory error
+  // without the summary is as the tool said it.
+  std::string summary_only =
+      "[Crux] Overall status: Invalid.\n[Crux]   Disproved: 1\nexit 1\n";
+  EXPECT_FALSE(Judge("found", summary_only, "memory").green);
+  EXPECT_FALSE(
+      Judge("found", KeepScanned(summary_only, "memory"), "memory").green);
 }
 
 TEST(VerdictTest, AnUnknownModeIsNeverGreen) {

@@ -2,6 +2,7 @@
 #include "tools/parser_proof/verdict.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <initializer_list>
 #include <string>
@@ -43,6 +44,15 @@ struct Scan {
   bool disproved_the_named = false;
   bool assertion = false;
 };
+
+// Whether a line changes what the scan holds, whatever it says of it.
+bool Touches(const Scan &scan) {
+  return scan.paths + scan.total + scan.proved + scan.disproved +
+                 scan.incomplete + scan.unknown >
+             0 ||
+         scan.valid || scan.exited_zero || scan.internal_error ||
+         scan.disproved_the_named || scan.assertion;
+}
 
 void ScanLine(std::string_view line, std::string_view needle, bool named,
               Scan &scan) {
@@ -90,16 +100,44 @@ bool IsFind(const Scan &scan, std::string_view what) {
        !scan.internal_error || memory, !scan.valid, scan.disproved_the_named});
 }
 
-}  // namespace
+// The lines that carry a count, a status or an exit, whatever they say: the
+// report prints them, so the kept text keeps them whole.
+bool IsSummaryLine(std::string_view line) {
+  constexpr auto kLabels = std::to_array<std::string_view>(
+      {"[Crux] Total paths explored:", "[Crux]   Total:", "[Crux]   Proved:",
+       "[Crux]   Disproved:", "[Crux]   Incomplete:", "[Crux]   Unknown:",
+       "[Crux] Overall status:", "exit "});
+  return std::ranges::any_of(kLabels, [&](std::string_view label) {
+    return absl::StartsWith(line, label);
+  });
+}
 
-Verdict Judge(std::string_view mode, std::string_view text,
-              std::string_view what) {
+std::string NeedleOf(std::string_view what) {
   // crux names a failed check of the harness in a line that starts
   // `[Crux]   TAG:` and its own memory error in `[Crux]   Error during memory
   // load`; words of its banner ("Using pointer width: 64") are no find.
-  std::string needle = what == "memory"
-                           ? std::string("[Crux]   Error during memory load")
-                           : absl::StrCat("[Crux]   ", what, ":");
+  return what == "memory" ? std::string("[Crux]   Error during memory load")
+                          : absl::StrCat("[Crux]   ", what, ":");
+}
+
+}  // namespace
+
+std::string KeepScanned(std::string_view text, std::string_view what) {
+  std::string needle = NeedleOf(what);
+  std::string kept;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    Scan scan;
+    ScanLine(line, needle, !what.empty(), scan);
+    if (Touches(scan) || IsSummaryLine(line)) {
+      absl::StrAppend(&kept, line, "\n");
+    }
+  }
+  return kept;
+}
+
+Verdict Judge(std::string_view mode, std::string_view text,
+              std::string_view what) {
+  std::string needle = NeedleOf(what);
   Scan scan;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     ScanLine(line, needle, !what.empty(), scan);
