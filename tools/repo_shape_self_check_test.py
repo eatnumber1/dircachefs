@@ -1856,6 +1856,130 @@ class CommentRulesTest(unittest.TestCase):
                                        "dcfs/a.cc 2\n")
         self.assertIn("lists 2 for dcfs/a.cc, which has 1", problems[0])
 
+    # The kernel facts a comment block rests on (kernel_fact_pins).
+    FACT = "// The kernel keeps it (fs/fuse/dir.c: fuse_do_setattr).\n"
+    FACT_KEY = "fs/fuse/dir.c:fuse_do_setattr"
+
+    def pin_problems(self, files, allow=""):
+        return self.problems(repo_shape.kernel_fact_pins,
+                             "repo_shape_kernel_pins.txt", files, allow)
+
+    def test_a_block_with_neither_form_is_new_and_the_fix_keeps_it(self):
+        problems = self.pin_problems({"dcfs/a.cc": self.FACT})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/a.cc:1: cites " + self.FACT_KEY +
+                      " and has neither `Pinned: Suite.Case` nor `Read, not "
+                      "pinned: WHAT`; fix: keep the reference, and add",
+                      problems[0])
+
+    def test_a_pinned_block_and_a_read_block_are_clean(self):
+        files = {
+            "dcfs/a.cc": self.FACT + "// Pinned: FuseKernelFactsTest.Setattr\n"
+                         "\nint x;\n"
+                         "// A kernel fact (fs/stat.c: generic_fillattr).\n"
+                         "// Read, not pinned: nothing rests on it\n",
+            "dcfs/b.sql": "-- A kernel fact (fs/stat.c: generic_fillattr).\n"
+                          "-- Read, not pinned: a rename that is not atomic\n",
+        }
+        self.assertEqual([], self.pin_problems(files))
+
+    def test_an_empty_read_not_pinned_is_refused_whatever_the_list_says(self):
+        files = {"dcfs/a.cc": self.FACT + "// Read, not pinned:\n"}
+        problems = self.pin_problems(
+            files, "dcfs/a.cc|%s|other|1\n" % self.FACT_KEY)
+        self.assertEqual(2, len(problems), problems)
+        self.assertIn("has `Read, not pinned:` with nothing after it; fix: "
+                      "say what goes wrong if the kernel changes, or `nothing "
+                      "rests on it`; keep the reference", problems[0])
+        self.assertIn("lists 1 more for dcfs/a.cc", problems[1])
+
+    def test_a_listed_block_is_allowed_and_the_row_only_shrinks(self):
+        row = "dcfs/a.cc|%s|other|1\n" % self.FACT_KEY
+        self.assertEqual([], self.pin_problems({"dcfs/a.cc": self.FACT}, row))
+        problems = self.pin_problems({"dcfs/a.cc": "int x;\n"}, row)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists 1 more for dcfs/a.cc than it has blocks without "
+                      "a form of " + self.FACT_KEY, problems[0])
+        self.assertIn("keep the reference where it helps a reader",
+                      problems[0])
+
+    def test_a_moved_block_is_no_new_block(self):
+        row = "dcfs/a.cc|%s|other|1\n" % self.FACT_KEY
+        within = {"dcfs/a.cc": "int x;\n\n\n" + self.FACT}
+        across = {"dcfs/b.cc": self.FACT}
+        self.assertEqual([], self.pin_problems(within, row))
+        # Another file takes the block: b.cc has the key of the row of a.cc
+        # and is no new block, and the row is spent.
+        self.assertEqual([], self.pin_problems(across, row))
+        # The block is gone with its citation: the row is stale.
+        problems = self.pin_problems({"dcfs/a.cc": "int x;\n"}, row)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists 1 more for dcfs/a.cc", problems[0])
+
+    def test_a_block_with_fewer_citations_leaves_the_row_of_the_fuller(self):
+        rows = ("dcfs/a.cc|fs/namei.c|other|1\n"
+                "dcfs/a.cc|fs/fuse/dir.c fs/namei.c|other|1\n")
+        files = {"dcfs/a.cc": "// A fact (fs/namei.c).\nint x;\n"
+                              "// A fact (fs/fuse/dir.c and fs/namei.c).\n"}
+        self.assertEqual([], self.pin_problems(files, rows))
+
+    def test_a_pinned_with_its_names_off_the_line_is_refused(self):
+        # The graph half reads the names of the one line, so a name on the
+        # next line, or after a trailing comma, would be pinned here and
+        # checked nowhere.
+        for pin in ("// Pinned:\n// FuseKernelFactsTest.A\n",
+                    "// Pinned: FuseKernelFactsTest.A,\n"
+                    "// FuseKernelFactsTest.B\n",
+                    "/* Pinned: FuseKernelFactsTest.A\n"
+                    "   FuseKernelFactsTest.B */\n"):
+            problems = self.pin_problems({"dcfs/a.cc": self.FACT + pin})
+            self.assertEqual(1, len(problems), (pin, problems))
+            self.assertIn("names of `Pinned:` go on its one line",
+                          problems[0])
+
+    def test_pinned_names_on_one_line_are_clean(self):
+        files = {"dcfs/a.cc": self.FACT +
+                 "// Pinned: FuseKernelFactsTest.A, FuseKernelFactsTest.B\n"}
+        self.assertEqual([], self.pin_problems(files))
+
+    def test_a_block_that_trims_a_citation_is_no_new_block(self):
+        row = ("dcfs/a.cc|fs/fuse/dir.c:fuse_do_setattr "
+               "fs/fuse/dir.c:create_new_link|other|1\n")
+        self.assertEqual([], self.pin_problems({"dcfs/a.cc": self.FACT}, row))
+
+    def test_a_new_block_beside_a_removed_one_is_refused(self):
+        row = "dcfs/a.cc|%s|other|1\n" % self.FACT_KEY
+        files = {"dcfs/a.cc":
+                 "// Another fact (mm/filemap.c: filemap_fault).\n"}
+        problems = self.pin_problems(files, row)
+        self.assertEqual(2, len(problems), problems)
+        self.assertIn("cites mm/filemap.c:filemap_fault", problems[0])
+        self.assertIn("lists 1 more for dcfs/a.cc", problems[1])
+
+    def test_blocks_of_one_fact_with_the_bare_pin_are_clean(self):
+        files = {"dcfs/a.cc": self.FACT + "// Pinned: FuseKernelFactsTest.A\n"
+                              "int x;\n" + self.FACT +
+                              "// Pinned: FuseKernelFactsTest.A\n"}
+        self.assertEqual([], self.pin_problems(files))
+
+    def test_tests_and_testonly_are_out_of_scope(self):
+        files = {"dcfs/a_test.cc": self.FACT,
+                 "dcfs/testonly/b.cc": self.FACT, "tools/c.cc": self.FACT}
+        self.assertEqual([], self.pin_problems(files))
+
+    def test_a_released_schema_is_out_of_scope_and_schema_sql_is_not(self):
+        # A released schema is a frozen copy of schema.sql, which may not be
+        # edited, so a form could never be added to it.
+        sql = "-- The kernel keeps it (fs/fuse/dir.c: fuse_do_setattr).\n"
+        files = {"dcfs/released_schemas/schema_v22.sql": sql}
+        self.assertEqual([], self.pin_problems(files))
+        self.assertEqual(1, len(self.pin_problems({"dcfs/schema.sql": sql})))
+
+    def test_a_pinned_on_a_later_line_of_a_block_comment_is_read(self):
+        files = {"dcfs/a.cc": "/* The kernel keeps it (fs/fuse/dir.c).\n"
+                              "   Pinned: FuseKernelFactsTest.A */\n"}
+        self.assertEqual([], self.pin_problems(files))
+
     def citation_problems(self, files, allow=""):
         return self.problems(repo_shape.kernel_citation_form,
                              "repo_shape_kernel_citations.txt", files, allow)
@@ -4194,7 +4318,7 @@ NEW_LISTS = ("repo_shape_step_numbers.txt", "repo_shape_comment_blocks.txt",
              "repo_shape_non_ascii.txt", "repo_shape_kernel_citations.txt",
              "repo_shape_test_tiers.txt", "repo_shape_line_citations.txt",
              "repo_shape_python_files.txt",
-             "repo_shape_markdown_form.txt")
+             "repo_shape_markdown_form.txt", "repo_shape_kernel_pins.txt")
 
 
 class CliFixture:
@@ -4374,7 +4498,8 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
 
     def test_a_new_kernel_citation_by_line_fails(self):
         write(self.root, "dcfs/a.cc",
-              "// " + SPDX + "\n// fs/ext4/namei.c:1768\n")
+              "// " + SPDX + "\n// fs/ext4/namei.c:1768\n"
+              "// Read, not pinned: nothing rests on it\n")
         code, out = self.run_cli()
         self.assertEqual((1, [
             "dcfs/a.cc: has 1 line(s) with a kernel citation by line or a "
@@ -5356,6 +5481,9 @@ MUTATIONS = {
         "absl::node_hash_map<int, int> by_id;\n"),
     "unsafe_buffer_pragma": lambda root: write(
         root, "dcfs/pragma.cc", "#pragma clang unsafe_buffer_usage begin\n"),
+    "kernel_fact_pins": lambda root: write(
+        root, "dcfs/fact.cc",
+        "// The kernel keeps it (fs/fuse/dir.c: fuse_do_setattr).\n"),
     "kernel_citation_form": lambda root: write(
         root, "dcfs/cite.cc", "// fs/ext4/namei.c:1768\n"),
     "explicit_test_tier": lambda root: write(

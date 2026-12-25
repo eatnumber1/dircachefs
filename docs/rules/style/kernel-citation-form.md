@@ -1,7 +1,7 @@
 ---
 id: rule-kernel-citation-form
 kind: local
-mechanized: none
+mechanized: [repo_shape:kernel_citation_form, repo_shape:kernel_fact_pins, //tools:kernel_pins_test]
 audience: [author, style-review]
 strength: rule
 section: 1.9
@@ -13,6 +13,12 @@ index_order: 820
 index_with: comments-explain-why
 index_note: (russ, 2026-10-17; russ, 2026-11-16, relayed by Brooks)
 ---
+
+Cite a kernel file as path:symbol with the kernel version, never a line;
+a comment that cites one says `Pinned: Suite.Case` or
+`Read, not pinned: WHAT`, and the reference stays.
+
+<!-- background -->
 
 **A kernel citation gives the path in the kernel tree, never a line
 outside a review or a report ([cite by
@@ -50,3 +56,25 @@ How to apply (Brooks's reading, 2026-11-16, not russ's words): a citation
 that backs a claim about behaviour names the function and the version,
 which the reviewer judges. A line citation you edit, or one in a comment
 or paragraph you rewrite, is converted; the rest stay until then.
+
+**A kernel fact the code rests on is pinned or read** (russ, 2026-12-24, by
+way of Main: "Yes, some sort of mechanical enforcement I want"; F3102 cited
+four kernel facts, two had no test, and nobody noticed). A comment block of a
+product source (`dcfs/*.cc`, `*.h`, `*.sql`; no test, nothing under
+`testonly/`, nothing under `released_schemas/`, whose frozen copies of
+`schema.sql` may not be edited) that cites a kernel file carries `Pinned: Suite.Case` (a case
+that runs the fact without dcfs, in a test target that reaches none of the
+daemon's labels, on every kernel we claim, before a landing or at night) or
+`Read, not pinned: WHAT` (what goes wrong if the kernel changes, or `nothing
+rests on it` for a block that only explains). The reference stays: russ,
+2026-12-25: "If the kernel reference is helpful for understanding, I'd like it
+to be there", so the refusal says to keep it and add one of the forms. A
+block with neither is counted in `tools/repo_shape_kernel_pins.txt` by the
+kernel files and functions it cites (a block that moves keeps its row), a
+list that only shrinks; several blocks of one fact each carry the bare
+`Pinned: Suite.Case`. `repo_shape.py` (`kernel_fact_pins`) reads the form and
+the list. `//tools:kernel_pins_test` reads the build graph: the case exists,
+a target that holds it reaches no label of `tools/kernel_fact_dcfs.txt`
+by any edge of `//tools:test_graph`, and such a target runs on each kernel of
+`KERNEL_RELEASES`, before a landing or every night.
+

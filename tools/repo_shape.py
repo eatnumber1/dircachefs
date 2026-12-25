@@ -91,6 +91,12 @@ Each function takes the root of a source tree and returns a list of problems
   not kernel paths on purpose: they are libfuse's lib/ and this
   repository's tools/. It does not check the symbol or the kernel version;
   a reviewer does;
+- kernel_fact_pins: a comment block of a product source (dcfs/*.cc, *.h and
+  *.sql; no test, no testonly/) that cites a kernel file has `Pinned:
+  Suite.Case` or `Read, not pinned: WHAT` (not empty), or is counted in
+  tools/repo_shape_kernel_pins.txt by the kernel files and functions it
+  cites, a list that only shrinks; the reference is kept, never dropped to
+  be rid of a refusal (docs/rules/style/kernel-citation-form.md);
 - explicit_test_tier: every test target of a BUILD file, and every named
   test call in a .bzl file, sets a size and a timeout explicitly
   (docs/rules/style/test-tiers.md; Bazel fills a missing timeout from the
@@ -2798,6 +2804,192 @@ def kernel_citation_form(root, tracked=None):
         "never a host path; a QEMU line citation is followed by its "
         "version, written QEMU vX.Y.Z",
         lambda path: "docs/rules/style/kernel-citation-form.md", root)
+
+
+KERNEL_PINS_LIST = ("tools", "repo_shape_kernel_pins.txt")
+KERNEL_PINS_RULE = "docs/rules/style/kernel-citation-form.md"
+# A kernel file as a block cites it, with the function after it if it has one:
+# `fs/fuse/dir.c: fuse_do_setattr`, `fs/stat.c:generic_fillattr`.
+KERNEL_FACT_RE = re.compile(
+    r"(" + KERNEL_PATH_RE.pattern + r")(?:\s*:\s*([A-Za-z_]\w*))?")
+PINNED_RE = re.compile(
+    r"\bPinned:\s*((?:[A-Za-z_]\w*\.[A-Za-z_]\w*[,\s]*)+)")
+READ_NOT_PINNED_RE = re.compile(r"\bRead, not pinned:(.*)", re.DOTALL)
+# The words of a block that say what the fact is about, for the order of the
+# worklist: writes, syncs and recovery first, then identity and lifetime.
+RISK_WRITE_RE = re.compile(
+    r"fsync|sync|write|journal|crash|recover|durab|commit|flush|truncat|"
+    r"fallocate|barrier|shutdown|power|dirty|\bwal\b", re.IGNORECASE)
+RISK_IDENTITY_RE = re.compile(
+    r"handle|inode|generation|nodeid|forget|lookup|rename|unlink|link\b|"
+    r"dirent|readdir|stale|mount id|mnt_id", re.IGNORECASE)
+
+
+def kernel_pin_source(path):
+    """A product source whose comment blocks are read for kernel facts:
+    dcfs/*.cc, *.h and *.sql, not a test, not under testonly/ and not under
+    released_schemas/, whose files are frozen copies of schema.sql made at a
+    release and may not be edited, so no form could ever be added to one."""
+    return (path.startswith("dcfs/") and
+            path.endswith((".cc", ".h", ".sql")) and
+            not path.endswith("_test.cc") and "/testonly/" not in path and
+            not path.startswith("dcfs/released_schemas/"))
+
+
+def comment_blocks(path, text):
+    """[(first line, last line, text)] of the runs of consecutive comment-only
+    lines of a C++ or SQL file."""
+    if path.endswith(".sql"):
+        lines = [(number, line.strip()) for number, line in
+                 enumerate(text.split("\n"), 1)
+                 if line.strip().startswith("--")]
+    else:
+        lines = [(number, piece) for number, piece, alone in
+                 comment_lines(path, text) if alone]
+    blocks = []
+    for number, piece in lines:
+        if blocks and blocks[-1][1] == number - 1:
+            blocks[-1] = (blocks[-1][0], number, blocks[-1][2] + "\n" + piece)
+        else:
+            blocks.append((number, number, piece))
+    return blocks
+
+
+def kernel_fact_key(block_text):
+    """The kernel files and functions a block cites, sorted and joined, or
+    "" for a block that cites none."""
+    found = {path + (":" + function if function else "")
+             for path, function in KERNEL_FACT_RE.findall(block_text)}
+    return " ".join(sorted(found))
+
+
+def kernel_fact_class(block_text):
+    """write, identity or other: the order of the worklist."""
+    if RISK_WRITE_RE.search(block_text):
+        return "write"
+    if RISK_IDENTITY_RE.search(block_text):
+        return "identity"
+    return "other"
+
+
+def kernel_fact_form(block_text):
+    """(form, names): "pinned" with the case names, "split" for a Pinned:
+    whose names are not on its one line, "read" for a Read, not pinned: with
+    a reason, "empty" for one with none, "" for neither."""
+    pinned = PINNED_RE.search(block_text)
+    if pinned:
+        names = pinned.group(1)
+        # tools/kernel_pins_test reads the names of the one line: one that
+        # follows a line break or a trailing comma would be checked nowhere.
+        if names.strip().endswith(",") or "\n" in names.strip():
+            return "split", []
+        return "pinned", re.findall(r"[A-Za-z_]\w*\.[A-Za-z_]\w*", names)
+    if re.search(r"\bPinned:", block_text):
+        return "split", []
+    read = READ_NOT_PINNED_RE.search(block_text)
+    if read:
+        reason = re.sub(r"(^|\n)\s*(//+|--|/?\*+/?)", " ", read.group(1))
+        return ("read" if reason.strip() else "empty"), []
+    return "", []
+
+
+def kernel_pin_rows(root):
+    """[(file, key, count)] of tools/repo_shape_kernel_pins.txt, whose rows
+    are `file|key|class|count`."""
+    rows = []
+    for line in read(root, *KERNEL_PINS_LIST).splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            fields = line.split("|")
+            rows.append((fields[0], fields[1], int(fields[-1])))
+    return rows
+
+
+def kernel_fact_blocks(root, tracked):
+    """[(path, first line, key, text)] of the comment blocks of the product
+    sources that cite a kernel file."""
+    exempt = unmodified_copies(root)
+    found = []
+    for path in sorted(p for p in tracked_files(root, tracked)
+                       if kernel_pin_source(p) and p not in exempt):
+        text = read_bytes_text(root, path)
+        for first, _, block in comment_blocks(path, text):
+            key = kernel_fact_key(block)
+            if key:
+                found.append((path, first, key, block))
+    return found
+
+
+def kernel_fact_pins(root, tracked=None):
+    """A comment block of a product source that cites a kernel file says what
+    rests on it (docs/rules/style/kernel-citation-form.md): `Pinned:
+    Suite.Case`, a case that runs the fact without dcfs, or `Read, not
+    pinned: WHAT`, not empty (`nothing rests on it` is enough for a block
+    that only explains). A block with neither is counted in
+    tools/repo_shape_kernel_pins.txt, rows `file|key|class|count`, a list that
+    only shrinks: the key is the kernel files and functions the block cites,
+    so a block that moves keeps its row, and a block with a citation no row
+    has is new, whatever left in the same commit. A block matches a row whose
+    key holds all its citations, the same file's first; trimming a citation is
+    never a new block. An empty `Read, not pinned:` is refused whatever the
+    list says. The existence of a pinned case and where it runs are judged by
+    //tools:kernel_pins_test. The reference is never to be dropped to be rid
+    of a refusal: the messages say to keep it."""
+    left = {}
+    for path, key, count in kernel_pin_rows(root):
+        left[(path, key)] = left.get((path, key), 0) + count
+    problems = []
+    formless = []
+    for path, first, key, block in kernel_fact_blocks(root, tracked):
+        form, _ = kernel_fact_form(block)
+        place = "%s:%d" % (path, first)
+        if form == "empty":
+            problems.append(problem(
+                place, "has `Read, not pinned:` with nothing after it",
+                "say what goes wrong if the kernel changes, or `nothing "
+                "rests on it`; keep the reference", KERNEL_PINS_RULE))
+        if form == "split":
+            problems.append(problem(
+                place, "has `Pinned:` with no case name, or with names that "
+                "run over a line break or end in a comma",
+                "the names of `Pinned:` go on its one line, `Suite.Case, "
+                "Suite.Case`, which //tools:kernel_pins_test reads; keep the "
+                "reference", KERNEL_PINS_RULE))
+        if not form:
+            formless.append((path, place, key))
+    # A row of the block's own key first, in every block, so that a block with
+    # fewer citations never takes the row of a block that has them all.
+    rest = []
+    for path, place, key in formless:
+        if left.get((path, key), 0) > 0:
+            left[(path, key)] -= 1
+        else:
+            rest.append((path, place, key))
+    for path, place, key in rest:
+        tokens = set(key.split())
+        order = sorted(left, key=lambda row: (row[0] != path, row))
+        match = next((row for row in order if left[row] > 0 and
+                      tokens <= set(row[1].split())), None)
+        if match is None:
+            problems.append(problem(
+                place, "cites %s and has neither `Pinned: Suite.Case` nor "
+                "`Read, not pinned: WHAT`" % key,
+                "keep the reference, and add `Pinned: Suite.Case` (a case "
+                "that runs the fact without dcfs) or `Read, not pinned: "
+                "WHAT` (what goes wrong if the kernel changes, or `nothing "
+                "rests on it`)", KERNEL_PINS_RULE))
+        else:
+            left[match] -= 1
+    for (path, key), count in sorted(left.items()):
+        if count > 0:
+            problems.append(problem(
+                "tools/repo_shape_kernel_pins.txt",
+                "lists %d more for %s than it has blocks without a form of "
+                "%s (the list only shrinks)" % (count, path, key),
+                "lower the count of the row, or delete it; if a block lost "
+                "its citation, keep the reference where it helps a reader",
+                KERNEL_PINS_RULE))
+    return problems
 
 
 def sets_tier(function):
@@ -7266,7 +7458,8 @@ CHECKS = (
     markdown_form, scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, comment_names, long_comment_blocks,
     first_person_in_docs,
-    ascii_only, kernel_citation_form, explicit_test_tier, style_findings_last,
+    ascii_only, kernel_citation_form, kernel_fact_pins, explicit_test_tier,
+    style_findings_last,
     shrink_only_markers, repo_line_citations,
     xfstests_slow_shards, guest_limit_table, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,

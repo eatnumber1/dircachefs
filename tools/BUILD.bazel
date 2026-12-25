@@ -4,7 +4,15 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/env:kernel.bzl", "KERNELS", "kernel_label", "kernel_names", "kernel_provides_label")
+load(
+    "//test/env:kernel.bzl",
+    "DEFAULT_KERNEL",
+    "KERNELS",
+    "KERNEL_RELEASES",
+    "kernel_label",
+    "kernel_names",
+    "kernel_provides_label",
+)
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
@@ -2529,6 +2537,72 @@ cc_test(
     ],
 )
 
+# The kernel facts the code cites (row F4066): the graph half of the check.
+cc_library(
+    name = "kernel_pins",
+    testonly = 1,
+    srcs = ["kernel_pins.cc"],
+    hdrs = ["kernel_pins.h"],
+    deps = [
+        ":ci_runners",
+        ":guest_test_graph",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "kernel_pins_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["kernel_pins_test.cc"],
+    data = [
+        "kernel_fact_dcfs.txt",
+        ":test_graph",
+        "//:.github/workflows/ci.yml",
+        "//dcfs:all_cxx_sources",
+        "//dcfs:schema.sql",
+        "//test/qemu:all_cxx_sources",
+    ] + [
+        ":daily_suite_tests_%d" % index
+        for index in range(len(DAILY_TEST_ROOTS))
+    ],
+    env = {
+        "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
+        "DCFS_LABELS": "$(rootpath kernel_fact_dcfs.txt)",
+        "DEFAULT_KERNEL": DEFAULT_KERNEL,
+        "KERNEL_NAMES": " ".join(KERNEL_RELEASES.keys()),
+        "PRODUCT_SOURCES": (
+            "$(rootpaths //dcfs:all_cxx_sources) " +
+            "$(rootpath //dcfs:schema.sql)"
+        ),
+        "SUITE_TESTS": " ".join([
+            "%s=$(rootpath :daily_suite_tests_%d)" % (suite, index)
+            for index, suite in enumerate(DAILY_TEST_ROOTS)
+        ]),
+        "TEST_GRAPH": "$(rootpath :test_graph)",
+        "TEST_SOURCES": (
+            "$(rootpaths //test/qemu:all_cxx_sources) " +
+            "$(rootpaths //dcfs:all_cxx_sources)"
+        ),
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":guest_test_graph",
+        ":kernel_pins",
+        ":test_environment",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "noisy_verdicts_test",
     size = "small",
@@ -4992,6 +5066,7 @@ TREE_CHECKS = [
     "//tools:google_stubs_current_test",
     "//tools:gpl_link_test",
     "//tools:graph_diff_graph_test",
+    "//tools:kernel_pins_test",
     "//tools:guest_limits_test",
     "//tools:guest_script_closure_test",
     "//tools:host_sh_structure_test",

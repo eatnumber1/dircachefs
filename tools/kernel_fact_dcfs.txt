@@ -1,0 +1,11 @@
+# The labels a native case must not reach (row F4066): a kernel fact that a
+# comment of a product source pins runs without dcfs. A target that holds the
+# case reaches dcfs if any label of its closure in //tools:test_graph (every
+# rule input: srcs, deps, data, an image, a macro's attribute) is one of these.
+# The daemon's binaries and the images that hold them reach the library, so it
+# is the one label; a label that the graph no longer holds is an error
+# (tools/kernel_pins_test.cc), so that the set cannot go stale into silence.
+# A new daemon label may be added when dcfs gets one, so the list does not
+# only shrink.
+# shrink-only: no
+//dcfs:dir_cache_fs
