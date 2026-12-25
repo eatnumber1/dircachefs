@@ -1185,29 +1185,6 @@ absl::StatusOr<InodeId> SetRefused(Context &ctx, InodeId parent,
   return id;
 }
 
-absl::Status UnlinkDentry(Context &ctx, InodeId parent, std::string_view name) {
-  return ctx.db.Transaction([&]() -> absl::Status {
-    RETURN_IF_ERROR(RequireInode(ctx, parent));
-    return PutDentry(ctx, parent, name, "unknown", std::nullopt);
-  });
-}
-
-absl::Status RenameDentry(Context &ctx, InodeId parent, std::string_view name,
-                          InodeId newparent, std::string_view newname) {
-  return ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(LookupResult source, CachedLookup(ctx, parent, name));
-    if (source.kind != LookupResult::Kind::kFound) {
-      return NotFoundErrorBuilder()
-             << "No cached positive dentry " << EscapeBytes(name) << " in "
-             << parent << " to rename";
-    }
-    if (parent == newparent && name == newname) return absl::OkStatus();
-    RETURN_IF_ERROR(RequireInode(ctx, newparent));
-    RETURN_IF_ERROR(PutDentry(ctx, parent, name, "unknown", std::nullopt));
-    return PutDentry(ctx, newparent, newname, "present", source.id);
-  });
-}
-
 absl::Status MarkDirComplete(Context &ctx, InodeId dir, bool complete) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, dir));

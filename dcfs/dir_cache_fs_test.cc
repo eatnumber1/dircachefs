@@ -3179,7 +3179,8 @@ TEST_F(DirCacheFSTest, ReaddirListsWhatWasCompleteWhenChecked) {
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
   ASSERT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
-  ASSERT_THAT(UnlinkDentry(ctx_, kRootInode, "d"), IsOk());
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"d"}),
+              IsOk());
 
   std::optional<Mutation> unlink;
   OpenByHandleHook() = [&] {
@@ -3427,7 +3428,7 @@ class NoRefusalTest : public DirCacheFSTest {
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
     ASSERT_OK_AND_ASSIGN(a_, Id("a", d_));  // Populates d.
-    ASSERT_THAT(UnlinkDentry(ctx_, d_, "a"), IsOk());
+    ASSERT_THAT(MarkUnknown(ctx_, d_, std::vector<std::string>{"a"}), IsOk());
   }
 
   // The request, where d's path is `dir` by then; `nested`: how many
@@ -19805,7 +19806,7 @@ class NoPhase1RefusalDeathTest : public DirCacheFSDeathTest {
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
     ASSERT_THAT(Id("a", d_), IsOk());  // Populates d.
-    ASSERT_THAT(UnlinkDentry(ctx_, d_, "a"), IsOk());
+    ASSERT_THAT(MarkUnknown(ctx_, d_, std::vector<std::string>{"a"}), IsOk());
   }
 
   std::string Changed(std::string_view op) const {

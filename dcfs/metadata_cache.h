@@ -293,7 +293,7 @@ using ListDirAttrsCallback = absl::FunctionRef<absl::StatusOr<bool>(
 // Calls `cb` for each present dentry of `dir` after `cursor` (0 starts
 // from the beginning), and each refused one (with its stub as `child`), in
 // a stable order: cursors are dentry rowids, and updating an existing
-// dentry in place (LinkDentry/RenameDentry onto an existing name) keeps its
+// dentry in place (LinkDentry onto an existing name) keeps its
 // rowid. Absent and unknown entries are skipped: the caller must make sure
 // the listing is complete first (IsDirComplete). `cb` may call other cache
 // functions, including writes: no statement is held open across a
@@ -424,30 +424,6 @@ absl::StatusOr<InodeId> SetRefused(Context &ctx, InodeId parent,
                                    const struct statx &root,
                                    const BoundaryIdentity &boundary);
 
-// Marks (parent, name) unknown. Never deletes the inode row it pointed at,
-// since other (possibly uncached) links may remain. NotFound if `parent`
-// is missing.
-//
-// No production caller: DirCacheFS's own Unlink/Rmdir goes straight to
-// SetNegative (it already knows the name is gone, not merely unknown).
-// Kept as the general-purpose single-name primitive MarkUnknown's
-// multi-name loop is built from the same way, exercised by its own test
-// (UnlinkDentryLeavesInodeRow).
-absl::Status UnlinkDentry(Context &ctx, InodeId parent, std::string_view name);
-
-// Moves the positive entry (parent, name) to (newparent, newname),
-// replacing any entry cached there. The source name becomes unknown (not
-// absent). NotFound if no positive entry is cached for the source.
-//
-// No production caller: DirCacheFS's own Rename composes LinkDentry and
-// SetNegative/LinkDentry directly, since it already knows the exact
-// post-rename state of both names (see DirCacheFS::Rename's phase 3)
-// rather than just "moved, with the old name now unknown". Kept as the
-// cache-level rename primitive, exercised by its own test
-// (RenameAcrossParents).
-absl::Status RenameDentry(Context &ctx, InodeId parent, std::string_view name,
-                          InodeId newparent, std::string_view newname);
-
 // Records whether every entry of `dir` is cached.
 absl::Status MarkDirComplete(Context &ctx, InodeId dir, bool complete);
 
@@ -472,7 +448,7 @@ absl::Status EnsureDirectory(Context &ctx, InodeId dir);
 // names are known not to exist any more. The caller is responsible for
 // including a still-refused boundary's name in `names` (it still exists,
 // just uncached), so that only a genuinely vanished name is pruned. Inode
-// rows are left alone (see UnlinkDentry).
+// rows are left alone: an object may have other links.
 absl::Status PruneDentriesNotIn(Context &ctx, InodeId dir,
                                 std::span<const std::string> names);
 

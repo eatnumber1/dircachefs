@@ -2116,23 +2116,6 @@ std::vector<SqlEntry> MakeNameEntries() {
                    "-> 'absent'"},
                   "this writes absent, which the list still has")})});
   entries.push_back(SqlEntry{
-      .name = "UnlinkDentry",
-      .group = SqlGroup::kNames,
-      .tables = {"inodes", "dentries", "subvolumes", "cache_state"},
-      .statements = {kSqlRequireInode, kSqlPutDentry},
-      .arguments = "in",
-      .function = [](Context &ctx, std::span<const SqlCell> args)
-          -> absl::StatusOr<std::vector<SqlCells>> {
-        RETURN_IF_ERROR(UnlinkDentry(ctx, Number(args[0]), Text(args[1])));
-        return std::vector<SqlCells>{};
-      },
-      .spec = PutsNames("unknown", false, false),
-      .equivalent = Joined(
-          {Listed({"INSERT INTO dentries (parent, name, stat: inode -> parent"},
-                  kInodeIsNull),
-           UnrefusingNeverFires(kWritesUnknown),
-           StubCounterNeverFires(kNoStubGoes)})});
-  entries.push_back(SqlEntry{
       .name = "MarkUnknown",
       .group = SqlGroup::kNames,
       .tables = {"inodes", "dentries", "subvolumes", "cache_state"},

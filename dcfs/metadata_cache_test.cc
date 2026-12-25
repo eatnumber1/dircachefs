@@ -642,7 +642,8 @@ TEST_F(MetadataCacheTest, NegativeEntries) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
-TEST_F(MetadataCacheTest, RenameAcrossParents) {
+// What a rename records: its phase 1 made both names unknown.
+TEST_F(MetadataCacheTest, ANamePutOnAnotherObjectLeadsToThat) {
   ASSERT_OK_AND_ASSIGN(InodeId a, MakeDir(kRootInode, "a", 20));
   ASSERT_OK_AND_ASSIGN(InodeId b, MakeDir(kRootInode, "b", 21));
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
@@ -650,43 +651,16 @@ TEST_F(MetadataCacheTest, RenameAcrossParents) {
   ASSERT_THAT(LinkDentry(ctx_, a, "f", f.id), IsOk());
   ASSERT_THAT(LinkDentry(ctx_, b, "g", g.id), IsOk());
 
-  ASSERT_THAT(RenameDentry(ctx_, a, "f", b, "moved"), IsOk());
-  EXPECT_THAT(CachedLookup(ctx_, a, "f"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(CachedLookup(ctx_, b, "moved"), IsOkAndHolds(IsFoundAs(f.id)));
-
-  // Replacing an existing target.
-  ASSERT_THAT(RenameDentry(ctx_, b, "moved", b, "g"), IsOk());
+  ASSERT_THAT(SetNegative(ctx_, a, "f"), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, b, "g", f.id), IsOk());
   EXPECT_THAT(CachedLookup(ctx_, b, "g"), IsOkAndHolds(IsFoundAs(f.id)));
-  EXPECT_THAT(CachedLookup(ctx_, b, "moved"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   // The replaced inode's row survives (it may have other links).
   EXPECT_THAT(GetAttr(ctx_, g.id), IsOk());
 
-  // Renaming onto itself is a no-op.
-  ASSERT_THAT(RenameDentry(ctx_, b, "g", b, "g"), IsOk());
-  EXPECT_THAT(CachedLookup(ctx_, b, "g"), IsOkAndHolds(IsFoundAs(f.id)));
-
   // A directory's parent follows its dentry.
-  ASSERT_THAT(RenameDentry(ctx_, kRootInode, "b", a, "b"), IsOk());
+  ASSERT_THAT(SetNegative(ctx_, kRootInode, "b"), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, a, "b", b), IsOk());
   EXPECT_THAT(CachedParentOf(ctx_, b), IsOkAndHolds(Optional(a)));
-
-  EXPECT_THAT(RenameDentry(ctx_, a, "missing", b, "x"),
-              StatusIs(absl::StatusCode::kNotFound));
-  ASSERT_THAT(SetNegative(ctx_, a, "neg"), IsOk());
-  EXPECT_THAT(RenameDentry(ctx_, a, "neg", b, "x"),
-              StatusIs(absl::StatusCode::kNotFound));
-}
-
-TEST_F(MetadataCacheTest, UnlinkDentryLeavesInodeRow) {
-  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
-  ASSERT_THAT(LinkDentry(ctx_, kRootInode, "f", f.id), IsOk());
-  ASSERT_THAT(UnlinkDentry(ctx_, kRootInode, "f"), IsOk());
-  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "f"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(GetAttr(ctx_, f.id), IsOk());
-  // Absent: no-op.
-  EXPECT_THAT(UnlinkDentry(ctx_, kRootInode, "f"), IsOk());
 }
 
 TEST_F(MetadataCacheTest, ForgetNegativeDentriesKeepsPositiveOnes) {
@@ -2654,7 +2628,7 @@ TEST_F(MetadataCacheTest, ParentOf) {
   ASSERT_OK_AND_ASSIGN(InodeId b, MakeDir(a, "b", 21));
   EXPECT_THAT(CachedParentOf(ctx_, a), IsOkAndHolds(Optional(kRootInode)));
   EXPECT_THAT(CachedParentOf(ctx_, b), IsOkAndHolds(Optional(a)));
-  ASSERT_THAT(UnlinkDentry(ctx_, a, "b"), IsOk());
+  ASSERT_THAT(MarkUnknown(ctx_, a, std::vector<std::string>{"b"}), IsOk());
   EXPECT_THAT(CachedParentOf(ctx_, b), IsOkAndHolds(std::nullopt));
 }
 
