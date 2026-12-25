@@ -37,7 +37,7 @@ std::vector<Refusal> CheckTreeChecksList(
 // on tools/tree_wide_tests.txt, a list that only shrinks (F1577).
 inline constexpr size_t kTreeWidePackages = 3;
 
-// A rule of //tools:tree_test_inputs: a test, a filegroup, an alias or a
+// A rule of //tools:test_graph: a test, a filegroup, an alias or a
 // library.
 struct TreeRule {
   std::string kind;
@@ -50,8 +50,9 @@ struct TreeRule {
   std::vector<std::string> data;
 };
 
-// What //tools:tree_test_inputs holds: the tests, filegroups, aliases and
-// libraries of the tests' closure and the source files of the repository.
+// What //tools:test_graph holds, of which this reads the tests, filegroups,
+// aliases and libraries of the tests' closure and the source files of the
+// repository.
 struct TreeInputs {
   absl::btree_map<std::string, TreeRule> rules;
   absl::btree_set<std::string> source_files;
