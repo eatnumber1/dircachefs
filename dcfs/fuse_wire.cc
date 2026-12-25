@@ -96,11 +96,20 @@ constexpr uint32_t kLargestNanoseconds = 999'999'999;
 // down (libfuse's fuse_add_direntry: (st_mode & S_IFMT) >> 12).
 constexpr int kDirentTypeShift = 12;
 
+// Writes `value`, a struct of the wire, to the front of `bytes`. It has no
+// padding of the compiler's, whose bytes `= {}` need not set: so each byte that
+// goes to the kernel is a field's, which the encoder's `= {}` has set.
+template <typename T>
+void StoreWire(std::span<char> bytes, const T &value) {
+  static_assert(std::has_unique_object_representations_v<T>);
+  Store(bytes, value);
+}
+
 template <size_t kSize, typename T>
 WireBytes<kSize> Bytes(const T &value) {
   static_assert(sizeof(T) == kSize);
   WireBytes<kSize> out;
-  Store(out, value);
+  StoreWire(out, value);
   return out;
 }
 
@@ -656,8 +665,8 @@ WireBytes<kFuseOpenOutSize> EncodeOpen(const OpenReply &open) {
 WireBytes<kFuseCreateOutSize> EncodeCreate(const EntryReply &entry,
                                            const OpenReply &open) {
   WireBytes<kFuseCreateOutSize> out;
-  Store(out, ToEntryOut(entry));
-  Store(std::span(out).subspan(kFuseEntryOutSize), ToOpenOut(open));
+  StoreWire(out, ToEntryOut(entry));
+  StoreWire(std::span(out).subspan(kFuseEntryOutSize), ToOpenOut(open));
   return out;
 }
 
@@ -722,8 +731,8 @@ WireBytes<kFuseInvalInodeSize> EncodeInvalInode(uint64_t nodeid, int64_t offset,
   body.off = offset;
   body.len = length;
   WireBytes<kFuseInvalInodeSize> out;
-  Store(out, header);
-  Store(std::span(out).subspan(kFuseOutHeaderSize), body);
+  StoreWire(out, header);
+  StoreWire(std::span(out).subspan(kFuseOutHeaderSize), body);
   return out;
 }
 
@@ -741,7 +750,7 @@ bool DirentWriter::Add(std::string_view name, uint64_t ino, mode_t mode,
   // The padding, all of it in the record's last word (Size rounds up to one):
   // zeroed first, for the header and the name to go over.
   Store(out.last(sizeof(uint64_t)), uint64_t{0});
-  Store(out, dirent);
+  StoreWire(out, dirent);
   absl::c_copy(name, out.subspan(kDirentHeaderSize).begin());
   used_ += size;
   return true;
@@ -751,7 +760,7 @@ bool DirentWriter::AddPlus(std::string_view name, const EntryReply &entry,
                            uint64_t next_offset) {
   size_t size = PlusSize(name.size());
   if (size > buffer_.size() - used_) return false;
-  Store(buffer_.subspan(used_), ToEntryOut(entry));
+  StoreWire(buffer_.subspan(used_), ToEntryOut(entry));
   // The fuse_dirent after the entry, written by Add into exactly its room.
   DirentWriter dirent(
       buffer_.subspan(used_ + kFuseEntryOutSize, size - kFuseEntryOutSize));
