@@ -408,9 +408,10 @@ KDirFails ==
     /\ UNCHANGED <<names, born, ab, told, lost, ferr>>
 
 \* The kernel drops F's inode once its data is written, or could not be, and
-\* with it the error (the mapping's wb_err goes with the inode).
+\* with it the error (the mapping's wb_err goes with the inode): before the last
+\* FORGET too, where dcfs holds no descriptor of a written file.
 KForgetsError ==
-    /\ lost = "lost" /\ unseen = "no" /\ st["S"] = "clean"
+    /\ lost = "lost" /\ unseen \in {"no", "map"} /\ st["S"] = "clean"
     /\ lost' = "evicted" /\ ferr' = FALSE
     /\ Kernel /\ NoIO /\ UNCHANGED <<st, names, born, ab, told, seen>>
 \* dcfs opens F or reads its attributes: it sees another size than its own if

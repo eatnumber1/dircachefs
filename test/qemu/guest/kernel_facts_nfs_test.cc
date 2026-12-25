@@ -293,6 +293,7 @@ absl::Status ReopenAndRead(const FileDescriptor &fd) {
 constexpr int kFirstFsid = 100;
 constexpr unsigned kPermissionBits = 07777;
 constexpr size_t kPage = 4096;
+constexpr int kEvictingPasses = 3;
 constexpr off_t kMegabyte = off_t{1} << 20;
 constexpr size_t kXattrBuffer = 512;
 constexpr mode_t kDirMode = 0755;
@@ -3287,6 +3288,70 @@ TEST_F(NfsFactsTest, EachCloseOfTwoOpensTellsTheError) {
                   absl::StrContains(closes, "ENOSPC"))
           << how << ": " << writes << " " << closes;
     }
+  }
+}
+
+// The same of a write that the server refuses after the last close, a store
+// through a mapping whose file has a hole there: a new open is told of it while
+// a descriptor pins the inode, and hears nothing and reads what the server has
+// once the inode went (fs/inode.c:inode_lru_isolate asks for no error). The
+// superblock keeps it: a syncfs by a descriptor from before the failure hears
+// it even then (fs/sync.c:syncfs).
+TEST_F(NfsFactsTest, AnEvictedInodeTakesItsWriteErrorWithIt) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  for (std::string_view name : {"pinned", "evicted"}) {
+    std::string file = absl::StrCat(ServerDir(), "/", name);
+    ASSERT_THAT(WriteFile(file, ""), IsOk());
+    ASSERT_THAT(BackingTruncate(file, kPage), IsOk());
+  }
+  std::string filler = absl::StrCat(ServerDir(), "/filler");
+  std::string pages = absl::StrCat(ServerDir(), "/pages");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor filler_fd,
+      BackingOpenat(DirFd::Cwd(), filler, O_WRONLY | O_CREAT, kFileMode));
+  absl::Cleanup remove = [&] {
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), pages, 0), IsOk());
+  };
+  ASSERT_THAT(FillTheServer(filler_fd, ServerDir(), pages), IsOk());
+  for (std::string_view name : {"pinned", "evicted"}) {
+    std::string file = absl::StrCat(nfs, "/", name);
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor from_before,
+        BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+    std::optional<FileDescriptor> pin;
+    {
+      ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                           BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+      ASSERT_OK_AND_ASSIGN(Mapping mapping,
+                           Mapping::Of(fd, kPage, PROT_READ | PROT_WRITE));
+      ASSERT_THAT(fd.Close(), IsOk());
+      mapping.Data()[0] = 'x';
+      ASSERT_THAT(mapping.Unmap(), IsOk());
+    }
+    if (name == "pinned") {
+      ASSERT_OK_AND_ASSIGN(pin, BackingOpenat(DirFd::Cwd(), file, O_PATH));
+    }
+    {
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor root,
+          BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+      Pin(absl::StrCat("late_error.", name, ".syncfs"),
+          Describe(BackingSyncfs(root)), "ENOSPC");
+    }
+    // Passes: as in file_data_error_test.
+    for (int pass = 0; pass < kEvictingPasses; ++pass) {
+      ASSERT_THAT(DropKernelCaches(), IsOk());
+    }
+    Pin(absl::StrCat("late_error.", name, ".syncfs_after_the_drop"),
+        Describe(BackingSyncfs(from_before)), "ENOSPC");
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+    char byte = '?';
+    Pin(absl::StrCat("late_error.", name, ".fsync_of_a_new_open"),
+        Describe(BackingFsync(fd)), name == "pinned" ? "ENOSPC" : "OK");
+    ASSERT_THAT(BackingPread(fd, &byte, 1, 0), absl_testing::IsOkAndHolds(1));
+    EXPECT_EQ(byte, 0) << name << ": the server's";
   }
 }
 

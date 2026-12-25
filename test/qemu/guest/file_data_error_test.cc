@@ -9,12 +9,14 @@
 #include <fcntl.h>
 #include <linux/fs.h>  // SYNC_FILE_RANGE_*
 
+#include <array>
 #include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -32,11 +34,19 @@ namespace {
 using ::absl_testing::IsOk;
 
 constexpr size_t kPage = 4096;
+constexpr size_t kHalf = kPage / 2;
+// chosen: enough to evict what nothing holds. A pass that meets a dentry or an
+// inode used since the last one keeps it (fs/dcache.c:dentry_lru_isolate,
+// fs/inode.c:inode_lru_isolate): one pass for each, and one that frees.
+constexpr int kEvictingPasses = 3;
 constexpr unsigned kWriteAndWait = SYNC_FILE_RANGE_WAIT_BEFORE |
                                    SYNC_FILE_RANGE_WRITE |
                                    SYNC_FILE_RANGE_WAIT_AFTER;
 
-class FileDataErrorFactsTest : public FailingDiskTest {};
+class FileDataErrorFactsTest : public FailingDiskTest {
+ protected:
+  void FailALateWrite(std::string_view fs, const std::string &path);
+};
 
 // What each step answers. A descriptor opened before is told once. Found by
 // syncfs the file's error is kept, so one opened after is told too (ext4,
@@ -149,6 +159,95 @@ TEST_F(FileDataErrorFactsTest,
     EXPECT_THAT(steps, Expected(fs, by_syncfs))
         << fs << (by_syncfs ? ", found by syncfs" : ", found by a range sync");
   }
+}
+
+// What a new open of `path` makes of a failed write of 'x' at `at`: an fsync of
+// it, the file's size, and whether the byte is the one that was written.
+absl::StatusOr<std::string> NewOpenSays(const std::string &path, off_t at) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+  std::string told = Result(BackingFsync(fd));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));
+  char byte = '?';
+  ASSIGN_OR_RETURN(size_t read, BackingPread(fd, &byte, 1, at));
+  return absl::StrCat(
+      "fsync: ", told, ", size: ", st.st_size, ", ",
+      read == 1 && byte == 'x' ? "the new byte" : "not the new byte");
+}
+
+// Gives a file its second half page, which fails to be written after the last
+// close, with no descriptor told. A direct read waits for the write, and asks
+// the mapping's flags, not wb_err (mm/filemap.c:filemap_check_errors).
+void FileDataErrorFactsTest::FailALateWrite(std::string_view fs,
+                                            const std::string &path) {
+  std::string half(kHalf, 'o');
+  ASSERT_THAT(WriteFile(path, half), IsOk());
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+    ASSERT_THAT(BackingFsync(fd), IsOk());
+  }
+  // The data alone fails, but on btrfs, which writes it elsewhere, and nothing
+  // else within the hour of its commit interval.
+  if (fs == "btrfs") {
+    ASSERT_THAT(FailWrites(), IsOk());
+  } else {
+    ASSERT_OK_AND_ASSIGN(DiskRange block, BlockOf(path));
+    ASSERT_THAT(FailRange(block), IsOk());
+  }
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+    half.assign(kHalf, 'x');
+    ASSERT_THAT(BackingPwrite(fd, half.data(), half.size(), kHalf),
+                absl_testing::IsOkAndHolds(half.size()));
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor direct,
+                       BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECT));
+  alignas(kPage) std::array<char, kPage> page = {};
+  EXPECT_EQ(Result(BackingPread(direct, page.data(), page.size(), 0).status()),
+            "EIO")
+      << fs;
+  ASSERT_THAT(Works(), IsOk());
+}
+
+// While an O_PATH descriptor pins the inode of such a file, a new open is told
+// and sees the written size. Once the inode went, a new open hears nothing and
+// sees the size that is on the disk (fs/inode.c:inode_lru_isolate asks for no
+// error).
+TEST_F(FileDataErrorFactsTest, AnEvictedInodeTakesItsErrorAndTheNewSizeWithIt) {
+  ASSERT_OK_AND_ASSIGN(std::string fs, VariantFilesystem());
+  std::string pinned = absl::StrCat(mount_point_, "/pinned");
+  std::string evicted = absl::StrCat(mount_point_, "/evicted");
+  ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
+  ASSERT_NO_FATAL_FAILURE(FailALateWrite(fs, pinned));
+  ASSERT_NO_FATAL_FAILURE(FailALateWrite(fs, evicted));
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor pin,
+                         BackingOpenat(DirFd::Cwd(), pinned, O_PATH));
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor root,
+        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+    // The inodes are dirty until this, and stay.
+    EXPECT_EQ(Result(BackingSyncfs(root)), "EIO");
+    for (int pass = 0; pass < kEvictingPasses; ++pass) {
+      ASSERT_THAT(DropKernelCaches(), IsOk());
+    }
+    EXPECT_THAT(
+        NewOpenSays(pinned, kHalf),
+        absl_testing::IsOkAndHolds("fsync: EIO, size: 4096, not the new byte"))
+        << fs;
+  }
+  // ext4 logs the size before the data, as above.
+  std::string on_disk = absl::StrCat(
+      "fsync: ok, size: ", fs == "ext4" ? kPage : kHalf, ", not the new byte");
+  EXPECT_THAT(NewOpenSays(evicted, kHalf), absl_testing::IsOkAndHolds(on_disk))
+      << fs;
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
+  EXPECT_THAT(NewOpenSays(evicted, kHalf), absl_testing::IsOkAndHolds(on_disk))
+      << fs << ", mounted again";
+  ASSERT_THAT(Unmount(), IsOk());
 }
 
 }  // namespace

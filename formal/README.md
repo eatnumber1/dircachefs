@@ -4974,7 +4974,7 @@ states, each run on remote on 2026-12-23:
 | `MC_writeback_generic_directory.cfg` (F a directory) | 368,096 | 4 s |
 | `MC_writeback_generic_unsyncable.cfg` (F a symlink, a FIFO, a socket or a device node) | 78,769 | 2 s |
 | `MC_writeback_generic_unsyncable_names.cfg` | 248,999 | 3 s |
-| `MC_writeback_generic_data_error.cfg` | 6,200,748 | 72 s |
+| `MC_writeback_generic_data_error.cfg` (2026-12-25) | 12,664,183 | 237 s |
 | `MC_writeback_generic_directory_error.cfg` (F a directory, and a directory's write may fail; 2026-12-24) | 533,514 | 7 s |
 | `MC_writeback_generic_syncfs.cfg` (one `syncfs`, for comparison) | 713,838 | 10 s |
 | `MC_writeback_ext4.cfg` | 2,610,687 | 24 s |
@@ -4982,16 +4982,16 @@ states, each run on remote on 2026-12-23:
 | `MC_writeback_xfs.cfg` | 2,715,222 | 33 s |
 | `MC_writeback_xfs_names.cfg` | 687,040 | 12 s |
 | `MC_writeback_xfs_unsyncable.cfg` | 95,997 | 2 s |
-| `MC_writeback_xfs_data_error.cfg` | 3,901,082 | 53 s |
+| `MC_writeback_xfs_data_error.cfg` (2026-12-25) | 4,220,341 | 58 s |
 | `MC_writeback_btrfs.cfg` | 6,181,906 | 75 s |
 | `MC_writeback_btrfs_names.cfg` | 603,222 | 9 s |
-| `MC_writeback_btrfs_data_error.cfg` | 6,542,347 | 33 s |
+| `MC_writeback_btrfs_data_error.cfg` (2026-12-25) | 7,071,645 | 82 s |
 | `MC_writeback_ext4_lazytime.cfg` | 7,605,612 | 122 s |
 | `MC_writeback_xfs_lazytime.cfg` | 3,874,427 | 68 s |
 | `MC_writeback_btrfs_failures.cfg` (the commit may fail too) | 2,989,471 | 25 s |
 | `MC_writeback_btrfs_lazytime.cfg` | 6,490,376 | 64 s |
 | `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 16,568 | 1 s |
-| `MC_writeback_ext4_data_error.cfg` | 2,901,232 | 46 s |
+| `MC_writeback_ext4_data_error.cfg` (2026-12-25) | 3,164,748 | 66 s |
 | `MC_writeback_ext4_failures.cfg` (the commit may fail too) | 1,488,312 | 15 s |
 
 **Why `dcfs.tla` needs no kernel step.** A kernel step that succeeds only

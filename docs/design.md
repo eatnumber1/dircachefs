@@ -3597,16 +3597,23 @@ limits:
   it has handed out (F1549): without a
   cap, enough cached written files would make every one of them fail with
   `EMFILE`. A file written beyond the cap holds none, and neither does one
-  whose descriptor cannot be opened (`EMFILE`): its last `FORGET` reads
-  nothing and leaves its attributes unknown, its row marked an unseen
-  store's, and the next access re-reads them; a stop leaves it held. A
-  `FORGET` gives its descriptor's place back.
+  whose descriptor cannot be opened (`EMFILE`): a stat after its last close
+  goes by its handle, and its last `FORGET` reads nothing and leaves its
+  attributes unknown, its row marked an unseen store's, and the next access
+  re-reads them; a stop leaves it held. A `FORGET` gives its descriptor's
+  place back.
 - A file whose last link dcfs removes leaves the set at once
   (`RetireRemoved`) and its held descriptor is closed; if the kernel still
   holds the nodeid, the removed record's descriptor keeps the space
   allocated until the last `FORGET`, as the kernel's own reference would
   on a local filesystem. One unlinked behind dcfs's back stays allocated
   until its `FORGET` too.
+- Nothing rests on the pin for a write error: if the inode goes, the error goes
+  with it, and the next open reads the size that the disk has
+  (`file_data_error_test`,
+  `FileDataErrorFactsTest.AnEvictedInodeTakesItsErrorAndTheNewSizeWithIt`;
+  `formal/writeback.tla`, `KForgetsError`). Over NFS the error goes too
+  (`NfsFactsTest.AnEvictedInodeTakesItsWriteErrorWithIt`).
 - The files one `FORGET` batch (`FORGET_MULTI`) lets go of, and those a
   stop ends, are recorded in one transaction, not one per file.
 
