@@ -61,6 +61,14 @@ def kernel_environments():
         actual = "//third_party/linux:" + default + "_provides.txt",
     )
 
+# The kernels CI builds once and keeps in its kernel cache: all of KERNELS and
+# the UML one. The workflow builds them as one target, :cached_kernels, so a
+# kernel added above is cached with no list to change there.
+CACHED_KERNELS = ["//third_party/linux:uml_6_18"] + [
+    "//third_party/linux:" + target
+    for target in KERNELS.values()
+]
+
 def kernel_names():
     """The names of KERNELS, the default first."""
     others = [name for name in KERNELS if name != DEFAULT_KERNEL]

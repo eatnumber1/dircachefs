@@ -863,7 +863,9 @@ LABEL = re.compile(r"//[\w/.-]+:\w+")
 # (`fast` is the fixtures' name for the job that saves the plain key: CI has
 # no such job any more; `kernels` builds that cache.)
 SAVING_JOBS = ("fast", "coverage")
-KERNEL_TARGETS = []  # set from the command line: kernel_target=<label>
+CACHED_KERNELS = []  # set from the command line: cached_kernel=<label>
+# The one target of them all (test/env/BUILD.bazel), which the workflow builds.
+KERNEL_TARGETS = ["//test/env:cached_kernels"]
 BAZELRC = []  # set from the command line: bazelrc=<path>
 
 
@@ -1066,7 +1068,7 @@ def kernel_problems(text, bazelrc, targets):
                            "--remote_download_outputs=all")
             if sorted(set(LABEL.findall(run))) != expected:
                 out.append(f"{where}: the kernel build's targets are not "
-                           "the kernels of test/env/kernel.bzl and uml_6_18")
+                           f"{' '.join(expected)}")
         key = key_step(before)
         if key is None:
             out.append(f"{where}: no step before the Test step computes the "
@@ -1440,9 +1442,8 @@ class KernelCacheTest(unittest.TestCase):
             "formal-nightly"})
 
     def test_the_kernel_targets_are_listed(self):
-        self.assertTrue(KERNEL_TARGETS)
-        self.assertIn("//third_party/linux:uml_6_18", KERNEL_TARGETS)
-        self.assertIn("//third_party/linux:qemu_6_18", KERNEL_TARGETS)
+        self.assertIn("//third_party/linux:uml_6_18", CACHED_KERNELS)
+        self.assertIn("//third_party/linux:qemu_6_18", CACHED_KERNELS)
 
     def test_the_workflow_caches_the_kernels(self):
         self.assertEqual(kernel_problems(
@@ -3797,8 +3798,8 @@ if __name__ == "__main__":
                            if a.startswith("save_action=")]
     RESTORE_ACTION_FILE[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
                               if a.startswith("restore_action=")]
-    KERNEL_TARGETS[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
-                         if a.startswith("kernel_target=")]
+    CACHED_KERNELS[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
+                         if a.startswith("cached_kernel=")]
     GATE_SOURCE[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
                       if a.startswith("gate_source=")]
     TOOLS_BUILD[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
@@ -3808,6 +3809,6 @@ if __name__ == "__main__":
     sys.argv[1:] = [a for a in sys.argv[1:]
                     if not a.startswith(("workflow=", "prepare=", "bazelrc=",
                                          "save_action=", "restore_action=",
-                                         "kernel_target=", "gate_source=",
+                                         "cached_kernel=", "gate_source=",
                                          "tools_build=", "driver_source="))]
     unittest.main()

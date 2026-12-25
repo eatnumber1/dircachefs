@@ -6,6 +6,7 @@ load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load(
     "//test/env:kernel.bzl",
+    "CACHED_KERNELS",
     "DEFAULT_KERNEL",
     "KERNELS",
     "KERNEL_RELEASES",
@@ -1740,13 +1741,12 @@ py_test(
         "save_action=$(rootpath //:.github/actions/disk-cache-save/action.yml)",
         "restore_action=$(rootpath //:.github/actions/disk-cache-restore/action.yml)",
         "bazelrc=$(rootpath //:.bazelrc)",
-        "kernel_target=//third_party/linux:uml_6_18",
         "gate_source=$(rootpath history_gate_main.cc)",
         "tools_build=$(rootpath BUILD.bazel)",
         "driver_source=$(rootpath ci_test_driver.cc)",
     ] + [
-        "kernel_target=//third_party/linux:" + kernel
-        for kernel in KERNELS.values()
+        "cached_kernel=" + kernel
+        for kernel in CACHED_KERNELS
     ],
     data = [
         "//:.bazelrc",

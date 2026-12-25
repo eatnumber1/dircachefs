@@ -11,7 +11,7 @@
 # to its target's files.
 
 load("//tools:tree_files.bzl", "tree_files")
-load(":kernel.bzl", "kernel_environments")
+load(":kernel.bzl", "CACHED_KERNELS", "kernel_environments")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -125,6 +125,12 @@ alias(
 # lists them (`need | why` rows): a kernel and its needs change together, in
 # one place (third_party/linux/BUILD.bazel).
 kernel_environments()
+
+# What CI's kernel cache holds (.github/workflows/ci.yml, DCFS_KERNEL_TARGETS).
+filegroup(
+    name = "cached_kernels",
+    srcs = CACHED_KERNELS,
+)
 
 # The kernel's configuration file.
 alias(

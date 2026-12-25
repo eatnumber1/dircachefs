@@ -103,10 +103,11 @@
 # of the archives for every commit. A lock-file change misses once, restores
 # the newest older copy (restore-keys) and saves the new one.
 #
-# The kernels (row F1615): the kernel builds (DCFS_KERNEL_TARGETS below:
-# test/env/kernel.bzl's kernels and uml_6_18) took, when they were six, about
-# 75 of 120 minutes of a test run. Every job that runs tests restores `bazel-kernels-v1-<hash>`, a
-# disk cache of those builds' outputs only (~/.cache/bazel-kernel-cache), and,
+# The kernels (row F1615): the kernel builds (DCFS_KERNEL_TARGETS below, one
+# target of all in CACHED_KERNELS of test/env/kernel.bzl) took, when they were
+# six, about 75 of 120 minutes of a test run. Every job that runs tests
+# restores `bazel-kernels-v1-<hash>`, a disk cache of those builds' outputs
+# only (~/.cache/bazel-kernel-cache), and,
 # on a hit, builds them from it in seconds, so its tests find them in the
 # output base. The hash is //tools:ci_kernel_key's (what it hashes is in
 # tools/ci_kernel_key.h; its unit test changes each input). The build and the
@@ -325,10 +326,10 @@ concurrency:
 permissions:
   contents: read
 
-# The kernels of //test/env:kernel.bzl and the UML kernel, built by every job
+# The kernels of test/env/kernel.bzl and the UML kernel, built by every job
 # that runs tests (the top of this file, "The kernels").
 env:
-  DCFS_KERNEL_TARGETS: //third_party/linux:uml_6_18 //third_party/linux:qemu_6_18 //third_party/linux:qemu_6_18_no_nfs //third_party/linux:qemu_6_18_failslab //third_party/linux:qemu_6_18_shrinker //third_party/linux:qemu_6_12 //third_party/linux:qemu_6_12_shrinker //third_party/linux:qemu_latest //third_party/linux:qemu_latest_shrinker
+  DCFS_KERNEL_TARGETS: //test/env:cached_kernels
 
 jobs:
   kernels:
