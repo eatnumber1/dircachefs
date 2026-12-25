@@ -14,6 +14,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/context.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/invariant_rules.h"
@@ -25,8 +26,11 @@ namespace dcfs {
 namespace {
 
 using ::testing::Contains;
+using ::testing::Eq;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::Not;
+using ::testing::UnorderedElementsAreArray;
 
 // A flag no database has: the main outcome of a spec that is right only by its
 // alternative.
@@ -205,8 +209,9 @@ TEST(SqlCheck, ReportsAMutantThatNeverRan) {
   entry.tables = {"dentries", "subvolumes"};
   entry.vary = {"dentries.inode"};
   entry.statements = {kRules};
-  entry.function = [](Context &ctx, std::span<const SqlCell>)
-      -> absl::StatusOr<std::vector<SqlCells>> {
+  entry.function =
+      [](Context &ctx,
+         std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
     ASSIGN_OR_RETURN(sqlite3::Statement * dump, ctx.db.Prepared(kRules));
     RETURN_IF_ERROR(dump->ForEachRow(
         [](sqlite3::Statement &) { return absl::OkStatus(); }));
@@ -216,6 +221,20 @@ TEST(SqlCheck, ReportsAMutantThatNeverRan) {
     return SqlOutcome{.after = db};
   };
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("the mutant never ran")));
+}
+
+// A group with no target would never run, and nothing else says so: the
+// targets BUILD.bazel makes are the groups there are, and each has an entry.
+TEST(SqlCheck, EveryGroupHasATargetAndAnEntry) {
+  std::vector<std::string_view> targets = absl::StrSplit(DCFS_SQL_GROUPS, ',');
+  std::vector<std::string_view> groups;
+  for (size_t i = 0; i < kSqlGroupCount; ++i) {
+    SqlGroup group = static_cast<SqlGroup>(i);
+    groups.push_back(SqlGroupName(group));
+    EXPECT_THAT(SqlEntries(), Contains(Field(&SqlEntry::group, Eq(group))))
+        << SqlGroupName(group);
+  }
+  EXPECT_THAT(targets, UnorderedElementsAreArray(groups));
 }
 
 TEST(SqlCheck, ReportsAnEmptyScope) {

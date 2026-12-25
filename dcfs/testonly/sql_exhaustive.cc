@@ -259,6 +259,8 @@ struct Facts {
   absl::btree_map<std::string, std::vector<SqlCell>> domains = {};
   // For a column, the other column of its table that refers to an inode.
   absl::btree_map<std::string, std::string> other_id = {};
+  // For a column, the columns next to it in its table that have its type.
+  absl::btree_map<std::string, std::vector<std::string>> neighbours = {};
 };
 
 // One statement's text, its tokens, and the mutants made of them so far.
@@ -404,7 +406,64 @@ void OtherIdColumns(Text &t) {
   }
 }
 
-// Each term of ORDER BY dropped (the clause, if it is the only one).
+// The column at `j`, in a select list, replaced by each neighbour of its table.
+void SelectedColumn(Text &t, size_t j) {
+  const Token &token = t.tokens[j];
+  std::string_view column = Unqualified(token.text);
+  auto next = t.facts.neighbours.find(std::string(column));
+  bool call = j + 1 < t.tokens.size() && t.tokens[j + 1].text == "(";
+  bool alias = Is(t.tokens[j - 1], "AS");  // a name given, not a column read
+  if (next == t.facts.neighbours.end() || call || alias || IsLiteral(token)) {
+    return;
+  }
+  std::string qualifier =
+      token.text.substr(0, token.text.size() - column.size());
+  for (const std::string &other : next->second) {
+    t.Replace(j, j + 1, absl::StrCat(qualifier, other),
+              absl::StrCat("selects ", other, " for ", column));
+  }
+}
+
+// The columns of the select list that starts at the SELECT in `select`.
+void SelectedColumnsOf(Text &t, size_t select) {
+  int depth = 0;
+  for (size_t j = select + 1; j < t.tokens.size(); ++j) {
+    depth += t.tokens[j].text == "(" ? 1 : 0;
+    depth -= t.tokens[j].text == ")" ? 1 : 0;
+    if (depth < 0 || (depth == 0 && Is(t.tokens[j], "FROM"))) {
+      return;
+    }
+    if (depth == 0) {
+      SelectedColumn(t, j);
+    }
+  }
+}
+
+// Each column a SELECT lists replaced by a neighbour of its table.
+void SelectedColumns(Text &t) {
+  for (size_t i = 0; i < t.tokens.size(); ++i) {
+    if (Is(t.tokens[i], "SELECT")) {
+      SelectedColumnsOf(t, i);
+    }
+  }
+}
+
+// The term [first, last) of an ORDER BY the other way: DESC added, or the
+// ASC or DESC it has turned.
+void ReverseOrderTerm(Text &t, std::pair<size_t, size_t> term) {
+  const Token &end = t.tokens[term.second - 1];
+  std::string term_name = t.tokens[term.first].text;
+  if (Is(end, "DESC") || Is(end, "ASC")) {
+    t.Replace(term.second - 1, term.second, Is(end, "DESC") ? "ASC" : "DESC",
+              absl::StrCat("reverse ORDER BY term ", term_name));
+  } else {
+    t.Replace(term.second - 1, term.second, absl::StrCat(end.text, " DESC"),
+              absl::StrCat("reverse ORDER BY term ", term_name));
+  }
+}
+
+// Each term of ORDER BY dropped (the clause, if it is the only one), or taken
+// the other way.
 void DropOrderTerms(Text &t) {
   for (size_t i = 0; i + 1 < t.tokens.size(); ++i) {
     if (!Is(t.tokens[i], "ORDER") || !Is(t.tokens[i + 1], "BY")) {
@@ -423,6 +482,7 @@ void DropOrderTerms(Text &t) {
       t.Replace(
           first, last, "",
           absl::StrCat("drop ORDER BY term ", t.tokens[terms[k].first].text));
+      ReverseOrderTerm(t, terms[k]);
     }
   }
 }
@@ -447,8 +507,19 @@ bool IsAggregateCall(const std::vector<Token> &tokens, size_t i) {
           Is(tokens[i], "COUNT"));
 }
 
-// MAX to MIN and MIN to MAX; an aggregate (COUNT too) replaced by a constant,
-// 0, which says it counts nothing.
+// Each LIMIT that takes a parameter, one less (the program passes one more
+// than it needs, for a reason: the mutant is the program that forgot it).
+void LimitsOneLess(Text &t) {
+  for (size_t i = 0; i + 1 < t.tokens.size(); ++i) {
+    if (Is(t.tokens[i], "LIMIT") && t.tokens[i + 1].text == "?") {
+      t.Replace(i + 1, i + 2, "? - 1", "LIMIT one less");
+    }
+  }
+}
+
+// MAX to MIN and MIN to MAX; an aggregate (COUNT too) over a constant, 0
+// (NULL for COUNT, which then counts nothing): the aggregate stays, so that a
+// table with no row does not hide the difference.
 void AggregateMutants(Text &t) {
   for (size_t i = 0; i < t.tokens.size(); ++i) {
     if (!IsAggregateCall(t.tokens, i)) {
@@ -463,8 +534,9 @@ void AggregateMutants(Text &t) {
     if (!other.empty()) {
       t.Replace(i, i + 1, other, absl::StrCat(t.tokens[i].text, " -> ", other));
     }
-    t.Replace(i, CallEnd(t.tokens, i + 1) + 1, "0",
-              absl::StrCat(t.tokens[i].text, " dropped to 0"));
+    std::string_view constant = Is(t.tokens[i], "COUNT") ? "NULL" : "0";
+    t.Replace(i + 2, CallEnd(t.tokens, i + 1), constant,
+              absl::StrCat(t.tokens[i].text, " over ", constant));
   }
 }
 
@@ -492,6 +564,8 @@ std::vector<Mutant> TextMutants(std::string_view sql, const Facts &facts) {
   OtherLiterals(text);
   OtherIdColumns(text);
   DropOrderTerms(text);
+  SelectedColumns(text);
+  LimitsOneLess(text);
   AggregateMutants(text);
   CoalesceDefaults(text);
   return out;
@@ -885,10 +959,31 @@ void NoteOtherIds(const std::vector<std::string> &id_columns, Facts &facts,
   }
 }
 
+// For each column of a table, those next to it of its type; `ambiguous` gets
+// those that another table gives other neighbours.
+void NoteNeighbours(const TableInfo &table, Facts &facts,
+                    absl::btree_set<std::string> &ambiguous) {
+  for (size_t i = 0; i < table.columns.size(); ++i) {
+    std::vector<std::string> next;
+    for (size_t other : {i - 1, i + 1}) {
+      if (other < table.columns.size() &&
+          table.columns[other].integer == table.columns[i].integer &&
+          table.columns[other].blob == table.columns[i].blob) {
+        next.push_back(table.columns[other].name);
+      }
+    }
+    auto [at, fresh] = facts.neighbours.emplace(table.columns[i].name, next);
+    if (!fresh && at->second != next) {
+      ambiguous.insert(table.columns[i].name);
+    }
+  }
+}
+
 // The facts the text operators need: the values each CHECK allows, and for
 // each id column the other id column of its table (none if two tables differ).
 void CollectFacts(Plan &plan) {
   absl::btree_set<std::string> ambiguous;
+  absl::btree_set<std::string> ambiguous_neighbours;
   for (const TableInfo &table : plan.tables) {
     for (const ColumnInfo &c : table.columns) {
       std::optional<std::vector<SqlCell>> line =
@@ -898,9 +993,13 @@ void CollectFacts(Plan &plan) {
       }
     }
     NoteOtherIds(IdColumns(table), plan.facts, ambiguous);
+    NoteNeighbours(table, plan.facts, ambiguous_neighbours);
   }
   for (const std::string &c : ambiguous) {
     plan.facts.other_id.erase(c);
+  }
+  for (const std::string &c : ambiguous_neighbours) {
+    plan.facts.neighbours.erase(c);
   }
 }
 
@@ -1142,17 +1241,46 @@ class OrderWalker {
 // The arguments of a function: every value, up to a renaming of ids and of
 // names where the statements do not tell them apart by order.
 
+constexpr int64_t kBoundsMax = 2;  // the bounds 'b' takes: 0 to this
+
+// The subsets of `items`, each as its members in order, comma between.
+std::vector<SqlCell> Subsets(const std::vector<std::string> &items) {
+  std::vector<SqlCell> domain;
+  for (size_t mask = 0; mask < (size_t{1} << items.size()); ++mask) {
+    std::vector<std::string> members;
+    members.reserve(items.size());
+    for (size_t i = 0; i < items.size(); ++i) {
+      if (((mask >> i) & 1) != 0) {
+        members.push_back(items[i]);
+      }
+    }
+    domain.emplace_back(absl::StrJoin(members, ","));
+  }
+  return domain;
+}
+
 std::vector<SqlCell> ArgumentDomain(char kind, const Plan &plan) {
   std::vector<SqlCell> domain;
   if (kind == 'i') {
     domain.assign(plan.ids.begin(), plan.ids.end());
+  } else if (kind == 'b') {  // a bound: a seq a row may be past
+    domain.reserve(static_cast<size_t>(kBoundsMax) + 1);
+    for (int64_t bound = 0; bound <= kBoundsMax; ++bound) {
+      domain.emplace_back(bound);
+    }
+  } else if (kind == 'm') {  // a set of inode ids, as decimal, comma between
+    std::vector<std::string> ids;
+    ids.reserve(plan.ids.size());
+    for (int64_t id : plan.ids) {
+      ids.push_back(absl::StrCat(id));
+    }
+    domain = Subsets(ids);
   } else {  // 'k': a set of names, as the letters
-    for (size_t mask = 0; mask < (size_t{1} << plan.names.size()); ++mask) {
-      std::string letters;
-      for (size_t i = 0; i < plan.names.size(); ++i) {
-        letters += ((mask >> i) & 1) != 0 ? plan.names[i] : "";
-      }
-      domain.emplace_back(letters);
+    std::vector<std::string> letters(plan.names.begin(), plan.names.end());
+    for (SqlCell &subset : Subsets(letters)) {
+      std::string joined = std::get<std::string>(subset);
+      absl::StrReplaceAll({{",", ""}}, &joined);
+      domain.emplace_back(joined);
     }
   }
   return domain;
@@ -1793,6 +1921,27 @@ absl::Status CheckEntry(const SqlEntry &entry, SqlEntryReport &report) {
 }
 
 }  // namespace
+
+std::string_view SqlGroupName(SqlGroup group) {
+  switch (group) {
+    case SqlGroup::kCore:
+      return "core";
+    case SqlGroup::kDirty:
+      return "dirty";
+    case SqlGroup::kCount:
+      break;
+  }
+  return "";
+}
+
+std::optional<SqlGroup> SqlGroupNamed(std::string_view name) {
+  for (size_t i = 0; i < kSqlGroupCount; ++i) {
+    if (SqlGroupName(static_cast<SqlGroup>(i)) == name) {
+      return static_cast<SqlGroup>(i);
+    }
+  }
+  return std::nullopt;
+}
 
 SqlEntryReport SqlCheckEntry(const SqlEntry &entry) {
   SqlEntryReport report;

@@ -4,6 +4,8 @@
 // does, as a plain function of the database before. The scope, the
 // mutants and the comparison are derived (sql_exhaustive.cc).
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -13,12 +15,15 @@
 #include <variant>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sql_statements.h"
@@ -262,6 +267,9 @@ SqlOutcome RowsToRecoverOf(const SqlDb &db, std::span<const SqlCell>) {
 
 // A row of this `needs` or more stays through a sync point (schema.sql).
 constexpr int64_t kNeedsStays = 3;
+// The rows of two held inodes with a dirty row of a mutation each: the row of
+// inodes, of held_inodes and of dirty, of both.
+constexpr int kRowsOfTwoHeldMutations = 6;
 
 // `oldest` after a row of this seq: the least seq there is, 0 for none.
 void Older(int64_t &oldest, int64_t seq) {
@@ -302,6 +310,47 @@ SqlOutcome NoneCarried(const SqlDb &db, std::span<const SqlCell>) {
   for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
     row["carried"] = int64_t{0};
   }
+  return out;
+}
+
+constexpr std::array<std::string_view, 2> kOldestReasons = {"mutation",
+                                                            "atime"};
+
+// The ids of a set of inodes as the 'm' argument writes it.
+std::vector<int64_t> KeptInodes(std::string_view ids) {
+  std::vector<int64_t> kept;
+  for (std::string_view id : absl::StrSplit(ids, ',', absl::SkipEmpty())) {
+    int64_t value = 0;
+    if (absl::SimpleAtoi(id, &value)) {
+      kept.push_back(value);
+    }
+  }
+  return kept;
+}
+
+// FindOldestDirty: of each reason, the seq of the oldest row a sync point may
+// clear (not a failed one, not one of a kept inode) past the bound of the
+// reason; 0 if there is none. The statement looks at the oldest rows only as
+// many as the inodes kept, and one more: the answer is the same.
+SqlOutcome OldestClearable(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::vector<int64_t> kept = KeptInodes(std::get<std::string>(args[2]));
+  SqlCells oldest;
+  for (size_t reason = 0; reason < kOldestReasons.size(); ++reason) {
+    int64_t bound = std::get<int64_t>(args[reason]);
+    int64_t seq = 0;
+    for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+      bool clearable = Is(row["reason"], kOldestReasons[reason]) &&
+                       row.Int("needs") < kNeedsStays &&
+                       row.Int("seq") > bound &&
+                       !absl::c_linear_search(kept, row.Int("inode"));
+      if (clearable && (seq == 0 || row.Int("seq") < seq)) {
+        seq = row.Int("seq");
+      }
+    }
+    oldest.emplace_back(seq);
+  }
+  out.rows.push_back(std::move(oldest));
   return out;
 }
 
@@ -487,7 +536,7 @@ std::vector<SqlEntry> MakeDirtyEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
       .name = "ListRowsToRecover",
-      .group = "dirty",
+      .group = SqlGroup::kDirty,
       .tables = {"dirty", "directories"},
       .statements = {kSqlSelectRowsToRecover},
       .arguments = "",
@@ -515,7 +564,7 @@ std::vector<SqlEntry> MakeDirtyEntries() {
            .reason = "dirty's inode is its rowid, the order a scan has"}}});
   entries.push_back(SqlEntry{
       .name = "CarryDirty",
-      .group = "dirty",
+      .group = SqlGroup::kDirty,
       .tables = {"dirty"},
       .statements = {kSqlMaxDirtySeq, kSqlCarryDirty, kSqlOldestDirty,
                      kSqlCountDirty},
@@ -538,7 +587,7 @@ std::vector<SqlEntry> MakeDirtyEntries() {
            .reason = "a row already carried stays carried"}}});
   entries.push_back(SqlEntry{
       .name = "UncarryDirty",
-      .group = "dirty",
+      .group = SqlGroup::kDirty,
       .tables = {"dirty"},
       .statements = {kSqlUncarryDirty},
       .arguments = "",
@@ -553,8 +602,31 @@ std::vector<SqlEntry> MakeDirtyEntries() {
                      "after WHERE (carried ...)",
            .reason = "a row not carried stays not carried"}}});
   entries.push_back(SqlEntry{
+      .name = "FindOldestDirty",
+      .group = SqlGroup::kDirty,
+      .tables = {"dirty"},
+      .statements = {kSqlOldestDirty},
+      // The bounds of the mutation rows and of the atime rows, and the
+      // inodes kept (held for a dead connection).
+      .arguments = "bbm",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        std::vector<int64_t> kept = KeptInodes(std::get<std::string>(args[2]));
+        ctx.dead_held.clear();
+        ctx.dead_held.insert(kept.begin(), kept.end());
+        ASSIGN_OR_RETURN(
+            OldestDirty oldest,
+            FindOldestDirty(
+                ctx,
+                {.mutation = static_cast<uint64_t>(std::get<int64_t>(args[0])),
+                 .atime = static_cast<uint64_t>(std::get<int64_t>(args[1]))}));
+        return std::vector<SqlCells>{{static_cast<int64_t>(oldest.mutation),
+                                      static_cast<int64_t>(oldest.atime)}};
+      },
+      .spec = OldestClearable});
+  entries.push_back(SqlEntry{
       .name = "ListHeld",
-      .group = "dirty",
+      .group = SqlGroup::kDirty,
       .tables = {"held_inodes"},
       .statements = {kSqlListHeld},
       .arguments = "",
@@ -576,7 +648,7 @@ std::vector<SqlEntry> MakeDirtyEntries() {
                "held_inodes' inode is its rowid, the order a scan has"}}});
   entries.push_back(SqlEntry{
       .name = "ListHeldMutationRows",
-      .group = "dirty",
+      .group = SqlGroup::kDirty,
       .tables = {"held_inodes", "dirty"},
       .statements = {kSqlHeldMutationRows},
       .arguments = "",
@@ -591,6 +663,9 @@ std::vector<SqlEntry> MakeDirtyEntries() {
         return rows;
       },
       .spec = HeldWithAMutation,
+      // Two inodes in the answer: each has its row of inodes, held_inodes and
+      // dirty.
+      .rows_max = kRowsOfTwoHeldMutations,
       .equivalent = {
           {.mutant = "SELECT h.inode FROM held_inodes AS h JOI: drop ORDER BY "
                      "term h.inode",

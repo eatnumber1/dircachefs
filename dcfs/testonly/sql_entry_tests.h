@@ -12,9 +12,11 @@
 
 namespace dcfs {
 
-// Registers the tests of the entries of `group`; true, so that a target can
-// call it from the initializer of a variable.
-bool RegisterEntryTests(std::string_view group);
+// Registers the tests of the entries of the group of that name (SqlGroupName);
+// true, so that a target can call it from the initializer of a variable. A
+// name that is no group's, or a group with no entry, registers a test that
+// fails, so that the target does not pass with nothing run.
+bool RegisterEntryTests(std::string_view name);
 
 }  // namespace dcfs
 

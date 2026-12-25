@@ -2,6 +2,7 @@
 #include "dcfs/testonly/sql_entry_tests.h"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -30,17 +31,41 @@ class EntryTest : public testing::Test {
   size_t index_;
 };
 
+// What a target registers when it runs no entry.
+class NothingToRun : public testing::Test {
+ public:
+  explicit NothingToRun(std::string_view group) : group_(group) {}
+
+ private:
+  void TestBody() override {
+    ADD_FAILURE() << "the group '" << group_
+                  << "' is no group of SqlGroup with an entry in it";
+  }
+
+  std::string group_;
+};
+
 }  // namespace
 
-bool RegisterEntryTests(std::string_view group) {
-  for (size_t i = 0; i < SqlEntries().size(); ++i) {
-    if (SqlEntries()[i].group != group) {
+bool RegisterEntryTests(std::string_view name) {
+  std::optional<SqlGroup> group = SqlGroupNamed(name);
+  size_t registered = 0;
+  for (size_t i = 0; group.has_value() && i < SqlEntries().size(); ++i) {
+    if (SqlEntries()[i].group != *group) {
       continue;
     }
+    ++registered;
     testing::RegisterTest(
         "SqlExhaustive", std::string(SqlEntries()[i].name).c_str(), nullptr,
         nullptr, __FILE__, __LINE__,
         [i]() -> testing::Test *absl_nonnull { return new EntryTest(i); });
+  }
+  if (registered == 0) {
+    testing::RegisterTest(
+        "SqlExhaustive", "NothingToRun", nullptr, nullptr, __FILE__, __LINE__,
+        [missing = std::string(name)]() -> testing::Test *absl_nonnull {
+          return new NothingToRun(missing);
+        });
   }
   return true;
 }

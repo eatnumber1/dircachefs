@@ -1312,11 +1312,13 @@ cc_library(
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:sql_statements",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 
@@ -1391,9 +1393,17 @@ cc_library(
     ],
 )
 
+# The groups of entries (SqlGroup in sql_exhaustive.h), each with a target of
+# its own.
+SQL_GROUPS = {
+    "core": "sql_exhaustive_test",
+    "dirty": "sql_exhaustive_dirty_test",
+}
+
 # The exhaustive tests of the functions that run statements with logic
 # (sql_simple_test.cc says which statements), a target for each group of
-# entries, so that none is long; and one for the tests of the check itself.
+# entries, so that none is long; and one for the tests of the check itself,
+# which is told the groups, to say that each has a target.
 [
     wrapped_cc_test(
         name = name,
@@ -1401,6 +1411,7 @@ cc_library(
         size = "medium",
         timeout = "long",
         srcs = [source],
+        local_defines = defines,
         linkopts = ["-Wl,--wrap=sqlite3_prepare_v3"],
         visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads it
         deps = [
@@ -1412,13 +1423,23 @@ cc_library(
             "//dcfs:sqlite",
             "@absl//absl/status",
             "@absl//absl/status:statusor",
+            "@absl//absl/strings",
             "@googletest//:gtest_main",
         ],
     )
-    for name, source in [
-        ("sql_exhaustive_test", "sql_exhaustive_test.cc"),
-        ("sql_exhaustive_dirty_test", "sql_exhaustive_dirty_test.cc"),
-        ("sql_exhaustive_check_test", "sql_exhaustive_check_test.cc"),
+    for name, source, defines in [
+        (
+            target,
+            "sql_exhaustive_group_test.cc",
+            ['DCFS_SQL_GROUP=\\"%s\\"' % group],
+        )
+        for group, target in SQL_GROUPS.items()
+    ] + [
+        (
+            "sql_exhaustive_check_test",
+            "sql_exhaustive_check_test.cc",
+            ['DCFS_SQL_GROUPS=\\"%s\\"' % ",".join(SQL_GROUPS.keys())],
+        ),
     ]
 ]
 

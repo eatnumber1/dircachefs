@@ -202,17 +202,27 @@ struct SqlScopeShape {
   int rows_max = kSqlDefaultRowsMax;
 };
 
+// The groups of entries, each with a target of its own (BUILD.bazel names
+// them; sql_exhaustive_check_test checks that it does, and that each group has
+// an entry).
+enum class SqlGroup { kCore, kDirty, kCount };
+constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
+// The name of the group, as BUILD.bazel gives it to its target.
+std::string_view SqlGroupName(SqlGroup group);
+std::optional<SqlGroup> SqlGroupNamed(std::string_view name);
+
 struct SqlEntry {
   std::string_view name;
   // The target that runs it (sql_entry_tests.h): a group of entries a minute
   // or so long, so that no target is longer.
-  std::string_view group = "core";
+  SqlGroup group = SqlGroup::kCore;
   // The tables the specification is about (the plan has these always).
   std::vector<std::string_view> tables;
   // The texts the function prepares (checked: no more, no fewer).
   std::vector<std::string_view> statements;
   // The kinds of its arguments: 'i' an inode id, 'k' a set of names (the
-  // letters of them, as text).
+  // letters of them, as text), 'b' a bound (0, 1 or 2: a seq), 'm' a set of
+  // inode ids (decimal, comma between, as text).
   std::string_view arguments;
   SqlFunction function;
   SqlSpec spec;
