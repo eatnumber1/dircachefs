@@ -4963,8 +4963,7 @@ absl::Status ApplyMode(const FileDescriptor &opath_fd, mode_t type, mode_t mode,
 absl::Status ChmodAsCaller(const Credentials &caller, const FileDescriptor &fd,
                            const struct statx &stx, mode_t mode,
                            NamespacedCapabilitiesOver in_own_namespace) {
-  ASSIGN_OR_RETURN(CapabilitySet more,
-                   in_own_namespace(stx.stx_uid, stx.stx_gid));
+  CapabilitySet more = in_own_namespace(stx.stx_uid, stx.stx_gid);
   Credentials as = caller;
   as.capabilities =
       CapabilitySet::FromKernel(as.capabilities.ToKernel() | more.ToKernel());

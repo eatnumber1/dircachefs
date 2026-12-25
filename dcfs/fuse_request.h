@@ -167,8 +167,8 @@ class FuseRequest {
   // namespace of its own, not dcfs's, that maps an inode's owner `file_uid`,
   // and for CAP_FSETID its group `file_gid`: for a chmod, what the kernel
   // counts beyond Caller()'s capabilities. None where /proc cannot say.
-  absl::StatusOr<CapabilitySet> CallerModeCapabilitiesOver(
-      const ProcDir &proc, uid_t file_uid, gid_t file_gid) const;
+  CapabilitySet CallerModeCapabilitiesOver(const ProcDir &proc, uid_t file_uid,
+                                           gid_t file_gid) const;
 
   // F1442: `out.size()` bytes at `address` in the memory of the requesting
   // thread, with syscalls::process_vm_readv (which reads only what the

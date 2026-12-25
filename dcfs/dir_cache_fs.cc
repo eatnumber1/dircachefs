@@ -1605,12 +1605,11 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryForThisReply(
 }
 
 absl::StatusOr<EntryReply> DirCacheFS::EntryOfKnownDirectory(
-    InodeId parent, std::string_view name, InodeId id,
-    const absl::Status &unread) {
+    InodeId id, const absl::Status &unread) {
   if (!AnswersThoughUnread(unread)) return unread;
   if (IsStub(id)) return unread;
-  ASSIGN_OR_RETURN(LookupResult now, CachedLookup(ctx_, parent, name));
-  if (now.kind != LookupResult::Kind::kFound || now.id != id) return unread;
+  // (The name still leads to it: a LOOKUP changes no name, and takes one from
+  // an object only with its row, which this then does not find.)
   ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
   if (!S_ISDIR(row.st.st_mode) || !row.times.has_value()) return unread;
   LogUncachedReply("Lookup", unread);
@@ -2521,7 +2520,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
   };
   absl::StatusOr<EntryReply> entry = EntryFor(result.id);
   if (!entry.ok()) {
-    entry = EntryOfKnownDirectory(parent, name, result.id, entry.status());
+    entry = EntryOfKnownDirectory(result.id, entry.status());
   }
   RETURN_IF_ERROR(entry.status());
   RETURN_IF_ERROR(ReplyEntry(req, *entry));

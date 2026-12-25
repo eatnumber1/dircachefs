@@ -401,13 +401,13 @@ absl::StatusOr<bool> FuseRequest::CallerHasNamespacedCapFsetidOver(
   return CallerCapFsetid(proc, std::make_pair(file_uid, file_gid));
 }
 
-absl::StatusOr<CapabilitySet> FuseRequest::CallerModeCapabilitiesOver(
-    const ProcDir &proc_dir, uid_t file_uid, gid_t file_gid) const {
-  RET_CHECK(!replied_) << "FuseRequest already replied";
+CapabilitySet FuseRequest::CallerModeCapabilitiesOver(const ProcDir &proc_dir,
+                                                      uid_t file_uid,
+                                                      gid_t file_gid) const {
   std::optional<pid_t> pid = CallerPid(header_);
   // Uid 0's calls keep every capability (backing.cc's AsCaller). Caller() has
   // logged a caller without a pid.
-  if (header_.uid == 0 || !pid.has_value()) return CapabilitySet();
+  if (header_.uid == 0 || !pid.has_value()) return {};
   CapabilitySet wanted;
   wanted.Add(CAP_FOWNER);
   wanted.Add(CAP_FSETID);

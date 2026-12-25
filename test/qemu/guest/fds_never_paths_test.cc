@@ -398,6 +398,8 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartTraced(std::string_view name,
   RETURN_IF_ERROR(Mkdir(src));
   RETURN_IF_ERROR(Mkdir(absl::StrCat(src, "/dir")));
   RETURN_IF_ERROR(WriteFile(absl::StrCat(src, "/dir/old"), "old"));
+  // Anybody may create in it.
+  RETURN_IF_ERROR(syscalls::chmod(absl::StrCat(src, "/dir"), 0777));
   std::string bin = absl::StrCat(TestTmp(), "/", name, "_bin");
   RETURN_IF_ERROR(Mkdir(bin));
   std::string helper = absl::StrCat(bin, "/mount.dcfs");
@@ -657,8 +659,8 @@ TEST(FdsNeverPathsTest, AFailedCredentialRestoreEndsTheDaemonAndSaysSo) {
       StartTraced("failed_restore", log,
                   {.trace = {"-e", "trace=setgroups", "-e",
                              "inject=setgroups:error=ENOMEM"}}));
-  // Root's requests make no switch.
-  ASSERT_THAT(syscalls::chmod(Mnt("dir"), 0777), IsOk());
+  // An open for reading makes no switch: the daemon serves on.
+  ASSERT_THAT(ReadFileToString(Mnt("dir/old")), IsOkAndHolds("old"));
   ASSERT_THAT(mount->Alive(), IsOk());
   // A create as nobody is made as nobody on the backing filesystem.
   constexpr uid_t kNobody = 65534;

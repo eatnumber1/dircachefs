@@ -82,7 +82,7 @@ struct AttrUpdate {
 // of owner `uid` and group `gid`
 // (FuseRequest::CallerModeCapabilitiesOver).
 using NamespacedCapabilitiesOver =
-    absl::FunctionRef<absl::StatusOr<CapabilitySet>(uid_t uid, gid_t gid)>;
+    absl::FunctionRef<CapabilitySet(uid_t uid, gid_t gid)>;
 
 // What RecordNewChild learns about (and records for) a freshly created
 // child: its nodeid, the fuse_gen of the row it now has (0 if it already

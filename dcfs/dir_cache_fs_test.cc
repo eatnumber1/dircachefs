@@ -13532,6 +13532,16 @@ TEST_F(DirCacheFSTest, ALookupWithoutAttributesFailsForWhatIsNoKnownDirectory) {
   OpenByHandleFailures() = {EIO};
   EXPECT_EQ(Lookup(kRootInode, "f").first.error, -EIO);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  // A directory that never had times that are times has none to answer.
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "UPDATE inodes SET atime_s = NULL, atime_ns = NULL, "
+                  "mtime_s = NULL, mtime_ns = NULL, ctime_s = NULL, "
+                  "ctime_ns = NULL WHERE id = ",
+                  d)),
+              IsOk());
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(Lookup(kRootInode, "d").first.error, -EIO);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
   // Gone: the row goes too.
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
   EXPECT_EQ(Lookup(kRootInode, "d").first.error, -ESTALE);

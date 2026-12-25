@@ -555,9 +555,7 @@ absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) {
 namespace {
 
 // SetAttrFd's callers here have no user namespace of their own.
-absl::StatusOr<CapabilitySet> NoNamespace(uid_t /*uid*/, gid_t /*gid*/) {
-  return CapabilitySet();
-}
+CapabilitySet NoNamespace(uid_t /*uid*/, gid_t /*gid*/) { return {}; }
 
 class BackingFaultTest : public ::testing::Test {
  protected:
@@ -809,6 +807,15 @@ TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidFailsWhereCapgetFails) {
       /*update=*/{}, NoNamespace);
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
+}
+
+// The object's owner and mode are read first: nothing is set without them.
+TEST_F(BackingFaultTest, ASetattrOfNoDescriptorIsAnError) {
+  EXPECT_EQ(
+      StatusToErrno(SetAttrFd(
+          Credentials{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}},
+          FileDescriptor(), /*update=*/{}, NoNamespace)),
+      EBADF);
 }
 
 // A chown by a caller other than root that holds CAP_FSETID raises it after

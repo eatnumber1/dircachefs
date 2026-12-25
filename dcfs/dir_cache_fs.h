@@ -618,16 +618,14 @@ class DirCacheFS : private Bookkeeping {
   static absl::StatusOr<EntryReply> EntryForThisReply(InodeId id,
                                                       const ReplyAttr &reply);
 
-  // The entry a LOOKUP of `name` in `parent` gets though the attributes of its
-  // object `id` could not be read (`unread` says why): the row's last known
+  // The entry a LOOKUP gets though the attributes of its object `id`, which its
+  // name led to, could not be read (`unread` says why): the row's last known
   // ones, for this reply alone. An error would have the kernel drop the name
   // and detach what is mounted on it (docs/design.md, "A name whose attributes
   // cannot be read"; formal/kcache.tla, LookupUnread). Returns `unread` for
   // what is no known directory, or whose object is gone (ESTALE), and where the
   // kernel keeps the name anyway (EINTR, ENOMEM).
-  absl::StatusOr<EntryReply> EntryOfKnownDirectory(InodeId parent,
-                                                   std::string_view name,
-                                                   InodeId id,
+  absl::StatusOr<EntryReply> EntryOfKnownDirectory(InodeId id,
                                                    const absl::Status &unread);
 
   // Whether the kernel may write to `id` with no request: a writable open
