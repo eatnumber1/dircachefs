@@ -17,14 +17,21 @@
 (*  2. The removal of an object's only link says so in phase 1 (`sole`):   *)
 (*     every link the object has is then at a name the cache can still     *)
 (*     ask about, or, once a power loss undid more, in a directory it gave *)
-(*     back. A recovering start notes the dirty rows that say ESTALE, and  *)
-(*     the rows an earlier one kept (`kept`), and decides after its        *)
-(*     re-read: one with `sole` goes if no such name holds the object, and *)
-(*     only if every read succeeded and no directory unknown to the cache  *)
-(*     was seen. Else it is kept.                                          *)
+(*     back. A recovering start probes the dirty rows and the ones an      *)
+(*     earlier one kept (`kept`), and notes those that say ESTALE. After   *)
+(*     its re-read it lists every directory that may hold such a name, and *)
+(*     those it finds in them. Then a noted row that still has `sole` goes *)
+(*     (finding a name of the object takes it back), if every read         *)
+(*     succeeded and all were listed. Else it is kept.                     *)
 (*  3. A start that recovers and finds every named directory's listing     *)
-(*     complete, with no name unknown, drops every row no name holds. With *)
-(*     a directory it never lists (dcfs.mountpoints), only directories'.   *)
+(*     complete, with no name unknown, drops every row no name holds. (Not *)
+(*     with a covered directory, below, which is never listed.)            *)
+(* The first start with a name of dcfs.mountpoints closes that directory:  *)
+(* it decides with it as any other, takes `sole` from every row (the       *)
+(* unknown name that one may still have can be below), forgets what is     *)
+(* below, syncs the backing if anything is dirty, and notes it (`closed`). *)
+(* Nothing changes below it any more, so nothing the cache lost since is   *)
+(* there, and rule 2 does not ask it again.                                *)
 (*                                                                         *)
 (* Abstractions:                                                           *)
 (*  - A file f and a directory g; the directories A and B, always there,   *)
@@ -48,10 +55,16 @@ CONSTANTS
     InitHolds,     \* what the places may hold at the start
     Crashes,       \* the daemon may crash, or a stop's deletes be refused
     PowerLosses,   \* a power loss may come
-    Covered,       \* the roots never listed, nor changed through dcfs: a name
-                   \* of dcfs.mountpoints
+    Covered,       \* the roots that dcfs.mountpoints may name (`option`): not
+                   \* listed, nor changed through dcfs, while it does
     Bugs           \* the bugs put back, by name: known_bugs/gone_rows_* each
                    \* puts back the one it is named after
+
+\* The directories a start may list to decide; 0: any number. The liveness
+\* configurations have OneList in its place: each start gets on, however little
+\* it may list.
+MaxLists == 0
+OneList == 1
 
 \* A LINK's phase 1 leaves the recorded count.
 BugLinkNotCounted == "link_not_counted" \in Bugs
@@ -69,17 +82,25 @@ BugForgottenDirsUnread == "forgotten_dirs_unread" \in Bugs
 BugUnreadDirIgnored == "unread_dir_ignored" \in Bugs
 \* A directory first found since is not asked.
 BugFoundDirNotAsked == "found_dir_not_asked" \in Bugs
-\* Rule 2 decides past a directory it sees and has no row of.
-BugUnrowedDirIgnored == "unrowed_dir_ignored" \in Bugs
 \* A kept row is decided no more, once it is not dirty.
 BugKeptOnce == "kept_once" \in Bugs
+\* A kept row is taken for one that says ESTALE, and not probed.
+BugKeptNotProbed == "kept_not_probed" \in Bugs
+\* A start that could not record its decision goes on.
+BugUnrecordedGoesOn == "unrecorded_goes_on" \in Bugs
+\* A covered directory is asked as any other, at every start.
+BugClosedAsked == "closed_asked" \in Bugs
+\* A covered directory is closed with no sync.
+BugClosedUnsynced == "closed_unsynced" \in Bugs
+\* The rows keep their marks when a covered directory is closed.
+BugClosedKeeps == "closed_keeps" \in Bugs
 \* A row whose probe failed is taken for one whose object was reached.
 BugUnprobedLost == "unprobed_lost" \in Bugs
 \* No rule 3.
 BugNoWhole == "no_whole" \in Bugs
 \* Rule 3 whatever names are unknown.
 BugWholeUnknown == "whole_unknown" \in Bugs
-\* Rule 3 for files too, past a covered directory.
+\* Rule 3 past a covered directory.
 BugCoveredIgnored == "covered_ignored" \in Bugs
 
 Files == {"f"}
@@ -100,18 +121,20 @@ VARIABLES
     pend,    \* the mutation between its syscall and its phase 3
     retry,   \* the rows whose delete was refused (in memory)
     linkable, \* f is an O_TMPFILE file held open that no link has named yet
-    run,     \* "up", "down", "reread" (recovered and probed), "decide"
+    run,     \* "up", "down", "reread" (recovered and probed), "decide", "close"
     clean,   \* the last run stopped in order, and no power loss came since
-    noted,   \* the recovered rows whose handles say ESTALE
-    unprobed, \* the recovered rows whose probe failed
+    noted,   \* the probed rows whose handles say ESTALE
+    unprobed, \* the rows whose probe failed
     listed,  \* the dirty directories whose listing was complete
     failed,  \* a read of this start failed
+    lists,   \* the directories this start listed to decide (0 if unbounded)
+    option,  \* dcfs.mountpoints names Covered in this run
     wrong,   \* a live object's row went (history)
     muts     \* mutations so far
 
 vars == <<holds, held, db, dbs, durable, pend, retry, linkable, run, clean,
-          noted, unprobed, listed, failed, wrong, muts>>
-starting == <<noted, unprobed, listed, failed>>
+          noted, unprobed, listed, failed, lists, option, wrong, muts>>
+starting == <<noted, unprobed, listed, failed, lists, option>>
 
 (* The database:                                                           *)
 (*   row    the objects with a row                                         *)
@@ -132,6 +155,7 @@ starting == <<noted, unprobed, listed, failed>>
 (*   forgot the directories whose listing may have been forgotten          *)
 (*          (epoch > 0): by a recovery, or with the directory's row, for   *)
 (*          one first found by a recovering start or while a row is kept   *)
+(*   closed the covered directories that a start closed                    *)
 (*   dirty  the dirty set                                                  *)
 (*   undone (checking only) the objects removed whole whose names a power  *)
 (*          loss gave back, until the cache finds one again                *)
@@ -146,13 +170,17 @@ AllTrees ==
         /\ ~(h["a"] = None /\ h["b"] = "f")}
 NoDirTrees == {h \in AllTrees : h["b"] # "g"}
 FileInDirTrees == {h \in AllTrees : h["b"] = "g" /\ h["c"] = "f"}
-OnlyInDirTrees == {h \in FileInDirTrees : h["a"] = None}
+OnlyCoveredTrees == {[p \in Places |-> IF p = "b" THEN "f" ELSE None]}
+OnlyInDirTrees =={h \in FileInDirTrees : h["a"] = None}
 FileByDirTrees =={h \in AllTrees : h["b"] = "g" /\ h["c"] = None}
-\* With B covered: f there, and g and another link of f anywhere.
+\* With something in B, to be covered: f or g there, the other or another link
+\* of f anywhere.
 CoveredTrees ==
     {h \in [Places -> Objs \cup {None}] :
-        /\ h["b"] = "f" /\ h["c"] # "g"
-        /\ h["a"] # "g" => h["c"] = None}
+        /\ h["b"] # None /\ h["c"] # "g" /\ ~(h["a"] = "g" /\ h["b"] = "g")
+        /\ "g" \notin {h["a"], h["b"]} => h["c"] = None}
+\* The covered roots now.
+Cov == IF option THEN Covered ELSE {}
 
 Known(d, p) == d.dent[p] \in Objs \cup {"absent"}
 
@@ -204,15 +232,18 @@ Change(h) ==
 Judge(gone) ==
     wrong' = (wrong \/ \E o \in gone \ db.undone : Live(holds, o))
 
+\* What the administrator may write in dcfs.mountpoints, changed at a start.
+Options == IF Covered = {} THEN {FALSE} ELSE BOOLEAN
+
 NoPend == [kind |-> "none"]
-Up == run = "up" /\ pend = NoPend
+Up ==run = "up" /\ pend = NoPend
 
 Init ==
     /\ holds \in InitHolds
     /\ held = {holds}
     /\ db = [row |-> {}, cnt |-> 0, sole |-> {}, kept |-> {},
              dent |-> [p \in Places |-> "norow"], comp |-> {},
-             forgot |-> {}, dirty |-> {}, undone |-> {}]
+             forgot |-> {}, closed |-> {}, dirty |-> {}, undone |-> {}]
     /\ dbs = {db}
     /\ durable = {}
     /\ pend = NoPend
@@ -220,6 +251,7 @@ Init ==
     /\ run = "up"
     /\ clean = FALSE
     /\ noted = {} /\ unprobed = {} /\ listed = {} /\ failed = FALSE
+    /\ lists = 0 /\ option \in Options
     /\ wrong = FALSE
     /\ muts = 0
 
@@ -228,7 +260,7 @@ Init ==
 
 \* A listing of a directory, or a resolve of its unknown names.
 List(d) ==
-    /\ Up /\ Exists(holds, d) /\ HasRow(db, d) /\ d \notin Covered
+    /\ Up /\ Exists(holds, d) /\ HasRow(db, d) /\ d \notin Cov
     /\ ~(d \in db.comp /\ \A p \in In(d) : Known(db, p))
     /\ Commit([Recorded(db, In(d)) EXCEPT !.comp = @ \cup {d}], FALSE)
     /\ UNCHANGED <<holds, held, durable, pend, retry, linkable, run, clean,
@@ -237,7 +269,7 @@ List(d) ==
 \* A listing that a mutation of the directory overlapped (dcfs.tla: only
 \* requests served together make one): rows, and no names (RecordChild).
 ListRaced(d) ==
-    /\ Up /\ Exists(holds, d) /\ HasRow(db, d) /\ d \notin db.comp \cup Covered
+    /\ Up /\ Exists(holds, d) /\ HasRow(db, d) /\ d \notin db.comp \cup Cov
     /\ LET l == Recorded(db, In(d)) IN
        Commit([db EXCEPT !.row = l.row, !.cnt = l.cnt, !.forgot = l.forgot],
               FALSE)
@@ -278,7 +310,7 @@ Link(p) ==
     /\ Live(holds, "f") \/ linkable
     /\ holds[p] = None /\ db.dent[p] \notin Objs
     /\ Exists(holds, DirOf(p)) /\ HasRow(db, DirOf(p))
-    /\ DirOf(p) \notin Covered
+    /\ DirOf(p) \notin Cov
     /\ Phase1([Unknown(db, {p}) EXCEPT
                  !.cnt = IF BugLinkNotCounted THEN @ ELSE @ + 1,
                  !.sole = IF db.cnt = 0 THEN @ \cup {"f"} ELSE @ \ {"f"},
@@ -311,7 +343,7 @@ Move(p, q) ==
     /\ holds[p] # None /\ db.dent[p] = holds[p]
     /\ holds[q] = None /\ db.dent[q] \notin Objs
     /\ Exists(holds, DirOf(q)) /\ HasRow(db, DirOf(q))
-    /\ DirOf(q) \notin Covered \cup {holds[p]}
+    /\ DirOf(q) \notin Cov \cup {holds[p]}
     /\ LET o == holds[p]
            only == o = "g" \/ db.cnt <= 1
        IN
@@ -388,7 +420,7 @@ Sync ==
 Down ==
     /\ run' = "down" /\ pend' = NoPend /\ retry' = {} /\ durable' = {}
     /\ linkable' = FALSE /\ noted' = {} /\ unprobed' = {} /\ listed' = {}
-    /\ failed' = FALSE
+    /\ failed' = FALSE /\ lists' = 0 /\ option' = option
 
 \* An orderly stop: the deletes of `gone` (the refused ones, unless they are
 \* refused again), then the checkpoint.
@@ -425,49 +457,54 @@ PowerLoss ==
 \* The sweep of every start (ForgetUnnamedRows).
 Swept(d) == IF d.cnt = 0 /\ ~Named(d, "f") THEN d.row \cap {"f"} ELSE {}
 
+\* What a start does last.
+Started == IF Covered = {} THEN "up" ELSE "close"
+
 \* The start after an orderly stop on the same boot forgets nothing.
 StartTrusting ==
     /\ run = "down" /\ clean
     /\ Commit(Without(db, Swept(db)), TRUE)
     /\ Judge(Swept(db))
-    /\ run' = "up" /\ clean' = FALSE
-    /\ UNCHANGED <<holds, held, durable, pend, retry, linkable, starting,
-                   muts>>
+    /\ run' = Started /\ clean' = FALSE /\ option' \in Options
+    /\ UNCHANGED <<holds, held, durable, pend, retry, linkable, noted, unprobed,
+                   listed, failed, lists, muts>>
 
 \* RecoverDirty: a dirty directory's names forgotten and its listing not
 \* complete; a dirty object's names elsewhere unknown.
 Recovered(d) ==
     [d EXCEPT !.comp = @ \ d.dirty,
-              !.forgot = @ \cup (d.dirty \cap Dirs),
+              !.forgot = @ \cup (d.dirty \cap (Roots \cup (d.row \cap Dirs))),
               !.dent = [p \in Places |->
                           IF DirOf(p) \in d.dirty THEN "norow"
                           ELSE IF @[p] \in d.dirty THEN "unknown" ELSE @[p]]]
 
-\* Any other start: the recovery, the sweep, then the probe of the dirty
-\* rows, which notes those that say ESTALE: every gone one, and any live
-\* one that the backing cannot read. The probe itself may fail (EMFILE, EIO):
-\* of f here (a g that fails is one whose listing's re-read fails).
+\* Any other start: the recovery, the sweep, then the probe of the dirty rows
+\* and the kept ones, which notes those that say ESTALE: every gone one, and any
+\* live one that the backing cannot read. The probe itself may fail (EMFILE,
+\* EIO): of f here (a g that fails is one whose listing's re-read fails).
 StartRecovering ==
     /\ run = "down" /\ ~clean
     /\ LET r == Recovered(db)
            d == Without(r, Swept(r))
-           gone == {o \in d.dirty \cap d.row : ~Live(holds, o)}
+           asked == d.row \cap (d.dirty \cup IF BugKeptOnce THEN {} ELSE d.kept)
+           gone == {o \in asked : ~Live(holds, o)}
+           taken == IF BugKeptNotProbed THEN d.kept ELSE {}
        IN /\ Commit(d, TRUE)
           /\ Judge(Swept(r))
           /\ listed' = db.comp \cap db.dirty
-          /\ \E n \in SUBSET (d.dirty \cap d.row),
-                u \in SUBSET (d.dirty \cap d.row \cap {"f"}) :
-               /\ gone \subseteq n \cup u /\ n \cap u = {}
+          /\ \E n \in SUBSET asked, u \in SUBSET (asked \cap {"f"}) :
+               /\ gone \subseteq n \cup u /\ n \cap u = {} /\ taken \subseteq n
                /\ noted' = n /\ unprobed' = u
-    /\ run' = "reread" /\ failed' = FALSE
-    /\ UNCHANGED <<holds, held, durable, pend, retry, linkable, clean, muts>>
+    /\ run' = "reread" /\ failed' = FALSE /\ option' \in Options
+    /\ UNCHANGED <<holds, held, durable, pend, retry, linkable, clean, lists,
+                   muts>>
 
 \* The re-read (RereadRecovered): the unknown names of complete listings,
 \* and the listings forgotten, of the directories the probe reached. Each
 \* directory's reads succeed (it is in ok) or fail.
 RereadWith(ok) ==
     /\ run = "reread"
-    /\ LET dirs == {d \in Dirs \ (noted \cup Covered) :
+    /\ LET dirs == {d \in Dirs \ (noted \cup db.closed) :
                       HasRow(db, d) /\ Exists(holds, d)}
            todo == {d \in dirs :
                       \/ d \in listed
@@ -479,71 +516,125 @@ RereadWith(ok) ==
           /\ failed' = (todo # done)
     /\ run' = "decide"
     /\ UNCHANGED <<holds, held, durable, pend, retry, linkable, clean, noted,
-                   unprobed, listed, wrong, muts>>
+                   unprobed, listed, lists, option, wrong, muts>>
 Reread == \E ok \in SUBSET Dirs : RereadWith(ok)
 
-\* Rule 2: of the rows noted, and the ones an earlier start kept.
-ToDecide == (noted \cup IF BugKeptOnce THEN {} ELSE db.kept) \cap db.row
+\* Rule 2: of the rows noted whose object has no name found since, and had only
+\* the one that a removal took.
+ToDecide ==
+    IF BugCountForSole
+    THEN {o \in noted \cap db.row : ~Named(db, o) /\ (o = "g" \/ db.cnt <= 1)}
+    ELSE noted \cap db.sole
 \* The directories that may hold a name the cache lost track of: not complete,
 \* and forgotten once (every dirty one was, by the recovery) or with an unknown
-\* name. Each is read once (its names and their inode numbers), but for those
-\* to be decided themselves.
+\* name; but for those to be decided themselves, and the closed ones.
 Asked ==
-    {d \in Dirs \ ToDecide :
+    {d \in Dirs \ ((IF BugUnreadDirIgnored THEN noted ELSE ToDecide)
+                   \cup IF BugClosedAsked THEN {} ELSE db.closed) :
         /\ HasRow(db, d) /\ d \notin db.comp
         /\ \/ \E p \in In(d) : db.dent[p] = "unknown"
            \/ ~BugForgottenDirsUnread /\ d \in db.forgot}
-Seen(o) == \E p \in Places : DirOf(p) \in Asked /\ holds[p] = o
-Lost(o) ==
-    /\ ~Seen(o)  \* (and it has no name in the cache: UndecidedHaveNoName)
-    /\ IF BugCountForSole THEN o = "g" \/ db.cnt <= 1 ELSE o \in db.sole
-\* A name that cannot be asked.
+\* Each is listed, and so are those found in it, as many as one start may list.
+\* One that says ESTALE itself, has no name and whose only link a removal took,
+\* is decided with the others (it need not be dirty).
+Spent == MaxLists > 0 /\ lists = MaxLists /\ Asked # {}
+ListAsked ==
+    /\ run = "decide" /\ ~Spent
+    /\ Asked # {}
+    \* (In any order, which matters only where not all can be listed.)
+    /\ \E d \in IF MaxLists > 0 THEN Asked ELSE {CHOOSE d \in Asked : TRUE} :
+         \/ /\ Exists(holds, d)
+            /\ Commit([RecordedAt(db, In(d), TRUE) EXCEPT !.comp = @ \cup {d}],
+                      FALSE)
+            /\ UNCHANGED noted
+         \/ /\ d \in db.sole /\ ~Named(db, d) /\ noted' = noted \cup {d}
+            /\ UNCHANGED <<db, dbs>>
+    /\ lists' = IF MaxLists > 0 THEN lists + 1 ELSE 0
+    /\ UNCHANGED <<holds, held, durable, pend, retry, linkable, run, clean,
+                   unprobed, listed, failed, option, wrong, muts>>
+\* A name that was not asked: a listing failed or was too much for one start, or
+\* the re-read of a name failed.
 Unread(ok) ==
     \/ ~ok
     \/ \E p \in Places : db.dent[p] = "unknown" /\ DirOf(p) \in db.comp
-\* A directory that is to be decided and may be there, or one seen in another
-\* that the cache has no row of (or a dirty one, which may be an older one's):
-\* it may hold any.
-Hidden ==
-    \/ "g" \in {o \in ToDecide : ~Lost(o)} /\ ~BugUnreadDirIgnored
-    \/ Seen("g") /\ "g" \notin db.row \ db.dirty /\ ~BugUnrowedDirIgnored
 DecidedGone(ok) ==
-    IF (Unread(ok) /\ ~BugFailedReadsIgnored) \/ Hidden
-    THEN {} ELSE {o \in ToDecide : Lost(o)}
+    IF Unread(ok) /\ ~BugFailedReadsIgnored THEN {} ELSE ToDecide
 
 \* Rule 3: every row no name holds, if the tree is known whole: each directory
 \* there (a root, or one with a name) is complete, with no name unknown. (One
 \* with no name left may keep unknown names of its own: nothing is there.) A
-\* covered one is never listed, and may hold a file's other link.
+\* covered one is never listed, and may hold a file's other link; and a
+\* directory whose row says nothing of being there can be changed by its nodeid:
+\* so with one the tree is not known whole.
 WholeKnown(d) ==
-    \A dir \in Dirs \ Covered :
+    \A dir \in Dirs \ IF BugCoveredIgnored THEN Cov ELSE {} :
         dir \in Roots \/ Named(d, dir) =>
             /\ dir \in d.comp
             /\ BugWholeUnknown \/ \A p \in In(dir) : d.dent[p] # "unknown"
 WholeGone(d) ==
-    IF ~BugNoWhole /\ WholeKnown(d)
-    THEN {o \in d.row : /\ ~Named(d, o)
-                        /\ o = "g" \/ Covered = {} \/ BugCoveredIgnored}
-    ELSE {}
+    IF ~BugNoWhole /\ WholeKnown(d) THEN {o \in d.row : ~Named(d, o)} ELSE {}
 
 \* What a start decided not to be gone is kept, for the next that recovers;
-\* and so is a row whose probe failed. Any other dirty row's object was
-\* reached, and `sole` goes.
+\* and so is a row whose probe failed. The object of any other row it probed
+\* was reached, and `sole` goes.
 KeptRows(d) ==
-    LET left == noted \cup IF BugUnprobedLost THEN {} ELSE unprobed IN
-    [d EXCEPT !.kept = (@ \cup left) \cap d.sole,
-              !.sole = @ \ (d.dirty \ (left \cup d.kept))]
+    LET left == noted \cup IF BugUnprobedLost THEN {} ELSE unprobed
+        seen == d.dirty \cup IF BugKeptOnce THEN {} ELSE d.kept
+    IN [d EXCEPT !.kept = ((@ \ seen) \cup left) \cap d.sole,
+                 !.sole = @ \ (seen \ left)]
+\* The listings are done, or (~ok) one of them cannot be.
 DecideWith(ok) ==
-    /\ run = "decide"
+    /\ run = "decide" /\ (ok => Asked = {})
     /\ LET first == DecidedGone(ok)
            d == KeptRows(Without(db, first))
            second == WholeGone(d)
        IN /\ Commit(Without(d, second), FALSE)
           /\ Judge(first \cup second)
-    /\ run' = "up" /\ noted' = {} /\ unprobed' = {} /\ listed' = {}
-    /\ failed' = FALSE
-    /\ UNCHANGED <<holds, held, durable, pend, retry, linkable, clean, muts>>
+    /\ run' = Started /\ noted' = {} /\ unprobed' = {} /\ listed' = {}
+    /\ failed' = FALSE /\ lists' = 0
+    /\ UNCHANGED <<holds, held, durable, pend, retry, linkable, clean,
+                   option, muts>>
+\* The database refuses to record the decision. The start fails then: a crash.
+DecideRefused ==
+    /\ BugUnrecordedGoesOn /\ run = "decide"
+    /\ run' = Started /\ noted' = {} /\ unprobed' = {} /\ listed' = {}
+    /\ failed' = FALSE /\ lists' = 0
+    /\ UNCHANGED <<holds, held, db, dbs, durable, pend, retry, linkable, clean,
+                   option, wrong, muts>>
 Decide == DecideWith(TRUE) \/ DecideWith(FALSE)
+
+\* The start's last step where a directory is, or was, covered
+\* (NoteMountpointsInCache). The rows found below it go: the administrator's
+\* option says so, whatever is there.
+Below(d) == LET first == {d.dent[p] : p \in UNION {In(c) : c \in Covered}} \cap Objs
+            IN first \cup IF "g" \in first THEN {d.dent["c"]} \cap Objs ELSE {}
+Forgotten(d) ==
+    [Without(d, Below(d)) EXCEPT
+        !.dirty = d.dirty,
+        !.sole = IF BugClosedKeeps THEN @ ELSE {},
+        !.kept = IF BugClosedKeeps THEN @ ELSE {},
+        !.comp = @ \ Covered, !.forgot = @ \cup Covered,
+        !.dent = [p \in Places |->
+                    IF DirOf(p) \in Covered THEN "norow" ELSE @[p]]]
+Close ==
+    /\ run = "close"
+    /\ IF ~option
+       THEN /\ Commit([db EXCEPT !.closed = {}, !.forgot = @ \cup db.closed],
+                      FALSE)
+            /\ UNCHANGED held
+       ELSE IF db.closed # {} /\ BugClosedAsked
+       THEN Commit(Forgotten(db), FALSE) /\ UNCHANGED held
+       ELSE IF db.closed # {}
+       THEN UNCHANGED <<db, dbs, held>>
+       ELSE \/ /\ Commit([Forgotten(db) EXCEPT !.closed = Covered,
+                                              !.dirty = {}], FALSE)
+               /\ held' = IF BugClosedUnsynced THEN held ELSE {holds}
+            \/ /\ Crashes  \* the sync fails: the next start closes it
+               /\ Commit(Forgotten(db), FALSE)
+               /\ UNCHANGED held
+    /\ run' = "up"
+    /\ UNCHANGED <<holds, durable, pend, retry, linkable, clean, starting,
+                   wrong, muts>>
 
 Next ==
     \/ \E d \in Dirs : List(d) \/ ListRaced(d)
@@ -551,7 +642,8 @@ Next ==
     \/ \E p, q \in Places : Move(p, q)
     \/ Tmpfile \/ \E o \in Objs : Touch(o)
     \/ Phase3 \/ Sync \/ Stop \/ Crash \/ PowerLoss
-    \/ StartTrusting \/ StartRecovering \/ Reread \/ Decide
+    \/ StartTrusting \/ StartRecovering \/ Reread \/ ListAsked \/ Decide
+    \/ DecideRefused \/ Close
 
 \* The daemon goes on, and orderly stops whose deletes succeed keep coming.
 OrderlyFairness ==
@@ -572,7 +664,8 @@ TypeOK ==
     /\ db.cnt \in 0..(Cardinality(Places) + MaxMuts)
     /\ db.comp \subseteq Dirs /\ db.forgot \subseteq Dirs
     /\ db.dirty \subseteq Objs \cup Dirs
-    /\ run \in {"up", "down", "reread", "decide"}
+    /\ db.closed \subseteq Covered
+    /\ run \in {"up", "down", "reread", "decide", "close"}
 
 \* No row goes while its object has a name (Judge).
 NoLiveRowGoes == ~wrong
@@ -587,7 +680,7 @@ CountIsABound ==
 \* Where rule 2 decides, no row with `sole` has a name in the cache: the recovery
 \* made a dirty object's names unknown, and finding one takes `sole` back.
 UndecidedHaveNoName ==
-    run = "decide" => \A o \in ToDecide \cap db.sole : ~Named(db, o)
+    run = "decide" => \A o \in ToDecide : ~Named(db, o)
 
 \* No knowledge is wrong: a known name in a directory that is there.
 KnownIsTrue ==
@@ -604,16 +697,43 @@ GoodStart ==
     /\ \A o \in noted : ~Live(holds, o)
     /\ \A d \in Dirs : Exists(holds, d) => d \in db.comp
 \* The row of a removed object that a start came to decide, or kept, goes in the
-\* end, dirty or not, whatever of the tree is listed, if starts keep coming that
-\* can probe it and ask every name.
-AskingStart == DecideWith(TRUE) /\ ~Unread(TRUE) /\ ~Hidden /\ unprobed = {}
+\* end, dirty or not, whatever of the tree is listed, if starts keep coming at
+\* which no read fails. No more is asked of them (that they had listed all, or
+\* seen nothing they do not know), so nothing dcfs itself does keeps a row for
+\* ever.
+AskingStart ==
+    /\ DecideWith(TRUE) \/ (Spent /\ DecideWith(FALSE))
+    /\ ~failed /\ unprobed = {}
+    /\ \A o \in noted : ~Live(holds, o)
+Goes(o) == o \notin db.row \/ Live(holds, o)
 KeptRowsGo ==
     []<><<AskingStart>>_vars =>
         \A o \in Objs :
             (/\ ~Live(holds, o)
              /\ \/ o \in db.kept
                 \/ run = "decide" /\ o \in db.dirty \cap db.sole)
-                ~> (o \notin db.row \/ Live(holds, o))
+                ~> Goes(o)
+\* ... however few directories a start may list, once the sync points have
+\* caught up. (Until then each start may have the same dirty ones to list.)
+KeptRowsGoBounded == (<>[](db.dirty = {})) => KeptRowsGo
+\* ... and with a covered directory too, once it is closed.
+ClosedRowsGo ==
+    ([]option /\ []<><<AskingStart>>_vars) =>
+        \A o \in Objs :
+            (/\ ~Live(holds, o) /\ db.closed # {}
+             /\ \/ o \in db.kept
+                \/ run = "decide" /\ o \in db.dirty \cap db.sole)
+                ~> Goes(o)
+\* No row is kept for ever, and new directories asked for its sake, whose object
+\* starts keep reaching, whatever directory they cannot list.
+ReachingStart ==
+    /\ Decide /\ unprobed = {}
+    /\ \A o \in noted \ IF BugKeptNotProbed THEN db.kept ELSE {} :
+            ~Live(holds, o)
+KeptRowsEnd ==
+    []<><<ReachingStart>>_vars =>
+        \A o \in Objs : (o \in db.kept /\ Live(holds, o))
+                            ~> (o \notin db.kept \/ ~Live(holds, o))
 GoneRowsGo ==
     []<><<GoodStart>>_vars =>
         \A o \in Objs : (o \in db.row /\ ~Live(holds, o))

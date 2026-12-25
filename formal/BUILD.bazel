@@ -2958,8 +2958,26 @@ tlc_test(
     name = "gone_rows_covered_test",
     resources = "default",
     size = "medium",
-    timeout = "moderate",
+    timeout = "long",
     config = "MC_gone_rows_covered.cfg",
+    spec = "gone_rows.tla",
+)
+
+tlc_test(
+    name = "gone_rows_bounded_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_gone_rows_bounded.cfg",
+    spec = "gone_rows.tla",
+)
+
+tlc_test(
+    name = "gone_rows_closed_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_gone_rows_closed.cfg",
     spec = "gone_rows.tla",
 )
 
@@ -2988,6 +3006,10 @@ GONE_ROWS_KNOWN_BUGS = {
     "gone_rows_forgotten_dirs_unread": "Invariant NoLiveRowGoes is violated",
     "gone_rows_failed_reads_ignored": "Invariant NoLiveRowGoes is violated",
     "gone_rows_found_dir_not_asked": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_closed_asked": "Temporal properties were violated",
+    "gone_rows_closed_keeps": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_closed_unsynced": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_kept_not_probed": "Temporal properties were violated",
     "gone_rows_kept_once": "Temporal properties were violated",
     "gone_rows_link_not_counted": "Invariant NoLiveRowGoes is violated",
     "gone_rows_no_count_off": "Temporal properties were violated",
@@ -2995,7 +3017,7 @@ GONE_ROWS_KNOWN_BUGS = {
     "gone_rows_no_whole": "Temporal properties were violated",
     "gone_rows_unprobed_lost": "Temporal properties were violated",
     "gone_rows_unread_dir_ignored": "Invariant NoLiveRowGoes is violated",
-    "gone_rows_unrowed_dir_ignored": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_unrecorded_goes_on": "Invariant NoLiveRowGoes is violated",
     "gone_rows_whole_unknown": "Invariant NoLiveRowGoes is violated",
 }
 

@@ -160,6 +160,10 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_fset_while_writing_records_current_test": "small",  # not yet measured
     "known_bug_file_setattr_end_skipped_test": "small",  # 24
     "known_bug_fsync_skips_durable_point_test": "small",  # 456
+    "known_bug_gone_rows_closed_asked_test": "small",
+    "known_bug_gone_rows_closed_keeps_test": "small",
+    "known_bug_gone_rows_closed_unsynced_test": "small",
+    "known_bug_gone_rows_kept_not_probed_test": "small",
     "known_bug_gone_rows_count_for_sole_test": "small",
     "known_bug_gone_rows_covered_ignored_test": "small",
     "known_bug_gone_rows_forgotten_dirs_unread_test": "small",
@@ -172,7 +176,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_gone_rows_no_whole_test": "small",
     "known_bug_gone_rows_unprobed_lost_test": "small",
     "known_bug_gone_rows_unread_dir_ignored_test": "small",
-    "known_bug_gone_rows_unrowed_dir_ignored_test": "default",  # 887,317
+    "known_bug_gone_rows_unrecorded_goes_on_test": "default",
     "known_bug_gone_rows_whole_unknown_test": "small",
     "known_bug_ident_btime_overwrite_test": "small",  # 37
     "known_bug_ident_btime_unmasked_kept_test": "small",  # 49
