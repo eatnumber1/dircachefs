@@ -748,12 +748,14 @@ class DirCacheFS : private Bookkeeping {
   // them, uncached (ReplyAttr::raw_times).
   absl::Duration ReplyTimeoutFor(InodeId id, const ReplyAttr &reply) const;
 
-  // One reply's worth of `dir`'s cached entries after `cursor` (a ListDir
-  // cursor), as many as fit in `budget` bytes by `entry_size`, populating
-  // `dir` first if its listing is not complete (a few attempts, then
-  // EAGAIN). Taken from the cache with no backing syscall between the
-  // completeness check and the listing (see the definition): callers do
-  // everything that needs a syscall ("." and "..", EntryFor) afterwards.
+  // One reply's worth of `dir`'s entries after `cursor` (a ListDir cursor), as
+  // many as fit in `budget` bytes by `entry_size`, populating `dir` first if
+  // its listing is not complete (once, then EAGAIN) and resolving the unknown
+  // names among them. Fewer if one could not be read or the request is
+  // interrupted, but none only at the end of the listing. Taken from the cache
+  // with no backing syscall after the last look for unknown names (see the
+  // definition): callers do everything that needs a syscall ("." and "..",
+  // EntryFor) afterwards.
   struct Listed {
     std::string name;
     InodeId child = 0;
@@ -765,6 +767,39 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<std::vector<Listed>> ListCached(
       InodeId dir, int64_t cursor, size_t budget,
       absl::FunctionRef<size_t(std::string_view)> entry_size);
+  // ListCached's walk: the known entries after `cursor` and before the row
+  // `end`, until one does not fit in `room` bytes (`full`); what is left of it.
+  struct KnownRows {
+    std::vector<Listed> listed;
+    size_t room = 0;
+    bool full = false;
+  };
+  absl::StatusOr<KnownRows> ListKnown(
+      InodeId dir, int64_t cursor, int64_t end, size_t room,
+      absl::FunctionRef<size_t(std::string_view)> entry_size);
+  // How far a request has come with the unknown names of its listing.
+  struct Resolved {
+    // The row of the last one resolved, which the listing may go past: it is
+    // known now, or was just found gone.
+    int64_t asked = 0;
+    // Why it resolves no more.
+    absl::Status stopped = absl::OkStatus();
+  };
+  // Resolves `unknown`, the next unknown names of a listing of `dir`, in
+  // order, until those that are there fill `room` bytes. Stops at one that
+  // could not be read, or is there and could not be recorded, and, once the
+  // listing has an entry (`has_entry`, or one resolved here), at an interrupt,
+  // with EINTR. An error if the listing can give no name at all: the backing
+  // cannot read the directory.
+  absl::Status ResolveForListing(
+      InodeId dir, const std::vector<UnknownRow> &unknown, size_t room,
+      absl::FunctionRef<size_t(std::string_view)> entry_size, bool has_entry,
+      Resolved &resolved);
+  // The listing's state after that. If the names resolved showed that `dir` has
+  // changed, it is read again first, which is then why the listing has stopped,
+  // if it has, and what was `asked` goes back to `cursor`.
+  absl::StatusOr<ListingState> StateAfterResolving(InodeId dir, int64_t cursor,
+                                                   Resolved &resolved);
   // A READDIR's (READDIRPLUS's) entries from offset `off`: "." and ".." if
   // due, then `listed`, appended to `entries` one by one. An interruption
   // point, which the first entry never passes, stops it with EINTR, the

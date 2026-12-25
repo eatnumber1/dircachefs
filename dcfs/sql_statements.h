@@ -134,13 +134,11 @@ inline constexpr std::string_view kSqlListDir = kSqlListDirText;
 inline constexpr std::string_view kSqlChildrenComplete =
     "SELECT children_complete FROM directories WHERE inode = ?";
 
-// A flag that is neither 0 nor 1 comes out as it is, for the reader to refuse
-// (Statement::ColumnInRange); AND would make it true.
-inline constexpr std::string_view kSqlIsDirComplete =
-    "SELECT CASE children_complete WHEN 1 THEN NOT EXISTS ("
-    "SELECT 1 FROM dentries WHERE parent = ?1 AND state = 'unknown') "
-    "ELSE children_complete END AS children_complete "
-    "FROM directories WHERE inode = ?1";
+// Both in one statement: a listing reads them for every reply.
+inline constexpr std::string_view kSqlGetListingState =
+    "SELECT children_complete, (SELECT rowid FROM dentries "
+    "WHERE parent = ?1 AND rowid > ?2 AND state = 'unknown' "
+    "ORDER BY rowid LIMIT 1) FROM directories WHERE inode = ?1";
 
 inline constexpr std::string_view kSqlReadLink =
     "SELECT target FROM symlinks WHERE inode = ?";
@@ -732,6 +730,10 @@ inline constexpr auto kSqlRecoverResetSymlinksText =
 inline constexpr std::string_view kSqlRecoverResetSymlinks =
     kSqlRecoverResetSymlinksText;
 
+inline constexpr std::string_view kSqlUnknownRows =
+    "SELECT rowid, name FROM dentries WHERE parent = ? AND rowid > ? "
+    "AND state = 'unknown' ORDER BY rowid LIMIT ?";
+
 // CROSS JOIN keeps the partial index dentries_unknown the outer loop (SQLite,
 // "Manual Control Of Query Plans Using CROSS JOIN").
 inline constexpr std::string_view kSqlUnknownNamesInListings =
@@ -926,7 +928,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlGetGeneration,
     kSqlListDir,
     kSqlChildrenComplete,
-    kSqlIsDirComplete,
+    kSqlGetListingState,
     kSqlReadLink,
     kSqlXattrsComplete,
     kSqlAnyXattrUnknown,
@@ -1034,6 +1036,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlRecoverForgetStoredXattr,
     kSqlRecoverResetXattrs,
     kSqlRecoverResetSymlinks,
+    kSqlUnknownRows,
     kSqlUnknownNamesInListings,
     kSqlForgottenListings,
     kSqlUnlistedDirectory,

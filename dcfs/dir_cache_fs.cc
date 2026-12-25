@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <cstring>  // strerrorname_np
 #include <functional>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -32,6 +33,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/attributes.h"
 #include "absl/base/log_severity.h"
+#include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -4462,7 +4464,102 @@ size_t DirEntryPlusSize(std::string_view name) {
   return DirentWriter::PlusSize(name.size());
 }
 
+// How many rows a listing reads per query: one more than a reply of `budget`
+// bytes can hold at the smallest entry (a one-byte name).
+int64_t RowsToRead(size_t budget,
+                   absl::FunctionRef<size_t(std::string_view)> entry_size) {
+  return static_cast<int64_t>(budget / entry_size("a")) + 1;
+}
+
 }  // namespace
+
+absl::StatusOr<DirCacheFS::KnownRows> DirCacheFS::ListKnown(
+    InodeId dir, int64_t cursor, int64_t end, size_t room,
+    absl::FunctionRef<size_t(std::string_view)> entry_size) {
+  KnownRows known = {.listed = {}, .room = room, .full = false};
+  RETURN_IF_ERROR(ListDir(
+      ctx_, dir, cursor,
+      [&](std::string_view name, InodeId child, int64_t next_cursor,
+          const CachedAttr *absl_nullable attr) -> absl::StatusOr<bool> {
+        if (next_cursor > end) return false;
+        // Stop once the reply is full: the kernel will call again from the
+        // cursor this entry's offset encodes.
+        size_t size = entry_size(name);
+        known.full = size > known.room;
+        if (known.full) return false;
+        known.listed.push_back({.name = std::string(name),
+                                .child = child,
+                                .next_cursor = next_cursor,
+                                .attr = attr != nullptr
+                                            ? std::optional<CachedAttr>(*attr)
+                                            : std::nullopt});
+        known.room -= size;
+        return true;
+      },
+      RowsToRead(room, entry_size)));
+  return known;
+}
+
+absl::Status DirCacheFS::ResolveForListing(
+    InodeId dir, const std::vector<UnknownRow> &unknown, size_t room,
+    absl::FunctionRef<size_t(std::string_view)> entry_size, bool has_entry,
+    Resolved &resolved) {
+  for (const UnknownRow &row : unknown) {
+    size_t size = entry_size(row.name);
+    if (size > room) return absl::OkStatus();
+    // Never before the listing has an entry: an empty reply is its end. (So
+    // unknown names that are gone are resolved up to one that is there. They
+    // are of changes that were not recorded, so there are few.)
+    if (has_entry && ctx_.interrupts->Interrupted()) {
+      resolved.stopped =
+          ErrnoToStatus(EINTR, "Interrupted before a listing's next name");
+      return absl::OkStatus();
+    }
+    FillSnapshot snapshot = BeginFill(ctx_);
+    // Model: RDPartFrom resolving a name.
+    ctx_.events->ListResolves(ctx_, dir, row.name);
+    absl::StatusOr<LookupResult> result = ResolveName(ctx_, dir, row.name);
+    if (!result.ok()) {
+      // The listing ends before this name if it is that name alone. If the
+      // directory itself cannot be read, the backing's listing gives none.
+      resolved.stopped = std::move(result).status();
+      return CheckNamesReadable(ctx_, dir);
+    }
+    ASSIGN_OR_RETURN(LookupResult cached, CachedLookup(ctx_, dir, row.name));
+    // One that is there needs its row, whose number is its offset. One that is
+    // gone needs none (the cache's disk may be full), unless a change of the
+    // directory since may have made it.
+    bool gone = result->kind == LookupResult::Kind::kNegative;
+    if (cached.kind == LookupResult::Kind::kUnknown &&
+        !(gone && CanFill(ctx_, snapshot, dir))) {
+      // TODO(coroutines): wait for what kept it from being recorded instead.
+      resolved.stopped = ProducedErrnoToStatus(
+          EAGAIN, absl::StrCat("Directory ", dir, " changed while ",
+                               EscapeBytes(row.name),
+                               " was resolved for a listing of it"));
+      return absl::OkStatus();
+    }
+    resolved.asked = row.cursor;
+    if (gone) continue;
+    has_entry = true;
+    room -= size;
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<ListingState> DirCacheFS::StateAfterResolving(
+    InodeId dir, int64_t cursor, Resolved &resolved) {
+  ASSIGN_OR_RETURN(ListingState state,
+                   GetListingState(ctx_, dir, resolved.asked));
+  if (state.complete) return state;
+  // `dir` was found changed, or gone: not every name has a row now, and any
+  // that has may be unknown again.
+  resolved.asked = cursor;
+  // Whatever stopped the listing is asked again, of what `dir` holds now. (An
+  // interrupt stops this too.)
+  resolved.stopped = ListUntilComplete(ctx_, dir, ListingFor::kRequest);
+  return GetListingState(ctx_, dir, resolved.asked);
+}
 
 absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
     InodeId dir, int64_t cursor, size_t budget,
@@ -4478,44 +4575,49 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
   // guard event of `dir`. A listing that could not be recorded is
   // reported (EAGAIN), not populated again.
   // TODO(coroutines): wait for what kept it from being recorded instead.
-  //
-  // The invariant this relies on (formal/ finding readdirplus_unlocked):
-  // the IsDirComplete check that vouches for a listing and the ListDir
-  // that builds it run with no backing syscall between them -- under
-  // coroutines, no suspension point -- so no name can become unknown in
-  // between. ListDir skips every row that is not present, so a name made
-  // unknown after the check (a mutation's phase 1) would otherwise be left
-  // out although it may still exist. Only cache reads happen from the
-  // check to the return; the callers' "." and ".." (ParentOf, EntryFor's
-  // refresh) and readdirplus's per-entry EntryFor come after, and serve
-  // this snapshot, which was the directory's state when it was checked:
-  // ListUntilComplete's last step is that check.
-  RETURN_IF_ERROR(ListUntilComplete(ctx_, dir, ListingFor::kRequest));
-  std::vector<Listed> listed;
-  size_t used = 0;
-  // Rows to read per query: what a reply of `budget` bytes can hold at the
-  // smallest entry (a one-byte name), not the cache's usual 64.
-  const size_t smallest = entry_size("a");
-  const int64_t rows = static_cast<int64_t>(budget / smallest) + 1;
-  RETURN_IF_ERROR(ListDir(
-      ctx_, dir, cursor,
-      [&](std::string_view name, InodeId child, int64_t next_cursor,
-          const CachedAttr *attr) -> absl::StatusOr<bool> {
-        // Stop once the reply is full: the kernel will call again from the
-        // cursor this entry's offset encodes.
-        const size_t size = entry_size(name);
-        if (used + size > budget) return false;
-        listed.push_back({.name = std::string(name),
-                          .child = child,
-                          .next_cursor = next_cursor,
-                          .attr = attr != nullptr
-                                      ? std::optional<CachedAttr>(*attr)
-                                      : std::nullopt});
-        used += size;
-        return true;
-      },
-      rows));
-  return listed;
+  ASSIGN_OR_RETURN(ListingState state, GetListingState(ctx_, dir, cursor));
+  if (!state.complete) {
+    RETURN_IF_ERROR(ListUntilComplete(ctx_, dir, ListingFor::kRequest));
+    ASSIGN_OR_RETURN(state, GetListingState(ctx_, dir, cursor));
+  }
+
+  // Now every name there has a row, but some may be unknown (docs/design.md,
+  // "Readdir"). A round takes the known names before the first unknown one that
+  // it has not `asked` for; if the reply has room for that too, the round
+  // resolves it and those after it for the next. Each round resolves a name or
+  // is the last.
+  // Invariants (formal/listing.tla): no name is given from behind an unknown
+  // one, and the reply is empty only if every name after `cursor` is known or
+  // was just found gone. No syscall comes between a round's look for unknown
+  // names and its walk, nor from the last one to the return, so no name can
+  // become unknown in between (formal/README.md, readdirplus_unlocked).
+  Resolved resolved = {.asked = cursor};
+  while (true) {
+    int64_t end =
+        state.first_unknown.value_or(std::numeric_limits<int64_t>::max());
+    ASSIGN_OR_RETURN(KnownRows known,
+                     ListKnown(dir, cursor, end, budget, entry_size));
+    std::vector<UnknownRow> unknown;
+    if (state.first_unknown.has_value() && !known.full) {
+      ASSIGN_OR_RETURN(unknown,
+                       ListUnknownRows(ctx_, dir, resolved.asked,
+                                       RowsToRead(known.room, entry_size)));
+    }
+    bool whole =
+        unknown.empty() || entry_size(unknown.front().name) > known.room;
+    if (resolved.stopped.ok() ? whole : !known.listed.empty()) {
+      // Model: ReaddirStep (or the readdir's Arrive) serving.
+      ctx_.events->ListChecked(ctx_, dir, true);
+      return std::move(known.listed);
+    }
+    if (!resolved.stopped.ok()) {
+      ctx_.events->ListChecked(ctx_, dir, false);
+      return resolved.stopped;
+    }
+    RETURN_IF_ERROR(ResolveForListing(dir, unknown, known.room, entry_size,
+                                      !known.listed.empty(), resolved));
+    ASSIGN_OR_RETURN(state, StateAfterResolving(dir, cursor, resolved));
+  }
 }
 
 absl::Status DirCacheFS::AppendDirEntries(InodeId dir, off_t off,

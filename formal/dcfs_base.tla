@@ -548,9 +548,11 @@ FoundOrNeg(n, o) ==
     IF o = NoObj THEN [NoRes EXCEPT !.k = "neg", !.name = n]
     ELSE [NoRes EXCEPT !.k = "found", !.name = n, !.o = o]
 ListRes(s) == [NoRes EXCEPT !.k = "list", !.s = s]
-\* Some names of a listing, with no word that there are no others (FillMayEnd).
+\* Some names of a listing, with no word that there are no others (RDPartFrom).
 PartRes(s) == [NoRes EXCEPT !.k = "part", !.s = s]
 AttrRes(v) == [NoRes EXCEPT !.k = "attr", !.v = v]
+\* A listing's name found gone after snapshot s, which has no record (JustGone).
+GoneRes(n, s) == [NoRes EXCEPT !.k = "gone", !.name = n, !.v = s]
 
 \* Whether answer r agrees with backing state b.
 AnswerOK(r, b) ==
@@ -1108,6 +1110,13 @@ BadTimeChoices == IF BadTimeMayBeChosen THEN BOOLEAN ELSE {FALSE}
 BadTimeCanBeChosen == TRUE
 BadTimeIsRecorded == TRUE
 
+\* The record of an absence may fail (the cache's disk is full): the answer
+\* needs none (AnswerUnrecorded). Off unless a configuration overrides it
+\* (MC_fill_ends.cfg), so no other configuration's states change.
+AbsenceMayGoUnrecorded == FALSE
+\* For the configurations: the override of AbsenceMayGoUnrecorded.
+AbsenceCanGoUnrecorded == TRUE
+
 \* ResolveName: record the name (present or absent) if CanFill(D), and
 \* answer from what the probe read either way.
 RNCommit(p) ==
@@ -1119,12 +1128,17 @@ RNCommit(p) ==
        IN IF failed /\ ProbeErrorSurfaces
           THEN /\ Reply(p, r, Rep("EIO", {}))
                /\ UnchangedDB
-          ELSE /\ IF CanFillAt(n, r.snap)
+          ELSE \E refused \in IF AbsenceMayGoUnrecorded /\ o = NoObj
+                              THEN BOOLEAN ELSE {FALSE} :
+               /\ IF CanFillAt(n, r.snap) /\ ~refused
                   THEN Commit([dbCur EXCEPT
                                  !.dent[n] = IF o = NoObj THEN Absent ELSE o],
                               FALSE)
                   ELSE UnchangedDB
-               /\ Then(p, [r EXCEPT !.pc = r.cont, !.res = FoundOrNeg(n, o),
+               /\ Then(p, [r EXCEPT !.pc = r.cont,
+                                    !.res = IF refused /\ r.cont = "RD"
+                                            THEN GoneRes(n, r.snap)
+                                            ELSE FoundOrNeg(n, o),
                                     !.lk = None, !.cont = None, !.snap = 0,
                                     !.rdObj = NoObj])
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>

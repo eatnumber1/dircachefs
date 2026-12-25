@@ -14,7 +14,7 @@ op/create 51955554
 op/write4k 9481088
 op/fsync 189745
 op/readdir100 162509778
-op/rename 61960731
+op/rename 61206632
 op/unlink 44486279
 op/release 7611516
 fn/lookup	402674	sqlite3VdbeExec

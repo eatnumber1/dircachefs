@@ -316,6 +316,15 @@ absl::Status ListDir(Context &ctx, InodeId dir, int64_t cursor,
 // (children_complete; a missing directories row counts as incomplete).
 absl::StatusOr<bool> ChildrenComplete(Context &ctx, InodeId dir);
 
+// What a listing of `dir` from `cursor` on must know before it reads the cache.
+struct ListingState {
+  bool complete = false;  // ChildrenComplete
+  // The ListDir cursor of its first unknown name after `cursor`, if any.
+  std::optional<int64_t> first_unknown;
+};
+absl::StatusOr<ListingState> GetListingState(Context &ctx, InodeId dir,
+                                             int64_t cursor);
+
 // Whether every entry of `dir` is known, so that a listing (ListDir) can be
 // served from the cache: its listing is complete (ChildrenComplete) and no
 // row is unknown -- a listing must neither list nor silently omit a name
@@ -1251,6 +1260,18 @@ absl::StatusOr<std::vector<HeldRow>> ListHeld(Context &ctx);
 // a mutation's dirty row, in inode order: a writer's hold the stop leaves,
 // which makes it unclean (FinishRun; formal/dcfs_steps.tla, StopKeepsF).
 absl::StatusOr<std::vector<InodeId>> ListHeldMutationRows(Context &ctx);
+
+// An unknown name of a directory, with the ListDir cursor of its row: a listing
+// that goes past it goes on from there.
+struct UnknownRow {
+  int64_t cursor = 0;
+  std::string name;
+};
+// The first `limit` unknown names of `dir` after `cursor`, in ListDir's order.
+absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(Context &ctx,
+                                                        InodeId dir,
+                                                        int64_t cursor,
+                                                        int64_t limit);
 
 // Every unknown name in a directory whose listing is otherwise complete, by
 // directory: after RecoverDirty, the dirty inodes' names in directories that

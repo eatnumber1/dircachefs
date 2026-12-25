@@ -689,17 +689,23 @@ absl::StatusOr<bool> ChildrenComplete(Context &ctx, InodeId dir) {
   return complete;
 }
 
-absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir) {
-  // ChildrenComplete, and a listing must not leave out (or list) a name
-  // whose state is unknown: one statement (a missing directories row counts
-  // as incomplete, as in ChildrenComplete).
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlIsDirComplete, dir));
-  bool complete = false;
+absl::StatusOr<ListingState> GetListingState(Context &ctx, InodeId dir,
+                                             int64_t cursor) {
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlGetListingState, dir, cursor));
+  ListingState state;
   RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) -> absl::Status {
-                    ASSIGN_OR_RETURN(complete, row.ColumnInRange<bool>(0));
+                    ASSIGN_OR_RETURN(state.complete,
+                                     row.ColumnInRange<bool>(0));
+                    state.first_unknown = row.Column<std::optional<int64_t>>(1);
                     return absl::OkStatus();
                   }).status());
-  return complete;
+  return state;
+}
+
+absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir) {
+  ASSIGN_OR_RETURN(ListingState state, GetListingState(ctx, dir, 0));
+  return state.complete && !state.first_unknown.has_value();
 }
 
 absl::StatusOr<std::string> CachedReadlink(Context &ctx, InodeId id) {
@@ -2704,6 +2710,21 @@ absl::StatusOr<std::vector<InodeId>> ListNamelessRows(Context &ctx,
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlNamelessRows, after,
                                            static_cast<int64_t>(limit)));
   return CollectIds(*stmt);
+}
+
+absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(Context &ctx,
+                                                        InodeId dir,
+                                                        int64_t cursor,
+                                                        int64_t limit) {
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlUnknownRows, dir, cursor, limit));
+  std::vector<UnknownRow> rows;
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+    rows.push_back(UnknownRow{.cursor = row.Column<int64_t>(0),
+                              .name = row.Column<std::string>(1)});
+    return absl::OkStatus();
+  }));
+  return rows;
 }
 
 absl::StatusOr<std::vector<NamedIn>> ListUnknownNamesInListings(Context &ctx) {

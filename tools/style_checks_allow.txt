@@ -228,9 +228,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Init|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|34
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|2
-dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|capturing_mutating_lambda|1
-dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|const_local_value|3
-dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|DirCacheFS::NoteBackingAccess|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Open|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|const_local_value|1
@@ -460,7 +457,6 @@ dcfs/metadata_cache.cc|GetGeneration|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|GetHandle|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|GetXattr|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|InsertNewRow|const_local_value|1
-dcfs/metadata_cache.cc|IsDirComplete|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|KnownBtime|status_dropped|1
 dcfs/metadata_cache.cc|ListDir|const_local_value|1
 dcfs/metadata_cache.cc|ListDir|modernize-use-integer-sign-comparison|1
@@ -851,7 +847,6 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|readability-convert-member-
 dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|status_dropped|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LifetimeChanged|const_local_value|2
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LifetimeChanged|readability-function-cognitive-complexity|23
-dcfs/testonly/trace_recorder.cc|TraceRecorder::ListChecked|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LookupDecided|bugprone-branch-clone|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LookupDecided|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LookupDecided|readability-function-cognitive-complexity|34

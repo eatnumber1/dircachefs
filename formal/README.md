@@ -689,7 +689,7 @@ prints. A request's first step runs inside `Arrive`.
 | `ResolveCommit` | Record the name if `CanFill(D)`; answer from the probe either way | same | `ResolveName`, `CanFill`, `SetNegative`/`LinkDentry` |
 | `PopulateRead` | Fill snapshot, D's epoch, getdents64 and every probe | Population policy | `PopulateDirectory` phase A, `DirEpoch` |
 | `PopulateCommit` | If `CanFill(D)` and the epoch is unchanged: link the listed names, prune the rest, mark complete. Answer from the cache if recorded, else from the listing | Population policy, Concurrency (compare-and-set completeness) | `PopulateDirectory` phase B, `PruneDentriesNotIn`, `MarkDirComplete` |
-| `ReaddirStep` | If `IsDirComplete`, serve the listing (the present rows) at once, before any syscall; else populate once and check again (still not, `EAGAIN`). Readdirplus then refreshes D's attributes if unknown | Population policy | `DirCacheFS::ListCached`, `Readdir`, `Readdirplus`, `IsDirComplete`, `ListDir` |
+| `ReaddirStep` | If every name is known, serve the listing (the present rows) at once, before any syscall. If the listing is complete but a name is unknown, serve what is known as a part, or resolve an unknown name alone and look again (`RDPartFrom`); a name just found gone counts as known, also if its record failed (`JustGone`), and one kept out by an overlap is `EAGAIN`. Else populate once and check again (still not, `EAGAIN`). Readdirplus then refreshes D's attributes if unknown | Population policy | `DirCacheFS::ListCached`, `Readdir`, `Readdirplus`, `ListUntilComplete`, `ListUnknownRows`, `ListDir` |
 | `ReaddirplusStat`, `ReaddirplusFill` | Readdirplus: statx of D, then fill D's attributes and reply | same | `DirCacheFS::Readdirplus`, `EntryFor` |
 | `GetattrStat`, `GetattrFill` | Getattr of D with unknown attributes: statx, fill if `CanFill(D)`; reply what was read (a getattr with valid attributes is served in `Arrive`) | Concurrency (fill guards) | `DirCacheFS::Getattr`, `EntryFor`, `RefreshAttrs`, `FillAttrs` |
 | (create, first step) | Phase 1: the name and D's attributes unknown, D dirty, committed kSync unless D is durably dirty (fast path) | The write-through protocol: Phase 1 | `DirCacheFS::CreateChild`, `BeginCreate`, `BeginMutation` |
@@ -1325,7 +1325,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_bad_time_file.cfg` | `bad_time_file_test` (small) | as `MC_bad_time.cfg` for the file F: a statx of F may report a time that is no time (`rdBad`): the held fill and the refresh record nothing of it and take F's row to unknown; opens, releases, getattrs and a create (of D's name), 2 changes, no crash; `FileExact` among the invariants, and `NoBadTimeRow` over D's, E's and F's rows | 13,120 | 1 s (2026-12-10) |
 | `MC_bad_time_borndirty.cfg` | `bad_time_borndirty_test` (small) | as `MC_bad_time_file.cfg` for F's create (`RecordNewChild`) and lookup (`RecordChild`) fills: F not yet there, its create, lookups and getattrs, the kernel's lock, 2 changes, no crash; `BornDirty` and `NoBadTimeRow` among the invariants | 792 | under 1 s (2026-12-10) |
 | `MC_probe_fail.cfg` | `probe_fail_test` (small) | a lookup's probe may fail with EIO (`ProbeMayFail <- ProbeCanFail`) next to a create, no kernel lock; the lookup records nothing and replies EIO | 3,151 | about 7 s (2026-11-08) |
-| `MC_fill_ends.cfg` | `fill_ends_test` (medium) | a population may end early (`FillMayEnd <- FillCanEnd`, F3068: an interrupt of its request), some names recorded and the others unknown; then a listing goes out in parts, or resolves its unknown names one by one; lookups, listings, creates and unlinks, 2 changes, 1 crash, no kernel lock | 1,051,021 | 68 s (2026-12-25) |
+| `MC_fill_ends.cfg` | `fill_ends_test` (medium) | a population may end early (`FillMayEnd <- FillCanEnd`, F3068: an interrupt of its request), some names recorded and the others unknown; then a listing goes out in parts, or resolves its unknown names one by one, where the record of an absence may fail (`AbsenceMayGoUnrecorded`; without the look for a change since, `CanFill` in `JustGone`, `ServedFromCacheIsCurrent` is violated); lookups, listings, creates and unlinks, 2 changes, 1 crash, no kernel lock | 995,733 | 62 s (2026-12-25) |
 | `MC_interrupt_muts2.cfg` | `interrupt_muts2_test` (large) | as small with `Interrupts`, no crash (a mutation after an interrupted one); `ReplyObservable`, `InterruptBound` | 1,755,235 (892,708; 3,908,815 with arrival anywhere) | 18.9 min at load 65 (2026-10-18) |
 | `MC_interrupt_nolock.cfg` | `interrupt_nolock_test` (large) | as nolock with `Interrupts`, 1 mutation; `ReplyObservable`, `InterruptBound` | 2,622,519 (1,036,982; 4,207,066 with arrival anywhere) | 33.7 min at load 65 (2026-10-18) |
 | `MC_interrupt_liveness.cfg` | `interrupt_liveness_test` (medium) | step 22.5: `FairSpec`, no VIEW; 2 names, 1 slot, every kind, 1 mutation, 1 crash; `InterruptBound`, `InterruptedReplies`, `InterruptActedOn` (the reply ghost keeps only `EINTR`: `RecordReply <- RecordEintr`) | 93,959 (65,261 on the earlier base) | 1.6 min at load 19 (2026-10-18; ~1.3 min at load 2, 2 min at load 60 before) |
@@ -1704,7 +1704,8 @@ right after the code the model's step stands for, with no backing syscall
 | `ChildRowRecorded` | `RecordChild` (in a listing's or resolve's transaction), with the code's decision `filled` | `child_fill` (written once the transaction committed), or `unexplained` if it filled against the guard's rule | `T_GetattrWhole` | Population policy |
 | `PopulateStarted`, `PopulateRead` | `PopulateDirectory`: after its snapshot and epoch; after phase A | `populate_read` (placed at `PopulateStarted`) | `PopulateRead` | Population policy |
 | `PopulateCommitted` | `PopulateDirectory`, after phase B | `populate_commit`; then its `child_fill` lines | `PopulateCommit` | Population policy; Concurrency (completeness epoch) |
-| `ListChecked` | `DirCacheFS::ListCached`, after `IsDirComplete` | `list_check` | `ReaddirStep`, or the `Arrive` of a readdir (`RDFrom`) | Population policy (Readdir) |
+| `ListChecked` | `DirCacheFS::ListCached`, when it takes the reply's names from the cache (`complete`) or cannot; `ListUntilComplete`, before and after its population | `list_check` | `ReaddirStep`, or the `Arrive` of a readdir (`RDFrom`) | Population policy (Readdir) |
+| `ListResolves` | `DirCacheFS::ListCached`, before `ResolveName` of an unknown name | `list_resolve` | the same, with `RN_probe` next (`RDPartFrom`) | Population policy (Readdir) |
 | `AttrsStatted` | `RefreshAttrs*` and `ReadPhase3Attrs`, after the statx; `bad` says the statx has a time that is no time | `stat` (`bad`) | `GetattrStat`, `ReaddirplusStat`, `CreateDirStat`, `UnlinkDirStat`, `RenameDirStat`, `AttrChangeDirStat` | Phase 3 |
 | `AttrsFilled` | `FillAttrs`, after its transaction | `fill` | `GetattrFill`, `ReaddirplusFill` | Concurrency (fill guards) |
 | `ParentLookupStarted` | `ParentOf`, after its fill snapshot | | (where `T_GetattrWhole`'s snapshot is) | Population policy |
@@ -2156,7 +2157,7 @@ the run of 2026-10-06). `Arrive` is split by request kind.
 | `Arrive`: create (`T_ArriveCreate`; linkcreate in the harness) | harness, crash, power, create |
 | `Arrive`: sync (`T_ArriveSync`) | harness, power, rename |
 | `LookupStep` | harness, power |
-| `ResolveProbe`, `ResolveCommit` | harness, power |
+| `ResolveProbe`, `ResolveCommit` (of a lookup or a readdir) | harness, power |
 | `PopulateRead`, `PopulateCommit` | harness, crash, power, rename, create |
 | `ReaddirStep` (including the EAGAIN case) | harness, crash, power, rename, create |
 | `ReaddirplusStat`, `ReaddirplusFill` | harness |
@@ -6178,8 +6179,10 @@ The rules:
 1. **A listing stops at the first unknown row.** The name behind it may be
    there, and the reader does not come back below its offset; it may be gone,
    so it is not given either.
+   (`ListingPartsTest.AnInterruptedListingStopsAtTheFirstUnknownName`.)
 2. **It ends only when the listing is complete.** An empty reply says that
    there is no more.
+   (`ListingPartsTest.AListingInterruptedAtEachRequestGivesEveryNameOnce`.)
 3. **A row keeps its number for as long as a name may be behind it.** Written
    again it has the one it had, or a reader would get the name twice. What is
    forgotten becomes unknown and is not deleted: the highest number, once

@@ -1248,7 +1248,7 @@ other entries. Without them SQLite used the primary key's index for
 page of 64 names, which made listing a directory of n names O(n^2): a
 cached 10000-name listing took 0.7 s (optimized build; 2.4 s in the
 unoptimized one) against 0.03-0.05 s on the backing filesystem, and now
-takes about 0.08 s. `ListDir` and `IsDirComplete` must keep the literal
+takes about 0.08 s. `ListDir` and `ListUnknownRows` must keep the literal
 `state = '...'` in their SQL or the planner will not use the indexes; the
 unit tests count SQLite virtual-machine instructions per page for that
 reason. A third, `dentries_refused (parent) WHERE state = 'refused'`, gives
@@ -1276,9 +1276,9 @@ have turned those names into negative entries, which read as absent.
 | `children_complete` | 1: every name without a dentry row is absent. Only a full listing sets it; no single-name operation clears it. |
 | `epoch` | Bumped by every write that clears `children_complete`. A listing records itself as complete only if the epoch did not move while it was reading (a compare-and-set; see [Concurrency](#concurrency-today-and-with-coroutines)). |
 
-A listing can be served from the cache only if the directory is complete
-**and** none of its rows is `unknown` (`IsDirComplete`): a listing
-must neither include nor silently omit a name whose state is unknown.
+A listing can be served from the cache only if the directory is complete,
+and only up to its first `unknown` row: a listing must neither include nor
+silently omit a name whose state is unknown.
 
 ### `subvolumes`
 
@@ -1419,10 +1419,14 @@ that gets `EEXIST`) re-resolves its names the same way, so the common
 failures cost one probe rather than a relist.
 
 **Readdir** needs the listing recorded, not merely read, because its
-offsets are dentry rowids: `DirCacheFS::ListCached` populates and
-retries if a concurrent mutation prevented the listing from being recorded.
-It takes the reply's entries from the cache right after the completeness
-check that vouches for them, before any backing syscall ("." and "..",
+offsets are dentry rowids: `DirCacheFS::ListCached` populates an incomplete
+directory. An unknown name of a complete one it resolves alone, when a
+reply gets to it; what can end a reply early (an interrupt, a name that
+cannot be read) ends it before that name, never with an empty reply, which
+would end the listing (`formal/listing.tla`). A name that it just found gone
+it leaves out, recorded or not (the cache's disk may be full).
+It takes the reply's entries from the cache right after the look for unknown
+names that vouches for them, before any backing syscall ("." and "..",
 which may need `ParentOf` or an attribute refresh, come after): a name made
 unknown in between would otherwise be left out, since a listing skips
 every entry that is not present (the model's finding

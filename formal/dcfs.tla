@@ -608,7 +608,7 @@ ReplyWitnessed(r, v) ==
            /\ v.a # {}
            /\ \A x \in v.a :
                 \/ x \in Window(r)
-                \* Some names of a listing (FillMayEnd).
+                \* Some names of a listing (RDPartFrom).
                 \/ /\ x.k = "part"
                    /\ \E w \in Window(r) : w.k = "list" /\ x.s \subseteq w.s
            /\ {QK(x) : x \in v.a} = QueryKinds(r.kind)

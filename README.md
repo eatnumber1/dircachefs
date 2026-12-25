@@ -2126,20 +2126,21 @@ recovery protocol, concurrency, and the test strategy.
   EROFS once ext4's journal has aborted), nothing is recorded as having
   succeeded, and after the device recovers the same operations work
   (`//test/qemu:fault_recover_test`, `test/qemu/README.md`, "Fault
-  injection"). On xfs and btrfs an inode the device cannot read makes the
-  backing filesystem answer "stale handle"; dcfs then looks the name up
-  in its directory and replies EIO while the name is still there, keeping
-  what it cached (step 11.3b). One limit: a write through passthrough whose
-  write-back later fails loses its pages in the backing filesystem, which
-  then reports its old size once it re-reads the inode, while dcfs keeps
-  serving the size it read earlier. Once dcfs knows of the failure, the file
-  stays in the dirty set until the machine starts again: the kernel tells of it
-  once, so no later sync could show that the size is on the disk. The writer
-  is told by its `fsync` (EIO); a writer that never calls it is not told by
-  anything, as on any filesystem. Each open is told once, as natively, also of
-  what only dcfs's own sync was told ("Who is told of a failed write", below).
-  On btrfs the kernel itself warns when it cannot
-  read a cold inode (`DISABLED_BTRFS_FAILED_INODE_READ_WARNS`,
+  injection"). What it has in its cache dcfs goes on answering, a directory's
+  listing too, when the filesystem itself cannot read it any more. On xfs and
+  btrfs an inode the device cannot read makes the backing filesystem answer
+  "stale handle"; dcfs then looks the name up in its directory and replies EIO
+  while the name is still there, keeping what it cached (step 11.3b). One
+  limit: a write through passthrough whose write-back later fails loses its
+  pages in the backing filesystem, which then reports its old size once it
+  re-reads the inode, while dcfs keeps serving the size it read earlier. Once
+  dcfs knows of the failure, the file stays in the dirty set until the machine
+  starts again: the kernel tells of it once, so no later sync could show that
+  the size is on the disk. The writer is told by its `fsync` (EIO); a writer
+  that never calls it is not told by anything, as on any filesystem. Each open
+  is told once, as natively, also of what only dcfs's own sync was told ("Who
+  is told of a failed write", below). On btrfs the kernel itself warns when it
+  cannot read a cold inode (`DISABLED_BTRFS_FAILED_INODE_READ_WARNS`,
   `//test/qemu:fault_recover_btrfs_unpinned_test`; a kernel bug, the test
   tolerates exactly that warning).
 - **Who is told of a failed write** is as natively, each open file once, by its

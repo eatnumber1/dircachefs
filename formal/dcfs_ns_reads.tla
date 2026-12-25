@@ -5,8 +5,8 @@ EXTENDS dcfs_base
 (* Readdir and Readdirplus (DirCacheFS::ListCached, then "." and "..").   *)
 (***************************************************************************)
 
-\* ListCached: if the listing can be served (IsDirComplete), it is taken
-\* from the cache (ListDir: the present rows) at once, before any syscall,
+\* ListCached: if the whole listing can be served (every name known), it is
+\* taken from the cache (ListDir: the present rows) at once, before any syscall,
 \* and that is the answer. Readdir then needs no syscall (ParentOf of the
 \* root needs none); Readdirplus replies "." with EntryFor(D), which
 \* refreshes D's attributes (BeginFill, then syscalls) if they are unknown.
@@ -30,16 +30,31 @@ RDFromCode(p, r) ==
                ELSE Reply(p, r, Rep("EAGAIN", {}))
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED stamp
 
-\* A complete listing with unknown names, as a population that ended early
-\* leaves one (FillMayEnd). Either the reply is what is known of it, with no
+\* A complete listing with unknown names, as a mutation that could not record
+\* its result leaves one, or a population that ended early (FillMayEnd).
+\* Either the reply is what is known of it, with no
 \* word that it is all (in the code: the known rows before the first unknown
 \* one, once the reply holds an entry; listing.tla has the order), or an
-\* unknown name is resolved alone first, and D is looked at again.
+\* unknown name is resolved alone first (ListResolves), and D is looked at
+\* again. A name whose record another request kept out is not resolved again:
+\* EAGAIN. One that was just found gone, and whose record failed alone
+\* (AbsenceMayGoUnrecorded), is no part of the listing, so with every other name
+\* known the reply is the whole. (The code goes past any number of such, the
+\* model's request past the last alone. One is enough: what may go wrong is D
+\* changing between a probe and the reply, and each is looked at by itself,
+\* CanFill of its own snapshot; and dcfs has one request at a time.)
+\*
+\* The name just found gone, unless D changed since: it may be there again.
+JustGone(r) ==
+    IF r.res.k = "gone" /\ CanFill(r.res.v) THEN {r.res.name}
+    ELSE {}
 \* What the reply says of it. (known_bugs/fill_ends_part_as_all overrides it
 \* with ListRes: the reader takes it for the whole.)
 KnownPart(s) == PartRes(s)
 RDPartFrom(p, r) ==
-    /\ \/ LET part == KnownPart(Listing(dbCur)) IN
+    /\ \/ LET part == IF \A x \in DNames \ JustGone(r) : dbCur.dent[x] # Unknown
+                      THEN ListRes(Listing(dbCur))
+                      ELSE KnownPart(Listing(dbCur)) IN
           IF r.kind = "readdir" \/ dbCur.attrValid
           THEN /\ Serve(part)
                /\ Reply(p, r, Rep("ok", IF r.kind = "readdir" THEN {part}
@@ -47,7 +62,10 @@ RDPartFrom(p, r) ==
           ELSE /\ Serve(part)
                /\ Syscall(p, [r EXCEPT !.pc = "RDP_stat", !.snap = seq,
                                        !.res = part])
-       \/ \E n \in {x \in DNames : dbCur.dent[x] = Unknown} :
+       \/ /\ r.res.k \in {"found", "neg", "gone"} /\ dbCur.dent[r.res.name] = Unknown
+          /\ JustGone(r) = {}
+          /\ NoServe /\ Reply(p, r, Rep("EAGAIN", {}))
+       \/ \E n \in {x \in DNames : dbCur.dent[x] = Unknown /\ x # r.res.name} :
             /\ NoServe
             /\ Syscall(p, [r EXCEPT !.pc = "RN_probe", !.lk = n,
                                     !.cont = "RD"])
@@ -56,7 +74,7 @@ RDPartFrom(p, r) ==
 \* (Split so that limitations/atime_limits.tla can put a stamp of D's access
 \* time around it: RDFrom <- RDFromStampingAtime.)
 RDFrom(p, r) ==
-    IF FillMayEnd /\ dbCur.complete /\ ~DirListable(dbCur)
+    IF dbCur.complete /\ ~DirListable(dbCur)
     THEN RDPartFrom(p, r) ELSE RDFromCode(p, r)
 
 RD(p) == At(p, "RD") /\ RDFrom(p, ps[p])

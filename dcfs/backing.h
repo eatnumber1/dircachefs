@@ -757,9 +757,6 @@ struct Populated {
   // (id 0 if the listing was not recorded: no stub was), or kUnknown for a
   // subvolume that could not be identified.
   absl::flat_hash_map<std::string, LookupResult> entries = {};
-  // Why the first such subvolume could not be identified (OK if none was):
-  // the listing is not complete, and this is why it cannot be served.
-  absl::Status unidentified;
 };
 // Whose read a listing is. A request's (a READDIR, a LOOKUP's population)
 // moves the backing directory's access time, as the same listing made
@@ -780,11 +777,10 @@ absl::StatusOr<Populated> PopulateDirectory(
     absl::optional_ref<size_t> names_left = std::nullopt);
 
 // A readdir's first steps (formal/dcfs.tla, RDFrom and ReaddirStep): whether
-// every entry of `dir` is known (IsDirComplete, the list check); if not, one
-// population (for `listing_for`) and the check again. OK once the listing
-// can be served from the cache; why a subvolume could not be identified, or
-// EAGAIN if another request kept the population from being recorded (not
-// populated again). `names_left`: PopulateDirectory's.
+// every name of `dir` has a row (ChildrenComplete, the list check); if not, one
+// population (for `listing_for`) and the check again. OK once each has one,
+// though some may be unknown; EAGAIN if another request kept the population
+// from being recorded (not populated again). `names_left`: PopulateDirectory's.
 absl::Status ListUntilComplete(
     Context &ctx, InodeId dir, ListingFor listing_for,
     absl::optional_ref<size_t> names_left = std::nullopt);
@@ -852,6 +848,11 @@ absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
 // (audit F7).
 absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
                                          std::string_view name);
+
+// Whether the backing filesystem can list `dir`: reads its names, to the last,
+// and records nothing. For a listing one of whose names could not be read: that
+// name's inode alone, or the directory too?
+absl::Status CheckNamesReadable(Context &ctx, InodeId dir);
 
 // --- Create-family ops (step 4.2) ------------------------------------------
 //

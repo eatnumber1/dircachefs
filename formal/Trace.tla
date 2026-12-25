@@ -417,17 +417,27 @@ T_PopulateCommit ==
 \* takes a readdir's steps (list check, population, list check, a reply
 \* with its status), so the recorder writes a readdir's lines for it and
 \* no model action is added; its attribute refreshes are getattrs.
+\* A list_check line says whether the listing was taken from the cache then
+\* (up to its first unknown name); a list_resolve line, that the unknown name
+\* E.n is resolved next.
+ListOutcome(e, p) ==
+    IF e.ev = "list_resolve"
+    THEN ps'[p].pc = "RN_probe" /\ ps'[p].lk = e.n
+    ELSE /\ ps'[p].pc # "RN_probe"
+         /\ e.complete = (/\ dbCur.complete
+                          /\ ~(ps'[p].pc = "idle" /\ ps'[p].rep.e = "EAGAIN"))
 T_ArriveReaddir ==
-    /\ Ev("list_check") /\ ps[P].pc = "idle"
+    /\ Ev("list_check") \/ Ev("list_resolve")
+    /\ ps[P].pc = "idle"
     /\ E.req.k \in {"readdir", "readdirplus"}
-    /\ E.complete = DirListable(dbCur)
     /\ ArriveAs(P, E.req.k, None, None, "none")
+    /\ ListOutcome(E, P)
     /\ Matches(E, {})
 
 T_ReaddirStep ==
-    /\ Ev("list_check")
-    /\ E.complete = DirListable(dbCur)
+    /\ Ev("list_check") \/ Ev("list_resolve")
     /\ ReaddirStep(P)
+    /\ ListOutcome(E, P)
     /\ Matches(E, {})
 
 \* Readdirplus's check of "."'s attributes, part of its RDFrom step: it

@@ -93,6 +93,40 @@ SqlOutcome WhetherDirComplete(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// ListUnknownRows: the unknown names of a directory after a cursor, in the
+// order of their rows, as many as asked for.
+SqlOutcome UnknownRowsAfter(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t rowid = 0;  // The rows are in the order they were made.
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    ++rowid;
+    if (std::ssize(out.rows) == Number(args[2])) break;
+    if (Is(row["state"], "unknown") && row.Int("parent") == Number(args[0]) &&
+        rowid > Number(args[1])) {
+      out.rows.push_back({rowid, row["name"]});
+    }
+  }
+  return out;
+}
+
+// GetListingState: the directory's flag (no row: 0; a damaged one is refused),
+// and, if it has a row, the first unknown name after the cursor.
+SqlOutcome TheListingState(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  SqlCells state = {int64_t{0}, SqlCell{}};
+  SqlOutcome unknown =
+      UnknownRowsAfter(db, std::vector<SqlCell>{args[0], args[1], int64_t{1}});
+  for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
+    if (row.Int("inode") != Number(args[0])) continue;
+    int64_t flag = row.Int("children_complete");
+    if (flag != 0 && flag != 1) out.code = absl::StatusCode::kInvalidArgument;
+    state[0] = flag;
+    if (!unknown.rows.empty()) state[1] = unknown.rows.front()[0];
+  }
+  out.rows = {std::move(state)};
+  return out;
+}
+
 // ListUnknownNamesInListings: the unknown names of the directories whose
 // listing is complete, by directory and then in the order they were made.
 SqlOutcome UnknownNamesOfCompleteListings(const SqlDb &db,
@@ -785,14 +819,73 @@ std::vector<SqlEntry> MakeEntries() {
   entries.push_back(SqlEntry{
       .name = "IsDirComplete",
       .tables = {"directories", "dentries"},
-      .statements = {kSqlIsDirComplete},
+      .statements = {kSqlGetListingState},
       .arguments = "i",
       .function = [](Context &ctx, std::span<const SqlCell> args)
           -> absl::StatusOr<std::vector<SqlCells>> {
         ASSIGN_OR_RETURN(bool complete, IsDirComplete(ctx, Number(args[0])));
         return std::vector<SqlCells>{{int64_t{complete}}};
       },
-      .spec = WhetherDirComplete});
+      .spec = WhetherDirComplete,
+      .equivalent = {
+          {.mutant = "SELECT children_complete, (SELECT rowid : "
+                     "> -> >= after rowid",
+           .reason = "the cursor is 0, and no row has that number"},
+          {.mutant = "SELECT children_complete, (SELECT rowid : "
+                     "drop ORDER BY term rowid",
+           .reason =
+               "only whether there is an unknown name counts here, not which"},
+          {.mutant = "SELECT children_complete, (SELECT rowid : "
+                     "reverse ORDER BY term rowid",
+           .reason = "only whether there is an unknown name counts here, not "
+                     "which"}}});
+  entries.push_back(SqlEntry{
+      .name = "GetListingState",
+      .tables = {"directories", "dentries"},
+      .statements = {kSqlGetListingState},
+      .arguments = "ib",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(
+            ListingState state,
+            GetListingState(ctx, Number(args[0]), Number(args[1])));
+        return std::vector<SqlCells>{
+            {int64_t{state.complete}, state.first_unknown.has_value()
+                                          ? SqlCell{*state.first_unknown}
+                                          : SqlCell{}}};
+      },
+      .spec = TheListingState,
+      .vary = {"dentries.inode"},
+      .equivalent = {
+          {.mutant = "SELECT children_complete, (SELECT rowid : "
+                     "drop ORDER BY term rowid",
+           .reason = "the partial index on unknown names lists a directory's "
+                     "names in the order they were made"}}});
+  entries.push_back(SqlEntry{
+      .name = "ListUnknownRows",
+      .tables = {"dentries"},
+      .statements = {kSqlUnknownRows},
+      .arguments = "ibb",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::vector<UnknownRow> unknown,
+                         ListUnknownRows(ctx, Number(args[0]), Number(args[1]),
+                                         Number(args[2])));
+        std::vector<SqlCells> rows;
+        rows.reserve(unknown.size());
+        for (UnknownRow &row : unknown) {
+          rows.push_back({row.cursor, std::move(row.name)});
+        }
+        return rows;
+      },
+      .spec = UnknownRowsAfter,
+      // (Of a present name, which has one: dentries' CHECK.)
+      .vary = {"dentries.inode"},
+      .equivalent = {{.mutant = "SELECT rowid, name FROM dentries WHERE p: "
+                                "drop ORDER BY term rowid",
+                      .reason = "the partial index on unknown names lists a "
+                                "directory's names in the order they were "
+                                "made"}}});
   entries.push_back(SqlEntry{
       .name = "ListUnknownNamesInListings",
       .tables = {"dentries", "directories"},

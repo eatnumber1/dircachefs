@@ -509,16 +509,12 @@ struct ListedName {
 };
 
 // Appends to `names` the next names in directory `dir_fd` (which starts at
-// offset 0), without "." and "..", as one getdents64 into `buf` returns them,
-// with an interruption point before it; `names`' own first is, or will be, the
-// listing's `first_place`-th. Whether there may be more.
+// offset 0), without "." and "..", as one getdents64 into `buf` returns them;
+// `names`' own first is, or will be, the listing's `first_place`-th. Whether
+// there may be more.
 absl::StatusOr<bool> ReadNames(Context &ctx, const FileDescriptor &dir_fd,
                                std::span<uint64_t> buf, size_t first_place,
                                std::vector<ListedName> &names) {
-  // formal/dcfs.tla's PopulateRead is all of a population's reads in one
-  // step, between its PD_read and PD_commit interruption points.
-  RETURN_IF_ERROR(
-      CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
   BackingCall(ctx, "getdents64");
   absl::StatusOr<ssize_t> got =
       BackingGetdents64(dir_fd, buf.data(), buf.size_bytes());
@@ -2439,9 +2435,8 @@ struct ListedChildren {
   // refused name must never be cached as a plain negative entry.
   std::vector<RefusedName> refused_names = {};
   // The names whose subvolume could not be identified: left unknown, the rest
-  // of the listing served; and why, for the first, if any.
+  // of the listing served.
   std::vector<std::string> unidentified = {};
-  absl::Status why_unidentified = absl::OkStatus();
   size_t probed = 0;
 };
 
@@ -2466,9 +2461,7 @@ absl::Status ProbeName(Context &ctx, const FileDescriptor &dir_fd,
     listed.children.push_back(*std::move(child));
   } else if (refused.has_value() && !refused->identity.ok()) {
     LOG(ERROR) << "leaving " << EscapeBytes(name) << " in directory " << dir
-               << " unknown, and its listing incomplete: "
-               << refused->identity.status();
-    listed.why_unidentified.Update(refused->identity.status());
+               << " unknown: " << refused->identity.status();
     listed.unidentified.push_back(name);
   } else if (refused.has_value()) {
     listed.refused_names.push_back({.place = listed_name.place,
@@ -2510,6 +2503,10 @@ absl::StatusOr<ListedChildren> ReadChildren(
   // No probe changes the directory, so where a batch is probed before the next
   // is read, `dir_fd` goes on where it was.
   for (bool more = true; more;) {
+    // formal/dcfs.tla's PopulateRead is all of a population's reads in one
+    // step, between its PD_read and PD_commit interruption points.
+    RETURN_IF_ERROR(
+        CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
     ASSIGN_OR_RETURN(more, ReadNames(ctx, dir_fd, std::span<uint64_t>(buf),
                                      listed.probed, names));
     if (names_left.has_value() && names.size() > *names_left) {
@@ -2556,8 +2553,7 @@ absl::StatusOr<Populated> PopulateDirectory(
   // are the memory of a population.
   std::ranges::sort(listed.children, {}, &ChildRecord::place);
   std::ranges::sort(listed.refused_names, {}, &RefusedName::place);
-  const auto &[children, refused_names, unidentified, why_unidentified,
-               probed] = listed;
+  const auto &[children, refused_names, unidentified, probed] = listed;
   VLOG(1) << "populating directory " << dir << ": " << children.size()
           << " entries, " << refused_names.size() << " refused";
   // Model: PopulateRead (the snapshot, the epoch, getdents64 and every
@@ -2586,7 +2582,7 @@ absl::StatusOr<Populated> PopulateDirectory(
   // for that child. Child rows are upserted regardless (their identity is
   // what the caller's reply needs; attributes that may be stale are left
   // unknown).
-  Populated result{.unidentified = why_unidentified};
+  Populated result;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(int64_t epoch_now, DirEpoch(ctx, dir));
     const bool dir_ok = CanFill(ctx, snapshot, dir) && epoch_now == dir_epoch;
@@ -3023,6 +3019,19 @@ absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
   // Model: ResolveCommit.
   ctx.events->ResolveCommitted(ctx, parent, name, snapshot.seq, recorded);
   return result;
+}
+
+absl::Status CheckNamesReadable(Context &ctx, InodeId dir) {
+  ASSIGN_OR_RETURN(FileDescriptor dir_fd,
+                   OpenNode(ctx, dir, O_RDONLY | O_DIRECTORY));
+  absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
+  std::vector<ListedName> names;
+  for (bool more = true; more;) {
+    names.clear();
+    ASSIGN_OR_RETURN(more, ReadNames(ctx, dir_fd, std::span<uint64_t>(buf),
+                                     /*first_place=*/0, names));
+  }
+  return absl::OkStatus();
 }
 
 absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
@@ -4504,8 +4513,20 @@ absl::Status RereadListing(
     absl::optional_ref<size_t> names_left = std::nullopt) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RereadBegin,
               &ProtocolEvents::RereadEnd, dir);
-  return scope.Finish(
-      ListUntilComplete(ctx, dir, ListingFor::kDaemon, names_left));
+  absl::Status listed =
+      ListUntilComplete(ctx, dir, ListingFor::kDaemon, names_left);
+  if (listed.ok()) ctx.events->ListChecked(ctx, dir, true);
+  return scope.Finish(std::move(listed));
+}
+
+// The listing of `dir` as RereadListing leaves it: OK if it knows every name,
+// so none could not be read.
+absl::Status RereadEveryName(Context &ctx, InodeId dir) {
+  RETURN_IF_ERROR(RereadListing(ctx, dir));
+  ASSIGN_OR_RETURN(bool all_known, IsDirComplete(ctx, dir));
+  if (all_known) return absl::OkStatus();
+  return FailedPreconditionErrorBuilder()
+         << "a name in directory " << dir << " could not be read";
 }
 
 // 1 if `status` failed, logged as the re-read of `what` of inode `id`; else
@@ -4572,7 +4593,7 @@ void RereadRecovered(Context &ctx, const RowsToRecover &rows,
   int64_t failed = RereadNames(ctx);
   for (InodeId id : alive) {
     if (!absl::c_binary_search(rows.listed, id)) continue;
-    failed += RereadFailed(id, "listing", RereadListing(ctx, id));
+    failed += RereadFailed(id, "listing", RereadEveryName(ctx, id));
   }
   for (InodeId id : alive) {
     if (ctx.dead_held.contains(id)) continue;
@@ -4779,22 +4800,18 @@ absl::Status ForgetNamelessRows(Context &ctx) {
 absl::Status ListUntilComplete(Context &ctx, InodeId dir,
                                ListingFor listing_for,
                                absl::optional_ref<size_t> names_left) {
-  ASSIGN_OR_RETURN(bool complete, IsDirComplete(ctx, dir));
-  // Model: ReaddirStep (or the readdir's Arrive); a listing served is taken
-  // right after, with no syscall in between.
-  ctx.events->ListChecked(ctx, dir, complete);
+  ASSIGN_OR_RETURN(bool complete, ChildrenComplete(ctx, dir));
   if (complete) return absl::OkStatus();
+  // Model: ReaddirStep (or the readdir's Arrive), going to the backing.
+  ctx.events->ListChecked(ctx, dir, false);
   // Recorded or not, completeness is checked again: only that check may
   // vouch for the listing.
-  ASSIGN_OR_RETURN(Populated populated,
-                   PopulateDirectory(ctx, dir, listing_for, names_left));
-  ASSIGN_OR_RETURN(complete, IsDirComplete(ctx, dir));
-  // Model: ReaddirStep after the population.
-  ctx.events->ListChecked(ctx, dir, complete);
+  RETURN_IF_ERROR(
+      PopulateDirectory(ctx, dir, listing_for, names_left).status());
+  ASSIGN_OR_RETURN(complete, ChildrenComplete(ctx, dir));
   if (complete) return absl::OkStatus();
-  // A subvolume it could not identify (left unknown) keeps the listing
-  // incomplete for as long as it cannot be: why, not EAGAIN.
-  RETURN_IF_ERROR(populated.unidentified);
+  // Model: ReaddirStep after the population.
+  ctx.events->ListChecked(ctx, dir, false);
   return ProducedErrnoToStatus(
       EAGAIN, absl::StrCat("Directory ", dir,
                            " changed while being listed: its listing "

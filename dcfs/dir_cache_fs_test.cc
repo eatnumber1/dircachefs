@@ -3255,17 +3255,26 @@ TEST_F(DirCacheFSTest, ARowParentOfInsertsIsBornDirty) {
   EXPECT_THAT(HasMutationMark(ctx_, new_a), IsOkAndHolds(true));
 }
 
-// The other side: while a mutation of the directory is in flight, its
-// listing cannot be recorded, so it is never served; after one population
-// the request fails with EAGAIN (TODO(coroutines): wait instead).
+// The other side: while a mutation of the directory is in flight, what a
+// resolve of its name finds cannot be recorded, so no listing gives it; after
+// one resolve the request fails with EAGAIN (TODO(coroutines): wait instead).
 TEST_F(DirCacheFSTest, ReaddirplusIsNotServedWhileAMutationIsInFlight) {
   WriteFile(Path("a"));
   WriteFile(Path("b"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId a, Id("a"));
   ASSERT_OK_AND_ASSIGN(Mutation unlink, BeginRemove(ctx_, kRootInode, "a", a));
-  EXPECT_EQ(ErrnoOf(List(kRootInode, true).status()), EAGAIN);
-  EXPECT_EQ(ErrnoOf(List(kRootInode, false).status()), EAGAIN);
+  for (bool plus : {false, true}) {
+    // What the backing lists before "a" is given first.
+    std::vector<std::string> given;
+    absl::StatusOr<ListingPart> part = ListPart(kRootInode, plus, 0);
+    while (part.ok() && !part->names.empty()) {
+      absl::c_copy(part->names, std::back_inserter(given));
+      part = ListPart(kRootInode, plus, part->next);
+    }
+    EXPECT_EQ(ErrnoOf(part.status()), EAGAIN);
+    EXPECT_THAT(given, Not(Contains("a")));
+  }
   unlink.End();
   EXPECT_THAT(List(kRootInode, true),
               IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "b")));
@@ -5715,6 +5724,30 @@ TEST_F(GoneRowsTest, ANameTheRereadCannotRecordCountsAsNotRead) {
       << log.Dump();
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_absent"), IsOk());
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "missing"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
+}
+
+// So does a listing it read again but for a name, a subvolume that cannot be
+// identified.
+TEST_F(GoneRowsTest, AListingWithANameLeftUnknownCountsAsNotRead) {
+  SetUpTree();
+  ASSERT_THAT(List(d_, false), IsOk());
+  ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+  FakeSubvolume("d/mp");
+  FsIoctl() = {.enabled = true,
+               .cmd = static_cast<uint32_t>(BTRFS_IOC_GET_SUBVOL_INFO),
+               .err = EIO};
+  AllLogCapture log;
+  absl::Status restarted = Restart("boot");
+  FsIoctl() = {};
+  ASSERT_THAT(restarted, IsOk());
+  EXPECT_EQ(log.Count(absl::LogSeverity::kInfo, ", 1 parts could not be read"),
+            1)
+      << log.Dump();
+  EXPECT_THAT(CachedLookup(ctx_, d_, "f"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  EXPECT_THAT(CachedLookup(ctx_, d_, "mp"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 }
 
@@ -17708,10 +17741,13 @@ TEST_F(DirCacheFSTest, ABoundaryWhoseSubvolumeCannotBeReadIsLeftUnknown) {
   EXPECT_EQ(Lookup(kRootInode, "mp").first.error, -EIO);
   EXPECT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kUnknown);
   EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
-  // The listing cannot be served whole: the ioctl's errno, not EAGAIN (the
-  // directory did not change while it was listed).
-  EXPECT_EQ(ErrnoOf(List(kRootInode, false).status()), EIO);
-  EXPECT_EQ(ErrnoOf(List(kRootInode, true).status()), EIO);
+  // The listing ends before it, and then says why: the ioctl's errno, not
+  // EAGAIN (the directory did not change while it was listed), nor the end.
+  for (bool plus : {false, true}) {
+    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(kRootInode, plus, 0));
+    EXPECT_THAT(part.names, ElementsAre(".", "..", "f"));
+    EXPECT_EQ(ErrnoOf(List(kRootInode, plus, part.next).status()), EIO);
+  }
 
   // Once it can be read, it is the stub it is.
   FsIoctl() = {};
@@ -25213,6 +25249,352 @@ std::shared_ptr<int> CountProbes() {
   };
   (*arm)();
   return count;
+}
+
+// --- A listing with unknown names (formal/listing.tla) --------------------
+
+// A listed directory d, some of whose names the cache has lost.
+class ListingPartsTest : public DirCacheFSTest {
+ protected:
+  static constexpr size_t kNames = 5;
+
+  void Build() {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    for (size_t i = 0; i < kNames; ++i) {
+      WriteFile(Path(absl::StrCat("d/f", i)));
+    }
+    Start();
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_OK_AND_ASSIGN(whole_, List(d_, false));
+    ASSERT_THAT(whole_, ::testing::SizeIs(kDots + kNames));
+    ctx_.interrupts = &interrupts_;
+  }
+  void TearDown() override {
+    ctx_.interrupts = &NoInterrupts();
+    DirCacheFSTest::TearDown();
+  }
+
+  // Name `i` of the listing, "." and ".." not counted.
+  const std::string &Name(size_t i) const { return whole_[kDots + i]; }
+  // The listing's first `n` names, "." and ".." counted, or those from `n` on.
+  std::vector<std::string> First(size_t n) const {
+    return {whole_.begin(), whole_.begin() + static_cast<ptrdiff_t>(n)};
+  }
+  std::vector<std::string> From(size_t n) const {
+    return {whole_.begin() + static_cast<ptrdiff_t>(n), whole_.end()};
+  }
+  // The buffer that a READDIR needs for `names`.
+  static uint32_t RoomFor(const std::vector<std::string> &names) {
+    size_t room = 0;
+    for (const std::string &name : names) {
+      room += FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET + name.size());
+    }
+    return static_cast<uint32_t>(room);
+  }
+  void Lose(const std::vector<std::string> &names) {
+    ASSERT_THAT(MarkUnknown(ctx_, d_, names), IsOk());
+  }
+
+  // The cache cannot record that a name is gone, as on a full disk.
+  void RefuseAbsences() {
+    ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_absent BEFORE UPDATE ON "
+                         "dentries WHEN NEW.state = 'absent' "
+                         "BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+                IsOk());
+  }
+
+  static constexpr size_t kDots = 2;  // "." and ".."
+  InodeId d_ = 0;
+  std::vector<std::string> whole_;  // what d lists, in order
+  FakeInterrupts interrupts_;
+};
+
+// An unknown name costs a listing one probe, not a new read of the directory,
+// and keeps its place.
+TEST_F(ListingPartsTest, AnUnknownNameIsProbedAlone) {
+  Build();
+  CountBackingCalls reads("getdents64");
+  observers_->Add(&reads);
+  for (bool plus : {false, true}) {
+    Lose({Name(1)});
+    // (No step of the model loses a name, so the trace begins after the last.)
+    if (plus) StartTrace();
+    std::shared_ptr<int> probes = CountProbes();
+    EXPECT_THAT(List(d_, plus), IsOkAndHolds(ElementsAreArray(whole_)));
+    EXPECT_EQ(*probes, 1);
+  }
+  observers_->Remove(&reads);
+  EXPECT_EQ(reads.count, 0);
+  EXPECT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true));
+}
+
+// Interrupted, a listing ends before its first unknown name: it says nothing
+// of that name and gives none behind it, to which the reader would not come
+// back. (Rule 1 of formal/listing.tla.)
+TEST_F(ListingPartsTest, AnInterruptedListingStopsAtTheFirstUnknownName) {
+  Build();
+  Lose({Name(1), Name(kNames - 2)});
+  StartTrace();
+  interrupts_.at = 1;
+  std::shared_ptr<int> probes = CountProbes();
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
+  EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
+  EXPECT_EQ(*probes, 0);
+  // The next one brings the listing on: a name, and those known behind it.
+  ASSERT_OK_AND_ASSIGN(part, ListPart(d_, false, part.next));
+  EXPECT_THAT(part.names, ElementsAre(Name(1), Name(2)));
+  EXPECT_EQ(*probes, 1);
+}
+
+// A program with a signal at every request comes to the end of its listing,
+// and is told of the end only when every name was given. (Rule 2.)
+TEST_F(ListingPartsTest, AListingInterruptedAtEachRequestGivesEveryNameOnce) {
+  Build();
+  Lose(From(kDots));
+  StartTrace();
+  interrupts_.at = 1;
+  std::shared_ptr<int> probes = CountProbes();
+  std::vector<std::string> given;
+  ListingPart part = {.names = {}, .next = 0};
+  size_t requests = 0;
+  do {
+    ASSERT_OK_AND_ASSIGN(part, ListPart(d_, false, part.next));
+    absl::c_copy(part.names, std::back_inserter(given));
+    ++requests;
+  } while (!part.names.empty());
+  EXPECT_THAT(given, ElementsAreArray(whole_));
+  EXPECT_EQ(*probes, static_cast<int>(kNames));
+  // One for each name, the dots with the first, and one that finds the end.
+  EXPECT_EQ(requests, kNames + 1);
+}
+
+// A reply with room for the names before the first unknown one is full there,
+// and asks for no name it cannot give.
+TEST_F(ListingPartsTest, AReplyFullAtTheUnknownNameProbesNothing) {
+  Build();
+  Lose({Name(1)});
+  StartTrace();
+  std::shared_ptr<int> probes = CountProbes();
+  ASSERT_OK_AND_ASSIGN(ListingPart part,
+                       ListPart(d_, false, 0, RoomFor(First(kDots + 1))));
+  EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
+  EXPECT_EQ(*probes, 0);
+  EXPECT_THAT(List(d_, false, part.next),
+              IsOkAndHolds(ElementsAreArray(From(kDots + 1))));
+  EXPECT_EQ(*probes, 1);
+}
+
+// Unknown names that are gone (removals that were not recorded) are left out,
+// also by a listing that has nothing else yet: no reply, not even an
+// interrupted one's, is empty before the end.
+TEST_F(ListingPartsTest, AnUnknownNameThatIsGoneIsNotListed) {
+  Build();
+  Lose({Name(0), Name(1), Name(kNames - 1)});
+  for (size_t gone : {size_t{0}, size_t{1}, kNames - 1}) {
+    ASSERT_THAT(
+        BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(gone))), 0),
+        IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(ListingPart dots,
+                       ListPart(d_, false, 0, RoomFor(First(kDots))));
+  ASSERT_THAT(dots.names, ElementsAre(".", ".."));
+  interrupts_.at = 1;
+  EXPECT_THAT(List(d_, false, dots.next),
+              IsOkAndHolds(ElementsAre(Name(2), Name(kNames - 2))));
+  EXPECT_EQ(Cached(d_, Name(0)).first, LookupResult::Kind::kNegative);
+}
+
+// Nor is one whose absence the cache cannot record (its disk is full): the
+// probe said it, once, so the listing goes past it and comes to its end.
+TEST_F(ListingPartsTest, AnUnrecordedAbsenceIsLeftOutToo) {
+  Build();
+  RefuseAbsences();
+  // (Its removal is recorded no more than the probe.)
+  ASSERT_EQ(Unlink(d_, Name(1)).error, 0);
+  ASSERT_EQ(Cached(d_, Name(1)).first, LookupResult::Kind::kUnknown);
+  CountBackingCalls asked("ProbeChild");
+  observers_->Add(&asked);
+  std::vector<std::string> left = whole_;
+  std::erase(left, Name(1));
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(left)));
+  observers_->Remove(&asked);
+  EXPECT_EQ(asked.count, 1);
+  EXPECT_EQ(Cached(d_, Name(1)).first, LookupResult::Kind::kUnknown);
+}
+
+// But not if the directory changed since: the name may be there now.
+TEST_F(ListingPartsTest, AnAbsenceBeforeAChangeIsEagain) {
+  Build();
+  RefuseAbsences();
+  ASSERT_EQ(Unlink(d_, Name(0)).error, 0);
+  MutateAfterTheProbe mutate;
+  observers_->Add(&mutate);
+  EXPECT_EQ(ErrnoOf(List(d_, false, kDots).status()), EAGAIN);
+  observers_->Remove(&mutate);
+}
+
+// With the cache's disk full and the directory changed, the listing cannot be
+// recorded anew: it gives the names before the unknown one, and then fails
+// rather than end.
+TEST_F(ListingPartsTest, AChangedDirectoryThatCannotBeRecordedHasNoEnd) {
+  Build();
+  Lose({Name(1)});
+  ASSERT_THAT(
+      BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(1))), 0),
+      IsOk());
+  WriteFile(Path("d/new"));
+  RefuseAbsences();
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_new BEFORE INSERT ON "
+                       "dentries BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
+  EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
+  EXPECT_THAT(List(d_, false, part.next), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_new"), IsOk());
+  std::vector<std::string> now = From(kDots + 2);
+  now.emplace_back("new");
+  EXPECT_THAT(List(d_, false, part.next),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(now)));
+}
+
+// A listing's parts are what the buffer holds: a round resolves no more unknown
+// names than fit, and one that is full before it comes to any resolves none.
+TEST_F(ListingPartsTest, AReplyResolvesOnlyWhatItHolds) {
+  Build();
+  Lose({Name(1), Name(2)});
+  std::shared_ptr<int> probes = CountProbes();
+  ASSERT_OK_AND_ASSIGN(ListingPart part,
+                       ListPart(d_, false, 0, RoomFor(First(kDots))));
+  EXPECT_THAT(part.names, ElementsAreArray(First(kDots)));
+  EXPECT_EQ(*probes, 0);
+  ASSERT_OK_AND_ASSIGN(
+      part, ListPart(d_, false, part.next, RoomFor({Name(0), Name(1)})));
+  EXPECT_THAT(part.names, ElementsAre(Name(0), Name(1)));
+  EXPECT_EQ(*probes, 1);
+}
+
+// Every statement of a listing fails in turn (a read error of the cache's
+// disk), and with it the request: never an end of the listing that is none. Of
+// a directory with an unknown name, and of one not listed.
+TEST_F(ListingPartsTest, AFailedStatementIsNoEnd) {
+  Build();
+  struct Fault {
+    int at = 0;
+    int seen = 0;
+  };
+  for (bool listed : {true, false}) {
+    SCOPED_TRACE(listed);
+    Fault fault;
+    int failed = 0;
+    do {
+      SCOPED_TRACE(++fault.at);
+      Lose({Name(1)});
+      ASSERT_THAT(MarkDirComplete(ctx_, d_, listed), IsOk());
+      fault.seen = 0;
+      ASSERT_EQ(sqlite3_trace_v2(
+                    db_.Get(), SQLITE_TRACE_STMT,
+                    [](unsigned /*event*/, void *absl_nonnull armed,
+                       void *absl_nullable /*statement*/,
+                       void *absl_nullable /*sql*/) {
+                      Fault &round = *static_cast<Fault *>(armed);
+                      if (++round.seen == round.at) {
+                        sqlite3_interrupt(HarnessDb());
+                      }
+                      return 0;
+                    },
+                    &fault),
+                SQLITE_OK);
+      // (What follows the reply is not the listing's.)
+      after_reply_ = [] {
+        EXPECT_EQ(sqlite3_trace_v2(HarnessDb(), 0, nullptr, nullptr),
+                  SQLITE_OK);
+      };
+      absl::StatusOr<ListingPart> part = ListPart(d_, false, kDots);
+      if (part.ok()) {
+        EXPECT_THAT(part->names, Not(IsEmpty()));
+      } else {
+        ++failed;
+      }
+    } while (fault.seen >= fault.at);
+    EXPECT_GT(failed, 0);
+    EXPECT_THAT(List(d_, false),
+                IsOkAndHolds(::testing::UnorderedElementsAreArray(whole_)));
+  }
+}
+
+// A directory that is gone when its unknown name is to be probed has no rows
+// left: that is no end of the listing. (ENOENT is what getdents64 says of a
+// removed directory, fs/readdir.c:iterate_dir, Linux v7.3.)
+TEST_F(ListingPartsTest, ADirectoryThatIsGoneIsNoEndOfItsListing) {
+  Build();
+  Lose({Name(1)});
+  ASSERT_OK_AND_ASSIGN(ListingPart part,
+                       ListPart(d_, false, 0, RoomFor(First(kDots + 1))));
+  ASSERT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
+  for (const std::string &name : From(kDots)) {
+    ASSERT_THAT(
+        BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", name)), 0),
+        IsOk());
+  }
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
+  EXPECT_EQ(ErrnoOf(ListPart(d_, false, part.next).status()), ENOENT);
+}
+
+// A directory whose times moved is found changed when its unknown name is to be
+// probed: the listing is of what it holds now, not the end of what the cache
+// had.
+TEST_F(ListingPartsTest, ADirectoryFoundChangedIsReadAgain) {
+  Build();
+  Lose({Name(1)});
+  WriteFile(Path("d/new"));
+  std::vector<std::string> now = whole_;
+  now.emplace_back("new");
+  EXPECT_THAT(List(d_, false),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(now)));
+}
+
+// A name that cannot be read ends the listing before it; the next request,
+// which has nothing before it, says why.
+TEST_F(ListingPartsTest, ANameThatCannotBeReadEndsTheListingBeforeIt) {
+  Build();
+  Lose({Name(1)});
+  NameToHandleFailure() = EIO;
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
+  EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
+  NameToHandleFailure() = EIO;
+  EXPECT_EQ(ErrnoOf(List(d_, false, part.next).status()), EIO);
+  EXPECT_THAT(List(d_, false, part.next),
+              IsOkAndHolds(ElementsAreArray(From(kDots + 1))));
+}
+
+// But if the directory itself cannot be read any more, the listing gives
+// nothing, as the backing's, and says so: it is not that name alone. (A failed
+// write ends btrfs so: fault_backing_test.)
+TEST_F(ListingPartsTest, ADirectoryThatCannotBeReadGivesNoNames) {
+  Build();
+  Lose({Name(1)});
+  NameToHandleFailure() = EIO;
+  ShortGetdents() = true;
+  EXPECT_EQ(ErrnoOf(List(d_, false).status()), EIO);
+  EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
+  ShortGetdents() = false;
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(whole_)));
+}
+
+// A name that is there needs its row, whose number is its offset: one that a
+// change of the directory kept from being recorded is EAGAIN, not asked again.
+TEST_F(ListingPartsTest, AnUnrecordedNameIsEagain) {
+  Build();
+  Lose({Name(0)});
+  MutateAfterTheProbe mutate;
+  observers_->Add(&mutate);
+  CountBackingCalls asked("ProbeChild");
+  observers_->Add(&asked);
+  EXPECT_EQ(ErrnoOf(List(d_, false).status()), EAGAIN);
+  observers_->Remove(&asked);
+  observers_->Remove(&mutate);
+  EXPECT_EQ(asked.count, 1);
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(whole_)));
 }
 
 // Interrupted on arrival (its first interruption point): a lookup that needs a

@@ -1261,22 +1261,35 @@ void TraceRecorder::PopulateCommitted(Context &ctx, Ino dir,
   filling_dir_ = 0;
 }
 
+void TraceRecorder::ListingStep(Context &ctx, Ino dir, std::string_view ev,
+                                std::string_view fields, bool served) {
+  if (!Traced(dir)) return;
+  Frame *rf = InnermostRequest();
+  Mapping m = rf != nullptr ? Map(*rf, dir) : Mapping{};
+  if (m.kind != Mapping::Kind::kRequest ||
+      (m.req_kind != "readdir" && m.req_kind != "readdirplus")) {
+    Unexplained(ctx, dir, "a listing's step outside a readdir");
+    return;
+  }
+  Req &req =
+      rf->reqs.contains(dir) ? rf->reqs[dir] : Open(*rf, dir, m.req_kind);
+  Emit(ctx, dir, &req, ev, fields);
+  if (served && req.kind == "readdir") req.terminal = true;
+}
+
 void TraceRecorder::ListChecked(Context &ctx, Ino dir, bool complete) {
   Enter("ListChecked");
-  if (Traced(dir)) {
-    Frame *rf = InnermostRequest();
-    const Mapping m = rf != nullptr ? Map(*rf, dir) : Mapping{};
-    if (m.kind == Mapping::Kind::kRequest &&
-        (m.req_kind == "readdir" || m.req_kind == "readdirplus")) {
-      Req &req =
-          rf->reqs.contains(dir) ? rf->reqs[dir] : Open(*rf, dir, m.req_kind);
-      Emit(ctx, dir, &req, "list_check",
-           absl::StrCat(",\"complete\":", Bool(complete)));
-      if (complete && req.kind == "readdir") req.terminal = true;
-    } else {
-      Unexplained(ctx, dir, "a listing check outside a readdir");
-    }
-  }
+  ListingStep(ctx, dir, "list_check",
+              absl::StrCat(",\"complete\":", Bool(complete)), complete);
+  After(ctx);
+}
+
+void TraceRecorder::ListResolves(Context &ctx, Ino dir, std::string_view name) {
+  Enter("ListResolves");
+  // ResolveName takes its fill snapshot after this, as after LookupDecided.
+  listing_marks_[dir] = mutation_seq_;
+  ListingStep(ctx, dir, "list_resolve", absl::StrCat(",\"n\":", Name(name)),
+              /*served=*/false);
   After(ctx);
 }
 

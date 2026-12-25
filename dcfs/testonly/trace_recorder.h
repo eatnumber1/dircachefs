@@ -179,6 +179,7 @@ class TraceRecorder final : public ProtocolEvents {
   void PopulateCommitted(Context &ctx, Ino dir, uint64_t snapshot,
                          bool recorded) override;
   void ListChecked(Context &ctx, Ino dir, bool complete) override;
+  void ListResolves(Context &ctx, Ino dir, std::string_view name) override;
   void AttrsStatted(Context &ctx, Ino id, bool bad) override;
   void AttrsFilled(Context &ctx, Ino id, bool recorded) override;
   void AttrsWritten(Context &ctx, Ino id) override;
@@ -396,6 +397,10 @@ class TraceRecorder final : public ProtocolEvents {
   // Ends `dir`'s trace at a step the model does not have. `why` is
   // "<category>: <detail>"; tools/trace_validate_main.cc fails a test whose
   // traces end at a category it does not allow.
+  // A step of the listing of `dir` that the innermost FUSE request makes;
+  // `served`: its names are taken from the cache.
+  void ListingStep(Context &ctx, Ino dir, std::string_view ev,
+                   std::string_view fields, bool served);
   void Cut(Context &ctx, Ino dir, std::string_view why);
   // A cut line of `dir`'s trace, with the path where it began.
   std::string CutJson(Ino dir, std::string_view why);

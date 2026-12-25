@@ -554,10 +554,17 @@ class ProtocolEvents {
   virtual void PopulateCommitted(Context & /*ctx*/, Ino /*dir*/,
                                  uint64_t /*snapshot*/, bool /*recorded*/) {}
 
-  // DirCacheFS::ListCached checked whether `dir`'s listing can be served
-  // (IsDirComplete); if `complete`, the listing it serves was taken
-  // right after. Model: ReaddirStep (or the Arrive of a readdir).
+  // A listing of `dir` (DirCacheFS::ListCached, or a recovering start's) was
+  // just taken from the cache, up to its first unknown name (`complete`), or
+  // could not be: not every name has a row (ListUntilComplete), or a name's was
+  // not recorded. Model: ReaddirStep (or the Arrive of a readdir).
   virtual void ListChecked(Context & /*ctx*/, Ino /*dir*/, bool /*complete*/) {}
+
+  // DirCacheFS::ListCached resolves the unknown `name` of the complete listing
+  // of `dir` next (ResolveName). Model: ReaddirStep (or the Arrive), with
+  // ResolveProbe next.
+  virtual void ListResolves(Context & /*ctx*/, Ino /*dir*/,
+                            std::string_view /*name*/) {}
 
   // A refresh's statx of `id` returned, or (row F1513) a mutation's
   // phase-3 statx, with the mutation in flight (ReadPhase3Attrs);
