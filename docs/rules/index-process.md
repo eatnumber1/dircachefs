@@ -155,13 +155,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   a looser assertion (a change from one exact expectation to another is none;
   russ, 2026-12-18; "Fix the weakens trailer so it's only needed on weakening
   tests") in a diff and refuses the commit unless it carries a Weakens: trailer
-  with a reason; Main judges every reason except one for a dcfs test, which russ
-  judges, and may send any to russ; a weakening a later commit of the change
-  undoes goes to no judge (russ, 2026-10-29: "yes"; reopened 2026-11-04: "Yes, I
-  agree"; russ, 2026-11-27: "In the future, test weakening must go to you, and
-  _may_ go to me subject to your judgement, *except* for dcfs tests which must
-  go to me."; the clause on a weakening a later commit undoes is Church's
-  reading, 2026-11-27). [process](/docs/rules/process/test-weakening.md)
+  with a reason; Main judges the reason; a real loosening of a dcfs test goes to
+  russ, who is also asked where AGENTS.md says so. A test that stops running is
+  refused by the gate unless a Weakens entry names its label and gives one of
+  three reasons, each checked: moved to or subsumed by a test in the run set at
+  TIP, subject deleted (a path at BASE and not at TIP, no part of the test), or
+  russ's dated words. [process](/docs/rules/process/test-weakening.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.

@@ -1305,12 +1305,15 @@ cc_library(
         ":command_runner",
         ":test_label",
         ":verdict_lines",
+        ":weakens",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@simdjson",
     ],
 )
@@ -1337,6 +1340,7 @@ cc_test(
     deps = [
         ":history_gate_lib",
         ":test_environment",
+        "//dcfs:status",
         "//dcfs/testonly:files",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",

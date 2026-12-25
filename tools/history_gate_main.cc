@@ -46,8 +46,9 @@
 // verdict (exit 2) ends the gate at once, as does a tree that the tree checks
 // cannot build:
 //   - the run set: a test that AFTER would run at BASE and does not at TIP is
-//     refused unless a `Weakens:` line names it (TIP's list of tests is kept
-//     as soon as this comparison finds nothing lost, see RunSetStage);
+//     refused unless a `Weakens:` entry names it and gives a reason that holds
+//     (TIP's list of tests is kept as soon as this comparison finds nothing
+//     lost, see RunSetStage);
 //   - the untagged targets that depend on the static analyzer's library
 //     (tools/analyzer_dependents.h, F4024), as CI's test driver refuses them:
 //     one to three `bazel query` calls at TIP, on every range and in CI's modes
@@ -667,6 +668,10 @@ class Gate {
   std::vector<std::string> ToolCommand(std::string_view name) const;
   bool RunRangeTools();
   bool RunSetStage();
+  absl::StatusOr<std::vector<std::string>> OwnSources(
+      std::string_view label, bool *absl_nonnull at_base);
+  bool JudgeLosses(const absl::btree_set<std::string> &base_tests,
+                   const absl::btree_set<std::string> &tip_tests);
   bool UseKeptList(absl::btree_set<std::string> *absl_nonnull tests);
   std::string TryKeptList(const std::string &repo,
                           const std::vector<std::string> &key,
@@ -676,7 +681,8 @@ class Gate {
                                    const std::vector<std::string> &roots);
   void KeepList(const std::string &repo);
   void KeepTipList();
-  bool WeakensLines(std::vector<std::pair<std::string, std::string>> *lines);
+  bool WeakensLines(
+      std::vector<std::pair<std::string, dcfs::WeakensEntry>> *lines);
   bool DeferredReason(const std::string &commit, std::string *reason);
   std::vector<std::string> BazelTestArguments(
       std::string_view mode, bool filtered,
@@ -2983,18 +2989,28 @@ bool Gate::ListTests(std::vector<std::string> argv, const std::string &where,
 }
 
 // Every `Weakens:` line of the range's commits that says something on its own
-// line, each with its commit, read as the weakens check reads them
-// (weakens_lines.h). A message git cannot read is no verdict.
+// line, each with its commit and the commit's own date (the author's), read as
+// the weakens check reads them (weakens_lines.h). A message or a date git
+// cannot read is no verdict.
 bool Gate::WeakensLines(
-    std::vector<std::pair<std::string, std::string>> *lines) {
+    std::vector<std::pair<std::string, dcfs::WeakensEntry>> *lines) {
   for (const std::string &commit : commits_) {
     GitResult message = Git({"log", "-1", "--format=%B", commit});
     if (message.code != 0) {
       return Die(absl::StrCat("cannot read the message of ", Short(commit),
                               " (git exit ", message.code, ")"));
     }
+    GitResult date = Git({"log", "-1", "--format=%as", commit});
+    if (date.code != 0) {
+      return Die(absl::StrCat("cannot read the date of ", Short(commit),
+                              " (git exit ", date.code, ")"));
+    }
     for (const dcfs::WeakensLine &line : dcfs::WeakensLinesOf(message.out)) {
-      if (!line.first.empty()) lines->emplace_back(commit, line.text);
+      if (!line.first.empty()) {
+        lines->emplace_back(
+            commit,
+            dcfs::WeakensEntry{.text = line.text, .date = Trimmed(date.out)});
+      }
     }
   }
   return true;
@@ -3275,10 +3291,11 @@ void Gate::KeepTipList() {
 // The tests the gate runs: a test of what AFTER would run at BASE that it does
 // not run at TIP stopped running, whatever replaced it (a deletion, a rename,
 // a `manual` tag, an incompatibility, a filter, the local part of a deferred
-// range), and is refused unless a `Weakens:` line of the range names it by its
-// label. A test BASE skipped as incompatible was never run, and a test added
-// is no loss. BASE's listing (a kept one, if BASE's gate passed with one) is
-// made where BASE is checked out, after the tools are built, and TIP's where
+// range), and is refused unless a `Weakens:` entry of the range names its
+// label and gives one of the three reasons that hold (history_gate.h,
+// WaiverProblem). A test BASE skipped as incompatible was never run, and a test
+// added is no loss. BASE's listing (a kept one, if BASE's gate passed with one)
+// is made where BASE is checked out, after the tools are built, and TIP's where
 // TIP is, which AFTER and the coverage analysis then find loaded.
 bool Gate::RunSetStage() {
   if (commits_.empty()) return true;
@@ -3297,29 +3314,83 @@ bool Gate::RunSetStage() {
     return Die(absl::StrCat("Bazel lists no test to run at ",
                             Short(base_tests.empty() ? base_ : tip_)));
   }
-  std::vector<std::string> unwaived;
-  std::vector<std::pair<std::string, std::string>> weakens;
+  return JudgeLosses(base_tests, tip_tests);
+}
+
+// The files `label` names as its own at BASE: the source files one step from
+// it in the graph (its srcs, its guest script, its data), as paths. BASE is
+// checked out for the query, `*at_base` says whether it already is.
+absl::StatusOr<std::vector<std::string>> Gate::OwnSources(
+    std::string_view label, bool *absl_nonnull at_base) {
+  if (!*at_base) {
+    if (!Checkout(base_)) {
+      return dcfs::InternalErrorBuilder() << "BASE cannot be checked out";
+    }
+    *at_base = true;
+  }
+  absl::StatusOr<std::string> found =
+      BazelOutput({"query", "--output=label",
+                   absl::StrCat("kind('source file', deps(", label, ", 1))")});
+  if (!found.ok()) return found.status();
+  std::vector<std::string> paths;
+  for (std::string_view line : SplitLines(*found)) {
+    // //pkg:name is the file pkg/name; //:name is name.
+    if (!absl::ConsumePrefix(&line, "//")) continue;
+    std::string path(line);
+    size_t colon = path.find(':');
+    if (colon == std::string::npos) continue;
+    paths.push_back(colon == 0 ? path.substr(1)
+                               : absl::StrCat(path.substr(0, colon), "/",
+                                              path.substr(colon + 1)));
+  }
+  return paths;
+}
+
+// The tests BASE ran that TIP does not, each judged against the `Weakens:`
+// entries of the range (history_gate.h, JudgeLostTest); the refusal names the
+// ones no entry waives, and why each entry that names one does not.
+bool Gate::JudgeLosses(const absl::btree_set<std::string> &base_tests,
+                       const absl::btree_set<std::string> &tip_tests) {
+  std::vector<std::pair<std::string, dcfs::WeakensEntry>> weakens;
   if (!WeakensLines(&weakens)) return false;
-  std::vector<std::string> lines;
-  lines.reserve(weakens.size());
-  for (const auto &[commit, line] : weakens) lines.push_back(line);
+  std::vector<dcfs::WeakensEntry> entries;
+  entries.reserve(weakens.size());
+  for (const auto &[commit, entry] : weakens) entries.push_back(entry);
+  auto exists_at = [this](const std::string &commit, std::string_view path) {
+    return Git({"cat-file", "-e", absl::StrCat(commit, ":", path)}).code == 0;
+  };
+  // The files a lost test names as its own, read where it still exists: BASE,
+  // checked out the first time one is asked for, and TIP again after.
+  bool at_base = false;
+  dcfs::WaiverFacts facts = {
+      .tip_run = tip_tests,
+      .exists_at_base =
+          [&](std::string_view path) { return exists_at(base_, path); },
+      .exists_at_tip =
+          [&](std::string_view path) { return exists_at(tip_, path); },
+      .own_sources =
+          [&](std::string_view label) { return OwnSources(label, &at_base); }};
+  std::vector<std::string> unwaived;
+  std::vector<std::string> problems;
   for (const std::string &lost : dcfs::LostTests(base_tests, tip_tests)) {
-    std::optional<size_t> waiver = dcfs::WaivingLine(lost, lines);
-    if (!waiver.has_value()) {
+    dcfs::WaiverJudgement judged = dcfs::JudgeLostTest(lost, entries, facts);
+    if (!judged.waived_by.has_value()) {
       unwaived.push_back(lost);
+      for (const std::string &problem : judged.problems) {
+        problems.push_back(absl::StrCat(lost, ": ", problem));
+      }
       continue;
     }
     Say(absl::StrCat("history gate: run set: ", lost, " waived by ",
-                     Short(weakens[*waiver].first),
-                     ": Weakens: ", weakens[*waiver].second));
+                     Short(weakens[*judged.waived_by].first),
+                     ": Weakens: ", weakens[*judged.waived_by].second.text));
   }
+  if (at_base && !AtTip()) return false;
   if (unwaived.empty()) KeepTipList();
   if (!unwaived.empty()) {
-    refusals_.push_back(absl::StrCat(
-        base_, "..", tip_, ": ", dcfs::FormatLostTests(unwaived),
-        "; fix: keep it running, or name its label in a `Weakens:` line of the "
-        "final paragraph of a commit of the range, e.g. `Weakens: //pkg:name: "
-        "what stopped running and what runs instead`"));
+    refusals_.push_back(
+        absl::StrCat(base_, "..", tip_, ": ",
+                     dcfs::FormatWaiverRefusal(unwaived, problems)));
   }
   return true;
 }

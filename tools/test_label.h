@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // How a `Weakens:` line names a test target by its label (//PACKAGE:NAME): the
 // one rule of the history gate's run-set stage (tools/history_gate.h,
-// WaivingLine), which asks for each test that ran at BASE and not at TIP, and
+// JudgeLostTest), which asks for each test that ran at BASE and not at TIP, and
 // of the weakens check (tools/weakens.h), which tells the author at commit
 // time what the gate will ask.
 #ifndef DCFS_TOOLS_TEST_LABEL_H_

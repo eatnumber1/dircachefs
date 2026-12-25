@@ -24,6 +24,12 @@
 
 namespace dcfs {
 
+// Whether `path` is a file whose changed strings and removed cases the weakens
+// check reads: test sources, BUILD files, and everything under test/,
+// testdata/ and testonly/, among others. A reworded string in production code
+// is no changed expectation.
+bool IsTestFile(std::string_view path);
+
 // A line of a diff hunk: `-` (removed), `+` (added) or ` ` (context); the text
 // without the sign.
 struct DiffHunkLine {

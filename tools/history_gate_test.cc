@@ -311,7 +311,7 @@ class HistoryGateTest : public ::testing::Test {
   void ForgetLogs() {
     for (std::string_view suffix :
          {"", ".order", ".tagged", ".env", ".analysis", ".argv", ".listing",
-          ".runset", ".analyzer"}) {
+          ".runset", ".analyzer", ".ownsources"}) {
       Remove({absl::StrCat(log_, suffix)});
     }
     Remove({cheap_});
@@ -4595,9 +4595,9 @@ class RunSetTest : public HistoryGateTest {
   std::string Refusal(std::string_view lost) {
     return absl::StrCat(
         "history gate: REFUSED: ", base_, "..", Rev("HEAD"), ": ", lost,
-        "; fix: keep it running, or name its label in a `Weakens:` line of the "
-        "final paragraph of a commit of the range, e.g. `Weakens: //pkg:name: "
-        "what stopped running and what runs instead`");
+        "; fix: keep it running, or a `Weakens:` entry in the final paragraph "
+        "of a commit of the range waives it, naming its label and giving ONE "
+        "reason: ");
   }
 
   // The listings of a range in two parts: the remote and the local one, at
@@ -4740,48 +4740,233 @@ TEST_F(RunSetTest, EveryLostTestIsNamedOnALineOfItsOwn) {
                         "  //a:x8\n  //a:x9; fix:"));
 }
 
-TEST_F(RunSetTest, AWeakensLineThatNamesTheLabelLetsItPassAndSaysSo) {
-  Put("run_set.txt", "//a:t\n");
-  Commit("drop u",
-         absl::StrCat("Weakens: //a:u runs as //a:v now\n", kNoCoAuthor));
+// The waivers (history_gate.h, WaiverProblem): a test that stopped running is
+// waived by a `Weakens:` entry that names its label and gives one of three
+// reasons, each checked against the tree. //a:u is lost in these, and //a:t
+// and //a:v run at TIP.
+class WaiverTest : public RunSetTest {
+ protected:
+  // //a:u drops out of the run set, //a:v joins it, in a commit that says
+  // `trailer`.
+  void DropUForV(std::string_view trailer) {
+    Put("run_set.txt", "//a:t\n//a:v\n");
+    Commit("drop u", absl::StrCat(trailer, kNoCoAuthor));
+  }
+
+  // The refusal that names //a:u and says why this entry did not waive it.
+  Result RefusedBecause(std::string_view why) {
+    Result run = Refuses(absl::StrCat("history gate: REFUSED: ", base_, "..",
+                                      Rev("HEAD"), ": ", kLostU,
+                                      "\nwhy:\n  //a:u: `Weakens: "));
+    EXPECT_THAT(run.out, HasSubstr(why));
+    return run;
+  }
+};
+
+TEST_F(WaiverTest, AMovedTestWhoseTargetRunsIsWaivedAndTheGateSaysSo) {
+  DropUForV("Weakens: //a:u: moved to //a:v, runs as v now\n");
   Result run = Passes();
-  EXPECT_THAT(run.out,
-              HasSubstr(absl::StrCat("history gate: run set: //a:u waived by ",
-                                     ShortId(Rev("HEAD")),
-                                     ": Weakens: //a:u runs as //a:v now")));
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
+                           "history gate: run set: //a:u waived by ",
+                           ShortId(Rev("HEAD")),
+                           ": Weakens: //a:u: moved to //a:v, runs as v now")));
 }
 
-TEST_F(RunSetTest, TheDocumentedFormWithAColonAfterTheLabelWaives) {
-  Put("run_set.txt", "//a:t\n");
-  Commit("drop u",
-         absl::StrCat("Weakens: //a:u: runs as //a:v now\n", kNoCoAuthor));
+TEST_F(WaiverTest, ASubsumedTestWhoseCoverRunsIsWaived) {
+  DropUForV("Weakens: //a:u: subsumed by //a:t\n");
   Passes();
 }
 
-TEST_F(RunSetTest, ABareTargetNameWaivesNothing) {
+TEST_F(WaiverTest, ANightOnlyReasonInProseIsRefused) {
+  DropUForV("Weakens: //a:u: no gate runs it any more, every night does\n");
+  RefusedBecause("none of the three");
+}
+
+TEST_F(WaiverTest, ASubsumedByAManualTestIsRefused) {
+  // The fake lists the tests of run_set.txt as the run set: //a:manual is in
+  // the tree, tagged manual, and so is not in it.
+  DropUForV("Weakens: //a:u: subsumed by //a:manual\n");
+  RefusedBecause("//a:manual is not in the run set at TIP");
+}
+
+TEST_F(WaiverTest, ASubsumedByATestThatDoesNotExistIsRefused) {
+  DropUForV("Weakens: //a:u: subsumed by //a:nowhere\n");
+  RefusedBecause("//a:nowhere is not in the run set at TIP");
+}
+
+TEST_F(WaiverTest, ADeletedSubjectIsWaivedWhenItExistedAtBaseAndNotAtTip) {
+  Put("doomed.txt", "the subject\n");
+  Commit("add the subject", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Remove({Path("doomed.txt")});
   Put("run_set.txt", "//a:t\n");
-  Commit("drop u", absl::StrCat("Weakens: u runs as v now\n", kNoCoAuthor));
+  Commit("delete it",
+         absl::StrCat("Weakens: //a:u: subject deleted: doomed.txt, "
+                      "its only test\n",
+                      kNoCoAuthor));
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("run set: //a:u waived by "));
+}
+
+// A file BASE has and the range deletes, with the commit that deletes it
+// saying `reason` for //a:u; the base is BASE.
+class DeletedFileTest : public WaiverTest {
+ protected:
+  // Returns BASE, the commit that has `path`; HEAD has deleted it, //a:u with
+  // it, under `Weakens: //a:u: subject deleted: PATH`.
+  std::string DeleteSubject(std::string_view path) {
+    Put(path, "the subject\n");
+    Commit("add the subject", kNoCoAuthor);
+    std::string base = Rev("HEAD");
+    Remove({Path(path)});
+    Put("run_set.txt", "//a:t\n");
+    Commit("delete it", absl::StrCat("Weakens: //a:u: subject deleted: ", path,
+                                     "\n", kNoCoAuthor));
+    return base;
+  }
+
+  Result RefusedAsTheTest(const std::string &base, const Vars &extra = {}) {
+    Result run = Gate({base, "HEAD"}, extra);
+    EXPECT_EQ(run.code, 1) << run.out;
+    EXPECT_THAT(run.out, HasSubstr("is the test, not what it tests"));
+    EXPECT_THAT(run.out, HasSubstr("1 test the gate runs at BASE no longer "
+                                   "runs at TIP:\n  //a:u"));
+    return run;
+  }
+};
+
+TEST_F(DeletedFileTest, ADeletedTestFileIsTheTestNotWhatItTests) {
+  std::string base = DeleteSubject("tools/foo_test.cc");
+  RefusedAsTheTest(base);
+  // A test file is known by its name: nothing was asked of Bazel.
+  EXPECT_EQ(Log(".ownsources"), "");
+}
+
+TEST_F(DeletedFileTest, ADeletedGuestScriptIsTheTestNotWhatItTests) {
+  RefusedAsTheTest(DeleteSubject("test/qemu/guest/x.sh"));
+}
+
+TEST_F(DeletedFileTest, ASourceOfTheTestThatIsNoTestByNameIsRefusedToo) {
+  std::string base = DeleteSubject("dcfs/widget.cc");
+  RefusedAsTheTest(base, {{"FAKE_OWN_SOURCES", "//a:u=//dcfs:widget.cc"}});
+  // The files were read at BASE, where the test still exists.
+  EXPECT_THAT(Log(".ownsources"), HasSubstr(absl::StrCat(base, " //a:u")));
+}
+
+TEST_F(DeletedFileTest, ASubjectThatIsNoPartOfTheTestIsWaived) {
+  std::string base = DeleteSubject("dcfs/widget.cc");
+  Result run = Gate({base, "HEAD"},
+                    {{"FAKE_OWN_SOURCES", "//a:u=//a:u_test.cc,//a:data.txt"}});
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(Log(".ownsources"), HasSubstr(absl::StrCat(base, " //a:u")));
+}
+
+TEST_F(DeletedFileTest, SourcesThatCannotBeReadAtBaseAreNoWaiver) {
+  std::string base = DeleteSubject("dcfs/widget.cc");
+  Result run = Gate({base, "HEAD"}, {{"FAKE_OWN_SOURCES_STATUS", "7"}});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("cannot read the files //a:u names at BASE"));
+}
+
+TEST_F(WaiverTest, ASubjectThatStillExistsIsRefused) {
+  DropUForV("Weakens: //a:u: subject deleted: README.md\n");
+  RefusedBecause("README.md still exists at TIP");
+}
+
+TEST_F(WaiverTest, ASubjectThatNeverExistedIsRefused) {
+  DropUForV("Weakens: //a:u: subject deleted: never/was.txt\n");
+  RefusedBecause("never/was.txt does not exist at BASE");
+}
+
+TEST_F(WaiverTest, RussWithARealDateAndWordsWaives) {
+  DropUForV("Weakens: //a:u: russ 2020-01-02: \"Yes please\"\n");
+  Passes();
+}
+
+TEST_F(WaiverTest, ADateAfterTheCommitsIsRefused) {
+  DropUForV("Weakens: //a:u: russ 2999-01-01: \"Yes please\"\n");
+  RefusedBecause("is after the commit's");
+}
+
+TEST_F(WaiverTest, EmptyWordsAreRefused) {
+  DropUForV("Weakens: //a:u: russ 2020-01-02: \"\"\n");
+  RefusedBecause("words are empty");
+}
+
+TEST_F(WaiverTest, TheRefusalSaysTheThreeFormsAndThatTheThirdMeansAskingRuss) {
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u", kNoCoAuthor);
+  Result run = Refuses(Refusal(kLostU));
+  for (std::string_view words :
+       {"moved to //x:t[, WHY]", "subsumed by //x:t[, WHY]",
+        "subject deleted: PATH[, WHY]", "russ YYYY-MM-DD: \"his words\"",
+        "asking russ first, by way of Main",
+        "the labels one to a continuation line"}) {
+    EXPECT_THAT(run.out, HasSubstr(words));
+  }
+}
+
+TEST_F(WaiverTest, ManyLabelsOfOneReasonAreWaivedTogether) {
+  Put("run_set.txt", "//a:t\n//a:u\n//a:w\n//a:x\n");
+  Commit("four tests", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop three",
+         absl::StrCat("Weakens: //a:u,\n //a:w,\n //a:x: subsumed by //a:t, "
+                      "the same cases\n",
+                      kNoCoAuthor));
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 0) << run.out;
+  for (std::string_view label : {"//a:u", "//a:w", "//a:x"}) {
+    EXPECT_THAT(run.out,
+                HasSubstr(absl::StrCat("run set: ", label, " waived by ")));
+  }
+}
+
+TEST_F(WaiverTest, OneLabelAmongSeveralWithoutACoverIsRefusedAlone) {
+  Put("run_set.txt", "//a:t\n//a:u\n//a:w\n//a:x\n");
+  Commit("four tests", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop three", absl::StrCat("Weakens: //a:u,\n //a:w: moved to //a:t\n",
+                                    kNoCoAuthor));
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out,
+              HasSubstr("1 test the gate runs at BASE no longer runs at TIP:\n"
+                        "  //a:x; fix:"));
+  EXPECT_THAT(run.out, HasSubstr("run set: //a:u waived by "));
+  EXPECT_THAT(run.out, HasSubstr("run set: //a:w waived by "));
+}
+
+TEST_F(WaiverTest, ABareTargetNameWaivesNothing) {
+  DropUForV("Weakens: u runs as v now\n");
   Refuses(Refusal(kLostU));
 }
 
-TEST_F(RunSetTest, AWeakensLineThatNamesNoLostTestWaivesNothing) {
-  Put("run_set.txt", "//a:t\n");
-  Commit("drop u", absl::StrCat("Weakens: none: docs\n", kNoCoAuthor));
+TEST_F(WaiverTest, AnEntryThatNamesNoLostTestWaivesNothing) {
+  DropUForV("Weakens: none: docs\n");
   Refuses(Refusal(kLostU));
 }
 
-TEST_F(RunSetTest, ALongerLabelDoesNotWaiveTheTestItBegins) {
-  Put("run_set.txt", "//a:t\n");
-  Commit("drop u", absl::StrCat("Weakens: //a:u_uml is gone\n", kNoCoAuthor));
+TEST_F(WaiverTest, TheOldFreeTextFormWaivesNothingAnyMore) {
+  DropUForV("Weakens: //a:u runs as //a:v now\n");
+  RefusedBecause("not `LABEL[, LABEL...]: REASON`");
+}
+
+TEST_F(WaiverTest, ALongerLabelDoesNotWaiveTheTestItBegins) {
+  DropUForV("Weakens: //a:u_uml: moved to //a:v\n");
   Refuses(Refusal(kLostU));
 }
 
-TEST_F(RunSetTest, TwoTestsOfOneNameAreWaivedOneByOne) {
+TEST_F(WaiverTest, TwoTestsOfOneNameAreWaivedOneByOne) {
   Put("run_set.txt", "//a:t\n//a:u\n//b:u\n");
   Commit("two u", kNoCoAuthor);
   std::string base = Rev("HEAD");
   Put("run_set.txt", "//a:t\n");
-  Commit("drop both", absl::StrCat("Weakens: //a:u is gone\n", kNoCoAuthor));
+  Commit("drop both",
+         absl::StrCat("Weakens: //a:u: moved to //a:t\n", kNoCoAuthor));
   Result run = Gate({base, "HEAD"});
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out,
@@ -4790,56 +4975,53 @@ TEST_F(RunSetTest, TwoTestsOfOneNameAreWaivedOneByOne) {
   EXPECT_THAT(run.out, HasSubstr("run set: //a:u waived by "));
 }
 
-TEST_F(RunSetTest, EveryWeakensLineOfACommitIsRead) {
-  Put("run_set.txt", "//a:t\n");
-  Commit("drop u", absl::StrCat("Weakens: none: docs\nWeakens: //a:u is gone\n",
-                                kNoCoAuthor));
+TEST_F(WaiverTest, EveryWeakensLineOfACommitIsRead) {
+  DropUForV("Weakens: none: docs\nWeakens: //a:u: moved to //a:v\n");
   Passes();
 }
 
-TEST_F(RunSetTest, AWrappedWeakensLineIsReadWhole) {
-  Put("run_set.txt", "//a:t\n");
-  Commit("drop u", absl::StrCat("Weakens: the test moves:\n //a:u is gone\n",
-                                kNoCoAuthor));
+TEST_F(WaiverTest, AWrappedWeakensLineIsReadWhole) {
+  DropUForV("Weakens: //a:u:\n moved to //a:v\n");
   Passes();
 }
 
-TEST_F(RunSetTest, AWeakensLineBeforeAProseParagraphWaivesAsTheToolReadsIt) {
+TEST_F(WaiverTest, AWeakensLineBeforeAProseParagraphWaivesAsTheToolReadsIt) {
   // The weakens tool reads the final paragraph, which here holds the line and
   // the trailer; the stage reads it the same way.
-  Put("run_set.txt", "//a:t\n");
-  Commit("drop u",
-         absl::StrCat("Some prose about it.\n\nWeakens: //a:u is gone\n",
-                      kNoCoAuthor));
+  DropUForV("Some prose about it.\n\nWeakens: //a:u: moved to //a:v\n");
   Passes();
 }
 
-TEST_F(RunSetTest, AWeakensLineWithNothingOnItsFirstLineWaivesNothing) {
+TEST_F(WaiverTest, AWeakensLineWithNothingOnItsFirstLineWaivesNothing) {
   // The weakens tool reads what follows `Weakens:` on its own line, and so
   // does the stage: a label on the wrapped line is no waiver.
-  Put("run_set.txt", "//a:t\n");
-  Commit("drop u", absl::StrCat("Weakens:\n //a:u is gone\n", kNoCoAuthor));
+  DropUForV("Weakens:\n //a:u: moved to //a:v\n");
   Refuses(Refusal(kLostU));
 }
 
-TEST_F(RunSetTest, AMessageGitCannotReadIsNoVerdictNotARefusal) {
-  Put("run_set.txt", "//a:t\n");
-  Commit("drop u", absl::StrCat("Weakens: //a:u is gone\n", kNoCoAuthor));
+TEST_F(WaiverTest, AMessageGitCannotReadIsNoVerdictNotARefusal) {
+  DropUForV("Weakens: //a:u: moved to //a:v\n");
   Result run = Gate({base_, "HEAD"}, FailingGitLog("--format=%B"));
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr("cannot read the message of "));
 }
 
-TEST_F(RunSetTest, ATrailerGitCannotReadIsNoVerdictNotAnEmptyOne) {
+TEST_F(WaiverTest, ADateGitCannotReadIsNoVerdictNotARefusal) {
+  DropUForV("Weakens: //a:u: moved to //a:v\n");
+  Result run = Gate({base_, "HEAD"}, FailingGitLog("--format=%as"));
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("cannot read the date of "));
+}
+
+TEST_F(WaiverTest, ATrailerGitCannotReadIsNoVerdictNotAnEmptyOne) {
   Change("docs", [&] { Append("README.md", "more\n"); });
   Result run = Gate({base_, "HEAD"}, FailingGitLog("trailers"));
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr("cannot read the trailers of "));
 }
 
-TEST_F(RunSetTest, AWeakensLineOfABodyParagraphWaivesNothing) {
-  Put("run_set.txt", "//a:t\n");
-  Commit("drop u", absl::StrCat("Weakens: //a:u is gone\n\n", kNoCoAuthor));
+TEST_F(WaiverTest, AWeakensLineOfABodyParagraphWaivesNothing) {
+  DropUForV("Weakens: //a:u: moved to //a:v\n\n");
   // The line stands outside the final trailer block: commit_subjects refuses
   // it, in group 1, which ends the gate before the run set, so the lost test
   // is never judged and nothing waives it.
@@ -4848,20 +5030,22 @@ TEST_F(RunSetTest, AWeakensLineOfABodyParagraphWaivesNothing) {
   EXPECT_EQ(Log(".runset"), "");
 }
 
-TEST_F(RunSetTest, AWeakensLineOfACommitAtOrBeforeBaseWaivesNothing) {
-  Put("run_set.txt", "//a:t\n//a:u\n");
-  Commit("older", absl::StrCat("Weakens: //a:u is gone\n", kNoCoAuthor));
+TEST_F(WaiverTest, AWeakensLineOfACommitAtOrBeforeBaseWaivesNothing) {
+  Put("run_set.txt", "//a:t\n//a:u\n//a:v\n");
+  Commit("older",
+         absl::StrCat("Weakens: //a:u: moved to //a:v\n", kNoCoAuthor));
   std::string base = Rev("HEAD");
-  Put("run_set.txt", "//a:t\n");
+  Put("run_set.txt", "//a:t\n//a:v\n");
   Commit("drop u", kNoCoAuthor);
   Result run = Gate({base, "HEAD"});
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("//a:u; fix:"));
 }
 
-TEST_F(RunSetTest, OnlyTheLossesNoLineNamesAreRefused) {
+TEST_F(WaiverTest, OnlyTheLossesNoEntryCoversAreRefused) {
   Put("run_set.txt", "//a:v\n");
-  Commit("drop t and u", absl::StrCat("Weakens: //a:t is gone\n", kNoCoAuthor));
+  Commit("drop t and u",
+         absl::StrCat("Weakens: //a:t: moved to //a:v\n", kNoCoAuthor));
   Result run = Refuses(Refusal(kLostU));
   EXPECT_THAT(run.out, HasSubstr("run set: //a:t waived by "));
 }
@@ -5186,7 +5370,7 @@ TEST_F(BeforeTestsRunSetTest, ADiffCoverageRefusalComesWithIt) {
 }
 
 TEST_F(BeforeTestsRunSetTest, AWeakensLineForItIsAcceptedAndSaysSo) {
-  DropU("Weakens: //a:u: runs as //a:v now\n");
+  DropU("Weakens: //a:u: moved to //a:t\n");
   Result run = Expect(0, "run set: //a:u waived by", Only(), Widget());
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat(base_, "..", Rev("HEAD"),
                                               kBeforeTestsEnd)));

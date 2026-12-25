@@ -19,6 +19,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
+#include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -650,71 +651,204 @@ TEST(LostTests, AreTheTestsOfBaseThatTipLacks) {
   EXPECT_THAT(LostTests({"//a:t"}, {"//a:t", "//a:new"}), ::testing::IsEmpty());
 }
 
-TEST(WaivingLine, NamesTheWholeLabelAsAWord) {
-  std::vector<std::string> lines = {"nothing here",
-                                    "nfs_test_btrfs runs as nfs_test_btrfs_uml",
-                                    "//test/qemu:nfs_test runs under UML now"};
-  EXPECT_EQ(WaivingLine("//test/qemu:nfs_test", lines), 2u);
-  // A bare target name waives nothing: the tree has several of one name.
-  EXPECT_EQ(WaivingLine("//test/qemu:nfs_test_btrfs", lines), std::nullopt);
-  EXPECT_EQ(WaivingLine("//x:nfs_test", {"nfs_test, and more"}), std::nullopt);
-  // A longer label does not name its prefix, nor the other way round.
-  EXPECT_EQ(WaivingLine("//test/qemu:nfs", lines), std::nullopt);
-  EXPECT_EQ(WaivingLine("//test/qemu:nfs_test_btrfs_uml",
-                        {"//test/qemu:nfs_test_btrfs_uml is gone"}),
-            0u);
-  EXPECT_EQ(WaivingLine("//test/qemu:nfs_test_btrfs",
-                        {"//test/qemu:nfs_test_btrfs_uml is gone"}),
-            std::nullopt);
-  // Two tests of one name in two packages: a line names one of them.
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u is gone"}), 0u);
-  EXPECT_EQ(WaivingLine("//b:u", {"//a:u is gone"}), std::nullopt);
-  EXPECT_EQ(WaivingLine("//x:t", {}), std::nullopt);
-  // A name character beside the label makes it part of another name.
-  EXPECT_EQ(WaivingLine("//x:t", {"//x:t.cc", "//x:t/x", "//x:t-b", "//x:t+b",
-                                  "//x:t:b", "a//x:t"}),
-            std::nullopt);
-  EXPECT_EQ(WaivingLine("//x:t", {"(//x:t)", "//x:t."}), 0u);
-  EXPECT_EQ(WaivingLine("//x:t", {"//x:t."}), 0u);
-  // A full stop that ends a sentence is none; one inside a name is.
-  EXPECT_EQ(WaivingLine("//x:t", {"//x:t.cc", "so //x:t. Next"}), 1u);
+// The waivers of a test that stopped running (history_gate.h, WaiverProblem):
+// the run set at TIP holds //x:t and //x:m, //x:old is a path that BASE had and
+// TIP has not, and the commit is dated 2026-12-24.
+WaiverFacts Facts() {
+  return {
+      .tip_run = {"//x:t", "//x:m"},
+      .exists_at_base =
+          [](std::string_view path) {
+            return path == "old/subject.cc" || path == "old/own.cc" ||
+                   path == "kept.cc";
+          },
+      .exists_at_tip = [](std::string_view path) { return path == "kept.cc"; },
+      .own_sources = [](std::string_view label)
+          -> absl::StatusOr<std::vector<std::string>> {
+        if (label == "//a:broken") {
+          return InternalErrorBuilder() << "bazel exit 7";
+        }
+        return std::vector<std::string>{"old/own.cc", "a/data.txt"};
+      }};
 }
 
-// What may follow a whole label for it to count as named: a label has one
-// colon, so one after it is punctuation, as are the others below; a name
-// character, `.x`, `-x` and `/x` continue it.
-TEST(WaivingLine, AWholeLabelFollowedByPunctuationIsNamed) {
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u: it is gone"}), 0u);
-  EXPECT_EQ(WaivingLine("//a:u", {"it is gone //a:u:"}), 0u);
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u, it is gone"}), 0u);
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u; it is gone"}), 0u);
-  EXPECT_EQ(WaivingLine("//a:u", {"(//a:u) is gone"}), 0u);
-  EXPECT_EQ(WaivingLine("//a:u", {"[//a:u] is gone"}), 0u);
-  EXPECT_EQ(WaivingLine("//a:u", {"\"//a:u\" is gone"}), 0u);
-  EXPECT_EQ(WaivingLine("//a:u", {"'//a:u' is gone"}), 0u);
-  EXPECT_EQ(WaivingLine("//a:u", {"`//a:u` is gone"}), 0u);
-  EXPECT_EQ(WaivingLine("//a:u", {"it is gone: //a:u. Next"}), 0u);
-  EXPECT_EQ(WaivingLine("//a:u", {"it is gone: //a:u."}), 0u);
-  EXPECT_EQ(WaivingLine("//a:u", {"it is gone: //a:u"}), 0u);
+constexpr std::string_view kDate = "2026-12-24";
+
+// An entry of a commit dated kDate.
+WeakensEntry Entry(std::string_view text) {
+  return {.text = std::string(text), .date = std::string(kDate)};
 }
 
-TEST(WaivingLine, AWholeLabelContinuedByANameCharacterIsNotNamed) {
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u2 is gone"}), std::nullopt);
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u_x is gone"}), std::nullopt);
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u.x is gone"}), std::nullopt);
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u.sh is gone"}), std::nullopt);
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u-x is gone"}), std::nullopt);
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u/x is gone"}), std::nullopt);
-  // A colon ends a label only before a space or the end of the line.
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u:b is gone"}), std::nullopt);
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u::"}), std::nullopt);
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u:/x is gone"}), std::nullopt);
-  // What precedes it stays strict: the tail of a longer label is no label.
-  EXPECT_EQ(WaivingLine("//a:u", {"x//a:u is gone"}), std::nullopt);
-  EXPECT_EQ(WaivingLine("//a:u", {"///a:u is gone"}), std::nullopt);
-  // Two tests of one name in two packages, and the longer name.
-  EXPECT_EQ(WaivingLine("//b:u", {"//a:u: is gone"}), std::nullopt);
-  EXPECT_EQ(WaivingLine("//a:u", {"//a:u2: is gone"}), std::nullopt);
+// What an entry parses to; a failure of the test when it does not.
+ParsedWeakens Parsed(std::string_view text) {
+  std::optional<ParsedWeakens> parsed = ParseWeakensEntry(text);
+  if (!parsed.has_value()) {
+    ADD_FAILURE() << text << " does not parse";
+    return {};
+  }
+  return *std::move(parsed);
+}
+
+std::string Problem(std::string_view reason, std::string_view label = "//a:t") {
+  return WaiverProblem(reason, label, kDate, Facts());
+}
+
+TEST(ParseWeakensEntry, ReadsLabelsThenTheReasonAfterTheLastColon) {
+  ParsedWeakens one = Parsed("//a:t: moved to //x:t, same cases");
+  EXPECT_THAT(one.labels, ::testing::ElementsAre("//a:t"));
+  EXPECT_EQ(one.reason, "moved to //x:t, same cases");
+  // The labels as the lines of a wrapped entry join: commas, or only spaces.
+  ParsedWeakens many = Parsed("//a:t, //b:u, //c:v: subsumed by //x:t");
+  EXPECT_THAT(many.labels, ::testing::ElementsAre("//a:t", "//b:u", "//c:v"));
+  EXPECT_EQ(many.reason, "subsumed by //x:t");
+  ParsedWeakens spaced = Parsed("//a:t //b:u: why");
+  EXPECT_THAT(spaced.labels, ::testing::ElementsAre("//a:t", "//b:u"));
+}
+
+TEST(ParseWeakensEntry, NothingForAnythingElse) {
+  EXPECT_FALSE(ParseWeakensEntry("").has_value());
+  EXPECT_FALSE(ParseWeakensEntry("none: docs").has_value());
+  EXPECT_FALSE(ParseWeakensEntry("u runs as v now").has_value());
+  // The old form: a label in the middle of prose.
+  EXPECT_FALSE(ParseWeakensEntry("//a:u is gone").has_value());
+  EXPECT_FALSE(ParseWeakensEntry("//a:u, //a:v is gone").has_value());
+  // No reason after the colon, or no colon at all.
+  EXPECT_FALSE(ParseWeakensEntry("//a:u:").has_value());
+  EXPECT_FALSE(ParseWeakensEntry("//a:u,").has_value());
+  // A bare name is no label; neither is a label with two colons or none.
+  EXPECT_FALSE(ParseWeakensEntry("u: gone").has_value());
+  EXPECT_FALSE(ParseWeakensEntry("//a:u:b: gone").has_value());
+  EXPECT_FALSE(ParseWeakensEntry("//a: gone").has_value());
+}
+
+TEST(WaiverProblem, MovedAndSubsumedNeedATestInTheRunSetAtTip) {
+  EXPECT_EQ(Problem("moved to //x:t"), "");
+  EXPECT_EQ(Problem("subsumed by //x:t"), "");
+  EXPECT_EQ(Problem("moved to //x:t, the same cases on ext4"), "");
+  EXPECT_EQ(Problem("subsumed by //x:m, and more"), "");
+  // In the tree, a manual test, or none at all: not in the run set.
+  EXPECT_THAT(Problem("subsumed by //x:manual_one"),
+              HasSubstr("//x:manual_one is not in the run set at TIP"));
+  EXPECT_THAT(Problem("moved to //x:nowhere"),
+              HasSubstr("//x:nowhere is not in the run set at TIP"));
+  // The form: one label, then a comma and why, or nothing.
+  EXPECT_THAT(Problem("moved to //x:t and more"), HasSubstr("takes one label"));
+  EXPECT_THAT(Problem("moved to nfs_test"), HasSubstr("takes one label"));
+  EXPECT_THAT(Problem("moved to "), HasSubstr("takes one label"));
+  EXPECT_THAT(Problem("Moved to //x:t"), HasSubstr("none of the three"));
+}
+
+TEST(WaiverProblem, ADeletedSubjectExistsAtBaseAndNotAtTip) {
+  EXPECT_EQ(Problem("subject deleted: old/subject.cc"), "");
+  EXPECT_EQ(Problem("subject deleted: old/subject.cc, it was the only user"),
+            "");
+  EXPECT_THAT(Problem("subject deleted: kept.cc"),
+              HasSubstr("kept.cc still exists at TIP"));
+  EXPECT_THAT(Problem("subject deleted: never/was.cc"),
+              HasSubstr("never/was.cc does not exist at BASE"));
+  EXPECT_THAT(Problem("subject deleted: "), HasSubstr("takes one path"));
+  // The test is no subject: not a test file, nor a file the lost test names.
+  for (std::string_view path : {"tools/foo_test.cc", "test/qemu/guest/x.sh",
+                                "a/BUILD.bazel", "old/own.cc"}) {
+    EXPECT_THAT(Problem(absl::StrCat("subject deleted: ", path)),
+                HasSubstr("is the test, not what it tests"))
+        << path;
+  }
+  EXPECT_THAT(Problem("subject deleted: old/subject.cc", "//a:broken"),
+              HasSubstr("cannot read the files //a:broken names at BASE"));
+  EXPECT_THAT(Problem("subject deleted: a.cc and b.cc"),
+              HasSubstr("takes one path"));
+}
+
+TEST(WaiverProblem, RussCostsARealDateNotAfterTheCommitAndWords) {
+  EXPECT_EQ(Problem("russ 2026-12-24: \"Yes please\""), "");
+  EXPECT_EQ(Problem("russ 2026-12-20: \"Adopt as written\""), "");
+  EXPECT_EQ(Problem("russ 2024-02-29: \"a leap day\""), "");
+  EXPECT_THAT(Problem("russ 2026-12-25: \"Yes please\""),
+              HasSubstr("is after the commit's, 2026-12-24"));
+  EXPECT_THAT(Problem("russ 2999-01-01: \"Yes please\""),
+              HasSubstr("is after the commit's"));
+  EXPECT_THAT(Problem("russ 2026-12-24: \"\""), HasSubstr("words are empty"));
+  EXPECT_THAT(Problem("russ 2026-12-24: \"  \""), HasSubstr("words are empty"));
+  EXPECT_THAT(Problem("russ 2026-12-24: Yes please"),
+              HasSubstr("double quotes"));
+  EXPECT_THAT(Problem("russ 2026-12-24:"), HasSubstr("real date"));
+  // Not dates: a month 13, the 30th of February, a 29th without a leap year,
+  // a day 0, short forms.
+  for (std::string_view date :
+       {"2026-13-01", "2026-02-30", "2025-02-29", "2026-12-00", "2026-1-01",
+        "26-12-24", "yesterday", "2026/12/24", "2026-12-2x"}) {
+    EXPECT_THAT(Problem(absl::StrCat("russ ", date, ": \"words\"")),
+                HasSubstr("real date"))
+        << date;
+  }
+}
+
+TEST(WaiverProblem, AnythingElseIsNoneOfTheThree) {
+  for (std::string_view reason :
+       {"runs every night", "only a night runs it now", "it is gone",
+        "manual: the nightly run has it", "", "russ said so"}) {
+    EXPECT_FALSE(Problem(reason).empty()) << reason;
+  }
+  EXPECT_THAT(Problem("runs every night"), HasSubstr("none of the three"));
+}
+
+TEST(JudgeLostTest, AnEntryThatNamesTheLabelAndHoldsWaivesIt) {
+  std::vector<WeakensEntry> entries = {Entry("none: docs"),
+                                       Entry("//a:t: moved to //x:t")};
+  WaiverJudgement judged = JudgeLostTest("//a:t", entries, Facts());
+  EXPECT_EQ(judged.waived_by, 1u);
+  EXPECT_THAT(judged.problems, ::testing::IsEmpty());
+}
+
+TEST(JudgeLostTest, ALabelAmongSeveralWithoutACoverIsRefusedAlone) {
+  std::vector<WeakensEntry> entries = {
+      Entry("//a:t, //a:u: subsumed by //x:t")};
+  EXPECT_EQ(JudgeLostTest("//a:t", entries, Facts()).waived_by, 0u);
+  EXPECT_EQ(JudgeLostTest("//a:u", entries, Facts()).waived_by, 0u);
+  // The same line does not name //a:v: nothing to say of it.
+  WaiverJudgement other = JudgeLostTest("//a:v", entries, Facts());
+  EXPECT_EQ(other.waived_by, std::nullopt);
+  EXPECT_THAT(other.problems, ::testing::IsEmpty());
+}
+
+TEST(JudgeLostTest, AnEntryThatNamesItWithoutAReasonThatHoldsSaysWhy) {
+  std::vector<WeakensEntry> entries = {Entry("//a:t: runs every night"),
+                                       Entry("//a:t: moved to //x:manual"),
+                                       Entry("//a:t is gone")};
+  WaiverJudgement judged = JudgeLostTest("//a:t", entries, Facts());
+  EXPECT_EQ(judged.waived_by, std::nullopt);
+  ASSERT_EQ(judged.problems.size(), 3u);
+  EXPECT_THAT(judged.problems[0], HasSubstr("none of the three"));
+  EXPECT_THAT(judged.problems[1], HasSubstr("//x:manual is not in the run"));
+  EXPECT_THAT(judged.problems[2], HasSubstr("not `LABEL[, LABEL...]: REASON`"));
+}
+
+TEST(JudgeLostTest, AnEntryNamesWholeLabelsOnly) {
+  std::vector<WeakensEntry> entries = {Entry("//a:u2: moved to //x:t"),
+                                       Entry("//b:u: moved to //x:t")};
+  WaiverJudgement judged = JudgeLostTest("//a:u", entries, Facts());
+  EXPECT_EQ(judged.waived_by, std::nullopt);
+  EXPECT_THAT(judged.problems, ::testing::IsEmpty());
+}
+
+TEST(FormatWaiverRefusal, ListsTheTestsThenWhyThenTheWayOut) {
+  std::string plain = FormatWaiverRefusal({"//a:t"}, {});
+  EXPECT_THAT(plain, testing::StartsWith(FormatLostTests({"//a:t"}) +
+                                         "; fix: keep it running, or "));
+  EXPECT_THAT(plain, Not(HasSubstr("why:")));
+  std::string told = FormatWaiverRefusal({"//a:t"}, {"//a:t: no good"});
+  EXPECT_THAT(told, HasSubstr("//a:t\nwhy:\n  //a:t: no good; fix:"));
+  EXPECT_THAT(told, HasSubstr(WaiverGrammar()));
+}
+
+TEST(WaiverGrammar, SaysTheThreeFormsAndThatTheThirdMeansAskingRuss) {
+  std::string grammar = WaiverGrammar();
+  EXPECT_THAT(grammar, HasSubstr("moved to //x:t[, WHY]"));
+  EXPECT_THAT(grammar, HasSubstr("subsumed by //x:t[, WHY]"));
+  EXPECT_THAT(grammar, HasSubstr("subject deleted: PATH[, WHY]"));
+  EXPECT_THAT(grammar, HasSubstr("russ YYYY-MM-DD: \"his words\""));
+  EXPECT_THAT(grammar, HasSubstr("asking russ first, by way of Main"));
 }
 
 TEST(FormatLostTests, NamesEveryLostTestOnALineOfItsOwn) {

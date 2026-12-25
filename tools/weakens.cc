@@ -157,6 +157,8 @@ bool HasDirectory(std::string_view path, std::string_view directory) {
                            absl::StrCat("/", directory, "/"));
 }
 
+}  // namespace
+
 // The files whose changed strings and removed cases the weakens check reads:
 // test sources (`*_test.{cc,py,sh,bzl}`), BUILD files, the fixtures of the
 // style matchers, the model checker's configurations and known-bug and
@@ -184,6 +186,8 @@ bool IsTestFile(std::string_view path) {
            return path.starts_with(tree);
          });
 }
+
+namespace {
 
 // The lines of the Starlark call that starts at `lines[i]`: the contiguous
 // run of the same marker, to the line that closes the call's parens.

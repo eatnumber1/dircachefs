@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "absl/container/btree_set.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/status/statusor.h"
 
 namespace dcfs {
@@ -245,11 +246,67 @@ absl::StatusOr<absl::btree_set<std::string>> TestsRunInEvents(
 std::vector<std::string> LostTests(const absl::btree_set<std::string> &base,
                                    const absl::btree_set<std::string> &tip);
 
-// The index of the first of `lines` that names `label`: its whole text
-// (`//pkg:name`), as a word, not part of a longer name. A bare target name
-// names nothing: the tree has several tests of one name in different packages.
-std::optional<size_t> WaivingLine(std::string_view label,
-                                  const std::vector<std::string> &lines);
+// One `Weakens:` entry of a commit of the range: the whole of what the author
+// wrote after `Weakens:` (weakens_lines.h), and the commit's own date, in the
+// author's zone (`git log --format=%as`), as YYYY-MM-DD.
+struct WeakensEntry {
+  std::string text;
+  std::string date;
+};
+
+// What a waiver is judged against: TIP's run set, and whether a path exists at
+// BASE and at TIP.
+struct WaiverFacts {
+  absl::btree_set<std::string> tip_run;
+  absl::AnyInvocable<bool(std::string_view) const> exists_at_base;
+  absl::AnyInvocable<bool(std::string_view) const> exists_at_tip;
+  // The files the target `label` names as its own at BASE (its srcs, its guest
+  // script, its data: the source files one step from it in the graph), as
+  // paths. An error when they cannot be read.
+  absl::AnyInvocable<absl::StatusOr<std::vector<std::string>>(
+      std::string_view label) const>
+      own_sources;
+};
+
+// The shape of an entry that can waive tests: `LABEL[, LABEL...]: REASON`, the
+// labels (`//pkg:name`) separated by commas or spaces and ended by the colon
+// after the last, REASON the rest. Nothing for an entry without that shape.
+struct ParsedWeakens {
+  std::vector<std::string> labels;
+  std::string reason;
+};
+std::optional<ParsedWeakens> ParseWeakensEntry(std::string_view text);
+
+// Why `reason` is none of the three that waive a test that stopped running, or
+// empty when it is one and holds: `moved to //x:t[, WHY]` or `subsumed by`
+// (//x:t is in TIP's run set); `subject deleted: PATH[, WHY]` (PATH exists at
+// BASE, not at TIP, and is no test: no test file, none of the files `label`
+// names as its own at BASE); `russ YYYY-MM-DD: "words"` (a real date not after
+// `date`, the commit's, and words). What the gate cannot know is Main's.
+std::string WaiverProblem(std::string_view reason, std::string_view label,
+                          std::string_view date, const WaiverFacts &facts);
+
+// What the entries say of `label`, a test that BASE ran and TIP does not.
+struct WaiverJudgement {
+  // The index of the first entry that names `label` and gives a reason that
+  // holds.
+  std::optional<size_t> waived_by;
+  // When none does: why each entry that names it does not waive it, one per
+  // string, so a refusal can say. Empty when no entry names it.
+  std::vector<std::string> problems;
+};
+WaiverJudgement JudgeLostTest(std::string_view label,
+                              const std::vector<WeakensEntry> &entries,
+                              const WaiverFacts &facts);
+
+// The words of a refusal that say how to waive a test, the grammar exactly.
+std::string WaiverGrammar();
+
+// The refusal for the tests no entry waives: `FormatLostTests`, a `why:`
+// paragraph with `problems` when there are any, and the way out with the
+// grammar.
+std::string FormatWaiverRefusal(const std::vector<std::string> &unwaived,
+                                const std::vector<std::string> &problems);
 
 // `N tests the gate runs at BASE no longer run at TIP:` and each label on a
 // line of its own, all of them: a deleted package names every test.
