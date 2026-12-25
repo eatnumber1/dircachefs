@@ -77,6 +77,7 @@ constexpr std::string_view kInodes = "inodes";
 constexpr int64_t kFirstId = 2;  // 1 is the root, which dcfs never deletes
 // The second id is above 32 bits, so that an id cut to 32 bits is the first.
 constexpr int64_t kSecondId = (int64_t{1} << 32) + 2;
+constexpr int64_t kThirdId = 3;
 constexpr size_t kMaxNames = 2;
 constexpr uint8_t kSourceUuidByte = 0x5a;
 constexpr size_t kTableReserve = 32;
@@ -460,6 +461,10 @@ struct Plan {
   bool names_ordered = false;              // one orders by name
   bool rowid_matters = false;              // one orders by rowid
   std::vector<std::string> problems = {};  // of the entry, found building it
+  int rows_max = kSqlDefaultRowsMax;       // of this scope
+  // The tables that may have rows in this scope (all, if none): the others
+  // are in the plan, empty, and compared.
+  std::vector<std::string> shape_tables = {};
 };
 
 const TableInfo *absl_nullable Find(const std::vector<TableInfo> &tables,
@@ -773,7 +778,9 @@ void BuildSlots(const SqlEntry &entry, Plan &plan,
                 const absl::btree_set<std::string> &words,
                 sqlite3::Connection &scratch) {
   for (const TableInfo &table : plan.tables) {
-    if (!table.fixed) {
+    bool may_have_rows = plan.shape_tables.empty() ||
+                         absl::c_linear_search(plan.shape_tables, table.name);
+    if (!table.fixed && may_have_rows) {
       SlotsOf(entry, table, words, scratch, plan);
     }
   }
@@ -897,13 +904,17 @@ absl::StatusOr<std::string> ReadProgram(const SqlEntry &entry,
   return text;
 }
 
-absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry) {
+absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
+                               const SqlScopeShape &shape) {
   Plan plan;
+  plan.rows_max = shape.rows_max;
+  plan.shape_tables.assign(shape.row_tables.begin(), shape.row_tables.end());
   ASSIGN_OR_RETURN(sqlite3::Connection base,
                    EmptyConnection(WithSchema(entry, "")));
   ASSIGN_OR_RETURN(std::vector<TableInfo> all, ReadSchema(base));
   ASSIGN_OR_RETURN(std::string text, ReadProgram(entry, base, all, plan));
-  plan.ids = {kFirstId, kSecondId};
+  plan.ids = {kFirstId, kSecondId, kThirdId};
+  plan.ids.resize(std::min(plan.ids.size(), static_cast<size_t>(shape.ids)));
   for (size_t n = 0; n < kMaxNames; ++n) {
     plan.names.emplace_back(1, static_cast<char>('a' + n));
   }
@@ -1543,30 +1554,45 @@ void CheckPrepared(const SqlEntry &entry,
   }
 }
 
-// Runs the scope with `mutant` in place, and says what is wrong with the
-// result, if anything. A mutant listed as changing nothing is run only to the
-// default bound of rows, not the entry's raised one.
-absl::StatusOr<std::optional<std::string>> CheckMutant(const SqlEntry &entry,
-                                                       const Plan &plan,
-                                                       const Mutant &mutant) {
+// How many databases of the scope tell `mutant` from the original (it stops
+// at the first). A mutant listed as changing nothing is run only to the
+// default bound of rows, not the scope's raised one.
+absl::StatusOr<int64_t> Differing(const SqlEntry &entry, const Plan &plan,
+                                  const Mutant &mutant, bool listed) {
   ASSIGN_OR_RETURN(sqlite3::Connection conn,
                    EmptyConnection(WithSchema(entry, mutant.script)));
-  bool listed = Listed(entry, mutant.description);
   TheHook().from = mutant.from;
   TheHook().to = mutant.to;
   ScopeRun run(plan, entry, std::move(conn));
-  absl::StatusOr<ScopeResult> result =
-      run.Run(true, listed ? std::min(entry.rows_max, kSqlDefaultRowsMax)
-                           : entry.rows_max);
+  absl::StatusOr<ScopeResult> result = run.Run(
+      true, listed ? std::min(plan.rows_max, kSqlDefaultRowsMax)
+                   : plan.rows_max);
   TheHook().from.clear();
   TheHook().to.clear();
   RETURN_IF_ERROR(result.status());
-  if (result->differing > 0 && listed) {
+  return result->differing;
+}
+
+// Runs the scopes with `mutant` in place, and says what is wrong with the
+// result, if anything: it is found if any scope finds it.
+absl::StatusOr<std::optional<std::string>> CheckMutant(
+    const SqlEntry &entry, const std::vector<Plan> &plans,
+    const Mutant &mutant) {
+  bool listed = Listed(entry, mutant.description);
+  int64_t differing = 0;
+  for (const Plan &plan : plans) {
+    ASSIGN_OR_RETURN(int64_t found, Differing(entry, plan, mutant, listed));
+    differing += found;
+    if (differing > 0) {
+      break;
+    }
+  }
+  if (differing > 0 && listed) {
     return absl::StrCat(mutant.description,
                         " is listed as changing nothing, and the scope "
                         "finds it");
   }
-  if (result->differing == 0 && !listed) {
+  if (differing == 0 && !listed) {
     return absl::StrCat(mutant.description,
                         ": no database of the scope tells it from the "
                         "original: list it as equivalent with the reason, or "
@@ -1587,10 +1613,10 @@ absl::Status CheckBaseline(const SqlEntry &entry, const Plan &plan,
                    EmptyConnection(WithSchema(entry, "")));
   ScopeRun baseline(plan, entry, std::move(conn));
   TheHook().record = &prepared;
-  absl::StatusOr<ScopeResult> base = baseline.Run(false, entry.rows_max);
+  absl::StatusOr<ScopeResult> base = baseline.Run(false, plan.rows_max);
   TheHook().record = nullptr;
   RETURN_IF_ERROR(base.status());
-  report.databases = base->databases;
+  report.databases += base->databases;
   if (!base->spec_problem.empty()) {
     report.problems.push_back(base->spec_problem);
   }
@@ -1641,22 +1667,43 @@ void CheckMutantList(const SqlEntry &entry, const std::vector<Mutant> &mutants,
   }
 }
 
-absl::Status CheckEntry(const SqlEntry &entry, SqlEntryReport &report) {
-  ASSIGN_OR_RETURN(Plan plan, BuildPlan(entry));
-  report.problems = plan.problems;
-  if (entry.rows_max < 1) {
-    report.problems.emplace_back("the scope is empty: no database has a row");
+// The scopes of an entry: its own, and its second if it has one.
+absl::StatusOr<std::vector<Plan>> PlansOf(const SqlEntry &entry,
+                                          SqlEntryReport &report) {
+  std::vector<SqlScopeShape> shapes = {
+      SqlScopeShape{.rows_max = entry.rows_max}};
+  if (entry.second.has_value()) {
+    shapes.push_back(*entry.second);
   }
+  std::vector<Plan> plans;
+  for (const SqlScopeShape &shape : shapes) {
+    ASSIGN_OR_RETURN(Plan plan, BuildPlan(entry, shape));
+    report.problems.insert(report.problems.end(), plan.problems.begin(),
+                           plan.problems.end());
+    if (shape.rows_max < 1) {
+      report.problems.emplace_back(
+          "the scope is empty: no database has a row");
+    }
+    plans.push_back(std::move(plan));
+  }
+  return plans;
+}
+
+absl::Status CheckEntry(const SqlEntry &entry, SqlEntryReport &report) {
+  ASSIGN_OR_RETURN(std::vector<Plan> plans, PlansOf(entry, report));
   if (!report.problems.empty()) {
     return absl::OkStatus();
   }
-  RETURN_IF_ERROR(CheckBaseline(entry, plan, report));
-  ASSIGN_OR_RETURN(std::vector<Mutant> mutants, MutantsOf(entry, plan));
+  for (const Plan &plan : plans) {
+    RETURN_IF_ERROR(CheckBaseline(entry, plan, report));
+  }
+  ASSIGN_OR_RETURN(std::vector<Mutant> mutants,
+                   MutantsOf(entry, plans.front()));
   CheckMutantList(entry, mutants, report.problems);
   for (const Mutant &mutant : mutants) {
     ++report.mutants;
     ASSIGN_OR_RETURN(std::optional<std::string> problem,
-                     CheckMutant(entry, plan, mutant));
+                     CheckMutant(entry, plans, mutant));
     if (problem.has_value()) {
       report.problems.push_back(*std::move(problem));
     } else if (!Listed(entry, mutant.description)) {

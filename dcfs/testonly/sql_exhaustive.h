@@ -191,6 +191,17 @@ struct SqlEquivalent {
   std::string_view reason;
 };
 
+// A scope other than the entry's own: how many ids (up to three), the tables
+// that may have rows in it (all, if none are named; the others stay in the
+// plan, empty, and are compared), and the most rows in all. For what the
+// first scope cannot show without too many databases: a walk of depth two
+// needs a third inode, and only the inodes and the names between them.
+struct SqlScopeShape {
+  int ids = 2;
+  std::vector<std::string_view> row_tables = {};
+  int rows_max = kSqlDefaultRowsMax;
+};
+
 struct SqlEntry {
   std::string_view name;
   // The tables the specification is about (the plan has these always).
@@ -207,6 +218,8 @@ struct SqlEntry {
   // Columns, as `table.column`, that vary though no statement names them (a
   // CHECK that joins them to one that does).
   std::vector<std::string_view> vary = {};
+  // A second scope; a mutant is found if either finds it.
+  std::optional<SqlScopeShape> second = std::nullopt;
   std::vector<SqlEquivalent> equivalent = {};
   // Tables of its own, for the tests of the check to give a column no line.
   std::string_view schema = {};
