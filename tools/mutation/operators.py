@@ -95,10 +95,13 @@ class Context:
     """What an operator may look at besides the node: the file's text, the
     function being mutated, and the chain of the node's parents."""
 
-    def __init__(self, source, fn):
+    def __init__(self, source, fn, skipped=None):
         self.source = source
         self.fn = fn
         self.parents = []
+        # A Counter of the places an operator made no mutant of, by reason
+        # (None: not counted).
+        self.skipped = skipped
 
     def text(self, node):
         """(start, end, text) of a node, or None when its span is unusable."""
@@ -387,14 +390,128 @@ class ArgumentSwap(Operator):
         return sites
 
 
+class DropBranch(Operator):
+    """The condition X of an if or `?:` never holds, or always holds.
+
+    The branch the condition guards (or the other one) can no longer run:
+    when no test notices, the branch, or the test for it, is not needed
+    (russ, 2026-12-25: "I want to minimize the number of branches in our
+    code, so if something is a no-op it should stay"). The mutants are
+    `(X) && false` and `(X) || true`: X is still evaluated, for its effects
+    (a call) and so that a variable only the condition reads stays used, and
+    the result is constant. A loop has none (a loop that never runs, or never
+    ends, is not a branch dropped). Not in `ALL`: a run asks for it
+    (`generate --operator drop-branch`), for it doubles the mutants of every
+    `if`.
+
+    Clang's -Wunreachable-code (on in our -Weverything) turns the dead
+    code that a constant condition leaves dead into an error, so a mutant
+    is written with `mutated_source`: a pragma that ignores it, first in
+    the file.
+
+    `if (T x = E)` (a declaration is the condition) becomes
+    `if (T x = E; (x) && false)`, the declaration kept. No mutant is made,
+    and `ctx.skipped` counts why, for an `if constexpr`, a constant
+    condition (there is nothing to drop), a declaration together with an
+    initializer (one `;` too many), a declaration that is not one variable,
+    and a condition whose text is not spelled in this file.
+    """
+
+    name = "drop-branch"
+    KINDS = {"IfStmt": "if", "ConditionalOperator": "?:"}
+    NEVER = "(%s) && false"
+    ALWAYS = "(%s) || true"
+    CONSTANT = ("CXXBoolLiteralExpr", "IntegerLiteral")
+
+    def visit(self, node, ctx):
+        kind = node.get("kind")
+        if kind not in self.KINDS:
+            return []
+        inner = node.get("inner", [])
+        label = self.KINDS[kind]
+        if kind == "IfStmt":
+            if node.get("isConstexpr") or node.get("isConsteval"):
+                return self.skip(ctx, "if constexpr or consteval")
+            if node.get("hasVar") and node.get("hasInit"):
+                return self.skip(ctx, "a declaration and an initializer")
+            idx = int(bool(node.get("hasInit"))) + int(bool(node.get("hasVar")))
+        else:
+            idx = 0
+        if idx >= len(inner) or not inner[idx].get("kind"):
+            return []
+        if node.get("hasVar"):
+            return self.declared(node, inner[idx - 1], label, ctx)
+        cond = inner[idx]
+        if strip(cond, ("ImplicitCastExpr", "ParenExpr", "ConstantExpr")
+                 ).get("kind") in self.CONSTANT:
+            return self.skip(ctx, "a constant condition")
+        got = ctx.text(cond)
+        if not got:
+            return self.skip(ctx, "a condition not spelled in this file")
+        start, end, text = got
+        return self.sites(label, start, end, text, lambda form: form % text)
+
+    def declared(self, node, decl, label, ctx):
+        """`if (T x = E)`: the declaration stays, `; (x) && false` follows."""
+        vars_ = decl.get("inner", [])
+        if len(vars_) != 1 or vars_[0].get("kind") != "VarDecl" or not (
+                vars_[0].get("name")):
+            return self.skip(ctx, "a declaration that is not one variable")
+        got = ctx.text(decl)
+        if not got:
+            return self.skip(ctx, "a condition not spelled in this file")
+        start, end, text = got
+        name = vars_[0]["name"]
+        return self.sites(label, start, end, text,
+                          lambda form: text + "; " + form % name)
+
+    def sites(self, label, start, end, before, replace):
+        return [Site(self.name, "drop-branch %s %s" % (word, label), start,
+                     end, replace(form), before)
+                for word, form in (("never", self.NEVER),
+                                   ("always", self.ALWAYS))]
+
+    @staticmethod
+    def skip(ctx, reason):
+        if ctx.skipped is not None:
+            ctx.skipped["drop-branch: " + reason] += 1
+        return []
+
+
+# `-Wunreachable-code` (a warning here, an error under -Werror) fires on the
+# dead code of a constant condition, wherever clang reports it: in the branch,
+# or before the condition (the `++i` of a loop whose body now always returns:
+# -Wunreachable-code-loop-increment). So the pragma that ignores the whole
+# group is the first line of the file, not in the condition (which would
+# not reach the code before it, and cannot stand in a macro's argument);
+# `#line 1` gives the file its own line numbers back. The mutant is the one
+# change: the original file builds clean without it.
+UNREACHABLE_PRAGMA = ('#pragma clang diagnostic ignored '
+                      '"-Wunreachable-code-aggressive"\n#line 1\n')
+
+
+def mutated_source(source, operator, start, end, replacement):
+    """The file with bytes [start, end) of `source` replaced; for
+    `drop-branch` also with the pragma in front (so the key of the mutant
+    and its `equivalent.txt` entry keep the short replacement)."""
+    mutated = source[:start] + replacement + source[end:]
+    if operator == DropBranch.name:
+        return UNREACHABLE_PRAGMA + mutated
+    return mutated
+
+
 ALL = (RelationalReplacement(), LogicalReplacement(), Negation(),
        EnumSwap(), ConstantNudge(), StatementDeletion(), StatusReturn(),
        ArgumentSwap())
 
+# Operators a run asks for by name (`generate --operator`); not in `ALL`.
+OPTIONAL = (DropBranch(),)
 
-def sites_in(fn, source, operators=ALL):
-    """The Sites of every operator in the body of the function node `fn`."""
-    ctx = Context(source, fn)
+
+def sites_in(fn, source, operators=ALL, skipped=None):
+    """The Sites of every operator in the body of the function node `fn`;
+    `skipped` (a Counter) gets the places an operator gave up on."""
+    ctx = Context(source, fn, skipped)
     found = []
 
     def walk(node):

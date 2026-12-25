@@ -7,9 +7,11 @@ is clang's own; the test is hermetic (the compiler is a Bazel data
 dependency, the fixture includes no header).
 """
 
+import collections
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 import arid
@@ -48,9 +50,10 @@ class Fixture(unittest.TestCase):
         cls.arid = arid.Arid.load(ARGS["arid"])
         ARGS["loaded"] = (cls.source, cls.functions, cls.arid)
 
-    def sites(self, name, operator=None, filter_arid=False):
+    def sites(self, name, operator=None, filter_arid=False,
+              ops=operators.ALL, skipped=None):
         fn = self.functions[name]
-        found = operators.sites_in(fn, self.source)
+        found = operators.sites_in(fn, self.source, ops, skipped)
         if filter_arid:
             if self.arid.function_reason(name):
                 return []
@@ -58,9 +61,9 @@ class Fixture(unittest.TestCase):
             found = [s for s in found if not arid.overlaps(s, spans)]
         return [s for s in found if operator in (None, s.operator)]
 
-    def pairs(self, name, operator=None, filter_arid=False):
+    def pairs(self, name, operator=None, filter_arid=False, ops=operators.ALL):
         return [(s.before, s.replacement)
-                for s in self.sites(name, operator, filter_arid)]
+                for s in self.sites(name, operator, filter_arid, ops)]
 
 
 class SitesTest(Fixture):
@@ -153,6 +156,188 @@ class StatementDeletionTest(Fixture):
             self.pairs("Marks", "delete-statement"),
             [("m.Mark(1)", "absl::OkStatus()"),
              ("BeginThing()", "absl::OkStatus()")])
+
+
+class DropBranchTest(Fixture):
+    """`drop-branch`: a condition that never, or always, holds."""
+
+    OPS = operators.OPTIONAL
+    QUIET = ["-Weverything", "-Werror", "-Wno-c++98-compat",
+             "-Wno-c++98-compat-pedantic", "-Wno-padded"]
+    # Self-contained, with prototypes, so -Weverything finds nothing in it
+    # unmutated (the fixture does not build clean: it is only parsed).
+    SNIPPET = """
+#define PICK(x) (x)
+namespace dcfs {
+struct Handle { explicit operator bool() const; };
+Handle OpenHandle(int a);
+int NextOf(int a);
+int Spread(int a);
+int Spread(int a) {
+  if (a < 2) {
+    a = NextOf(a);
+  }
+  if (NextOf(a) > 2) {
+    return 1;
+  } else {
+    return 2;
+  }
+}
+int Early(int a);
+int Early(int a) {
+  if (int next = NextOf(a); next > 2) {
+    return next;
+  }
+  if (int next = NextOf(a)) {
+    return next;
+  }
+  if (Handle handle = OpenHandle(a)) {
+    return 2;
+  } else {
+    return 3;
+  }
+}
+int Cond(int a);
+int Cond(int a) { return NextOf(a) ? 3 : 4; }
+int Counted(int a);
+int Counted(int a) {
+  for (int i = 0; i < a; ++i) {
+    if (NextOf(i) > 2) {
+      return i;
+    }
+  }
+  return 0;
+}
+int Wrapped(int a);
+int Wrapped(int a) { return PICK(NextOf(a) ? 5 : 6); }
+}  // namespace dcfs
+"""
+
+    def drop(self, name, skipped=None):
+        return self.sites(name, "drop-branch", ops=self.OPS, skipped=skipped)
+
+    def test_an_if_has_a_mutant_that_never_holds_and_one_that_always_does(self):
+        self.assertEqual(
+            [(s.op, s.before, s.replacement) for s in self.drop("Branches")],
+            [("drop-branch never if", "a < b", "(a < b) && false"),
+             ("drop-branch always if", "a < b", "(a < b) || true"),
+             ("drop-branch never if", "NextOf(a) > 2",
+              "(NextOf(a) > 2) && false"),
+             ("drop-branch always if", "NextOf(a) > 2",
+              "(NextOf(a) > 2) || true")])
+
+    def test_the_condition_is_still_evaluated(self):
+        # A call in X keeps its effects; a variable only X reads stays used.
+        for s in self.drop("Branches"):
+            self.assertIn(s.before, s.replacement)
+
+    def test_a_conditional_operator_is_mutated_too(self):
+        self.assertEqual(
+            [(s.op, s.replacement) for s in self.drop("Conditional")],
+            [("drop-branch never ?:", "(NextOf(a)) && false"),
+             ("drop-branch always ?:", "(NextOf(a)) || true")])
+
+    def test_an_initializer_stays_and_only_the_condition_changes(self):
+        self.assertEqual(
+            self.pairs("InitializedIf", "drop-branch", ops=self.OPS),
+            [("next > 2", "(next > 2) && false"),
+             ("next > 2", "(next > 2) || true")])
+
+    def test_a_declared_variable_stays_and_is_the_condition_after_it(self):
+        self.assertEqual(
+            self.pairs("DeclaredIf", "drop-branch", ops=self.OPS),
+            [("int next = NextOf(a)",
+              "int next = NextOf(a); (next) && false"),
+             ("int next = NextOf(a)",
+              "int next = NextOf(a); (next) || true"),
+             ("Handle handle = OpenHandle(a)",
+              "Handle handle = OpenHandle(a); (handle) && false"),
+             ("Handle handle = OpenHandle(a)",
+              "Handle handle = OpenHandle(a); (handle) || true")])
+
+    def test_a_loop_has_none(self):
+        self.assertEqual(self.drop("NoLoopBranch"), [])
+
+    def test_what_has_no_form_is_counted_and_makes_no_mutant(self):
+        skipped = collections.Counter()
+        self.assertEqual(self.drop("NoForm", skipped), [])
+        self.assertEqual(skipped, {
+            "drop-branch: if constexpr or consteval": 1,
+            "drop-branch: a constant condition": 1,
+            "drop-branch: a declaration and an initializer": 1})
+
+    def test_a_macro_that_hides_an_if_is_not_touched(self):
+        # RETURN_IF_ERROR: its if is spelled in the header (status-return
+        # makes the mutants of its error arm).
+        self.assertEqual(self.drop("FromMacro"), [])
+
+    def test_it_is_not_in_the_default_set(self):
+        self.assertNotIn("drop-branch", [op.name for op in operators.ALL])
+        self.assertEqual(self.sites("Branches", "drop-branch"), [])
+        self.assertEqual(
+            mutate.chosen_operators(["drop-branch"]), operators.OPTIONAL)
+        self.assertEqual(mutate.chosen_operators([]), operators.ALL)
+        with self.assertRaises(SystemExit):
+            mutate.chosen_operators(["no-such-operator"])
+
+    def test_the_pragma_is_the_first_line_of_this_operators_mutants_only(self):
+        mutated = operators.mutated_source(
+            "int a;\n", "drop-branch", 4, 5, "b")
+        self.assertEqual(mutated.splitlines()[0],
+                         '#pragma clang diagnostic ignored '
+                         '"-Wunreachable-code-aggressive"')
+        self.assertEqual(mutated.splitlines()[1], "#line 1")
+        self.assertEqual(mutated.splitlines()[2:], ["int b;"])
+        self.assertEqual(
+            operators.mutated_source("int a;\n", "negate", 4, 5, "b"),
+            "int b;\n")
+
+    def compile(self, source, directory):
+        path = os.path.join(directory, "snippet.cc")
+        with open(path, "w", encoding="latin-1") as f:
+            f.write(source)
+        return subprocess.run(
+            [find_clang(), "--no-default-config", "-nostdinc", "-std=c++20",
+             "-fsyntax-only", "-x", "c++"] + self.QUIET + [path],
+            capture_output=True, check=False)
+
+    def mutants_of_the_snippet(self, directory):
+        path = os.path.join(directory, "snippet.cc")
+        with open(path, "w", encoding="latin-1") as f:
+            f.write(self.SNIPPET)
+        base = [find_clang(), "--no-default-config", "-nostdinc",
+                "-std=c++20"]
+        p = subprocess.run(mutate.ast_dump_command(base, path),
+                           capture_output=True, check=True)
+        out = []
+        for fn in mutate.parse_stream(p.stdout.decode(), path):
+            out.extend(operators.sites_in(fn, self.SNIPPET, self.OPS))
+        return out
+
+    def test_every_mutant_builds_under_the_projects_warnings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = self.compile(self.SNIPPET, directory)
+            self.assertEqual(base.returncode, 0, base.stderr.decode())
+            found = self.mutants_of_the_snippet(directory)
+            self.assertEqual(len(found), 16)
+            for s in found:
+                mutated = operators.mutated_source(
+                    self.SNIPPET, s.operator, s.start, s.end, s.replacement)
+                p = self.compile(mutated, directory)
+                self.assertEqual(p.returncode, 0, (s.op, s.before,
+                                                   p.stderr.decode()))
+
+    def test_without_the_pragma_the_dead_branch_does_not_build(self):
+        # Why the pragma is there: -Wunreachable-code is an error here.
+        with tempfile.TemporaryDirectory() as directory:
+            (s,) = [s for s in self.mutants_of_the_snippet(directory)
+                    if s.op == "drop-branch never if"
+                    and s.before == "a < 2"]
+            bare = (self.SNIPPET[:s.start] + s.replacement
+                    + self.SNIPPET[s.end:])
+            p = self.compile(bare, directory)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("unreachable-code", p.stderr.decode())
 
 
 class NegativeTest(Fixture):

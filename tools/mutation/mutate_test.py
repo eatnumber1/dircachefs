@@ -68,6 +68,164 @@ def mutant(function="f", line=1, operator="relational", before="<",
     return m
 
 
+class WhoNoticesTest(unittest.TestCase):
+    """The kind of a test, from the build graph; the three lists."""
+
+    GRAPH = """digraph mygraph {
+  "//t:unit" -> "//t:unit_bin"
+  "//t:unit_bin" -> "//d:lib"
+  "//t:guest" -> "//t:guest_image"
+  "//t:guest_image" -> "//d:daemon_copy"
+  "//d:daemon_copy" -> "//d:main"
+  "//d:main" -> "//d:lib"
+  "//t:both" -> "//t:unit_bin"
+  "//t:both" -> "//d:main"
+  "//t:none" -> "//t:other"
+}
+"""
+
+    def kind(self, test):
+        edges = mutate.parse_graph(self.GRAPH)
+        return mutate.kind_of(edges, test, "//d:lib", {"//d:main"})
+
+    def test_a_binary_that_links_the_library_is_inside(self):
+        self.assertEqual(self.kind("//t:unit"), "inside")
+
+    def test_a_test_that_only_runs_the_daemon_is_outside(self):
+        self.assertEqual(self.kind("//t:guest"), "outside")
+
+    def test_a_test_that_does_both_is_inside(self):
+        self.assertEqual(self.kind("//t:both"), "inside")
+
+    def test_a_test_that_does_not_reach_the_library_has_no_kind(self):
+        self.assertIsNone(self.kind("//t:none"))
+
+    def test_the_failing_tests_are_read_from_bazels_lines(self):
+        tail = "FAIL: //a:x (see log)\nPASSED //a:y\nTIMEOUT: //a:z (log)\n"
+        self.assertEqual(mutate.failing_tests(tail), ["//a:x", "//a:z"])
+
+    def test_the_three_lists(self):
+        def r(status, line, kind=None, killers=(), killer="//t:x"):
+            return {"operator": "drop-branch", "status": status,
+                    "file": "f.cc", "line": line, "function": "F",
+                    "op": "drop-branch never if", "before": "a < b",
+                    "killer": killer, "killer_kind": kind,
+                    "killers": list(killers), "outside_ran": True}
+        lines = mutate.format_who_noticed([
+            r("survived", 1), r("killed", 2, "inside", ["//t:a", "//t:b"]),
+            r("killed", 3, "outside", killer="//t:guest"),
+            {"operator": "negate", "status": "survived", "file": "f.cc",
+             "line": 9, "function": "F", "op": "negate-if", "before": "x"}])
+        text = "\n".join(lines)
+        self.assertIn("== nobody notices (1) (which tests ran is not recorded)"
+                      "\n  f.cc:1", text)
+        self.assertIn("only tests that link the library notice (1)", text)
+        self.assertIn("f.cc:2 in F: drop-branch never if: `a < b`: 2 tests",
+                      text)
+        self.assertIn("tests of the finished daemon notice (1)\n  f.cc:3",
+                      text)
+        self.assertIn("//t:guest", text)
+        self.assertNotIn("f.cc:9", text)
+
+    GRAPH_RUN = {"kinds": {"//t:unit": "inside", "//t:flags": "outside",
+                           "//t:guest": "outside"},
+                 "outside": ["//t:guest"],
+                 "not_run": {"medium": 91, "large": 2, "enormous": 45}}
+    MUTANT = {"file": "f.cc"}
+
+    def judged(self, tail, rc=3, outside_tests=False, outside_rc=0):
+        args = mock.Mock(outside_tests=outside_tests)
+        runs = [(outside_rc, "FAIL: //t:guest (log)\n")] if (
+            outside_tests) else []
+        runs.append((rc, tail))
+        with mock.patch.object(mutate, "run_phases", side_effect=runs):
+            return mutate.judge_by_kind(
+                args, "src", [], [["x"]], self.GRAPH_RUN, self.MUTANT, 1)
+
+    def test_the_kind_is_that_of_the_test_that_failed(self):
+        # //t:flags reaches the library only through a daemon: a usual
+        # killer, and outside all the same.
+        self.assertEqual(self.judged("FAIL: //t:unit (log)\n")[2], "inside")
+        self.assertEqual(self.judged("FAIL: //t:flags (log)\n")[2],
+                         "outside")
+
+    def test_a_kill_that_names_no_test_has_an_unknown_kind(self):
+        self.assertEqual(self.judged("run timed out")[2], "unknown")
+        self.assertEqual(self.judged("FAIL: //t:other (log)\n")[2],
+                         "unknown")
+
+    def test_a_pass_has_no_kind(self):
+        self.assertIsNone(self.judged("", rc=0)[2])
+
+    def test_an_outside_test_that_kills_comes_first(self):
+        rc, tail, kind, ran = self.judged(
+            "", outside_tests=True, outside_rc=3)
+        self.assertEqual((kind, ran), ("outside", True))
+
+    def test_a_count_that_ended_in_a_build_failure_is_not_a_count(self):
+        def counted(rc, out):
+            done = mock.Mock(returncode=rc, stdout=out, stderr=b"")
+            with mock.patch.object(subprocess, "run", return_value=done):
+                return mutate.count_inside_killers(
+                    mock.Mock(bazelrc=""), "src", [], ["//t:unit"], 1)
+        self.assertEqual(counted(3, b"FAIL: //t:unit (l)\n"), ["//t:unit"])
+        self.assertEqual(counted(0, b""), [])
+        self.assertIsNone(counted(1, b"ERROR: build failed\n"))
+
+    def test_the_first_list_says_which_tests_ran(self):
+        row = {"operator": "drop-branch", "status": "survived",
+               "file": "f.cc", "line": 1, "function": "F",
+               "op": "drop-branch never if", "before": "a",
+               "tests_run": {"inside": 30, "outside": 0,
+                             "outside_small": 207,
+                             "not_run": {"medium": 91, "large": 2,
+                                         "enormous": 45}}}
+        heading = mutate.format_who_noticed([row])[0]
+        for part in ("30 of them linking", "207 small ones",
+                     "--outside-tests", "91 medium, 2 large and 45 enormous"):
+            self.assertIn(part, heading)
+        row["tests_run"].update(outside=207)
+        self.assertIn("the 207 small tests of //test that run a daemon",
+                      mutate.format_who_noticed([row])[0])
+
+    def test_mutants_that_other_tests_ran_for_have_their_own_heading(self):
+        def row(line, inside, outside):
+            return {"operator": "drop-branch", "status": "survived",
+                    "file": "f.cc", "line": line, "function": "F",
+                    "op": "drop-branch never if", "before": "a",
+                    "tests_run": {"inside": inside, "outside": outside,
+                                  "outside_small": outside,
+                                  "not_run": {"medium": 91, "large": 2,
+                                              "enormous": 45}}}
+        lines = mutate.format_who_noticed(
+            [row(1, 30, 207), row(2, 4, 0), row(3, 30, 207)])
+        self.assertIn("nobody notices (2)", lines[0])
+        self.assertIn("30 of them linking the library), and the 207",
+                      lines[0])
+        self.assertIn("f.cc:1", lines[1])
+        self.assertIn("f.cc:3", lines[2])
+        self.assertIn("nobody notices (1)", lines[3])
+        self.assertIn("4 of them linking the library), and no test",
+                      lines[3])
+        self.assertIn("f.cc:2", lines[4])
+
+    def test_no_stale_entry_warning_for_a_subset_of_operators(self):
+        entries = [{"file": "f.cc", "function": "F", "op": "relational >",
+                    "before": ">", "after": ">=", "reason": "r"}]
+        self.assertTrue(mutate.entry_warnings(
+            mock.Mock(operator=[]), entries, []))
+        self.assertEqual(mutate.entry_warnings(
+            mock.Mock(operator=["drop-branch"]), entries, []), [])
+
+    def test_an_uncounted_kill_says_so(self):
+        text = "\n".join(mutate.format_who_noticed([{
+            "operator": "drop-branch", "status": "killed", "file": "f.cc",
+            "line": 3, "function": "F", "op": "drop-branch never if",
+            "before": "a", "killer": "//t:x", "killer_kind": "inside",
+            "killers": None}]))
+        self.assertIn("killed by //t:x; not counted", text)
+
+
 class ScopeTest(unittest.TestCase):
 
     def test_scope_rules(self):

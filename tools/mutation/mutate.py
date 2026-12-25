@@ -272,14 +272,16 @@ def stable_key(m):
                        normalize(m["before"]), normalize(m["replacement"])])
 
 
-def collect_mutants(functions, source, path, rules, arid=None, hunks=None):
+def collect_mutants(functions, source, path, rules, arid=None, hunks=None,
+                    ops=operators.ALL, skipped=None):
     """Every mutant of the selected functions, before sampling.
 
     `hunks` (the changed lines) restricts it to the functions they touch;
     `arid` (arid.Arid) removes the sites in arid nodes and functions. A
     mutant has `key` (stable_key) and `nth`, the order among the mutants of
     its file with the same key (so equivalent.txt can name one of two
-    identical deletions).
+    identical deletions). `ops` are the operators asked of the code;
+    `skipped` (a Counter) gets the places an operator gave up on.
     """
     mutants, seen = [], set()
     counts = collections.Counter()
@@ -294,7 +296,7 @@ def collect_mutants(functions, source, path, rules, arid=None, hunks=None):
             wanted = lines is not None and touches(lines, hunks)
         arid_spans = arid.spans(fn, source) if arid else ()
         fn_span = span(fn)
-        for site in operators.sites_in(fn, source):
+        for site in operators.sites_in(fn, source, ops, skipped):
             if fn_span and not (fn_span[0] <= site.start
                                 and site.end <= fn_span[1]):
                 continue  # not in the function: an offset of a header
@@ -484,6 +486,15 @@ def equivalent_warnings(entries, candidates):
     return warnings
 
 
+def entry_warnings(args, entries, found):
+    """The warnings about entries that match no mutant, none when only some
+    operators were asked for (`--operator`): an entry of another operator
+    matches nothing then, which says nothing about its code."""
+    if getattr(args, "operator", None):
+        return []
+    return equivalent_warnings(entries, found)
+
+
 def split_suppressed(mutants, entries):
     """(live, suppressed): the mutants to run and those equivalent.txt
     lists (each given its `reason`)."""
@@ -566,7 +577,9 @@ def bazel_command(args):
     It is the real workspace's gate, `--gate`, not the scratch copy's, which
     a mutant may change. The gate execs a program named `bazel` or
     `bazelisk` (tools/agents/bazel_gate.py, main)."""
-    return ["python3", "-I", args.gate, args.bazel]
+    rc = getattr(args, "bazelrc", "")
+    return ["python3", "-I", args.gate, args.bazel] + (
+        ["--bazelrc=" + rc] if rc else [])
 
 
 def bazel(args, workspace, *command, check=True):
@@ -678,6 +691,8 @@ def candidates(args):
     execroot = bazel(args, workspace, "info",
                      "execution_root").stdout.decode().strip()
     arid = arid_lib.Arid.load(args.arid) if args.arid else None
+    ops = chosen_operators(getattr(args, "operator", None))
+    skipped = collections.Counter()
     mutants = []
     for entry in read_scope(args.scope):
         source_path = os.path.join(workspace, entry["file"])
@@ -702,9 +717,26 @@ def candidates(args):
         hunks = None
         if args.changed:
             hunks = changed_hunks(workspace, args.changed, entry["file"])
-        mutants.extend(collect_mutants(functions, source, entry["file"],
-                                       entry["rules"], arid, hunks))
+        found = collect_mutants(functions, source, entry["file"],
+                                entry["rules"], arid, hunks, ops, skipped)
+        for m in found:
+            m["target"] = entry["target"]  # what the killers are told from
+        mutants.extend(found)
+    for reason, count in sorted(skipped.items()):
+        print("no mutant made for %d: %s" % (count, reason), file=sys.stderr)
     return mutants
+
+
+def chosen_operators(names):
+    """The operators of `--operator NAME` (repeatable), or `ALL` for none."""
+    if not names:
+        return operators.ALL
+    known = {op.name: op for op in operators.ALL + operators.OPTIONAL}
+    unknown = [n for n in names if n not in known]
+    if unknown:
+        fail("no operator %s (there are %s)" % (
+            ", ".join(unknown), ", ".join(sorted(known))))
+    return tuple(known[n] for n in names)
 
 
 def plan(found, entries, seed, per_function):
@@ -780,7 +812,7 @@ def generate(args):
     # its file's language.
     is_tla = getattr(args, "lang", "cpp") == "tla"
     entries = [e for e in entries if e["file"].endswith(".tla") == is_tla]
-    for warning in equivalent_warnings(entries, found):
+    for warning in entry_warnings(args, entries, found):
         print(warning, file=sys.stderr)
     if group:
         mutants = generate_group(found, entries, k, n)
@@ -887,6 +919,11 @@ def one_line(text, limit=70):
 
 def survivor_line(r):
     """`SURVIVOR file:line in function: operator: old -> new`."""
+    if r.get("operator") == "drop-branch":
+        # The replacement is the condition kept and made constant.
+        return "SURVIVOR %s:%d in %s: %s: `%s`" % (
+            r["file"], r["line"], r["function"], r["op"],
+            one_line(r["before"], 100))
     diff = tla.token_diff if r.get("lang") == "tla" else operators.token_diff
     old, new = diff(r["before"], r["replacement"])
     return "SURVIVOR %s:%d in %s: %s: `%s` -> `%s`" % (
@@ -1111,6 +1148,211 @@ def needs_confirm(lang, tail):
     return first_failure(tail)[1]
 
 
+# ---- who notices (russ, 2026-12-25) ---------------------------------------
+
+# The operators whose killers are sorted by kind: a branch nobody notices
+# can go, and one only a test linking the library notices may be a unit
+# test of what an end-to-end test of the daemon would also show.
+WHO_NOTICES = ("drop-branch",)
+EDGE = re.compile(r'^\s*"([^"]+)" -> "([^"]+)"')
+DAEMON_QUERY = 'attr(srcs, "dcfs:main.cc", kind(cc_binary, //dcfs/...))'
+KILLER_TESTS = ('attr(size, small, tests(//dcfs/...)) + '
+                '//dcfs:dir_cache_fs_trace_test')
+OUTSIDE_TESTS = 'attr(size, small, rdeps(//dcfs/... + //test/..., %s))'
+
+
+def parse_graph(text):
+    """{label: {labels it depends on}} of `bazel query --output=graph
+    --nograph:factored`."""
+    edges = collections.defaultdict(set)
+    for line in text.splitlines():
+        m = EDGE.match(line)
+        if m:
+            edges[m.group(1)].add(m.group(2))
+    return edges
+
+
+def reaches(edges, start, goal, cut=frozenset()):
+    """True when `goal` is reachable from `start` without passing a label
+    of `cut`."""
+    seen, todo = {start}, [start]
+    while todo:
+        node = todo.pop()
+        if node == goal:
+            return True
+        for nxt in edges.get(node, ()):
+            if nxt not in seen and nxt not in cut:
+                seen.add(nxt)
+                todo.append(nxt)
+    return False
+
+
+def kind_of(edges, test, library, daemons):
+    """`inside` when the test reaches the library without passing a daemon
+    (its own binary links the library under test), `outside` when it
+    reaches it only through a daemon (the finished binary is data of its
+    image), None when it does not reach it. From the build graph, never from
+    names; the daemon is a cc_binary of dcfs/main.cc."""
+    if reaches(edges, test, library, frozenset(daemons)):
+        return "inside"
+    if reaches(edges, test, library):
+        return "outside"
+    return None
+
+
+def query_labels(args, src, startup, expression):
+    p = subprocess.run(
+        bazel_command(args) + list(startup) + [
+            "query", expression, "--output=label"],
+        cwd=src, capture_output=True)
+    if p.returncode != 0:
+        fail("bazel query failed: %s" % p.stderr.decode(
+            errors="replace")[-1000:])
+    return [l for l in p.stdout.decode().splitlines() if l.startswith("//")]
+
+
+def kinds_of_tests(args, src, startup, library):
+    """{kinds: {test: kind} of the killers' tests and the small outside
+    ones, outside: the small outside tests to run first, not_run: {size:
+    how many tests that run a daemon the usual killers never run}} for the
+    library `//dcfs:x`, from one query of the build graph."""
+    daemons = query_labels(args, src, startup, DAEMON_QUERY)
+    small = OUTSIDE_TESTS % ("set(%s)" % " ".join(daemons))
+    outside = query_labels(
+        args, src, startup,
+        "%s except attr(tags, \"\\bmanual\\b\", %s)" % (small, small))
+    killers = query_labels(args, src, startup, KILLER_TESTS)
+    both = "set(%s)" % " ".join(sorted(set(killers) | set(outside)))
+    p = subprocess.run(
+        bazel_command(args) + list(startup) + [
+            "query", "filter('^//', deps(%s))" % both, "--output=graph",
+            "--nograph:factored", "--noimplicit_deps"],
+        cwd=src, capture_output=True)
+    if p.returncode != 0:
+        fail("bazel query failed: %s" % p.stderr.decode(
+            errors="replace")[-1000:])
+    edges = parse_graph(p.stdout.decode())
+    kinds = {t: kind_of(edges, t, library, daemons)
+             for t in sorted(set(killers) | set(outside))}
+    # Not manual, as `bazel test //test/...` takes them.
+    not_run = {}
+    for size in ("medium", "large", "enormous"):
+        found = OUTSIDE_TESTS.replace("small", size) % (
+            "set(%s)" % " ".join(daemons))
+        not_run[size] = len(query_labels(
+            args, src, startup, "%s except attr(tags, \"\\bmanual\\b\", %s)"
+            % (found, found)))
+    return {"kinds": kinds, "not_run": not_run,
+            "outside": [t for t in outside if kinds[t] == "outside"]}
+
+
+def failing_tests(tail):
+    """Every test Bazel says failed or timed out, in order."""
+    return re.findall(r"^(?:FAIL|TIMEOUT):\s+(//\S+)", tail, re.M)
+
+
+def tests_ran(known):
+    """Which tests a mutant "nobody notices" got through, from its
+    `tests_run`: the heading of the list a branch is deleted from has to say
+    how far the tests reach."""
+    if not known:
+        return "(which tests ran is not recorded)"
+    small = known["outside_small"]
+    ran = known["outside"]
+    not_run = known["not_run"]
+    return ("by the usual killers (the small tests of //dcfs and the trace "
+            "test, %d of them linking the library), %s; never the %d "
+            "medium, %d large and %d enormous tests that run a daemon" % (
+                known["inside"],
+                "and the %d small tests of //test that run a daemon" % ran
+                if ran else "and no test of //test (the %d small ones that "
+                "run a daemon only with --outside-tests)" % small,
+                not_run["medium"], not_run["large"], not_run["enormous"]))
+
+
+def format_who_noticed(results):
+    """Three lists of the mutants of WHO_NOTICES: nobody notices (a branch
+    that can go), only tests that link the library (with how many), and
+    tests of the finished daemon."""
+    mine = [r for r in results if operator_of(r) in WHO_NOTICES
+            and r["status"] in ("killed", "survived")]
+    if not mine:
+        return []
+    nobody = [r for r in mine if r["status"] == "survived"]
+    inside = [r for r in mine if r.get("killer_kind") == "inside"]
+    outside = [r for r in mine if r.get("killer_kind") == "outside"]
+    other = [r for r in mine if r["status"] == "killed"
+             and r.get("killer_kind") not in ("inside", "outside")]
+    where = lambda r: "%s:%d in %s: %s: `%s`" % (
+        r["file"], r["line"], r["function"], r["op"],
+        one_line(r["before"], 60))
+    # A heading for each set of tests: it differs from library to library.
+    by_tests = {}
+    for r in nobody:
+        by_tests.setdefault(tests_ran(r.get("tests_run")), []).append(r)
+    lines = [] if nobody else ["== nobody notices (0)"]
+    for tests, some in by_tests.items():
+        lines.append("== nobody notices (%d) %s" % (len(some), tests))
+        lines += ["  " + where(r) for r in some]
+    ran = any(r.get("outside_ran") for r in mine)
+    lines.append("== only tests that link the library notice (%d)%s" % (
+        len(inside), "" if ran else "; no outside test was run"))
+    for r in inside:
+        found = r.get("killers")
+        how = ("killed by %s; not counted" % r["killer"] if found is None
+               else "%d test%s" % (len(found), "" if len(found) == 1
+                                   else "s"))
+        lines.append("  %s: %s" % (where(r), how))
+    lines.append("== tests of the finished daemon notice (%d)" % len(outside))
+    lines += ["  %s: %s" % (where(r), r["killer"]) for r in outside]
+    if other:
+        lines.append("== killed, kind unknown (%d)" % len(other))
+        lines += ["  " + where(r) for r in other]
+    return lines
+
+
+def judge_by_kind(args, src, startup, phases, library_kinds, m, timeout):
+    """(rc, tail, kind, outside_ran) of one mutant of WHO_NOTICES: the tests
+    of the finished daemon first (`--outside-tests`), for a mutant that
+    one of them kills is then known by the first failure, and one that
+    none kills has run all of them, the cost of knowing; then the usual
+    killers. `kind` is the graph's kind of the test that failed (not of the
+    phase it was in: a usual killer can reach the library only through a
+    daemon), "unknown" when no test is named (a timeout), None when no test
+    failed."""
+    outside = library_kinds["outside"]
+    ran = bool(getattr(args, "outside_tests", False) and outside)
+    rc = 0
+    if ran:
+        rc, tail = run_phases(
+            args, src, [["--config=fast"] + outside], timeout, startup)
+    if rc == 0:
+        rc, tail = run_phases(args, src, phases, timeout, startup)
+    if rc != 3:
+        return rc, tail, None, ran
+    status, killer = judge(rc, tail, m)
+    return rc, tail, library_kinds["kinds"].get(killer) or "unknown", ran
+
+
+def count_inside_killers(args, src, startup, tests, timeout):
+    """Every one of the tests that link the library (`tests`) that fails on
+    the mutant: Bazel's --keep_going over them. Tests that passed before
+    are cached, so it costs the ones that fail and the ones not run yet."""
+    if not tests:
+        return []
+    try:
+        p = subprocess.run(
+            bazel_command(args) + list(startup) + [
+                "test", "--keep_going", "--test_output=errors", "--jobs=2",
+                "--local_test_jobs=2", "--config=presubmit"] + tests,
+            cwd=src, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None  # not counted: the number is unknown, not zero
+    if p.returncode not in (0, 3):
+        return None  # a build failed, say: no test ran, which is not zero
+    return failing_tests((p.stdout + p.stderr).decode("utf-8", "replace"))
+
+
 def run(args):
     workspace = os.path.abspath(args.workspace)
     mutants = json.load(open(args.mutants))
@@ -1153,6 +1395,7 @@ def run(args):
     free = getattr(args, "free_disk", free_disk)
     not_run_time = 0
     not_run_disk = 0
+    library_kinds = {}  # target -> kinds_of_tests, asked at the first need
     try:
         os.makedirs(src)
         copy_tree(workspace, src)
@@ -1195,19 +1438,38 @@ def run(args):
             if text[m["start"]:m["end"]] != m["before"]:
                 fail("mutant %d no longer matches %s (regenerate)" % (
                     m["id"], m["file"]))
-            mutated = text[:m["start"]] + m["replacement"] + text[m["end"]:]
+            mutated = operators.mutated_source(
+                text, m.get("operator"), m["start"], m["end"],
+                m["replacement"])
             with open(path, "wb") as f:
                 f.write(mutated.encode("latin-1"))
             t = time.time()
+            kind, outside_ran, killers = None, False, None
             try:
-                rc, tail = run_phases(args, src, phases, args.timeout,
-                                      startup)
+                if (lang == "cpp" and m.get("operator") in WHO_NOTICES
+                        and m.get("target")):
+                    if m["target"] not in library_kinds:
+                        library_kinds[m["target"]] = kinds_of_tests(
+                            args, src, startup, m["target"])
+                    rc, tail, kind, outside_ran = judge_by_kind(
+                        args, src, startup, phases,
+                        library_kinds[m["target"]], m, args.timeout)
+                else:
+                    rc, tail = run_phases(args, src, phases, args.timeout,
+                                          startup)
                 status, killer = judge_one(rc, tail, m)
                 if (status == "killed" and killer
                         and needs_confirm(lang, tail)
                         and not confirm_kill(args, src, startup, killer,
                                              args.timeout)):
                     status = "flaky"
+                if (status == "killed" and kind == "inside"
+                        and getattr(args, "count_killers", False)):
+                    killers = count_inside_killers(
+                        args, src, startup,
+                        [t for t, k in library_kinds[
+                            m["target"]]["kinds"].items() if k == "inside"],
+                        args.timeout)
             finally:
                 with open(path, "wb") as f:
                     f.write(original)
@@ -1215,6 +1477,19 @@ def run(args):
                 trim_disk_cache(disk_cache, kept)
             r = dict(m, status=status, seconds=round(time.time() - t, 1),
                      killer=killer)
+            if kind and status == "killed":
+                r["killer_kind"] = kind
+                r["killers"] = killers  # None: not counted (see above)
+            if m.get("operator") in WHO_NOTICES and m.get("target") in (
+                    library_kinds):
+                known = library_kinds[m["target"]]
+                r["outside_ran"] = outside_ran
+                r["tests_run"] = {
+                    "inside": sum(1 for k in known["kinds"].values()
+                                  if k == "inside"),
+                    "outside": len(known["outside"]) if outside_ran else 0,
+                    "outside_small": len(known["outside"]),
+                    "not_run": known["not_run"]}
             if status == "error":
                 r["tail"] = tail[-1500:]
             if status == "invalid" and lang == "tla":
@@ -1244,7 +1519,7 @@ def run(args):
                            not_run_time, not_run_disk)
     print(table, file=sys.stderr)
     lines = format_survivors(results)
-    print("\n".join(lines))
+    print("\n".join(lines + format_who_noticed(results)))
     if args.survivors_out:
         with open(args.survivors_out, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + ("\n" if lines else ""))
@@ -1270,6 +1545,11 @@ def report(args):
     print("```")
     print("\n".join(lines))
     print("```")
+    who = format_who_noticed(results)
+    if who:
+        print("\n## Who notices\n\n```")
+        print("\n".join(who))
+        print("```")
     return 0
 
 
@@ -1520,6 +1800,10 @@ def main(argv=None):
         p.add_argument("--bazel", default="bazel",
                        help="the Bazel program the gate runs (a file named "
                        "bazel or bazelisk)")
+        p.add_argument("--bazelrc", default="", metavar="FILE",
+                       help="one more rc file for every Bazel the tool "
+                       "runs (a startup option), e.g. one that says "
+                       "`common --config=remote`")
         p.add_argument("--gate", default=gate,
                        help="the Bazel gate every Bazel run goes through")
         p.add_argument("--trim-disk-cache", default="", metavar="DIR",
@@ -1554,6 +1838,10 @@ def main(argv=None):
                    "No sample, seed or budget goes with it")
     g.add_argument("--all", action="store_true",
                    help="every candidate, unsampled (to look at them)")
+    g.add_argument("--operator", action="append", default=[], metavar="NAME",
+                   help="only this operator (repeatable; any in the README's "
+                   "table, drop-branch too): the default is all but "
+                   "drop-branch")
     g.add_argument("--changed", default="", metavar="RANGE",
                    help="only functions whose lines this git range touches")
     add_bazel(g)
@@ -1583,6 +1871,16 @@ def main(argv=None):
                    help="print the failing lines of the test that killed a "
                    "mutant")
     r.add_argument("--killers", default=killers)
+    r.add_argument("--count-killers", action="store_true",
+                   help="for a mutant of drop-branch killed by tests that "
+                   "link the library: run all of those tests to count how "
+                   "many kill it (over 30 minutes for the first mutant of a "
+                   "small file, remote, with the cache cold: the tests "
+                   "are guests)")
+    r.add_argument("--outside-tests", action="store_true",
+                   help="for the mutants of drop-branch: run first the small "
+                   "tests that only run the finished daemon (//test/...), to "
+                   "tell who notices; they are not among the usual killers")
     add_tier(r)
     r.add_argument("--time-budget", type=int, default=0, metavar="MIN",
                    help="wall-clock minutes after which no further mutant "
@@ -1616,6 +1914,8 @@ def main(argv=None):
     c.add_argument("--no-baseline", dest="baseline", action="store_false")
     add_bazel(c)
     c.add_argument("--killers", default=killers)
+    c.add_argument("--outside-tests", action="store_true")
+    c.add_argument("--count-killers", action="store_true")
     o = sub.add_parser("rotation", help="merge one group's shards and "
                        "compare with its last run")
     o.add_argument("--group", required=True, metavar="K/N")

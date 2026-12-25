@@ -154,4 +154,69 @@ absl::Status FromMacro(Mutation& m) {
   return absl::OkStatus();
 }
 
+// The conditions of the drop-branch operator: an if with and without an
+// else, an if with an initializer, one that declares its variable, a `?:`,
+// the loops that have none, and what makes no mutant.
+struct Handle {
+  explicit operator bool() const;
+};
+Handle OpenHandle(int a);
+int NextOf(int a);
+
+int Branches(int a, int b) {
+  if (a < b) {
+    a = 1;
+  }
+  if (NextOf(a) > 2) {
+    return 1;
+  } else {
+    return 2;
+  }
+}
+
+int Conditional(int a) { return NextOf(a) ? 3 : 4; }
+
+int InitializedIf(int a) {
+  if (int next = NextOf(a); next > 2) {
+    return next;
+  }
+  return a;
+}
+
+int DeclaredIf(int a) {
+  if (int next = NextOf(a)) {
+    return next;
+  }
+  if (Handle handle = OpenHandle(a)) {
+    return 2;
+  } else {
+    return 3;
+  }
+}
+
+int NoLoopBranch(int a) {
+  while (a) {
+    --a;
+  }
+  for (int i = 0; i < a; ++i) {
+  }
+  do {
+    --a;
+  } while (a);
+  return a;
+}
+
+int NoForm(int a) {
+  if constexpr (sizeof(int) == 4) {
+    a = 1;
+  }
+  if (true) {
+    a = 2;
+  }
+  if (int next = NextOf(a); Handle handle = OpenHandle(next)) {
+    a = 3;
+  }
+  return a;
+}
+
 }  // namespace dcfs

@@ -45,6 +45,63 @@ names). The report's unit is the operator's name:
 | `delete-statement` | an expression statement (a call, an assignment, `++`/`--`) or a void call anywhere becomes `(void)0` (`delete-call End`, `delete-statement`); a `Begin*`/`End*`/`Mark*` call returning `absl::Status` and used as a value becomes `absl::OkStatus()` |
 | `status-return` | in a function returning `absl::Status`: `return <error>` becomes OK and `return OkStatus()` an error; in one returning `absl::StatusOr<T>`: a returned value becomes an error (an error has no OK value to make up; returns inside lambdas are not the function's) |
 | `swap-args` | two adjacent arguments of one call, of the same type and different text, exchanged |
+| `drop-branch` | not in the default set (`generate --operator drop-branch`): the condition `X` of an `if` or `?:` is made to never hold, `(X) && false` (`drop-branch never if`), or to always hold, `(X) \|\| true` (`drop-branch always if`; `?:` likewise). See "Drop-branch" |
+
+## Drop-branch
+
+russ, 2026-12-25: "I prefer it stay if it's a no-op. I want to minimize the
+number of branches in our code, so if something is a no-op it should stay."
+A branch is needless when it can be taken out and nothing notices.
+`negate` flips a condition, which nearly always breaks something; it does not
+find a special case beside a general path that does the same. `drop-branch`
+makes the condition constant instead, so that only one arm can run: if every
+test still passes, that arm, or the condition, is a candidate to delete.
+
+- X is still evaluated (`(X) && false`, not `false`): a call in X keeps its
+  effects, so the mutant changes the branch and nothing else, and a variable
+  only X reads stays used (the -Weverything build would refuse it).
+- With an `else` both mutants are made, each leaves one arm. Loops
+  (`while`, `for`, `do`) have none.
+- `if (T x = E)` becomes `if (T x = E; (x) && false)`: the declaration and its
+  initializer stay. An `if` with an initializer (`if (init; X)`) changes X only.
+- No mutant is made, and `generate` prints a count with the reason, for: an
+  `if constexpr`, a constant condition (`if (true)`), a declaration together
+  with an initializer in one `if`, a declaration that is not one variable, and
+  a condition not spelled in the file (a macro's).
+- The macros of ours that hide an `if` (`RETURN_IF_ERROR`, `ASSIGN_OR_RETURN`,
+  `RET_CHECK`) are not touched: their `if` is spelled in a header, and the error
+  arm is `status-return`'s subject. Arid places stay arid (`LOG`...).
+- A mutant is `(X) && false` as `before`/`after` for `equivalent.txt`, the
+  usual key. When the file is written (`operators.mutated_source`), its
+  first line is a pragma that ignores `-Wunreachable-code-aggressive`,
+  followed by `#line 1`: clang reports the dead code of a constant
+  condition as an error under our -Weverything, also code before the
+  condition (the `++i` of a loop whose body now always returns), and a
+  pragma inside a macro's argument is not supported.
+- It is not in the nightly's set: it doubles the mutants of every `if`.
+  `generate --operator drop-branch` (repeatable, any operator) asks for it.
+
+### Who notices
+
+For a killed mutant of `drop-branch`, `run` sorts the killers by kind, from
+Bazel's build graph (`bazel query --output=graph`, `kind_of` in `mutate.py`),
+not from names. The daemon is a `cc_binary` of `dcfs/main.cc`. A test is
+`inside` when it reaches the mutated file's library without passing a daemon
+(its own binary links it: `dir_cache_fs_test`), `outside` when it reaches it
+only through one (the finished daemon is data of its guest's image). The
+report ends with three lists: nobody notices (the survivors), only inside
+tests notice (with how many: a `--keep_going` run of the inside tests after
+the first kill), and outside tests notice (with the test).
+
+What the usual killers cover: `--config=fast //dcfs/...` and the trace test run
+only inside tests (110 small tests of `//dcfs`, each a guest or a host
+binary; none runs the daemon but `warning_flags_link_test`). The tests of the
+finished daemon are in `//test/...` (207 small, 91 medium, 2 large and 45
+enormous on 2026-12-25), none of them among the killers. `--outside-tests`
+runs the small ones first, in one Bazel invocation, and so is the cost of
+knowing: a mutant that no outside test kills has run all of them. Without it
+the first list holds mutants outside tests might still notice, and the report
+says so.
 
 ## Arid nodes
 
