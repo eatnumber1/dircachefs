@@ -737,6 +737,30 @@ cc_library(
     ],
 )
 
+# Every way a test's run can go.
+cc_library(
+    name = "choices",
+    srcs = ["choices.cc"],
+    hdrs = ["choices.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "choices_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["choices_test.cc"],
+    deps = [
+        ":choices",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A plain-data Bookkeeping that the invariant checker's tests edit.
 cc_library(
     name = "fake_bookkeeping",

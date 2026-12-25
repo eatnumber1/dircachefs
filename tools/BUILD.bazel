@@ -3469,6 +3469,7 @@ WRAP_BINARIES = [
     "//dcfs/testonly:wrapper_calls_test_bin",
     "//third_party/pynfs:pynfs_runner_cleanup_test_bin",
     "//tools/base:nfs_stock_trace_test_bin",
+    "//dcfs:write_file_test",
 ]
 
 # The binaries whose wrappers do not count their firings
