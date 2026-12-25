@@ -13,7 +13,6 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
-#include "absl/container/btree_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
@@ -82,9 +81,9 @@ void TakeLine(std::string_view line, Hunk &hunk, Header &left) {
   }
 }
 
-// The hunks of `diff` (a `git diff -U0`); those of a deleted file have no
-// file name. A line is told from a file header by the counts of the hunk it is
-// in, as git's own readers do.
+// The hunks of `diff` (a `git diff -U0`), and an empty one for each file that
+// moved; those of a deleted file have no file name. A line is told from a file
+// header by the counts of the hunk it is in, as git's own readers do.
 std::vector<Hunk> Hunks(std::string_view diff) {
   std::vector<Hunk> hunks;
   std::string file;
@@ -96,6 +95,11 @@ std::vector<Hunk> Hunks(std::string_view diff) {
       line = line.substr(0, line.find('\t'));
       absl::ConsumePrefix(&line, "b/");
       file = line == "/dev/null" ? "" : std::string(line);
+    } else if (absl::ConsumePrefix(&line, "rename to ")) {
+      // A file that only moved has no hunk of its own: this one has no line.
+      Hunk moved;
+      moved.file = std::string(line);
+      hunks.push_back(std::move(moved));
     } else if (absl::ConsumePrefix(&line, "@@ -")) {
       std::optional<Header> header = ParseHeader(line);
       if (!header) continue;
@@ -339,6 +343,40 @@ std::vector<int> UnchangedExact(const Hunk &hunk, const TokenList &retired) {
   return numbers;
 }
 
+// Whether `text`, what follows a directive, is `NAME` alone, or in a comment
+// if `commented`, for the NAME of a header guard.
+bool IsGuardName(std::string_view text, bool commented) {
+  text = absl::StripAsciiWhitespace(text);
+  if (commented && !absl::ConsumePrefix(&text, "// ")) return false;
+  return absl::EndsWith(text, "_H_") && absl::c_all_of(text, IsIdentifierChar);
+}
+
+// Whether `line` is an #include of a header or a line of a header guard. They
+// stand outside every function, so no coverage run counts them. Another
+// directive may choose what is compiled, and an included file that is no
+// header (`table.inc`) may be code of the place it is included at.
+bool HoldsNoCode(std::string_view line) {
+  if (absl::ConsumePrefix(&line, "#ifndef ") ||
+      absl::ConsumePrefix(&line, "#define ")) {
+    return IsGuardName(line, /*commented=*/false);
+  }
+  if (absl::ConsumePrefix(&line, "#endif ")) {
+    return IsGuardName(line, /*commented=*/true);
+  }
+  if (!absl::ConsumePrefix(&line, "#include ")) return false;
+  bool quoted = absl::StartsWith(line, "\"");
+  if (!quoted && !absl::StartsWith(line, "<")) return false;
+  size_t end = line.find(quoted ? '"' : '>', 1);
+  if (end == std::string_view::npos) return false;
+  // `<vector>` is a header too.
+  std::string_view name = line.substr(1, end - 1);
+  if (!absl::EndsWith(name, ".h") && (quoted || absl::StrContains(name, '.'))) {
+    return false;
+  }
+  std::string_view rest = absl::StripAsciiWhitespace(line.substr(end + 1));
+  return rest.empty() || absl::StartsWith(rest, "//");
+}
+
 // The namespace a line declares (`namespace Q {` or `namespace dcfs::Q {`),
 // if it does.
 std::optional<std::string> Declared(std::string_view line) {
@@ -382,16 +420,22 @@ std::vector<std::string> RemovedNamespaces(std::string_view diff) {
 
 absl::btree_map<std::string, AddedLines> AddedLinesOf(
     std::string_view diff, const std::vector<std::string> &retired,
-    const absl::btree_set<std::string> &raw_strings) {
+    const absl::btree_map<std::string, int> &raw_strings) {
   absl::btree_map<std::string, AddedLines> files;
   for (const Hunk &hunk : Hunks(diff)) {
     if (hunk.file.empty()) continue;
     AddedLines &lines = files[hunk.file];
     lines.added += static_cast<int>(hunk.added.size());
-    for (int number : raw_strings.contains(hunk.file)
-                          ? UnchangedExact(hunk, retired)
-                          : UnchangedNumbers(hunk, retired)) {
-      lines.unchanged.push_back(number);
+    auto raw = raw_strings.find(hunk.file);
+    bool exact = raw != raw_strings.end();
+    std::vector<int> same =
+        exact ? UnchangedExact(hunk, retired) : UnchangedNumbers(hunk, retired);
+    for (size_t i = 0; i < hunk.added.size(); ++i) {
+      int number = hunk.first + static_cast<int>(i);
+      if (absl::c_linear_search(same, number) ||
+          ((!exact || number < raw->second) && HoldsNoCode(hunk.added[i]))) {
+        lines.unchanged.push_back(number);
+      }
     }
   }
   return files;

@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "absl/container/btree_map.h"
-#include "absl/container/btree_set.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -30,6 +29,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
 using ::testing::Not;
+using std::string_view_literals::operator""sv;
 
 // The lines of `text` (split at `|`) as the lines of a diff, each with `mark`.
 std::string Marked(std::string_view text, char mark) {
@@ -48,7 +48,7 @@ size_t CountOf(std::string_view text) {
 
 TEST(AddedLinesOfTest, WhatIsAndIsNotAChangeOfBehaviour) {
   std::vector<std::string> retired = {"testonly"};
-  absl::btree_set<std::string> raw;
+  absl::btree_map<std::string, int> raw;
   // One hunk each: the removed lines, then the added lines.
   auto unchanged = [&](std::string_view removed, std::string_view added) {
     std::string diff = absl::StrCat(
@@ -112,7 +112,7 @@ TEST(AddedLinesOfTest, WhatIsAndIsNotAChangeOfBehaviour) {
   // that hold one: a line is the removed line exactly, or without `Q::`.
   EXPECT_EQ(unchanged("http://a", "http://b"), Lines({5}));
   EXPECT_EQ(unchanged("  f(a);", "f(a);"), Lines({5}));
-  raw.insert("tools/x.cc");
+  raw["tools/x.cc"] = 1;
   EXPECT_EQ(unchanged("http://a", "http://b"), Lines());
   EXPECT_EQ(unchanged("http://a  ", "http://a"), Lines());
   EXPECT_EQ(unchanged("  f(a);", "f(a);"), Lines());
@@ -144,6 +144,76 @@ TEST(AddedLinesOfTest, WhatIsAndIsNotAChangeOfBehaviour) {
   EXPECT_EQ(unchanged("  x = F(testonly::testonly::G);", "  x = F(G);"),
             Lines({5}));
   EXPECT_EQ(unchanged("  f(a);|  g(b);", "  g(b);|  f(a);"), Lines());
+}
+
+// An #include of a header and the three lines of a header guard hold no code
+// that a coverage run could count, whatever they were.
+TEST(AddedLinesOfTest, AnIncludeOfAHeaderOrAGuardIsNoLineToJudge) {
+  auto unchanged = [](std::string_view added) {
+    std::string diff =
+        absl::StrCat("--- a/x.h\n+++ b/x.h\n@@ -4,0 +5,", CountOf(added),
+                     " @@\n", Marked(added, '+'));
+    return AddedLinesOf(diff, {}, {})["x.h"].unchanged;
+  };
+  using Lines = std::vector<int>;
+  EXPECT_EQ(unchanged("#include \"dcfs/base/fd.h\"|#include <sys/stat.h>|"
+                      "#include <vector>  // std::vector|f();"),
+            Lines({5, 6, 7}));
+  EXPECT_EQ(unchanged("#ifndef DCFS_BASE_FD_H_|#define DCFS_BASE_FD_H_|"
+                      "#endif  // DCFS_BASE_FD_H_"),
+            Lines({5, 6, 7}));
+  // What may bring code to its place, or decide whether code is compiled.
+  for (std::string_view judged : {"#include \"table.inc\"",
+                                  "#include \"a.h\" f();",
+                                  "#include NAME",
+                                  "#include <table.inc>",
+                                  "#include \"vector\"",
+                                  "#include ",
+                                  "#define F(x)_H_",
+                                  "#endif  // A.H_H_",
+                                  "#include \"a.h",
+                                  "  #include \"a.h\"",
+                                  "#ifndef NDEBUG",
+                                  "#ifdef A_H_",
+                                  "#define A_H_ 1",
+                                  "#define A_H_ \\",
+                                  "#define A 1",
+                                  "#endif",
+                                  "#endif  // NDEBUG",
+                                  "#if A_H_",
+                                  "#else",
+                                  "#undef A_H_",
+                                  "#ifndef"}) {
+    EXPECT_EQ(unchanged(judged), Lines()) << judged;
+  }
+}
+
+// In a file with a raw string such a line may be its text, unless it stands
+// above the first one.
+TEST(AddedLinesOfTest, AnIncludeBelowARawStringIsJudged) {
+  constexpr std::string_view kDiff =
+      "--- a/x.cc\n+++ b/x.cc\n@@ -4 +4 @@\n-#include \"a.h\"\n"
+      "+#include \"b/a.h\"\n@@ -9 +9 @@\n-#include \"a.h\"\n"
+      "+#include \"b/a.h\"\n";
+  EXPECT_EQ(AddedLinesOf(kDiff, {}, {{"x.cc", 7}})["x.cc"].unchanged,
+            std::vector<int>({4}));
+  EXPECT_EQ(AddedLinesOf(kDiff, {}, {{"x.cc", 4}})["x.cc"].unchanged,
+            std::vector<int>());
+}
+
+// A file moved as it was has no hunk, and a row that says so.
+TEST(AddedLinesOfTest, AFileThatOnlyMovedHasNoLineToJudge) {
+  absl::btree_map<std::string, AddedLines> files = AddedLinesOf(
+      "diff --git a/a b.c b/c/a b.c\nsimilarity index 100%\n"
+      "rename from a b.c\nrename to c/a b.c\n"
+      "diff --git a/m.c b/c/m.c\nsimilarity index 98%\nrename from m.c\n"
+      "rename to c/m.c\n--- a/m.c\n+++ b/c/m.c\n@@ -1 +1,2 @@\n-a\n+b\n"
+      "+rename to d.c\n"
+      "diff --git a/x.sh b/x.sh\nold mode 100644\nnew mode 100755\n",
+      {}, {});
+  ASSERT_THAT(files, ::testing::SizeIs(2));
+  EXPECT_EQ(files.at("c/a b.c").added, 0);
+  EXPECT_EQ(files.at("c/m.c").added, 2);
 }
 
 TEST(AddedLinesOfTest, TheFilesOfADiffAndTheNamespacesItRemoves) {
@@ -317,6 +387,24 @@ TEST_F(CommandTest, AFileThatHeldARawStringAtBaseIsComparedExactly) {
   EXPECT_THAT(Range(base), Not(HasSubstr("tools/r.cc\nunchanged")));
   EXPECT_THAT(Range(base), Not(HasSubstr("unchanged 2 tools/r.cc")));
   EXPECT_THAT(Range(base), HasSubstr("unchanged 2 tools/w.cc"));
+}
+
+// The include block stands above the raw string, the string's text below.
+TEST_F(CommandTest, AnIncludeAboveTheFirstRawStringIsUnchanged) {
+  Put("tools/r.cc",
+      "#include \"tools/a.h\"\nconst char *kText = R\"(\n"
+      "#include \"tools/a.h\"\n)\";\nconst char *kMore = R\"()\";\n");
+  Put("tools/w.cc", "#include \"tools/a.h\"\nconst char *kText = R\"()\";\n");
+  Put("tools/data.bin", "\0R\"\n"sv);
+  std::string base = Commit();
+  Put("tools/r.cc",
+      "#include \"tools/base/a.h\"\nconst char *kText = R\"(\n"
+      "#include \"tools/base/a.h\"\n)\";\nconst char *kMore = R\"()\";\n");
+  Put("tools/w.cc", "#include \"tools/base/a.h\"\nconst char *kText = 0;\n");
+  Commit();
+  EXPECT_EQ(Range(base),
+            "file 2 tools/r.cc\nunchanged 1 tools/r.cc\n"
+            "file 2 tools/w.cc\nunchanged 1 tools/w.cc\n");
 }
 
 TEST_F(CommandTest, TheWorkspaceIsTheCurrentDirectoryUnlessGiven) {

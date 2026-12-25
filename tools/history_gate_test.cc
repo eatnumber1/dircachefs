@@ -3526,6 +3526,14 @@ TEST_F(DroppedQualifierTest, OnlyTheLinesThatChangeBehaviourAreJudged) {
   EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
 }
 
+// A move of a header changes an #include line of whoever includes it, and no
+// line that a test could cover.
+TEST_F(DroppedQualifierTest, AnIncludeOfAMovedHeaderIsNotJudged) {
+  Result run = Range("#include \"tools/a.h\"\nint W();\n",
+                     "#include \"tools/base/a.h\"\nint W();\n");
+  ExpectNothingMeasured(run);
+}
+
 // A tool that gives no verdict gives the gate none.
 TEST_F(DroppedQualifierTest, AToolThatGivesNoVerdictIsNoVerdict) {
   ChangeWidget();

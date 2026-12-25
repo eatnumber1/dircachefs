@@ -2222,14 +2222,16 @@ bool Gate::SelectFile(
     const std::string &file,
     const absl::btree_map<std::string, dcfs::AddedLines> &rows,
     Selection *chosen) {
-  // A file with no hunk (a mode change) is judged as it always was.
+  // A file with no hunk that did not move (a mode change) is judged as it
+  // always was.
   auto found = rows.find(file);
   if (found != rows.end() && found->second.unchanged.size() ==
                                  static_cast<size_t>(found->second.added)) {
     chosen->skipped.push_back(
         absl::StrCat(file,
                      " (no changed line to judge: a dropped retired "
-                     "qualifier, a reflow or a comment at most)"));
+                     "qualifier, a reflow, a comment, an #include or a move "
+                     "at most)"));
     return true;
   }
   std::optional<std::string> package = PackageOf(file);

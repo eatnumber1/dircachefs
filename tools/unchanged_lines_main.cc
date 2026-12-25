@@ -6,22 +6,25 @@
 
 // It prints the rows of FormatUnchangedRows: `file ADDED NAME` for each file
 // the range changes with lines, and `unchanged LINE NAME` for each of its
-// lines that change no behaviour. The diff is the one CI makes (`git diff
-// -U0`, Git's myers algorithm), and a namespace is retired when no file of
-// HEAD declares it. Exit status 2 is a usage error or a git that failed.
+// lines that change no behaviour or hold no code. The diff is the one CI makes
+// (`git diff -U0`, Git's myers algorithm), and a namespace is retired when no
+// file of HEAD declares it. Exit status 2 is a usage error or a git that
+// failed.
 
 #include <cstddef>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/container/btree_set.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
@@ -73,17 +76,27 @@ absl::StatusOr<std::vector<std::string>> Retired(
   return retired;
 }
 
-// The files of `head` (a revision) that hold a raw string.
-absl::StatusOr<absl::btree_set<std::string>> RawStringFiles(
+// The files of `head` (a revision) that hold a raw string, each with the line
+// of its first one.
+absl::StatusOr<absl::btree_map<std::string, int>> RawStringFiles(
     std::string_view path, std::string_view head) {
-  ASSIGN_OR_RETURN(
-      std::string found,
-      Git(path, {"grep", "-l", "-F", "-e", "R\"", std::string(head), "--"}));
-  absl::btree_set<std::string> files;
+  ASSIGN_OR_RETURN(std::string found,
+                   Git(path, {"grep", "-n", "-z", "-F", "-e", "R\"",
+                              std::string(head), "--"}));
+  absl::btree_map<std::string, int> files;
   std::string prefix = absl::StrCat(head, ":");
-  for (std::string_view name : absl::StrSplit(found, '\n', absl::SkipEmpty())) {
+  for (std::string_view match :
+       absl::StrSplit(found, '\n', absl::SkipEmpty())) {
+    // NAME, a NUL, the line's number, a NUL, the line. A match in a binary
+    // file is a sentence with no number.
+    std::vector<std::string_view> parts =
+        absl::StrSplit(match, absl::MaxSplits('\0', 2));
+    std::string_view name = parts[0];
     absl::ConsumePrefix(&name, prefix);
-    files.emplace(name);
+    int line = 0;
+    if (parts.size() > 1) std::ignore = absl::SimpleAtoi(parts[1], &line);
+    // The matches of a file come in the order of its lines.
+    files.emplace(name, line);
   }
   return files;
 }
@@ -97,11 +110,12 @@ absl::StatusOr<std::string> Rows(std::string_view path, std::string_view base,
                  std::string(head), "--"}));
   ASSIGN_OR_RETURN(std::vector<std::string> retired,
                    Retired(path, head, dcfs::RemovedNamespaces(diff)));
-  ASSIGN_OR_RETURN(absl::btree_set<std::string> raw,
-                   RawStringFiles(path, head));
-  ASSIGN_OR_RETURN(absl::btree_set<std::string> before,
-                   RawStringFiles(path, base));
-  raw.merge(before);
+  using RawStrings = absl::btree_map<std::string, int>;
+  ASSIGN_OR_RETURN(RawStrings raw, RawStringFiles(path, head));
+  ASSIGN_OR_RETURN(RawStrings before, RawStringFiles(path, base));
+  for (const auto &[name, line] : before) {
+    raw.emplace(name, dcfs::kNoRawStringAtHead);
+  }
   return dcfs::FormatUnchangedRows(dcfs::AddedLinesOf(diff, retired, raw));
 }
 

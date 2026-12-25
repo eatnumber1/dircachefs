@@ -150,10 +150,14 @@ or `dcfs::Q::` is deleted for each retired Q, either all of them (the same
 tokens, reflowed) or, when the hunk adds as many lines as it removes, line by
 line in place (a line that moves past another is a change). White space and
 `//` comments are no tokens, except in a file that holds a raw string, where
-`//` may be text. The history gate asks that tool before it queries any
-tests: a file with no changed line left (a file that only loses lines too) is
-skipped, with its tests; a file with no hunk (a mode change) is judged as it
-always was. `//tools/diff_coverage:check` asks the same tool and leaves those
+`//` may be text. An `#include` of a header and the three lines of a header
+guard hold no code, so no coverage run counts them, and they are left out too
+(in a file with a raw string, those above the first one): a header that moves
+changes one such line in every file that includes it. The history gate asks
+that tool before it queries any tests: a file with no changed line left (a file
+that only loses lines, or that only moved, too) is skipped, with its tests; a
+file with no hunk that did not move (a mode change) is judged as it always was.
+`//tools/diff_coverage:check` asks the same tool and leaves those
 lines out of the changed lines, in CI as in the gate. A reflow that also
 changes a token, a qualifier of a namespace the head still declares, and a
 qualifier that is a member of another namespace (`absl::testonly::F`) stay
