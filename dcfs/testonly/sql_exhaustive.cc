@@ -21,6 +21,7 @@
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -60,8 +61,8 @@ namespace {
 // text is `from` and the function prepares it (not the framework, whose own
 // preparing of the same text would leave the function's cached).
 struct PrepareHook {
-  std::string from = {};
-  std::string to = {};
+  std::string_view from = {};
+  std::string_view to = {};
   std::vector<std::string> *absl_nullable record = nullptr;
   bool in_function = false;  // the texts prepared are the function's
   int64_t swaps = 0;         // times `to` was prepared in place of `from`
@@ -108,9 +109,10 @@ struct TableInfo {
   std::string name;
   std::string sql;
   std::vector<ColumnInfo> columns = {};
-  std::vector<std::string> cascades_of = {};  // tables whose delete it follows
-  std::string insert_sql = {};                // of one whole row
-  std::string select_sql = {};                // of every row, in column order
+  std::vector<std::string> column_names = {};  // SqlTable::columns
+  std::vector<std::string> cascades_of = {};   // tables whose delete it follows
+  std::string insert_sql = {};                 // of one whole row
+  std::string select_sql = {};                 // of every row, in column order
   bool fixed = false;  // a row Migrate makes stays: not enumerated
 };
 
@@ -661,6 +663,14 @@ struct Slot {
 };
 
 struct Plan {
+  // Not copied: the databases made from `empty` name columns that `tables` has.
+  Plan() = default;
+  ~Plan() = default;
+  Plan(const Plan &) = delete;
+  Plan(Plan &&) = default;
+  Plan &operator=(const Plan &) = delete;
+  Plan &operator=(Plan &&) = delete;
+
   std::vector<TableInfo> tables = {};          // the plan's, inodes first
   absl::btree_set<std::string> deleted = {};   // rows go from these
   absl::btree_set<std::string> triggers = {};  // the program has these in it
@@ -1277,14 +1287,15 @@ absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
   ASSIGN_OR_RETURN(std::string text, ReadProgram(entry, base, all, plan));
   SetIdsAndNames(entry, shape, plan);
   ReadOrdering(entry, plan);
-  for (const TableInfo &table : plan.tables) {
+  for (TableInfo &table : plan.tables) {
     SqlTable &out = plan.empty[table.name];
     for (const ColumnInfo &c : table.columns) {
-      out.columns.push_back(c.name);
+      table.column_names.push_back(c.name);
       if (table.fixed) {
         plan.varying.insert(absl::StrCat(table.name, ".", c.name));
       }
     }
+    out.columns = table.column_names;
     if (table.fixed) {
       ASSIGN_OR_RETURN(out.rows, ReadRows(base, table));
     }
@@ -1318,6 +1329,9 @@ class SetWalker {
     }
     return false;
   }
+
+  // The rows of the last database, without those every database has.
+  size_t Rows() const { return chosen_.size(); }
 
  private:
   bool Advance() {
@@ -1367,20 +1381,22 @@ class SetWalker {
 
   // Whether every inode a chosen row names is a chosen row.
   bool Valid() const {
-    absl::btree_set<int64_t> present;
-    for (size_t k = 0; k < chosen_.size(); ++k) {
-      const Slot &slot = plan_.slots[chosen_[k]];
-      if (slot.table == kInodes) {
-        present.insert(
-            std::get<int64_t>(slot.options[choice_[k]][slot.id_column]));
+    auto present = [&](int64_t id) {
+      for (size_t k = 0; k < chosen_.size(); ++k) {
+        const Slot &slot = plan_.slots[chosen_[k]];
+        if (slot.table == kInodes &&
+            std::get<int64_t>(slot.options[choice_[k]][slot.id_column]) == id) {
+          return true;
+        }
       }
-    }
+      return false;
+    };
     for (size_t k = 0; k < chosen_.size(); ++k) {
       const Slot &slot = plan_.slots[chosen_[k]];
       const SqlCells &row = slot.options[choice_[k]];
       bool dangling = absl::c_any_of(slot.references, [&](size_t c) {
         const int64_t *id = std::get_if<int64_t>(&row[c]);
-        return id != nullptr && !present.contains(*id);
+        return id != nullptr && !present(*id);
       });
       if (dangling) {
         return false;
@@ -1677,35 +1693,42 @@ absl::StatusOr<Observed> Observe(Harness &h, const Plan &plan,
   return seen;
 }
 
-// Whether what the function did is one outcome: the code, the rows if it was
-// OK, and every table of the plan.
-bool SameAnswer(SqlAnswer want, const Observed &got) {
-  if (want.code != got.code) {
+// Whether what the function did is one outcome, whose tables have their rows in
+// order: the code, the rows if it was OK, and every table of the plan.
+bool SameAnswer(absl::StatusCode code, const std::vector<SqlCells> &rows,
+                const SqlDb &after, const Observed &got) {
+  if (code != got.code || (code == absl::StatusCode::kOk && rows != got.rows)) {
     return false;
   }
-  if (want.code == absl::StatusCode::kOk && want.rows != got.rows) {
-    return false;
-  }
-  for (auto &[name, table] : want.after) {
-    absl::c_sort(table.rows);
-    auto seen = got.after.find(name);
-    if (seen == got.after.end() || seen->second.rows != table.rows) {
-      return false;
-    }
-  }
-  return want.after.size() == got.after.size();
+  return absl::c_equal(
+      after, got.after, [](const auto &want, const auto &seen) {
+        return want.first == seen.first && want.second.rows == seen.second.rows;
+      });
 }
 
-// Whether what the function did is what the specification says: its outcome
-// or one of its alternatives.
+// Whether what the function did is what the specification says (Specified): its
+// outcome or one of its alternatives.
 bool Same(const SqlOutcome &want, const Observed &got) {
-  return SameAnswer(
-             SqlAnswer{
-                 .code = want.code, .rows = want.rows, .after = want.after},
-             got) ||
+  return SameAnswer(want.code, want.rows, want.after, got) ||
          absl::c_any_of(want.alternatives, [&](const SqlAnswer &other) {
-           return SameAnswer(other, got);
+           return SameAnswer(other.code, other.rows, other.after, got);
          });
+}
+
+// What the specification says, the rows of its tables in order, as Dump has
+// them.
+SqlOutcome Specified(const SqlEntry &entry, const SqlDb &db,
+                     std::span<const SqlCell> args) {
+  SqlOutcome want = entry.spec(db, args);
+  for (auto &[name, table] : want.after) {
+    absl::c_sort(table.rows);
+  }
+  for (SqlAnswer &other : want.alternatives) {
+    for (auto &[name, table] : other.after) {
+      absl::c_sort(table.rows);
+    }
+  }
+  return want;
 }
 
 std::string Show(const SqlCell &cell) {
@@ -1760,6 +1783,33 @@ struct ScopeResult {
   absl::btree_set<std::string> columns_named = {};  // by the specification
 };
 
+// Gives `see` every database of the plan's scope, fewest rows first, and how
+// many rows it has, until `see` says there is no more to see.
+absl::Status ForEachDatabase(
+    const Plan &plan, const SqlEntry &entry,
+    absl::FunctionRef<absl::StatusOr<bool>(const SqlDb &, size_t)> see) {
+  bool names_renamable = !plan.names_ordered && entry.names.empty() &&
+                         !absl::StrContains(entry.arguments, 'k');
+  SetWalker sets(plan, plan.rows_max);
+  SqlDb db;
+  while (sets.Next(db)) {
+    if (names_renamable && !NamesInFirstUseOrder(plan, db)) {
+      continue;
+    }
+    if (entry.precondition && !entry.precondition(db)) {
+      continue;
+    }
+    OrderWalker orders(db, plan.rowid_matters);
+    do {
+      ASSIGN_OR_RETURN(bool more, see(db, sets.Rows()));
+      if (!more) {
+        return absl::OkStatus();
+      }
+    } while (orders.Next());
+  }
+  return absl::OkStatus();
+}
+
 // Every database of the plan's scope, with every arguments, through the
 // function on a connection.
 class ScopeRun {
@@ -1768,37 +1818,21 @@ class ScopeRun {
       : plan_(plan),
         entry_(entry),
         harness_(std::move(conn)),
-        arguments_(Arguments(entry.arguments, plan)),
-        names_renamable_(!plan.names_ordered && entry.names.empty() &&
-                         !absl::StrContains(entry.arguments, 'k')) {}
+        arguments_(Arguments(entry.arguments, plan)) {}
 
-  // Stops at the first database that differs if `stop_at_first`.
-  absl::StatusOr<ScopeResult> Run(bool stop_at_first, int rows_max) {
-    SetWalker sets(plan_, rows_max);
-    SqlDb db;
-    while (sets.Next(db)) {
-      if (names_renamable_ && !NamesInFirstUseOrder(plan_, db)) {
-        continue;
-      }
-      if (entry_.precondition && !entry_.precondition(db)) {
-        continue;
-      }
-      OrderWalker orders(db, plan_.rowid_matters);
-      do {
-        ASSIGN_OR_RETURN(bool differs, TryArguments(db));
-        if (differs && stop_at_first) {
-          return result_;
-        }
-      } while (orders.Next());
-    }
+  absl::StatusOr<ScopeResult> Run() {
+    RETURN_IF_ERROR(ForEachDatabase(
+        plan_, entry_,
+        [&](const SqlDb &db, size_t /*rows*/) -> absl::StatusOr<bool> {
+          RETURN_IF_ERROR(TryArguments(db));
+          return true;
+        }));
     return result_;
   }
 
  private:
-  // Whether the function and its specification differ on `db` for any
-  // arguments.
-  absl::StatusOr<bool> TryArguments(const SqlDb &db) {
-    bool differs = false;
+  // Notes where the function and its specification differ on `db`.
+  absl::Status TryArguments(const SqlDb &db) {
     for (const SqlCells &args : arguments_) {
       ASSIGN_OR_RETURN(Observed got,
                        Observe(harness_, plan_, entry_, db, args));
@@ -1806,14 +1840,13 @@ class ScopeRun {
         continue;
       }
       ++result_.databases;
-      SqlOutcome want = entry_.spec(db, args);
+      SqlOutcome want = Specified(entry_, db, args);
       NoteSpecProblem();
       if (!Same(want, got) || got.impossible_after) {
         Differs(db, args, want, got);
-        differs = true;
       }
     }
-    return differs;
+    return absl::OkStatus();
   }
 
   void NoteSpecProblem() {
@@ -1851,7 +1884,6 @@ class ScopeRun {
   const SqlEntry &entry_;
   Harness harness_;
   std::vector<SqlCells> arguments_;
-  bool names_renamable_;
   ScopeResult result_ = {};
 };
 
@@ -1979,61 +2011,140 @@ void CheckPrepared(const SqlEntry &entry,
   }
 }
 
-// How many databases of the scope tell `mutant` from the original (it stops
-// at the first). A mutant listed as changing nothing is run only to the
-// default bound of rows, not the scope's raised one.
-// What a scope made of a mutant.
+// A mutant, and what the scopes have made of it so far.
 struct MutantRun {
-  int64_t differing = 0;  // runs that differ from the specification
-  int64_t swaps = 0;      // times the mutant's text was the one prepared
+  const Mutant *absl_nonnull mutant;
+  bool listed = false;  // as changing nothing
+  bool found = false;   // a run differed from the specification
+  int64_t swaps = 0;    // times the mutant's text was the one prepared
 };
 
-absl::StatusOr<MutantRun> Differing(const SqlEntry &entry, const Plan &plan,
-                                    const Mutant &mutant, bool listed) {
-  ASSIGN_OR_RETURN(sqlite3::Connection conn,
-                   EmptyConnection(WithSchema(entry, mutant.script)));
-  TheHook().from = mutant.from;
-  TheHook().to = mutant.to;
-  TheHook().swaps = 0;
-  ScopeRun run(plan, entry, std::move(conn));
-  absl::StatusOr<ScopeResult> result =
-      run.Run(true, listed ? std::min(plan.rows_max, kSqlDefaultRowsMax)
-                           : plan.rows_max);
-  TheHook().from.clear();
-  TheHook().to.clear();
-  RETURN_IF_ERROR(result.status());
-  return MutantRun{.differing = result->differing, .swaps = TheHook().swaps};
-}
-
-// Runs the scopes with `mutant` in place, and says what is wrong with the
-// result, if anything: it is found if any scope finds it.
-absl::StatusOr<std::optional<std::string>> CheckMutant(
-    const SqlEntry &entry, const std::vector<Plan> &plans,
-    const Mutant &mutant) {
-  bool listed = Listed(entry, mutant.description);
-  int64_t differing = 0;
-  int64_t swaps = 0;
-  for (const Plan &plan : plans) {
-    ASSIGN_OR_RETURN(MutantRun run, Differing(entry, plan, mutant, listed));
-    differing += run.differing;
-    swaps += run.swaps;
-    if (differing > 0) {
-      break;
-    }
+// While it lives, the function prepares the mutant's text in place of the
+// original's; the times it did are added to the run's.
+class MutantInPlace {
+ public:
+  explicit MutantInPlace(MutantRun &run) : run_(run) {
+    TheHook().from = run.mutant->from;
+    TheHook().to = run.mutant->to;
+    TheHook().swaps = 0;
   }
+  ~MutantInPlace() {
+    run_.swaps += TheHook().swaps;
+    TheHook().from = {};
+    TheHook().to = {};
+  }
+  MutantInPlace(const MutantInPlace &) = delete;
+  MutantInPlace(MutantInPlace &&) = delete;
+  MutantInPlace &operator=(const MutantInPlace &) = delete;
+  MutantInPlace &operator=(MutantInPlace &&) = delete;
+
+ private:
+  MutantRun &run_;
+};
+
+// Runs each mutant that no scope has found yet through a scope, up to the first
+// database that finds it. Each database is made, and its specification asked,
+// once for all of them: that was most of the time when each mutant went through
+// the scope by itself. A mutant listed as changing nothing is run on the
+// default bound of rows, not the scope's raised one.
+class MutantScope {
+ public:
+  MutantScope(const Plan &plan, const SqlEntry &entry)
+      : plan_(plan),
+        entry_(entry),
+        arguments_(Arguments(entry.arguments, plan)) {}
+
+  absl::Status Run(std::vector<MutantRun> &runs) {
+    for (MutantRun &run : runs) {
+      if (run.found) {
+        continue;
+      }
+      ASSIGN_OR_RETURN(sqlite3::Connection conn,
+                       EmptyConnection(WithSchema(entry_, run.mutant->script)));
+      live_.push_back(Live{
+          .run = &run, .harness = std::make_unique<Harness>(std::move(conn))});
+    }
+    return ForEachDatabase(plan_, entry_, [&](const SqlDb &db, size_t rows) {
+      return TryMutants(db, rows);
+    });
+  }
+
+ private:
+  // A mutant that no database has told from the original yet.
+  struct Live {
+    MutantRun *absl_nonnull run;
+    // Its own, so that a statement is prepared once.
+    absl_nonnull std::unique_ptr<Harness> harness;
+  };
+
+  // Runs the live mutants on `db`, which has `rows` rows; those it finds, and
+  // the listed ones once it is over their bound, live no longer. Whether any
+  // lives.
+  absl::StatusOr<bool> TryMutants(const SqlDb &db, size_t rows) {
+    wants_.assign(arguments_.size(), std::nullopt);
+    std::vector<Live> left;
+    for (Live &one : live_) {
+      if (one.run->listed && rows > static_cast<size_t>(kSqlDefaultRowsMax)) {
+        continue;
+      }
+      ASSIGN_OR_RETURN(one.run->found, Finds(db, one));
+      if (!one.run->found) {
+        left.push_back(std::move(one));
+      }
+    }
+    live_ = std::move(left);
+    // (What it asked and named was noted when the function itself ran.)
+    SqlSpecProblems().clear();
+    SqlSpecColumns().clear();
+    return !live_.empty();
+  }
+
+  // Whether the function with the mutant in place differs from what the
+  // specification says on `db` for any of the arguments.
+  absl::StatusOr<bool> Finds(const SqlDb &db, Live &one) {
+    MutantInPlace in_place(*one.run);
+    for (size_t a = 0; a < arguments_.size(); ++a) {
+      ASSIGN_OR_RETURN(Observed got,
+                       Observe(*one.harness, plan_, entry_, db, arguments_[a]));
+      if (got.impossible_before) {
+        continue;
+      }
+      std::optional<SqlOutcome> &want = wants_[a];
+      if (!want.has_value()) {
+        want = Specified(entry_, db, arguments_[a]);
+      }
+      if (!Same(*want, got) || got.impossible_after) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const Plan &plan_;
+  const SqlEntry &entry_;
+  std::vector<SqlCells> arguments_;
+  std::vector<Live> live_ = {};
+  // What the specification says of the database, for each of the arguments it
+  // was asked for.
+  std::vector<std::optional<SqlOutcome>> wants_ = {};
+};
+
+// What is wrong with what the scopes made of a mutant, if anything.
+std::optional<std::string> ProblemOf(const MutantRun &run) {
+  const Mutant &mutant = *run.mutant;
   // (A mutant of the schema has no text to swap: it is the connection's.)
-  if (swaps == 0 && !mutant.from.empty()) {
+  if (run.swaps == 0 && !mutant.from.empty()) {
     return absl::StrCat(mutant.description,
                         ": the mutant never ran: its text was not prepared "
                         "in the scope (or was in the connection's cache "
                         "already), so nothing tells it from the original");
   }
-  if (differing > 0 && listed) {
+  if (run.found && run.listed) {
     return absl::StrCat(mutant.description,
                         " is listed as changing nothing, and the scope "
                         "finds it");
   }
-  if (differing == 0 && !listed) {
+  if (!run.found && !run.listed) {
     return absl::StrCat(mutant.description,
                         ": no database of the scope tells it from the "
                         "original: list it as equivalent with the reason, or "
@@ -2054,7 +2165,7 @@ absl::Status CheckBaseline(const SqlEntry &entry, const Plan &plan,
                    EmptyConnection(WithSchema(entry, "")));
   ScopeRun baseline(plan, entry, std::move(conn));
   TheHook().record = &prepared;
-  absl::StatusOr<ScopeResult> base = baseline.Run(false, plan.rows_max);
+  absl::StatusOr<ScopeResult> base = baseline.Run();
   TheHook().record = nullptr;
   RETURN_IF_ERROR(base.status());
   report.databases += base->databases;
@@ -2163,13 +2274,20 @@ absl::Status CheckEntry(const SqlEntry &entry, SqlEntryReport &report) {
   ASSIGN_OR_RETURN(std::vector<Mutant> mutants,
                    MutantsOf(entry, plans.front()));
   CheckMutantList(entry, mutants, report.problems);
+  std::vector<MutantRun> runs;
+  runs.reserve(mutants.size());
   for (const Mutant &mutant : mutants) {
+    runs.push_back(MutantRun{.mutant = &mutant,
+                             .listed = Listed(entry, mutant.description)});
+  }
+  for (const Plan &plan : plans) {
+    RETURN_IF_ERROR(MutantScope(plan, entry).Run(runs));
+  }
+  for (const MutantRun &run : runs) {
     ++report.mutants;
-    ASSIGN_OR_RETURN(std::optional<std::string> problem,
-                     CheckMutant(entry, plans, mutant));
-    if (problem.has_value()) {
+    if (std::optional<std::string> problem = ProblemOf(run)) {
       report.problems.push_back(*std::move(problem));
-    } else if (!Listed(entry, mutant.description)) {
+    } else if (run.found) {
       ++report.found;
     }
   }

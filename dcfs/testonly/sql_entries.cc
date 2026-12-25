@@ -2196,8 +2196,7 @@ SqlOutcome HeldWithCopy(const SqlDb &db, std::span<const SqlCell> args) {
                [&](const SqlRow &row) { return row.Int("inode") == id; });
     SqlCells copy = BareHold(out.after, id, written);
     copy[1] = inode["attrs_valid"];
-    const std::vector<std::string> &columns =
-        out.after.at("held_inodes").columns;
+    std::span<const std::string> columns = out.after.at("held_inodes").columns;
     for (std::string_view column : kCopiedColumns) {
       auto at = std::ranges::find(columns, column);
       copy[static_cast<size_t>(at - columns.begin())] = inode[column];

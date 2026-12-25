@@ -1337,6 +1337,7 @@ cc_library(
 cc_library(
     name = "sql_entries",
     srcs = ["sql_entries.cc"],
+    copts = ["-O2"],  # as :sql_exhaustive
     visibility = ["//dcfs:__pkg__"],
     deps = [
         ":sql_exhaustive_api",
@@ -1395,6 +1396,9 @@ cc_library(
 cc_library(
     name = "sql_exhaustive",
     srcs = ["sql_exhaustive.cc"],
+    # Unoptimized, most of a check's time was in its own code and Abseil's
+    # headers. The code under test is built as everywhere.
+    copts = ["-O2"],
     visibility = ["//dcfs:__pkg__"],
     deps = [
         ":invariant_rules",
@@ -1411,6 +1415,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

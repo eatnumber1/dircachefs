@@ -62,7 +62,9 @@ using SqlCell = std::variant<std::monostate, int64_t, std::string>;
 using SqlCells = std::vector<SqlCell>;
 
 struct SqlTable {
-  std::vector<std::string> columns;
+  // The names of its columns, which the plan owns: a check copies its databases
+  // hundreds of thousands of times.
+  std::span<const std::string> columns;
   std::vector<SqlCells> rows;  // in the order they were inserted
 };
 // The tables of the plan, by name.
@@ -81,7 +83,7 @@ absl::btree_set<std::string> &SqlSpecColumns();
 // One row of a table, its cells by column name.
 class SqlRow {
  public:
-  SqlRow(std::string_view table, const std::vector<std::string> &columns,
+  SqlRow(std::string_view table, std::span<const std::string> columns,
          SqlCells &cells)
       : table_(table), columns_(columns), cells_(cells) {}
   SqlCell &operator[](std::string_view column) const {
@@ -109,7 +111,7 @@ class SqlRow {
 
  private:
   std::string table_;
-  const std::vector<std::string> &columns_;
+  std::span<const std::string> columns_;
   SqlCells &cells_;
   mutable SqlCell stand_in_ = std::monostate{};  // for a column not there
 };
