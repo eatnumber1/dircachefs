@@ -669,7 +669,7 @@ class Gate {
   bool RunRangeTools();
   bool RunSetStage();
   absl::StatusOr<std::vector<std::string>> OwnSources(
-      std::string_view label, bool *absl_nonnull at_base);
+      std::string_view label, std::optional<bool> *absl_nonnull at_base);
   bool JudgeLosses(const absl::btree_set<std::string> &base_tests,
                    const absl::btree_set<std::string> &tip_tests);
   bool UseKeptList(absl::btree_set<std::string> *absl_nonnull tests);
@@ -3158,47 +3158,27 @@ absl::StatusOr<std::vector<std::string>> NamesIn(std::string_view path) {
   }
 }
 
-// Whether `directory` (a name of a scratch directory under kScratchRoot) is
-// one a stopped gate left: a directory of this user, not a link to one (lstat),
-// whose owner file (opened without following a link) names a process that is
-// gone, or one whose start time is not the owner's: its pid was reused. A
-// directory with no owner file, or one whose file says nothing usable, is
-// left alone; any other failure to look is the answer.
-absl::StatusOr<bool> ScratchIsStale(const std::string &directory) {
-  ASSIGN_OR_RETURN(
-      struct stat found,
-      dcfs::BackingFstatat(dcfs::DirFd::Cwd(), directory, AT_SYMLINK_NOFOLLOW));
-  if (!dcfs::IsOwnDirectory(found, syscalls::getuid())) return false;
+// The text of `path`, opened without following a link.
+absl::StatusOr<std::string> ReadUnlinkedFile(const std::string &path) {
   ASSIGN_OR_RETURN(
       dcfs::FileDescriptor file,
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(),
-                          absl::StrCat(directory, "/", dcfs::kScratchOwnerFile),
-                          O_RDONLY | O_NOFOLLOW));
-  ASSIGN_OR_RETURN(std::string text, dcfs::ReadAll(file));
-  std::optional<dcfs::ScratchOwner> owner = dcfs::ParseScratchOwner(text);
-  if (!owner.has_value()) return false;
-  std::string process = absl::StrCat("/proc/", owner->pid);
-  absl::StatusOr<struct stat> alive = syscalls::stat(process);
-  if (!alive.ok()) {
-    if (absl::IsNotFound(alive.status())) return true;
-    return alive.status();
-  }
-  ASSIGN_OR_RETURN(std::string stat, ReadFile(absl::StrCat(process, "/stat")));
-  std::optional<std::string> started = dcfs::StartTimeOfStat(stat);
-  return started.has_value() && *started != owner->started;
+      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path, O_RDONLY | O_NOFOLLOW));
+  return dcfs::ReadAll(file);
+}
+
+// The text of /proc/PID/stat.
+absl::StatusOr<std::string> ProcessStat(pid_t pid) {
+  return ReadFile(absl::StrCat("/proc/", pid, "/stat"));
 }
 
 // The gate's pid and its start time, written into its scratch directory for
 // the gates that come after it (RemoveStaleScratch). Without them the
 // directory is never taken for a stopped gate's.
 void Gate::WriteScratchOwner() const {
-  absl::StatusOr<std::string> stat =
-      ReadFile(absl::StrCat("/proc/", syscalls::getpid(), "/stat"));
-  std::optional<std::string> started =
-      stat.ok() ? dcfs::StartTimeOfStat(*stat) : std::nullopt;
-  if (!started.has_value()) return;
+  pid_t pid = syscalls::getpid();
   WriteFile(absl::StrCat(scratch_, "/", dcfs::kScratchOwnerFile),
-            dcfs::FormatScratchOwner(syscalls::getpid(), *started), kFileMode)
+            dcfs::ScratchOwnerText(pid, ProcessStat(pid).value_or("")),
+            kFileMode)
       .IgnoreError();
 }
 
@@ -3209,14 +3189,23 @@ void Gate::WriteScratchOwner() const {
 void Gate::RemoveStaleScratch() const {
   absl::StatusOr<std::vector<std::string>> names = NamesIn(kScratchRoot);
   absl::StatusOr<std::string> rm = dcfs::ResolveProgram("rm", path_);
-  if (!names.ok() || !rm.ok()) return;
-  for (const std::string &name : *names) {
+  // Nothing listed is nothing to remove, and an rm that is not there removes
+  // nothing.
+  for (const std::string &name : names.value_or(std::vector<std::string>())) {
     std::string directory = absl::StrCat(kScratchRoot, "/", name);
     if (!absl::StartsWith(name, dcfs::kScratchPrefix) ||
         directory == scratch_) {
       continue;
     }
-    absl::StatusOr<bool> stale = ScratchIsStale(directory);
+    absl::StatusOr<bool> stale = dcfs::ScratchIsStale(
+        dcfs::BackingFstatat(dcfs::DirFd::Cwd(), directory,
+                             AT_SYMLINK_NOFOLLOW),
+        syscalls::getuid(),
+        [&] {
+          return ReadUnlinkedFile(
+              absl::StrCat(directory, "/", dcfs::kScratchOwnerFile));
+        },
+        ProcessStat);
     if (!stale.ok()) {
       // No owner file is the common case, and no failure.
       if (!absl::IsNotFound(stale.status())) {
@@ -3227,7 +3216,8 @@ void Gate::RemoveStaleScratch() const {
     }
     if (!*stale) continue;
     std::vector<std::string> argv = {"rm", "-rf", directory};
-    dcfs::RunProgram(*rm, argv, dcfs::Capture::kNothing).IgnoreError();
+    dcfs::RunProgram(rm.value_or("rm"), argv, dcfs::Capture::kNothing)
+        .IgnoreError();
   }
 }
 
@@ -3319,14 +3309,13 @@ bool Gate::RunSetStage() {
 
 // The files `label` names as its own at BASE: the source files one step from
 // it in the graph (its srcs, its guest script, its data), as paths. BASE is
-// checked out for the query, `*at_base` says whether it already is.
+// checked out for the first query; `*at_base` says whether that worked,
+// nothing before it.
 absl::StatusOr<std::vector<std::string>> Gate::OwnSources(
-    std::string_view label, bool *absl_nonnull at_base) {
-  if (!*at_base) {
-    if (!Checkout(base_)) {
-      return dcfs::InternalErrorBuilder() << "BASE cannot be checked out";
-    }
-    *at_base = true;
+    std::string_view label, std::optional<bool> *absl_nonnull at_base) {
+  if (!at_base->has_value()) *at_base = Checkout(base_);
+  if (!**at_base) {
+    return dcfs::InternalErrorBuilder() << "BASE cannot be checked out";
   }
   absl::StatusOr<std::string> found =
       BazelOutput({"query", "--output=label",
@@ -3336,12 +3325,8 @@ absl::StatusOr<std::vector<std::string>> Gate::OwnSources(
   for (std::string_view line : SplitLines(*found)) {
     // //pkg:name is the file pkg/name; //:name is name.
     if (!absl::ConsumePrefix(&line, "//")) continue;
-    std::string path(line);
-    size_t colon = path.find(':');
-    if (colon == std::string::npos) continue;
-    paths.push_back(colon == 0 ? path.substr(1)
-                               : absl::StrCat(path.substr(0, colon), "/",
-                                              path.substr(colon + 1)));
+    std::string path = absl::StrReplaceAll(line, {{":", "/"}});
+    paths.emplace_back(absl::StripPrefix(path, "/"));
   }
   return paths;
 }
@@ -3361,7 +3346,7 @@ bool Gate::JudgeLosses(const absl::btree_set<std::string> &base_tests,
   };
   // The files a lost test names as its own, read where it still exists: BASE,
   // checked out the first time one is asked for, and TIP again after.
-  bool at_base = false;
+  std::optional<bool> at_base;
   dcfs::WaiverFacts facts = {
       .tip_run = tip_tests,
       .exists_at_base =
@@ -3385,7 +3370,8 @@ bool Gate::JudgeLosses(const absl::btree_set<std::string> &base_tests,
                      Short(weakens[*judged.waived_by].first),
                      ": Weakens: ", weakens[*judged.waived_by].second.text));
   }
-  if (at_base && !AtTip()) return false;
+  // A BASE or a TIP that cannot be checked out is no verdict on the range.
+  if (at_base.has_value() && !(*at_base && AtTip())) return false;
   if (unwaived.empty()) KeepTipList();
   if (!unwaived.empty()) {
     refusals_.push_back(

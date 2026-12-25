@@ -15,6 +15,8 @@
 #include <vector>
 
 #include "absl/container/btree_set.h"
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -29,6 +31,8 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -735,6 +739,8 @@ TEST(WaiverProblem, MovedAndSubsumedNeedATestInTheRunSetAtTip) {
   EXPECT_THAT(Problem("moved to //x:t and more"), HasSubstr("takes one label"));
   EXPECT_THAT(Problem("moved to nfs_test"), HasSubstr("takes one label"));
   EXPECT_THAT(Problem("moved to "), HasSubstr("takes one label"));
+  EXPECT_THAT(Problem("moved to //x:"), HasSubstr("takes one label"));
+  EXPECT_THAT(Problem("moved to //x:t,y"), HasSubstr("takes one label"));
   EXPECT_THAT(Problem("Moved to //x:t"), HasSubstr("none of the three"));
 }
 
@@ -771,6 +777,9 @@ TEST(WaiverProblem, RussCostsARealDateNotAfterTheCommitAndWords) {
   EXPECT_THAT(Problem("russ 2026-12-24: \"\""), HasSubstr("words are empty"));
   EXPECT_THAT(Problem("russ 2026-12-24: \"  \""), HasSubstr("words are empty"));
   EXPECT_THAT(Problem("russ 2026-12-24: Yes please"),
+              HasSubstr("double quotes"));
+  EXPECT_THAT(Problem("russ 2026-12-24: \""), HasSubstr("double quotes"));
+  EXPECT_THAT(Problem("russ 2026-12-24: \"Yes please"),
               HasSubstr("double quotes"));
   EXPECT_THAT(Problem("russ 2026-12-24:"), HasSubstr("real date"));
   // Not dates: a month 13, the 30th of February, a 29th without a leap year,
@@ -1252,8 +1261,9 @@ TEST(ScratchOwnerTest, TheFileIsThePidAndTheStartTime) {
 }
 
 TEST(ScratchOwnerTest, AnyOtherTextNamesNoOwner) {
-  for (std::string_view text : {"", "4242", "4242 \n", "4242 98765 1",
-                                "x 98765", "0 98765", "-3 98765", "4242 9x"}) {
+  for (std::string_view text :
+       {"", "4242", "4242 \n", "4242 98765 1", "x 98765", "0 98765", "-3 98765",
+        "4242 9x", "4242 -9"}) {
     EXPECT_EQ(ParseScratchOwner(text), std::nullopt) << text;
   }
 }
@@ -1266,6 +1276,19 @@ TEST(ScratchOwnerTest, TheStartTimeIsFieldTwentyTwoOfProcStat) {
   EXPECT_EQ(StartTimeOfStat(absl::StrCat("42 (a b) (c) ", tail)), "777");
   EXPECT_EQ(StartTimeOfStat("42 (cut) S 1 2 3"), std::nullopt);
   EXPECT_EQ(StartTimeOfStat("no parenthesis at all"), std::nullopt);
+  // Two spaces: a field that is empty is no start time.
+  EXPECT_EQ(StartTimeOfStat("42 (a) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 "
+                            "17 18  777"),
+            std::nullopt);
+}
+
+// The text of a /proc/PID/stat whose start time is 777.
+constexpr std::string_view kStatOf777 =
+    "4242 (gate) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 20";
+
+TEST(ScratchOwnerTest, AGateWritesItsPidAndItsStartTimeOrNothing) {
+  EXPECT_EQ(ScratchOwnerText(kOwnerPid, kStatOf777), "4242 777\n");
+  EXPECT_EQ(ScratchOwnerText(kOwnerPid, ""), "");
 }
 
 TEST(ScratchOwnerTest, OnlyADirectoryOfTheUserIsTheirs) {
@@ -1278,6 +1301,51 @@ TEST(ScratchOwnerTest, OnlyADirectoryOfTheUserIsTheirs) {
   EXPECT_FALSE(IsOwnDirectory(found, kUser));
   found.st_mode = kFileMode;
   EXPECT_FALSE(IsOwnDirectory(found, kUser));
+}
+
+// What ScratchIsStale says of a directory of kUser whose owner file holds
+// `owner`, when the stat file of its process reads as `stat_text`.
+absl::StatusOr<bool> Stale(const absl::StatusOr<std::string> &owner,
+                           const absl::StatusOr<std::string> &stat_text) {
+  struct stat found = {};
+  found.st_mode = kDirectoryMode;
+  found.st_uid = kUser;
+  return ScratchIsStale(
+      found, kUser, [&] { return owner; },
+      [&](pid_t pid) {
+        EXPECT_EQ(pid, kOwnerPid);
+        return stat_text;
+      });
+}
+
+TEST(ScratchIsStaleTest, AnOwnerThatIsGoneOrWhosePidWasReusedLeftIt) {
+  absl::Status gone = absl::NotFoundError("no process");
+  EXPECT_THAT(Stale("4242 777\n", gone), IsOkAndHolds(true));
+  EXPECT_THAT(Stale("4242 776\n", std::string(kStatOf777)), IsOkAndHolds(true));
+  EXPECT_THAT(Stale("4242 777\n", std::string(kStatOf777)),
+              IsOkAndHolds(false));
+  // Nothing usable on either side names no stopped gate.
+  EXPECT_THAT(Stale("not a pid\n", gone), IsOkAndHolds(false));
+  EXPECT_THAT(Stale("4242 777\n", "cut"), IsOkAndHolds(false));
+}
+
+TEST(ScratchIsStaleTest, AFailureToLookIsTheAnswer) {
+  absl::Status denied = absl::PermissionDeniedError("denied");
+  EXPECT_THAT(Stale(denied, std::string(kStatOf777)),
+              StatusIs(absl::StatusCode::kPermissionDenied));
+  EXPECT_THAT(Stale("4242 777\n", denied),
+              StatusIs(absl::StatusCode::kPermissionDenied));
+  auto never = [](auto...) -> absl::StatusOr<std::string> {
+    ADD_FAILURE() << "asked";
+    return "";
+  };
+  EXPECT_THAT(ScratchIsStale(denied, kUser, never, never),
+              StatusIs(absl::StatusCode::kPermissionDenied));
+  // Another user's directory is not even looked into.
+  struct stat found = {};
+  found.st_mode = kDirectoryMode;
+  found.st_uid = kOtherUser;
+  EXPECT_THAT(ScratchIsStale(found, kUser, never, never), IsOkAndHolds(false));
 }
 
 TEST(PassedTargetsTest, AnyPassedLineOfTheSummaryNamesItsTarget) {

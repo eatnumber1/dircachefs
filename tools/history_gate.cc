@@ -19,6 +19,7 @@
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -400,7 +401,6 @@ std::optional<ScratchOwner> ParseScratchOwner(std::string_view text) {
   ScratchOwner owner;
   int pid = 0;
   if (words.size() != 2 || !absl::SimpleAtoi(words[0], &pid) || pid <= 0 ||
-      words[1].empty() ||
       !absl::c_all_of(words[1], [](char c) { return c >= '0' && c <= '9'; })) {
     return std::nullopt;
   }
@@ -423,8 +423,30 @@ std::optional<std::string> StartTimeOfStat(std::string_view stat_text) {
   return std::string(fields[kStartedAfterComm]);
 }
 
+std::string ScratchOwnerText(pid_t pid, std::string_view stat_text) {
+  std::optional<std::string> started = StartTimeOfStat(stat_text);
+  return started.has_value() ? FormatScratchOwner(pid, *started) : "";
+}
+
 bool IsOwnDirectory(const struct stat &found, uid_t user) {
   return S_ISDIR(found.st_mode) && found.st_uid == user;
+}
+
+absl::StatusOr<bool> ScratchIsStale(
+    const absl::StatusOr<struct stat> &found, uid_t user,
+    absl::FunctionRef<absl::StatusOr<std::string>()> owner_text,
+    absl::FunctionRef<absl::StatusOr<std::string>(pid_t)> stat_text) {
+  if (!found.ok()) return found.status();
+  if (!IsOwnDirectory(*found, user)) return false;
+  absl::StatusOr<std::string> text = owner_text();
+  if (!text.ok()) return text.status();
+  std::optional<ScratchOwner> owner = ParseScratchOwner(*text);
+  if (!owner.has_value()) return false;
+  absl::StatusOr<std::string> stat = stat_text(owner->pid);
+  if (absl::IsNotFound(stat.status())) return true;
+  if (!stat.ok()) return stat.status();
+  std::optional<std::string> started = StartTimeOfStat(*stat);
+  return started.has_value() && *started != owner->started;
 }
 
 std::vector<std::string> PassedTargets(std::string_view output) {
@@ -433,7 +455,6 @@ std::vector<std::string> PassedTargets(std::string_view output) {
     std::string_view label = LabelOf(line);
     if (label.empty()) continue;
     std::string_view rest = line.substr(label.size());
-    if (rest.empty() || rest[0] != ' ') continue;
     // `(cached) PASSED` and `(3/4 cached) PASSED` are passes too.
     if (absl::StrContains(rest, " PASSED")) passed.emplace_back(label);
   }
@@ -1040,20 +1061,17 @@ bool IsRealDate(std::string_view date) {
   if (parts.size() != kDateWidths.size()) return false;
   std::array<int, kDateWidths.size()> numbers = {};
   for (size_t n = 0; n < parts.size(); ++n) {
-    if (parts[n].size() != kDateWidths[n] ||
-        !absl::c_all_of(parts[n],
-                        [](char c) {
-                          return absl::ascii_isdigit(
-                              static_cast<unsigned char>(c));
-                        }) ||
-        !absl::SimpleAtoi(parts[n], &numbers.at(n))) {
-      return false;
+    if (parts[n].size() != kDateWidths[n]) return false;
+    for (char c : parts[n]) {
+      if (!absl::ascii_isdigit(static_cast<unsigned char>(c))) return false;
+      constexpr int kBase = 10;
+      numbers.at(n) = (numbers.at(n) * kBase) + (c - '0');
     }
   }
-  // CivilDay normalizes a date that is none (the 30th of February).
+  // CivilDay normalizes a date that is none (the 30th of February), into
+  // another month.
   absl::CivilDay day(numbers.at(0), numbers.at(1), numbers.at(2));
-  return day.year() == numbers.at(0) && day.month() == numbers.at(1) &&
-         day.day() == numbers.at(2);
+  return day.year() == numbers.at(0) && day.month() == numbers.at(1);
 }
 
 // The word that starts `rest`, without the comma that ends it, and whether
@@ -1066,8 +1084,7 @@ Named NamedWord(std::string_view rest) {
   rest = absl::StripAsciiWhitespace(rest);
   size_t end = rest.find_first_of(" \t");
   std::string_view word = rest.substr(0, end);
-  bool more = end != std::string_view::npos &&
-              !absl::StripAsciiWhitespace(rest.substr(end)).empty();
+  bool more = end != std::string_view::npos;
   bool comma = absl::ConsumeSuffix(&word, ",");
   return {.word = word, .well_formed = !word.empty() && (comma || !more)};
 }

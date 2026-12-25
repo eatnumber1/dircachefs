@@ -20,6 +20,7 @@
 
 #include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 
 namespace dcfs {
@@ -49,9 +50,24 @@ std::optional<ScratchOwner> ParseScratchOwner(std::string_view text);
 // spaces and parentheses itself, so the fields are counted after the last `)`.
 std::optional<std::string> StartTimeOfStat(std::string_view stat_text);
 
+// The text a gate of `pid` writes into kScratchOwnerFile, given the text of its
+// /proc/PID/stat: "" if that has no start time, which names no owner.
+std::string ScratchOwnerText(pid_t pid, std::string_view stat_text);
+
 // Whether `found` (an lstat, so a symlink is none) is a directory of `user`:
 // the only kind of scratch directory a gate removes.
 bool IsOwnDirectory(const struct stat &found, uid_t user);
+
+// Whether a scratch directory, `found` by an lstat, is one a stopped gate of
+// `user` left: its own directory, whose owner file (`owner_text`, asked only
+// then) names a process that is gone (`stat_text`, the text of its
+// /proc/PID/stat, is not found), or one whose start time is not the owner's:
+// its pid was reused. A file that says nothing usable names no stopped gate;
+// any other failure to look is the answer.
+absl::StatusOr<bool> ScratchIsStale(
+    const absl::StatusOr<struct stat> &found, uid_t user,
+    absl::FunctionRef<absl::StatusOr<std::string>()> owner_text,
+    absl::FunctionRef<absl::StatusOr<std::string>(pid_t)> stat_text);
 
 // The trailer of a commit that moves tests off this machine
 // (`Local-tests-deferred: REASON`, russ, 2026-12-11).

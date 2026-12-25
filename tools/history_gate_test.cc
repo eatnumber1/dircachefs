@@ -96,6 +96,31 @@ std::string ReadOrEmpty(const std::string &path) {
 
 class HistoryGateTest : public ::testing::Test {
  protected:
+  // A `git` first on PATH that fails when `condition` (Python, over argv)
+  // holds and is git otherwise.
+  Vars GitFailingWhen(std::string_view condition) {
+    absl::StatusOr<std::string> git = ResolveProgram("git", ScriptEnv("PATH"));
+    absl::StatusOr<std::string> python =
+        ResolveProgram("python3", ScriptEnv("PATH"));
+    EXPECT_THAT(git, IsOk());
+    EXPECT_THAT(python, IsOk());
+    std::string directory = absl::StrCat(root_, "/failing_git");
+    Run("mkdir", {"-p", directory});
+    EXPECT_THAT(ScriptWriteFile(absl::StrCat(directory, "/git"),
+                                absl::StrCat("#!", *python, R"py(
+import os, sys
+if )py",
+                                             condition, R"py(:
+    sys.exit(128)
+os.execv(")py",
+                                             *git, R"py(", [")py", *git,
+                                             R"py("] + sys.argv[1:])
+)py")),
+                IsOk());
+    Run("chmod", {"+x", absl::StrCat(directory, "/git")});
+    return {{"PATH", absl::StrCat(directory, ":", ScriptEnv("PATH"))}};
+  }
+
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(root_, ScriptNewDirectory("gate"));
     repo_ = absl::StrCat(root_, "/repo");
@@ -4862,6 +4887,54 @@ TEST_F(DeletedFileTest, ASubjectThatIsNoPartOfTheTestIsWaived) {
   EXPECT_THAT(Log(".ownsources"), HasSubstr(absl::StrCat(base, " //a:u")));
 }
 
+TEST_F(DeletedFileTest, ASourceOfTheRootPackageIsNamedByItsPath) {
+  RefusedAsTheTest(DeleteSubject("widget.cc"),
+                   {{"FAKE_OWN_SOURCES", "//a:u=//:widget.cc"}});
+}
+
+// Two lost tests: BASE is checked out for the first alone.
+TEST_F(DeletedFileTest, OneSubjectWaivesTwoTests) {
+  Put("dcfs/widget.cc", "the subject\n");
+  Commit("add the subject", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Remove({Path("dcfs/widget.cc")});
+  Put("run_set.txt", "//a:v\n");
+  Commit(
+      "delete it",
+      absl::StrCat("Weakens: //a:t, //a:u: subject deleted: dcfs/widget.cc\n",
+                   kNoCoAuthor));
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_EQ(Log(".ownsources"),
+            absl::StrCat(base, " //a:t\n", base, " //a:u\n"));
+}
+
+// BASE that cannot be checked out again for the lost test's files, after the
+// run set was listed, is no verdict.
+TEST_F(DeletedFileTest, ABaseThatCannotBeCheckedOutIsNoVerdict) {
+  std::string base = DeleteSubject("dcfs/widget.cc");
+  Result run =
+      Gate({base, "HEAD"},
+           GitFailingWhen(absl::StrCat(
+               "'checkout' in sys.argv and sys.argv[-1] == '", base,
+               "' and os.path.exists('", log_, ".runset') and len(open('", log_,
+               ".runset').readlines()) >= ", kListings)));
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", base)));
+}
+
+// Nor is a TIP that cannot be checked out again after them.
+TEST_F(DeletedFileTest, ATipThatCannotBeCheckedOutAgainIsNoVerdict) {
+  std::string base = DeleteSubject("dcfs/widget.cc");
+  std::string tip = Rev("HEAD");
+  Result run =
+      Gate({base, tip}, GitFailingWhen(absl::StrCat(
+                            "'checkout' in sys.argv and sys.argv[-1] == '", tip,
+                            "' and os.path.exists('", log_, ".ownsources')")));
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", tip)));
+}
+
 TEST_F(DeletedFileTest, SourcesThatCannotBeReadAtBaseAreNoWaiver) {
   std::string base = DeleteSubject("dcfs/widget.cc");
   Result run = Gate({base, "HEAD"}, {{"FAKE_OWN_SOURCES_STATUS", "7"}});
@@ -5422,31 +5495,6 @@ class FormalModelsTest : public HistoryGateTest {
     Remove({absl::StrCat(log_, ".formal")});
   }
 
-  // A `git` first on PATH that fails when `condition` (Python, over argv)
-  // holds and is git otherwise.
-  Vars GitFailingWhen(std::string_view condition) {
-    absl::StatusOr<std::string> git = ResolveProgram("git", ScriptEnv("PATH"));
-    absl::StatusOr<std::string> python =
-        ResolveProgram("python3", ScriptEnv("PATH"));
-    EXPECT_THAT(git, IsOk());
-    EXPECT_THAT(python, IsOk());
-    std::string directory = absl::StrCat(root_, "/failing_git");
-    Run("mkdir", {"-p", directory});
-    EXPECT_THAT(ScriptWriteFile(absl::StrCat(directory, "/git"),
-                                absl::StrCat("#!", *python, R"py(
-import os, sys
-if )py",
-                                             condition, R"py(:
-    sys.exit(128)
-os.execv(")py",
-                                             *git, R"py(", [")py", *git,
-                                             R"py("] + sys.argv[1:])
-)py")),
-                IsOk());
-    Run("chmod", {"+x", absl::StrCat(directory, "/git")});
-    return {{"PATH", absl::StrCat(directory, ":", ScriptEnv("PATH"))}};
-  }
-
   std::string Short() { return Rev("HEAD").substr(0, kShortId); }
 
   Result RunRange(const Vars &extra = {}) {
@@ -5608,6 +5656,17 @@ TEST_F(FormalModelsTest, AFailedTestRefusesWithTheWholeText) {
   EXPECT_THAT(Log(), HasSubstr("//x:every_test"));
   EXPECT_THAT(run.out, Not(HasSubstr("AFTER: //formal:")));
   EXPECT_THAT(run.out, Not(HasSubstr("formal models: passed")));
+}
+
+// Without a BuildBuddy link the refusal is the same but for it.
+TEST_F(FormalModelsTest, AFailedModelOfARunWithNoLinkIsRefused) {
+  Touch({"formal/m.tla"});
+  Expects(1,
+          absl::StrCat("history gate: REFUSED: manual formal model checks fail "
+                       "at ",
+                       Short(), ": ", kViewB, "; fix: run `bazel test "),
+          Tests(absl::StrCat("//formal:m.tla=", kViewB),
+                {{"FAKE_FORMAL_FAIL", std::string(kViewB)}}));
 }
 
 // A model that fails and a test of the tree that fails are both refused, each
@@ -5952,6 +6011,18 @@ TEST_F(FormalModelsTest, ADeletedFileARuleStillNamesIsRefusedByName) {
                  {"FAKE_FORMAL_MISSING", "//formal:m.tla"}}));
 }
 
+// Another missing file breaks no model: it is the tree's build that fails.
+TEST_F(FormalModelsTest, AMissingFileOfAnotherPackageIsTheBuildsFailure) {
+  Touch({"formal/m.tla"});
+  Result run = Expects(1,
+                       absl::StrCat("history gate: REFUSED: AFTER: the build "
+                                    "of //... fails at ",
+                                    Short()),
+                       Tests(absl::StrCat("//formal:m.tla=", kViewA),
+                             {{"FAKE_FORMAL_MISSING", "//dcfs:gone.cc"}}));
+  EXPECT_THAT(run.out, Not(HasSubstr("a manual formal test cannot be built")));
+}
+
 TEST_F(FormalModelsTest, ASigtermWhileTheQueryRunsEndsTheGate) {
   Touch({"formal/m.tla"});
   ExpectSignalEnds("TERM", kSigtermExit, {formal_base_, "HEAD"},
@@ -6065,6 +6136,16 @@ TEST_F(ScratchCleanupTest, AnOwnerFileThatSaysNothingUsableStays) {
   Succeeds({base_, "HEAD"});
   EXPECT_TRUE(Exists(damaged));
   EXPECT_TRUE(Exists(cut));
+}
+
+// A failure to read the owner file is said, and the directory stays.
+TEST_F(ScratchCleanupTest, AnOwnerFileThatCannotBeReadStaysAndIsNamed) {
+  std::string odd = Plant();
+  Run("mkdir", {absl::StrCat(odd, "/gate.pid")});
+  Result run = Succeeds({base_, "HEAD"});
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("scratch directory ", odd,
+                                              " left alone: ")));
+  EXPECT_TRUE(Exists(odd));
 }
 
 // Another name is none of the gate's to remove, whoever it belonged to.
