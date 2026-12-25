@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Regenerates the checked-in table and refusals (table.txt, refusals.txt)
+// Regenerates the checked-in table, refusals and conditions of a reply
+// (table.txt, refusals.txt, reply_conditions.txt)
 // from the rows the kernels give (`bazel run
 // //tools/fuse_extract:table_regen`); each file's header, which a person edits,
 // is kept. The arguments are the rows files of the kernels. table_check_test
@@ -46,8 +47,10 @@ absl::Status Regenerate(const std::vector<std::string> &rows_files) {
       absl::StrCat(workspace->second, "/tools/fuse_extract/");
   RETURN_IF_ERROR(
       Rewrite(absl::StrCat(directory, "table.txt"), texts, RowKind::kTable));
-  return Rewrite(absl::StrCat(directory, "refusals.txt"), texts,
-                 RowKind::kRefusal);
+  RETURN_IF_ERROR(Rewrite(absl::StrCat(directory, "refusals.txt"), texts,
+                          RowKind::kRefusal));
+  return Rewrite(absl::StrCat(directory, "reply_conditions.txt"), texts,
+                 RowKind::kCondition);
 }
 
 }  // namespace

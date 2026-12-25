@@ -16,17 +16,21 @@
 
 namespace dcfs {
 
-// The two checked-in files the rows of the kernels make: the table (the
-// derived rows, the consumers of a request's arguments and the compat stage's
-// minors) and the refusals (every row that says a send, a function or an
-// object is not derived).
-enum class RowKind { kTable, kRefusal };
+// The checked-in files the rows of the kernels make: the table (the derived
+// rows, the consumers of a request's arguments, the compat stage's minors and
+// the rules of a reply), the refusals (every row that says a send, a function
+// or an object is not derived), and the conditions on what the daemon wrote
+// that are not shown to refuse anything (replies.h, kAskedRow).
+enum class RowKind { kTable, kRefusal, kCondition };
 
 // The file `line` belongs to. A compat stage that is not derived is a fact
 // about the table, not a refusal of a send, and stays in the table, as does
 // a hand-built request whose opcode is not derived (a consumer must see
 // every hand-built request in the table).
 RowKind KindOf(std::string_view line);
+
+// The text of a condition's row.
+inline constexpr std::string_view kAskedRow = " asks `";
 
 // The text of a hand-built request's row (survey.h, HandBuiltRows).
 inline constexpr std::string_view kHandBuiltRow =

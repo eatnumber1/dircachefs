@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -46,6 +47,42 @@ bool StartsCode(std::string_view line) {
           line[0] == '_');
 }
 
+// Whether `line` is the first of the macro `name`'s definition.
+bool DefinesMacro(std::string_view line, std::string_view name) {
+  if (!absl::ConsumePrefix(&line, "#define ") ||
+      !absl::ConsumePrefix(&line, name)) {
+    return false;
+  }
+  return line.empty() ||
+         (line[0] != '_' &&
+          !absl::ascii_isalnum(static_cast<unsigned char>(line[0])));
+}
+
+// The macro whose definition starts `lines`: that and what continues it.
+std::string MacroAt(std::span<const std::string_view> lines) {
+  size_t size = 1;
+  while (size < lines.size() && absl::EndsWith(lines[size - 1], "\\")) {
+    ++size;
+  }
+  return absl::StrJoin(lines.first(size), "\n");
+}
+
+// The function whose definition starts `lines`; empty when it is a declaration,
+// which has a `;` before any body, or has no end.
+std::string FunctionAt(std::span<const std::string_view> lines) {
+  bool body = false;
+  for (size_t i = 0; i < lines.size(); ++i) {
+    if (!body && absl::StrContains(lines[i], ';')) {
+      return "";
+    }
+    body = body || absl::StartsWith(lines[i], "{");
+    if (body && absl::StartsWith(lines[i], "}")) {
+      return absl::StrJoin(lines.first(i + 1), "\n");
+    }
+  }
+  return "";
+}
+
 std::string Digest(std::string_view text) {
   llvm::SHA256 hash;
   hash.update(llvm::StringRef(text));
@@ -63,7 +100,8 @@ absl::StatusOr<ReadFunction> ParseDoes(std::string_view line,
       {"nothing", ReadFunction::Does::kNothing},
       {"copier", ReadFunction::Does::kCopier},
       {"inside", ReadFunction::Does::kInside},
-      {"amount", ReadFunction::Does::kAmount}};
+      {"amount", ReadFunction::Does::kAmount},
+      {"rule", ReadFunction::Does::kRule}};
   ReadFunction read;
   auto kind = kinds.find(words[0]);
   bool counted = words[0] == "out" || words[0] == "copier";
@@ -96,6 +134,7 @@ absl::Status AddLine(std::string_view line, std::string_view kernel,
     }
     ASSIGN_OR_RETURN(ReadFunction read, ParseDoes(line, fields[1]));
     read.sources = absl::StrSplit(fields[2], ' ');
+    read.words = fields.back();
     list.functions[fields[0]] = std::move(read);
     return absl::OkStatus();
   }
@@ -138,20 +177,11 @@ std::string DefinitionsOf(std::string_view source, std::string_view name) {
   std::vector<std::string_view> lines = absl::StrSplit(source, '\n');
   std::string text;
   for (size_t i = 0; i < lines.size(); ++i) {
-    if (!StartsCode(lines[i]) || !Names(lines[i], name)) {
-      continue;
-    }
-    // A definition has its body before any `;`, which ends a declaration.
-    std::string definition;
-    bool body = false;
-    for (; i < lines.size() && (body || !absl::StrContains(lines[i], ';'));
-         ++i) {
-      body = body || absl::StartsWith(lines[i], "{");
-      absl::StrAppend(&definition, lines[i], "\n");
-      if (body && absl::StartsWith(lines[i], "}")) {
-        absl::StrAppend(&text, definition);
-        break;
-      }
+    std::span<const std::string_view> rest = std::span(lines).subspan(i);
+    if (DefinesMacro(lines[i], name)) {
+      absl::StrAppend(&text, MacroAt(rest), "\n");
+    } else if (StartsCode(lines[i]) && Names(lines[i], name)) {
+      absl::StrAppend(&text, FunctionAt(rest), "\n");
     }
   }
   return absl::StrJoin(
@@ -180,9 +210,9 @@ absl::StatusOr<ReadFunctions> ReadIn(
   }
   if (!unread.empty()) {
     return FailedPreconditionErrorBuilder()
-           << "functions given user memory that nobody has read as they are; "
-           << "read each as its `read` line in user_memory_read.txt says, mend "
-           << "that line if it does something else, then write\n"
+           << "functions that nobody has read as they are; read each as its "
+           << "`read` line says (user_memory_read.txt, reply_rules_read.txt), "
+           << "mend that line if it does something else, then write\n"
            << absl::StrJoin(unread, "\n");
   }
   // One that the kernel has no such function of is given by no caller.

@@ -49,6 +49,7 @@ TEST(TableTest, ARefusalAndATableRowAreToldApartByTheirText) {
   EXPECT_EQ(KindOf("7.3.9 a.c:f not derived: the function is not analysed"),
             RowKind::kRefusal);
   EXPECT_EQ(KindOf("7.3.9 a.c:g consumer not modelled"), RowKind::kTable);
+  EXPECT_EQ(KindOf("7.3.9 a.c:g asks `o->n`"), RowKind::kCondition);
   EXPECT_EQ(KindOf("7.3.9 a.c:h compat minor < 4;9;12"), RowKind::kTable);
   // The compat stage's own failure is a fact about the table, not a refusal
   // of a send: it stays where the table's reader looks for it.

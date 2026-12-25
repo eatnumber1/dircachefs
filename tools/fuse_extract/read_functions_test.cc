@@ -10,6 +10,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "dcfs/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -80,6 +81,33 @@ TEST(ReadFunctionsTest, ACopierHasItsBytesByAnArgument) {
   ASSERT_THAT(read, absl_testing::IsOk());
   EXPECT_EQ(read->at("copy").does, ReadFunction::Does::kCopier);
   EXPECT_EQ(read->at("copy").bytes, 1U);
+}
+
+TEST(ReadFunctionsTest, AMacroIsItsLines) {
+  // Written with `@`: a line of this file that starts with `#` is its own.
+  std::string macros = absl::StrReplaceAll(R"(
+@define MASK \
+	(ONE | \
+	 TWO)
+@define MASK_OF 3
+@define MASKS 5
+@define FEW 4)",
+                                           {{"@", "#"}});
+  EXPECT_EQ(DefinitionsOf(macros, "MASK"), R"(#define MASK \ (ONE | \ TWO))");
+  EXPECT_EQ(DefinitionsOf(macros, "MASK_OF"), "#define MASK_OF 3");
+  EXPECT_EQ(DefinitionsOf(macros, "FEW"), "#define FEW 4");
+  EXPECT_EQ(DefinitionsOf("#define F(x) x\n#define E", "F"), "#define F(x) x");
+  EXPECT_EQ(DefinitionsOf("#define F(x) x\n#define E", "E"), "#define E");
+  EXPECT_THAT(DefinitionsOf(macros, "ONE"), IsEmpty());
+}
+
+TEST(ReadFunctionsTest, ARuleHasItsWords) {
+  constexpr std::string_view kRule =
+      "read no-copy | rule | a.c:copy | it is not copied\n";
+  absl::StatusOr<ReadFunctions> read = Read(absl::StrCat(kRule, Asked(kRule)));
+  ASSERT_THAT(read, absl_testing::IsOk());
+  EXPECT_EQ(read->at("no-copy").does, ReadFunction::Does::kRule);
+  EXPECT_EQ(read->at("no-copy").words, "it is not copied");
 }
 
 TEST(ReadFunctionsTest, AFunctionIsReadAsItIs) {

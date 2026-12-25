@@ -26,29 +26,34 @@ struct ReadFunction {
     kNothing,  // none of these
     kCopier,   // of fs/fuse: copies between a copy state and argument `bytes`
     kInside,   // of fs/fuse: uses a copy state's pages, and copies nothing else
-    kAmount    // of fs/fuse: how much of a request it copies was read
+    kAmount,   // of fs/fuse: how much of a request it copies was read
+    kRule      // holds what the daemon wrote to `words`
   };
   Does does = Does::kNothing;
   std::optional<unsigned> bytes = std::nullopt;
+  std::string words = {};
   // The functions read for it, itself first.
   std::vector<std::string> sources = {};
 };
 using ReadFunctions = absl::btree_map<std::string, ReadFunction>;
 
-// The text of each definition of `name` in `source`, one after the other, with
+// The text of each definition of the function or the macro `name` in `source`,
+// one after the other, with
 // one space for each run of white space; empty when there is none. A definition
 // starts at a line that does not start with a space and ends at the first line
-// that starts with `}`, as the kernel's style has it.
+// that starts with `}`, as the kernel's style has it; a macro's is its
+// `#define` and the lines that continue it.
 std::string DefinitionsOf(std::string_view source, std::string_view name);
 
 // The functions of `list` that `kernel` has, with what each does. `list` has a
 // line for each function,
 //   read NAME | DOES | FILE:FUNC FILE:FUNC | what it does, in words
-// where DOES is `out N`, `in`, `pages`, `nothing`, `copier N`, `inside` or
-// `amount`, and a line for each kernel, `KERNEL NAME DIGEST`, or `KERNEL NAME
-// absent`. `file` gives the text of a file of the kernel's tree; `FILE:FUNC?`
-// may be in none. Fails, with the line to write once it is read, for each
-// function whose text has another digest than the list says, or none.
+// where DOES is `out N`, `in`, `pages`, `nothing`, `copier N`, `inside`,
+// `amount` or `rule`, whose NAME is the rule's, and a line for each kernel,
+// `KERNEL NAME DIGEST`, or `KERNEL NAME absent`. `file` gives the text of a
+// file of the kernel's tree; `FILE:FUNC?` may be in none. Fails, with the line
+// to write once it is read, for each function whose text has another digest
+// than the list says, or none.
 absl::StatusOr<ReadFunctions> ReadIn(
     std::string_view list, std::string_view kernel,
     absl::FunctionRef<absl::StatusOr<std::string>(const std::string &)> file);

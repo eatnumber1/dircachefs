@@ -53,6 +53,10 @@ TEST(FuseTableTest, TheCheckedInRefusalsAreWhatTheKernelsGive) {
   CheckFile("REFUSALS", RowKind::kRefusal);
 }
 
+TEST(FuseTableTest, TheCheckedInConditionsAreWhatTheKernelsGive) {
+  CheckFile("CONDITIONS", RowKind::kCondition);
+}
+
 // The site (`KERNEL FILE:FUNC#N`) a row of a send names, or "" for a row of
 // a function, an object or a fact.
 std::string SiteOf(std::string_view line) {

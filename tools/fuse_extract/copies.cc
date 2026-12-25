@@ -26,7 +26,6 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "absl/strings/strip.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
@@ -34,10 +33,10 @@
 #include "clang/AST/OperationKinds.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/Type.h"
-#include "clang/Basic/SourceManager.h"
 #include "dcfs/status.h"
 #include "llvm/Support/Casting.h"
 #include "tools/fuse_extract/kinds.h"
+#include "tools/fuse_extract/program.h"
 #include "tools/fuse_extract/read_functions.h"
 
 namespace dcfs {
@@ -48,6 +47,7 @@ using clang::Expr;
 using clang::FunctionDecl;
 using clang::Stmt;
 using clang::VarDecl;
+using Function = FuseFunction;
 
 constexpr std::string_view kState = "fuse_copy_state";
 constexpr std::string_view kRequest = "fuse_req";
@@ -62,34 +62,6 @@ constexpr unsigned kCleared = 4;
 // The fields of a copy state by which its pages are reached.
 constexpr auto kInsides = std::to_array<std::string_view>(
     {"iter", "pipebufs", "currbuf", "pipe", "pg", "len", "offset"});
-
-std::string_view NameOf(const FunctionDecl *absl_nonnull f) {
-  return f->getName();
-}
-
-// The record of `type`, or what it points to; null for neither.
-const clang::RecordDecl *absl_nullable RecordOf(clang::QualType type) {
-  clang::QualType to = type->isPointerType() ? type->getPointeeType() : type;
-  return to.getCanonicalType()->getAsRecordDecl();
-}
-bool IsRecord(clang::QualType type, std::string_view name) {
-  const clang::RecordDecl *record = RecordOf(type);
-  return record != nullptr && std::string_view(record->getName()) == name;
-}
-
-// The record a field belongs to, past those with no name.
-std::string_view OwnerOf(const clang::FieldDecl *absl_nonnull field) {
-  const clang::RecordDecl *record = field->getParent();
-  while (record->getName().empty()) {
-    const auto *outer =
-        llvm::dyn_cast<clang::RecordDecl>(record->getDeclContext());
-    if (outer == nullptr) {
-      return "";
-    }
-    record = outer;
-  }
-  return record->getName();
-}
 
 // Whether `type` is a pointer to what is marked `__user`.
 bool IsUserPointer(clang::QualType type, const ASTContext &context) {
@@ -121,21 +93,6 @@ bool LeadsOut(clang::QualType type, const ASTContext &context) {
           }));
 }
 
-// Every statement of one declaration, once each, in source order.
-class Statements final : public WholeTreeVisitor {
- public:
-  bool VisitStmt(const Stmt *absl_nonnull s) override {
-    if (seen_.insert(s).second) {
-      all.push_back(s);
-    }
-    return true;
-  }
-  std::vector<const Stmt *> all;
-
- private:
-  absl::flat_hash_set<const Stmt *> seen_;
-};
-
 // Where the bytes that an expression leads to come from.
 struct Origin {
   enum class Kind {
@@ -155,17 +112,6 @@ struct Site {
   std::vector<Origin> origins = {};
   bool by_state = false;  // to the pages of a copy state
   std::string why = {};   // why it is refused, whatever the bytes are
-};
-
-// A function with a body in fs/fuse.
-struct Function {
-  const FunctionDecl *absl_nonnull decl;
-  std::string where = {};
-  std::vector<const Stmt *> stmts = {};
-  // The parameters whose bytes it copies, and which of them go to the pages of
-  // a copy state it is given, whose way they go.
-  absl::btree_map<unsigned, bool> copies = {};
-  std::vector<Site> sites = {};
 };
 
 // A call and the calls that lead to it, for the values of its parameters.
@@ -211,11 +157,6 @@ bool OnlyReads(const Stmt *absl_nonnull s) {
                    clang::CastExpr, clang::DeclRefExpr, clang::MemberExpr,
                    clang::ArraySubscriptExpr, clang::IntegerLiteral,
                    clang::ConditionalOperator>(s);
-}
-
-const FunctionDecl *absl_nullable CalleeOf(const Stmt *absl_nonnull s) {
-  const auto *call = llvm::dyn_cast<clang::CallExpr>(s);
-  return call == nullptr ? nullptr : call->getDirectCallee();
 }
 
 // Whether `f` and every function it calls has a body here that only reads what
@@ -295,11 +236,6 @@ const Expr *absl_nullable Within(const Expr *absl_nonnull at) {
   return block == nullptr
              ? nullptr
              : llvm::dyn_cast<Expr>(block->getSubStmt()->body_back());
-}
-
-const clang::FieldDecl *absl_nonnull FieldOf(
-    const clang::MemberExpr *absl_nonnull member) {
-  return llvm::cast<clang::FieldDecl>(member->getMemberDecl());  // it is C
 }
 
 constexpr std::string_view kNoPlace = "?";
@@ -491,6 +427,20 @@ std::string_view Unread(const Stmt *absl_nonnull s, const ASTContext &context) {
   return IsUserStore(s, context) ? "a store is by a user pointer itself" : "";
 }
 
+// Whether any function that `unit` declares takes a user pointer.
+bool HasUserPointers(const ASTContext *absl_nonnull unit) {
+  return absl::c_any_of(
+      unit->getTranslationUnitDecl()->decls(),
+      [&](const clang::Decl *absl_nonnull decl) {
+        const auto *f = llvm::dyn_cast<FunctionDecl>(decl);
+        return f != nullptr &&
+               absl::c_any_of(f->parameters(),
+                              [&](const clang::ParmVarDecl *absl_nonnull p) {
+                                return IsUserPointer(p->getType(), *unit);
+                              });
+      });
+}
+
 class Copies {
  public:
   Copies(std::string_view kernel, std::span<ASTContext *const> units,
@@ -498,18 +448,15 @@ class Copies {
          const ReadFunctions &read)
       : kernel_(kernel),
         units_(units),
-        root_(absl::StrCat(root, "/")),
+        program_(units, root),
         hand_built_(hand_built),
         known_(read) {}
 
   absl::StatusOr<std::vector<std::string>> Rows();
 
  private:
-  std::string FileOf(const clang::Decl *absl_nonnull d) const;
-  void Collect(ASTContext &context);
   void CollectCalls(const Function &f);
   void CollectTaken(const std::vector<const Stmt *> &stmts);
-  const Function *absl_nullable Ours(const FunctionDecl *absl_nullable f) const;
   bool Does(const FunctionDecl *absl_nullable f, ReadFunction::Does does) const;
   unsigned BytesRead(const FunctionDecl *absl_nonnull f) const;
 
@@ -540,10 +487,10 @@ class Copies {
   absl::btree_map<unsigned, bool> BytesGiven(
       const FunctionDecl *absl_nullable f) const;
   bool GoesIn(const clang::CallExpr &call, const Function &f);
-  bool AddSite(Function &f, const clang::CallExpr &call, unsigned index,
-               bool by_state) const;
-  bool AddSites(Function &f);
-  void AddOtherSites(Function &f) const;
+  bool AddSite(const Function &f, const clang::CallExpr &call, unsigned index,
+               bool by_state);
+  bool AddSites(const Function &f);
+  void AddOtherSites(const Function &f);
   void SettleCopies();
 
   absl::btree_set<std::string> GivenTo(const Function &f) const;
@@ -564,16 +511,15 @@ class Copies {
 
   std::string kernel_;
   std::span<ASTContext *const> units_;
-  std::string root_;
+  FuseProgram program_;
   const absl::btree_set<std::string> &hand_built_;
   const ReadFunctions &known_;
 
-  bool tagged_ = false;  // whether any function takes a user pointer
-  std::vector<std::unique_ptr<Function>> functions_;
-  absl::flat_hash_map<const FunctionDecl *, Function *> by_decl_;
-  // The one with external linkage of each name; the variables at file scope.
-  absl::flat_hash_map<std::string, Function *> extern_;
-  std::vector<const VarDecl *> variables_;
+  // The parameters whose bytes a function copies, and which of them go to the
+  // pages of a copy state it is given, whose way they go.
+  absl::flat_hash_map<const Function *, absl::btree_map<unsigned, bool>>
+      copies_;
+  absl::flat_hash_map<const Function *, std::vector<Site>> sites_;
   // Each call of each function, with the function that makes it; and those
   // whose address is taken somewhere.
   absl::flat_hash_map<
@@ -588,58 +534,9 @@ class Copies {
   absl::flat_hash_set<const Function *> read_;
 };
 
-std::string Copies::FileOf(const clang::Decl *absl_nonnull d) const {
-  const clang::SourceManager &sm = d->getASTContext().getSourceManager();
-  std::string_view file = sm.getPresumedLoc(d->getLocation()).getFilename();
-  absl::ConsumePrefix(&file, root_);
-  return std::string(file);
-}
-
-// What `f` calls in fs/fuse; null for a function that has no body there.
-const Function *absl_nullable Copies::Ours(
-    const FunctionDecl *absl_nullable f) const {
-  if (f == nullptr) {
-    return nullptr;
-  }
-  if (auto it = by_decl_.find(f->getDefinition()); it != by_decl_.end()) {
-    return it->second;
-  }
-  auto it = extern_.find(f->getName().str());
-  return it == extern_.end() ? nullptr : it->second;
-}
-
-void Copies::Collect(ASTContext &context) {
-  for (const clang::Decl *decl : context.getTranslationUnitDecl()->decls()) {
-    if (const auto *var = llvm::dyn_cast<VarDecl>(decl)) {
-      variables_.push_back(var);
-    }
-    const auto *f = llvm::dyn_cast<FunctionDecl>(decl);
-    tagged_ = tagged_ ||
-              (f != nullptr &&
-               absl::c_any_of(f->parameters(),
-                              [&](const clang::ParmVarDecl *absl_nonnull p) {
-                                return IsUserPointer(p->getType(), context);
-                              }));
-    if (f == nullptr || !f->doesThisDeclarationHaveABody() ||
-        !absl::StartsWith(FileOf(f), "fs/fuse/")) {
-      continue;
-    }
-    Statements statements;
-    statements.TraverseDecl(f);
-    functions_.push_back(std::make_unique<Function>(
-        Function{.decl = f,
-                 .where = absl::StrCat(FileOf(f), ":", NameOf(f)),
-                 .stmts = std::move(statements.all)}));
-    by_decl_[f] = functions_.back().get();
-    if (f->isExternallyVisible()) {
-      extern_[f->getName().str()] = functions_.back().get();
-    }
-  }
-}
-
 void Copies::CollectCalls(const Function &f) {
   for (const Stmt *s : f.stmts) {
-    if (const Function *callee = Ours(CalleeOf(s))) {
+    if (const Function *callee = program_.Ours(CalleeOf(s))) {
       calls_[callee].emplace_back(llvm::cast<clang::CallExpr>(s), &f);
     }
   }
@@ -788,7 +685,7 @@ absl::btree_set<std::string> Copies::TakenFrom(const Expr *absl_nonnull request,
 // off is named too.
 absl::btree_set<std::string> Copies::PutBy(std::string_view place) const {
   absl::btree_set<std::string> functions;
-  for (const auto &f : functions_) {
+  for (const auto &f : program_.functions()) {
     if (absl::c_any_of(f->stmts, [&](const Stmt *absl_nonnull s) {
           return PutsAt(s, place);
         })) {
@@ -923,7 +820,7 @@ unsigned Copies::WaysGiven(const clang::CallExpr &call, const Setting &setting,
                            std::deque<Frame> &frames,
                            std::vector<Setting> &work) const {
   unsigned ways = 0;
-  const Function *callee = Ours(call.getDirectCallee());
+  const Function *callee = program_.Ours(call.getDirectCallee());
   for (unsigned i = 0; i < call.getNumArgs(); ++i) {
     if (VariableOf(call.getArg(i)) != setting.state) {
       continue;
@@ -1019,7 +916,7 @@ void Copies::SettleWays() {
   bool changed = true;
   while (changed) {
     changed = false;
-    for (const auto &f : functions_) {
+    for (const auto &f : program_.functions()) {
       for (const clang::ParmVarDecl *param : f->decl->parameters()) {
         if (IsRecord(param->getType(), kState) && SettleWay(*f, param)) {
           changed = true;
@@ -1035,8 +932,9 @@ void Copies::SettleWays() {
 // they go to the pages of a state.
 absl::btree_map<unsigned, bool> Copies::BytesGiven(
     const FunctionDecl *absl_nullable f) const {
-  if (const Function *ours = Ours(f)) {
-    return ours->copies;
+  if (const Function *ours = program_.Ours(f)) {
+    auto it = copies_.find(ours);
+    return it == copies_.end() ? absl::btree_map<unsigned, bool>() : it->second;
   }
   if (Does(f, ReadFunction::Does::kOut)) {
     const FunctionDecl *read = f;
@@ -1057,14 +955,14 @@ bool Copies::GoesIn(const clang::CallExpr &call, const Function &f) {
 // Adds `call`, which copies the bytes of its argument `index`, to the sites of
 // `f`, or puts it on the callers of `f` when they are a parameter's; whether
 // one was put there that was not yet.
-bool Copies::AddSite(Function &f, const clang::CallExpr &call, unsigned index,
-                     bool by_state) const {
+bool Copies::AddSite(const Function &f, const clang::CallExpr &call,
+                     unsigned index, bool by_state) {
   auto arguments = call.arguments();
   Site site = {.given = {arguments.begin(), arguments.end()},
                .by_state = by_state};
   if (index >= call.getNumArgs()) {
     site.why = "user_memory_read.txt names an argument it does not have";
-    f.sites.push_back(std::move(site));
+    sites_[&f].push_back(std::move(site));
     return false;
   }
   bool grew = false;
@@ -1073,7 +971,7 @@ bool Copies::AddSite(Function &f, const clang::CallExpr &call, unsigned index,
       site.origins.push_back(std::move(origin));
     } else {
       // One that is copied by itself too goes where the state does not say.
-      auto [known, added] = f.copies.try_emplace(origin.index, by_state);
+      auto [known, added] = copies_[&f].try_emplace(origin.index, by_state);
       if (added || (known->second && !by_state)) {
         grew = true;
       }
@@ -1081,15 +979,15 @@ bool Copies::AddSite(Function &f, const clang::CallExpr &call, unsigned index,
     }
   }
   if (!site.origins.empty()) {
-    f.sites.push_back(std::move(site));
+    sites_[&f].push_back(std::move(site));
   }
   return grew;
 }
 
 // Adds each call in `f` that is given bytes to copy (AddSite).
-bool Copies::AddSites(Function &f) {
+bool Copies::AddSites(const Function &f) {
   bool grew = false;
-  f.sites.clear();
+  sites_[&f].clear();
   for (const Stmt *s : f.stmts) {
     for (const auto &[index, by_state] : BytesGiven(CalleeOf(s))) {
       const auto &call = *llvm::cast<clang::CallExpr>(s);
@@ -1110,15 +1008,16 @@ bool Copies::MayBeTheDaemons(const Function &f) const {
 
 // Adds the copies out of `f` that are no such call (Unread), and a use of a
 // state's pages by a function nobody has read.
-void Copies::AddOtherSites(Function &f) const {
+void Copies::AddOtherSites(const Function &f) {
   for (const Stmt *s : f.stmts) {
     if (std::string_view why = Unread(s, f.decl->getASTContext());
         !why.empty()) {
-      f.sites.push_back({.why = std::string(why)});
+      sites_[&f].push_back({.why = std::string(why)});
     }
     if (!Does(f.decl, ReadFunction::Does::kInside) &&
         Does(CalleeOf(s), ReadFunction::Does::kPages)) {
-      f.sites.push_back({.why = "it takes the pages of user memory, and is not "
+      sites_[&f].push_back({.why =
+                                "it takes the pages of user memory, and is not "
                                 "one that was read"});
     }
   }
@@ -1129,17 +1028,18 @@ void Copies::AddOtherSites(Function &f) const {
                absl::c_contains(kInsides,
                                 std::string_view(FieldOf(member)->getName()));
       })) {
-    f.sites.push_back({.by_state = true,
-                       .why = "it uses the copy state's pages, and is not one "
+    sites_[&f].push_back({.by_state = true,
+                          .why =
+                              "it uses the copy state's pages, and is not one "
                               "that was read"});
   }
 }
 
 void Copies::SettleCopies() {
-  std::vector<Function *> others;  // but the copiers, which a person read
-  for (const auto &f : functions_) {
+  std::vector<const Function *> others;  // but the copiers, which a person read
+  for (const auto &f : program_.functions()) {
     if (Does(f->decl, ReadFunction::Does::kCopier)) {
-      f->copies[BytesRead(f->decl)] = true;
+      copies_[f.get()][BytesRead(f->decl)] = true;
     } else {
       others.push_back(f.get());
     }
@@ -1147,13 +1047,13 @@ void Copies::SettleCopies() {
   bool grew = true;
   while (grew) {
     grew = false;
-    for (Function *f : others) {
+    for (const Function *f : others) {
       if (AddSites(*f)) {
         grew = true;
       }
     }
   }
-  for (Function *f : others) {
+  for (const Function *f : others) {
     AddOtherSites(*f);
   }
 }
@@ -1173,7 +1073,7 @@ absl::btree_set<std::string> Copies::GivenTo(const Function &f) const {
   absl::btree_set<std::string> names;
   for (const Stmt *s : f.stmts) {
     const FunctionDecl *callee = CalleeOf(s);
-    if (callee == nullptr || Ours(callee) != nullptr) {
+    if (callee == nullptr || program_.Ours(callee) != nullptr) {
       continue;
     }
     if ((absl::c_any_of(callee->parameters(), takes) ||
@@ -1190,7 +1090,7 @@ absl::btree_set<std::string> Copies::GivenTo(const Function &f) const {
 // has read it.
 absl::Status Copies::CheckOutside() const {
   absl::btree_set<std::string> unread;
-  for (const auto &f : functions_) {
+  for (const auto &f : program_.functions()) {
     if (!MayBeTheDaemons(*f)) {
       continue;
     }
@@ -1222,7 +1122,7 @@ std::vector<const FunctionDecl *> Copies::RunBy(
     const clang::CallExpr &call) const {
   std::string type = TypeName(call.getCallee()->getType()->getPointeeType());
   std::vector<const FunctionDecl *> run;
-  for (const auto &f : functions_) {
+  for (const auto &f : program_.functions()) {
     if (taken_.contains(f->decl->getName().str()) &&
         TypeName(f->decl->getType()) == type) {
       run.push_back(f->decl);
@@ -1251,7 +1151,7 @@ absl::flat_hash_set<const Function *> Copies::ReachedFrom(
     std::vector<const FunctionDecl *> work) const {
   absl::flat_hash_set<const Function *> reached;
   while (!work.empty()) {
-    const Function *f = Ours(work.back());
+    const Function *f = program_.Ours(work.back());
     work.pop_back();
     if (f == nullptr || !reached.insert(f).second) {
       continue;
@@ -1313,8 +1213,9 @@ absl::Status Copies::FindDevice() {
       std::to_array<std::string_view>({"read", "read_iter", "splice_read"});
   std::vector<const FunctionDecl *> all;
   std::vector<const FunctionDecl *> readers;
-  for (const VarDecl *device : variables_) {
-    const clang::InitListExpr *operations = FuseOperations(device, variables_);
+  for (const VarDecl *device : program_.variables()) {
+    const clang::InitListExpr *operations =
+        FuseOperations(device, program_.variables());
     if (operations == nullptr) {
       continue;
     }
@@ -1435,8 +1336,12 @@ void Copies::AddRows(const Function &f,
   if (!daemons) {
     AddOthersRow(f, rows);
   }
+  auto sites = sites_.find(&f);
+  if (sites == sites_.end()) {
+    return;
+  }
   size_t n = 0;
-  for (const Site &site : f.sites) {
+  for (const Site &site : sites->second) {
     if (daemons || site.by_state) {
       rows.insert(
           absl::StrCat(kernel_, " ", f.where, " copy#", ++n, ClassOf(f, site)));
@@ -1445,19 +1350,16 @@ void Copies::AddRows(const Function &f,
 }
 
 absl::StatusOr<std::vector<std::string>> Copies::Rows() {
-  for (ASTContext *context : units_) {
-    Collect(*context);
-  }
-  for (const auto &f : functions_) {
+  for (const auto &f : program_.functions()) {
     CollectCalls(*f);
     CollectTaken(f->stmts);
   }
-  for (const VarDecl *var : variables_) {
+  for (const VarDecl *var : program_.variables()) {
     Statements statements;
     statements.TraverseDecl(var);
     CollectTaken(statements.all);
   }
-  if (!tagged_) {
+  if (!absl::c_any_of(units_, HasUserPointers)) {
     return NotFoundErrorBuilder()
            << kernel_
            << ": no function takes a user pointer: `__user` does not "
@@ -1468,7 +1370,7 @@ absl::StatusOr<std::vector<std::string>> Copies::Rows() {
   SettleWays();
   SettleCopies();
   absl::btree_set<std::string> rows;
-  for (const auto &f : functions_) {
+  for (const auto &f : program_.functions()) {
     AddRows(*f, rows);
   }
   return std::vector<std::string>(rows.begin(), rows.end());

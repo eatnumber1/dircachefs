@@ -1,0 +1,580 @@
+# The conditions of fs/fuse on what the daemon wrote that replies.cc does not
+# show to refuse anything, one a line: `KERNEL FILE:FUNC asks `COND``, with COND
+# as in table.txt's `reply#` rows, and `, N times` where the function asks it more
+# than once. From most of these the kernel goes on either
+# way; the ones that are rules were read (reply_rules_read.txt). A new line is a
+# condition to read. Made by `bazel run //tools/fuse_extract:table_regen`.
+#
+# What the kernels say, not a list of what is let by.
+# shrink-only: no
+6.12.122 fs/fuse/acl.c:__fuse_get_acl asks `size > 0`
+6.12.122 fs/fuse/dev.c:copy_out_args asks `reqsize > nbytes`
+6.12.122 fs/fuse/dev.c:fuse_copy_do asks `min(*size, cs->len)`, 2 times
+6.12.122 fs/fuse/dev.c:fuse_copy_do asks `val`
+6.12.122 fs/fuse/dev.c:fuse_copy_one asks `size`
+6.12.122 fs/fuse/dev.c:fuse_copy_page asks `count`
+6.12.122 fs/fuse/dev.c:fuse_copy_page asks `cs->move_pages && page && offset == 0 && count == PAGE_SIZE`, which is `cs->move_pages && page && offset == 0 && count == ((1UL) << 12)`
+6.12.122 fs/fuse/dev.c:fuse_copy_page asks `page && zeroing && count < PAGE_SIZE`, which is `page && zeroing && count < ((1UL) << 12)`
+6.12.122 fs/fuse/dev.c:fuse_dequeue_forget asks `*newhead != NULL && count < max`, which is `*newhead != ((void *)0) && count < max`
+6.12.122 fs/fuse/dev.c:fuse_dev_do_read asks `nbytes < reqsize`
+6.12.122 fs/fuse/dev.c:fuse_dev_do_write asks `!oh.unique`
+6.12.122 fs/fuse/dev.c:fuse_dev_do_write asks `err`, 3 times
+6.12.122 fs/fuse/dev.c:fuse_dev_do_write asks `nbytes != sizeof(oh)`
+6.12.122 fs/fuse/dev.c:fuse_dev_do_write asks `oh.error == -EAGAIN`, which is `oh.error == -11`
+6.12.122 fs/fuse/dev.c:fuse_dev_do_write asks `oh.error == -ENOSYS`, which is `oh.error == -38`
+6.12.122 fs/fuse/dev.c:fuse_dev_do_write asks `oh.error`
+6.12.122 fs/fuse/dev.c:fuse_dev_do_write asks `oh.unique & FUSE_INT_REQ_BIT`, which is `oh.unique & (1ULL << 0)`
+6.12.122 fs/fuse/dev.c:fuse_notify_store asks `!PageUptodate(page) && !err && offset == 0 && (this_num == PAGE_SIZE || file_size == end)`, which is `!PageUptodate(page) && !err && offset == 0 && (this_num == ((1UL) << 12) || file_size == end)`
+6.12.122 fs/fuse/dev.c:fuse_notify_store asks `end > file_size`
+6.12.122 fs/fuse/dev.c:fuse_notify_store asks `min_t(unsigned, num, PAGE_SIZE - offset)`
+6.12.122 fs/fuse/dev.c:fuse_notify_store asks `num`
+6.12.122 fs/fuse/dev.c:fuse_retrieve asks `min(num_pages, fc->max_pages)`, 2 times
+6.12.122 fs/fuse/dev.c:fuse_retrieve asks `min(outarg->size, fc->max_write)`, 2 times
+6.12.122 fs/fuse/dev.c:fuse_retrieve asks `min_t(unsigned, num, PAGE_SIZE - offset)`
+6.12.122 fs/fuse/dev.c:fuse_retrieve asks `num && ap->num_pages < num_pages`
+6.12.122 fs/fuse/dev.c:fuse_retrieve asks `outarg->offset + num > file_size`
+6.12.122 fs/fuse/dev.c:fuse_retrieve asks `outarg->offset > file_size`
+6.12.122 fs/fuse/dev.c:request_find asks `list_for_each_entry(req, &fpq->processing[hash], list)`, which is `!list_is_head(&req->list, (&fpq->processing[hash]))`
+6.12.122 fs/fuse/dev.c:request_find asks `req->in.h.unique == unique`
+6.12.122 fs/fuse/dir.c:fuse_dentry_revalidate asks `!ret && !outarg.nodeid`
+6.12.122 fs/fuse/dir.c:fuse_dentry_settime asks `!delete`
+6.12.122 fs/fuse/dir.c:fuse_dentry_settime asks `(!delete && (dentry->d_flags & DCACHE_OP_DELETE)) || (delete && !(dentry->d_flags & DCACHE_OP_DELETE))`, which is `(!delete && (dentry->d_flags & ((((1UL))) << (3)))) || (delete && !(dentry->d_flags & ((((1UL))) << (3))))`
+6.12.122 fs/fuse/dir.c:fuse_do_setattr asks `(is_truncate || !is_wb) && S_ISREG(inode->i_mode) && oldsize != outarg.attr.size`, which is `(is_truncate || !is_wb) && (((inode->i_mode) & 61440) == 32768) && oldsize != outarg.attr.size`
+6.12.122 fs/fuse/dir.c:fuse_do_setattr asks `outarg.attr.size > oldsize`
+6.12.122 fs/fuse/dir.c:fuse_do_statx asks `(sx->mask & STATX_BASIC_STATS) == STATX_BASIC_STATS`, which is `(sx->mask & 2047U) == 2047U`
+6.12.122 fs/fuse/dir.c:fuse_do_statx asks `min_t(u32, sx->btime.tv_nsec, NSEC_PER_SEC - 1)`
+6.12.122 fs/fuse/dir.c:fuse_fillattr asks `attr->blksize != 0`
+6.12.122 fs/fuse/dir.c:fuse_fillattr asks `ilog2(attr->blksize)`, which is `(attr->blksize) < 2`
+6.12.122 fs/fuse/dir.c:fuse_fillattr asks `ilog2(attr->blksize)`, which is `__builtin_constant_p(attr->blksize)`
+6.12.122 fs/fuse/dir.c:fuse_lookup_name asks `err || !outarg->nodeid`
+6.12.122 fs/fuse/dir.c:fuse_lookup_name asks `outarg->nodeid == FUSE_ROOT_ID && outarg->generation != 0`, which is `outarg->nodeid == 1 && outarg->generation != 0`
+6.12.122 fs/fuse/dir.c:fuse_reverse_inval_entry asks `!(flags & FUSE_EXPIRE_ONLY)`, which is `!(flags & (1 << 0))`
+6.12.122 fs/fuse/dir.c:fuse_time_to_jiffies asks `min_t(u32, nsec, NSEC_PER_SEC - 1)`
+6.12.122 fs/fuse/file.c:__fuse_copy_file_range asks `err`, 4 times
+6.12.122 fs/fuse/file.c:__fuse_copy_file_range asks `outarg.size`
+6.12.122 fs/fuse/file.c:convert_fuse_file_lock asks `ffl->type`
+6.12.122 fs/fuse/file.c:fuse_aio_complete asks `err`
+6.12.122 fs/fuse/file.c:fuse_aio_complete asks `pos >= 0 && (io->bytes < 0 || pos < io->bytes)`
+6.12.122 fs/fuse/file.c:fuse_aio_complete_req asks `ia->write.in.size != ia->write.out.size`
+6.12.122 fs/fuse/file.c:fuse_aio_complete_req asks `ia->write.out.size > ia->write.in.size`
+6.12.122 fs/fuse/file.c:fuse_cache_write_iter asks `written < 0 || !iov_iter_count(from)`
+6.12.122 fs/fuse/file.c:fuse_cache_write_iter asks `written > 0`
+6.12.122 fs/fuse/file.c:fuse_cache_write_iter asks `written`
+6.12.122 fs/fuse/file.c:fuse_copy_file_range asks `ret == -EOPNOTSUPP || ret == -EXDEV`, which is `ret == -95 || ret == -18`
+6.12.122 fs/fuse/file.c:fuse_direct_IO asks `ret < 0 && offset + count > i_size`
+6.12.122 fs/fuse/file.c:fuse_direct_IO asks `ret < 0`
+6.12.122 fs/fuse/file.c:fuse_direct_io asks `!io->async || nres < 0`
+6.12.122 fs/fuse/file.c:fuse_direct_io asks `WARN_ON(nres > nbytes)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+6.12.122 fs/fuse/file.c:fuse_direct_io asks `count`, 2 times
+6.12.122 fs/fuse/file.c:fuse_direct_io asks `err && !nbytes`
+6.12.122 fs/fuse/file.c:fuse_direct_io asks `min(count, nmax)`, 2 times
+6.12.122 fs/fuse/file.c:fuse_direct_io asks `nres != nbytes`
+6.12.122 fs/fuse/file.c:fuse_direct_io asks `nres < 0`
+6.12.122 fs/fuse/file.c:fuse_direct_io asks `res > 0 && write && fopen_direct_io`
+6.12.122 fs/fuse/file.c:fuse_direct_io asks `res > 0`, 2 times
+6.12.122 fs/fuse/file.c:fuse_direct_io asks `res`, 2 times
+6.12.122 fs/fuse/file.c:fuse_direct_write_iter asks `res > 0`
+6.12.122 fs/fuse/file.c:fuse_file_llseek asks `!retval`
+6.12.122 fs/fuse/file.c:fuse_fill_write_pages asks `!tmp`
+6.12.122 fs/fuse/file.c:fuse_fill_write_pages asks `count > 0`
+6.12.122 fs/fuse/file.c:fuse_fill_write_pages asks `fault_in_iov_iter_readable(ii, bytes)`
+6.12.122 fs/fuse/file.c:fuse_fill_write_pages asks `iov_iter_count(ii) && count < fc->max_write && ap->num_pages < max_pages && offset == 0`
+6.12.122 fs/fuse/file.c:fuse_fill_write_pages asks `min_t(size_t, PAGE_SIZE - offset, iov_iter_count(ii))`
+6.12.122 fs/fuse/file.c:fuse_fill_write_pages asks `min_t(size_t, bytes, fc->max_write - count)`
+6.12.122 fs/fuse/file.c:fuse_fill_write_pages asks `offset == PAGE_SIZE`, which is `offset == ((1UL) << 12)`
+6.12.122 fs/fuse/file.c:fuse_fill_write_pages asks `tmp == PAGE_SIZE`, which is `tmp == ((1UL) << 12)`
+6.12.122 fs/fuse/file.c:fuse_find_polled_node asks `kh < ff->kh`
+6.12.122 fs/fuse/file.c:fuse_find_polled_node asks `kh > ff->kh`
+6.12.122 fs/fuse/file.c:fuse_find_writeback asks `idx_from >= curr_index + wpa->ia.ap.num_pages`
+6.12.122 fs/fuse/file.c:fuse_find_writeback asks `idx_to < curr_index`
+6.12.122 fs/fuse/file.c:fuse_get_frag_size asks `min(iov_iter_single_seg_count(ii), max_size)`, 2 times
+6.12.122 fs/fuse/file.c:fuse_get_user_pages asks `nbytes < *nbytesp && ap->num_pages < max_pages`
+6.12.122 fs/fuse/file.c:fuse_get_user_pages asks `ret < 0`, 2 times
+6.12.122 fs/fuse/file.c:fuse_perform_write asks `!err && iov_iter_count(ii)`
+6.12.122 fs/fuse/file.c:fuse_perform_write asks `!err`
+6.12.122 fs/fuse/file.c:fuse_perform_write asks `!res`
+6.12.122 fs/fuse/file.c:fuse_perform_write asks `count <= 0`
+6.12.122 fs/fuse/file.c:fuse_perform_write asks `inode->i_size < pos + iov_iter_count(ii)`
+6.12.122 fs/fuse/file.c:fuse_perform_write asks `num_written != count`
+6.12.122 fs/fuse/file.c:fuse_perform_write asks `pos > old_size`
+6.12.122 fs/fuse/file.c:fuse_release_user_pages asks `nres > 0 && ap->args.invalidate_vmap`
+6.12.122 fs/fuse/file.c:fuse_send_write_pages asks `count >= PAGE_SIZE - offset`, which is `count >= ((1UL) << 12) - offset`
+6.12.122 fs/fuse/file.c:fuse_send_write_pages asks `short_write`
+6.12.122 fs/fuse/file.c:fuse_wr_pages asks `min_t(unsigned int, ((pos + len - 1) >> PAGE_SHIFT) - (pos >> PAGE_SHIFT) + 1, max_pages)`
+6.12.122 fs/fuse/fuse_i.h:fuse_page_descs_length_init asks `i < index + nr_pages`
+6.12.122 fs/fuse/inode.c:fuse_change_attributes_common asks `attr->blksize != 0`
+6.12.122 fs/fuse/inode.c:fuse_change_attributes_common asks `ilog2(attr->blksize)`, which is `(attr->blksize) < 2`
+6.12.122 fs/fuse/inode.c:fuse_change_attributes_common asks `ilog2(attr->blksize)`, which is `__builtin_constant_p(attr->blksize)`
+6.12.122 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, attr->atimensec, NSEC_PER_SEC - 1)`
+6.12.122 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, attr->ctimensec, NSEC_PER_SEC - 1)`
+6.12.122 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, attr->mtimensec, NSEC_PER_SEC - 1)`
+6.12.122 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, sx->btime.tv_nsec, NSEC_PER_SEC - 1)`
+6.12.122 fs/fuse/inode.c:fuse_change_attributes_common asks `sx->mask & STATX_BTIME`, which is `sx->mask & 2048U`
+6.12.122 fs/fuse/inode.c:fuse_change_attributes_common asks `sx`
+6.12.122 fs/fuse/inode.c:fuse_change_attributes_i asks `!timespec64_equal(&old_mtime, &new_mtime)`
+6.12.122 fs/fuse/inode.c:fuse_change_attributes_i asks `oldsize != attr->size`
+6.12.122 fs/fuse/inode.c:fuse_iget asks `!fc->writeback_cache || !S_ISREG(attr->mode)`, which is `!fc->writeback_cache || !(((attr->mode) & 61440) == 32768)`
+6.12.122 fs/fuse/inode.c:fuse_iget asks `fc->auto_submounts && (attr->flags & FUSE_ATTR_SUBMOUNT) && S_ISDIR(attr->mode)`, which is `fc->auto_submounts && (attr->flags & (1 << 0)) && (((attr->mode) & 61440) == 16384)`
+6.12.122 fs/fuse/inode.c:fuse_reverse_inval_inode asks `len <= 0`
+6.12.122 fs/fuse/inode.c:fuse_reverse_inval_inode asks `offset >= 0`
+6.12.122 fs/fuse/inode.c:process_init_limits asks `arg->congestion_threshold`
+6.12.122 fs/fuse/inode.c:process_init_limits asks `arg->max_background`
+6.12.122 fs/fuse/inode.c:process_init_limits asks `arg->minor < 13`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `!(flags & FUSE_FLOCK_LOCKS)`, which is `!(flags & (1 << 10))`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `!(flags & FUSE_POSIX_LOCKS)`, which is `!(flags & (1 << 1))`, 2 times
+6.12.122 fs/fuse/inode.c:process_init_reply asks `(flags & FUSE_POSIX_ACL)`, which is `(flags & (1 << 20))`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `IS_ENABLED(CONFIG_FUSE_PASSTHROUGH) && (flags & FUSE_PASSTHROUGH) && arg->max_stack_depth > 0 && arg->max_stack_depth <= FILESYSTEM_MAX_STACK_DEPTH && !(flags & FUSE_WRITEBACK_CACHE)`, which is `1 && (flags & (1ULL << 37)) && arg->max_stack_depth > 0 && arg->max_stack_depth <= 2 && !(flags & (1 << 16))`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `arg->minor < 5`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `arg->minor >= 17`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `arg->minor >= 6`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `arg->minor >= 9`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `arg->time_gran && arg->time_gran <= 1000000000`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `error || arg->major != FUSE_KERNEL_VERSION`, which is `error || arg->major != 7`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ABORT_ERROR`, which is `flags & (1 << 21)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ALLOW_IDMAP`, which is `flags & (1ULL << 40)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ASYNC_DIO`, which is `flags & (1 << 15)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ASYNC_READ`, which is `flags & (1 << 0)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ATOMIC_O_TRUNC`, which is `flags & (1 << 3)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_AUTO_INVAL_DATA`, which is `flags & (1 << 12)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_BIG_WRITES`, which is `flags & (1 << 5)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_CACHE_SYMLINKS`, which is `flags & (1 << 23)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_CREATE_SUPP_GROUP`, which is `flags & (1ULL << 34)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_DIRECT_IO_ALLOW_MMAP`, which is `flags & (1ULL << 36)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_DONT_MASK`, which is `flags & (1 << 6)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_DO_READDIRPLUS`, which is `flags & (1 << 13)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_EXPLICIT_INVAL_DATA`, which is `flags & (1 << 25)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_EXPORT_SUPPORT`, which is `flags & (1 << 4)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_HANDLE_KILLPRIV_V2`, which is `flags & (1 << 28)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_HANDLE_KILLPRIV`, which is `flags & (1 << 19)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_HAS_INODE_DAX`, which is `flags & (1ULL << 33)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_INIT_EXT`, which is `flags & (1 << 30)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_MAP_ALIGNMENT && !fuse_dax_check_alignment(fc, arg->map_alignment)`, which is `flags & (1 << 26) && !fuse_dax_check_alignment(fc, arg->map_alignment)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_MAX_PAGES`, which is `flags & (1 << 22)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_NO_EXPORT_SUPPORT`, which is `flags & (1ULL << 38)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_PARALLEL_DIROPS`, which is `flags & (1 << 18)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_READDIRPLUS_AUTO`, which is `flags & (1 << 14)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_SECURITY_CTX`, which is `flags & (1ULL << 32)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_SETXATTR_EXT`, which is `flags & (1 << 29)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_WRITEBACK_CACHE`, which is `flags & (1 << 16)`
+6.12.122 fs/fuse/inode.c:process_init_reply asks `min(fm->sb->s_bdi->ra_pages, ra_pages)`, 2 times
+6.12.122 fs/fuse/inode.c:process_init_reply asks `min_t(unsigned int, fc->max_pages_limit, max_t(unsigned int, arg->max_pages, 1))`, 2 times
+6.12.122 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec asks `i < count`
+6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl asks `DIV_ROUND_UP(max(in_size, out_size), PAGE_SIZE)`, 2 times
+6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl asks `ap.num_pages < max_pages`
+6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl asks `in_size`
+6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl asks `max_t(size_t, out_size, PAGE_SIZE)`
+6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl asks `outarg.flags & FUSE_IOCTL_RETRY`, which is `outarg.flags & (1 << 2)`
+6.12.122 fs/fuse/ioctl.c:fuse_fileattr_get asks `err`, 2 times
+6.12.122 fs/fuse/ioctl.c:fuse_fileattr_set asks `err`
+6.12.122 fs/fuse/ioctl.c:fuse_priv_ioctl asks `!err`
+6.12.122 fs/fuse/ioctl.c:fuse_priv_ioctl asks `outarg.result < 0`
+6.12.122 fs/fuse/ioctl.c:fuse_send_ioctl asks `ret >= 0 && outarg->result == -ENOSYS`, which is `ret >= 0 && outarg->result == -38`
+6.12.122 fs/fuse/ioctl.c:fuse_verify_ioctl_iov asks `n < count`
+6.12.122 fs/fuse/readdir.c:fuse_add_dirent_to_cache asks `offset + reclen > PAGE_SIZE`, which is `offset + reclen > ((1UL) << 12)`
+6.12.122 fs/fuse/readdir.c:fuse_add_dirent_to_cache asks `reclen > PAGE_SIZE`, which is `reclen > ((1UL) << 12)`
+6.12.122 fs/fuse/readdir.c:fuse_direntplus_link asks `inode && get_node_id(inode) != o->nodeid`
+6.12.122 fs/fuse/readdir.c:fuse_direntplus_link asks `name.name[0] == '.'`
+6.12.122 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(dirent->namelen > FUSE_NAME_MAX)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+6.12.122 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(memchr(dirent->name, '/', dirent->namelen) != NULL)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+6.12.122 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(offset >= size)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+6.12.122 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(reclen > nbytes)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+6.12.122 fs/fuse/readdir.c:fuse_parse_cache asks `nbytes < FUSE_NAME_OFFSET || !dirent->namelen`, which is `nbytes < __builtin_offsetof(struct fuse_dirent, name) || !dirent->namelen`
+6.12.122 fs/fuse/readdir.c:parse_dirfile asks `nbytes >= FUSE_NAME_OFFSET`, which is `nbytes >= __builtin_offsetof(struct fuse_dirent, name)`
+6.12.122 fs/fuse/readdir.c:parse_dirplusfile asks `!over`, 2 times
+6.12.122 fs/fuse/readdir.c:parse_dirplusfile asks `nbytes >= FUSE_NAME_OFFSET_DIRENTPLUS`, which is `nbytes >= __builtin_offsetof(struct fuse_direntplus, dirent.name)`
+6.12.122 fs/fuse/xattr.c:fuse_getxattr asks `!ret && !size`
+6.12.122 fs/fuse/xattr.c:fuse_getxattr asks `min_t(size_t, outarg.size, XATTR_SIZE_MAX)`
+6.12.122 fs/fuse/xattr.c:fuse_listxattr asks `!ret && !size`
+6.12.122 fs/fuse/xattr.c:fuse_listxattr asks `min_t(size_t, outarg.size, XATTR_LIST_MAX)`
+6.12.122 fs/fuse/xattr.c:fuse_listxattr asks `ret > 0 && size`
+6.12.122 fs/fuse/xattr.c:fuse_verify_xattr_list asks `size`
+6.18.68 fs/fuse/acl.c:__fuse_get_acl asks `size > 0`
+6.18.68 fs/fuse/dev.c:fuse_copy_do asks `min(*size, cs->len)`, 2 times
+6.18.68 fs/fuse/dev.c:fuse_copy_do asks `val`
+6.18.68 fs/fuse/dev.c:fuse_copy_folio asks `count`
+6.18.68 fs/fuse/dev.c:fuse_copy_folio asks `cs->move_folios && folio && offset == 0 && count == folio_size(folio)`
+6.18.68 fs/fuse/dev.c:fuse_copy_folio asks `folio_test_highmem(folio) && count > PAGE_SIZE - offset_in_page(offset)`, which is `folio_test_highmem(folio) && count > ((1UL) << 12) - ((unsigned long)(offset) & ~(~(((1UL) << 12) - 1)))`
+6.18.68 fs/fuse/dev.c:fuse_copy_one asks `size`
+6.18.68 fs/fuse/dev.c:fuse_copy_out_args asks `reqsize > nbytes`
+6.18.68 fs/fuse/dev.c:fuse_dequeue_forget asks `*newhead != NULL && count < max`, which is `*newhead != ((void *)0) && count < max`
+6.18.68 fs/fuse/dev.c:fuse_dev_do_read asks `nbytes < reqsize`
+6.18.68 fs/fuse/dev.c:fuse_dev_do_write asks `!oh.unique`
+6.18.68 fs/fuse/dev.c:fuse_dev_do_write asks `err`, 3 times
+6.18.68 fs/fuse/dev.c:fuse_dev_do_write asks `nbytes != sizeof(oh)`
+6.18.68 fs/fuse/dev.c:fuse_dev_do_write asks `oh.error == -EAGAIN`, which is `oh.error == -11`
+6.18.68 fs/fuse/dev.c:fuse_dev_do_write asks `oh.error == -ENOSYS`, which is `oh.error == -38`
+6.18.68 fs/fuse/dev.c:fuse_dev_do_write asks `oh.error`
+6.18.68 fs/fuse/dev.c:fuse_dev_do_write asks `oh.unique & FUSE_INT_REQ_BIT`, which is `oh.unique & (1ULL << 0)`
+6.18.68 fs/fuse/dev.c:fuse_notify_prune asks `i < num`
+6.18.68 fs/fuse/dev.c:fuse_notify_prune asks `min(batch, outarg.count)`, 2 times
+6.18.68 fs/fuse/dev.c:fuse_notify_prune asks `outarg.count`
+6.18.68 fs/fuse/dev.c:fuse_notify_store asks `!folio_test_uptodate(folio) && !err && offset == 0 && (nr_bytes == folio_size(folio) || file_size == end)`
+6.18.68 fs/fuse/dev.c:fuse_notify_store asks `end > file_size`
+6.18.68 fs/fuse/dev.c:fuse_notify_store asks `min_t(unsigned, num, folio_size(folio) - folio_offset)`
+6.18.68 fs/fuse/dev.c:fuse_notify_store asks `num`
+6.18.68 fs/fuse/dev.c:fuse_request_find asks `list_for_each_entry(req, &fpq->processing[hash], list)`, which is `!list_is_head(&req->list, (&fpq->processing[hash]))`
+6.18.68 fs/fuse/dev.c:fuse_request_find asks `req->in.h.unique == unique`
+6.18.68 fs/fuse/dev.c:fuse_retrieve asks `min(folio_size(folio) - folio_offset, num)`, 2 times
+6.18.68 fs/fuse/dev.c:fuse_retrieve asks `min(num, num_pages << PAGE_SHIFT)`, 2 times
+6.18.68 fs/fuse/dev.c:fuse_retrieve asks `min(num_pages, fc->max_pages)`, 2 times
+6.18.68 fs/fuse/dev.c:fuse_retrieve asks `min(outarg->size, fc->max_write)`, 2 times
+6.18.68 fs/fuse/dev.c:fuse_retrieve asks `num && ap->num_folios < num_pages`
+6.18.68 fs/fuse/dev.c:fuse_retrieve asks `outarg->offset + num > file_size`
+6.18.68 fs/fuse/dev.c:fuse_retrieve asks `outarg->offset > file_size`
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_create_queue asks `ring->queues[qid]`
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_out_header_has_err asks `WARN_ON_ONCE(oh->unique & FUSE_INT_REQ_BIT)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+6.18.68 fs/fuse/dev_uring.c:fuse_uring_out_header_has_err asks `oh->error`
+6.18.68 fs/fuse/dir.c:fuse_dentry_revalidate asks `!ret && !outarg.nodeid`
+6.18.68 fs/fuse/dir.c:fuse_dentry_settime asks `!delete`
+6.18.68 fs/fuse/dir.c:fuse_dentry_settime asks `(!delete && (dentry->d_flags & DCACHE_OP_DELETE)) || (delete && !(dentry->d_flags & DCACHE_OP_DELETE))`
+6.18.68 fs/fuse/dir.c:fuse_do_setattr asks `(is_truncate || !is_wb) && S_ISREG(inode->i_mode) && oldsize != outarg.attr.size`, which is `(is_truncate || !is_wb) && (((inode->i_mode) & 61440) == 32768) && oldsize != outarg.attr.size`
+6.18.68 fs/fuse/dir.c:fuse_do_setattr asks `outarg.attr.size > oldsize`
+6.18.68 fs/fuse/dir.c:fuse_do_statx asks `(sx->mask & STATX_BASIC_STATS) == STATX_BASIC_STATS`, which is `(sx->mask & 2047U) == 2047U`
+6.18.68 fs/fuse/dir.c:fuse_do_statx asks `min_t(u32, sx->btime.tv_nsec, NSEC_PER_SEC - 1)`
+6.18.68 fs/fuse/dir.c:fuse_fillattr asks `attr->blksize != 0`
+6.18.68 fs/fuse/dir.c:fuse_fillattr asks `ilog2(attr->blksize)`, which is `(attr->blksize) < 2`
+6.18.68 fs/fuse/dir.c:fuse_fillattr asks `ilog2(attr->blksize)`, which is `__builtin_constant_p(attr->blksize)`
+6.18.68 fs/fuse/dir.c:fuse_lookup_name asks `err || !outarg->nodeid`
+6.18.68 fs/fuse/dir.c:fuse_lookup_name asks `outarg->nodeid == FUSE_ROOT_ID && outarg->generation != 0`, which is `outarg->nodeid == 1 && outarg->generation != 0`
+6.18.68 fs/fuse/dir.c:fuse_reverse_inval_entry asks `!(flags & FUSE_EXPIRE_ONLY)`, which is `!(flags & (1 << 0))`
+6.18.68 fs/fuse/dir.c:fuse_time_to_jiffies asks `min_t(u32, nsec, NSEC_PER_SEC - 1)`
+6.18.68 fs/fuse/file.c:__fuse_copy_file_range asks `bytes_copied`
+6.18.68 fs/fuse/file.c:__fuse_copy_file_range asks `err == -ENOSYS`, which is `err == -38`
+6.18.68 fs/fuse/file.c:__fuse_copy_file_range asks `err`, 4 times
+6.18.68 fs/fuse/file.c:convert_fuse_file_lock asks `ffl->type`
+6.18.68 fs/fuse/file.c:fuse_aio_complete asks `err`
+6.18.68 fs/fuse/file.c:fuse_aio_complete asks `pos >= 0 && (io->bytes < 0 || pos < io->bytes)`
+6.18.68 fs/fuse/file.c:fuse_aio_complete_req asks `ia->write.in.size != ia->write.out.size`
+6.18.68 fs/fuse/file.c:fuse_aio_complete_req asks `ia->write.out.size > ia->write.in.size`
+6.18.68 fs/fuse/file.c:fuse_cache_write_iter asks `written < 0 || !iov_iter_count(from)`
+6.18.68 fs/fuse/file.c:fuse_cache_write_iter asks `written > 0`
+6.18.68 fs/fuse/file.c:fuse_cache_write_iter asks `written`
+6.18.68 fs/fuse/file.c:fuse_copy_file_range asks `ret == -EOPNOTSUPP || ret == -EXDEV`, which is `ret == -95 || ret == -18`
+6.18.68 fs/fuse/file.c:fuse_direct_IO asks `ret < 0 && offset + count > i_size`
+6.18.68 fs/fuse/file.c:fuse_direct_IO asks `ret < 0`
+6.18.68 fs/fuse/file.c:fuse_direct_io asks `!cuse && filemap_range_has_writeback(mapping, pos, (pos + count - 1))`
+6.18.68 fs/fuse/file.c:fuse_direct_io asks `!io->async || nres < 0`
+6.18.68 fs/fuse/file.c:fuse_direct_io asks `WARN_ON(nres > nbytes)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+6.18.68 fs/fuse/file.c:fuse_direct_io asks `count`, 2 times
+6.18.68 fs/fuse/file.c:fuse_direct_io asks `err && !nbytes`
+6.18.68 fs/fuse/file.c:fuse_direct_io asks `min(count, nmax)`, 2 times
+6.18.68 fs/fuse/file.c:fuse_direct_io asks `nres != nbytes`
+6.18.68 fs/fuse/file.c:fuse_direct_io asks `nres < 0`
+6.18.68 fs/fuse/file.c:fuse_direct_io asks `res > 0 && write && fopen_direct_io`
+6.18.68 fs/fuse/file.c:fuse_direct_io asks `res > 0`, 2 times
+6.18.68 fs/fuse/file.c:fuse_direct_io asks `res`, 2 times
+6.18.68 fs/fuse/file.c:fuse_direct_write_iter asks `res > 0`
+6.18.68 fs/fuse/file.c:fuse_file_llseek asks `!retval`
+6.18.68 fs/fuse/file.c:fuse_fill_write_pages asks `!fc->big_writes || offset != 0`
+6.18.68 fs/fuse/file.c:fuse_fill_write_pages asks `!tmp`
+6.18.68 fs/fuse/file.c:fuse_fill_write_pages asks `count > 0`
+6.18.68 fs/fuse/file.c:fuse_fill_write_pages asks `fault_in_iov_iter_readable(ii, bytes)`
+6.18.68 fs/fuse/file.c:fuse_fill_write_pages asks `min(folio_size(folio) - folio_offset, num)`, 2 times
+6.18.68 fs/fuse/file.c:fuse_fill_write_pages asks `num && ap->num_folios < max_folios`
+6.18.68 fs/fuse/file.c:fuse_fill_write_pages asks `offset == folio_size(folio)`
+6.18.68 fs/fuse/file.c:fuse_fill_write_pages asks `tmp == folio_size(folio)`
+6.18.68 fs/fuse/file.c:fuse_find_polled_node asks `kh < ff->kh`
+6.18.68 fs/fuse/file.c:fuse_find_polled_node asks `kh > ff->kh`
+6.18.68 fs/fuse/file.c:fuse_get_frag_size asks `min(iov_iter_single_seg_count(ii), max_size)`, 2 times
+6.18.68 fs/fuse/file.c:fuse_get_user_pages asks `i < nfolios`
+6.18.68 fs/fuse/file.c:fuse_get_user_pages asks `min_t(unsigned int, ret, PAGE_SIZE - start)`
+6.18.68 fs/fuse/file.c:fuse_get_user_pages asks `nbytes < *nbytesp && nr_pages < max_pages`
+6.18.68 fs/fuse/file.c:fuse_get_user_pages asks `ret < 0`, 2 times
+6.18.68 fs/fuse/file.c:fuse_perform_write asks `!err && iov_iter_count(ii)`
+6.18.68 fs/fuse/file.c:fuse_perform_write asks `!err`
+6.18.68 fs/fuse/file.c:fuse_perform_write asks `!res`
+6.18.68 fs/fuse/file.c:fuse_perform_write asks `count <= 0`
+6.18.68 fs/fuse/file.c:fuse_perform_write asks `inode->i_size < pos + iov_iter_count(ii)`
+6.18.68 fs/fuse/file.c:fuse_perform_write asks `num_written != count`
+6.18.68 fs/fuse/file.c:fuse_perform_write asks `pos > old_size`
+6.18.68 fs/fuse/file.c:fuse_release_user_pages asks `nres > 0 && ap->args.invalidate_vmap`
+6.18.68 fs/fuse/file.c:fuse_send_write_pages asks `count >= folio_size(folio) - offset`
+6.18.68 fs/fuse/file.c:fuse_send_write_pages asks `short_write`
+6.18.68 fs/fuse/file.c:fuse_wr_pages asks `min_t(unsigned int, ((pos + len - 1) >> PAGE_SHIFT) - (pos >> PAGE_SHIFT) + 1, max_pages)`
+6.18.68 fs/fuse/inode.c:fuse_change_attributes_common asks `attr->blksize`
+6.18.68 fs/fuse/inode.c:fuse_change_attributes_common asks `ilog2(attr->blksize)`, which is `(attr->blksize) < 2`
+6.18.68 fs/fuse/inode.c:fuse_change_attributes_common asks `ilog2(attr->blksize)`, which is `__builtin_constant_p(attr->blksize)`
+6.18.68 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, attr->atimensec, NSEC_PER_SEC - 1)`
+6.18.68 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, attr->ctimensec, NSEC_PER_SEC - 1)`
+6.18.68 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, attr->mtimensec, NSEC_PER_SEC - 1)`
+6.18.68 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, sx->btime.tv_nsec, NSEC_PER_SEC - 1)`
+6.18.68 fs/fuse/inode.c:fuse_change_attributes_common asks `sx->mask & STATX_BTIME`, which is `sx->mask & 2048U`
+6.18.68 fs/fuse/inode.c:fuse_change_attributes_common asks `sx`
+6.18.68 fs/fuse/inode.c:fuse_change_attributes_i asks `!timespec64_equal(&old_mtime, &new_mtime)`
+6.18.68 fs/fuse/inode.c:fuse_change_attributes_i asks `oldsize != attr->size`
+6.18.68 fs/fuse/inode.c:fuse_iget asks `!fc->writeback_cache || !S_ISREG(attr->mode)`, which is `!fc->writeback_cache || !(((attr->mode) & 61440) == 32768)`
+6.18.68 fs/fuse/inode.c:fuse_iget asks `fc->auto_submounts && (attr->flags & FUSE_ATTR_SUBMOUNT) && S_ISDIR(attr->mode)`, which is `fc->auto_submounts && (attr->flags & (1 << 0)) && (((attr->mode) & 61440) == 16384)`
+6.18.68 fs/fuse/inode.c:fuse_reverse_inval_inode asks `len <= 0`
+6.18.68 fs/fuse/inode.c:fuse_reverse_inval_inode asks `offset >= 0`
+6.18.68 fs/fuse/inode.c:init_server_timeout asks `!timeout && !fuse_max_req_timeout && !fuse_default_req_timeout`
+6.18.68 fs/fuse/inode.c:init_server_timeout asks `!timeout`
+6.18.68 fs/fuse/inode.c:init_server_timeout asks `max(FUSE_TIMEOUT_TIMER_FREQ, timeout)`, 2 times
+6.18.68 fs/fuse/inode.c:init_server_timeout asks `min(fuse_max_req_timeout, timeout)`, 2 times
+6.18.68 fs/fuse/inode.c:init_server_timeout asks `timeout`
+6.18.68 fs/fuse/inode.c:process_init_limits asks `arg->congestion_threshold`
+6.18.68 fs/fuse/inode.c:process_init_limits asks `arg->max_background`
+6.18.68 fs/fuse/inode.c:process_init_limits asks `arg->minor < 13`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `!(flags & FUSE_FLOCK_LOCKS)`, which is `!(flags & (1 << 10))`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `!(flags & FUSE_POSIX_LOCKS)`, which is `!(flags & (1 << 1))`, 2 times
+6.18.68 fs/fuse/inode.c:process_init_reply asks `(flags & FUSE_POSIX_ACL)`, which is `(flags & (1 << 20))`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `IS_ENABLED(CONFIG_FUSE_PASSTHROUGH) && (flags & FUSE_PASSTHROUGH) && arg->max_stack_depth > 0 && arg->max_stack_depth <= FILESYSTEM_MAX_STACK_DEPTH && !(flags & FUSE_WRITEBACK_CACHE)`, which is `1 && (flags & (1ULL << 37)) && arg->max_stack_depth > 0 && arg->max_stack_depth <= 2 && !(flags & (1 << 16))`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `arg->minor < 5`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `arg->minor >= 17`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `arg->minor >= 6`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `arg->minor >= 9`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `arg->time_gran && arg->time_gran <= 1000000000`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `error || arg->major != FUSE_KERNEL_VERSION`, which is `error || arg->major != 7`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ABORT_ERROR`, which is `flags & (1 << 21)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ALLOW_IDMAP`, which is `flags & (1ULL << 40)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ASYNC_DIO`, which is `flags & (1 << 15)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ASYNC_READ`, which is `flags & (1 << 0)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ATOMIC_O_TRUNC`, which is `flags & (1 << 3)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_AUTO_INVAL_DATA`, which is `flags & (1 << 12)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_BIG_WRITES`, which is `flags & (1 << 5)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_CACHE_SYMLINKS`, which is `flags & (1 << 23)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_CREATE_SUPP_GROUP`, which is `flags & (1ULL << 34)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_DIRECT_IO_ALLOW_MMAP`, which is `flags & (1ULL << 36)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_DONT_MASK`, which is `flags & (1 << 6)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_DO_READDIRPLUS`, which is `flags & (1 << 13)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_EXPLICIT_INVAL_DATA`, which is `flags & (1 << 25)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_EXPORT_SUPPORT`, which is `flags & (1 << 4)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_HANDLE_KILLPRIV_V2`, which is `flags & (1 << 28)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_HANDLE_KILLPRIV`, which is `flags & (1 << 19)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_HAS_INODE_DAX`, which is `flags & (1ULL << 33)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_INIT_EXT`, which is `flags & (1 << 30)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_MAP_ALIGNMENT && !fuse_dax_check_alignment(fc, arg->map_alignment)`, which is `flags & (1 << 26) && !fuse_dax_check_alignment(fc, arg->map_alignment)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_MAX_PAGES`, which is `flags & (1 << 22)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_NO_EXPORT_SUPPORT`, which is `flags & (1ULL << 38)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_OVER_IO_URING && fuse_uring_enabled()`, which is `flags & (1ULL << 41) && fuse_uring_enabled()`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_PARALLEL_DIROPS`, which is `flags & (1 << 18)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_READDIRPLUS_AUTO`, which is `flags & (1 << 14)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_REQUEST_TIMEOUT`, which is `flags & (1ULL << 42)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_SECURITY_CTX`, which is `flags & (1ULL << 32)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_SETXATTR_EXT`, which is `flags & (1 << 29)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_WRITEBACK_CACHE`, which is `flags & (1 << 16)`
+6.18.68 fs/fuse/inode.c:process_init_reply asks `min(fm->sb->s_bdi->ra_pages, ra_pages)`, 2 times
+6.18.68 fs/fuse/inode.c:process_init_reply asks `min_t(unsigned int, fc->max_pages_limit, max_t(unsigned int, arg->max_pages, 1))`, 2 times
+6.18.68 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec asks `i < count`
+6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl asks `DIV_ROUND_UP(max(in_size, out_size), PAGE_SIZE)`, 2 times
+6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl asks `ap.num_folios < max_pages`
+6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl asks `in_size`
+6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl asks `max_t(size_t, out_size, PAGE_SIZE)`
+6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl asks `outarg.flags & FUSE_IOCTL_RETRY`, which is `outarg.flags & (1 << 2)`
+6.18.68 fs/fuse/ioctl.c:fuse_fileattr_get asks `err`, 2 times
+6.18.68 fs/fuse/ioctl.c:fuse_fileattr_set asks `err`
+6.18.68 fs/fuse/ioctl.c:fuse_priv_ioctl asks `!err`
+6.18.68 fs/fuse/ioctl.c:fuse_priv_ioctl asks `outarg.result < 0`
+6.18.68 fs/fuse/ioctl.c:fuse_send_ioctl asks `ret >= 0 && outarg->result == -ENOSYS`, which is `ret >= 0 && outarg->result == -38`
+6.18.68 fs/fuse/ioctl.c:fuse_verify_ioctl_iov asks `n < count`
+6.18.68 fs/fuse/readdir.c:fuse_add_dirent_to_cache asks `offset + reclen > PAGE_SIZE`, which is `offset + reclen > ((1UL) << 12)`
+6.18.68 fs/fuse/readdir.c:fuse_add_dirent_to_cache asks `reclen > PAGE_SIZE`, which is `reclen > ((1UL) << 12)`
+6.18.68 fs/fuse/readdir.c:fuse_direntplus_link asks `inode && get_node_id(inode) != o->nodeid`
+6.18.68 fs/fuse/readdir.c:fuse_direntplus_link asks `name.name[0] == '.'`
+6.18.68 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(dirent->namelen > FUSE_NAME_MAX)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+6.18.68 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(memchr(dirent->name, '/', dirent->namelen) != NULL)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+6.18.68 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(offset >= size)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+6.18.68 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(reclen > nbytes)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+6.18.68 fs/fuse/readdir.c:fuse_parse_cache asks `nbytes < FUSE_NAME_OFFSET || !dirent->namelen`, which is `nbytes < __builtin_offsetof(struct fuse_dirent, name) || !dirent->namelen`
+6.18.68 fs/fuse/readdir.c:parse_dirfile asks `nbytes >= FUSE_NAME_OFFSET`, which is `nbytes >= __builtin_offsetof(struct fuse_dirent, name)`
+6.18.68 fs/fuse/readdir.c:parse_dirplusfile asks `!over`, 2 times
+6.18.68 fs/fuse/readdir.c:parse_dirplusfile asks `nbytes >= FUSE_NAME_OFFSET_DIRENTPLUS`, which is `nbytes >= __builtin_offsetof(struct fuse_direntplus, dirent.name)`
+6.18.68 fs/fuse/xattr.c:fuse_getxattr asks `!ret && !size`
+6.18.68 fs/fuse/xattr.c:fuse_getxattr asks `min_t(size_t, outarg.size, XATTR_SIZE_MAX)`
+6.18.68 fs/fuse/xattr.c:fuse_listxattr asks `!ret && !size`
+6.18.68 fs/fuse/xattr.c:fuse_listxattr asks `min_t(size_t, outarg.size, XATTR_LIST_MAX)`
+6.18.68 fs/fuse/xattr.c:fuse_listxattr asks `ret > 0 && size`
+6.18.68 fs/fuse/xattr.c:fuse_verify_xattr_list asks `size`
+7.3.9 fs/fuse/acl.c:__fuse_get_acl asks `size > 0`
+7.3.9 fs/fuse/dev.c:fuse_copy_do asks `min(*size, cs->len)`, 2 times
+7.3.9 fs/fuse/dev.c:fuse_copy_do asks `val`
+7.3.9 fs/fuse/dev.c:fuse_copy_folio asks `!cs->skip_folio_copy && count`
+7.3.9 fs/fuse/dev.c:fuse_copy_folio asks `cs->move_folios && folio && offset == 0 && count == folio_size(folio)`
+7.3.9 fs/fuse/dev.c:fuse_copy_folio asks `folio_test_highmem(folio) && count > PAGE_SIZE - offset_in_page(offset)`, which is `folio_test_highmem(folio) && count > ((1UL) << 12) - ((unsigned long)(offset) & ~(~(((1UL) << 12) - 1)))`
+7.3.9 fs/fuse/dev.c:fuse_copy_one asks `size`
+7.3.9 fs/fuse/dev.c:fuse_copy_out_args asks `reqsize > nbytes`
+7.3.9 fs/fuse/dev.c:fuse_dequeue_forget asks `*newhead != NULL && count < max`, which is `*newhead != ((void *)0) && count < max`
+7.3.9 fs/fuse/dev.c:fuse_dev_do_read asks `nbytes < reqsize`
+7.3.9 fs/fuse/dev.c:fuse_dev_do_write asks `!oh.unique`
+7.3.9 fs/fuse/dev.c:fuse_dev_do_write asks `err`, 3 times
+7.3.9 fs/fuse/dev.c:fuse_dev_do_write asks `nbytes != sizeof(oh)`
+7.3.9 fs/fuse/dev.c:fuse_dev_do_write asks `oh.error == -EAGAIN`, which is `oh.error == -11`
+7.3.9 fs/fuse/dev.c:fuse_dev_do_write asks `oh.error == -ENOSYS`, which is `oh.error == -38`
+7.3.9 fs/fuse/dev.c:fuse_dev_do_write asks `oh.error`
+7.3.9 fs/fuse/dev.c:fuse_dev_do_write asks `oh.unique & FUSE_INT_REQ_BIT`, which is `oh.unique & (1ULL << 0)`
+7.3.9 fs/fuse/dev.c:fuse_request_find asks `list_for_each_entry(req, &fpq->processing[hash], list)`, which is `!list_is_head(&req->list, (&fpq->processing[hash]))`
+7.3.9 fs/fuse/dev.c:fuse_request_find asks `req->in.h.unique == unique`
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_create_queue asks `ring->queues[qid]`
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_out_header_has_err asks `WARN_ON_ONCE(oh->unique & FUSE_INT_REQ_BIT)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+7.3.9 fs/fuse/dev_uring.c:fuse_uring_out_header_has_err asks `oh->error`
+7.3.9 fs/fuse/dir.c:fuse_dentry_revalidate asks `!ret && !outarg.nodeid`
+7.3.9 fs/fuse/dir.c:fuse_dentry_settime asks `!delete`
+7.3.9 fs/fuse/dir.c:fuse_dentry_settime asks `(!delete && (dentry->d_flags & DCACHE_OP_DELETE)) || (delete && !(dentry->d_flags & DCACHE_OP_DELETE))`
+7.3.9 fs/fuse/dir.c:fuse_do_setattr asks `(is_truncate || !is_wb) && S_ISREG(inode->i_mode) && oldsize != outarg.attr.size`, which is `(is_truncate || !is_wb) && (((inode->i_mode) & 61440) == 32768) && oldsize != outarg.attr.size`
+7.3.9 fs/fuse/dir.c:fuse_do_setattr asks `outarg.attr.size > oldsize`
+7.3.9 fs/fuse/dir.c:fuse_do_statx asks `(sx->mask & STATX_BASIC_STATS) == STATX_BASIC_STATS`, which is `(sx->mask & 2047U) == 2047U`
+7.3.9 fs/fuse/dir.c:fuse_do_statx asks `min_t(u32, sx->btime.tv_nsec, NSEC_PER_SEC - 1)`
+7.3.9 fs/fuse/dir.c:fuse_fillattr asks `attr->blksize != 0`
+7.3.9 fs/fuse/dir.c:fuse_fillattr asks `ilog2(attr->blksize)`, which is `(attr->blksize) < 2`
+7.3.9 fs/fuse/dir.c:fuse_fillattr asks `ilog2(attr->blksize)`, which is `__builtin_constant_p(attr->blksize)`
+7.3.9 fs/fuse/dir.c:fuse_lookup_name asks `err || !outarg->nodeid`
+7.3.9 fs/fuse/dir.c:fuse_lookup_name asks `outarg->nodeid == FUSE_ROOT_ID && outarg->generation != 0`, which is `outarg->nodeid == 1 && outarg->generation != 0`
+7.3.9 fs/fuse/dir.c:fuse_reverse_inval_entry asks `!(flags & FUSE_EXPIRE_ONLY)`, which is `!(flags & (1 << 0))`
+7.3.9 fs/fuse/dir.c:fuse_time_to_jiffies asks `min_t(u32, nsec, NSEC_PER_SEC - 1)`
+7.3.9 fs/fuse/file.c:__fuse_copy_file_range asks `bytes_copied`
+7.3.9 fs/fuse/file.c:__fuse_copy_file_range asks `err == -ENOSYS`, which is `err == -38`
+7.3.9 fs/fuse/file.c:__fuse_copy_file_range asks `err`, 4 times
+7.3.9 fs/fuse/file.c:convert_fuse_file_lock asks `ffl->type`
+7.3.9 fs/fuse/file.c:fuse_aio_complete asks `err`
+7.3.9 fs/fuse/file.c:fuse_aio_complete asks `pos >= 0 && (io->bytes < 0 || pos < io->bytes)`
+7.3.9 fs/fuse/file.c:fuse_aio_complete_req asks `ia->write.in.size != ia->write.out.size`
+7.3.9 fs/fuse/file.c:fuse_aio_complete_req asks `ia->write.out.size > ia->write.in.size`
+7.3.9 fs/fuse/file.c:fuse_cache_write_iter asks `written < 0 || !iov_iter_count(from)`
+7.3.9 fs/fuse/file.c:fuse_cache_write_iter asks `written > 0`
+7.3.9 fs/fuse/file.c:fuse_cache_write_iter asks `written`
+7.3.9 fs/fuse/file.c:fuse_copy_file_range asks `ret == -EOPNOTSUPP || ret == -EXDEV`, which is `ret == -95 || ret == -18`
+7.3.9 fs/fuse/file.c:fuse_direct_IO asks `ret < 0 && offset + count > i_size`
+7.3.9 fs/fuse/file.c:fuse_direct_IO asks `ret < 0`, 2 times
+7.3.9 fs/fuse/file.c:fuse_direct_io asks `!cuse && filemap_range_has_writeback(mapping, pos, (pos + count - 1))`
+7.3.9 fs/fuse/file.c:fuse_direct_io asks `!io->async || nres < 0`
+7.3.9 fs/fuse/file.c:fuse_direct_io asks `WARN_ON(nres > nbytes)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+7.3.9 fs/fuse/file.c:fuse_direct_io asks `count`, 2 times
+7.3.9 fs/fuse/file.c:fuse_direct_io asks `err && !nbytes`
+7.3.9 fs/fuse/file.c:fuse_direct_io asks `min(count, nmax)`, 2 times
+7.3.9 fs/fuse/file.c:fuse_direct_io asks `nres != nbytes`
+7.3.9 fs/fuse/file.c:fuse_direct_io asks `nres < 0`
+7.3.9 fs/fuse/file.c:fuse_direct_io asks `res > 0`, 2 times
+7.3.9 fs/fuse/file.c:fuse_direct_io asks `res`, 2 times
+7.3.9 fs/fuse/file.c:fuse_direct_write_iter asks `res > 0 && mapping->nrpages`
+7.3.9 fs/fuse/file.c:fuse_direct_write_iter asks `res > 0`
+7.3.9 fs/fuse/file.c:fuse_file_llseek asks `!retval`
+7.3.9 fs/fuse/file.c:fuse_fill_write_pages asks `!tmp`
+7.3.9 fs/fuse/file.c:fuse_fill_write_pages asks `count > 0`
+7.3.9 fs/fuse/file.c:fuse_fill_write_pages asks `fault_in_iov_iter_readable(ii, bytes)`
+7.3.9 fs/fuse/file.c:fuse_fill_write_pages asks `folio_offset + tmp != folio_size(folio)`
+7.3.9 fs/fuse/file.c:fuse_fill_write_pages asks `min(folio_size(folio) - folio_offset, num)`, 2 times
+7.3.9 fs/fuse/file.c:fuse_fill_write_pages asks `num && ap->num_folios < max_folios`
+7.3.9 fs/fuse/file.c:fuse_fill_write_pages asks `tmp == folio_size(folio)`
+7.3.9 fs/fuse/file.c:fuse_get_frag_size asks `min(iov_iter_single_seg_count(ii), max_size)`, 2 times
+7.3.9 fs/fuse/file.c:fuse_get_user_pages asks `i < nfolios`
+7.3.9 fs/fuse/file.c:fuse_get_user_pages asks `nbytes < *nbytesp && nr_pages < max_pages`
+7.3.9 fs/fuse/file.c:fuse_get_user_pages asks `ret < 0`, 2 times
+7.3.9 fs/fuse/file.c:fuse_get_user_pages asks `umin(ret, PAGE_SIZE - start)`, 2 times
+7.3.9 fs/fuse/file.c:fuse_perform_write asks `!err && iov_iter_count(ii)`
+7.3.9 fs/fuse/file.c:fuse_perform_write asks `!err`
+7.3.9 fs/fuse/file.c:fuse_perform_write asks `!res`
+7.3.9 fs/fuse/file.c:fuse_perform_write asks `count <= 0`
+7.3.9 fs/fuse/file.c:fuse_perform_write asks `inode->i_size < pos + iov_iter_count(ii)`
+7.3.9 fs/fuse/file.c:fuse_perform_write asks `num_written != count`
+7.3.9 fs/fuse/file.c:fuse_perform_write asks `pos > old_size`
+7.3.9 fs/fuse/file.c:fuse_release_user_pages asks `nres > 0 && ap->args.invalidate_vmap`
+7.3.9 fs/fuse/file.c:fuse_wr_pages asks `min(pages, max_pages)`, 2 times
+7.3.9 fs/fuse/inode.c:fuse_change_attributes_common asks `attr->blksize`
+7.3.9 fs/fuse/inode.c:fuse_change_attributes_common asks `ilog2(attr->blksize)`, which is `(attr->blksize) < 2`
+7.3.9 fs/fuse/inode.c:fuse_change_attributes_common asks `ilog2(attr->blksize)`, which is `__builtin_constant_p(attr->blksize)`
+7.3.9 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, attr->atimensec, NSEC_PER_SEC - 1)`
+7.3.9 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, attr->ctimensec, NSEC_PER_SEC - 1)`
+7.3.9 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, attr->mtimensec, NSEC_PER_SEC - 1)`
+7.3.9 fs/fuse/inode.c:fuse_change_attributes_common asks `min_t(u32, sx->btime.tv_nsec, NSEC_PER_SEC - 1)`
+7.3.9 fs/fuse/inode.c:fuse_change_attributes_common asks `sx->mask & STATX_BTIME`, which is `sx->mask & 2048U`
+7.3.9 fs/fuse/inode.c:fuse_change_attributes_common asks `sx`
+7.3.9 fs/fuse/inode.c:fuse_change_attributes_i asks `!timespec64_equal(&old_mtime, &new_mtime)`
+7.3.9 fs/fuse/inode.c:fuse_change_attributes_i asks `oldsize != attr->size`
+7.3.9 fs/fuse/inode.c:fuse_iget asks `!fc->writeback_cache || !S_ISREG(attr->mode)`, which is `!fc->writeback_cache || !(((attr->mode) & 61440) == 32768)`
+7.3.9 fs/fuse/inode.c:fuse_iget asks `fc->auto_submounts && (attr->flags & FUSE_ATTR_SUBMOUNT) && S_ISDIR(attr->mode)`, which is `fc->auto_submounts && (attr->flags & (1 << 0)) && (((attr->mode) & 61440) == 16384)`
+7.3.9 fs/fuse/inode.c:fuse_reverse_inval_inode asks `len <= 0`
+7.3.9 fs/fuse/inode.c:fuse_reverse_inval_inode asks `offset >= 0`
+7.3.9 fs/fuse/inode.c:process_init_limits asks `!cap_sys_admin && max_background > max_user_bgreq`
+7.3.9 fs/fuse/inode.c:process_init_limits asks `arg->congestion_threshold`
+7.3.9 fs/fuse/inode.c:process_init_limits asks `arg->max_background`
+7.3.9 fs/fuse/inode.c:process_init_limits asks `arg->minor < 13`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `!(flags & FUSE_FLOCK_LOCKS)`, which is `!(flags & (1 << 10))`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `!(flags & FUSE_POSIX_LOCKS)`, which is `!(flags & (1 << 1))`, 2 times
+7.3.9 fs/fuse/inode.c:process_init_reply asks `(flags & FUSE_POSIX_ACL)`, which is `(flags & (1 << 20))`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `IS_ENABLED(CONFIG_FUSE_PASSTHROUGH) && (flags & FUSE_PASSTHROUGH) && arg->max_stack_depth > 0 && arg->max_stack_depth <= FILESYSTEM_MAX_STACK_DEPTH && !(flags & FUSE_WRITEBACK_CACHE)`, which is `1 && (flags & (1ULL << 37)) && arg->max_stack_depth > 0 && arg->max_stack_depth <= 2 && !(flags & (1 << 16))`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `arg->minor < 5`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `arg->minor >= 17`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `arg->minor >= 6`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `arg->minor >= 9`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `arg->time_gran && arg->time_gran <= 1000000000`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `error || arg->major != FUSE_KERNEL_VERSION`, which is `error || arg->major != 7`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ABORT_ERROR`, which is `flags & (1 << 21)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ALLOW_IDMAP`, which is `flags & (1ULL << 40)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ASYNC_DIO`, which is `flags & (1 << 15)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ASYNC_READ`, which is `flags & (1 << 0)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_ATOMIC_O_TRUNC`, which is `flags & (1 << 3)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_AUTO_INVAL_DATA`, which is `flags & (1 << 12)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_BIG_WRITES`, which is `flags & (1 << 5)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_CACHE_SYMLINKS`, which is `flags & (1 << 23)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_CREATE_SUPP_GROUP`, which is `flags & (1ULL << 34)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_DIRECT_IO_ALLOW_MMAP`, which is `flags & (1ULL << 36)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_DONT_MASK`, which is `flags & (1 << 6)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_DO_READDIRPLUS`, which is `flags & (1 << 13)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_EXPLICIT_INVAL_DATA`, which is `flags & (1 << 25)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_EXPORT_SUPPORT`, which is `flags & (1 << 4)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_HANDLE_KILLPRIV_V2`, which is `flags & (1 << 28)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_HANDLE_KILLPRIV`, which is `flags & (1 << 19)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_HAS_INODE_DAX`, which is `flags & (1ULL << 33)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_INIT_EXT`, which is `flags & (1 << 30)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_MAP_ALIGNMENT && !fuse_dax_check_alignment(fc, arg->map_alignment)`, which is `flags & (1 << 26) && !fuse_dax_check_alignment(fc, arg->map_alignment)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_MAX_PAGES`, which is `flags & (1 << 22)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_NO_EXPORT_SUPPORT`, which is `flags & (1ULL << 38)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_OVER_IO_URING && fuse_uring_enabled()`, which is `flags & (1ULL << 41) && fuse_uring_enabled()`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_PARALLEL_DIROPS`, which is `flags & (1 << 18)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_READDIRPLUS_AUTO`, which is `flags & (1 << 14)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_REQUEST_TIMEOUT`, which is `flags & (1ULL << 42)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_SECURITY_CTX`, which is `flags & (1ULL << 32)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_SETXATTR_EXT`, which is `flags & (1 << 29)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `flags & FUSE_WRITEBACK_CACHE`, which is `flags & (1 << 16)`
+7.3.9 fs/fuse/inode.c:process_init_reply asks `min(fm->sb->s_bdi->ra_pages, ra_pages)`, 2 times
+7.3.9 fs/fuse/inode.c:process_init_reply asks `min_t(unsigned int, fc->max_pages_limit, max_t(unsigned int, arg->max_pages, 1))`, 2 times
+7.3.9 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec asks `i < count`
+7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl asks `DIV_ROUND_UP(max(in_size, out_size), PAGE_SIZE)`, 2 times
+7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl asks `ap.num_folios < max_pages`
+7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl asks `in_size`
+7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl asks `max_t(size_t, out_size, PAGE_SIZE)`
+7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl asks `outarg.flags & FUSE_IOCTL_RETRY`, which is `outarg.flags & (1 << 2)`
+7.3.9 fs/fuse/ioctl.c:fuse_fileattr_get asks `err`, 2 times
+7.3.9 fs/fuse/ioctl.c:fuse_fileattr_set asks `err`
+7.3.9 fs/fuse/ioctl.c:fuse_priv_ioctl asks `!err`
+7.3.9 fs/fuse/ioctl.c:fuse_priv_ioctl asks `outarg.result < 0`
+7.3.9 fs/fuse/ioctl.c:fuse_send_ioctl asks `ret >= 0 && outarg->result == -ENOSYS`, which is `ret >= 0 && outarg->result == -38`
+7.3.9 fs/fuse/ioctl.c:fuse_verify_ioctl_iov asks `n < count`
+7.3.9 fs/fuse/notify.c:fuse_notify_prune asks `i < num`
+7.3.9 fs/fuse/notify.c:fuse_notify_prune asks `min(batch, outarg.count)`, 2 times
+7.3.9 fs/fuse/notify.c:fuse_notify_prune asks `outarg.count`
+7.3.9 fs/fuse/notify.c:fuse_notify_store asks `!folio_test_uptodate(folio) && !err && folio_offset == 0 && (nr_bytes == folio_size(folio) || file_size == end)`
+7.3.9 fs/fuse/notify.c:fuse_notify_store asks `end > file_size`
+7.3.9 fs/fuse/notify.c:fuse_notify_store asks `min(num, folio_size(folio) - folio_offset)`, 2 times
+7.3.9 fs/fuse/notify.c:fuse_notify_store asks `num`
+7.3.9 fs/fuse/notify.c:fuse_notify_store asks `umin(outarg.size, MAX_LFS_FILESIZE - pos)`, 2 times
+7.3.9 fs/fuse/notify.c:fuse_retrieve asks `min(folio_size(folio) - folio_offset, num)`, 2 times
+7.3.9 fs/fuse/notify.c:fuse_retrieve asks `min(num, num_pages << PAGE_SHIFT)`, 2 times
+7.3.9 fs/fuse/notify.c:fuse_retrieve asks `min(num_pages, fc->max_pages)`, 2 times
+7.3.9 fs/fuse/notify.c:fuse_retrieve asks `min(outarg->size, fc->max_write)`, 2 times
+7.3.9 fs/fuse/notify.c:fuse_retrieve asks `num && ap->num_folios < num_pages`
+7.3.9 fs/fuse/notify.c:fuse_retrieve asks `num > file_size - pos`
+7.3.9 fs/fuse/notify.c:fuse_retrieve asks `pos > file_size`
+7.3.9 fs/fuse/poll.c:fuse_find_polled_node asks `kh < ff->kh`
+7.3.9 fs/fuse/poll.c:fuse_find_polled_node asks `kh > ff->kh`
+7.3.9 fs/fuse/readdir.c:fuse_add_dirent_to_cache asks `offset + reclen > PAGE_SIZE`, which is `offset + reclen > ((1UL) << 12)`
+7.3.9 fs/fuse/readdir.c:fuse_add_dirent_to_cache asks `reclen > PAGE_SIZE`, which is `reclen > ((1UL) << 12)`
+7.3.9 fs/fuse/readdir.c:fuse_direntplus_link asks `inode && get_node_id(inode) != o->nodeid`
+7.3.9 fs/fuse/readdir.c:fuse_direntplus_link asks `name.name[0] == '.'`
+7.3.9 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(dirent->namelen > FUSE_NAME_MAX)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+7.3.9 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(memchr(dirent->name, '/', dirent->namelen) != NULL)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+7.3.9 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(offset >= size)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+7.3.9 fs/fuse/readdir.c:fuse_parse_cache asks `WARN_ON(reclen > nbytes)`, which is `__builtin_expect(!!(__ret_warn_on), 0)`
+7.3.9 fs/fuse/readdir.c:fuse_parse_cache asks `nbytes < FUSE_NAME_OFFSET || !dirent->namelen`, which is `nbytes < __builtin_offsetof(struct fuse_dirent, name) || !dirent->namelen`
+7.3.9 fs/fuse/readdir.c:parse_dirfile asks `nbytes >= FUSE_NAME_OFFSET`, which is `nbytes >= __builtin_offsetof(struct fuse_dirent, name)`
+7.3.9 fs/fuse/readdir.c:parse_dirplusfile asks `!over`, 2 times
+7.3.9 fs/fuse/readdir.c:parse_dirplusfile asks `nbytes >= FUSE_NAME_OFFSET_DIRENTPLUS`, which is `nbytes >= __builtin_offsetof(struct fuse_direntplus, dirent.name)`
+7.3.9 fs/fuse/req_timeout.c:fuse_init_server_timeout asks `!timeout`, 2 times
+7.3.9 fs/fuse/req_timeout.c:fuse_init_server_timeout asks `max(FUSE_TIMEOUT_TIMER_FREQ, timeout)`, 2 times
+7.3.9 fs/fuse/req_timeout.c:fuse_init_server_timeout asks `min_not_zero(timeout, fuse_max_req_timeout)`, 2 times
+7.3.9 fs/fuse/req_timeout.c:fuse_init_server_timeout asks `min_not_zero(timeout, fuse_max_req_timeout)`, which is `__x == 0`
+7.3.9 fs/fuse/xattr.c:fuse_getxattr asks `!ret && !size`
+7.3.9 fs/fuse/xattr.c:fuse_getxattr asks `min_t(size_t, outarg.size, XATTR_SIZE_MAX)`
+7.3.9 fs/fuse/xattr.c:fuse_listxattr asks `!ret && !size`
+7.3.9 fs/fuse/xattr.c:fuse_listxattr asks `min_t(size_t, outarg.size, XATTR_LIST_MAX)`
+7.3.9 fs/fuse/xattr.c:fuse_listxattr asks `ret > 0 && size`
+7.3.9 fs/fuse/xattr.c:fuse_verify_xattr_list asks `size`

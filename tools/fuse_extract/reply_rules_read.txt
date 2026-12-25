@@ -1,0 +1,132 @@
+# The rules the kernel holds the daemon's answers to that no row of table.txt
+# derives (replies.h), as a person read them: a function that marks a field or
+# calls another to refuse, one that returns nothing, and what the kernel knows by
+# then of the inode. read_functions.h has the grammar and what is checked: a
+# line of a kernel is the digest of the text read, all of the third field, and a
+# function that changed fails the rows' genrule with the line to write once it
+# is read again. table.txt has a row for each.
+#
+# Not a list of what is let by: it grows when a rule is found.
+# shrink-only: no
+
+read open-passthrough-granted | rule | fs/fuse/iomode.c:fuse_file_io_open fs/fuse/iomode.c:fuse_file_passthrough_open | an OPEN or a CREATE is answered with FOPEN_PASSTHROUGH only where INIT granted FUSE_PASSTHROUGH; else the open is EIO
+read open-passthrough-flags | rule | fs/fuse/iomode.c:fuse_file_io_open fs/fuse/iomode.c:fuse_file_passthrough_open fs/fuse/iomode.c:FOPEN_PASSTHROUGH_MASK | beside FOPEN_PASSTHROUGH there is no flag but FOPEN_DIRECT_IO, FOPEN_PARALLEL_DIRECT_WRITES and FOPEN_NOFLUSH, so no FOPEN_KEEP_CACHE; else the open is EIO
+read open-passthrough-each-time | rule | fs/fuse/iomode.c:fuse_file_io_open fs/fuse/iomode.c:fuse_file_cached_io_open | while an inode is open for passthrough, each open of it is answered with FOPEN_PASSTHROUGH; else the open is EIO
+read open-passthrough-not-cached | rule | fs/fuse/iomode.c:fuse_file_io_open fs/fuse/iomode.c:fuse_file_passthrough_open fs/fuse/iomode.c:fuse_inode_uncached_io_start fs/fuse/iomode.c:fuse_file_cached_io_open fs/fuse/file.c:fuse_file_mmap | no open is answered with FOPEN_PASSTHROUGH while the inode is open through the page cache: by an answer with neither it nor FOPEN_DIRECT_IO, or by a file of FOPEN_DIRECT_IO from its first shared mapping until it is closed; else the open is EIO
+read open-one-backing-id | rule | fs/fuse/iomode.c:fuse_file_io_open fs/fuse/iomode.c:fuse_file_passthrough_open fs/fuse/iomode.c:fuse_inode_uncached_io_start | while an inode is open for passthrough, each open of it has the same backing id, and not another of the same file; else the open is EIO
+read open-backing-id-known | rule | fs/fuse/iomode.c:fuse_file_io_open fs/fuse/iomode.c:fuse_file_passthrough_open fs/fuse/passthrough.c:fuse_passthrough_open | the backing id is one that FUSE_DEV_IOC_BACKING_OPEN gave and FUSE_DEV_IOC_BACKING_CLOSE did not take; else the open is EIO. It is not enough (open-backing-file-opens)
+read open-backing-file-opens | rule | fs/fuse/iomode.c:fuse_file_io_open fs/fuse/iomode.c:fuse_file_passthrough_open fs/fuse/passthrough.c:fuse_passthrough_open fs/backing-file.c:backing_file_open fs/open.c:vfs_open fs/open.c:do_dentry_open | for each open answered with FOPEN_PASSTHROUGH the kernel opens the backing file anew, with the flags of the program and the credentials of FUSE_DEV_IOC_BACKING_OPEN, and that open succeeds; else, whatever its error is, the open is EIO. It refuses a writer of an immutable or append-only file too, which dcfs asks for before (FS_IOC_GETFLAGS)
+read open-direct-io-mapping | rule | fs/fuse/file.c:fuse_file_mmap | a file whose open was answered with FOPEN_DIRECT_IO is mapped shared only where INIT granted FUSE_DIRECT_IO_ALLOW_MMAP; else the mmap is ENODEV
+read lookup-not-the-root | rule | fs/fuse/dir.c:fuse_lookup | LOOKUP is not answered with node id 1, the root; else it is EIO
+read lseek-offset | rule | fs/fuse/file.c:fuse_lseek fs/read_write.c:vfs_setpos fs/read_write.c:vfs_setpos_cookie | the offset LSEEK is answered with is not negative and no more than s_maxbytes; else the lseek is EINVAL
+read readlink-length | rule | fs/fuse/dir.c:fuse_readlink_page? fs/fuse/dir.c:fuse_readlink_folio? | the target READLINK is answered with is shorter than the page or folio it is for; else the answer is refused, and the readlink is EIO
+read ioctl-out-size | rule | fs/fuse/ioctl.c:fuse_do_ioctl | an IOCTL is answered with no more bytes than its out_size; else the ioctl is EIO
+read error-is-the-header-alone | rule | fs/fuse/dev.c:fuse_dev_do_write | an answer with an error is the header and no more; else the write of it is EINVAL, and the program has EIO in the place of the error
+read ioctl-retry-restricted | rule | fs/fuse/ioctl.c:fuse_do_ioctl | an IOCTL is answered with FUSE_IOCTL_RETRY only where it came with FUSE_IOCTL_UNRESTRICTED; else the ioctl is EIO
+read ioctl-retry-size | rule | fs/fuse/ioctl.c:fuse_do_ioctl fs/fuse/ioctl.c:fuse_verify_ioctl_iov | the buffers an answer with FUSE_IOCTL_RETRY names, those in and those out, have no more than max_pages pages each way; else the ioctl is ENOMEM
+read getlk-type | rule | fs/fuse/file.c:convert_fuse_file_lock | GETLK is answered with a lock of type F_RDLCK, F_WRLCK or F_UNLCK; else it is EIO
+read answer-to-a-request | rule | fs/fuse/dev.c:fuse_dev_do_write | the unique of an answer is that of a request that was read and is not answered; else the write of it is ENOENT
+read notify-code | rule | fs/fuse/dev.c:fuse_dev_do_write fs/fuse/dev.c:fuse_notify? fs/fuse/notify.c:fuse_notify? | a notification has a code the kernel knows; else the write of it is EINVAL
+read notify-after-init | rule | fs/fuse/dev.c:fuse_dev_do_write | from 7.3 on, no notification is written before INIT is answered; else the write of it is EINVAL
+read backing-open-granted | rule | fs/fuse/passthrough.c:fuse_backing_open? fs/fuse/backing.c:fuse_backing_open? | FUSE_DEV_IOC_BACKING_OPEN is asked with CAP_SYS_ADMIN, and where INIT granted FUSE_PASSTHROUGH; else it is EPERM
+read backing-open-fd | rule | fs/fuse/passthrough.c:fuse_backing_open? fs/fuse/backing.c:fuse_backing_open? | its fd is an open one; else it is EBADF
+read backing-open-regular | rule | fs/fuse/passthrough.c:fuse_backing_open? fs/fuse/backing.c:fuse_backing_open? | its fd is of a regular file; else it is EISDIR for a directory, and EINVAL
+read backing-open-depth | rule | fs/fuse/passthrough.c:fuse_backing_open? fs/fuse/backing.c:fuse_backing_open? | the file system of its fd is stacked less deep than the max_stack_depth of the answer to INIT; else it is ELOOP
+read backing-close-id | rule | fs/fuse/passthrough.c:fuse_backing_close? fs/fuse/backing.c:fuse_backing_close? | FUSE_DEV_IOC_BACKING_CLOSE has an id that BACKING_OPEN gave and no close took; else it is EINVAL or ENOENT
+read init-major | rule | fs/fuse/inode.c:process_init_reply | INIT is answered with major version 7; else the mount has a connection error
+read init-idmap-needs-acl | rule | fs/fuse/inode.c:process_init_reply | FUSE_ALLOW_IDMAP is granted only with FUSE_POSIX_ACL, or default_permissions; else the mount has a connection error
+read init-map-alignment | rule | fs/fuse/inode.c:process_init_reply fs/fuse/dax.c:fuse_dax_check_alignment | with FUSE_MAP_ALIGNMENT granted, map_alignment is one that DAX takes; else the mount has a connection error
+read init-passthrough-depth | rule | fs/fuse/inode.c:process_init_reply | FUSE_PASSTHROUGH counts only with a max_stack_depth from 1 to FILESYSTEM_MAX_STACK_DEPTH and without FUSE_WRITEBACK_CACHE; else it is dropped, and nobody is told
+read write-count-through-the-cache | rule | fs/fuse/file.c:fuse_perform_write | a WRITE of a write through the page cache is answered with all of its bytes; else the write stops there: it is short, or EIO where nothing was written before
+read write-count-of-aio | rule | fs/fuse/file.c:fuse_aio_complete_req | a WRITE of an asynchronous direct write is answered with no more bytes than it had; else the write is EIO
+
+6.12.122 answer-to-a-request cc28683ee3abdbd32bd673aaf776fdfdca8bc096e4c78f0950a63b71e6037dcf
+6.12.122 backing-close-id 69069eaaf74a91ded0f2a800c99566a4a8122bde9aab5a6d9e40a1930237f325
+6.12.122 backing-open-depth e82ed872f972bc26358047ddd0bae453e15090a39a81002a71f0ffae66f76359
+6.12.122 backing-open-fd e82ed872f972bc26358047ddd0bae453e15090a39a81002a71f0ffae66f76359
+6.12.122 backing-open-granted e82ed872f972bc26358047ddd0bae453e15090a39a81002a71f0ffae66f76359
+6.12.122 backing-open-regular e82ed872f972bc26358047ddd0bae453e15090a39a81002a71f0ffae66f76359
+6.12.122 error-is-the-header-alone cc28683ee3abdbd32bd673aaf776fdfdca8bc096e4c78f0950a63b71e6037dcf
+6.12.122 getlk-type e2a260459c2b6c1e801d20584065a83727ea997f2a1da84f603258d22e16d655
+6.12.122 init-idmap-needs-acl a20ab38f2cd355a09111e5747d94750b8514ae9dfd17f6885700fc040d5cc79d
+6.12.122 init-major a20ab38f2cd355a09111e5747d94750b8514ae9dfd17f6885700fc040d5cc79d
+6.12.122 init-map-alignment aad35b00922d228c4a3fd5fe3ce448f01330bd9eb21257ee473a679b3aa81c0e
+6.12.122 init-passthrough-depth a20ab38f2cd355a09111e5747d94750b8514ae9dfd17f6885700fc040d5cc79d
+6.12.122 ioctl-out-size accb2a1324125cc65f2d7603ba1e970b1571cabff963c528d93ab6b261ef59c9
+6.12.122 ioctl-retry-restricted accb2a1324125cc65f2d7603ba1e970b1571cabff963c528d93ab6b261ef59c9
+6.12.122 ioctl-retry-size d4f41d1c5b6fa8542c341f38263ac5e345ab802404eb4226d23ac715f7749b7b
+6.12.122 lookup-not-the-root 9bfb98c7f8ceeb61b6e8b1e47f6b4badd31c67377adf9451d67e7e6befbb9b35
+6.12.122 lseek-offset d988dbe7c13a098753347b3af8fc8d0cd7d2aaf3d4dcc9724ea112befb9eb27f
+6.12.122 notify-after-init cc28683ee3abdbd32bd673aaf776fdfdca8bc096e4c78f0950a63b71e6037dcf
+6.12.122 notify-code 32930230471088efc328c33973556a70cc5918d387b1a90c5761fefbaddf00cb
+6.12.122 open-backing-file-opens 650889f35aa62befbd1fd94255149da440339335596c7f3ea35e4a70dc68fe30
+6.12.122 open-backing-id-known d47ef244d1380ac1b94e3b656ef99133c82bb616bbec6559e464d8c50ceb3897
+6.12.122 open-direct-io-mapping d1db1203cb40f62deb9439eb9d7d3f7f7d96717cba979d01f19903c3c08af56a
+6.12.122 open-one-backing-id 9a7bf74b06953c66791b89bec2d71a40fba7f4de219b2f8637b66a90a2acfbe9
+6.12.122 open-passthrough-each-time d3befd5b9218655c3e406a5ae3e70d083d9b704cd6e318f25119ddbc24e2d98b
+6.12.122 open-passthrough-flags e4726844ab0fdc49abc366239d5ec82e163ab1e8a7e77bfa4837fb958785f375
+6.12.122 open-passthrough-granted cc6cf18607faa5d3508d548b6ae1ffaa14ae40d70bfee8c445d052bfc260a023
+6.12.122 open-passthrough-not-cached 015ca65339249a1a80711b558208b9c92ce6c3fa1242adec0aca1f95bd22ef23
+6.12.122 readlink-length 6d002103f7fcdd4a0f3ead19c3e41e626b63e9afae3890b884a41b8475d51e04
+6.12.122 write-count-of-aio 588d6967b68a488a0cb95853672b0a1d4b0c37d34760b3f586249a6137c19c9b
+6.12.122 write-count-through-the-cache 478d6d8cf6a6d973fe1703b8d391c026ba354c2a72ad11d3549e995471ad6280
+6.18.68 answer-to-a-request 4bb76ac171f90b2e63da3264c314f527b7f4bcf2b57327bea73b2862f75dd199
+6.18.68 backing-close-id 683b999d552ac2456f1a16bd1e7fdc8780646d02ef48e47c89045d9a5e5346c8
+6.18.68 backing-open-depth 2ccc1f3af841fb641f5da424c582c067ff2eed047349e68744a94b2b641c08d2
+6.18.68 backing-open-fd 2ccc1f3af841fb641f5da424c582c067ff2eed047349e68744a94b2b641c08d2
+6.18.68 backing-open-granted 2ccc1f3af841fb641f5da424c582c067ff2eed047349e68744a94b2b641c08d2
+6.18.68 backing-open-regular 2ccc1f3af841fb641f5da424c582c067ff2eed047349e68744a94b2b641c08d2
+6.18.68 error-is-the-header-alone 4bb76ac171f90b2e63da3264c314f527b7f4bcf2b57327bea73b2862f75dd199
+6.18.68 getlk-type e2a260459c2b6c1e801d20584065a83727ea997f2a1da84f603258d22e16d655
+6.18.68 init-idmap-needs-acl ed020a7887dc47b7da33817519a44ddcfca0c8d55a18fad8057d8085f61cc5c2
+6.18.68 init-major ed020a7887dc47b7da33817519a44ddcfca0c8d55a18fad8057d8085f61cc5c2
+6.18.68 init-map-alignment a6ca4fed5bb054536ff26cb60609f6afde50771820c1735199b567360a01849c
+6.18.68 init-passthrough-depth ed020a7887dc47b7da33817519a44ddcfca0c8d55a18fad8057d8085f61cc5c2
+6.18.68 ioctl-out-size 86e3fb1eaf9f6d8d80068502746f402c021b10042864643a4605b09402f1c034
+6.18.68 ioctl-retry-restricted 86e3fb1eaf9f6d8d80068502746f402c021b10042864643a4605b09402f1c034
+6.18.68 ioctl-retry-size 34c2a1fe2dd03ab0eb8dd9366b4ebaacd6a73046dd95200a1d003eebc97b8268
+6.18.68 lookup-not-the-root 66090301ddf410b801586bda4d23b94bed97fdb204ff64f9ea4dc662e7cea07f
+6.18.68 lseek-offset d988dbe7c13a098753347b3af8fc8d0cd7d2aaf3d4dcc9724ea112befb9eb27f
+6.18.68 notify-after-init 4bb76ac171f90b2e63da3264c314f527b7f4bcf2b57327bea73b2862f75dd199
+6.18.68 notify-code 43c236e2364961b61cc7dc7a43c7359ff92a440f4f0fa0011e04d07d9ab46737
+6.18.68 open-backing-file-opens 698d07a530b158fb71bbf1e7fc01469eb72b1f2c6b8129ea7afa593cb3fbcd67
+6.18.68 open-backing-id-known b749b13a4e2cbefa2bd4c2c8880139da9e37b05618a03fa376ab15b31cda8d9e
+6.18.68 open-direct-io-mapping d1db1203cb40f62deb9439eb9d7d3f7f7d96717cba979d01f19903c3c08af56a
+6.18.68 open-one-backing-id 5759c5cd9d7d10dba822fd22595b5b9087128694457dfbe2d767311c99f957d8
+6.18.68 open-passthrough-each-time d3befd5b9218655c3e406a5ae3e70d083d9b704cd6e318f25119ddbc24e2d98b
+6.18.68 open-passthrough-flags ce4a5b016b552253453cb0b2c4173752fe51e636c723cd7d9267fc2c0978389a
+6.18.68 open-passthrough-granted 6ae73ce50cf748501cd98f0949e96fd35b560f30c6e9d40191164eed31e9cfb9
+6.18.68 open-passthrough-not-cached db07fb6fb4a1b2b8115fce67d4c6d20e4bbb5d68c974d56bf08598c83d90c0d3
+6.18.68 readlink-length 72a4bea0dc977976e11c2495c023c5f46c3e8e237de98ce6453b797884f84e4f
+6.18.68 write-count-of-aio e036b617cbfb41789b412d678df0f4af57445fb7c927144edb5879012474d3f4
+6.18.68 write-count-through-the-cache 570f375d709257a4e2621d1cae0a73bf8b63105f15571767bd275c3a93b472d7
+7.3.9 answer-to-a-request b65e6a202dd177a30d39229c05103d4d6104a3787c2b9e393f47e8bd5fb01dc2
+7.3.9 backing-close-id 683b999d552ac2456f1a16bd1e7fdc8780646d02ef48e47c89045d9a5e5346c8
+7.3.9 backing-open-depth 1c05b378d2acd3018a6f14b1808af6eee0f16d7fa74c83d61bc86eefd527effe
+7.3.9 backing-open-fd 1c05b378d2acd3018a6f14b1808af6eee0f16d7fa74c83d61bc86eefd527effe
+7.3.9 backing-open-granted 1c05b378d2acd3018a6f14b1808af6eee0f16d7fa74c83d61bc86eefd527effe
+7.3.9 backing-open-regular 1c05b378d2acd3018a6f14b1808af6eee0f16d7fa74c83d61bc86eefd527effe
+7.3.9 error-is-the-header-alone b65e6a202dd177a30d39229c05103d4d6104a3787c2b9e393f47e8bd5fb01dc2
+7.3.9 getlk-type e2a260459c2b6c1e801d20584065a83727ea997f2a1da84f603258d22e16d655
+7.3.9 init-idmap-needs-acl 5b190ec1ee970c2bcbd65cb476a4be3dcaf2b6d7e54f7cd9a4eb65e9245e3752
+7.3.9 init-major 5b190ec1ee970c2bcbd65cb476a4be3dcaf2b6d7e54f7cd9a4eb65e9245e3752
+7.3.9 init-map-alignment 59e9f341c35fb4fa950b714204548bd17648636293fe78d34883855f16d0d903
+7.3.9 init-passthrough-depth 5b190ec1ee970c2bcbd65cb476a4be3dcaf2b6d7e54f7cd9a4eb65e9245e3752
+7.3.9 ioctl-out-size b8b4f689cb803cd69117a86771eb9f72979693f15af7fe848f861eda96ee4337
+7.3.9 ioctl-retry-restricted b8b4f689cb803cd69117a86771eb9f72979693f15af7fe848f861eda96ee4337
+7.3.9 ioctl-retry-size 5429ab0434a99bb8830bde545fbc23b6550c2e8bd7ef4df2e06b84ca7ddbd083
+7.3.9 lookup-not-the-root e6c466bb7efddd39d2f7516d5d90678bcad25aa02da76e3ae9ff38c972e01899
+7.3.9 lseek-offset d988dbe7c13a098753347b3af8fc8d0cd7d2aaf3d4dcc9724ea112befb9eb27f
+7.3.9 notify-after-init b65e6a202dd177a30d39229c05103d4d6104a3787c2b9e393f47e8bd5fb01dc2
+7.3.9 notify-code ca55468f86678b6cc9c188f0b4d35dcda9f1e5cb63b33b4ff9903295f28d1400
+7.3.9 open-backing-file-opens 7c967e6ab1134a69e616f04aa6d675cab82b1df8272b3551c7b0b3f994030d66
+7.3.9 open-backing-id-known b749b13a4e2cbefa2bd4c2c8880139da9e37b05618a03fa376ab15b31cda8d9e
+7.3.9 open-direct-io-mapping d1db1203cb40f62deb9439eb9d7d3f7f7d96717cba979d01f19903c3c08af56a
+7.3.9 open-one-backing-id 5759c5cd9d7d10dba822fd22595b5b9087128694457dfbe2d767311c99f957d8
+7.3.9 open-passthrough-each-time d3befd5b9218655c3e406a5ae3e70d083d9b704cd6e318f25119ddbc24e2d98b
+7.3.9 open-passthrough-flags ce4a5b016b552253453cb0b2c4173752fe51e636c723cd7d9267fc2c0978389a
+7.3.9 open-passthrough-granted 6ae73ce50cf748501cd98f0949e96fd35b560f30c6e9d40191164eed31e9cfb9
+7.3.9 open-passthrough-not-cached db07fb6fb4a1b2b8115fce67d4c6d20e4bbb5d68c974d56bf08598c83d90c0d3
+7.3.9 readlink-length 72a4bea0dc977976e11c2495c023c5f46c3e8e237de98ce6453b797884f84e4f
+7.3.9 write-count-of-aio e036b617cbfb41789b412d678df0f4af57445fb7c927144edb5879012474d3f4
+7.3.9 write-count-through-the-cache 570f375d709257a4e2621d1cae0a73bf8b63105f15571767bd275c3a93b472d7

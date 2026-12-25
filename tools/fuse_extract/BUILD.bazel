@@ -398,6 +398,90 @@ cc_test(
     ],
 )
 
+# The functions of fs/fuse, whole (program.h).
+cc_library(
+    name = "program_lib",
+    srcs = ["program.cc"],
+    hdrs = ["program.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":kinds_lib",
+        "//third_party/llvm:clang_analysis",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "program_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["program_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":analysis_lib",
+        ":program_lib",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What the kernel holds the daemon's answers to (replies.h).
+cc_library(
+    name = "replies_lib",
+    srcs = ["replies.cc"],
+    hdrs = ["replies.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":kinds_lib",
+        ":program_lib",
+        ":read_functions_lib",
+        "//dcfs:status",
+        "//third_party/llvm:clang_analysis",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "replies_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["replies_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":analysis_lib",
+        ":read_functions_lib",
+        ":replies_lib",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Every copy of fs/fuse's to user memory, and what it hands over (copies.h).
 cc_library(
     name = "copies_lib",
@@ -408,6 +492,7 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":kinds_lib",
+        ":program_lib",
         ":read_functions_lib",
         "//dcfs:status",
         "//third_party/llvm:clang_analysis",
@@ -549,6 +634,7 @@ cc_binary(
     deps = [
         ":analysis_lib",
         ":copies_lib",
+        ":replies_lib",
         ":inputs_lib",
         ":opcodes_lib",
         ":read_functions_lib",
@@ -602,6 +688,7 @@ KERNELS = [
             '--root="$$src" ' +
             '--excluded="$$exec_root/$(location excluded_%s.txt)" ' % short +
             '--read="$$exec_root/$(location user_memory_read.txt)" ' +
+            '--rules="$$exec_root/$(location reply_rules_read.txt)" ' +
             '--compile-log="$$work/compile.log" ' +
             '>"$$exec_root/$(location rows_%s.txt)" ' % short +
             '2>"$$exec_root/$(location rows_%s.stats)" || {\n' % short +
@@ -615,6 +702,7 @@ KERNELS = [
         ],
         srcs = [
             "excluded_%s.txt" % short,
+            "reply_rules_read.txt",
             "user_memory_read.txt",
         ],
         tags = ["llvm_static_analyzer"],
@@ -660,9 +748,11 @@ cc_test(
     srcs = ["table_check_test.cc"],
     data = [
         "refusals.txt",
+        "reply_conditions.txt",
         "table.txt",
     ] + ROWS + STATS,
     env = {
+        "CONDITIONS": "$(rootpath reply_conditions.txt)",
         "REFUSALS": "$(rootpath refusals.txt)",
         "ROWS": " ".join(["$(rootpath %s)" % r for r in ROWS]),
         "STATS": " ".join(["$(rootpath %s)" % s for s in STATS]),

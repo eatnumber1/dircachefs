@@ -91,6 +91,9 @@ absl::StatusOr<std::string> IncompleteRow(std::string_view kernel,
 }
 
 RowKind KindOf(std::string_view line) {
+  if (absl::StrContains(line, kAskedRow)) {
+    return RowKind::kCondition;
+  }
   return absl::StrContains(line, " not derived") &&
                  !absl::StrContains(line, " compat not derived") &&
                  !absl::StrContains(line, kHandBuiltRow)
