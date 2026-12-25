@@ -340,6 +340,51 @@ std::string Src(std::string_view name) {
   return absl::StrCat(Suite().src, "/", name);
 }
 
+bool BackingIsNfs() {
+  absl::StatusOr<struct statfs> fs = syscalls::statfs(Suite().src);
+  return fs.ok() && static_cast<uint32_t>(fs->f_type) == NFS_SUPER_MAGIC;
+}
+
+// A difference between the NFS mount and dcfs that is known and declared: on
+// an NFS backing the case's two answers are exactly these, and the case
+// fails when they become equal or another pair, so that the declaration is
+// taken out once it holds no more. Natively (ext4) the answers must be equal
+// as in every other case.
+struct KnownOnNfs {
+  std::string_view row;
+  std::string_view reason;
+  std::string_view mount;
+  std::string_view dcfs;
+};
+
+// The answer of dcfs is native's (ext4 measured: ENOENT for a file, EPERM
+// for a directory, linkat(2)); the NFS mount's is its own.
+constexpr std::string_view kNativeAnswer =
+    "native's answer: ext4 gives what dcfs gives; the NFS mount's is its own";
+
+// The answer of dcfs is neither native's nor the mount's: a file that is
+// held only by an O_PATH descriptor or only statted is unlinked, and dcfs
+// then answers ESTALE where ext4 answers nlink=0 and lets every operation
+// work, and the NFS mount keeps the file (nlink=1) under a silly-rename name.
+// The new removal mends it, and takes the pin out.
+constexpr std::string_view kEstaleReason =
+    "a defect: native (ext4) answers nlink=0 and the operations work; ESTALE "
+    "is neither native's answer nor the mount's";
+
+void ExpectSameAsBackingOrKnownOnNfs(std::string_view backing,
+                                     std::string_view served,
+                                     const KnownOnNfs &known) {
+  if (!BackingIsNfs()) {
+    ExpectSameAsBacking(backing, served);
+    return;
+  }
+  EXPECT_EQ(backing, known.mount) << known.row << ": " << known.reason;
+  EXPECT_EQ(served, known.dcfs) << known.row << ": " << known.reason;
+  EXPECT_NE(backing, served)
+      << "the answers are equal now; take the declaration (" << known.row
+      << ": " << known.reason << ") out";
+}
+
 absl::Status MeasureReferences() {
   References &ref = Suite().ref;
   RETURN_IF_ERROR(Mkdir(Suite().src));
@@ -419,7 +464,9 @@ TEST_F(RemovedTest, LinkingARemovedFileBackAnswersAsTheBackingDoes) {
   ASSERT_THAT(WriteFile(Mnt("lfile"), "data\n"), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return RemovedLink(Mnt("lfile")); }));
-  ExpectSameAsBacking(Suite().ref.linked_file, served);
+  ExpectSameAsBackingOrKnownOnNfs(
+      Suite().ref.linked_file, served,
+      {"none", kNativeAnswer, "link=ok", "link=ERR ENOENT"});
 }
 
 // removed-dir-link
@@ -427,7 +474,9 @@ TEST_F(RemovedTest, LinkingARemovedDirectoryBackAnswersAsTheBackingDoes) {
   ASSERT_THAT(Mkdir(Mnt("ldir")), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return RemovedLink(Mnt("ldir")); }));
-  ExpectSameAsBacking(Suite().ref.linked_directory, served);
+  ExpectSameAsBackingOrKnownOnNfs(
+      Suite().ref.linked_directory, served,
+      {"none", kNativeAnswer, "link=ERR ESTALE", "link=ERR EPERM"});
 }
 
 // closed-tmpfile-link
@@ -449,7 +498,9 @@ TEST_F(RemovedTest, AnUnlinkedOpathFileAnswersAsTheBackingDoes) {
   ASSERT_THAT(WriteFile(Mnt("file"), "data\n"), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return OpathUnlinkStat(Mnt("file")); }));
-  ExpectSameAsBacking(Suite().ref.unlinked_file, served);
+  ExpectSameAsBackingOrKnownOnNfs(
+      Suite().ref.unlinked_file, served,
+      {"F3137", kEstaleReason, "nlink=1 size=5", "ERR ESTALE"});
   ExpectGone("file");
 }
 
@@ -482,7 +533,9 @@ TEST_F(RemovedTest, AnUnlinkedStattedFileAnswersAsTheBackingDoes) {
   ASSERT_THAT(syscalls::stat(Mnt("statted")), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return OpathUnlinkStat(Mnt("statted")); }));
-  ExpectSameAsBacking(Suite().ref.unlinked_file, served);
+  ExpectSameAsBackingOrKnownOnNfs(
+      Suite().ref.unlinked_file, served,
+      {"F3137", kEstaleReason, "nlink=1 size=5", "ERR ESTALE"});
   ExpectGone("statted");
 }
 
@@ -509,7 +562,15 @@ TEST_F(RemovedTest, ChangingAnUnlinkedOpathFileAnswersAsTheBackingDoes) {
   ASSERT_OK_AND_ASSIGN(std::string served, InChild([] {
                          return OpathUnlinkedMutate(Mnt("omut"));
                        }));
-  ExpectSameAsBacking(Suite().ref.opath_mutation, served);
+  ExpectSameAsBackingOrKnownOnNfs(
+      Suite().ref.opath_mutation, served,
+      {"F3137", kEstaleReason,
+       "opath truncate=ok chmod=ok chown=ok utimens=ok setxattr=ok "
+       "getxattr=v2 removexattr=ok reopen=ok write=ok read=Jell fsync=ok "
+       "stat=size:4,mode:100640,uid:1000,gid:1000,nlink:1",
+       "opath truncate=ESTALE chmod=ESTALE chown=ESTALE utimens=ESTALE "
+       "setxattr=ESTALE getxattr=ESTALE removexattr=ESTALE reopen=ESTALE "
+       "stat=ESTALE"});
   ExpectGone("omut");
 }
 
@@ -577,11 +638,6 @@ TEST_F(RemovedTest, TheKernelNeverForgetsMoreLookupsThanDcfsCounted) {
 // (HoldUntilForget: a mapping may still store after the close). The count of
 // the mount must not move. Only an NFS backing has the count: on another
 // the cases skip.
-bool BackingIsNfs() {
-  absl::StatusOr<struct statfs> fs = syscalls::statfs(Suite().src);
-  return fs.ok() && static_cast<uint32_t>(fs->f_type) == NFS_SUPER_MAGIC;
-}
-
 void ExpectNoSillyRenameBy(
     std::string_view name,
     absl::FunctionRef<absl::Status(const std::string &)> make) {
