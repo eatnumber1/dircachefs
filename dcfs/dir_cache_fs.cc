@@ -65,6 +65,7 @@
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/rename_plan.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
@@ -2944,18 +2945,8 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
                                 std::string_view name, InodeId newparent,
                                 std::string_view newname, unsigned int flags) {
   // The kernel's own check (fs/namei.c:6288-6293, Linux v7.3-rc7,
-  // filename_renameat2; fs/fuse/dir.c:1319-1320, fuse_rename2): RENAME_EXCHANGE
-  // excludes the other two; anything unknown is refused. RENAME_WHITEOUT
-  // (followups row F321) goes to the backing like the others.
-  constexpr unsigned int kKnown =
-      RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT;
-  constexpr unsigned int kExchange = RENAME_EXCHANGE;
-  bool exchange = (flags & kExchange) != 0;
-  bool exchange_with_other_flags = exchange && (flags & ~kExchange) != 0;
-  if ((flags & ~kKnown) != 0 || exchange_with_other_flags) {
-    return req.ReplyErrno(EINVAL);
-  }
-  bool whiteout = (flags & RENAME_WHITEOUT) != 0;
+  // filename_renameat2; fs/fuse/dir.c:1319-1320, fuse_rename2).
+  if (!RenameTakesFlags(flags)) return req.ReplyErrno(EINVAL);
   // Out of or into a stub: across the boundary.
   if (IsStub(parent)) return RefuseStub(req, parent, "rename", EXDEV);
   if (IsStub(newparent)) {
@@ -2999,22 +2990,25 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   if (dst.kind == LookupResult::Kind::kRefused) {
     return RefuseStub(req, dst.id, "rename", EXDEV);
   }
-  bool dst_exists = dst.kind == LookupResult::Kind::kFound;
-  if (exchange && !dst_exists) return req.ReplyErrno(ENOENT);
-  // Two links to one inode: the kernel's vfs_rename() treats this as a
-  // successful no-op and never sends it, but dcfs handles it the same way
-  // should one arrive (e.g. through a stale kernel dentry).
-  bool same_inode = dst_exists && dst.id == src.id;
+  // (Two links to one inode: the kernel's vfs_rename() treats this as a
+  // successful no-op and never sends it, but one may arrive, e.g. through a
+  // stale kernel dentry.)
+  std::optional<RenamePlan> plan = PlanRename(
+      {.parent = parent,
+       .newparent = newparent,
+       .src = src.id,
+       .dst = dst.kind == LookupResult::Kind::kFound ? std::optional(dst.id)
+                                                     : std::nullopt},
+      flags);
+  if (!plan.has_value()) return req.ReplyErrno(ENOENT);
   std::vector<std::string> names = {std::string(name)};
   std::vector<std::string> newnames = {std::string(newname)};
 
   // Phase 1, one transaction: mark both names unknown, and every attribute
   // set the rename changes unknown.
-  ASSIGN_OR_RETURN(
-      Mutation mutation,
-      BeginRename(ctx_, parent, name, newparent, newname, src.id,
-                  dst_exists && !same_inode ? std::optional<InodeId>(dst.id)
-                                            : std::nullopt));
+  ASSIGN_OR_RETURN(Mutation mutation,
+                   BeginRename(ctx_, parent, name, newparent, newname, src.id,
+                               plan->displaced));
 
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
@@ -3028,9 +3022,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // A replaced dst is removed as an unlink would remove it (see
   // RemoveChild).
   std::optional<FileDescriptor> held_dst;
-  if (dst_exists && !same_inode && !exchange) {
-    held_dst = HoldForRemoval(dst.id);
-  }
+  if (plan->replaced) held_dst = HoldForRemoval(dst.id);
 
   // Phase 2: the backing renameat2. On failure (EXDEV, ENOTEMPTY, EEXIST
   // for RENAME_NOREPLACE, ...) the error is returned unchanged, after a
@@ -3039,8 +3031,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   absl::Status renamed =
       RenameAt(ctx_, caller, parent, name, newparent, newname, flags);
   // Model: RenameSyscall.
-  // (Between two names of one inode the VFS does nothing.)
-  MutationReturned(mutation, renamed, /*journaled=*/!same_inode);
+  MutationReturned(mutation, renamed, /*journaled=*/!plan->does_nothing);
   if (!renamed.ok()) {
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
@@ -3059,16 +3050,12 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // lock, above), whatever other links the objects have.
   constexpr std::string_view kOp = "Rename";
   std::vector<AttrsRead> reads;
-  ReadAttrs(parent, std::nullopt, kOp, reads);
-  if (newparent != parent) ReadAttrs(newparent, std::nullopt, kOp, reads);
-  ReadAttrs(src.id, std::nullopt, kOp, reads);
-  bool replaced = dst_exists && !same_inode && !exchange;
-  if (dst_exists && !same_inode && exchange) {
-    ReadAttrs(dst.id, std::nullopt, kOp, reads);
+  for (InodeId id : plan->read_again.Span()) {
+    ReadAttrs(id, std::nullopt, kOp, reads);
   }
   bool dst_was_held = held_dst.has_value();
   Removal removal{.id = dst.id, .held = std::move(held_dst)};
-  if (replaced) {
+  if (plan->replaced) {
     // A replaced directory can only have been empty, and is gone for good;
     // a file follows Unlink's row-lifetime rule.
     if (absl::StatusOr<CachedAttr> dst_attr = RequireAttr(dst.id);
@@ -3085,15 +3072,19 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
       }));
     }
     if (mutation.Owns(parent)) {
-      // A whiteout is a new object at `name` that the transaction did not
-      // see: the name stays unknown, as phase 1 left it (the model's
-      // WhiteoutEntry).
-      if (exchange || same_inode) {
-        RETURN_IF_ERROR(Phase3Step(
-            ctx_, kOp, [&] { return LinkDentry(ctx_, parent, name, dst.id); }));
-      } else if (!whiteout) {
-        RETURN_IF_ERROR(Phase3Step(
-            ctx_, kOp, [&] { return SetNegative(ctx_, parent, name); }));
+      switch (plan->old_name) {
+        case RenamePlan::OldName::kNothing:
+          RETURN_IF_ERROR(Phase3Step(
+              ctx_, kOp, [&] { return SetNegative(ctx_, parent, name); }));
+          break;
+        case RenamePlan::OldName::kDestination:
+          RETURN_IF_ERROR(Phase3Step(ctx_, kOp, [&] {
+            return LinkDentry(ctx_, parent, name, dst.id);
+          }));
+          break;
+        // It stays unknown, as phase 1 left it (the model's WhiteoutEntry).
+        case RenamePlan::OldName::kUnknown:
+          break;
       }
     }
     RETURN_IF_ERROR(RecordAttrs(mutation, reads, kOp));
@@ -3102,7 +3093,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   LogPhase3Failure(kOp, recorded);
   mutation.End();
   SettleRemoval(removal, recorded.ok());
-  if (replaced) {
+  if (plan->replaced) {
     // The lifetime model's Remove and Settle (formal/lifetime.tla).
     NoteLifetime(dst.id, LifetimeStep::kRemoved, dst_was_held ? 1 : 0);
   }
@@ -3111,10 +3102,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // fuse_dir_changed, fuse_update_ctime, Linux v7.3-rc7): every inode the
   // rename changed is dropped, after phase 3 (formal/kcache.tla's
   // drop_after_change).
-  std::vector<InodeId> changed = {parent, src.id};
-  if (newparent != parent) changed.push_back(newparent);
-  if (dst_exists && !same_inode) changed.push_back(dst.id);
-  DropKernelAttrs(changed, kOp);
+  DropKernelAttrs(plan->changed.Span(), kOp);
   return req.ReplyErrno(0);
 }
 

@@ -1553,6 +1553,25 @@ qemu_cc_test(
     ],
 )
 
+# What a rename changes, decided with no I/O.
+cc_library(
+    name = "rename_plan",
+    srcs = ["rename_plan.cc"],
+    hdrs = ["rename_plan.h"],
+)
+
+qemu_cc_test(
+    name = "rename_plan_test",
+    size = "small",
+    srcs = ["rename_plan_test.cc"],
+    deps = [
+      ":rename_plan",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "dirty_ages",
     srcs = ["dirty_ages.cc"],
@@ -2284,6 +2303,7 @@ cc_library(
       ":file_handle",
       ":interruption_point",
       ":protocol_events",
+      ":rename_plan",
       ":escape",
       ":backing",
       ":context",
