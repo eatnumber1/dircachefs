@@ -113,11 +113,12 @@ to know that the object is gone, or that the disk has its changes:
   (`ProbeRecoveredRow`), the undo of an `O_TMPFILE`. And a removed directory.
   Each again where the database refused the delete (`RetryRefusedDeletes`).
 - **Gone, for its row's count says so**: a removal that cannot read the object,
-  as above. Nothing checks that count after a power loss.
+  as above. It has found the object's name, and with it its count.
 - **Gone, for it had no link and no name when the last run recorded it**:
-  `ForgetUnnamedRows`, at every start. A power loss can undo the removal of a
-  file that was open: that file's row goes too, though it lives. After one the
-  disk has all there is, so only its NFS handle is lost.
+  `ForgetUnnamedRows`, at a start on the same boot and mount. On another a
+  power loss may have undone the removal of a file that was open. There the
+  recorded 0 becomes 1 (`DoubtUnlinkedRows`), and the row is one like any other:
+  the start asks its handle if it is dirty.
 - **Maybe not gone**: what is cached below a name of `dcfs.mountpoints`
   (`ForgetBelow`), all but the rows of files in the dirty set, which stay with
   their mark and nothing else (`KeepMarksOfFilesBelow`). An NFS client loses

@@ -1309,7 +1309,8 @@ absl::StatusOr<std::vector<NamedIn>> ListUnknownNamesInListings(Context &ctx);
 // for a log line or recovery's count.
 absl::StatusOr<int64_t> CountDirtyRows(Context &ctx);
 
-// Every start (StartRun), after RecoverDirty: deletes every
+// A start on the instance of the backing that the last run had (StartRun; for
+// another see DoubtUnlinkedRows), after RecoverDirty: deletes every
 // non-directory row whose recorded link count is 0 and that no present
 // dentry names -- an unnamed O_TMPFILE file, or an unlinked file dcfs still
 // had open, whose last release never came (a crash, or a DESTROY with files
@@ -1321,6 +1322,13 @@ absl::StatusOr<int64_t> CountDirtyRows(Context &ctx);
 // handle to the old one gets ESTALE. Directories are left (a removed one's
 // row goes at once). Returns how many rows went. One transaction.
 absl::StatusOr<int64_t> ForgetUnnamedRows(Context &ctx);
+
+// A start after a reboot, or over another instance of the backing: a power loss
+// may have undone the removal that a recorded link count of 0 stands for. So
+// each such row says one link from now on, its attributes unknown, and no start
+// deletes it by its count. The start's probe asks those that are dirty by their
+// handles; of the others the removal is on the disk.
+absl::Status DoubtUnlinkedRows(Context &ctx);
 
 // Phase 3 of a removal that happened, of an object that cannot be read: one
 // link off the row's count, whatever its attributes (schema.sql,

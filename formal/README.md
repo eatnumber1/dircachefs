@@ -6742,7 +6742,8 @@ clean one of a change that the disk may not have. Three rules:
 The model has one file and two directories with a place for one name each. The
 start is any of their states, with nothing cached. A power loss leaves the
 backing in any state since the last sync point, and the database in any since
-its last durable commit. A recovering start's probe of a dirty row by its
+its last durable commit; the next start is then on another boot, and takes no
+recorded 0 for true (`DoubtUnlinkedRows`). A recovering start's probe of a dirty row by its
 handle finds the file, or `ESTALE`, which decides nothing: no row goes by it.
 
 | Action | The code |
@@ -6757,7 +6758,7 @@ handle finds the file, or `ESTALE`, which decides nothing: no row goes by it.
 
 | Property | Says |
 |---|---|
-| `NoLiveRowGoes` | no live file's row goes by its count, but for one whose removal dcfs did and a power loss undid |
+| `NoLiveRowGoes` | no live file's row goes by its count |
 | `CountIsABound` | the recorded count of a file with a known name is never below its links |
 | `RemovedRowsGo` | (liveness, no crash) a removed file's row goes at the latest at the next stop, unless its count is above its links (a `LINK` that failed, and no read of the file since) |
 
@@ -6767,11 +6768,12 @@ the disk cannot read (`docs/design.md`, "Matching a row to a backing object").
 
 | Configuration | Test (tier) | Checks | States |
 |---|---|---|---|
-| `MC_gone_rows.cfg` | `gone_rows_test` (default) | four mutations, crashes and power losses; every invariant | 165,592 |
+| `MC_gone_rows.cfg` | `gone_rows_test` (default) | four mutations, crashes and power losses; every invariant | 137,636 |
 | `MC_gone_rows_orderly.cfg` | `gone_rows_orderly_test` (default) | four mutations, no crash; every invariant and `RemovedRowsGo` | 5,747 |
 
 | Variant | Bug | Expected | The counterexample |
 |---|---|---|---|
+| `known_bugs/gone_rows_count_outlives_boot` | a recorded 0 deletes the row on another boot too, as until F3078 (`BugCountOutlivesBoot`) | `NoLiveRowGoes` | f's only link is removed, which the database keeps and the power loss undoes on the backing; the next start deletes f's row |
 | `known_bugs/gone_rows_link_not_counted` | rule 1 left out (`BugLinkNotCounted`) | `NoLiveRowGoes` | f, an `O_TMPFILE` file, is linked at a; crash before phase 3; its count still says 0, and the start's sweep takes its row, though a names it |
 | `known_bugs/gone_rows_no_count_off` | rule 2 left out (`BugNoCountOff`) | `RemovedRowsGo` | f's only link is removed and phase 3 cannot read it (`EMFILE`); a sync point clears its dirty row; no stop or start finds the row |
 | `known_bugs/gone_rows_no_retry` | rule 3 left out (`BugNoRetry`) | `RemovedRowsGo` | f's last link is removed and the database refuses the delete; a sync point clears its dirty row; no stop or start finds the row |

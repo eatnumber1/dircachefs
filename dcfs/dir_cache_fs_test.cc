@@ -5746,6 +5746,54 @@ TEST_F(GoneRowsTest, AListingWithANameLeftUnknownCountsAsNotRead) {
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 }
 
+// A file that was open when it was removed: its row says no link and no name.
+// The power fails, and the removal is undone. The count is of the last boot, so
+// it deletes no row, whether a mark is left or not, now or at a later start.
+TEST_F(GoneRowsTest, ARemovalThatAPowerLossUndidKeepsTheRow) {
+  SetUpTree();
+  ASSERT_THAT(SetBootId(db_, "boot0"), IsOk());
+  int boot = 0;
+  for (bool dirty : {true, false}) {
+    SCOPED_TRACE(dirty);
+    ASSERT_THAT(MarkUnknown(ctx_, d_, {{"f"}}), IsOk());
+    ASSERT_THAT(
+        db_.Exec(absl::StrCat("UPDATE inodes SET nlink = 0 WHERE id = ", f_)),
+        IsOk());
+    ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
+    InodeId ids[] = {f_};
+    if (dirty) ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
+    std::string next = absl::StrCat("boot", ++boot);
+    ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+    ASSERT_THAT(Restart(next), IsOk());
+    ASSERT_TRUE(HasRow(f_));
+    ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+    ASSERT_THAT(Restart(next,
+                        [&](Context &ctx) {
+                          EXPECT_THAT(RefreshAttrs(ctx, f_), IsOk());
+                        }),
+                IsOk());
+    EXPECT_THAT(LinksRecorded(f_), IsOkAndHolds(1));
+    EXPECT_THAT(LookupOrPopulate(ctx_, d_, "f"),
+                IsOkAndHolds(Field(&LookupResult::id, f_)));
+  }
+}
+
+// SOURCE mounted anew on the same boot: the filesystem's last writes may have
+// been lost with the old mount, and the removal with them.
+TEST_F(GoneRowsTest, ACountFromAnotherMountOnThisBootDeletesNoRow) {
+  SetUpTree();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetMountId(db_, mount_id_ + 1), IsOk());
+  ASSERT_THAT(MarkUnknown(ctx_, d_, {{"f"}}), IsOk());
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE inodes SET nlink = 0 WHERE id = ", f_)),
+      IsOk());
+  ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_TRUE(HasRow(f_));
+}
+
 // A directory that cannot be read, with a file in it that cannot be either:
 // their names lead to the same rows once they can.
 TEST_F(GoneRowsTest, ADirectoryNotReadKeepsItsRowAndWhatItHolds) {

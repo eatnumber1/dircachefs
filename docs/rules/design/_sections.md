@@ -2688,10 +2688,11 @@ Step 23.4.
   its row was recorded deletes the row again, and `StartRun` deletes the
   rows whose last release never came (a non-directory with no link and no
   name: `ForgetUnnamedRows`, review L5), so crashed tmpfiles do not
-  accumulate rows. It does at every start (step 12.4b), not only after an
-  unclean shutdown: a `DESTROY` with an unlinked file or a tmpfile still
-  open for reading ends in a clean shutdown. The partial index
-  `inodes_unlinked` (`nlink = 0`) keeps it from reading the whole table.
+  accumulate rows. (After a reboot it does not go by their recorded counts:
+  "Where a row is deleted".) It does after an orderly stop too (step 12.4b): a
+  `DESTROY` with an unlinked file or a tmpfile still open for reading ends in a
+  clean shutdown. The partial index `inodes_unlinked` (`nlink = 0`) keeps it
+  from reading the whole table.
 
 ## Out-of-band change detection
 
