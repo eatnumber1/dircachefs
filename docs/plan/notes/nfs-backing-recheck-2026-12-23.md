@@ -798,6 +798,24 @@ on NFS in unit tests in a guest, and no test-only switch is needed.
 | 10 | The start: refuse NFS other than 4.1 and later, and soft mounts (R1, R3); remove the refusal; README, which asks for `no_subtree_check` (row F3075). Then `nfs_removal_test` and the ACL guests run the daemon as every guest test does, and `test/qemu/guest/in_process_mount.cc`, a second way to start dcfs that is there only while the daemon refuses NFS, goes; the NFS harness (F3064) lands with it. NFSv3 follows (F1628) | the end-to-end guest test: contents, warm pass, restart, outage, changed fsid |
 | 11 | The systemd line on a real NFS mount | the unit order at boot |
 
+What step 10's start must also settle (2026-12-24, from step 9's reviews):
+
+- `root_squash`, the default of an export: dcfs would refuse everybody
+  everything. The start asks `faccessat(W_OK)` as root on SOURCE's root; if
+  that is refused, `removexattr` of a `user.` name that nobody has tells why:
+  `EACCES` or `EPERM` a squashed root (refuse, naming `no_root_squash`),
+  `ENODATA` or `EROFS` not. A root that all may write, and a SOURCE mounted
+  read-only, are not seen: the log's line at the first refusal remains. From
+  the sources; a guest test pins each answer.
+- Ids as numbers. The checks as the caller, the ACLs and the removal of
+  setuid rest on them. Two Linux machines with `sec=sys` send numbers. Refuse
+  the two certain signs of names, `sec=krb5*` and
+  `nfs4_disable_idmapping=N`; the README asks for the rest. With names, an
+  idmapd whose nobody group is another than nogroup could have dcfs change a
+  file's group, and a name the server does not know fails a write (`EINVAL`).
+- The path through a directory not everybody may search: row F3093, russ's.
+- `O_DIRECT` with `O_APPEND`: `EIO` through passthrough, `EINVAL` natively.
+
 Steps 1 and 3 are worth having without NFS. Step 7 is the large one.
 
 ## (b) Defects in the old design
