@@ -762,6 +762,30 @@ TEST(KernelFactsFuseRequestsTest, OneForgetIsAForgetAndSeveralAreABatch) {
   }
 }
 
+// A node id that comes again with another generation is another inode to the
+// kernel (fs/fuse/inode.c:fuse_iget, fuse_stale_inode): the one it held turns
+// bad, so its holder gets EIO, and no name of it moves to the new one
+// (fs/dcache.c:__d_unalias is only for one inode). With the same generation it
+// is the same inode. Linux v7.3, v6.18 and v6.12.
+TEST(KernelFactsFuseRequestsTest, AGenerationTellsTwoInodesApart) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("generations", {}));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held, fuse->Serve([&] {
+    return BackingOpenat(DirFd::Cwd(), fuse->In("d"), O_PATH | O_DIRECTORY);
+  }));
+  auto stat_held = [&] { return BackingFstat(held).status(); };
+  ASSERT_THAT(fuse->Serve(stat_held), IsOk());
+
+  constexpr uint64_t kAnotherGeneration = 2;
+  fuse->ReuseNode(kDir, kAnotherGeneration, "e");
+  auto stat_new = [&] { return BackingFstatat(DirFd::Cwd(), fuse->In("e")); };
+  ASSERT_OK_AND_ASSIGN(struct stat made, fuse->Serve(stat_new));
+  EXPECT_EQ(made.st_ino, kDir);
+  absl::Status old = fuse->Serve(stat_held);
+  EXPECT_EQ(StatusToErrno(old), EIO) << old;
+  EXPECT_THAT(fuse->Serve(stat_new), IsOk());
+}
+
 // ---------------------------------------------------------------------------
 // The shapes of every request of this binary, against the checked-in table
 // ---------------------------------------------------------------------------

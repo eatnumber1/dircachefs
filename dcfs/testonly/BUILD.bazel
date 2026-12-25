@@ -1558,6 +1558,57 @@ cc_test(
     ],
 )
 
+# What dcfs may forget (row F3116): the list of every table and column of
+# schema.sql with the function that forgets it or the reason it may not go,
+# and the check that no table or column lacks one.
+cc_library(
+    name = "forget_list",
+    srcs = ["forget_list.cc"],
+    hdrs = ["forget_list.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:migrate",
+        "//dcfs:protocol_events",
+        "//dcfs:span_of",
+        "//dcfs:sqlite",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# SQLite only, so a host test.
+cc_test(
+    name = "forget_list_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["forget_list_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":fake_bookkeeping",
+        ":forget_list",
+        ":seeded_bitgen",
+        "//dcfs:context",
+        "//dcfs:file_handle",
+        "//dcfs:metadata_cache",
+        "//dcfs:migrate",
+        "//dcfs:mount_fds",
+        "//dcfs:sqlite",
+        "//dcfs:subvolume",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).
 manual_guest_tests_suite(

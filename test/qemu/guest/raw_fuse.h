@@ -97,6 +97,7 @@ inline struct stat StatOf(uint64_t ino, mode_t mode, uint64_t size) {
 struct Node {
   struct stat st = {};
   std::string target = {};
+  uint64_t generation = 1;
 };
 
 // The shape key (guest/observed.h) of every message that any RawFuse of this
@@ -171,6 +172,13 @@ class RawFuse {
   absl::Status Unmount() {
     unmounted_ = true;
     return Serve([this] { return BackingUmount2(mountpoint_, 0); });
+  }
+
+  // Gives node `id` to a new object: the root's name `name` leads to it, and
+  // every later reply names it with `generation`. For between two Serves.
+  void ReuseNode(uint64_t id, uint64_t generation, std::string name) {
+    nodes_[id].generation = generation;
+    names_[{kRoot, std::move(name)}] = id;
   }
 
   // Makes the next request COPY_FILE_RANGE_64 answered ENOSYS, as a server
@@ -352,7 +360,7 @@ class RawFuse {
 
   EntryReply EntryOf(uint64_t id) {
     return {.nodeid = id,
-            .generation = 1,
+            .generation = nodes_[id].generation,
             .attr = nodes_[id].st,
             .entry_timeout = absl::InfiniteDuration(),
             .attr_timeout = absl::ZeroDuration()};
