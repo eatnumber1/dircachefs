@@ -2259,8 +2259,6 @@ dcfs/syscalls_process.cc|ExecPlan::Exec|failure_dropped|1
 dcfs/syscalls_process.cc|execv|failure_dropped|1
 dcfs/syscalls_process.cc|execve|failure_dropped|1
 dcfs/syscalls_process.cc|pause|failure_dropped|1
-dcfs/syscalls_process_test.cc|ExecveShellExitStatus|failure_dropped|1
-dcfs/syscalls_process_test.cc|TEST|failure_dropped|5
 dcfs/syscalls_signals_test.cc|TEST|failure_dropped|10
 dcfs/syscalls_test.cc|TEST|failure_dropped|1
 dcfs/syscalls_test.cc|TEST_F|failure_dropped|4

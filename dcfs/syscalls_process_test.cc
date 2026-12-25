@@ -94,7 +94,7 @@ TEST(SyscallsProcessTest, KillStopsAChildAndWaitpidSeesTheSignal) {
   absl::StatusOr<pid_t> pid = syscalls::fork();
   ASSERT_THAT(pid, IsOk());
   if (*pid == 0) {
-    while (true) syscalls::pause().IgnoreError();
+    while (true) LogIfFailed(syscalls::pause(), "the child waits again");
   }
   ASSERT_THAT(syscalls::kill(*pid, SIGKILL), IsOk());
   int status = 0;
@@ -113,7 +113,7 @@ TEST(SyscallsProcessTest, PauseReturnsEintrAfterACaughtSignal) {
   ASSERT_OK_AND_ASSIGN(pid_t sender, syscalls::fork());
   if (sender == 0) {
     while (syscalls::getppid() == self) {
-      syscalls::kill(self, SIGUSR1).IgnoreError();
+      LogIfFailed(syscalls::kill(self, SIGUSR1), "the signal is not sent");
     }
     syscalls::_exit(0);
   }
@@ -138,7 +138,7 @@ TEST(SyscallsProcessTest, ExecvRunsTheProgramWithTheGivenArguments) {
   ASSERT_THAT(pid, IsOk());
   const std::vector<std::string> argv = {"sh", "-c", "exit 5"};
   if (*pid == 0) {
-    syscalls::execv("/bin/sh", argv).IgnoreError();
+    LogIfFailed(syscalls::execv("/bin/sh", argv), "the program is not run");
     syscalls::_exit(127);
   }
   int status = 0;
@@ -163,7 +163,8 @@ int ExecveShellExitStatus(const std::string &script,
   EXPECT_THAT(pid, IsOk());
   std::vector<std::string> argv = {"sh", "-c", script};
   if (*pid == 0) {
-    syscalls::execve("/bin/sh", argv, envp).IgnoreError();
+    LogIfFailed(syscalls::execve("/bin/sh", argv, envp),
+                "the program is not run");
     syscalls::_exit(kExecFailed);
   }
   int status = 0;
@@ -329,7 +330,8 @@ TEST(SyscallsProcessTest, WaitidReportsAnExitWithoutReapingIt) {
   absl::StatusOr<pid_t> pid = syscalls::fork();
   ASSERT_THAT(pid, IsOk());
   if (*pid == 0) {
-    syscalls::kill(syscalls::getpid(), SIGSTOP).IgnoreError();
+    LogIfFailed(syscalls::kill(syscalls::getpid(), SIGSTOP),
+                "the child is not stopped");
     syscalls::_exit(0);
   }
   int status = 0;
@@ -361,7 +363,7 @@ TEST(SyscallsProcessTest, WaitidReportsHowTheChildEnded) {
   absl::StatusOr<pid_t> killed = syscalls::fork();
   ASSERT_THAT(killed, IsOk());
   if (*killed == 0) {
-    syscalls::pause().IgnoreError();
+    LogIfFailed(syscalls::pause(), "the child ends after its pause");
     syscalls::_exit(0);
   }
   ASSERT_THAT(syscalls::kill(*killed, SIGKILL), IsOk());
