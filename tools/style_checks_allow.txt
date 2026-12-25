@@ -2244,7 +2244,6 @@ dcfs/fsck_test.cc|~StandInPrograms|failure_dropped|1
 dcfs/fuse_request.cc|FuseRequest::CallerModeCapabilitiesOver|failure_dropped|1
 dcfs/fuse_request_test.cc|TEST|failure_dropped|3
 dcfs/main.cc|AddSyncTimer|failure_dropped|1
-dcfs/main.cc|CloseDevice|failure_dropped|1
 dcfs/metadata_cache.cc|XattrsRecordedWhole|failure_dropped|1
 dcfs/mount_dcfs.cc|DaemonOutcome|failure_dropped|1
 dcfs/mounts_below_test.cc|TearDown|failure_dropped|1

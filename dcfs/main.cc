@@ -342,8 +342,11 @@ absl::StatusOr<FileDescriptor> MountFuse(
 // /dev/null nor /dev/fuse (if the dup2 failed) has a flush to report an
 // error from (Linux v7.3-rc7, drivers/char/mem.c null_fops and
 // fs/fuse/dev.c fuse_dev_operations define none; close(2) fails only with
-// EBADF, EINTR or a flush's error).
-void CloseDevice(FileDescriptor &device) { device.Close().IgnoreError(); }
+// EBADF, EINTR or a flush's error). Were it to, the log says so (the
+// descriptor is freed even then: close(2), NOTES).
+void CloseDevice(FileDescriptor &device) {
+  LogIfFailed(device.Close(), "the close of the device's descriptor");
+}
 
 // Says, at shutdown, that the mount is left for umount (SayMountLeft): at
 // INFO, at ERROR when dcfs never `served` it (its INIT unanswered). Returns
