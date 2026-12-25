@@ -4,9 +4,13 @@
 // events that the test makes by writing the counters file step by step.
 
 #include <fcntl.h>
+#include <linux/prctl.h>
 #include <poll.h>
+#include <sched.h>
 #include <sys/poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -32,6 +36,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -414,13 +419,8 @@ TEST_F(WaitcountTest, FileReplacedByRename) {
   Waiter w({file_, "request.OPEN==2"});
   w.AwaitWaitingLine();
   std::string tmp = dir_ + "/counters.tmp";
-  int fd = open(tmp.c_str(), O_WRONLY | O_CREAT, kCountersMode);
-  ASSERT_GE(fd, 0);
-  char text[] = "request.OPEN 00000000000000000002\n";
-  ASSERT_EQ(write(fd, text, sizeof(text) - 1),
-            static_cast<ssize_t>(sizeof(text) - 1));
-  close(fd);
-  ASSERT_EQ(rename(tmp.c_str(), file_.c_str()), 0);
+  WriteTo(tmp, "request.OPEN 00000000000000000002\n");
+  ASSERT_TRUE(dcfs::syscalls::rename(tmp, file_).ok());
   EXPECT_EQ(w.Exit(), 0);
 }
 
@@ -671,7 +671,7 @@ TEST_F(WaithandlesTest, BarrierFailsWhenTheWatchedPidEndsFirst) {
 }
 
 // waitheld DAEMON DIR CLIENT, here with this process as the daemon, which no
-// freeze holds (one that is held: fault_power_test). It waits for as long as
+// freeze holds (by a real freeze: fault_power_test). It waits for as long as
 // the client runs, and no longer.
 TEST_F(WaithandlesTest, WaitheldFailsOnceTheClientHasEnded) {
   auto client = StartHolder();
@@ -745,6 +745,62 @@ TEST_F(WaithandlesTest, WaitheldOfADirectoryThatIsNotThereExitsTwo) {
   std::string self = absl::StrCat(dcfs::syscalls::getpid());
   Waiter w({self, dir_ + "/absent", self}, cmd_waitheld);
   EXPECT_EQ(w.Exit(), 2);
+}
+
+// The daemon is a process that sleeps uninterruptibly in a call whose first
+// argument is a descriptor of `dir`, or none that is open, as one that a freeze
+// holds: the parent of a clone with CLONE_VFORK sleeps so until its child ends,
+// and the call's first argument is its flags, a number like any other (Linux
+// 7.3 kernel/fork.c, wait_for_vfork_done). The child ends with it.
+TEST_F(WaithandlesTest, WaitheldTellsWhichDeviceTheDaemonSleepsOn) {
+  auto start = [](const std::string &dir) {
+    constexpr rlim_t kFiles = CLONE_VFORK + 1;
+    absl::StatusOr<pid_t> pid = dcfs::syscalls::fork();
+    if (!pid.ok() || *pid != 0) return pid;
+    absl::StatusOr<dcfs::FileDescriptor> at =
+        dcfs::syscalls::open(dir, O_RDONLY | O_CLOEXEC);
+    bool ready = !at.ok() ||
+                 (dcfs::syscalls::setrlimit(
+                      RLIMIT_NOFILE, {.rlim_cur = kFiles, .rlim_max = kFiles})
+                      .ok() &&
+                  dcfs::syscalls::dup2(*at, CLONE_VFORK).ok());
+    if (ready && syscall(SYS_clone, CLONE_VFORK, 0, 0, 0, 0) == 0) {
+      dcfs::syscalls::prctl<PR_SET_PDEATHSIG>(SIGKILL).IgnoreError();
+      while (true) dcfs::syscalls::pause().IgnoreError();
+    }
+    dcfs::syscalls::_exit(1);
+  };
+  auto end = [](pid_t pid) {
+    EXPECT_TRUE(dcfs::syscalls::kill(pid, SIGKILL).ok());
+    EXPECT_TRUE(dcfs::syscalls::waitpid(pid, nullptr, 0).ok());
+  };
+  absl::StatusOr<pid_t> held = start(dir_);
+  ASSERT_TRUE(held.ok()) << held.status();
+  // The client lives: waitheld looks until the daemon sleeps there.
+  std::string self = absl::StrCat(dcfs::syscalls::getpid());
+  Waiter on({absl::StrCat(*held), dir_, self}, cmd_waitheld);
+  EXPECT_EQ(on.Exit(), 0);
+  EXPECT_NE(on.Stderr().find(absl::StrCat("fd -> ", dir_)), std::string::npos);
+  // It sleeps there still, and /proc is another device.
+  auto client = StartHolder();
+  EndHolder();
+  EXPECT_EQ(client->Exit(), 0);
+  Waiter elsewhere({absl::StrCat(*held), "/proc", client->Pid()}, cmd_waitheld);
+  EXPECT_EQ(elsewhere.Exit(), 1);
+  EXPECT_NE(elsewhere.Stderr().find("is not held: D "), std::string::npos);
+  end(*held);
+  // One whose call has no open descriptor there, looked at until it sleeps.
+  absl::StatusOr<pid_t> nowhere = start(dir_ + "/absent");
+  ASSERT_TRUE(nowhere.ok()) << nowhere.status();
+  std::string said;
+  while (!absl::StrContains(said, "is not held: D ")) {
+    Waiter none({absl::StrCat(*nowhere), dir_, client->Pid()}, cmd_waitheld);
+    ASSERT_EQ(none.Exit(), 1);
+    said = none.Stderr();
+    ASSERT_NE(said.find("is not held: "), std::string::npos) << said;
+  }
+  EXPECT_NE(said.find("fd -> \n"), std::string::npos) << said;
+  end(*nowhere);
 }
 
 TEST_F(WaithandlesTest, WaitheldWithoutAClientExitsTwo) {

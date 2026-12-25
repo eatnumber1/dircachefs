@@ -2013,7 +2013,7 @@ test/qemu/waitexit_test.cc|Exit|raw_syscall|1
 test/qemu/waitexit_test.cc|ResetFakes|raw_syscall|1
 test/qemu/waitexit_test.cc|SetUp|raw_syscall|1
 test/qemu/waitexit_test.cc|Stderr|raw_syscall|1
-test/qemu/waitexit_test.cc|TEST_F|raw_syscall|4
+test/qemu/waitexit_test.cc|TEST_F|raw_syscall|1
 test/qemu/waitexit_test.cc|TearDown|raw_syscall|2
 test/qemu/waitexit_test.cc|Waiter|raw_syscall|7
 test/qemu/waitexit_test.cc|Waiter|function_pointer|1
