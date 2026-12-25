@@ -2482,12 +2482,6 @@ tools/manual_tests_accounted_test.cc|Slurp|failure_dropped|1
 tools/process_runner_test.cc|TearDown|failure_dropped|1
 tools/release/bundle_test.cc|CheckSums|failure_dropped|1
 tools/release/bundle_test.cc|Read|failure_dropped|1
-tools/stage.cc|BlockedSignals|failure_dropped|1
-tools/stage.cc|FirstLineOf|failure_dropped|1
-tools/stage.cc|StageOperations::Now|failure_dropped|1
-tools/stage.cc|StageOperations::Pressure|failure_dropped|1
-tools/stage.cc|TryNamespace|failure_dropped|2
-tools/stage.cc|UnshareWithMaps|failure_dropped|1
 tools/stage_main_test.cc|Report|failure_dropped|1
 tools/stage_main_test.cc|StartLauncher|failure_dropped|1
 tools/stage_main_test.cc|TEST_F|failure_dropped|2

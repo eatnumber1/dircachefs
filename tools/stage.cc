@@ -226,8 +226,9 @@ StageOperations::Environment() const {
 absl::Time StageOperations::Now() const {
   // CLOCK_MONOTONIC cannot fail with a valid clock; a time that is only
   // printed is the epoch if it did.
-  return absl::TimeFromTimespec(
-      syscalls::clock_gettime(CLOCK_MONOTONIC).value_or(timespec{}));
+  absl::StatusOr<timespec> now = syscalls::clock_gettime(CLOCK_MONOTONIC);
+  LogIfFailed(now, "the time is the epoch");
+  return absl::TimeFromTimespec(now.value_or(timespec{}));
 }
 
 namespace {
@@ -262,7 +263,9 @@ namespace {
 
 // The first line of the file at `path`, or "?" if it cannot be read.
 std::string FirstLineOf(std::string_view path) {
-  std::string text = ReadFileToString(path).value_or("?");
+  absl::StatusOr<std::string> read = ReadFileToString(path);
+  LogIfFailed(read, "the host's identity is unknown");
+  std::string text = read.value_or("?");
   return text.substr(0, text.find('\n'));
 }
 
@@ -275,7 +278,11 @@ std::string StageOperations::Host() const {
 }
 
 std::optional<IoPressure> StageOperations::Pressure() const {
-  return ParsePressure(ReadFileToString("/proc/pressure/io").value_or(""));
+  absl::StatusOr<std::string> text = ReadFileToString("/proc/pressure/io");
+  // A kernel with no pressure files has none to read: no reading, and no word
+  // each time the file is looked at.
+  LogIfFailed(OkIfErrno(text.status(), ENOENT), "the I/O pressure is not read");
+  return ParsePressure(text.value_or(""));
 }
 
 void StageOperations::Say(std::string_view line) const {
@@ -694,7 +701,13 @@ absl::Status UnshareWithMaps() {
   // Released whether or not the unshare worked: the helper then fails to write
   // the maps of a process that did not change, and is waited for as well.
   constexpr uint64_t kGo = 1;
-  BackingWrite(go, &kGo, sizeof(kGo)).IgnoreError();
+  absl::Status released = BackingWrite(go, &kGo, sizeof(kGo)).status();
+  // A helper that was not released would wait for ever, so it is ended.
+  RETURN_IF_ERROR(released.ok()
+                      ? released
+                      : Joined(OfStep("release the id-map helper", released),
+                               "the id-map helper stays",
+                               syscalls::kill(helper, SIGKILL)));
   int wait_status = 0;
   RETURN_IF_ERROR(syscalls::waitpid(helper, &wait_status, 0).status());
   RETURN_IF_ERROR(OfStep("unshare", unshared));
@@ -755,11 +768,13 @@ absl::Status TryNamespace(const StageOperations &operations,
     if (made.ok()) result = operations.LeaveNamespace(*made);
     if (!result.ok()) {
       std::string text = result.ToString();
-      BackingWrite(sockets.second, text.data(), text.size()).IgnoreError();
+      LogIfFailed(BackingWrite(sockets.second, text.data(), text.size()),
+                  "the failure of the namespace is not told to the launcher");
     }
     syscalls::_exit(result.ok() ? 0 : 1);
   }
-  sockets.second.Close().IgnoreError();
+  LogIfFailed(sockets.second.Close(),
+              "the child's end of the socket is not closed");
   int wait_status = 0;
   RETURN_IF_ERROR(syscalls::waitpid(child, &wait_status, 0).status());
   if (WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0) {
@@ -1067,7 +1082,8 @@ absl::StatusOr<FileDescriptor> BlockedSignals() {
     sigaddset(&set, signal);
   }
   // pthread_sigmask(3) fails only with EINVAL, for an invalid `how`.
-  syscalls::pthread_sigmask(SIG_BLOCK, set).IgnoreError();
+  LogIfFailed(syscalls::pthread_sigmask(SIG_BLOCK, set),
+              "the signals are not held for the test");
   return syscalls::signalfd(set);
 }
 
