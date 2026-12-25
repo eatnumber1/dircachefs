@@ -640,8 +640,10 @@ cc_binary(
         ":read_functions_lib",
         ":survey_lib",
         ":table_lib",
-        "//dcfs/testonly:files",
+        # No library of dcfs that makes system calls: a change of one would run
+        # the analysis of each kernel again (extract_main.cc, ReadFile).
         "//dcfs:span_of",
+        "//dcfs:status",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/container:btree",

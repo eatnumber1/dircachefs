@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -29,8 +30,13 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/Frontend/ASTUnit.h"
 #include "dcfs/span_of.h"
-#include "dcfs/testonly/files.h"
+#include "dcfs/status.h"
+#include "llvm/ADT/StringRef.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/ErrorOr.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/Path.h"
 #include "llvm/Support/Signals.h"
 #include "tools/fuse_extract/analysis.h"
 #include "tools/fuse_extract/copies.h"
@@ -97,17 +103,32 @@ absl::StatusOr<Flags> ParseFlags(const std::vector<std::string> &arguments) {
   return flags;
 }
 
+// Files are read and listed by LLVM and not by dcfs/testonly:files, which links
+// dcfs's system calls: the analysis of the kernels, minutes long, would run
+// again at each change of those.
+absl::StatusOr<std::string> ReadFile(const std::string &path) {
+  llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> buffer =
+      llvm::MemoryBuffer::getFile(path);
+  if (std::error_code error = buffer.getError()) {
+    return dcfs::ErrnoToStatus(error.value(), path);
+  }
+  return (*buffer)->getBuffer().str();
+}
+
 // The `.c` files directly in `directory`, as `prefix/NAME`, sorted.
 absl::StatusOr<std::vector<std::string>> ListSources(
     const std::string &directory, std::string_view prefix) {
-  ASSIGN_OR_RETURN(std::vector<std::string> names,
-                   dcfs::ListDirectory(directory));
   std::vector<std::string> files;
-  for (const std::string &name : names) {
+  std::error_code error;
+  for (llvm::sys::fs::directory_iterator entry(directory, error), end;
+       !error && entry != end; entry.increment(error)) {
+    std::string name = llvm::sys::path::filename(entry->path()).str();
     if (absl::EndsWith(name, ".c")) {
       files.push_back(absl::StrCat(prefix, "/", name));
     }
   }
+  if (error) return dcfs::ErrnoToStatus(error.value(), directory);
+  std::ranges::sort(files);
   return files;
 }
 
@@ -142,7 +163,7 @@ absl::StatusOr<Units> ParseUnits(const Flags &flags,
     arguments.insert(arguments.end(), dcfs::kUserTags.begin(),
                      dcfs::kUserTags.end());
     std::string path = absl::StrCat(flags.root, "/", file);
-    ASSIGN_OR_RETURN(std::string code, dcfs::ReadFileToString(path));
+    ASSIGN_OR_RETURN(std::string code, ReadFile(path));
     ASSIGN_OR_RETURN(std::unique_ptr<clang::ASTUnit> unit,
                      dcfs::ParseUnit(code, arguments, path));
     parsed.contexts.push_back(&unit->getASTContext());
@@ -152,9 +173,8 @@ absl::StatusOr<Units> ParseUnits(const Flags &flags,
 }
 
 absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
-  ASSIGN_OR_RETURN(std::string log, dcfs::ReadFileToString(flags.compile_log));
-  ASSIGN_OR_RETURN(std::string excluded,
-                   dcfs::ReadFileToString(flags.excluded));
+  ASSIGN_OR_RETURN(std::string log, ReadFile(flags.compile_log));
+  ASSIGN_OR_RETURN(std::string excluded, ReadFile(flags.excluded));
   ASSIGN_OR_RETURN(
       std::vector<std::string> present,
       ListSources(absl::StrCat(flags.root, "/fs/fuse"), "fs/fuse"));
@@ -164,10 +184,10 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
                 LlvmAssertionsAreOn() ? "on" : "off");
   absl::FPrintF(stderr, "units: %u analysed, %u excluded\n",
                 split.analysed.size(), split.excluded.size());
-  ASSIGN_OR_RETURN(std::string read_list, dcfs::ReadFileToString(flags.read));
-  ASSIGN_OR_RETURN(std::string rules_list, dcfs::ReadFileToString(flags.rules));
+  ASSIGN_OR_RETURN(std::string read_list, ReadFile(flags.read));
+  ASSIGN_OR_RETURN(std::string rules_list, ReadFile(flags.rules));
   auto file = [&](const std::string &name) {
-    return dcfs::ReadFileToString(absl::StrCat(flags.root, "/", name));
+    return ReadFile(absl::StrCat(flags.root, "/", name));
   };
   ASSIGN_OR_RETURN(dcfs::ReadFunctions read,
                    dcfs::ReadIn(read_list, flags.kernel, file));
