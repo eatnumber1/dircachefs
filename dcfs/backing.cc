@@ -264,27 +264,19 @@ absl::Status RemoveXattrOPath(const FileDescriptor &fd, std::string_view name) {
   return BackingRemovexattr(ProcFdPath(fd), name);
 }
 
-// fchmodat(AT_FDCWD, "/proc/self/fd/<fd>", mode, 0) -- as the xattr calls
-// above, for fchmod(2), which (like flistxattr/fgetxattr) rejects O_PATH
-// fds. Intended for FIFOs, sockets and devices, which reopening for a real
-// fd (to use plain fchmod) could block on or have side effects on. Not
-// called for a symlink in practice: Linux has no way to chmod a symlink's
-// own mode (there is no lchmod syscall) and this path correctly surfaces
-// that as EOPNOTSUPP (verified experimentally) rather than silently
-// chmoding the target, but callers reject that case explicitly before ever
-// reaching this function.
+// The chmod and the set of the times of `fd`'s object, a node of any type, `fd`
+// O_PATH or not: by an empty path, which no walk precedes, whose directories
+// would be judged for the caller. (/proc/self/fd/N begins at the daemon's own
+// root, which may be closed to the caller.)
+// Pinned: BackingCallsFactsTest.AnEmptyPathIsTheObjectWhateverItsNamesAre
+// Pinned: BackingCallsFactsTest.AnEmptyPathAsksNothingOfTheRoot
 absl::Status FchmodOPath(const FileDescriptor &fd, mode_t mode) {
-  return BackingFchmodat(DirFd::Cwd(), ProcFdPath(fd), mode, 0);
+  return BackingFchmodat2(fd, "", mode, AT_EMPTY_PATH);
 }
 
-// utimensat(AT_FDCWD, "/proc/self/fd/<fd>", times, 0) -- as FchmodOPath,
-// for futimens(2) on the same set of file types, plus symlinks: verified
-// experimentally that this sets a symlink's own timestamp (not its
-// target's), matching the magic link's usual "resolves to exactly the
-// object the fd refers to, without following further" behavior.
 absl::Status FutimensOPath(const FileDescriptor &fd,
                            const struct timespec times[2]) {
-  return BackingUtimensat(DirFd::Cwd(), ProcFdPath(fd), times, 0);
+  return BackingUtimensat(fd, "", times, AT_EMPTY_PATH);
 }
 
 // --- Taking on the caller's identity -----------------------------------------
@@ -4943,32 +4935,6 @@ absl::Status FinishRun(Context &ctx, std::optional<uint32_t> gone_connection) {
 
 namespace {
 
-// Bits SetAttr's mode-related branches (an explicit mode, or a kill_priv
-// clear) share: reopening `opath_fd` as a real
-// fd when the node is a regular file or directory (fchmod rejects O_PATH),
-// else FchmodOPath -- except a symlink, which cannot be chmod'd at all on
-// Linux (no lchmod).
-//
-// The change runs as `as`: the caller, for a mode that it asks for. nullopt is
-// root: a KILL_PRIV clear for a caller who does not own the node is a mode
-// change the caller could not make.
-absl::Status ApplyMode(const FileDescriptor &opath_fd, mode_t type, mode_t mode,
-                       absl::optional_ref<const Credentials> as) {
-  auto run = [&](absl::FunctionRef<absl::Status()> chmod) {
-    return as.has_value() ? AsCaller(*as, chmod) : chmod();
-  };
-  if (S_ISLNK(type)) {
-    return ErrnoToStatus(EOPNOTSUPP, "chmod on a symlink");
-  }
-  if (S_ISREG(type) || S_ISDIR(type)) {
-    ASSIGN_OR_RETURN(
-        FileDescriptor fd,
-        ReopenFd(opath_fd, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
-    return run([&] { return BackingFchmod(fd, mode); });
-  }
-  return run([&] { return FchmodOPath(opath_fd, mode); });
-}
-
 // The chmod of `fd`, whose attributes are `stx`, that `caller` asks for: as the
 // caller, with what it holds in its own user namespace over the object's ids.
 absl::Status ChmodAsCaller(const Credentials &caller, const FileDescriptor &fd,
@@ -4981,7 +4947,7 @@ absl::Status ChmodAsCaller(const Credentials &caller, const FileDescriptor &fd,
   if (caller.groups_unknown && (mode & S_ISGID) != 0) {
     as.capabilities.Add(CAP_FSETID);
   }
-  return ApplyMode(fd, stx.stx_mode & S_IFMT, mode, as);
+  return AsCaller(as, [&] { return FchmodOPath(fd, mode); });
 }
 
 // The setuid and setgid bits that a write by `caller`, who lacks
@@ -5015,21 +4981,6 @@ absl::Status ApplySize(const Credentials &caller,
   ASSIGN_OR_RETURN(FileDescriptor fd, ReopenFd(opath_fd, O_WRONLY | O_CLOEXEC));
   return AsCallerKeepingCapFsetid(caller,
                                   [&] { return BackingFtruncate(fd, size); });
-}
-
-// A SETATTR's atime and mtime (and their _now forms): the
-// regular/dir-vs-other-types split as ApplyMode, but with no symlink exception
-// -- FutimensOPath is verified safe there.
-absl::Status ApplyTimes(const Credentials &caller,
-                        const FileDescriptor &opath_fd, mode_t type,
-                        const struct timespec times[2]) {
-  if (S_ISREG(type) || S_ISDIR(type)) {
-    ASSIGN_OR_RETURN(
-        FileDescriptor fd,
-        ReopenFd(opath_fd, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
-    return AsCaller(caller, [&] { return BackingFutimens(fd, times); });
-  }
-  return AsCaller(caller, [&] { return FutimensOPath(opath_fd, times); });
 }
 
 // The time a SETATTR carries as seconds and nanoseconds, as a timespec.
@@ -5110,7 +5061,9 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
         caller, fd, stx, static_cast<mode_t>(attr.mode), in_own_namespace));
     step_changed();
   } else if (update.kill_priv && cleared != 0) {
-    RETURN_IF_ERROR(ApplyMode(fd, type, mode & ~cleared, std::nullopt));
+    // As root: a mode change that the caller, who need not own the file, could
+    // not make.
+    RETURN_IF_ERROR(FchmodOPath(fd, mode & ~cleared));
     step_changed();
   }
 
@@ -5129,7 +5082,7 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
     } else if (set.mtime) {
       times[1] = TimespecOf(attr.mtime, attr.mtimensec);
     }
-    RETURN_IF_ERROR(ApplyTimes(caller, fd, type, times));
+    RETURN_IF_ERROR(AsCaller(caller, [&] { return FutimensOPath(fd, times); }));
   }
   return absl::OkStatus();
 }

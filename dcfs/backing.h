@@ -1210,21 +1210,16 @@ absl::Status FinishRun(Context &ctx,
 // SETATTR (fuse_do_setattr sends FATTR_CTIME only with writeback caching,
 // which dcfs does not use). It is applied as that same fchownat(-1, -1),
 // as the caller, so dcfs and the backing filesystem agree.
-// A mode change
-// dispatches on the node's current type: regular files and directories
-// are chmod'd through a reopened non-O_PATH fd (fchmod rejects O_PATH);
-// FIFOs, sockets and devices go through FchmodOPath (reopening one of
-// those for a real fd could block or have a side effect); a symlink's
-// mode cannot be changed at all on Linux (there is no lchmod) and this
-// fails with EOPNOTSUPP. `kill_priv` without a mode change
+// Mode, owner and times of a node of any type are changed through the O_PATH
+// descriptor itself, with AT_EMPTY_PATH. A symlink's mode cannot be changed
+// at all on Linux (there is no lchmod): the kernel answers EOPNOTSUPP.
+// `kill_priv` without a mode change
 // clears from the node's mode, as root, what a write by `caller`, taken to
 // lack CAP_FSETID, clears, and makes no chmod where that is nothing;
 // kill_suidgid is not acted on here (docs/design.md, "Caller
 // credentials", "Setuid and setgid on writes").
-// Owner and times use the same regular/dir-vs-other-types split as mode,
-// except that both are unremarkable on a symlink (unlike mode); size is
-// only ever valid for a regular file -- EISDIR/EINVAL otherwise, as the
-// kernel itself would report.
+// Size is only ever valid for a regular file -- EISDIR/EINVAL otherwise, as
+// the kernel itself would report.
 //
 // Credentials: the chown, the chmod that the request asks for, the utimes and
 // the ftruncate run as `caller`, so that the backing filesystem judges by the

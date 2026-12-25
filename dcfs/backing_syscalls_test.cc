@@ -130,6 +130,7 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
       {"Setxattr", BackingSetxattr(kNoPath, "user.x", value, 0)},
       {"Removexattr", BackingRemovexattr(kNoPath, "user.x")},
       {"Fchmodat", BackingFchmodat(not_open, "x", 0600, 0)},
+      {"Fchmodat2", BackingFchmodat2(not_open, "x", S_IRUSR | S_IWUSR, 0)},
       {"Utimensat", BackingUtimensat(not_open, "x", times, 0)},
       {"Linkat", BackingLinkat(not_open, "x", not_open, "y", 0)},
       {"Unlinkat", BackingUnlinkat(not_open, "x", 0)},

@@ -278,7 +278,7 @@ dcfs/dir_cache_fs_test.cc|ClockNow|const_local_value|1
 dcfs/dir_cache_fs_test.cc|CorruptRowAtLookupEnd|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|CountProbes|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|Crashes|static_new_state|1
-dcfs/dir_cache_fs_test.cc|DCFS_BACKSTOP|pointer_without_nullability|26
+dcfs/dir_cache_fs_test.cc|DCFS_BACKSTOP|pointer_without_nullability|25
 dcfs/dir_cache_fs_test.cc|Dispatch|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|EndSession|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|FailCommitsFromTheNextStatx|pointer_without_nullability|1
@@ -1727,7 +1727,7 @@ dcfs/dir_cache_fs.cc|ErrnoName|char_pointer_string|1
 dcfs/dir_cache_fs.cc|DirCacheFS::RetiredInMemory|optional_ref_argument|1
 dcfs/dir_cache_fs_test.cc|<file scope>|char_pointer_string|9
 dcfs/dir_cache_fs_test.cc|<file scope>|function_pointer|2
-dcfs/dir_cache_fs_test.cc|DCFS_BACKSTOP|char_pointer_string|21
+dcfs/dir_cache_fs_test.cc|DCFS_BACKSTOP|char_pointer_string|20
 dcfs/dir_cache_fs_test.cc|FailInjected|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|InjectedFault|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|MakeTree|char_pointer_string|2

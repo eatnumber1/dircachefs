@@ -560,6 +560,10 @@ absl::Status setxattr(std::string_view path, std::string_view name,
 absl::Status removexattr(std::string_view path, std::string_view name);
 absl::Status fchmodat(DirFd dirfd, std::string_view path, mode_t mode,
                       int flags);
+// fchmodat2(2) (Linux 6.6): fchmodat with flags, by its number, as glibc has it
+// from 2.39 on only.
+absl::Status fchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
+                       int flags);
 absl::Status utimensat(DirFd dirfd, std::string_view path,
                        const struct timespec times[2], int flags);
 

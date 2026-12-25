@@ -308,38 +308,17 @@ strace_op fsync-clean "$TESTUTIL" fsync "$MNT/wr"
 strace_budget budget-fsync-clean fsync-clean
 
 # SETATTR chmod: resolve the inode (handle open O_PATH, statx, generation),
-# statx of the mode, phase 2 fchmod through /proc/self/fd (O_PATH rejects
-# fchmod: item 5), then the phase-3 refreshes as guarded fills: the
-# attributes, then the side-effect xattr that a mode change can alter
-# (system.posix_acl_access, "Attributes while ... side-effect xattrs").
+# statx of the mode, phase 2 fchmodat2 with AT_EMPTY_PATH, then the phase-3
+# refreshes as guarded fills: the attributes, then the side-effect xattr that a
+# mode change can alter (system.posix_acl_access, "Attributes while ...
+# side-effect xattrs").
 strace_op chmod chmod 600 "$MNT/chm"
-strace_golden chmod chmod <<'EOT'
-open_by_handle_at(backing)
-statx(backing)
-openat(procfd)
-ioctl(backing)
-close(backing)
-statx(backing)
-openat(procfd)
-fchmod(backing)
-close(backing)
-close(backing)
-open_by_handle_at(backing)
-statx(backing)
-openat(procfd)
-ioctl(backing)
-close(backing)
-statx(backing)
-close(backing)
-open_by_handle_at(backing)
-statx(backing)
-openat(procfd)
-ioctl(backing)
-close(backing)
-getxattr(procfd) !ENODATA
-close(backing)
-EOT
+strace_golden chmod chmod </tests/syscall_traces_chmod.golden
 strace_budget budget-chmod chmod
+
+# SETATTR of the times, likewise: a utimensat with AT_EMPTY_PATH, and no xattr.
+strace_op touch touch "$MNT/chm"
+strace_golden touch touch </tests/syscall_traces_touch.golden
 
 # READ (step 23.8): cat opens, reads and closes. The open reopens the file by
 # handle (open_by_handle_at O_RDWR, the identity check: statx, generation)

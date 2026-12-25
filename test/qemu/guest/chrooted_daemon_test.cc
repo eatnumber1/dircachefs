@@ -5,13 +5,19 @@
 // mount's root (CloneSource), and it goes back to its chroot
 // before it mounts.
 
+#include <fcntl.h>
+#include <sys/stat.h>
+
+#include <ctime>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -96,6 +102,40 @@ TEST(ChrootedDaemonTest, ADaemonChrootedAtAPlainDirectoryServes) {
   ASSERT_THAT(WriteFile(absl::StrCat(root, "/mnt/made"), "made"), IsOk());
   EXPECT_THAT(ReadFileToString(absl::StrCat(root, "/src/made")),
               IsOkAndHolds("made"));
+  // With the daemon's root closed to others, whoever owns an object changes its
+  // mode and its times all the same: the root is the daemon's, not on the way
+  // that the caller took.
+  ASSERT_THAT(Mkdir(absl::StrCat(root, "/mnt/dir")), IsOk());
+  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), absl::StrCat(root, "/mnt/fifo"),
+                             S_IFIFO | 0644, 0),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mnt,
+                       BackingOpenat(DirFd::Cwd(), absl::StrCat(root, "/mnt"),
+                                     O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), root, S_IRWXU, 0), IsOk());
+  constexpr uid_t kOwner = 1000;
+  constexpr mode_t kMode = 0750;
+  Identity owner = {.uid = kOwner, .gid = kOwner, .groups = {kOwner}};
+  for (std::string_view name : {"file", "dir", "fifo"}) {
+    SCOPED_TRACE(name);
+    ASSERT_THAT(BackingFchownat(mnt, name, kOwner, kOwner, 0), IsOk());
+    struct timespec times[] = {{.tv_sec = 1, .tv_nsec = 0},
+                               {.tv_sec = 2, .tv_nsec = 0}};
+    EXPECT_THAT(InChild(
+                    [&]() -> absl::StatusOr<std::string> {
+                      RETURN_IF_ERROR(BackingFchmodat(mnt, name, kMode, 0));
+                      RETURN_IF_ERROR(BackingUtimensat(mnt, name, times, 0));
+                      return "changed";
+                    },
+                    owner),
+                IsOkAndHolds("changed"));
+    ASSERT_OK_AND_ASSIGN(
+        struct stat st,
+        BackingFstatat(DirFd::Cwd(), absl::StrCat(root, "/src/", name)));
+    EXPECT_EQ(st.st_mode & ALLPERMS, kMode);
+    EXPECT_EQ(st.st_mtim.tv_sec, 2);
+  }
+  mnt = FileDescriptor();
   EXPECT_THAT(mount->Unmount(), IsOk());
 }
 

@@ -103,6 +103,9 @@ The repository carries forward the history of a 2023 experiment called
   backing filesystem"). Yama's `ptrace_scope` 3, or another security
   module, can refuse even root's `process_vm_readv`; a privileged caller
   then gets `EPERM`.
+  In a container, the seccomp filter must allow `fchmodat2(2)` (Linux 6.6),
+  as Docker's current default does: with one that does not know the call,
+  every `chmod` through dcfs fails, with `ENOSYS` or `EPERM`.
 - **fusectl, which dcfs mounts for itself.** At its start dcfs mounts the
   FUSE control filesystem detached (`fsopen`, `fsconfig`, `fsmount`: no
   mount point, in no mount table) and holds it for its whole run; through
@@ -1990,6 +1993,12 @@ recovery protocol, concurrency, and the test strategy.
   refused, since its status can show credentials other than the ones the
   request carries. So an overlayfs mounted inside a user namespace over dcfs
   gets `EPERM` for a chmod of a file of another of the namespace's uids.
+- **With dcfs chrooted in a directory closed to others, the ACL of a FIFO, a
+  socket or a device cannot be set or removed by its owner.** Unless the
+  owner may search the daemon's root directory, the `setxattr` or
+  `removexattr` gets `EACCES`: Linux 6.12 has no such call by an `O_PATH`
+  descriptor, so dcfs makes it as the caller by `/proc/self/fd`, a path that
+  begins at that root.
 - **A backing filesystem that stops taking writes holds the whole daemon.**
   With the backing filesystem frozen (`fsfreeze -f`, an LVM or storage
   snapshot, a hung network mount), a change through dcfs blocks in its

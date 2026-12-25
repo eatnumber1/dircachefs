@@ -19,9 +19,9 @@
 //
 // The backing calls of kernel_cache_test's error cases fail with EIO, as a
 // backing disk's I/O error makes them, by --wrap of BackingOpenat and
-// BackingFchmod: while `$DCFS_HOLD_DIR/fail_probe_<name>` exists, every
+// BackingFchmodat2: while `$DCFS_HOLD_DIR/fail_probe_<name>` exists, every
 // O_PATH open of the name `name` (a create's probe of the object it made,
-// RecordNewChild's); while `$DCFS_HOLD_DIR/fail_fchmod` exists, every fchmod
+// RecordNewChild's); while `$DCFS_HOLD_DIR/fail_chmod` exists, every chmod
 // (a SETATTR's mode step, after its size step: SetAttrFd).
 //
 // While `$DCFS_HOLD_DIR/fail_fsopen` exists, syscalls::fsopen fails with
@@ -89,8 +89,10 @@ absl::StatusOr<FileDescriptor>
 RealOpenat(DirFd dirfd, std::string_view pathname, int flags, mode_t mode) asm(
     "__real__ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_"
     "viewIcNS1_11char_traitsIcEEEEij");
-absl::Status RealFchmod(const FileDescriptor &fd, mode_t mode) asm(
-    "__real__ZN4dcfs13BackingFchmodERKNS_14FileDescriptorEj");
+absl::Status
+RealFchmodat2(DirFd dirfd, std::string_view path, mode_t mode, int flags) asm(
+    "__real__ZN4dcfs16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEji");
 
 absl::StatusOr<FileDescriptor>
 RealFsopen(std::string_view fsname, unsigned int flags) asm(
@@ -111,8 +113,10 @@ absl::StatusOr<FileDescriptor>
 WrapOpenat(DirFd dirfd, std::string_view pathname, int flags, mode_t mode) asm(
     "__wrap__ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_"
     "viewIcNS1_11char_traitsIcEEEEij");
-absl::Status WrapFchmod(const FileDescriptor &fd, mode_t mode) asm(
-    "__wrap__ZN4dcfs13BackingFchmodERKNS_14FileDescriptorEj");
+absl::Status
+WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode, int flags) asm(
+    "__wrap__ZN4dcfs16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEji");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -233,11 +237,12 @@ absl::StatusOr<uint64_t> WrapSourceMountId(const HeldSourceMount &source) {
   return RealSourceMountId(source);
 }
 
-absl::Status WrapFchmod(const FileDescriptor &fd, mode_t mode) {
-  if (ArmedFailure("fail_fchmod")) {
-    return ErrnoToStatus(EIO, "hold_hooks: fail_fchmod");
+absl::Status WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
+                           int flags) {
+  if (ArmedFailure("fail_chmod")) {
+    return ErrnoToStatus(EIO, "hold_hooks: fail_chmod");
   }
-  return RealFchmod(fd, mode);
+  return RealFchmodat2(dirfd, path, mode, flags);
 }
 
 absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,

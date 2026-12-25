@@ -1034,6 +1034,18 @@ absl::Status fchmodat(DirFd dirfd, std::string_view path, mode_t mode,
   return absl::OkStatus();
 }
 
+absl::Status fchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
+                       int flags) {
+  std::string path_str(path);
+  if (::syscall(SYS_fchmodat2, FdAccess::Get(dirfd), path_str.c_str(), mode,
+                flags) == -1) {
+    return ErrnoToStatus(
+        errno, absl::StrFormat("fchmodat2(%d, %s)", FdAccess::Get(dirfd),
+                               EscapeBytes(path)));
+  }
+  return absl::OkStatus();
+}
+
 absl::Status utimensat(DirFd dirfd, std::string_view path,
                        const struct timespec times[2], int flags) {
   const std::string path_str(path);

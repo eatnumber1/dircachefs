@@ -284,7 +284,7 @@ TEST(KernelCacheTest, ACreateWhoseProbeFailedShowsTheNameAndItsParent) {
 // is one SETATTR of the size and the removal of setuid (fs/fuse/dir.c:
 // fuse_do_setattr's FATTR_KILL_SUIDGID, Linux v7.3-rc7), which dcfs makes
 // as two backing calls: the truncate, then the chmod, which fails here
-// (hold_hooks.cc's fail_fchmod). The kernel changes nothing it cached on an
+// (hold_hooks.cc's fail_chmod). The kernel changes nothing it cached on an
 // error reply but EINTR.
 TEST(KernelCacheTest, ASetattrThatFailedAfterItsSizeShowsTheSize) {
   ASSERT_OK_AND_ASSIGN(
@@ -297,7 +297,7 @@ TEST(KernelCacheTest, ASetattrThatFailedAfterItsSizeShowsTheSize) {
   // The kernel caches f's attributes.
   ASSERT_OK_AND_ASSIGN(struct statx before, Statx(file, STATX_SIZE));
   ASSERT_EQ(before.stx_size, 4u);
-  ASSERT_THAT(Arm("fail_fchmod"), IsOk());
+  ASSERT_THAT(Arm("fail_chmod"), IsOk());
   ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets caps, syscalls::capget());
   syscalls::CapabilitySets without = caps;
   without.effective.Remove(CAP_FSETID);
@@ -306,7 +306,7 @@ TEST(KernelCacheTest, ASetattrThatFailedAfterItsSizeShowsTheSize) {
   absl::Status truncated = BackingTruncate(file, 1);
 
   ASSERT_THAT(syscalls::capset(caps), IsOk());
-  ASSERT_THAT(Disarm("fail_fchmod"), IsOk());
+  ASSERT_THAT(Disarm("fail_chmod"), IsOk());
   EXPECT_EQ(StatusToErrno(truncated), EIO) << truncated;
   ASSERT_OK_AND_ASSIGN(
       struct statx made,

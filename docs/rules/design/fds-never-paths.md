@@ -53,12 +53,14 @@ the mount covers the path, the path leads back into dcfs.
    path. Everything else uses `*at` calls on descriptors: `statx` with
    `AT_EMPTY_PATH`, `readlinkat`, `linkat` with `AT_EMPTY_PATH`,
    `renameat2`, `unlinkat`, `mkdirat`, `mknodat`, `symlinkat`.
-5. Where a syscall rejects `O_PATH` descriptors (`fgetxattr`, `fchmod`,
+5. Where a syscall rejects `O_PATH` descriptors (`fgetxattr`,
    `FS_IOC_GETVERSION`), dcfs reopens the descriptor through its
    `/proc/self/fd/N` magic link, for regular files and directories only.
-   For symlinks and special files it uses the path-based `*xattr`,
-   `fchmodat` and `utimensat` calls on the same magic link. These are
-   derived from a descriptor, not from a stored path.
+   For symlinks and special files it uses the path-based `*xattr` calls on
+   the same magic link. These are derived from a descriptor, not from a
+   stored path. A chmod and a set of the times, for a node of any type, are
+   an `fchmodat2` and a `utimensat` with `AT_EMPTY_PATH`, as the `fchownat`
+   is.
 6. Handles are stored in their objects' rows and are the only durable
    reference to a backing object. Which filesystem they are of the database
    says once (`cache_state.source_identity`).

@@ -145,6 +145,11 @@ absl::Status BackingFchmodat(DirFd dirfd, std::string_view path, mode_t mode,
   return syscalls::fchmodat(dirfd, path, mode, flags);
 }
 
+absl::Status BackingFchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
+                              int flags) {
+  return syscalls::fchmodat2(dirfd, path, mode, flags);
+}
+
 absl::Status BackingUtimensat(DirFd dirfd, std::string_view path,
                               const struct timespec times[2], int flags) {
   return syscalls::utimensat(dirfd, path, times, flags);

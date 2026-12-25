@@ -125,6 +125,8 @@ absl::Status BackingSetxattr(std::string_view path, std::string_view name,
 absl::Status BackingRemovexattr(std::string_view path, std::string_view name);
 absl::Status BackingFchmodat(DirFd dirfd, std::string_view path, mode_t mode,
                              int flags);
+absl::Status BackingFchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
+                              int flags);
 absl::Status BackingUtimensat(DirFd dirfd, std::string_view path,
                               const struct timespec times[2], int flags);
 

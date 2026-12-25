@@ -18,12 +18,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <future>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "dcfs/backing_syscalls.h"
@@ -188,6 +191,104 @@ TEST_F(BackingCallsFactsTest, TheXattrAndTimeCallsSucceedThroughTheLink) {
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_));
   EXPECT_EQ(st.st_atim.tv_sec, kAccessTime);
   EXPECT_EQ(st.st_mtim.tv_sec, kModifyTime);
+}
+
+// fchmodat2 and utimensat with an empty path and AT_EMPTY_PATH change the
+// object of an O_PATH descriptor (fs/namei.c:path_init starts at it, and there
+// is nothing to walk), when another file has its name and when it has none.
+TEST_F(BackingCallsFactsTest, AnEmptyPathIsTheObjectWhateverItsNamesAre) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor opath, BackingOpenat(dir_, "f", O_PATH));
+  ASSERT_THAT(BackingLinkat(dir_, "f", dir_, "second", 0), IsOk());
+  ASSERT_THAT(BackingOpenat(dir_, "other", O_CREAT | O_RDWR, kFileMode),
+              IsOk());
+  ASSERT_THAT(BackingRenameat2(dir_, "other", dir_, "f", 0), IsOk());
+  struct timespec times[] = {{.tv_sec = kAccessTime, .tv_nsec = 0},
+                             {.tv_sec = kModifyTime, .tv_nsec = 0}};
+  ASSERT_THAT(BackingFchmodat2(opath, "", kChangedMode, AT_EMPTY_PATH), IsOk());
+  ASSERT_THAT(BackingUtimensat(opath, "", times, AT_EMPTY_PATH), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat object, BackingFstat(file_));
+  EXPECT_EQ(object.st_nlink, 1u);
+  EXPECT_EQ(object.st_mode & ALLPERMS, kChangedMode);
+  EXPECT_EQ(object.st_mtim.tv_sec, kModifyTime);
+  ASSERT_OK_AND_ASSIGN(struct stat at_its_name, BackingFstatat(dir_, "f"));
+  EXPECT_EQ(at_its_name.st_mode & ALLPERMS, kFileMode);
+  EXPECT_NE(at_its_name.st_mtim.tv_sec, kModifyTime);
+
+  ASSERT_THAT(BackingUnlinkat(dir_, "second", 0), IsOk());
+  std::swap(times[0], times[1]);
+  ASSERT_THAT(BackingFchmodat2(opath, "", kFileMode, AT_EMPTY_PATH), IsOk());
+  ASSERT_THAT(BackingUtimensat(opath, "", times, AT_EMPTY_PATH), IsOk());
+  ASSERT_OK_AND_ASSIGN(object, BackingFstat(file_));
+  EXPECT_EQ(object.st_nlink, 0u);
+  EXPECT_EQ(object.st_mode & ALLPERMS, kFileMode);
+  EXPECT_EQ(object.st_mtim.tv_sec, kAccessTime);
+}
+
+// The errnos of a chmod and a set of the times of `opath`'s object, by an empty
+// path or by its magic link, from a thread at `uid`'s filesystem ids with no
+// capability in effect.
+absl::StatusOr<std::pair<int, int>> ChangeAs(uid_t uid,
+                                             const FileDescriptor &opath,
+                                             bool by_link) {
+  auto change = [&]() -> absl::StatusOr<std::pair<int, int>> {
+    RETURN_IF_ERROR(syscalls::setfsgid(uid));
+    RETURN_IF_ERROR(syscalls::setfsuid(uid));
+    ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+    sets.effective = {};
+    RETURN_IF_ERROR(syscalls::capset(sets));
+    struct timespec times[] = {{.tv_sec = kAccessTime, .tv_nsec = 0},
+                               {.tv_sec = kModifyTime, .tv_nsec = 0}};
+    if (by_link) {
+      std::string link = ProcFdPath(opath);
+      return std::pair(
+          StatusToErrno(BackingFchmodat(DirFd::Cwd(), link, kChangedMode, 0)),
+          StatusToErrno(BackingUtimensat(DirFd::Cwd(), link, times, 0)));
+    }
+    return std::pair(
+        StatusToErrno(BackingFchmodat2(opath, "", kChangedMode, AT_EMPTY_PATH)),
+        StatusToErrno(BackingUtimensat(opath, "", times, AT_EMPTY_PATH)));
+  };
+  return std::async(std::launch::async, change).get();
+}
+
+// With an empty path no directory is asked whether the caller may search it,
+// where the path of the magic link begins at the root: with that closed to the
+// caller, the owner's change goes through by the one and is EACCES by the
+// other. The object is asked: nobody but its owner may change it, and nobody
+// at all a symbolic link's mode (fs/attr.c:notify_change).
+TEST_F(BackingCallsFactsTest, AnEmptyPathAsksNothingOfTheRoot) {
+  constexpr uid_t kOwner = 1000;
+  constexpr uid_t kOther = 1001;
+  ASSERT_THAT(BackingMkdirat(dir_, "d", kDirMode), IsOk());
+  ASSERT_THAT(BackingMknodat(dir_, "p", S_IFIFO | kFileMode, 0), IsOk());
+  ASSERT_THAT(BackingSymlinkat("f", dir_, "s"), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat root, BackingFstatat(DirFd::Cwd(), "/"));
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), "/", kDirMode, 0), IsOk());
+  absl::Cleanup reopen = [&] {
+    EXPECT_THAT(BackingFchmodat(DirFd::Cwd(), "/", root.st_mode & ALLPERMS, 0),
+                IsOk());
+  };
+  for (std::string_view name : {"f", "d", "p", "s"}) {
+    SCOPED_TRACE(name);
+    int of_mode = name == "s" ? EOPNOTSUPP : 0;
+    ASSERT_THAT(
+        BackingFchownat(dir_, name, kOwner, kOwner, AT_SYMLINK_NOFOLLOW),
+        IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor opath,
+                         BackingOpenat(dir_, name, O_PATH | O_NOFOLLOW));
+    EXPECT_THAT(ChangeAs(kOwner, opath, /*by_link=*/true),
+                IsOkAndHolds(testing::Pair(EACCES, EACCES)));
+    EXPECT_THAT(
+        ChangeAs(kOther, opath, /*by_link=*/false),
+        IsOkAndHolds(testing::Pair(of_mode == 0 ? EPERM : of_mode, EPERM)));
+    EXPECT_THAT(ChangeAs(kOwner, opath, /*by_link=*/false),
+                IsOkAndHolds(testing::Pair(of_mode, 0)));
+    ASSERT_OK_AND_ASSIGN(
+        struct statx object,
+        BackingStatx(opath, "", AT_EMPTY_PATH, STATX_BASIC_STATS));
+    EXPECT_EQ(object.stx_mtime.tv_sec, kModifyTime);
+    if (of_mode == 0) EXPECT_EQ(object.stx_mode & ALLPERMS, kChangedMode);
+  }
 }
 
 // Opening the magic link of an O_PATH descriptor makes a descriptor with the

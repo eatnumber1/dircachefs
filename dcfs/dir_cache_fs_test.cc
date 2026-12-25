@@ -1120,13 +1120,9 @@ DCFS_BACKSTOP(kSuite, "", int, linkat,
               (od, op, nd, np, f))
 DCFS_BACKSTOP(kSuite, "", int, fchownat,
               (int d, const char *p, uid_t u, gid_t g, int f), (d, p, u, g, f))
-DCFS_BACKSTOP(kSuite, "", int, fchmodat,
-              (int d, const char *p, mode_t m, int f), (d, p, m, f))
 DCFS_BACKSTOP(kSuite, "", int, utimensat,
               (int d, const char *p, const struct timespec t[2], int f),
               (d, p, t, f))
-DCFS_BACKSTOP(kSuite, "", int, futimens, (int d, const struct timespec t[2]),
-              (d, t))
 DCFS_BACKSTOP(kSuite, "", ssize_t, readlinkat,
               (int d, const char *p, char *b, size_t n), (d, p, b, n))
 // No wrapper of fgetxattr or flistxattr: dcfs makes neither call (it reads
@@ -1416,6 +1412,34 @@ absl::Status WrapSetfsgid(gid_t gid) {
   calls.Fired();
   return ProducedErrnoToStatus(
       fault.err, absl::StrCat("setfsgid(", gid, ") did not take"));
+}
+
+// dcfs::BackingFchmodat2, mangled (as BUILD.bazel's FCHMODAT2): of the backstop
+// (NoTransactionAt), and here because it reaches the kernel by syscall(2).
+// clang-format off: it moves asm() to where the compiler refuses it
+absl::Status RealFchmodat2(DirFd dirfd, std::string_view path, mode_t mode, int flags) asm(
+    "__real__ZN4dcfs16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEji");
+// NOLINTBEGIN(misc-use-internal-linkage): external linkage is the point, as
+// WrapSetgroups's.
+absl::Status WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode, int flags) asm(
+    "__wrap__ZN4dcfs16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEji");
+// NOLINTEND(misc-use-internal-linkage)
+// clang-format on
+absl::Status WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
+                           int flags) {
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_"
+          "viewIcNS1_11char_traitsIcEEEEji"){WrapperScope::kSuite, ""};
+  calls.Fired();
+  NoTransactionAt("fchmodat2");
+  if (int err = InjectedFault("fchmodat2"); err != 0) {
+    return ErrnoToStatus(err, "fchmodat2");
+  }
+  return RealFchmodat2(dirfd, path, mode, flags);
 }
 
 // dcfs::BackingGetdents64(const FileDescriptor &, void *, size_t), mangled (as
@@ -17867,8 +17891,68 @@ TEST_F(DirCacheFSTest, ACallerOfUnknownGroupsSetsSetgid) {
   }
 }
 
-// A fifo's mode is changed through /proc/self/fd, which the caller's identity
-// may use too (fs/proc/fd.c:proc_fd_permission (Linux v7.3-rc7)).
+// A SETATTR is of the object that its request names by nodeid, whatever becomes
+// of the object's name once dcfs has opened it.
+// Pinned: BackingCallsFactsTest.AnEmptyPathIsTheObjectWhateverItsNamesAre
+TEST_F(DirCacheFSTest, ASetattrIsOfTheObjectWhateverItsNameIsByThen) {
+  constexpr mode_t kBefore = 0644;
+  constexpr mode_t kAfter = 0600;
+  constexpr int64_t kLongAgo = 1000;
+  struct fuse_setattr_in in = {};
+  in.valid = FATTR_MODE | FATTR_MTIME;
+  in.mode = kAfter;
+  in.mtime = kLongAgo;
+  std::string body;
+  AppendBytes(body, in);
+  struct Case {
+    std::string_view name;
+    bool second_name;
+    bool replaced;
+  };
+  constexpr Case kCases[] = {
+      {.name = "replaced", .second_name = false, .replaced = true},
+      {.name = "one_of_two", .second_name = true, .replaced = true},
+      {.name = "nameless", .second_name = false, .replaced = false},
+  };
+  for (const Case &c : kCases) {
+    WriteFile(Path(c.name));
+    WriteFile(Path(absl::StrCat("other_", c.name)));
+    if (c.second_name) {
+      ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(c.name), DirFd::Cwd(),
+                                Path(absl::StrCat("second_", c.name)), 0),
+                  IsOk());
+    }
+  }
+  Start();
+  for (const Case &c : kCases) {
+    SCOPED_TRACE(c.name);
+    std::string other = Path(absl::StrCat("other_", c.name));
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), other, kBefore, 0), IsOk());
+    ASSERT_OK_AND_ASSIGN(InodeId id, Id(c.name));
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor object,
+        BackingOpenat(DirFd::Cwd(), Path(c.name), O_PATH | O_CLOEXEC));
+    // The first statx of a SETATTR is of the descriptor that it changes.
+    StatxHook() = [&] {
+      EXPECT_THAT(c.replaced ? BackingRenameat2(DirFd::Cwd(), other,
+                                                DirFd::Cwd(), Path(c.name), 0)
+                             : BackingUnlinkat(DirFd::Cwd(), Path(c.name), 0),
+                  IsOk());
+    };
+    EXPECT_EQ(Send(FUSE_SETATTR, static_cast<uint64_t>(id), body).error, 0);
+    EXPECT_FALSE(StatxHook()) << "it did not run";
+    ASSERT_OK_AND_ASSIGN(struct stat changed, BackingFstat(object));
+    EXPECT_EQ(changed.st_mode & ALLPERMS, kAfter);
+    EXPECT_EQ(changed.st_mtim.tv_sec, kLongAgo);
+    ASSERT_OK_AND_ASSIGN(
+        struct stat bystander,
+        BackingFstatat(DirFd::Cwd(), c.replaced ? Path(c.name) : other));
+    EXPECT_EQ(bystander.st_mode & ALLPERMS, kBefore);
+    EXPECT_NE(bystander.st_mtim.tv_sec, kLongAgo);
+  }
+}
+
+// A fifo is not opened for it, which could wait for a writer.
 TEST_F(DirCacheFSTest, AFifosOwnerChangesItsMode) {
   constexpr mode_t kOwnerOnly = 0600;
   ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Path("fifo"), S_IFIFO | 0644, 0),
