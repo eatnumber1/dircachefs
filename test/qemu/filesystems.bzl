@@ -40,7 +40,7 @@ UNSUPPORTED_FILESYSTEMS = ["nfs"]
 # LANDING_FILESYSTEM only, and every night runs it on all of them.
 GENERAL_FAMILIES = [
     "xfstests_generic_531_test",
-    "bench_smoke_test", "credentials_test", "names_random_test",
+    "access_test", "bench_smoke_test", "credentials_test", "names_random_test",
     "pjdfstest_chown_native_test", "pjdfstest_chown_test",
     "pjdfstest_rename2_native_test", "pjdfstest_rename2_test",
     "pjdfstest_rename_native_test", "pjdfstest_rename_test",
@@ -71,31 +71,7 @@ GENERAL_FAMILIES = [
 # before a landing. Each move takes its names out of this list; the last move
 # takes the list itself.
 NOT_YET_MOVED = [
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
+    "access_test",
 ]
 
 # STAYS: a landing runs it on every file system it has, because of the reason

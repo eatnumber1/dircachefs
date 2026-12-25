@@ -639,6 +639,30 @@ const std::vector<Scenario> &Scenarios() {
       out.push_back({name + "_list", who, R"(testutil listxattr "$0/s")",
                      objects, false});
     }
+    // The access list as the kernel's own permission check asks for it
+    // (fs/fuse/acl.c): none stored reads as ENODATA through dcfs, where the
+    // mount says EOPNOTSUPP (declared below), as of a file just made, one a
+    // chmod changed, and after a set of an extended list that both refuse.
+    std::vector<Obj> plain = {{"s", 'f', kRoot, kRoot, 0644, "data\n"}};
+    constexpr std::string_view kGetAcl =
+        R"(testutil getxattr "$0/s" system.posix_acl_access)";
+    out.push_back({"acl_minimal_get",
+                   {kRoot, kRoot, "-", kNoCapability},
+                   std::string(kGetAcl),
+                   plain,
+                   false});
+    out.push_back({"acl_chmod_get",
+                   {kRoot, kRoot, "-", kNoCapability},
+                   absl::StrCat(R"(testutil lchmod "$0/s" 640; )", kGetAcl),
+                   plain,
+                   true});
+    out.push_back(
+        {"acl_extended_get",
+         {kRoot, kRoot, "-", kNoCapability},
+         absl::StrCat(R"(testutil setxattrhex "$0/s" system.posix_acl_access )",
+                      SetAclValue(), "; ", kGetAcl),
+         plain,
+         false});
     // execve of a file only its owner may read, by another user: what the
     // mount gives, nobody may lose.
     out.push_back({"exec_0711",
@@ -718,6 +742,17 @@ const absl::flat_hash_map<std::string, Known> &KnownDifferences() {
             "exit=1 ERR EPERM"};
       }
     }
+    constexpr std::string_view kAclReason =
+        "the kernel's own permission check asks for system.posix_acl_access "
+        "and takes no other answer for none than ENODATA (fs/fuse/acl.c); "
+        "the mount says EOPNOTSUPP; a lasting difference";
+    known["acl_minimal_get"] = {"lasting", std::string(kAclReason),
+                                "exit=1 ERR EOPNOTSUPP", "exit=1 ERR ENODATA"};
+    known["acl_chmod_get"] = {"lasting", std::string(kAclReason),
+                              "exit=1 ERR EOPNOTSUPP", "exit=1 ERR ENODATA"};
+    known["acl_extended_get"] = {"lasting", std::string(kAclReason),
+                                 R"(exit=1 ERR EOPNOTSUPP\nERR EOPNOTSUPP)",
+                                 R"(exit=1 ERR EOPNOTSUPP\nERR ENODATA)"};
     return known;
   }());
   return *kKnown;
