@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <optional>
@@ -19,6 +20,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/random/random.h"
@@ -38,6 +40,7 @@
 #include "dcfs/rename_plan.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/status.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/cache_rows.h"
@@ -2681,6 +2684,128 @@ TEST_F(MetadataCacheTest, XattrGetSetIndividualValue) {
   EXPECT_THAT(GetXattr(ctx_, r.id, "user.a"),
               IsOkAndHolds(Optional(std::string("1"))));
   EXPECT_THAT(ListXattrs(ctx_, r.id), IsOkAndHolds(std::nullopt));
+}
+
+// Calls `read` under every limit on SQLite's memory, from none left to enough
+// for some copies of the `bytes` it reads. SQLite copies a blob to read it as
+// text, and says that it had no memory for that only at the statement's next
+// step or its reset: the read must fail, with ENOMEM, or answer as it does
+// with no limit.
+template <typename T>
+void ReadsRightOrNotAtAll(size_t bytes,
+                          absl::FunctionRef<absl::StatusOr<T>()> read) {
+  constexpr int64_t kLimitStep = 512;
+  constexpr int64_t kMostCopies = 5;
+  ASSERT_OK_AND_ASSIGN(T right, read());
+  absl::Cleanup no_limit = [] { sqlite3_hard_heap_limit64(0); };
+  int refused = 0;
+  int answered = 0;
+  int64_t used = sqlite3_memory_used();
+  int64_t enough = used + (kMostCopies * static_cast<int64_t>(bytes));
+  for (int64_t limit = used; limit <= enough; limit += kLimitStep) {
+    sqlite3_hard_heap_limit64(limit);
+    absl::StatusOr<T> got = read();
+    if (got.ok()) {
+      ++answered;
+      EXPECT_TRUE(*got == right)
+          << "a wrong answer with " << limit - used << " bytes left";
+    } else {
+      ++refused;
+      EXPECT_EQ(StatusToErrno(got.status()), ENOMEM) << got.status();
+    }
+  }
+  EXPECT_GT(refused, 0);
+  EXPECT_GT(answered, 0);
+}
+
+TEST_F(MetadataCacheTest, AnXattrSqliteHasNoMemoryForIsNotEmpty) {
+  constexpr uint64_t kSomeIno = 70;
+  constexpr size_t kValueBytes = 32768;
+  ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(kSomeIno));
+  std::string value(kValueBytes, 'v');
+  ASSERT_THAT(CachedSetXattr(ctx_, file.id, "user.a", value), IsOk());
+  ASSERT_THAT(GetXattr(ctx_, file.id, "user.a"), IsOkAndHolds(Optional(value)));
+  ReadsRightOrNotAtAll<std::optional<std::string>>(
+      kValueBytes, [&] { return GetXattr(ctx_, file.id, "user.a"); });
+}
+
+// SQLite rolls a transaction back whole at the reset of a statement that had no
+// memory. Phase 1 reads the xattrs a change can remove inside its transaction,
+// and writes afterwards: with no such value it must record nothing, not what
+// comes after the read alone.
+TEST_F(MetadataCacheTest, APhase1WithNoMemoryForAnXattrRecordsNothing) {
+  constexpr uint64_t kSomeIno = 70;
+  // Longer than any real capability, so that its copy is the most that phase 1
+  // asks for: with room for the rest, there is a limit that refuses it alone.
+  constexpr size_t kValueBytes = 32768;
+  constexpr int64_t kLimitStep = 512;
+  constexpr int64_t kEnough = 262144;
+  ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(kSomeIno));
+  std::string value(kValueBytes, 'v');
+  ASSERT_THAT(CachedSetXattr(ctx_, file.id, "security.capability", value),
+              IsOk());
+  std::string_view removed[] = {"security.capability"};
+  SideEffectXattrs xattrs = {.changed = {}, .removed = removed};
+  int refused = 0;
+  int64_t used = sqlite3_memory_used();
+  bool changed = false;
+  for (int64_t left = 0; left <= kEnough && !changed; left += kLimitStep) {
+    sqlite3_hard_heap_limit64(used + left);
+    absl::Status begun = BeginAttrChange(ctx_, file.id, xattrs).status();
+    sqlite3_hard_heap_limit64(0);
+    changed = begun.ok();
+    if (changed) continue;
+    ++refused;
+    SCOPED_TRACE(absl::StrCat(left, " bytes left: ", begun.ToString()));
+    EXPECT_EQ(StatusToErrno(begun), ENOMEM);
+    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, file.id));
+    ASSERT_TRUE(attr.valid);
+    ASSERT_THAT(GetXattr(ctx_, file.id, "security.capability"),
+                IsOkAndHolds(Optional(value)));
+    ASSERT_THAT(IsDirty(ctx_, file.id), IsOkAndHolds(false));
+  }
+  EXPECT_TRUE(changed);
+  EXPECT_GT(refused, 0);
+}
+
+TEST_F(MetadataCacheTest, ASymlinkTargetSqliteHasNoMemoryForIsNotEmpty) {
+  constexpr uint64_t kSomeIno = 70;
+  constexpr size_t kTargetBytes = 4095;
+  ASSERT_OK_AND_ASSIGN(UpsertResult link, Make(kSomeIno, S_IFLNK | 0777));
+  std::string target(kTargetBytes, 't');
+  ASSERT_THAT(SetSymlink(ctx_, link.id, target), IsOk());
+  ASSERT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds(target));
+  ReadsRightOrNotAtAll<std::string>(
+      kTargetBytes, [&] { return CachedReadlink(ctx_, link.id); });
+}
+
+// A name read as empty would show that an object is gone which is not
+// (CheckNameHoldsAnother in backing.cc). This one is longer than any real
+// name: SQLite takes up to 1200 bytes from memory that the connection has set
+// aside (its lookaside) while there is any, which no limit takes away.
+TEST_F(MetadataCacheTest, ANameSqliteHasNoMemoryForIsNotEmpty) {
+  constexpr uint64_t kSomeIno = 70;
+  constexpr size_t kNameBytes = 4096;
+  ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(kSomeIno));
+  std::string name(kNameBytes, 'n');
+  ASSERT_THAT(LinkDentry(ctx_, kRootInode, name, file.id), IsOk());
+  auto read = [&]() -> absl::StatusOr<std::string> {
+    ASSIGN_OR_RETURN(std::optional<NamedIn> named, PresentName(ctx_, file.id));
+    return named.has_value() ? named->name : "(none)";
+  };
+  ASSERT_THAT(read(), IsOkAndHolds(name));
+  ReadsRightOrNotAtAll<std::string>(kNameBytes, read);
+}
+
+// The statement is prepared by the first read, so what fails after the DROP is
+// its step.
+TEST_F(MetadataCacheTest, ANumberThatCannotBeReadIsAnError) {
+  EXPECT_THAT(GetSubvolumeRowsDropped(ctx_), IsOkAndHolds(0));
+  ASSERT_THAT(db_.Exec("DELETE FROM cache_state"), IsOk());
+  EXPECT_THAT(GetSubvolumeRowsDropped(ctx_),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("no row: ")));
+  ASSERT_THAT(db_.Exec("DROP TABLE cache_state"), IsOk());
+  EXPECT_THAT(GetSubvolumeRowsDropped(ctx_), Not(IsOk()));
 }
 
 TEST_F(MetadataCacheTest, XattrReplaceMakesSetComplete) {

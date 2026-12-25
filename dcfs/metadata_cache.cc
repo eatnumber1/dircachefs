@@ -20,7 +20,6 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
@@ -83,20 +82,56 @@ absl::StatusOr<int64_t> Execute(Context &ctx, std::string_view sql,
   return ctx.db.Changes();
 }
 
-// Runs `stmt`, a lookup that cannot produce more than one row (a primary or
-// unique key, an aggregate, or LIMIT 1), calling `fn` on that row if there
-// is one. Returns whether there was. Stops after the first row: no step to
-// find the end of a result that cannot have more (it cost a statement step
-// per lookup). A query that could return several and must check uses
-// ForEachRow (ParentOf: LIMIT 2). Always leaves `stmt` reset, so no read
-// cursor outlives the call.
+// What `read` makes of the row of `stmt`, a lookup that cannot produce more
+// than one (a primary or unique key, an aggregate, or LIMIT 1); nullopt if
+// there is none. Stops after the first row: no step to find the end of a
+// result that cannot have more (it cost a statement step per lookup). A query
+// that could return several and must check uses ForEachRow (ParentOf: LIMIT
+// 2). Always leaves `stmt` reset, so no read cursor outlives the call.
+template <typename T>
+absl::StatusOr<std::optional<T>> ReadRow(
+    Statement &stmt, absl::FunctionRef<absl::StatusOr<T>(Statement &)> read) {
+  std::optional<T> value;
+  absl::StatusOr<bool> has_row = stmt.Step();
+  absl::Status status = has_row.status();
+  if (has_row.ok() && *has_row) {
+    absl::StatusOr<T> got = read(stmt);
+    status = got.status();
+    if (got.ok()) value = *std::move(got);
+  }
+  // A text read of a blob that SQLite has no memory to copy is NULL, which
+  // Column makes "", and only the next step or the reset says so
+  // (SQLITE_NOMEM). Update keeps the first failure.
+  status.Update(stmt.Reset());
+  RETURN_IF_ERROR(status);
+  return value;
+}
+
+// As ReadRow, for a `fn` that keeps what it reads. Whether there was a row.
 absl::StatusOr<bool> ReadOne(Statement &stmt,
                              absl::FunctionRef<absl::Status(Statement &)> fn) {
-  absl::Cleanup reset_when_done = [&stmt] { stmt.Reset().IgnoreError(); };
-  ASSIGN_OR_RETURN(bool has_row, stmt.Step());
-  if (!has_row) return false;
-  RETURN_IF_ERROR(fn(stmt));
-  return true;
+  ASSIGN_OR_RETURN(
+      std::optional<std::monostate> row,
+      ReadRow<std::monostate>(
+          stmt, [&](Statement &at) -> absl::StatusOr<std::monostate> {
+            RETURN_IF_ERROR(fn(at));
+            return std::monostate();
+          }));
+  return row.has_value();
+}
+
+// The number that `sql` reads from the one row it always has: an aggregate with
+// no GROUP BY, or a column of cache_state. Without that row the cache is
+// damaged.
+absl::StatusOr<int64_t> ReadNumber(Context &ctx, std::string_view sql,
+                                   const auto &...args) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, sql, args...));
+  ASSIGN_OR_RETURN(std::optional<int64_t> value,
+                   ReadRow<int64_t>(*stmt, [](Statement &row) {
+                     return row.Column<int64_t>(0);
+                   }));
+  RET_CHECK(value.has_value()) << "no row: " << sql;
+  return *value;
 }
 
 absl::Status NoInode(InodeId id) {
@@ -419,11 +454,7 @@ absl::StatusOr<SubvolumeRow> GetSubvolume(Context &ctx, InodeId id) {
 }
 
 absl::StatusOr<int64_t> GetSubvolumeRowsDropped(Context &ctx) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetSubvolumeRowsDropped));
-  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
-  ASSIGN_OR_RETURN(bool found, stmt->Step());
-  RET_CHECK(found) << "no cache_state row";
-  return stmt->Column<int64_t>(0);
+  return ReadNumber(ctx, kSqlGetSubvolumeRowsDropped);
 }
 
 std::optional<absl::Time> KnownBtime(const struct statx &stx) {
@@ -792,11 +823,10 @@ absl::StatusOr<FileHandle> GetHandle(Context &ctx, InodeId id) {
 
 absl::StatusOr<std::optional<NamedIn>> PresentName(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlPresentDentryByInode, id));
-  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
-  ASSIGN_OR_RETURN(bool has_row, stmt->Step());
-  if (!has_row) return std::nullopt;
-  return NamedIn{.parent = stmt->Column<int64_t>(0),
-                 .name = stmt->Column<std::string>(1)};
+  return ReadRow<NamedIn>(*stmt, [](Statement &row) {
+    return NamedIn{.parent = row.Column<int64_t>(0),
+                   .name = row.Column<std::string>(1)};
+  });
 }
 
 absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &ctx,
@@ -2253,20 +2283,6 @@ absl::Time SyncTimerDue(Context &ctx, absl::Time now) {
   return due;
 }
 
-namespace {
-
-// The value of `sql`, an aggregate with no GROUP BY, which returns one row
-// on an empty table too.
-absl::StatusOr<int64_t> ReadAggregate(Context &ctx, std::string_view sql,
-                                      const auto &...args) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, sql, args...));
-  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
-  RETURN_IF_ERROR(stmt->Step().status());
-  return stmt->Column<int64_t>(0);
-}
-
-}  // namespace
-
 absl::StatusOr<DirtyStretch> StretchPast(Context &ctx, InodeId after,
                                          int most) {
   ASSIGN_OR_RETURN(Statement * stmt,
@@ -2320,8 +2336,8 @@ absl::StatusOr<std::vector<DirtyRow>> NextDirty(Context &ctx,
 }
 
 absl::StatusOr<bool> HasNewObject(Context &ctx, const DirtyStretch &stretch) {
-  ASSIGN_OR_RETURN(int64_t found, ReadAggregate(ctx, kSqlHasNewObject,
-                                                stretch.after, stretch.last));
+  ASSIGN_OR_RETURN(int64_t found, ReadNumber(ctx, kSqlHasNewObject,
+                                             stretch.after, stretch.last));
   return found != 0;
 }
 
@@ -2562,12 +2578,12 @@ absl::StatusOr<int64_t> ForgetUnnamedRows(Context &ctx) {
 }
 
 absl::StatusOr<uint64_t> DirtySince(Context &ctx, InodeId id) {
-  ASSIGN_OR_RETURN(int64_t seq, ReadAggregate(ctx, kSqlDirtySince, id));
+  ASSIGN_OR_RETURN(int64_t seq, ReadNumber(ctx, kSqlDirtySince, id));
   return static_cast<uint64_t>(seq);
 }
 
 absl::StatusOr<int64_t> CountDirtyRows(Context &ctx) {
-  return ReadAggregate(ctx, kSqlCountDirty);
+  return ReadNumber(ctx, kSqlCountDirty);
 }
 
 absl::StatusOr<std::vector<HeldRow>> ListHeld(Context &ctx) {
@@ -2597,10 +2613,12 @@ absl::StatusOr<std::vector<InodeId>> CollectIds(Statement &stmt) {
 
 absl::StatusOr<bool> OnlyLinkRemoved(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlOnlyLinkRemoved, id));
-  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
-  ASSIGN_OR_RETURN(bool has_row, stmt->Step());
-  if (!has_row) return NoInode(id);
-  return stmt->ColumnInRange<bool>(0);
+  ASSIGN_OR_RETURN(std::optional<bool> only,
+                   ReadRow<bool>(*stmt, [](Statement &row) {
+                     return row.ColumnInRange<bool>(0);
+                   }));
+  if (!only.has_value()) return NoInode(id);
+  return *only;
 }
 
 absl::StatusOr<std::vector<InodeId>> ListForgottenListings(Context &ctx,
@@ -2650,10 +2668,9 @@ absl::Status ForgetEveryRemoval(Context &ctx) {
 }
 
 absl::StatusOr<bool> HasFailedDirectory(Context &ctx) {
-  ASSIGN_OR_RETURN(
-      int64_t failed,
-      ReadAggregate(ctx, kSqlHasFailedDirectory, static_cast<int64_t>(S_IFMT),
-                    static_cast<int64_t>(S_IFDIR)));
+  ASSIGN_OR_RETURN(int64_t failed, ReadNumber(ctx, kSqlHasFailedDirectory,
+                                              static_cast<int64_t>(S_IFMT),
+                                              static_cast<int64_t>(S_IFDIR)));
   return failed != 0;
 }
 
@@ -2677,7 +2694,7 @@ absl::StatusOr<bool> IsTreeKnownWhole(Context &ctx) {
 }
 
 absl::StatusOr<bool> HasNamelessRow(Context &ctx) {
-  ASSIGN_OR_RETURN(int64_t nameless, ReadAggregate(ctx, kSqlCountNameless));
+  ASSIGN_OR_RETURN(int64_t nameless, ReadNumber(ctx, kSqlCountNameless));
   return nameless > 1;
 }
 
@@ -2716,7 +2733,7 @@ namespace {
 // it left is newer than a snapshot of this run (Context::dirty.seq). Read at
 // every start, before anything is marked.
 absl::Status ResumeDirtyClock(Context &ctx) {
-  ASSIGN_OR_RETURN(int64_t max_seq, ReadAggregate(ctx, kSqlMaxDirtySeq));
+  ASSIGN_OR_RETURN(int64_t max_seq, ReadNumber(ctx, kSqlMaxDirtySeq));
   ctx.dirty.seq = std::max(ctx.dirty.seq, static_cast<uint64_t>(max_seq));
   return absl::OkStatus();
 }
@@ -2793,7 +2810,7 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
       if (kept > 0) RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));
       RETURN_IF_ERROR(Execute(ctx, kSqlDeadOpenOpensHolds).status());
     }
-    ASSIGN_OR_RETURN(count, ReadAggregate(ctx, kSqlCountDirtyToRecover));
+    ASSIGN_OR_RETURN(count, ReadNumber(ctx, kSqlCountDirtyToRecover));
     if (count == 0) return absl::OkStatus();
     // A dirty directory's listing: any name may have changed, including
     // ones nothing cached (only a directory has dentries of its own).

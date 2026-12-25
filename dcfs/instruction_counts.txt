@@ -10,7 +10,7 @@
 # op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION
 op/lookup 2333464
 op/getattr 1128061
-op/create 52218469
+op/create 51955554
 op/write4k 9481088
 op/fsync 189745
 op/readdir100 162509778
