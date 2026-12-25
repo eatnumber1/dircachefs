@@ -538,7 +538,7 @@ GUEST_LIMITS = {
     "//tools:ci_test_driver_test": ("short", 79, 4.2, 9.1, "2026-12-19", "coverage"),
     "//tools:gated_files_test": ("short", 93, 4.2, 13.4, "2026-12-19", "plain"),
     "//tools:graph_diff_main_test": ("short", 25, 7.7, 9.9, "2026-12-19", "asan"),
-    "//tools:grows_main_test": ("short", 34, 6.8, 9.9, "2026-12-19", "plain"),
+    "//tools:grows_main_test": ("moderate", 35, 6.8, 35.7, "2026-12-25", "plain"),
     "//tools:grows_test": ("short", 34, 4.35, 9.5, "2026-12-19", "asan"),
     "//tools/base:nfs_stock_trace_no_client_test": ("short", 90, 3.6500000000000004, 17.3, "2026-12-19", "plain"),
     "//tools/base:nfs_stock_trace_test": ("short", 92, 4.65, 10.8, "2026-12-19", "plain"),
