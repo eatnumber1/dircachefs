@@ -151,9 +151,16 @@ than a mutation's (`WritebackSettings::AtimeWait`). A crash, a reboot or a
 remount of the backing recovers such rows (their attributes only:
 [Access times](#access-times)).
 
-**The clock.** dcfs reads the time only through `Context::clock`, an
-`absl::Clock`: the real clock in production, an `absl::SimulatedClock` in
-the tests (step 26.10). There are three readers: the periodic sync point and
+**The clock.** dcfs reads the time only through `Context::now`: in
+production `FileClockNow` (`dcfs/file_clock.h`), the coarse clock from which
+the kernel takes the times of files, an `absl::SimulatedClock`'s in the tests
+(step 26.10). A finer one would put dcfs's stamp of a listing up to a tick
+after a change that came later, and relatime would then ask for none at the
+next listing, which natively moves the time (`listing_atime_test`). Since
+Linux 6.13 a change may have a fine time of its own, later than the coarse
+clock in that tick; a listing after it is stamped from the fine clock
+(`FineClockNow`, `TouchAtime`), as the kernel's coarse time is never before
+the last fine one it gave. There are three readers: the periodic sync point and
 its timer (`DirCacheFS::RunDueSyncPoint`, against `Context::writeback`), the
 relatime
 stamp of a directory's or symlink's access time

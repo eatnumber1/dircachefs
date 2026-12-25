@@ -5,7 +5,7 @@
 # `remove` is not listed (the file call is unlink/unlinkat); the matcher judges
 # by the callee, so the std::remove algorithm would not be flagged now, and
 # listing it would be a widening of the rule, not a fix.
-# The time: production reads it only through Context::clock (step 26.10), so
+# The time: production reads it only through Context::now (step 26.10), so
 # clock_gettime/gettimeofday/time are flagged everywhere (so is absl::Now, which
 # the matcher names itself); tests call syscalls::clock_gettime.
 # Add a name here and in the matcher when a new wrapper is added to

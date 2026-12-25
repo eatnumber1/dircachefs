@@ -1890,8 +1890,9 @@ reads the directory). dcfs applies the backing mount's rule
 (`Context::atime`, from its `statvfs` flags at startup: relatime, the
 default: if the cached access time is not after the modification or change
 time, or is a day old; strictatime: always; noatime: never) at every
-`READDIR`, `READDIRPLUS` and `READLINK` it serves, with the injected clock,
-and records the result in the database only (`TouchAtime`: a read,
+`READDIR`, `READDIRPLUS` and `READLINK` it serves, with the kernel's clock for
+files (`FileClockNow`), and records the result in the database only
+(`TouchAtime`: a read,
 and a write transaction only when the time changes). Every later record of
 the row's attributes keeps the cached access time when it is the later one,
 so a refresh from the backing filesystem does not take it back; an explicit
@@ -4121,7 +4122,7 @@ only runs while the dirty set holds a due row, so a read-only workload
 would log a line after every five-second pause) between two requests that
 reached the backing filesystem, measured from the clock at each request's
 first backing call (`Context::first_backing_at`, read once per such request
-through `Context::clock`, no syscall). Blind spot: only requests served through
+through `Context::now`, no syscall). Blind spot: only requests served through
 `Serve` (`fuse_dispatch.cc`) count. Reads and writes of an open file go through
 FUSE passthrough and never reach dcfs, and FORGET, the sync points and the
 start's own reads do not go through `Serve`, so a daemon whose only traffic

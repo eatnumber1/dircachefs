@@ -23,7 +23,7 @@ with its production default, and nothing in production code says it exists
 for tests.
 
 - **The pattern.** Constructor injection of an interface that has a
-  production implementation (`Context::clock`, `Context::interrupts`,
+  production implementation (`Context::now`, `Context::interrupts`,
   `SessionLoop`'s callbacks); options with production defaults
   (`FillGuards::max_touched`); observers such as `ProtocolEvents`, whose
   default is a no-op that the daemon runs with and that the trace tests and

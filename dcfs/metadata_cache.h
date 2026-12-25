@@ -633,8 +633,10 @@ absl::Status RestoreAtimeStamp(Context &ctx, InodeId id, absl::Time stamp);
 // backing filesystem. It reads first and takes a write transaction only
 // when the atime changes (a compare-and-set on the atime it read). Returns
 // whether it changed the atime. NotFound if no row.
-absl::StatusOr<bool> TouchAtime(Context &ctx, InodeId id,
-                                const struct timespec &now);
+// (`now` is ctx.now's. Where the row's change time is later, one with a fine
+// time in this tick, the stamp is ctx.fine_now's: as the kernel's, not before
+// the change. Not by the modify time, which a program may set to come.)
+absl::StatusOr<bool> TouchAtime(Context &ctx, InodeId id, struct timespec now);
 
 // Caches `id`'s symlink target. NotFound if no row.
 absl::Status SetSymlink(Context &ctx, InodeId id, std::string_view target);

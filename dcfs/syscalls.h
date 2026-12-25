@@ -241,6 +241,10 @@ absl::StatusOr<std::string> realpath(std::string_view path);
 
 // clock_gettime(2).
 absl::StatusOr<struct timespec> clock_gettime(clockid_t clock);
+// clock_gettime(2) of CLOCK_REALTIME_COARSE and of CLOCK_REALTIME (never fail:
+// the first is there since Linux 2.6.32), for dcfs/file_clock.h alone.
+struct timespec coarse_realtime();
+struct timespec fine_realtime();
 
 // getrlimit(2), setrlimit(2). flock(2) is syscalls_flock.h's.
 absl::StatusOr<struct rlimit> getrlimit(int resource);

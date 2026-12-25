@@ -22,7 +22,7 @@
 # definition. Also reported, because they open and walk files behind the
 # wrappers: anything of std::filesystem, std::ifstream, std::ofstream and
 # std::fstream, and absl::Now(), which reads the wall clock behind
-# Context::clock. What this does not see: code the matchers' configuration
+# Context::now. What this does not see: code the matchers' configuration
 # does not compile (an #if arm that is off), a macro defined and never
 # expanded, and a function the build calls only through a macro of a system
 # header. The list of names is checked against raw_syscalls_names.txt by

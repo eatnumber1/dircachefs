@@ -711,7 +711,7 @@ class DirCacheFS : private Bookkeeping {
 
   // Whether a warning that dcfs served something uncached may be logged now,
   // by the one limit for the whole daemon (kUncachedWarningInterval, by
-  // Context::clock); true counts it as logged.
+  // Context::now); true counts it as logged.
   bool MayWarnUncached();
 
   // AttrTimeoutFor, but none for a reply of times as the backing reported
@@ -1355,7 +1355,7 @@ class DirCacheFS : private Bookkeeping {
   // and Context::dirty.seq when the last began.
   std::optional<SyncPoint> sync_point_;
   // The sync timer, if the daemon has given one: when it is set for, by
-  // Context::clock, or never; and whether it has come since the last point
+  // Context::now, or never; and whether it has come since the last point
   // began.
   absl::AnyInvocable<void(absl::Duration after)> set_timer_;
   absl::Time timer_due_ = absl::InfiniteFuture();

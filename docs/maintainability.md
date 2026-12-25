@@ -476,7 +476,7 @@ rule behind them:
 - **No timers (style 1.11):** `sleep`, `usleep`, `nanosleep`,
   `clock_nanosleep`, `alarm`, `timer_create`, `timerfd_create`,
   `sqlite3_busy_timeout`, `sqlite3_busy_handler`.
-- **The time comes from `Context::clock`:** `clock_gettime`, `gettimeofday`,
+- **The time comes from `Context::now`:** `clock_gettime`, `gettimeofday`,
   `time`, `absl::Now` (step 26.10).
 - **Statuses carry the message; output goes through Abseil:** `strerror`,
   `strerror_r`, and the `printf` family and `puts`.

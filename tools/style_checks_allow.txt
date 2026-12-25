@@ -207,7 +207,7 @@ dcfs/clone_source_test.cc|WrapMount|pointer_without_nullability|3
 dcfs/clone_source_test.cc|WrapReadlinkat|pointer_without_nullability|1
 dcfs/clone_source_test.cc|WrapThinMount|pointer_without_nullability|3
 dcfs/context.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/context.h|<file scope>|pointer_without_nullability|9
+dcfs/context.h|<file scope>|pointer_without_nullability|8
 dcfs/context.h|Observe|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|<file scope>|google-runtime-int|2
 dcfs/device_id_fault_test.cc|<file scope>|pointer_without_nullability|1
@@ -275,7 +275,6 @@ dcfs/dir_cache_fs_test.cc|ClockNow|const_local_value|1
 # <time.h> in C++; the identical CLOCK_REALTIME site (SetTimes) is already listed.
 # A tool conflict, not a style defect: 25.23's include-cleaner sweep settles the
 # CLOCK_* case once (a mapping pragma or a syscalls.h constant), not per site.
-dcfs/dir_cache_fs_test.cc|ClockNow|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|CorruptRowAtLookupEnd|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|CountProbes|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|Crashes|static_new_state|1
@@ -336,7 +335,6 @@ dcfs/dir_cache_fs_test.cc|SendOn|const_local_value|1
 dcfs/dir_cache_fs_test.cc|SendOn|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|SetAtime|const_local_value|1
 dcfs/dir_cache_fs_test.cc|SetTimes|const_local_value|1
-dcfs/dir_cache_fs_test.cc|SetTimes|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|Setattr|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/dir_cache_fs_test.cc|ShutdownIoctl|pointer_without_nullability|1

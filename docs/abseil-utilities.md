@@ -132,7 +132,7 @@ the rule), `-` for none.
 | `std::cerr <<`, `fprintf(stderr, ...)` for diagnostics | `LOG(INFO/WARNING/ERROR)`; `VLOG(n)` guarded by `VLOG_IS_ON(n)` when it builds strings | `log/log.h`, `log/vlog_is_on.h` | 1.7 |
 | a log site that can fire per request | `LOG_EVERY_N(sev, n)`, `LOG_EVERY_N_SEC(sev, secs)`, `LOG_FIRST_N(sev, n)`, `LOG_EVERY_POW_2(sev)`; the `_IF_` forms add a condition. `LOG_EVERY_N_SEC` reads the clock: it is a rate limit, not a wait, and is fine under the no-timers rule | `log/log.h` | 1.7 |
 | `DLOG`, `DCHECK` | none: the shipped binary is the tested one | `log/log.h` | `no` (1.7) |
-| `std::chrono::steady_clock::now()`, `time(nullptr)`, `clock_gettime` for "now" | an injected `absl::Clock &` and `clock.TimeNow()` (`Context::clock`); `absl::Now()` only where nothing can be injected | `time/clock_interface.h`, `time/clock.h` | 1.10 |
+| `std::chrono::steady_clock::now()`, `time(nullptr)`, `clock_gettime` for "now" | the injected `Context::now()`; `absl::Now()` only where nothing can be injected | `time/clock_interface.h`, `time/clock.h` | 1.10 |
 | `std::chrono::milliseconds` or a raw `int ms` in a signature | `absl::Duration` (`absl::Seconds(5)`, `ToInt64Milliseconds`, arithmetic, `absl::InfiniteDuration()`); `absl::FromChrono` / `ToChronoMilliseconds` only at a foreign boundary | `time/time.h` | adv. |
 | `timespec`/`timeval` arithmetic by hand | `absl::DurationFromTimespec`, `ToTimespec`, `TimeFromTimespec`, `ToTimeval`, `absl::FromUnixNanos` / `ToUnixNanos` | `time/time.h` | adv. |
 | `sleep`, `usleep`, `absl::SleepFor`, `absl::Clock::Sleep`, `SleepUntil`, `AwaitWithDeadline`, `Mutex::AwaitWithTimeout` | none: wait on the event (`docs/style.md` 1.11). `Duration` arithmetic is fine; anything that blocks for a duration is banned | `time/clock.h`, `time/clock_interface.h` | no (1.11) |
@@ -346,7 +346,7 @@ bounded one).
 | Header | Purpose and entry points | dcfs uses |
 |---|---|---|
 | `time/time.h` | `absl::Duration` (`Seconds`, `Milliseconds`, ..., arithmetic, `ToInt64...`, `ToDouble...`, `FormatDuration`, `ParseDuration`, `InfiniteDuration`), `absl::Time` (`FromUnixNanos`, `ToUnixNanos`, `InfiniteFuture`, `UnixEpoch`, `FormatTime`, `ParseTime`), `TimeZone`, the `timespec`/`timeval` converters, `FromChrono`/`ToChrono...`. Duration arithmetic is fine under the no-timers rule | 7 / 2 |
-| `time/clock_interface.h` | `absl::Clock` (interface): `TimeNow()`, plus `Sleep`, `SleepUntil` and `AwaitWithDeadline`, **which dcfs does not call** (1.11). `Context::clock` is an `absl::Clock *` (1.10) | 1 / 0 |
+| `time/clock_interface.h` | `absl::Clock` (interface): `TimeNow()`, plus `Sleep`, `SleepUntil` and `AwaitWithDeadline`, **which dcfs does not call** (1.11). The base of the tests' `absl::SimulatedClock`; dcfs takes a function, `Context::now` (1.10) | 0 / 0 |
 | `time/simulated_clock.h` | `absl::SimulatedClock`: the fake clock for tests (`AdvanceTime`, `SetTime`) | 0 / 1 |
 | `time/clock.h` | `absl::Now()`, `GetCurrentTimeNanos()`, `absl::SleepFor` (banned, 1.11). Prefer the injected `Clock` | 0 / 0 |
 | `time/civil_time.h` | `CivilDay`, `CivilSecond`...: calendar arithmetic, with a time zone | 0 / 0 |

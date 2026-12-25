@@ -2277,6 +2277,13 @@ TEST_F(MetadataCacheTest, TouchAtimeUpdatesAtTheRelatimeEdges) {
               {.atime = kNanosecondLater, .mtime = kAtime, .ctime = kAtime},
               kSoon),
       IsOkAndHolds(false));
+  // Of a change in the tick of the listing itself: that is the time already
+  // (atime_needs_update), and nothing is written.
+  constexpr RowTimes kThisTick = {.atime = {.seconds = kSoon, .nanoseconds = 0},
+                                  .mtime = {.seconds = kSoon, .nanoseconds = 0},
+                                  .ctime = kLongAgo};
+  EXPECT_THAT(Touched(ctx_, 107, kThisTick, kSoon), IsOkAndHolds(false));
+  EXPECT_THAT(Touched(ctx_, 108, kThisTick, kSoon + 1), IsOkAndHolds(true));
   // A second short of a day: kept; a day: updated.
   constexpr RowTimes kOld = {
       .atime = kAtime, .mtime = kLongAgo, .ctime = kLongAgo};
@@ -2284,6 +2291,43 @@ TEST_F(MetadataCacheTest, TouchAtimeUpdatesAtTheRelatimeEdges) {
               IsOkAndHolds(false));
   EXPECT_THAT(Touched(ctx_, 106, kOld, kBase + kSecondsInADay),
               IsOkAndHolds(true));
+}
+
+// A change may have a fine time, later than the coarse clock is in its tick: a
+// listing after it is stamped from the fine clock, so not before it, nor before
+// an earlier such stamp. A modify time in the future, which a program may set,
+// changes nothing about it.
+TEST_F(MetadataCacheTest, TouchAtimeIsNotBeforeTheLastChange) {
+  constexpr int64_t kTick = 1'700'000'000;
+  constexpr SecondsAndNanoseconds kBefore = {.seconds = kTick - 1,
+                                             .nanoseconds = 0};
+  constexpr SecondsAndNanoseconds kFine = {.seconds = kTick, .nanoseconds = 1};
+  constexpr SecondsAndNanoseconds kFuture = {.seconds = kTick + 1,
+                                             .nanoseconds = 0};
+  absl::Time tick = absl::FromUnixSeconds(kTick);
+  absl::Time listed = tick + absl::Nanoseconds(2);
+  ctx_.fine_now = [listed] { return listed; };
+  struct Case {
+    RowTimes times;
+    absl::Time stamp;
+  };
+  uint64_t ino = kRootIno;
+  for (const Case &c :
+       {Case{.times = {.atime = kBefore, .mtime = kFine, .ctime = kFine},
+             .stamp = listed},
+        Case{.times = {.atime = kFine, .mtime = kFine, .ctime = kFine},
+             .stamp = listed},
+        Case{.times = {.atime = kBefore, .mtime = kFuture, .ctime = kBefore},
+             .stamp = tick}}) {
+    ASSERT_THAT(Touched(ctx_, ++ino, c.times, kTick), IsOkAndHolds(true));
+    ASSERT_OK_AND_ASSIGN(sqlite3::Statement * row,
+                         db_.Prepared("SELECT MAX(id) FROM inodes"));
+    ASSERT_THAT(row->Step(), IsOkAndHolds(true));
+    InodeId id = row->Column<int64_t>(0);
+    ASSERT_THAT(row->Reset(), IsOk());
+    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, id));
+    EXPECT_THAT(attr.times, Optional(Field(&StatxTimeSet::atime, c.stamp)));
+  }
 }
 
 // A boundary stub's row holds its root's device number, size and block

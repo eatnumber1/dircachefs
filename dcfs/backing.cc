@@ -4041,7 +4041,7 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
   if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommitProvedLater) {
     return SyncOrMarkWritten(ctx);
   }
-  const absl::Time began = ctx.clock->TimeNow();
+  const absl::Time began = ctx.now();
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
               &ProtocolEvents::SyncEnd);
   // The frame's result is its End's status.
@@ -4085,7 +4085,7 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
     // a VLOG as a const local (tools/style_checks_allow.txt).
     if (log == SyncPointLog::kInfo || VLOG_IS_ON(1)) {
       LOG(INFO) << "sync point: cleared " << cleared << " dirty rows in "
-                << absl::FormatDuration(ctx.clock->TimeNow() - began);
+                << absl::FormatDuration(ctx.now() - began);
     }
     return absl::OkStatus();
   }());

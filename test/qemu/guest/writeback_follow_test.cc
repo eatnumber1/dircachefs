@@ -112,7 +112,7 @@ TEST(WritebackFollowTest, TheSyncPointsFollowTheKernelsSettingsAsTheyChange) {
   ASSERT_THAT(Request(), IsOk());
   EXPECT_EQ(SyncPoints(*mount), 1) << "within the new period";
 
-  // The real-time clock, the one dcfs reads (Context::clock), an hour on: the
+  // The real-time clock, the one dcfs reads (FileClockNow), an hour on: the
   // next request runs the periodic sync point. No sleep: the clock is set.
   ASSERT_THAT(RunCommand({"/bin/sh", "-c",
                           "date -s \"@$(($(date +%s) + 3601))\" >/dev/null"}),

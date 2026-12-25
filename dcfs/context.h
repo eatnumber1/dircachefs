@@ -16,11 +16,12 @@
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/random/bit_gen_ref.h"
-#include "absl/time/clock_interface.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/dirty_ages.h"
+#include "dcfs/file_clock.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/mount_fds.h"
@@ -409,11 +410,12 @@ struct Context {
   // serves, and fuse_dispatch.cc's Serve, Forget and ForgetMulti read it
   // into the request they begin.
   uint64_t request_unique = 0;
-  // The clock every time-based decision reads (the periodic sync point,
-  // relatime at a listing or readlink): the real clock in production, an
-  // absl::SimulatedClock in tests. Never null; not owned. Production code
-  // reads the time nowhere else (tools/banned_symbols.txt).
-  absl::Clock *clock = &absl::Clock::GetRealClock();
+  // The time, for every decision by it (the periodic sync point, relatime at a
+  // listing or readlink): in tests an absl::SimulatedClock's. Production code
+  // reads it nowhere else (tools/banned_symbols.txt).
+  absl::AnyInvocable<absl::Time() const> now = FileClockNow;
+  // For a time after a change that `now` is before (TouchAtime), alone.
+  absl::AnyInvocable<absl::Time() const> fine_now = FineClockNow;
   // How often a request reached the backing filesystem so far (each
   // ProtocolEvents::BackingCall site), and the first such call since
   // `first_backing_call` was last cleared. The request handler
@@ -430,7 +432,7 @@ struct Context {
     ++backing_calls;
     if (first_backing_call.empty()) {
       first_backing_call = what;
-      first_backing_at = clock->TimeNow();
+      first_backing_at = now();
     }
   }
 };

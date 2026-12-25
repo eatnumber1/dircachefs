@@ -1573,6 +1573,16 @@ qemu_cc_test(
 )
 
 cc_library(
+    name = "file_clock",
+    srcs = ["file_clock.cc"],
+    hdrs = ["file_clock.h"],
+    deps = [
+      ":syscalls",
+      "@absl//absl/time",
+    ],
+)
+
+cc_library(
     name = "dirty_ages",
     srcs = ["dirty_ages.cc"],
     hdrs = ["dirty_ages.h"],
@@ -3741,6 +3751,7 @@ cc_library(
     deps = [
       ":backing_filesystem",
       ":dirty_ages",
+      ":file_clock",
       ":write_error",
       ":interrupts",
       ":kernel_cache",
@@ -3752,8 +3763,9 @@ cc_library(
       "@absl//absl/container:btree",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/container:flat_hash_set",
+      "@absl//absl/functional:any_invocable",
       "@absl//absl/random:bit_gen_ref",
-      "@absl//absl/time:clock_interface",
+      "@absl//absl/time",
     ],
 )
 

@@ -336,7 +336,7 @@ void ForgetHeldMount(sqlite3::Connection &db, uint32_t number) {
 DirCacheFS::DirCacheFS(Context &ctx, const Options &opts)
     : ctx_(ctx),
       opts_(opts),
-      started_(ctx.clock->TimeNow()),
+      started_(ctx.now()),
       last_sync_(started_),
       lookups_(MaxHeldFds(opts).first),
       written_(MaxHeldFds(opts).first) {
@@ -851,7 +851,7 @@ void DirCacheFS::LogBadTimes(InodeId id, const ReplyAttr &reply) {
 }
 
 bool DirCacheFS::MayWarnUncached() {
-  return MayLogAgain(ctx_.clock->TimeNow(), kUncachedWarningInterval,
+  return MayLogAgain(ctx_.now(), kUncachedWarningInterval,
                      last_uncached_warning_);
 }
 
@@ -1192,7 +1192,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
   attr.st.st_uid = parent->attr.st_uid;
   attr.st.st_gid = parent->attr.st_gid;
   attr.btime.reset();
-  absl::Time now = ctx_.clock->TimeNow();
+  absl::Time now = ctx_.now();
   // btrfs copies the parent's atime field as it is, one that is no time
   // too: then the reply carries the three times as they are.
   if (absl::StatusOr<absl::Time> atime = FromTimespec(parent->attr.st_atim);
@@ -1835,7 +1835,7 @@ bool DirCacheFS::SyncDue(const DirtyBounds &old) const {
 }
 
 bool DirCacheFS::RunDueSyncPoint() {
-  absl::Time now = ctx_.clock->TimeNow();
+  absl::Time now = ctx_.now();
   bool more = GoOnWithSyncPoint(now);
   if (!more) SetSyncTimer(now);
   ctx_.events->DaemonWorked(ctx_, more);
@@ -2005,7 +2005,7 @@ absl::Status DirCacheFS::SyncNow() {
   // open), and its pages are the backing's, which only a syncfs makes
   // durable. The periodic clock (last_sync_) is left alone: this point
   // answers a program, and the next periodic one comes when it would have.
-  absl::Time now = ctx_.clock->TimeNow();
+  absl::Time now = ctx_.now();
   uint64_t seq_before = ctx_.dirty.seq;
   // Quiet as a periodic point is: its success at VLOG, its failure through
   // WarnFailedSync (a line a minute while it fails the same way), so that a
@@ -3933,7 +3933,7 @@ absl::Status DirCacheFS::Write(FuseRequest &req, InodeId /*ino*/,
 
 void DirCacheFS::StampAtime(InodeId id) {
   absl::StatusOr<bool> stamped =
-      TouchAtime(ctx_, id, absl::ToTimespec(ctx_.clock->TimeNow()));
+      TouchAtime(ctx_, id, absl::ToTimespec(ctx_.now()));
   // NotFound: the row is gone (invalidated meanwhile); nothing to stamp.
   if (!stamped.ok() && !absl::IsNotFound(stamped.status())) {
     LOG(WARNING) << "Could not record the access time of inode " << id

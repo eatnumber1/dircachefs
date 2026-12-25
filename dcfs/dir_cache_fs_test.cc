@@ -36,6 +36,7 @@
 #include "absl/container/btree_set.h"
 
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/time.h>
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
@@ -130,7 +131,6 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/synchronization/notification.h"
-#include "absl/time/clock_interface.h"
 #include "absl/time/simulated_clock.h"
 #include "absl/time/time.h"
 #include "absl/types/source_location.h"
@@ -10934,9 +10934,31 @@ TEST_F(ReaddirWorkTest, ThousandEntriesPlusAreLinearToo) {
   EXPECT_LE(steps * 10, kReaddirplusStepsPerEntry * 1000 + kReaddirStepsFixed);
 }
 
+absl::StatusOr<absl::Time> CoarseNow() {
+  ASSIGN_OR_RETURN(auto now, syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
+  return absl::TimeFromTimespec(now);
+}
+
+// Production's Context::now is the coarse clock's time: between two reads of it
+// that are one it has no other to give.
+TEST_F(DirCacheFSTest, NowIsTheClockOfFiles) {
+  absl::Time before = absl::InfinitePast();
+  absl::Time after = absl::InfiniteFuture();
+  absl::Time now = before;
+  // It ends: only a tick within three reads makes the two differ, and ticks
+  // come a thousand times as far apart as the reads take.
+  while (before != after) {
+    ASSERT_OK_AND_ASSIGN(before, CoarseNow());
+    now = ctx_.now();
+    ASSERT_OK_AND_ASSIGN(after, CoarseNow());
+  }
+  EXPECT_EQ(now, before);
+  EXPECT_GE(ctx_.fine_now(), now) << "the coarse one is behind it";
+}
+
 // --- the injected clock (step 26.10) ----------------------------------------
 //
-// DirCacheFS reads the time only through Context::clock: the periodic sync
+// DirCacheFS reads the time only through Context::now: the periodic sync
 // point and relatime at read-open. A SimulatedClock makes both deterministic.
 
 class ClockTest : public DirCacheFSTest {
@@ -10946,7 +10968,7 @@ class ClockTest : public DirCacheFSTest {
   // their own).
   void SetUp() override {
     DirCacheFSTest::SetUp();
-    ctx_.clock = &clock_;
+    ctx_.now = [&clock = clock_] { return clock.TimeNow(); };
     ctx_.writeback = {.period = WritebackSettings::kKernelPeriod,
                       .expiry = absl::ZeroDuration()};
     // (A failure of a directory's fsync is no word on its data there.)
@@ -18610,27 +18632,16 @@ TEST_F(StopStartTest, ALiveDeadConnectionRecoversTheCarriedRows) {
 // Such a start counts the dirty rows once more, when it knows which files it
 // keeps (RecountDirty); if the cache cannot be read then, it fails. The clock,
 // which the first count asks as its last step, takes the table away.
-class TakesTheDirtyTable : public absl::SimulatedClock {
- public:
-  explicit TakesTheDirtyTable(sqlite3::Connection &db) : db_(db) {}
-  absl::Time TimeNow() override {
-    EXPECT_THAT(db_.Exec("ALTER TABLE dirty RENAME TO taken"), IsOk());
-    return absl::SimulatedClock::TimeNow();
-  }
-
- private:
-  sqlite3::Connection &db_;
-};
-
 TEST_F(StopStartTest, AStartThatCannotCountItsRowsAgainFails) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  absl::Clock *clock = ctx_.clock;
-  TakesTheDirtyTable takes(db_);
-  ctx_.clock = &takes;
+  auto now = std::exchange(ctx_.now, [&db = db_] {
+    EXPECT_THAT(db.Exec("ALTER TABLE dirty RENAME TO taken"), IsOk());
+    return absl::UnixEpoch();
+  });
   EXPECT_THAT(StartRun(ctx_, "boot", kMountId,
                        /*dead_connection_lives=*/true),
               StatusIs(::testing::_, HasSubstr("no such table")));
-  ctx_.clock = clock;
+  ctx_.now = std::move(now);
   ASSERT_THAT(db_.Exec("ALTER TABLE taken RENAME TO dirty"), IsOk());
 }
 
@@ -30179,7 +30190,7 @@ TEST_F(DeadConnectionTest, AKeptFilesRowDrivesNoSyncPoint) {
   scheme_ = SyncScheme::kEachObject;
   constexpr int64_t kStart = 1'800'000'000;  // chosen: any time will do
   absl::SimulatedClock clock(absl::FromUnixSeconds(kStart));
-  ctx_.clock = &clock;
+  ctx_.now = [&clock] { return clock.TimeNow(); };
   ctx_.writeback = {.period = kExpiry, .expiry = kExpiry};
   MakeOldFile();
   ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
@@ -31597,7 +31608,7 @@ TEST_F(SyncPointTest, AClockThatIsSetClearsNothingUnsynced) {
   scheme_ = SyncScheme::kEachObjectAndAsk;
   constexpr int64_t kNow = 1'800'000'000;  // chosen: any time will do
   absl::SimulatedClock clock(absl::FromUnixSeconds(kNow));
-  ctx_.clock = &clock;
+  ctx_.now = [&clock] { return clock.TimeNow(); };
   ctx_.writeback = {.period = kExpiry, .expiry = kExpiry};
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("f"), 0700), IsOk());
   Start();
@@ -31720,7 +31731,7 @@ class SyncTimerTest : public SyncPointTest {
 
   void SetUp() override {
     SyncPointTest::SetUp();
-    ctx_.clock = &clock_;
+    ctx_.now = [&clock = clock_] { return clock.TimeNow(); };
     ctx_.writeback = {.period = WritebackSettings::kKernelPeriod,
                       .expiry = kExpiry};
   }
@@ -32610,7 +32621,7 @@ class PointUnderFaultsTest : public Ext4SyncPointTest {
   enum class Fails { kStatement, kCommit };
   void SetUp() override {
     Ext4SyncPointTest::SetUp();
-    ctx_.clock = &clock_;
+    ctx_.now = [&clock = clock_] { return clock.TimeNow(); };
     ctx_.writeback = {.period = WritebackSettings::kKernelPeriod,
                       .expiry = kExpiry};
   }

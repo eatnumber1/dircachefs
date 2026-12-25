@@ -2,6 +2,7 @@
 #include "dcfs/syscalls.h"
 
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
+#include <bits/time.h>
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
 #include <linux/capability.h>
@@ -416,6 +417,14 @@ absl::StatusOr<struct timespec> clock_gettime(clockid_t clock) {
     return ErrnoToStatus(errno, absl::StrCat("clock_gettime(", clock, ")"));
   }
   return now;
+}
+
+struct timespec coarse_realtime() {
+  return clock_gettime(CLOCK_REALTIME_COARSE).value_or(timespec{});
+}
+
+struct timespec fine_realtime() {
+  return clock_gettime(CLOCK_REALTIME).value_or(timespec{});
 }
 
 absl::StatusOr<struct rlimit> getrlimit(int resource) {
