@@ -1573,7 +1573,9 @@ What the kernel makes of a count depends on who asked (`FileIo` in
   again has them twice (row F3101).
 - *A WRITE of a mapping's pages* (`FUSE_WRITE_CACHE`) is all of it or the error:
   the kernel looks at the error alone, not at the count (`fuse_writepage_end`),
-  so after a short one msync(2) would say that the data is there.
+  so after a short one msync(2) would say that the data is there. It comes with
+  no flags of the file (`fuse_writepage_args_setup`, on zeroed memory), so it
+  never goes through an `O_DIRECT` descriptor and needs no aligned buffer.
 - *A READ* is read up to the end of the file, or the error: the kernel takes a
   short answer for the end of the file and shows the file that short
   (`fuse_short_read`). A program still gets the good bytes before a bad block:
