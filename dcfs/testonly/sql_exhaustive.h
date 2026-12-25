@@ -215,6 +215,7 @@ enum class SqlGroup {
   kHeldMounts,
   kXattrWrites,
   kIdentity,
+  kNames,
   kCount
 };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
@@ -261,6 +262,11 @@ struct SqlEntry {
   // of the scope, for what the function takes for granted where it is called
   // (a row that cannot be missing there). None: every database.
   absl::AnyInvocable<bool(const SqlDb &) const> precondition = nullptr;
+  // Every id and name for each argument, not one of each renaming: for a
+  // statement whose mutants may answer by the physical order of rows (a join
+  // that a dropped conjunct leaves with two rows answers the first, which
+  // is the one of the smaller id), so that the renamings are not alike.
+  bool every_argument = false;
 };
 
 struct SqlEntryReport {
@@ -277,6 +283,11 @@ constexpr int64_t kSqlOwnKey = std::numeric_limits<int64_t>::min();
 // generation that no two rows of one number share).
 constexpr int64_t kSqlDerivedKey = std::numeric_limits<int64_t>::min() + 1;
 constexpr int64_t kSqlDerivedOffset = 1000;
+// The value that stands for a stub's id: below zero, and distinct for each
+// (parent, name) of its row's key (minus the parent times kSqlStubScale, minus
+// the first byte of the name), so that two stubs of a scope tell apart.
+constexpr int64_t kSqlStubKey = std::numeric_limits<int64_t>::min() + 2;
+constexpr int64_t kSqlStubScale = 1000;
 // A backing inode number that several rows may have, and one that no row has
 // (the arguments of kind 'o' take these and each row's own).
 constexpr int64_t kSqlSharedNumber = 7;

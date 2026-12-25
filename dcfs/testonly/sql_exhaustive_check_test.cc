@@ -19,6 +19,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/context.h"
+#include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/invariant_rules.h"
 #include "dcfs/testonly/sql_exhaustive.h"
@@ -582,6 +583,37 @@ TEST(SqlPlants, RowOfBackingObjectThatFindsNone) {
       "RowOfBackingObject",
       [](const std::vector<SqlCells> &) { return std::vector<SqlCells>{}; });
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
+// A write of a name or a listing's record that writes nothing: each entry of
+// the names that writes is red for it.
+TEST(SqlPlants, ANameWriteThatWritesNothing) {
+  for (std::string_view name :
+       {"LinkDentry", "SetNegative", "UnlinkDentry", "MarkUnknown",
+        "MarkDirComplete", "MarkDirIncomplete", "ForgetNegativeDentries"}) {
+    SCOPED_TRACE(name);
+    SqlEntry entry = EntryOf(name);
+    entry.function =
+        [](Context &,
+           std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
+      return std::vector<SqlCells>{};
+    };
+    EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+  }
+}
+
+// A lookup that knows nothing of the name, and a parent that is never known.
+TEST(SqlPlants, ALookupThatKnowsNothingAndAParentNeverKnown) {
+  SqlEntry lookup =
+      PlantedEntry("CachedLookup", [](const std::vector<SqlCells> &) {
+        return std::vector<SqlCells>{
+            {static_cast<int64_t>(LookupResult::Kind::kUnknown), int64_t{0}}};
+      });
+  EXPECT_THAT(ProblemsOf(lookup), Contains(HasSubstr("differ")));
+  SqlEntry parent = PlantedEntry(
+      "CachedParentOf",
+      [](const std::vector<SqlCells> &) { return std::vector<SqlCells>{}; });
+  EXPECT_THAT(ProblemsOf(parent), Contains(HasSubstr("differ")));
 }
 
 }  // namespace

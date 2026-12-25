@@ -1431,6 +1431,7 @@ SQL_GROUPS = {
     "held_mounts": "sql_exhaustive_held_mounts_test",
     "xattr_writes": "sql_exhaustive_xattr_writes_test",
     "identity": "sql_exhaustive_identity_test",
+    "names": "sql_exhaustive_names_test",
 }
 
 # The exhaustive tests of the functions that run statements with logic
@@ -1453,6 +1454,7 @@ SQL_GROUPS = {
             ":sql_exhaustive",
             ":sql_exhaustive_api",
             "//dcfs:context",
+            "//dcfs:metadata_cache",
             "//dcfs:sqlite",
             "@absl//absl/status",
             "@absl//absl/status:statusor",

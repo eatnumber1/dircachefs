@@ -862,6 +862,11 @@ SqlCell Resolved(const SqlCell &cell, const SqlCells &key) {
   if (number != nullptr && *number == kSqlDerivedKey) {
     return std::get<int64_t>(key.front()) + kSqlDerivedOffset;
   }
+  if (number != nullptr && *number == kSqlStubKey) {
+    const std::string &name = std::get<std::string>(key[1]);
+    int64_t first = name.empty() ? 0 : static_cast<unsigned char>(name.front());
+    return -((std::get<int64_t>(key.front()) * kSqlStubScale) + first);
+  }
   return number != nullptr && *number == kSqlOwnKey ? key.front() : cell;
 }
 
@@ -1119,6 +1124,7 @@ void CollectFacts(Plan &plan) {
 
 // What the statements' orderings and rowids say of the symmetries.
 void ReadOrdering(const SqlEntry &entry, Plan &plan) {
+  plan.symmetric = !entry.every_argument;
   for (std::string_view sql : entry.statements) {
     bool ordering = false;
     for (const Token &t : Tokenize(sql)) {
@@ -2069,6 +2075,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "xattr_writes";
     case SqlGroup::kIdentity:
       return "identity";
+    case SqlGroup::kNames:
+      return "names";
     case SqlGroup::kCount:
       break;
   }

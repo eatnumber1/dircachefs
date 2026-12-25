@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <span>
@@ -1499,6 +1500,402 @@ std::vector<SqlEntry> MakeIdentityEntries() {
   return entries;
 }
 
+// --- The names of a directory ------------------------------------------------
+
+// Whether the directory's listing is complete, as CachedLookup and its kin
+// read it: no row is not complete; a flag that is neither 0 nor 1 is damaged.
+// `damaged` is set for it.
+bool ListingComplete(SqlDb &db, int64_t dir, bool &damaged) {
+  int64_t flag = 0;
+  for (const SqlRow &row : SqlRowsOf(db, "directories")) {
+    if (row.Int("inode") == dir) {
+      flag = row.Int("children_complete");
+    }
+  }
+  damaged = flag != 0 && flag != 1;
+  return flag == 1;
+}
+
+// The id of the stub of the name (parent, name): 0 if it has none.
+int64_t StubOf(SqlDb &db, const SqlRow &name) {
+  int64_t stub = 0;
+  for (const SqlRow &s : SqlRowsOf(db, "subvolumes")) {
+    if (s["parent"] == name["parent"] && s["name"] == name["name"]) {
+      stub = Number(s["id"]);
+    }
+  }
+  return stub;
+}
+
+// CachedLookup: what is cached for the name: a present name is found, with
+// its inode; an absent one is negative; a refused one is refused, with its
+// stub; an unknown one unknown. No row for the name: the listing's
+// completeness decides (complete: negative, else unknown).
+SqlOutcome WhatIsCachedForName(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  using Kind = LookupResult::Kind;
+  auto answer = [&](Kind kind, int64_t id) {
+    out.rows = {{static_cast<int64_t>(kind), id}};
+  };
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    if (row.Int("parent") != Number(args[0]) || row["name"] != args[1]) {
+      continue;
+    }
+    const std::string &state = Text(row["state"]);
+    if (state == "present") {
+      answer(Kind::kFound, Number(row["inode"]));
+    } else if (state == "refused") {
+      answer(Kind::kRefused, StubOf(out.after, row));
+    } else {
+      answer(state == "absent" ? Kind::kNegative : Kind::kUnknown, 0);
+    }
+    return out;
+  }
+  bool damaged = false;
+  bool complete = ListingComplete(out.after, Number(args[0]), damaged);
+  if (damaged) {
+    out.code = absl::StatusCode::kInvalidArgument;
+    return out;
+  }
+  answer(complete ? Kind::kNegative : Kind::kUnknown, 0);
+  return out;
+}
+
+// CachedParentOf: the root is its own parent; no row for the directory is
+// NotFound; the one present name that leads to it gives its parent; none
+// gives nothing (unknown); more than one is a cache that disagrees with
+// itself, which the function refuses.
+SqlOutcome ParentOfDirectory(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t dir = Number(args[0]);
+  if (dir == kRootInode) {
+    out.rows = {{int64_t{kRootInode}}};
+    return out;
+  }
+  if (!HasInode(out.after, dir)) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  std::vector<SqlCells> parents;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    if (Is(row["state"], "present") && Number(row["inode"]) == dir) {
+      parents.push_back({row["parent"]});
+    }
+  }
+  if (parents.size() > 1) {
+    out.code = absl::StatusCode::kInternal;
+  } else {
+    out.rows = std::move(parents);
+  }
+  return out;
+}
+
+// What a write of a name's state does, as the schema has it: the name's row is
+// the state (and the inode, if present), made or replaced in place; a name that
+// was refused or unknown and is now present or absent loses its stub, which
+// the counter counts.
+void PutName(SqlDb &db, const SqlCell &parent, const SqlCell &name,
+             std::string_view state, const SqlCell &inode) {
+  bool found = false;
+  for (const SqlRow &row : SqlRowsOf(db, "dentries")) {
+    if (row["parent"] != parent || row["name"] != name) {
+      continue;
+    }
+    found = true;
+    bool was_stubbed =
+        Is(row["state"], "refused") || Is(row["state"], "unknown");
+    if (was_stubbed && (state == "present" || state == "absent")) {
+      CountDropped(db, SqlEraseIf(db, "subvolumes", [&](const SqlRow &stub) {
+                     return stub["parent"] == parent && stub["name"] == name;
+                   }));
+    }
+    row["state"] = std::string(state);
+    row["inode"] = inode;
+  }
+  if (!found) {
+    db.at("dentries").rows.push_back({parent, name, std::string(state), inode});
+  }
+}
+
+// A write that makes the names `names` (the letters of args[1], or the one
+// name of it) of the directory the state: NotFound if the directory has no
+// row (and, for a present name, the inode it leads to has none).
+SqlSpec PutsNames(std::string_view state, bool a_set, bool with_inode) {
+  return [state, a_set, with_inode](const SqlDb &db,
+                                    std::span<const SqlCell> args) {
+    SqlOutcome out{.after = db};
+    bool missing = !HasInode(out.after, Number(args[0])) ||
+                   (with_inode && !HasInode(out.after, Number(args[2])));
+    if (missing) {
+      return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+    }
+    std::vector<std::string> names;
+    if (a_set) {
+      for (char c : Text(args[1])) {
+        names.emplace_back(1, c);
+      }
+    } else {
+      names.push_back(Text(args[1]));
+    }
+    for (const std::string &name : names) {
+      PutName(out.after, args[0], SqlCell(name), state,
+              with_inode ? args[2] : SqlCell{});
+    }
+    return out;
+  };
+}
+
+// MarkDirComplete: NotFound if no row; else the directory's record says
+// `complete`, made if there was none, and a write of "incomplete" is a
+// generation on (the epoch of a record that was there).
+SqlSpec MarksDirectory(bool complete) {
+  return [complete](const SqlDb &db, std::span<const SqlCell> args) {
+    SqlOutcome out{.after = db};
+    if (!HasInode(out.after, Number(args[0]))) {
+      return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+    }
+    bool found = false;
+    for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
+      if (row.Int("inode") == Number(args[0])) {
+        found = true;
+        row["children_complete"] = int64_t{complete};
+        row["epoch"] = row.Int("epoch") + (complete ? 0 : 1);
+      }
+    }
+    if (!found) {
+      out.after.at("directories")
+          .rows.push_back({args[0], int64_t{complete}, int64_t{0}});
+    }
+    return out;
+  };
+}
+
+// ForgetNegativeDentries: NotFound if no row; else the absent names of the
+// directory are gone, its refused ones are unknown (their stubs stay), and
+// its listing is incomplete, a generation on, if it has a record.
+SqlOutcome WithoutNegativeNames(const SqlDb &db,
+                                std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t dir = Number(args[0]);
+  if (!HasInode(out.after, dir)) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  SqlEraseIf(out.after, "dentries", [&](const SqlRow &row) {
+    return row.Int("parent") == dir && Is(row["state"], "absent");
+  });
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    if (row.Int("parent") == dir && Is(row["state"], "refused")) {
+      row["state"] = std::string("unknown");
+    }
+  }
+  for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
+    if (row.Int("inode") == dir) {
+      row["children_complete"] = int64_t{0};
+      row["epoch"] = row.Int("epoch") + 1;
+    }
+  }
+  return out;
+}
+
+// The mutants listed in `mutants` are equivalent for the one reason.
+std::vector<SqlEquivalent> Listed(
+    std::initializer_list<std::string_view> mutants, std::string_view reason) {
+  std::vector<SqlEquivalent> listed;
+  listed.reserve(mutants.size());
+  for (std::string_view mutant : mutants) {
+    listed.push_back({.mutant = mutant, .reason = reason});
+  }
+  return listed;
+}
+
+std::vector<SqlEquivalent> Joined(
+    std::initializer_list<std::vector<SqlEquivalent>> parts) {
+  std::vector<SqlEquivalent> all;
+  for (const std::vector<SqlEquivalent> &part : parts) {
+    all.insert(all.end(), part.begin(), part.end());
+  }
+  return all;
+}
+
+// The trigger that deletes the stub of a name that is given a present or
+// absent state: for a write that sets none of those.
+std::vector<SqlEquivalent> UnrefusingNeverFires(std::string_view why) {
+  return Listed({"drop trigger dentries_unrefused"}, why);
+}
+
+// The counter of the stub rows that go: for a write that deletes none.
+std::vector<SqlEquivalent> StubCounterNeverFires(std::string_view why) {
+  return Listed({"drop trigger subvolumes_dropped"}, why);
+}
+
+constexpr std::string_view kWritesUnknown =
+    "the trigger wants a name going to present or absent; this writes unknown";
+constexpr std::string_view kNoStubGoes =
+    "no stub row is deleted here, so the counter is not touched";
+// With a state that is not present, the name's inode is NULL, which a column
+// not named takes too.
+constexpr std::string_view kInodeIsNull =
+    "the inode of this name is NULL, which an inode column that is left out "
+    "of the insert holds too";
+std::vector<SqlEntry> MakeNameEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(SqlEntry{
+      .name = "CachedLookup",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries", "subvolumes", "directories"},
+      .statements = {kSqlLookup, kSqlChildrenComplete},
+      .arguments = "in",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(LookupResult found,
+                         CachedLookup(ctx, Number(args[0]), Text(args[1])));
+        return std::vector<SqlCells>{
+            {static_cast<int64_t>(found.kind), int64_t{found.id}}};
+      },
+      .spec = WhatIsCachedForName,
+      // Six rows: a stub of the name's own directory and of its name in
+      // another, which is what shows the join's two conjuncts.
+      .rows_max = kRowsForTwoStubs,
+      .every_argument = true});
+  entries.push_back(SqlEntry{
+      .name = "CachedParentOf",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries"},
+      .statements = {kSqlParentOf},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::optional<InodeId> parent,
+                         CachedParentOf(ctx, Number(args[0])));
+        if (!parent.has_value()) {
+          return std::vector<SqlCells>{};
+        }
+        return std::vector<SqlCells>{{int64_t{*parent}}};
+      },
+      .spec = ParentOfDirectory,
+      .equivalent = {{.mutant = "SELECT d.parent FROM inodes i LEFT JOIN : "
+                                "drop conjunct after AND (d.state ...)",
+                      .reason = "a dentry that leads to an inode is present, "
+                                "by the schema's CHECK"}}});
+  entries.push_back(SqlEntry{
+      .name = "LinkDentry",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries", "subvolumes", "cache_state"},
+      .statements = {kSqlRequireInode, kSqlPutDentry},
+      .arguments = "ini",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(
+            LinkDentry(ctx, Number(args[0]), Text(args[1]), Number(args[2])));
+        return std::vector<SqlCells>{};
+      },
+      .spec = PutsNames("present", false, true),
+      .rows_max = kRowsForTwoStubs,
+      .equivalent =
+          Listed({"CREATE TRIGGER dentries_unrefused AFTER : state 'absent' -> "
+                  "'present'"},
+                 "this writes present, which the list still has")});
+  entries.push_back(SqlEntry{
+      .name = "SetNegative",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries", "subvolumes", "cache_state"},
+      .statements = {kSqlRequireInode, kSqlPutDentry},
+      .arguments = "in",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(SetNegative(ctx, Number(args[0]), Text(args[1])));
+        return std::vector<SqlCells>{};
+      },
+      .spec = PutsNames("absent", false, false),
+      .rows_max = kRowsForTwoStubs,
+      .equivalent = Joined(
+          {Listed({"INSERT INTO dentries (parent, name, stat: inode -> parent"},
+                  kInodeIsNull),
+           Listed({"CREATE TRIGGER dentries_unrefused AFTER : state 'present' "
+                   "-> 'absent'"},
+                  "this writes absent, which the list still has")})});
+  entries.push_back(SqlEntry{
+      .name = "UnlinkDentry",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries", "subvolumes", "cache_state"},
+      .statements = {kSqlRequireInode, kSqlPutDentry},
+      .arguments = "in",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(UnlinkDentry(ctx, Number(args[0]), Text(args[1])));
+        return std::vector<SqlCells>{};
+      },
+      .spec = PutsNames("unknown", false, false),
+      .equivalent = Joined(
+          {Listed({"INSERT INTO dentries (parent, name, stat: inode -> parent"},
+                  kInodeIsNull),
+           UnrefusingNeverFires(kWritesUnknown),
+           StubCounterNeverFires(kNoStubGoes)})});
+  entries.push_back(SqlEntry{
+      .name = "MarkUnknown",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries", "subvolumes", "cache_state"},
+      .statements = {kSqlRequireInode, kSqlPutDentry},
+      .arguments = "ik",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        std::vector<std::string> names;
+        for (char c : Text(args[1])) {
+          names.emplace_back(1, c);
+        }
+        RETURN_IF_ERROR(MarkUnknown(ctx, Number(args[0]), names));
+        return std::vector<SqlCells>{};
+      },
+      .spec = PutsNames("unknown", true, false),
+      .equivalent = Joined(
+          {Listed({"INSERT INTO dentries (parent, name, stat: inode -> parent"},
+                  kInodeIsNull),
+           UnrefusingNeverFires(kWritesUnknown),
+           StubCounterNeverFires(kNoStubGoes)})});
+  for (bool complete : {true, false}) {
+    entries.push_back(SqlEntry{
+        .name = complete ? "MarkDirComplete" : "MarkDirIncomplete",
+        .group = SqlGroup::kNames,
+        .tables = {"inodes", "directories"},
+        .statements = {kSqlRequireInode, kSqlMarkDirComplete},
+        .arguments = "i",
+        .function = [complete](Context &ctx, std::span<const SqlCell> args)
+            -> absl::StatusOr<std::vector<SqlCells>> {
+          RETURN_IF_ERROR(MarkDirComplete(ctx, Number(args[0]), complete));
+          return std::vector<SqlCells>{};
+        },
+        .spec = MarksDirectory(complete),
+        .equivalent = complete
+                          ? Listed({"INSERT INTO directories (inode, children: "
+                                    "children_complete 0 -> 2",
+                                    "INSERT INTO directories (inode, children: "
+                                    "drop SET term epoch"},
+                                   "writing complete adds 0 to the epoch: "
+                                   "MarkDirIncomplete shows these")
+                          : std::vector<SqlEquivalent>{}});
+  }
+  entries.push_back(SqlEntry{
+      .name = "ForgetNegativeDentries",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries", "directories", "subvolumes"},
+      .statements = {kSqlRequireInode, kSqlDeleteAbsentDentries,
+                     kSqlRefusedDentriesToUnknown, kSqlMarkIncomplete},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(ForgetNegativeDentries(ctx, Number(args[0])));
+        return std::vector<SqlCells>{};
+      },
+      .spec = WithoutNegativeNames,
+      .equivalent = Joined(
+          {UnrefusingNeverFires(kWritesUnknown),
+           StubCounterNeverFires(kNoStubGoes),
+           Listed(
+               {"drop trigger dentries_refused_deleted"},
+               "it deletes absent names only; the trigger wants a refused or "
+               "an unknown one")})});
+  return entries;
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
@@ -1519,6 +1916,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeIdentityEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeNameEntries()) {
     entries.push_back(std::move(entry));
   }
   return entries;

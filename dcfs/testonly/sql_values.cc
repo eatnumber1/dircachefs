@@ -28,8 +28,7 @@ namespace {
 constexpr int64_t kDirectoryMode = 040755;
 constexpr int64_t kFileMode = 0100644;
 constexpr int64_t kLinkMode = 0120777;
-constexpr int64_t kStubId = -1;  // a stub's id is below zero (schema.sql)
-constexpr int64_t kEio = 5;      // EIO (asm-generic/errno-base.h)
+constexpr int64_t kEio = 5;  // EIO (asm-generic/errno-base.h)
 
 SqlCells Numbers(std::initializer_list<int64_t> numbers) {
   return {numbers.begin(), numbers.end()};
@@ -115,7 +114,7 @@ const absl::btree_map<std::string_view, SqlCells> &Lines() {
           {"inodes.removing_only_link", Numbers({0, 1, 2})},
           {"dentries.state",
            Texts({"present", "absent", "unknown", "refused"})},
-          {"subvolumes.id", Numbers({kStubId})},
+          {"subvolumes.id", Numbers({kSqlStubKey})},
           {"directories.children_complete", Numbers({0, 1, 2})},
           {"directories.epoch", Numbers({0, 1})},
           {"symlinks.target", Texts({"x"})},
