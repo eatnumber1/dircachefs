@@ -420,6 +420,17 @@ TEST(SqlPlants, RestoreAtimeStampThatRestoresNothing) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
+// A touch that never writes the stamp.
+TEST(SqlPlants, TouchAtimeThatNeverTouches) {
+  SqlEntry entry = EntryOf("TouchAtime");
+  entry.function =
+      [](Context &,
+         std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
+    return std::vector<SqlCells>{{int64_t{0}}};
+  };
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
 // A record that is whole whatever the set.
 TEST(SqlPlants, XattrsRecordedWholeThatSaysYes) {
   SqlEntry entry =

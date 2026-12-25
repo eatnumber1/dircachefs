@@ -41,6 +41,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
+#include "dcfs/clock_reading.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"
@@ -3003,6 +3004,147 @@ SqlOutcome AtimeRestored(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// --- TouchAtime ---
+
+constexpr int64_t kDaySeconds = 86'400;
+constexpr int64_t kFineDays = 5;
+// What ctx.fine_now says: a time that no row and no `now` has.
+constexpr int64_t kFineSeconds = (kFineDays * kDaySeconds) + 7;
+constexpr int64_t kFineNanoseconds = 9;
+// The policies, as the bound argument takes them (AtimePolicy's order).
+constexpr int64_t kStrictPolicy = 1;
+constexpr int64_t kNeverPolicy = 2;
+// The arguments of TouchAtime's entry: id, policy, the days of `now`, and its
+// nanoseconds.
+constexpr size_t kPolicyArgument = 1;
+constexpr size_t kNowDaysArgument = 2;
+constexpr size_t kNowNanosecondsArgument = 3;
+
+struct TimePair {
+  constexpr TimePair(int64_t s, int64_t ns) : seconds(s), nanoseconds(ns) {}
+  int64_t seconds;
+  int64_t nanoseconds;
+  bool operator==(const TimePair &) const = default;
+};
+
+bool NotAfter(const TimePair &a, const TimePair &b) {
+  return a.seconds < b.seconds ||
+         (a.seconds == b.seconds && a.nanoseconds <= b.nanoseconds);
+}
+
+// A directory's tuple with the times given, which the global tuples all have
+// with the atime before the mtime and the ctime.
+struct Times {
+  TimePair atime;
+  TimePair mtime;
+  TimePair ctime;
+};
+
+// The times that tell a due access time from one that is not, and which of
+// the two others it is after: the atime after both (not due, a day or more
+// before the later `now`), before the ctime only, before the mtime only, and
+// the atime and ctime a nanosecond apart, and the atime after the mtime or
+// the ctime by their nanoseconds alone (a nanosecond column read for a
+// seconds column tells).
+constexpr std::array<Times, 6> kTouchedTimes = {
+    Times{.atime = {kDaySeconds, 1}, .mtime = {100, 2}, .ctime = {100, 3}},
+    Times{.atime = {200, 0}, .mtime = {100, 0}, .ctime = {300, 0}},
+    Times{.atime = {200, 0}, .mtime = {300, 0}, .ctime = {100, 0}},
+    Times{.atime = {200, 4}, .mtime = {100, 0}, .ctime = {200, 5}},
+    Times{.atime = {200, 4}, .mtime = {200, 1}, .ctime = {150, 0}},
+    Times{.atime = {200, 4}, .mtime = {100, 0}, .ctime = {200, 1}}};
+
+std::vector<SqlTuple> TouchedTuples() {
+  std::vector<SqlTuple> tuples;
+  for (const Times &times : kTouchedTimes) {
+    SqlTuple tuple = SqlAttributeTuples().at(kDirectoryTuple);
+    tuple["atime_s"] = times.atime.seconds;
+    tuple["atime_ns"] = times.atime.nanoseconds;
+    tuple["mtime_s"] = times.mtime.seconds;
+    tuple["mtime_ns"] = times.mtime.nanoseconds;
+    tuple["ctime_s"] = times.ctime.seconds;
+    tuple["ctime_ns"] = times.ctime.nanoseconds;
+    tuples.push_back(std::move(tuple));
+  }
+  return tuples;
+}
+
+// A row whose attributes are current has its times.
+bool CurrentRowsHaveTimes(const SqlDb &db) {
+  const SqlTable &inodes = db.at("inodes");
+  auto at = [&](std::string_view column) {
+    return static_cast<size_t>(std::ranges::find(inodes.columns, column) -
+                               inodes.columns.begin());
+  };
+  size_t valid = at("attrs_valid");
+  return std::ranges::all_of(inodes.rows, [&](const SqlCells &row) {
+    return row[valid] != SqlCell(int64_t{1}) ||
+           std::ranges::none_of(kTimeColumns, [&](std::string_view column) {
+             return column != "btime_s" && column != "btime_ns" &&
+                    std::holds_alternative<std::monostate>(row[at(column)]);
+           });
+  });
+}
+
+// TouchAtime (metadata_cache.h): NotFound if there is no row; false for a row
+// whose attributes are not current and under noatime; else the stamp is `now`
+// (the fine clock's if the ctime is after it), and the atime is set to it, and
+// true, if it is due (strictatime; or an atime not after the mtime or the
+// ctime) or a day old or more, and not the stamp already.
+SqlOutcome AtimeTouched(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  TimePair now{Number(args[kNowDaysArgument]) * kDaySeconds,
+               Number(args[kNowNanosecondsArgument])};
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") != Number(args[0])) {
+      continue;
+    }
+    if (row.Int("attrs_valid") != 1 ||
+        Number(args[kPolicyArgument]) == kNeverPolicy) {
+      out.rows = {{int64_t{0}}};
+      return out;
+    }
+    TimePair atime{row.Int("atime_s"), row.Int("atime_ns")};
+    TimePair mtime{row.Int("mtime_s"), row.Int("mtime_ns")};
+    TimePair ctime{row.Int("ctime_s"), row.Int("ctime_ns")};
+    TimePair stamp =
+        NotAfter(ctime, now) ? now : TimePair{kFineSeconds, kFineNanoseconds};
+    bool due = Number(args[kPolicyArgument]) == kStrictPolicy ||
+               NotAfter(atime, mtime) || NotAfter(atime, ctime);
+    bool old = stamp.seconds - atime.seconds >= kDaySeconds;
+    if ((!due && !old) || atime == stamp) {
+      out.rows = {{int64_t{0}}};
+      return out;
+    }
+    row["atime_s"] = stamp.seconds;
+    row["atime_ns"] = stamp.nanoseconds;
+    out.rows = {{int64_t{1}}};
+    return out;
+  }
+  return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+}
+
+// TouchAtime at the policy and the time the arguments give, with the fine
+// clock a fixed one for the run.
+absl::StatusOr<std::vector<SqlCells>> RunTouchAtime(
+    Context &ctx, std::span<const SqlCell> args) {
+  AtimePolicy policy = ctx.atime;
+  absl::AnyInvocable<ClockReading() const> fine = std::move(ctx.fine_now);
+  absl::Cleanup restore = [&] {
+    ctx.atime = policy;
+    ctx.fine_now = std::move(fine);
+  };
+  ctx.atime = static_cast<AtimePolicy>(Number(args[kPolicyArgument]));
+  ctx.fine_now = [] {
+    return ClockReading(absl::FromUnixSeconds(kFineSeconds) +
+                        absl::Nanoseconds(kFineNanoseconds));
+  };
+  struct timespec now{.tv_sec = Number(args[kNowDaysArgument]) * kDaySeconds,
+                      .tv_nsec = Number(args[kNowNanosecondsArgument])};
+  ASSIGN_OR_RETURN(bool changed, TouchAtime(ctx, Number(args[0]), now));
+  return std::vector<SqlCells>{{int64_t{changed}}};
+}
+
 std::vector<SqlEntry> MakeInodeRowEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -3046,6 +3188,20 @@ std::vector<SqlEntry> MakeInodeRowEntries() {
                },
                .spec = AtimeRestored,
                .tuples = StampedTuples()});
+  entries.push_back(SqlEntry{
+      .name = "TouchAtime",
+      .group = SqlGroup::kInodeRows,
+      .tables = {"inodes"},
+      .statements = {kSqlSelectTimesForTouchAtime, kSqlUpdateAtime},
+      .arguments = "ibbb",
+      .function = RunTouchAtime,
+      .spec = AtimeTouched,
+      .tuples = TouchedTuples(),
+      .equivalent = {{.mutant = "UPDATE inodes SET atime_s = ?, atime_ns : "
+                                "drop conjunct after AND (attrs_valid ...)",
+                      .reason = "the function writes the row it has just read "
+                                "as current, and nothing runs between"}},
+      .precondition = CurrentRowsHaveTimes});
   return entries;
 }
 

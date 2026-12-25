@@ -1340,6 +1340,7 @@ cc_library(
     visibility = ["//dcfs:__pkg__"],
     deps = [
         ":sql_exhaustive_api",
+        "//dcfs:clock_reading",
         "//dcfs:context",
         "//dcfs:file_handle",
         "//dcfs:metadata_cache",

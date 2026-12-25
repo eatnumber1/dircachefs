@@ -1630,6 +1630,7 @@ cc_library(
     name = "clock_reading",
     srcs = ["clock_reading.cc"],
     hdrs = ["clock_reading.h"],
+    visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
       ":status",
       "@absl//absl/status:statusor",

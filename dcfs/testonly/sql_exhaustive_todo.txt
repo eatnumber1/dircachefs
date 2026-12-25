@@ -78,9 +78,6 @@ END, atime_ns = CASE WHEN (mode & 61440) IN (16384, 40960) AND (mode & 61440) =
 = ?, ctime_ns = ?, btime_s = COALESCE(?, btime_s), btime_ns = COALESCE(?,
 btime_ns) WHERE id = ?
 | todo
-UPDATE inodes SET atime_s = ?, atime_ns = ? WHERE id = ? AND attrs_valid = 1 AND
-atime_s = ? AND atime_ns = ?
-| todo
 UPDATE dirty SET needs = ?1 WHERE inode = ?2 AND needs < ?1
 | todo
 UPDATE dirty SET needs = 1, untold = 0 WHERE needs > 1
