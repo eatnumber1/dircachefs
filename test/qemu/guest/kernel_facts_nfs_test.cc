@@ -746,6 +746,24 @@ void PinHeldAfterUnlink(const Held &held, std::string_view version,
   }
 }
 
+// Why dcfs gives a removed file a hidden name of its own (russ, 2026-12-25:
+// "If the kernel's NFS ever gets proper support for the O_PATH stuff, we
+// should get alerted"). The two are the traces of the cases that pin the need.
+constexpr std::string_view kNeedForHiddenNames =
+    "If NFS keeps a removed file without a name now, dcfs's hidden names of "
+    "removed files may no longer be needed: see row F3158. They can go only "
+    "when every kernel and every server that dcfs supports does so.";
+constexpr std::string_view kNeedForAnOpenFile =
+    "This is a file that is open. If only this changed, the server keeps open "
+    "files now (OPEN4_RESULT_PRESERVE_UNLINKED), a first sign and no reason "
+    "to drop dcfs's hidden names: a holder of an O_PATH descriptor has no "
+    "open at the server.";
+
+std::string NeedFor(int flags) {
+  if (flags == O_PATH) return std::string(kNeedForHiddenNames);
+  return absl::StrCat(kNeedForHiddenNames, " ", kNeedForAnOpenFile);
+}
+
 TEST_F(NfsFactsTest, AnUnlinkBesideANamelessDentryRemovesTheFile) {
   std::vector<Held> held;
   held.push_back({.name = "path", .flags = O_PATH, .fd = {}});
@@ -754,13 +772,16 @@ TEST_F(NfsFactsTest, AnUnlinkBesideANamelessDentryRemovesTheFile) {
       std::string nfs,
       OpenByHandleWithNothingCached(NfsClientVersion::kV42, "", "v4_2", held));
   for (Held &h : held) {
+    SCOPED_TRACE(NeedFor(h.flags));
     ASSERT_THAT(UnlinkBesideNamelessDentry(nfs, "v4_2", h), IsOk());
   }
   for (const Held &h : held) {
+    SCOPED_TRACE(NeedFor(h.flags));
     PinHeldAfterUnlink(h, "v4_2", "before_restart", h.flags != O_PATH);
   }
   ASSERT_THAT(RestartServer(), IsOk());
   for (const Held &h : held) {
+    SCOPED_TRACE(NeedFor(h.flags));
     PinHeldAfterUnlink(h, "v4_2", "after_restart", false);
   }
 }
@@ -782,13 +803,104 @@ TEST_F(NfsFactsTest, AnUnlinkBesideANamelessDentryOnOtherVersions) {
         std::string nfs,
         OpenByHandleWithNothingCached(protocol, options, version, held));
     for (Held &h : held) {
+      SCOPED_TRACE(NeedFor(h.flags));
       ASSERT_THAT(UnlinkBesideNamelessDentry(nfs, version, h), IsOk());
     }
     for (const Held &h : held) {
+      SCOPED_TRACE(NeedFor(h.flags));
       PinHeldAfterUnlink(h, version, "before_restart",
                          h.flags != O_PATH && open_keeps_file);
     }
   }
+}
+
+// Pins what a holder of a removed file has: its attributes, with `links`
+// links, and its bytes through a new open, or ESTALE for both.
+void PinRemovedFile(std::string_view prefix, const FileDescriptor &fd,
+                    std::string_view statx, std::string_view reopen) {
+  absl::StatusOr<struct statx> sx = Fresh(fd);
+  Pin(absl::StrCat(prefix, ".statx"),
+      sx.ok() ? absl::StrCat("OK nlink=", sx->stx_nlink) : Describe(sx), statx);
+  Pin(absl::StrCat(prefix, ".reopen_read"), Describe(ReopenAndRead(fd)),
+      reopen);
+}
+
+// The name keeps a removed file, not the protocol. A holder that opened it by
+// name has a .nfs name made for it, and works as long as that is there: once
+// it is removed on the server, an O_PATH descriptor is of no more use, and an
+// open one only for what the server still has open, until it restarts. (With
+// no .nfs name, as after an open by handle: the two cases above.) The file is
+// made on the server: an OPEN by this client, for a program that wrote it, may
+// be what a later server says PRESERVE_UNLINKED to, and the client then makes
+// no .nfs name for anybody.
+TEST_F(NfsFactsTest, ARemovedFileWithoutANameIsGone) {
+  for (const auto &[version, protocol] :
+       {std::pair<std::string_view, NfsClientVersion>{"v4_1",
+                                                      NfsClientVersion::kV41},
+        {"v4_2", NfsClientVersion::kV42}}) {
+    ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(protocol));
+    std::vector<Held> held;
+    for (const auto &[kind, flags] :
+         {std::pair<std::string_view, int>{"path", O_PATH},
+          {"open", O_RDONLY}}) {
+      SCOPED_TRACE(NeedFor(flags));
+      std::string name = absl::StrCat(version, "_", kind);
+      std::string dir = absl::StrCat(nfs, "/", name);
+      std::string at_server = absl::StrCat(ServerDir(), "/", name);
+      ASSERT_THAT(MakeFiles(at_server, {"f"}), IsOk());
+      std::string file = absl::StrCat(dir, "/f");
+      ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                           BackingOpenat(DirFd::Cwd(), file, flags));
+      ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), file, 0), IsOk());
+      ASSERT_OK_AND_ASSIGN(Names names, SplitNames(dir));
+      Pin(absl::StrCat("need.", name, ".silly_names"),
+          absl::StrCat(names.silly.size()), "1");
+      for (const std::string &silly : names.silly) {
+        PinRemovedFile(absl::StrCat("need.", name, ".named"), fd, "OK nlink=1",
+                       "OK");
+        ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(),
+                                    absl::StrCat(at_server, "/", silly), 0),
+                    IsOk());
+      }
+      PinRemovedFile(absl::StrCat("need.", name, ".nameless"), fd,
+                     flags == O_PATH ? "ESTALE" : "OK nlink=0", "ESTALE");
+      held.push_back({.name = name, .flags = flags, .fd = std::move(fd)});
+    }
+    ASSERT_THAT(RestartServer(), IsOk());
+    for (const Held &h : held) {
+      SCOPED_TRACE(NeedFor(h.flags));
+      PinRemovedFile(absl::StrCat("need.", h.name, ".after_restart"), h.fd,
+                     "ESTALE", "ESTALE");
+    }
+  }
+}
+
+// A FIFO is opened by the kernel's own operations (fs/inode.c:
+// init_special_inode), so the server never hears of the open: whoever has one
+// open holds it as an O_PATH descriptor does. A socket's and a device's node
+// too.
+TEST_F(NfsFactsTest, ARemovedFifoWithoutANameIsGone) {
+  SCOPED_TRACE(kNeedForHiddenNames);
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string dir = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(Mkdir(dir), IsOk());
+  std::string fifo = absl::StrCat(dir, "/fifo");
+  constexpr mode_t kMode = 0600;
+  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), fifo, S_IFIFO | kMode, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::Cwd(), fifo, O_RDWR | O_NONBLOCK));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), fifo, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(Names names, SplitNames(dir));
+  Pin("need.fifo.silly_names", absl::StrCat(names.silly.size()), "1");
+  for (const std::string &silly : names.silly) {
+    Pin("need.fifo.named.fchmod", Describe(BackingFchmod(held, kMode)), "OK");
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(),
+                                absl::StrCat(ServerDir(), "/d/", silly), 0),
+                IsOk());
+  }
+  Pin("need.fifo.nameless.statx", Describe(Fresh(held)), "ESTALE");
+  Pin("need.fifo.nameless.fchmod", Describe(BackingFchmod(held, kMode)),
+      "ESTALE");
 }
 
 struct KernelVersion {
