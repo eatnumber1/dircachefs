@@ -1936,6 +1936,15 @@ class DirCacheFSTest : public ::testing::Test {
   void StartTrace(bool identities_only = false) {
     const ::testing::TestInfo *info =
         ::testing::UnitTest::GetInstance()->current_test_info();
+#ifdef DCFS_TRACED_SUITES
+    // The trace validation runs DirCacheFSTest and these suites, no others.
+    std::string_view suite = info->test_suite_name();
+    std::vector<std::string_view> traced =
+        absl::StrSplit(DCFS_TRACED_SUITES, ',');
+    EXPECT_TRUE(suite == "DirCacheFSTest" || absl::c_contains(traced, suite))
+        << "no dir_cache_fs_trace_*_test runs " << suite
+        << ": add it to DIR_CACHE_FS_TRACED_SUITES in dcfs/BUILD.bazel";
+#endif  // DCFS_TRACED_SUITES
     std::fflush(stdout);
     recorder_ = std::make_unique<TraceRecorder>(
         stdout_fd_.get(),

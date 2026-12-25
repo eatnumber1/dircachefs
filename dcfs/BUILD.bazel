@@ -2598,6 +2598,22 @@ DIR_CACHE_FS_OWN_TARGETS = [
     "FailedRestoreTest.*",
 ]
 
+# The suites but DirCacheFSTest that have a test that records a trace
+# (StartTrace, dir_cache_fs_test.cc): dir_cache_fs_trace_d_test runs these and
+# no others. A test of another suite that calls StartTrace fails in
+# dir_cache_fs_test and dir_cache_fs_wrappers_test, which are built with this
+# list, so no trace is left out.
+DIR_CACHE_FS_TRACED_SUITES = [
+    "AtimeTest",
+    "ClockTest",
+    "CrashTraceTest",
+    "DeadConnectionTest",
+]
+
+DIR_CACHE_FS_TRACED_DEFINE = [
+    'DCFS_TRACED_SUITES=\\"%s\\"' % ",".join(DIR_CACHE_FS_TRACED_SUITES),
+]
+
 # The tests that between them fire every required --wrap of the binary
 # (dcfs/testonly/wrapper_calls.h): dir_cache_fs_wrappers_test runs these and
 # no others, unsharded, and checks that each wrapper fires; dir_cache_fs_test
@@ -2645,6 +2661,7 @@ wrapped_qemu_cc_test(
     ],
     disks = [("vdb", "ext4", "32M")],  # InitRoot needs FS_IOC_GETFSUUID
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
+    local_defines = DIR_CACHE_FS_TRACED_DEFINE,
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
@@ -2664,6 +2681,7 @@ wrapped_qemu_cc_test(
     # Six shards under coverage were 37 to 103 s (2026-12-23), the slowest
     # near the two minutes aimed at: eight.
     shard_count = 8,
+    local_defines = DIR_CACHE_FS_TRACED_DEFINE,
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
@@ -2869,13 +2887,14 @@ wrapped_qemu_cc_test(
 # runs requests inside other requests' syscalls, which the kernel's directory
 # lock would forbid: lock = False.
 #
-# In three targets of about the same size (one run took 823 s under load, at
-# its 900 s limit): each boots the same guest binary with its own
-# --gtest_filter and validates the traces of the tests it ran. A and B name
-# their tests (balanced by the validation time each target took, measured: 225,
-# 208 and 448 s under load at the first split, whence the second); C is everything else, as a negative filter, so a new test with
-# a trace lands in C and no trace is ever left out. `dir_cache_fs_trace_test`
-# is the suite of the three.
+# In four targets (one run took 823 s under load, at its 900 s limit): each
+# boots the same guest binary with its own --gtest_filter and validates the
+# traces of the tests it ran. A and B name their tests (balanced by the
+# validation time each target took, measured: 225, 208 and 448 s under load at
+# the first split, whence the second); C is the rest of DirCacheFSTest, as a
+# negative filter, and D the other suites that record a trace
+# (DIR_CACHE_FS_TRACED_SUITES, whose check leaves none out).
+# `dir_cache_fs_trace_test` is the suite of the four.
 TRACE_GROUP_A = [
     "DirCacheFSTest.CommonRequestsMatchTheModel",
     "DirCacheFSTest.TmpfileLinkedIntoANameIsACreate",
@@ -2906,13 +2925,12 @@ TRACE_GROUP_B = [
 TRACE_GROUP_FILTERS = {
     "a": ":".join(TRACE_GROUP_A),
     "b": ":".join(TRACE_GROUP_B),
-    # The rest of DirCacheFSTest, and in d everything of the other suites:
-    # a new test lands in c or d and no trace is ever left out. Not the fault
-    # and crash sweeps, the interrupt sweep, the slope and transaction-count
-    # tests and the failed restore: they record no trace and have targets of
-    # their own (as in dir_cache_fs_test's filter).
+    # The rest of DirCacheFSTest, and in d the other suites that record a
+    # trace. The rest of the binary records none, and dir_cache_fs_test runs it
+    # (d ran it too: 435 s under coverage, 2026-12-25, of which the four suites
+    # were 59 and the checks of their traces 64).
     "c": "DirCacheFSTest.*-" + ":".join(TRACE_GROUP_A + TRACE_GROUP_B),
-    "d": "*-DirCacheFSTest.*:" + ":".join(DIR_CACHE_FS_OWN_TARGETS),
+    "d": ":".join([suite + ".*" for suite in DIR_CACHE_FS_TRACED_SUITES]),
 }
 
 [

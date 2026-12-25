@@ -10,7 +10,7 @@
 .claude/agents/dcfs-protocol.md 5
 .claude/agents/dcfs-reviewer.md 1
 .claude/agents/dcfs-style-reviewer.md 1
-dcfs/BUILD.bazel 7
+dcfs/BUILD.bazel 6
 docs/design.md 8
 docs/maintainability.md 2
 docs/plan/audits/crash.md 165

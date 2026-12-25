@@ -1458,11 +1458,12 @@ SQL_GROUPS = {
 [
     wrapped_cc_test(
         name = name,
-        wrappers = "suite",
+        wrappers = wrappers,
         size = "medium",
         timeout = "long",
         srcs = [source],
         local_defines = defines,
+        shard_count = shards,
         linkopts = ["-Wl,--wrap=sqlite3_prepare_v3"],
         visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads it
         deps = [
@@ -1479,11 +1480,13 @@ SQL_GROUPS = {
             "@googletest//:gtest_main",
         ],
     )
-    for name, source, defines in [
+    for name, source, defines, wrappers, shards in [
         (
             target,
             "sql_exhaustive_group_test.cc",
             ['DCFS_SQL_GROUP=\\"%s\\"' % group],
+            "suite",
+            None,
         )
         for group, target in SQL_GROUPS.items()
     ] + [
@@ -1491,6 +1494,13 @@ SQL_GROUPS = {
             "sql_exhaustive_check_test",
             "sql_exhaustive_check_test.cc",
             ['DCFS_SQL_GROUPS=\\"%s\\"' % ",".join(SQL_GROUPS.keys())],
+            # Off: the firings of a sharded run cannot be summed
+            # (wrapper_calls.h); the groups' targets prove the one wrapper.
+            "off",
+            # One process took 594 s under coverage, 238 s of them in one test
+            # (2026-12-25), and the gate waited for it alone. In five that test
+            # is alone but for 7 s; in four it shares with the next longest.
+            5,
         ),
     ]
 ]
