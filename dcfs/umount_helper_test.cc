@@ -68,8 +68,13 @@ bool FailsNow(int &fail_at) {
 // flock fails at the `g_flock_fail_at`th from now if that is set.
 int g_flock_error = 0;
 int g_flock_fail_at = 0;
+// The operation the flock must be for to fail (0: any).
+int g_flock_operation = 0;
 int g_fstatat_error = 0;
 int g_fstat_error = 0;
+
+// Whether the next posix_spawn is to be of a program that is not there.
+bool g_spawn_of_nothing = false;
 
 // Run before each flock(2) that waits (LOCK_EX or LOCK_SH without LOCK_NB;
 // nullptr: none): another daemon's start, shutdown or exit at the moment the
@@ -153,11 +158,42 @@ absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
 }  // namespace dcfs
 
 extern "C" {
+// The arguments of posix_spawn(3), typed as the pointers they are: the fake
+// passes them on whole.
+int __real_posix_spawn(void *absl_nullable pid, const void *absl_nonnull path,
+                       const void *absl_nullable actions,
+                       const void *absl_nullable attributes,
+                       const void *absl_nullable argv,
+                       const void *absl_nullable envp);
+decltype(__real_posix_spawn) __wrap_posix_spawn;
+// The program that was asked for, or, while g_spawn_of_nothing, one that is not
+// there: the real posix_spawn then fails as it does for a missing umount.
+int __wrap_posix_spawn(void *absl_nullable pid, const void *absl_nonnull path,
+                       const void *absl_nullable actions,
+                       const void *absl_nullable attributes,
+                       const void *absl_nullable argv,
+                       const void *absl_nullable envp) {
+  if (!g_spawn_of_nothing) {
+    return __real_posix_spawn(pid, path, actions, attributes, argv, envp);
+  }
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "posix_spawn"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
+  g_spawn_of_nothing = false;
+  constexpr std::string_view kNothing = "/no/such/umount";
+  return __real_posix_spawn(pid, kNothing.data(), actions, attributes, argv,
+                            envp);
+}
+
 int __real_flock(int fd, int operation);
 // The prototype of the function the linker's --wrap calls instead.
 decltype(__real_flock) __wrap_flock;
 int __wrap_flock(int fd, int operation) {
   if (g_flock_error != 0 &&
+      (g_flock_operation == 0 || g_flock_operation == operation) &&
       (g_flock_fail_at == 0 || FailsNow(g_flock_fail_at))) {
     [[gnu::section("dcfs_wrappers"),
       gnu::used]] static constinit dcfs::WrapperCalls
@@ -267,9 +303,12 @@ absl::StatusOr<DaemonLock> Hold(std::string_view mountinfo,
 // published its files or failed.
 std::vector<std::string> PendingIn(const std::string &dir) {
   absl::StatusOr<std::vector<std::string>> names = ListDirectory(dir);
-  EXPECT_THAT(names, IsOk());
   std::vector<std::string> pending;
-  for (const std::string &name : names.value_or(std::vector<std::string>())) {
+  if (!names.ok()) {
+    ADD_FAILURE() << names.status();
+    return pending;
+  }
+  for (const std::string &name : *names) {
     if (absl::StartsWith(name, "pending-")) pending.push_back(name);
   }
   return pending;
@@ -452,11 +491,11 @@ void AnotherDaemonMovesOn() {
         BackingOpenat(DirFd::Cwd(), next, O_RDWR | O_CREAT, kLockFileMode);
     if (!fd.ok() || !syscalls::flock(*fd, LOCK_EX | LOCK_NB).ok()) return;
     *g_held_next = *std::move(fd);
-    (void)syscalls::rename(next, DaemonLockPath("0:123", dir));
-    (void)g_held_first->Close();
+    EXPECT_THAT(syscalls::rename(next, DaemonLockPath("0:123", dir)), IsOk());
+    EXPECT_THAT(g_held_first->Close(), IsOk());
   } else if (g_waits == 2) {
-    (void)syscalls::unlink(DaemonLockPath("0:123", dir));
-    (void)g_held_next->Close();
+    EXPECT_THAT(syscalls::unlink(DaemonLockPath("0:123", dir)), IsOk());
+    EXPECT_THAT(g_held_next->Close(), IsOk());
   }
 }
 
@@ -734,7 +773,18 @@ int g_waits_on_holder = 0;
 void TellTheHolderToExit() {
   ++g_waits_on_holder;
   char byte = 'x';
-  (void)BackingWrite(*g_tell_holder, &byte, 1);
+  EXPECT_THAT(BackingWrite(*g_tell_holder, &byte, 1), IsOk());
+}
+
+// In a forked child an EXPECT reaches nobody: a write or a read of the
+// parent's socket that fails ends the child, and the parent finds the end of
+// the stream where it waits for the byte.
+void ChildSays(const FileDescriptor &to_parent, char byte) {
+  if (!BackingWrite(to_parent, &byte, 1).ok()) syscalls::_exit(1);
+}
+void ChildAwaits(const FileDescriptor &from_parent) {
+  char byte = 0;
+  if (!BackingRead(from_parent, &byte, 1).ok()) syscalls::_exit(1);
 }
 
 // The helper's wait blocks on the lock file's flock while its maker (here a
@@ -755,11 +805,10 @@ TEST(WaitWhileMakerRunsTest, WaitsUntilTheHolderExits) {
     absl::StatusOr<FileDescriptor> fd =
         BackingOpenat(DirFd::Cwd(), lock, O_RDWR);
     char byte = fd.ok() && syscalls::flock(*fd, LOCK_EX).ok() ? 'h' : 'e';
-    (void)BackingWrite(from_holder.second, &byte, 1);
-    (void)BackingRead(to_holder.second, &byte, 1);
+    ChildSays(from_holder.second, byte);
+    ChildAwaits(to_holder.second);
     // Its last code: said before the exit lets go of the flock.
-    byte = 'd';
-    (void)BackingWrite(from_holder.second, &byte, 1);
+    ChildSays(from_holder.second, 'd');
     syscalls::_exit(0);
   }
   char said = 0;
@@ -800,6 +849,43 @@ TEST(WaitWhileMakerRunsTest, AFailedWaitIsAnError) {
               StatusIs(testing::_, HasSubstr("waiting for the daemon of")));
 }
 
+// An umount that cannot be started (not there, not executable) is an error
+// that says what was run and why, with the errno: the helper's exit status is
+// the one of any failed start (32), and umount printed nothing.
+TEST(UmountAndWaitTest, AnUmountThatCannotBeStartedIsSaidWithItsErrno) {
+  UmountArgs args;
+  args.target = "/m";
+  args.lazy = true;
+  g_spawn_of_nothing = true;
+  absl::Status done = UmountAndWait(args);
+  g_spawn_of_nothing = false;
+  EXPECT_THAT(done, StatusIs(testing::_, AllOf(HasSubstr("running /bin/umount"),
+                                               HasSubstr("No such file"))));
+  EXPECT_EQ(StatusToErrno(done), ENOENT);
+  EXPECT_EQ(ExitStatusFor(done), 32);
+}
+
+// The unlock after the wait, which does not fail, is logged if it does, and
+// the wait still ends well: the lock stays until the helper exits.
+TEST(WaitWhileMakerRunsTest, AnUnlockThatFailsIsLoggedAndTheWaitEnds) {
+  std::string dir = LockDir("unlock_fails");
+  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
+  ASSERT_THAT(WriteLockFile(DaemonLockPath("0:136", dir), ""), IsOk());
+  std::optional<FileDescriptor> lock_file = LockFileToWaitFor("0:136", dir);
+  if (!lock_file.has_value()) {
+    FAIL() << "no lock file to wait on";
+  }
+  LogText log;
+  g_flock_error = ENOLCK;
+  g_flock_operation = LOCK_UN;
+  absl::Status waited = WaitWhileMakerRuns("/m", *lock_file);
+  g_flock_error = 0;
+  g_flock_operation = 0;
+  EXPECT_THAT(waited, IsOk());
+  EXPECT_THAT(log.text, AllOf(HasSubstr("stays locked until this helper exits"),
+                              HasSubstr("No locks available")));
+}
+
 // A child that holds the lock of device 0:`minor` in `dir`, says so on
 // `to_parent`, waits for a byte on `from_parent`, then (`unlink_it`) removes
 // the file as a daemon does, and exits.
@@ -812,15 +898,15 @@ pid_t ForkHolder(const std::string &dir, int minor, bool unlink_it,
   std::string path = DaemonLockPath(absl::StrCat("0:", minor), dir);
   absl::StatusOr<FileDescriptor> fd =
       BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_CREAT, 0600);
-  char byte = 'x';
   if (!fd.ok() || !syscalls::flock(*fd, LOCK_EX).ok()) {
-    (void)BackingWrite(to_parent, &byte, 1);
+    ChildSays(to_parent, 'x');
     syscalls::_exit(1);
   }
-  byte = 'h';
-  (void)BackingWrite(to_parent, &byte, 1);
-  (void)BackingRead(from_parent, &byte, 1);
-  if (unlink_it) (void)BackingUnlinkat(DirFd::Cwd(), path, 0);
+  ChildSays(to_parent, 'h');
+  ChildAwaits(from_parent);
+  if (unlink_it && !BackingUnlinkat(DirFd::Cwd(), path, 0).ok()) {
+    syscalls::_exit(1);
+  }
   syscalls::_exit(0);
 }
 
@@ -835,7 +921,7 @@ class WaitingSink : public absl::LogSink {
   explicit WaitingSink(const FileDescriptor &fd) : fd_(fd) {}
   void Send(const absl::LogEntry &entry) override {
     if (absl::StrContains(entry.text_message(), "waiting for it to exit")) {
-      (void)BackingWrite(fd_, "w", 1);
+      ChildSays(fd_, 'w');
     }
   }
 
@@ -870,7 +956,7 @@ void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
         lock.ok() && BackingFstatat(DirFd::Cwd(), LockFileIn(dir, *lock)).ok()
             ? 'k'
             : 'e';
-    (void)BackingWrite(waiter_child, &answer, 1);
+    ChildSays(waiter_child, answer);
     syscalls::_exit(0);
   }
   // The holder lets go only once the waiter has said it is waiting (it

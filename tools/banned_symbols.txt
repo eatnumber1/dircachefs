@@ -220,7 +220,7 @@ allow dcfs/_objs/syscalls_process/* execve | syscalls::ExecPlan::Exec, the exec 
 allow dcfs/_objs/subprocess/* environ | pass-through to a child's exec (russ, 2026-12-22): RunProgram copies the process's environment for the environment of a child, whose entries it does not read, and lays the caller's variables over it
 allow dcfs/_objs/syscalls_process/* posix_spawn* | the syscalls::posix_spawn wrapper, called by test and bench harness code that starts another program; the daemon never calls it
 allow <runtime> _ZN4dcfs8syscalls6execve* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
-allow <runtime> _ZN4dcfs8syscalls11posix_spawn* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
+allow dcfs/_objs/umount_helper/* _ZN4dcfs8syscalls11posix_spawn* | the umount.fuse.dcfs helper starts `umount -i` (step 15.6b) through syscalls::posix_spawn, which returns a program that cannot be started as an error; the caller is that helper entry point, never the daemon
 allow dcfs/_objs/umount_helper/* _ZN4dcfs8syscalls8realpath* | startup only: the daemon canonicalizes MOUNTPOINT once, before the mount, to find its mountinfo line (CanonicalMountpoint); the umount.fuse helper resolves its target once, as the mountinfo line of a mount it was not given a canonical path for
 
 # First party, no intentional crashes: what the compiler and Abseil's headers

@@ -146,12 +146,12 @@ absl::StatusOr<bool> PathStillNames(const FileDescriptor &fd,
 // if the target is a dcfs mount, the unmount was not lazy or in another mount
 // namespace, and it ended the superblock (fusectl says so), waits until the
 // daemon whose lock file was at its device's name runs no more code
-// (WaitWhileMakerRuns). A lazy unmount
-// detaches the mount at once, as umount -l promises; the daemon exits when
-// the last user of the mount lets go, which the helper does not wait for.
+// (WaitWhileMakerRuns). A lazy unmount detaches the mount at once, as
+// umount -l promises; the daemon exits when the last user lets go.
 //
-// Returns umount(8)'s exit status in the status's payload when it failed
-// (ExitStatusFor), with no message: umount printed it.
+// Returns umount(8)'s exit status in the payload when it failed
+// (ExitStatusFor), with no message: umount printed it; one that could not be
+// started has a message ("running /bin/umount").
 absl::Status UmountAndWait(const UmountArgs &args);
 
 }  // namespace dcfs

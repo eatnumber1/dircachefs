@@ -386,6 +386,14 @@ absl::Status StartForwarding(int child, const ProgramSetting &setting,
 
 }  // namespace
 
+std::vector<std::string> CallersEnvironment() {
+  std::vector<std::string> entries;
+  for (std::string_view entry : InheritedEnvironment()) {
+    entries.emplace_back(entry);
+  }
+  return entries;
+}
+
 absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                                       std::span<const std::string> argv,
                                       Capture capture,

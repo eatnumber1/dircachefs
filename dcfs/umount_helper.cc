@@ -36,6 +36,7 @@
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/status.h"
+#include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_flock.h"
 #include "dcfs/syscalls_process.h"
@@ -237,16 +238,20 @@ std::optional<WaitTarget> WhatToWaitFor(std::string_view target) {
 }
 
 // `umount -i` with the options given: OK if it exits 0, else its status in
-// the payload (ExitStatusFor), with no message: umount printed it.
+// the payload (ExitStatusFor), with no message: umount printed it. An umount
+// that could not be started is an error that says so.
 absl::Status RunUmount(const UmountArgs &args) {
   std::vector<std::string> command = {"umount", "-i"};
   command.insert(command.end(), args.forwarded.begin(), args.forwarded.end());
   command.push_back(args.target);
-  ASSIGN_OR_RETURN(pid_t child, syscalls::fork());
-  if (child == 0) {
-    syscalls::execv(kUmountProgram, command).IgnoreError();
-    syscalls::_exit(127);
-  }
+  // posix_spawn, not fork and execv: a program that cannot be started comes
+  // back here as an error (and is said), not as the child's exit 127, which
+  // nothing would have printed. The caller's environment, signal mask and
+  // dispositions are the child's, as execv's.
+  ASSIGN_OR_RETURN(
+      pid_t child,
+      syscalls::posix_spawn(kUmountProgram, {}, command, CallersEnvironment()),
+      _ << "running " << kUmountProgram);
   // No EINTR: the helper installs no signal handler, so a signal either ends
   // the process or the kernel restarts the call.
   int wait_status = 0;
@@ -444,8 +449,11 @@ absl::Status WaitWhileMakerRuns(std::string_view target,
   RETURN_IF_ERROR(syscalls::flock(lock_file, LOCK_SH))
       << "waiting for the daemon of " << EscapeBytes(target) << " to exit";
   // Let go at once: a start of the device number waits for this lock too.
-  // An unlock of a lock this descriptor holds does not fail.
-  syscalls::flock(lock_file, LOCK_UN).IgnoreError();
+  // An unlock of a lock this descriptor holds does not fail; were it to, the
+  // lock stays until the helper exits, which the log says.
+  LogIfFailed(syscalls::flock(lock_file, LOCK_UN),
+              "the daemon's lock file stays locked until this helper exits, "
+              "and a start of its device waits for that");
   LOG(INFO) << kSelf << ": " << EscapeBytes(target)
             << ": its daemon has exited; returning";
   return absl::OkStatus();

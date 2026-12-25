@@ -1934,6 +1934,7 @@ cc_library(
       ":mount_dcfs",
       ":proc_file",
       ":status",
+      ":subprocess",
       ":syscalls",
       ":syscalls_flock",
       ":syscalls_process",
@@ -2098,6 +2099,7 @@ wrapped_qemu_cc_test(
       # Fail on demand: the lock's flock, and BackingFstatat and
       # BackingFstat by their mangled names (the daemon's looks at its
       # lock file's name and at its descriptor).
+      "-Wl,--wrap=posix_spawn",
       "-Wl,--wrap=flock",
       "-Wl,--wrap=_ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_" +
       "viewIcNS1_11char_traitsIcEEEEi",

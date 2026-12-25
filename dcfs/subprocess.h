@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
@@ -17,6 +18,10 @@ namespace dcfs {
 
 // Everything `fd` yields until its end; a failed read is an error, not the end.
 absl::StatusOr<std::string> ReadAll(const FileDescriptor &fd);
+
+// The environment this process was given or has made, each `NAME=value`: what
+// execv(3) hands a program, for a caller that starts one with posix_spawn.
+std::vector<std::string> CallersEnvironment();
 
 // What of a child's output RunProgram collects; whatever it does not is the
 // caller's own descriptor.
