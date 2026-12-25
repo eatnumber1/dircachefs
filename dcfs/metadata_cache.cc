@@ -1144,10 +1144,12 @@ namespace {
 // again: its new generation is what tells it from the old (SetRefused).
 absl::StatusOr<InodeId> NextPlaceholderId(Context &ctx) {
   ASSIGN_OR_RETURN(Statement * last, Query(ctx, kSqlGetLastPlaceholderId));
-  ASSIGN_OR_RETURN(bool has_state, last->Step());
-  RET_CHECK(has_state) << "the cache_state row is missing";
-  std::optional<int64_t> highest = last->Column<std::optional<int64_t>>(0);
-  RETURN_IF_ERROR(last->Reset());
+  ASSIGN_OR_RETURN(std::optional<std::optional<int64_t>> state,
+                   ReadRow<std::optional<int64_t>>(*last, [](Statement &row) {
+                     return row.Column<std::optional<int64_t>>(0);
+                   }));
+  RET_CHECK(state.has_value()) << "the cache_state row is missing";
+  std::optional<int64_t> highest = *state;
   // 2^62 placeholders before the range ends: none reaches it.
   RET_CHECK(highest != -1) << "no placeholder nodeid left";
   InodeId id = highest.has_value() ? *highest + 1 : kFirstPlaceholderStub;
@@ -1461,12 +1463,10 @@ absl::Status RecordXattrSet(
                   /*recorded=*/true);
 }
 
-bool XattrsRecordedWhole(Context &ctx, InodeId id) {
-  absl::StatusOr<Statement *> stmt =
-      Query(ctx, kSqlXattrsRecordedWhole, id, Blob(kCapabilityXattr));
-  return stmt.ok() && ReadOne(**stmt, [](Statement &) {
-                        return absl::OkStatus();
-                      }).value_or(false);
+absl::StatusOr<bool> XattrsRecordedWhole(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlXattrsRecordedWhole, id,
+                                           Blob(kCapabilityXattr)));
+  return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
 }
 
 absl::Status CachedSetXattr(Context &ctx, InodeId id, std::string_view name,

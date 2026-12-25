@@ -1501,6 +1501,12 @@ bool MayWarnUncached(Context &ctx) {
          MayLogAgain(*now, kUncachedWarningInterval, ctx.last_uncached_warning);
 }
 
+void WarnUncached(Context &ctx, InodeId id, const absl::Status &status,
+                  std::string_view what) {
+  if (status.ok() || !MayWarnUncached(ctx)) return;
+  LOG(WARNING) << "inode " << id << ": " << what << ": " << status;
+}
+
 void AnswerUnrecorded(Context &ctx, InodeId id, std::string_view what,
                       const absl::Status &recorded) {
   // NotFound: the row went meanwhile (as LogPhase3Failure).
@@ -1992,7 +1998,15 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
 std::optional<std::vector<std::pair<std::string, std::string>>>
 ReadReleasedXattrs(Context &ctx, InodeId id, const FileDescriptor &fd) {
   if (ctx.dead_held.contains(id)) return std::nullopt;
-  if (XattrsRecordedWhole(ctx, id)) return std::nullopt;
+  absl::StatusOr<bool> whole = XattrsRecordedWhole(ctx, id);
+  if (!whole.ok()) {
+    // What a read would give could not be recorded either.
+    WarnUncached(ctx, id, whole.status(),
+                 "could not ask the cache whether the xattrs of a released "
+                 "file are recorded, leaving them as they are");
+    return std::nullopt;
+  }
+  if (*whole) return std::nullopt;
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> read =
       ReadXattrs(ctx, fd);
   if (!read.ok()) {

@@ -2150,6 +2150,35 @@ TEST_F(MetadataCacheTest, APlaceholdersGenerationIsDrawnForEachNewRow) {
   EXPECT_NE(second.attr.fuse_gen, first.attr.fuse_gen);
 }
 
+// The read of the last placeholder's nodeid that fails (no such column, for
+// that one step) fails that SetRefused alone, not the next too.
+TEST_F(MetadataCacheTest, APlaceholderAfterOneThatFailedIsMade) {
+  constexpr uint64_t kSomeIno = 2;
+  constexpr mode_t kDirectory = S_IFDIR | 0755;
+  auto refuse = [&](std::string_view name) {
+    return SetRefused(ctx_, kRootInode, name, Stx(kSomeIno, kDirectory),
+                      Placeholder{});
+  };
+  ASSERT_THAT(refuse("p1"), IsOk());
+  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state "
+                       "RENAME COLUMN last_placeholder_id TO taken"),
+              IsOk());
+  EXPECT_THAT(refuse("p2"), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state "
+                       "RENAME COLUMN taken TO last_placeholder_id"),
+              IsOk());
+  EXPECT_THAT(refuse("p2"), IsOk());
+}
+
+// Without its counter a placeholder gets no nodeid, which may be another's.
+TEST_F(MetadataCacheTest, APlaceholderWithoutItsCounterIsNotMade) {
+  constexpr uint64_t kSomeIno = 2;
+  ASSERT_THAT(db_.Exec("DELETE FROM cache_state"), IsOk());
+  EXPECT_THAT(SetRefused(ctx_, kRootInode, "p1", Stx(kSomeIno, S_IFDIR | 0755),
+                         Placeholder{}),
+              StatusIs(absl::StatusCode::kInternal));
+}
+
 // Recovery forgets a dirty directory's dentries, stubs included.
 TEST_F(MetadataCacheTest, RecoveryForgetsStubs) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 40));
@@ -2864,9 +2893,10 @@ TEST_F(MetadataCacheTest, XattrEmptySetIsComplete) {
 // unknown and marked the record's own (RecordXattrSet), leaves the set recorded
 // whole; a mutation's phase 1 forgets a name with no value, which does not.
 TEST_F(MetadataCacheTest, XattrsRecordedWholeTellsTheRecordsUnknown) {
-  EXPECT_FALSE(XattrsRecordedWhole(ctx_, 999)) << "no row";
+  EXPECT_THAT(XattrsRecordedWhole(ctx_, 999), IsOkAndHolds(false)) << "no row";
   ASSERT_OK_AND_ASSIGN(UpsertResult r, Make(72));
-  EXPECT_FALSE(XattrsRecordedWhole(ctx_, r.id)) << "an incomplete set";
+  EXPECT_THAT(XattrsRecordedWhole(ctx_, r.id), IsOkAndHolds(false))
+      << "an incomplete set";
   WrittenFiles written;
   written.Add(r.id);
   ctx_.written = &written;
@@ -2878,13 +2908,13 @@ TEST_F(MetadataCacheTest, XattrsRecordedWholeTellsTheRecordsUnknown) {
   ASSERT_THAT(record(), IsOk());
   EXPECT_THAT(GetXattr(ctx_, r.id, kCapabilityXattr),
               IsOkAndHolds(std::nullopt));
-  EXPECT_TRUE(XattrsRecordedWhole(ctx_, r.id));
+  EXPECT_THAT(XattrsRecordedWhole(ctx_, r.id), IsOkAndHolds(true));
   for (std::string_view forgotten :
        {kCapabilityXattr, std::string_view("user.a")}) {
     SCOPED_TRACE(forgotten);
     ASSERT_THAT(record(), IsOk());
     ASSERT_THAT(ForgetXattr(ctx_, r.id, forgotten), IsOk());
-    EXPECT_FALSE(XattrsRecordedWhole(ctx_, r.id));
+    EXPECT_THAT(XattrsRecordedWhole(ctx_, r.id), IsOkAndHolds(false));
   }
   ctx_.written = nullptr;
 }
@@ -2944,10 +2974,11 @@ TEST_F(MetadataCacheTest, ANameFilledAbsentInACompleteSetHasNoRow) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
-// A set that cannot be read is not recorded whole: the release reads it.
-TEST_F(MetadataCacheTest, XattrsThatCannotBeReadAreNotRecordedWhole) {
+// A set that cannot be read is a failure, which the release says, and neither
+// recorded whole nor not.
+TEST_F(MetadataCacheTest, XattrsThatCannotBeReadAreAFailure) {
   ASSERT_THAT(db_.Exec("DROP TABLE xattrs"), IsOk());
-  EXPECT_FALSE(XattrsRecordedWhole(ctx_, 1));
+  EXPECT_THAT(XattrsRecordedWhole(ctx_, 1), Not(IsOk()));
 }
 
 // A dirty table that cannot be read is no empty one: a sync point that took it

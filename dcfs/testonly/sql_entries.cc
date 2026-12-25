@@ -1702,23 +1702,23 @@ std::vector<SqlEntry> MakeXattrEntries() {
                       .reason = "the plan reads the primary key (inode, name), "
                                 "which lists an inode's names in order: the "
                                 "ORDER BY is the contract, not what sorts"}}});
-  entries.push_back(
-      SqlEntry{.name = "XattrsRecordedWhole",
-               .group = SqlGroup::kXattrs,
-               .tables = {"inodes", "xattrs"},
-               .statements = {kSqlXattrsRecordedWhole},
-               .arguments = "i",
-               .function = [](Context &ctx, std::span<const SqlCell> args)
-                   -> absl::StatusOr<std::vector<SqlCells>> {
-                 return std::vector<SqlCells>{
-                     {int64_t{XattrsRecordedWhole(ctx, Number(args[0]))}}};
-               },
-               .spec = SetRecordedWhole,
-               // A present name has a value, by a CHECK.
-               .vary = {"xattrs.value"},
-               // One name is the capability xattr, which the statement tells
-               // from the others.
-               .names = {kCapabilityXattr, "user.b"}});
+  entries.push_back(SqlEntry{
+      .name = "XattrsRecordedWhole",
+      .group = SqlGroup::kXattrs,
+      .tables = {"inodes", "xattrs"},
+      .statements = {kSqlXattrsRecordedWhole},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(bool whole, XattrsRecordedWhole(ctx, Number(args[0])));
+        return std::vector<SqlCells>{{int64_t{whole}}};
+      },
+      .spec = SetRecordedWhole,
+      // A present name has a value, by a CHECK.
+      .vary = {"xattrs.value"},
+      // One name is the capability xattr, which the statement tells
+      // from the others.
+      .names = {kCapabilityXattr, "user.b"}});
   return entries;
 }
 

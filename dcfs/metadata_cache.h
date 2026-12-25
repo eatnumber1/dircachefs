@@ -548,9 +548,8 @@ absl::Status RecordXattrSet(
 // no record may say while it may be punched, so its last release reads
 // nothing (ReadReleasedXattrs). Every other write of the row clears the
 // mark (ForgetXattr, a recovery), which serves no request. False if `id`
-// has no row, or if the cache cannot be read: the release then reads the
-// set, and its record, which reads the cache too, says what is wrong.
-bool XattrsRecordedWhole(Context &ctx, InodeId id);
+// has no row.
+absl::StatusOr<bool> XattrsRecordedWhole(Context &ctx, InodeId id);
 
 // Whether a mapping may still punch a hole in `id` with no request, which
 // removes kCapabilityXattr on the backing alone: `id` is a written file,

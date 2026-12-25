@@ -643,9 +643,11 @@ absl::Status DirCacheFS::ReconcileHold(InodeId id) {
 }
 
 void DirCacheFS::ReconcileUnmarked() {
-  // Each failed already, logged where it did; a failure again is not.
+  // Each failed already, logged where it did, and is held still: whatever
+  // ends a hold takes it out, or says itself that it could not (EndLastOpen,
+  // GiveBackFailedOpen). So a failure again is the one that was logged.
   for (InodeId id : SortedKeys(unmarked_holds_)) {
-    ReconcileHold(id).IgnoreError();
+    NoteBestEffort("writing the row of a hold again", ReconcileHold(id));
   }
 }
 
@@ -1028,6 +1030,8 @@ void DirCacheFS::ReadRemoval(Removal &removal, bool is_dir,
   // left on it the object is gone, or lives on only through dcfs's open.
   // (formal/gone_rows.tla, Phase3Unread.)
   absl::StatusOr<CachedAttr> row = GetAttr(ctx_, removal.id);
+  // A row that cannot be read stays: a leftover one is harmless.
+  LogPhase3Failure(op, row.status());
   bool last = row.ok() && row->st.st_nlink <= 1;
   removal.fate =
       last && !open ? Removal::Fate::kRetire : Removal::Fate::kCountOff;

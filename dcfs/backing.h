@@ -300,6 +300,11 @@ bool MayLogAgain(absl::Time now, absl::Duration interval, absl::Time &last);
 // Context::now); true counts it as logged.
 bool MayWarnUncached(Context &ctx);
 
+// Logs `status`, if a failure, as a warning about `id` under that limit; `what`
+// is what failed and what follows from it.
+void WarnUncached(Context &ctx, InodeId id, const absl::Status &status,
+                  std::string_view what);
+
 // A request that read `what` of `id` from the backing answers with it,
 // whether or not the cache could record it (`recorded`, the fill's status):
 // an error would be worse for the caller than a miss at the next request

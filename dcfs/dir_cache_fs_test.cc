@@ -7681,6 +7681,21 @@ TEST_F(DirCacheFSTest,
   EXPECT_TRUE(HoldsCapSysResource());
 }
 
+// Sets the global verbosity (--v) for the test's scope.
+class ScopedVerbosity {
+ public:
+  explicit ScopedVerbosity(int level)
+      : saved_(absl::SetGlobalVLogLevel(level)) {}
+  ScopedVerbosity(const ScopedVerbosity &) = delete;
+  ScopedVerbosity &operator=(const ScopedVerbosity &) = delete;
+  ScopedVerbosity(ScopedVerbosity &&) = delete;
+  ScopedVerbosity &operator=(ScopedVerbosity &&) = delete;
+  ~ScopedVerbosity() { absl::SetGlobalVLogLevel(saved_); }
+
+ private:
+  int saved_;
+};
+
 // Collects the log lines at WARNING and above while it lives, and those at
 // ERROR and above in `errors` too.
 class WarningCapture : public absl::LogSink {
@@ -8706,6 +8721,15 @@ TEST_F(AtimeTest, AHoldWhoseRowTheWriterCouldNotWriteKeepsItsDirtyRow) {
   ASSERT_THAT(Dirty(), Contains(f));
   ASSERT_THAT(SyncWhole(ctx_), IsOk());
   EXPECT_THAT(Dirty(), Contains(f)) << "the hold has no row yet";
+  {
+    ScopedVerbosity v(1);
+    AllLogCapture log;
+    EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+    EXPECT_GE(log.Count(absl::LogSeverity::kInfo,
+                        "writing the row of a hold again failed too"),
+              1)
+        << log.Dump();
+  }
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // Any request's end.
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
@@ -11774,21 +11798,6 @@ TEST_F(AtimeTest, ALastReleaseWhoseCopyCannotBeReadIsNotClean) {
             1)
       << log.Dump();
 }
-
-// Sets the global verbosity (--v) for the test's scope.
-class ScopedVerbosity {
- public:
-  explicit ScopedVerbosity(int level)
-      : saved_(absl::SetGlobalVLogLevel(level)) {}
-  ScopedVerbosity(const ScopedVerbosity &) = delete;
-  ScopedVerbosity &operator=(const ScopedVerbosity &) = delete;
-  ScopedVerbosity(ScopedVerbosity &&) = delete;
-  ScopedVerbosity &operator=(ScopedVerbosity &&) = delete;
-  ~ScopedVerbosity() { absl::SetGlobalVLogLevel(saved_); }
-
- private:
-  int saved_;
-};
 
 // DCFS_IOC_SYNC (dcfs/dcfs_ioctl.h; row F1643): a sync point now, for any
 // caller and on any node, from a 32-bit caller too: the backing synced, the
@@ -18867,6 +18876,40 @@ TEST_F(DirCacheFSTest, AnUnlinkedRowThatCannotBeDeletedStays) {
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   // Leave the cache as the checker expects it.
   ASSERT_THAT(DeleteInode(ctx_, f), IsOk());
+}
+
+// An unlink that can neither read the file it removed nor the file's row does
+// not know whether the row can go: it stays, with its count off. Each failure
+// is said: the directory's read, the file's and the row's.
+TEST_F(DirCacheFSTest, AnUnlinkedRowThatCannotBeReadIsSaid) {
+  WriteFile(Path("f"));
+  Start();
+  checker_->RecordViolations(true);
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  AtBackingCall unlink("unlinkat", [&](int /*n*/) {
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "UPDATE inodes SET atime_ns = 2000000000 WHERE id = ", f)),
+                IsOk());
+  });
+  AtBackingCall stat("statx", [](int /*n*/) { StatxFailure() = EIO; });
+  observers_->Add(&unlink);
+  observers_->Add(&stat);
+  WarningCapture capture;
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  observers_->Remove(&stat);
+  observers_->Remove(&unlink);
+  auto said = [](std::string_view why) {
+    return AllOf(HasSubstr("recording it in the cache failed"), HasSubstr(why));
+  };
+  EXPECT_THAT(capture.errors,
+              ElementsAre(said("statx"), said("statx"), said("hold no time")));
+  RepairRows();
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
+  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // A link whose new name cannot be recorded (a refused record of its phase
@@ -32788,7 +32831,7 @@ TEST_F(PunchUndoneTest, AReadersLastReleaseRecordsNoAbsentCapability) {
   // The set unknown again, for the reader's release to have one to read.
   ASSERT_THAT(MarkXattrsUnknown(ctx_, f_), IsOk());
   ASSERT_EQ(Release(f_, reader_fh).error, 0);
-  EXPECT_TRUE(XattrsRecordedWhole(ctx_, f_));
+  EXPECT_THAT(XattrsRecordedWhole(ctx_, f_), IsOkAndHolds(true));
   EXPECT_THAT(GetXattr(ctx_, f_, "security.capability"),
               IsOkAndHolds(std::nullopt));
   EXPECT_NO_FATAL_FAILURE(ForgetLosePowerAndExpectTheCapability());
@@ -32813,6 +32856,27 @@ TEST_F(ReleaseRecordsXattrsTest, TheLastWritersReleaseRecordsForAReaderLeft) {
   ASSERT_EQ(Release(f, reader_fh).error, 0);
   EXPECT_THAT(Calls().listxattr, IsEmpty());
   ExpectXattrsFromTheCache(f);
+}
+
+// Where the cache cannot say whether the set is recorded, the release says so
+// and reads none: it could not record what it read.
+TEST_F(ReleaseRecordsXattrsTest, AReleaseThatCannotAskTheCacheReadsNone) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [writer, writer_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(writer.error, 0);
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE xattrs RENAME TO taken"), IsOk());
+  checker_->RecordViolations(true);  // It cannot read the table either.
+  Calls() = XattrCalls();
+  WarningCapture capture;
+  EXPECT_EQ(Release(f, writer_fh).error, 0);
+  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE taken RENAME TO xattrs"), IsOk());
+  EXPECT_THAT(Calls().listxattr, IsEmpty());
+  EXPECT_THAT(capture.lines,
+              Contains(HasSubstr("could not ask the cache whether")));
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(std::nullopt));
 }
 
 // A REMOVEXATTR of the capability of a written file records it absent at its
