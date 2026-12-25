@@ -2713,12 +2713,18 @@ class DirCacheFSTest : public ::testing::Test {
     return IsOkAndHolds(Optional(Field(&HeldRowSeen::copied, copied)));
   }
 
-  // The names a READDIRPLUS (plus = true) or READDIR of `dir` from offset 0
-  // returns, in order; an error reply as its errno.
-  absl::StatusOr<std::vector<std::string>> List(InodeId dir, bool plus,
-                                                off_t offset = 0) {
+  // One reply of a READDIRPLUS (plus = true) or READDIR of `dir` from `offset`:
+  // its names, in order, and the offset to go on from; an error reply as its
+  // errno.
+  struct ListingPart {
+    std::vector<std::string> names;
+    off_t next = 0;
+  };
+  static constexpr uint32_t kRoomyListingBuffer = 64 * 1024;
+  absl::StatusOr<ListingPart> ListPart(InodeId dir, bool plus, off_t offset,
+                                       uint32_t size = kRoomyListingBuffer) {
     struct fuse_read_in in = {};
-    in.size = 64 * 1024;
+    in.size = size;
     in.offset = static_cast<uint64_t>(offset);
     std::string body;
     AppendBytes(body, in);
@@ -2727,20 +2733,29 @@ class DirCacheFSTest : public ::testing::Test {
     if (reply.error != 0) {
       return ErrnoToStatus(-reply.error, "readdir reply");
     }
-    std::vector<std::string> names;
+    ListingPart part = {.names = {}, .next = offset};
     const std::string &p = reply.payload;
     size_t pos = 0;
     while (pos < p.size()) {
-      const size_t dirent_at =
+      size_t dirent_at =
           plus ? pos + offsetof(struct fuse_direntplus, dirent) : pos;
       struct fuse_dirent d{};
       if (dirent_at + FUSE_NAME_OFFSET > p.size()) break;
       ReadBytes(p, d, dirent_at);
-      names.emplace_back(p.substr(dirent_at + FUSE_NAME_OFFSET, d.namelen));
+      part.names.emplace_back(
+          p.substr(dirent_at + FUSE_NAME_OFFSET, d.namelen));
+      part.next = static_cast<off_t>(d.off);
       pos += plus ? FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET_DIRENTPLUS + d.namelen)
                   : FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET + d.namelen);
     }
-    return names;
+    return part;
+  }
+
+  // The names ListPart returns.
+  absl::StatusOr<std::vector<std::string>> List(InodeId dir, bool plus,
+                                                off_t offset = 0) {
+    ASSIGN_OR_RETURN(ListingPart part, ListPart(dir, plus, offset));
+    return std::move(part.names);
   }
 
   // A READDIRPLUS of `dir`: each name with its fuse_entry_out.
@@ -17689,6 +17704,30 @@ TEST_F(DirCacheFSTest, ABoundaryWhoseSubvolumeCannotBeReadIsLeftUnknown) {
   auto [later, stub] = Lookup(kRootInode, "mp");
   ASSERT_EQ(later.error, 0);
   EXPECT_GE(stub.nodeid, kSubvolumeNodeidBase);
+}
+
+// Such a name does not take the row number, its offset, of a name that the same
+// listing found gone: a reader past that one would miss it. (Rule 3 of
+// formal/listing.tla.)
+TEST_F(DirCacheFSTest, AReaderMissesNoNameThatCouldNotBeRead) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("gone"), 0755), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(ListingPart read, ListPart(kRootInode, false, 0));
+  // Changed behind dcfs: "gone" goes and "mp", a subvolume, comes.
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone"), AT_REMOVEDIR),
+              IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  FakeSubvolume("mp");
+  FsIoctl() = {.enabled = true,
+               .cmd = static_cast<uint32_t>(BTRFS_IOC_GET_SUBVOL_INFO),
+               .err = EIO};
+  // Lists the root, and cannot identify "mp".
+  ASSERT_EQ(Lookup(kRootInode, "mp").first.error, -EIO);
+  ASSERT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kUnknown);
+  FsIoctl() = {};
+  EXPECT_THAT(List(kRootInode, false, read.next),
+              IsOkAndHolds(ElementsAre("mp")));
 }
 
 // Counts the syncfs calls announced (ProtocolEvents::BackingCall).

@@ -2625,12 +2625,14 @@ absl::StatusOr<Populated> PopulateDirectory(
                  "of it";
       return absl::OkStatus();
     }
-    RETURN_IF_ERROR(PruneDentriesNotIn(ctx, dir, seen));
     // An unknown name keeps the listing from being complete
-    // (IsDirComplete), and a lookup of it resolves it alone.
+    // (IsDirComplete), and a lookup of it resolves it alone. Written before
+    // the prune, as every row of this listing: a new row gets the highest
+    // number plus one, and must not get a pruned one's (formal/listing.tla).
     if (!unidentified.empty()) {
       RETURN_IF_ERROR(MarkUnknown(ctx, dir, unidentified));
     }
+    RETURN_IF_ERROR(PruneDentriesNotIn(ctx, dir, seen));
     RETURN_IF_ERROR(MarkDirComplete(ctx, dir, true));
     result.cached = true;
     return absl::OkStatus();

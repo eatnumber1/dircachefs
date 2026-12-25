@@ -293,8 +293,6 @@ dcfs/dir_cache_fs_test.cc|InjectedFault|const_local_value|1
 dcfs/dir_cache_fs_test.cc|InjectedFault|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|InodeRows|const_local_value|1
 dcfs/dir_cache_fs_test.cc|InodeRows|status_without_builder|1
-dcfs/dir_cache_fs_test.cc|List|const_local_value|1
-dcfs/dir_cache_fs_test.cc|List|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/dir_cache_fs_test.cc|ListAll|const_local_value|1
 dcfs/dir_cache_fs_test.cc|ListAll|readability-function-cognitive-complexity|18
 dcfs/dir_cache_fs_test.cc|LiveSession|pointer_without_nullability|1
