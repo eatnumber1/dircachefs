@@ -25,13 +25,13 @@ one side of a shape are found.
 1. It lives in `tools/parser_proof`, its own package (a bitcode build, x86-64).
 2. One `NAME_proof_test` per shape: `OPS` in BUILD.bazel for `harness_ops.cc`
    (41 opcodes, whose row is read by `decoder_reference` from the shape
-   `row_shapes_gen` writes from `table.txt`), `harness_header.cc` for the
+   `table_header_gen` writes from `table.txt`), `harness_header.cc` for the
    header. Green only on "Valid",
    every goal proved (`verdict.cc`, with a test on canned outputs).
 3. `shapes_test`: the decoder is probed for the opcodes it serves (0 to 4095);
    each needs a proof or a line of `unproved.txt` (empty now, shrink-only).
 4. A row of the table that `ParseRowShape` cannot read, or that has no `op=` or
-   `in=`, fails `row_shapes_gen` (a test of its own); a second plain shape of
+   `in=`, fails `table_header_gen` (a test of its own); a second plain shape of
    an opcode fails a `static_assert` in `harness_ops.cc`, except WRITE and
    SETXATTR, where dcfs asks for one (the 40-byte struct, the 8-byte compat
    prefix); the shapes with an extension are requests with `total_extlen` not
@@ -117,7 +117,7 @@ one side of a shape are found.
 3. Only the opcode is assumed; `len`, `total_extlen` and the state go into the
    expectation of every harness. The three header proofs are for a GETATTR, an
    INIT and (one way) any opcode.
-4. `row_shapes_gen` fails on a row it cannot read; no shape is typed by hand.
+4. `table_header_gen` fails on a row it cannot read; no shape is typed by hand.
 A test of the generator (`caller=` was this class).
 5. The opcode of a shape is the harness's own define (BUILD gives it once).
    Probing goes to 4095.
@@ -140,7 +140,7 @@ A test of the generator (`caller=` was this class).
 Assumed by all: the header's opcode and nothing else of it; the stubs (the
 digits and text of a refusal, `memchr` as the first-match contract, a forward
 copy: `stubs.cc`); bitcode of Clang 22.1.8 at -O2 with libc++ built from
-source, not the shipped object; the row as `row_shapes_gen` gives it. Beyond
+source, not the shipped object; the row as `table_header_gen` gives it. Beyond
 all: a message longer than the bound; the errno and `ProducedByDcfs` of a
 refusal (the stub makes a status of no text).
 The bound is the longest message in bytes, `n`; goals are crux's (measured).

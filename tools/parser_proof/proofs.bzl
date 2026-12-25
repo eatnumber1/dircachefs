@@ -36,7 +36,7 @@ plant_source = rule(
 def _defines(name_max):
     return ["NAME_MAX_LEN=%d" % name_max]
 
-def _harness(name, source, defines, overrides, keep = None):
+def _harness(name, source, defines, overrides, deps = [], keep = None):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -52,7 +52,7 @@ def _harness(name, source, defines, overrides, keep = None):
             "//tools/fuse_extract:decoder_reference_lib",
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
-        ],
+        ] + deps,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
@@ -70,20 +70,22 @@ def proof_shape(
         opcode = None,
         defines = [],
         name_max = 8,
-        vacuity = True):
+        vacuity = True,
+        deps = []):
     """A shape proved: `source` for the opcode, one run, any length it needs.
 
     `opcode` is the FUSE_ name of the one opcode the shape proves: the harness
     gets it as OPCODE, so the name here and the harness's are one, and the
     completeness test of shapes_test.cc reads it; none for a shape of the
     header. Unless `vacuity` is false, two more runs of the harness, one with
-    `check(false)` on the accepting side and one on the refusing side, are
+    `check(false)` on the accepting side and one on the refusing side (of an
+    answer's header: a success and an error), are
     tests that must find them: a proof with no message on a side is no proof.
     """
     all_defines = _defines(name_max) + defines
     if opcode:
         all_defines = all_defines + ["OPCODE=" + opcode]
-    _harness(name, source, all_defines, [])
+    _harness(name, source, all_defines, [], deps)
     cc_test(
         name = name + "_proof_test",
         size = "small",
@@ -101,6 +103,7 @@ def proof_shape(
                 source,
                 all_defines + ["VACUITY_%s=1" % side.upper()],
                 [],
+                deps,
             )
             cc_test(
                 name = vacuous + "_test",
@@ -124,7 +127,8 @@ def canary(
         defines = [],
         name_max = 8,
         mode = "found",
-        what = ""):
+        what = "",
+        deps = []):
     """A shape's harness run over a fuse_wire.cc with one break planted.
 
     `plant` is the dict of substitutions in `src` (//dcfs:fuse_wire.cc). The
@@ -147,6 +151,7 @@ def canary(
         shape_source,
         _defines(name_max) + defines,
         [":" + name + "_plant_lib"],
+        deps,
         # A run that prints its whole memory for each find keeps the lines the
         # verdict reads (crux_run).
         keep = what if what == "memory" else None,

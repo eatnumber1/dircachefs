@@ -55,7 +55,7 @@ cc_library(
 
 # The shape of each opcode's request, as the table's derived rows give it,
 # read by ParseRowShape here, natively, and written as a header the harnesses
-# include (row_shapes_gen.cc says why).
+# include (table_header_gen.cc says why).
 cc_library(
     name = "row_shapes_text",
     srcs = ["row_shapes_text.cc"],
@@ -108,11 +108,44 @@ cc_test(
     ],
 )
 
-cc_binary(
-    name = "row_shapes_gen",
-    testonly = True,
-    srcs = ["row_shapes_gen.cc"],
+# The rules of an answer's write, as the table's rows give them, written as a
+# header harness_reply.cc includes.
+cc_library(
+    name = "reply_rules_text",
+    srcs = ["reply_rules_text.cc"],
+    hdrs = ["reply_rules_text.h"],
     deps = [
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "reply_rules_text_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reply_rules_text_test.cc"],
+    deps = [
+        ":reply_rules_text",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "table_header_gen",
+    testonly = True,
+    srcs = ["table_header_gen.cc"],
+    deps = [
+        ":reply_rules_text",
         ":row_shapes_text",
         "//dcfs:span_of",
         "//dcfs/testonly:files",
@@ -183,9 +216,24 @@ genrule(
     name = "row_shapes",
     srcs = ["//tools/fuse_extract:table.txt"],
     outs = ["row_shapes.h"],
-    cmd = "$(location :row_shapes_gen) " +
+    cmd = "$(location :table_header_gen) shapes " +
           "$(location //tools/fuse_extract:table.txt) $@",
-    tools = [":row_shapes_gen"],
+    tools = [":table_header_gen"],
+)
+
+genrule(
+    name = "reply_rules",
+    srcs = ["//tools/fuse_extract:table.txt"],
+    outs = ["reply_rules.h"],
+    cmd = "$(location :table_header_gen) rules " +
+          "$(location //tools/fuse_extract:table.txt) $@",
+    tools = [":table_header_gen"],
+)
+
+cc_library(
+    name = "reply_rules_lib",
+    hdrs = [":reply_rules"],
+    deps = ["//dcfs:linux_uapi_fuse"],
 )
 
 cc_library(
@@ -276,6 +324,15 @@ proof_shape(
     source = "harness_header.cc",
     vacuity = False,
     defines = ["OPCODE_ANY=1"],
+)
+
+# The header of an answer to a request, a success or an error, for every int
+# that is said to be an errno: no kernel's write of it refuses it
+# (harness_reply.cc, which says what is assumed).
+proof_shape(
+    name = "reply_header",
+    source = "harness_reply.cc",
+    deps = [":reply_rules_lib"],
 )
 
 # The names the shapes prove, for shapes_test.
@@ -519,6 +576,85 @@ canary(
         ),
     },
     src = "//dcfs:fuse_wire.cc",
+)
+
+canary(
+    name = "plant_an_errno_past_the_kernels_range",
+    what = "refused",
+    shape_source = "harness_reply.cc",
+    plant = {"errnum > kLargest) return": "errnum > kLargest + 1) return"},
+    src = "//dcfs:fuse_wire.cc",
+    deps = [":reply_rules_lib"],
+)
+
+canary(
+    name = "plant_a_negative_errno_sent",
+    what = "refused",
+    shape_source = "harness_reply.cc",
+    # -1 alone: at the least int the break itself would overflow.
+    plant = {"if (errnum < 0 ||": "if (errnum < -1 ||"},
+    src = "//dcfs:fuse_wire.cc",
+    deps = [":reply_rules_lib"],
+)
+
+canary(
+    name = "plant_an_errno_that_is_another",
+    what = "error",
+    shape_source = "harness_reply.cc",
+    plant = {
+        "  return ReplyError(errnum);\n": (
+            "  return ReplyError(errnum == 116 ? 5 : errnum);\n"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+    deps = [":reply_rules_lib"],
+)
+
+canary(
+    name = "plant_a_length_without_the_header",
+    what = "refused",
+    shape_source = "harness_reply.cc",
+    plant = {"out.len = sizeof(out) + body_size;": "out.len = body_size;"},
+    src = "//dcfs:fuse_wire.cc",
+    deps = [":reply_rules_lib"],
+)
+
+# What the kernels take, no word of dcfs's says: a limit of its own is found.
+canary(
+    name = "plant_a_limit_below_the_kernels",
+    what = "error",
+    shape_source = "harness_reply.cc",
+    plant = {"errnum > kLargest) return": "errnum > 100) return"},
+    src = "//dcfs:fuse_wire.cc",
+    deps = [":reply_rules_lib"],
+)
+
+canary(
+    name = "plant_an_errno_sent_as_it_is",
+    what = "refused",
+    shape_source = "harness_reply.cc",
+    plant = {"out.error = -error.errnum();": "out.error = error.errnum();"},
+    src = "//dcfs:fuse_wire.cc",
+    deps = [":reply_rules_lib"],
+)
+
+# A field that is never set is not taken for right: the unique's register is
+# then what the module's rewrite made of LLVM's poison (crux.bzl).
+canary(
+    name = "plant_a_unique_never_set",
+    what = "success-unique",
+    shape_source = "harness_reply.cc",
+    plant = {
+        "  fuse_out_header out = {};\n" +
+        "  out.len = sizeof(out) + body_size;\n" +
+        "  out.unique = unique;\n": (
+            "  fuse_out_header out;\n" +
+            "  out.len = sizeof(out) + body_size;\n" +
+            "  static_cast<void>(unique);\n"
+        ),
+    },
+    src = "//dcfs:fuse_wire.cc",
+    deps = [":reply_rules_lib"],
 )
 
 canary(
