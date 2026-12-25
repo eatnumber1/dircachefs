@@ -6845,6 +6845,75 @@ qemu_cc_test(
     ],
 )
 
+# Row F3116: dcfs forgets any cache row between the steps of a scenario, and
+# every answer is native's (guest/forget_harness_test.cc). This target runs
+# the sweep of one run for each forget function and point; the second target
+# below runs each row alone, at night.
+qemu_cc_test(
+    name = "forget_harness_test",
+    args = ["--gtest_filter=-*RowByRow*"],
+    size = "large",
+    srcs = ["guest/forget_harness_test.cc"],
+    disks = [("vda", "ext4", "256M")],
+    shard_count = 24,
+    deps = [
+        ":forget_harness",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:context",
+        "//dcfs:syscalls",
+        "//dcfs:sqlite",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:forget_list",
+        "//dcfs/testonly:in_process_mount",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The night sweep of the same test: every row alone, each table, all. The
+# default sweep forgets all the rows of a function at once, so two rows' harms
+# may cancel in it; this one cannot be fooled so. Manual, so
+# daily_manual_tests runs it every night.
+qemu_cc_test(
+    name = "forget_harness_row_by_row_test",
+    args = ["--gtest_filter=*RowByRow*"],
+    size = "large",
+    tags = ["manual"],
+    srcs = ["guest/forget_harness_test.cc"],
+    disks = [("vda", "ext4", "256M")],
+    shard_count = 12,
+    deps = [
+        ":forget_harness",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:context",
+        "//dcfs:syscalls",
+        "//dcfs:sqlite",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:forget_list",
+        "//dcfs/testonly:in_process_mount",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The clock of a listing's access time (guest/listing_atime_test.cc).
 qemu_cc_test(
     name = "listing_atime_test",
@@ -10951,6 +11020,38 @@ cc_library(
         "//dcfs:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+    ],
+)
+
+# The harness of row F3116 (guest/forget_harness.h): the daemon forgets rows
+# between the steps of a scenario, and every answer is compared with native.
+cc_library(
+    name = "forget_harness",
+    testonly = 1,
+    srcs = ["guest/forget_harness.cc"],
+    hdrs = ["guest/forget_harness.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:context",
+        "//dcfs:dcfs_ioctl",
+        "//dcfs:dirents",
+        "//dcfs:sqlite",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:forget_list",
+        "//dcfs/testonly:in_process_mount",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
     ],
 )
 

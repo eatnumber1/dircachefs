@@ -732,12 +732,14 @@ cc_library(
         "//dcfs:termination_signals",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:nullability",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/functional:function_ref",
         "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/synchronization",
+        "@absl//absl/time",
     ],
 )
 
@@ -1587,7 +1589,10 @@ cc_library(
     name = "forget_list",
     srcs = ["forget_list.cc"],
     hdrs = ["forget_list.h"],
-    visibility = ["//dcfs:__pkg__"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     deps = [
         "//dcfs:context",
         "//dcfs:metadata_cache",

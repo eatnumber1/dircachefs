@@ -16,11 +16,13 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fd.h"
+#include "dcfs/file_clock.h"
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/fuse_mount.h"
 #include "dcfs/interrupts.h"
@@ -41,11 +43,13 @@ namespace {
 // Tells `progress` what the serving thread does.
 class ProgressObserver final : public ProtocolEvents {
  public:
-  explicit ProgressObserver(ServedProgress &progress) : progress_(progress) {}
+  ProgressObserver(ServedProgress &progress, BetweenJobs &jobs)
+      : progress_(progress), jobs_(jobs) {}
 
-  void CheckRequestBegin(Context & /*ctx*/, const Bookkeeping & /*fs*/,
+  void CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
                          const ProtocolRequest & /*request*/) override {
     progress_.Begun();
+    jobs_.RunIfPosted(ctx, fs);
   }
   void CheckRequestEnd(Context & /*ctx*/, const Bookkeeping &fs,
                        const ProtocolRequest & /*request*/) override {
@@ -66,14 +70,15 @@ class ProgressObserver final : public ProtocolEvents {
 
  private:
   ServedProgress &progress_;
+  BetweenJobs &jobs_;
 };
 
 // Serves the mount until its device is gone; calls `mounted` once it is there,
 // and tells `progress` what it serves.
 absl::Status Serve(const std::string &source, const std::string &mountpoint,
                    const std::string &cache_db,
-                   absl::FunctionRef<void()> mounted,
-                   ServedProgress &progress) {
+                   absl::FunctionRef<void()> mounted, ServedProgress &progress,
+                   BetweenJobs &jobs) {
   ASSIGN_OR_RETURN(
       FileDescriptor root,
       BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
@@ -92,7 +97,7 @@ absl::Status Serve(const std::string &source, const std::string &mountpoint,
   // process with a small one holds none.
   constexpr size_t kMaxHeldFds = 1024;
   FileDescriptor device;
-  ProgressObserver observer(progress);
+  ProgressObserver observer(progress, jobs);
   Observe(ctx, &observer);
   DirCacheFS fs(ctx,
                 {.max_held_fds = kMaxHeldFds,
@@ -138,13 +143,39 @@ absl::StatusOr<std::unique_ptr<InProcessMount>> InProcessMount::Start(
           raw->mounted_ = true;
           raw->up_.Notify();
         },
-        raw->progress_);
+        raw->progress_, raw->jobs_);
     if (!raw->mounted_) raw->up_.Notify();
   });
   mount->up_.WaitForNotification();
   if (mount->mounted_) return mount;
   mount->thread_.join();
   return mount->served_;
+}
+
+absl::Status InProcessMount::Between(BetweenJob job) {
+  jobs_.Post(std::move(job));
+  // The answer does not matter: the request's begin runs the job.
+  absl::Status asked = syscalls::statfs(mountpoint_).status();
+  if (!asked.ok() && jobs_.Withdraw()) return asked;
+  return jobs_.AwaitDone();
+}
+
+absl::Status InProcessMount::AdvanceClock(absl::Duration ahead) {
+  return Between([ahead](Context &ctx, const Bookkeeping &) {
+    ctx.now = [ahead] {
+      auto at = FileClockNow();
+      if (at.ok()) at = *at + ahead;
+      return at;
+    };
+    return absl::OkStatus();
+  });
+}
+
+absl::Status InProcessMount::RestoreClock() {
+  return Between([](Context &ctx, const Bookkeeping &) {
+    ctx.now = FileClockNow;
+    return absl::OkStatus();
+  });
 }
 
 absl::Status InProcessMount::Stop() {

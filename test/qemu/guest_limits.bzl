@@ -745,6 +745,8 @@ UNMEASURED = [
     "//test/qemu:bench_readdir_test",
     "//test/qemu:bench_write_test",
     "//test/qemu:expected_skips_fixture_cc_test",
+    "//test/qemu:forget_harness_row_by_row_test",
+    "//test/qemu:forget_harness_test",
     "//test/qemu:expected_skips_fixture_cc_test_uml",
     "//test/qemu:expected_skips_fixture_test",
     "//test/qemu:expected_skips_fixture_test_uml",

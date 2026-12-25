@@ -16,10 +16,15 @@
 
 #include "absl/base/nullability.h"
 #include "absl/base/thread_annotations.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/synchronization/notification.h"
+#include "absl/time/time.h"
+#include "dcfs/context.h"
+#include "dcfs/protocol_events.h"
 
 namespace dcfs {
 
@@ -65,6 +70,47 @@ class ServedProgress {
         +[](const State *absl_nonnull state) { return state->lookups == 0; },
         &state_));
   }
+  // The requests begun are all ended and the daemon has no work left, whatever
+  // opens are held.
+  void AwaitQuiet() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    mutex_.Await(absl::Condition(
+        +[](const State *absl_nonnull state) {
+          return state->idle_at == state->begun;
+        },
+        &state_));
+  }
+  // What the serving thread has done, for a log line.
+  std::string Snapshot() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    return absl::StrCat("begun=", state_.begun, " idle_at=", state_.idle_at,
+                        " opened=", state_.opened,
+                        " released=", state_.released,
+                        " lookups=", state_.lookups);
+  }
+  // The opens granted and not released, as of now.
+  uint64_t Outstanding() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    return state_.opened - state_.released;
+  }
+  // Quiet, with exactly `held` opens not released: the test holds those.
+  void AwaitIdleHolding(uint64_t held) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    auto done = [this, held]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
+      return state_.idle_at == state_.begun &&
+             state_.opened - state_.released == held;
+    };
+    mutex_.Await(absl::Condition(&done));
+  }
+  // The kernel holds a lookup of at most `most` inodes, as the last request
+  // left it (before any request, none: the count is only set by one).
+  void AwaitLookupsAtMost(size_t most) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    auto done = [this, most]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
+      return state_.begun == 0 || state_.lookups <= most;
+    };
+    mutex_.Await(absl::Condition(&done));
+  }
   void AwaitIdle() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     mutex_.Await(absl::Condition(
@@ -85,6 +131,59 @@ class ServedProgress {
   };
   absl::Mutex mutex_;
   State state_ ABSL_GUARDED_BY(mutex_);
+};
+
+// What a job for the serving thread does, and says.
+using BetweenJob =
+    absl::AnyInvocable<absl::Status(Context &, const Bookkeeping &)>;
+
+// A job for the serving thread, which runs it between two requests: before the
+// next one it begins, on the daemon's own Context.
+class BetweenJobs {
+ public:
+  // Sets `job` to run, once.
+  void Post(BetweenJob job) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    job_ = std::move(job);
+    done_ = false;
+  }
+  // Takes the job back if the serving thread has not taken it: true then, and
+  // no job runs.
+  bool Withdraw() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    if (!job_) return false;
+    job_ = nullptr;
+    done_ = true;
+    return true;
+  }
+  // The serving thread, at the begin of a request: runs the job if there is
+  // one.
+  void RunIfPosted(Context &ctx, const Bookkeeping &fs)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    BetweenJob job;
+    {
+      absl::MutexLock lock(mutex_);
+      job = std::move(job_);
+      job_ = nullptr;
+    }
+    if (!job) return;
+    absl::Status result = std::move(job)(ctx, fs);
+    absl::MutexLock lock(mutex_);
+    result_ = std::move(result);
+    done_ = true;
+  }
+  // Waits for the job, and returns what it said.
+  absl::Status AwaitDone() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    mutex_.Await(absl::Condition(&done_));
+    return result_;
+  }
+
+ private:
+  absl::Mutex mutex_;
+  BetweenJob job_ ABSL_GUARDED_BY(mutex_);
+  absl::Status result_ ABSL_GUARDED_BY(mutex_);
+  bool done_ ABSL_GUARDED_BY(mutex_) = true;
 };
 
 class InProcessMount {
@@ -118,6 +217,29 @@ class InProcessMount {
   // test has closed what it opened when it calls this.
   void AwaitIdle() { progress_.AwaitIdle(); }
 
+  // The progress of the serving thread, as AwaitIdle waits on it, for a test
+  // that holds files open: see ServedProgress.
+  ServedProgress &progress() { return progress_; }
+
+  // Runs `job` on the serving thread, on the daemon's own Context and
+  // Bookkeeping, before the next request it begins, and returns what it said
+  // once it has run (or why the request could not be made, with the job not
+  // run). The request is a statfs of the mount, which the kernel never answers
+  // itself, so the job is run by an event of the daemon, not by a time. The
+  // test must have no request in flight (AwaitIdle, or AwaitIdleHolding).
+  absl::Status Between(BetweenJob job);
+
+  // The daemon's clock (Context::now) set `ahead` past the file clock's, from
+  // the next request on, and set back. With it ahead, the rows a sync point is
+  // to find old enough are: the point the timer brings (DirCacheFS::
+  // RunDueSyncPoint, after every request) then begins at the next request, and
+  // goes on, a step after each, with no wait and no timer; the change that
+  // proves its commit is one the test makes. Each call is a Between: no
+  // request may be in flight. Set back, the clock is the file clock again, so
+  // what the daemon stamps is the time of the machine.
+  absl::Status AdvanceClock(absl::Duration ahead);
+  absl::Status RestoreClock();
+
   // Unmounts, waits for the thread, and says how its loop ended.
   absl::Status Stop();
 
@@ -126,6 +248,7 @@ class InProcessMount {
       : mountpoint_(std::move(mountpoint)) {}
 
   ServedProgress progress_;
+  BetweenJobs jobs_;
   std::string mountpoint_;
   absl::Notification up_;  // mounted, or ended without
   bool mounted_ = false;   // the thread's, read once `up_` is notified

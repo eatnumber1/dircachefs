@@ -1,0 +1,1644 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "test/qemu/guest/forget_harness.h"
+
+#include <bits/time.h>
+#include <fcntl.h>
+#include <linux/stat.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <ctime>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
+#include "absl/functional/any_invocable.h"
+#include "absl/log/log.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "absl/time/time.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/context.h"
+#include "dcfs/dcfs_ioctl.h"
+#include "dcfs/dirents.h"
+#include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (kDcfsIocSync's)
+#include "dcfs/protocol_events.h"
+#include "dcfs/sqlite.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/files.h"
+#include "dcfs/testonly/forget_list.h"
+#include "dcfs/testonly/in_process_mount.h"
+
+namespace dcfs {
+namespace {
+
+// AT_STATX_FORCE_SYNC: the kernel asks the daemon for the attributes, and does
+// not answer from the ones it holds.
+constexpr int kForceSync = 0x2000;
+constexpr unsigned kStatMask = STATX_BASIC_STATS | STATX_BTIME;
+constexpr mode_t kDirMode = 0755;
+constexpr mode_t kFileMode = 0644;
+constexpr size_t kReadBytes = 16;
+constexpr size_t kXattrBytes = 64;
+constexpr size_t kListBytes = 256;
+constexpr int kNeedsColumn = 2;
+constexpr int kSeqColumn = 3;
+constexpr mode_t kPermissionBits = 07777;
+constexpr double kNanosecondsPerSecond = 1e9;
+// The steps at which the scenario removes the held directory p and the held
+// symlink s.
+constexpr int kStepRemovingP = 19;
+constexpr int kStepRemovingS = 24;
+
+// A field of the whole statx that the daemon's answer and the source
+// directory's do not share, and why. Compared fields are in FullText.
+struct Excuse {
+  std::string_view field;
+  // What dcfs says of the field, and only that is excused: another value, or
+  // one before a forget and none after, is a difference.
+  std::string_view served;
+  std::string_view reason;
+};
+constexpr std::array<Excuse, 1> kExcused = {{
+    {.field = "btime",
+     .served = "btime=none",
+     .reason = "row F3134: dcfs does not answer FUSE_STATX with the birth "
+               "time its cache has, so the kernel reports none; the source "
+               "has one. The mend deletes this exception"},
+}};
+
+// The names the scenario makes, and the leaves looked up under the held
+// directory.
+constexpr std::array<std::string_view, 16> kNames = {
+    "d",   "d/a",  "d/b", "d/c",  "d/h",    "d/l", "d/e", "d/f",
+    "d/g", "d/g2", "x",   "x/g2", "d/none", "d/u", "d/v", "d/w"};
+constexpr std::array<std::string_view, 12> kLeaves = {
+    "a", "b", "c", "h", "l", "e", "f", "g2", "none", "u", "v", "w"};
+
+// What the harness holds open on each side.
+struct Side {
+  explicit Side(std::string where, bool is_mount = false)
+      : root(std::move(where)), mount(is_mount) {}
+  std::string root;
+  bool mount;
+  FileDescriptor d;  // the directory d
+  FileDescriptor a;  // d/a, open for reading
+  FileDescriptor c;  // d/c, open for reading, unlinked at step 14
+  FileDescriptor g;  // d/g, open for reading, renamed at 17 and 22
+  FileDescriptor p;  // d/e, O_PATH, renamed at 13, removed at 19
+  FileDescriptor s;  // d/l, a symlink the scenario reads, O_PATH, removed at 24
+  FileDescriptor n;  // d/m, a symlink nothing reads, O_PATH, removed at 24
+  // On the mount's side: what makes the dirty rows of what the scenario made
+  // clean (a periodic sync point that is due, and the change that proves its
+  // commit); a plain directory has no dirty rows.
+  absl::AnyInvocable<absl::Status()> clean_moment;
+};
+
+struct Hold {
+  char which = 0;
+  std::string rel;
+  int flags = 0;
+};
+
+struct Step {
+  absl::AnyInvocable<absl::Status(Side &) const> op;
+  std::optional<Hold> hold;
+};
+
+std::string PathOf(const Side &side, std::string_view rel) {
+  return absl::StrCat(side.root, "/", rel);
+}
+
+// Seconds since the first call, for the log lines of a run: they say where a
+// run is and what it costs; nothing decides by them.
+double MonotonicSeconds() {
+  absl::StatusOr<struct timespec> at = syscalls::clock_gettime(CLOCK_MONOTONIC);
+  if (!at.ok()) {
+    LogIfFailed(at.status(), "the harness's clock reads zero");
+    return 0.0;
+  }
+  return static_cast<double>(at->tv_sec) +
+         (static_cast<double>(at->tv_nsec) / kNanosecondsPerSecond);
+}
+
+double Seconds() {
+  static double start = MonotonicSeconds();
+  return MonotonicSeconds() - start;
+}
+
+std::string Find(const absl::btree_map<std::string, std::string> &answers,
+                 const std::string &label) {
+  auto found = answers.find(label);
+  return found == answers.end() ? "<no native answer>" : found->second;
+}
+
+std::string ErrText(const absl::Status &status) {
+  return status.ok() ? "ok" : absl::StrCat("errno=", StatusToErrno(status));
+}
+
+std::vector<uint8_t> BytesOf(std::string_view text) {
+  return {text.begin(), text.end()};
+}
+
+absl::Status WriteFile(const std::string &path, std::string_view data,
+                       int more_flags) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), path,
+                                 O_WRONLY | O_CREAT | more_flags, kFileMode));
+  size_t done = 0;
+  while (done < data.size()) {
+    std::string_view rest = data.substr(done);
+    ASSIGN_OR_RETURN(size_t n, BackingWrite(fd, rest.data(), rest.size()));
+    done += n;
+  }
+  return absl::OkStatus();
+}
+
+absl::Status SetXattr(const std::string &path, std::string_view name,
+                      std::string_view value) {
+  return BackingSetxattr(path, name, BytesOf(value), 0);
+}
+
+absl::Status SyncOf(Side &side) {
+  ASSIGN_OR_RETURN(FileDescriptor root, BackingOpenat(DirFd::Cwd(), side.root,
+                                                      O_RDONLY | O_DIRECTORY));
+  absl::Status synced = side.mount ? BackingIoctl<kDcfsIocSync>(root).status()
+                                   : BackingSyncfs(root);
+  RETURN_IF_ERROR(synced);
+  if (side.mount) return side.clean_moment();
+  // The change that proves the commit, on the mount's side; the same here.
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), PathOf(side, "z"), kDirMode));
+  return BackingUnlinkat(DirFd::Cwd(), PathOf(side, "z"), AT_REMOVEDIR);
+}
+
+// The scenario: 24 steps, with the objects held open from some of them.
+std::vector<Step> MakeSteps() {
+  std::vector<Step> steps;
+  auto add = [&](absl::AnyInvocable<absl::Status(Side &) const> op,
+                 std::optional<Hold> hold = std::nullopt) {
+    steps.push_back(Step{.op = std::move(op), .hold = std::move(hold)});
+  };
+  add(
+      [](Side &s) -> absl::Status {
+        return BackingMkdirat(DirFd::Cwd(), PathOf(s, "d"), kDirMode);
+      },
+      Hold{.which = 'd', .rel = "d", .flags = O_RDONLY | O_DIRECTORY});
+  add(
+      [](Side &s) -> absl::Status {
+        return WriteFile(PathOf(s, "d/a"), "hello", O_TRUNC);
+      },
+      Hold{.which = 'a', .rel = "d/a", .flags = O_RDONLY});
+  // d/b, and three objects that nothing holds and nothing removes: a file with
+  // an xattr, a symlink and a directory (the rows ForgetInodeRow may take).
+  add([](Side &s) -> absl::Status {
+    RETURN_IF_ERROR(WriteFile(PathOf(s, "d/b"), "bee", O_TRUNC));
+    RETURN_IF_ERROR(WriteFile(PathOf(s, "d/u"), "you", O_TRUNC));
+    RETURN_IF_ERROR(SetXattr(PathOf(s, "d/u"), "user.u", "uu"));
+    RETURN_IF_ERROR(BackingSymlinkat("u", DirFd::Cwd(), PathOf(s, "d/v")));
+    return BackingMkdirat(DirFd::Cwd(), PathOf(s, "d/w"), kDirMode);
+  });
+  add([](Side &s) -> absl::Status {
+    return SetXattr(PathOf(s, "d/a"), "user.k", "v1");
+  });
+  add(
+      [](Side &s) -> absl::Status {
+        return BackingSymlinkat("a", DirFd::Cwd(), PathOf(s, "d/l"));
+      },
+      Hold{.which = 's', .rel = "d/l", .flags = O_PATH | O_NOFOLLOW});
+  add([](Side &s) -> absl::Status {
+    return BackingLinkat(DirFd::Cwd(), PathOf(s, "d/a"), DirFd::Cwd(),
+                         PathOf(s, "d/h"), 0);
+  });
+  add([](Side &s) -> absl::Status { return SyncOf(s); });
+  add(
+      [](Side &s) -> absl::Status {
+        return BackingRenameat2(DirFd::Cwd(), PathOf(s, "d/b"), DirFd::Cwd(),
+                                PathOf(s, "d/c"), 0);
+      },
+      Hold{.which = 'c', .rel = "d/c", .flags = O_RDONLY});
+  add(
+      [](Side &s) -> absl::Status {
+        return BackingMkdirat(DirFd::Cwd(), PathOf(s, "d/e"), kDirMode);
+      },
+      Hold{.which = 'p', .rel = "d/e", .flags = O_PATH | O_DIRECTORY});
+  add([](Side &s) -> absl::Status {
+    RETURN_IF_ERROR(SetXattr(PathOf(s, "d/c"), "user.k", "cc"));
+    return SetXattr(PathOf(s, "d/c"), "user.j", "jj");
+  });
+  add([](Side &s) -> absl::Status { return SyncOf(s); });
+  add([](Side &s) -> absl::Status {
+    return WriteFile(PathOf(s, "d/a"), "!", O_APPEND);
+  });
+  add([](Side &s) -> absl::Status {
+    return BackingRenameat2(DirFd::Cwd(), PathOf(s, "d/e"), DirFd::Cwd(),
+                            PathOf(s, "d/f"), 0);
+  });
+  add([](Side &s) -> absl::Status {
+    return BackingUnlinkat(DirFd::Cwd(), PathOf(s, "d/c"), 0);
+  });
+  add([](Side &s) -> absl::Status { return SyncOf(s); });
+  add(
+      [](Side &s) -> absl::Status {
+        return WriteFile(PathOf(s, "d/g"), "gee", O_TRUNC);
+      },
+      Hold{.which = 'g', .rel = "d/g", .flags = O_RDONLY});
+  add([](Side &s) -> absl::Status {
+    return BackingRenameat2(DirFd::Cwd(), PathOf(s, "d/g"), DirFd::Cwd(),
+                            PathOf(s, "d/g2"), 0);
+  });
+  add([](Side &s) -> absl::Status {
+    RETURN_IF_ERROR(BackingRemovexattr(PathOf(s, "d/a"), "user.k"));
+    return SetXattr(PathOf(s, "d/a"), "user.k2", "v2");
+  });
+  add([](Side &s) -> absl::Status {
+    return BackingUnlinkat(DirFd::Cwd(), PathOf(s, "d/f"), AT_REMOVEDIR);
+  });
+  add([](Side &s) -> absl::Status {
+    return BackingUnlinkat(DirFd::Cwd(), PathOf(s, "d/a"), 0);
+  });
+  add([](Side &s) -> absl::Status { return SyncOf(s); });
+  add([](Side &s) -> absl::Status {
+    RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), PathOf(s, "x"), kDirMode));
+    return BackingRenameat2(DirFd::Cwd(), PathOf(s, "d/g2"), DirFd::Cwd(),
+                            PathOf(s, "x/g2"), 0);
+  });
+  add(
+      [](Side &s) -> absl::Status {
+        return BackingSymlinkat("b", DirFd::Cwd(), PathOf(s, "d/m"));
+      },
+      Hold{.which = 'n', .rel = "d/m", .flags = O_PATH | O_NOFOLLOW});
+  add([](Side &s) -> absl::Status {
+    RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), PathOf(s, "d/l"), 0));
+    return BackingUnlinkat(DirFd::Cwd(), PathOf(s, "d/m"), 0);
+  });
+  return steps;
+}
+
+const std::vector<Step> &Steps() {
+  static const absl::NoDestructor<std::vector<Step>> kSteps(MakeSteps());
+  return *kSteps;
+}
+
+FileDescriptor *absl_nonnull HeldSlot(Side &side, char which) {
+  switch (which) {
+    case 'd':
+      return &side.d;
+    case 'a':
+      return &side.a;
+    case 'c':
+      return &side.c;
+    case 'g':
+      return &side.g;
+    case 's':
+      return &side.s;
+    case 'n':
+      return &side.n;
+    default:
+      return &side.p;
+  }
+}
+
+absl::Status OpenHold(Side &side, const Hold &hold) {
+  ASSIGN_OR_RETURN(
+      *HeldSlot(side, hold.which),
+      BackingOpenat(DirFd::Cwd(), PathOf(side, hold.rel), hold.flags));
+  return absl::OkStatus();
+}
+
+// The inodes the kernel holds a lookup of once its caches are dropped: the
+// root, and what the held descriptors pin.
+size_t ExpectedLookups(int step) {
+  size_t held = 1;
+  for (int from : {1, 2, 5, 8, 9, 16, 22, 23}) {
+    if (step >= from) ++held;
+  }
+  return held;
+}
+
+std::string BasicText(const struct statx &x) {
+  return absl::StrFormat("type=%o mode=%o nlink=%u uid=%u gid=%u size=%u",
+                         x.stx_mode & S_IFMT, x.stx_mode & kPermissionBits,
+                         x.stx_nlink, x.stx_uid, x.stx_gid, x.stx_size);
+}
+
+std::string TimeText(const struct statx_timestamp &t) {
+  return absl::StrFormat("%d.%09u", t.tv_sec, t.tv_nsec);
+}
+
+// Every field of a statx that a file system gives, but its device and mount.
+std::string FullText(const struct statx &x) {
+  std::string btime = (x.stx_mask & STATX_BTIME) != 0 ? TimeText(x.stx_btime)
+                                                      : std::string("none");
+  return absl::StrFormat(
+      "ino=%u mode=%o nlink=%u uid=%u gid=%u rdev=%u:%u size=%u blocks=%u "
+      "blksize=%u atime=%s mtime=%s ctime=%s btime=%s",
+      x.stx_ino, x.stx_mode, x.stx_nlink, x.stx_uid, x.stx_gid,
+      x.stx_rdev_major, x.stx_rdev_minor, x.stx_size, x.stx_blocks,
+      x.stx_blksize, TimeText(x.stx_atime), TimeText(x.stx_mtime),
+      TimeText(x.stx_ctime), btime);
+}
+
+// A directory's or symlink's atime is kept by dcfs in its cache (a read's
+// access time is not written to the backing), so the source is the wrong
+// thing to compare it with: Differs leaves it out, and the observation checks
+// it against dcfs's own earlier answers instead (AtimeOf, AtimeJudge).
+bool IsDirOrLink(std::string_view mode) {
+  return absl::StartsWith(mode, "mode=40") ||
+         absl::StartsWith(mode, "mode=120");
+}
+
+// The atime of a FullText answer, as seconds and nanoseconds.
+std::optional<std::pair<int64_t, int64_t>> AtimeOf(const std::string &full) {
+  std::vector<std::string_view> tokens = absl::StrSplit(full, ' ');
+  for (std::string_view token : tokens) {
+    if (!absl::ConsumePrefix(&token, "atime=")) continue;
+    std::vector<std::string_view> parts = absl::StrSplit(token, '.');
+    int64_t sec = 0;
+    int64_t nsec = 0;
+    if (parts.size() == 2 && absl::SimpleAtoi(parts[0], &sec) &&
+        absl::SimpleAtoi(parts[1], &nsec)) {
+      return std::make_pair(sec, nsec);
+    }
+  }
+  return std::nullopt;
+}
+
+bool IsDirOrLinkAnswer(const std::string &full) {
+  std::vector<std::string_view> tokens = absl::StrSplit(full, ' ');
+  return tokens.size() > 1 && IsDirOrLink(tokens[1]);
+}
+
+// Whether two FullText answers differ in a field that is not excused; counts
+// in `excused`, by field, the fields that differ only as an exception says.
+bool Differs(const std::string &want, const std::string &got,
+             absl::btree_map<std::string, int> &excused) {
+  std::vector<std::string_view> w = absl::StrSplit(want, ' ');
+  std::vector<std::string_view> g = absl::StrSplit(got, ' ');
+  if (w.size() != g.size()) return true;
+  bool differs = false;
+  for (size_t i = 0; i < w.size(); ++i) {
+    if (w[i] == g[i]) continue;
+    std::string key(w[i].substr(0, w[i].find('=')));
+    bool excuse = absl::c_any_of(kExcused, [&](const Excuse &e) {
+      return e.field == key && e.served == g[i];
+    });
+    if (key == "atime" && IsDirOrLink(w[1])) continue;
+    if (excuse) {
+      ++excused[key];
+    } else {
+      differs = true;
+    }
+  }
+  return differs;
+}
+
+struct Seen {
+  std::string basic;
+  std::string full;
+};
+
+Seen SeenOf(const absl::StatusOr<struct statx> &x) {
+  if (!x.ok()) {
+    return Seen{.basic = ErrText(x.status()), .full = ErrText(x.status())};
+  }
+  return Seen{.basic = BasicText(*x), .full = FullText(*x)};
+}
+
+// The descriptors the harness holds on a side, by label.
+std::vector<
+    std::pair<std::string_view, std::reference_wrapper<const FileDescriptor>>>
+HeldOf(const Side &side) {
+  return {{"fd:d", side.d}, {"fd:a", side.a}, {"fd:c", side.c},
+          {"fd:g", side.g}, {"fd:p", side.p}, {"fd:s", side.s},
+          {"fd:n", side.n}};
+}
+
+// What a stat says of every name and held descriptor, by label.
+absl::btree_map<std::string, Seen> StatPhase(const Side &side) {
+  absl::btree_map<std::string, Seen> seen;
+  constexpr int kNoFollow = AT_SYMLINK_NOFOLLOW | kForceSync;
+  for (std::string_view name : kNames) {
+    seen[std::string(name)] = SeenOf(
+        BackingStatx(DirFd::Cwd(), PathOf(side, name), kNoFollow, kStatMask));
+  }
+  for (const auto &[label, held] : HeldOf(side)) {
+    const FileDescriptor &fd = held;
+    if (!fd.valid()) continue;
+    seen[std::string(label)] =
+        SeenOf(BackingStatx(fd, "", AT_EMPTY_PATH | kForceSync, kStatMask));
+  }
+  if (side.d.valid()) {
+    for (std::string_view leaf : kLeaves) {
+      seen[absl::StrCat("fd:d/", leaf)] =
+          SeenOf(BackingStatx(side.d, leaf, kNoFollow, kStatMask));
+    }
+  }
+  return seen;
+}
+
+absl::StatusOr<std::vector<std::string>> ListFd(const FileDescriptor &dir) {
+  RETURN_IF_ERROR(BackingLseek(dir, 0, SEEK_SET).status());
+  std::vector<std::string> names;
+  constexpr size_t kBufferBytes = 8192;
+  std::vector<char> buf(kBufferBytes);
+  while (true) {
+    ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(dir, buf.data(), buf.size()));
+    if (n == 0) break;
+    RETURN_IF_ERROR(ForEachDirentName(
+        std::span<const char>(buf).first(static_cast<size_t>(n)),
+        [&](std::string_view name) {
+          if (name != "." && name != "..") names.emplace_back(name);
+        }));
+  }
+  absl::c_sort(names);
+  return names;
+}
+
+std::string Joined(const absl::StatusOr<std::vector<std::string>> &names) {
+  if (!names.ok()) return ErrText(names.status());
+  return absl::StrJoin(*names, ",");
+}
+
+std::string Contents(const absl::StatusOr<std::string> &text) {
+  if (!text.ok()) return ErrText(text.status());
+  return absl::StrCat("'", *text, "'");
+}
+
+absl::StatusOr<std::string> ReadPath(const std::string &path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+  return ReadAllFromBacking(fd);
+}
+
+// The names of an xattr list buffer, sorted.
+std::vector<std::string> XattrNames(std::string_view all) {
+  std::vector<std::string> names;
+  while (!all.empty()) {
+    size_t end = all.find('\0');
+    if (end == std::string_view::npos) end = all.size();
+    names.emplace_back(all.substr(0, end));
+    all.remove_prefix(std::min(all.size(), end + 1));
+  }
+  absl::c_sort(names);
+  return names;
+}
+
+// The xattrs of a regular file at `path`: each name and its value.
+std::string XattrsOf(const std::string &path) {
+  std::vector<char> list(kListBytes);
+  absl::StatusOr<size_t> size =
+      BackingListxattr(path, list.data(), list.size());
+  if (!size.ok()) return ErrText(size.status());
+  std::string out;
+  for (const std::string &name :
+       XattrNames(std::string_view(list.data(), *size))) {
+    std::vector<char> value(kXattrBytes);
+    absl::StatusOr<size_t> n =
+        BackingGetxattr(path, name, value.data(), value.size());
+    absl::StrAppend(
+        &out, name, "=",
+        n.ok() ? std::string(value.data(), *n) : ErrText(n.status()), ";");
+  }
+  return out;
+}
+
+std::string XattrsOfFd(const FileDescriptor &fd) {
+  std::vector<char> list(kListBytes);
+  absl::StatusOr<size_t> size = BackingFlistxattr(fd, list.data(), list.size());
+  if (!size.ok()) return ErrText(size.status());
+  std::string out;
+  for (const std::string &name :
+       XattrNames(std::string_view(list.data(), *size))) {
+    std::vector<char> value(kXattrBytes);
+    absl::StatusOr<size_t> n =
+        BackingFgetxattr(fd, name, value.data(), value.size());
+    absl::StrAppend(
+        &out, name, "=",
+        n.ok() ? std::string(value.data(), *n) : ErrText(n.status()), ";");
+  }
+  return out;
+}
+
+// What reading says of one name: data and xattrs of a file, the listing of a
+// directory, the target of a link.
+std::string ReadName(const std::string &path) {
+  absl::StatusOr<struct statx> x = BackingStatx(
+      DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW | kForceSync, kStatMask);
+  if (!x.ok()) return absl::StrCat("-", ErrText(x.status()));
+  if (S_ISREG(x->stx_mode)) {
+    return absl::StrCat("data=", Contents(ReadPath(path)),
+                        " xattrs=", XattrsOf(path));
+  }
+  if (S_ISDIR(x->stx_mode)) {
+    return absl::StrCat("list=", Joined(ListDirectory(path)));
+  }
+  if (!S_ISLNK(x->stx_mode)) return "-";
+  std::vector<char> buf(kListBytes);
+  absl::StatusOr<size_t> n =
+      BackingReadlinkat(DirFd::Cwd(), path, buf.data(), buf.size());
+  return absl::StrCat(
+      "link=", n.ok() ? std::string(buf.data(), *n) : ErrText(n.status()));
+}
+
+// What reading says of the files the harness holds open: the first bytes and
+// the xattrs.
+std::string ReadHeldFile(const FileDescriptor &fd) {
+  std::vector<char> buf(kReadBytes);
+  absl::StatusOr<size_t> n = BackingPread(fd, buf.data(), buf.size(), 0);
+  return absl::StrCat(n.ok()
+                          ? absl::StrCat("'", std::string(buf.data(), *n), "'")
+                          : ErrText(n.status()),
+                      " xattrs=", XattrsOfFd(fd));
+}
+
+void AddHeldRead(absl::btree_map<std::string, std::string> &reads,
+                 std::string_view label, const FileDescriptor &fd) {
+  if (fd.valid()) reads[std::string(label)] = ReadHeldFile(fd);
+}
+
+// What reading says of every name and held descriptor: data, listing, link
+// target, xattrs.
+absl::btree_map<std::string, std::string> ReadPhase(const Side &side) {
+  absl::btree_map<std::string, std::string> reads;
+  for (std::string_view name : kNames) {
+    reads[std::string(name)] = ReadName(PathOf(side, name));
+  }
+  AddHeldRead(reads, "fd:a", side.a);
+  AddHeldRead(reads, "fd:c", side.c);
+  AddHeldRead(reads, "fd:g", side.g);
+  if (!side.d.valid()) return reads;
+  reads["fd:d"] = absl::StrCat("list=", Joined(ListFd(side.d)));
+  for (std::string_view leaf : kLeaves) {
+    absl::StatusOr<FileDescriptor> fd =
+        BackingOpenat(side.d, leaf, O_RDONLY | O_NOFOLLOW);
+    reads[absl::StrCat("fd:d/", leaf)] =
+        fd.ok() ? Contents(ReadAllFromBacking(*fd)) : ErrText(fd.status());
+  }
+  return reads;
+}
+
+// The native answers of one step, by "stat:label" and "read:label".
+absl::btree_map<std::string, std::string> NativeAnswers(
+    const Side &side, const absl::Status &op) {
+  absl::btree_map<std::string, std::string> answers;
+  answers["op"] = ErrText(op);
+  for (const auto &[label, seen] : StatPhase(side)) {
+    answers[absl::StrCat("stat:", label)] = seen.basic;
+    std::optional<std::pair<int64_t, int64_t>> atime = AtimeOf(seen.full);
+    if (atime.has_value() && IsDirOrLinkAnswer(seen.full)) {
+      answers[absl::StrCat("atimeraw:", label)] =
+          absl::StrCat(atime->first, ".", atime->second);
+    }
+  }
+  for (const auto &[label, text] : ReadPhase(side)) {
+    answers[absl::StrCat("read:", label)] = text;
+  }
+  return answers;
+}
+
+absl::Status DropCaches() {
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY));
+  return BackingWrite(fd, "3", 1).status();
+}
+
+// --- The rows -------------------------------------------------------------
+
+// How a table's rows are listed and named. `named` tables have a name in the
+// key.
+struct TableKeys {
+  std::string_view table;
+  std::string_view list;
+  std::string_view match;
+  bool named;
+};
+
+constexpr std::array<TableKeys, 9> kTableKeys = {{
+    {.table = "inodes",
+     .list = "SELECT id, x'' FROM inodes ORDER BY id",
+     .match = "id = ?1",
+     .named = false},
+    {.table = "dentries",
+     .list = "SELECT parent, name FROM dentries ORDER BY parent, name",
+     .match = "parent = ?1 AND name = ?2",
+     .named = true},
+    {.table = "directories",
+     .list = "SELECT inode, x'' FROM directories ORDER BY inode",
+     .match = "inode = ?1",
+     .named = false},
+    {.table = "symlinks",
+     .list = "SELECT inode, x'' FROM symlinks ORDER BY inode",
+     .match = "inode = ?1",
+     .named = false},
+    {.table = "xattrs",
+     .list = "SELECT inode, name FROM xattrs ORDER BY inode, name",
+     .match = "inode = ?1 AND name = ?2",
+     .named = true},
+    {.table = "held_inodes",
+     .list = "SELECT inode, x'' FROM held_inodes ORDER BY inode",
+     .match = "inode = ?1",
+     .named = false},
+    {.table = "subvolumes",
+     .list = "SELECT parent, name FROM subvolumes ORDER BY parent, name",
+     .match = "parent = ?1 AND name = ?2",
+     .named = true},
+    {.table = "dirty",
+     .list = "SELECT inode, x'' FROM dirty ORDER BY inode",
+     .match = "inode = ?1",
+     .named = false},
+    {.table = "cache_state",
+     .list = "SELECT id, x'' FROM cache_state",
+     .match = "id = ?1",
+     .named = false},
+}};
+
+// What goes with an inode row when the row goes: tables whose rows hang from
+// it, by the column that names the inode.
+struct Cascade {
+  std::string_view table;
+  std::string_view column;
+};
+
+constexpr std::array<Cascade, 6> kInodeCascade = {{
+    {.table = "directories", .column = "inode"},
+    {.table = "symlinks", .column = "inode"},
+    {.table = "xattrs", .column = "inode"},
+    {.table = "held_inodes", .column = "inode"},
+    {.table = "dentries", .column = "parent"},
+    {.table = "subvolumes", .column = "parent"},
+}};
+
+const TableKeys *absl_nullable KeysOf(std::string_view table) {
+  for (const TableKeys &keys : kTableKeys) {
+    if (keys.table == table) return &keys;
+  }
+  return nullptr;
+}
+
+absl::StatusOr<bool> AnyRow(Context &ctx, std::string_view table,
+                            const std::string &where, const RowKey &key,
+                            bool named) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * st,
+                   ctx.db.Prepared(absl::StrCat("SELECT 1 FROM \"", table,
+                                                "\" WHERE ", where)));
+  RETURN_IF_ERROR(st->Bind(1, key.inode));
+  if (named) {
+    RETURN_IF_ERROR(st->Bind(2, std::span<const uint8_t>(BytesOf(key.name))));
+  }
+  ASSIGN_OR_RETURN(bool any, st->Step());
+  RETURN_IF_ERROR(st->Reset());
+  return any;
+}
+
+bool Intersects(const std::vector<std::string_view> &a,
+                const std::vector<std::string_view> &b) {
+  return absl::c_any_of(
+      a, [&](std::string_view x) { return absl::c_linear_search(b, x); });
+}
+
+// Whether `entry` deletes an inode row, which takes with it the rows that
+// hang from it.
+bool DeletesInodeRow(const Forgettable &entry) {
+  return entry.table == "inodes" && absl::c_linear_search(entry.columns, "id");
+}
+
+// Whether the Kept entry `held` holds the row of `key` in its table: its
+// predicate holds for the row and its `held`, if set, says true.
+absl::StatusOr<bool> HoldsRow(Context &ctx, const Bookkeeping &fs,
+                              const Kept &held, const TableKeys &keys,
+                              const RowKey &key) {
+  ASSIGN_OR_RETURN(bool holds, AnyRow(ctx, held.table,
+                                      absl::StrCat("(", keys.match, ") AND (",
+                                                   held.predicate, ")"),
+                                      key, keys.named));
+  if (!holds || !held.held) return holds;
+  return held.held(ctx, fs, key);
+}
+
+// The Kept entry of `entry`'s own table that holds the row back, if one does.
+absl::StatusOr<std::optional<size_t>> HeldByOwnTable(
+    Context &ctx, const Bookkeeping &fs, const Forgettable &entry,
+    const TableKeys &keys, const RowKey &key, std::span<const Kept> kept) {
+  for (size_t i = 0; i < kept.size(); ++i) {
+    if (kept[i].table != entry.table ||
+        !Intersects(kept[i].columns, entry.columns)) {
+      continue;
+    }
+    ASSIGN_OR_RETURN(bool holds, HoldsRow(ctx, fs, kept[i], keys, key));
+    if (holds) return i;
+  }
+  return std::nullopt;
+}
+
+absl::StatusOr<std::vector<RowKey>> ListKeys(Context &ctx,
+                                             const TableKeys &keys);
+
+// Whether the Kept entry `held` holds back a row of its table that hangs from
+// the inode row of `key` by `column`: with a `held` function, one of those rows
+// that it says true for, asked with the key of that row.
+absl::StatusOr<bool> HoldsAHangingRow(Context &ctx, const Bookkeeping &fs,
+                                      const Kept &held, const Cascade &cascade,
+                                      const RowKey &key) {
+  if (!held.held) {
+    return AnyRow(
+        ctx, held.table,
+        absl::StrCat(cascade.column, " = ?1 AND (", held.predicate, ")"), key,
+        /*named=*/false);
+  }
+  const TableKeys *absl_nullable keys = KeysOf(held.table);
+  if (keys == nullptr) {
+    return InternalErrorBuilder()
+           << "the Kept entry of " << held.table
+           << " has a held function and the harness cannot list the rows of "
+              "its table to ask it";
+  }
+  ASSIGN_OR_RETURN(std::vector<RowKey> rows, ListKeys(ctx, *keys));
+  for (const RowKey &row : rows) {
+    ASSIGN_OR_RETURN(bool hangs,
+                     AnyRow(ctx, held.table,
+                            absl::StrCat("(", keys->match, ") AND ",
+                                         cascade.column, " = ", key.inode),
+                            row, keys->named));
+    if (!hangs) continue;
+    ASSIGN_OR_RETURN(bool holds, HoldsRow(ctx, fs, held, *keys, row));
+    if (holds) return true;
+  }
+  return false;
+}
+
+// The Kept entry of a table whose rows hang from the inode row of `key` that
+// holds one of them, if one does.
+absl::StatusOr<std::optional<size_t>> HeldByCascade(
+    Context &ctx, const Bookkeeping &fs, const RowKey &key,
+    std::span<const Kept> kept) {
+  for (size_t i = 0; i < kept.size(); ++i) {
+    for (const Cascade &c : kInodeCascade) {
+      if (kept[i].table != c.table) continue;
+      ASSIGN_OR_RETURN(bool holds, HoldsAHangingRow(ctx, fs, kept[i], c, key));
+      if (holds) return i;
+    }
+  }
+  return std::nullopt;
+}
+
+// The Kept entry that holds back what `entry` does to `key`'s row: one of its
+// own table with a column that it forgets, whose predicate holds for the row
+// and whose `held`, if set, says true; and, for the function that deletes an
+// inode row, a predicate of a table whose rows hang from it.
+absl::StatusOr<std::optional<size_t>> HeldBack(
+    Context &ctx, const Bookkeeping &fs, const Forgettable &entry,
+    const TableKeys &keys, const RowKey &key, std::span<const Kept> kept) {
+  ASSIGN_OR_RETURN(std::optional<size_t> own,
+                   HeldByOwnTable(ctx, fs, entry, keys, key, kept));
+  if (own.has_value() || !DeletesInodeRow(entry)) return own;
+  return HeldByCascade(ctx, fs, key, kept);
+}
+
+// The keys of every row of the table `keys` names.
+absl::StatusOr<std::vector<RowKey>> ListKeys(Context &ctx,
+                                             const TableKeys &keys) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * list, ctx.db.Prepared(keys.list));
+  std::vector<RowKey> found;
+  while (true) {
+    ASSIGN_OR_RETURN(bool more, list->Step());
+    if (!more) break;
+    found.push_back(RowKey{.inode = list->Column<int64_t>(0),
+                           .name = list->Column<std::string>(1)});
+  }
+  RETURN_IF_ERROR(list->Reset());
+  return found;
+}
+
+// The mode of an inode row, or -1 when it has none.
+absl::StatusOr<int64_t> ModeOf(Context &ctx, const RowKey &key) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * st,
+                   ctx.db.Prepared("SELECT COALESCE(mode, -1) FROM inodes "
+                                   "WHERE id = ?1"));
+  RETURN_IF_ERROR(st->Bind(1, key.inode));
+  ASSIGN_OR_RETURN(bool found, st->Step());
+  int64_t mode = found ? st->Column<int64_t>(0) : -1;
+  RETURN_IF_ERROR(st->Reset());
+  return mode;
+}
+
+// Every row of every entry's table, and what holds it back: on the serving
+// thread.
+absl::Status EnumerateRows(Context &ctx, const Bookkeeping &fs,
+                           std::span<const Forgettable> entries,
+                           std::span<const Kept> kept, Plan &plan) {
+  for (size_t e = 0; e < entries.size(); ++e) {
+    const TableKeys *absl_nullable keys = KeysOf(entries[e].table);
+    if (keys == nullptr) {
+      return InternalErrorBuilder()
+             << "the harness cannot list the rows of " << entries[e].table;
+    }
+    ASSIGN_OR_RETURN(std::vector<RowKey> found, ListKeys(ctx, *keys));
+    for (RowKey &key : found) {
+      ASSIGN_OR_RETURN(std::optional<size_t> held,
+                       HeldBack(ctx, fs, entries[e], *keys, key, kept));
+      int64_t mode = -1;
+      if (entries[e].table == "inodes") {
+        ASSIGN_OR_RETURN(mode, ModeOf(ctx, key));
+      }
+      plan.rows.push_back(PlannedRow{.entry = e,
+                                     .table = std::string(entries[e].table),
+                                     .key = std::move(key),
+                                     .kept = held,
+                                     .mode = mode});
+    }
+  }
+  return absl::OkStatus();
+}
+
+// The function by what it forgets.
+std::string FunctionText(const Forgettable &entry) {
+  return absl::StrCat(entry.table, "(", absl::StrJoin(entry.columns, ","), ")");
+}
+
+std::string RowText(const PlannedRow &row, const Forgettable &entry) {
+  return absl::StrCat(row.table, "[", row.key.inode, ",'", row.key.name,
+                      "'] by ", FunctionText(entry));
+}
+
+}  // namespace
+
+ForgetHarness::ForgetHarness(std::string work, HarnessOptions options)
+    : work_(std::move(work)), options_(options) {}
+
+absl::Status ForgetHarness::RecordNative() {
+  return RecordNativeAt(0, /*clean=*/false);
+}
+
+namespace {
+
+using Answers = absl::btree_map<std::string, std::string>;
+
+// Where a run's native answers are kept: by point and state.
+int NativeKey(int point, bool clean) { return (point * 2) + (clean ? 1 : 0); }
+
+// The change that proves a periodic sync point's commit, and that the plain
+// directory makes too: a directory made and removed.
+absl::Status ProveCommit(const Side &side) {
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), PathOf(side, "z"), kDirMode));
+  return BackingUnlinkat(DirFd::Cwd(), PathOf(side, "z"), AT_REMOVEDIR);
+}
+
+// Whether the atime of a directory or symlink moved since the answer `before`
+// had: the clocks of two runs differ, so a run is compared on that, not on the
+// values.
+std::string MoveWord(const Answers &before, const std::string &key,
+                     const std::string &value) {
+  auto was = before.find(key);
+  if (was == before.end()) return "first";
+  return was->second == value ? "same" : "moved";
+}
+
+// Waits, on the clock's value and not on the time, until the kernel's coarse
+// clock is past what it read when the last change was made: a time that the
+// kernel stamped (from that clock) is then before any access that follows, so
+// relatime moves a directory's atime at the first look and not again, as it
+// does through the daemon, where drop_caches and the waits lie between. Without
+// it a change and the look after it could share a tick and the atime would
+// move one look later, in some runs only.
+absl::Status PassOneTick() {
+  ASSIGN_OR_RETURN(struct timespec start,
+                   syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
+  while (true) {
+    ASSIGN_OR_RETURN(struct timespec now,
+                     syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
+    if (now.tv_sec != start.tv_sec || now.tv_nsec != start.tv_nsec) {
+      return absl::OkStatus();
+    }
+  }
+}
+
+// Whether the atime of a directory or symlink moved since the answer before:
+// the clocks of two runs differ, so a run is compared on that. That native's
+// answer does not depend on the tick is PassOneTick's doing.
+void MarkMoves(const Answers &before, Answers &now) {
+  Answers moves;
+  for (const auto &[key, value] : now) {
+    if (!absl::StartsWith(key, "atimeraw:")) continue;
+    moves[absl::StrCat("atimemove:", absl::StripPrefix(key, "atimeraw:"))] =
+        MoveWord(before, key, value);
+  }
+  now.merge(moves);
+}
+
+// Step `n` of the scenario on the plain directory, and the answers after it.
+absl::Status RecordStep(Side &side, int n, Answers &previous,
+                        absl::btree_map<int, Answers> &native) {
+  const Step &step = Steps()[static_cast<size_t>(n - 1)];
+  absl::Status op = step.op(side);
+  if (step.hold.has_value()) RETURN_IF_ERROR(OpenHold(side, *step.hold));
+  RETURN_IF_ERROR(PassOneTick());
+  native[n] = NativeAnswers(side, op);
+  MarkMoves(previous, native[n]);
+  previous = native[n];
+  return absl::OkStatus();
+}
+
+// The steps up to the point, without a look at anything.
+absl::Status ReplayTo(Side &side, int point) {
+  for (int n = 1; n <= point; ++n) {
+    const Step &step = Steps()[static_cast<size_t>(n - 1)];
+    LogIfFailed(step.op(side),
+                "a step of the replay failed: the answers after it show it");
+    if (step.hold.has_value()) RETURN_IF_ERROR(OpenHold(side, *step.hold));
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+// What a plain directory answers to the same program as a run that forgets at
+// `point`: the steps up to the point without a look at anything, the warm-up
+// the run does there, then the answers at the point and at every step after.
+absl::Status ForgetHarness::RecordNativeAt(int point, bool clean) {
+  std::string root = absl::StrCat(work_, "/native", point, clean ? "c" : "d");
+  RETURN_IF_ERROR(MakeDirectory(root));
+  Side side(root);
+  absl::btree_map<int, Answers> &native = native_[NativeKey(point, clean)];
+  RETURN_IF_ERROR(ReplayTo(side, point));
+  // The warm-up of a run at its point, then the first answers: what the run
+  // saw at the warm-up is what its forget may take back.
+  RETURN_IF_ERROR(PassOneTick());
+  Answers previous = NativeAnswers(side, absl::OkStatus());
+  previous = NativeAnswers(side, absl::OkStatus());
+  // The clean moment of the run (Session::CleanMoment), whose change is this.
+  if (clean) {
+    RETURN_IF_ERROR(ProveCommit(side));
+    RETURN_IF_ERROR(PassOneTick());
+  }
+  native[point] = NativeAnswers(side, absl::OkStatus());
+  MarkMoves(previous, native[point]);
+  previous = native[point];
+  for (int n = point + 1; n <= kScenarioSteps; ++n) {
+    RETURN_IF_ERROR(RecordStep(side, n, previous, native));
+  }
+  return absl::OkStatus();
+}
+
+namespace {
+
+// A mount, the source it serves, and what the harness holds open on both.
+class Session {
+ public:
+  static absl::StatusOr<std::unique_ptr<Session>> Start(
+      const std::string &world) {
+    RETURN_IF_ERROR(MakeDirectory(world));
+    std::string source = absl::StrCat(world, "/src");
+    std::string mountpoint = absl::StrCat(world, "/mnt");
+    RETURN_IF_ERROR(MakeDirectory(source));
+    RETURN_IF_ERROR(MakeDirectory(mountpoint));
+    ASSIGN_OR_RETURN(std::unique_ptr<InProcessMount> mount,
+                     InProcessMount::Start(source, mountpoint,
+                                           absl::StrCat(world, "/cache.db")));
+    std::unique_ptr<Session> session(
+        new Session(world, source, mountpoint, std::move(mount)));
+    Session &self = *session;
+    session->mounted_.clean_moment = [&self] { return self.CleanMoment(); };
+    return session;
+  }
+
+  // Step `n` through the mount, and the objects it opens.
+  absl::StatusOr<absl::Status> Apply(int n) {
+    const Step &step = Steps()[static_cast<size_t>(n - 1)];
+    absl::Status op = step.op(mounted_);
+    LOG(INFO) << "FORGETLOG t=" << Seconds() << " step " << n
+              << " applied: " << ErrText(op);
+    if (step.hold.has_value()) {
+      mount_->progress().AwaitIdleHolding(held_);
+      RETURN_IF_ERROR(OpenHold(mounted_, *step.hold));
+      RETURN_IF_ERROR(OpenHold(source_, *step.hold));
+      mount_->progress().AwaitQuiet();
+      held_ = mount_->progress().Outstanding();
+    }
+    return op;
+  }
+
+  // The periodic sync point that the timer brings, made due by events: the
+  // daemon's clock is put an hour (two days, and two more each time: an access
+  // time waits a day) ahead, so that every row is old enough, the point begins
+  // at the next request and goes on a step after each; the change that proves
+  // its commit is a mkdir and rmdir of `z` (the plain directory does the same);
+  // the point's clearing follows. No wait and no timer: each is a request, and
+  // the daemon idle again. A written file's row and the rows of what has no
+  // data wait for this point alone (docs/design.md, "What a sync is").
+  absl::Status CleanMoment() {
+    constexpr int kHoursPerMoment = 48;
+    mount_->progress().AwaitIdleHolding(held_);
+    RETURN_IF_ERROR(
+        mount_->AdvanceClock(absl::Hours(kHoursPerMoment * ++clean_moments_)));
+    mount_->progress().AwaitIdleHolding(held_);
+    RETURN_IF_ERROR(ProveCommit(mounted_));
+    mount_->progress().AwaitIdleHolding(held_);
+    RETURN_IF_ERROR(mount_->RestoreClock());
+    mount_->progress().AwaitIdleHolding(held_);
+    return absl::OkStatus();
+  }
+
+  // What a program that looks at everything would have the cache learn: the
+  // answers are not compared.
+  absl::btree_map<std::string, Seen> Warm() {
+    absl::btree_map<std::string, Seen> stats = StatPhase(mounted_);
+    ReadPhase(mounted_);
+    return stats;
+  }
+
+  // Idle, with the kernel's caches dropped (unless `drop`) and the daemon
+  // having seen it forget what it can.
+  absl::Status Settle(int n, bool drop) {
+    LOG(INFO) << "FORGETLOG t=" << Seconds() << " settle " << n << " holding "
+              << held_ << ": " << mount_->progress().Snapshot();
+    mount_->progress().AwaitIdleHolding(held_);
+    if (drop) {
+      RETURN_IF_ERROR(DropCaches());
+      LOG(INFO) << "FORGETLOG t=" << Seconds()
+                << " dropped, want lookups <= " << ExpectedLookups(n) << ": "
+                << mount_->progress().Snapshot();
+      mount_->progress().AwaitLookupsAtMost(ExpectedLookups(n));
+      mount_->progress().AwaitIdleHolding(held_);
+    }
+    LOG(INFO) << "FORGETLOG t=" << Seconds() << " settled " << n;
+    return absl::OkStatus();
+  }
+
+  InProcessMount &mount() { return *mount_; }
+  const Side &mounted() const { return mounted_; }
+  const Side &source() const { return source_; }
+
+  absl::Status Finish() {
+    mounted_ = Side(mounted_.root, /*is_mount=*/true);
+    source_ = Side(source_.root);
+    mount_->progress().AwaitIdleHolding(0);
+    absl::Status stopped = mount_->Stop();
+    RemoveAll(world_);
+    return stopped;
+  }
+
+ private:
+  // The mount is made before the session, which holds it from its first
+  // moment to its last: Finish stops it and does not let go of it.
+  Session(std::string world, const std::string &source,
+          const std::string &mountpoint,
+          absl_nonnull std::unique_ptr<InProcessMount> mount)
+      : world_(std::move(world)),
+        mounted_(mountpoint, /*is_mount=*/true),
+        source_(source),
+        mount_(std::move(mount)) {}
+  std::string world_;
+  Side mounted_;
+  Side source_;
+  absl_nonnull std::unique_ptr<InProcessMount> const mount_;
+  uint64_t held_ = 0;
+  int clean_moments_ = 0;
+};
+
+// The scenario to `point` on a mount, and what a program that looks at
+// everything would have the cache learn there: what the last look said, by
+// label. In the clean state a clean moment follows; the mount is settled.
+absl::StatusOr<absl::btree_map<std::string, Seen>> WarmUp(Session &session,
+                                                          int point, bool clean,
+                                                          bool drop_caches) {
+  for (int n = 1; n <= point; ++n) {
+    RETURN_IF_ERROR(session.Apply(n).status());
+  }
+  RETURN_IF_ERROR(session.Settle(point, /*drop=*/false));
+  session.Warm();
+  absl::btree_map<std::string, Seen> warmed = session.Warm();
+  // What the warm-up read has made dirty (an access time) is cleaned too.
+  if (clean) RETURN_IF_ERROR(session.CleanMoment());
+  RETURN_IF_ERROR(session.Settle(point, drop_caches));
+  return warmed;
+}
+
+}  // namespace
+
+absl::StatusOr<Plan> ForgetHarness::PlanAt(int point, bool clean) {
+  ASSIGN_OR_RETURN(std::unique_ptr<Session> session,
+                   Session::Start(absl::StrCat(work_, "/plan", runs_++)));
+  RETURN_IF_ERROR(
+      WarmUp(*session, point, clean, options_.drop_caches).status());
+  Plan plan;
+  RETURN_IF_ERROR(session->mount().Between([&](Context &ctx,
+                                               const Bookkeeping &fs) {
+    return EnumerateRows(ctx, fs, options_.forgettable, options_.kept, plan);
+  }));
+  RETURN_IF_ERROR(session->Finish());
+  return plan;
+}
+
+namespace {
+
+using AtimePoint = std::pair<int64_t, int64_t>;
+
+std::optional<AtimePoint> FindOrNone(
+    const absl::btree_map<std::string, AtimePoint> &map,
+    const std::string &key) {
+  auto at = map.find(key);
+  if (at == map.end()) return std::nullopt;
+  return at->second;
+}
+
+// The backing inodes of the rows whose attributes are unknown now.
+absl::btree_set<int64_t> UnknownBackingInos(Context &ctx) {
+  absl::btree_set<int64_t> inos;
+  absl::StatusOr<sqlite3::Statement *> st =
+      ctx.db.Prepared("SELECT backing_ino FROM inodes WHERE attrs_valid = 0");
+  if (!st.ok()) {
+    LogIfFailed(st.status(), "the rows with unknown attributes are not listed");
+    return inos;
+  }
+  LogIfFailed((*st)->ForEachRow([&](sqlite3::Statement &row) {
+    inos.insert(row.Column<int64_t>(0));
+    return absl::OkStatus();
+  }),
+              "the rows with unknown attributes are not all listed");
+  return inos;
+}
+
+// The named exception for atime alone (row F4074): once a directory or symlink
+// that a descriptor holds is removed, dcfs answers a stat through the
+// descriptor with the backing's own atime and not the one its row kept, so the
+// atime may go back. Excused only at the step that removes the held directory
+// p or the held symlink s, and only when the answer is the source's own value
+// for that held object, which is removed (nlink=0); any other value is a
+// finding. The mend of F4074 deletes this function.
+bool ExcusedByF4074(int step, const std::string &label,
+                    const std::string &source_full, const AtimePoint &got) {
+  bool removal = (label == "fd:p" && step == kStepRemovingP) ||
+                 (label == "fd:s" && step == kStepRemovingS);
+  if (!removal || !absl::StrContains(source_full, " nlink=0 ")) return false;
+  std::optional<AtimePoint> source = AtimeOf(source_full);
+  return source.has_value() && *source == got;
+}
+
+// Also F4074: the first answer after a forget that made an object's
+// attributes unknown (WithStatx takes the times of the source's statx while
+// the row keeps the later stamp): the atime is exactly the source's, or the
+// one it had right before the forget (dcfs read the attributes first and
+// listed the directory after: F3156), and the object's backing inode is one
+// whose row this run left unknown. The next answer must have the later time
+// again (AtimeJudge).
+bool ExcusedByF4074FirstAnswer(const std::string &source_full,
+                               const AtimePoint &got,
+                               std::optional<AtimePoint> source_before_forget,
+                               const absl::btree_set<int64_t> &unknown) {
+  std::optional<AtimePoint> source = AtimeOf(source_full);
+  std::vector<std::string_view> tokens = absl::StrSplit(source_full, ' ');
+  bool exact =
+      (source.has_value() && *source == got) ||
+      (source_before_forget.has_value() && *source_before_forget == got);
+  if (!exact || tokens.empty()) return false;
+  std::string_view number = tokens[0];
+  int64_t ino = 0;
+  if (!absl::ConsumePrefix(&number, "ino=") ||
+      !absl::SimpleAtoi(number, &ino)) {
+    return false;
+  }
+  return unknown.contains(ino);
+}
+
+// Judges the atime of each directory and symlink answer: it must move at the
+// steps where native's moves (the values differ between runs). A difference is
+// a finding unless it is one of the named exceptions, each exact in step,
+// direction and value: F3156 (forward, to the backing's own atime, once) and
+// F4074 (back at a held object's removal, or at the first answer after a
+// forget).
+class AtimeJudge {
+ public:
+  explicit AtimeJudge(int point) : point_(point) {}
+
+  // What the run saw before its forget: dcfs's answers at the warm-up and the
+  // backing's own atimes then.
+  void SeeBeforeForget(const absl::btree_map<std::string, Seen> &warmed,
+                       const absl::btree_map<std::string, Seen> &source) {
+    for (const auto &[label, seen] : warmed) {
+      std::optional<AtimePoint> atime = AtimeOf(seen.full);
+      if (atime.has_value() && IsDirOrLinkAnswer(seen.full)) {
+        last_.emplace(label, *atime);
+      }
+    }
+    for (const auto &[label, seen] : source) {
+      std::optional<AtimePoint> atime = AtimeOf(seen.full);
+      if (atime.has_value() && IsDirOrLinkAnswer(seen.full)) {
+        last_source_[label] = *atime;
+      }
+    }
+    source_at_forget_ = last_source_;
+    // The backing's atime already later than dcfs's answer before the forget (a
+    // listing or a readlink of dcfs's own moved it): the answer that is
+    // exactly it comes later (F3156).
+    for (const auto &[label, source_atime] : source_at_forget_) {
+      auto seen = last_.find(label);
+      if (seen != last_.end() && source_atime > seen->second) {
+        pending_[label] = source_atime;
+      }
+    }
+  }
+
+  void SetUnknown(absl::btree_set<int64_t> unknown) {
+    unknown_ = std::move(unknown);
+  }
+
+  void Observe(int step, const std::string &label, const std::string &got,
+               const std::string &source_full, const std::string &native_move,
+               RunReport &report) {
+    std::optional<AtimePoint> now = AtimeOf(got);
+    if (!IsDirOrLinkAnswer(got) || !now.has_value()) return;
+    Sight sight{.step = step,
+                .label = label,
+                .now = *now,
+                .source = AtimeOf(source_full),
+                .source_full = source_full,
+                .native_move = native_move};
+    sight.source_moved = NoteSource(sight);
+    auto found = last_.find(label);
+    if (found == last_.end()) {
+      last_.emplace(label, *now);
+      return;
+    }
+    sight.before = found->second;
+    found->second = *now;
+    if (TakenBackAnswer(sight, report) || IgnoresNative(native_move)) return;
+    std::string moved = *now == sight.before ? "same" : "moved";
+    if (moved == native_move) return;
+    if (ExcusedAsF3156(sight, report) || ExcusedAsF4074(sight, report)) return;
+    report.mismatches.push_back(Mismatch{
+        .step = step,
+        .label = absl::StrCat("atime:", label),
+        .against = "native (moved or not at this step)",
+        .expected = absl::StrCat(native_move, ", before ", sight.before.first,
+                                 ".", sight.before.second),
+        .got = absl::StrCat(moved, ", now ", now->first, ".", now->second)});
+  }
+
+ private:
+  struct Sight {
+    int step = 0;
+    std::string label;
+    AtimePoint now = AtimePoint();
+    AtimePoint before = AtimePoint();
+    std::optional<AtimePoint> source;
+    std::string source_full;
+    std::string native_move;
+    bool source_moved = false;
+  };
+
+  // The backing's atime moved at a step (or is already later than dcfs's
+  // answer when it is first seen) and dcfs has not yet answered with it: the
+  // next answer that is exactly it is the one (F3156) the exception holds.
+  bool NoteSource(const Sight &sight) {
+    if (!sight.source.has_value()) return false;
+    std::optional<AtimePoint> before = FindOrNone(last_source_, sight.label);
+    last_source_[sight.label] = *sight.source;
+    bool moved = before.has_value() ? *sight.source > *before
+                                    : *sight.source > sight.now;
+    if (moved && sight.now != *sight.source) {
+      pending_[sight.label] = *sight.source;
+    }
+    return moved;
+  }
+
+  // The answer after the one that took the time back (F4074) has exactly the
+  // later time again; another time is judged below like any other answer.
+  bool TakenBackAnswer(const Sight &sight, RunReport &report) {
+    auto back = taken_back_.find(sight.label);
+    if (back == taken_back_.end()) return false;
+    AtimePoint later = back->second;
+    taken_back_.erase(back);
+    if (sight.now != later) return false;
+    ++report.excused["atime-later-again(F4074)"];
+    return true;
+  }
+
+  static bool IgnoresNative(const std::string &native_move) {
+    return native_move == "first" || native_move.empty() ||
+           native_move.starts_with("<");
+  }
+
+  // F3156: forward only, to exactly the backing's own atime, once: at the step
+  // where it moved, or at the first answer after that has it.
+  bool ExcusedAsF3156(const Sight &sight, RunReport &report) {
+    if (sight.now <= sight.before || sight.native_move != "same" ||
+        !sight.source.has_value() || sight.now != *sight.source) {
+      return false;
+    }
+    auto pending = pending_.find(sight.label);
+    bool followed =
+        pending != pending_.end() && pending->second == *sight.source;
+    if (!sight.source_moved && !followed) return false;
+    if (followed) pending_.erase(pending);
+    ++report.excused[absl::StrCat("atime-forward-backing-read(F3156) ",
+                                  sight.label)];
+    return true;
+  }
+
+  bool ExcusedAsF4074(const Sight &sight, RunReport &report) {
+    if (sight.now >= sight.before) return false;
+    if (sight.step == point_ &&
+        ExcusedByF4074FirstAnswer(sight.source_full, sight.now,
+                                  FindOrNone(source_at_forget_, sight.label),
+                                  unknown_)) {
+      taken_back_[sight.label] = sight.before;
+      ++report.excused["atime-first-answer-after-forget(F4074)"];
+      return true;
+    }
+    if (!ExcusedByF4074(sight.step, sight.label, sight.source_full,
+                        sight.now)) {
+      return false;
+    }
+    ++report
+          .excused[absl::StrCat("atime-back-at-removal(F4074) ", sight.label)];
+    return true;
+  }
+
+  int point_;
+  // The last atime dcfs gave, by label.
+  absl::btree_map<std::string, AtimePoint> last_;
+  // Labels whose first answer after the forget took the time back, and the
+  // later time they must have again.
+  absl::btree_map<std::string, AtimePoint> taken_back_;
+  // The backing's own atime at the last observation, by label, and the later
+  // one dcfs has not yet answered with (F3156).
+  absl::btree_map<std::string, AtimePoint> last_source_;
+  absl::btree_map<std::string, AtimePoint> pending_;
+  // The backing's atimes right before the forget.
+  absl::btree_map<std::string, AtimePoint> source_at_forget_;
+  // The backing inodes of the rows the run's forget left unknown.
+  absl::btree_set<int64_t> unknown_;
+};
+
+// The first column of every row of `sql`, as text.
+absl::StatusOr<std::vector<std::string>> FirstColumn(Context &ctx,
+                                                     const std::string &sql) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * st, ctx.db.Prepared(sql));
+  std::vector<std::string> out;
+  while (true) {
+    ASSIGN_OR_RETURN(bool more, st->Step());
+    if (!more) break;
+    out.push_back(st->Column<std::string>(0));
+  }
+  RETURN_IF_ERROR(st->Reset());
+  return out;
+}
+
+// Every row of every table, as text: what a forget changed is what differs.
+absl::StatusOr<std::string> DatabaseDigest(Context &ctx) {
+  ASSIGN_OR_RETURN(
+      std::vector<std::string> tables,
+      FirstColumn(ctx,
+                  "SELECT name FROM sqlite_master WHERE type = 'table' AND "
+                  "name NOT LIKE 'sqlite_%' ORDER BY name"));
+  std::string digest;
+  for (const std::string &table : tables) {
+    ASSIGN_OR_RETURN(
+        std::vector<std::string> names,
+        FirstColumn(ctx, absl::StrCat("SELECT name FROM pragma_table_info('",
+                                      table, "')")));
+    std::vector<std::string> columns;
+    columns.reserve(names.size());
+    for (const std::string &name : names) {
+      columns.push_back(absl::StrCat("quote(\"", name, "\")"));
+    }
+    ASSIGN_OR_RETURN(
+        std::vector<std::string> lines,
+        FirstColumn(
+            ctx, absl::StrCat("SELECT ", absl::StrJoin(columns, " || '|' || "),
+                              " FROM \"", table, "\"")));
+    absl::c_sort(lines);
+    absl::StrAppend(&digest, table, ":", absl::StrJoin(lines, "\n"), "\n");
+  }
+  return digest;
+}
+
+// The dirty rows of the dentries named u, v and w, as text.
+absl::StatusOr<std::string> DirtyRowsOfTheUnheld(Context &ctx) {
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement * st,
+      ctx.db.Prepared(
+          "SELECT d.inode, d.reason, d.needs, d.seq FROM dirty d JOIN dentries "
+          "e ON e.inode = d.inode WHERE e.name IN (?1, ?2, ?3) ORDER BY "
+          "d.inode"));
+  int index = 1;
+  for (std::string_view name : {"u", "v", "w"}) {
+    RETURN_IF_ERROR(st->Bind(index++, std::span<const uint8_t>(BytesOf(name))));
+  }
+  std::string text;
+  while (true) {
+    ASSIGN_OR_RETURN(bool more, st->Step());
+    if (!more) break;
+    absl::StrAppend(&text, "[", st->Column<int64_t>(0), " ",
+                    st->Column<std::string>(1),
+                    " needs=", st->Column<int64_t>(kNeedsColumn),
+                    " seq=", st->Column<int64_t>(kSeqColumn), "] ");
+  }
+  RETURN_IF_ERROR(st->Reset());
+  return text;
+}
+
+// The rows of `plan` the selection names and no Kept entry holds back.
+std::vector<size_t> ChosenRows(const Plan &plan, const Selection &selection) {
+  std::vector<size_t> chosen;
+  for (size_t i = 0; i < plan.rows.size(); ++i) {
+    const PlannedRow &row = plan.rows[i];
+    if (row.kept.has_value()) continue;
+    bool pick =
+        selection.kind == Selection::Kind::kAll ||
+        (selection.kind == Selection::Kind::kRow && selection.row == i) ||
+        (selection.kind == Selection::Kind::kRows &&
+         absl::c_linear_search(selection.rows, i)) ||
+        (selection.kind == Selection::Kind::kTable &&
+         selection.table == row.table);
+    if (pick) chosen.push_back(i);
+  }
+  return chosen;
+}
+
+// On the serving thread: the forget of the chosen rows, and what it changed.
+absl::Status ForgetChosen(Context &ctx, std::span<const Forgettable> entries,
+                          const Plan &plan, const std::vector<size_t> &chosen,
+                          bool several, RunReport &report, AtimeJudge &judge) {
+  ASSIGN_OR_RETURN(std::string before, DatabaseDigest(ctx));
+  for (size_t i : chosen) {
+    const PlannedRow &row = plan.rows[i];
+    const Forgettable &entry = entries[row.entry];
+    absl::Status status = entry.forget(ctx, row.key);
+    ++report.functions_run;
+    absl::StrAppend(&report.forgot, RowText(row, entry), "; ");
+    // A row an earlier function took with it is gone: no finding in a set.
+    if (!status.ok() && !(several && absl::IsNotFound(status))) {
+      report.forget_errors.push_back(
+          absl::StrCat(RowText(row, entry), ": ", status));
+    }
+  }
+  judge.SetUnknown(UnknownBackingInos(ctx));
+  ASSIGN_OR_RETURN(std::string after, DatabaseDigest(ctx));
+  report.changed = after != before;
+  return absl::OkStatus();
+}
+
+// What a run compares after each step: native's answers, the source's stat,
+// and the atimes of directories and symlinks.
+class StepObserver {
+ public:
+  StepObserver(const absl::btree_map<int, Answers> &native, Session &session,
+               AtimeJudge &judge, RunReport &report)
+      : native_(native), session_(session), judge_(judge), report_(report) {}
+
+  void ExpectOp(int step, const absl::Status &op) {
+    Expect(step, "op", Find(native_.at(step), "op"), ErrText(op));
+  }
+
+  void Observe(int step) {
+    const Answers &native = native_.at(step);
+    double t0 = Seconds();
+    absl::btree_map<std::string, Seen> stats = StatPhase(session_.mounted());
+    double t1 = Seconds();
+    absl::btree_map<std::string, Seen> source = StatPhase(session_.source());
+    double t2 = Seconds();
+    LOG(INFO) << "FORGETLOG observe " << step << ": stat via mount " << t1 - t0
+              << " s, stat of source " << t2 - t1 << " s";
+    for (const auto &[label, seen] : stats) {
+      ObserveStat(step, label, seen, source[label], native);
+    }
+    double t3 = Seconds();
+    Answers reads = ReadPhase(session_.mounted());
+    LOG(INFO) << "FORGETLOG observe " << step << ": reads via mount "
+              << Seconds() - t3 << " s";
+    for (const auto &[label, text] : reads) {
+      Expect(step, absl::StrCat("read:", label),
+             Find(native, absl::StrCat("read:", label)), text);
+    }
+  }
+
+ private:
+  void Expect(int step, const std::string &label, const std::string &want,
+              const std::string &got) {
+    if (want == got) return;
+    report_.mismatches.push_back(Mismatch{.step = step,
+                                          .label = label,
+                                          .against = "native",
+                                          .expected = want,
+                                          .got = got});
+  }
+
+  void ObserveStat(int step, const std::string &label, const Seen &seen,
+                   const Seen &source, const Answers &native) {
+    Expect(step, absl::StrCat("stat:", label),
+           Find(native, absl::StrCat("stat:", label)), seen.basic);
+    judge_.Observe(step, label, seen.full, source.full,
+                   Find(native, absl::StrCat("atimemove:", label)), report_);
+    if (!Differs(source.full, seen.full, report_.excused)) return;
+    report_.mismatches.push_back(Mismatch{.step = step,
+                                          .label = absl::StrCat("stat:", label),
+                                          .against = "source",
+                                          .expected = source.full,
+                                          .got = seen.full});
+  }
+
+  const absl::btree_map<int, Answers> &native_;
+  Session &session_;
+  AtimeJudge &judge_;
+  RunReport &report_;
+};
+
+}  // namespace
+
+absl::StatusOr<RunReport> ForgetHarness::RunAt(int point, const Plan &plan,
+                                               const Selection &selection) {
+  int native_key = NativeKey(point, selection.clean);
+  if (!native_.contains(native_key)) {
+    RETURN_IF_ERROR(RecordNativeAt(point, selection.clean));
+  }
+  LOG(INFO) << "FORGETLOG t=" << Seconds() << " run " << runs_ << " point "
+            << point << " selection " << static_cast<int>(selection.kind)
+            << " row " << selection.row << " " << selection.table;
+  ASSIGN_OR_RETURN(std::unique_ptr<Session> session,
+                   Session::Start(absl::StrCat(work_, "/run", runs_++)));
+  RunReport report;
+  report.clean = selection.clean;
+  ASSIGN_OR_RETURN(
+      (absl::btree_map<std::string, Seen> warmed),
+      WarmUp(*session, point, selection.clean, options_.drop_caches));
+  RETURN_IF_ERROR(
+      session->mount().Between([&](Context &ctx, const Bookkeeping &) {
+        ASSIGN_OR_RETURN(report.unclean, DirtyRowsOfTheUnheld(ctx));
+        return absl::OkStatus();
+      }));
+  AtimeJudge judge(point);
+  judge.SeeBeforeForget(warmed, StatPhase(session->source()));
+  std::vector<size_t> chosen = ChosenRows(plan, selection);
+  if (!chosen.empty()) {
+    bool several = selection.kind != Selection::Kind::kRow;
+    RETURN_IF_ERROR(
+        session->mount().Between([&](Context &ctx, const Bookkeeping &) {
+          return ForgetChosen(ctx, options_.forgettable, plan, chosen, several,
+                              report, judge);
+        }));
+    RETURN_IF_ERROR(session->Settle(point, options_.drop_caches));
+  }
+  StepObserver observer(native_.at(native_key), *session, judge, report);
+  LOG(INFO) << "FORGETLOG t=" << Seconds() << " at point " << point
+            << ", forgot " << report.functions_run;
+  observer.Observe(point);
+  for (int n = point + 1; n <= kScenarioSteps; ++n) {
+    ASSIGN_OR_RETURN(absl::Status op, session->Apply(n));
+    RETURN_IF_ERROR(session->Settle(n, options_.drop_caches));
+    observer.ExpectOp(n, op);
+    observer.Observe(n);
+  }
+  RETURN_IF_ERROR(session->Finish());
+  LOG(INFO) << "FORGETLOG t=" << Seconds() << " run done, mismatches "
+            << report.mismatches.size();
+  return report;
+}
+
+std::string ForgetHarness::Describe(int point, const RunReport &report) {
+  std::string excused;
+  for (const auto &[field, count] : report.excused) {
+    absl::StrAppend(&excused, " ", field, "=", count);
+  }
+  std::string text = absl::StrCat(
+      "forget at point ", point, report.clean ? " clean" : " dirty",
+      " (excused answers:", excused,
+      "): ", report.forgot.empty() ? "nothing" : report.forgot, "\n");
+  for (const std::string &error : report.forget_errors) {
+    absl::StrAppend(&text, "  forget failed: ", error, "\n");
+  }
+  for (const Mismatch &m : report.mismatches) {
+    absl::StrAppend(&text, "  after step ", m.step, ", ", m.label, " (against ",
+                    m.against, "): expected [", m.expected, "] got [", m.got,
+                    "]\n");
+  }
+  return text;
+}
+
+}  // namespace dcfs
