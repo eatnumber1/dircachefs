@@ -4,7 +4,6 @@
 // manual test of the graph is in a daily suite (the postsubmit suite is one),
 // or has a row of tools/manual_run_by.txt that names what runs it.
 #include <cstddef>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -360,9 +359,8 @@ TEST(ManualTestsAccountedTest, ARowForATestThatRunsAnyWayIsStale) {
 }
 
 std::string Slurp(std::string_view variable) {
-  std::optional<std::string> path = dcfs::TestVariable(variable);
-  EXPECT_TRUE(path.has_value()) << variable;
-  absl::StatusOr<std::string> text = dcfs::ReadFileToString(path.value_or(""));
+  absl::StatusOr<std::string> text =
+      dcfs::ReadFileToString(dcfs::RequiredVariable(variable));
   EXPECT_TRUE(text.ok()) << variable << ": " << text.status();
   return text.value_or("");
 }
@@ -372,7 +370,7 @@ TEST(ManualTestsAccountedTest, EveryManualTestOfTheTreeRuns) {
   absl::btree_map<std::string, GuestRule> rules =
       dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));
   std::vector<std::string> roots = absl::StrSplit(
-      dcfs::TestVariable("DAILY_ROOTS").value_or(""), ' ', absl::SkipEmpty());
+      dcfs::RequiredVariable("DAILY_ROOTS"), ' ', absl::SkipEmpty());
   ASSERT_FALSE(roots.empty());
   for (const std::string &root : roots) {
     ASSERT_TRUE(rules.contains(root))

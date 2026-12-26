@@ -7,7 +7,6 @@
 // or a CI job that selects it (a `--tag=` of ci.yml that the test carries, or
 // its label named there), or it has a row of tools/unrun_exact_pins.txt.
 #include <cstddef>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -580,9 +579,8 @@ TEST(UnrunExactPinsTest, ARowNeedsAReasonAndAnotherRowIsAProblem) {
 }
 
 std::string Slurp(std::string_view variable) {
-  std::optional<std::string> path = dcfs::TestVariable(variable);
-  EXPECT_TRUE(path.has_value()) << variable;
-  absl::StatusOr<std::string> text = dcfs::ReadFileToString(path.value_or(""));
+  absl::StatusOr<std::string> text =
+      dcfs::ReadFileToString(dcfs::RequiredVariable(variable));
   EXPECT_TRUE(text.ok()) << variable << ": " << text.status();
   return text.value_or("");
 }
@@ -591,9 +589,8 @@ std::string Slurp(std::string_view variable) {
 // each, BUILD's SUITE_TESTS: `label=file` words, the file one label a line).
 Suites SuitesOfTheTree() {
   Suites suites;
-  for (std::string_view word :
-       absl::StrSplit(dcfs::TestVariable("SUITE_TESTS").value_or(""), ' ',
-                      absl::SkipEmpty())) {
+  for (std::string_view word : absl::StrSplit(
+           dcfs::RequiredVariable("SUITE_TESTS"), ' ', absl::SkipEmpty())) {
     std::pair<std::string_view, std::string_view> pair =
         absl::StrSplit(word, '=');
     absl::StatusOr<std::string> text =
@@ -613,7 +610,7 @@ Suites SuitesOfTheTree() {
 TEST(UnrunExactPinsTest, EveryExactPinOfTheTreeIsRunOrListed) {
   absl::btree_map<std::string, GuestRule> rules =
       dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));
-  std::string anchor = dcfs::TestVariable("TREE_ANCHOR").value_or("");
+  std::string anchor = dcfs::RequiredVariable("TREE_ANCHOR");
   std::string tree = anchor.substr(0, anchor.rfind('/'));
   auto source = [&tree](const std::string &label) {
     absl::StatusOr<std::string> text =

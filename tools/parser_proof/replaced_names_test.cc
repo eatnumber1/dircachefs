@@ -41,7 +41,7 @@ TEST(ReplacedNamesTest, WhatTheStubsReplaceIsWrittenDown) {
   ASSERT_OK_AND_ASSIGN(std::string list,
                        ReadFileToString(RequiredVariable("WRITTEN")));
   std::vector<std::string> written = NamesOfList(list);
-  for (std::string &name : Names(TestVariable("BESIDE").value_or(""))) {
+  for (std::string &name : Names(RequiredVariable("BESIDE"))) {
     written.push_back(std::move(name));
   }
   EXPECT_THAT(written, Not(IsEmpty()));

@@ -494,9 +494,7 @@ TEST_F(FixtureTest, EachSwitchIsFound) {
 }
 
 std::string Slurp(std::string_view variable) {
-  std::optional<std::string> path = dcfs::TestVariable(variable);
-  EXPECT_TRUE(path.has_value()) << variable;
-  std::ifstream in(path.value_or(""));
+  std::ifstream in(dcfs::RequiredVariable(variable));
   EXPECT_TRUE(in.is_open()) << variable;
   std::stringstream text;
   text << in.rdbuf();

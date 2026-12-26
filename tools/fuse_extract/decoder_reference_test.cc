@@ -29,7 +29,7 @@ RowShape ShapeOf(std::string_view in) {
 RowLayout Placed(const RowShape &shape, std::string_view args) {
   std::optional<RowLayout> layout = PlaceInRow(shape, args);
   EXPECT_TRUE(layout.has_value());
-  return layout.value_or(RowLayout{});
+  return layout.has_value() ? *layout : RowLayout{};
 }
 
 TEST(DecoderReferenceTest, AnItemIsASizeOrAString) {

@@ -2494,9 +2494,7 @@ TEST_F(ManualSuiteTest, AMissingBuildFileIsAProblem) {
 }
 
 std::string Slurp(std::string_view variable) {
-  std::optional<std::string> path = dcfs::TestVariable(variable);
-  EXPECT_TRUE(path.has_value()) << variable;
-  std::ifstream in(path.value_or(""));
+  std::ifstream in(dcfs::RequiredVariable(variable));
   EXPECT_TRUE(in.is_open()) << variable;
   std::stringstream text;
   text << in.rdbuf();
@@ -2608,9 +2606,8 @@ absl::btree_set<std::string> ProvidedBy(std::string_view file) {
 // kernel is paired with its file of needs by the one list.
 std::vector<dcfs::NeedKernel> RealKernels() {
   std::vector<dcfs::NeedKernel> kernels;
-  std::optional<std::string> list = dcfs::TestVariable("KERNELS");
-  EXPECT_TRUE(list.has_value());
-  for (std::string_view word : absl::StrSplit(list.value_or(""), ' ')) {
+  std::string list = dcfs::RequiredVariable("KERNELS");
+  for (std::string_view word : absl::StrSplit(list, ' ')) {
     std::pair<std::string, std::string> pair =
         absl::StrSplit(word, absl::MaxSplits('=', 1));
     kernels.push_back(

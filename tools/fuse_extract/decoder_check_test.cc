@@ -860,9 +860,9 @@ bool SentToDcfs(const DerivedRow &row) {
 }
 
 // The shape of `row`, with the payload of no bytes that its guard says it has.
-Shape WithNoBytes(const DerivedRow &row) {
+Shape WithNoBytes(const DerivedRow &row, const RowItem &no_bytes) {
   Shape shape = row.in;
-  shape.items.push_back(row.no_bytes.value_or(RowItem{}));
+  shape.items.push_back(no_bytes);
   return shape;
 }
 
@@ -880,8 +880,8 @@ Shape ShapeOf(const std::string &name, const Op &op) {
     }
   }
   for (const DerivedRow &row : op.rows) {
-    if (!SentToDcfs(row) ||
-        (row.no_bytes.has_value() && WithNoBytes(row) == shape)) {
+    if (!SentToDcfs(row) || (row.no_bytes.has_value() &&
+                             WithNoBytes(row, *row.no_bytes) == shape)) {
       continue;
     }
     EXPECT_EQ(row.in, shape)

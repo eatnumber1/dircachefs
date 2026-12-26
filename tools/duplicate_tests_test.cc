@@ -8,7 +8,6 @@
 // does not know makes two targets different, never the same.
 #include <cstddef>
 #include <initializer_list>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -444,9 +443,8 @@ TEST(DuplicateTestsTest, ARowNamingNoDuplicateGroupIsRefused) {
 }
 
 std::string Slurp(std::string_view variable) {
-  std::optional<std::string> path = dcfs::TestVariable(variable);
-  EXPECT_TRUE(path.has_value()) << variable;
-  absl::StatusOr<std::string> text = dcfs::ReadFileToString(path.value_or(""));
+  absl::StatusOr<std::string> text =
+      dcfs::ReadFileToString(dcfs::RequiredVariable(variable));
   EXPECT_TRUE(text.ok()) << variable << ": " << text.status();
   return text.value_or("");
 }

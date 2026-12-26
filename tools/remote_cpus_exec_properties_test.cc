@@ -17,9 +17,9 @@ namespace {
 using ::absl_testing::IsOkAndHolds;
 
 TEST(RemoteCpusExecPropertiesTest, NoRuleAsksForCpusAlone) {
-  EXPECT_THAT(dcfs::ReadFileToString(
-                  dcfs::TestVariable("ASKING_WITHOUT_UNITS").value_or("")),
-              IsOkAndHolds(::testing::IsEmpty()))
+  EXPECT_THAT(
+      dcfs::ReadFileToString(dcfs::RequiredVariable("ASKING_WITHOUT_UNITS")),
+      IsOkAndHolds(::testing::IsEmpty()))
       << "rules whose exec_properties set EstimatedCPU without "
          "EstimatedComputeUnits; fix: build the dict with remote_cpus "
          "(tools/remote_cpus.bzl)";

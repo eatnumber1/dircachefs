@@ -1023,11 +1023,12 @@ std::optional<std::string> Slurp(const std::string &path) {
 
 // The text of the file a variable names; the test fails if it is not read.
 std::string ReadFile(std::string_view variable) {
-  std::optional<std::string> path = dcfs::TestVariable(variable);
-  EXPECT_TRUE(path.has_value()) << variable;
-  std::optional<std::string> text = Slurp(path.value_or(""));
-  EXPECT_TRUE(text.has_value()) << variable;
-  return text.value_or("");
+  std::optional<std::string> text = Slurp(dcfs::RequiredVariable(variable));
+  if (!text.has_value()) {
+    ADD_FAILURE() << variable << " is not read";
+    return "";
+  }
+  return *std::move(text);
 }
 
 // The tab-separated status of a follow-up row starts with `open` while the
@@ -1088,15 +1089,16 @@ TEST(RealTreeTest, ADirCacheFsTestsFilterLeavesOutTheSweeps) {
   absl::StatusOr<std::optional<std::string>> filter =
       dcfs::GtestFilterOf("//dcfs:dir_cache_fs_test", rules);
   ASSERT_THAT(filter, IsOk());
-  std::string text = filter->value_or("");
+  if (!filter->has_value()) FAIL() << "no filter";
+  const std::string &text = **filter;
   EXPECT_FALSE(dcfs::GtestFilterRuns(text, "FaultSitesTest.AnyCase"));
   EXPECT_TRUE(dcfs::GtestFilterRuns(
       text, "DirCacheFSTest.ALookupAfterAnUnrecordedRelinkKeepsTheNodeid"));
   absl::StatusOr<std::optional<std::string>> sweep =
       dcfs::GtestFilterOf("//dcfs:dir_cache_fs_fault_sites_test", rules);
   ASSERT_THAT(sweep, IsOk());
-  EXPECT_TRUE(
-      dcfs::GtestFilterRuns(sweep->value_or(""), "FaultSitesTest.AnyCase"));
+  if (!sweep->has_value()) FAIL() << "no filter";
+  EXPECT_TRUE(dcfs::GtestFilterRuns(**sweep, "FaultSitesTest.AnyCase"));
 }
 
 // The unit trace tests run dir_cache_fs_test's binary, through the initramfs
@@ -1144,7 +1146,8 @@ TEST(RealTreeTest, TheUnmappedRowsOnlyShrink) {
   absl::StatusOr<std::optional<dcfs::ShrinkMarker>> marker =
       dcfs::ParseShrinkMarker(ReadFile("KNOWN_BUG_TESTS"));
   ASSERT_THAT(marker, IsOk());
-  dcfs::ShrinkMarker found = marker->value_or(dcfs::ShrinkMarker{});
+  if (!marker->has_value()) FAIL() << "no marker";
+  const dcfs::ShrinkMarker &found = **marker;
   EXPECT_EQ(found.format, dcfs::ListFormat::kBars);
   EXPECT_EQ(found.key_fields, 1);
   EXPECT_EQ(found.prefix, dcfs::kKnownBugUnmappedPrefix);
@@ -1154,7 +1157,8 @@ TEST(RealTreeTest, TheModelOnlyClaimsOnlyShrink) {
   absl::StatusOr<std::optional<dcfs::ShrinkMarker>> marker =
       dcfs::ParseShrinkMarker(ReadFile("KNOWN_BUG_MODEL_ONLY"));
   ASSERT_THAT(marker, IsOk());
-  dcfs::ShrinkMarker found = marker->value_or(dcfs::ShrinkMarker{});
+  if (!marker->has_value()) FAIL() << "no marker";
+  const dcfs::ShrinkMarker &found = **marker;
   EXPECT_EQ(found.format, dcfs::ListFormat::kLines);
   EXPECT_EQ(found.prefix, "");
 }

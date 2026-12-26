@@ -29,6 +29,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::Contains;
 using ::testing::ElementsAre;
@@ -67,8 +68,8 @@ ListVerdict Judge(std::string_view before, std::string_view after,
 // The marker of `text`, which has one.
 ShrinkMarker MarkerOf(std::string_view text) {
   absl::StatusOr<std::optional<ShrinkMarker>> read = ParseShrinkMarker(text);
-  EXPECT_THAT(read, IsOk());
-  return read.ok() ? read->value_or(ShrinkMarker{}) : ShrinkMarker{};
+  EXPECT_THAT(read, IsOkAndHolds(testing::Ne(std::nullopt)));
+  return read.ok() && read->has_value() ? **read : ShrinkMarker{};
 }
 
 TEST(ShrinkMarker, ReadsEachFormatAndOption) {
@@ -458,8 +459,9 @@ TEST(JudgeList, ADeclaredApprovalIsKeptWhenTheCommitDropsIt) {
 TEST(ParseRussCitation, WantsTheDateAndAFollowupsRow) {
   std::optional<RussCitation> cited =
       ParseRussCitation("russ 2026-10-17 F1234");
-  EXPECT_EQ(cited.value_or(RussCitation{}).date, "2026-10-17");
-  EXPECT_EQ(cited.value_or(RussCitation{}).row, "F1234");
+  if (!cited.has_value()) FAIL() << "no citation";
+  EXPECT_EQ(cited->date, "2026-10-17");
+  EXPECT_EQ(cited->row, "F1234");
   for (std::string_view reason :
        {"", "russ", "russ 2026-10-17", "russ 2026-10-17 1234",
         "russ 2026-10-17 F", "russ 2026-10-17 F12x", "russ 2026-1-17 F1",

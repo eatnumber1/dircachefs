@@ -5,7 +5,6 @@
 // run-qemu.sh held budgets only under KVM; since 2026-12-12 it holds them
 // under emulation as well.)
 #include <fstream>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,10 +17,9 @@
 namespace {
 
 std::vector<std::string> ReadLines(std::string_view variable) {
-  std::optional<std::string> path = dcfs::TestVariable(variable);
-  EXPECT_TRUE(path.has_value()) << variable;
-  std::ifstream in(path.value_or(""));
-  EXPECT_TRUE(in.is_open()) << variable << " " << path.value_or("");
+  std::string path = dcfs::RequiredVariable(variable);
+  std::ifstream in(path);
+  EXPECT_TRUE(in.is_open()) << variable << " " << path;
   std::vector<std::string> lines;
   std::string line;
   while (std::getline(in, line)) {
