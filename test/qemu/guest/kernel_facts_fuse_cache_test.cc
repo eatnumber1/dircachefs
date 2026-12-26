@@ -4,6 +4,7 @@
 // dcfs's infinite timeouts and its handlers of name changes rest on. The server
 // is test/qemu/guest/raw_fuse.h, mounted with dcfs's timeouts; no dcfs. Read at
 // Linux v6.12, v6.18 and v7.3, and run on each.
+#include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/fuse.h>
 #include <linux/stat.h>
@@ -447,6 +448,113 @@ TEST(FuseAbsentNameFactsTest, EexistMakesTheKernelAskAgainAndEnospcDoesNot) {
         EXPECT_THAT(Asked(*fuse, after), IsEmpty());
       }
     }
+  }
+}
+
+// A change that would make a name and is answered ESTALE is made again, once,
+// with LOOKUP_REVAL (fs/namei.c: do_filp_open, or do_file_open in v7.3, and
+// retry_estale), under which the kernel drops the name it has as absent and
+// asks for it (fs/fuse/dir.c:fuse_dentry_revalidate). The error of that LOOKUP
+// is what the program gets, and the kernel keeps nothing of the name.
+TEST(FuseAbsentNameFactsTest, EstaleMakesTheKernelAskOnceMoreAndGiveThatError) {
+  struct Case {
+    std::string_view name;
+    uint32_t opcode;
+    absl::AnyInvocable<absl::Status(const std::string &)> make;
+    std::vector<std::string> asked;
+  };
+  Case cases[] = {
+      {.name = "create",
+       .opcode = FUSE_CREATE,
+       .make = [](const std::string &p) { return CreateFile(p); },
+       .asked = {"CREATE", "LOOKUP"}},
+      {.name = "create_excl",
+       .opcode = FUSE_CREATE,
+       .make =
+           [](const std::string &p) {
+             return BackingOpenat(DirFd::kCwd, p, O_CREAT | O_EXCL | O_WRONLY,
+                                  kPrivateMode)
+                 .status();
+           },
+       .asked = {"LOOKUP", "CREATE", "LOOKUP"}},
+      // Asked() has no MKNOD and no SYMLINK: the LOOKUPs are before and after.
+      {.name = "mknod",
+       .opcode = FUSE_MKNOD,
+       .make = [](const std::string &p) { return MakeNode(p); },
+       .asked = {"LOOKUP", "LOOKUP"}},
+      {.name = "symlink",
+       .opcode = FUSE_SYMLINK,
+       .make = [](const std::string &p) { return MakeSymlink(p); },
+       .asked = {"LOOKUP", "LOOKUP"}},
+  };
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("absent_estale", {.dcfs_policy = true}));
+  for (Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    std::string path = fuse->In(c.name);
+    auto look = [&] { return SizeOf(path).status(); };
+    ASSERT_EQ(StatusToErrno(fuse->Serve(look)), ENOENT);
+
+    fuse->OnNext(c.opcode, [&](const RequestHeader &change) {
+      fuse->Fail(change.unique, ReplyError::Of<ESTALE>());
+      fuse->OnNext(FUSE_LOOKUP, [&](const RequestHeader &lookup) {
+        fuse->Fail(lookup.unique, ReplyError::Of<EIO>());
+        return true;
+      });
+      return true;
+    });
+    size_t before = fuse->LogSize();
+    absl::Status made = fuse->Serve([&] { return c.make(path); });
+    EXPECT_EQ(StatusToErrno(made), EIO) << made;
+    EXPECT_EQ(Asked(*fuse, before), c.asked);
+    for (const DecodedRequest &request : fuse->Decoded(before)) {
+      EXPECT_EQ(request.header.pid,
+                static_cast<uint32_t>(fuse->caller_thread()));
+    }
+
+    // The object is there all the same.
+    fuse->ReuseNode(kOtherFile, /*generation=*/1, std::string(c.name));
+    size_t after = fuse->LogSize();
+    EXPECT_THAT(fuse->Serve(look), IsOk());
+    EXPECT_THAT(Asked(*fuse, after), ElementsAre("LOOKUP"));
+  }
+}
+
+// bind(2) of a Unix socket makes its name with no repeat
+// (net/unix/af_unix.c:unix_bind_bsd): the program gets ESTALE itself, and after
+// any error but EEXIST the kernel goes on having the name as absent, until a
+// call that would make it asks (LOOKUP_EXCL).
+TEST(FuseAbsentNameFactsTest, AFailedBindIsNotRepeatedAndLeavesTheNameAbsent) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("absent_bind", {.dcfs_policy = true}));
+  for (int error : {ESTALE, EIO}) {
+    std::string name = absl::StrCat("socket_", error);
+    SCOPED_TRACE(name);
+    std::string path = fuse->In(name);
+    auto look = [&] { return SizeOf(path).status(); };
+    auto bind = [&] { return BindUnixDatagram(path).status(); };
+    ASSERT_EQ(StatusToErrno(fuse->Serve(look)), ENOENT);
+    fuse->OnNext(FUSE_MKNOD, [&](const RequestHeader &header) {
+      fuse->Fail(header.unique, error == ESTALE ? ReplyError::Of<ESTALE>()
+                                                : ReplyError::Of<EIO>());
+      return true;
+    });
+    size_t before = fuse->LogSize();
+    absl::Status bound = fuse->Serve(bind);
+    EXPECT_EQ(StatusToErrno(bound), error) << bound;
+    EXPECT_THAT(Asked(*fuse, before), ElementsAre("LOOKUP"));
+
+    // The socket is there all the same.
+    fuse->ReuseNode(kOtherFile, /*generation=*/1, name);
+    size_t after = fuse->LogSize();
+    absl::Status seen = fuse->Serve(look);
+    EXPECT_EQ(StatusToErrno(seen), ENOENT) << seen;
+    EXPECT_THAT(Asked(*fuse, after), IsEmpty());
+
+    absl::Status again = fuse->Serve(bind);
+    EXPECT_EQ(StatusToErrno(again), EADDRINUSE) << again;
+    EXPECT_THAT(fuse->Serve(look), IsOk());
+    EXPECT_THAT(Asked(*fuse, after), ElementsAre("LOOKUP"));
   }
 }
 
