@@ -1,38 +1,96 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_python//python:py_binary.bzl", "py_binary")
-load("@rules_python//python:py_library.bzl", "py_library")
-load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# Step 26.28: the endpoint JSON of the README's CI badges (shields.io reads
+# A target of this package includes only headers of its direct deps
+# (layering_check).
+package(features = ["layering_check"])
+
+# The endpoint JSON of the README's CI badges (shields.io reads
 # badges/<name>.json from the `badges` branch; the workflows' badges jobs
 # commit them). One parser per job's printed line; exit 2 when the line is
 # not there.
-py_library(
+cc_library(
     name = "badge_json_lib",
-    srcs = ["badge_json.py"],
-    imports = ["."],
+    srcs = ["badge_json.cc"],
+    hdrs = ["badge_json.h"],
+    deps = [
+        "//bedrock:status",
+        "//tools:osv_ignores",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@re2",
+        "@simdjson",
+    ],
 )
 
-py_binary(
+# testonly: CI runs it, nothing ships it (//tools:SHIPPED_BINARIES).
+cc_binary(
     name = "badge_json",
-    srcs = ["badge_json.py"],
-    main = "badge_json.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    testonly = True,
+    srcs = ["badge_json_main.cc"],
+    deps = [
+        ":badge_json_lib",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
-py_test(
+filegroup(
+    name = "testdata",
+    srcs = glob(["testdata/*"]),
+)
+
+cc_test(
     name = "badge_json_test",
     size = "small",
     timeout = "short",
-    srcs = ["badge_json_test.py"],
-    data = glob(["testdata/*"]),
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":badge_json_lib"],
+    srcs = ["badge_json_test.cc"],
+    data = [
+        ":badge_json",
+        ":testdata",
+    ],
+    env = {
+        "BADGE_JSON": "$(rootpath :badge_json)",
+        "TESTDATA": "tools/badges/testdata",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":badge_json_lib",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Our C++ here: tools/repo_shape.py wants this group in every package with C++.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "*.cc",
+        "*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
@@ -48,3 +106,5 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+style_findings_here()
