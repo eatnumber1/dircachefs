@@ -68,6 +68,35 @@ qemu_cc_test(
     ],
 )
 
+# The POSIX suite, a guest for each of its shards.
+qemu_cc_test(
+    name = "pjdfstest_test",
+    size = "medium",
+    srcs = ["pjdfstest_test.cc"],
+    data = [
+        "pjdfstest.failures",
+        "//test/qemu:guest/pjdfstest.checks",
+        "//test/qemu:guest/pjdfstest.shards",
+        "//test/qemu:pjdfstest_tests",
+        "//test/qemu:stripped_pjdfstest/pjdfstest",
+    ],
+    dcfs = True,
+    disks = [("vdb", "ext4", "512M")],
+    fs = LOOPBACK,
+    shard_count = 5,
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//test/qemu:guest",
+        "//test/qemu:pjdfstest",
+        "//test/qemu:spawn",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What //tools:approved_macros_test scans.
 filegroup(
     name = "all_cxx_sources",

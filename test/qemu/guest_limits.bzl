@@ -130,6 +130,7 @@ GUEST_LIMITS = {
     "//dcfs:umount_helper_test": ("short", 106, 4.3, 21.7, "2026-12-19", "plain"),
     "//dcfs:written_files_test": ("moderate", 98, 12.5, 80.1, "2026-12-19", "plain"),
     "//examples/loopback:loopback_test": ("short", 6, 5.95, 9.9, "2026-12-26", "plain"),
+    "//examples/loopback:pjdfstest_test": ("long", 10, 53, 128.6, "2026-12-26", "asan"),
     "//test/qemu:atime_test_btrfs": ("moderate", 163, 8.9, 35.1, "2026-12-19", "plain"),
     "//test/qemu:atime_test_ext4": ("moderate", 163, 8.9, 48.1, "2026-12-19", "plain"),
     "//test/qemu:atime_test_xfs": ("moderate", 164, 10.45, 36.4, "2026-12-19", "plain"),

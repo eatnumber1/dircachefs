@@ -21,6 +21,7 @@ load(":coverage_test.bzl", "coverage_objects_test")
 load(":guest_filesystem_test.bzl", "guest_filesystem_test_suite")
 load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//test/env:kernel.bzl", "KERNEL_RELEASE")
+load(":tree_zip.bzl", "tree_zip")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
@@ -227,6 +228,7 @@ stripped(
     name = "pjdfstest_stripped",
     src = "@pjdfstest//:pjdfstest",
     out = "stripped_pjdfstest/pjdfstest",
+    visibility = ["//examples/loopback:__pkg__"],
 )
 
 # Guest initramfs shared by every qemu_test in this package: busybox,
@@ -674,6 +676,14 @@ cc_binary(
         "@absl//absl/strings:str_format",
         "@absl//absl/types:optional_ref",
     ],
+)
+
+exports_files(
+    [
+        "guest/pjdfstest.checks",
+        "guest/pjdfstest.shards",
+    ],
+    visibility = ["//examples/loopback:__pkg__"],
 )
 
 exports_files(
@@ -8866,7 +8876,10 @@ cc_library(
     testonly = 1,
     srcs = ["spawn.cc"],
     hdrs = ["spawn.h"],
-    visibility = ["//tools:__pkg__"],
+    visibility = [
+        "//examples/loopback:__pkg__",
+        "//tools:__pkg__",
+    ],
     deps = [
         ":environment",
         ":environment_of_this_process",
@@ -10072,6 +10085,13 @@ cc_test(
     ],
 )
 
+# The suite's scripts as one file, for a guest that unpacks them.
+tree_zip(
+    name = "pjdfstest_tests",
+    srcs = ["@pjdfstest//:tests"],
+    visibility = ["//examples/loopback:__pkg__"],
+)
+
 # Runs a shard of pjdfstest in a directory of any file system, for a guest test
 # in C++ (guest/pjdfstest.sh is dcfs's own).
 cc_library(
@@ -10079,7 +10099,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/pjdfstest.cc"],
     hdrs = ["guest/pjdfstest.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//examples/loopback:__pkg__"],
     deps = [
         ":spawn",
         "//dcfs:status",

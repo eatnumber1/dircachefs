@@ -1,0 +1,20 @@
+# The pjdfstest checks that fail on the loopback file system over ext4
+# (pjdfstest_test.cc): the test fails if any other fails or one of these
+# passes. One "<dir>/<file>.t:<check>" a line.
+#
+# All of them fail on ext4 itself, with no FUSE file system
+# (test/qemu/guest/pjdfstest.ext4.backing_failures); none is the loopback's
+# own.
+#
+# Linux keeps the setuid and setgid bits of a directory when its owner, not
+# root, changes its owner or group.
+chown/00.t:650
+chown/00.t:654
+chown/00.t:665
+chown/00.t:666
+chown/00.t:671
+chown/00.t:672
+chown/00.t:686
+chown/00.t:690
+# unlink(2) of a directory is EISDIR on Linux, not EPERM.
+unlink/08.t:2
