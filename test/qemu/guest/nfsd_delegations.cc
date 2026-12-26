@@ -22,7 +22,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/testonly/files.h"
-#include "test/qemu/guest/fsync_facts.h"
+#include "test/qemu/guest/kernel_release.h"
 #include "test/qemu/guest/tracefs.h"
 
 namespace dcfs {

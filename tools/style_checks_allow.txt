@@ -1016,7 +1016,6 @@ test/qemu/guest/flight_recorder.cc|ReadMode|status_without_builder|1
 test/qemu/guest/flight_recorder.cc|RecordUntilStopped|status_without_builder|1
 test/qemu/guest/flight_recorder.cc|StopRecorder|status_without_builder|1
 test/qemu/guest/flight_recorder_kill_test.cc|RunFlush|status_without_builder|1
-test/qemu/guest/fsync_facts.cc|KernelIsAtLeast|status_without_builder|1
 test/qemu/guest/fsync_facts.cc|VariantFilesystem|status_without_builder|1
 test/qemu/guest/guest.cc|LacksWritebackFloor|status_without_builder|1
 test/qemu/guest/guest_test.cc|Reply|pointer_without_nullability|1

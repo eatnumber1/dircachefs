@@ -46,6 +46,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fsync_facts.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/kernel_release.h"
 
 namespace dcfs {
 namespace {

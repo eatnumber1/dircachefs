@@ -1449,6 +1449,23 @@ cc_library(
     ],
 )
 
+# Which Linux a guest runs (guest/kernel_release.h). A library of its own, so
+# that a test that asks needs nothing else of the kernel (test_needs.txt).
+cc_library(
+    name = "kernel_release",
+    testonly = 1,
+    srcs = ["guest/kernel_release.cc"],
+    hdrs = ["guest/kernel_release.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # What nfsd lists as delegated, and which files of an NFS mount a process
 # holds open (guest/nfsd_delegations.h): the server's side of a client's
 # delegations, for the tests that judge them.
@@ -1458,7 +1475,7 @@ cc_library(
     srcs = ["guest/nfsd_delegations.cc"],
     hdrs = ["guest/nfsd_delegations.h"],
     deps = [
-        ":fsync_facts",
+        ":kernel_release",
         ":tracefs",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -4361,6 +4378,7 @@ kernel_facts_test(
     deps = [
         ":fsync_facts",
         ":guest",
+        ":kernel_release",
         "//bedrock:backing_syscalls",
         "//dcfs:backing_filesystem",
         "//bedrock:span_of",
@@ -4420,6 +4438,7 @@ kernel_facts_test(
     deps = [
         ":fsync_facts",
         ":guest",
+        ":kernel_release",
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -5355,8 +5374,8 @@ kernel_facts_test(
     srcs = ["guest/kernel_facts_backing_calls_test.cc"],
     disks = [("vdb", "ext4", "64M")],
     deps = [
-        ":fsync_facts",
         ":guest",
+        ":kernel_release",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
         "//bedrock:status",
@@ -11962,8 +11981,8 @@ qemu_cc_test(
     deps = [
         ":backing_probes",
         ":daemon_costs",
-        ":fsync_facts",
         ":guest",
+        ":kernel_release",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
