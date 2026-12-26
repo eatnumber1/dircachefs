@@ -61,3 +61,48 @@ function, which it now is. The rest was library code inlined twice. So
 
 `ReadFileBeneath` in `dcfs/backing.cc` and `ReadFileAt` in
 `dcfs/umount_helper.cc` have the same 74 tokens.
+
+## LLVM's IR embeddings, measured (F132)
+
+`llvm-ir2vec` of LLVM 22.1.8, the one candidate the
+[survey](ir-embeddings-survey-2026-11-02.md) left, finds fewer of the known
+copies than the C++ finder and showed no copy worth a third engine. It is not
+adopted, and `third_party/llvm/extract.py` goes on leaving it out.
+
+It gives each function a vector of 75 numbers, the weighted sum of one vector
+per opcode, type and operand kind, from the vocabulary in LLVM's source
+(`seedEmbeddingVocab75D.json`). Measured on main at 564de9e10, over the
+functions of 40 tokens or more that the C++ finder compares, with the build's
+own flags at `-O0`, `-O2` and `-O2 -fno-inline`, in both of its kinds
+(symbolic and flow-aware), and by the angle between two vectors and by their
+distance over the longer one. The C++ finder reports 999 pairs, so the
+999 nearest pairs are taken here too:
+
+| Finder | Labelled duplicates, of 10 | Copies found by hand, of 5 |
+| --- | --- | --- |
+| C++ | 9 | 3 |
+| `llvm-ir2vec`, `-O2` (all four ways) | 9 | 2 |
+| `llvm-ir2vec`, `-O2 -fno-inline`, the best way | 6 | 2 |
+| `llvm-ir2vec`, `-O0`, the best way | 8 | 0 |
+
+The first table of this note gives the C++ finder all five. At 564de9e10 its
+report does not have `SubvolumeEntry` with `EntryForAttr` or with
+`EntryAfterPhase2`; `llvm-ir2vec` at `-O2` has the first of the two, the one
+hand-found copy that it finds and the C++ finder does not.
+
+The three it misses at `-O2` are `RecordRelinked` with `RecordNamedRemoved`,
+and `EntryAfterPhase2` with `EntryForAttr` and with `SubvolumeEntry`: the
+functions of each differ in size by half or more. At `-O2` it sees
+875 of the 1,121 functions, as the others are inlined away.
+
+The 25 nearest pairs that the C++ finder does not put in one family (`-O2`,
+flow-aware, by angle) were read by hand. 24 are one pattern with different
+content: system call wrappers, and functions that only open a transaction,
+whose vectors are equal whatever the transaction does, because the work is in
+a lambda, another function. One is a copy in the loose sense: `ListHeldMounts`
+of `dcfs/migrate.cc` reads one column into a vector, as
+`ListHeldMutationRows` of `dcfs/metadata_cache.cc` does.
+
+Two runs on one machine gave the same bytes. Other CPUs were not tried. The
+aspect that made the IR and the scripts that compared the vectors were not
+kept; the old `tools/dedup/ir.bzl`, before 2369e49af, makes the same IR.
