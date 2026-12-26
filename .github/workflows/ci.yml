@@ -944,6 +944,18 @@ jobs:
         run: ./.github/ci/prepare.sh
         env:
           DCFS_SAVED_DISK_CACHE_GIB: 1
+      - name: Give Bazel the BuildBuddy key
+        id: buildbuddy
+        # Without the key, or on a cold run, the job builds everything itself.
+        # No pull request that starts this job gets the key (landing.yml).
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ steps.buildbuddy.outcome == 'success' }}
+        run: echo "common --config=remote_cache" >>user.bazelrc
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
