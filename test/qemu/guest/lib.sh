@@ -181,7 +181,7 @@ daemon_cleanup() {
 # see none: one is a false positive of dcfs's own detection. Prints the count.
 no_out_of_band() {
 	noob_count=$(grep -c "out-of-band" "$2" 2>/dev/null || true)
-	noob_count=${noob_count:-0}
+	[ -n "$noob_count" ] || { fail "$1" "no readable stderr log $2"; return; }
 	echo "$(basename "$0"): dcfs stderr out-of-band warning count: $noob_count"
 	if [ "$noob_count" -gt 0 ]; then
 		grep "out-of-band" "$2"
@@ -336,8 +336,11 @@ daemon_wakeups() {
 
 # daemon_fd_count [PID]: the open-descriptor count of the daemon (PID, by
 # default $DAEMON_PID) right now, less the one a checking daemon holds on
-# $DCFS_COUNTERS_FILE(.tmp) while it rewrites it around each request.
-daemon_fd_count() { ls -l "/proc/${1:-$DAEMON_PID}/fd" 2>/dev/null |
+# $DCFS_COUNTERS_FILE(.tmp) while it rewrites it around each request. Fails,
+# ls saying which /proc/PID/fd, if that cannot be read (a daemon that is gone,
+# an empty DAEMON_PID): the count is then 0, and callers stop on the failure
+# (`|| exit 1`) instead of comparing 0 with 0.
+daemon_fd_count() { ls -l "/proc/${1:-$DAEMON_PID}/fd" |
 	grep -v -e "> ${DCFS_COUNTERS_FILE:-/-}\(.tmp\)\?$" | grep -c ' -> '; }
 
 # uptime_ms_of UPTIME: UPTIME ("SECONDS.CC", as /proc/uptime prints it) in

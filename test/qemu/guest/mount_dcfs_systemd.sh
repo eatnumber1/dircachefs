@@ -791,7 +791,7 @@ EOF
 	umount /srv/ovraw 2>"$OUT.busy"
 	if [ "$ov_rc" -eq 0 ] && [ "$ov_type" = fuse.dcfs ] && [ -n "$raw_type" ] && [ "$raw_type" != fuse.dcfs ] &&
 		[ "$(cat /srv/ov/ov.txt 2>&1)" = ov ] && [ "$(cat /srv/ovraw/ov.txt 2>&1)" = ov ] &&
-		[ "${raw_at:-0}" -gt 0 ] && [ "${raw_at:-0}" -le "${ov_at:-0}" ] &&
+		[ "$raw_at" -gt 0 ] && [ "$raw_at" -le "$ov_at" ] &&
 		[ "$(mount_count /srv/ovraw)" -eq 1 ] && grep -qi busy "$OUT.busy"; then
 		pass native-bind-recipe-raw-path-then-dcfs-on-the-consumer-path
 	else
@@ -888,7 +888,7 @@ boot2() {
 	# In order: the parent became active before the child.
 	parent_at=$(systemctl show -p ActiveEnterTimestampMonotonic --value data.mount)
 	child_at=$(systemctl show -p ActiveEnterTimestampMonotonic --value data-sub.mount)
-	if [ "${parent_at:-0}" -gt 0 ] && [ "${child_at:-0}" -gt "${parent_at:-0}" ]; then
+	if [ "$parent_at" -gt 0 ] && [ "$child_at" -gt "$parent_at" ]; then
 		pass reboot-parent-mounted-before-child
 	else
 		fail reboot-parent-mounted-before-child "data.mount at $parent_at, data-sub.mount at $child_at"
@@ -898,7 +898,7 @@ boot2() {
 	# directory, so no fsck unit for it ran at boot.
 	fsck_unit=$(systemd-escape -p --template=systemd-fsck@.service /srv/raw/data)
 	fsck_done=$(systemctl show -p ExecMainExitTimestampMonotonic --value "$fsck_unit")
-	if [ "${fsck_done:-0}" -eq 0 ] && ! journal_has "fsck.dcfs" -u "$fsck_unit"; then
+	if [ -n "$fsck_done" ] && [ "$fsck_done" -eq 0 ] && ! journal_has "fsck.dcfs" -u "$fsck_unit"; then
 		pass reboot-passno-2-dcfs-line-is-not-fscked-by-systemd
 	else
 		fail reboot-passno-2-dcfs-line-is-not-fscked-by-systemd "$fsck_unit finished at $fsck_done"
@@ -908,7 +908,7 @@ boot2() {
 	# systemd runs none.
 	dev_unit=$(systemd-escape -p --template=systemd-fsck@.service "/dev/disk/by-uuid/$(blkid -s UUID -o value "$DEV")")
 	dev_done=$(systemctl show -p ExecMainExitTimestampMonotonic --value "$dev_unit")
-	if [ "${dev_done:-0}" -gt 0 ]; then
+	if [ "$dev_done" -gt 0 ]; then
 		pass reboot-passno-2-device-line-is-fscked-by-systemd
 	else
 		fail reboot-passno-2-device-line-is-fscked-by-systemd "$dev_unit finished at $dev_done"

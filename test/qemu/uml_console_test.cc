@@ -337,7 +337,7 @@ TEST(UmlProgressFileTest, ReadsTheHostsFileAndTheCpuOfTheKernelsProcesses) {
   EXPECT_EQ(got.time_ns, kFileTime);
   EXPECT_EQ(got.messages, kFileMessages);
   EXPECT_GE(got.cpu_ticks, 0);
-  EXPECT_GE(got.wait_ns.value_or(-1), 0);
+  EXPECT_THAT(got.wait_ns, testing::Optional(testing::Ge(0)));
   UmlProgress missing = ReadUmlProgress(path + ".none", 0);
   EXPECT_FALSE(missing.time_ns.has_value());
   EXPECT_FALSE(missing.messages.has_value());

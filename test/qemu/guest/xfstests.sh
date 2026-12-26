@@ -470,7 +470,7 @@ t1=$(date +%s)
 passed=$(grep -c ' pass ' $RESULTS)
 failed=$(grep -c ' fail ' $RESULTS)
 notrun=$(grep -c ' notrun ' $RESULTS)
-echo "xfstests.sh: SUMMARY fstype=$FSTYPE native=${NATIVE:-0} tests=$TOTAL pass=$passed fail=$failed notrun=$notrun seconds=$((t1 - t0))"
+echo "xfstests.sh: SUMMARY fstype=$FSTYPE native=$NATIVE tests=$TOTAL pass=$passed fail=$failed notrun=$notrun seconds=$((t1 - t0))"
 awk '{ print $3, $1 }' $RESULTS | sort -rn | head -n 8 | sed 's/^/xfstests: slowest: /'
 
 if [ "$GATE" = 1 ]; then
@@ -499,8 +499,8 @@ if [ "$GATE" = 1 ]; then
 		fail xfstests-syslog "syslogd did not log a marker line in 20 tries: the out-of-band check below would see nothing"
 	fi
 	oob=$(logread 2>/dev/null | grep -c 'out-of-band')
-	echo "xfstests.sh: out-of-band warnings in syslog: ${oob:-0}"
-	if [ "${oob:-0}" -gt 0 ]; then
+	echo "xfstests.sh: out-of-band warnings in syslog: $oob"
+	if [ "${oob:?no count of the out-of-band warnings}" -gt 0 ]; then
 		logread | grep 'out-of-band' | head -n 5
 		fail xfstests-no-out-of-band "$oob warning(s): xfstests only reaches the backing file system through dcfs"
 	else

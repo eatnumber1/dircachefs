@@ -166,8 +166,8 @@ class RunQemuVerdictTest : public testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(env_, EnvironmentOfThisProcess());
     std::optional<std::string> tmpdir = env_.Get("TEST_TMPDIR");
-    ASSERT_TRUE(tmpdir.has_value()) << "TEST_TMPDIR is not set (Bazel sets it)";
-    std::string pattern = absl::StrCat(tmpdir.value_or(""), "/verdict.XXXXXX");
+    if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set (Bazel sets it)";
+    std::string pattern = absl::StrCat(*tmpdir, "/verdict.XXXXXX");
     ASSERT_NE(mkdtemp(pattern.data()), nullptr);
     work_ = pattern;
     fs::create_directories(work_ / "bin");
@@ -184,8 +184,8 @@ class RunQemuVerdictTest : public testing::Test {
       Write(std::string(file), "", false);
     }
     std::optional<std::string> srcdir = env_.Get("TEST_SRCDIR");
-    ASSERT_TRUE(srcdir.has_value()) << "TEST_SRCDIR is not set (Bazel sets it)";
-    srcdir_ = srcdir.value_or("");
+    if (!srcdir.has_value()) FAIL() << "TEST_SRCDIR is not set (Bazel sets it)";
+    srcdir_ = *srcdir;
     run_qemu_ = srcdir_ / "scripts/run-qemu.sh";
     env_ =
         env_.With("DCFS_PRESSURE_PROBE", (srcdir_ / "pressure_probe").string());

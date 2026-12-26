@@ -80,9 +80,10 @@ TEST(FuseInitFactsTest, TheKernelsOfferIsTheRecordedOne) {
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
   std::string series = SeriesOf(uts.release);
   std::optional<InitOfferFacts> recorded = RecordedInitOffer(series);
-  ASSERT_TRUE(recorded.has_value())
-      << "no recorded INIT offer for Linux " << uts.release;
-  InitOfferFacts expected = recorded.value_or(InitOfferFacts{});
+  if (!recorded.has_value()) {
+    FAIL() << "no recorded INIT offer for Linux " << uts.release;
+  }
+  InitOfferFacts expected = *recorded;
   SCOPED_TRACE(absl::StrCat("Linux ", uts.release));
   EXPECT_EQ(init.major, FUSE_KERNEL_VERSION);
   EXPECT_EQ(init.minor, expected.minor);

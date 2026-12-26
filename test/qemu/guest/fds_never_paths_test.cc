@@ -627,13 +627,12 @@ TEST(FdsNeverPathsTest, TheDaemonStoppedBySignalLeavesADeadMount) {
   ASSERT_TRUE(absl::SimpleAtoi(absl::StripAsciiWhitespace(children), &daemon))
       << children;
   ASSERT_OK_AND_ASSIGN(std::string mountinfo, ReadMountinfo());
-  std::string device =
-      MountDeviceOfFuseDcfs(mountinfo, kMnt).value_or(std::string());
-  ASSERT_FALSE(device.empty()) << mountinfo;
+  std::optional<std::string> device = MountDeviceOfFuseDcfs(mountinfo, kMnt);
+  if (!device.has_value()) FAIL() << mountinfo;
   ASSERT_THAT(Terminate(*mount, daemon), IsOk());
   ExpectNoPathUses(log, /*every_row=*/false);
   EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds("fuse.dcfs"));
-  EXPECT_THAT(syscalls::stat(DaemonLockPath(device)), IsOk());
+  EXPECT_THAT(syscalls::stat(DaemonLockPath(*device)), IsOk());
   // A listing asks the daemon (a stat of the root may be answered from the
   // kernel's cache).
   EXPECT_EQ(StatusToErrno(Open(kMnt, O_RDONLY | O_DIRECTORY).status()),

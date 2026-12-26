@@ -70,12 +70,12 @@ class PressureProbeTest : public testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(env_, EnvironmentOfThisProcess());
-    std::string srcdir = env_.Get("TEST_SRCDIR").value_or("");
-    ASSERT_FALSE(srcdir.empty());
-    probe_ = fs::path(srcdir) / "pressure_probe";
-    std::string tmpdir = env_.Get("TEST_TMPDIR").value_or("");
-    ASSERT_FALSE(tmpdir.empty());
-    std::string pattern = absl::StrCat(tmpdir, "/probe.XXXXXX");
+    std::optional<std::string> srcdir = env_.Get("TEST_SRCDIR");
+    if (!srcdir.has_value() || srcdir->empty()) FAIL() << "TEST_SRCDIR";
+    probe_ = fs::path(*srcdir) / "pressure_probe";
+    std::optional<std::string> tmpdir = env_.Get("TEST_TMPDIR");
+    if (!tmpdir.has_value() || tmpdir->empty()) FAIL() << "TEST_TMPDIR";
+    std::string pattern = absl::StrCat(*tmpdir, "/probe.XXXXXX");
     ASSERT_NE(mkdtemp(pattern.data()), nullptr);
     work_ = pattern;
   }

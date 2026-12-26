@@ -193,11 +193,11 @@ class HeldStart {
   FileDescriptor wrapper_done_;
 };
 
-// The device of the dcfs mount at /mnt, or "".
-std::string DeviceAtMnt() {
-  absl::StatusOr<std::string> mountinfo = ReadMountinfo();
-  if (!mountinfo.ok()) return "";
-  return MountDeviceOfFuseDcfs(*mountinfo, kMnt).value_or(std::string());
+// The device of the dcfs mount at /mnt; nullopt if there is none, an error if
+// mountinfo cannot be read (which says nothing of any mount).
+absl::StatusOr<std::optional<std::string>> DeviceAtMnt() {
+  ASSIGN_OR_RETURN(std::string mountinfo, ReadMountinfo());
+  return MountDeviceOfFuseDcfs(mountinfo, kMnt);
 }
 
 TEST(StartupWindowTest, TheHelperBeforeTheLockFileIsInPlaceDoesNotWait) {
@@ -207,8 +207,9 @@ TEST(StartupWindowTest, TheHelperBeforeTheLockFileIsInPlaceDoesNotWait) {
   // files are under its own pending names only.
   ASSERT_THAT(start.AtRename(), IsOk());
   LOG(INFO) << "the daemon stopped at its first rename; unmounting";
-  std::string device = DeviceAtMnt();
-  ASSERT_FALSE(device.empty());
+  ASSERT_OK_AND_ASSIGN(std::optional<std::string> found, DeviceAtMnt());
+  if (!found.has_value()) FAIL() << "no dcfs mount at /mnt";
+  const std::string &device = *found;
   std::vector<std::string> pending = LockDirNames();
   EXPECT_THAT(pending, testing::Contains(testing::StartsWith("pending-")));
   EXPECT_THAT(pending, testing::Each(testing::StartsWith("pending-")));
@@ -224,7 +225,7 @@ TEST(StartupWindowTest, TheHelperBeforeTheLockFileIsInPlaceDoesNotWait) {
                   "no daemon's lock file is at device ", device,
                   " (its daemon has shut down, or is still starting): not "
                   "waiting")));
-  EXPECT_TRUE(DeviceAtMnt().empty());
+  EXPECT_THAT(DeviceAtMnt(), absl_testing::IsOkAndHolds(std::nullopt));
 
   // Released, unarmed: the daemon finds its connection gone and fails; the
   // wrapper says so. Nothing of it is left in /run/dcfs.
@@ -245,8 +246,9 @@ TEST(StartupWindowTest, TheHelperAfterTheLockFileIsInPlaceWaitsForItsMaker) {
   ASSERT_THAT(start.Release(/*stay_armed=*/true), IsOk());
   ASSERT_THAT(start.AtRename('r'), IsOk());
   LOG(INFO) << "the daemon stopped after its lock file's rename; unmounting";
-  std::string device = DeviceAtMnt();
-  ASSERT_FALSE(device.empty());
+  ASSERT_OK_AND_ASSIGN(std::optional<std::string> found, DeviceAtMnt());
+  if (!found.has_value()) FAIL() << "no dcfs mount at /mnt";
+  const std::string &device = *found;
   EXPECT_THAT(syscalls::stat(DaemonLockPath(device)), IsOk());
 
   ASSERT_OK_AND_ASSIGN(auto stderr_pair,
@@ -456,7 +458,8 @@ TEST(StartupWindowTest, ADaemonThatCannotTellALiveWrapperItServesEnds) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> logged, Drain(logger));
   EXPECT_THAT(logged, testing::Contains(
                           HasSubstr("the mount stays, dead, until umount")));
-  EXPECT_FALSE(DeviceAtMnt().empty());
+  EXPECT_THAT(DeviceAtMnt(),
+              absl_testing::IsOkAndHolds(testing::Ne(std::nullopt)));
   EXPECT_THAT(BackingUmount2(kMnt, 0), IsOk());
   EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), fail, 0), IsOk());
 }

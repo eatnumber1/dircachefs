@@ -22,7 +22,8 @@
 #                         uninterruptibly on DIR's filesystem: a freeze holds it
 #   fd_drain PID MNT      waits until the daemon has closed what was deleted
 #   fd_recovered LOG      the number the recovery WARNING of the daemon's log
-#                         names ("recovered N dirty"), 0 if there is none
+#                         names ("recovered N dirty"), 0 if there is none; "?",
+#                         which no numeric check accepts, if LOG is unreadable
 #
 # Why a cut is "drop writes from now on" on both disks at once: a power cut
 # is one instant; what reached each disk before it stays and nothing after
@@ -173,8 +174,9 @@ fd_where() {
 }
 
 fd_recovered() {
-  fr_n=$(sed -n 's/.*recovered \([0-9][0-9]*\) dirty.*/\1/p' "$1" | tail -1)
-  echo "${fr_n:-0}"
+  [ -r "$1" ] || { echo "?"; return 1; }
+  # A readable log without the line is a daemon that recovered nothing.
+  { echo 0; sed -n 's/.*recovered \([0-9]*\) dirty.*/\1/p' "$1"; } | tail -1
 }
 
 # fd_snapshot DIR: one line per entry under DIR, "<path> <type> <size>

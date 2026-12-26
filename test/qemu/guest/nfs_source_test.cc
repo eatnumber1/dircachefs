@@ -16,6 +16,7 @@
 #include <sys/statfs.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,6 +39,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
@@ -76,7 +78,11 @@ absl::StatusOr<ClientObject> ObjectAt(std::string_view path) {
   ASSIGN_OR_RETURN(object.handle, FileHandle::FromFd(fd));
   ASSIGN_OR_RETURN(object.stx,
                    BackingStatx(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS));
-  object.ctime = StatxTimes(object.stx).value_or(StatxTimeSet{}).ctime;
+  std::optional<StatxTimeSet> times = StatxTimes(object.stx);
+  if (!times.has_value()) {
+    return InternalErrorBuilder() << path << " has no valid times";
+  }
+  object.ctime = times->ctime;
   return object;
 }
 

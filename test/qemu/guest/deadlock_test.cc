@@ -286,17 +286,20 @@ TEST(DeadlockClassify, EachWaitByNumberAndArguments) {
 }
 
 TEST(DeadlockClassify, WhichWaitsSwapTheSignalMaskOrWaitForAChild) {
-  UntimedWait ppoll =
-      ClassifyWait(Call(SYS_ppoll, {1, 1, 0})).value_or(UntimedWait{});
-  UntimedWait suspend = ClassifyWait(Suspend()).value_or(UntimedWait{});
-  UntimedWait poll = ClassifyWait(PollForever()).value_or(UntimedWait{});
-  UntimedWait wait4 = ClassifyWait(Wait4()).value_or(UntimedWait{});
-  EXPECT_EQ(ppoll.text, "ppoll with no timeout");
-  EXPECT_TRUE(ppoll.swaps_signal_mask);
-  EXPECT_TRUE(suspend.swaps_signal_mask);
-  EXPECT_FALSE(poll.swaps_signal_mask);
-  EXPECT_TRUE(wait4.waits_for_child);
-  EXPECT_FALSE(poll.waits_for_child);
+  std::optional<UntimedWait> ppoll = ClassifyWait(Call(SYS_ppoll, {1, 1, 0}));
+  std::optional<UntimedWait> suspend = ClassifyWait(Suspend());
+  std::optional<UntimedWait> poll = ClassifyWait(PollForever());
+  std::optional<UntimedWait> wait4 = ClassifyWait(Wait4());
+  if (!ppoll.has_value() || !suspend.has_value() || !poll.has_value() ||
+      !wait4.has_value()) {
+    FAIL() << "a wait that has no timeout is not classified";
+  }
+  EXPECT_EQ(ppoll->text, "ppoll with no timeout");
+  EXPECT_TRUE(ppoll->swaps_signal_mask);
+  EXPECT_TRUE(suspend->swaps_signal_mask);
+  EXPECT_FALSE(poll->swaps_signal_mask);
+  EXPECT_TRUE(wait4->waits_for_child);
+  EXPECT_FALSE(poll->waits_for_child);
 }
 
 // The doubt of the real hang with `change` made to it; the hang is not a

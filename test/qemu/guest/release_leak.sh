@@ -101,7 +101,7 @@ fi
 # device, one more descriptor, in between): a request, answered only once the
 # loop runs, makes the count the steady state.
 ls "$MNT" >/dev/null
-before_open=$(daemon_fd_count)
+before_open=$(daemon_fd_count) || exit 1
 ls -l "/proc/$DAEMON_PID/fd" >/tmp/fds.before 2>&1
 
 # Open leak-test for writing and hold it open (no close, so no FLUSH/RELEASE
@@ -116,7 +116,7 @@ if ! grep -q READY /tmp/writehold.out 2>/dev/null; then
 fi
 pass writehold-ready
 
-after_open=$(daemon_fd_count)
+after_open=$(daemon_fd_count) || exit 1
 if [ "$after_open" -gt "$before_open" ]; then
 	pass open-allocates-fd
 else
@@ -172,7 +172,7 @@ else
 	fail forget-record-failed-as-forced \
 		"no 'could not record the attributes of written inode ... leaving them' error in $LOG -- the fault injection did not land"
 fi
-after_release=$(daemon_fd_count)
+after_release=$(daemon_fd_count) || exit 1
 if [ "$after_release" -eq "$before_open" ]; then
 	pass no-fd-leak
 else

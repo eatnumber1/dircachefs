@@ -144,7 +144,7 @@ echo "idle.sh: counters after warm-up: reads=$r0 writes=$w0 up_ms=$(uptime_ms)"
 # dcfs holds one descriptor on it until then (design.md "mmap after
 # close"), so its count drops by one exactly when the FORGET came: without
 # that, the window would pass without testing the FORGET at all.
-fds_held=$(daemon_fd_count)
+fds_held=$(daemon_fd_count) || exit 1
 kill "$HOLD_PID" 2>/dev/null || true
 wait "$HOLD_PID" 2>/dev/null || true
 # Twice: an unused dentry that was recently referenced survives the first
@@ -160,7 +160,7 @@ echo 2 >/proc/sys/vm/drop_caches
 if [ -e "$DCFS_COUNTERS_FILE" ]; then
 	wait_ok waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0 -- "$DAEMON_PID"
 else quiesce_daemon "$DAEMON_PID"; fi
-fds_forgotten=$(daemon_fd_count)
+fds_forgotten=$(daemon_fd_count) || exit 1
 if [ "$fds_forgotten" -eq $((fds_held - 1)) ]; then
 	pass written-forgotten
 else

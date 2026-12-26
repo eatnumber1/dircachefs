@@ -460,9 +460,9 @@ TEST(FlightReaderTest, StatsRecordSumsToDecodedEventCount) {
   ASSERT_OK_AND_ASSIGN(FlightStream stream, DecodeFlightStream(wire));
   EXPECT_FALSE(stream.cut);
   EXPECT_EQ(stream.events.size(), static_cast<size_t>(kCpus * kMarkersPerCpu));
-  ASSERT_TRUE(stream.stats.has_value());
+  if (!stream.stats.has_value()) FAIL() << "the stream has no stats";
 
-  std::string stats_text = stream.stats.value_or("");
+  std::string stats_text = *stream.stats;
   uint64_t total_read_events = 0;
   for (std::string_view line :
        absl::StrSplit(stats_text, '\n', absl::SkipEmpty())) {
@@ -501,8 +501,8 @@ TEST(FlightReaderTest, StatsRecordCarriesTheEntriesLeftInTheRing) {
 
   ASSERT_OK_AND_ASSIGN(std::string wire, ReadFileToString(path));
   ASSERT_OK_AND_ASSIGN(FlightStream stream, DecodeFlightStream(wire));
-  ASSERT_TRUE(stream.stats.has_value());
-  std::string stats_text = stream.stats.value_or("");
+  if (!stream.stats.has_value()) FAIL() << "the stream has no stats";
+  std::string stats_text = *stream.stats;
   // One line per CPU: a pattern over the whole text would match across lines.
   // Each line names its own CPU: a writer that printed one CPU's line twice,
   // or labelled the lines cpu0 and cpu7, would still have kCpus lines with

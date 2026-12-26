@@ -217,10 +217,10 @@ identity_check() {
 			set -- $ic_ba
 			ic_bok=${1:-}
 			ic_bgot_ino=${3:-}
-			ic_bgot_mode=${4:-0}
+			ic_bgot_mode=${4:-}
 			if [ "$ic_mino" != '?' ] && [ "$ic_got_ino" != "$ic_mino" ]; then
 				echo "the handle of $ic_rel opened a different object: inode $ic_got_ino, was $ic_mino"
-			elif [ "$ic_mmode" != '?' ] && [ "$(identity_ftype "${ic_got_mode:-0}")" != "$(identity_ftype "$ic_mmode")" ]; then
+			elif [ "$ic_mmode" != '?' ] && [ "$(identity_ftype "$ic_got_mode")" != "$(identity_ftype "$ic_mmode")" ]; then
 				echo "the handle of $ic_rel opened an object of another type: mode $ic_got_mode, was $ic_mmode"
 			elif [ "$ic_bino" = '?' ]; then
 				echo "the handle of $ic_rel opened inode $ic_got_ino, but there is no record of the backing object to compare with"

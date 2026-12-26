@@ -33,7 +33,7 @@ if [ -z "$record" ]; then
 	exit 1
 fi
 hit=$(printf '%s\n' "$record" | sed -n 's/^LH:\([0-9]*\)$/\1/p' | head -n 1)
-if [ "${hit:-0}" -le 0 ]; then
+if [ -z "$hit" ] || [ "$hit" -le 0 ]; then
 	echo "check-lcov.sh: FAIL: $source has no executed line (LH:${hit:-none})" >&2
 	exit 1
 fi

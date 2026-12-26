@@ -25,6 +25,9 @@
 #include "test/qemu/test_environment_value.h"
 
 using ::dcfs::TestEnvironmentValue;
+using ::testing::AllOf;
+using ::testing::HasSubstr;
+using ::testing::StartsWith;
 
 namespace {
 
@@ -119,6 +122,16 @@ TEST_F(IdleHelpersTest, TheCountersFileIsNoDaemonDescriptor) {
       go, "\nwait\n", "echo $((held - before)) $((all - before))"));
   // The two are there, and are left out only by their name.
   EXPECT_EQ(out, "0 2\n");
+}
+
+// A count of a daemon whose descriptors cannot be read is a failure that
+// names the pid, not 0: a gone daemon would make "after == before" hold with 0
+// and 0.
+TEST_F(IdleHelpersTest, ADaemonWhoseDescriptorsCannotBeReadHasNoCount) {
+  EXPECT_THAT(Run("m=$(daemon_fd_count 999999999 2>&1); echo \"rc=$? $m\""),
+              AllOf(StartsWith("rc=1 "), HasSubstr("/proc/999999999/fd")));
+  EXPECT_THAT(Run("DAEMON_PID=; m=$(daemon_fd_count 2>&1); echo \"rc=$? $m\""),
+              AllOf(StartsWith("rc=1 "), HasSubstr("/proc//fd")));
 }
 
 // UML's /dev/vdb is a link to /dev/ubdb: the kernel's name is the target's.

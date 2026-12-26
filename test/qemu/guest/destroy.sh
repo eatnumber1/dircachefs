@@ -118,7 +118,7 @@ else
 	fail hold-tree "holder not ready: $(cat /tmp/hold.out)"
 	exit "$FAILED"
 fi
-fds_held=$(daemon_fd_count)
+fds_held=$(daemon_fd_count) || exit 1
 echo "destroy.sh: dcfs holds $fds_held descriptors with the holder ready; MemFree $(awk '/^MemFree:/ {print $2}' /proc/meminfo) KiB"
 require_no_reclaim no-reclaim
 # Held: the files the holder opened (opath-hold-tree opens every regular
@@ -129,7 +129,7 @@ require_no_reclaim no-reclaim
 # levels (8), so 9 fixed. Not held: big (empty, BIG is 0) and the root.
 # 2030 at 2000 entries (measured too).
 drop_caches_quiesced $((ENTRIES + 9 + (ENTRIES+99)/100 + (ENTRIES+9999)/10000))
-fds_dropped=$(daemon_fd_count)
+fds_dropped=$(daemon_fd_count) || exit 1
 echo "destroy.sh: after dropping the caches dcfs holds $fds_dropped descriptors"
 # Every inode is pinned by the holder, so the drop must forget none.
 if [ "$fds_dropped" -eq "$fds_held" ]; then

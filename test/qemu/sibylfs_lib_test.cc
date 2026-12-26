@@ -156,10 +156,11 @@ TEST_F(SibylfsLibTest, ALogWithAnOutOfBandWarningFailsTheCheck) {
   EXPECT_THAT(got, EndsWith("\nrc=0\n"));
 }
 
-TEST_F(SibylfsLibTest, ALogThatDoesNotExistCountsNone) {
-  EXPECT_THAT(
-      Run("no_out_of_band", {"some-check", shell_->Path("missing.log")}),
-      EndsWith("TEST some-check PASS\nrc=0\n"));
+TEST_F(SibylfsLibTest, ALogThatDoesNotExistFailsTheCheck) {
+  std::string got =
+      Run("no_out_of_band", {"some-check", shell_->Path("missing.log")});
+  EXPECT_THAT(got, HasSubstr("TEST some-check FAIL (no readable stderr log "));
+  EXPECT_THAT(got, EndsWith("\nrc=0\n"));
 }
 
 }  // namespace

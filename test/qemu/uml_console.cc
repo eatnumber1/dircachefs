@@ -261,10 +261,13 @@ enum class Step { kGo, kStop, kEnded };
 void SayBazelLimit(UmlLimitWatch *watch, const UmlProgress &last) {
   UmlProgress at_end = watch->sample();
   watch->at_bazel_limit = true;
+  auto wait_ns = [](std::optional<std::int64_t> value) {
+    return value.has_value() ? absl::StrCat(*value) : std::string("?");
+  };
   UmlAnnounce(absl::StrCat("uml_runner: still progressing at Bazel's limit (",
                            SamplesText(last, at_end), ", wait_ns ",
-                           last.wait_ns.value_or(-1), "->",
-                           at_end.wait_ns.value_or(-1), ")\n"));
+                           wait_ns(last.wait_ns), "->", wait_ns(at_end.wait_ns),
+                           ")\n"));
   if (watch->starved_ns > 0) {
     UmlAnnounce(absl::StrCat("uml_runner: the guest waited ", watch->starved_ns,
                              " ns for a CPU\n"));

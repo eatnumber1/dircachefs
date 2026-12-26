@@ -128,8 +128,8 @@ TEST(KernelFactsFuseRequestsTest, InitIsDecodedAndNoDestroyIsSent) {
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
   std::optional<InitOfferFacts> recorded =
       RecordedInitOffer(SeriesOf(uts.release));
-  ASSERT_TRUE(recorded.has_value()) << uts.release;
-  InitOfferFacts expected = recorded.value_or(InitOfferFacts{});
+  if (!recorded.has_value()) FAIL() << uts.release;
+  InitOfferFacts expected = *recorded;
   EXPECT_EQ(init->offer.major, uint32_t{FUSE_KERNEL_VERSION});
   EXPECT_EQ(init->offer.minor, expected.minor);
   EXPECT_EQ(init->offer.max_readahead, expected.max_readahead);

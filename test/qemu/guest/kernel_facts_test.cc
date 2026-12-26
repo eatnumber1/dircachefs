@@ -904,7 +904,8 @@ class ScratchMount {
       bool bind, std::string_view tag) {
     std::string dir = absl::StrCat("/tmp/", tag, "_", syscalls::getpid());
     RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), dir, 0755));
-    std::string type(fstype.value_or(""));
+    std::string type;  // Passed only when `fstype` is set.
+    if (fstype.has_value()) type = *fstype;
     absl::Status mounted =
         BackingMount(source.c_str(), dir, fstype ? type.c_str() : nullptr,
                      bind ? MS_BIND : 0, nullptr);

@@ -73,8 +73,10 @@ std::string TimeTravelController::DescribeState() const {
                         *run_ack_seq_);
   }
   if (waiting_) {
-    return absl::StrCat("holding a WAIT (request ", request_.value_or(0),
-                        " ns, holds=", holds_, ")");
+    return absl::StrCat(
+        "holding a WAIT (request ",
+        request_.has_value() ? absl::StrCat(*request_, " ns") : "?",
+        ", holds=", holds_, ")");
   }
   return "waiting for a guest message";
 }

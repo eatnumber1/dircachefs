@@ -28,8 +28,8 @@ constexpr std::string_view kHeader =
 TEST(DeadlockVerdict, ATaskLineIsParsedAndAnythingElseIsNot) {
   std::optional<DeadlockedTask> task = ParseDeadlockTask(
       "DCFS-DEADLOCK-TASK pid=88 name=mount (x) y waits=poll with timeout -1");
-  ASSERT_TRUE(task.has_value());
-  DeadlockedTask parsed = task.value_or(Task("", "", ""));
+  if (!task.has_value()) FAIL() << "the task line is not parsed";
+  const DeadlockedTask &parsed = *task;
   EXPECT_EQ(parsed.pid, "88");
   EXPECT_EQ(parsed.name, "mount (x) y");
   EXPECT_EQ(parsed.wait, "poll with timeout -1");
@@ -46,8 +46,9 @@ TEST(DeadlockVerdict, TheLogsDeadlockIsItsHeaderAndTheTaskLinesAfterIt) {
                     "DCFS-DEADLOCK-TASK pid=1 name=a waits=pause\r\n"
                     "DCFS-DEADLOCK-TASK pid=2 name=b waits=wait4\n"
                     "TEST-FAILED\n";
-  std::vector<DeadlockedTask> found =
-      DeadlockInLog(log).value_or(std::vector<DeadlockedTask>());
+  std::optional<std::vector<DeadlockedTask>> deadlock = DeadlockInLog(log);
+  if (!deadlock.has_value()) FAIL() << "no deadlock in the log";
+  const std::vector<DeadlockedTask> &found = *deadlock;
   ASSERT_EQ(found.size(), 2u);
   EXPECT_EQ(found[1].name, "b");
   EXPECT_FALSE(DeadlockInLog("boot\nTEST-FAILED\n").has_value());

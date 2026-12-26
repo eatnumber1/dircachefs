@@ -161,7 +161,7 @@ fi
 # Audit F6: an NFS-style handle of directory e, and a create in e just
 # before the crash, so that recovery forgets e's own dentry (e is dirty):
 # reconnecting the handle afterwards needs e's ".." from dcfs.
-E_HANDLE=$("$FHTEST" handle "$MNT/e") || E_HANDLE=""
+E_HANDLE=$("$FHTEST" handle "$MNT/e") || fail crash-dir-handle-taken "fhtest took no handle of $MNT/e"
 : >"$MNT/e/x"
 
 kill -KILL "$DAEMON_PID" 2>/dev/null || true
