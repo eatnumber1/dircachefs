@@ -24,6 +24,6 @@ exception list.
 `test/qemu/BUILD.bazel` (a `%s` template counts), is sourced by another
 guest script (a helper library), or is one of the named helpers in the
 exception list of `tools/repo_shape.py`'s docstring (`lib.sh`,
-`pjdfstest_lib.sh`, `init`, `systemd_install.sh`, `systemd_run.sh`). A
+`init`, `systemd_install.sh`, `systemd_run.sh`). A
 script that no test runs checks nothing and rots; `//tools:repo_shape_test`
 refuses it.

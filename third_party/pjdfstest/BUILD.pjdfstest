@@ -101,7 +101,7 @@ guest_helper_binary(
         # pjdfstest binary is never linked into dcfs (it is its own
         # separate guest process -- a POSIX conformance test exercising
         # the dcfs mount and its backing filesystem from outside, see
-        # guest/pjdfstest.sh), so there is no ABI coupling risk in doing
+        # guest/dcfs_pjdfstest_test.cc), so there is no ABI coupling risk in doing
         # this (contrast the abseil-cpp case .bazelrc's comment
         # documents: that *is* linked into dcfs and must stay sanitized
         # with it).

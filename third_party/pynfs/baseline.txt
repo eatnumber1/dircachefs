@@ -5,7 +5,7 @@
 # both, so a test that fails on the plain backing's own export fails for
 # reasons outside dcfs), or a bug in the suite itself. The runner fails a code
 # that fails on both exports unless a line here records it, the way
-# test/qemu/guest/pjdfstest.<fstype>.expected_failures does for pjdfstest.
+# test/qemu/guest/pjdfstest.<fstype>.backing_failures does for pjdfstest.
 #
 # A line is
 #

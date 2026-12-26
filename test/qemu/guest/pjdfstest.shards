@@ -1,4 +1,4 @@
-# Which shard of guest/pjdfstest.sh runs which .t files: "<shard> <regex>",
+# Which shard of pjdfstest runs which .t files: "<shard> <regex>",
 # the regex matched at the start of "<dir>/<file>.t" (or of a list entry
 # "<dir>/<file>.t:<n>"), the first line that matches taking the file. One line
 # per directory of the pjdfstest tests, but rename/, which is in two by file
@@ -6,7 +6,7 @@
 # .t file is in exactly one shard, so a new directory fails the build instead
 # of landing in a shard that did not count it, and to BUILD.bazel's
 # PJDFSTEST_SHARDS and guest/pjdfstest.checks. The split is by the seconds
-# each directory takes (the script prints them, "seconds per directory"):
+# each directory takes:
 # rename 48 to 70 s, chmod 20, unlink 26 to 35, link 17 to 27, open 12 to 20,
 # on xfs and ext4 under emulation (2026-12-23).
 rename rename/.*[02468]\.t

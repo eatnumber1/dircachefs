@@ -23,7 +23,7 @@ dcfs/metadata_cache.h 11
 dcfs/mount_dcfs.h 1
 dcfs/sqlite.cc 1
 dcfs/sqlite.h 1
-test/qemu/BUILD.bazel 6
+test/qemu/BUILD.bazel 5
 test/qemu/crash_states.c 1
 test/qemu/guest/atime.sh 1
 test/qemu/guest/cache_permissions.sh 1
@@ -59,7 +59,6 @@ test/qemu/guest/nfs.sh 3
 test/qemu/guest/nfs_backing.sh 1
 test/qemu/guest/noisy_kernel.sh 1
 test/qemu/guest/passthrough.sh 2
-test/qemu/guest/pjdfstest.sh 2
 test/qemu/guest/power.sh 1
 test/qemu/guest/quiet_kernel.sh 1
 test/qemu/guest/readdir_boundary.sh 2
@@ -79,7 +78,7 @@ test/qemu/guest/write.sh 1
 test/qemu/identity_oracle_test.sh 1
 test/qemu/mkinitramfs_test.sh 1
 test/qemu/qemu_test.bzl 2
-test/qemu/scripts/mkinitramfs.sh 2
+test/qemu/scripts/mkinitramfs.sh 1
 test/qemu/scripts/run-qemu.sh 3
 test/qemu/testdata/cov_fork_fixture.cc 1
 third_party/debian/BUILD.bazel 1

@@ -1,4 +1,4 @@
-# The number of checks each shard of guest/pjdfstest.sh runs: "<shard> <n>".
+# The number of checks each shard of pjdfstest runs: "<shard> <n>".
 # The same on every file system (tests/conf is pinned to one). The native
 # targets check it against a run on the backing; a run through dcfs must
 # reach it, or the suite stopped early.

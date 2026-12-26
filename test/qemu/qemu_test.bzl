@@ -362,7 +362,7 @@ def uml_runner_args(
             "'" + cmdline + " dcfs_sanitizer=msan'",
         ],
         "//conditions:default": plain_append,
-    }) if sanitizers else plain_append
+    }) if sanitizers and e2e_script else plain_append
     scripts_args = [
         "--scripts",
         "$(rootpath " + scripts + ")",
@@ -544,8 +544,9 @@ def uml_test_target(
             request completions, "" for none (time_travel_schedule_refusal).
         request_log: whether the host prints a TT-REQ line per disk request
             (time_travel_request_log_refusal).
-        sanitizers: the target also runs in the ASan and UBSan builds: the
-            guest's kernel command line says which sanitizer its daemon has.
+        sanitizers: the target also runs in the ASan and UBSan builds: a shell
+            test's kernel command line says which sanitizer its daemon has
+            (for guest/strace_lib.sh, which a C++ test does not use).
         expect: the label of the file of expected numbers, or None
             (uml_expect_args): the runner checks boot 1's measurements
             against the rows of this build.

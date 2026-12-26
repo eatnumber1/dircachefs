@@ -139,8 +139,7 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
 TEST_F(GuestScriptClosure, EveryUmlGuestWithScriptsIsChecked) {
   for (std::string label :
        {"//test/qemu:cancel_test_uml", "//test/qemu:mount_dcfs_test_uml",
-        "//test/qemu:idle_long_test_uml",
-        "//test/qemu:pjdfstest_chown_test_ext4_uml"}) {
+        "//test/qemu:idle_long_test_uml"}) {
     EXPECT_THAT(tests_, ::testing::Contains(label))
         << label << " has a scripts archive and is no QEMU target: its "
         << "closure must be checked as a QEMU target's is";

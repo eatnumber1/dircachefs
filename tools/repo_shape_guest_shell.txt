@@ -57,8 +57,6 @@ test/qemu/guest/nfs.sh
 test/qemu/guest/nfs_backing.sh
 test/qemu/guest/noisy_kernel.sh
 test/qemu/guest/passthrough.sh
-test/qemu/guest/pjdfstest.sh
-test/qemu/guest/pjdfstest_lib.sh
 test/qemu/guest/power.sh
 test/qemu/guest/pynfs.sh
 test/qemu/guest/quiet_kernel.sh

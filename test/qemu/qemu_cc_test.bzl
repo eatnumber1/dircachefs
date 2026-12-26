@@ -63,6 +63,7 @@ load(
     "UML_DEFAULT_SEED",
     "uml_boots_refusal",
     "uml_refusal",
+    "uml_sanitizers_refusal",
     "uml_seed_refusal",
     "virtio_devices",
 )
@@ -129,6 +130,7 @@ def qemu_cc_test(
         needs = [],
         rootfs = None,
         uml = False,
+        uml_sanitizers = False,
         time_travel = False,
         optimized = False,
         time_travel_schedule = "",
@@ -261,10 +263,12 @@ def qemu_cc_test(
             none; DCFS_NOISY=1 it honours as the kernel word, with the one
             CPU UML has). Refused with cpus above 1, flight_check,
             kill_on, rootfs, env or flight_recorder
-            (uml_refusal); not built under a sanitizer or coverage (so
-            `cov_objects` has nothing to carry). `modules` are checked, not
+            (uml_refusal); not built under a sanitizer (but see
+            uml_sanitizers) or coverage (so `cov_objects` has nothing to
+            carry). `modules` are checked, not
             refused: each is a module_<name> row of test_needs.txt, which the
             runner holds to uml_provides.txt.
+        uml_sanitizers: same as qemu_test's.
         time_travel: a UML-only test: declares `<name>_uml` and no QEMU
             target, and runs the guest with the UML kernel's `time-travel`
             (uml_runner --time-travel, which refuses a test with a real_time
@@ -341,6 +345,10 @@ def qemu_cc_test(
     refusal = kernel_refusal(name, kernel, uml)
     if refusal:
         fail(refusal)
+    refusal = uml_sanitizers_refusal(name, uml, uml_sanitizers)
+    if refusal:
+        fail(refusal)
+
     refusal = time_travel_refusal(name, uml, time_travel)
     if refusal:
         fail(refusal)
@@ -668,6 +676,7 @@ def qemu_cc_test(
             asan_mem,
             disks,
             tags,
+            sanitizers = uml_sanitizers,
             time_travel = time_travel,
             boots = uml_boots,
             seed = uml_seed,

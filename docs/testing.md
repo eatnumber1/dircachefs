@@ -168,7 +168,7 @@ time, four tests at a time: small under 60 s, medium under 300 s, large under
 | Tier | Examples |
 |---|---|
 | small | unit tests; the ext4 variant of most e2e tests; most TLC runs, all of them self-checks (premises, known bugs, limitations, interruption-point reachability, litmus programs) and none of the main protocol configurations; the hand-written trace-log tests |
-| medium | the xfs and btrfs variants; pjdfstest (four shards per file system); the forged-request trace harness; most TLC configurations |
+| medium | the xfs and btrfs variants; pjdfstest (five shards per file system); the forged-request trace harness; most TLC configurations |
 | large | TLC configurations of 5 to 15 minutes (`large_test`, `nolock_test`, `interrupt_*`), `idle_long_test`, `bench_full_test` |
 | enormous | the xfstests shards |
 
@@ -734,16 +734,13 @@ extents on btrfs and xfs as natively; `enospc_*` that a full backing
 filesystem gives the backing's errors.
 
 **pjdfstest** (`docs/conformance.md`). Pinned at commit `85a8aea9`
-(`third_party/pjdfstest/README.md`). All 238 files, 8,827 checks, in four shards
-(`rename`, `rename2`, `chown`, `rest`), run twice per filesystem: through dcfs
-and directly on the same filesystem, and the failure sets are diffed. A failure
-only through dcfs fails the test; a failure that is on the backing only is
-listed as a note, since passing more than the backing is also a divergence.
-Results: the backing fails 28 checks on ext4, 30 on xfs and 32 on btrfs
-(pjdfstest TODOs for documented Linux behaviour); dcfs fails the same, with zero
-dcfs-specific failures; the expected-failure lists are empty
-(`test/qemu/guest/pjdfstest.<fs>.expected_failures`). Medium tier since F304
-(122 to 213 s a shard on QEMU, four tests at a time), so in presubmit; the
+(`third_party/pjdfstest/README.md`). All 238 files, 8,827 checks, in five shards
+(`rename`, `rename2`, `chown`, `rest`, `rest2`), run twice per filesystem:
+through dcfs and directly on the same filesystem. Both runs must fail exactly
+the checks listed for the filesystem
+(`test/qemu/guest/pjdfstest.<fs>.backing_failures`): 28 on ext4, 30 on xfs and
+32 on btrfs (pjdfstest TODOs for documented Linux behaviour). Medium tier since
+F304 (122 to 213 s a shard on QEMU, four tests at a time), so in presubmit; the
 `chown` shards run on UML with time travel; the xfs and btrfs QEMU shards are
 skipped in CI on runners without KVM.
 

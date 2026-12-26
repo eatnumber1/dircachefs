@@ -40,7 +40,7 @@ sibylfs_run() {
 }
 
 # sibylfs_install_account_commands: puts useradd, userdel, groupadd and
-# groupdel in /bin, and the users and groups files (as pjdfstest.sh does)
+# groupdel in /bin, and the users and groups files (as InstallPjdfstest does)
 # where they are missing. fs_test_posix makes the users and groups that a
 # script names by running useradd -s /bin/false NAME and groupadd NAME, puts
 # a user in a group (add_user_to_group) with adduser NAME GROUP, and undoes
