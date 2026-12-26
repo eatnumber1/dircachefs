@@ -35,8 +35,10 @@ struct ReleaseGhost {
   // Whether the inode has a row in `inodes`, without which it has none in
   // `held_inodes`.
   bool exists = false;
-  // Whether a read of that row failed.
+  // Whether a read of that row failed; and whether that did, or a statement, a
+  // begin or a commit.
   bool row_unread = false;
+  bool database_failed = false;
   ReleasedRows rows;
   // Whether it had one in `held_inodes` when the release began.
   bool had_hold = false;

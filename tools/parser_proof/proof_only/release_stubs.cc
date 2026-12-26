@@ -78,6 +78,7 @@ void CheckMayRun(InodeId id) {
 
 // A statement fails alone, or ends every transaction that it is in.
 absl::Status FailedStatement() {
+  g_release.database_failed = true;
   if (Either("ends-the-transaction")) g_release.ended = true;
   return AnyErrno();
 }
@@ -116,7 +117,10 @@ absl::Status ReleaseTransaction(sqlite3::Connection &,
                                 absl::FunctionRef<absl::Status()> body,
                                 sqlite3::Durability) {
   Check(!g_release.ended, "statement-after-the-end");
-  if (Either("begin")) return AnyErrno();
+  if (Either("begin")) {
+    g_release.database_failed = true;
+    return AnyErrno();
+  }
   ReleasedRows before = g_release.rows;
   ++g_release.transactions;
   absl::Status status = body();
@@ -130,6 +134,7 @@ absl::Status ReleaseTransaction(sqlite3::Connection &,
   if (g_release.transactions == 0) CheckWhatIsCommitted();
   if (Either("commit")) {
     g_release.rows = before;
+    g_release.database_failed = true;
     return AnyErrno();
   }
   return absl::OkStatus();
@@ -196,6 +201,7 @@ RawAttr ReleasedRow(Context &, InodeId id) {
   if (Either("get-attr")) {
     raw.status = Inlined(AnyErrno().raw_code());
     g_release.row_unread = true;
+    g_release.database_failed = true;
   }
   return raw;
 }

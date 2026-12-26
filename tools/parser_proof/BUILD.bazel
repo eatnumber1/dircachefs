@@ -1593,6 +1593,29 @@ call_proof(
             ";",
         ),
         (
+            "failed_statx_an_error",
+            "error-without-a-failed-database",
+            "                 \"held descriptor, leaving them unknown\");\n",
+            "                 \"held descriptor, leaving them unknown\");\n" +
+            "    RETURN_IF_ERROR(stx.status());\n",
+        ),
+        (
+            "mutation_beside_an_error",
+            "error-without-a-failed-database",
+            "    // Model: HeldFill, the hold's end and its record in one " +
+            "step; not\n",
+            "    if (stx.ok() && !record.fill) return " +
+            "absl::AbortedError(\"\");\n" +
+            "    // Model: HeldFill, the hold's end and its record in one " +
+            "step; not\n",
+        ),
+        (
+            "xattrs_without_a_statx",
+            "xattrs-before-the-statx",
+            "    if (xattrs && stx.ok()) {\n      set",
+            "    if (xattrs) {\n      set",
+        ),
+        (
             "removed_file",
             "known-though-removed",
             "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",

@@ -20,6 +20,10 @@
 //   and that the kernel has not forgotten, stays, its row dirty;
 // - an error leaves every row as it was, the hold too, and OK with a row means
 //   that the hold ended where it may; an inode without a row is no error;
+// - there is an error only if the database failed: its read of the row, a
+//   statement of the record, or the begin or commit of the transaction. So a
+//   statx that fails, or a mutation beside it, does not keep the hold; a failed
+//   read of the hold's copy is no error either;
 // - the extended attributes are read after the statx, by the same snapshot, and
 //   recorded in the same transaction or not at all;
 // - the caller gets the statx's answer whenever there is one, and the
@@ -197,6 +201,7 @@ void Prove() {
     CheckNothingChanged(before);
     Check(events.filled == 0, "error-event");
     // An error would keep the file held for good.
+    Check(g_release.database_failed, "error-without-a-failed-database");
     Check(g_release.exists || g_release.row_unread, "no-row-an-error");
   }
 #ifdef VACUITY_ACCEPT
