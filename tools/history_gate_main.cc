@@ -981,7 +981,8 @@ class Gate {
     dcfs::FileDescriptor ended;
   };
   bool BuildCoverageTools();
-  bool QueryOnCoverageServer();
+  bool DefaultOutputBase(std::string_view no_verdict,
+                         std::string *absl_nonnull base);
   bool BothHalves();
   static absl::StatusOr<CoverageChild> StartCoverage();
   bool RunAsCoverageChild(pid_t gate);
@@ -1077,9 +1078,10 @@ class Gate {
   // The --output_base coverage names in CI's modes (CoverageAnalysis); here
   // the wrapper gives it one of its own.
   std::string coverage_base_;
-  // In the process of the coverage stages: that it is one, and the
-  // --output_base its queries name (QueryOnCoverageServer).
-  bool beside_tests_ = false;
+  // In a landing, the --output_base of coverage's own server; and, in the
+  // process of the coverage stages once the analysis has started that server,
+  // the one its queries name.
+  std::string coverage_server_;
   std::string query_base_;
   std::string base_arg_;
   std::string tip_arg_;
@@ -3588,13 +3590,11 @@ bool Gate::CoverageAnalysis() {
   if (!mode_.empty()) {
     // A runner's toolchain is restored into its default base, and it runs one
     // configuration: a second base would unpack every repository again.
-    absl::StatusOr<std::string> base = BazelOutput({"info", "output_base"});
-    if (!base.ok()) {
-      if (SignalPending()) return Interrupted();
-      return Die(absl::StrCat("the coverage analysis gave no verdict (",
-                              base.status().ToString(), ")"));
+    std::string base;
+    if (!DefaultOutputBase("the coverage analysis gave no verdict", &base)) {
+      return false;
     }
-    coverage_base_ = absl::StrCat("--output_base=", Trimmed(*base));
+    coverage_base_ = absl::StrCat("--output_base=", base);
   }
   std::string output;
   int code = 0;
@@ -3742,7 +3742,10 @@ bool Gate::CoverageStages() {
   if (!CoverageSet()) return false;
   ReportNew();
   if (refusals_.size() != before) return true;
-  if (beside_tests_ && !QueryOnCoverageServer()) return false;
+  // Beside the tests the queries of diff coverage go to coverage's own Bazel
+  // server: the checkout's other one serves one command at a time, and AFTER
+  // holds it to its end.
+  query_base_ = coverage_server_;
   if (!DiffCoverage()) return false;
   ReportNew();
   return true;
@@ -3796,25 +3799,17 @@ bool Gate::BuildCoverageTools() {
   return BuildAtBase(kUnchangedTool) && BuildAtBase(kDiffCoverageTool);
 }
 
-// Beside the tests the queries of diff coverage go to coverage's own Bazel
-// server, which the analysis has just used: the checkout's other one serves
-// one command at a time, and AFTER holds it to its end.
-bool Gate::QueryOnCoverageServer() {
-  absl::StatusOr<std::string> target =
-      syscalls::readlink(absl::StrCat(wt_, "/", kCoverageLink));
-  if (!target.ok()) {
-    return Die(absl::StrCat(
-        kCoverageNoVerdict, " (the link ", kCoverageLink, " in ", wt_,
-        " cannot be read: ", target.status().ToString(), ")"));
+// The output base Bazel gives the checkout. False once it cannot say, which
+// is no verdict (`no_verdict` says of what).
+bool Gate::DefaultOutputBase(std::string_view no_verdict,
+                             std::string *absl_nonnull base) {
+  absl::StatusOr<std::string> named = BazelOutput({"info", "output_base"});
+  if (named.ok()) {
+    *base = Trimmed(*named);
+    return true;
   }
-  std::optional<std::string> base = dcfs::OutputBaseOfLink(*target);
-  if (!base) {
-    return Die(absl::StrCat(kCoverageNoVerdict, " (the link ", kCoverageLink,
-                            " in ", wt_, " names no output base: ", *target,
-                            ")"));
-  }
-  query_base_ = absl::StrCat("--output_base=", *base);
-  return true;
+  if (SignalPending()) return Interrupted();
+  return Die(absl::StrCat(no_verdict, " (", named.status().ToString(), ")"));
 }
 
 // The coverage stages and the tests, side by side: each has a Bazel server of
@@ -3824,6 +3819,11 @@ bool Gate::QueryOnCoverageServer() {
 // gate when the tests are it, and is waited for when the coverage is. A test of
 // //tools that fails ends both.
 bool Gate::BothHalves() {
+  // The name bazel_gate.py gives the base (apart). It is not read from the link
+  // to the base: an analysis alone makes none.
+  std::string base;
+  if (!DefaultOutputBase(kCoverageNoVerdict, &base)) return false;
+  coverage_server_ = absl::StrCat("--output_base=", base, "-coverage");
   pid_t gate = syscalls::getpid();
   absl::StatusOr<CoverageChild> child = StartCoverage();
   if (!child.ok()) return Die(child.status().ToString());
@@ -3868,7 +3868,6 @@ bool Gate::RunAsCoverageChild(pid_t gate) {
   mark_.clear();
   dcfs::LogIfFailed(syscalls::prctl<PR_SET_PDEATHSIG>(SIGTERM),
                     "the coverage stages outlive a gate that is killed");
-  beside_tests_ = true;
   // The gate may have ended before the call above.
   bool judged = syscalls::getppid() == gate && CoverageStages();
   if (judged) {
