@@ -24,7 +24,9 @@
 # 4.2), with a baseline of about 12 and 10 minutes: the largest group's C++
 # mutants are 370 x 2.6 = 962 minutes, in 5 shards of 74 (192 + 12 = 204
 # minutes); its TLA+ ones are 1229 x 4.2 = 5162 minutes, in 23 shards of 54
-# (224 + 10 = 234 minutes). Each shard stays under 4 hours.
+# (224 + 10 = 234 minutes). Each shard stays under 4 hours: the TLA+ mutants
+# are dealt out in turn (shard_of), as slices of a module took 66 to 312
+# minutes and more on 2026-12-26.
 #
 # max-parallel 6 over both languages together, of the account's 20 concurrent
 # jobs, leaves room for the push run (it peaks at 22 by itself and

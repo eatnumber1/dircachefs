@@ -1255,6 +1255,20 @@ class SelectChangedTest(unittest.TestCase):
         self.assertEqual([m["id"] for sh in shards for m in sh],
                          [m["id"] for m in every])
 
+    def test_tla_shards_share_out_each_module(self):
+        # A survivor of a module costs a run of every killer, a killed mutant
+        # a few seconds: the survivors of one module must not fall to one shard.
+        every = mutate.number(
+            [mutant(file=name, line=i, lang="tla")
+             for name in ("formal/a.tla", "formal/b.tla")
+             for i in range(1, 8)])
+        shards = [mutate.shard_of(every, k, 3) for k in range(1, 4)]
+        self.assertCountEqual([m["id"] for sh in shards for m in sh],
+                              [m["id"] for m in every])
+        for shard in shards:
+            of_a = sum(m["file"] == "formal/a.tla" for m in shard)
+            self.assertIn((of_a, len(shard) - of_a), {(2, 2), (2, 3), (3, 2)})
+
     def test_changed_hands_its_shard_and_no_budget_to_run(self):
         argv = ["changed", "--range", "a..b", "--result", "r.json",
                 "--max-mutants", "0", "--time-budget", "0",

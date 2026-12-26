@@ -976,8 +976,16 @@ def copy_tree(workspace, dest):
 
 
 def shard_of(mutants, k, n):
-    """The k-th (1-based) of n contiguous slices of the id-ordered mutants."""
+    """The k-th (1-based) of n shards of the id-ordered mutants.
+
+    A shard of C++ is a contiguous slice, so that its baseline runs only the
+    killers of its own files. The killers of TLA+ are the same for each module,
+    so its mutants are dealt out in turn: a survivor costs a run of them all,
+    and a slice of a module with many took 5.2 hours beside one of 1.1
+    (2026-12-26)."""
     mutants = sorted(mutants, key=lambda m: m["id"])
+    if any(m.get("lang") == "tla" for m in mutants):
+        return mutants[k - 1::n]
     return mutants[(k - 1) * len(mutants) // n:k * len(mutants) // n]
 
 
@@ -2353,7 +2361,7 @@ def main(argv=None):
     r.add_argument("--seed", type=int, default=DEFAULT_SEED)
     r.add_argument("--only", default="")
     r.add_argument("--shard", default="", metavar="K/N",
-                   help="the K-th of N contiguous id ranges (the scheduled "
+                   help="the K-th of N shards of the ids (the scheduled "
                    "job's matrix)")
     r.add_argument("--equivalent", default=equivalent)
     r.add_argument("--fail-on-survivor", action="store_true")
@@ -2413,7 +2421,7 @@ def main(argv=None):
                    help="the seeded budget (0: none; every candidate of the "
                    "changed functions runs, unsampled, with no seed)")
     c.add_argument("--shard", default="", metavar="K/N",
-                   help="run only the K-th of N contiguous slices of the "
+                   help="run only the K-th of N shards of the "
                    "mutants (every shard makes the same selection, so the "
                    "slices tile it)")
     c.add_argument("--time-budget", type=int, default=120, metavar="MIN",
