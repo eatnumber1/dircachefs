@@ -2,9 +2,6 @@
 #include "dcfs/umount_helper.h"
 
 #include <fcntl.h>
-// include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
-#include <stdio.h>
 // include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdlib.h>
@@ -83,18 +80,6 @@ absl::StatusOr<std::string> ReadFileAt(const FileDescriptor &dir,
   }
 }
 
-// Whether `name` in `dir` names the file `fd` is open on now (PathStillNames,
-// by descriptor).
-absl::StatusOr<bool> NameStillNames(const FileDescriptor &fd,
-                                    const FileDescriptor &dir,
-                                    std::string_view name) {
-  ASSIGN_OR_RETURN(struct stat held, BackingFstat(fd));
-  absl::StatusOr<struct stat> named = BackingFstatat(dir, name);
-  if (named.ok()) return SameFile(held, *named);
-  if (StatusToErrno(named.status()) == ENOENT) return false;
-  return absl::StatusBuilder(named.status()) << name;
-}
-
 // Removes one of the daemon's files in the lock directory. One that someone
 // else removed already is no failure; any other failure is a warning.
 void RemoveDaemonFile(const FileDescriptor &dir, std::string_view name) {
@@ -105,69 +90,41 @@ void RemoveDaemonFile(const FileDescriptor &dir, std::string_view name) {
 }
 
 // Takes the lock of `old`, the file found at `lock.lock_name`, waiting while
-// a process holds it: an earlier daemon of the device number still shutting
-// down (said once, `announced`), or another start putting its own file
-// there. A signal ends the wait (EINTR): the daemon's handlers are those of a
-// shutdown request.
-absl::Status LockOldFile(const FileDescriptor &old, const DaemonLock &lock,
-                         bool &announced) {
+// a process holds it: an earlier daemon of the device number, still shutting
+// down (said before the wait). A signal ends the wait (EINTR): the daemon's
+// handlers are those of a shutdown request.
+absl::Status LockOldFile(const FileDescriptor &old, const DaemonLock &lock) {
   absl::Status locked = syscalls::flock(old, LOCK_EX | LOCK_NB);
   if (locked.ok()) return absl::OkStatus();
   if (StatusToErrno(locked) != EWOULDBLOCK) {
     return absl::StatusBuilder(locked) << "locking " << lock.lock_name;
   }
-  if (!announced) {
-    LOG(INFO) << "The daemon of an earlier mount (device " << lock.device
-              << ") is still shutting down (" << kDaemonLockDir << "/"
-              << lock.lock_name << " is locked); waiting for it to exit";
-    announced = true;
-  }
+  LOG(INFO) << "The daemon of an earlier mount (device " << lock.device
+            << ") is still shutting down (" << kDaemonLockDir << "/"
+            << lock.lock_name << " is locked); waiting for it to exit";
   return absl::StatusBuilder(syscalls::flock(old, LOCK_EX))
          << "waiting for the lock " << lock.lock_name;
 }
 
 // Puts the lock file of `pending` at `lock.lock_name`, the device's name
-// (PublishDaemonFiles). Invariants it keeps, with every other daemon's start
-// and shutdown (formal/instance.tla, LockHeldWhileNamed and NamedToOwn):
-// the file at the name is replaced only by a process that holds the lock of
-// the file there and has seen that it is still the one at the name, and a
-// name with no file is filled only by a rename that does not replace. So no
-// two starts of a device number both put their own there, and none replaces
-// the file of a daemon that is still alive (it holds its lock until it
-// exits, and removes its file before).
+// (PublishDaemonFiles). The name is this start's alone: the caller holds the
+// mount that has the device number, so no other start has it, and an earlier
+// daemon of the number that may still remove the file there, by its name,
+// holds that file's lock until it exits. So once the lock is granted nobody
+// else touches the name, and the rename needs no look at what is there
+// (formal/instance.tla, LockHeldWhileNamed and NamedToOwn).
 absl::Status PutLockFileInPlace(const DaemonLock &lock,
                                 const PendingDaemonFiles &pending) {
-  bool announced = false;
-  while (true) {
-    absl::StatusOr<FileDescriptor> old =
-        BackingOpenat(lock.dir, lock.lock_name, O_RDWR);
-    if (!old.ok()) {
-      if (StatusToErrno(old.status()) != ENOENT) {
-        return absl::StatusBuilder(old.status())
-               << "opening " << lock.lock_name;
-      }
-      absl::Status renamed =
-          BackingRenameat2(lock.dir, pending.lock_name, lock.dir,
-                           lock.lock_name, RENAME_NOREPLACE);
-      // EEXIST: another start of the device number put its own there since
-      // the open; its lock is the one to take.
-      if (StatusToErrno(renamed) == EEXIST) continue;
-      return absl::StatusBuilder(renamed)
-             << "putting the lock file in place as " << lock.lock_name;
-    }
-    RETURN_IF_ERROR(LockOldFile(*old, lock, announced));
-    // Its holder removes the file before it exits, and another start may
-    // have replaced it while this one waited: only the file still at the
-    // name may be replaced.
-    ASSIGN_OR_RETURN(bool current,
-                     NameStillNames(*old, lock.dir, lock.lock_name));
-    if (!current) continue;
-    // Over the file whose lock this process holds; `old` closes after, so
-    // its lock goes only once this daemon's own is at the name.
-    return absl::StatusBuilder(BackingRenameat2(lock.dir, pending.lock_name,
-                                                lock.dir, lock.lock_name, 0))
-           << "putting the lock file in place as " << lock.lock_name;
+  absl::StatusOr<FileDescriptor> old =
+      BackingOpenat(lock.dir, lock.lock_name, O_RDWR);
+  if (old.ok()) {
+    RETURN_IF_ERROR(LockOldFile(*old, lock));
+  } else if (StatusToErrno(old.status()) != ENOENT) {
+    return absl::StatusBuilder(old.status()) << "opening " << lock.lock_name;
   }
+  return absl::StatusBuilder(BackingRenameat2(lock.dir, pending.lock_name,
+                                              lock.dir, lock.lock_name, 0))
+         << "putting the lock file in place as " << lock.lock_name;
 }
 
 // What the helper waits on for a mount, opened before the unmount.
@@ -382,18 +339,10 @@ absl::StatusOr<PendingDaemonFiles> PrepareDaemonFiles(FileDescriptor dir) {
 }
 
 absl::StatusOr<DaemonLock> PublishDaemonFiles(PendingDaemonFiles pending,
-                                              std::string_view mountinfo,
-                                              std::string_view mountpoint) {
-  std::optional<std::string> device =
-      MountDeviceOfFuseDcfs(mountinfo, mountpoint);
-  if (!device.has_value()) {
-    return InternalErrorBuilder()
-           << "The FUSE mount of " << EscapeBytes(mountpoint)
-           << " is not in /proc/self/mountinfo";
-  }
-  DaemonLock lock{.device = *device,
+                                              const DetachedMount &mount) {
+  DaemonLock lock{.device = mount.device,
                   .dir = std::move(pending.dir),
-                  .lock_name = DaemonLockPath(*device, kInLockDir)};
+                  .lock_name = DaemonLockPath(mount.device, kInLockDir)};
   // The pending name, on a failure: `pending` no longer holds the directory.
   // Runs before `pending.lock` closes, as the parameter outlives the body.
   // The device's name stays: it is another daemon's (formal/instance.tla,

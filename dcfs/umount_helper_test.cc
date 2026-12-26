@@ -63,15 +63,12 @@ bool FailsNow(int &fail_at) {
   return --fail_at == 0;
 }
 
-// The errno the next flock(2), the next BackingFstatat and the next
-// BackingFstat fail with (0: none); each is cleared as it is used. The
-// flock fails at the `g_flock_fail_at`th from now if that is set.
+// The errno the next flock(2) fails with (0: none), cleared as it is used; it
+// fails at the `g_flock_fail_at`th from now if that is set.
 int g_flock_error = 0;
 int g_flock_fail_at = 0;
 // The operation the flock must be for to fail (0: any).
 int g_flock_operation = 0;
-int g_fstatat_error = 0;
-int g_fstat_error = 0;
 
 // Whether the next posix_spawn is to be of a program that is not there.
 bool g_spawn_of_nothing = false;
@@ -85,50 +82,8 @@ void (*g_before_blocking_flock)() = nullptr;
 
 namespace dcfs {
 
-// BackingFstatat, by its mangled name (as dcfs/testonly/hold_hooks.cc
-// wraps BackingRenameat2): the wrapped one, and the wrapper.
-absl::StatusOr<struct stat>
-RealFstatat(DirFd dirfd, std::string_view pathname, int flags) asm(
-    "__real__ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEEi");
-// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
-// must be external
-absl::StatusOr<struct stat>
-WrapFstatat(DirFd dirfd, std::string_view pathname, int flags) asm(
-    "__wrap__ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEEi");
-absl::StatusOr<struct stat> WrapFstatat(DirFd dirfd, std::string_view pathname,
-                                        int flags) {
-  if (int error = std::exchange(g_fstatat_error, 0); error != 0) {
-    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
-        calls asm(
-            "__dcfs_wrapper_calls_"
-            "_ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_"
-            "viewIcNS1_11char_traitsIcEEEEi"){WrapperScope::kScenario, ""};
-    calls.Fired();
-    return ErrnoToStatus(error, "fstatat (failed by the test)");
-  }
-  return RealFstatat(dirfd, pathname, flags);
-}
-
-// BackingFstat, likewise.
-absl::StatusOr<struct stat> RealFstat(const FileDescriptor &fd) asm(
-    "__real__ZN4dcfs12BackingFstatERKNS_14FileDescriptorE");
-absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) asm(
-    "__wrap__ZN4dcfs12BackingFstatERKNS_14FileDescriptorE");
-absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) {
-  if (int error = std::exchange(g_fstat_error, 0); error != 0) {
-    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
-        calls asm(
-            "__dcfs_wrapper_calls_"
-            "_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE"){
-            WrapperScope::kScenario, ""};
-    calls.Fired();
-    return ErrnoToStatus(error, "fstat (failed by the test)");
-  }
-  return RealFstat(fd);
-}
-// BackingRenameat2, likewise: fails on demand.
+// BackingRenameat2, by its mangled name (as dcfs/testonly/hold_hooks.cc
+// wraps it): fails on demand.
 absl::Status
 RealRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
     "__real__ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
@@ -288,15 +243,20 @@ absl::StatusOr<FileDescriptor> Proc() {
   return BackingOpenat(DirFd::kCwd, "/proc", O_PATH | O_DIRECTORY);
 }
 
-// The daemon's files for the mount `mountinfo` names at /m, in the lock
+// A mount on device 0:`minor`, as far as the lock file goes: nothing here
+// asks the descriptor anything.
+DetachedMount MountOn(int minor) {
+  return {.mount = FileDescriptor(), .device = absl::StrCat("0:", minor)};
+}
+
+// The daemon's files for a mount on device 0:`minor`, in the lock
 // directory `dir`, opened (and made) as the daemon's startup does:
 // PrepareDaemonFiles, then PublishDaemonFiles.
-absl::StatusOr<DaemonLock> Hold(std::string_view mountinfo,
-                                const std::string &dir) {
+absl::StatusOr<DaemonLock> Hold(int minor, const std::string &dir) {
   ASSIGN_OR_RETURN(FileDescriptor lock_dir, OpenDaemonLockDir(dir));
   ASSIGN_OR_RETURN(PendingDaemonFiles pending,
                    PrepareDaemonFiles(std::move(lock_dir)));
-  return PublishDaemonFiles(std::move(pending), mountinfo, "/m");
+  return PublishDaemonFiles(std::move(pending), MountOn(minor));
 }
 
 // The names in `dir` that start with "pending-": none once a start has
@@ -376,7 +336,7 @@ TEST(ReadMountinfoAtTest, AMountTableThatCannotBeReadIsAnError) {
 
 TEST(DaemonFilesTest, TakesTheLockOfItsDeviceInTheDirectory) {
   std::string dir = LockDir("hold1");
-  absl::StatusOr<DaemonLock> lock = Hold(Info(91), dir);
+  absl::StatusOr<DaemonLock> lock = Hold(91, dir);
   ASSERT_THAT(lock, IsOk());
   EXPECT_EQ(lock->lock_name, "./0_91.lock");
   EXPECT_THAT(BackingFstatat(DirFd::kCwd, LockFileIn(dir, *lock)), IsOk());
@@ -393,7 +353,7 @@ TEST(DaemonFilesTest, ReachesTheDirectoryByTheDescriptorHeld) {
   ASSERT_OK_AND_ASSIGN(PendingDaemonFiles pending,
                        PrepareDaemonFiles(std::move(lock_dir)));
   ASSERT_OK_AND_ASSIGN(DaemonLock lock,
-                       PublishDaemonFiles(std::move(pending), Info(79), "/m"));
+                       PublishDaemonFiles(std::move(pending), MountOn(79)));
   EXPECT_THAT(BackingFstatat(DirFd::kCwd, absl::StrCat(moved, "/0_79.lock")),
               IsOk());
   RemoveDaemonFiles(lock);
@@ -415,38 +375,19 @@ absl::StatusOr<std::string> WithStaleLockFile(const std::string &name,
 }
 
 // A lock the kernel refuses (flock(2) failing other than EWOULDBLOCK) stops
-// the start before the mount; a look at a killed daemon's lock file, by its
-// descriptor or by its name, that fails other than ENOENT, after it. Neither
-// leaves a pending file, and the killed daemon's lock file stays: it is not
-// this daemon's to remove.
-TEST(DaemonFilesTest, ALockOrALookThatFailsIsAnError) {
+// the start before the mount, and leaves no pending file.
+TEST(DaemonFilesTest, ALockThatIsRefusedIsAnError) {
   constexpr int kRefused = 73;
-  constexpr int kUnlooked = 72;
   g_flock_error = ENOLCK;
-  EXPECT_THAT(Hold(Info(kRefused), LockDir("refused")),
+  EXPECT_THAT(Hold(kRefused, LockDir("refused")),
               StatusIs(testing::_, HasSubstr("locking /run/dcfs/pending-")));
   EXPECT_THAT(PendingIn(LockDir("refused")), IsEmpty());
-  for (const auto &[name, error] :
-       {std::pair<std::string, int *>{"unlooked", &g_fstatat_error},
-        std::pair<std::string, int *>{"unstatted", &g_fstat_error}}) {
-    ASSERT_OK_AND_ASSIGN(std::string dir, WithStaleLockFile(name, kUnlooked));
-    *error = EIO;
-    EXPECT_THAT(Hold(Info(kUnlooked), dir),
-                StatusIs(testing::_, HasSubstr("(failed by the test)")))
-        << name;
-    EXPECT_THAT(PendingIn(dir), IsEmpty());
-    EXPECT_THAT(BackingFstatat(DirFd::kCwd, DaemonLockPath("0:72", dir)),
-                IsOk());
-  }
 }
 
 // The device minors of the tests below that make a mountinfo line or a
 // stale lock file; each test has its own.
 constexpr int kOldRefused = 120;
 constexpr int kOldDirectory = 121;
-constexpr int kInTurn = 123;
-// A lock file's mode, as the daemon makes it.
-constexpr mode_t kLockFileMode = 0600;
 
 // A refused lock of a killed daemon's lock file at the device's name
 // (flock(2) failing other than EWOULDBLOCK, the start's second flock), and
@@ -457,7 +398,7 @@ TEST(DaemonFilesTest, AnOldLockFileThatCannotBeLockedOrOpenedIsAnError) {
                        WithStaleLockFile("old_refused", kOldRefused));
   g_flock_error = ENOLCK;
   g_flock_fail_at = 2;
-  EXPECT_THAT(Hold(Info(kOldRefused), dir),
+  EXPECT_THAT(Hold(kOldRefused, dir),
               StatusIs(testing::_, AllOf(HasSubstr("locking ./0_120.lock"),
                                          HasSubstr("No locks available"))));
   g_flock_error = 0;
@@ -466,61 +407,9 @@ TEST(DaemonFilesTest, AnOldLockFileThatCannotBeLockedOrOpenedIsAnError) {
   std::string dir2 = LockDir("old_dir");
   ASSERT_THAT(syscalls::mkdir(dir2, 0700), IsOk());
   ASSERT_THAT(syscalls::mkdir(DaemonLockPath("0:121", dir2), 0700), IsOk());
-  EXPECT_THAT(Hold(Info(kOldDirectory), dir2),
+  EXPECT_THAT(Hold(kOldDirectory, dir2),
               StatusIs(testing::_, HasSubstr("opening ./0_121.lock")));
   EXPECT_THAT(PendingIn(dir2), IsEmpty());
-}
-
-// The lock file at the name, held by another daemon of the device number
-// as its start reaches the wait, and replaced by that daemon's next file
-// before it lets go; then that one removed as its daemon shuts down. The
-// start waits for each in turn, says so once, and puts its own file there.
-// The other daemon is this process's own descriptors, moved by
-// g_before_blocking_flock at each of the start's waits.
-FileDescriptor *absl_nullable g_held_first = nullptr;
-FileDescriptor *absl_nullable g_held_next = nullptr;
-std::string *absl_nullable g_held_dir = nullptr;
-int g_waits = 0;
-
-void AnotherDaemonMovesOn() {
-  ++g_waits;
-  const std::string &dir = *g_held_dir;
-  if (g_waits == 1) {
-    std::string next = absl::StrCat(dir, "/next.lock");
-    absl::StatusOr<FileDescriptor> fd =
-        BackingOpenat(DirFd::kCwd, next, O_RDWR | O_CREAT, kLockFileMode);
-    if (!fd.ok() || !syscalls::flock(*fd, LOCK_EX | LOCK_NB).ok()) return;
-    *g_held_next = *std::move(fd);
-    EXPECT_THAT(syscalls::rename(next, DaemonLockPath("0:123", dir)), IsOk());
-    EXPECT_THAT(g_held_first->Close(), IsOk());
-  } else if (g_waits == 2) {
-    EXPECT_THAT(syscalls::unlink(DaemonLockPath("0:123", dir)), IsOk());
-    EXPECT_THAT(g_held_next->Close(), IsOk());
-  }
-}
-
-TEST(DaemonFilesTest, WaitsForEachFileThatIsAtTheNameInTurn) {
-  std::string dir = LockDir("in_turn");
-  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
-  ASSERT_OK_AND_ASSIGN(FileDescriptor first,
-                       BackingOpenat(DirFd::kCwd, DaemonLockPath("0:123", dir),
-                                     O_RDWR | O_CREAT, 0600));
-  ASSERT_THAT(syscalls::flock(first, LOCK_EX | LOCK_NB), IsOk());
-  FileDescriptor next;
-  g_held_first = &first;
-  g_held_next = &next;
-  g_held_dir = &dir;
-  g_before_blocking_flock = &AnotherDaemonMovesOn;
-  LogText log;
-  absl::StatusOr<DaemonLock> lock = Hold(Info(kInTurn), dir);
-  g_before_blocking_flock = nullptr;
-  ASSERT_THAT(lock, IsOk());
-  EXPECT_EQ(g_waits, 2);
-  std::vector<std::string_view> said =
-      absl::StrSplit(log.text, "still shutting down");
-  EXPECT_EQ(said.size(), 2U) << log.text;
-  // Its own, locked, though the other daemon's are closed.
-  EXPECT_THAT(LockedAt(DaemonLockPath("0:123", dir)), IsOkAndHolds(true));
 }
 
 // Before the mount, the daemon's lock file is made under a name of its own and
@@ -557,7 +446,7 @@ TEST(PrepareDaemonFilesTest, LeavesAnotherProcesssPendingFiles) {
       BackingOpenat(DirFd::kCwd, absl::StrCat(dir, "/pending-", pid, ".lock"),
                     O_RDWR | O_CREAT, 0600),
       IsOk());
-  ASSERT_THAT(Hold(Info(71), dir), IsOk());
+  ASSERT_THAT(Hold(71, dir), IsOk());
   EXPECT_THAT(LockedAt(DaemonLockPath("0:71", dir)), IsOkAndHolds(true));
   EXPECT_THAT(PendingIn(dir), testing::UnorderedElementsAre(
                                   absl::StrCat("pending-", pid, ".lock")));
@@ -573,7 +462,7 @@ TEST(PublishDaemonFilesTest, TheLockFileAppearsAtTheNameAlreadyLocked) {
                        PrepareDaemonFiles(std::move(lock_dir)));
   ASSERT_OK_AND_ASSIGN(struct stat made, BackingFstat(pending.lock));
   ASSERT_OK_AND_ASSIGN(DaemonLock lock,
-                       PublishDaemonFiles(std::move(pending), Info(70), "/m"));
+                       PublishDaemonFiles(std::move(pending), MountOn(70)));
   EXPECT_THAT(InodeAt(LockFileIn(dir, lock)), IsOkAndHolds(made.st_ino));
   EXPECT_THAT(LockedAt(LockFileIn(dir, lock)), IsOkAndHolds(true));
   EXPECT_THAT(PendingIn(dir), IsEmpty());
@@ -590,8 +479,7 @@ TEST(PublishDaemonFilesTest, ARenameThatFailsLeavesOnlyWhatIsNotItsOwn) {
   ASSERT_OK_AND_ASSIGN(ino_t inode, InodeAt(stale));
   g_renameat2_error = ENOMEM;
   g_renameat2_fail_at = 1;
-  EXPECT_THAT(Hold(Info(kMinor), dir),
-              StatusIs(testing::_, HasSubstr("renameat2")));
+  EXPECT_THAT(Hold(kMinor, dir), StatusIs(testing::_, HasSubstr("renameat2")));
   EXPECT_THAT(InodeAt(stale), IsOkAndHolds(inode));
   EXPECT_THAT(LockedAt(stale), IsOkAndHolds(false));
   EXPECT_THAT(PendingIn(dir), IsEmpty());
@@ -609,7 +497,7 @@ TEST(PublishDaemonFilesTest, NoCodeLetsGoOfTheLockFilesFlock) {
   std::string dir = LockDir("keeps_flock");
   std::string path = DaemonLockPath("0:130", dir);
   ASSERT_OK_AND_ASSIGN(FileDescriptor again, [&] {
-    absl::StatusOr<DaemonLock> lock = Hold(Info(130), dir);
+    absl::StatusOr<DaemonLock> lock = Hold(130, dir);
     EXPECT_THAT(lock, IsOk());
     absl::StatusOr<FileDescriptor> opened =
         BackingOpenat(DirFd::kCwd, path, O_RDWR);
@@ -618,18 +506,6 @@ TEST(PublishDaemonFilesTest, NoCodeLetsGoOfTheLockFilesFlock) {
   }());
   EXPECT_EQ(StatusToErrno(syscalls::flock(again, LOCK_EX | LOCK_NB)),
             EWOULDBLOCK);
-}
-
-// A rename that does not replace and finds a file at the device's name
-// (EEXIST: another start of the device number put its own there first) looks
-// at the name again: here nothing is there any more, and it puts its own.
-TEST(PublishDaemonFilesTest, ANameFilledMeanwhileIsLookedAtAgain) {
-  std::string dir = LockDir("publish3");
-  g_renameat2_error = EEXIST;
-  g_renameat2_fail_at = 1;
-  ASSERT_THAT(Hold(Info(68), dir), IsOk());
-  EXPECT_THAT(LockedAt(DaemonLockPath("0:68", dir)), IsOkAndHolds(true));
-  EXPECT_THAT(PendingIn(dir), IsEmpty());
 }
 
 // A name leads to the file a descriptor is open on only while it is that file:
@@ -690,14 +566,6 @@ TEST(PathStillNamesTest, FusectlThatWentAwayIsNotTheOneHeld) {
   EXPECT_THAT(PathStillNames(root, kFusectl), IsOkAndHolds(true));
 }
 
-// A mount the mount table does not show ends the start after the mount, and
-// the pending file goes.
-TEST(DaemonFilesTest, AMountThatIsNotThereIsAnInternalError) {
-  EXPECT_THAT(Hold("26 1 8:1 / / rw - ext4 /dev/vda rw\n", LockDir("hold2")),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("/m")));
-  EXPECT_THAT(PendingIn(LockDir("hold2")), IsEmpty());
-}
-
 // A lock directory in which the lock file cannot be made (one that is not
 // writable: here, procfs's root) is an error, before the mount.
 TEST(DaemonFilesTest, ADirectoryThatCannotBeUsedIsAnError) {
@@ -708,7 +576,7 @@ TEST(DaemonFilesTest, ADirectoryThatCannotBeUsedIsAnError) {
 
 TEST(RemoveDaemonFilesTest, RemovesTheLockFile) {
   std::string dir = LockDir("remove1");
-  absl::StatusOr<DaemonLock> lock = Hold(Info(89), dir);
+  absl::StatusOr<DaemonLock> lock = Hold(89, dir);
   ASSERT_THAT(lock, IsOk());
   RemoveDaemonFiles(*lock);
   EXPECT_THAT(ListDirectory(dir), IsOkAndHolds(IsEmpty()));
@@ -950,7 +818,7 @@ void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
   if (*waiter == 0) {
     WaitingSink sink(waiter_child);
     absl::AddLogSink(&sink);
-    absl::StatusOr<DaemonLock> lock = Hold(Info(minor), dir);
+    absl::StatusOr<DaemonLock> lock = Hold(minor, dir);
     // The file it holds is the one at the path, whatever the holder did.
     char answer =
         lock.ok() && BackingFstatat(DirFd::kCwd, LockFileIn(dir, *lock)).ok()
@@ -978,9 +846,8 @@ TEST(DaemonFilesTest, WaitsForADaemonThatIsStillShuttingDown) {
   ExpectWaitsForTheHolder(94, /*holder_unlinks=*/false);
 }
 
-// The holder removes the file before it exits: the waiter's lock, taken on the
-// removed file's inode, is not at the path, so it takes the lock again on the
-// file there.
+// The holder removes the file before it exits, by its name: the waiter puts its
+// own there only after that, so its own is the one at the path.
 TEST(DaemonFilesTest, WaitsAndThenLocksTheFileThatIsAtThePath) {
   ExpectWaitsForTheHolder(95, /*holder_unlinks=*/true);
 }

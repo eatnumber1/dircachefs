@@ -96,17 +96,25 @@ struct PendingDaemonFiles {
 // "Unmount").
 absl::StatusOr<PendingDaemonFiles> PrepareDaemonFiles(FileDescriptor dir);
 
-// The daemon's side, after its mount: gives the lock file of `pending` the
-// name of its device (`mountinfo`'s line for `mountpoint`) by a rename,
-// replacing one there only under its lock, and only while that one is still
-// at the name. On a failure its pending name is removed and the device's name
-// left, another daemon's. Invariant: once its lock file is at <dev>.lock the
-// daemon holds its flock until the kernel tears it down; no code releases it
-// (WaitWhileMakerRuns rests on it). docs/design.md, "Which lock key";
-// formal/instance.tla, LockHeldWhileNamed and MakerStopped.
+// The mount a start has made and nobody has attached yet. While `mount` is
+// open the kernel gives `device` to no other mount
+// (kernel_facts_detached_mount_test, TheDeviceNumberIsKeptUntilTheLastClose).
+struct DetachedMount {
+  FileDescriptor mount;
+  std::string device;  // "0:<minor>", as mountinfo shows it
+};
+
+// The daemon's side, after its mount is made and before it is attached: gives
+// the lock file of `pending` the name of its device by a rename, over a file
+// there only once it has that file's lock. `mount` stays open until this
+// returns, so the name is no other start's. On a failure its pending name is
+// removed and the device's name left, another daemon's. Invariant: once its
+// lock file is at <dev>.lock the daemon holds its flock until the kernel
+// tears it down; no code releases it (WaitWhileMakerRuns rests on it).
+// docs/design.md, "Which lock key"; formal/instance.tla, LockHeldWhileNamed
+// and MakerStopped, and the known bug instance_sends_early.
 absl::StatusOr<DaemonLock> PublishDaemonFiles(PendingDaemonFiles pending,
-                                              std::string_view mountinfo,
-                                              std::string_view mountpoint);
+                                              const DetachedMount &mount);
 
 // What the daemon does when its mount is gone and it has shut down, before it
 // closes its cache database and lets go of the instance lock (dcfs/main.cc
