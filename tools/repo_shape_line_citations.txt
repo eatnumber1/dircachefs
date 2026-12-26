@@ -48,7 +48,6 @@ docs/plan/notes/ir-embeddings-survey-2026-11-02.md 5
 docs/plan/notes/lane-containment-model-2026-10-30.md 2
 docs/plan/notes/lane-rootfs-wiring-2026-10-28.md 3
 docs/plan/notes/lane-sandbox-2026-10-27.md 3
-docs/plan/notes/liveness-waits-for-2026-11-07.md 1
 docs/plan/notes/llvm-from-source-2026-10-24.md 19
 docs/plan/notes/m0-status-2026-10-23.md 2
 docs/plan/notes/model-chain-backends-2026-10-22.md 2

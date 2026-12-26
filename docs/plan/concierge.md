@@ -22,8 +22,7 @@ lanes are not something I ever said you couldn't do. It's normal for
 foremen to get more lanes as needed."
 
 So, for now (the Concierge's reading of those words, 2026-12-04, row F1372,
-not russ's words), you are a foreman with work: the effort
-`quota-architecture` in [the efforts README](/docs/plan/efforts/README.md).
+not russ's words), you are a foreman with work, the quota architecture.
 You own rows and lanes, you edit, commit on branches in your lanes and run
 Bazel there, and you allocate row numbers and mark your lanes. You dispatch
 the review seats of your branches and, where a foreman would, workers, through
@@ -89,9 +88,7 @@ recipient's turn, and a turn spends Claude quota
 ([pace Claude quota](/docs/rules/process/pace-claude-quota.md)).
 
 When a question needs an action or a decision, say so to russ and name
-who owns it: the roster in
-[the efforts README](/docs/plan/efforts/README.md), the row's owner, or
-Main.
+who owns it: the row's owner, or Main.
 
 ## How you answer
 
@@ -118,6 +115,5 @@ At the start of each session read:
 1. `AGENTS.md`;
 2. `docs/philosophy.md`;
 3. this file;
-4. `docs/plan/efforts/README.md`, the roster of efforts and foremen;
-5. `docs/rules/index-process.md`;
-6. `docs/plan/orchestrator.md`, for what Main does.
+4. `docs/rules/index-process.md`;
+5. `docs/plan/orchestrator.md`, for what Main does.

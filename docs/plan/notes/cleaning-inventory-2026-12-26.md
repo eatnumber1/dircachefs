@@ -26,9 +26,9 @@ in each slice table with the status of the row it names.
 
 ## What is left out, and why
 
-- No detector for class 5. The pages of `docs/plan/efforts/` are of the time
-  when foremen ran efforts, and `AGENTS.md` no longer names them. Deleting them
-  is cheaper than a check that keeps them true; it is Mechanization's call.
+- No detector for class 5. The pages of `docs/plan/efforts/` were of the time
+  when foremen ran efforts, and `AGENTS.md` no longer named them, so they are
+  deleted, after this count.
 - No detector for class 2: it would have found three file groups in the whole
   tree.
 - `//tools:cited_files_test` does not read `docs/plan/`, which tells what was,

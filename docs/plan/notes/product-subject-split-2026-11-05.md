@@ -2,8 +2,7 @@
 
 How dcfs product work splits into subjects, which subjects get their own
 sub-foreman, the order they start in, and what Brooks (foreman-15, product)
-holds itself. Row F297; the brief is
-[efforts/product/brief.md](../efforts/product/brief.md). Brooks proposed it;
+holds itself. Row F297. Brooks proposed it;
 Main approved it on 2026-11-05 with the changes under "Decisions", and this
 text carries them.
 
