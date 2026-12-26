@@ -55,10 +55,10 @@
 # A restore unpacks as it downloads (no zip beside the tree) and the save
 # streams the zip, because a runner has ~14 GB free.
 #
-# Disk: a hosted runner has ~14 GB free, and run 40426289656 filled it in a cold
+# Disk: a hosted runner had ~14 GB free, and run 40426289656 filled it in a cold
 # presubmit shard (the test step died with "No space left on device" before the trim).
 # prepare.sh deletes the preinstalled Android SDK, .NET, GHC and CodeQL on
-# hosted runners, and every job prints `df` and the sizes of the output base, the
+# a hosted runner with under 60 GB free (they had 85 on 2026-12-26), and every job prints `df` and the sizes of the output base, the
 # extracted LLVM, the disk cache and the repository caches after the restores,
 # after the test and before the trim (their sizes are not measured yet).
 #
@@ -208,8 +208,10 @@
 # stale entry costs a refetch, never a wrong build. 2.1 GB on disk, 0.58 GB
 # compressed (zstd -3, measured): one entry per key, shared by all jobs, of
 # the 10 GB quota. The key is the hash of MODULE.bazel, its lock,
-# .bazelversion and third_party/llvm/*, no restore-keys (an older entry never
-# matches); saved on a miss only; `cold` neither restores nor saves, so it
+# .bazelversion and third_party/llvm/*. That is more than the marker asks for,
+# so a miss restores the newest older entry (restore-keys): a dependency that
+# LLVM does not use changed the key and cost 186 s of extracting the same
+# toolchain again (run 51916027541). Saved on a miss only; `cold` neither restores nor saves, so it
 # still extracts. `reproducible` (two builds in output bases of their own)
 # and `osv` do not use it.
 #
@@ -366,6 +368,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
@@ -464,6 +468,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache
         id: cache
         if: ${{ inputs.cold != true }}
@@ -644,6 +650,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Clang libraries in the coverage configuration
         id: clangcache
         if: ${{ inputs.cold != true }}
@@ -854,6 +862,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the static analyzer cache
         id: analyzer
         if: ${{ inputs.cold != true }}
@@ -1058,6 +1068,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -1165,6 +1177,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache
         id: cache
         if: ${{ inputs.cold != true }}
@@ -1306,6 +1320,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -1412,6 +1428,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -1526,6 +1544,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -1638,6 +1658,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -1970,6 +1992,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (the same shard's of `full`, or presubmit's first for asan, read-only)
         # The builds are the ones those jobs made (the knob changes the test
         # environment, not an action's inputs), so their disk caches hold
@@ -2096,6 +2120,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -2178,6 +2204,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -2283,6 +2311,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -2374,6 +2404,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -2472,6 +2504,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       # `plain` is the build whose manual tests run nowhere else: it also
       # restores and saves an artifact of its own, laid over presubmit's, which
       # holds those tests' compiled files and results (a night's run adds them
@@ -2591,6 +2625,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -2667,6 +2703,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -2752,6 +2790,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore

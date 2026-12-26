@@ -739,6 +739,30 @@ def rm_is_github_only(text):
         text, re.MULTILINE)
 
 
+def deleted_with_free(text, free_gib):
+    """What prepare.sh's first section deletes on a hosted runner with
+    `free_gib` GiB free: the section runs with functions for df, rm and
+    sudo, so nothing is deleted here."""
+    section = text[text.index("# --- Free the runner's disk"):
+                   text.index("# --- 0. Host tools")]
+    fakes = f"""\
+set -euo pipefail
+SUDO=sudo
+RUNNER_ENVIRONMENT=github-hosted
+df() {{
+    case "$*" in
+    *--output=avail*) printf 'Avail\\n%s\\n' {free_gib * 1024 * 1024} ;;
+    esac
+}}
+rm() {{ shift; printf 'DELETED %s\\n' "$@"; }}
+sudo() {{ "$@"; }}
+"""
+    out = subprocess.run(["bash", "-c", fakes + section], check=True,
+                         capture_output=True, text=True).stdout
+    return [line.removeprefix("DELETED ") for line in out.splitlines()
+            if line.startswith("DELETED ")]
+
+
 # prepare.sh's rm -rf without the github-hosted `if`: it still names
 # RUNNER_ENVIRONMENT in a comment above, as the real file does.
 UNGUARDED = """\
@@ -795,6 +819,13 @@ class RunnerSpaceTest(unittest.TestCase):
             self.assertIn(path, text)
         # `act` and developer machines are not the hosted runner.
         self.assertTrue(rm_is_github_only(text))
+
+    def test_the_toolchains_go_only_from_a_runner_short_of_space(self):
+        # Run 51916027541: every hosted runner had 85 GB free, and deleting
+        # 22 GB took 43 to 186 s of each job.
+        self.assertEqual(deleted_with_free(read(PREPARE[0]), 85), [])
+        self.assertEqual(deleted_with_free(read(PREPARE[0]), 14),
+                         list(PREINSTALLED))
 
     def test_external_repos_are_not_links_into_an_unsaved_contents_cache(self):
         # With a repo contents cache, external/<repo> is a symlink into it,
@@ -2248,6 +2279,32 @@ def pushless_saves(text):
             out.append(f"job {s['job']}, step {s['name']!r}: runs on pull "
                        "requests, which must restore read-only")
     return out
+
+
+def llvm_restores_of_one_key(text):
+    """Restores of the extracted LLVM that a changed key leaves empty-handed.
+    The key hashes MODULE.bazel whole, so a new dependency that LLVM does not
+    use changes it (run 51916027541: 186 s to extract the same toolchain
+    again). Bazel checks what it restores against the marker file, so an older
+    entry is reused or fetched again, never wrong."""
+    return [f"job {s['job']}: {s['name']}" for s in steps(text)
+            if (s["uses"] or "").startswith("actions/cache/restore@")
+            and "key: bazel-llvm-" in s["body"]
+            and not re.search(r"restore-keys: \|\n +bazel-llvm-\n",
+                              s["body"] + "\n")]
+
+
+class LlvmRestoreTest(unittest.TestCase):
+    def test_a_changed_key_restores_the_newest_older_toolchain(self):
+        for path in WORKFLOWS:
+            self.assertEqual(llvm_restores_of_one_key(read(path)), [], path)
+
+    def test_a_restore_of_the_one_key_is_rejected(self):
+        text = read(WORKFLOWS[0])
+        lines = "          restore-keys: |\n            bazel-llvm-\n"
+        self.assertIn(lines, text)
+        self.assertEqual(
+            len(llvm_restores_of_one_key(text.replace(lines, "", 1))), 1)
 
 
 class FixedCachesTouchedTest(unittest.TestCase):

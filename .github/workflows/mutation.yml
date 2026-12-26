@@ -157,6 +157,8 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       # Presubmit runs in three shards (its matrix `shard: [0, 1, 2]`), each
       # saving a disk cache of the results of its own tests, so the baseline
       # of a shard here would run again whatever the shards it did not
