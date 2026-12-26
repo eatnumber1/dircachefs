@@ -12221,6 +12221,72 @@ cc_library(
     visibility = ["//visibility:private"],
 )
 
+# A path's mode and all its xattrs as one text (guest/shown_xattrs.h).
+cc_library(
+    name = "shown_xattrs",
+    testonly = 1,
+    srcs = ["guest/shown_xattrs.cc"],
+    hdrs = ["guest/shown_xattrs.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock:status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# XFS's two names of one ACL (F3223): what the kernel shows
+# (guest/kernel_facts_xfs_acl_test.cc), and that dcfs shows the same after each
+# way an ACL changes (guest/xfs_acl_names_test.cc).
+kernel_facts_test(
+    name = "kernel_facts_xfs_acl_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_xfs_acl_test.cc"],
+    disks = [("vdb", "xfs", "320M")],
+    deps = [
+        ":guest",
+        ":posix_acl",
+        ":shown_xattrs",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+qemu_cc_test(
+    name = "xfs_acl_names_test",
+    size = "small",
+    srcs = ["guest/xfs_acl_names_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "xfs", "320M")],
+    deps = [
+        ":guest",
+        ":posix_acl",
+        ":shown_xattrs",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What a change that fails can have changed (F3202,
 # guest/kernel_facts_failed_changes_test.cc): the mode, the ctime. The test
 # fills vdb, so it is small.

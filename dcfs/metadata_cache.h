@@ -679,8 +679,9 @@ absl::Status CachedRemoveXattr(Context &ctx, InodeId id, std::string_view name);
 // holds even while the set is complete): phase 1 of a mutation that is
 // about to change it, done before the backing syscall, so that a reader
 // meanwhile, a crash, or a failed phase 2 never sees `name`'s old value
-// (or its absence) as authoritative. Every other name keeps its state;
-// ListXattrs returns nullopt until the name is resolved (by phase 3 or a
+// (or its absence) as authoritative. Forgets with it the other name that the
+// filesystem shows it under (OtherNameOfXattr). Every other name keeps its
+// state; ListXattrs returns nullopt until the name is resolved (by phase 3 or a
 // refresh). NotFound if there is no row for `id`.
 absl::Status ForgetXattr(Context &ctx, InodeId id, std::string_view name);
 
@@ -943,7 +944,8 @@ absl::StatusOr<Mutation> BeginLink(Context &ctx, InodeId src, InodeId newparent,
 // (docs/design.md, "Side-effect names"; formal/dcfs_atime.tla: CapPhase1).
 // Read in phase 1's own transaction, so no record of the name comes
 // between. `forgotten`, if given, receives the names forgotten, changed
-// first: the ones phase 3 reads back.
+// first, each with its other name (OtherNameOfXattr): the ones phase 3 reads
+// back.
 struct SideEffectXattrs {
   std::span<const std::string_view> changed;
   std::span<const std::string_view> removed;

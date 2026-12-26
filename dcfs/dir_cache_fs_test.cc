@@ -17565,6 +17565,15 @@ TEST_F(DirCacheFSTest, AServerThatRefusesRootAWriteIsLogged) {
       << capture.Dump();
 }
 
+// An object whose xattrs the server keeps from root is not served.
+TEST_F(DirCacheFSTest, AServerThatRefusesRootTheXattrsRefusesTheLookup) {
+  WriteFile(Path("f"));
+  Start();
+  ctx_.filesystem.checks_the_requester = true;
+  ListxattrFailure() = EACCES;
+  EXPECT_EQ(Lookup(kRootInode, "f").first.error, -EACCES);
+}
+
 // An xattr that the filesystem makes from other attributes
 // (BackingFilesystem::derived_xattrs; NFSv4's ACL, which a chmod
 // changes) is the backing's at each request, and in no record; every object
@@ -17586,15 +17595,17 @@ TEST_F(DirCacheFSTest, ADerivedXattrIsTheBackingsEachTime) {
   Start();
   ctx_.filesystem.derived_xattrs = "user.made.";
   ctx_.derived_xattr_names = {kMade};
-  // A list that cannot be read is an error, and the next lookup reads it.
+  // A list that cannot be read is no error of the lookup, as natively, and the
+  // next question for it reads it.
   ListxattrFailure() = EIO;
-  EXPECT_EQ(Lookup(kRootInode, "f").first.error, -EIO);
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  constexpr uint32_t kRoom = 64;
+  EXPECT_EQ(Listxattr(f, kRoom).payload.size(), 24u);
   EXPECT_THAT(ListXattrs(ctx_, f),
               IsOkAndHolds(Optional(ElementsAre("user.own"))));
-  constexpr uint32_t kRoom = 64;
   EXPECT_EQ(Listxattr(f, kRoom).payload,
             std::string_view("user.made.list\0user.own\0", 24));
   EXPECT_EQ(Getxattr(f, kMade, kRoom).payload, "1");
@@ -26250,6 +26261,48 @@ TEST_F(DirCacheFSTest, SetxattrRecordsWhatTheBackingFilesystemStored) {
   ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
   EXPECT_TRUE(after.valid);
   EXPECT_THAT(Dirty(), Contains(f));  // Until a sync point covers it.
+}
+
+// A change of an xattr that the filesystem shows under two names, by either,
+// has the other read again with it (BackingFilesystem::two_named_xattrs): no
+// later question goes to the backing, whose change of the other the test makes.
+TEST_F(DirCacheFSTest, AnXattrOfTwoNamesIsReadAgainUnderBoth) {
+  static constexpr XattrNames kNames[] = {
+      {.name = "user.a", .other = "user.b"}};
+  WriteFile(Path("f"));
+  for (std::string_view name : {"user.a", "user.b"}) {
+    ASSERT_THAT(BackingSetxattr(Path("f"), name, BlobOf("1"), 0), IsOk());
+  }
+  Start();
+  ctx_.filesystem.two_named_xattrs = kNames;
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.b", BlobOf("2"), 0), IsOk());
+  ASSERT_EQ(Setxattr(f, "user.a", "2").error, 0);
+  Calls() = XattrCalls();
+  EXPECT_EQ(Getxattr(f, "user.b", 1).payload, "2");
+  EXPECT_THAT(Calls().getxattr, IsEmpty());
+
+  ASSERT_THAT(BackingRemovexattr(Path("f"), "user.a"), IsOk());
+  ASSERT_EQ(Setxattr(f, "user.b", "3").error, 0);
+  Calls() = XattrCalls();
+  EXPECT_EQ(Getxattr(f, "user.a", 1).error, -ENODATA);
+  EXPECT_THAT(Calls().getxattr, IsEmpty());
+}
+
+// A listing of the names whose values cannot be read is the backing's answer,
+// and nothing is recorded.
+TEST_F(DirCacheFSTest, ListxattrWhoseRefreshFailsPassesTheClientThrough) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", BlobOf("1"), 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+  ListxattrFailure() = EIO;
+  constexpr uint32_t kRoom = 64;
+  EXPECT_EQ(Listxattr(f, kRoom).payload,
+            std::string_view("user.a\0", sizeof("user.a")));
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
 // A getxattr of a value the cache does not know reads it whole (one sizing,

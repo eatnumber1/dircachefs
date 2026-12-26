@@ -7,6 +7,7 @@
 #include <linux/magic.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -44,6 +45,11 @@ constexpr std::pair<int, int> kSyncfsReportsStoppedXfsFrom = {5, 17};
 // FstypeName only.
 constexpr int64_t kZfsMagic = 0x2FC12FC1;
 constexpr int64_t kBcachefsMagic = 0xCA451A4E;
+
+constexpr XattrNames kXfsAclNames[] = {
+    {.name = "system.posix_acl_access", .other = "trusted.SGI_ACL_FILE"},
+    {.name = "system.posix_acl_default", .other = "trusted.SGI_ACL_DEFAULT"},
+};
 
 bool IsDigits(std::string_view text) {
   return !text.empty() && absl::c_all_of(text, absl::ascii_isdigit);
@@ -114,6 +120,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedXfsFrom);
       fs.sync_scheme = SyncScheme::kEachObjectAndAsk;
+      fs.two_named_xattrs = kXfsAclNames;
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
       fs.inode_answers_from_memory = true;
       fs.flushes_at_close = false;
@@ -147,6 +154,15 @@ bool IsDerivedXattr(const BackingFilesystem &filesystem,
                     std::string_view name) {
   return !filesystem.derived_xattrs.empty() &&
          absl::StartsWith(name, filesystem.derived_xattrs);
+}
+
+std::optional<std::string_view> OtherNameOfXattr(
+    const BackingFilesystem &filesystem, std::string_view name) {
+  for (const XattrNames &names : filesystem.two_named_xattrs) {
+    if (name == names.name) return names.other;
+    if (name == names.other) return names.name;
+  }
+  return std::nullopt;
 }
 
 void AskHowToSync(int64_t f_type, const FileDescriptor &fd,

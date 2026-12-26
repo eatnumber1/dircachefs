@@ -3747,6 +3747,24 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
     }
   }
 
+  // One that the filesystem shows under two names is forgotten under both.
+  {
+    ASSERT_THAT(reset(), IsOk());
+    static constexpr XattrNames kNames[] = {
+        {.name = "user.a", .other = "user.b"}};
+    ctx_.filesystem.two_named_xattrs = kNames;
+    std::string_view changed[] = {"user.b"};
+    std::vector<std::string_view> forgotten;
+    ASSERT_THAT(BeginAttrChange(ctx_, g.id,
+                                SideEffectXattrs{.changed = changed,
+                                                 .removed = {},
+                                                 .forgotten = &forgotten}),
+                IsOk());
+    EXPECT_THAT(forgotten, ElementsAre("user.b", "user.a"));
+    EXPECT_THAT(GetXattr(ctx_, g.id, "user.a"), IsOkAndHolds(std::nullopt));
+    ctx_.filesystem.two_named_xattrs = {};
+  }
+
   // Setxattr / removexattr of user.k on f.
   ASSERT_THAT(reset(), IsOk());
   ASSERT_THAT(BeginXattrChange(ctx_, f.id, "user.k"), IsOk());

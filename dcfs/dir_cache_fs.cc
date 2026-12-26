@@ -5539,6 +5539,9 @@ absl::StatusOr<Mutation> DirCacheFS::BeginChangeOfXattr(
         ctx_, id,
         {.changed = kAclAccessXattrs, .removed = {}, .forgotten = &read_back});
   }
+  if (auto other = OtherNameOfXattr(ctx_.filesystem, name)) {
+    read_back.push_back(*other);
+  }
   return BeginXattrChange(ctx_, id, name);
 }
 
@@ -5762,16 +5765,21 @@ bool ListsTrustedXattrs(const Credentials &caller) {
 }
 
 // The names of `id`'s xattrs, read as root and recorded with their values as
-// RefreshXattrs does (or not: AnswerUnrecorded), or nullopt where the read
-// raced a writer (IsXattrRace) and nothing is recorded.
+// RefreshXattrs does (or not: AnswerUnrecorded), or nullopt where the names or
+// a value could not be read, as when a writer raced it, and nothing is
+// recorded.
 absl::StatusOr<std::optional<std::vector<std::string>>> RefreshedXattrNames(
     Context &ctx, InodeId id) {
   FillSnapshot snapshot = BeginFill(ctx);
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
       ReadXattrs(ctx, id);
   if (!xattrs.ok()) {
-    if (IsXattrRace(xattrs.status())) return std::nullopt;
-    return xattrs.status();
+    if (!IsXattrRace(xattrs.status())) {
+      LOG(WARNING) << "listxattr: could not read the xattrs of inode " << id
+                   << ", which the backing filesystem is asked to list: "
+                   << xattrs.status();
+    }
+    return std::nullopt;
   }
   AnswerUnrecorded(ctx, id, "xattrs",
                    FillXattrs(ctx, snapshot, id, *xattrs).status());
@@ -5793,7 +5801,7 @@ TrustedNamesListedTo TrustedNamesListedToCaller(const Context &ctx,
 
 // As Getxattr: the cached names answer; an unknown set is refreshed (one
 // listxattr sizing and read, and a getxattr sizing and read per name) and
-// answered from what was read; a refresh that raced passes the client's own
+// answered from what was read; a refresh that fails passes the client's own
 // request through once, as the caller. A caller that may be listed fewer
 // names than root (ListsTrustedXattrs) is answered without the trusted.*
 // names where the backing filesystem's type hides them from it
@@ -5829,8 +5837,8 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
     ASSIGN_OR_RETURN(names, RefreshedXattrNames(ctx_, id));
   }
   if (!names.has_value()) {
-    // A refresh that raced a writer: the client's own request goes to the
-    // backing once, as the caller, and nothing is recorded.
+    // Not all could be read, which a listing of the names need not: the
+    // client's own request goes to the backing once, as the caller.
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     return list_as_caller(caller);
   }

@@ -3777,6 +3777,16 @@ contents bypass the cache.
   The two differ: ext4, xfs and btrfs store a `system.posix_acl_access`
   that is exactly equivalent to the mode as no xattr at all, and update the
   mode instead.
+- **Two names of one xattr**: XFS shows root the xattr that it keeps an ACL
+  in, `trusted.SGI_ACL_FILE` or `trusted.SGI_ACL_DEFAULT`, beside
+  `system.posix_acl_access` or `system.posix_acl_default`
+  (`BackingFilesystem::two_named_xattrs`). A change that forgets the one
+  forgets the other, and its phase 3 reads both back.
+- **Xattrs that cannot be read** (XFS takes any bytes as
+  `trusted.SGI_ACL_FILE`, and the ACL then has an error for a value) fail no
+  lookup, listing or create, as natively: they stay unknown, and a
+  `listxattr` goes to the backing filesystem, as the caller. What an NFS
+  server keeps from root is still refused.
 - **Side-effect names** (the list in `dir_cache_fs.cc`): some operations
   other than setxattr change xattrs on the backing filesystem. Their phase
   1 marks the affected names unknown and their phase 3 reads them back:

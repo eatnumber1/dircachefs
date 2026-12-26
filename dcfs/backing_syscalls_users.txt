@@ -72,12 +72,14 @@
 //test/qemu:clock_fails_test_bin
 //test/qemu:counters_move_test_bin
 //test/qemu:dcfs_passthrough_write_requests_test_bin
+//test/qemu:kernel_facts_xfs_acl_test_bin
 //test/qemu:nfs_recall_test_bin
 //test/qemu:nfsd_delegations
 //test/qemu:rename_diff_test_bin
 //test/qemu:rename_diff_test_btrfs_bin
 //test/qemu:rename_diff_test_xfs_bin
 //test/qemu:fds_never_paths_test_bin
+//test/qemu:shown_xattrs
 //test/qemu:shutdown_abort_test_bin
 # F3116: the forget harness compares the mount with the source and with a plain directory through the backing syscalls (statx, openat, getdents64, readlinkat, pread)
 //test/qemu:forget_cases_test_bin
@@ -341,6 +343,7 @@
 //test/qemu:sparse_copy_declined_test_ext4_bin
 //test/qemu:unbound_subvolume_idle_test_bin
 //dcfs:dir_cache_fs_fault_syscall_before_phase1_test_bin
+//test/qemu:xfs_acl_names_test_bin
 //test/qemu:xfs_features_test_bin
 //dcfs:dir_cache_fs_test_bin
 //dcfs:dir_cache_fs_wrappers_test_bin

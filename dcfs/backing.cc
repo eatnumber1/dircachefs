@@ -431,6 +431,12 @@ std::string FormatTime(const struct timespec &ts) {
 // Pinned: BackingCallsFactsTest.AnAccessAclSetsTheModeAsAChmodDoes
 constexpr std::string_view kAclAccessXattr = "system.posix_acl_access";
 
+// Whether `status`, of something done as root, says that the server refuses
+// root (root_squash).
+bool SaysRootIsRefused(const Context &ctx, const absl::Status &status) {
+  return ctx.filesystem.checks_the_requester && ErrnoOf(status) == EACCES;
+}
+
 // Whether `status` says the object has no such xattr: ENODATA, or
 // ENOTSUP/EOPNOTSUPP, a filesystem without xattrs (as XattrsOf).
 bool IsNoSuchXattr(const absl::Status &status) {
@@ -655,16 +661,19 @@ absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
                        ReadTarget(ctx, record.handle, stx.stx_size));
     }
   }
-  // A value or the list grew while it was read (ERANGE, as for any program
-  // that sizes before it reads): a lookup, listing, create or link does not
-  // answer that on the backing, so the xattrs stay unknown and a client's own
-  // request reads them (RecordXattrs).
+  // One that cannot be read (a value that grew since it was sized, an ACL that
+  // is none) fails no lookup, listing, create or link on the backing, so the
+  // xattrs stay unknown and a client's own request reads them (RecordXattrs).
+  // An object that the server keeps from root is not served.
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
       XattrsOf(ctx, fd, stx.stx_mode);
   if (xattrs.ok()) {
     record.xattrs = *std::move(xattrs);
-  } else if (ErrnoOf(xattrs.status()) != ERANGE) {
+  } else if (SaysRootIsRefused(ctx, xattrs.status())) {
     return xattrs.status();
+  } else if (ErrnoOf(xattrs.status()) != ERANGE) {
+    LOG(WARNING) << "could not read the xattrs of " << EscapeBytes(name)
+                 << ", asked again at their next use: " << xattrs.status();
   }
   return record;
 }
@@ -1386,10 +1395,7 @@ bool MayBeGone(const absl::Status &status) {
 }
 
 void NoteIfRootIsRefused(Context &ctx, const absl::Status &status) {
-  if (!ctx.filesystem.checks_the_requester || ErrnoOf(status) != EACCES ||
-      ctx.said_root_is_refused) {
-    return;
-  }
+  if (!SaysRootIsRefused(ctx, status) || ctx.said_root_is_refused) return;
   ctx.said_root_is_refused = true;
   LOG(ERROR) << "the NFS server refuses root what dcfs has to do as root: "
                 "export SOURCE with no_root_squash (exports(5): root_squash is "

@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -84,6 +85,12 @@ enum class SyncScheme {
   kOneCommitProvedLater,
 };
 
+// The two names of one xattr: what changes the one changes the other.
+struct XattrNames {
+  std::string_view name;
+  std::string_view other;
+};
+
 struct BackingFilesystem {
   DeviceIdentity identity = DeviceIdentity::kFsUuid;
 
@@ -148,6 +155,14 @@ struct BackingFilesystem {
   // Pinned: NfsFactsTest.EveryObjectButASymlinkListsTheAcl
   // Pinned: NfsFactsTest.TheAclChangesWithTheMode
   std::string_view derived_xattrs = {};
+
+  // The xattrs that the filesystem shows under two names each, which the cache
+  // forgets together (ForgetXattr); generically none. XFS shows root the xattr
+  // it keeps an ACL in beside the ACL
+  // (fs/xfs/xfs_xattr.c:xfs_xattr_put_listent, Linux v6.18).
+  // Pinned: XfsAclFactsTest.AnAclHasTwoNamesOfWhichRootAloneIsShownTheSecond
+  // Pinned: XfsAclFactsTest.AChangeOfEitherNameOrOfTheModeChangesBothValues
+  std::span<const XattrNames> two_named_xattrs = {};
 
   // Whether the flags of the source's mount say how a read moves an access time
   // (AtimePolicy). An NFS client moves none itself (S_NOATIME, fs/nfs/inode.c:
@@ -228,6 +243,10 @@ DeviceIdentity DeviceIdentityFor(int64_t f_type);
 
 // Whether xattr `name` is one of `filesystem.derived_xattrs`.
 bool IsDerivedXattr(const BackingFilesystem &filesystem, std::string_view name);
+
+// The other name of the xattr `name`, if `filesystem` shows it under two.
+std::optional<std::string_view> OtherNameOfXattr(
+    const BackingFilesystem &filesystem, std::string_view name);
 
 // The choices for the file system whose statfs(2) f_type is `f_type`, on the
 // kernel whose uname(2) release is `kernel_release` (as "6.12.114-0-virt";

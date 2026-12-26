@@ -971,6 +971,9 @@
 //test/qemu:kernel_facts_trim_label_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_trim_label_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_trim_label_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_xfs_acl_test | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_xfs_acl_test_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_xfs_acl_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_bulkstat_test | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_bulkstat_test_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_bulkstat_test_latest | module_xfs | the modules bundle has xfs
@@ -1510,6 +1513,7 @@
 //test/qemu:writeback_follow_test_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:writeback_follow_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:xattr_limits_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfs_acl_names_test | module_xfs | the modules bundle has xfs
 //test/qemu:xfs_features_test | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_10_native_test_btrfs | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)
 //test/qemu:xfstests_10_native_test_btrfs | module_btrfs | the modules bundle has btrfs

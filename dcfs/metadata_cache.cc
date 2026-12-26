@@ -1651,7 +1651,11 @@ absl::Status CachedRemoveXattr(Context &ctx, InodeId id,
 absl::Status ForgetXattr(Context &ctx, InodeId id, std::string_view name) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, id));
-    return PutXattr(ctx, id, name, "unknown", std::nullopt);
+    RETURN_IF_ERROR(PutXattr(ctx, id, name, "unknown", std::nullopt));
+    std::optional<std::string_view> other =
+        OtherNameOfXattr(ctx.filesystem, name);
+    if (!other.has_value()) return absl::OkStatus();
+    return PutXattr(ctx, id, *other, "unknown", std::nullopt);
   });
 }
 
@@ -2306,7 +2310,11 @@ absl::Status ForgetSideEffects(Context &ctx, InodeId id,
     if (name == kCapabilityXattr && MayBePunched(ctx, id)) {
       return absl::OkStatus();
     }
-    if (xattrs.forgotten != nullptr) xattrs.forgotten->push_back(name);
+    if (xattrs.forgotten == nullptr) return absl::OkStatus();
+    xattrs.forgotten->push_back(name);
+    if (auto other = OtherNameOfXattr(ctx.filesystem, name)) {
+      xattrs.forgotten->push_back(*other);
+    }
     return absl::OkStatus();
   };
   for (std::string_view name : xattrs.changed) RETURN_IF_ERROR(forget(name));

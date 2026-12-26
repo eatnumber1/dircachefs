@@ -37,10 +37,10 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       auto [identity, syncfs_fails_when_stopped, trusted_names,
             empty_subvolume_dir_ino, inode_answers_from_memory,
             flushes_at_close, has_inode_flags, has_generations, derived_xattrs,
-            mount_flags_rule_atime, attributes_come_with_names,
-            removal_renames_held_files, nfs4_acls, checks_the_requester,
-            sync_scheme, syncfs_leaves_commits, has_own_choices] =
-          BackingFilesystemFor(f_type, release);
+            two_named_xattrs, mount_flags_rule_atime,
+            attributes_come_with_names, removal_renames_held_files, nfs4_acls,
+            checks_the_requester, sync_scheme, syncfs_leaves_commits,
+            has_own_choices] = BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(syncfs_fails_when_stopped) << f_type << " " << release;
       EXPECT_EQ(trusted_names, f_type == TMPFS_MAGIC
@@ -53,6 +53,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       EXPECT_TRUE(has_inode_flags) << f_type;
       EXPECT_TRUE(has_generations) << f_type;
       EXPECT_EQ(derived_xattrs, "") << f_type;
+      EXPECT_TRUE(two_named_xattrs.empty()) << f_type;
       EXPECT_TRUE(mount_flags_rule_atime) << f_type;
       EXPECT_FALSE(attributes_come_with_names) << f_type;
       EXPECT_FALSE(nfs4_acls) << f_type;
@@ -187,6 +188,21 @@ TEST(BackingFilesystemTest, BtrfsHasItsOwnIdentity) {
             DeviceIdentity::kFsUuid);
 }
 
+TEST(BackingFilesystemTest, XfsAloneHasTwoNamesOfAnAcl) {
+  BackingFilesystem xfs = BackingFilesystemFor(XFS_SUPER_MAGIC, kNewKernel);
+  EXPECT_EQ(OtherNameOfXattr(xfs, "system.posix_acl_access"),
+            "trusted.SGI_ACL_FILE");
+  EXPECT_EQ(OtherNameOfXattr(xfs, "trusted.SGI_ACL_DEFAULT"),
+            "system.posix_acl_default");
+  EXPECT_EQ(OtherNameOfXattr(xfs, "user.a"), std::nullopt);
+  for (int64_t f_type :
+       {int64_t{EXT4_SUPER_MAGIC}, int64_t{BTRFS_SUPER_MAGIC}}) {
+    EXPECT_EQ(OtherNameOfXattr(BackingFilesystemFor(f_type, kNewKernel),
+                               "system.posix_acl_access"),
+              std::nullopt);
+  }
+}
+
 // An NFS client says only its type; it has no generations, its ACLs
 // are the server's to make, and so are the access times. The rest of its
 // answers are the generic ones, on any kernel. The structured binding names
@@ -195,7 +211,7 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
   for (std::string_view release : kReleases) {
     auto [identity, syncfs_fails_when_stopped, trusted_names,
           empty_subvolume_dir_ino, inode_answers_from_memory, flushes_at_close,
-          has_inode_flags, has_generations, derived_xattrs,
+          has_inode_flags, has_generations, derived_xattrs, two_named_xattrs,
           mount_flags_rule_atime, attributes_come_with_names,
           removal_renames_held_files, nfs4_acls, checks_the_requester,
           sync_scheme, syncfs_leaves_commits, has_own_choices] =
@@ -210,6 +226,7 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     EXPECT_FALSE(has_inode_flags);
     EXPECT_FALSE(has_generations);
     EXPECT_EQ(derived_xattrs, "system.nfs4_");
+    EXPECT_TRUE(two_named_xattrs.empty());
     EXPECT_FALSE(mount_flags_rule_atime);
     EXPECT_TRUE(attributes_come_with_names);
     EXPECT_TRUE(nfs4_acls);
