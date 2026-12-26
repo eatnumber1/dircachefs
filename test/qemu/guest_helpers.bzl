@@ -20,7 +20,6 @@ RARE_GUEST_HELPERS = [
     "fsx",
     "memory_verdicts",
     "replay-log",
-    "sibylfs_report",
 ]
 
 # The rare helpers of the guest that runs each script, by script file name.
@@ -36,7 +35,6 @@ GUEST_HELPERS_OF_SCRIPT = {
     "idle_long.sh": ["dcfs_bench"],
     "idle_short.sh": ["dcfs_bench"],
     "memory.sh": ["dcfs_bench", "memory_verdicts"],
-    "sibylfs.sh": ["sibylfs_report"],
     "sqlite_durability.sh": ["crash_states", "replay-log"],
     "stress_long.sh": ["fsstress", "fsx"],
     "stress_random.sh": ["fsstress", "fsx"],

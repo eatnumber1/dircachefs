@@ -1,0 +1,7 @@
+# The SibylFS scripts that the specification allows on ext4 and rejects on the
+# loopback file system over it, one a line, each with the reason above it.
+#
+# lseek(2) of a directory to its end: ext4 answers EOVERFLOW, as the
+# specification says, and FUSE the directory's size, without asking the file
+# system (generic_file_llseek, fs/fuse/dir.c).
+file_descriptors/adhoc_lseek_tests-int.trace

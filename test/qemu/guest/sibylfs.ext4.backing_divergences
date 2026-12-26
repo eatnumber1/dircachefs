@@ -1,5 +1,5 @@
 # The SibylFS scripts whose trace the model rejects on ext4 itself, with
-# no dcfs (guest/sibylfs.sh): the 2015 model against today's kernel. One
+# no dcfs (guest/sibylfs.h): the 2015 model against today's kernel. One
 # per line, sorted as the guest's sort does. sibylfs_*_native tests fail
 # unless a run on the backing gives exactly these; the tests of dcfs read
 # the list to tell a rejection that is the backing's from one that is

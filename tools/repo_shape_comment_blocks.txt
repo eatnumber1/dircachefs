@@ -65,7 +65,6 @@ test/qemu/guest/release_leak.sh 1
 test/qemu/guest/removed_test.cc 1
 test/qemu/guest/rename.sh 1
 test/qemu/guest/setattr.sh 1
-test/qemu/guest/sibylfs.sh 1
 test/qemu/guest/sqlite_durability.sh 3
 test/qemu/guest/stress.sh 1
 test/qemu/guest/stress_lib.sh 1
