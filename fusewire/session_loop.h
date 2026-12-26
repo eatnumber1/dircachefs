@@ -218,10 +218,10 @@ class SessionLoop final : public Interrupts, public KernelCache {
   absl::Status DropAttributes(uint64_t ino) override;
 
  private:
-  // Serves the next message, a queued one or else one read into buffer_:
-  // whether the device is still there, or why the loop must stop (a refused
+  // Serves the next message, a queued one or else one read into buffer_, if
+  // the device is still there: fails if the loop must stop (a refused
   // FUSE_INIT, a failed or short read).
-  absl::StatusOr<bool> ServeNext();
+  absl::Status ServeNext();
   // Run's OK end: a failed RET_CHECK if a request read is left unanswered
   // in the table, which the table's invariant rules out.
   absl::Status NothingLeftUnanswered() const;
@@ -232,8 +232,8 @@ class SessionLoop final : public Interrupts, public KernelCache {
   absl::StatusOr<DecodedRequest> Decode(std::span<const char> message) const;
   void Drain();
   // One read of the device into drain_buffer_ for Drain: the message, or
-  // none when the read fails or is short (the drain then ends; ENODEV and
-  // ECONNABORTED also mark the device gone).
+  // none when the read fails (the drain then ends; ENODEV and ECONNABORTED
+  // also mark the device gone).
   std::optional<std::span<const char>> ReadToDrain();
   // The end check's status, OK without one.
   absl::Status CheckEnd();
@@ -288,12 +288,11 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // Serves each valid one of extras_ readable now, waiting for none: what Run
   // does before a request read ahead (queued_), which no poll reports.
   absl::Status ServeReadyExtras();
-  // Both: a poll(2) of /dev/fuse (if `with_device`), the valid extras and
+  // Both: a poll(2) of /dev/fuse, the extras (it ignores an invalid one) and
   // signals_ for up to `timeout`, then each readable extra served: whether
   // /dev/fuse is readable now (false after a signal: a termination signal
   // has ended the session, which Run looks at first).
-  absl::StatusOr<bool> PollAndServeExtras(bool with_device,
-                                          absl::Duration timeout);
+  absl::StatusOr<bool> PollAndServeExtras(absl::Duration timeout);
   // Reads the pending termination signals from signals_ and sets the
   // termination flag, as the handler of them does.
   void TakeTerminationSignals();

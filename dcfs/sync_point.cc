@@ -211,12 +211,10 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtDirectory(
     directory_left_ = directory_left_ || OldChange(row);
     return Pass(row);
   }
-  ASSIGN_OR_RETURN(bool cleared, Sync(ctx, *turn));
-  if (!cleared) failed_.insert(turn->id);
-  // A directory above it went first: it is looked at again after.
-  if (turn->id != row.id) return Looked::kSynced;
-  if (!cleared) directory_left_ = true;
-  after_ = row.id;
+  RETURN_IF_ERROR(Sync(ctx, *turn).status());
+  // Once a point. The walk comes to `row` again if it is still there: after
+  // one above it, or to pass it.
+  tried_.insert(turn->id);
   return Looked::kSynced;
 }
 
@@ -281,13 +279,13 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::WriteOut(Context &ctx,
   if (!due && !IsKept(ctx, row.id)) NoteLeft(row);
   if (!NeedsOwnFsync(row)) return Pass(row);
   if (!due) {
-    failed_.insert(row.id);
+    tried_.insert(row.id);
     return Pass(row);
   }
   after_ = row.id;
   ASSIGN_OR_RETURN(bool written, WriteData(ctx, row));
   if (!written) {
-    failed_.insert(row.id);
+    tried_.insert(row.id);
   }
   return Looked::kSynced;
 }
@@ -307,7 +305,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
                                                          const DirtyRow &row) {
   if (!Committed(ctx, row)) {
     // Not fsynced, whatever becomes of what kept it from that meanwhile.
-    failed_.insert(row.id);
+    tried_.insert(row.id);
     return Pass(row);
   }
   after_ = row.id;
@@ -323,22 +321,20 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
         ctx.events->BackingCall(ctx, "fsync", absl::SourceLocation::current());
         return FsyncFd(fd, /*datasync=*/false);
       })));
-  if (!synced) failed_.insert(row.id);
+  if (!synced) tried_.insert(row.id);
   return Looked::kSynced;
 }
 
 bool SyncPoint::Committed(const Context &ctx, const DirtyRow &row) const {
   // (A walk of one commit meets no failed row: DirtyKind.)
   return row.seq <= began_.seq && !IsKept(ctx, row.id) &&
-         !failed_.contains(row.id) &&
-         NoMutationSince(ctx, began_.fills, row.id);
+         !tried_.contains(row.id) && NoMutationSince(ctx, began_.fills, row.id);
 }
 
 absl::Status SyncPoint::ClearNewObjects(Context &ctx,
                                         const DirtyStretch &stretch) {
   ASSIGN_OR_RETURN(std::vector<InodeId> covered,
                    ListCoveredNew(ctx, stretch, began_.seq));
-  if (covered.empty()) return absl::OkStatus();
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
               &ProtocolEvents::SyncEnd);
   ctx.events->ObjectsCovered(ctx, covered);
@@ -393,7 +389,7 @@ absl::StatusOr<InodeId> SyncPoint::Above(Context &ctx, InodeId directory) {
 
 absl::StatusOr<std::optional<DirtyRow>> SyncPoint::TopDirty(
     Context &ctx, const DirtyRow &directory) {
-  if (failed_.contains(directory.id)) return std::nullopt;
+  if (tried_.contains(directory.id)) return std::nullopt;
   DirtyRow top = directory;
   // The tree has no loop, but a damaged cache's names may.
   absl::flat_hash_set<InodeId> climbed = {directory.id};
@@ -412,7 +408,7 @@ absl::StatusOr<std::optional<DirtyRow>> SyncPoint::TopDirty(
     if (NameDurable(ctx, top.id, since)) break;
     // Not old enough yet, as is any change since the point began; or failed
     // already.
-    if (since > old_.mutation || failed_.contains(*above) ||
+    if (since > old_.mutation || tried_.contains(*above) ||
         !climbed.insert(*above).second) {
       return std::nullopt;
     }

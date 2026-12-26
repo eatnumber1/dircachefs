@@ -1133,13 +1133,17 @@ TEST_F(SyscallsTest, TruncateByPathSetsTheSizeAndReportsAMissingPath) {
 TEST(SyscallsWrapperTest, PollOfSeveralDescriptorsSaysWhichAreReady) {
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  syscalls::PollEntry fds[2] = {{.fd = pair.first, .events = POLLIN},
-                                {.fd = pair.second, .events = POLLIN}};
+  // One of no descriptor is ignored.
+  FileDescriptor none;
+  syscalls::PollEntry fds[] = {{.fd = pair.first, .events = POLLIN},
+                               {.fd = pair.second, .events = POLLIN},
+                               {.fd = none, .events = POLLIN}};
   EXPECT_THAT(syscalls::poll(fds, absl::ZeroDuration()), IsOkAndHolds(0));
   ASSERT_THAT(syscalls::send(pair.first, "x", 1, 0), IsOk());
   EXPECT_THAT(syscalls::poll(fds, absl::ZeroDuration()), IsOkAndHolds(1u));
   EXPECT_EQ(fds[0].revents, 0);
   EXPECT_EQ(fds[1].revents, POLLIN);
+  EXPECT_EQ(fds[2].revents, 0);
 }
 
 TEST(SyscallsWrapperTest, PollWithAnInfiniteTimeoutWaitsForTheEvent) {

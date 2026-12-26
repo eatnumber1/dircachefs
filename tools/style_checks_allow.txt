@@ -511,7 +511,6 @@ bedrock/ret_check.h|RetCheckStreamable|pointer_without_nullability|1
 dcfs/ret_check_test.cc|CheckFalseInStatusOrFunction|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/ret_check_test.cc|CheckOkPropagatesFailure|performance-unnecessary-copy-initialization|1
 dcfs/ret_check_test.cc|EvaluatedOnce|cppcoreguidelines-avoid-magic-numbers|1
-fusewire/session_loop.cc|Pollable|pointer_without_nullability|1
 fusewire/session_loop.cc|SessionLoop::Drain|google-runtime-int|1
 fusewire/session_loop.h|<file scope>|pointer_without_nullability|3
 fusewire/session_loop_test.cc|<file scope>|misc-include-cleaner|1

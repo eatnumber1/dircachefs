@@ -30,6 +30,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -110,6 +111,10 @@ struct Script {
   std::vector<uint64_t> uniques;
   // How often the handler's AfterRequest ran.
   int after_request = 0;
+  // What Interrupted() said there, outside any request, and how many of
+  // `requests` were left to read then.
+  std::vector<bool> interrupted_after;
+  std::vector<size_t> unread_after;
   // How many pieces of work it has, each an event "work".
   int work = 0;
   // Whether a SIGTERM comes during the first.
@@ -312,6 +317,8 @@ class FakeStatfs final : public RequestHandler {
   }
   bool AfterRequest() override {
     ++script_.after_request;
+    script_.interrupted_after.push_back(script_.loop->Interrupted());
+    script_.unread_after.push_back(script_.requests.size());
     if (script_.work == 0) return false;
     script_.events.emplace_back("work");
     if (std::exchange(script_.term_at_work, false)) {
@@ -541,6 +548,17 @@ bool TermBeforeWaitLosesIt() {
   return g_idle_device;
 }
 
+// Whether the signal comes just before this wait of `timeout`.
+bool SignalsBeforeThisWait(int timeout) {
+  if (timeout >= 0 || g_signalled_flag == nullptr || g_waits_before_term == 0) {
+    return false;
+  }
+  return --g_waits_before_term == 0;
+}
+
+// Whether the poll of the device in the next drain fails; cleared as it does.
+bool g_next_drains_poll_fails = false;
+
 }  // namespace
 }  // namespace dcfs
 
@@ -598,26 +616,30 @@ int __wrap_sigaction(int sig, const struct sigaction *absl_nullable act,
 }
 
 // A wait in poll(2) without a timeout (a negative one): the loop's wait for
-// a request.
+// a request. A look at one descriptor alone: a drain's, before it reads.
 int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
-  if (timeout < 0 && dcfs::g_signalled_flag != nullptr &&
-      dcfs::g_waits_before_term > 0) {
-    dcfs::g_waits_before_term -= 1;
-    if (dcfs::g_waits_before_term == 0) {
-      [[gnu::section("dcfs_wrappers"),
-        gnu::used]] static constinit dcfs::WrapperCalls
-          calls asm(
-              "__dcfs_wrapper_calls_"
-              "poll"){dcfs::WrapperScope::kScenario, ""};
-      calls.Fired();
-      if (dcfs::g_signal_before_wait == SIGPIPE) {
-        return dcfs::PipeDuringIdleWait(fds, nfds);
-      }
-      if (dcfs::TermBeforeWaitLosesIt()) {
-        errno = EINTR;
-        return -1;
-      }
-    }
+  bool signals = dcfs::SignalsBeforeThisWait(timeout);
+  bool fails = nfds == 1 && timeout == 0 &&
+               std::exchange(dcfs::g_next_drains_poll_fails, false);
+  if (!signals && !fails) return __real_poll(fds, nfds, timeout);
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "poll"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
+  // More entries than a process may have descriptors: EINVAL, before the kernel
+  // reads any (fs/select.c:do_sys_poll, Linux v7.3-rc7). None is given, as
+  // ASan would read them all.
+  if (fails) {
+    return __real_poll(nullptr, std::numeric_limits<nfds_t>::max(), 0);
+  }
+  if (dcfs::g_signal_before_wait == SIGPIPE) {
+    return dcfs::PipeDuringIdleWait(fds, nfds);
+  }
+  if (dcfs::TermBeforeWaitLosesIt()) {
+    errno = EINTR;
+    return -1;
   }
   return __real_poll(fds, nfds, timeout);
 }
@@ -1043,6 +1065,38 @@ TEST(SessionLoopDrainTest, ADeviceGoneAtADrainEndsTheLoopAfterTheRequest) {
   EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst));
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write"));
   EXPECT_THAT(script.requests, ElementsAre(StatfsRequest(kAfter)));
+}
+
+// A drain whose poll of the device fails (ENOMEM, poll(2)) reads nothing, and
+// the request being served goes on; the loop's next wait decides.
+TEST(SessionLoopDrainTest, AFailedPollAtADrainEndsOnlyTheDrain) {
+  Script script;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kAfter = kFirst + kUniqueStep;
+  script.requests = {InitRequest(), StatfsRequest(kFirst),
+                     StatfsRequest(kAfter)};
+  WarningLines log;
+  g_next_drains_poll_fails = true;
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_FALSE(g_next_drains_poll_fails);
+  EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst, kAfter));
+  EXPECT_THAT(script.unread_after, ElementsAre(1, 0)) << "nothing read ahead";
+  EXPECT_THAT(log.lines,
+              ElementsAre(::testing::StartsWith("WARNING checkpoint: ")));
+}
+
+// Between two requests, in the daemon's own work, none is interrupted, and
+// asking reads no request ahead of its turn.
+TEST(SessionLoopDrainTest, OutsideARequestNothingIsInterruptedOrRead) {
+  Script script;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
+  // The first has a point of its own, at which the device is empty.
+  script.requests = {InitRequest(), StatfsRequest(kFirst), "",
+                     StatfsRequest(kSecond)};
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.interrupted_after, ElementsAre(false, false));
+  EXPECT_THAT(script.unread_after, ElementsAre(1, 0));
 }
 
 // The loop says that the device was gone only if a read said ENODEV or
