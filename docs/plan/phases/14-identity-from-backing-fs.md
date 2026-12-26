@@ -542,3 +542,40 @@ generation per row.
 
 Order (TDD): model first in `formal/ident.tla`, then the code, then
 `docs/design.md`.
+
+## 14.12 Kernel facts for the node ids, and T5's place (Product, 2026-12-25)
+
+Step 1 of the node-id design (scratchpad `handles-design.md`) is on main as
+the guest tests `kernel_facts_handle_bytes_test_*`,
+`kernel_facts_xfs_bulkstat_test` and `kernel_facts_fuse_handles_test` (T1 to
+T4, on 6.12, 6.18 and latest). T3 and T4 differ from the design: LOOKUP "."
+answered with another node id (or another generation, or nothing) is ESTALE,
+not EIO, because do_handle_to_path (fs/fhandle.c) turns every error but ENOMEM
+into ESTALE, so what tells the cases apart is the request, one LOOKUP "."
+each. A forgotten file is one LOOKUP ".". A forgotten directory sends LOOKUP
+"." and ".." and then reads its parent to find its name: on a mount as dcfs
+makes its own (READDIRPLUS offered, infinite timeouts) and a parent that fits
+in one reply that is OPENDIR, READDIRPLUS and RELEASEDIR of the parent, whose
+entries need full replies with node ids. If the directory is not in the
+first reply, the parent is read on with READDIR (READDIRPLUS_AUTO; get_name
+stops at the entry) and then asked LOOKUP of the name, and an attribute
+timeout of 0 (which dcfs replies for some objects) brings GETATTR of the
+directory; on a mount without READDIRPLUS and with expiring attributes it is
+GETATTR of the directory, READDIR and LOOKUP of its name. Step 4 answers all
+of these; its READDIR entries carry the inode number that the attributes
+report, which the kernel compares with the directory's own st_ino
+(filldir_one), and the node id comes from the LOOKUP; the raw daemon uses one
+number for both. Read in the kernel source, not tested: one reply holds about
+25 entries on 6.12 and up to 1 MiB from 6.18 on with dcfs's 256 pages, so on
+6.12 the longer list is the ordinary case; an entry timeout of 0 brings the
+LOOKUP also with a small parent; every forgotten ancestor is reconnected in
+the same way up to the root. On xfs a default mount hands out the 12-byte
+handle (0x81); the 8-byte one only with the inode32 option. A freed xfs inode
+answers an error to bulkstat after a remount, not after syncfs (its
+inactivation is a background worker).
+
+T5 (a request log over the existing guest workloads: every node id in a
+request was in an earlier reply, apart from what T4 lists) is not needed for
+the codec (14.2). It is the condition of the step that drops the node id
+table: that step starts with T5 written against the real list of T4, and
+does not land without it.
