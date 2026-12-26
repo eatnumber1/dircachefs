@@ -16,7 +16,6 @@ load(
     "guest_daemon_untransitioned_test",
     "guest_image_daemon_test",
 )
-load(":coverage.bzl", "E2E_COVERAGE_OBJECTS")
 load(":coverage_test.bzl", "coverage_objects_test")
 load(":guest_filesystem_test.bzl", "guest_filesystem_test_suite")
 load(":wrapper_calls.bzl", "wrapped_qemu_cc_test")
@@ -9558,7 +9557,8 @@ host_sh_test(
 
 # What a guest test gives `bazel coverage`: the daemon it boots (the checked
 # one in a small test, the shipped one in a large one, none in a guest with
-# none), and the programs it runs.
+# none), and the programs it runs: the bench only where the guest holds it, or
+# a change to it would ask for the coverage of every script guest.
 [coverage_objects_test(
     name = "coverage_objects_%s_test" % case,
     size = "small",
@@ -9570,17 +9570,38 @@ host_sh_test(
     (
         "checked",
         ":invariant_checks_on_test",
-        ["//dcfs:main_static_checked"] + E2E_COVERAGE_OBJECTS,
+        [
+            "//dcfs:main_static_checked",
+            "//tools/base:fhtest",
+            "//tools/base:testutil",
+        ],
     ),
     (
         "plain",
         ":stress_long_test_ext4",
-        ["//dcfs:main_static"] + E2E_COVERAGE_OBJECTS,
+        [
+            "//dcfs:main_static",
+            "//tools/base:fhtest",
+            "//tools/base:testutil",
+        ],
     ),
     (
         "no_dcfs",
         ":sibylfs_sample_native_test",
-        E2E_COVERAGE_OBJECTS,
+        [
+            "//tools/base:fhtest",
+            "//tools/base:testutil",
+        ],
+    ),
+    (
+        "rare_helper",
+        ":bench_smoke_test",
+        [
+            "//bench:dcfs_bench",
+            "//dcfs:main_static_checked",
+            "//tools/base:fhtest",
+            "//tools/base:testutil",
+        ],
     ),
     (
         "cc_dcfs",
