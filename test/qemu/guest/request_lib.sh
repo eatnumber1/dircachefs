@@ -10,16 +10,13 @@
 # The opcodes counted and budgeted.
 REQUEST_KINDS="LOOKUP GETATTR READDIRPLUS READDIR OPENDIR OPEN"
 
-# request_value FILE OPCODE: the count of OPCODE in a counters snapshot (0 if
-# it has none).
-request_value() {
-	awk -v k="request.$2" '$1 == k { v = $2 } END { print v + 0 }' "$1" 2>/dev/null || echo 0
-}
-
 # request_delta BEFORE AFTER: one "OPCODE N" line per REQUEST_KINDS, N the
-# requests of that opcode between the two snapshots.
+# requests of that opcode between the two snapshots; fails if a snapshot lacks
+# one of them (the daemon writes a line for each opcode from the start).
 request_delta() {
 	for rd_kind in $REQUEST_KINDS; do
-		echo "$rd_kind $(($(request_value "$2" "$rd_kind") - $(request_value "$1" "$rd_kind")))"
+		rd_from=$(testutil count "$1" "request.$rd_kind") || return 1
+		rd_to=$(testutil count "$2" "request.$rd_kind") || return 1
+		echo "$rd_kind $((rd_to - rd_from))"
 	done
 }

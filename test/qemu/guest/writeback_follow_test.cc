@@ -36,6 +36,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -48,8 +49,8 @@ constexpr std::string_view kMnt = "/mnt";
 constexpr std::string_view kSyncLine = "sync point: cleared";
 
 // How many sync points that ran their backing half the daemon's log shows.
-int SyncPoints(DcfsMount &mount) {
-  std::string log = mount.Log().value_or("");
+absl::StatusOr<int> SyncPoints(DcfsMount &mount) {
+  ASSIGN_OR_RETURN(std::string log, mount.Log());
   int count = 0;
   for (size_t at = log.find(kSyncLine); at != std::string::npos;
        at = log.find(kSyncLine, at + 1)) {
@@ -97,20 +98,22 @@ TEST(WritebackFollowTest, TheSyncPointsFollowTheKernelsSettingsAsTheyChange) {
   // A mutation's row, younger than the day: no sync point, periodic or not.
   ASSERT_THAT(Mkdir(absl::StrCat(kMnt, "/d")), IsOk());
   ASSERT_THAT(Request(), IsOk());
-  EXPECT_EQ(SyncPoints(*mount), 0) << "the row is younger than the expiry";
+  EXPECT_THAT(SyncPoints(*mount), IsOkAndHolds(0))
+      << "the row is younger than the expiry";
 
   // The expiry lowered to zero: the next request finds the row past it, and
   // with no period (writeback off) runs a sync point for it.
   ASSERT_THAT(WriteStringToFile(kExpiry, "0"), IsOk());
   ASSERT_THAT(Request(), IsOk());
-  EXPECT_EQ(SyncPoints(*mount), 1) << "the row past the new expiry";
+  EXPECT_THAT(SyncPoints(*mount), IsOkAndHolds(1))
+      << "the row past the new expiry";
 
   // A period of an hour: a row past the expiry waits for it. An hour has not
   // passed since the last sync point.
   ASSERT_THAT(WriteStringToFile(kPeriod, "360000"), IsOk());
   ASSERT_THAT(Mkdir(absl::StrCat(kMnt, "/e")), IsOk());
   ASSERT_THAT(Request(), IsOk());
-  EXPECT_EQ(SyncPoints(*mount), 1) << "within the new period";
+  EXPECT_THAT(SyncPoints(*mount), IsOkAndHolds(1)) << "within the new period";
 
   // The real-time clock, the one dcfs reads (FileClockNow), an hour on: the
   // next request runs the periodic sync point. No sleep: the clock is set.
@@ -118,14 +121,15 @@ TEST(WritebackFollowTest, TheSyncPointsFollowTheKernelsSettingsAsTheyChange) {
                           "date -s \"@$(($(date +%s) + 3601))\" >/dev/null"}),
               IsOk());
   ASSERT_THAT(Request(), IsOk());
-  EXPECT_EQ(SyncPoints(*mount), 2) << "a period after the last";
+  EXPECT_THAT(SyncPoints(*mount), IsOkAndHolds(2)) << "a period after the last";
 
   // Periodic writeback off again: no period, the row past the expiry of zero
   // drives its sync point at once.
   ASSERT_THAT(WriteStringToFile(kPeriod, "0"), IsOk());
   ASSERT_THAT(Mkdir(absl::StrCat(kMnt, "/f")), IsOk());
   ASSERT_THAT(Request(), IsOk());
-  EXPECT_EQ(SyncPoints(*mount), 3) << "no period: the row's own";
+  EXPECT_THAT(SyncPoints(*mount), IsOkAndHolds(3))
+      << "no period: the row's own";
 
   std::string log = mount->Log().value_or("");
   // WritebackWatch's INFO line for each change it read.

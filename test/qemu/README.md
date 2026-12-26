@@ -1754,9 +1754,11 @@ fdatasync and syncfs of any kind, so the cache database's WAL fsyncs count)
 from strace, and `sql_stmts` (statement steps) and `sql_txns` (outermost
 `BEGIN`s) from the checking daemon's cost counter (step 26.4b,
 `dcfs/testonly/cost_counter.h`: `$DCFS_COUNTERS_FILE`, read by
-`counter_value`; the checker's own statements are left out; until 26.4b
-they were counted from `--v=2` log lines, with the same results). `strace_budget` fails an operation
-whose count rose above its budget, naming both numbers; a count below passes.
+`testutil count`, which fails when a counter is absent; the checker's own
+statements are
+left out; until 26.4b they were counted from `--v=2` log lines, with the same
+results). `strace_budget` fails an operation whose count rose above its budget,
+naming both numbers; a count below passes.
 Budgets are judged in the plain build only (russ, 2026-12-20, asked "Drop
 every count/bound check (the cancel tests' cost and max rows,
 syscall_budgets, request_budgets) from the asan, ubsan and coverage builds,

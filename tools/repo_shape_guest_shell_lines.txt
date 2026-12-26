@@ -76,14 +76,14 @@ test/qemu/guest/readonly.sh 177
 test/qemu/guest/release_leak.sh 101
 test/qemu/guest/rename.sh 383
 test/qemu/guest/request_counts.sh 83
-test/qemu/guest/request_lib.sh 9
+test/qemu/guest/request_lib.sh 8
 test/qemu/guest/setattr.sh 277
 test/qemu/guest/sibylfs.sh 89
 test/qemu/guest/sibylfs_lib.sh 85
 test/qemu/guest/sibylfs_selftest.sh 79
 test/qemu/guest/sqlite_durability.sh 658
 test/qemu/guest/sqlite_durability_lib.sh 64
-test/qemu/guest/strace_lib.sh 214
+test/qemu/guest/strace_lib.sh 213
 test/qemu/guest/stress.sh 146
 test/qemu/guest/stress_lib.sh 80
 test/qemu/guest/stress_long.sh 2

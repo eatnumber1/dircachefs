@@ -40,6 +40,7 @@ using ::dcfs::Environment;
 using ::dcfs::EnvironmentOfThisProcess;
 using ::dcfs::TestEnvironmentValue;
 using ::testing::HasSubstr;
+using ::testing::Not;
 
 // The mode of the file a spawned process writes its output to.
 constexpr mode_t kOutputMode = 0644;
@@ -113,6 +114,10 @@ class Waits : public ::testing::Test {
             {"FLIGHT_RECORDER", Absolute("FLIGHT_RECORDER")},
             {"LIB", Absolute("LIB")},
             {"STRACE_LIB", Absolute("STRACE_LIB")}};
+    // An idle daemon's counters, those that strace_op reads.
+    Write(dir_ + "/counters",
+          "steps 0\ntransactions 0\nok.OPEN 0\nok.CREATE 0\nok.OPENDIR 0\n"
+          "ended.RELEASE 0\nended.RELEASEDIR 0\nwork_left 0\n");
   }
 
   void Link(std::string_view name) {
@@ -204,6 +209,29 @@ TEST_F(Waits, StraceOpSaysWhyStraceCouldNotAttach) {
   EXPECT_NE(Reap(shell), 0);
   EXPECT_THAT(Read(dir_ + "/out"),
               HasSubstr("strace did not attach: strace: attach: ptrace("));
+}
+
+// The daemon's file has every counter from the start: one that is not there
+// ends the script, and is no count of 0 that a budget accepts.
+TEST_F(Waits, StraceOpEndsTheScriptWhenACounterIsAbsent) {
+  Link("testutil");
+  Write(dir_ + "/counters",
+        "steps 0\nok.OPEN 0\nok.CREATE 0\nok.OPENDIR 0\nended.RELEASE 0\n"
+        "ended.RELEASEDIR 0\nwork_left 0\n");
+  env_.insert({{"SRC", "/src/t"},
+               {"DB", "/cache/dcfs.db"},
+               {"STRACE_TRACE", "all"},
+               {"STRACE_DIR", dir_ + "/ops"},
+               {"STRACE_COUNTERS", dir_ + "/counters"},
+               {"FAKE_MODE", "refuse"}});
+  pid_t shell = Bash(
+      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\";"
+      " DAEMON_PID=$$; strace_op lacking true; echo went on",
+      dir_ + "/out");
+  EXPECT_EQ(Reap(shell), 1);
+  std::string out = Read(dir_ + "/out");
+  EXPECT_THAT(out, HasSubstr("has no counter transactions"));
+  EXPECT_THAT(out, Not(HasSubstr("went on")));
 }
 
 // The wait itself fails (waitline's own errors): strace, still attached and

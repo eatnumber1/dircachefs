@@ -292,7 +292,8 @@
  *   testutil waitcount <file> <predicate>... [-- <pid>...]
  *       Waits, with no timeout and no polling interval, until every
  *       predicate holds over <file>, a counters file of lines "<key>
- *       <decimal>" (a key not in it counts as 0), then exits 0. A predicate
+ *       <decimal>" (a key that a file with text lacks ends it with an error,
+ *       exit 2: an absent counter is not 0), then exits 0. A predicate
  *       is KEY>=N, KEY==N or A-a0==B-b0 (A less a0 equals B less b0). An
  *       inotify watch on the file's directory wakes it at each change, also
  *       the file's creation or replacement by rename; it says what it waits
@@ -305,7 +306,9 @@
  *       and the predicates still false, and exit 1.
  *   testutil count <file> <key>
  *       Prints the value of the counter <key> of the counters file <file>
- *       (0 for a key or a file that is not there): a delta of it over the
+ *       (a key or a file that is not there is an error, exit 2, never a 0,
+ *       here and in the waits: F4076; a wait goes on while there is no file
+ *       yet): a delta of it over the
  *       test's own syscalls needs no wait, their replies being counted when
  *       they return (guest/passthrough.sh, guest/write.sh).
  *   testutil waithandles <file> <before> [<nodes>] [-- <pid>...]

@@ -143,7 +143,6 @@ test/qemu/guest/readdir_boundary.sh 4
 test/qemu/guest/readonly.sh 1
 test/qemu/guest/release_leak.sh 5
 test/qemu/guest/rename.sh 2
-test/qemu/guest/request_lib.sh 2
 test/qemu/guest/setattr.sh 2
 test/qemu/guest/sqlite_durability_lib.sh 1
 test/qemu/guest/sqlite_durability.sh 43
@@ -159,7 +158,7 @@ test/qemu/mkinitramfs_test.sh 13
 test/qemu/qemu_cc_test.bzl 2
 test/qemu/qemu_test.bzl 8
 test/qemu/ram_disks_lib_test.sh 4
-test/qemu/README.md 23
+test/qemu/README.md 22
 test/qemu/run_qemu_cost_test.sh 65
 test/qemu/run_qemu_mkfs_test.sh 7
 test/qemu/run_qemu_ram_disks_test.sh 22

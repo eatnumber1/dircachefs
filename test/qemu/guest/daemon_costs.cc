@@ -20,6 +20,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
 
@@ -41,33 +42,51 @@ absl::Status Barrier(const DaemonCounters &daemon) {
 absl::StatusOr<Costs> CostCounts(const DaemonCounters &daemon) {
   RETURN_IF_ERROR(Barrier(daemon));
   ASSIGN_OR_RETURN(std::string text, ReadFileToString(daemon.counters));
+  return CostsIn(text);
+}
+
+}  // namespace
+
+absl::StatusOr<Costs> CostsIn(std::string_view text) {
   Costs counts;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     std::pair<std::string_view, std::string_view> kv =
         absl::StrSplit(line, ' ');
+    bool request =
+        absl::StartsWith(kv.first, "request.") && kv.first != "request.STATFS";
+    if (!request && kv.first != kBackingCalls) continue;
     uint64_t value = 0;
-    if (((absl::StartsWith(kv.first, "request.") &&
-          kv.first != "request.STATFS") ||
-         kv.first == kBackingCalls) &&
-        absl::SimpleAtoi(kv.second, &value)) {
-      counts.emplace(kv.first, value);
+    if (!absl::SimpleAtoi(kv.second, &value)) {
+      return InvalidArgumentErrorBuilder()
+             << "a counter that is no number: " << line;
     }
+    counts.emplace(kv.first, value);
+  }
+  if (!counts.contains(kBackingCalls) || counts.size() == 1) {
+    return NotFoundErrorBuilder()
+           << "no backing calls or no requests among the counters: " << text;
   }
   return counts;
 }
 
-// The costs that are not zero, of what the daemon did between two readings.
-Costs Delta(const Costs &from, const Costs &to) {
+absl::StatusOr<Costs> Delta(const Costs &from, const Costs &to) {
   Costs made;
   for (const auto &[kind, count] : to) {
     auto was = from.find(kind);
-    uint64_t delta = count - (was == from.end() ? 0 : was->second);
-    if (delta != 0) made.emplace(kind, delta);
+    if (was == from.end()) {
+      return NotFoundErrorBuilder()
+             << kind << " is absent from the first reading";
+    }
+    if (count != was->second) made.emplace(kind, count - was->second);
+  }
+  for (const auto &[kind, count] : from) {
+    if (!to.contains(kind)) {
+      return NotFoundErrorBuilder()
+             << kind << " is absent from the second reading";
+    }
   }
   return made;
 }
-
-}  // namespace
 
 Costs WithoutForgets(Costs costs) {
   absl::erase_if(costs, [](const auto &cost) {
@@ -77,11 +96,9 @@ Costs WithoutForgets(Costs costs) {
 }
 
 absl::Status WaitForReleases(const DaemonCounters &daemon) {
-  // An empty "before": every handle since the daemon started.
-  std::string none = absl::StrCat(daemon.counters, ".none");
-  RETURN_IF_ERROR(WriteStringToFile(none, ""));
+  // /dev/null as "before": every handle since the daemon started.
   return RunCommand({std::string(kTestutil), "waithandles", daemon.counters,
-                     none, "--", absl::StrCat(daemon.pid)});
+                     "/dev/null", "--", absl::StrCat(daemon.pid)});
 }
 
 absl::Status WaitForForgets(const DaemonCounters &daemon) {
@@ -131,8 +148,8 @@ absl::StatusOr<Costs> CostsOf(const DaemonCounters &daemon,
   RETURN_IF_ERROR(fn());
   ASSIGN_OR_RETURN(Costs after, CostCounts(daemon));
   ASSIGN_OR_RETURN(Costs idle, CostCounts(daemon));
-  Costs made = Delta(before, after);
-  Costs barrier = Delta(after, idle);
+  ASSIGN_OR_RETURN(Costs made, Delta(before, after));
+  ASSIGN_OR_RETURN(Costs barrier, Delta(after, idle));
   if (auto it = barrier.find(kBackingCalls); it != barrier.end()) {
     auto calls = made.find(kBackingCalls);
     if (calls == made.end() || calls->second < it->second) {

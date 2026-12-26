@@ -139,12 +139,12 @@ else
 fi
 
 r0=$(sectors_read "$DEV")
-calls0=$(awk '$1 == "backing_calls" { print $2 }' "$DCFS_COUNTERS_FILE")
+calls0=$(testutil count "$DCFS_COUNTERS_FILE" backing_calls) || exit 1
 kill -TERM "$DAEMON_PID"
 wait "$DAEMON_PID"
 rc=$?
 r1=$(sectors_read "$DEV")
-calls1=$(awk '$1 == "backing_calls" { print $2 }' "$DCFS_COUNTERS_FILE")
+calls1=$(testutil count "$DCFS_COUNTERS_FILE" backing_calls) || exit 1
 DAEMON_PID=""
 kill "$HOLD_PID" 2>/dev/null || true
 wait "$HOLD_PID" 2>/dev/null || true

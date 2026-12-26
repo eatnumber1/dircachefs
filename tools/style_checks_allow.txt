@@ -2385,11 +2385,9 @@ test/qemu/guest/sync_point_cost_test.cc|Measure|bugprone-unused-return-value|1
 test/qemu/guest/sync_point_cost_test.cc|Measure|failure_dropped|2
 test/qemu/guest/sync_point_cost_test.cc|RegisterBtrfsProbes|bugprone-unused-return-value|1
 test/qemu/guest/sync_point_cost_test.cc|RegisterBtrfsProbes|failure_dropped|1
-test/qemu/guest/sync_timer_test.cc|SyncPoints|failure_dropped|1
 test/qemu/guest/trace_fault_driver_test.cc|TEST|failure_dropped|1
 test/qemu/guest/tracefs.cc|RemoveInstance|bugprone-unused-return-value|1
 test/qemu/guest/tracefs.cc|RemoveInstance|failure_dropped|1
-test/qemu/guest/writeback_follow_test.cc|SyncPoints|failure_dropped|1
 test/qemu/guest/writeback_follow_test.cc|TEST|failure_dropped|1
 test/qemu/harness_waits_test.cc|Reap|failure_dropped|1
 test/qemu/harness_waits_test.cc|TearDown|failure_dropped|1

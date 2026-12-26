@@ -14,7 +14,9 @@
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/syscalls.h"
@@ -28,14 +30,15 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 
 constexpr std::string_view kPeriod = "/proc/sys/vm/dirty_writeback_centisecs";
 constexpr std::string_view kExpiry = "/proc/sys/vm/dirty_expire_centisecs";
 constexpr std::string_view kMnt = "/mnt";
 
 // How many sync points have cleared rows, by the daemon's log.
-int SyncPoints(DcfsMount &mount) {
-  std::string log = mount.Log().value_or("");
+absl::StatusOr<int> SyncPoints(DcfsMount &mount) {
+  ASSIGN_OR_RETURN(std::string log, mount.Log());
   std::vector<std::string_view> parts =
       absl::StrSplit(log, "sync point: cleared");
   return static_cast<int>(parts.size()) - 1;
@@ -64,14 +67,14 @@ TEST(SyncTimerTest, AChangeIsSyncedWithNoRequestAfterTheKernelsWriteback) {
   ASSERT_THAT(Mkdir(absl::StrCat(kMnt, "/d")), IsOk());
   constexpr timespec kBefore = {.tv_sec = 40, .tv_nsec = 0};
   ASSERT_THAT(syscalls::nanosleep(kBefore), IsOk());
-  EXPECT_EQ(SyncPoints(*mount), 0);
+  EXPECT_THAT(SyncPoints(*mount), IsOkAndHolds(0));
   constexpr timespec kPast = {.tv_sec = 10, .tv_nsec = 0};
   ASSERT_THAT(syscalls::nanosleep(kPast), IsOk());
-  EXPECT_EQ(SyncPoints(*mount), 1);
+  EXPECT_THAT(SyncPoints(*mount), IsOkAndHolds(1));
   // (Many times 45 s; each second costs the guest's own sampler some.)
   constexpr timespec kLong = {.tv_sec = 1'000, .tv_nsec = 0};
   ASSERT_THAT(syscalls::nanosleep(kLong), IsOk());
-  EXPECT_EQ(SyncPoints(*mount), 1);
+  EXPECT_THAT(SyncPoints(*mount), IsOkAndHolds(1));
   ASSERT_THAT(mount->Unmount(), IsOk());
 }
 

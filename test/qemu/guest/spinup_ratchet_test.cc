@@ -156,6 +156,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -434,9 +435,11 @@ absl::Status Scenario::StartDaemon() {
   for (std::string_view line : absl::StrSplit(counters, '\n')) {
     if (line.starts_with(kBackingCalls)) {
       start_note_ = absl::StrCat(" start:", line);
+      return absl::OkStatus();
     }
   }
-  return absl::OkStatus();
+  return NotFoundErrorBuilder()
+         << "no counter " << kBackingCalls << " in " << kCounters;
 }
 
 // The kernel lets go of every dcfs inode (FORGET), and of its own inodes,

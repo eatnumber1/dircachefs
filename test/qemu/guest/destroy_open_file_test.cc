@@ -542,8 +542,8 @@ absl::StatusOr<FileDescriptor> LeaveAWriter(const MountSpec &spec,
   return writer;
 }
 
-// The daemon's count of the RELEASEs it ended, from `counters` (0 before
-// its first).
+// The daemon's count of the RELEASEs it ended, from `counters`; an error when
+// it is not there, as the daemon writes it from the start, 0 too.
 absl::StatusOr<uint64_t> ReleasesEnded(const std::string &counters) {
   ASSIGN_OR_RETURN(std::string text, ReadFileToString(counters));
   for (std::string_view line : absl::StrSplit(text, '\n')) {
@@ -554,7 +554,8 @@ absl::StatusOr<uint64_t> ReleasesEnded(const std::string &counters) {
       return value;
     }
   }
-  return 0;
+  return NotFoundErrorBuilder()
+         << "no counter ended.RELEASE in " << counters << ": " << text;
 }
 
 // Closes `fd`, an open on the daemon's mount, and waits, with no timer,

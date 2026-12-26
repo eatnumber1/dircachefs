@@ -203,21 +203,15 @@ strace_compare() {
 
 STRACE_DIR=/tmp/strace
 
-# counter_value NAME: the testonly daemon's cost counter NAME ("steps":
-# every SQLite statement step; "transactions": the outermost transactions;
-# "request.LOOKUP", ...) as it last wrote it to $STRACE_COUNTERS (its
-# $DCFS_COUNTERS_FILE: dcfs/testonly/cost_counter.h, step 26.4b); 0 if it
-# has none.
-counter_value() {
-  awk -v k="$1" '$1 == k { v = $2 } END { print v + 0 }' "$STRACE_COUNTERS" 2>/dev/null || echo 0
-}
-
 # strace_op NAME COMMAND...: with the daemon (DAEMON_PID, SRC, DB and
 # STRACE_COUNTERS set)
 # at rest, attaches strace to it, runs COMMAND, waits for the daemon to settle
 # (handles released, STRACE_NODES lookups), detaches, and writes
 # $STRACE_DIR/NAME.{raw,all,trace,counts}.
-# Returns COMMAND's exit status (1 if strace never attached). The command's
+# The counts sql_stmts and sql_txns are the testonly daemon's cost counters
+# "steps" (every SQLite statement step) and "transactions" (the outermost
+# ones: dcfs/testonly/cost_counter.h, step 26.4b); a file without them ends the
+# script. Returns COMMAND's exit status (1 if strace never attached). The command's
 # own output goes to $STRACE_DIR/NAME.out.
 strace_op() {
   so_name=$1
@@ -228,8 +222,8 @@ strace_op() {
   # must not land in this op's window.
   wait_ok waithandles "$STRACE_COUNTERS" /dev/null -- "$DAEMON_PID"
   cp "$STRACE_COUNTERS" "$STRACE_DIR/$so_name.before"
-  so_stmts=$(counter_value steps)
-  so_txns=$(counter_value transactions)
+  so_stmts=$(testutil count "$STRACE_COUNTERS" steps) || exit 1
+  so_txns=$(testutil count "$STRACE_COUNTERS" transactions) || exit 1
   strace -f -y -e "trace=$STRACE_TRACE" -o "$STRACE_DIR/$so_name.raw" \
     -p "$DAEMON_PID" 2>"$STRACE_DIR/$so_name.err" &
   so_pid=$!
@@ -255,8 +249,10 @@ strace_op() {
   strace_reduce "$SRC" "$(dirname "$DB")" <"$STRACE_DIR/$so_name.raw" >"$STRACE_DIR/$so_name.all"
   strace_backing <"$STRACE_DIR/$so_name.all" >"$STRACE_DIR/$so_name.trace"
   strace_counts <"$STRACE_DIR/$so_name.all" >"$STRACE_DIR/$so_name.counts"
-  echo "sql_stmts $(($(counter_value steps) - so_stmts))" >>"$STRACE_DIR/$so_name.counts"
-  echo "sql_txns $(($(counter_value transactions) - so_txns))" >>"$STRACE_DIR/$so_name.counts"
+  so_stmts_end=$(testutil count "$STRACE_COUNTERS" steps) || exit 1
+  so_txns_end=$(testutil count "$STRACE_COUNTERS" transactions) || exit 1
+  printf 'sql_stmts %d\nsql_txns %d\n' $((so_stmts_end - so_stmts)) \
+    $((so_txns_end - so_txns)) >>"$STRACE_DIR/$so_name.counts"
   return "$so_rc"
 }
 

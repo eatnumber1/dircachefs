@@ -56,6 +56,15 @@ absl::Status WaitForForgets(const DaemonCounters &daemon);
 using Costs = absl::btree_map<std::string, uint64_t>;
 inline constexpr std::string_view kBackingCalls = "backing_calls";
 
+// The costs in the text of a counters file. The daemon writes a line for each
+// counter from the start, 0 too: a text without the backing calls or without
+// any request, or with a value that is no number, is an error.
+absl::StatusOr<Costs> CostsIn(std::string_view text);
+
+// The costs that are not zero, of what the daemon did between two readings. A
+// kind that only one of them has is an error: an absent counter is not 0.
+absl::StatusOr<Costs> Delta(const Costs &from, const Costs &to);
+
 // The costs of `fn`, those that are not zero. The barrier's STATFS ends each
 // reading, and its own backing calls land in the reading after `fn`: a
 // third reading, of the barrier alone, measures them, and they are taken off.

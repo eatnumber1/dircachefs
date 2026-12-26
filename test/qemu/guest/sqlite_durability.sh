@@ -239,12 +239,12 @@ kill_dcfs() {
 	DPID=""
 }
 
-# counters: "<transactions> <synced transactions> <durable points>" from the
-# cost counter.
+# counters: the transactions, synced transactions and durable points, a line
+# each, from the cost counter; it fails when one is absent.
 counters() {
-	awk '$1 == "transactions" { t = $2 } $1 == "durable_transactions" { d = $2 }
-		$1 == "cache_durable_points" { p = $2 }
-		END { print t + 0, d + 0, p + 0 }' "$WORK/counters"
+	for c_key in transactions durable_transactions cache_durable_points; do
+		testutil count "$WORK/counters" $c_key || return 1
+	done
 }
 
 # wal_field NAME: one field of crash_states wal-info for the live -wal.
@@ -268,9 +268,9 @@ record() {
 	# and the barrier needs another form (wait for the daemon to have no
 	# request in flight).
 	stat -f "$MNT" >/dev/null
-	r_c1=$(counters)
+	r_c1=$(counters) || exit 1
 	stat -f "$MNT" >/dev/null
-	r_c2=$(counters)
+	r_c2=$(counters) || exit 1
 	if [ "$r_c1" != "$r_c2" ]; then
 		fail "counters-stable" "$1: STATFS changed the transaction counts: $r_c1, then $r_c2"
 	fi
@@ -639,7 +639,7 @@ fi
 LAST_COMMITS=$(wal_field commits)
 DB_MD5=$(md5sum "$DB" | cut -d' ' -f1)
 echo "SQLITE-DURABILITY warm-up: $w creates, salt $OLD_SALT then $FIRST_SALT, $LAST_COMMITS commits since, WAL $(stat -c %s "$DB-wal") bytes"
-set -- $(counters)
+start_counts=$(counters) && set -- $start_counts || exit 1
 echo "0 start 0 $LAST_COMMITS $1 $2 $FIRST_SALT $3" >"$OPS"
 "$DMSETUP" message "$LOGW" 0 mark dcfs-up
 

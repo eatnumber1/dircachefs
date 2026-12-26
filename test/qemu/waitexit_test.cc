@@ -360,10 +360,56 @@ TEST_F(WaitcountTest, AlreadyTrueReturnsAtOnce) {
   EXPECT_EQ(w.Exit(), 0);
 }
 
-TEST_F(WaitcountTest, MissingKeyCountsAsZero) {
+// The daemon writes a line for each counter from the start, so a name that a
+// file with text lacks is a mistake or a broken counter, never a 0.
+TEST_F(WaitcountTest, AMissingKeyIsAnErrorNotZero) {
   Write("steps 00000000000000000001\n");
-  Waiter w({file_, "request.OPEN==0"});
+  for (std::string_view pred :
+       {"request.OPEN==0", "steps+request.OPEN>=1", "request.OPEN+steps>=1",
+        "steps-1==request.OPEN-0", "request.OPEN-0==steps-1"}) {
+    Waiter w({file_, std::string(pred)});
+    EXPECT_EQ(w.Exit(), 2) << pred;
+    EXPECT_EQ(w.Stderr(), "testutil: " + file_ +
+                              " has no counter request.OPEN: an absent counter "
+                              "is not 0\n")
+        << pred;
+  }
+}
+
+// Nor is a value that is no number a 0.
+TEST_F(WaitcountTest, AValueThatIsNoNumberIsAnError) {
+  for (std::string_view value : {"", "x", "1x"}) {
+    Write(absl::StrCat("steps 1\nrequest.OPEN ", value, "\n"));
+    Waiter w({file_, "steps+request.OPEN>=0"});
+    EXPECT_EQ(w.Exit(), 2) << value;
+    EXPECT_EQ(w.Stderr(), "testutil: " + file_ +
+                              " has no number for the counter request.OPEN\n")
+        << value;
+  }
+  // Cut short, perhaps within the number.
+  Write("request.OPEN 1");
+  Waiter w({file_, "request.OPEN>=0"});
+  EXPECT_EQ(w.Exit(), 2);
+}
+
+TEST_F(WaitcountTest, NoFileYetIsWaitedForAlsoWhenTheCountIsZero) {
+  Waiter w({file_, "lookup_nodes==0"});
+  w.AwaitWaitingLine();
+  EXPECT_TRUE(w.Running());
+  Write("lookup_nodes 0\n");
   EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaitcountTest, AWatchedPidEndingWithNoFileNamesTheFile) {
+  auto holder = StartHolder();
+  Waiter w({file_, "lookup_nodes==0", "--", holder->Pid()});
+  w.AwaitWaitingLine();
+  EndHolder();
+  EXPECT_EQ(w.Exit(), 1);
+  EXPECT_EQ(w.Stderr(), "testutil waitcount: pid " + holder->Pid() +
+                            " ended before lookup_nodes==0 (no counters in " +
+                            file_ + ")\n");
+  EXPECT_EQ(holder->Exit(), 0);
 }
 
 TEST_F(WaitcountTest, ReturnsOnlyAfterTheSatisfyingWrite) {
@@ -582,18 +628,21 @@ TEST_F(WaitcountTest, NotAPidAfterTheSeparatorExitsTwo) {
   EXPECT_EQ(w.Exit(), 2);
 }
 
-// testutil count: the value of one counter, 0 for a key or a file not there.
-TEST_F(WaitcountTest, CountPrintsTheCounterOrZero) {
+// testutil count: the value of one counter; a key or a file that is not there
+// is an error, with nothing that reads as a number.
+TEST_F(WaitcountTest, CountPrintsTheCounterOrFails) {
   Write("request.READ 9\nrequest.WRITE 2\n");
   Waiter present({file_, "request.READ"}, cmd_count);
   EXPECT_EQ(present.Exit(), 0);
   EXPECT_EQ(present.Stderr(), "9\n");
   Waiter missing({file_, "request.OPEN"}, cmd_count);
-  EXPECT_EQ(missing.Exit(), 0);
-  EXPECT_EQ(missing.Stderr(), "0\n");
+  EXPECT_EQ(missing.Exit(), 2);
+  EXPECT_EQ(missing.Stderr(), "testutil: " + file_ +
+                                  " has no counter request.OPEN: an absent "
+                                  "counter is not 0\n");
   Waiter no_file({dir_ + "/none", "request.READ"}, cmd_count);
-  EXPECT_EQ(no_file.Exit(), 0);
-  EXPECT_EQ(no_file.Stderr(), "0\n");
+  EXPECT_EQ(no_file.Exit(), 2);
+  EXPECT_EQ(no_file.Stderr(), "testutil: no counters in " + dir_ + "/none\n");
 }
 
 TEST_F(WaitcountTest, CountWithoutAKeyExitsTwo) {
@@ -610,6 +659,19 @@ class WaithandlesTest : public WaitcountTest {
     WaitcountTest::SetUp();
     before_ = dir_ + "/before";
   }
+  // `text` and a 0 line for each other counter that waithandles reads, as the
+  // daemon's file has one for every counter from the start.
+  static std::string Daemon(std::string text) {
+    for (std::string_view name :
+         {"ok.OPEN", "ok.CREATE", "ok.OPENDIR", "ended.RELEASE",
+          "ended.RELEASEDIR", "lookup_nodes", "work_left"}) {
+      if (!absl::StrContains(absl::StrCat("\n", text),
+                             absl::StrCat("\n", name, " "))) {
+        absl::StrAppend(&text, name, " 0\n");
+      }
+    }
+    return text;
+  }
   void WriteBefore(const std::string &text) {
     std::string keep = file_;
     file_ = before_;
@@ -621,47 +683,77 @@ class WaithandlesTest : public WaitcountTest {
 
 TEST_F(WaithandlesTest, ComparesTheChangeSinceBefore) {
   WriteBefore(
-      "ok.OPEN 5\nended.RELEASE 3\nok.OPENDIR 2\n"
+      "ok.OPEN 5\nok.CREATE 0\nended.RELEASE 3\nok.OPENDIR 2\n"
       "ended.RELEASEDIR 1\n");
   Write(
-      "ok.OPEN 7\nended.RELEASE 5\nok.OPENDIR 3\n"
-      "ended.RELEASEDIR 2\n");
+      "ok.OPEN 7\nok.CREATE 0\nended.RELEASE 5\nok.OPENDIR 3\n"
+      "ended.RELEASEDIR 2\nwork_left 0\n");
   Waiter w({file_, before_}, cmd_waithandles);
   EXPECT_EQ(w.Exit(), 0);
 }
 
 TEST_F(WaithandlesTest, EndsOnlyWhenBothPairsAreSettled) {
-  WriteBefore("ok.OPEN 1\n");
-  Write(
-      "ok.OPEN 3\nended.RELEASE 0\nok.OPENDIR 1\n"
+  WriteBefore(
+      "ok.OPEN 1\nok.CREATE 0\nended.RELEASE 0\nok.OPENDIR 0\n"
       "ended.RELEASEDIR 0\n");
+  Write(
+      "ok.OPEN 3\nok.CREATE 0\nended.RELEASE 0\nok.OPENDIR 1\n"
+      "ended.RELEASEDIR 0\nwork_left 0\n");
   Waiter w({file_, before_}, cmd_waithandles);
   w.AwaitWaitingLine();
   Write(
-      "ok.OPEN 3\nended.RELEASE 2\nok.OPENDIR 1\n"
-      "ended.RELEASEDIR 0\n");
+      "ok.OPEN 3\nok.CREATE 0\nended.RELEASE 2\nok.OPENDIR 1\n"
+      "ended.RELEASEDIR 0\nwork_left 0\n");
   EXPECT_TRUE(w.Running());
   Write(
-      "ok.OPEN 3\nended.RELEASE 2\nok.OPENDIR 1\n"
-      "ended.RELEASEDIR 1\n");
+      "ok.OPEN 3\nok.CREATE 0\nended.RELEASE 2\nok.OPENDIR 1\n"
+      "ended.RELEASEDIR 1\nwork_left 0\n");
   EXPECT_EQ(w.Exit(), 0);
+}
+
+// BEFORE is an earlier copy of the counters, or /dev/null for "since the
+// daemon started"; a copy that is not there, or lacks a name, is an error.
+TEST_F(WaithandlesTest, BeforeIsACopyOrDevNullNeverAnAbsentFile) {
+  Write(
+      "ok.OPEN 2\nok.CREATE 0\nended.RELEASE 2\nok.OPENDIR 1\n"
+      "ended.RELEASEDIR 1\nwork_left 0\n");
+  Waiter since_start({file_, "/dev/null"}, cmd_waithandles);
+  EXPECT_EQ(since_start.Exit(), 0);
+  Waiter no_copy({file_, before_}, cmd_waithandles);
+  EXPECT_EQ(no_copy.Exit(), 2);
+  EXPECT_EQ(no_copy.Stderr(), "testutil: no counters in " + before_ + "\n");
+  WriteBefore("ok.OPEN 0\nok.CREATE 0\nended.RELEASE 0\nok.OPENDIR 0\n");
+  Waiter lacking({file_, before_}, cmd_waithandles);
+  EXPECT_EQ(lacking.Exit(), 2);
+  EXPECT_EQ(lacking.Stderr(), "testutil: " + before_ +
+                                  " has no counter ended.RELEASEDIR: an absent "
+                                  "counter is not 0\n");
 }
 
 // barrier: the daemon's STATFS of the mount (here any directory) is the last
 // request it has ended.
 TEST_F(WaithandlesTest, BarrierWaitsForOneMoreEndedStatfs) {
-  Write("ended.STATFS 4\nrequest.LOOKUP 9\n");
+  Write("ended.STATFS 4\nwork_left 0\n");
   Waiter w({file_, dir_}, cmd_barrier);
   w.AwaitWaitingLine();
   EXPECT_TRUE(w.Running());
-  Write("ended.STATFS 4\nrequest.LOOKUP 10\n");
+  Write("ended.STATFS 5\nwork_left 1\n");
   EXPECT_TRUE(w.Running());
-  Write("ended.STATFS 5\nrequest.LOOKUP 10\n");
+  Write("ended.STATFS 5\nwork_left 0\n");
   EXPECT_EQ(w.Exit(), 0);
 }
 
+TEST_F(WaithandlesTest, BarrierNeedsTheCountersFileAndItsStatfs) {
+  Waiter no_file({file_, dir_}, cmd_barrier);
+  EXPECT_EQ(no_file.Exit(), 2);
+  EXPECT_EQ(no_file.Stderr(), "testutil: no counters in " + file_ + "\n");
+  Write("work_left 0\n");
+  Waiter lacking({file_, dir_}, cmd_barrier);
+  EXPECT_EQ(lacking.Exit(), 2);
+}
+
 TEST_F(WaithandlesTest, BarrierFailsWhenTheWatchedPidEndsFirst) {
-  Write("ended.STATFS 4\n");
+  Write("ended.STATFS 4\nwork_left 0\n");
   auto daemon = StartHolder();
   Waiter w({file_, dir_, "--", daemon->Pid()}, cmd_barrier);
   w.AwaitWaitingLine();
@@ -814,7 +906,7 @@ TEST_F(WaithandlesTest, BarrierWithoutADirectoryExitsTwo) {
 }
 
 TEST_F(WaithandlesTest, BarrierWhoseStatfsFailsExitsOne) {
-  Write("ended.STATFS 4\n");
+  Write("ended.STATFS 4\nwork_left 0\n");
   Waiter w({file_, dir_ + "/none"}, cmd_barrier);
   EXPECT_EQ(w.Exit(), 1);
 }
@@ -825,8 +917,8 @@ TEST_F(WaithandlesTest, BarrierWithAThirdWordOtherThanPidsExitsTwo) {
 }
 
 TEST_F(WaithandlesTest, WatchedPidEndingBeforeTheHandlesSettleFails) {
-  WriteBefore("ok.OPEN 1\n");
-  Write("ok.OPEN 3\nended.RELEASE 0\n");
+  WriteBefore(Daemon("ok.OPEN 1\n"));
+  Write(Daemon("ok.OPEN 3\nended.RELEASE 0\n"));
   auto daemon = StartHolder();
   Waiter w({file_, before_, "--", daemon->Pid()}, cmd_waithandles);
   w.AwaitWaitingLine();
@@ -839,66 +931,60 @@ TEST_F(WaithandlesTest, WatchedPidEndingBeforeTheHandlesSettleFails) {
 }
 
 TEST_F(WaithandlesTest, WatchedPidAndNodesSettleBeforeThePidEnds) {
-  WriteBefore("ok.OPEN 1\n");
-  Write("ok.OPEN 3\nended.RELEASE 0\nlookup_nodes 5\n");
+  WriteBefore(Daemon("ok.OPEN 1\n"));
+  Write(Daemon("ok.OPEN 3\nended.RELEASE 0\nlookup_nodes 5\n"));
   auto daemon = StartHolder();
   Waiter w({file_, before_, "2", "--", daemon->Pid()}, cmd_waithandles);
   w.AwaitWaitingLine();
-  Write("ok.OPEN 3\nended.RELEASE 2\nlookup_nodes 2\n");
+  Write(Daemon("ok.OPEN 3\nended.RELEASE 2\nlookup_nodes 2\n"));
   EXPECT_EQ(w.Exit(), 0);
   EndHolder();
   EXPECT_EQ(daemon->Exit(), 0);
 }
 
 TEST_F(WaithandlesTest, ACreateGetsARelease) {
-  WriteBefore("ok.OPEN 1\nok.CREATE 1\nended.RELEASE 2\n");
+  WriteBefore(Daemon("ok.OPEN 1\nok.CREATE 1\nended.RELEASE 2\n"));
   Write(
-      "ok.OPEN 2\nok.CREATE 3\nended.RELEASE 4\n"
-      "ok.OPENDIR 0\nended.RELEASEDIR 0\n");
+      Daemon("ok.OPEN 2\nok.CREATE 3\nended.RELEASE 4\n"
+             "ok.OPENDIR 0\nended.RELEASEDIR 0\n"));
   Waiter w({file_, before_}, cmd_waithandles);
   w.AwaitWaitingLine();
   // Three handles since BEFORE (one OPEN, two CREATEs), two released.
   EXPECT_TRUE(w.Running());
   Write(
-      "ok.OPEN 2\nok.CREATE 3\nended.RELEASE 5\n"
-      "ok.OPENDIR 0\nended.RELEASEDIR 0\n");
+      Daemon("ok.OPEN 2\nok.CREATE 3\nended.RELEASE 5\n"
+             "ok.OPENDIR 0\nended.RELEASEDIR 0\n"));
   EXPECT_EQ(w.Exit(), 0);
 }
 
 TEST_F(WaithandlesTest, AFailedOpenHasNoReleaseToWaitFor) {
-  WriteBefore("request.OPEN 0\nok.OPEN 0\n");
+  WriteBefore(Daemon("request.OPEN 0\nok.OPEN 0\n"));
   // Three OPENs replied, one of them with an error: two get a RELEASE.
-  Write("request.OPEN 3\nok.OPEN 2\nended.RELEASE 1\n");
+  Write(Daemon("request.OPEN 3\nok.OPEN 2\nended.RELEASE 1\n"));
   Waiter w({file_, before_}, cmd_waithandles);
   w.AwaitWaitingLine();
   EXPECT_TRUE(w.Running());
-  Write("request.OPEN 3\nok.OPEN 2\nended.RELEASE 2\n");
+  Write(Daemon("request.OPEN 3\nok.OPEN 2\nended.RELEASE 2\n"));
   EXPECT_EQ(w.Exit(), 0);
 }
 
 TEST_F(WaithandlesTest, AFailedOpendirHasNoReleasedirToWaitFor) {
-  WriteBefore("request.OPENDIR 0\nok.OPENDIR 0\n");
-  Write("request.OPENDIR 2\nok.OPENDIR 1\nended.RELEASEDIR 0\n");
+  WriteBefore(Daemon("request.OPENDIR 0\nok.OPENDIR 0\n"));
+  Write(Daemon("request.OPENDIR 2\nok.OPENDIR 1\nended.RELEASEDIR 0\n"));
   Waiter w({file_, before_}, cmd_waithandles);
   w.AwaitWaitingLine();
   EXPECT_TRUE(w.Running());
-  Write("request.OPENDIR 2\nok.OPENDIR 1\nended.RELEASEDIR 1\n");
+  Write(Daemon("request.OPENDIR 2\nok.OPENDIR 1\nended.RELEASEDIR 1\n"));
   EXPECT_EQ(w.Exit(), 0);
 }
 
 TEST_F(WaithandlesTest, NodesWaitsForTheLookupsToBeForgotten) {
-  WriteBefore("ok.OPEN 0\n");
-  Write("ok.OPEN 0\nlookup_nodes 3\n");
+  WriteBefore(Daemon("ok.OPEN 0\n"));
+  Write(Daemon("ok.OPEN 0\nlookup_nodes 3\n"));
   Waiter w({file_, before_, "1"}, cmd_waithandles);
   w.AwaitWaitingLine();
   EXPECT_TRUE(w.Running());
-  Write("ok.OPEN 0\nlookup_nodes 1\n");
-  EXPECT_EQ(w.Exit(), 0);
-}
-
-TEST_F(WaithandlesTest, AMissingBeforeFileIsAllZero) {
-  Write("ok.OPEN 0\n");
-  Waiter w({file_, dir_ + "/none"}, cmd_waithandles);
+  Write(Daemon("ok.OPEN 0\nlookup_nodes 1\n"));
   EXPECT_EQ(w.Exit(), 0);
 }
 

@@ -254,7 +254,7 @@ fi
 # The window counts the WRITE requests the checking daemon replied (its
 # counters file), not its wakeups: no other request lands in the count, so
 # the daemon need not be quiet first.
-before_writes=$(testutil count "$DCFS_COUNTERS_FILE" request.WRITE)
+before_writes=$(testutil count "$DCFS_COUNTERS_FILE" request.WRITE) || exit 1
 before_ticks=$(cpu_ticks "$DAEMON_PID")
 echo go >/tmp/bw.go
 # Without passthrough dd can finish while dcfs is still working through the
@@ -262,7 +262,7 @@ echo go >/tmp/bw.go
 # waits for all of them, so the window ends when the writer has exited.
 wait "$WRITER_PID"
 after_ticks=$(cpu_ticks "$DAEMON_PID")
-after_writes=$(testutil count "$DCFS_COUNTERS_FILE" request.WRITE)
+after_writes=$(testutil count "$DCFS_COUNTERS_FILE" request.WRITE) || exit 1
 write_delta=$((after_writes - before_writes))
 rc=$(cat /tmp/bw.done 2>/dev/null || echo 1)
 tick_delta=$((after_ticks - before_ticks))

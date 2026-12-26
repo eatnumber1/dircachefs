@@ -120,7 +120,7 @@ absl::Status CostCounter::Publish() const {
   IoCountsMute mute;
   std::string text = Text();
   // chosen: 0644 (rw for the root daemon, r for others), a test record that
-  // the guests read back (test/qemu/guest/strace_lib.sh counter_value).
+  // the guests read back (testutil count and the waits).
   constexpr mode_t kCountersMode = 0644;
   ASSIGN_OR_RETURN(
       FileDescriptor temp,

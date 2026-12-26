@@ -25,7 +25,7 @@ LOG1=/tmp/dcfs-1.log
 LOG2=/tmp/dcfs-2.log
 # The daemon is the testonly checking build (qemu_test.bzl's initramfs_for):
 # its cost counter writes the SQLite step and transaction counts the budgets
-# read (strace_lib.sh, counter_value) to $DCFS_COUNTERS_FILE, in the cache's
+# read (strace_lib.sh, testutil count) to $DCFS_COUNTERS_FILE, in the cache's
 # directory so that strace_reduce files its writes under "cache".
 export DCFS_COUNTERS_FILE=/cache/counters-cold
 STRACE_COUNTERS=$DCFS_COUNTERS_FILE

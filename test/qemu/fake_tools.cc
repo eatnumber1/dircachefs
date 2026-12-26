@@ -173,8 +173,8 @@ int Tar(const Environment &environment) {
 
 int Testutil(const Environment &environment,
              const std::vector<std::string> &args) {
-  // The counters wait is not the wait under test: it is the real one.
-  if (args[1] == "waithandles") {
+  // Reading the counters is not the wait under test: it is the real one.
+  if (args[1] == "waithandles" || args[1] == "count") {
     return HandOver(ValueOf(environment, "TESTUTIL"), args);
   }
   Append(environment, "waiting.log", "waiting " + args[1]);

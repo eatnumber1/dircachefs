@@ -68,7 +68,10 @@ int cmd_waitexit(char *const pids[], int count) {
 
 /* waitcount: a predicate over a counters file of lines "<key> <decimal>".
  * KEY>=N and KEY==N compare one counter; A-a0==B-b0 compares two counters
- * each less its own starting value. A key missing from the file is 0. */
+ * each less its own starting value. No predicate holds of a file that is not
+ * there yet or is empty; a key that a file with text lacks is an error: the
+ * daemon writes a line for each counter from the start, 0 too, so an absent one
+ * is a mistake or a broken counter (F4076). */
 struct count_pred {
   const char *text;
   char left[256];
@@ -126,50 +129,96 @@ static int parse_pred(const char *text, struct count_pred *p) {
          parse_keyed(op + 2, strlen(op + 2), p->right, &p->right_base);
 }
 
-static long long counter_value(const char *text, const char *key);
+static void say_line(void (*fill)(FILE *line, const void *arg),
+                     const void *arg);
 
-/* The sum of the counters of "A+B+..." (a key that has no '+' is one). */
-static long long counter_sum(const char *text, const char *keys) {
-  char part[256];
-  const char *plus;
-  long long total = 0;
+/* A counters file and what was read of it. */
+struct counters {
+  const char *file, *text;
+};
 
-  while ((plus = strchr(keys, '+')) != NULL) {
-    size_t len = (size_t)(plus - keys);
+struct absent {
+  const char *file, *key;
+  int klen;
+  const char *lacks; /* what the file has not: "counter", say */
+  int is_absent;
+};
 
-    if (len >= sizeof(part)) len = sizeof(part) - 1;
-    memcpy(part, keys, len);
-    part[len] = '\0';
-    total += counter_value(text, part);
-    keys = plus + 1;
-  }
-  return total + counter_value(text, keys);
+static void fill_absent(FILE *line, const void *arg) {
+  const struct absent *a = arg;
+
+  if (a->key == NULL)
+    fprintf(line, "testutil: no counters in %s\n", a->file);
+  else
+    fprintf(line, "testutil: %s has no %s %.*s%s\n", a->file, a->lacks, a->klen,
+            a->key, a->is_absent ? ": an absent counter is not 0" : "");
 }
 
-static long long counter_value(const char *text, const char *key) {
-  size_t klen = strlen(key);
-  const char *line = text;
+/* Ends testutil with status 2, saying what `a.file` lacks: no caller can go on
+ * with a number then. */
+static void __attribute__((noreturn)) fail_absent(struct absent a) {
+  say_line(fill_absent, &a);
+  exit(2);
+}
+
+/* The value of the counter whose name is the `klen` bytes at `key`; ends
+ * testutil if it is not there, or is no number that ends its line (a text cut
+ * short in one). */
+static long long counter_named(struct counters from, const char *key,
+                               size_t klen) {
+  const char *line = from.text;
 
   while (*line != '\0') {
-    if (strncmp(line, key, klen) == 0 && line[klen] == ' ')
-      return strtoll(line + klen + 1, NULL, 10);
+    if (strncmp(line, key, klen) == 0 && line[klen] == ' ') {
+      const char *digits = line + klen + 1;
+      char *end;
+      long long value = strtoll(digits, &end, 10);
+
+      if (end == digits || *end != '\n')
+        fail_absent((struct absent){.file = from.file,
+                                    .key = key,
+                                    .klen = (int)klen,
+                                    .lacks = "number for the counter"});
+      return value;
+    }
     line = strchr(line, '\n');
     if (line == NULL) break;
     line++;
   }
-  return 0;
+  fail_absent((struct absent){.file = from.file,
+                              .key = key,
+                              .klen = (int)klen,
+                              .lacks = "counter",
+                              .is_absent = 1});
 }
 
-static int pred_holds(const char *text, const struct count_pred *p) {
-  long long v = counter_sum(text, p->left) - p->left_base;
+static long long counter_value(struct counters from, const char *key) {
+  return counter_named(from, key, strlen(key));
+}
 
-  if (p->diff) return v == counter_sum(text, p->right) - p->right_base;
+/* The sum of the counters of "A+B+..." (a key that has no '+' is one). */
+static long long counter_sum(struct counters from, const char *keys) {
+  const char *plus;
+  long long total = 0;
+
+  while ((plus = strchr(keys, '+')) != NULL) {
+    total += counter_named(from, keys, (size_t)(plus - keys));
+    keys = plus + 1;
+  }
+  return total + counter_value(from, keys);
+}
+
+static int pred_holds(struct counters now, const struct count_pred *p) {
+  long long v;
+
+  if (now.text[0] == '\0') return 0;
+  v = counter_sum(now, p->left) - p->left_base;
+  if (p->diff) return v == counter_sum(now, p->right) - p->right_base;
   return p->at_least ? v >= p->n : v == p->n;
 }
 
-/* The text of the file `path` into `text`, empty if it is not there (every key
- * of a counters file is then 0). */
-static void read_counters(const char *path, char *text, size_t size) {
+/* The text of the file `path` into `text`, empty if it is not there. */
+static void read_text(const char *path, char *text, size_t size) {
   size_t used = 0;
   int fd = open(path, O_RDONLY | O_CLOEXEC);
   ssize_t n;
@@ -180,6 +229,15 @@ static void read_counters(const char *path, char *text, size_t size) {
     close(fd);
   }
   text[used] = '\0';
+}
+
+/* The counters of the file `path`, read into `text`; ends testutil if there are
+ * none. */
+static struct counters read_counters(const char *path, char *text,
+                                     size_t size) {
+  read_text(path, text, size);
+  if (text[0] == '\0') fail_absent((struct absent){.file = path});
+  return (struct counters){path, text};
 }
 
 /* What the main thread of process `pid` is in, into `where`: its state, and the
@@ -199,13 +257,13 @@ static int held_on(const char *pid, dev_t dev, char *where, size_t size) {
   ssize_t n;
 
   snprintf(path, sizeof(path), "/proc/%s/status", pid);
-  read_counters(path, text, sizeof(text));
+  read_text(path, text, sizeof(text));
   line = strstr(text, "State:\t");
   if (line != NULL)
     snprintf(state, sizeof(state), "%.*s", (int)strcspn(line + 7, "\n"),
              line + 7);
   snprintf(path, sizeof(path), "/proc/%s/syscall", pid);
-  read_counters(path, text, sizeof(text));
+  read_text(path, text, sizeof(text));
   call = strtol(text, &args, 10);
   snprintf(path, sizeof(path), "/proc/%s/fd/%llu", pid,
            strtoull(args, NULL, 16));
@@ -264,7 +322,7 @@ int cmd_waitheld(char *const args[], int count) {
   return rc;
 }
 
-/* count: prints the value of one counter of the file (0 if missing). */
+/* count: prints the value of one counter of the file. */
 int cmd_count(char *const args[], int count) {
   static char contents[1 << 20];
 
@@ -272,8 +330,9 @@ int cmd_count(char *const args[], int count) {
     fprintf(stderr, "testutil count: usage: count FILE KEY\n");
     return 2;
   }
-  read_counters(args[0], contents, sizeof(contents));
-  printf("%lld\n", counter_value(contents, args[1]));
+  printf("%lld\n",
+         counter_value(read_counters(args[0], contents, sizeof(contents)),
+                       args[1]));
   return 0;
 }
 
@@ -284,10 +343,15 @@ int cmd_count(char *const args[], int count) {
  * With NODES, lookup_nodes==NODES must hold too: the FORGETs after a
  * drop_caches or an unlink. And work_left==0: what the daemon does after them,
  * a sync point too, has ended. The processes after "--" are waitcount's: the
- * wait ends with a failure if one ends first. */
+ * wait ends with a failure if one ends first. BEFORE is /dev/null for "since
+ * the daemon started", when each counter was 0. */
 int cmd_waithandles(char *const args[], int count) {
   static char before[1 << 20];
   static char work_done[] = "work_left==0";
+  static const char started[] =
+      "ok.OPEN 0\nok.CREATE 0\nok.OPENDIR 0\nended.RELEASE 0\n"
+      "ended.RELEASEDIR 0\n";
+  struct counters since = {"/dev/null", started};
   char file_pred[2][128];
   char **wait_args;
   char nodes_pred[64];
@@ -302,15 +366,16 @@ int cmd_waithandles(char *const args[], int count) {
   }
   wait_args = calloc((size_t)count + 3, sizeof(*wait_args));
   if (wait_args == NULL) return 2;
-  read_counters(args[1], before, sizeof(before));
+  if (strcmp(args[1], since.file) != 0)
+    since = read_counters(args[1], before, sizeof(before));
   snprintf(file_pred[0], sizeof(file_pred[0]),
            "ended.RELEASE-%lld==ok.OPEN+ok.CREATE-%lld",
-           counter_value(before, "ended.RELEASE"),
-           counter_sum(before, "ok.OPEN+ok.CREATE"));
+           counter_value(since, "ended.RELEASE"),
+           counter_sum(since, "ok.OPEN+ok.CREATE"));
   snprintf(file_pred[1], sizeof(file_pred[1]),
            "ended.RELEASEDIR-%lld==ok.OPENDIR-%lld",
-           counter_value(before, "ended.RELEASEDIR"),
-           counter_value(before, "ok.OPENDIR"));
+           counter_value(since, "ended.RELEASEDIR"),
+           counter_value(since, "ok.OPENDIR"));
   wait_args[0] = args[0];
   wait_args[1] = file_pred[0];
   wait_args[2] = file_pred[1];
@@ -347,9 +412,10 @@ int cmd_barrier(char *const args[], int count) {
     fprintf(stderr, "testutil barrier: usage: barrier FILE DIR [-- PID...]\n");
     return 2;
   }
-  read_counters(args[0], contents, sizeof(contents));
   snprintf(pred, sizeof(pred), "ended.STATFS>=%lld",
-           counter_value(contents, "ended.STATFS") + 1);
+           counter_value(read_counters(args[0], contents, sizeof(contents)),
+                         "ended.STATFS") +
+               1);
   if (statfs(args[1], &fs) == -1) {
     fprintf(stderr, "testutil barrier: statfs %s: %s\n", args[1],
             strerror(errno));
@@ -384,7 +450,8 @@ static void say_line(void (*fill)(FILE *, const void *), const void *arg) {
 }
 
 struct pid_ended {
-  const char *pid, *text;
+  const char *pid;
+  struct counters now;
   const struct count_pred *preds;
   int first, end;
 };
@@ -396,23 +463,28 @@ static void fill_pid_ended(FILE *line, const void *arg) {
 
   fprintf(line, "testutil waitcount: pid %s ended", p->pid);
   for (k = p->first; k < p->end; k++) {
-    if (pred_holds(p->text, &p->preds[k])) continue;
-    fprintf(line, "%s%s (now %lld", sep, p->preds[k].text,
-            counter_sum(p->text, p->preds[k].left) - p->preds[k].left_base);
+    if (pred_holds(p->now, &p->preds[k])) continue;
+    fprintf(line, "%s%s (", sep, p->preds[k].text);
+    sep = ", ";
+    if (p->now.text[0] == '\0') {
+      fprintf(line, "no counters in %s)", p->now.file);
+      continue;
+    }
+    fprintf(line, "now %lld",
+            counter_sum(p->now, p->preds[k].left) - p->preds[k].left_base);
     if (p->preds[k].diff)
       fprintf(line, " against %lld",
-              counter_sum(p->text, p->preds[k].right) - p->preds[k].right_base);
+              counter_sum(p->now, p->preds[k].right) - p->preds[k].right_base);
     fprintf(line, ")");
-    sep = ", ";
   }
   fprintf(line, "\n");
 }
 
 /* The failure line of a wait that a watched process ended: the pid and each
  * predicate that did not hold, with the value it had. */
-static void say_pid_ended(const char *pid, const char *text,
+static void say_pid_ended(const char *pid, struct counters now,
                           const struct count_pred *preds, int first, int end) {
-  struct pid_ended p = {pid, text, preds, first, end};
+  struct pid_ended p = {pid, now, preds, first, end};
 
   say_line(fill_pid_ended, &p);
 }
@@ -512,10 +584,12 @@ int cmd_waitcount(char *const args[], int count) {
       contents[used] = '\0';
       close(fd);
     }
-    for (k = 1; k < end && holds; k++) holds = pred_holds(contents, &preds[k]);
+    for (k = 1; k < end && holds; k++)
+      holds = pred_holds((struct counters){args[0], contents}, &preds[k]);
     if (holds) break;
     if (ended != -1) {
-      say_pid_ended(args[end + 1 + ended], contents, preds, 1, end);
+      say_pid_ended(args[end + 1 + ended], (struct counters){args[0], contents},
+                    preds, 1, end);
       status = 1;
       break;
     }

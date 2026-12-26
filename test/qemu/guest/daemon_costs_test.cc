@@ -27,6 +27,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::HasSubstr;
@@ -103,6 +104,36 @@ TEST(DaemonCostsTest, WaitForForgetsFailsWhenTheDaemonEnds) {
                AllOf(HasSubstr(absl::StrCat("-- ", pid)),
                      HasSubstr("exited with status 1"))));
   EXPECT_THAT(mount->Crash(), IsOk());
+}
+
+TEST(DaemonCostsTest, CostsInNeedsTheBackingCallsAndTheRequests) {
+  EXPECT_THAT(CostsIn("steps 3\nbacking_calls 2\nrequest.LOOKUP 0\n"
+                      "request.STATFS 7\nended.LOOKUP 0\n"),
+              IsOkAndHolds(UnorderedElementsAre(Pair(kBackingCalls, 2),
+                                                Pair("request.LOOKUP", 0))));
+  EXPECT_THAT(CostsIn(""), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(CostsIn("request.LOOKUP 1\n"),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(CostsIn("backing_calls 1\nrequest.STATFS 1\n"),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(CostsIn("backing_calls 1\nrequest.LOOKUP x\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("request.LOOKUP x")));
+}
+
+// An absent counter is not 0, in either reading.
+TEST(DaemonCostsTest, DeltaRefusesAKindThatOnlyOneReadingHas) {
+  constexpr uint64_t kLater = 3;
+  Costs both = {{"request.LOOKUP", 1}, {"request.OPEN", 1}};
+  Costs lookups = {{"request.LOOKUP", kLater}};
+  EXPECT_THAT(Delta(both, {{"request.LOOKUP", kLater}, {"request.OPEN", 1}}),
+              IsOkAndHolds(UnorderedElementsAre(Pair("request.LOOKUP", 2))));
+  EXPECT_THAT(Delta(lookups, both),
+              StatusIs(absl::StatusCode::kNotFound,
+                       HasSubstr("request.OPEN is absent from the first")));
+  EXPECT_THAT(Delta(both, lookups),
+              StatusIs(absl::StatusCode::kNotFound,
+                       HasSubstr("request.OPEN is absent from the second")));
 }
 
 // A window that holds only the kernel's FORGETs holds no request anyone made;

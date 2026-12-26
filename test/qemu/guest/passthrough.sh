@@ -175,11 +175,11 @@ fi
 # be quiet first, and a READ is exactly what passthrough removes. The dd's
 # reads are counted when they return.
 drop_caches
-before_reads=$(testutil count "$DCFS_COUNTERS_FILE" request.READ)
+before_reads=$(testutil count "$DCFS_COUNTERS_FILE" request.READ) || exit 1
 before_ticks=$(cpu_ticks "$DAEMON_PID")
 dd if="$MNT/big.bin" of=/dev/null bs=1M 2>/dev/null
 after_ticks=$(cpu_ticks "$DAEMON_PID")
-after_reads=$(testutil count "$DCFS_COUNTERS_FILE" request.READ)
+after_reads=$(testutil count "$DCFS_COUNTERS_FILE" request.READ) || exit 1
 read_delta=$((after_reads - before_reads))
 tick_delta=$((after_ticks - before_ticks))
 echo "passthrough.sh: info: 64 MiB read: READs=$read_delta ticks=$tick_delta"

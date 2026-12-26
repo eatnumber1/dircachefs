@@ -1493,6 +1493,7 @@ cc_library(
             ":spinup_disk",
             ":spinup_ratchet_judge",
             "//dcfs:backing_syscalls",
+            "//dcfs:status",
             "//dcfs:syscalls",
             "//dcfs:syscalls_process",
             "//dcfs/testonly:assert_ok_and_assign",
@@ -1545,6 +1546,7 @@ cc_library(
             ":spinup_disk",
             ":spinup_ratchet_judge",
             "//dcfs:backing_syscalls",
+            "//dcfs:status",
             "//dcfs:syscalls",
             "//dcfs:syscalls_process",
             "//dcfs/testonly:assert_ok_and_assign",
@@ -4647,6 +4649,7 @@ cc_library(
     # Its users carry //tools/base:testutil as data: testutil barrier sends the
     # STATFS and waits on the counters file.
     deps = [
+        "//dcfs:status",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
         "@absl//absl/container:btree",
@@ -8842,13 +8845,16 @@ cc_test(
         "guest/request_lib.sh",
         "guest/strace_lib.sh",
         "//test/env:busybox",
+        "//tools/base:testutil",
     ],
     env = {
         "BUSYBOX": "$(rootpath //test/env:busybox)",
         "REQUEST_LIB": "$(rootpath guest/request_lib.sh)",
         "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
+        "TESTUTIL": "$(rootpath //tools/base:testutil)",
     },
     deps = [
+        "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         ":busybox_shell",
         ":test_environment_value",
@@ -9968,7 +9974,9 @@ qemu_cc_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/cleanup",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

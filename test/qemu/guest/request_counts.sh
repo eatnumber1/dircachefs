@@ -89,7 +89,7 @@ request_op() {
 	# RELEASEs and RELEASEDIRs come after the closes, and are waited for.
 	wait_ok waithandles $DCFS_COUNTERS_FILE "$DIR/$ro_name.before" -- $DAEMON_PID
 	cp "$DCFS_COUNTERS_FILE" "$DIR/$ro_name.after"
-	request_delta "$DIR/$ro_name.before" "$DIR/$ro_name.after" >"$DIR/$ro_name.counts"
+	request_delta "$DIR/$ro_name.before" "$DIR/$ro_name.after" >"$DIR/$ro_name.counts" || exit 1
 	echo "  requests $ro_name: $(tr '\n' ' ' <"$DIR/$ro_name.counts")"
 	if out=$(strace_budget_compare "$BUDGETS" "$DIR/$ro_name.counts" "$ro_name" request_budgets.txt); then
 		pass "budget-$ro_name"
