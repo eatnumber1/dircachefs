@@ -24,7 +24,8 @@ and runs nightly, one tag for each kernel.
 
 The history gate also runs the variants of a guest test whose own source the
 range changed or added (a .cc, .h, .c or .sh file or a data file under test/ or
-dcfs/testonly/, not a BUILD file, .bzl or .md), beside AFTER's tests. A file
+dcfs/testonly/, not a BUILD file, .bzl or .md), beside AFTER's tests. A manual
+test is run by no gate, so its variants are left to the night. A file
 that more than 40 variants depend on runs none of them: the gate prints it with
 the command to run them by hand. It does not cover a change of dcfs/ product
 code that breaks only on another kernel (the push set and the night run it), a
@@ -76,6 +77,10 @@ OFF_TAG = "dcfs-kernel-series-off"
 
 # The tag of the push set: the variants CI runs on every push to main.
 PUSH_TAG = "dcfs-kernel-push"
+
+# The tag of a variant whose base test is manual: only the night runs that
+# test, and the history gate leaves its variants to the night too.
+NIGHT_TAG = "dcfs-night-only"
 
 def _both(reason):
     # The one reason that holds on both kernels.
@@ -225,7 +230,8 @@ def kernel_variant_plan(label, name, tags, push, not_on, flavour = None):
     Returns:
         A list of dicts, one for each variant: name, kernel (its label),
         release (what `uname -r` prints on it), tags (the base's, the
-        kernel's, the push tag if the push set has it, and manual) and
+        kernel's, the push tag if the push set has it, and manual; the
+        night's tag if the base is manual itself) and
         plain_only (whether the sanitizer and coverage builds leave it out:
         all but the push set's).
     """
@@ -236,8 +242,7 @@ def kernel_variant_plan(label, name, tags, push, not_on, flavour = None):
         variant_tags = tags + [KERNEL_TAGS[series]]
         if series in push.get(label, {}):
             variant_tags.append(PUSH_TAG)
-        if "manual" not in tags:
-            variant_tags.append("manual")
+        variant_tags.append(NIGHT_TAG if "manual" in tags else "manual")
         plan.append({
             "name": name + "_" + series,
             "kernel": kernel_label(series + ("_" + flavour if flavour else "")),

@@ -124,7 +124,9 @@
 //     runs none, and is printed with the command to run them by hand. A
 //     variant that Bazel skips as incompatible with the platform is left out
 //     by name, since naming it would end the run, and so is one tagged
-//     no-remote-exec, which has no verdict in the remote part; a changed
+//     no-remote-exec, which has no verdict in the remote part; one whose test
+//     is manual, which the gate runs on no kernel, is left to the night, by
+//     name too; a changed
 //     file's test that has no variant on a kernel
 //     (test/qemu/kernel_not_on.txt) is named, and refuses nothing. A failed
 //     variant refuses the range by its own name, one with no verdict is no
@@ -935,6 +937,10 @@ class Gate {
                     const absl::btree_set<std::string> &variants);
   bool ListLabels(const std::string &expression, std::string_view what,
                   absl::btree_set<std::string> *absl_nonnull labels);
+  bool TakeTagged(std::string_view tag, std::string_view what,
+                  absl::btree_set<std::string> *absl_nonnull run,
+                  std::vector<std::string> *absl_nonnull taken);
+  bool LeaveOutNightOnly(absl::btree_set<std::string> *absl_nonnull run);
   bool LeaveOutLocalOnly(absl::btree_set<std::string> *absl_nonnull run);
   void SayNotRun(std::string line);
   void KeepVariantsLine();
@@ -3216,23 +3222,51 @@ void Gate::SayVariantChoice(
   }
 }
 
+// Moves the variants tagged `tag` from `run` to `taken`; `what` says what they
+// are. False once a failure ended the gate.
+bool Gate::TakeTagged(std::string_view tag, std::string_view what,
+                      absl::btree_set<std::string> *absl_nonnull run,
+                      std::vector<std::string> *absl_nonnull taken) {
+  absl::btree_set<std::string> tagged;
+  if (!ListLabels(
+          absl::StrCat("attr(tags, '", tag, "', ", VariantSelector(), ")"),
+          what, &tagged)) {
+    return false;
+  }
+  absl::c_set_intersection(*run, tagged, std::back_inserter(*taken));
+  for (const std::string &label : *taken) run->erase(label);
+  return true;
+}
+
+// Leaves out of `run` the variants of the manual tests, by name: the gate runs
+// such a test on no kernel, and the night runs it and them (russ, 2026-12-26,
+// asked whether they may be left to the nightly run: "ok").
+bool Gate::LeaveOutNightOnly(absl::btree_set<std::string> *absl_nonnull run) {
+  std::vector<std::string> left;
+  if (!TakeTagged(dcfs::kNightOnlyTag,
+                  "the kernel variants of night-only tests", run, &left)) {
+    return false;
+  }
+  if (!left.empty()) {
+    SayNotRun(
+        absl::StrCat("history gate: kernel variants: left to the night, which "
+                     "alone runs their test: ",
+                     absl::StrJoin(left, ", ")));
+  }
+  return true;
+}
+
 // Leaves out of `run` the variants tagged no-remote-exec, by name: AFTER's
 // first invocation runs only the others (a tag filter), so such a variant would
 // get no verdict, and the gate would end asking for what cannot help. With
 // --local one invocation runs all of them.
 bool Gate::LeaveOutLocalOnly(absl::btree_set<std::string> *absl_nonnull run) {
-  if (local_) return true;
-  absl::btree_set<std::string> here;
-  if (!ListLabels(
-          absl::StrCat("attr(tags, 'no-remote-exec', ", VariantSelector(), ")"),
-          "the kernel variants that run only here", &here)) {
+  if (local_ || run->empty()) return true;
+  std::vector<std::string> left;
+  if (!TakeTagged("no-remote-exec", "the kernel variants that run only here",
+                  run, &left)) {
     return false;
   }
-  std::vector<std::string> left;
-  for (const std::string &label : *run) {
-    if (here.contains(label)) left.push_back(label);
-  }
-  for (const std::string &label : left) run->erase(label);
   if (!left.empty()) {
     Say(
         absl::StrCat("history gate: kernel variants: left out, runs only on "
@@ -3354,6 +3388,7 @@ bool Gate::FindVariants(const std::vector<std::string> &files) {
               "are named above");
     return true;
   }
+  if (!LeaveOutNightOnly(&choice.run)) return false;
   if (!LeaveOutLocalOnly(&choice.run)) return false;
   if (choice.run.empty()) {
     Say("history gate: kernel variants: ran nothing: every variant found is "
