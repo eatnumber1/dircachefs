@@ -3506,6 +3506,17 @@ TEST_F(DiffCoverageTest, ATestThatCoverageSkipsIsNotMeasured) {
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test\n"));
 }
 
+// The tests of a file that much depends on are more than execve(2) takes in
+// one argument (128 KiB), as the set of a query would be.
+TEST_F(DiffCoverageTest, AFileWithThousandsOfTestsIsMeasured) {
+  constexpr size_t kLongestArgument = 131072;
+  ChangeWidget();
+  Passes(Dependents("//tools:widget_test", {{"FAKE_RDEPS_MORE", "4000"}}));
+  std::string coverage = Log(".coverage");
+  EXPECT_THAT(coverage, HasSubstr("//tools:one_of_very_many_tests_03999_test"));
+  EXPECT_GT(coverage.size(), kLongestArgument);
+}
+
 // A test that coverage cannot run, which Bazel skips as incompatible (its
 // own listing says so), is left out and named; it is never run, and never
 // counted as passed.
@@ -4159,20 +4170,22 @@ class VanishingPythonTest : public DiffCoverageTest {
     absl::StatusOr<std::string> python =
         ResolveProgram("python3", ScriptEnv("PATH"));
     EXPECT_THAT(python, IsOk());
-    EXPECT_THAT(
-        ScriptWriteFile(
-            absl::StrCat(directory, "/python3"),
-            absl::StrCat("#!", python.value_or(""), R"py(
+    EXPECT_THAT(ScriptWriteFile(
+                    absl::StrCat(directory, "/python3"),
+                    absl::StrCat("#!", python.value_or(""), R"py(
 import os, sys
+option = "--query_file="
+said = " ".join(open(a[len(option):]).read() if a.startswith(option) else a
+                for a in sys.argv[1:])
 if ")py",
-                         query, R"py(" in " ".join(sys.argv[1:]) and ")py",
-                         command, R"py(" in " ".join(sys.argv[1:]):
+                                 query, R"py(" in said and ")py", command,
+                                 R"py(" in said:
     os.remove(sys.argv[0])
 os.execv(")py",
-                         python.value_or(""), R"py(", [")py",
-                         python.value_or(""), R"py("] + sys.argv[1:])
+                                 python.value_or(""), R"py(", [")py",
+                                 python.value_or(""), R"py("] + sys.argv[1:])
 )py")),
-        IsOk());
+                IsOk());
     Run("chmod", {"+x", absl::StrCat(directory, "/python3")});
     return Dependents("//tools:widget_test", {{"PATH", directory}});
   }

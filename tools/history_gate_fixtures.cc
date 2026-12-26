@@ -8,6 +8,13 @@ namespace {
 
 const char kTests[] =
     "import json, os, signal, subprocess, sys\n"
+    "# A query's expression comes in a file, however short it is; from here\n"
+    "# on it stands where the option stood.\n"
+    "if \"query\" in sys.argv[2:4]:\n"
+    "    [at] = [i for i, a in enumerate(sys.argv)\n"
+    "            if a.startswith(\"--query_file=\")]\n"
+    "    with open(sys.argv[at].split(\"=\", 1)[1]) as query_file:\n"
+    "        sys.argv[at] = query_file.read()\n"
     "# Every Bazel invocation, one line of its arguments: the tests check "
     "that\n"
     "# --local put --config=local on each of them.\n"
@@ -94,6 +101,9 @@ const char kTests[] =
     "    table = dict(e.split(\"=\", 1) for e in\n"
     "                 os.environ.get(\"FAKE_RDEPS\", \"\").split())\n"
     "    tests = [t for t in table.get(label, \"\").split(\",\") if t]\n"
+    "    # FAKE_RDEPS_MORE: so many tests besides.\n"
+    "    tests += [\"//tools:one_of_very_many_tests_%05d_test\" % i for i in\n"
+    "              range(int(os.environ.get(\"FAKE_RDEPS_MORE\", \"0\")))]\n"
     "    print(\"\\n\".join(tests))\n"
     "    sys.exit(0)\n"
     "# `bazel coverage` logs its arguments and exits FAKE_COVERAGE_STATUS.\n"

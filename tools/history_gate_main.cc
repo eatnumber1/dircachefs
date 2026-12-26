@@ -2126,7 +2126,9 @@ std::vector<std::string> NonBlankLines(std::string_view text) {
 }
 
 // The standard output of `bazel ARGS` through BASE's wrapper, in the checkout
-// as it is; nothing if Bazel failed.
+// as it is; nothing if Bazel failed. A query's expression, its one argument
+// that is no option, goes to Bazel in a file: a set of the tests of a widely
+// used file is longer than the 128 KiB that execve(2) takes in one argument.
 absl::StatusOr<std::string> Gate::BazelOutput(
     std::vector<std::string> args) const {
   absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
@@ -2139,6 +2141,13 @@ absl::StatusOr<std::string> Gate::BazelOutput(
   // it says --config=local, right after the command.
   for (const std::string &arg : args) {
     bool command = &arg == &args.front();
+    if (!command && args.front() == "query" && !absl::StartsWith(arg, "--")) {
+      // The pid: diff coverage asks in a process of its own beside this one.
+      std::string file = absl::StrCat(scratch_, "/query_", syscalls::getpid());
+      RETURN_IF_ERROR(WriteFile(file, arg, kFileMode));
+      argv.push_back(absl::StrCat("--query_file=", file));
+      continue;
+    }
     argv.push_back(arg);
     if (local_ && command) argv.emplace_back("--config=local");
   }
