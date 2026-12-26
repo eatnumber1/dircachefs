@@ -290,6 +290,21 @@ TEST(CompareRulesTest, WhatOnlyOneMayDoConflictsWithAnothersPermission) {
               IsOkAndHolds(RuleRelation::kNone));
 }
 
+TEST(CompareRulesTest, WhatOnlyTwoMayDoIsLeftToEachOfThem) {
+  constexpr std::string_view kTwo =
+      "Only Integration or a cloud thread may push a branch.";
+  EXPECT_THAT(Relation("A cloud thread may push main.", kTwo),
+              IsOkAndHolds(RuleRelation::kNone));
+  EXPECT_THAT(Relation("Integration must push main.", kTwo),
+              IsOkAndHolds(RuleRelation::kNone));
+  EXPECT_THAT(Relation("An author may push main.", kTwo),
+              IsOkAndHolds(RuleRelation::kConflict));
+  EXPECT_THAT(Relation("Only Integration may push main.", kTwo),
+              IsOkAndHolds(RuleRelation::kNone));
+  EXPECT_THAT(Relation(kTwo, "Only Integration may push a branch."),
+              IsOkAndHolds(RuleRelation::kRepeats));
+}
+
 TEST(CompareRulesTest, ANarrowerBanRepeatsABroaderOneAndNotTheReverse) {
   constexpr std::string_view kBroad = "An agent must not push a branch.";
   constexpr std::string_view kNarrow = "An author must not push main.";
