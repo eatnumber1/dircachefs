@@ -545,7 +545,8 @@ Order (TDD): model first in `formal/ident.tla`, then the code, then
 
 ## 14.12 Kernel facts for the node ids, and T5's place (Product, 2026-12-25)
 
-Step 1 of the node-id design (scratchpad `handles-design.md`) is on main as
+Step 1 of the node-id design
+([note](../notes/node-ids-from-backing-2026-12-25.md)) is on main as
 the guest tests `kernel_facts_handle_bytes_test_*`,
 `kernel_facts_xfs_bulkstat_test` and `kernel_facts_fuse_handles_test` (T1 to
 T4, on 6.12, 6.18 and latest). T3 and T4 differ from the design: LOOKUP "."
