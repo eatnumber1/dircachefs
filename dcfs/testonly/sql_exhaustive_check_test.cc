@@ -711,6 +711,61 @@ TEST(SqlCheck, AnUpsertsSetTermsAndConflictClauseAreMutated) {
   EXPECT_EQ(report.found, 5);
 }
 
+// The problems of an entry whose function adds nothing for the key `fault`,
+// as the specification says it does: the check finds the fault only if
+// `arguments` ever gives that key. The scope has two ids, kFirstId and
+// kSecondId.
+std::vector<std::string> ProblemsOfFaultAt(std::string_view arguments,
+                                           int64_t fault) {
+  SqlEntry entry = ExtraEntry(
+      "INSERT OR IGNORE INTO extra (k, uid) VALUES (?1, 5)", AddOnce);
+  entry.arguments = arguments;
+  entry.function = [real = std::move(entry.function), fault](
+                       Context &ctx, std::span<const SqlCell> args)
+      -> absl::StatusOr<std::vector<SqlCells>> {
+    if (std::get<int64_t>(args[0]) == fault) return std::vector<SqlCells>{};
+    return real(ctx, args);
+  };
+  return ProblemsOf(entry);
+}
+
+constexpr int64_t kFirstId = 2;  // the scope's ids, as sql_exhaustive.cc has
+constexpr int64_t kSecondId = (int64_t{1} << 32) + 2;
+
+// A position ('p') is below every id, each id, and above all of them; 'q' is
+// the one above all. An argument kind that tried less would leave the faults
+// at those keys unseen in every entry that uses it.
+TEST(SqlCheck, APositionTriesBelowEachAndAboveEveryId) {
+  for (int64_t fault : {int64_t{0}, kFirstId, kSecondId, kSecondId + 1}) {
+    EXPECT_THAT(ProblemsOfFaultAt("p", fault), Contains(HasSubstr("differ")))
+        << fault;
+  }
+  // The control: an id is never below or above them all.
+  EXPECT_THAT(ProblemsOfFaultAt("i", 0), IsEmpty());
+  EXPECT_THAT(ProblemsOfFaultAt("i", kSecondId + 1), IsEmpty());
+}
+
+TEST(SqlCheck, TheTopPositionTriesOnlyAboveEveryId) {
+  EXPECT_THAT(ProblemsOfFaultAt("q", kSecondId + 1),
+              Contains(HasSubstr("differ")));
+  for (int64_t fault : {int64_t{0}, kFirstId, kSecondId}) {
+    EXPECT_THAT(ProblemsOfFaultAt("q", fault),
+                Not(Contains(HasSubstr("differ"))))
+        << fault;
+  }
+}
+
+// A letter that names no argument kind stops the run: it would otherwise mean
+// 'b', and an entry would be checked over arguments it never asked for.
+TEST(SqlCheck, AnArgumentKindThatIsNoneOfThemStopsTheRun) {
+  SqlEntry entry = ExtraEntry(
+      "INSERT OR IGNORE INTO extra (k, uid) VALUES (?1, 5)", AddOnce);
+  entry.arguments = "z";
+  // gtest's EXPECT_DEATH expands to an unbraced if.
+  // NOLINTNEXTLINE(readability-inconsistent-ifelse-braces)
+  EXPECT_DEATH(SqlCheckEntry(entry), "none of them: z");
+}
+
 // An entry checked in parts: each part runs its share of the mutants, and the
 // parts together run every mutant once, found or listed.
 TEST(SqlCheck, ThePartsOfAnEntryRunEveryMutantOnce) {

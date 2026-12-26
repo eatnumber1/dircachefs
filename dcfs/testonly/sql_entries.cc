@@ -71,6 +71,12 @@ constexpr int kRowsForADepthOfTwo = 6;
 constexpr int64_t kDirectoryBelowRoot = 2;
 constexpr int64_t kObjectInIt = 3;
 
+// The inodes of an object and a directory, the object's dirty row, the
+// directory's, and a name; and, with a second directory, its inode and name.
+constexpr int kRowsOfAHolder = 5;
+constexpr int kIdsForTwoHolders = 3;
+constexpr int kRowsOfTwoHolders = 7;
+
 int64_t Number(const SqlCell &cell) { return std::get<int64_t>(cell); }
 
 const std::string &Text(const SqlCell &cell) {
@@ -635,6 +641,51 @@ SqlOutcome OldestClearable(const SqlDb &db, std::span<const SqlCell> args) {
     oldest.emplace_back(seq);
   }
   out.rows.push_back(std::move(oldest));
+  return out;
+}
+
+// ListCoveredNew, then ClearCoveredNew with what it found (as a sync point
+// does). A *new object* of the stretch (after, last] is a dirty row with
+// needs 0 made at or before `before`. It is *covered* if some directory that
+// holds it by a present name has no mutation row that is as old as `before`
+// or that failed (formal/writeback.tla, SweepsCreated: some directory, not
+// every one: the file is durable with the name in that one, and the other's
+// old row stays, to be synced for itself). The list is the covered objects'
+// ids in order, and their rows are gone.
+bool HasOldOrFailedMutationRow(SqlDb &db, int64_t directory, int64_t before) {
+  return absl::c_any_of(SqlRowsOf(db, "dirty"), [&](const SqlRow &row) {
+    return row.Int("inode") == directory && Is(row["reason"], "mutation") &&
+           (row.Int("seq") <= before || row.Int("needs") == kNeedsStays);
+  });
+}
+
+bool SomeDirectoryHolds(SqlDb &db, int64_t object, int64_t before) {
+  return absl::c_any_of(SqlRowsOf(db, "dentries"), [&](const SqlRow &name) {
+    return Is(name["state"], "present") && name.Int("inode") == object &&
+           !HasOldOrFailedMutationRow(db, name.Int("parent"), before);
+  });
+}
+
+SqlOutcome CoveredNewGoes(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t after = Number(args[0]);
+  int64_t last = Number(args[1]);
+  int64_t before = Number(args[2]);
+  absl::btree_set<int64_t> covered;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    int64_t object = row.Int("inode");
+    if (object > after && object <= last && row.Int("needs") == 0 &&
+        row.Int("seq") <= before &&
+        SomeDirectoryHolds(out.after, object, before)) {
+      covered.insert(object);
+    }
+  }
+  for (int64_t object : covered) {
+    out.rows.push_back({object});
+  }
+  SqlEraseIf(out.after, "dirty", [&](const SqlRow &row) {
+    return covered.contains(row.Int("inode"));
+  });
   return out;
 }
 
@@ -1757,6 +1808,101 @@ std::vector<SqlEntry> MakeDirtyEntries() {
                               .row_tables = {"dirty"},
                               .rows_max = kRowsOfTwoDirtyRows,
                               .arguments = "bbw"}});
+  entries.push_back(SqlEntry{
+      .name = "CoveredNew",
+      .group = SqlGroup::kCoveredNew,
+      .tables = {"inodes", "dirty", "dentries"},
+      .statements = {kSqlListCoveredNew, kSqlClearCoveredNew},
+      // The stretch's two bounds, and the snapshot's seq.
+      .arguments = "iib",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        DirtyStretch stretch = {.after = Number(args[0]),
+                                .last = Number(args[1])};
+        uint64_t before = static_cast<uint64_t>(Number(args[2]));
+        ASSIGN_OR_RETURN(std::vector<InodeId> covered,
+                         ListCoveredNew(ctx, stretch, before));
+        RETURN_IF_ERROR(ClearCoveredNew(ctx, stretch, before, covered));
+        std::vector<SqlCells> rows;
+        rows.reserve(covered.size());
+        for (InodeId id : covered) {
+          rows.push_back({id});
+        }
+        return rows;
+      },
+      .spec = CoveredNewGoes,
+      // Not taken: a second name in one parent (the statement only asks
+      // whether a holder exists), and the states 'unknown' and 'refused':
+      // a CHECK leaves them no inode, which the statement joins on, so
+      // 'absent' stands for all three. Nor two holders that each have a
+      // dirty row besides the object's (8 rows; the third scope stops at
+      // 7): the statement asks of each holder alone, so one without a row
+      // stands for one whose row does not qualify.
+      .values = {{"dentries.state",
+                  {std::string("present"), std::string("absent")}}},
+      .large_scope =
+          "a holder's row, the object's row and the stretch's two bounds "
+          "and the snapshot's seq, each in every place to the others: 499,260 "
+          "databases in three scopes",
+      // Exhaustive by classes of positions, each standing for all its
+      // members: the statement only compares, so only the order of the
+      // object, after and last, and of a seq and the snapshot, equality
+      // included, matters, never the values. Scope one holds the rows still
+      // (a mutation's row, seq 0, needs 0: the object new, its holder old)
+      // and puts after and last in every place to the ids (below all, each,
+      // above all): every pair of ways, an empty stretch and after = last
+      // among them. A NULL, a holder without a row and rows of another
+      // directory are classes of their own in every database.
+      .first =
+          SqlScopeShape{.ids = 2,
+                        .row_tables = {"inodes", "dirty", "dentries"},
+                        .rows_max = kRowsOfAHolder,
+                        .attribute_tuples = 1,
+                        .fixed = {"dirty.reason", "dirty.seq", "dirty.needs"},
+                        .arguments = "ppb",
+                        .name_values = {"a"}},
+      // What the rows say, and the bounds as the ids only: an object and a
+      // directory that holds it, each row with every reason, seq and needs
+      // (the statement compares the holder's reason with 'mutation', its seq
+      // with the snapshot's and its needs with 3, the object's seq and needs
+      // likewise; every value is kept, for a break at needs 2 is not one at
+      // 1), the snapshot's seq in every place to them.
+      .second = SqlScopeShape{.ids = 2,
+                              .row_tables = {"inodes", "dirty", "dentries"},
+                              .rows_max = kRowsOfAHolder,
+                              .attribute_tuples = 1,
+                              .name_values = {"a"}},
+      .more_scopes =
+          {// An object and two directories that may hold it, in a stretch of
+           // every id (after 0, last above all): some one of them is enough,
+           // whatever the other's row is (a name of the object in each
+           // parent, one that covers it and one that does not), and two
+           // objects in the answer, for its order. The needs hold still (what
+           // a holder's needs does is the scope above's, for the statement
+           // reads each holder alike).
+           SqlScopeShape{.ids = kIdsForTwoHolders,
+                         .row_tables = {"inodes", "dirty", "dentries"},
+                         .rows_max = kRowsOfTwoHolders,
+                         .attribute_tuples = 1,
+                         .fixed = {"dirty.needs"},
+                         .arguments = "fqb",
+                         .name_values = {"a"}}},
+      .equivalent = {
+          {.mutant = "SELECT inode FROM dirty WHERE inode > ?1: drop conjunct "
+                     "after AND (n.state ...)",
+           .reason = "the schema's CHECK (state = 'present') = (inode IS NOT "
+                     "NULL): a name of the object has an inode only if it is "
+                     "present"},
+          {.mutant = "DELETE FROM dirty WHERE inode > ?1 AND i: drop conjunct "
+                     "after AND (n.state ...)",
+           .reason = "the schema's CHECK (state = 'present') = (inode IS NOT "
+                     "NULL): a name of the object has an inode only if it is "
+                     "present"},
+          {.mutant = "SELECT inode FROM dirty WHERE inode > ?1: drop ORDER BY "
+                     "term inode",
+           .reason =
+               "with today's plan: dirty's inode is its rowid, and the "
+               "scan has its order; the ORDER BY stays in the statement"}}});
   entries.push_back(SqlEntry{
       .name = "ListHeld",
       .group = SqlGroup::kDirty,

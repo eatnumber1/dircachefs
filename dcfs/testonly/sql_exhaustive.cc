@@ -22,6 +22,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
+#include "absl/log/check.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -1598,13 +1599,23 @@ std::vector<SqlCell> FlagDomain(char kind) {
   return domain;
 }
 
-std::vector<SqlCell> ArgumentDomain(char kind, const Plan &plan) {
+// A position among the ids: 'p' below every id, each id, and above all; 'q'
+// only above all.
+std::vector<SqlCell> PositionDomain(char kind, const Plan &plan) {
   std::vector<SqlCell> domain;
-  if (kind == 'i') {
-    domain.assign(plan.ids.begin(), plan.ids.end());
-  } else if (kind == 'n') {  // one name, each of the scope's
-    domain.assign(plan.names.begin(), plan.names.end());
-  } else if (kind == 'o') {  // a backing inode number: the rows' and others
+  if (kind == 'p') {
+    domain.emplace_back(int64_t{0});
+    domain.insert(domain.end(), plan.ids.begin(), plan.ids.end());
+  }
+  domain.emplace_back(*absl::c_max_element(plan.ids) + 1);
+  return domain;
+}
+
+// The argument kinds that take their values from the scope's ids and
+// bounds, without a separate walk of their own.
+std::vector<SqlCell> NumberDomain(char kind, const Plan &plan) {
+  std::vector<SqlCell> domain;
+  if (kind == 'o') {  // a backing inode number: the rows' and others
     domain.assign(plan.ids.begin(), plan.ids.end());
     domain.emplace_back(kSqlSharedNumber);
     domain.emplace_back(kSqlAbsentNumber);
@@ -1612,17 +1623,33 @@ std::vector<SqlCell> ArgumentDomain(char kind, const Plan &plan) {
     domain = StubDomain(plan);
   } else if (kind == 'l') {  // a limit: a batch's rows
     domain = LimitDomain(plan);
-  } else if (kind == 'f' || kind == 't' || kind == 'd') {  // a flag
-    domain = FlagDomain(kind);
-  } else if (kind == 'b') {  // a bound: a seq a row may be past
+  } else if (kind == 'p' || kind == 'q') {  // a position among the ids
+    domain = PositionDomain(kind, plan);
+  } else {  // 'b': a bound: a seq a row may be past
+    // A letter that is none of the kinds stops the run, not a bound.
+    CHECK_EQ(kind, 'b') << "an argument kind that is none of them: " << kind;
     domain.reserve(static_cast<size_t>(kBoundsMax) + 1);
     for (int64_t bound = 0; bound <= kBoundsMax; ++bound) {
       domain.emplace_back(bound);
     }
+  }
+  return domain;
+}
+
+std::vector<SqlCell> ArgumentDomain(char kind, const Plan &plan) {
+  std::vector<SqlCell> domain;
+  if (kind == 'i') {
+    domain.assign(plan.ids.begin(), plan.ids.end());
+  } else if (kind == 'n') {  // one name, each of the scope's
+    domain.assign(plan.names.begin(), plan.names.end());
+  } else if (kind == 'f' || kind == 't' || kind == 'd') {  // a flag
+    domain = FlagDomain(kind);
   } else if (kind == 'm') {  // a set of inode ids, as decimal, comma between
     domain = IdSets(plan);
   } else if (kind == 'w') {  // who keeps each id: none, or one of three
     domain = Keepers(plan);
+  } else if (kind != 'k') {
+    domain = NumberDomain(kind, plan);
   } else {  // 'k': a set of names, as the letters
     std::vector<std::string> letters(plan.names.begin(), plan.names.end());
     for (SqlCell &subset : Subsets(letters)) {
@@ -2532,6 +2559,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "upsert";
     case SqlGroup::kRecover:
       return "recover";
+    case SqlGroup::kCoveredNew:
+      return "covered_new";
     case SqlGroup::kCount:
       break;
   }

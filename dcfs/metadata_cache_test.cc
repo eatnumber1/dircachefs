@@ -3387,6 +3387,21 @@ TEST_F(CoveredNewTest, ClearingKeepsTheRowOfAnObjectChangedMeanwhile) {
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(second_)));
 }
 
+// A cleared row is no longer known durable: its id leaves the durable set, or
+// a later row of the id would be taken for one that is already synced. Only
+// the ids that were cleared leave it.
+TEST_F(CoveredNewTest, ClearingForgetsTheDurabilityOfTheClearedIdsOnly) {
+  ASSERT_THAT(Row(file_, 3, 0), IsOk());
+  for (InodeId id : {file_, first_, second_}) {
+    ctx_.dirty.durable.insert({id, DirtyNeeds::kChanged});
+  }
+  InodeId cleared[] = {file_};
+  ASSERT_THAT(ClearCoveredNew(ctx_, stretch_, kBefore, cleared), IsOk());
+  EXPECT_FALSE(ctx_.dirty.durable.contains(file_));
+  EXPECT_TRUE(ctx_.dirty.durable.contains(first_));
+  EXPECT_TRUE(ctx_.dirty.durable.contains(second_));
+}
+
 TEST_F(MetadataCacheTest, XattrOpsOnMissingInode) {
   EXPECT_THAT(ListXattrs(ctx_, 999), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(CachedSetXattr(ctx_, 999, "a", "b"),

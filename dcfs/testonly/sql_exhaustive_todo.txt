@@ -71,17 +71,6 @@ inodes AS i ON i.id = d.inode WHERE d.inode > ?1 AND d.inode <= ?2 AND d.needs <
 | todo
 SELECT EXISTS (SELECT 1 FROM dirty WHERE inode > ? AND inode <= ? AND needs = 0)
 | todo
-SELECT inode FROM dirty WHERE inode > ?1 AND inode <= ?2 AND needs = 0 AND seq
-<= ?3 AND EXISTS (SELECT 1 FROM dentries AS n WHERE n.inode = dirty.inode AND
-n.state = 'present' AND NOT EXISTS (SELECT 1 FROM dirty AS h WHERE h.inode =
-n.parent AND h.reason = 'mutation' AND (h.seq <= ?3 OR h.needs = 3))) ORDER BY
-inode
-| todo
-DELETE FROM dirty WHERE inode > ?1 AND inode <= ?2 AND needs = 0 AND seq <= ?3
-AND EXISTS (SELECT 1 FROM dentries AS n WHERE n.inode = dirty.inode AND n.state
-= 'present' AND NOT EXISTS (SELECT 1 FROM dirty AS h WHERE h.inode = n.parent
-AND h.reason = 'mutation' AND (h.seq <= ?3 OR h.needs = 3)))
-| todo
 SELECT EXISTS (SELECT 1 FROM dentries WHERE inode = ?1 AND state = 'present'),
 (SELECT COALESCE(MIN(CASE d.needs WHEN 3 THEN -1 ELSE d.seq END), 0) FROM
 dentries AS n JOIN dirty AS d ON d.inode = n.parent AND d.reason = 'mutation'

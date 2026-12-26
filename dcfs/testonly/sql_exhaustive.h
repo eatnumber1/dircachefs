@@ -250,6 +250,7 @@ enum class SqlGroup {
   kInodeRows,
   kUpsert,
   kRecover,
+  kCoveredNew,
   kCount
 };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
@@ -271,10 +272,11 @@ struct SqlEntry {
   // limit (a batch's rows: 1 or 2, or the scope's), 'o' a
   // backing inode number (each row's own key, the number rows share and one no
   // row has), 'u' a stub id (each stub's own, a shared one and an absent one),
-  // 'b' a bound (0, 1 or 2: a seq), 'm' a set of inode ids (decimal, comma
-  // between), 'w' for each inode id, none or one of
-  // three sets that keep it (`id:set`, comma between, as text), 'f' false,
-  // 't' true, 'd' either (a flag).
+  // 'p' a position (0, each id, the one above the last: the places a bound
+  // may be to the ids), 'q' only the last of them, 'b' a bound (0, 1 or 2:
+  // a seq), 'm' a set of inode ids (decimal, comma between), 'w' for each inode
+  // id, none or one of three sets that keep it (`id:set`, comma between, as
+  // text), 'f' false, 't' true, 'd' either (a flag).
   std::string_view arguments;
   SqlFunction function;
   SqlSpec spec;

@@ -1245,6 +1245,7 @@ cc_library(
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
+        "@absl//absl/log:check",
         "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -1283,6 +1284,7 @@ SQL_GROUPS = {
     "marks": "sql_exhaustive_marks_test",
     "inode_rows": "sql_exhaustive_inode_rows_test",
     "upsert": "sql_exhaustive_upsert_test",
+    "covered_new": "sql_exhaustive_covered_new_test",
 }
 
 # The groups with a target for each of so many parts (SqlPart), each of which
