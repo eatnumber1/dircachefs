@@ -85,12 +85,12 @@ inline bool IsSubvolumeStub(InodeId id) { return id < kFirstPlaceholderStub; }
 // Returns the reported birth time, including the epoch, or nullopt when
 // STATX_BTIME is clear, regardless of the field's value. A reported
 // timestamp that is no time (tv_nsec of a second or more; FromTimespec
-// refuses it) is no birth time either: nullopt, as an unreported one is,
-// and never a saturated time (F800). The kernel copies the filesystem's
-// field into statx unchecked: ext4 can decode one of a second or more from
-// a corrupt inode (fs/ext4/ext4.h:909, Linux v7.3-rc7,
-// ext4_decode_extra_time) and cp_statx passes it on (fs/stat.c:722); only
-// FUSE clamps it (fs/fuse/dir.c:1485, fuse_do_statx).
+// refuses it) is no birth time either: nullopt, and never a saturated time
+// (F800). The kernel copies the filesystem's field into statx unchecked
+// (fs/stat.c:cp_statx): ext4 can decode such a one from a corrupt inode
+// (fs/ext4/ext4.h:ext4_decode_extra_time, Linux v7.3-rc7); only FUSE clamps it
+// (fs/fuse/dir.c:fuse_do_statx), which is read and changes nothing here.
+// Pinned: Ext4OptionsFactsTest.ABirthTimeMayHaveASecondOfNanoseconds
 std::optional<absl::Time> KnownBtime(const struct statx &stx);
 
 // The access, modification and change times as a file system reported them,

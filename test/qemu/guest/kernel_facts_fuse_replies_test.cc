@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the FUSE device takes as a reply and as a read's buffer, what a program
-// gets of an ioctl's reply, and what a read-only remount of a FUSE mount does.
+// gets of an ioctl's reply, what a read-only remount of a FUSE mount does, and
+// what the kernel makes of the limits and the stack depth of an INIT reply.
 // The server is test/qemu/guest/raw_fuse.h; no dcfs. Read at Linux v6.12,
 // v6.18 and v7.3-rc7, and run on each.
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/fuse.h>
+#include <linux/stat.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 
 #include <array>
@@ -31,15 +33,18 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "fusewire/fuse_wire.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::testing::ElementsAre;
 
 // The errno, 0 for none, of the write of a reply to `unique` whose header has
@@ -197,6 +202,57 @@ TEST(FuseReplyFactsTest, AReadOnlyRemountIsRefusedToAWriterAndSendsNoSync) {
   }
   EXPECT_THAT(sent, ElementsAre(uint32_t{FUSE_STATFS})) << "the barrier's";
   EXPECT_EQ(StatusToErrno(open(O_WRONLY).status()), EROFS);
+}
+
+// An INIT reply whose max_background and congestion_threshold are 0 leaves the
+// kernel its own (fs/fuse/inode.c:process_init_limits), which fusectl shows.
+TEST(FuseReplyFactsTest, ALimitOfZeroLeavesTheKernelItsOwn) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("zero_limits", {}));
+  // Its INIT has been answered once a request after it has.
+  ASSERT_THAT(fuse->Serve([&] { return Barrier(*fuse); }), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct statx stx,
+                       BackingStatx(DirFd::kCwd, fuse->mountpoint(),
+                                    AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
+  std::string fusectl = absl::StrCat(TestTmp(), "/fusectl");
+  ASSERT_THAT(Mkdir(fusectl), IsOk());
+  ASSERT_THAT(BackingMount("fusectl", fusectl, "fusectl", 0, nullptr), IsOk());
+  std::string connection = absl::StrCat(fusectl, "/", stx.stx_dev_minor);
+  EXPECT_THAT(ReadFileToString(absl::StrCat(connection, "/max_background")),
+              IsOkAndHolds("12\n"));
+  EXPECT_THAT(
+      ReadFileToString(absl::StrCat(connection, "/congestion_threshold")),
+      IsOkAndHolds("9\n"));
+  EXPECT_THAT(BackingUmount2(fusectl, 0), IsOk());
+}
+
+// The stacking depth of a FUSE superblock is the max_stack_depth its server
+// declared (fs/fuse/inode.c:process_init_reply): an overlayfs, one deeper than
+// its deepest layer, is EINVAL over one of 2, the most the kernel allows
+// (fs/overlayfs/super.c:ovl_get_layers, FILESYSTEM_MAX_STACK_DEPTH).
+TEST(FuseReplyFactsTest, TheDeclaredStackDepthIsTheSuperblocks) {
+  std::vector<int> mounted;
+  for (uint32_t depth : {1u, 2u}) {
+    std::string name = absl::StrCat("depth_", depth);
+    ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<RawFuse> fuse,
+        RawFuse::Mount(name, {.passthrough = true, .max_stack_depth = depth}));
+    ASSERT_THAT(fuse->Serve([&] { return Barrier(*fuse); }), IsOk());
+    std::string other = absl::StrCat(TestTmp(), "/", name, "_other");
+    std::string over = absl::StrCat(TestTmp(), "/", name, "_over");
+    ASSERT_THAT(Mkdir(other), IsOk());
+    ASSERT_THAT(Mkdir(over), IsOk());
+    std::string layers =
+        absl::StrCat("lowerdir=", fuse->mountpoint(), ":", other);
+    absl::Status mount = fuse->Serve([&] {
+      return BackingMount("overlay", over, "overlay", 0, layers.c_str());
+    });
+    mounted.push_back(StatusToErrno(mount));
+    if (mount.ok()) {
+      EXPECT_THAT(fuse->Serve([&] { return BackingUmount2(over, 0); }), IsOk());
+    }
+  }
+  EXPECT_THAT(mounted, ElementsAre(0, EINVAL));
 }
 
 }  // namespace

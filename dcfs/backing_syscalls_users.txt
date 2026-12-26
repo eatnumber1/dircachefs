@@ -138,6 +138,8 @@
 //test/qemu:kernel_facts_fuse_requests_test_bin
 //test/qemu:kernel_facts_fuse_stacked_test_bin
 //test/qemu:kernel_facts_fuse_handles_test_bin
+//test/qemu:kernel_facts_proc_test_bin
+//test/qemu:user_namespace
 //test/qemu:kernel_facts_relink_test_bin
 //test/qemu:kernel_facts_handle_bytes_test_btrfs_bin
 //test/qemu:kernel_facts_handle_bytes_test_ext4_bin

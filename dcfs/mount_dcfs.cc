@@ -83,6 +83,7 @@ std::optional<MountinfoLine> TopmostMountAt(std::string_view mountinfo,
   // fs/proc_namespace.c:143-156, Linux v7.3-rc7; proc_pid_mountinfo(5) fields
   // 1 to 6), so indexes 0 to 5; the optional fields, then the "-" separator,
   // follow from index 6.
+  // Pinned: MountinfoFactsTest.ALineHasTheIdTheTypeAndTheSource
   constexpr size_t kMountinfoFixedFields = 6;
   // The mount point is the fifth field, index 4: it follows mount ID, parent
   // ID, major:minor and root (show_mountinfo prints it with seq_path_root,
@@ -485,6 +486,7 @@ absl::Status AddFlagOption(HelperOptions &split, std::string_view option,
 // fs/fs_context.c, Linux v6.18). A remount acts on the last of them; a first
 // mount reads ro as dcfs.ro, and a rw after dcfs.ro changes nothing. The
 // generic flags are requests; every one is kept among the native options.
+// Pinned: MountOptionsFactsTest.TheLastOfRoAndRwWins
 void ScanNativeOption(OptionScan &scan, const std::string &option) {
   if (option == "ro" || option == "rw") {
     scan.ordered_read_only = option == "ro";
@@ -653,6 +655,7 @@ int ExitStatusFor(const absl::Status &status) {
   // parent, as does the kernel's exit_group (kernel/exit.c:1140, Linux
   // v7.3-rc7), so a payload of 256 or more is not a status. It is also one
   // more than the largest value EncodeStartupReport's single byte holds.
+  // Pinned: ProcessEndFactsTest.AnExitStatusIsEightBits
   constexpr int kExitStatusLimit = 256;
   if (std::optional<absl::Cord> payload =
           status.GetPayload(kMountExitStatusTypeUrl);

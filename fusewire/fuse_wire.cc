@@ -191,6 +191,7 @@ class ArgReader {
   // follows the struct (fuse_read_in grew at 7.9 with no
   // FUSE_COMPAT_*_IN_SIZE: include/uapi/linux/fuse.h, Linux v7.3-rc7), and
   // whose prefix libfuse 3.18.2 reads.
+  // Read, not pinned: what a later kernel may add is in none we can run.
   template <typename T>
   absl::StatusOr<T> LastStruct() {
     ASSIGN_OR_RETURN(T value, Struct<T>());

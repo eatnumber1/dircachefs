@@ -139,6 +139,7 @@ int AwaitReportAndExit(FileDescriptor parent_end, pid_t child) {
     // net/unix/af_unix.c:unix_release_sock): no cause is known. Whatever
     // failed, the read is no report: the daemon may be serving, so it is
     // neither said to have exited nor waited for.
+    // Pinned: UnixSocketFactsTest.OnlyAPeerThatLeftDataUnreadResets
     LOG(ERROR) << "Could not read the startup report of dcfs (process " << child
                << "): " << bytes.status();
     return kMountExitFailure;

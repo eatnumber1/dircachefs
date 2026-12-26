@@ -47,6 +47,7 @@ absl::StatusOr<std::vector<uint32_t>> Numbers(std::string_view value) {
 // task_cap's "CapEff:", fs/proc/array.c:188, :198 and :327 (Linux
 // v7.3-rc7)), in decimal but the capabilities in hex; anything else is not
 // a status file.
+// Pinned: StatusFactsTest.AStatusShowsUidsGroupsAndCapabilities
 absl::StatusOr<ProcCredentials> ParseProcStatus(std::string_view status) {
   std::optional<std::vector<uint32_t>> uids;
   std::optional<std::vector<uint32_t>> groups;

@@ -7,6 +7,7 @@
 // header can be included beside another that defines them too. Decoding
 // refuses, never guesses: a message whose lengths disagree with its structs is
 // a ProducedErrnoToStatus EIO, which no correct kernel causes.
+// Read, not pinned: fuse_layout_test compares the headers of the kernels.
 #ifndef FUSEWIRE_FUSE_WIRE_H_
 #define FUSEWIRE_FUSE_WIRE_H_
 
@@ -279,6 +280,7 @@ class InitGrants {
 // always 0, as libfuse sends them for dcfs (the kernel then keeps its own:
 // fs/fuse/inode.c:process_init_limits, Linux v7.3-rc7), and so is
 // request_timeout (a kernel abort on a timer: docs/rules/style/no-timers.md).
+// Pinned: FuseReplyFactsTest.ALimitOfZeroLeavesTheKernelItsOwn
 struct InitLimits {
   uint32_t max_readahead = 0;
   uint32_t max_write = 0;
@@ -350,6 +352,7 @@ struct AttrChanges {
   // off; no kernel sends one today (include/uapi/linux/fuse.h, Linux
   // v7.3-rc7). It changes nothing dcfs makes, yet the request is not one
   // that sets nothing: no chown(-1, -1) runs for it (dcfs::SetsNothing).
+  // Read, not pinned: a new bit would be ignored, as said here.
   bool unnamed_bits = false;
 };
 struct SetattrRequest {

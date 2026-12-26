@@ -255,6 +255,7 @@ absl::Status mount_setattr(DirFd dirfd, std::string_view path,
                            unsigned int flags, const struct mount_attr &attr) {
   // glibc's prototype takes a pointer to a mutable struct, which the kernel
   // only copies in (fs/namespace.c:wants_mount_setattr, Linux v6.18).
+  // Read, not pinned: the copy below makes a write of it harmless.
   struct mount_attr copy = attr;
   if (::mount_setattr(FdAccess::Get(dirfd), std::string(path).c_str(), flags,
                       &copy, sizeof(copy)) == -1) {

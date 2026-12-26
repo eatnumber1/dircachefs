@@ -14,6 +14,7 @@
 // every change through dcfs, whose inodes the kernel marks without moving
 // their attr_version, so that a GETATTR answered before it would be
 // installed after it; and an error reply after a backing change.
+// Pinned: FuseInvalInodeFactsTest.AFileAttributeSetKeepsTheAttributes
 //
 // Production: SessionLoop (fusewire/session_loop.h), which owns the session
 // libfuse's notifications go through. Tests: a fake.

@@ -10,11 +10,13 @@
 
 #include <array>
 #include <cerrno>
+#include <cstddef>
 #include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
@@ -106,6 +108,25 @@ TEST(UnixSocketFactsTest, ADatagramSocketConnectsAgainToANewPeer) {
 
   ASSERT_THAT(syscalls::unlink(path), IsOk());
   EXPECT_THAT(syscalls::rmdir(dir), IsOk());
+}
+
+// A read whose peer has closed is the end of the file, and ECONNRESET only
+// where the peer left data unread (net/unix/af_unix.c:unix_release_sock).
+TEST(UnixSocketFactsTest, OnlyAPeerThatLeftDataUnreadResets) {
+  for (bool unread : {false, true}) {
+    ASSERT_OK_AND_ASSIGN(auto ends,
+                         syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+    auto &[reader, peer] = ends;
+    if (unread) ASSERT_EQ(SendErrno(reader), 0);
+    peer = FileDescriptor();
+    char byte = 0;
+    absl::StatusOr<size_t> got = BackingRead(reader, &byte, 1);
+    if (unread) {
+      EXPECT_EQ(StatusToErrno(got.status()), ECONNRESET);
+    } else {
+      EXPECT_THAT(got, IsOkAndHolds(0));
+    }
+  }
 }
 
 }  // namespace

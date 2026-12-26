@@ -2,6 +2,7 @@
 //
 // The facts of the include/uapi/linux/fuse.h of the latest kernel
 // (//third_party/linux_uapi:fuse_h_latest).
+// Read, not pinned: fuse_layout_test compares the headers of the kernels.
 #include <span>
 
 #include "fusewire/fuse_layout_facts.h"

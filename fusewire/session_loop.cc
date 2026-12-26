@@ -207,11 +207,11 @@ absl::Status SessionLoop::ServeNext() {
       // device returns ENOENT, which libfuse read again, nor EINTR: the one
       // wait a signal interrupts is the wait for a request, and with O_NONBLOCK
       // fuse_dev_do_read returns EAGAIN before it (fs/fuse/dev.c, Linux v6.12
-      // and v7.3). The device is non-blocking whoever opened it (libfuse's
-      // mount, dcfs's from slice f): Run sets O_NONBLOCK before its first read
-      // (SetNonBlocking, pinned by
-      // SessionLoopDrainTest.ReadsTheDeviceNonBlocking), and the daemon
-      // reads it only inside Run (a drain runs inside a request Run serves).
+      // and v7.3). Run sets O_NONBLOCK before its first read (SetNonBlocking,
+      // SessionLoopDrainTest.ReadsTheDeviceNonBlocking), and the daemon reads
+      // the device only inside Run.
+      // Pinned: FuseReplyFactsTest.ABufferBelowTheLargestWriteIsEinval
+      // Read, not pinned: that no other error comes, which no test can show.
       default:
         return read.status();
     }
@@ -284,6 +284,7 @@ void SessionLoop::ServeMessage(std::span<const char> message) {
             // (each connection's DESTROY is its last
             // message: fs/fuse/inode.c:fuse_conn_destroy,
             // Linux v7.3-rc7), runs none again.
+            // Read, not pinned: a second one would do no more.
             if (!std::exchange(destroyed_, true)) {
               handler_.Destroy();
             }
@@ -314,6 +315,7 @@ absl::Status SessionLoop::AnswerInit(uint64_t unique, const InitOffer &offer) {
   // answered a higher one with its own version for a second INIT, which no
   // kernel dcfs serves sends. Below 7.41 is a kernel older than the minimum
   // russ ruled (init_choice.h: kMinimumProtocolMinor).
+  // Pinned: KernelFactsFuseRequestsTest.InitIsDecodedAndNoDestroyIsSent
   if (offer.major != kFuseProtocolMajor ||
       offer.minor < kMinimumProtocolMinor) {
     return FailedPreconditionErrorBuilder()

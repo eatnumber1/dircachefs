@@ -374,6 +374,7 @@ absl::StatusOr<size_t> send(const FileDescriptor &fd, const void *buf,
 // (such a target is less than PATH_MAX bytes: the kernel copies it with
 // getname, which fails with ENAMETOOLONG at PATH_MAX, Linux v7.3-rc7,
 // fs/namei.c:172-173 and the symlink syscall at fs/namei.c:5871-5875).
+// Pinned: SymlinkFactsTest.ATargetIsShorterThanPathMax
 absl::StatusOr<FileDescriptor> open(std::string_view path, int flags,
                                     mode_t mode = 0);
 absl::Status mkdir(std::string_view path, mode_t mode);
@@ -523,6 +524,7 @@ absl::StatusOr<IoctlResult<kRequest>> ioctl(const FileDescriptor &fd) {
 // defines it in include/linux/dirent.h, which is not an exported header (the
 // sysroot has no definition), so the layout, which is the syscall's ABI, is
 // restated here.
+// Pinned: DirentFactsTest.ARecordHasTheInodeNumberAndTheName
 struct linux_dirent64 {
   ino64_t d_ino;            // inode number
   off64_t d_off;            // position of the next record, not a byte offset
@@ -602,6 +604,9 @@ absl::Status syncfs(const FileDescriptor &fd);
 // writes and waits for the pages, and makes no metadata durable and sends no
 // flush (man sync_file_range(2); fs/sync.c:ksys_sync_file_range, Linux
 // v7.3-rc7).
+// Pinned: AppendFactsTest.WithoutTheRootsFsyncTheAppendIsLost
+// Read, not pinned: the missing flush, which our disks do not show;
+// data_error_fsync_test shows the wait.
 absl::Status sync_file_range(const FileDescriptor &fd, int64_t offset,
                              int64_t nbytes, unsigned int flags);
 // statmount(2) of the mount whose unique id is `mnt_id` (statx's
@@ -668,6 +673,7 @@ absl::Status quotactl(int cmd, std::optional<std::string_view> special, int id,
 // open /dev/fuse (Linux fs/fuse/inode.c, fuse_parse_param): the kernel
 // takes the number, not a descriptor, so it leaves the syscall layer here
 // as text, as ProcFdPath's does.
+// Pinned: FuseInitFactsTest.TheKernelsOfferIsTheRecordedOne
 std::string FuseDeviceOption(const FileDescriptor &device);
 
 }  // namespace dcfs::syscalls

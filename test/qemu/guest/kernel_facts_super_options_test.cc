@@ -10,6 +10,7 @@
 
 #include <fcntl.h>
 #include <linux/ext4.h>
+#include <linux/stat.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -33,6 +34,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
@@ -125,6 +127,27 @@ TEST(OverlayOptionsFactsTest, TheLayersAreShownAsTheirMounterWroteThem) {
   EXPECT_THAT(data_added,
               ElementsAre(absl::StrCat("lowerdir+=", in, "/c\\040d"),
                           absl::StrCat("datadir+=", in, "/a:b")));
+}
+
+// A layer named by a symlink is the directory it leads to
+// (fs/overlayfs/params.c:ovl_mount_dir_noesc), and is shown as the symlink.
+TEST(OverlayOptionsFactsTest, ALayerIsFollowedThroughASymlink) {
+  std::string in = absl::StrCat(TestTmp(), "/linked");
+  for (std::string_view name : {"", "/target", "/target/below", "/other"}) {
+    ASSERT_THAT(Mkdir(absl::StrCat(in, name)), IsOk());
+  }
+  ASSERT_THAT(syscalls::symlink("target", absl::StrCat(in, "/link")), IsOk());
+  std::string layers = absl::StrCat("lowerdir=", in, "/link:", in, "/other");
+  std::string mountpoint = absl::StrCat(TestTmp(), "/followed");
+  ASSERT_THAT(Mkdir(mountpoint), IsOk());
+  ASSERT_THAT(BackingMount("overlay", mountpoint, "overlay", 0, layers.c_str()),
+              IsOk());
+  EXPECT_THAT(
+      BackingFstatat(DirFd::kCwd, absl::StrCat(mountpoint, "/below")).status(),
+      IsOk());
+  EXPECT_THAT(SuperOptions(mountpoint, {"lowerdir"}),
+              IsOkAndHolds(ElementsAre(layers)));
+  EXPECT_THAT(BackingUmount2(mountpoint, 0), IsOk());
 }
 
 // A workdir on another mount than upperdir's is EINVAL, on another mount of
@@ -258,6 +281,66 @@ TEST(Ext4OptionsFactsTest, ACheckpointsDryRunTellsWhetherThereIsAJournal) {
   ASSERT_OK_AND_ASSIGN(Ext4Says none,
                        MountAndAskExt4("/dev/dcfs-scsi/sdb", ""));
   EXPECT_EQ(none.checkpoint, ENODEV);
+}
+
+// The little-endian number at `offset` of `device`.
+template <typename T>
+absl::StatusOr<T> NumberAt(const FileDescriptor &device, off_t offset) {
+  T number = 0;
+  ASSIGN_OR_RETURN(size_t read,
+                   BackingPread(device, &number, sizeof(number), offset));
+  if (read != sizeof(number)) return InternalErrorBuilder() << "read " << read;
+  return number;
+}
+
+// Where the root directory's inode is on an ext4 of `device`
+// (Documentation/filesystems/ext4: the superblock, the first group's
+// descriptor and its inode table).
+absl::StatusOr<off_t> RootInodeAt(const FileDescriptor &device) {
+  constexpr off_t kSuperblock = 1024;
+  constexpr off_t kFirstDataBlock = kSuperblock + 0x14;
+  constexpr off_t kLogBlockSize = kSuperblock + 0x18;
+  constexpr off_t kInodeSize = kSuperblock + 0x58;
+  constexpr off_t kInodeTable = 0x8;
+  ASSIGN_OR_RETURN(uint32_t first, NumberAt<uint32_t>(device, kFirstDataBlock));
+  ASSIGN_OR_RETURN(uint32_t log, NumberAt<uint32_t>(device, kLogBlockSize));
+  ASSIGN_OR_RETURN(uint16_t inode, NumberAt<uint16_t>(device, kInodeSize));
+  off_t block = kSuperblock << log;
+  ASSIGN_OR_RETURN(
+      uint32_t table,
+      NumberAt<uint32_t>(device, ((off_t{first} + 1) * block) + kInodeTable));
+  // Inode 2, the second of the table.
+  return (off_t{table} * block) + inode;
+}
+
+// statx gives a birth time's nanoseconds as the filesystem has them: ext4
+// decodes a second or more from a damaged inode
+// (fs/ext4/ext4.h:ext4_decode_extra_time), and nothing refuses it
+// (fs/stat.c:cp_statx).
+TEST(Ext4OptionsFactsTest, ABirthTimeMayHaveASecondOfNanoseconds) {
+  // The inode's i_crtime_extra: the nanoseconds, above two bits of epoch.
+  constexpr off_t kBirthTimeExtra = 0x94;
+  constexpr uint32_t kDamaged = 0xffffffff;
+  constexpr uint32_t kEpochBits = 2;
+  std::string disk = "/dev/dcfs-scsi/sdc";
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor device,
+                         BackingOpenat(DirFd::kCwd, disk, O_RDWR));
+    ASSERT_OK_AND_ASSIGN(off_t inode, RootInodeAt(device));
+    ASSERT_THAT(BackingPwrite(device, &kDamaged, sizeof(kDamaged),
+                              inode + kBirthTimeExtra),
+                IsOkAndHolds(sizeof(kDamaged)));
+  }
+  std::string mountpoint = absl::StrCat(TestTmp(), "/birth");
+  ASSERT_THAT(Mkdir(mountpoint), IsOk());
+  ASSERT_THAT(BackingMount(disk.c_str(), mountpoint, "ext4", 0, nullptr),
+              IsOk());
+  absl::StatusOr<struct statx> stx =
+      BackingStatx(DirFd::kCwd, mountpoint, 0, STATX_BTIME);
+  EXPECT_THAT(BackingUmount2(mountpoint, 0), IsOk());
+  ASSERT_THAT(stx, IsOk());
+  EXPECT_NE(stx->stx_mask & STATX_BTIME, 0u);
+  EXPECT_EQ(stx->stx_btime.tv_nsec, kDamaged >> kEpochBits);
 }
 
 }  // namespace

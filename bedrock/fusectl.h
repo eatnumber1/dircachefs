@@ -46,6 +46,7 @@ absl::StatusOr<FileDescriptor> MountDetached(std::string_view fstype,
 // is not FS_USERNS_MOUNT: fs/super.c:mount_capable) and a kernel with
 // CONFIG_FUSE_FS, which registers fusectl (fs/fuse/inode.c:fuse_init calls
 // fuse_ctl_init; Linux v6.12 and v7.3-rc7).
+// Pinned: MountOptionsFactsTest.FusectlNeedsTheInitialUserNamespace
 absl::StatusOr<FileDescriptor> MountFusectl();
 
 // A FUSE connection of an earlier run of this cache that the start found

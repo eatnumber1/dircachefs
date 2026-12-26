@@ -605,6 +605,9 @@
 //test/qemu:kernel_facts_ext4_nojournal_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_ext4_nojournal_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_failslab_test | fail_alloc | guest/kernel_facts_failslab_test.cc makes failslab fail the kernel's atomic allocations through /sys/kernel/debug/failslab
+//test/qemu:kernel_facts_fuse_replies_test | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_fuse_replies_test_6_12 | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_fuse_replies_test_latest | module_overlay | the modules bundle has overlay
 //test/qemu:kernel_facts_fuse_stacked_test | module_lockd | the modules bundle has lockd
 //test/qemu:kernel_facts_fuse_stacked_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:kernel_facts_fuse_stacked_test | module_nfsv3 | the modules bundle has nfsv3

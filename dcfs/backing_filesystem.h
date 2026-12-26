@@ -92,6 +92,7 @@ struct BackingFilesystem {
   // kernel. Generically not known to, on any release, so a sync point keeps
   // its fsync of the source's root (a stopped f2fs answers syncfs with 0:
   // f2fs_sync_fs, fs/f2fs/super.c, Linux v7.3-rc7).
+  // Read, not pinned: f2fs, which no kernel we build has.
   bool syncfs_fails_when_stopped = false;
 
   // To whom listxattr lists trusted.* names. Generically not known, and the
@@ -151,6 +152,7 @@ struct BackingFilesystem {
   // Whether the flags of the source's mount say how a read moves an access time
   // (AtimePolicy). An NFS client moves none itself (S_NOATIME, fs/nfs/inode.c:
   // nfs_fhget, Linux v6.18): the server does, by its own mount's flags.
+  // Pinned: NfsFactsTest.AStatxThatNeedNotSyncAsksNothingAndAReadMovesNoAtime
   bool mount_flags_rule_atime = true;
 
   // Whether the attributes of a directory's children come with their names, if

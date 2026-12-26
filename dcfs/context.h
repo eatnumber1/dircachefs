@@ -124,6 +124,8 @@ struct WritebackSettings {
   // periodic sync point's period. Zero turns the kernel's periodic writeback
   // off (fs/fs-writeback.c:wb_check_old_data_flush), and dcfs's periodic
   // sync point with it (russ, 2026-12-18: "No periodic sync").
+  // Read, not pinned: the tests' guests set it (noisy_kernel_test reads the
+  // kernel's own), and dcfs reads the machine's.
   static constexpr int64_t kKernelPeriodSeconds = 5;
   static constexpr absl::Duration kKernelPeriod =
       absl::Seconds(kKernelPeriodSeconds);
@@ -131,6 +133,7 @@ struct WritebackSettings {
   // vm.dirty_expire_centisecs, how old dirty data grows before the flusher
   // writes it back (mm/page-writeback.c:dirty_expire_interval): how old a
   // mutation's dirty row grows before it drives a syncfs.
+  // Read, not pinned: as the period above.
   static constexpr int64_t kKernelExpirySeconds = 30;
   static constexpr absl::Duration kKernelExpiry =
       absl::Seconds(kKernelExpirySeconds);
@@ -140,6 +143,7 @@ struct WritebackSettings {
   // old an atime-only row grows before it drives a syncfs. 0 makes every
   // one due at once, as the kernel's next periodic flush then writes back
   // every lazytime inode (fs/fs-writeback.c:queue_io, Linux v7.3-rc7).
+  // Pinned: WritebackFactsTest.ALazyAccessTimeIsWrittenAfterHalfADay
   static constexpr int64_t kKernelAtimeExpiryHours = 12;
   static constexpr absl::Duration kKernelAtimeExpiry =
       absl::Hours(kKernelAtimeExpiryHours);

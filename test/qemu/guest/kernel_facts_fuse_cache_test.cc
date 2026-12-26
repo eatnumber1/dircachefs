@@ -6,6 +6,7 @@
 // Linux v6.12, v6.18 and v7.3, and run on each.
 #include <asm-generic/errno.h>
 #include <fcntl.h>
+#include <linux/fs.h>
 #include <linux/fuse.h>
 #include <linux/stat.h>
 #include <sched.h>
@@ -205,6 +206,29 @@ TEST(FuseInvalInodeFactsTest, ANegativeOffsetDropsTheAttributesAlone) {
   EXPECT_THAT(Asked(*fuse, dropped), IsEmpty());
   EXPECT_THAT(fuse->Serve(size), IsOkAndHolds(kOldSize));
   EXPECT_THAT(Asked(*fuse, dropped), ElementsAre("GETATTR"));
+}
+
+// A file attribute set (FS_IOC_SETFLAGS) drops no attribute the kernel keeps
+// (fs/fuse/ioctl.c:fuse_fileattr_set, fs/file_attr.c:vfs_fileattr_set),
+// though it changes the ctime.
+TEST(FuseInvalInodeFactsTest, AFileAttributeSetKeepsTheAttributes) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("fileattr_keeps", {.dcfs_policy = true}));
+  std::string path = fuse->In("f");
+  auto size = [&] { return SizeOf(path); };
+  ASSERT_THAT(fuse->Serve(size), IsOkAndHolds(kOldSize));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, fuse->Serve([&] {
+    return BackingOpenat(DirFd::kCwd, path, O_RDONLY);
+  }));
+  absl::Cleanup close = [&] { Close(*fuse, file); };
+  int flags = FS_NOATIME_FL;
+  ASSERT_THAT(fuse->Serve([&] {
+    return BackingIoctl<FS_IOC_SETFLAGS>(file, &flags).status();
+  }),
+              IsOk());
+  size_t set = fuse->LogSize();
+  EXPECT_THAT(fuse->Serve(size), IsOkAndHolds(kOldSize));
+  EXPECT_THAT(Asked(*fuse, set), IsEmpty());
 }
 
 // A GETATTR the server had read before the notification is not kept, whatever

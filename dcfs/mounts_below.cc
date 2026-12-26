@@ -210,6 +210,9 @@ std::vector<std::string> OverlayLayers(std::string_view super_options) {
 // superblock's depth is the max_stack_depth its daemon declared at INIT
 // (fs/fuse/inode.c:process_init_reply). virtiofs is FUSE too: its INIT offers
 // FUSE_PASSTHROUGH like any other (fs/fuse/inode.c:fuse_new_init).
+// Pinned: MountinfoFactsTest.ALineHasTheIdTheTypeAndTheSource
+// Pinned: FuseReplyFactsTest.TheDeclaredStackDepthIsTheSuperblocks
+// Read, not pinned: virtiofs, which no kernel we build has.
 bool IsFuse(std::string_view fstype) {
   return fstype == "fuse" || fstype == "fuseblk" || fstype == "virtiofs" ||
          fstype.starts_with("fuse.");
@@ -239,6 +242,7 @@ struct MountedFilesystem {
 // is malformed. Fields: (1) mount id, ..., (7...) optional fields, "-",
 // fstype, mount source, super options (fs/proc_namespace.c:show_mountinfo,
 // Linux v7.3-rc7).
+// Pinned: MountinfoFactsTest.ALineHasTheIdTheTypeAndTheSource
 std::optional<MountedFilesystem> FindMount(std::string_view mountinfo,
                                            uint64_t mount_id) {
   constexpr size_t kFirstOptionalField = 6;  // after the six fixed ones
@@ -355,6 +359,7 @@ StackDepth StackDepthIn(std::string_view mountinfo, uint64_t mount_id,
 // statx always answers STATX_MNT_ID, the id mountinfo's field 1 shows, when
 // it is asked for without STATX_MNT_ID_UNIQUE (fs/stat.c:vfs_statx_path,
 // Linux v7.3-rc7).
+// Pinned: MountinfoFactsTest.ALineHasTheIdTheTypeAndTheSource
 absl::StatusOr<StackDepth> BackingStackDepth(const HeldSourceMount &source) {
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(source.fd_, "", AT_EMPTY_PATH, STATX_MNT_ID));
@@ -363,12 +368,14 @@ absl::StatusOr<StackDepth> BackingStackDepth(const HeldSourceMount &source) {
       contents, stx.stx_mnt_id,
       [](const std::string &path) -> absl::StatusOr<uint64_t> {
         // Followed through a final symlink, as overlayfs and ecryptfs
-        // resolved it (kern_path with LOOKUP_FOLLOW in
-        // fs/overlayfs/params.c:ovl_mount_dir_noesc and
+        // resolved it (fs/overlayfs/params.c:ovl_mount_dir_noesc,
         // fs/ecryptfs/main.c:ecryptfs_get_tree). Without triggering an
         // automount: a layer's mount is held while it is a layer, so a path
         // that reaches an automount point not mounted (STATX_ATTR_AUTOMOUNT,
         // fs/stat.c:vfs_getattr_nosec) names another object: unknown.
+        // Pinned: OverlayOptionsFactsTest.ALayerIsFollowedThroughASymlink
+        // Pinned: NfsFactsTest.ACloneOfAnNfsMountAndOfItsAutomountedChild
+        // Read, not pinned: ecryptfs, which no kernel we build has.
         ASSIGN_OR_RETURN(
             struct statx layer,
             BackingStatx(DirFd::kCwd, path, AT_NO_AUTOMOUNT, STATX_MNT_ID));

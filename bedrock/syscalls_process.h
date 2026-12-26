@@ -36,6 +36,8 @@ absl::StatusOr<pid_t> fork();
 // first, then each ancestor's (alloc_pid, kernel/pid.c (Linux v7.3-rc7)):
 // the child's pid, 0 in the child. The child has the caller's one thread
 // alone, so only a single-threaded caller may have it call what takes locks.
+// Pinned: Clone3FactsTest.SetTidNamesTheInnermostNamespaceFirst
+// Pinned: SyscallsProcessTest.Clone3AtATakenPidIsEexist
 absl::StatusOr<pid_t> clone3(std::span<const pid_t> set_tid);
 absl::Status execv(std::string_view path, std::span<const std::string> argv);
 // execve(2): as execv, with the new program's whole environment, each entry

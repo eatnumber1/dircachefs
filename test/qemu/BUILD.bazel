@@ -3638,6 +3638,7 @@ cc_library(
         ":fuse_read_buffer",
         ":guest",
         ":kernel_facts_files",
+        ":user_namespace",
         "//bedrock/testonly:assert_ok_and_assign",
         "//dcfs/testonly:capabilities",
         "//bedrock/testonly:files",
@@ -5362,6 +5363,7 @@ kernel_facts_test(
         "guest/kernel_facts_fuse_replies_test.cc",
         "guest/raw_fuse.h",
     ],
+    modules = ["overlay"],
     deps = [
         ":fuse_read_buffer",
         ":guest",
@@ -5402,6 +5404,33 @@ kernel_facts_test(
     deps = [
         ":guest",
         "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What /proc shows of a process and a mount, and what an exec, an exit and a
+# mount's options come to (F3106, guest/kernel_facts_proc_test.cc): on each
+# kernel, without dcfs.
+kernel_facts_test(
+    name = "kernel_facts_proc_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_proc_test.cc"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:capability_set",
+        "//bedrock:dirents",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
@@ -5619,6 +5648,7 @@ kernel_facts_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -6978,6 +7008,7 @@ cc_library(
     srcs = ["guest/kernel_facts_nfs_test.cc"],
     alwayslink = True,
     deps = CTHON04_TEST_DEPS + [
+        ":coarse_clock",
         ":cthon04_fixture",
         ":failing_commit",
         ":fuse_read_buffer",
@@ -11564,6 +11595,7 @@ qemu_cc_test(
         ":acl_naming",
         ":coarse_clock",
         ":trim_label_probes",
+        ":user_namespace",
         ":guest",
         "//bedrock:status",
         "//bedrock:syscalls",
@@ -12434,6 +12466,26 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
+    ],
+)
+
+# A child that is the root of a user namespace of its own
+# (guest/user_namespace.h).
+cc_library(
+    name = "user_namespace",
+    testonly = 1,
+    srcs = ["guest/user_namespace.cc"],
+    hdrs = ["guest/user_namespace.h"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 

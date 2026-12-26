@@ -11,6 +11,7 @@
 // v7.3-rc7, lists none), so it is none of the backing filesystem's ioctls
 // that dcfs forwards (DirCacheFS::Ioctl's allowlist: types 'f', 'X' and
 // 0x94). dcfs matches the whole number, its direction and size included.
+// Read, not pinned: a list in the documentation, which no kernel runs.
 
 // _IO's home (include-cleaner names it; <sys/ioctl.h> reaches it through
 // <linux/ioctl.h> and <asm/ioctl.h>, which on x86-64 and arm64 is this).

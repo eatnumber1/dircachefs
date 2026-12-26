@@ -86,6 +86,7 @@
 #include "dcfs/nfs_client.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/failing_commit.h"
 #include "test/qemu/guest/fuse_read_buffer.h"
@@ -2646,6 +2647,49 @@ absl::Status NfsFactsTest::OpenByHandleOnEachFlag(NfsClientVersion version,
         << tag << " " << flags_name << " " << Describe(Delta(before, after));
   }
   return absl::OkStatus();
+}
+
+// A statx with AT_STATX_DONT_SYNC asks the server nothing, of a file with an
+// unwritten change too (fs/nfs/inode.c:nfs_getattr), and a read moves no
+// access time in the client's cache: its inodes are S_NOATIME
+// (fs/nfs/inode.c:nfs_fhget). On NFSv3, which has no delegation: a
+// client that holds one of the times (Linux v7.3-rc7) starts the control's
+// write and does not wait for it.
+TEST_F(NfsFactsTest, AStatxThatNeedNotSyncAsksNothingAndAReadMovesNoAtime) {
+  // Only what the statx asks for is written back.
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  ASSERT_OK_AND_ASSIGN(std::string nfs,
+                       MountExport(NfsClientVersion::kV3, "nolock"));
+  std::string path = absl::StrCat(nfs, "/not_synced");
+  ASSERT_THAT(WriteFile(path, "hello"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       BackingOpenat(DirFd::kCwd, path, O_RDWR));
+  ASSERT_THAT(BackingPwrite(file, "j", 1, 0), IsOkAndHolds(1));
+  auto calls = [&](int flags) -> absl::StatusOr<OpCounts> {
+    return Measure(nfs, [&] {
+      return BackingStatx(file, "", AT_EMPTY_PATH | flags, STATX_BASIC_STATS)
+          .status();
+    });
+  };
+  ASSERT_OK_AND_ASSIGN(OpCounts not_synced, calls(AT_STATX_DONT_SYNC));
+  EXPECT_EQ(Describe(not_synced), "");
+  // The control: the change was still unwritten.
+  ASSERT_OK_AND_ASSIGN(OpCounts synced, calls(AT_STATX_FORCE_SYNC));
+  EXPECT_EQ(CallsOf(synced, "WRITE"), 1u) << Describe(synced);
+  EXPECT_EQ(CallsOf(synced, "GETATTR"), 1u) << Describe(synced);
+
+  auto atime = [&]() -> absl::StatusOr<absl::Time> {
+    ASSIGN_OR_RETURN(struct statx stx,
+                     BackingStatx(file, "", AT_EMPTY_PATH | AT_STATX_DONT_SYNC,
+                                  STATX_ATIME));
+    return absl::FromUnixSeconds(stx.stx_atime.tv_sec) +
+           absl::Nanoseconds(stx.stx_atime.tv_nsec);
+  };
+  ASSERT_OK_AND_ASSIGN(absl::Time before, atime());
+  // An access time of the read would be a later one.
+  ASSERT_THAT(WaitOutEveryStamp(), IsOk());
+  ASSERT_THAT(ReadOneByte(file), IsOk());
+  EXPECT_THAT(atime(), IsOkAndHolds(before));
 }
 
 TEST_F(NfsFactsTest, OpenByHandleWithNothingCachedOnEachVersion) {

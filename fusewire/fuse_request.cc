@@ -235,15 +235,14 @@ std::optional<pid_t> CallerPid(const RequestHeader &header) {
 }
 
 // Which of `wanted` `proc`, the status of thread `pid`, shows for `uid`, the
-// request's. /proc shows the task's objective credentials, and its
-// capabilities in its own user namespace. They are the caller's only where
-// they are the ones the request came with (a kernel caller acting with
-// overridden credentials, nfsd for a client, shows its own fsuid there, not
-// the request's), and count only in dcfs's user namespace, which is the init
-// user namespace (main.cc refuses to start in any other), where capable()
-// and, for an inode of any ids, kernel/capability.c:capable_wrt_inode_uidgid
-// (Linux v7.3-rc7) ask for them. The namespace is looked up
-// only for a nonempty answer.
+// request's: the task's own, which are not the request's where a kernel caller
+// overrides its credentials (nfsd's fsuid there is not its client's). They
+// count only in dcfs's user namespace, the init one (main.cc refuses any
+// other), where capable() and, for an inode of any ids, kernel/capability.c:
+// capable_wrt_inode_uidgid (Linux v7.3-rc7) ask for them. The namespace is
+// looked up only for a nonempty answer.
+// Pinned: StatusFactsTest.AStatusShowsUidsGroupsAndCapabilities
+// Pinned: SetidFactsTest.ANamespacedCapFsetidNeedsBothIdsMapped
 absl::StatusOr<CapabilitySet> CapabilitiesShown(
     const ProcDir &proc_dir, const absl::StatusOr<ProcCredentials> &proc,
     pid_t pid, uid_t uid, CapabilitySet wanted) {
@@ -273,14 +272,14 @@ absl::StatusOr<bool> CapFsetidShown(const ProcDir &proc_dir,
 
 // Which of `wanted` `proc` shows for `uid` in a user namespace of its own,
 // not dcfs's, that maps the inode's owner, and for any but CAP_FOWNER its group
-// too: what fs/inode.c:inode_owner_or_capable and
-// capable_wrt_inode_uidgid (kernel/capability.c:490-497 (Linux v7.3-rc7))
-// count beyond the init namespace's capability (CapabilitiesShown). A caller
-// in dcfs's own namespace has none here: the answer for that namespace comes
-// from Caller() for a chmod, from
-// CapFsetidShown for a chown or an access ACL's set, which
-// SetCapFsetidWrtInode asks first, and from
-// the kernel's FATTR_KILL_SUIDGID for a truncate or write.
+// too: what fs/inode.c:inode_owner_or_capable and kernel/capability.c:
+// capable_wrt_inode_uidgid (Linux v7.3-rc7) count beyond the init namespace's.
+// None for a caller in dcfs's own namespace, whose answer comes from Caller()
+// for a chmod, from CapFsetidShown for a chown or an access ACL's set
+// (SetCapFsetidWrtInode asks it first), and from the kernel's
+// FATTR_KILL_SUIDGID for a truncate or write.
+// Pinned: SetidFactsTest.ANamespacedCapFownerNeedsTheOwnerMapped
+// Pinned: SetidFactsTest.ANamespacedCapFsetidNeedsBothIdsMapped
 absl::StatusOr<CapabilitySet> NamespacedCapabilitiesShownOver(
     const ProcDir &proc_dir, const absl::StatusOr<ProcCredentials> &proc,
     pid_t pid, uid_t uid, CapabilitySet wanted, uid_t file_uid,

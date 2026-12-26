@@ -61,6 +61,7 @@ struct Credentials {
   // which keeps setgid for it on a write, where the FUSE flag and dcfs's init
   // namespace check see no CAP_FSETID. Only the privilege removal of a
   // SETATTR consults it (SuidgidClearedByWrite); false everywhere else.
+  // Pinned: SetidFactsTest.ANamespacedCapFsetidNeedsBothIdsMapped
   bool cap_fsetid_over_inode = false;
   // Whether the caller holds CAP_FSETID over the inode a SETATTR chowns or a
   // SETXATTR gives an access ACL, in the init user namespace or in its own
@@ -70,6 +71,8 @@ struct Credentials {
   // keeps it outside them (fs/attr.c:setattr_should_drop_sgid,
   // fs/posix_acl.c:posix_acl_update_mode (Linux v7.3-rc7)). Only those two
   // consult it (as_caller.h's AsCallerWithCapFsetidOf); false everywhere else.
+  // Pinned: SetidFactsTest.AChownOfNothingAtBobsFsuidWithCapFsetidKeepsSetgid
+  // Pinned: SetidFactsTest.ANamespacedCapFsetidNeedsBothIdsMapped
   bool cap_fsetid_wrt_inode = false;
   // Whether a root caller is shown to lack CAP_FOWNER over the inode a SETATTR
   // chowns (FuseRequest::CallerIsShownWithout): its backing calls then lack it

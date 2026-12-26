@@ -11,6 +11,7 @@ namespace dcfs {
 // kernel_cap_t, bit n for capability n (include/linux/capability.h:24 (Linux
 // v7.3-rc7)), and gives it out in that layout: in hex in /proc/<pid>/status,
 // in two 32-bit words through capget(2).
+// Pinned: StatusFactsTest.AStatusShowsUidsGroupsAndCapabilities
 class CapabilitySet {
  public:
   constexpr CapabilitySet() = default;

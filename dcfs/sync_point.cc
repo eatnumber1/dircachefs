@@ -314,6 +314,8 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
   // The commit may have come before the end of the file's writeback had put its
   // size in a transaction (fs/btrfs/extent_io.c:end_bbio_data_write, Linux
   // v6.18). Its fsync waits for that; it logs nothing if the commit had it.
+  // Pinned: BtrfsAbortFactsTest.ACommitLeavesOutTheSizeOfAFileNotFsynced
+  // Read, not pinned: the end of a writeback racing the commit.
   ASSIGN_OR_RETURN(
       bool synced, scope.Finish(Try(ctx, row, [&](const FileDescriptor &fd) {
         ctx.events->ObjectSyncing(ctx, row.id);

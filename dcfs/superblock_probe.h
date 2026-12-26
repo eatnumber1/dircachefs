@@ -61,6 +61,8 @@ class SuperblockProbe {
   // dying superblock with the same number is still listed ahead of this one
   // (fs/super.c:user_get_super stops at the first; superblocks are listed in
   // the order they were made, so none can come ahead later).
+  // Pinned: FusectlFactsTest.TheProbeWaitsForAPlainUnmountsTeardown
+  // Read, not pinned: the older one, which no test can put ahead.
   std::optional<FileDescriptor> node_;
 };
 

@@ -30,6 +30,7 @@ inline constexpr uint64_t kPlaceholderNodeidBase =
 
 // The bytes of a subvolume's uuid (include/uapi/linux/btrfs.h:
 // BTRFS_UUID_SIZE, Linux v6.18).
+// Read, not pinned: a constant of the user API, which never changes.
 inline constexpr size_t kUuidBytes = 16;
 using SubvolumeUuid = std::array<uint8_t, kUuidBytes>;
 
@@ -77,6 +78,7 @@ inline constexpr uint32_t kZeroUuidGeneration = 1;
 // (formal/ident.tla, Servable): btrfs hands out objectids up to
 // BTRFS_LAST_FREE_OBJECTID, 2^64 - 256 (include/uapi/linux/btrfs_tree.h,
 // Linux v6.18), though none reaches 2^62.
+// Read, not pinned: no test can use up 2^62 ids.
 absl::StatusOr<SubvolumeIdentity> DeriveSubvolumeIdentity(
     const SubvolumeInfo &info);
 

@@ -121,6 +121,7 @@
 #include "test/qemu/guest/fuse_read_buffer.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_files.h"
+#include "test/qemu/guest/user_namespace.h"
 
 namespace dcfs {
 namespace {
@@ -878,6 +879,71 @@ TEST(SetidFactsTest, AnAccessAclClearsSetgidOutsideTheGroupWithoutCapFsetid) {
         "ENODATA")
         << path;
   }
+}
+
+// CAP_FSETID of a user namespace counts over a file whose owner and group it
+// maps both (kernel/capability.c:capable_wrt_inode_uidgid): there a write, a
+// chown of nothing and an access ACL by its root, outside the group, keep
+// setgid. With the owner or the group unmapped a write clears it.
+TEST(SetidFactsTest, ANamespacedCapFsetidNeedsBothIdsMapped) {
+  constexpr mode_t kSetgid = 02666;
+  constexpr uid_t kUnmapped = 3000;
+  struct File {
+    std::string path;
+    uid_t uid = 0;
+    gid_t gid = kSharedGroup;
+    std::string left = "2666";  // the mode the namespace's root leaves it
+  };
+  File written = {.path = Path(Native(), "userns-write")};
+  File chowned = {.path = Path(Native(), "userns-chown")};
+  File acl = {.path = Path(Native(), "userns-acl")};
+  File owner = {
+      .path = Path(Native(), "userns-owner"), .uid = kUnmapped, .left = "666"};
+  File group = {
+      .path = Path(Native(), "userns-group"), .gid = kUnmapped, .left = "666"};
+  std::vector<File> files = {written, chowned, acl, owner, group};
+  for (const File &file : files) {
+    ASSERT_THAT(MakeFile(file.path, file.uid, file.gid, kSetgid), IsOk());
+  }
+  EXPECT_THAT(
+      InUserNamespace(absl::StrCat("0 0 1\n2000 ", kSharedGroup, " 1\n"),
+                      [&]() -> absl::StatusOr<std::string> {
+                        for (const File &file : {written, owner, group}) {
+                          RETURN_IF_ERROR(Make(Change::kWrite, file.path));
+                        }
+                        RETURN_IF_ERROR(BackingFchownat(
+                            DirFd::kCwd, chowned.path, static_cast<uid_t>(-1),
+                            static_cast<gid_t>(-1), 0));
+                        RETURN_IF_ERROR(SetMinimalAcl(acl.path));
+                        return "ok";
+                      }),
+      IsOkAndHolds("ok"));
+  for (const File &file : files) EXPECT_EQ(Mode(file.path), file.left);
+}
+
+// CAP_FOWNER of a user namespace needs only the owner mapped
+// (fs/inode.c:inode_owner_or_capable): its root changes the mode of such a
+// file of an unmapped group, and not that of a file of an unmapped owner.
+TEST(SetidFactsTest, ANamespacedCapFownerNeedsTheOwnerMapped) {
+  constexpr mode_t kBefore = 0644;
+  constexpr mode_t kAfter = 0600;
+  constexpr uid_t kMapped = 2000;
+  constexpr uid_t kUnmapped = 3000;
+  std::string mapped = Path(Native(), "userns-chmod-mapped");
+  std::string unmapped = Path(Native(), "userns-chmod-unmapped");
+  ASSERT_THAT(MakeFile(mapped, kMapped, kUnmapped, kBefore), IsOk());
+  ASSERT_THAT(MakeFile(unmapped, kUnmapped, 0, kBefore), IsOk());
+  EXPECT_THAT(
+      InUserNamespace(
+          absl::StrCat("0 0 1\n", kMapped, " ", kMapped, " 1\n"), kRootAlone,
+          [&]() -> absl::StatusOr<std::string> {
+            return absl::StrCat(Result(syscalls::chmod(mapped, kAfter)), " ",
+                                Result(syscalls::chmod(unmapped, kAfter)));
+          },
+          [] { return absl::OkStatus(); }),
+      IsOkAndHolds("ok EPERM"));
+  EXPECT_EQ(Mode(mapped), "600");
+  EXPECT_EQ(Mode(unmapped), "644");
 }
 
 // ---------------------------------------------------------------------------

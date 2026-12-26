@@ -61,6 +61,7 @@ absl::StatusOr<std::vector<std::string>> NamesIn(std::string_view path) {
 bool Vanished(const absl::Status &status) {
   // ESRCH: a read of /proc/PID/maps whose process ended after the open
   // (fs/proc/task_mmu.c:m_start).
+  // Pinned: ProcessEndFactsTest.TheMapsOfAReapedProcessReadEsrch
   constexpr std::array<int, 2> kEnded = {ENOENT, ESRCH};
   return absl::c_linear_search(kEnded, StatusToErrno(status));
 }
@@ -74,6 +75,7 @@ bool Vanished(const absl::Status &status) {
 // either: nfs_getattr (fs/nfs/inode.c) goes to out_no_revalidate on
 // AT_STATX_DONT_SYNC before it flushes or asks the server (Linux v6.12,
 // v6.18 and v7.3-rc7).
+// Pinned: NfsFactsTest.AStatxThatNeedNotSyncAsksNothingAndAReadMovesNoAtime
 absl::StatusOr<bool> LinkIsOn(std::string_view link, uint32_t connection) {
   ASSIGN_OR_RETURN(
       struct statx stx,
@@ -119,6 +121,7 @@ absl::StatusOr<bool> AnyLineIs(
 // namespaces, so the kernel refuses to open its mountinfo with EINVAL
 // (fs/proc_namespace.c:mounts_open_common, Linux v6.12, v6.18 and
 // v7.3-rc7): it holds nothing, and its end is no failed read.
+// Pinned: ProcessEndFactsTest.TheMountinfoOfAZombieIsEinval
 absl::StatusOr<bool> MountNamespaceHas(const std::string &base,
                                        uint32_t connection) {
   absl::StatusOr<bool> has =

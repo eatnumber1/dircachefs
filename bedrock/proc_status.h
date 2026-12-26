@@ -35,6 +35,7 @@ absl::StatusOr<ProcCredentials> ParseProcStatus(std::string_view status);
 // task's own (task_state, fs/proc/array.c (Linux v7.3-rc7)). nullopt where
 // the line is absent, which is a kernel without pid namespaces (the line is
 // CONFIG_PID_NS's).
+// Pinned: StatusFactsTest.NspidHasAPidForEachNamespace
 absl::StatusOr<std::optional<std::vector<uint32_t>>> ParseNsPids(
     std::string_view status);
 

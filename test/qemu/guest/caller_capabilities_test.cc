@@ -17,11 +17,9 @@
 // include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdio.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/sysmacros.h>
-#include <sys/types.h>
 
 #include <algorithm>
 #include <array>
@@ -30,8 +28,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
-#include <functional>
-#include <future>
 #include <memory>
 #include <optional>
 #include <span>
@@ -64,6 +60,7 @@
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/trim_label_probes.h"
+#include "test/qemu/guest/user_namespace.h"
 
 namespace dcfs {
 namespace {
@@ -217,85 +214,6 @@ class SpareMount {
 
   MountSpec spec_;
 };
-
-// Writes `text` to the procfs file `path` in one write(2), as a user
-// namespace's map must be written (user_namespaces(7)).
-absl::Status WriteProc(std::string_view path, std::string_view text) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
-  return BackingWrite(fd, text.data(), text.size()).status();
-}
-
-// The uid_map of a user namespace that has uid 0 alone, as itself.
-constexpr std::string_view kRootAlone = "0 0 1";
-
-// Reads a pid from `socket`, maps that process's user namespace by `uid_map`
-// and `gid_map`, runs `once_mapped`, and tells it so with one byte, whatever
-// `once_mapped` returned (which this returns), so that the child never waits
-// for it.
-absl::Status MapUserNamespace(const FileDescriptor &socket,
-                              std::string_view uid_map,
-                              std::string_view gid_map,
-                              absl::FunctionRef<absl::Status()> once_mapped) {
-  pid_t pid = 0;
-  ASSIGN_OR_RETURN(size_t n, BackingRead(socket, &pid, sizeof(pid)));
-  if (n != sizeof(pid)) {
-    return InternalErrorBuilder()
-           << "The child sent no pid (" << n << " bytes)";
-  }
-  RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/uid_map"), uid_map));
-  RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/gid_map"), gid_map));
-  absl::Status done = once_mapped();
-  absl::Status told = BackingWrite(socket, "m", 1).status();
-  if (!told.ok()) done = std::move(told);
-  return done;
-}
-
-// What `fn` returns, run in a child that is the root of a user namespace of
-// its own, mapping the ids of `uid_map` and `gid_map`, with no supplementary
-// groups. It holds every capability in that namespace and none
-// outside it. A map of more than the creator's own ids takes a writer with
-// CAP_SETUID and CAP_SETGID over the parent namespace (user_namespaces(7)),
-// so a thread of this process writes the maps once the child has unshared,
-// and then runs `once_mapped` before the child goes on: the last thing done
-// with this process's /proc/<child pid>.
-absl::StatusOr<std::string> InUserNamespace(
-    std::string_view uid_map, std::string_view gid_map,
-    absl::FunctionRef<absl::StatusOr<std::string>()> fn,
-    absl::FunctionRef<absl::Status()> once_mapped) {
-  ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  auto &[here, there] = ends;
-  std::future<absl::Status> mapped =
-      std::async(std::launch::async, MapUserNamespace, std::cref(here), uid_map,
-                 gid_map, once_mapped);
-  absl::StatusOr<std::string> result =
-      InChild([&]() -> absl::StatusOr<std::string> {
-        RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWUSER));
-        pid_t pid = syscalls::getpid();
-        RETURN_IF_ERROR(BackingWrite(there, &pid, sizeof(pid)).status());
-        char ack = 0;
-        ASSIGN_OR_RETURN(size_t n, BackingRead(there, &ack, 1));
-        if (n != 1) {
-          return InternalErrorBuilder() << "The user namespace was not mapped";
-        }
-        RETURN_IF_ERROR(syscalls::setgroups({}));
-        return fn();
-      });
-  {
-    // The mapper's read ends, if the child sent nothing, once no end of
-    // `there` is left: the child's went with it.
-    FileDescriptor closing = std::move(there);
-  }
-  absl::Status mapper = mapped.get();
-  if (!mapper.ok()) result = std::move(mapper);
-  return result;
-}
-
-absl::StatusOr<std::string> InUserNamespace(
-    std::string_view gid_map,
-    absl::FunctionRef<absl::StatusOr<std::string>()> fn) {
-  return InUserNamespace(kRootAlone, gid_map, fn,
-                         [] { return absl::OkStatus(); });
-}
 
 // bob's chown(path, -1, -1) of root's setuid file with security.capability,
 // in a group bob is not in. Natively it fails with EPERM before the
@@ -1282,13 +1200,13 @@ TEST(CallerCapabilitiesTest, ProtectedLinksAndFilesGoAsNatively) {
   std::vector<std::pair<std::string_view, std::string>> found;
   absl::Cleanup restore = [&found] {
     for (const auto &[sysctl, value] : found) {
-      EXPECT_THAT(WriteProc(sysctl, value), IsOk()) << sysctl;
+      EXPECT_THAT(WriteFile(sysctl, value), IsOk()) << sysctl;
     }
   };
   for (std::string_view sysctl : kSysctls) {
     ASSERT_OK_AND_ASSIGN(std::string value, ReadFileToString(sysctl));
     found.emplace_back(sysctl, std::move(value));
-    ASSERT_THAT(WriteProc(sysctl, "1"), IsOk()) << sysctl;
+    ASSERT_THAT(WriteFile(sysctl, "1"), IsOk()) << sysctl;
   }
   ExpectAsNatively(ProtectedCases());
 }
@@ -1304,9 +1222,9 @@ TEST(CallerCapabilitiesTest, ANamespacedCapFownerHolderLinksTheFilesOfItsIds) {
   constexpr uid_t kUnmapped = 3000;
   ASSERT_OK_AND_ASSIGN(std::string found, ReadFileToString(kSysctl));
   absl::Cleanup restore = [&] {
-    EXPECT_THAT(WriteProc(kSysctl, found), IsOk());
+    EXPECT_THAT(WriteFile(kSysctl, found), IsOk());
   };
-  ASSERT_THAT(WriteProc(kSysctl, "1"), IsOk());
+  ASSERT_THAT(WriteFile(kSysctl, "1"), IsOk());
   for (std::string_view dir : {std::string_view(Native()), kMnt}) {
     std::string base = Path(dir, "userns-links");
     ASSERT_THAT(MakeDir(base, 0, 0, kAnyoneWrites), IsOk());

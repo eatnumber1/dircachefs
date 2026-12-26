@@ -453,6 +453,8 @@ CREATE TABLE held_inodes (
 -- superblock (fs/fuse/inode.c:fuse_ctl_add_conn at setup,
 -- fuse_conn_destroy's fuse_ctl_remove_conn at its kill), which an open file
 -- or a mapping on the dead mount pins (kernel_facts_fusectl_test).
+-- Pinned: FusectlFactsTest.OpenFileAfterUmountLAfterAKill
+-- Pinned: FusectlFactsTest.MappingAfterUmountLAfterAKill
 CREATE TABLE held_mounts (
   connection INTEGER PRIMARY KEY
 ) STRICT;

@@ -740,6 +740,7 @@ inline constexpr std::string_view kSqlTableExists =
 // dirty. A change time in second 0 is none: a filesystem that keeps none for
 // its root makes that up (fs/fat/inode.c:fat_read_root, Linux v6.18), so two
 // have it alike; so in kSqlRowsToTry.
+// Read, not pinned: FAT, which no kernel we build has.
 inline constexpr std::string_view kSqlRootRow =
     "SELECT backing_ino, backing_gen, handle_type, handle, "
     "btime_s, btime_ns, "

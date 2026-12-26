@@ -237,6 +237,7 @@ absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd) {
 }
 
 FileHandle SubvolumeRootHandle(uint64_t tree_id) {
+  // Pinned: SubvolFactsTest.ASubvolumeRootsHandleIsInode256OfItsTree
   return MakeBtrfsHandle(
       {.ino = BTRFS_FIRST_FREE_OBJECTID, .generation = 0, .tree_id = tree_id});
 }

@@ -344,12 +344,11 @@ absl::StatusOr<FileDescriptor> MountFuse(
 // the session's end (where libfuse's fuse_session_destroy closed it). The
 // DirCacheFS and the loop that were given it may outlive it: a call of
 // theirs on it now fails with EBADF, and none is made. The close cannot
-// fail: the descriptor is open (closed only here, once), and neither
-// /dev/null nor /dev/fuse (if the dup2 failed) has a flush to report an
-// error from (Linux v7.3-rc7, drivers/char/mem.c null_fops and
-// fs/fuse/dev.c fuse_dev_operations define none; close(2) fails only with
-// EBADF, EINTR or a flush's error). Were it to, the log says so (the
-// descriptor is freed even then: close(2), NOTES).
+// fail: the descriptor is open, and neither /dev/null nor /dev/fuse (if the
+// dup2 failed) has a flush to report an error from (drivers/char/mem.c:
+// null_fops, fs/fuse/dev.c:fuse_dev_operations, Linux v7.3-rc7). Were it to,
+// the log says so (the descriptor is freed even then: close(2), NOTES).
+// Pinned: CloseFactsTest.AFuseDeviceAndDevNullCloseWithNoError
 void CloseDevice(FileDescriptor &device) {
   LogIfFailed(device.Close(), "the close of the device's descriptor");
 }
@@ -1255,6 +1254,7 @@ int PlainMain(int argc, char *argv[]) {
 // `args` is `argv`, its strings copied. It holds the program's name at least:
 // execve(2) puts an empty one there for a caller that gives none
 // (fs/exec.c:do_execveat_common, Linux v6.12 and v7.3-rc7).
+// Pinned: ExecFactsTest.AProgramStartedWithNoArgumentsHasAnEmptyOne
 int Main(int argc, char *argv[], std::span<const std::string> args) {
   // argv[0] dispatch (decision 5): mount(8) runs mount.dcfs, umount(8)
   // umount.fuse.dcfs (or umount.fuse, for every FUSE mount: dcfs/mount_dcfs.h).

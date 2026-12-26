@@ -20,6 +20,7 @@ namespace dcfs {
 // keeps whole across the commas of an MLS range (security/selinux/hooks.c,
 // selinux_sb_eat_lsm_opts, Linux v6.12 and v7.3). InvalidArgument for an
 // empty value and for one with a double quote, which the kernel would strip.
+// Read, not pinned: SELinux, which no kernel we build has.
 absl::StatusOr<std::string> ContextMountOption(std::string_view value);
 
 // Whether SELinux is among the active security modules.
