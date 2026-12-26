@@ -94,9 +94,10 @@ NFSv4.1 and 4.2 alike:
 passed, and only those two cases, which pin the old names, failed. The
 other NFS tests of 7.3 passed on B: `nfs_acl_test`, `nfs_removal_test`,
 `nfs_recall_test`, `nfs_listing_test`. `nfs_recall_test` failed once, in a
-run whose text I did not keep, in the first run on B's kernel; it passed 20
-of 20 runs on A and 20 of 20 on B afterwards (`--runs_per_test=20`,
-`--nocache_test_results`), so I do not know what that one failure was.
+run whose text was not kept, in the first run on B's kernel. In 300 runs on
+each it failed once on A and never on B: the test took a returned delegation
+to have left nfsd's list when the server's open went on, and nfsd ends the
+lease first. The test waits for the list now.
 
 What a delegation is for is kept: with the delegation held and nothing
 changed, `ADelegatedDirectoryAsksNothingAgain` (in `kernel_facts_nfs_test.cc`

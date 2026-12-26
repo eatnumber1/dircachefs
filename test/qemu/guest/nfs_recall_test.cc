@@ -193,7 +193,10 @@ void NfsRecallTest::ExpectUseWithoutADelegation() {
   ASSERT_OK_AND_ASSIGN(FileDescriptor at_server,
                        BackingOpenat(DirFd::Cwd(), OnServer("r"), O_WRONLY));
   EXPECT_THAT(NoRecallYet(), StatusIs(absl::StatusCode::kFailedPrecondition));
-  ASSERT_THAT(AnyListed({inode}), IsOkAndHolds(false));
+  // That open may go on before nfsd's list is without the delegation: its lease
+  // ends first, then the entry (fs/nfsd/nfs4state.c:destroy_unhashed_deleg,
+  // Linux v7.3.9).
+  ASSERT_THAT(AwaitNoneListed({inode}), IsOk());
 
   ASSERT_THAT(WriteFile(Through("r"), "written again"), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor open_file,
