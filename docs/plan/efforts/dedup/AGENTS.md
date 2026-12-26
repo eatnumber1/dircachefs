@@ -15,7 +15,7 @@ An index of links, not copies: each rule is homed once in `docs/rules/`.
 | F85 25.160b | Pin llvm-project 22.1.8 and build Support from source | merged 39db0fb0 | F85 |
 | F85 25.160c | Static source-built clang-tidy | queued: stay on libc++, hold lifted 2026-11-03 (Main); waits for Lamport to admit it (F430) | F433 |
 | F428 | AST engine, in process over source-built Tooling libraries | queued behind F85 25.160e | F428 |
-| F57 | Embeddings against the IR and AST engines (use 0) | queued behind F427 s3 | F57 |
+| F57 | Embeddings against the IR and AST engines (use 0) | done 2026-12-26: `docs/plan/notes/duplicate-finder-2026-12-26.md` | F57 |
 
 ## Scope
 
@@ -52,6 +52,6 @@ a local handoff file, not in the repository.
 - Evidence so far: `docs/plan/notes/embeddings-benchmark-2026-10-24/`,
   `docs/plan/notes/embeddings-survey-2026-10-24.md`,
   `docs/plan/notes/clone-detection-prior-art-2026-10-24.md`,
-  `tools/embeddings/`.
+  `docs/plan/notes/duplicate-finder-2026-12-26.md`.
 - russ's words on the embedding line:
   `docs/plan/notes/opencode-pending-2026-10-21.md`, the 25.27 entries.

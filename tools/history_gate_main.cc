@@ -305,8 +305,7 @@ namespace syscalls = dcfs::syscalls;
 // What the gate runs at TIP before the whole tree, and not again: the checks
 // that read the whole tree, named so that they run even if TIP tags them
 // manual, and without the tag filter of the remote part (they are all tagged
-// no-remote-exec). The roots leave out the PyPI lock check, whose unpinned
-// numpy moves with PyPI, not with the range. A refusal is a verdict too: they
+// no-remote-exec). A refusal is a verdict too: they
 // test with the flags of tree_flags.
 constexpr auto kAfterExtra = std::to_array<std::string_view>(
     {"//tools:repo_shape_test", "//tools:format_test",

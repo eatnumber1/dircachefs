@@ -543,28 +543,26 @@ os.execv(")py",
 constexpr size_t kStepIndent = 10;
 
 // The history job's step: the shell of ci.yml's `run:`, dedented.
-std::string CiStep(std::string_view name) {
+std::string CiStep() {
   absl::StatusOr<std::string> ci = ScriptReadFile(ScriptPathFromEnv("CI_YML"));
   if (!ci.ok()) {
     ADD_FAILURE() << ci.status();
     return "";
   }
-  std::string header = absl::StrCat("- name: ", name, "\n        run: |\n");
-  std::string_view header_view = header;
-  size_t at = ci->find(header_view);
+  constexpr std::string_view kHeader =
+      "- name: History gate over the pushed range\n        run: |\n";
+  size_t at = ci->find(kHeader);
   if (at == std::string::npos) return "";
   std::string step;
   std::string indent(kStepIndent, ' ');
   for (std::string_view line : absl::StrSplit(
-           std::string_view(*ci).substr(at + header_view.size()), '\n')) {
+           std::string_view(*ci).substr(at + kHeader.size()), '\n')) {
     if (!line.empty() && !absl::StartsWith(line, indent)) break;
     absl::StrAppend(&step, line.substr(std::min(line.size(), indent.size())),
                     "\n");
   }
   return step;
 }
-
-std::string CiStep() { return CiStep("History gate over the pushed range"); }
 
 TEST_F(HistoryGateTest, TheScratchRepoRunsNoBackgroundGitWork) {
   EXPECT_EQ(Run("git", {"-C", repo_, "config", "--get", "maintenance.auto"}),
@@ -2017,48 +2015,6 @@ TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
       ReadOrEmpty(cheap_),
       HasSubstr(absl::StrCat("--local --pushed ", fakebase_, " ", tip)));
   EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
-}
-
-// The weekly lock-drift job (ci.yml, F1537): the embeddings lock is
-// re-resolved against the live package index, and the job fails, naming the
-// lock file, if that changed it. The fake Bazel gate rewrites the lock when
-// FAKE_DRIFT is set and records what it was asked to run.
-class LockDriftStepTest : public HistoryGateTest {
- protected:
-  Result RunStep(const Vars &extra) {
-    Put("tools/agents/bazel_gate.py",
-        "import os, sys\n"
-        "if sys.argv[1:] != [\"bazel\", \"run\", "
-        "\"//tools/embeddings:requirements.update\"]:\n"
-        "    sys.exit(\"fake bazel: %s\" % sys.argv[1:])\n"
-        "with open(os.environ[\"TREE_LOG\"] + \".update\", \"a\") as u:\n"
-        "    u.write(\"ran\\n\")\n"
-        "if os.environ.get(\"FAKE_DRIFT\"):\n"
-        "    with open(\"tools/embeddings/requirements_lock.txt\", \"a\") "
-        "as lock:\n"
-        "        lock.write(\"newpkg==2.0\\n\")\n");
-    Put("tools/embeddings/requirements_lock.txt", "pkg==1.0\n");
-    Commit("a lock", "");
-    std::string step = absl::StrCat(root_, "/lock_step");
-    EXPECT_THAT(ScriptWriteFile(step, CiStep("Re-resolve the embeddings lock")),
-                IsOk());
-    return Exec("bash", {"-e", step}, extra);
-  }
-};
-
-TEST_F(LockDriftStepTest, AChangedLockFailsTheStepAndNamesTheFile) {
-  Result run = RunStep({{"FAKE_DRIFT", "1"}});
-  EXPECT_EQ(run.code, 1) << run.out;
-  EXPECT_THAT(run.out, HasSubstr("tools/embeddings/requirements_lock.txt"))
-      << run.out;
-  EXPECT_THAT(run.out, HasSubstr("+newpkg==2.0")) << "the drift is not shown";
-}
-
-TEST_F(LockDriftStepTest, AnUnchangedLockPassesTheStep) {
-  Result run = RunStep({});
-  EXPECT_EQ(run.code, 0) << run.out;
-  EXPECT_EQ(ReadOrEmpty(absl::StrCat(log_, ".update")), "ran\n")
-      << "the step did not run the update";
 }
 
 // A start that predates the C++ gate runs its own script.

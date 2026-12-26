@@ -1736,7 +1736,7 @@ WEEKLY_CRON = "17 5 * * 1"
 NIGHTLY_JOBS = ("kernels-nightly", "kernels-sanitizers-nightly",
                 "manual-nightly", "formal-nightly")
 # Jobs that run on the weekly schedule, with the condition's cron test.
-WEEKLY_JOBS = ("lock-drift", "noisy", "sanitizers-weekly",
+WEEKLY_JOBS = ("noisy", "sanitizers-weekly",
                "xfstests-sanitizers-weekly", "sibylfs-weekly")
 
 
@@ -2277,10 +2277,10 @@ class QuotaTest(unittest.TestCase):
     def test_every_job_that_runs_bazel_tests_restores_the_disk_cache(self):
         # The jobs without one have a cache of their own or build no test:
         # `kernels` builds the kernels only, `static-analyzer` and
-        # `reproducible` build in their own output bases, osv, lock-drift and
-        # reports run no Bazel test.
+        # `reproducible` build in their own output bases, osv and reports
+        # run no Bazel test.
         own = {"kernels", "static-analyzer", "reproducible", "osv",
-               "lock-drift", "badges", "reports"}
+               "badges", "reports"}
         text = read(WORKFLOWS[0])
         for job, body in job_texts(text).items():
             runs_bazel = re.search(

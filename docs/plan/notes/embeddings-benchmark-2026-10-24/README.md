@@ -3,8 +3,10 @@
 `report.md` is the note: method, data sizes, results, the pairs and rules that
 decide each verdict. This directory holds what it rests on.
 
-Main keeps only the deterministic half (`tools/embeddings/`: the baselines,
-the function extractor and the query derivation). The model runs, with their
+Main kept only the deterministic half (`tools/embeddings/`: the baselines,
+the function extractor and the query derivation) until 2026-12-26, when a
+[finder in C++](../duplicate-finder-2026-12-26.md) replaced it;
+`git log -- tools/embeddings` has it. The model runs, with their
 pinned packages and weights, are not on main: no model earned a place there
 (`report.md`, "Verdicts"). To regenerate the numbers, restore the benchmark
 branch first (`report.md`, "Restoring the model runs"), then in that checkout:

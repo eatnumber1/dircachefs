@@ -44,13 +44,6 @@ tools/diff_coverage/diff_coverage_run.py
 tools/diff_coverage/diff_coverage_run_test.py
 tools/diff_coverage/diff_coverage_test.py
 tools/diff_coverage/no_input_dir_test.py
-tools/embeddings/analysis_test.py
-tools/embeddings/baselines.py
-tools/embeddings/baselines_test.py
-tools/embeddings/common.py
-tools/embeddings/cpp_funcs.py
-tools/embeddings/cpp_funcs_test.py
-tools/embeddings/rules.py
 tools/githooks_test.py
 tools/google_section.py
 tools/google_stubs.py
@@ -102,7 +95,6 @@ tools/testonly/pinned_guides_fixture.py
 //tools/agents:gate_adversary_lib
 //tools/diff_coverage:check
 //tools/diff_coverage:diff_coverage_lib
-//tools/embeddings:lib
 //tools/mutation:mutate
 //tools/mutation:mutate_lib
 //tools/sbom:sbom
