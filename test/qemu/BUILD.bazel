@@ -6932,6 +6932,33 @@ kernel_facts_test(
     ],
 )
 
+# What a make of a name that fails looks like through nfsd and overlayfs on a
+# FUSE file system (guest/kernel_facts_fuse_stacked_test.cc).
+kernel_facts_test(
+    name = "kernel_facts_fuse_stacked_test",
+    size = "small",
+    srcs = [
+        "guest/kernel_facts_fuse_stacked_test.cc",
+        "guest/raw_fuse.h",
+    ],
+    disks = [("sda", "ext4", "16M")],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:] + ["overlay"],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":fuse_read_buffer",
+        ":kernel_facts_nfs_stack",
+        ":kernel_release",
+        ":observed",
+        "//fusewire:fuse_wire",
+        "//bedrock:span_of",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+    ],
+)
+
 # The one case that needs two CPUs: the count of silly renames read on the
 # other CPU than the unlink's.
 cc_library(
