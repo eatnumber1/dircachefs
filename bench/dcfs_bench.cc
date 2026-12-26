@@ -46,6 +46,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/time/clock.h"
+#include "absl/time/time.h"
 #include "bench/error_reporter.h"
 #include "bench/flags.h"
 #include "bench/helper.h"
@@ -78,11 +80,6 @@ constexpr size_t kDirentBufBytes = 32768;
 constexpr size_t kWriteChunkBytes = size_t{64} << 10;
 // IEC 80000-13: 1 MiB is 2^20 bytes.
 constexpr off_t kMiB = off_t{1} << 20;
-// chosen: the wait for a daemon to mount; a start in a benchmark gets more,
-// and the replay after a crash more still.
-constexpr int kMountTimeoutSec = 60;
-constexpr int kStartupTimeoutSec = 120;
-constexpr int kRecoveryTimeoutSec = 300;
 // chosen: these cases drop the caches on every iteration, so they fix their
 // count rather than let google/benchmark time it.
 constexpr int kLookupIterations = 200;
@@ -90,7 +87,7 @@ constexpr int kReaddirIterations = 20;
 // chosen: the whole-daemon cases each run this many times.
 constexpr int kWholeDaemonRuns = 3;
 // chosen: the time for a daemon's RSS to settle after the inode cache drop.
-constexpr int64_t kRssSettleMicros = 2'000'000;
+constexpr absl::Duration kRssSettle = absl::Seconds(2);
 
 // The run's settings, targets and daemons: function-local statics that are
 // never destroyed, so the file has no global constructor or exit-time
@@ -182,10 +179,14 @@ bool StartDcfs(const std::string &name, const std::string &src,
     }
   }
   BackingMkdirat(DirFd::Cwd(), mnt, kDirMode).IgnoreError();
-  if (!d->Start(Cfg().dcfs, src, db, mnt, flags) ||
-      !d->WaitMounted(kMountTimeoutSec)) {
-    absl::FPrintF(stderr, "dcfs %s did not mount (see /tmp/dcfs-bench.log)\n",
-                  name);
+  if (!d->Start(Cfg().dcfs, src, db, mnt, flags)) {
+    absl::FPrintF(stderr, "dcfs %s did not start\n", name);
+    return false;
+  }
+  if (absl::Status mounted = d->WaitMounted(); !mounted.ok()) {
+    absl::FPrintF(stderr,
+                  "dcfs %s did not mount (see /tmp/dcfs-bench.log): %s\n", name,
+                  mounted.ToString());
     return false;
   }
   ByName()[name] = d.get();
@@ -378,7 +379,7 @@ void BM_Startup(benchmark::State &state) {
   for (auto _ : state) {
     BenchDcfsProcess p;
     bool ok = p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&
-              p.WaitMounted(kStartupTimeoutSec) &&
+              p.WaitMounted().ok() &&
               BackingFstatat(DirFd::Cwd(), mnt + "/" + BenchDeepPath()).ok();
     state.PauseTiming();
     p.Stop();
@@ -401,8 +402,8 @@ void BM_Recovery(benchmark::State &state) {
   for (auto _ : state) {
     state.PauseTiming();
     BenchDcfsProcess p;
-    bool ok = p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&
-              p.WaitMounted(kStartupTimeoutSec);
+    bool ok =
+        p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) && p.WaitMounted().ok();
     if (ok) {
       std::string dir = mnt + "/recovery" + absl::StrCat(round++);
       ok = BackingMkdirat(DirFd::Cwd(), dir, kDirMode).ok();
@@ -416,8 +417,7 @@ void BM_Recovery(benchmark::State &state) {
     state.ResumeTiming();
     BenchDcfsProcess q;
     ok = ok && q.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&
-         q.WaitMounted(kRecoveryTimeoutSec) &&
-         BackingFstatat(DirFd::Cwd(), mnt).ok();
+         q.WaitMounted().ok() && BackingFstatat(DirFd::Cwd(), mnt).ok();
     state.PauseTiming();
     q.Stop();
     state.ResumeTiming();
@@ -445,7 +445,10 @@ void BM_Memory(benchmark::State &state) {
     state.PauseTiming();
     uint64_t rss1 = BenchRssBytes(d->pid());
     BenchDropCaches(kDropCachesSlab);
-    BenchSleepMicros(kRssSettleMicros);
+    // cannot signal: a FORGET has no reply, so nothing says when dcfs has
+    // handled the ones the drop made. The interval bounds how much of that
+    // work rss_dropped_MiB includes: a figure, not a verdict.
+    absl::SleepFor(kRssSettle);
     uint64_t rss2 = BenchRssBytes(d->pid());
     d->Stop();
     state.counters["rss_mount_MiB"] = static_cast<double>(rss0) / kMiB;

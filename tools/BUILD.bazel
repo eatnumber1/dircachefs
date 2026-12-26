@@ -2729,6 +2729,8 @@ cc_test(
     deps = [
         "//bench:bench_lib",
         "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

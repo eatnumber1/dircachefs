@@ -47,9 +47,11 @@ cc_library(
         "//dcfs/testonly:files",
         "//dcfs:span_of",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
         "@google_benchmark//:benchmark",
     ],
 )
@@ -84,6 +86,7 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
         "@google_benchmark//:benchmark",
     ],
 )

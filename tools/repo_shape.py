@@ -5171,9 +5171,11 @@ def has_waiting_words(text):
 WORD_RE = re.compile(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])")
 IDENTIFIER_RE = re.compile(r"[A-Za-z_]\w*")
 SHELL_INIT = "test/qemu/guest/init"
+# A sleep of libc, or a function whose name has the word sleep: a helper that
+# sleeps (BenchSleepMicros, F82) hid a polling loop from this check.
 CXX_SLEEP_RE = re.compile(
-    r"\b(?:sleep|usleep|nanosleep|clock_nanosleep|SleepFor|sleep_for|"
-    r"sleep_until|SleepUntil)\s*\(")
+    r"\b(?:usleep|nanosleep|clock_nanosleep|(?:\w*_)?sleep(?:_\w*)?|"
+    r"\w*Sleep(?![a-z])\w*)\s*\(")
 CXX_LOOP_RE = re.compile(r"\b(for|while|do)\b")
 CXX_COUNTING_RE = re.compile(r"[<>]=?|==|!=|\+\+|--")
 SHELL_COMPARISON_RE = re.compile(r"-lt|-le|-gt|-ge|-eq|-ne|[<>]|==|!=")

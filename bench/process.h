@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/status/status.h"
+
 namespace dcfs {
 
 class BenchDcfsProcess {
@@ -20,9 +22,9 @@ class BenchDcfsProcess {
   bool Start(const std::string &dcfs, const std::string &src,
              const std::string &db, const std::string &mnt,
              const std::vector<std::string> &flags);
-  // Waits up to `seconds` for `mnt` to appear in /proc/self/mountinfo (and
-  // the daemon to still be alive).
-  bool WaitMounted(int seconds);
+  // Waits until `mnt` is in /proc/self/mountinfo; an error if the daemon exits
+  // first.
+  absl::Status WaitMounted();
   // SIGTERM and wait: dcfs unmounts itself and shuts down cleanly.
   void Stop();
   // SIGKILL, wait, and lazily unmount the dead mount: an unclean shutdown.
@@ -37,9 +39,6 @@ class BenchDcfsProcess {
 };
 
 bool BenchIsMounted(const std::string &mnt);
-
-// Sleeps for `micros` microseconds.
-void BenchSleepMicros(long micros);
 
 // VmRSS of `pid` in bytes, or 0.
 uint64_t BenchRssBytes(pid_t pid);

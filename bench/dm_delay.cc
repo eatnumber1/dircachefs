@@ -24,7 +24,6 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "bench/process.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
@@ -55,9 +54,6 @@ constexpr size_t kDmAlign = 8;
 constexpr size_t kIoctlBufBytes = 16384;
 // chosen: the delay target's parameter string ("<device> 0 <ms>") fits.
 constexpr size_t kParamsBytes = 256;
-// chosen: wait up to 5 s for the node (100 polls, 50 ms apart), for devtmpfs.
-constexpr int kNodePolls = 100;
-constexpr int64_t kNodePollMicros = 50'000;
 
 absl::StatusOr<FileDescriptor> OpenControl() {
   absl::StatusOr<FileDescriptor> fd =
@@ -174,9 +170,9 @@ std::string CreateDelayDevice(const std::string &name,
   std::move(*control_fd).Close().IgnoreError();
 
   std::string node = absl::StrFormat("/dev/dm-%u", minor(dev));
-  for (int i = 0; i < kNodePolls && !Exists(node); ++i) {
-    BenchSleepMicros(kNodePollMicros);
-  }
+  // devtmpfs has made the node by now, if /dev is one: DM_TABLE_LOAD added the
+  // disk (drivers/md/dm.c:dm_setup_md_queue, Linux v7.3-rc7), which waits for
+  // the node (drivers/base/devtmpfs.c:devtmpfs_submit_req, Linux v7.3-rc7).
   if (!Exists(node)) {
     BackingMknodat(DirFd::Cwd(), node, S_IFBLK | kNodeMode, dev).IgnoreError();
   }

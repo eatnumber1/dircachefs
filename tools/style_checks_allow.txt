@@ -65,15 +65,11 @@ bench/flags.cc|TakeNumberFlag|pointer_without_nullability|1
 bench/flags.h|ReadNumber|pointer_without_nullability|1
 bench/process.cc|<file scope>|modernize-deprecated-headers|1
 bench/process.cc|BenchDcfsProcess::Start|status_dropped|1
-bench/process.cc|BenchDcfsProcess::WaitMounted|misc-include-cleaner|1
 bench/process.cc|BenchDropCaches|status_dropped|1
 bench/process.cc|BenchIsMounted|const_local_value|1
 bench/process.cc|BenchIsMounted|readability-use-anyofallof|1
 bench/process.cc|BenchIsMounted|status_dropped|1
 bench/process.cc|BenchRssBytes|status_dropped|1
-bench/process.cc|BenchSleepMicros|const_local_value|1
-bench/process.cc|BenchSleepMicros|google-runtime-int|1
-bench/process.h|<file scope>|google-runtime-int|1
 bench/tree.cc|WriteFile|const_local_value|1
 bench/tree.h|BenchDeepPath|pointer_without_nullability|1
 dcfs/absolute_paths_test.cc|SetUp|concurrency-mt-unsafe|1
@@ -2089,7 +2085,6 @@ bench/dm_delay.cc|OpenControl|failure_dropped|1
 bench/process.cc|BenchDcfsProcess::Crash|failure_dropped|3
 bench/process.cc|BenchDcfsProcess::Start|failure_dropped|3
 bench/process.cc|BenchDcfsProcess::Stop|failure_dropped|3
-bench/process.cc|BenchSleepMicros|failure_dropped|1
 dcfs/absolute_paths_test.cc|TearDown|failure_dropped|1
 dcfs/backing.cc|ListAsked|failure_dropped|1
 dcfs/backing_fault_test.cc|ExpectsAnExitAtOnce|failure_dropped|2

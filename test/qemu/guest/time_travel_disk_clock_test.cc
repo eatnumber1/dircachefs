@@ -183,6 +183,8 @@ TEST(TimeTravelClockTest, TheCoarseClockIsTheFineClockRoundedDownToATick) {
   EXPECT_EQ(offset % kTickNs, 0) << "the wall clock is not on the tick grid";
   // Sleeps of a second and k * 250 us wake at every phase of a tick, among
   // them the first few hundred microseconds after a boundary.
+  // cannot signal: a phase of the clock, which the interval picks; the sleep is
+  // what is tested, not a wait for something else.
   for (std::int64_t step = 0; step < kPhases; ++step) {
     ASSERT_THAT(
         SleepNanoseconds(kNsPerSecond + ((step * kPhaseStepNs) % kTickNs)),

@@ -128,6 +128,9 @@ TEST(TimeTravelMountedTest, AMountedDiskWorksAtTheSameGuestTimes) {
       last = stat;
       ++changes;
     }
+    // cannot signal: nothing tells of a change of the disk's counters. The
+    // interval, of guest time, bounds how late one is seen, the same in each
+    // run.
     ASSERT_THAT(SleepNanoseconds(kWatchStepNs), IsOk());
   }
   EXPECT_GE(changes, 1);

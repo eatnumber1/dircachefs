@@ -2920,6 +2920,10 @@ class WaitingLoopsTest(unittest.TestCase):
             "void f() {\n  while (!ok()) std::this_thread::sleep_for(d);\n}\n",
             "void f() {\n  while (!ok())\n    if (x) {\n      sleep(1);\n"
             "    }\n}\n",
+            # A helper that sleeps, by its name (F82).
+            "void f() {\n  while (!ok()) BenchSleepMicros(kPoll);\n}\n",
+            "void f() {\n  while (!ok()) sleep_micros(kPoll);\n}\n",
+            "void f() {\n  while (!ok()) short_sleep(kPoll);\n}\n",
         )
         for text in cases:
             for path in ("dcfs/a.cc", "tools/a.h", "tools/a.c"):
@@ -2944,6 +2948,15 @@ class WaitingLoopsTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIn("loop counts attempts (a retry budget); fix: ",
                               self.one("dcfs/a.cc", text))
+
+    def test_a_cxx_name_that_only_holds_the_letters_is_not_a_sleep(self):
+        for call in ("AllAsleep(tasks)", "Sleeper()", "asleep(task)"):
+            with self.subTest(call=call):
+                self.assertEqual([], self.loops({
+                    "dcfs/a.cc": "void f() {\n  while (%s) Use();\n}\n" % call
+                }))
+                self.assertEqual([], self.loops({
+                    "dcfs/a.cc": "void f() {\n  while (x) %s;\n}\n" % call}))
 
     def test_other_cxx_loops_are_not_reported(self):
         self.assertEqual([], self.loops({"dcfs/a.cc": (
