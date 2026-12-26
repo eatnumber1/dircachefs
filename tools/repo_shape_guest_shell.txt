@@ -86,8 +86,6 @@ test/qemu/guest_syntax_test.sh
 test/qemu/identity_oracle_test.sh
 test/qemu/mkinitramfs_test.sh
 test/qemu/ram_disks_lib_test.sh
-test/qemu/run_qemu_cost_test.sh
-test/qemu/run_qemu_verdict_test.sh
 test/qemu/scripts/check-lcov.sh
 test/qemu/scripts/cov-lcov.sh
 test/qemu/scripts/mkinitramfs.sh

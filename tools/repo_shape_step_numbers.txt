@@ -49,7 +49,7 @@ dcfs/ubsan_runtime_test.cc 1
 dcfs/umount_helper.h 1
 formal/BUILD.bazel 49
 fusewire/fuse_request_channel_test.cc 1
-test/qemu/BUILD.bazel 90
+test/qemu/BUILD.bazel 88
 test/qemu/cost_report_test.sh 1
 test/qemu/coverage_pipeline_test.sh 2
 test/qemu/crash_states.c 1
@@ -116,7 +116,6 @@ test/qemu/modules.bzl 1
 test/qemu/qemu_cc_test.bzl 1
 test/qemu/qemu_test.bzl 7
 test/qemu/ram_disks_lib_test.sh 1
-test/qemu/run_qemu_verdict_test.sh 13
 test/qemu/scripts/check-lcov.sh 1
 test/qemu/scripts/cov-lcov.sh 2
 test/qemu/scripts/mkinitramfs.sh 10

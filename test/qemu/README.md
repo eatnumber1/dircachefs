@@ -1797,7 +1797,7 @@ run, never budgeted and never used for a verdict
 [deciding measures](/docs/rules/style/deciding-measures.md)). The syscall and
 request budgets are counts and stay held; the guests' I/O counts are reports;
 wall time is left as the hang guard, and a run that lost a large share of its
-wall time to other guests says so. `run_qemu_cost_test.sh` exercises these
+wall time to other guests says so. `run_qemu_cost_test` exercises these
 verdicts through `run-qemu.sh`.
 
 **Re-measuring.** A target's budget lines (CPU and I/O alike) are re-measured

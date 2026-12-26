@@ -3,7 +3,7 @@
 // a boot the watchdog killed names the watchdog and the boot, and a failed
 // boot says the host's CPU and IO pressure. A fake qemu prints a canned serial
 // log (nothing here needs root or a kernel); the other verdict cases are in
-// run_qemu_verdict_test.sh.
+// run_qemu_verdict_test.cc.
 // WIFEXITED and WEXITSTATUS: misc-include-cleaner attributes the POSIX macros
 // to this C header (docs/style.md, "A POSIX macro").
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.

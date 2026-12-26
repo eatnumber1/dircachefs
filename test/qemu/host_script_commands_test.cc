@@ -635,7 +635,6 @@ absl::btree_set<std::string> SourcedFunctions(const std::string &script) {
       absl::btree_map<std::string_view, std::string_view>>
       kLibraries(absl::btree_map<std::string_view, std::string_view>{
           {"run-qemu.sh", "STRACE_LIB"},
-          {"run_qemu_verdict_test.sh", "GUEST_INIT"},
           {"cost_report_test.sh", "COST_LIB"},
           {"identity_oracle_test.sh", "FAULT_LIB"},
           {"ram_disks_lib_test.sh", "RAM_DISKS_LIB"},

@@ -11,6 +11,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/time/time.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -28,9 +29,12 @@ using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
-constexpr std::string_view kMemLine =
-    "MEM total=268435456 min_avail=200000000 peak_used=50000000 "
-    "peak_shmem=1000000\n";
+// A /proc/pressure/cpu whose tasks have waited for `waited` in all.
+std::string Pressure(absl::Duration waited) {
+  return absl::StrCat("some avg10=0.00 avg60=0.00 avg300=0.00 total=",
+                      absl::ToInt64Microseconds(waited),
+                      "\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n");
+}
 
 // The path the environment variable `name` holds, from the root: run-qemu.sh
 // changes its directory.
@@ -45,7 +49,7 @@ std::string PathInEnvironment(std::string_view name) {
 }  // namespace
 
 void RunQemuCalls::SetUp() {
-  directory_ = absl::StrCat(testing::TempDir(), "/run-qemu");
+  directory_ = absl::StrCat(testing::TempDir(), "run-qemu");
   RemoveAll(directory_);
   ASSERT_THAT(MakeDirectory(directory_), IsOk());
   ASSERT_THAT(MakeDirectory(Path("bin")), IsOk());
@@ -55,6 +59,9 @@ void RunQemuCalls::SetUp() {
     ASSERT_THAT(syscalls::symlink(fake, Path(absl::StrCat("bin/", name))),
                 IsOk());
   }
+  ASSERT_THAT(
+      syscalls::symlink(PathInEnvironment("FAKE_TASKSET"), Path("bin/taskset")),
+      IsOk());
   for (std::string_view name : {"kernel", "qboot.rom", "mke2fs.conf"}) {
     Write(name, "");
   }
@@ -68,6 +75,9 @@ void RunQemuCalls::SetUp() {
   ASSERT_OK_AND_ASSIGN(Environment ambient, EnvironmentOfThisProcess());
   environment_ = ambient.Without("DCFS_NOISY")
                      .Without("DCFS_SEED")
+                     .Without("DCFS_FORCE_CPUS")
+                     .Without("DCFS_FORCE_TCG")
+                     .Without("DCFS_PIN_NON_SMT")
                      .With("TEST_TMPDIR", Path("tmp"))
                      .With("TEST_UNDECLARED_OUTPUTS_DIR", Path("out"));
 }
@@ -81,9 +91,11 @@ RunQemuCalls::Outcome RunQemuCalls::Run(const Invocation &invocation) {
   EXPECT_THAT(MakeDirectory(Path("tmp")), IsOk());
   EXPECT_THAT(MakeDirectory(Path("out")), IsOk());
   Write("calls", "");
-  Write("console",
-        absl::StrCat(kMemLine, invocation.unit ? "DCFS-TEST-EXIT=0\n"
-                                               : "ALL-TESTS-PASSED\n"));
+  std::string_view verdict =
+      invocation.unit ? "DCFS-TEST-EXIT=0\n" : "ALL-TESTS-PASSED\n";
+  Write("console", invocation.console.has_value()
+                       ? *invocation.console
+                       : absl::StrCat(kMemLine, verdict));
   std::string launcher = PathInEnvironment("HOST_SH_LAUNCHER");
   std::vector<std::string> argv = {launcher, PathInEnvironment("RUN_QEMU")};
   if (invocation.unit) argv.emplace_back("--unit");
@@ -114,6 +126,14 @@ void RunQemuCalls::ExpectRefused(const Invocation &invocation,
   }
 }
 
+void RunQemuCalls::ExpectRefusedToBoot(const Invocation &invocation,
+                                       std::string_view why) {
+  Outcome outcome = Run(invocation);
+  EXPECT_FALSE(outcome.passed) << outcome.output;
+  EXPECT_THAT(outcome.output, HasSubstr(why));
+  EXPECT_THAT(Boots(), IsEmpty());
+}
+
 std::vector<std::vector<std::string>> RunQemuCalls::ArgumentsOf(
     std::string_view name) const {
   std::vector<std::vector<std::string>> calls;
@@ -135,11 +155,28 @@ std::vector<std::string> RunQemuCalls::CallsOf(std::string_view name) const {
   return calls;
 }
 
-std::vector<std::string> RunQemuCalls::GuestArguments() const {
+std::vector<std::vector<std::string>> RunQemuCalls::Boots() const {
   std::vector<std::vector<std::string>> boots = ArgumentsOf("qemu");
   std::erase(boots, std::vector<std::string>{"--version"});
+  return boots;
+}
+
+std::vector<std::string> RunQemuCalls::GuestArguments() const {
+  std::vector<std::vector<std::string>> boots = Boots();
   EXPECT_EQ(boots.size(), 1u) << "guests booted";
   return boots.empty() ? std::vector<std::string>{} : boots.front();
+}
+
+void RunQemuCalls::LoadHost(absl::Duration waited) {
+  Write("clock", "1000\n1010\n");
+  constexpr absl::Duration kBefore = absl::Seconds(5);
+  Write("pressure", Pressure(kBefore));
+  Write("pressure.after", Pressure(kBefore + waited));
+  environment_ =
+      environment_.With("DCFS_PRESSURE_FILE", Path("pressure"))
+          .With("DCFS_PRESSURE_PROBE", PathInEnvironment("FAKE_CLOCK"))
+          .With("FAKE_CLOCK_PROBE", PathInEnvironment("DCFS_PRESSURE_PROBE"))
+          .With("FAKE_CLOCK_FILE", Path("clock"));
 }
 
 std::string RunQemuCalls::Path(std::string_view name) const {

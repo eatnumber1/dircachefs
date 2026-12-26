@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The stand-in for every program scripts/run-qemu.sh starts by a path it is
 // given, chosen by the name it is linked under in <dir>/bin
-// (run_qemu_calls.h). Each call is a line of <dir>/calls: the name and the
-// arguments, tab-separated, and for mke2fs its MKE2FS_CONFIG before them.
-//   qemu      keeps the initramfs it is given as <dir>/initrd.seen and prints
-//             <dir>/console, the guest's serial output;
-//   qemu-img  makes the file its last argument names;
-//   mkfs-xfs  uses as much CPU as <dir>/mkfs-cpu-ms says, if it exists.
-// The others do nothing and succeed.
+// (run_qemu_calls.h). It notes its name and arguments, tab-separated, as a
+// line of <dir>/calls (mke2fs: its MKE2FS_CONFIG before them) and succeeds.
+// The guest of `qemu` prints <dir>/console, and runs on until it is killed if
+// there is a <dir>/stays, or is gone before <dir>/last-words are printed; the
+// host's pressure is <dir>/pressure.after from its start. mkfs-xfs uses the CPU
+// time that <dir>/mkfs-cpu-ms says.
+#include <sys/types.h>
+
 #include <cstddef>
 #include <cstdio>
 #include <ctime>
+#include <future>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "absl/base/nullability.h"
@@ -24,8 +27,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "bedrock/fork_split.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/files.h"
 #include "test/qemu/environment_of_this_process.h"
 
@@ -40,6 +46,21 @@ absl::Status AppendLine(const std::string &path, std::string_view line) {
   return WriteStringToFile(path, absl::StrCat(before, line, "\n"));
 }
 
+// Ends this process; a child of it then prints the file at `path`, once the
+// process is gone and has been waited for.
+absl::Status EndAndPrint(const std::string &path) {
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
+  pid_t guest = syscalls::getpid();
+  return ForkSplit(
+             [&]() -> absl::StatusOr<bool> {
+               while (syscalls::kill(guest, 0).ok()) std::this_thread::yield();
+               absl::PrintF("%s", text);
+               return true;
+             },
+             [](pid_t) { return 0; })
+      .status();
+}
+
 absl::Status Boot(const std::string &dir, std::span<const std::string> args) {
   if (!args.empty() && args[0] == "--version") {
     absl::PrintF("fake qemu 0\n");
@@ -51,9 +72,21 @@ absl::Status Boot(const std::string &dir, std::span<const std::string> args) {
     RETURN_IF_ERROR(
         WriteStringToFile(absl::StrCat(dir, "/initrd.seen"), initrd));
   }
+  absl::StatusOr<std::string> pressure =
+      ReadFileToString(absl::StrCat(dir, "/pressure.after"));
+  if (pressure.ok()) {
+    RETURN_IF_ERROR(
+        WriteStringToFile(absl::StrCat(dir, "/pressure"), *pressure));
+  }
   ASSIGN_OR_RETURN(std::string console,
                    ReadFileToString(absl::StrCat(dir, "/console")));
   absl::PrintF("%s", console);
+  static_cast<void>(std::fflush(stdout));
+  if (FileSize(absl::StrCat(dir, "/stays")).ok()) {
+    std::promise<void>().get_future().wait();
+  }
+  std::string last_words = absl::StrCat(dir, "/last-words");
+  if (FileSize(last_words).ok()) return EndAndPrint(last_words);
   return absl::OkStatus();
 }
 

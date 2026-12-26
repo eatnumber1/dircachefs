@@ -220,44 +220,10 @@ struct NotRead {
   std::vector<std::string_view> lines;
 };
 
-// 5 entries:
-// - run_qemu_verdict_test.sh passes boot.sh, casefold_tune_oops.sh and
-//   mount_dcfs_systemd.sh to run-qemu.sh as the guest test to run (in the
-//   guest), and names lib.sh in a message about its OOM pattern;
-// - mkinitramfs_test.sh writes a file of its own, $WORK/names.sh.
+// 1 entry: mkinitramfs_test.sh writes a file of its own, $WORK/names.sh.
 const std::vector<NotRead> &KnownNotRead() {
   static const absl::NoDestructor<std::vector<NotRead>> kEntries(std::vector<
                                                                  NotRead>{
-      {.host = "test/qemu/run_qemu_verdict_test.sh",
-       .guest = "boot.sh",
-       .lines =
-           {
-               R"sh("$WORK/kernel" "$WORK/initrd" boot.sh >"$WORK/stdout" 2>&1 || RC=$?)sh",
-               R"sh(--cpus "$NOISY_CPUS" "$WORK/kernel" "$WORK/initrd" boot.sh >"$WORK/stdout" 2>&1 ||)sh",
-           }},
-      {.host = "test/qemu/run_qemu_verdict_test.sh",
-       .guest = "casefold_tune_oops.sh",
-       .lines =
-           {
-               R"sh("$WORK/kernel" "$WORK/initrd" casefold_tune_oops.sh >"$WORK/stdout" 2>&1 || RC=$?)sh",
-               R"sh("$WORK/kernel" "$WORK/initrd" casefold_tune_oops.sh >"$WORK/stdout" 2>&1 || RC=$?)sh",
-               R"sh(FLAG="--expect-kernel-failure casefold_tune_oops.sh")sh",
-               R"sh(FLAG="--unit --expect-kernel-failure casefold_tune_oops.sh")sh",
-           }},
-      {.host = "test/qemu/run_qemu_verdict_test.sh",
-       .guest = "mount_dcfs_systemd.sh",
-       .lines =
-           {
-               R"sh("$WORK/kernel" "$WORK/initrd" mount_dcfs_systemd.sh vdb:ext4:8M >"$WORK/stdout" 2>&1 || RC=$?)sh",
-               R"sh("$WORK/kernel" "$WORK/initrd" mount_dcfs_systemd.sh vdb:ext4:8M >"$WORK/stdout" 2>&1 || RC=$?)sh",
-           }},
-      {.host = "test/qemu/run_qemu_verdict_test.sh",
-       .guest = "lib.sh",
-       .lines =
-           {
-               R"sh([ -n "$OOM_INIT" ] && [ "$OOM_INIT" = "$OOM_LIB" ] || fail "lib.sh's OOM pattern differs from guest/init's")sh",
-               R"sh(echo "PASS: guest/lib.sh's OOM pattern is guest/init's")sh",
-           }},
       {.host = "test/qemu/mkinitramfs_test.sh",
        .guest = "names.sh",
        .lines =
@@ -505,8 +471,7 @@ TEST(HostShStructure, NoGuestScriptAHostOnlyTestShipsIsOffTheHostLists) {
     std::vector<std::string> more = Words(variable);
     host.insert(host.end(), more.begin(), more.end());
   }
-  // Read as data, not run or sourced: run_qemu_verdict_test.sh seds the OOM
-  // pattern out of guest/lib.sh and compares it with guest/init's.
+  // No host script sources it: harness_waits_test (C++) does.
   host.emplace_back("test/qemu/guest/lib.sh");
   EXPECT_THAT(GuestScriptsOfHostTests(closure, Words("GUEST_SCRIPTS"), host),
               IsEmpty())

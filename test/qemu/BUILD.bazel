@@ -3079,31 +3079,6 @@ cc_test(
     ],
 )
 
-# Step 26.17: run-qemu.sh prints a run's CPU time as context and the disks'
-# and the daemon's counts as reports, and holds nothing to them (fake qemu,
-# canned serial logs).
-host_sh_test(
-    name = "run_qemu_cost_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["run_qemu_cost_test.sh"],
-    args = [
-        "$(location scripts/run-qemu.sh)",
-    ],
-    env = {
-        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
-        "FAKE_CLOCK": "$(rootpath :fake_clock)",
-        "FAKE_TASKSET": "$(rootpath :fake_taskset)",
-    },
-    data = [
-        ":fake_clock",
-        ":fake_taskset",
-        ":pressure_probe",
-        "scripts/run-qemu.sh",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
 # Step 26.14e: the identity oracle (guest/fault_lib.sh identity_take and
 # identity_check) over a fake testutil, one injected violation at a time.
 host_sh_test(
@@ -8302,8 +8277,11 @@ cc_binary(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":environment_of_this_process",
+        "//bedrock:fork_split",
         "//bedrock:span_of",
         "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
@@ -8331,12 +8309,15 @@ cc_library(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@googletest//:gtest",
     ],
 )
 
 RUN_QEMU_CALLS_DATA = [
+    ":fake_clock",
     ":fake_run_qemu_tool",
+    ":fake_taskset",
     ":host_sh_launcher",
     ":host_tools",
     ":pressure_probe",
@@ -8346,7 +8327,9 @@ RUN_QEMU_CALLS_DATA = [
 RUN_QEMU_CALLS_ENV = {
     "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
     "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+    "FAKE_CLOCK": "$(rootpath :fake_clock)",
     "FAKE_RUN_QEMU_TOOL": "$(rootpath :fake_run_qemu_tool)",
+    "FAKE_TASKSET": "$(rootpath :fake_taskset)",
     "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
     "RUN_QEMU": "$(rootpath scripts/run-qemu.sh)",
 }
@@ -8388,6 +8371,45 @@ cc_test(
     ],
 )
 
+# The verdict run-qemu.sh reads from a guest's console, and what a power cut,
+# several boots, a systemd image and a noisy run change.
+cc_test(
+    name = "run_qemu_verdict_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_verdict_test.cc"],
+    data = RUN_QEMU_CALLS_DATA,
+    env = RUN_QEMU_CALLS_ENV,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":run_qemu_calls",
+        ":environment",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What run-qemu.sh reports of a run's cost, which decides nothing, and its mark
+# for a run that the host's load starved.
+cc_test(
+    name = "run_qemu_cost_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_cost_test.cc"],
+    data = RUN_QEMU_CALLS_DATA,
+    env = RUN_QEMU_CALLS_ENV,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":run_qemu_calls",
+        "//bedrock/testonly:files",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
 # Step 26.17: self-check of ram_disks_test's verdicts: the real
 # guest/ram_disks_lib.sh over canned values, good and one bad at a time.
 host_sh_test(
@@ -8397,31 +8419,6 @@ host_sh_test(
     srcs = ["ram_disks_lib_test.sh"],
     args = ["$(location guest/ram_disks_lib.sh)"],
     data = ["guest/ram_disks_lib.sh"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-# Step 23.7: run-qemu.sh fails a run whose kernel logged an oops, a BUG, a
-# WARNING or a panic (fake qemu printing canned serial logs; no guest).
-host_sh_test(
-    name = "run_qemu_verdict_test",
-    size = "small",
-    srcs = ["run_qemu_verdict_test.sh"],
-    args = [
-        "$(location scripts/run-qemu.sh)",
-        "$(location guest/init)",
-        "$(location guest/lib.sh)",
-    ],
-    env = {
-        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
-        "FAKE_CLOCK": "$(rootpath :fake_clock)",
-    },
-    data = [
-        ":fake_clock",
-        ":pressure_probe",
-        "guest/init",
-        "guest/lib.sh",
-        "scripts/run-qemu.sh",
-    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -8529,8 +8526,6 @@ filegroup(
         "identity_oracle_test.sh",
         "mkinitramfs_test.sh",
         "ram_disks_lib_test.sh",
-        "run_qemu_cost_test.sh",
-        "run_qemu_verdict_test.sh",
         "scripts/run-qemu.sh",
     ],
     visibility = ["//tools:__pkg__"],
@@ -8590,7 +8585,6 @@ cc_test(
         ":host_tools",
         "guest/cost_lib.sh",
         "guest/fault_lib.sh",
-        "guest/init",
         "guest/ram_disks_lib.sh",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
@@ -8600,7 +8594,6 @@ cc_test(
         "COST_LIB": "$(rootpath guest/cost_lib.sh)",
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "FAULT_LIB": "$(rootpath guest/fault_lib.sh)",
-        "GUEST_INIT": "$(rootpath guest/init)",
         "RAM_DISKS_LIB": "$(rootpath guest/ram_disks_lib.sh)",
         "SHEBANG_CASES": "$(rootpath testdata/machine_shebang_cases.tsv)",
         "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Host test of the decisions of uml_runner.cc (uml_verdict.h) over canned
-// consoles: the cases of run_qemu_verdict_test.sh and run-qemu.sh's unit-test
+// consoles: the cases of run_qemu_verdict_test.cc and run-qemu.sh's unit-test
 // verdict, and what only UML has (a second boot, how UML ended, the needs).
 #include "test/qemu/uml_verdict.h"
 

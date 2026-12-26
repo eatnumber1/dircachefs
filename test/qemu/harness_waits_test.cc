@@ -309,4 +309,56 @@ TEST_F(Waits, FinishDrainsTheConsoleBetweenTheRecorderStopAndTheReboot) {
             "flight_recorder stop\nflight_recorder drain\nreboot -f\n");
 }
 
+// guest/init's report of the guest's memory and kernel log, its commands
+// replaced by functions of the shell that runs it.
+class MemReport : public Waits {
+ protected:
+  static constexpr std::string_view kMemLine =
+      "MEM total=1 min_avail=1 peak_used=1 peak_shmem=1 samples=1";
+
+  // What mem_report prints with `functions` in place of its commands.
+  std::string Report(std::string_view functions) {
+    Write(dir_ + "/memstat", absl::StrCat(kMemLine, "\n"));
+    Write(dir_ + "/mem_report.sh", Init("mem_report() {\n", "\n}\n", true));
+    env_["MEMSTAT"] = dir_ + "/memstat";
+    env_["RECLAIM_BASE"] = "0 0";
+    env_["MEM_SAMPLER_PID"] = "1";
+    EXPECT_EQ(Reap(Bash(absl::StrCat(". \"$WORK/mem_report.sh\"; ", functions,
+                                     " dmesg() { :; };"
+                                     " testutil() { echo reclaim_scans=0; };"
+                                     " mem_report"),
+                        dir_ + "/out")),
+              0);
+    return Read(dir_ + "/out");
+  }
+};
+
+// A sampler killed between truncating its file and writing it leaves it empty
+// (CI run 37841442160).
+TEST_F(MemReport, ReadsTheLastSampleBeforeItStopsTheSampler) {
+  EXPECT_EQ(Report("kill() { : >\"$MEMSTAT\"; }; kernel_oops() { :; };"),
+            absl::StrCat(kMemLine, " reclaim_scans=0\n"));
+}
+
+// One that failed (127: not in the initramfs) scanned nothing, which must not
+// pass for a kernel log with no failure in it.
+TEST_F(MemReport, AFailedScanOfTheKernelLogIsAKernelFailure) {
+  for (int status : {1, 127}) {
+    EXPECT_THAT(Report(absl::StrCat("kill() { :; }; kernel_oops() { return ",
+                                    status, "; };")),
+                testing::EndsWith(absl::StrCat(
+                    "\nKERNEL-OOPS: kernel_oops status ", status, "\n")));
+  }
+}
+
+// The first boot of a power cut never reaches guest/init's scan: guest/lib.sh
+// looks for the out-of-memory killer's lines itself, by the same words.
+TEST(OomPattern, TheLibrarysIsInits) {
+  constexpr std::string_view kScan =
+      "dmesg 2>/dev/null | grep -i -E "
+      "'out of memory|oom-kill|killed process' |\n";
+  EXPECT_THAT(Read(Absolute("INIT")), HasSubstr(kScan));
+  EXPECT_THAT(Read(Absolute("LIB")), HasSubstr(kScan));
+}
+
 }  // namespace
