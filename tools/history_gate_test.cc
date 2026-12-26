@@ -6817,6 +6817,52 @@ TEST_F(KernelVariantsTest, AScriptInAnUnrecognisedArchiveIsNotSaidSourced) {
               HasSubstr(TestRun(absl::StrCat(kA612, " ", kB612))));
 }
 
+// A variant of a test that only the night runs is left to the night, which runs
+// it too: the gate runs that test on no kernel.
+TEST_F(KernelVariantsTest, AVariantOfANightOnlyTestIsLeftToTheNight) {
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange(
+      Fake(All(), Graph(), {{"FAKE_VARIANT_NIGHT", std::string(kALatest)}}));
+  std::string said = absl::StrCat(
+      "history gate: kernel variants: left to the night, which alone runs "
+      "their test: ",
+      kALatest, "\n");
+  EXPECT_THAT(run.out, HasSubstr(said));
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(said, "history gate: PASSED ")))
+      << "said again before the pass";
+  EXPECT_THAT(Log(".variantrun"), HasSubstr(TestRun(kA612)));
+  EXPECT_THAT(Log(".variantrun"), Not(HasSubstr(kALatest)));
+  EXPECT_THAT(Log(".variants"),
+              HasSubstr("query --output=label attr(tags, 'dcfs-night-only', "
+                        "attr(tags, 'dcfs-kernel-(6-12|7-3)', "
+                        "kind(\".*_test rule\", //test/...)))\n"));
+}
+
+TEST_F(KernelVariantsTest, LocalLeavesThemToTheNightToo) {
+  Touch({"test/qemu/a_test.cc"});
+  Succeeds(
+      {"--local", variants_base_, "HEAD"},
+      Fake(All(), Graph(), {{"FAKE_VARIANT_NIGHT", std::string(kALatest)}}));
+  EXPECT_THAT(Log(".variantrun"), HasSubstr(kA612));
+  EXPECT_THAT(Log(".variantrun"), Not(HasSubstr(kALatest)));
+}
+
+TEST_F(KernelVariantsTest, OnlyVariantsOfNightOnlyTestsRunNothing) {
+  Touch({"test/qemu/a_test.cc"});
+  Result run = RunRange(
+      Fake(All(), Graph(),
+           {{"FAKE_VARIANT_NIGHT", absl::StrCat(kA612, " ", kALatest)}}));
+  EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: ran nothing: "
+                                 "every variant found is left out above\n"));
+  EXPECT_EQ(Log(".variantrun"), "");
+}
+
+TEST_F(KernelVariantsTest, AQueryForTheNightsVariantsThatFailsIsNoVerdict) {
+  Touch({"test/qemu/a_test.cc"});
+  Expects(2, "the kernel variants of night-only tests",
+          Fake(All(), Graph(), {{"FAKE_VARIANT_NIGHT_STATUS", "7"}}));
+}
+
 // A variant tagged no-remote-exec gets no verdict in the remote part, so it is
 // left out by name with the command that runs it here.
 TEST_F(KernelVariantsTest, AVariantThatRunsOnlyHereIsLeftOutByName) {

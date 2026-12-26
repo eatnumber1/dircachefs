@@ -421,6 +421,8 @@ inline constexpr size_t kVariantLimit = 40;
 // The tags of the variants as an attr() pattern (test/qemu/kernel_variants.bzl,
 // KERNEL_TAGS), and the tool that every archive of guest scripts runs.
 inline constexpr std::string_view kVariantTags = "dcfs-kernel-(6-12|7-3)";
+// The tag of a variant whose base test is manual (NIGHT_TAG there).
+inline constexpr std::string_view kNightOnlyTag = "dcfs-night-only";
 inline constexpr std::string_view kArchiveTool =
     "//test/qemu:make_scripts_archive";
 
