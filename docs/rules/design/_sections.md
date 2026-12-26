@@ -777,9 +777,9 @@ has open, too: where a server's write delegation has a space limit above 0
 (knfsd's is 0), a close may return before the client's writes are done, and
 those hold the file (`fs/nfs/nfs4file.c:nfs4_file_flush`, Linux v6.18).
 
-The rules are in the model (`formal/nfs_removal.tla`). The code is without one:
-`known_bugs/nfs_removal_no_proof.cfg` (the directory is to be marked until no
-`.nfs` name is left).
+What replaces this is in the model (`formal/nfs_removal.tla`), and not yet in
+the code: dcfs keeps a removed file itself, under a hidden name of its own, and
+does not show that.
 
 **`ESTALE`, outages and what the cache does.**
 

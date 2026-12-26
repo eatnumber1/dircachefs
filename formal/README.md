@@ -53,8 +53,8 @@ in the end, and of live ones that the backing cannot read, none of which
 goes: see [The gone rows model](#the-gone-rows-model).
 
 `nfs_removal.tla` covers the removal and the replacement of a file on an
-NFS backing, where the kernel's client changes the directory a second time
-with no request of dcfs's: see
+NFS backing, where the server forgets a file with its last name and the
+kernel's client changes the directory with no request of dcfs's: see
 [The NFS removal model](#the-nfs-removal-model).
 
 `listing.tla` covers a directory that is listed in parts, with changes of it
@@ -5980,161 +5980,507 @@ dcfs (`tools/repo_shape_models.txt`'s gap line).
 
 `nfs_removal.tla` (row F1628; question 4 of
 [`nfs-backing-recheck-2026-12-23.md`](../docs/plan/notes/nfs-backing-recheck-2026-12-23.md))
-covers deleting a file, and renaming another over it, on an NFS backing.
-dcfs refuses such a backing today; the model comes before the code.
+covers deleting a file, renaming another over it, and removing its directory,
+on an NFS backing.
 
 It is a module of its own. In `dcfs.tla` a directory changes only by a step
-of a request; here it also changes by a step of the kernel's client, long
-after the reply, and who holds which dentry decides whether it does. That
-state multiplies with everything `dcfs.tla` has, and what that model is
-about (requests that overlap, fills and their guards) does not bear on it.
-One request is served at a time, as dcfs does.
+of a request; here the server's also changes by a step of the kernel's
+client, long after the reply, and who holds which dentry decides whether it
+does. That state multiplies with everything `dcfs.tla` has, and what that
+model is about (requests that overlap, fills and their guards) does not bear
+on it. One request is served at a time, as dcfs does.
 
 ### What the client does
 
-Read in Linux v6.18; `kernel_facts_nfs_test` is to measure it (row F1628).
+Measured by `kernel_facts_nfs_test` on each kernel that dcfs is tested with.
 
-- An unlink of a name whose dentry has another user, an `O_PATH` descriptor
-  of dcfs's too, renames the file to `.nfsXXXX` in the same directory
+- A server forgets a file with its last name, whoever has it open. So an
+  unlink of a name whose dentry has another user, an `O_PATH` descriptor of
+  dcfs's too, renames the file to a `.nfs` name in the same directory
   (`fs/nfs/dir.c:nfs_unlink`). When the dentry's last user goes, the client
   sends a `REMOVE` of that name, and nobody waits for it
   (`fs/nfs/unlink.c:nfs_complete_unlink`).
+- The name is `.nfs`, 16 digits of the file's inode number and 8 of a
+  counter. While it exists it is one of the file's links.
 - A user on another dentry of the file does not count. An open by handle
   with a cold dentry cache makes one with no name, and the unlink then
   removes a file that is open.
 - A rename over a name whose dentry has another user is two requests: the
-  file there becomes `.nfsXXXX`, then the rename (`nfs_rename`). Between
-  them the name is missing.
+  file there gets its `.nfs` name, then the rename (`nfs_rename`). Between
+  them the name is missing; and if the second fails, it stays missing.
+- A `READ` or a `WRITE` that the client has sent holds the dentry until its
+  reply, though the file it was sent for is closed
+  (`fs/nfs/pagelist.c:nfs_page_create`,
+  `fs/nfs/inode.c:alloc_nfs_open_context`; `NfsFactsTest.`
+  `AWriteOfNobodysKeepsARemovedName` pins it for a `WRITE`). So the client may
+  keep a removed file by a `.nfs` name for a moment that no program has.
+- The client counts the names that it makes (`NFSIOS_SILLYRENAME`), and
+  `/proc/self/mountstats` says at once whether a removal made one
+  (`NfsFactsTest.TheSillyRenameCountSaysWhetherARemovalMadeANfsName`,
+  `NfsCpusTest.TheSillyRenameCountIsSeenAtOnceOnAnotherCpu`).
 - A mapping of a passthrough file outlives its `RELEASE`: the mapping holds
   the backing file, not the FUSE file
   (`fs/backing-file.c:backing_file_mmap`, `vma_set_file`).
 
-### The scheme
+A program that holds a file by an `O_PATH` descriptor on dcfs's mount is
+unknown to dcfs until the kernel's `FORGET`, so no use of the client's own
+`.nfs` names keeps the file for it. That is why dcfs keeps removed files
+itself.
 
-`Scheme = "close"`: the client sees the files of the programs, and as little
-as can be of dcfs's.
+### The rules
 
-1. dcfs opens a backing file by one of its names, and compares the handle,
-   so that the file is on the dentry of that name and the client keeps it
-   for the program. Which of several names does not matter.
-2. Before each unlink of a file and each rename over one, dcfs closes every
-   descriptor of the file that serves no open. The one that serves the
-   opens, with its backing id, stays until the last `RELEASE` is served.
-3. Phase 1 marks the parent, durably, as one that may hold a `.nfs` name
-   (`db.pend`), and the mark covers the file's attributes, which a second
-   name may show. It goes with a proof only: the client's own count of its
-   silly renames did not move over the syscall, and there was no mark
-   before; or a listing of the parent, at any later time, shows no
-   `.nfs` name. While the mark is there nothing of the parent or the file is
-   recorded, and the kernel gets their attributes with no timeout. A listing
-   with a `.nfs` name in it is served, sets the mark and is not recorded.
+dcfs renames a removed file to a hidden name of its own and removes that name
+when nobody can need the file any more. It shows no hidden name, and a file's
+link count is without them. A `.nfs` name of the client's own, which a few
+cases still leave, it shows as an NFS mount does. The head of the module has
+the fourteen rules; the variants below name them.
 
-The count is `NFSIOS_SILLYRENAME`, which `nfs_sillyrename` raises before it
-does anything, for an unlink and for a rename alike
-(`fs/nfs/unlink.c`; v6.12, v6.18 and v7.3-rc7 the same). It is the 22nd
-number of the mount's `events:` line in `/proc/self/mountstats`
-(`include/linux/nfs_iostat.h`: "User-space visible declarations",
-`statvers=1.1`). Reading it asks the server nothing. If it cannot be read
-(the user has unmounted the mount that SOURCE was cloned from), the mark
-stays until a listing.
+russ, 2026-12-25, on where NFS and a native file system differ: "DCFS is
+allowed to pick either behavior, whichever is more reasonable or more
+efficient"; and later that day: "Remember the rule with NFS was behave like the
+backing can be taken to mean the NFS backing or the file system underneath
+NFS." What dcfs picks here, where the two differ or where it is like neither:
 
-`ESTALE` is no proof. On an export with `subtree_check` a file's handle names
-the directory it was read in; once the file has moved and the server has
-dropped its dentry, the handle answers `ESTALE` and the file is there
-(`fs/exportfs/expfs.c:exportfs_decode_fh_raw`). On any export the server also
-says `ESTALE` for an inode that it cannot read
+| Case | NFS | ext4, btrfs | dcfs |
+|---|---|---|---|
+| a program holds a removed file by a descriptor, an `O_PATH` one too | it stays | it stays | it stays |
+| the name that keeps it | `.nfs*`, shown | none | hidden |
+| the file's link count meanwhile | counts that name | without | without |
+| the directory's times at the close | move, if the file was opened by the name removed from there | stay | move, if the file has no other name; else they stay |
+| `rmdir` of the directory meanwhile | `ENOTEMPTY`, if opened by that name | works | works |
+| `rm -rf` of a tree with such a file | fails | works | works |
+| the times of the directory above, after such an `rmdir` | - | move by the `rmdir` | the same, and once more at the close (`parent_times`) |
+| a rename over the one of two names of a file, which a program has open by the other | one step | one step | for other clients a moment without the name, if dcfs has opened the file by it, and after a crash until dcfs starts (`replace_other_name`) |
+| a program killed in its `unlink` of a file it has open | nothing is left (`NfsFactsTest.AProgramKilledInItsUnlinkLeavesNoDotNfsName`) | nothing is left | nothing is left once dcfs has the `FORGET` |
+
+A program opens a file through dcfs by one of its names, and dcfs has one
+descriptor for all opens of a file, on one of its names. dcfs therefore cannot
+tell what a program opened the file by. A hidden name goes at the last close
+and the `FORGET` if the file has no other name. That is what NFS does for who
+opened it by the name that was removed
+(`NfsFactsTest.ANameIsKeptInItsDirectoryForWhoOpenedItAlone`), and there is no
+other one. A file with another name keeps the hidden one until the next change
+of the directory, whose times move then anyway: it holds no space by it, and
+nothing that dcfs shows has it. When the other name goes too and nobody has the
+file, the hidden name goes with it.
+
+A file with another name whose dentry nothing holds is removed by a plain
+`REMOVE`. dcfs has it open there for nobody since the kernel's last `FORGET`. A
+program may still hold it by an `O_PATH` descriptor on dcfs's mount, of which
+dcfs is not told. That is safe: the other name keeps the file, and when that
+goes, it is renamed to a hidden one.
+
+The removal of a hidden name moves the directory's times, and nothing sets them
+back. dcfs could only write them, and might then write an older time over the
+change of another client; and the directory's change time moves all the same.
+For a file that a program holds NFS does the same at the close. For any
+other it happens at the `FORGET`, which the kernel queues before `unlink(2)`
+returns
+(`KernelFactsFuseRequestsTest.ARemovedFileIsForgottenOnceNoProgramHasIt`).
+Rule 6 therefore has dcfs read `/dev/fuse` until it says `EAGAIN` before it
+serves the request that it has in hand, so whoever starts after the `rm` sees
+the times that stay
+(`KernelFactsFuseRequestsTest.ARequestOvertakesAForgetQueuedBeforeIt`: the
+kernel gives out up to 8 requests or more ahead of a queued `FORGET`). That is
+one reader of one queue. With FUSE over io_uring requests come by the ring and
+a `FORGET` still by the device (`fs/fuse/dev_uring.c`,
+`fuse_dev_queue_forget`), and the rule needs another form (row F3161).
+
+An rmdir that the server refuses with `ENOTEMPTY` may have met hidden names.
+dcfs lists the directory then. If anything else is in it, the rmdir fails and
+nothing has moved. If not, dcfs removes the hidden names that nobody needs,
+renames the others to the directory above, and asks again. So `rm -rf` works
+over a file that a program has open, as on ext4. That directory is noted in
+the key's file first, as a crash leaves the name there. The caller may remove
+the directory: the client asks that before it sends anything, so an
+`ENOTEMPTY` says so. The move is therefore dcfs's own, by its own rights, and
+the caller needs none in the directory that goes.
+
+The server may refuse the move, for a reason of its own (a full disk) or
+because it never does it (`NfsParentTest`):
+
+- The directory is the root of a btrfs subvolume.
+- The directory above hands its project down on ext4 or xfs, and the file's
+  project is another, or none.
+
+Whatever the error, the rmdir then says `ENOTEMPTY`, as on NFS, and a name that
+has moved stays where it is, noted (`move_refused`).
+
+A rename over the directory is the same. For that the client does not wait for
+its own `REMOVE`s on their way, as it does for an rmdir (`nfs_rename` takes no
+`rmdir_sem`), so that it may fail over one, as on the NFS mount.
+
+The client's own `.nfs` names cannot go to the directory above: the kernel
+refuses to rename one (`NfsFactsTest.ARenameOfADotNfsNameToAnotherDirectory`:
+`EBUSY`). So dcfs first removes what it may, looks whether the client has made
+a name of its own of one of them, and only then moves the others. One is left
+where a file is replaced that dcfs has not open by that name, but a mapping
+has. If the file has another name dcfs hides it first (rule 4), so the case is
+rare: a program opened a library by one of its names, mapped and closed it,
+dcfs's descriptor was on the other, the name that the program used was removed,
+and then a file is renamed over the one that is left. dcfs cannot see the
+mapping. To hide a file with one name too in every such case would open a
+moment without the name, for other clients, in each rename over a file that was
+closed not long ago. (`mapped_other`.)
+
+dcfs opens a file by a name and not by its handle, as it has to know where its
+descriptor is: an open by handle is on the newest dentry of the file, whichever
+name the handle is of (`NfsFactsTest.AnOpenByHandleIsOnTheNewestDentry`), or on
+one with no name.
+
+A crash or a power loss leaves hidden names behind. The cache knows nothing of
+them; the name itself tells (russ, 2026-12-25, on the four ways to deal with
+them: "I approve your recommendation"). It has the file's inode number, a
+random number and a checksum, of both and of the handles of the file and of its
+directory, that only who has this cache's key can make. A name that fits and is
+not of this run is a *leftover*. It is shown nowhere. One of a run that was
+killed goes before the next run serves, or once the programs of its mount have
+gone: the kill was the close, and this is its `REMOVE`, come late. One of a
+power loss goes with the directory's next change, or its rmdir. If the key is
+lost, a leftover is a file like any other from then on (`left`). As russ
+approved it: "Losing the key does no harm to files: leftovers then show up as
+ordinary files that can be deleted". They count among the links of their files,
+too, as an ordinary name does. A start lists the directories whose rows are
+dirty before it serves, so that it has found the leftovers when the first reply
+goes out.
+
+A program whose mount is dead since the kill may still have the file open. So
+the note has the number of the FUSE connection that the run had, and while that
+lives, the hidden names of its directories stay. dcfs looks as it starts, and
+then, while it has such a name, before each request: Linux v6.12 tells nobody
+that a connection has ended. A dead mount that is still there, in a container
+say, keeps its connection with no program on it, and so the names, until it is
+unmounted. Nothing but the number names a connection:
+if another file system takes it after the first has gone, the names stay until
+that one has gone too. A clean stop leaves the names of files that programs
+still have in the same way.
+
+The next run cannot tell which file such a program has. A file that it removes
+may be one, and then the client makes a name of its own of it, and moves the
+directory's times at that program's end as well as dcfs at its own. And if dcfs
+was killed in the very moment it removed a file, that name waits for the end of
+the dead mount, though nobody need have the file. The same goes for a name that
+the server had refused to remove before the kill. (`killed_times`. A note of
+whether dcfs had opened the file since the last `FORGET` would settle it for
+those it had not, at the price of another write when one is opened again after
+its removal.)
+
+No program changes a directory when a hidden name goes from it, but its times
+move. dcfs puts the modification time back, so that only the change time tells
+of it, as at a program's last close on NFS. It does so before it next tells
+anybody of the directory's times, and before it stops; if another change of the
+directory has been made first, as in an `rm -r`, there is nothing to put back.
+One that failed does not count (`time_forgotten`), and what dcfs did for it, a
+hidden name made or a name brought back, is put back in the same way. So are the
+times of the directory above when an rmdir moves a hidden name there and then
+fails (the model has no times of that one). If dcfs is killed in between, or the
+server refuses, the time has moved (`put_back_cut_off`); a refusal is logged.
+
+A leftover is removed, so it has to be dcfs's. A backup that is restored has
+the hidden names too, and the copies are files like any other. Their inode
+numbers may even be the old ones: a server gives the number of a removed file
+to a new one. The handle is another then
+(`NfsFactsTest.AReusedNumberHasAnotherHandle`), as the protocol asks for: the
+handle of a file that is gone must answer `NFS4ERR_STALE` (RFC 8881, 4.2.2). So
+the checksum covers it, and dcfs's rows rest on the same. It covers the
+directory's handle as well: a copy of the tree by hard links (`cp -al`) has the
+name with the very same file, in another directory. A listing shows a
+name until the file's handle has proved that it is dcfs's. dcfs asks for the
+handles of the names that it records anyway.
+
+The client may still have a listing or a name from before. dcfs asks the server
+for the directory before it lists it, and then the client's names are the
+server's (`NfsFactsTest.NamesAfterAStatxOfTheDirectoryAreTheServers`). That is
+not so of a client that takes delegations of directories (Linux v7.3.9,
+`NfsDelegationFactsTest.NamesUnderADelegationOfTheDirectory`), and dcfs refuses
+one (row F3181), so the model leaves it out. What is replaced after that, by
+another mount while dcfs runs, is a change behind dcfs, which it does not
+support.
+
+If a file's handle changes, its leftover is a file like any other. That is so on
+an export with `subtree_check` for a file that dcfs had found in another
+directory, and for a hidden name that an rmdir moved to the directory above: the
+server puts the directory into the handle, and dcfs cannot know the new one
+before the move. The handle
+has the server's name of the export's file system in it, which is the export's
+`fsid=`, or the UUID, or without both the device number, which may be another
+after the server has started again (read in
+`fs/nfsd/nfsfh.c:set_version_and_fsid_type`, not tested).
+
+#### The key's file
+
+A file beside the cache has what a deleted cache would take with it: the key,
+the boot of the last run (`ran`), and the directories in which there are hidden
+names (`noted`), with the connection of the run. The key's own bytes are
+written once, synced, and never again. The rest is appended. After a kill it is
+there, as the page cache is the kernel's; after a power loss it may be, which
+is as good: the names of that boot then wait for a change of their directory.
+
+One note is synced (`synced`): that of a file which has another link, or is
+being replaced. A power loss may take the cache with it, and a new one would
+record a link too many for as long as nobody lists the directory. It is one
+sync of a small file on the cache's disk for each directory, not of SOURCE. The
+notes of earlier boots count as well (`before`), until a listing has found no
+hidden name there.
+
+A directory is noted before a hidden name is made in it, and a start lists
+those too whose listing its cache does not have. (Not only the start that makes
+the cache: it may be killed before it has listed them.) If the note cannot be
+written, a file with another link is removed by a plain call: its count is what
+the note is for, and the call takes nothing from anybody. A file without one is
+renamed all the same: a hidden name of it that a later run does not know is
+shown to nobody and counts for no other name. One case remains. A rename over a
+file makes the hidden name by a link, so that the file has two for a moment; if
+the note cannot be written, dcfs is cut off in that moment, and the cache is
+deleted too, the count of the file is one too high until the directory is
+listed (`cache_deleted`).
+
+While a file that is hidden first is being replaced, the key's file also says
+which name is to come back (`intent`, synced). A start that finds the name
+missing and the hidden one there gives the old file its name back: the
+replacement has not happened. That the name is not to come back any more is
+synced as well, before the reply. Without that a power loss could bring back a
+file that a program has replaced and then removed (`intent_not_synced`). It is
+the second sync of such a replacement; one of any other file has none for this.
+
+The server may also carry the rename over the name out and say that it failed.
+So dcfs asks for the name before it renames the old file back: that would remove
+the new one (`restore_unasked`). If the server does not answer, or refuses the
+old name too, the note and the hidden name stay: neither file is lost, and dcfs
+asks and tries again before each change of the directory, one of its times too,
+before any removal elsewhere, which may be of the file's other name, and at each
+start. A change that finds it refused again fails with the server's
+error. Reads go on, without the name; dcfs gives the kernel no entry then that
+says that the name is not there.
+
+An rmdir removes the directory at the server before its note. If dcfs is cut
+off between the two, the next start finds a directory noted whose handle
+answers `ESTALE`, and takes it for gone. Were it there after all (a server says
+`ESTALE` too for an inode that it cannot read), a hidden name in it would hold
+its space, and count one link too many, until the directory is listed. A
+directory that cannot be listed for another reason keeps its note; a request
+that needs it fails, and dcfs tries again at the next.
+
+After a kill something else may still be under way: the client's late `REMOVE`s.
+That ends with the machine's boot. A cache that was there before has the boot of
+its last run in itself (`begun`) and doubts what it has recorded dirty. A cache
+that a run makes while the key's file names this boot, or without a key's file,
+doubts until the next one (`db.doubts`): it records no directory's times until
+it has listed the directory, and of a file that has other links than the one
+name it knows it asks the server each time. That is one `GETATTR` for a stat of
+such a file at the most, until the machine starts again, and nothing for files
+with one link. (dcfs does not ask here whether a mount of an earlier run lives:
+its last program may have just ended, with its `REMOVE` still on the way.)
+
+A name of the client's form may be one that the client will still remove, or
+one from before the machine's boot, which nobody removes. The boot tells them
+apart (`earlier`). Without it such a name would keep its directory from being
+cached for ever.
+
+#### Errors
+
+A server may carry a call out and say that it failed: it was started again, and
+the client sent the call twice. dcfs therefore knows a hidden name before it
+asks for it, and after an error it asks the server what is there. If it gets no
+answer, or finds neither name, it still knows the hidden one, the request
+fails, and it asks again before it serves anything that needs the directory or
+the file. A `RENAME` that was carried out and answered `ENOENT` leaves the
+client's dentry behind without a name (`fs/nfs/dir.c:nfs_rename`,
+`nfs_dentry_handle_enoent`), so that the client no longer keeps the file for a
+program of a mount that is dead: when the next run removes the hidden name, the
+program loses it (row F3154; not in the model). The records
+that a removal makes untrue are gone before the server is asked, and whatever
+it answers.
+
+An earlier run's count cannot be trusted either: a crash in the middle of a
+removal leaves the row one too high or right, and the server's count may have
+hidden names in it. Rule 9 calls such a count doubted, and nothing is recorded
+of it until the server's answer leaves one reading.
+
+`ESTALE` is no proof that a file is gone. On an export with `subtree_check` a
+file's handle names the directory it was read in; once the file has moved and
+the server has dropped its dentry, the handle answers `ESTALE` and the file is
+there (`fs/exportfs/expfs.c:exportfs_decode_fh_raw`). On any export the server
+also says `ESTALE` for an inode that it cannot read
 (`fs/nfsd/nfsfh.c:nfsd_set_fh_dentry`). `handle` is that in the model, and
 `ServerForgets` comes at any moment.
 
-A count that did not move proves that no `.nfs` name was made. It does not
-prove the file gone. A server may promise, in the reply to an `OPEN`, to keep
-an open file whose name is removed; the client then removes the name of a
-held file too (`NFS_INO_PRESERVE_UNLINKED`, `fs/nfs/dir.c:nfs_unlink`), and
-the file lives on for whoever holds it. knfsd never promises it
-(`fs/nfsd/nfs4state.c` sets no such flag in v6.18). `Preserves` is that
-server. The file's row needs no such proof either: it is deleted when the
-file has no name left and dcfs has it open for nobody (`RetiredUnused`). The
-other holders are a mapping past its `RELEASE` and a dead mount's programs;
-both read and write the backing file with no request to dcfs, and a file
-with no name shows nobody its attributes. So the row may go while the file
-lives, which the witness `retired_alive` reaches. With an open the row stays,
-unknown, until the last `RELEASE`. A row that a mark kept goes with the
-listing that ends the mark.
+dcfs asks for an export with `no_subtree_check`, the default of `exports(5)`.
+With `subtree_check` a file that was renamed into another directory answers
+`ESTALE` to who has it open, once the server has dropped its dentry. That is so
+on the NFS mount too. And one file then has a handle for each directory that it
+has a name in, which dcfs takes for a file each, so that it could serve
+attributes from before a change (row F3075). dcfs cannot refuse such an export
+at the start: what tells it is in the handle of a file, not of a directory,
+there may be no file, and the handle's form is each server's own.
 
-Nothing is left to do at a `FORGET`, a stop or a start. The removal of a
-file that no program uses is one request to the server, and the parent is
-known again with the reply. A `.nfs` name that a power loss of the client
-leaves stays, as it does without dcfs, and its directory is not cached until
-somebody removes it.
+A server may promise, in the reply to an `OPEN`, to keep an open file whose
+name is removed; the client then removes the name of a held file too
+(`NFS_INO_PRESERVE_UNLINKED`, `fs/nfs/dir.c:nfs_unlink`). `Preserves` is that
+server; knfsd is none (`fs/nfsd/nfs4state.c`, v6.18).
 
-What it gives up, each pinned by a `limitations/nfs_removal_*.cfg`:
+A rename over a file leaves no moment without the name, unless something holds
+the dentry of the name that is replaced: then the client gives the old file its
+own name first. If the program opened the file by that name, NFS does so by
+itself. But the program may have opened a file by another of its names, while
+dcfs's descriptor, on whose dentry the program's file is, sits on this one. No
+form of the two requests avoids that: the program's file cannot be moved to
+another dentry, the client asks only whether the dentry has a holder, and it
+takes no `RENAME_EXCHANGE`.
 
-- `path_user`: a program that holds a file by an `O_PATH` descriptor on
-  dcfs's mount, of which dcfs is not told, cannot open it by that descriptor
-  after the file is removed. NFS without dcfs keeps the file for it.
-- `overtaken_rmdir`, `overtaken_replace`: with more than `max_background`
-  requests queued (`fs/fuse/dev.c:flush_bg_queue`) an rmdir or a rename can
-  be served before the `RELEASE` of an earlier close. The rmdir may then say
-  `ENOTEMPTY`, and the rename is two requests, with the gap in between.
+dcfs therefore renames the old file to a hidden name itself, where it has it
+open by the name that is replaced, or has opened it by that name since the last
+`FORGET` and the file has another. The moment is as long, but it ends: a start
+mends what a kill or a power loss cut off, where the client would leave the
+name missing for ever. If the server refuses the rename, dcfs asks whether the
+name is there and, if not, renames the hidden name back. (A link back would not
+replace what is there, but it needs hard links and space, and leaves a hidden
+name behind.)
 
-Not in the model: failures of the syscalls; a `REMOVE` of a client that lost
-its power, carried out after the client is back; a file that dcfs opens by
-its handle as it knows no name of it (`open_by_handle` shows what that
-loses); the new row that a lookup makes for a file whose handle has changed;
-and what a program of a dead mount reads.
+In two cases the client still makes the name itself. dcfs's descriptor is on
+this name, and the program has the file only by a mapping, or the client is
+still reading it, and it has no other name left. Or the file would be hidden
+first, and the server or the key's file refuses that. A loss of the client
+machine's power between the two requests then leaves the name missing for good.
+So does a server that carries out the first and refuses the second: the
+program's `rename` fails, the name is gone, and the file goes with the last
+that has it. NFS does the same to a program that had opened the file by this
+name (`mapped_replace`).
+
+A second superblock of the export (`nosharecache`), which holds nothing, could
+send the `RENAME` with no moment at all. dcfs would have to mount the export by
+itself, with options and an address that it can only read back from
+`/proc/self/mountinfo`; the first superblock would know nothing of the change,
+so that each such rename needed more requests to make it look; and a delegation
+that the client holds is not called back for a request of the same client. That
+is much for a moment that no program on this machine can see, as the kernel
+holds the directory's lock over both requests. Other clients of the server can.
+(`replace_other_name`.)
+
+An open FIFO is an `O_PATH` descriptor to this model: the kernel opens it by
+itself and sends dcfs no `OPEN` (`fs/fuse/inode.c:fuse_init_inode`,
+`init_special_inode`).
+
+What the model takes as given, and dcfs cannot check: one dcfs at a time has
+this SOURCE (the README asks for it: another one, with another key, would show
+this one's hidden names as files), it alone writes the key's file, and nobody
+changes the export behind the client.
+
+Not in the model: a request of a client that lost its power or of a daemon
+that was killed, carried out after the next start has looked (row F3155); a
+file whose every name the cache has lost while a program can still open it
+(row F3154); and the new row that a lookup makes for a file whose handle has
+changed.
 
 | Variable | Meaning | In dcfs or the kernel |
 |---|---|---|
 | `name` | where each entry (a name of a file, and the client's dentry of it) is now | the server |
-| `silly`, `late` | dentries whose last user's end sends a `REMOVE`; those whose `REMOVE` is on its way | `DCACHE_NFSFS_RENAMED`, `nfs_do_call_unlink` |
-| `dir` | the directory, there or removed | |
+| `late` | the dentries whose `REMOVE` by the client is on its way | `nfs_do_call_unlink` |
+| `reading` | the dentries that a `READ` or a `WRITE` of the client's holds, though the file it was for is closed | `struct nfs_open_context` |
+| `dir`, `moved` | the directory: there, removed (the model then goes on in the one above), or that removed too; the hidden names that went up | |
 | `handle` | dcfs's handle of the file: read in this directory, read in another one the file was moved from, or that and no longer good | `subtree_check` |
-| `counted` | the client made a silly rename in this request | `NFSIOS_SILLYRENAME` |
-| `ust`, `uat` | each program's use of the file (an `O_PATH` descriptor, an open, a mapping, or a file dcfs does not know of) and the dentry it is on | passthrough files |
-| `serving`, `held` | the descriptor for the opens, and dcfs's others | `BackingFile`; `HoldForRemoval`, `HoldUntilForget` |
+| `asked`, `old` | the client has the file's link count from before a `REMOVE` | `nfs_dentry_iput` |
+| `ust`, `uat`, `by` | each program's use of the file (an `O_PATH` descriptor, an open, a mapping, or a file of a dead mount), the dentry it is on, and the name it opened it by, which dcfs does not know | passthrough files |
+| `known`, `used` | the kernel can still open the file; the dentries that dcfs opened it on since then | no `FORGET` yet |
+| `ending` | a removal has its reply, and its call has not returned | `do_unlinkat` |
+| `serving`, `held` | the descriptor for the opens, and dcfs's others | `BackingFile`; the removed file's descriptor |
+| `connected` | the FUSE connection of a dead mount is there, perhaps with no program | `/sys/fs/fuse/connections` |
 | `kdir`, `kfile` | the attributes the kernel has cached | |
-| `pc`, `cur`, `marked` | the request being served, and whether the directory was marked when it began | |
+| `pc`, `cur` | the request being served | |
+| `mine`, `waits`, `prior` | the entries with a hidden name that dcfs knows; those of them that go with the directory's next change, as a power loss left them or the server refused; those that an earlier run on this boot made | the table in memory |
+| `suspect` | the directories that may have a name of the client's | in memory |
+| `unsearched` | the dirty directories that the start has yet to list | in memory |
+| `begun`, `earlier` | a run began on this boot and has not ended clean; one before this run had not | the boot in the cache |
+| `ran`, `noted`, `synced`, `before`, `intent` | a run began on this boot; the directories in which it made hidden names, and which of them are synced; those of earlier boots; a name that is to come back | the key's file |
 | `db`, `disk` | the rows at the last commit, and the commit a power loss leaves | |
-| `downs`, `excused`, `lied` | the bound, and history for the properties | |
+| `downs` | the bound | |
+| `mtime` | the directory's modification time is a program's, or dcfs has it to put back | the time to put back, in memory |
+| `excused`, `off`, `set`, `lied`, `misled`, `plain`, `aged`, `raised`, `blind` | history for the properties; `aged`: the hidden names that a power loss left; `raised`: those that an rmdir moved | |
 
-`LateRemove` (the client's `REMOVE`), `EndUse` (a holder's end, also of a
-file the kernel lets go of after the `FORGET`, or of a dead mount),
-`Release`, `Forget`, `ServerForgets`, `Crash`, `PowerLoss` and `Flush` may
-come at any moment, or never; `ReleaseInOrder` serves a `RELEASE` before a
-removal, a replacement or an rmdir that began after it.
+`LateRemove` (the client's `REMOVE`), `EndUse` (a holder's end, a dead
+mount's too), `ReadEnds`, `Unmounted`, `Release`, `Forget`, `ServerForgets`,
+`Crash`, `PowerLoss` and `Flush` may come at any moment, or never;
+`ReleaseInOrder` serves a `RELEASE` before a removal, a replacement or an rmdir
+that began after it.
 
 | Property | Says |
 |---|---|
-| `DirAttrsTrue`, `FileAttrsTrue` | attributes recorded as known are the backing's at every moment |
-| `RetiredUnused` | the file's row is deleted only when the file has no name, a `.nfs` one included, and dcfs has it open for nobody |
-| `NoGhostName`, `NoMissingName` | a listing recorded as complete names what is there and nothing else |
-| `KernelTrue` | so are the attributes in the kernel's cache, but for a request under way |
-| `UsedFileExists` | a file that a program of this mount uses is still there |
-| `ReplaceAtomic` | the target of a rename is there at every moment, unless a program holds the file replaced (NFS itself has the gap then) |
-| `RmdirHonest` | an rmdir never fails over a file that only dcfs holds |
+| `DirAttrsTrue`, `FileAttrsTrue` | attributes recorded as known are the server's, and the link count is of the names that dcfs shows |
+| `RepliesTrue` | the link count that a stat is told, recorded or not, also an `fstat` of a file with no name left, is that of the names that dcfs shows; while the count is doubted (rule 9) it may have the client's beside them |
+| `CountIsABound` | the row's count is never below the names that are left |
+| `RetiredUnused`, `RowsGo` | the file's row is deleted when the file has no name and dcfs has it open for nobody, and not before |
+| `NoGhostName`, `NoMissingName` | a listing recorded as complete names what is there and nothing else, hidden names and the client's left out |
+| `LeftoverIsMarked` | while dcfs has a hidden name, the rows are marked dirty, on the disk too |
+| `UsersFilesStay` | no name goes that no program asked to remove |
+| `KernelTrue` | what the kernel has cached is true, but for a request under way |
+| `UsedFileExists` | a file that a program uses is still there, for a program of a dead mount too |
+| `CanReopen` | dcfs can open a file that a program holds by an `O_PATH` descriptor |
+| `ReplaceAtomic`, `ReplaceFinished` | the target of a rename is there at every moment, unless a program holds the file replaced by that name (NFS itself has the gap then) or dcfs hides it first (`ReplaceAtomicAlways` has the cases where NFS has no gap); and if dcfs did, it is there again before dcfs serves the next request, after a crash too, or dcfs still knows that it is to come back, where the server refuses that |
+| `KeptUntilReplaced`, `RestoresOwn` | a file that dcfs hid first is not lost before another has its name; and a start brings back no name that a program has removed since |
+| `RmdirHonest` | an rmdir of a directory with no names fails only if a program has a file by a name that was removed from it, or the client is still reading one, as on NFS, and has moved nothing then (`RmdirHonestAlways` and `RmdirHonestMapped` have the limitations) |
+| `TimesStay` | a time that a program gives the directory stays until a program changes it again, or, as on NFS, closes a file that it had opened by a name removed from there (five more have the limitations) |
+| `MtimeStays` | the directory's modification time is that of the last change that a program made, once dcfs tells of it (`MtimeStaysCutOff` has the crash, and a server that refuses) |
+| `HeldKept` | dcfs removes no hidden name on which something of this run has the file, or, if the file has another name, a program of a dead mount; the client would keep the file by a name of its own for as long |
+| `RemovedIsGone` | a removed file that nobody has is gone from the server, but for one that a power loss left |
+
+`UsedFileExists` and `CanReopen` except a file taken by a plain call from a
+program that has it by an `O_PATH` descriptor alone (`plain`): the limitations
+below that violate `NoPlainLoss`.
 
 ### Configurations
 
-Distinct states and TLC's time on a remote executor (3 workers, 2026-12-23).
-All but the `rmdir` ones have two programs, a file to rename over, a second
-name, and two crashes or power losses; those have one name, so that the
-directory is removed.
+Distinct states and TLC's time on a remote executor (3 workers, 2026-12-25;
+the programs are symmetric).
 
 | Configuration | Checks | States | Time |
 |---|---|---|---|
-| `MC_nfs_removal.cfg` | every property | 1,244,526 | 21 s |
-| `MC_nfs_removal_preserved.cfg` | every property, with a server that keeps open files whose name is removed | 1,568,474 | 21 s |
-| `MC_nfs_removal_served.cfg` | every property, without passthrough: dcfs's descriptor is all an open has | 180,292 | 3 s |
-| `MC_nfs_removal_rmdir.cfg` | every property | 33,849 | 1 s |
-| `MC_nfs_removal_overtaken.cfg` | `RELEASE`s that are passed, and `O_PATH` users; without the three properties of the limitations | 5,312,307 | 80 s |
-| `MC_nfs_removal_overtaken_rmdir.cfg` | the same without passthrough | 40,035 | 1 s |
+| `MC_nfs_removal.cfg` | two programs, a file to rename over, a second name, one crash or power loss; every property | 4,728,326 | 136 s |
+| `MC_nfs_removal_path.cfg` | with holders of `O_PATH` descriptors; nothing to rename over | 2,785,669 | 118 s |
+| `MC_nfs_removal_path_replace.cfg` | the same with a file to rename over, and one program | 16,730,901 | 384 s |
+| `MC_nfs_removal_apart.cfg` | with the second name in another directory, and one program | 9,201,604 | 227 s |
+| `MC_nfs_removal_twice.cfg` | two crashes or power losses, and one program; a copy may take the place of a name left behind | 8,249,635 | 198 s |
+| `MC_nfs_removal_replace_apart.cfg` | as `_apart` with two programs, and no `O_PATH` descriptor | 17,993,957 | 797 s |
+| `MC_nfs_removal_times_apart.cfg` | the second name in another directory; two programs, which set the times; nothing to rename over | 4,190,513 | 108 s |
+| `MC_nfs_removal_refused.cfg` | a server that refuses calls | 9,063,116 | 231 s |
+| `MC_nfs_removal_times.cfg` | programs that set the directory's times | 6,479,071 | 157 s |
+| `MC_nfs_removal_preserved.cfg` | with a server that keeps open files whose name is removed | 4,693,026 | 133 s |
+| `MC_nfs_removal_served.cfg` | without passthrough: dcfs's descriptor is all that an open has | 4,260,182 | 108 s |
+| `MC_nfs_removal_rmdir.cfg` | one name, so that the directory is removed, and two crashes | 168,315 | 5 s |
+| `MC_nfs_removal_rmdir_apart.cfg` | the second name in another directory, so that the directory is removed while the file has a name; programs that set the times | 6,017,076 | 163 s |
+| `MC_nfs_removal_overtaken.cfg` | with `RELEASE`s that are passed | 2,448,480 | 63 s |
+| `MC_nfs_removal_key_lost.cfg` | two crashes or power losses, and a start without the key or with an empty cache; nothing to rename over | 2,111,624 | 51 s |
+| `MC_nfs_removal_lost_apart.cfg` | the second name in another directory; two crashes or power losses, and an empty cache after them; nothing to rename over | 6,204,757 | 155 s |
+| `MC_nfs_removal_note.cfg` | dcfs cannot write into the key's file, and an empty cache after a crash; also that no program loses a file (`NoPlainLoss`) | 2,390,095 | 56 s |
+| `MC_nfs_removal_note_replace.cfg` | the same with a file to rename over, and no second name | 24,062,792 | 587 s |
+| `MC_nfs_removal_in_flight.cfg` | a `READ` or a `WRITE` of the client's may hold a dentry after the last close; one program | 8,133,089 | 170 s |
+| `MC_nfs_removal_in_flight_rmdir.cfg` | the same with one name and nothing to rename over, so that the directory is removed; two programs | 51,386 | 2 s |
+| `MC_nfs_removal_mount_stays.cfg` | a dead mount may stay with no program on it; programs that set the times, and an empty cache | 1,674,791 | 38 s |
+| `MC_nfs_removal_mount_stays_twice.cfg` | the same with a second name, two crashes or power losses, and nothing to rename over | 743,060 | 27 s |
+| `MC_nfs_removal_overtaken_served.cfg` | `RELEASE`s that are passed, without passthrough; one name, so that the directory is removed, and two crashes | 32,448 | 1 s |
+| `MC_nfs_removal_times_refused.cfg` | programs that set the times, and a server that refuses calls | 77,951 | 3 s |
+| `MC_nfs_removal_restore_refused.cfg` | programs that set the times, a file to rename over, and a server that refuses calls | 7,874,302 | 213 s |
 
-The witnesses, `MC_nfs_removal_reach_*.cfg`: a mark that stays as a program
-holds the file (`mark_kept`), one that a listing ends (`mark_ended`), a
-file open by one of two names that are both removed (`second_name`), a
-file with a stale handle whose removal is recorded with the reply
-(`stale_proved`), and a row deleted while a holder that dcfs does not know of
-keeps the file (`retired_alive`).
+A handle that dcfs read in another directory (`SubtreeCheck`) is tried in eight
+of them, `_path`, `_path_replace`, `_rmdir`, `_rmdir_apart`, `_times`,
+`_key_lost`, `_lost_apart` and `_served`, so that the largest end in time. (A
+request of the client's that holds a dentry, `InFlight`, and a dead mount that
+stays, `MountStays`, are in the configurations named for them alone.) It
+is not tried where there is a file to rename over and also a second name in
+another directory, a second crash, or a second program (but for `_served`); nor
+with a server that refuses calls, a note that cannot be written, or a `RELEASE`
+that is passed. What the handle says bears on what dcfs records of the file
+alone, and not on who holds what.
+
+The witnesses, `MC_nfs_removal_reach_*.cfg`: a link count that is right while
+the server's has a hidden name in it (`lower_count`), a row deleted while an
+`O_PATH` descriptor keeps the file (`retired_alive`), a file that the client
+keeps for a dead mount's program (`dead_kept`), everything recorded again after
+a crash while such a program lives (`suspicion_ended`), and after a power loss
+with the name that the client left (`old_name_recorded`), a hidden name left
+behind by a crash, with the key and without (`leftover_waits`, `left`), a
+directory removed while a program held a file removed from it (`moved`), a
+hidden name that waits though nobody has the file (`lingers`), and a
+replacement that a start takes back (`restored`).
 
 ### Known bugs and limitations
 
@@ -6143,29 +6489,93 @@ out.
 
 | `known_bugs/nfs_removal_*` | Violates | The counterexample |
 |---|---|---|
-| `today_attrs` | `DirAttrsTrue` | unlink, reply, the hold's close, the `REMOVE` |
-| `today_listing` | `NoGhostName` | the same, with a listing before the `REMOVE` |
-| `today_removed` | `UsedFileExists` | an open on a dentry with no name, an unlink |
-| `today_replace` | `ReplaceAtomic` | a replacement of a file nobody uses: dcfs's hold makes the client rename it first |
-| `open_by_handle` | `UsedFileExists` | as `today_removed` (rule 1) |
-| `keeps_own` | `ReplaceAtomic` | a written file, closed, its descriptor kept until the `FORGET`; a replacement (rule 2) |
-| `keeps_own_rmdir` | `RmdirHonest` | an open, an unlink, the close, a descriptor kept; an rmdir (rule 2) |
-| `closes_serving` | `UsedFileExists` | an open without passthrough, its descriptor closed, the unlink (rule 2) |
-| `no_proof` | `DirAttrsTrue` | an open, an unlink, the parent recorded, the close, the `REMOVE` (rule 3) |
-| `stale_is_proof` | `DirAttrsTrue` | a file moved here is open; an unlink; the server drops its dentry; phase 3 gets `ESTALE` and records the parent; the close, the `REMOVE` (rule 3) |
-| `stale_retires` | `RetiredUnused` | the same up to phase 3, which deletes the row of a file in use (rule 3) |
-| `count_retires` | `RetiredUnused` | a server that preserves; an open, an unlink; the count did not move, and the row of the open file is deleted |
-| `count_missing` | `DirAttrsTrue` | an open, an unlink; the count cannot be read and is taken for one that did not move (rule 3) |
-| `trusts_release` | `DirAttrsTrue` | a mapping past its `RELEASE`; the unlink, the parent recorded; the mapping ends, the `REMOVE` (rule 3) |
-| `mark_lost` | `DirAttrsTrue` | an open, an unlink, a crash, a start that forgets the mark, a `GETATTR`, the `REMOVE` (rule 3) |
-| `kernel_caches` | `KernelTrue` | a `GETATTR` of the marked parent, the close, the `REMOVE` (rule 3) |
-| `records_silly` | `NoGhostName` | a listing of the marked parent, the close, the `REMOVE` (rule 3) |
+| `open_by_handle` | `UsedFileExists` | an open on a dentry with no name, an unlink, a crash; the next run removes the leftover (rule 1) |
+| `not_held` | `CanReopen` | an `O_PATH` descriptor, an unlink (rule 1) |
+| `keeps_own` | `ReplaceAtomic` | an open, its close, a descriptor kept; a replacement (rule 2) |
+| `unlinks` | `NoPlainLoss` | an `O_PATH` descriptor, an unlink (rule 3) |
+| `error_trusted` | `CanReopen` | an `O_PATH` descriptor, an unlink; the server renames the file and says that it failed (rule 3) |
+| `link_error_trusted` | `NoPlainLoss` | an `O_PATH` descriptor, a replacement; the server makes the link and says that it failed (rule 3) |
+| `look_trusted` | `CanReopen` | an `O_PATH` descriptor, an unlink; the server renames the file and says that it failed, and dcfs cannot find out (rule 3) |
+| `no_link` | `NoPlainLoss` | an `O_PATH` descriptor, a replacement (rule 4) |
+| `removed_early` | `UsedFileExists` | an `O_PATH` descriptor, an unlink of the only name; the hidden name goes (rule 5) |
+| `reaps_by_count` | `UsedFileExists` | a leftover counts as another name; the hidden one goes, and then the leftover (rule 5) |
+| `waits_unchecked` | `HeldKept` | an open, an unlink of one of two names; the next change of the directory removes the hidden name, on which the program has the file (rule 5) |
+| `forget_passed` | `TimesStay` | an unlink; a program sets the directory's times, and the request passes the `FORGET` (rule 6) |
+| `times_kept` | `DirAttrsTrue` | an unlink, the `FORGET` (rule 7) |
+| `time_forgotten` | `MtimeStays` | the hidden name goes; before the time is put back an unlink of another file begins, and the server refuses it: the directory keeps the time of dcfs's `REMOVE` (rule 7) |
+| `time_not_put_back` | `MtimeStays` | an unlink; the hidden name goes, and the modification time is that of its `REMOVE` (rule 7) |
+| `kernel_not_told` | `KernelTrue` | an unlink, a stat of the directory, the `FORGET` (rule 7) |
+| `refusal_kept` | `DirAttrsTrue` | an unlink, the `FORGET`; the server removes the hidden name and says that it failed (rule 7) |
+| `mark_cleared` | `LeftoverIsMarked` | an unlink, a sync point (rule 8) |
+| `suspect_cleared` | `NoGhostName` | the client keeps the name of a mapped file that was replaced; a sync point, a kill: the next run records that name, and the client removes it (rule 8) |
+| `not_searched` | `RepliesTrue` | an unlink of one of two names, a crash; a stat is told two (rule 8) |
+| `count_kept` | `RepliesTrue` | a file is closed while the client still reads it, and one of its two names is removed: the client keeps a name of its own; a crash; a stat is told the count from before (rule 9) |
+| `server_count` | `FileAttrsTrue` | an unlink of one of two names; the server's count is recorded (rule 9) |
+| `not_counted` | `RowsGo` | an unlink; the server drops the dentry; phase 3 gets `ESTALE` (rule 9) |
+| `failure_not_counted` | `FileAttrsTrue` | an open; the client gives the file replaced its own name and then fails (rule 9) |
+| `failure_counted` | `CountIsABound` | an unlink that the server refuses (rule 9) |
+| `count_cached` | `FileAttrsTrue` | the same; the count is read from the client's cache, which has it from before the client's own `REMOVE` (rule 9) |
+| `not_asked` | `DirAttrsTrue` | the client keeps the name of a mapped file that was replaced; the directory's times are read, and its `REMOVE` moves them (rule 10) |
+| `asked_if_used` | `DirAttrsTrue` | a file is closed while the client still reads it, and removed; dcfs knows of nobody who has it and does not ask (rule 10) |
+| `records_clients` | `NoGhostName` | the same with a listing (rule 10) |
+| `times_unlisted` | `DirAttrsTrue` | the client keeps the name of a mapped file that was replaced; a crash, a new cache, the directory's times are read, and its `REMOVE` moves them (rules 10 and 13) |
+| `rows_left` | `RowsGo` | an open, an unlink, the last `RELEASE` (rule 11) |
+| `stale_retires` | `RetiredUnused` | an unlink of one of two names; the server drops its dentry; phase 3 gets `ESTALE` (rule 11) |
+| `not_live` | `FileAttrsTrue` | the same, with an empty cache: the count is read, and the client's name goes (rule 13) |
+| `no_wait` | `TimesStay` | an unlink of one of two names; the times are set, and the program ends (rule 5) |
+| `dead_ignored` | `TimesStay` | an open, an unlink, a kill; the next run removes the hidden name while the program goes on (rule 5) |
+| `stop_removes` | `TimesStay` | the same with a clean stop (rule 5) |
+| `not_synced` | `FileAttrsTrue` | an unlink of one of two names, a power loss, a new cache; a stat is told two (rule 5) |
+| `old_notes` | `FileAttrsTrue` | the same, and the note is there, of another boot (rule 5) |
+| `not_hidden` | `ReplaceFinished` | an open, a replacement; a power loss between the client's two requests (rule 4) |
+| `no_intent` | `ReplaceFinished` | the same between dcfs's own two (rule 4) |
+| `intent_not_synced` | `RestoresOwn` | an open, a replacement, an unlink of the new file, a power loss: the note of the replacement is there again, and the old file comes back (rule 4) |
+| `restore_dropped` | `KeptUntilReplaced` | an open; the server refuses the rename over the file, and then the old name (rule 4) |
+| `restore_unasked` | `UsersFilesStay` | an open; the server does the rename over the file and says that it failed, and does not answer the look; before the next change dcfs renames the old file back, over the new one (rule 4) |
+| `not_moved` | `RmdirHonest` | an open by the one name, an unlink of the other, an rmdir (rule 14) |
+| `move_kept` | `FileAttrsTrue` | an rmdir moves a hidden name, and the file's change time with it (rule 14) |
+| `move_not_told` | `KernelTrue` | the same, in the kernel's cache (rule 14) |
+| `move_not_noted` | `FileAttrsTrue` | an rmdir moves a hidden name; a crash, a new cache (rule 14) |
+| `not_noted` | `RepliesTrue` | an unlink of one of two names, a crash, a new cache; a stat is told two (rule 5) |
+| `note_dropped` | `RemovedIsGone` | a file loses its names in two directories; a kill, a new cache, one directory is listed, and another kill (rule 5) |
+| `noted_once` | `RepliesTrue` | the same, but the new cache's first run is killed before it has listed the directory (rule 13) |
+| `records_hidden` | `NoGhostName` | an unlink, a listing (rule 12) |
+| `removes_unfit` | `UsersFilesStay` | a file whose name does not fit is taken for a leftover (rule 12) |
+| `old_listing` | `UsersFilesStay` | a crash; the hidden name left behind is replaced by a copy of the file, through another mount; dcfs takes the copy for the leftover and removes it (rule 12) |
+| `by_number` | `UsersFilesStay` | the same with a copy that has the inode number of the file that went (rule 12) |
+| `leftover_counted` | `FileAttrsTrue` | the note of a replacement cannot be written, a crash, a new cache; the count is read, and then the leftover is found (rule 12) |
+| `leftover_unmarked` | `NoMissingName` | a leftover is left out of a listing; a second crash, and a start without the key (rule 12) |
+| `leftover_at_once` | `TimesStay` | a power loss leaves the hidden name of a file with another name; a program sets the directory's times, and a listing removes it (rule 12) |
+| `leftover_stays` | `RmdirHonest` | an unlink, a power loss, a new cache, an rmdir (rule 14) |
+| `leftover_kept` | `RemovedIsGone` | an unlink, a kill; the name stays (rule 5) |
+| `not_doubted` | `FileAttrsTrue` | the same, with an empty cache that asks nothing of the key's file (rule 13) |
 
-| `limitations/nfs_removal_*` | Violates | The counterexample |
+What dcfs gives up. The first five are one harm, a file that is gone for a
+program that has it by an `O_PATH` descriptor alone, and five causes, each with
+a switch of its own. russ ruled on the first by itself (2026-12-25, asked "Is
+the full-disk case okay, documented in the README?": "Yes") and on the other
+four together (2026-12-25, asked "Are all four okay with you?": "Yes"). The
+list is closed: a sixth cause is a new question.
+
+| `limitations/nfs_removal_*` | Violates | What happens |
 |---|---|---|
-| `path_user` | `UsedFileExists` | an `O_PATH` descriptor, an unlink |
-| `overtaken_replace` | `ReplaceAtomic` | an open, its close, a replacement before the `RELEASE` |
-| `overtaken_rmdir` | `RmdirHonest` | an open, an unlink, the close, an rmdir before the `RELEASE` |
+| `full_disk` | `NoPlainLoss` | the server's disk is full, so that it refuses the hidden name, and the plain unlink takes the file |
+| `quota` | `NoPlainLoss` | the same by the user's quota |
+| `project_quota` | `NoPlainLoss` | the same where the directory hands its project down and the file is of another (`fs/ext4/namei.c:ext4_rename`, `EXDEV`), or is encrypted and its key not loaded |
+| `replace_refused` | `NoPlainLoss` | no space or quota for the link before a rename over the file |
+| `no_links` | `NoPlainLoss` | a rename over the file on a server's file system without hard links (row F3137) |
+| `times_race` | `TimesStayRace` | a program sets the directory's times after a removal and before the remover's `unlink` has returned; the removal's time comes back. russ, 2026-12-25, asked "Is this tiny window on NFS okay?": "ok" |
+| `cache_deleted` | `CountTrueAlways` | the key's file cannot be written, a crash cuts off a rename over a file, and the cache is deleted; until the directory is listed, the link count of the file, which had its name back, is one too high. On NFS the client's `.nfs` name and the count stay for ever (`NfsFactsTest.ARenameThatFailsAtTheServerStillSillyRenamedTheTarget` pins what it leaves), so this is no worse |
+| `move_refused` | `RmdirHonestAlways` | the server refuses to move a hidden name to the directory above, which it always does out of a btrfs subvolume, and into a directory that hands down a project which is not the file's: `ENOTEMPTY`, as on NFS, until the program ends |
+| `mapped_other` | `RmdirHonestMapped` | a program has a file of two names mapped alone, opened by the one, which was removed since, and the file is replaced by the other: the client's own name stays, and an rmdir says `ENOTEMPTY`, until the mapping ends, which moves the directory's times once more (russ, 2026-12-26: "Yes, this limitation seems hard to avoid. I accept it. Document it") |
+| `other_times` | `TimesStayOther` | a file loses its names in two directories while a program has it by the one: the times of the other move too when the program ends (russ, 2026-12-26: "Yes, this limitation seems hard to avoid. I accept it. Document it") |
+| `parent_times` | `TimesStayParent` | an rmdir moved a hidden name to the directory above, whose times move once more when the program ends (russ, 2026-12-26: "Ok. This case seems strictly better.") |
+| `killed_times` | `TimesStayKilled` | dcfs is killed and its dead mount stays, with a program or without; a removed file waits for the mount's end, for all that the next run knows, and then the directory's times move once more (russ, 2026-12-26: "that's fine") |
+| `put_back_cut_off` | `MtimeStaysCutOff` | dcfs is killed after it has removed a hidden name, and before it has put the directory's modification time back; or the server refuses that, or does not say what became of a call. On NFS it moves at the last close |
+| `replace_other_name` | `ReplaceAtomicAlways` | a file of two names is replaced by the one, by which dcfs has opened it since the kernel's last `FORGET`, and no program has it by that: for a moment, between two requests, other clients do not see the name. A power loss or a kill then leaves it missing until dcfs starts again. (russ, 2026-12-26: "assume no access outside of dcfs. In that case, the missing file is never visible") |
+| `mapped_replace` | `ReplaceAtomicOther` | the same, but the program has closed the file and only maps it, and the name it had opened is gone: the client hides the file by a name of its own. No start mends what a power loss leaves, and if the server refuses the rename that follows, the name is gone and the old file goes with its last user. So too where the server or the key's file refuses the hidden name (russ, 2026-12-26: "Yes, this limitation seems hard to avoid. I accept it. Document it") |
+| `overtaken_times` | `TimesStay` | with more than `max_background` requests queued, a program closes a removed file and sets the directory's times, and the `RELEASE` comes after (row F3139) |
+| `overtaken_replace` | `ReplaceAtomicAlways` | with more than `max_background` requests queued (`fs/fuse/dev.c:flush_bg_queue`) a rename is served before the `RELEASE` of an earlier close, and dcfs hides the file first, as if it were open: the same moment (row F3139) |
 
 ## The listing model
 

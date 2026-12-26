@@ -52,7 +52,7 @@ gap: dcfs_subvol_pins | formal/subvol_pins.tla models the pins of subvolume root
 dcfs_full_cache | dcfs | formal/full_cache.tla | -
 gap: dcfs_full_cache | formal/full_cache.tla has the opens that the cache cannot record and the mark that tells the next start of them, which the code does not have yet (row F3122), so no run of it can be replayed; checked by TLC against its known bugs and reach witnesses
 dcfs_nfs_removal | dcfs | formal/nfs_removal.tla | -
-gap: dcfs_nfs_removal | formal/nfs_removal.tla puts the NFS client's .nfs renames and deferred REMOVEs beside dcfs's removals over an NFS backing, which dcfs refuses today (row F1628), so no run of the code can be replayed; checked by TLC against its known bugs, limitations and reach witnesses
+gap: dcfs_nfs_removal | formal/nfs_removal.tla puts dcfs's hidden names of removed files beside the NFS client's own .nfs renames and deferred REMOVEs over an NFS backing, which dcfs refuses today (row F1628), so no run of the code can be replayed; checked by TLC against its known bugs, limitations and reach witnesses
 dcfs_listing | dcfs | formal/listing.tla | -
 gap: dcfs_listing | formal/listing.tla models the numbers of a directory's rows, which a reader's offsets are, across interrupted populations; no event of dcfs has them, so no *Trace.tla can replay them; checked by TLC against its known bugs and reach witnesses, and what an interrupted population records by dcfs.tla's FillMayEnd
 # The backing disk's spin-ups (step 25.28g): formal/spinup.tla EXTENDS MC and
