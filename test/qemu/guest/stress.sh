@@ -157,33 +157,7 @@ fsx_verdict fsx-completed /tmp/fsx.out "$FSX_OPS"
 # collapse, insert, unshare and write-zeroes do not); atomic writes need
 # O_DIRECT, which fsx only uses with -Z. An entry leaving this list means dcfs
 # gained the feature and fsx now tests it.
-cat >/tmp/fsx-expected.txt <<'LIST'
-atomic writes need O_DIRECT (-Z)
-filesystem does not support clone range
-filesystem does not support dedupe range
-filesystem does not support dontcache IO
-filesystem does not support exchange range
-filesystem does not support fallocate mode FALLOC_FL_COLLAPSE_RANGE
-filesystem does not support fallocate mode FALLOC_FL_INSERT_RANGE
-filesystem does not support fallocate mode FALLOC_FL_UNSHARE_RANGE
-filesystem does not support fallocate mode FALLOC_FL_WRITE_ZEROES
-LIST
-# An NFS mount (fstype 6969) disables the keep-size mode too: fsx run on the
-# mount alone, with no dcfs, turns it off the same way.
-if [ "$FSTYPE" = 6969 ]; then
-	echo 'filesystem does not support fallocate mode FALLOC_FL_KEEP_SIZE' \
-		>>/tmp/fsx-expected.txt
-	sort -o /tmp/fsx-expected.txt /tmp/fsx-expected.txt
-	# and the zero-range mode on a 6.12 mount (measured the same way; the
-	# 6.18 and 7.3 mounts keep it).
-	case $(uname -r) in
-	6.12.*)
-		echo 'filesystem does not support fallocate mode FALLOC_FL_ZERO_RANGE' \
-			>>/tmp/fsx-expected.txt
-		sort -o /tmp/fsx-expected.txt /tmp/fsx-expected.txt
-		;;
-	esac
-fi
+/bin/nfs_backing fsx-disables >/tmp/fsx-expected.txt
 fsx_disabled_verdict fsx-disabled-features /tmp/fsx.out /tmp/fsx-expected.txt
 if alive; then pass fsx-daemon-alive; else fail fsx-daemon-alive "the daemon died"; fi
 if "$TESTUTIL" compare-files "$MNT/fsx.dat" "$SRC/fsx.dat"; then
@@ -239,10 +213,12 @@ if alive; then pass daemon-alive-at-end; else fail daemon-alive-at-end "the daem
 # The long and random runs write more file data than the guest has memory
 # (page cache of 400+ MiB in 512 MiB, 1.5 M pages scanned): reclaim, with its
 # FORGETs and evictions, is part of what they stress, and none of their checks
-# depends on an entry staying resident. The short run fits and checks it.
-if [ "$STRESS_MODE" = short ]; then
+# depends on an entry staying resident. The short run fits and checks it, but
+# not on NFS: fsstress copies to an offset of up to 1024 blocks past the end
+# (ltp/fsstress.c, copyrange_f), and a block there is 128 KiB, not 4.
+if [ "$STRESS_MODE" = short ] && [ "$FSTYPE" != 6969 ]; then
 	require_no_reclaim no-reclaim
 else
-	echo "stress.sh: no-reclaim not checked in mode $STRESS_MODE (data outgrows memory by design)"
+	echo "stress.sh: no-reclaim not checked in mode $STRESS_MODE on $FSTYPE (data outgrows memory by design)"
 fi
 exit "$FAILED"

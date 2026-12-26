@@ -36,6 +36,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
@@ -362,15 +363,6 @@ struct KnownOnNfs {
 constexpr std::string_view kNativeAnswer =
     "native's answer: ext4 gives what dcfs gives; the NFS mount's is its own";
 
-// The answer of dcfs is neither native's nor the mount's: a file that is
-// held only by an O_PATH descriptor or only statted is unlinked, and dcfs
-// then answers ESTALE where ext4 answers nlink=0 and lets every operation
-// work, and the NFS mount keeps the file (nlink=1) under a silly-rename name.
-// The new removal mends it, and takes the pin out.
-constexpr std::string_view kEstaleReason =
-    "a defect: native (ext4) answers nlink=0 and the operations work; ESTALE "
-    "is neither native's answer nor the mount's";
-
 void ExpectSameAsBackingOrKnownOnNfs(std::string_view backing,
                                      std::string_view served,
                                      const KnownOnNfs &known) {
@@ -383,6 +375,20 @@ void ExpectSameAsBackingOrKnownOnNfs(std::string_view backing,
   EXPECT_NE(backing, served)
       << "the answers are equal now; take the declaration (" << known.row
       << ": " << known.reason << ") out";
+}
+
+// As ExpectSameAsBacking, for a removed file that is held. The NFS client gives
+// it a name of its own and counts it, where natively it has none, as with dcfs.
+void ExpectSameButForTheClientsName(std::string_view backing,
+                                    std::string_view served) {
+  if (!BackingIsNfs()) {
+    ExpectSameAsBacking(backing, served);
+    return;
+  }
+  std::string without = absl::StrReplaceAll(
+      backing, {{"nlink=1", "nlink=0"}, {"nlink:1", "nlink:0"}});
+  EXPECT_NE(without, backing) << "the client counts no name of its own";
+  ExpectSameAsBacking(without, served);
 }
 
 absl::Status MeasureReferences() {
@@ -464,9 +470,11 @@ TEST_F(RemovedTest, LinkingARemovedFileBackAnswersAsTheBackingDoes) {
   ASSERT_THAT(WriteFile(Mnt("lfile"), "data\n"), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return RemovedLink(Mnt("lfile")); }));
-  ExpectSameAsBackingOrKnownOnNfs(
-      Suite().ref.linked_file, served,
-      {"none", kNativeAnswer, "link=ok", "link=ERR ENOENT"});
+  ExpectSameAsBackingOrKnownOnNfs(Suite().ref.linked_file, served,
+                                  {.row = "none",
+                                   .reason = kNativeAnswer,
+                                   .mount = "link=ok",
+                                   .dcfs = "link=ERR ENOENT"});
 }
 
 // removed-dir-link
@@ -474,9 +482,11 @@ TEST_F(RemovedTest, LinkingARemovedDirectoryBackAnswersAsTheBackingDoes) {
   ASSERT_THAT(Mkdir(Mnt("ldir")), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return RemovedLink(Mnt("ldir")); }));
-  ExpectSameAsBackingOrKnownOnNfs(
-      Suite().ref.linked_directory, served,
-      {"none", kNativeAnswer, "link=ERR ESTALE", "link=ERR EPERM"});
+  ExpectSameAsBackingOrKnownOnNfs(Suite().ref.linked_directory, served,
+                                  {.row = "none",
+                                   .reason = kNativeAnswer,
+                                   .mount = "link=ERR ESTALE",
+                                   .dcfs = "link=ERR EPERM"});
 }
 
 // closed-tmpfile-link
@@ -498,9 +508,7 @@ TEST_F(RemovedTest, AnUnlinkedOpathFileAnswersAsTheBackingDoes) {
   ASSERT_THAT(WriteFile(Mnt("file"), "data\n"), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return OpathUnlinkStat(Mnt("file")); }));
-  ExpectSameAsBackingOrKnownOnNfs(
-      Suite().ref.unlinked_file, served,
-      {"F3137", kEstaleReason, "nlink=1 size=5", "ERR ESTALE"});
+  ExpectSameButForTheClientsName(Suite().ref.unlinked_file, served);
   ExpectGone("file");
 }
 
@@ -533,9 +541,7 @@ TEST_F(RemovedTest, AnUnlinkedStattedFileAnswersAsTheBackingDoes) {
   ASSERT_THAT(syscalls::stat(Mnt("statted")), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return OpathUnlinkStat(Mnt("statted")); }));
-  ExpectSameAsBackingOrKnownOnNfs(
-      Suite().ref.unlinked_file, served,
-      {"F3137", kEstaleReason, "nlink=1 size=5", "ERR ESTALE"});
+  ExpectSameButForTheClientsName(Suite().ref.unlinked_file, served);
   ExpectGone("statted");
 }
 
@@ -543,7 +549,7 @@ TEST_F(RemovedTest, AnUnlinkedStattedFileAnswersAsTheBackingDoes) {
 TEST_F(RemovedTest, ChangingAnUnlinkedOpenFileAnswersAsTheBackingDoes) {
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return UnlinkedMutate(Mnt("umut")); }));
-  ExpectSameAsBacking(Suite().ref.unlinked_mutation, served);
+  ExpectSameButForTheClientsName(Suite().ref.unlinked_mutation, served);
   ExpectGone("umut");
 }
 
@@ -553,7 +559,7 @@ TEST_F(RemovedTest, ChangingAnUnlinkedStattedFileAnswersAsTheBackingDoes) {
   ASSERT_THAT(syscalls::stat(Mnt("umut2")), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return UnlinkedMutate(Mnt("umut2")); }));
-  ExpectSameAsBacking(Suite().ref.unlinked_mutation, served);
+  ExpectSameButForTheClientsName(Suite().ref.unlinked_mutation, served);
   ExpectGone("umut2");
 }
 
@@ -562,15 +568,7 @@ TEST_F(RemovedTest, ChangingAnUnlinkedOpathFileAnswersAsTheBackingDoes) {
   ASSERT_OK_AND_ASSIGN(std::string served, InChild([] {
                          return OpathUnlinkedMutate(Mnt("omut"));
                        }));
-  ExpectSameAsBackingOrKnownOnNfs(
-      Suite().ref.opath_mutation, served,
-      {"F3137", kEstaleReason,
-       "opath truncate=ok chmod=ok chown=ok utimens=ok setxattr=ok "
-       "getxattr=v2 removexattr=ok reopen=ok write=ok read=Jell fsync=ok "
-       "stat=size:4,mode:100640,uid:1000,gid:1000,nlink:1",
-       "opath truncate=ESTALE chmod=ESTALE chown=ESTALE utimens=ESTALE "
-       "setxattr=ESTALE getxattr=ESTALE removexattr=ESTALE reopen=ESTALE "
-       "stat=ESTALE"});
+  ExpectSameButForTheClientsName(Suite().ref.opath_mutation, served);
   ExpectGone("omut");
 }
 

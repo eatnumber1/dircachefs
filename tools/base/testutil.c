@@ -3024,6 +3024,48 @@ static int cmd_names_remove(const char *root) {
 
 /* ---- dump ---- */
 
+/* The names that dcfs hides in an NFS source (dcfs/hidden_names.h), and the
+ * inode of each: a dump of the NFS mount itself is without them, and counts no
+ * link for them, as dcfs shows the tree. */
+static const char hidden_prefix[] = ".dcfs-removed-";
+static ino_t hidden_inos[4096];
+static size_t hidden_count;
+
+static int is_hidden(const struct bytes *name) {
+  return name->n >= sizeof(hidden_prefix) - 1 &&
+         memcmp(name->p, hidden_prefix, sizeof(hidden_prefix) - 1) == 0;
+}
+
+static void find_hidden(const char *path) {
+  struct dlist l = dlist_read(path);
+  size_t i;
+
+  for (i = 0; i < l.n; i++) {
+    char child[8192];
+    struct stat st;
+
+    snprintf(child, sizeof(child), "%s/%s", path, l.e[i].p);
+    if (lstat(child, &st) == -1) continue;
+    if (S_ISDIR(st.st_mode)) find_hidden(child);
+    if (!is_hidden(&l.e[i])) continue;
+    if (hidden_count == sizeof(hidden_inos) / sizeof(hidden_inos[0])) {
+      fprintf(stderr, "testutil names-dump: too many hidden names\n");
+      exit(1);
+    }
+    hidden_inos[hidden_count++] = st.st_ino;
+  }
+  dlist_free(&l);
+}
+
+static unsigned long shown_links(const struct stat *st) {
+  unsigned long links = st->st_nlink;
+  size_t i;
+
+  for (i = 0; i < hidden_count; i++)
+    if (hidden_inos[i] == st->st_ino) links--;
+  return links;
+}
+
 static void dump_tree(const char *path, const char *hexpath, int meta) {
   struct dlist l = dlist_read(path);
   size_t i;
@@ -3038,6 +3080,7 @@ static void dump_tree(const char *path, const char *hexpath, int meta) {
     const char *type = "?";
     size_t pl = strlen(path);
 
+    if (hidden_count > 0 && is_hidden(&l.e[i])) continue;
     memcpy(child, path, pl);
     child[pl] = '/';
     memcpy(child + pl + 1, l.e[i].p, l.e[i].n + 1);
@@ -3056,7 +3099,7 @@ static void dump_tree(const char *path, const char *hexpath, int meta) {
            : S_ISSOCK(st.st_mode) ? "sock"
                                   : "other";
     printf("%s %s %o %lu %u %u %lld", hexchild, type, st.st_mode & 07777,
-           (unsigned long)st.st_nlink, st.st_uid, st.st_gid,
+           shown_links(&st), st.st_uid, st.st_gid,
            S_ISDIR(st.st_mode) ? 0LL : (long long)st.st_size);
     if (S_ISCHR(st.st_mode) || S_ISBLK(st.st_mode))
       printf(" rdev=%u:%u", major(st.st_rdev), minor(st.st_rdev));
@@ -3096,6 +3139,9 @@ static void dump_tree(const char *path, const char *hexpath, int meta) {
 }
 
 static int cmd_names_dump(const char *root, int meta) {
+  struct statfs fs;
+
+  if (statfs(root, &fs) == 0 && fs.f_type == NFS_SUPER_MAGIC) find_hidden(root);
   dump_tree(root, "", meta);
   return 0;
 }
@@ -3443,13 +3489,11 @@ static int cmd_nfs_skip(const char *name, const char *why) {
   else if (strcmp(name, "chown-noop-ctime") == 0 &&
            nfs_noop_chown_keeps_ctime())
     reason = "a chown of nothing leaves ctime on the NFS mount itself";
+  else if (strcmp(name, "content-read-hits-disk") == 0)
+    reason = "the disk is the NFS server's, and its reads are not counted";
   else if (strcmp(name, "rename-exchange") == 0 &&
            nfs_answers_exchange_einval())
     reason = "the NFS mount answers EINVAL to RENAME_EXCHANGE";
-  else if (strstr(name, "-warm-vdb") != NULL)
-    reason =
-        "a count of the sectors the NFS server's disk read: the client's "
-        "and the server's caches decide it, not dcfs";
   else if ((strncmp(name, "setxattr-", 9) == 0 ||
             strncmp(name, "removexattr-", 12) == 0) &&
            nfs_answers_set("trusted.nfs_skip_probe", "x", 1))

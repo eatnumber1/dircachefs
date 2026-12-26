@@ -2,14 +2,10 @@
 // Whose cache a start over an NFS export may take (dcfs/migrate.h, Migrate). An
 // export's root says nothing of the filesystem under it: with fsid= in the
 // export's options its handle holds that number alone
-// (fs/nfsd/nfsfh.c:_fh_update, Linux v6.12 and v6.18), so of two servers' disks
-// each exported with fsid=0 the roots are equal. A disk may also be a twin of
-// the other: a target gives the test two disks of one filesystem type, filled
-// alike.
-//
-// The starts that ask this are the library's, in the order main.cc has them:
-// the daemon refuses a soft mount, and here a request to a server that is away
-// has to fail.
+// (fs/nfsd/nfsfh.c:_fh_update, Linux v6.12 and v6.18), so the roots of two
+// disks exported with fsid=0 are equal; and the disks may be twins, filled
+// alike. The starts that ask this are the library's, as in main.cc: the daemon
+// refuses a soft mount, and here a request to a server that is away must fail.
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/magic.h>
@@ -24,6 +20,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/base/nullability.h"
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -243,10 +240,12 @@ class NfsSourceTest : public Cthon04Test {
 
   absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> StartTheDaemon()
       const {
-    return DcfsMount::Start(
-        {.source = Outside(kNfs),
-         .mountpoint = Outside(kMnt),
-         .cache_db = absl::StrCat("/cache/daemon_", child_)});
+    return DcfsMount::Start({.source = Outside(kNfs),
+                             .mountpoint = Outside(kMnt),
+                             .cache_db = DaemonCache()});
+  }
+  std::string DaemonCache() const {
+    return absl::StrCat("/cache/daemon_", child_);
   }
 
   // The daemon serves only a mount with NFSv4.1 or later, hard (what else is in
@@ -278,6 +277,7 @@ class NfsSourceTest : public Cthon04Test {
     EXPECT_THAT(start(), StatusIs(testing::_, HasSubstr("write Y")));
     ASSERT_THAT(WriteStringToFile(kNumericIdsFile, "Y"), IsOk());
     ExpectItToServe();
+    ExpectADeadMountsFileToBeKept();
     // Last, as the client keeps what the server lets root do.
     ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
                           "rw,fsid=0,no_subtree_check,root_squash",
@@ -306,6 +306,42 @@ class NfsSourceTest : public Cthon04Test {
     EXPECT_THAT(ReadAllFromBacking(open), IsOkAndHolds("data"));
     open = FileDescriptor();
     EXPECT_THAT(mount->Unmount(), IsOk());
+    EXPECT_THAT(ListDirectory(on_server), IsOkAndHolds(IsEmpty()));
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, on_server, AT_REMOVEDIR), IsOk());
+  }
+
+  // A removed file that a program still has open through the mount of a killed
+  // daemon keeps its data, also where the cache is deleted before the next
+  // start: which connections may live is noted beside the cache too
+  // (dcfs/hidden_name_notes.h). It goes from the server once the program is
+  // done.
+  void ExpectADeadMountsFileToBeKept() const {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> killed, StartTheDaemon());
+    std::string directory = absl::StrCat(Outside(kMnt), "/dead");
+    ASSERT_THAT(Mkdir(directory), IsOk());
+    std::string removed = absl::StrCat(directory, "/removed");
+    ASSERT_THAT(WriteStringToFile(removed, "data"), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor open,
+                         BackingOpenat(DirFd::kCwd, removed, O_RDONLY));
+    ASSERT_THAT(Remove(removed), IsOk());
+    ASSERT_THAT(killed->Crash(), IsOk());
+    ASSERT_THAT(Remove(DaemonCache()), IsOk());
+    for (std::string_view suffix : {"-wal", "-shm"}) {
+      EXPECT_THAT(
+          OkIfErrno(Remove(absl::StrCat(DaemonCache(), suffix)), ENOENT),
+          IsOk());
+    }
+
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> next, StartTheDaemon());
+    std::string on_server = absl::StrCat(Outside(kThisDisk), "/dead");
+    EXPECT_THAT(ListDirectory(directory), IsOkAndHolds(IsEmpty()));
+    EXPECT_THAT(ListDirectory(on_server), IsOkAndHolds(SizeIs(1)));
+    EXPECT_THAT(ReadAllFromBacking(open), IsOkAndHolds("data"));
+    // The kernel asks the dead daemon to flush.
+    EXPECT_THAT(open.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+    // The daemon looks at the connection with each request.
+    EXPECT_THAT(ListDirectory(directory), IsOkAndHolds(IsEmpty()));
+    EXPECT_THAT(next->Unmount(), IsOk());
     EXPECT_THAT(ListDirectory(on_server), IsOkAndHolds(IsEmpty()));
     ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, on_server, AT_REMOVEDIR), IsOk());
   }

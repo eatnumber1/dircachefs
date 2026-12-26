@@ -122,7 +122,7 @@ test/qemu/guest/idle.sh 3
 test/qemu/guest/invariant_checks_on.sh 2
 test/qemu/guest/kernel_bug_repro.sh 2
 test/qemu/guest/kernel_mode_lib.sh 4
-test/qemu/guest/lib.sh 6
+test/qemu/guest/lib.sh 5
 test/qemu/guest/lifecycle.sh 7
 test/qemu/guest/memory.sh 2
 test/qemu/guest/mount_dcfs.sh 39

@@ -11,20 +11,21 @@
 # mtime and ctime (seconds), and the md5 of every regular file's whole
 # contents (reading changes only atime).
 #
-# What it leaves out: atime; directory sizes; st_blocks; inode numbers and
-# generations; the records of names that are absent (an absent name shows
-# only through a listing that lacks it, and through ENOENT on lookups the run
-# made itself); extended attributes of a file nobody listed (it lists every
-# name's).
+# What it leaves out: the names that dcfs hides in an NFS source, which names-
+# dump would show if dcfs did; atime; directory sizes; st_blocks; inode
+# numbers and generations; the records of names that are absent (an absent
+# name shows only through a listing that lacks it, and through ENOENT on
+# lookups the run made itself); extended attributes of a file nobody listed
+# (it lists every name's).
 stress_digest() {
 	"${TESTUTIL:-/bin/testutil}" names-dump "$1" meta
 	# One stat and one md5sum per batch of names, not per name: a fork and an
 	# exec cost several milliseconds in an emulated guest, and a run's tree
 	# has thousands of names. NUL separators take a name with a newline
 	# whole.
-	(cd "$1" && find . -print0 | sort -z |
+	(cd "$1" && find . ! -name '.dcfs-removed-*' -print0 | sort -z |
 		xargs -0 -r stat -c '%n mtime=%Y ctime=%Z') || echo "stat walk failed: $?"
-	(cd "$1" && find . -type f -print0 | sort -z |
+	(cd "$1" && find . -type f ! -name '.dcfs-removed-*' -print0 | sort -z |
 		xargs -0 -r md5sum) || echo "md5 walk failed: $?"
 }
 

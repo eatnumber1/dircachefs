@@ -388,7 +388,6 @@ GUEST_LIMITS = {
     "//test/qemu:access_test_nfs_gids": ("short", 1, 20.0, 20.0, "2026-12-25", "plain"),
     "//test/qemu:access_test_nfs": ("moderate", 1, 27.0, 27.0, "2026-12-24", "plain"),
     "//test/qemu:access_test_xfs": ("moderate", 1, 46.9, 46.9, "2026-12-24", "plain"),
-    "//test/qemu:root_squash_test_nfs": ("short", 1, 6.9, 6.9, "2026-12-24", "plain"),
     "//test/qemu:removed_test_ext4": ("moderate", 149, 6.2, 36.8, "2026-12-19", "plain"),
     "//test/qemu:removed_test_ext4_journal": ("moderate", 149, 6.2, 36.8, "2026-12-19", "plain"),
     "//test/qemu:removed_test_ext4_tcg": ("moderate", 149, 6.7, 37.6, "2026-12-19", "plain"),

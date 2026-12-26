@@ -214,7 +214,9 @@ fi
 # --- unlink-hardlink -------------------------------------------------------
 
 if ln "$MNT/f2" "$MNT/f2h" && rm "$MNT/f2h"; then
-	check_src unlink-hardlink '[ "$(nlink /src/f2)" = 1 ] && absent /src/f2h'
+	# On NFS the file may have a hidden name now (docs/design.md), which counts.
+	check_src unlink-hardlink 'absent /src/f2h &&
+		[ "$(nlink /src/f2)" = "$(ls -ai /src | grep -c "^ *$(ino /src/f2) ")" ]'
 	check_cold unlink-hardlink '[ "$(nlink /mnt/f2)" = 1 ] &&
 		absent /mnt/f2h && ! listed /mnt f2h'
 else
@@ -455,8 +457,7 @@ after_vdb=$(sectors_read vdb)
 rp=$(diff -u /tmp/pass_before_restart.txt /tmp/pass_stat.txt 2>&1 | head -40)
 for p in f1 f3 e1 d1; do absent /mnt/$p || rp="$rp; /mnt/$p is back"; done
 [ "$(ino /mnt/r4)" = "$R3_INO" ] || rp="$rp; ino(r4) $(ino /mnt/r4) not $R3_INO"
-[ "$(ino /mnt/ex_a)" = "$EXA_NOW" ] ||
-	rp="$rp; ino(ex_a) $(ino /mnt/ex_a) not $EXA_NOW"
+[ "$(ino /mnt/ex_a)" = "$EXA_NOW" ] || rp="$rp; ex_a is not $EXA_NOW"
 [ -z "$rp" ] && pass restart-persists || fail restart-persists "$rp"
 if [ "$after_vdb" = "$before_vdb" ]; then
 	pass restart-warm

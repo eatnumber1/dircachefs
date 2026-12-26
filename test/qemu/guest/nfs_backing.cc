@@ -5,6 +5,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -21,12 +22,14 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
+#include "dcfs/nfs_client.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 
@@ -93,10 +96,10 @@ absl::Status Daemon(std::vector<std::string> argv, std::string_view log) {
                    syscalls::open(log, O_WRONLY | O_CREAT | O_TRUNC, kLogMode));
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid != 0) return absl::OkStatus();
-  syscalls::setsid().IgnoreError();
-  syscalls::dup2(out, STDOUT_FILENO).IgnoreError();
-  syscalls::dup2(out, STDERR_FILENO).IgnoreError();
-  syscalls::execv(argv[0], argv).IgnoreError();
+  LogIfFailed(syscalls::setsid(), "a session of the daemon's own");
+  LogIfFailed(syscalls::dup2(out, STDOUT_FILENO), "the daemon's output");
+  LogIfFailed(syscalls::dup2(out, STDERR_FILENO), "the daemon's errors");
+  LogIfFailed(syscalls::execv(argv[0], argv), "a daemon of the server");
   syscalls::_exit(kExecFailed);
 }
 
@@ -185,11 +188,6 @@ std::string &ServerDirectory() {
 }
 }  // namespace
 
-absl::Status ReexportBacking(std::string_view options) {
-  return RunInDebian({"/usr/sbin/exportfs", "-o", std::string(options),
-                      absl::StrCat(kServer, ":", kExport)});
-}
-
 std::string BackingServerDir() {
   return ServerDirectory().empty() ? TestTmp() : ServerDirectory();
 }
@@ -237,6 +235,13 @@ absl::Status MountNfsBacking(const NfsExport &source, std::string_view target) {
   // The client is mounted in the Debian tree, by its mount.nfs4, and the
   // mount bound to where the test wants it.
   if (!IsMounted(Outside(kClient))) {
+    // As dcfs requires it of a mount (dcfs/nfs_client.h). Linux 7.3 and later
+    // have the file.
+    absl::Status has_file = ReadProcFile(kDirectoryDelegationsFile).status();
+    RETURN_IF_ERROR(OkIfErrno(has_file, ENOENT));
+    if (has_file.ok()) {
+      RETURN_IF_ERROR(WriteStringToFile(kDirectoryDelegationsFile, "N"));
+    }
     std::vector<std::string> args = NfsMountArgs(
         NfsClientVersion::kV42, absl::StrCat(kServer, ":", kExport), kClient);
     args.insert(args.begin(), "/usr/bin/mount");
@@ -268,9 +273,11 @@ absl::Status StopNfsBacking(bool check_disk) {
   absl::PrintF("NFS-STOP: 1 client unmounted, 2 syncfs of the export\n");
   RETURN_IF_ERROR(RunInDebian({"/usr/sbin/exportfs", "-ua"}));
   RETURN_IF_ERROR(RunInDebian({"/usr/sbin/rpc.nfsd", "0"}));
-  // pkill exits 1 for a daemon that is not there, which nothing minds.
-  RunInDebian({"/usr/bin/pkill", "-x", "rpc.mountd"}).IgnoreError();
-  RunInDebian({"/usr/bin/pkill", "-x", "rpc.idmapd"}).IgnoreError();
+  // pkill fails for a daemon that is not there, which nothing minds.
+  for (std::string daemon : {"rpc.mountd", "rpc.idmapd"}) {
+    LogIfFailed(RunInDebian({"/usr/bin/pkill", "-x", daemon}),
+                "a daemon that is gone already, or the end of it");
+  }
   absl::PrintF(
       "NFS-STOP: 3 exportfs -ua, 4 nfsd 0, 5 mountd and idmapd gone\n");
   // A disk of the export's own is made read-only, unmounted and checked; a

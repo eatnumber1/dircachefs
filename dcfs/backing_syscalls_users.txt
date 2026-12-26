@@ -100,6 +100,8 @@
 //test/qemu:crashed_daemon_test_bin
 //test/qemu:guest_test_bin
 //test/qemu:handle_open_test_bin
+# F4081: the cases are set up in the server's directory, and asked of the backing as of dcfs
+//test/qemu:access_test_lib
 # F3039: the spin-up ratchet's scenario walks and writes a tree through dcfs and its backing filesystem (BackingFstatat, BackingListxattr, BackingSetxattr, BackingRenameat2, BackingMount)
 //test/qemu:spinup_ratchet_btrfs_lazytime_test_bin
 //test/qemu:spinup_ratchet_btrfs_noatime_test_bin

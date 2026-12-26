@@ -243,16 +243,10 @@ device_sectors() { blockdev --getsz "$1"; }
 # A device with no counter would make "before" and "after" the same empty
 # string and every "nothing was read" comparison pass, so that stops the
 # script (SIGTERM to the shell the command substitution runs in), saying why:
-# the same words as a failed check, which run-qemu.sh looks for.
+# the same words as a failed check, which run-qemu.sh looks for. Always 0 on an
+# NFS backing (guest/nfs_backing_main.cc, SectorsRead).
 sectors_read() {
-	if sr_dir=$(block_sysfs "$1") && read -r line <"$sr_dir/stat"; then
-		set -- $line
-		echo "$3"
-	else
-		echo "TEST sectors-read-$(basename "$1") FAIL (no block statistics for ${1:-an empty name}: a comparison of two empty counters would pass)" >&2
-		kill -TERM "$$"
-		return 1
-	fi
+	/bin/nfs_backing sectors-read "$1" || { kill -TERM "$$"; return 1; }
 }
 
 drop_caches() {

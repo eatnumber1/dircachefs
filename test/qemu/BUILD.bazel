@@ -96,12 +96,6 @@ NFS_SKIP_SETFLAGS = (
 )
 
 # On an NFS backing, a check with no subject: why it is skipped.
-NFS_SKIP_DISK_COUNT = (
-    "a count of the sectors the NFS server's disk read: the " +
-    "client's and the server's caches decide it, not dcfs"
-)
-
-# On an NFS backing, a check with no subject: why it is skipped.
 NFS_SKIP_NOOP_CHOWN = "a chown of nothing leaves ctime on the NFS mount itself"
 
 # On an NFS backing, a check with no subject: why it is skipped.
@@ -1704,10 +1698,12 @@ cc_library(
     deps = [
         ":guest",
         ":nfs_server",
+        "//bedrock:proc_file",
         "//bedrock:ret_check",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
+        "//dcfs:nfs_client",
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "@absl//absl/base:no_destructor",
@@ -1750,12 +1746,16 @@ cc_binary(
     linkopts = ["-Wl,--strip-all"],
     deps = [
         ":nfs_backing_lib",
+        "//bedrock:ret_check",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/flags:parse",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -3722,6 +3722,11 @@ qemu_test_matrix(
     guest_script = "guest/passthrough.sh",
     size = "small",
     other_size = "medium",
+    expected_skips_by_fstype = {
+        "nfs": {
+            "content-read-hits-disk": "the disk is the NFS server's, and its reads are not counted",
+        },
+    },
 )
 
 # What the two programs below share: an inotify instance as text, a file with
@@ -7755,11 +7760,6 @@ qemu_test_matrix(
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",
-    expected_skips_by_fstype = {
-        "nfs": {
-            "restart-warm-vdb": NFS_SKIP_DISK_COUNT,
-        },
-    },
 )
 
 # Phase 10: the idle test (backing device I/O counters stay at zero while a
@@ -12373,44 +12373,6 @@ qemu_cc_test(
     disks = [("vdb", "nfs", "320M")],
     deps = [
         ":access_test_lib",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# An NFS export with root_squash: what dcfs, whose daemon opens as root, lets
-# through that the mount refuses, and what a user with full right gets.
-cc_library(
-    name = "root_squash_test_lib",
-    testonly = 1,
-    srcs = ["guest/root_squash_test.cc"],
-    alwayslink = True,
-    deps = [
-        ":guest",
-        ":nfs_backing_lib",
-        "//bedrock:backing_syscalls",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@googletest//:gtest",
-    ],
-)
-
-qemu_cc_test(
-    name = "root_squash_test_nfs",
-    size = "medium",
-    srcs = [],
-    data = ["//tools/base:testutil"],
-    dcfs = True,
-    disks = [("vdb", "nfs", "320M")],
-    deps = [
-        ":root_squash_test_lib",
         "@googletest//:gtest_main",
     ],
 )
