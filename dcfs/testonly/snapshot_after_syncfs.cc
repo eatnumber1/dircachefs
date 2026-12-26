@@ -12,9 +12,9 @@
 #include "absl/status/status.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 

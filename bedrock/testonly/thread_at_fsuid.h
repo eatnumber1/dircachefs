@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_TESTONLY_THREAD_AT_FSUID_H_
-#define DCFS_TESTONLY_THREAD_AT_FSUID_H_
+#ifndef BEDROCK_TESTONLY_THREAD_AT_FSUID_H_
+#define BEDROCK_TESTONLY_THREAD_AT_FSUID_H_
 
 #include <linux/capability.h>
 #include <sys/types.h>
@@ -70,4 +70,4 @@ class ThreadAtFsuid {
 
 }  // namespace dcfs
 
-#endif  // DCFS_TESTONLY_THREAD_AT_FSUID_H_
+#endif  // BEDROCK_TESTONLY_THREAD_AT_FSUID_H_

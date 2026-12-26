@@ -2258,9 +2258,9 @@ SUPPRESSION_ENTRIES = (
     for path, reason in (
         ("dcfs/testonly/io_counts_vfs.cc",
          "the SQLite shim is installed before main, which is the shipped one"),
-        ("dcfs/testonly/own_filter.cc",
+        ("bedrock/testonly/own_filter.cc",
          "a gtest Environment is registered before gtest_main's main"),
-        ("dcfs/testonly/wrapper_calls.cc",
+        ("bedrock/testonly/wrapper_calls.cc",
          "a gtest Environment is registered before gtest_main's main"),
     )
     for action in ("push", 'ignored "-Wglobal-constructors"', "pop")
@@ -2400,7 +2400,7 @@ def filesystem_choices(root, tracked=None):
     lines = {}
     for path in tracked_files(root, tracked):
         if (not path.startswith(PRODUCT_TOPS) or
-                path.startswith("dcfs/testonly/") or
+                "/testonly/" in path or
                 not path.endswith((".cc", ".h")) or
                 path.endswith("_test.cc") or path in FS_CHOICES_EXEMPT):
             continue
@@ -2586,18 +2586,18 @@ ERRNO_RE = re.compile(r"\berrno\b")
 ERRNO_LIST = ("tools", "repo_shape_errno.txt")
 ERRNO_LIST_PATH = "/".join(ERRNO_LIST)
 # The syscall wrappers read errno: dcfs/syscalls*, dcfs/backing_syscalls* and
-# the testonly wrappers of dcfs/testonly/syscalls_extra; not their tests,
+# the testonly wrappers of bedrock/testonly/syscalls_extra; not their tests,
 # which read none in code (their mentions are comments) and are listed if one
 # does.
 ERRNO_WRAPPERS_RE = re.compile(
     r"(^|/)(bedrock/(backing_)?syscalls(?!\w*_test)\w*|"
-    r"dcfs/(syscalls(?!\w*_test)\w*|testonly/syscalls_extra))"
+    r"dcfs/syscalls(?!\w*_test)\w*|bedrock/testonly/syscalls_extra)"
     r"[.](cc|h)$")
 
 
 def errno_outside_wrappers(root, tracked=None):
     """errno is read in the syscall wrappers only (dcfs/syscalls*,
-    dcfs/backing_syscalls*, dcfs/testonly/syscalls_extra; not their tests): a
+    dcfs/backing_syscalls*, bedrock/testonly/syscalls_extra; not their tests): a
     status is the one error channel
     (docs/rules/style/status-only-error-channel.md). Each other file
     of dcfs/, bench/, tools/ and test/ that reads it in code (not a comment,
@@ -7108,7 +7108,6 @@ REFUSAL_PACKAGES = (
     ("third_party/tlaplus", "third_party/tlaplus/refusals.bzl"),
     ("third_party/linux", "third_party/linux/refusals.bzl"),
     ("tools", "tools/refusals.bzl"),
-    ("dcfs/testonly", "dcfs/testonly/refusals.bzl"),
 )
 REFUSAL_RULE = "docs/rules/style/bazel-style.md"
 

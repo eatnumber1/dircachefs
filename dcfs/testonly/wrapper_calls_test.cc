@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/testonly/wrapper_calls.h"
+#include "bedrock/testonly/wrapper_calls.h"
 
 #include <cstdint>
 #include <span>

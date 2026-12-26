@@ -23,11 +23,11 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (FIFREEZE's)
 #include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"

@@ -23,7 +23,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/proc_file.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gtest/gtest.h"
 #include "test/qemu/seeded_uuid.h"
 

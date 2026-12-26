@@ -30,7 +30,7 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"

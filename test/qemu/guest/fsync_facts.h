@@ -14,7 +14,7 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "dcfs/testonly/dm_device.h"
+#include "bedrock/testonly/dm_device.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {

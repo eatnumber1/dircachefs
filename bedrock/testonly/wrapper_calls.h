@@ -31,8 +31,8 @@
 // a repeat, disabled tests, or a failed or skipped test. (A run of no test
 // never reaches the environment: gtest sets environments up only if a test
 // runs.)
-#ifndef DCFS_TESTONLY_WRAPPER_CALLS_H_
-#define DCFS_TESTONLY_WRAPPER_CALLS_H_
+#ifndef BEDROCK_TESTONLY_WRAPPER_CALLS_H_
+#define BEDROCK_TESTONLY_WRAPPER_CALLS_H_
 
 #include <atomic>
 #include <cstdint>
@@ -120,4 +120,4 @@ std::vector<std::string> UnfiredWrappers(std::span<const WrapperCalls> counters,
 
 }  // namespace dcfs
 
-#endif  // DCFS_TESTONLY_WRAPPER_CALLS_H_
+#endif  // BEDROCK_TESTONLY_WRAPPER_CALLS_H_

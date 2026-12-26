@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_FORK_SPLIT_H_
-#define DCFS_FORK_SPLIT_H_
+#ifndef BEDROCK_FORK_SPLIT_H_
+#define BEDROCK_FORK_SPLIT_H_
 
 // fork(2) without a frame that returns twice (step 26.14f).
 //
@@ -42,4 +42,4 @@ ForkSplit(Child child, Parent parent) {
 
 }  // namespace dcfs
 
-#endif  // DCFS_FORK_SPLIT_H_
+#endif  // BEDROCK_FORK_SPLIT_H_

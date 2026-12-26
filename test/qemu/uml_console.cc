@@ -32,7 +32,7 @@
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "test/qemu/uml_host_procs.h"
 #include "test/qemu/uml_mconsole.h"
 #include "test/qemu/uml_verdict.h"

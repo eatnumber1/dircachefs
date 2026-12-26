@@ -24,7 +24,7 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 
 namespace dcfs {
 namespace {

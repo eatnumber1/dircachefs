@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_TESTONLY_DM_DEVICE_H_
-#define DCFS_TESTONLY_DM_DEVICE_H_
+#ifndef BEDROCK_TESTONLY_DM_DEVICE_H_
+#define BEDROCK_TESTONLY_DM_DEVICE_H_
 
 #include <fcntl.h>
 #include <linux/dm-ioctl.h>
@@ -25,7 +25,7 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 
 namespace dcfs {
 
@@ -187,4 +187,4 @@ class DmDevice {
 
 }  // namespace dcfs
 
-#endif  // DCFS_TESTONLY_DM_DEVICE_H_
+#endif  // BEDROCK_TESTONLY_DM_DEVICE_H_

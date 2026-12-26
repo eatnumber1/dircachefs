@@ -22,7 +22,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "test/qemu/time_travel_message.h"
 #include "test/qemu/unix_time_travel_link.h"
 #include "test/qemu/unix_vhost_user_link.h"

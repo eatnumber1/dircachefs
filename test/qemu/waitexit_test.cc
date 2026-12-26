@@ -43,7 +43,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
-#include "dcfs/testonly/wrapper_calls.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "gtest/gtest.h"
 #include "tools/base/testutil.h"
 

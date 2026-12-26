@@ -65,7 +65,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "test/qemu/cov_collect.h"
 #include "test/qemu/cpio_newc.h"
 #include "test/qemu/cut_boot.h"

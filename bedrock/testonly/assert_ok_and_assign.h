@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_TESTONLY_ASSERT_OK_AND_ASSIGN_H_
-#define DCFS_TESTONLY_ASSERT_OK_AND_ASSIGN_H_
+#ifndef BEDROCK_TESTONLY_ASSERT_OK_AND_ASSIGN_H_
+#define BEDROCK_TESTONLY_ASSERT_OK_AND_ASSIGN_H_
 
 #include <utility>
 
 #include "absl/status/status_matchers.h"
-#include "dcfs/concat.h"
+#include "bedrock/concat.h"
 #include "gmock/gmock.h"
 
 // The pinned Abseil's status_matchers.h has no ASSERT_OK_AND_ASSIGN, so this
@@ -25,4 +25,4 @@
   ASSERT_THAT((statusor).status(), ::absl_testing::IsOk());  \
   lhs = std::move(statusor).value()
 
-#endif  // DCFS_TESTONLY_ASSERT_OK_AND_ASSIGN_H_
+#endif  // BEDROCK_TESTONLY_ASSERT_OK_AND_ASSIGN_H_

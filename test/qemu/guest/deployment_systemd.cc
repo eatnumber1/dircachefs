@@ -48,9 +48,9 @@
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
-#include "dcfs/testonly/process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
+#include "bedrock/testonly/process.h"
 #include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/nfs_server.h"
 

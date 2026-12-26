@@ -31,8 +31,8 @@
 #include "bedrock/span_of.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 

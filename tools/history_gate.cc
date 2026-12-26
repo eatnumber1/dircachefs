@@ -1464,6 +1464,7 @@ std::vector<std::string> ListsToPrune(
 
 bool IsVariantSource(std::string_view path) {
   if (!absl::StartsWith(path, "test/") &&
+      !absl::StartsWith(path, "bedrock/testonly/") &&
       !absl::StartsWith(path, "dcfs/testonly/")) {
     return false;
   }

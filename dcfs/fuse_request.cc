@@ -27,11 +27,11 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "bedrock/capability_set.h"
+#include "bedrock/credentials.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "dcfs/backing.h"
-#include "dcfs/credentials.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/proc_status.h"
 

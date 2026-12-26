@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/testonly/process.h"
+#include "bedrock/testonly/process.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -25,7 +25,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

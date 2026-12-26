@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What a detached fusectl mount, as dcfs makes one, shows of a dead FUSE
-// mount's connection (row F1630, option 1; dcfs/fusectl.h): the facts the
+// mount's connection (row F1630, option 1; bedrock/fusectl.h): the facts the
 // start's "is the dead connection still there" rests on. There is one fusectl
 // superblock (fs/fuse/control.c:fuse_control_sb); a connection's directory
 // goes only when its FUSE superblock is killed (fs/fuse/inode.c:
@@ -60,14 +60,14 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/dirents.h"
 #include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/fuse_wire.h"
-#include "dcfs/fusectl.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/deadlock.h"
@@ -133,7 +133,7 @@ absl::Status UnmountFusectlAtSys() {
   return BackingUmount2(kFusectl, 0);
 }
 
-// fusectl, mounted detached as dcfs mounts it for itself (dcfs/fusectl.h).
+// fusectl, mounted detached as dcfs mounts it for itself (bedrock/fusectl.h).
 absl::StatusOr<FileDescriptor> DetachedFusectl() {
   ASSIGN_OR_RETURN(FileDescriptor context, syscalls::fsopen("fusectl", 0));
   RETURN_IF_ERROR(syscalls::fsconfig(context, FSCONFIG_CMD_CREATE));
@@ -569,7 +569,7 @@ TEST(FusectlFactsTest, TheSamplerHoldsNoFusectl) {
 // keeps its inode number; after the last has gone the next mount's
 // fuse_ctl_fill_super makes it again with a new one (fuse_ctl_add_dentry:
 // new_inode, get_next_ino; Linux v6.12, v6.18, v7.3-rc7): the number names
-// a connection only within a held mount's life (dcfs/fusectl.h,
+// a connection only within a held mount's life (bedrock/fusectl.h,
 // ConnectionLives). The connection is the test's own, on /dev/fuse with no
 // daemon; nothing else holds fusectl (no dcfs, nothing at /sys).
 TEST(FusectlFactsTest, ARemountedFusectlRenumbersALiveConnection) {

@@ -19,7 +19,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"

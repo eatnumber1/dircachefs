@@ -22,7 +22,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "test/qemu/flight_stream.h"
 #include "test/qemu/guest/tracefs.h"
 

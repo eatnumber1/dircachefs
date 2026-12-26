@@ -56,7 +56,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/glob_match.h"
 #include "gmock/gmock.h"

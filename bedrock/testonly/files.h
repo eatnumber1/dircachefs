@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_TESTONLY_FILES_H_
-#define DCFS_TESTONLY_FILES_H_
+#ifndef BEDROCK_TESTONLY_FILES_H_
+#define BEDROCK_TESTONLY_FILES_H_
 
 #include <fcntl.h>
 #include <linux/mount.h>
@@ -209,4 +209,4 @@ inline absl::StatusOr<std::string> MakeTempDirectory(std::string_view parent,
 
 }  // namespace dcfs
 
-#endif  // DCFS_TESTONLY_FILES_H_
+#endif  // BEDROCK_TESTONLY_FILES_H_

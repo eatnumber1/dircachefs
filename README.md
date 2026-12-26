@@ -114,7 +114,7 @@ The repository carries forward the history of a 2023 experiment called
   mounted does not matter. fusectl comes with `CONFIG_FUSE_FS` (the fuse
   module registers it) and needs `CAP_SYS_ADMIN`; if the mount fails, dcfs
   does not start, and says which call failed and why
-  (`dcfs/fusectl.h`; `kernel_facts_fusectl_test`).
+  (`bedrock/fusectl.h`; `kernel_facts_fusectl_test`).
 - **A backing filesystem that supports file handles
   (`name_to_handle_at`) and a stable filesystem identity.** ext4, xfs and
   btrfs are all tested (step 5.2: every e2e test runs on all three). ext4

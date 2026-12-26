@@ -26,7 +26,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 

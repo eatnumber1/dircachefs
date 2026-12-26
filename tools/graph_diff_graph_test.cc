@@ -12,7 +12,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/graph_diff.h"

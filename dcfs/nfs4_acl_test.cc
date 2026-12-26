@@ -26,7 +26,7 @@
 #include "absl/strings/str_join.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

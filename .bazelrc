@@ -186,7 +186,7 @@ dcfs/sqlite_files_at(_test)?\\.cc@-Wno-cast-function-type-strict
 # elsewhere.
 build --per_file_copt=\
 .*(_test|_guest)[^/]*\\.(cc|h),-external/.*,-\\x40.*@-Wno-reserved-identifier
-build --per_file_copt=dcfs/testonly/.*\\.cc@-Wno-reserved-identifier
+build --per_file_copt=(bedrock|dcfs)/testonly/.*\\.cc@-Wno-reserved-identifier
 build --per_file_copt=\
 third_party/xfstests/no_leak_check\\.c@-Wno-reserved-identifier
 #

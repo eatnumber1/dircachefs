@@ -269,15 +269,15 @@ Source: [`.clang-tidy`](../.clang-tidy),
 - **Suppressions.** A `NOLINT`, `NOLINTNEXTLINE` or `NOLINTBEGIN` must name
   its check in parentheses and carry a reason at the site; a bare one, a
   wildcard, or a check name with no reason fails the test
-  (`suppression_problems` in `tools/style_checks.py`, step 25.30). A `git
-  grep` for `NOLINT` (fixture directory excluded) finds 59 lines. 31 are the checker's
-  own code and test strings (`tools/style_checks*.py`, `.bzl`). The other 28
-  are in C++ and make 18 suppressions: 9 `NOLINTBEGIN`/`NOLINTEND` pairs in
+  (`suppression_problems` in `tools/style_checks.py`, step 25.30). A `git grep`
+  for `NOLINT` (fixture directory excluded) finds 59 lines. 31 are the checker's
+  own code and test strings (`tools/style_checks*.py`, `.bzl`). The other 28 are
+  in C++ and make 18 suppressions: 9 `NOLINTBEGIN`/`NOLINTEND` pairs in
   `dcfs/testonly/` (link-time fakes that need external linkage), 4 in
   `test/qemu/guest/guest.cc`, 1 in `dcfs/dir_cache_fs_test.cc:529`, 3 in the
-  macro in `bedrock/ret_check.h:119-144` and 1 in `dcfs/testonly/process.cc:4`.
-  One more line (`ret_check.h:114`) is prose naming them. No production
-  `.cc` file has one.
+  macro in `bedrock/ret_check.h:119-144` and 1 in
+  `bedrock/testonly/process.cc:4`. One more line (`ret_check.h:114`) is prose
+  naming them. No production `.cc` file has one.
 
 ### The clang-query matchers
 

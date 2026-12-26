@@ -11,7 +11,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/version.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"

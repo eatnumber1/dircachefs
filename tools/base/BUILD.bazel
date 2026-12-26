@@ -6,7 +6,7 @@
 # analyse anew every target of its package and every target above those, and
 # these are under 2,688 targets outside //tools (2026-12-24).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
+load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -84,7 +84,7 @@ cc_library(
         "//bedrock:backing_syscalls",
         "//bedrock:status",
         "//bedrock:syscalls",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -109,13 +109,13 @@ wrapped_qemu_cc_test(
     ],
     modules = ["nfsv4"],
     deps = [
-        "//dcfs/testonly:wrapper_calls",
+        "//bedrock/testonly:wrapper_calls",
         ":nfs_stock_trace",
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
@@ -151,7 +151,7 @@ cc_library(
     hdrs = ["stress_phase.h"],
     deps = [
         "//bedrock:status",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status:status",
         "@absl//absl/status:status_macros",
@@ -197,25 +197,6 @@ cc_library(
     visibility = ["//test/qemu:__pkg__"],
 )
 
-cc_library(
-    name = "environment",
-    srcs = ["environment.cc"],
-    hdrs = ["environment.h"],
-    visibility = [
-        "//dcfs/testonly:__pkg__",  # wrapper_calls: GTEST_TOTAL_SHARDS
-        "//third_party/linux:__pkg__",
-        "//tools:__pkg__",
-        "//tools/fuse_extract:__pkg__",  # table_regen: the workspace
-    ],
-    deps = [
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
 
 # Our C++ here: tools/repo_shape.py wants this group in every package with C++.
 filegroup(

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/testonly/wrapper_calls.h"
+#include "bedrock/testonly/wrapper_calls.h"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -21,12 +21,12 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/environment.h"
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "gtest/gtest.h"
-#include "tools/base/environment.h"
 
 // The linker defines these for a section named like a C identifier, around
 // whatever the binary put in it. Only a binary with a counter links this

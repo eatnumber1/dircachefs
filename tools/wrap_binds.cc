@@ -28,7 +28,7 @@ constexpr std::string_view kBinaryKind = "binary";
 constexpr std::string_view kLinkoptKind = "linkopt";
 constexpr std::string_view kUncountedKind = "uncounted";
 constexpr std::string_view kGeneratorKind = "generator";
-// The macro that declares a target's check (dcfs/testonly/wrapper_calls.bzl).
+// The macro that declares a target's check (test/qemu/wrapper_calls.bzl).
 constexpr std::string_view kDeclaringMacro = "wrapped_qemu_cc_test";
 // The same, for a test that needs neither root nor a kernel: it runs natively.
 constexpr std::string_view kNativeDeclaringMacro = "wrapped_cc_test";
@@ -66,12 +66,12 @@ std::vector<Refusal> CountingProblems(const WrapTarget &target,
           Phrase("target ", target.label, ": --wrap=", name, " has no ",
                  kCounterPrefix, name,
                  ": its wrapper does not say when it fired (a WrapperCalls, "
-                 "dcfs/testonly/wrapper_calls.h), so a test that never "
+                 "bedrock/testonly/wrapper_calls.h), so a test that never "
                  "reaches it passes"),
           Phrase("add a WrapperCalls named ", kCounterPrefix, name,
                  " in the wrapper's source and call Fired() where it does "
                  "its work"),
-          Rule("dcfs/testonly/wrapper_calls.h"));
+          Rule("bedrock/testonly/wrapper_calls.h"));
     }
   }
   if (!names.empty() &&
@@ -82,12 +82,12 @@ std::vector<Refusal> CountingProblems(const WrapTarget &target,
         Phrase("target ", target.label, ": has wraps and no ", kDeclaredPrefix,
                "<mode>: its target does not say what its wrappers' check "
                "covers (wrapped_cc_test, wrapped_qemu_cc_test, "
-               "dcfs/testonly/wrapper_calls.bzl), so the check may be off "
+               "test/qemu/wrapper_calls.bzl), so the check may be off "
                "for it"),
         Phrase("make the target with wrapped_cc_test (a native test) or "
                "wrapped_qemu_cc_test (a guest's) and wrappers = "
                "\"suite\", \"scenario\" or \"off\""),
-        Rule("dcfs/testonly/wrapper_calls.bzl"));
+        Rule("test/qemu/wrapper_calls.bzl"));
   }
   if (!names.empty() && target.generator != kDeclaringMacro &&
       target.generator != kNativeDeclaringMacro) {
@@ -98,7 +98,7 @@ std::vector<Refusal> CountingProblems(const WrapTarget &target,
                "whatever symbols the binary has"),
         Phrase("make it with ", kNativeDeclaringMacro, " (a native test) or ",
                kDeclaringMacro,
-               " (a guest's) (dcfs/testonly/wrapper_calls.bzl) instead"),
+               " (a guest's) (test/qemu/wrapper_calls.bzl) instead"),
         Rule("tools/wrap_binds.h"));
   }
   return problems;

@@ -33,6 +33,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/strip.h"
 #include "bedrock/status.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/migrate.h"
@@ -40,7 +41,6 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/invariant_rules.h"
 #include "dcfs/testonly/sql_text.h"
-#include "dcfs/testonly/wrapper_calls.h"
 #include "sqlite3.h"
 
 extern "C" {

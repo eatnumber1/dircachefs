@@ -30,7 +30,7 @@ dcfs/cache_fs_regime.cc|fs/ext4/super.c:_ext4_show_options fs/ext4/sysfs.c:ext4_
 dcfs/context.h|fs/fs-writeback.c:wb_check_old_data_flush mm/page-writeback.c:dirty_writeback_interval|write|1
 dcfs/context.h|mm/page-writeback.c:dirty_expire_interval|write|1
 dcfs/context.h|fs/fs-writeback.c:dirtytime_expire_interval fs/fs-writeback.c:queue_io|write|1
-dcfs/credentials.h|kernel/capability.c|write|1
+bedrock/credentials.h|kernel/capability.c|write|1
 dcfs/dcfs_ioctl.h|Documentation/userspace-api/ioctl/ioctl-number.rst|write|1
 dcfs/dir_cache_fs.cc|fs/attr.c:setattr_prepare fs/inode.c fs/nfsd/vfs.c:__nfsd_setattr fs/open.c fs/posix_acl.c|write|1
 dcfs/dir_cache_fs.cc|Documentation/filesystems/vfs.rst fs/ext4/page-io.c|write|1
@@ -80,7 +80,7 @@ dcfs/backing.h|fs/proc/namespaces.c:proc_ns_get_link kernel/ptrace.c:__ptrace_ma
 dcfs/backing.h|kernel/capability.c:capable_wrt_inode_uidgid|identity|1
 dcfs/backing_filesystem.cc|fs/ext4/super.c fs/ioctl.c fs/xfs/xfs_mount.c|identity|1
 dcfs/backing_filesystem.h|fs/nfs/inode.c|identity|1
-dcfs/credentials.h|fs/attr.c:setattr_should_drop_sgid fs/posix_acl.c:posix_acl_update_mode|identity|1
+bedrock/credentials.h|fs/attr.c:setattr_should_drop_sgid fs/posix_acl.c:posix_acl_update_mode|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c|identity|1
 dcfs/dir_cache_fs.cc|fs/btrfs/inode.c:new_simple_dir|identity|1
 dcfs/dir_cache_fs.cc|fs/inode.c:inode_init_always_gfp|identity|1
@@ -104,7 +104,7 @@ dcfs/dir_cache_fs.h|fs/fuse/inode.c:fuse_conn_destroy|identity|1
 dcfs/dir_cache_fs.h|fs/fuse/dir.c|identity|1
 dcfs/fuse_request.cc|kernel/capability.c:capable_wrt_inode_uidgid|identity|1
 dcfs/fuse_wire.h|fs/fuse/inode.c:process_init_limits|identity|1
-dcfs/fusectl.h|fs/fuse/inode.c:fuse_init fs/super.c:mount_capable|identity|1
+bedrock/fusectl.h|fs/fuse/inode.c:fuse_init fs/super.c:mount_capable|identity|1
 dcfs/kernel_cache.h|fs/file_attr.c:vfs_fileattr_set fs/fuse/ioctl.c:fuse_fileattr_set|identity|1
 dcfs/metadata_cache.h|fs/ext4/ext4.h fs/fuse/dir.c fs/stat.c|identity|1
 dcfs/mount_dcfs.cc|fs/proc_namespace.c|identity|2

@@ -34,6 +34,8 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/proc_file.h"
 #include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/backing.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
@@ -44,8 +46,6 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/nfs_client.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"

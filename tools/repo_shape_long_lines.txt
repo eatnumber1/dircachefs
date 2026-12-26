@@ -12,7 +12,7 @@
 .claude/agents/dcfs-style-reviewer.md 1
 dcfs/BUILD.bazel 6
 docs/design.md 8
-docs/maintainability.md 2
+docs/maintainability.md 1
 docs/plan/audits/crash.md 165
 docs/plan/audits/races.md 10
 docs/plan/audits/README.md 1

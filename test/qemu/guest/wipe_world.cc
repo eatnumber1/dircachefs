@@ -23,9 +23,9 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
 #include "bedrock/syscalls_process.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
-#include "dcfs/testonly/process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
+#include "bedrock/testonly/process.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/forget_harness.h"

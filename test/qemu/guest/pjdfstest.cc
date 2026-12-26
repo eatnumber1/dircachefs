@@ -18,7 +18,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "re2/re2.h"
 #include "test/qemu/spawn.h"
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_CREDENTIALS_H_
-#define DCFS_CREDENTIALS_H_
+#ifndef BEDROCK_CREDENTIALS_H_
+#define BEDROCK_CREDENTIALS_H_
 
 #include <linux/capability.h>
 #include <sys/types.h>
@@ -93,4 +93,4 @@ struct Credentials {
 
 }  // namespace dcfs
 
-#endif  // DCFS_CREDENTIALS_H_
+#endif  // BEDROCK_CREDENTIALS_H_

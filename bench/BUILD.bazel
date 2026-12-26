@@ -44,7 +44,7 @@ cc_library(
         "//bedrock:syscalls",
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls_process",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "//bedrock:span_of",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

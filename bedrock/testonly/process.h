@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_TESTONLY_PROCESS_H_
-#define DCFS_TESTONLY_PROCESS_H_
+#ifndef BEDROCK_TESTONLY_PROCESS_H_
+#define BEDROCK_TESTONLY_PROCESS_H_
 
 #include <sys/types.h>
 
@@ -62,4 +62,4 @@ absl::StatusOr<FileDescriptor> UserNamespaceWithMap(std::string_view map);
 
 }  // namespace dcfs
 
-#endif  // DCFS_TESTONLY_PROCESS_H_
+#endif  // BEDROCK_TESTONLY_PROCESS_H_

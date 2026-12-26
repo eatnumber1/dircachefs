@@ -199,7 +199,7 @@ def call_run(
             "//dcfs:as_caller",
             "//dcfs:backing",
             "//bedrock:capability_set",
-            "//dcfs:credentials",
+            "//bedrock:credentials",
             "//dcfs:fuse_init_policy",
             "//bedrock:syscalls",
             "@absl//absl/status",

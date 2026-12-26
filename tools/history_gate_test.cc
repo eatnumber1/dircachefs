@@ -26,7 +26,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"
@@ -6395,7 +6395,7 @@ class KernelVariantsTest : public HistoryGateTest {
       Put("test/qemu/kernel_not_on.txt", "# rows\n");
       Put("test/README.md", "docs\n");
       Put("dcfs/testonly/BUILD.bazel", "# helpers\n");
-      Put("dcfs/testonly/files.h", "// files\n");
+      Put("bedrock/testonly/files.h", "// files\n");
     });
     variants_base_ = Rev("HEAD");
     Forget();

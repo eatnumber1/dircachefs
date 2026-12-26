@@ -20,7 +20,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/version.h"
 #include "tools/release/notices.h"
 

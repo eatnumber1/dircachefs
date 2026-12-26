@@ -12,10 +12,10 @@
 
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/rename_plan.h"
-#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 

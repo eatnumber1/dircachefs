@@ -26,8 +26,8 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/dm_device.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/dm_device.h"
+#include "bedrock/testonly/files.h"
 
 namespace dcfs {
 namespace {

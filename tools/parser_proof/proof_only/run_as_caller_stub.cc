@@ -9,8 +9,8 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "bedrock/capability_set.h"
+#include "bedrock/credentials.h"
 #include "dcfs/as_caller.h"
-#include "dcfs/credentials.h"
 #include "tools/parser_proof/io_ghost.h"
 
 namespace dcfs {

@@ -23,8 +23,8 @@
 #include "absl/strings/str_join.h"
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 
 namespace dcfs {
 namespace {

@@ -32,7 +32,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/guest.h"

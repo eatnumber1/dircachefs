@@ -22,7 +22,7 @@ docs/plan/notes/26.46-round2-map-2026-10-22.md 31
 docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md 1
 docs/plan/notes/F279-sqlite-test-survey-2026-10-29.md 6
 docs/plan/notes/F288-boringssl-survey-2026-10-29.md 3
-docs/plan/notes/citation-screen-2026-10-24.md 6
+docs/plan/notes/citation-screen-2026-10-24.md 5
 docs/plan/notes/clone-detection-prior-art-2026-10-24.md 7
 docs/plan/notes/coverage-baseline-2026-10-08.md 7
 docs/plan/notes/coverage-determinism-2026-10-08.md 8
@@ -32,8 +32,8 @@ docs/plan/notes/dashboard-design-2026-10-23.md 20
 docs/plan/notes/dcfs-tla-split-2026-11-06.md 5
 docs/plan/notes/deciding-reviewer-shadow-2026-10-26.md 2
 docs/plan/notes/dependency-injection-2026-10-18.md 38
-docs/plan/notes/embeddings-benchmark-2026-10-24/results/use0.md 123
-docs/plan/notes/embeddings-survey-2026-10-24.md 41
+docs/plan/notes/embeddings-benchmark-2026-10-24/results/use0.md 120
+docs/plan/notes/embeddings-survey-2026-10-24.md 37
 docs/plan/notes/external-fs-test-suites-2026-11-02.md 31
 docs/plan/notes/f941-admission-service/fix-round-1.md 4
 docs/plan/notes/foreman-cpp-design-2026-10-27.md 1

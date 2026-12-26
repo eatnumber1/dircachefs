@@ -11,7 +11,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 
 namespace {
 

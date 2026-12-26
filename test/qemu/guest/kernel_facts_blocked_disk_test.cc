@@ -4,7 +4,7 @@
 // no signal ends it, a deadly one included; it acts once the disk answers. A
 // getdents64 with a signal pending stops after its first entry
 // (fs/readdir.c:filldir64), never with EINTR. The disks are under a
-// device-mapper device the test suspends (dcfs/testonly/dm_device.h), the
+// device-mapper device the test suspends (bedrock/testonly/dm_device.h), the
 // caches dropped first. The caller is SCHED_FIFO on the one CPU the test is
 // pinned to, so it has blocked in the read before the test runs on. Linux
 // v7.3-rc7; v6.18 and v6.12 the same.
@@ -47,11 +47,11 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/dm_device.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/dm_device.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"

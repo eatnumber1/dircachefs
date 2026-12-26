@@ -29,7 +29,7 @@
 #include "absl/strings/str_format.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "test/qemu/uml_time_travel_host.h"
 #include "test/qemu/uml_verdict.h"
 

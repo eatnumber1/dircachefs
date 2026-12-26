@@ -19,7 +19,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "gtest/gtest.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"

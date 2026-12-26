@@ -29,10 +29,10 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/environment.h"
 #include "bedrock/span_of.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
-#include "tools/base/environment.h"
 #include "tools/process_runner.h"
 #include "tools/unchanged_lines.h"
 

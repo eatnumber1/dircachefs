@@ -27,11 +27,11 @@
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/capability_set.h"
+#include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/credentials.h"
 #include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/io_ghost.h"
 

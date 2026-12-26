@@ -17,8 +17,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_format.h"
+#include "bedrock/environment.h"
 #include "bedrock/span_of.h"
-#include "tools/base/environment.h"
 #include "tools/last_judged.h"
 #include "tools/process_runner.h"
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The ioctl(2) requests whose argument names another descriptor by its
-// number, which only dcfs/testonly/files.h may read (DescriptorNumber): the
+// number, which only bedrock/testonly/files.h may read (DescriptorNumber): the
 // argument is the struct and the descriptor, and Prepare puts the number in.
-#ifndef DCFS_TESTONLY_IOCTL_NAMED_REQUESTS_H_
-#define DCFS_TESTONLY_IOCTL_NAMED_REQUESTS_H_
+#ifndef BEDROCK_TESTONLY_IOCTL_NAMED_REQUESTS_H_
+#define BEDROCK_TESTONLY_IOCTL_NAMED_REQUESTS_H_
 
 #include <linux/btrfs.h>
 #include <linux/loop.h>
@@ -14,7 +14,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 
 namespace dcfs {
 
@@ -58,4 +58,4 @@ inline absl::Status ConfigureLoopDevice(const FileDescriptor &loop,
 
 }  // namespace dcfs
 
-#endif  // DCFS_TESTONLY_IOCTL_NAMED_REQUESTS_H_
+#endif  // BEDROCK_TESTONLY_IOCTL_NAMED_REQUESTS_H_

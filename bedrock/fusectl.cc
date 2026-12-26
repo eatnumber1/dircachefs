@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/fusectl.h"
+#include "bedrock/fusectl.h"
 
 #include <linux/mount.h>
 #include <sys/mount.h>

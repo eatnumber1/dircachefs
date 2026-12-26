@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/testonly/syscalls_extra.h"
 
 #include <asm-generic/socket.h>
 #include <fcntl.h>
@@ -39,7 +39,7 @@
 #include "bedrock/fd_raw.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 
 namespace dcfs {
 

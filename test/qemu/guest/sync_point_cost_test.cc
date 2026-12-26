@@ -42,9 +42,9 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/backing_filesystem.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/flight_reader.h"

@@ -16,7 +16,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "tools/verdict_lines.h"
 
 namespace dcfs {

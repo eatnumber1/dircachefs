@@ -17,7 +17,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/fd.h"
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "test/qemu/socket_io.h"
 #include "test/qemu/vhost_user_blk.h"
 #include "test/qemu/vhost_user_blk_wire.h"

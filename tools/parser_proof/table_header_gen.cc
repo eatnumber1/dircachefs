@@ -16,7 +16,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/span_of.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "tools/parser_proof/reply_rules_text.h"
 #include "tools/parser_proof/row_shapes_text.h"
 

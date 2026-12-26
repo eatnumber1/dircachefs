@@ -3630,7 +3630,7 @@ file", `formal/dcfs.tla`):
     The connection's directory is looked up in fusectl, which dcfs mounts
     for itself, detached (`fsopen`, `fsconfig`, `fsmount`), first thing at
     its start, and holds for the run; a start that cannot make that mount
-    refuses to start, naming the call and its errno (`dcfs/fusectl.h`;
+    refuses to start, naming the call and its errno (`bedrock/fusectl.h`;
     russ, 2026-12-19: "We should fail to start if fusectl is not
     mounted"). The directory exists exactly as long as the connection's
     superblock, which an attached mount, an open file or a mapping pins

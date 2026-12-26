@@ -46,9 +46,9 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/testonly/error_lines.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "third_party/pynfs/pynfs_files.h"
 #include "third_party/pynfs/pynfs_tests.h"
 

@@ -896,7 +896,7 @@ MATCHER_FIXES = {
         "docs/rules/style/ownership.md"),
     "raw_syscall": (
         "call the syscalls:: wrapper (Backing* for a backing file, "
-        "dcfs/testonly/files.h in a test); add a missing wrapper to "
+        "bedrock/testonly/files.h in a test); add a missing wrapper to "
         "bedrock/syscalls.h, do not work around it",
         "docs/rules/style/no-raw-syscalls.md"),
     "status_dropped": (

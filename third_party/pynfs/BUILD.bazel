@@ -12,7 +12,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIB
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
-load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
+load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 
 tree_files()
 
@@ -74,8 +74,8 @@ cc_binary(
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "//dcfs/testonly:error_lines",
-        "//dcfs/testonly:files",
-        "//dcfs/testonly:process",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
@@ -98,7 +98,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":pynfs_tests",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -117,7 +117,7 @@ qemu_cc_test(
         ":pynfs_tests",
         "//bedrock:status",
         "//bedrock:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -148,7 +148,7 @@ wrapped_qemu_cc_test(
         "-Wl,--wrap=_ZN4dcfs10RunCommandERKNSt3__16vectorINS0_12basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEENS5_IS7_EEEE",
     ],
     deps = [
-        "//dcfs/testonly:wrapper_calls",
+        "//bedrock/testonly:wrapper_calls",
         ":pynfs_files",
         ":pynfs_tests",
         "//bedrock:span_of",
@@ -157,8 +157,8 @@ wrapped_qemu_cc_test(
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "//dcfs/testonly:error_lines",
-        "//dcfs/testonly:files",
-        "//dcfs/testonly:process",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",

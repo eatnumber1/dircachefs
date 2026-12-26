@@ -26,7 +26,7 @@
 //
 // While `$DCFS_HOLD_DIR/fail_fsopen` exists, syscalls::fsopen fails with
 // EPERM, as it does for a daemon without CAP_SYS_ADMIN, so that the start's
-// own fusectl mount (dcfs/fusectl.h) fails (startup_window_test).
+// own fusectl mount (bedrock/fusectl.h) fails (startup_window_test).
 //
 // While `$DCFS_HOLD_DIR/fail_ready_send` exists, a send with no MSG_DONTWAIT
 // (the startup channel's: the syslog sink's has it) fails with EBADF, so that

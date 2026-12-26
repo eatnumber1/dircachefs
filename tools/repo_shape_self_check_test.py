@@ -7446,7 +7446,7 @@ class FailTakesRefusalsTest(unittest.TestCase):
     def test_every_package_of_the_table_is_read_alike(self):
         self.assertEqual(
             ["test/qemu", "formal", "third_party/tlaplus",
-             "third_party/linux", "tools", "dcfs/testonly"],
+             "third_party/linux", "tools"],
             [directory for directory, _ in repo_shape.REFUSAL_PACKAGES])
         for directory, refusals in repo_shape.REFUSAL_PACKAGES:
             load = 'load("//%s:refusals.bzl", "y_refusal")\n' % (
@@ -8336,8 +8336,8 @@ class ErrnoOutsideWrappersTest(unittest.TestCase):
 
     def test_the_wrappers_comments_strings_and_other_names_are_clean(self):
         for path in ("bedrock/syscalls.cc", "dcfs/syscalls_flock.h",
-                     "bedrock/backing_syscalls.cc", "dcfs/testonly/syscalls_extra.cc",
-                     "dcfs/testonly/syscalls_extra.h",
+                     "bedrock/backing_syscalls.cc", "bedrock/testonly/syscalls_extra.cc",
+                     "bedrock/testonly/syscalls_extra.h",
                      "tools/style_matchers/x_bad.cc"):
             self.assertEqual([], self.problems(
                 {path: "int f() { return errno; }\n"}), path)

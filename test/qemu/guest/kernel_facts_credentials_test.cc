@@ -19,10 +19,10 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "bedrock/capability_set.h"
+#include "bedrock/credentials.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/credentials.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

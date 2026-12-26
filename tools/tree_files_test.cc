@@ -25,7 +25,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/test_environment.h"

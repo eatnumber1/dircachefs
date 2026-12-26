@@ -369,7 +369,7 @@ mechanical check.
 invocations in 288 files under `dcfs/`, `test/`, `bench/` and `tools/` on
 that day (`git grep -E '^\s*(TEST|TEST_F|TEST_P)\('`). They run in guests as
 `qemu_cc_test`, or as `wrapped_qemu_cc_test` where a link-time fake is in the
-binary (`dcfs/testonly/wrapper_calls.bzl`). The large `dir_cache_fs_test.cc`
+binary (`test/qemu/wrapper_calls.bzl`). The large `dir_cache_fs_test.cc`
 is split by `--gtest_filter` into the trace, fault sweep, interrupt sweep,
 slope and crash-during-recovery targets in `dcfs/BUILD.bazel`; the same
 filters also split off `FailedRestoreTest`.
@@ -394,7 +394,7 @@ no other test; the wrapped symbols are in the `linkopts` of the targets in
 targets, `name_to_handle_at`, `open_by_handle_at`, `statx`, `syncfs` and the
 calls through which `backing.cc` reaches the backing). A wrapped target
 declares what its run covers (`wrappers = "suite"`, `"scenario"` or `"off"`),
-and `dcfs/testonly/wrapper_calls.h` fails the run when a wrapper that should
+and `bedrock/testonly/wrapper_calls.h` fails the run when a wrapper that should
 fire never did, so a fault branch cannot go unexercised unseen
 (`//tools:wrap_binds_tree_test`). Each wrapped call aborts the harness if a
 transaction or statement cursor is open (`NoTransactionAt`,

@@ -17,13 +17,13 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/backing.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/subvolume.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "gmock/gmock.h"
 

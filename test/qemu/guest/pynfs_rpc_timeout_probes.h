@@ -19,8 +19,8 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {

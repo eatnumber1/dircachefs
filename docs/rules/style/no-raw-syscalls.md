@@ -22,28 +22,27 @@ No raw syscalls anywhere: call the `syscalls::` wrappers
 **No raw syscalls anywhere** (russ, 2026-10-07: a firm rule). Syscalls go
 through `bedrock/syscalls.h` (and, for the backing filesystem, its `Backing*`
 twins in `bedrock/backing_syscalls.h`), where the failure is handled and
-converted into a `Status`: no call of a libc syscall wrapper
-outside `bedrock/syscalls.cc`, `bedrock/syscalls_process.cc`,
-`dcfs/syscalls_flock.cc` and `dcfs/syscalls_timerfd.cc` (after step 25.41,
-outside `RealSyscalls`'s library, with no exceptions), in production code,
-tests, `dcfs/testonly/`, `bench/`, any C++ in `tools/` and any C++ under
-`test/qemu/` (orchestrator ruling, 2026-10-18, from the 17.6 style review);
-and no `std::filesystem` or file stream (`std::ifstream`, `std::ofstream`,
-`std::fstream`), which open and walk files behind the wrappers
-(`dcfs/testonly/files.h` has `ReadFileToString`, `ListDirectory`, `ListTree`,
-`RemoveAll` and `FileSize` over them). A test calls the `Backing*`
-functions for a backing file or name, the `syscalls::` wrappers for the rest
-(a thin function that has a `Backing*` twin is refused there too, 1.6b), and
-checks them with `ASSERT_OK`/`ASSERT_OK_AND_ASSIGN`, or
-`.IgnoreError()` where failure is irrelevant; a missing wrapper is added to
-`syscalls.h`, not worked around.
-The `-Wl,--wrap` fakes of a `*_test.cc` define `__wrap_name` and call
+converted into a `Status`: no call of a libc syscall wrapper outside
+`bedrock/syscalls.cc`, `bedrock/syscalls_process.cc`, `dcfs/syscalls_flock.cc`
+and `dcfs/syscalls_timerfd.cc` (after step 25.41, outside `RealSyscalls`'s
+library, with no exceptions), in production code, tests, `dcfs/testonly/`,
+`bench/`, any C++ in `tools/` and any C++ under `test/qemu/` (orchestrator
+ruling, 2026-10-18, from the 17.6 style review); and no `std::filesystem` or
+file stream (`std::ifstream`, `std::ofstream`, `std::fstream`), which open and
+walk files behind the wrappers (`bedrock/testonly/files.h` has
+`ReadFileToString`, `ListDirectory`, `ListTree`, `RemoveAll` and `FileSize`
+over them). A test calls the `Backing*` functions for a backing file or name,
+the `syscalls::` wrappers for the rest (a thin function that has a `Backing*`
+twin is refused there too, 1.6b), and checks them with
+`ASSERT_OK`/`ASSERT_OK_AND_ASSIGN`, or `.IgnoreError()` where failure is
+irrelevant; a missing wrapper is added to `syscalls.h`, not worked around. The
+`-Wl,--wrap` fakes of a `*_test.cc` define `__wrap_name` and call
 `__real_name`, which are not calls of the libc name. Two exceptions, not
 judged: `tools/base/fhtest.c` is a copy of fuse-generation-qemu's
 `guest/fhtest.c` kept in sync by hand (third-party code, never restyled) and
 `tools/base/testutil.c` is a C program for the guest, kept in C alongside it;
-neither can use the C++ wrappers; and `tools/banned_symbols_fixture.cc`
-makes banned calls on purpose.
+neither can use the C++ wrappers; and `tools/banned_symbols_fixture.cc` makes
+banned calls on purpose.
 
 The check is the matcher `tools/style_matchers/raw_syscall.query`
 (F1572), run by `//tools:style_checks_test` over every C++ file a build

@@ -173,10 +173,10 @@ TEST(CheckWrapBinary, ATargetThatDeclaredNothingIsNamed) {
             "target //dcfs:t_bin: has wraps and no "
             "__dcfs_check_declared_<mode>: its target does not say what its "
             "wrappers' check covers (wrapped_cc_test, wrapped_qemu_cc_test, "
-            "dcfs/testonly/wrapper_calls.bzl), so the check may be off for "
+            "test/qemu/wrapper_calls.bzl), so the check may be off for "
             "it; fix: make the target with wrapped_cc_test (a native test) or "
             "wrapped_qemu_cc_test (a guest's) and wrappers = \"suite\", "
-            "\"scenario\" or \"off\"; see dcfs/testonly/wrapper_calls.bzl");
+            "\"scenario\" or \"off\"; see test/qemu/wrapper_calls.bzl");
 }
 
 TEST(CheckWrapBinary, ASymbolFromAPlainTargetDoesNotDeclare) {
@@ -195,7 +195,7 @@ TEST(CheckWrapBinary, ASymbolFromAPlainTargetDoesNotDeclare) {
             "--dcfs_wrappers, so nothing is checked whatever symbols the "
             "binary has; fix: make it with wrapped_cc_test (a native test) or "
             "wrapped_qemu_cc_test (a guest's) "
-            "(dcfs/testonly/wrapper_calls.bzl) instead; see "
+            "(test/qemu/wrapper_calls.bzl) instead; see "
             "tools/wrap_binds.h");
 }
 
@@ -222,14 +222,15 @@ TEST(CheckWrapBinary, AWrapperWithNoCounterIsNamed) {
                       ReadNmSymbols("read T 1 1\n__wrap_read T 2 1\n"
                                     "__dcfs_check_declared_suite A 0\n")));
   ASSERT_EQ(problems.size(), 1);
-  EXPECT_EQ(problems[0],
-            "target //dcfs:t_bin: --wrap=read has no "
-            "__dcfs_wrapper_calls_read: its wrapper does not say when it "
-            "fired (a WrapperCalls, dcfs/testonly/wrapper_calls.h), so a test "
-            "that never reaches it passes; fix: add a WrapperCalls named "
-            "__dcfs_wrapper_calls_read in the wrapper's source and call "
-            "Fired() where it does its work; see "
-            "dcfs/testonly/wrapper_calls.h");
+  EXPECT_EQ(
+      problems[0],
+      "target //dcfs:t_bin: --wrap=read has no "
+      "__dcfs_wrapper_calls_read: its wrapper does not say when it "
+      "fired (a WrapperCalls, bedrock/testonly/wrapper_calls.h), so a test "
+      "that never reaches it passes; fix: add a WrapperCalls named "
+      "__dcfs_wrapper_calls_read in the wrapper's source and call "
+      "Fired() where it does its work; see "
+      "bedrock/testonly/wrapper_calls.h");
 }
 
 TEST(CheckWrapBinary, ACounterOfAnotherSymbolDoesNotCount) {

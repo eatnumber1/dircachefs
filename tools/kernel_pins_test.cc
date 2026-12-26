@@ -16,7 +16,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/ci_runners.h"
@@ -380,7 +380,7 @@ TEST(IsProductSource, IsASourceOfDcfsThatIsNoTestAndNoTestonly) {
   EXPECT_FALSE(IsProductSource("dcfs/released_schemas/schema_v21.sql"));
   EXPECT_TRUE(IsProductSource("dcfs/a.h"));
   EXPECT_FALSE(IsProductSource("dcfs/a_test.cc"));
-  EXPECT_FALSE(IsProductSource("dcfs/testonly/files.h"));
+  EXPECT_FALSE(IsProductSource("bedrock/testonly/files.h"));
   EXPECT_FALSE(IsProductSource("test/qemu/guest/a.cc"));
   EXPECT_FALSE(IsProductSource("dcfs/BUILD.bazel"));
 }

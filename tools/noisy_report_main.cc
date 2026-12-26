@@ -21,7 +21,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "tools/noisy_report.h"
 
 namespace {

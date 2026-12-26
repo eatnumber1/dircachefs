@@ -18,9 +18,9 @@
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/fusectl.h"
 
 namespace dcfs {
 namespace {

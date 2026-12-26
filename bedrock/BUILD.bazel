@@ -24,8 +24,9 @@ cc_library(
     name = "backing_fd",
     hdrs = ["backing_fd.h"],
     visibility = [
-        "//dcfs:__pkg__",
+        "//bedrock/testonly:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
     ],
     deps = [
       ":syscalls",
@@ -45,14 +46,15 @@ cc_library(
     srcs = ["backing_syscalls.cc"],
     hdrs = ["backing_syscalls.h"],
     visibility = [
+        "//bedrock/testonly:__pkg__",
         "//bench:__pkg__",
-        "//dcfs:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
-        "//tools:__pkg__",
         "//tools/base:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/release:__pkg__",
+        "//tools:__pkg__",
     ],
     deps = [
       ":backing_fd",
@@ -67,8 +69,9 @@ cc_library(
 cc_library(
     name = "capability_set",
     visibility = [
-        "//dcfs:__pkg__",
+        "//bedrock/testonly:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
@@ -80,14 +83,40 @@ cc_library(
     srcs = ["clock_reading.cc"],
     hdrs = ["clock_reading.h"],
     visibility = [
-        "//dcfs:__pkg__",
+        "//bedrock/testonly:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
     ],
     deps = [
       ":status",
       "@absl//absl/status:statusor",
       "@absl//absl/time",
     ],
+)
+
+# CONCAT: pastes two tokens, after expanding them (docs/style.md
+# rule-macros-discouraged).
+cc_library(
+    name = "concat",
+    hdrs = ["concat.h"],
+    visibility = [
+        "//bedrock/testonly:__pkg__",
+        "//dcfs:__pkg__",
+        "//dcfs:__subpackages__",
+    ],
+)
+
+cc_library(
+    name = "credentials",
+    visibility = [
+        "//bedrock/testonly:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
+    hdrs = ["credentials.h"],
+    deps = [":capability_set"],
 )
 
 # The walk over a getdents64 buffer, one for every caller.
@@ -105,10 +134,33 @@ cc_library(
 )
 
 cc_library(
+    name = "environment",
+    srcs = ["environment.cc"],
+    hdrs = ["environment.h"],
+    visibility = [
+        "//bedrock/testonly:__pkg__",
+        "//dcfs/testonly:__pkg__",  # wrapper_calls: GTEST_TOTAL_SHARDS
+        "//third_party/linux:__pkg__",
+        "//tools/base:__pkg__",
+        "//tools/fuse_extract:__pkg__",  # table_regen: the workspace
+        "//tools:__pkg__",
+    ],
+    deps = [
+        ":subprocess",
+        ":syscalls",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
     name = "escape",
     visibility = [
-        "//dcfs:__pkg__",
+        "//bedrock/testonly:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
     ],
     hdrs = ["escape.h"],
@@ -124,7 +176,49 @@ cc_library(
 cc_library(
     name = "fd_raw",
     hdrs = ["fd_raw.h"],
-    visibility = ["//dcfs:__subpackages__"],
+    visibility = [
+        "//bedrock/testonly:__pkg__",
+        "//dcfs:__subpackages__",
+    ],
+)
+
+# Step 26.14f: a fork whose two processes never return through the same code
+# (what continuous-mode coverage can count).
+cc_library(
+    name = "fork_split",
+    hdrs = ["fork_split.h"],
+    visibility = [
+        "//bedrock/testonly:__pkg__",
+        "//dcfs:__pkg__",
+        "//examples/loopback:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
+    deps = [
+      ":syscalls_process",
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
+    ],
+)
+
+# dcfs's own detached fusectl mount (fusectl.h, row F1630): main's.
+cc_library(
+    name = "fusectl",
+    visibility = [
+        "//bedrock/testonly:__pkg__",
+        "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
+    srcs = ["fusectl.cc"],
+    hdrs = ["fusectl.h"],
+    deps = [
+      ":backing_syscalls",
+      ":status",
+      ":syscalls",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
 )
 
 # The one place that tells MemorySanitizer what the kernel wrote.
@@ -137,7 +231,10 @@ cc_library(
 # The timeout syscalls::poll gives poll(2).
 cc_library(
     name = "poll_timeout",
-    visibility = ["//dcfs:__pkg__"],
+    visibility = [
+        "//bedrock/testonly:__pkg__",
+        "//dcfs:__pkg__",
+    ],
     hdrs = ["poll_timeout.h"],
     srcs = ["poll_timeout.cc"],
     deps = [
@@ -152,6 +249,7 @@ cc_library(
     name = "proc_file",
     # //test/qemu: guest tests read the mount table.
     visibility = [
+        "//bedrock/testonly:__pkg__",
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
     ],
@@ -168,8 +266,9 @@ cc_library(
 cc_library(
     name = "ret_check",
     visibility = [
-        "//dcfs:__pkg__",
+        "//bedrock/testonly:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
     ],
     hdrs = ["ret_check.h"],
@@ -195,18 +294,19 @@ cc_library(
 cc_library(
     name = "status",
     visibility = [
+        "//bedrock/testonly:__pkg__",
         "//bench:__pkg__",
-        "//dcfs:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
         "//examples/loopback:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/debian:__pkg__",
         "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
-        "//tools:__pkg__",
         "//tools/base:__pkg__",
         "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools:__pkg__",
     ],
     # Abseil's unprefixed RETURN_IF_ERROR / ASSIGN_OR_RETURN for every
     # dependent (style 1.6, russ 2026-10-10); bedrock/status.h refuses to build
@@ -237,15 +337,16 @@ cc_library(
     srcs = ["subprocess.cc"],
     hdrs = ["subprocess.h"],
     visibility = [
-        "//dcfs:__pkg__",
+        "//bedrock/testonly:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/debian:__pkg__",
         "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
-        "//tools:__pkg__",
         "//tools/base:__pkg__",
         "//tools/fuse_extract:__pkg__",
+        "//tools:__pkg__",
     ],
     deps = [
       ":span_of",
@@ -269,20 +370,21 @@ cc_library(
 cc_library(
     name = "syscalls",
     visibility = [
+        "//bedrock/testonly:__pkg__",
         "//bench:__pkg__",
-        "//dcfs:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
         "//examples/loopback:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/debian:__pkg__",
         "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
-        "//tools:__pkg__",
         "//tools/agents:__pkg__",
         "//tools/base:__pkg__",
         "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/release:__pkg__",
+        "//tools:__pkg__",
     ],
     hdrs = [
       "syscalls.h",
@@ -330,17 +432,18 @@ cc_library(
     srcs = ["syscalls_process.cc"],
     hdrs = ["syscalls_process.h"],
     visibility = [
+        "//bedrock/testonly:__pkg__",
         "//bench:__pkg__",
-        "//dcfs:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
         "//examples/loopback:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
-        "//tools:__pkg__",
         "//tools/agents:__pkg__",
         "//tools/base:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools:__pkg__",
     ],
     deps = [
       ":fd_raw",

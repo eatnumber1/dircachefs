@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The calls qemu_test, qemu_test_matrix and qemu_cc_test refuse.
+"""The calls qemu_test, qemu_test_matrix, qemu_cc_test and
+wrapped_qemu_cc_test refuse.
 
 Each *_refusal function returns the refusal message, or None for an acceptable
 call; the macros pass it to fail(). A fail() in a macro cannot be caught by
@@ -1542,3 +1543,13 @@ def kernel_missing_refusal(
                 "test/qemu/kernel_variants.bzl",
             )
     return None
+
+def wrappers_refusal(name, wrappers):
+    """Why wrapped_qemu_cc_test(name) refuses `wrappers`, or None."""
+    if wrappers in ["suite", "scenario", "off"]:
+        return None
+    return refusal(
+        "%s: wrappers is suite, scenario or off: %s" % (name, wrappers),
+        "set wrappers to \"suite\", \"scenario\" or \"off\"",
+        "test/qemu/wrapper_calls.bzl, \"wrapped_qemu_cc_test: wrappers\"",
+    )

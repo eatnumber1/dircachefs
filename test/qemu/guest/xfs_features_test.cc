@@ -13,7 +13,7 @@
 
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {

@@ -25,8 +25,8 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/backing_syscalls_hooks_test_fakes.h"
-#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

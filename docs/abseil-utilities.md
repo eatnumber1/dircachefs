@@ -155,7 +155,7 @@ The swaps above lean on names that are easy to lose or rename:
 Not in this pin: `absl::Nonnull<T>` / `Nullable<T>` template aliases (only
 the macros), `absl::InternalErrorBuilder` and its siblings (dcfs defines
 them in `bedrock/status.h`), `ASSERT_OK_AND_ASSIGN` (dcfs defines it in
-`dcfs/testonly/assert_ok_and_assign.h`).
+`bedrock/testonly/assert_ok_and_assign.h`).
 
 ## 2. By directory
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_FUSECTL_H_
-#define DCFS_FUSECTL_H_
+#ifndef BEDROCK_FUSECTL_H_
+#define BEDROCK_FUSECTL_H_
 
 // dcfs's own fusectl mount (row F1630). Whether a dead dcfs mount of an
 // earlier run still has a FUSE connection is whether the connection's
@@ -84,4 +84,4 @@ bool ConnectionLives(const FileDescriptor &fusectl,
 
 }  // namespace dcfs
 
-#endif  // DCFS_FUSECTL_H_
+#endif  // BEDROCK_FUSECTL_H_

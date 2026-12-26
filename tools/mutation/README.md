@@ -132,7 +132,7 @@ plan job is red. The branches left out inside the files that were mutated are
 counted by reason (arid function, arid span, a condition not spelled in the
 file, `if constexpr`) in `plan/skipped.json` and printed by `report` as "N
 branches not mutated". On 2026-12-25 `generate` found 68 files with 3,752
-mutants; two headers were named, `dcfs/concat.h` and `dcfs/log_open_flags.h`,
+mutants; two headers were named, `bedrock/concat.h` and `dcfs/log_open_flags.h`,
 which only tests include. The branches left out inside the mutated files
 were 2,399 conditions not spelled in the file (macros), 11 `if constexpr`, 38
 in arid spans (36 log or `DCHECK`, 2 error-builder messages) and 10 in arid

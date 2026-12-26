@@ -12,7 +12,7 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"

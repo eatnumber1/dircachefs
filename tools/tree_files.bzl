@@ -23,6 +23,7 @@ is removed or tracked. Commits are unaffected.
 TREE_PACKAGES = [
     "",
     "bedrock",
+    "bedrock/testonly",
     "bench",
     "dcfs",
     "dcfs/testonly",

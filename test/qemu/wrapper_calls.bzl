@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """wrapped_qemu_cc_test, wrapped_cc_test: tests with link-time wrappers (F1546).
 
-The target says what its run covers, which dcfs/testonly/wrapper_calls.h's
+The target says what its run covers, which bedrock/testonly/wrapper_calls.h's
 environment then checks: `wrappers` is "suite" (the run is every test that
 fires the binary's wrappers, so each counter must fire), "scenario" (the run is
 the one scenario that fires the fault's wrappers, so each scenario counter must
@@ -11,7 +11,7 @@ symbol __dcfs_check_declared_<mode> that //tools:wrap_binds_tree_test looks for.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_test")
-load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(":refusals.bzl", "wrappers_refusal")
 
 def _declaration(name, wrappers, args, linkopts):

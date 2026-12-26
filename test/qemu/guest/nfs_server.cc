@@ -20,8 +20,8 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 
 namespace dcfs {
 namespace {

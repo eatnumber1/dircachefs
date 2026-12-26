@@ -20,15 +20,15 @@
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/fusectl.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -1038,7 +1038,7 @@ TEST_F(NfsProofTest, ACacheWithNothingToCompareStartsCold) {
 }
 
 // The start's look forgets the connections that are gone, and is an error if
-// it cannot. A directory stands in for fusectl (dcfs/fusectl.h).
+// it cannot. A directory stands in for fusectl (bedrock/fusectl.h).
 TEST_F(MigrateTest, LiveDeadConnectionsForgetsTheGoneOnes) {
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
   ASSERT_THAT(db_.Exec("INSERT INTO held_mounts VALUES (7), (8)"), IsOk());

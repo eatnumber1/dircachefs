@@ -48,15 +48,15 @@
 #include "absl/strings/strip.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
-#include "dcfs/fusectl.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -142,7 +142,7 @@ std::string Capability(std::string_view path) {
 
 // fusectl at /sys/fs/fuse/connections, the administrator's; guest/init
 // does not mount it, as a machine without systemd may not. dcfs's start
-// does not read it: it mounts fusectl for itself (dcfs/fusectl.h).
+// does not read it: it mounts fusectl for itself (bedrock/fusectl.h).
 constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
 
 absl::StatusOr<bool> FusectlMountedAtSys() {
@@ -477,7 +477,7 @@ absl::StatusOr<std::vector<std::string>> FusectlDescriptors(pid_t pid) {
 // so the new start's mount makes every directory again with a new inode
 // number (kernel_facts_fusectl_test,
 // ARemountedFusectlRenumbersALiveConnection), and the dead connection is
-// still judged alive, by its number (dcfs/fusectl.h, ConnectionLives).
+// still judged alive, by its number (bedrock/fusectl.h, ConnectionLives).
 // The daemon's fusectl mount is in no mount table.
 TEST(DeadWriterTest, WithoutFusectlAtSysTheStartStillKeeps) {
   ASSERT_THAT(UnmountFusectlAtSys(), IsOk());

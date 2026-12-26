@@ -35,8 +35,8 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/dirents.h"
 #include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/fusectl.h"
 
 namespace dcfs {
 namespace {

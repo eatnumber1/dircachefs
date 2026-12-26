@@ -21,7 +21,7 @@
 #include "absl/strings/strip.h"
 #include "absl/types/optional_ref.h"
 #include "bedrock/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_CONCAT_H_
-#define DCFS_CONCAT_H_
+#ifndef BEDROCK_CONCAT_H_
+#define BEDROCK_CONCAT_H_
 
 // Pastes two tokens into one name (docs/style.md rule-macros-discouraged: a
 // function cannot generate an identifier). Two levels, because ## pastes
@@ -11,4 +11,4 @@
 #define DCFS_CONCAT_INNER(x, y) x##y
 #define CONCAT(x, y) DCFS_CONCAT_INNER(x, y)
 
-#endif  // DCFS_CONCAT_H_
+#endif  // BEDROCK_CONCAT_H_

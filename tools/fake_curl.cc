@@ -27,12 +27,12 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/environment.h"
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
-#include "dcfs/testonly/files.h"
-#include "tools/base/environment.h"
+#include "bedrock/testonly/files.h"
 
 namespace {
 

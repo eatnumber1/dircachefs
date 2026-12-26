@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_TESTONLY_OWN_FILTER_H_
-#define DCFS_TESTONLY_OWN_FILTER_H_
+#ifndef BEDROCK_TESTONLY_OWN_FILTER_H_
+#define BEDROCK_TESTONLY_OWN_FILTER_H_
 
 #include <optional>
 #include <string>
@@ -18,4 +18,4 @@ std::string OwnFilterConflict(std::optional<std::string_view> env_filter,
 
 }  // namespace dcfs
 
-#endif  // DCFS_TESTONLY_OWN_FILTER_H_
+#endif  // BEDROCK_TESTONLY_OWN_FILTER_H_

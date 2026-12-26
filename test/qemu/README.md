@@ -1182,7 +1182,7 @@ source-based coverage and collects it from the guests:
   keeps each test's profiles under `test.outputs/profraw/`;
   `--test_env=DCFS_FORCE_CPUS=<n>` overrides the vCPU count.
 
-- A fork must not return in both processes (`dcfs/fork_split.h`): the two
+- A fork must not return in both processes (`bedrock/fork_split.h`): the two
   processes share the counters, a function entered once and left twice breaks
   the flow conservation llvm-cov derives counts from, and a branch gets a
   negative count (4294967295 and its sums, `docs/coverage.md`, step 26.14f).

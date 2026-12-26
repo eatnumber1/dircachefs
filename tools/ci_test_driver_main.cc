@@ -15,8 +15,8 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_format.h"
+#include "bedrock/environment.h"
 #include "bedrock/span_of.h"
-#include "tools/base/environment.h"
 #include "tools/ci_system_host.h"
 #include "tools/ci_test_driver.h"
 

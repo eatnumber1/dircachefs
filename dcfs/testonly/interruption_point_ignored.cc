@@ -10,9 +10,9 @@
 // population), whose trace validation must reject the trace there.
 
 #include "absl/status/status.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
-#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 

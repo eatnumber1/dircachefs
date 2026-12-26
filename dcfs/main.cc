@@ -50,6 +50,7 @@
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
 #include "bedrock/proc_file.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
@@ -65,7 +66,6 @@
 #include "dcfs/fsck.h"
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/fuse_mount.h"
-#include "dcfs/fusectl.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/interrupts.h"
@@ -594,7 +594,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
 // number, the minor of its mount's device ("0:N" in `mountinfo`'s line at
 // `canonical`, the mount point as mountinfo names it: TopmostMountEntry).
 // Returns the number. The row is this run's from then on: a dead connection
-// of an earlier run never has a live run's number (dcfs/fusectl.h,
+// of an earlier run never has a live run's number (bedrock/fusectl.h,
 // ConnectionLives), and this run looks only at the ones its start found.
 absl::StatusOr<uint32_t> RecordHeldMount(sqlite3::Connection &db,
                                          std::string_view mountinfo,
@@ -715,7 +715,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
             << " foreground=" << options.foreground;
 
   // Held for the whole run and never unmounted: the descriptor's close at
-  // exit drops the detached mount (dcfs/fusectl.h). Made first, so that a
+  // exit drops the detached mount (bedrock/fusectl.h). Made first, so that a
   // start that cannot make it leaves nothing (russ, 2026-12-19, row F1630:
   // "We should fail to start if fusectl is not mounted").
   ASSIGN_OR_RETURN(FileDescriptor fusectl, MountFusectl());

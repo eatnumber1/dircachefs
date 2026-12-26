@@ -17,8 +17,8 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {

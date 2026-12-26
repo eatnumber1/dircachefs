@@ -24,7 +24,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "test/qemu/cost_cpu_stat.h"
 #include "test/qemu/cost_line.h"
 

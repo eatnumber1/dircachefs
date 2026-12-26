@@ -29,7 +29,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls_process.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "test/qemu/environment_of_this_process.h"
 
 namespace {

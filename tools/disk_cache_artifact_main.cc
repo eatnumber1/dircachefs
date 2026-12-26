@@ -13,7 +13,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "tools/base/environment.h"
+#include "bedrock/environment.h"
 #include "tools/disk_cache_artifact.h"
 #include "tools/process_runner.h"
 

@@ -24,7 +24,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "bedrock/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/history_gate.h"
@@ -1167,7 +1167,7 @@ TEST(IsDiffCoverageFile, IsASourceOrHeaderOfToolsIncludingTheGuestHelpers) {
 // dcfs's own files are judged as CI judges them, in two rounds of tests.
 TEST(IsDiffCoverageFile, IsASourceOrHeaderOfDcfs) {
   EXPECT_TRUE(IsDiffCoverageFile("dcfs/main.cc"));
-  EXPECT_TRUE(IsDiffCoverageFile("dcfs/testonly/files.h"));
+  EXPECT_TRUE(IsDiffCoverageFile("bedrock/testonly/files.h"));
   EXPECT_FALSE(IsDiffCoverageFile("dcfs/schema.sql"));
   EXPECT_FALSE(IsDiffCoverageFile("dcfsx/main.cc"));
   EXPECT_TRUE(IsProductFile("dcfs/main.cc"));
@@ -1570,7 +1570,7 @@ TEST(IsVariantSourceTest, TestSourcesAndDataCountAndBuildFilesDoNot) {
   for (std::string_view path :
        {"test/qemu/foo_test.cc", "test/env/x.h", "test/qemu/guest/a.sh",
         "test/qemu/spinup_ratchet.txt", "dcfs/testonly/files.cc",
-        "dcfs/testonly/files.h", "test/c/helper.c"}) {
+        "bedrock/testonly/files.h", "test/c/helper.c"}) {
     EXPECT_TRUE(IsVariantSource(path)) << path;
   }
   for (std::string_view path :

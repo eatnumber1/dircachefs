@@ -21,7 +21,7 @@
 
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
-#include "dcfs/fusectl.h"
+#include "bedrock/fusectl.h"
 #include "test/qemu/deadlock_verdict.h"
 #include "test/qemu/guest/flight_recorder.h"
 

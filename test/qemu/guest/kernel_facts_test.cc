@@ -107,14 +107,14 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/dm_device.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/syscalls_flock.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
-#include "dcfs/testonly/dm_device.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -1309,7 +1309,7 @@ TEST_F(ShutDownXfsFactsTest, SyncfsFails) {
 //   clears it once, in sync_blockdev (fs/sync.c:sync_filesystem, via
 //   mm/filemap.c:filemap_check_errors).
 // The ext4 is the test's own (test/qemu/BUILD.bazel, kernel_facts_test_ext4
-// and _btrfs: vdc, under a device-mapper device, dcfs/testonly/dm_device.h,
+// and _btrfs: vdc, under a device-mapper device, bedrock/testonly/dm_device.h,
 // whose table the test switches between linear and a dm-flakey that fails
 // every write). The xfs variant has no ext4 on vdc, and skips these.
 // ---------------------------------------------------------------------------

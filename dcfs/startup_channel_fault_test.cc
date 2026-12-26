@@ -37,10 +37,10 @@
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/startup_channel.h"
-#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

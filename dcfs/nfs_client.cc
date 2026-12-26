@@ -19,10 +19,10 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
-#include "dcfs/credentials.h"
 
 namespace dcfs {
 

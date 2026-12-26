@@ -6,8 +6,8 @@
 // one raw call of each lives in syscalls_extra.cc, which the raw_syscall
 // matcher (tools/style_matchers) leaves out as it does the wrappers of
 // bedrock/syscalls.cc.
-#ifndef DCFS_TESTONLY_SYSCALLS_EXTRA_H_
-#define DCFS_TESTONLY_SYSCALLS_EXTRA_H_
+#ifndef BEDROCK_TESTONLY_SYSCALLS_EXTRA_H_
+#define BEDROCK_TESTONLY_SYSCALLS_EXTRA_H_
 
 #include <sys/types.h>
 
@@ -220,4 +220,4 @@ std::vector<int> DescriptorNumbers(std::span<const FileDescriptor> fds);
 
 }  // namespace dcfs
 
-#endif  // DCFS_TESTONLY_SYSCALLS_EXTRA_H_
+#endif  // BEDROCK_TESTONLY_SYSCALLS_EXTRA_H_

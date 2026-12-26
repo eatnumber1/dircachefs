@@ -30,9 +30,9 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "bedrock/fork_split.h"
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls_process.h"
-#include "dcfs/fork_split.h"
 
 namespace {
 

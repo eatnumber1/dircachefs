@@ -14,8 +14,8 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
+#include "bedrock/environment.h"
 #include "bedrock/span_of.h"
-#include "tools/base/environment.h"
 #include "tools/ci_kernel_key.h"
 
 // The standard library throws only on allocation failure, which this tool does

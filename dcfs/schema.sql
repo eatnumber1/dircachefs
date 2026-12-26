@@ -463,7 +463,7 @@ CREATE TABLE held_inodes (
 -- run's clean stop if its mount's superblock is gone by then (FinishRun;
 -- dcfs/superblock_probe.h). connection is its
 -- number (the minor of the mount's device, the name of its directory in
--- fusectl), which alone names it (dcfs/fusectl.h, ConnectionLives, says why
+-- fusectl), which alone names it (bedrock/fusectl.h, ConnectionLives, says why
 -- no inode does): the directory exists exactly as long as the connection's
 -- superblock (fs/fuse/inode.c:fuse_ctl_add_conn at setup,
 -- fuse_conn_destroy's fuse_ctl_remove_conn at its kill), which an open file

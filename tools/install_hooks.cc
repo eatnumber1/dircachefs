@@ -24,11 +24,11 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "bedrock/environment.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
-#include "tools/base/environment.h"
 #include "tools/process_runner.h"
 
 namespace {

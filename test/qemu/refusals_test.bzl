@@ -62,6 +62,7 @@ load(
     "uml_refusal",
     "uml_time_travel_args",
     "virtio_devices",
+    "wrappers_refusal",
 )
 
 _OK = {
@@ -1523,6 +1524,22 @@ _refusal_test = unittest.make(_refusal_impl)
 _fs_families_test = unittest.make(_fs_families_impl)
 _fs_variants_test = unittest.make(_fs_variants_impl)
 
+def _wrappers_impl(ctx):
+    env = unittest.begin(ctx)
+    for wrappers in ["suite", "scenario", "off"]:
+        asserts.equals(env, None, wrappers_refusal("w", wrappers))
+    asserts.equals(
+        env,
+        "w: wrappers is suite, scenario or off: all; fix: set wrappers to " +
+        "\"suite\", \"scenario\" or \"off\"; see " +
+        "test/qemu/wrapper_calls.bzl, " +
+        "\"wrapped_qemu_cc_test: wrappers\"",
+        wrappers_refusal("w", "all"),
+    )
+    return unittest.end(env)
+
+_wrappers_test = unittest.make(_wrappers_impl)
+
 _TESTS = {
     "accepts_plain_call": _accepts_plain_call_test,
     "scripts_cpio_names": _scripts_cpio_names_test,
@@ -1571,6 +1588,7 @@ _TESTS = {
     "refusal": _refusal_test,
     "fs_families": _fs_families_test,
     "fs_variants": _fs_variants_test,
+    "wrappers": _wrappers_test,
 }
 
 def refusals_test_suite(name):
