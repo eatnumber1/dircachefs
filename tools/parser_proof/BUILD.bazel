@@ -1862,6 +1862,127 @@ call_proof(
     ],
 )
 
+# What a start reads and records, for the sync that a fresh database owes.
+cc_library(
+    name = "first_start_stubs",
+    srcs = ["proof_only/first_start_stubs.cc"],
+    deps = [
+        ":durable_ghost",
+        ":io_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//dcfs:backing_filesystem",
+        "//dcfs:context",
+        "//dcfs:device_id",
+        "//dcfs:file_handle",
+        "//dcfs:metadata_cache",
+        "//dcfs:migrate",
+        "//dcfs:sqlite",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbols that first_start_stubs.cc defines.
+FIRST_START_STUBS = [
+    "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE",
+    "_ZN4dcfs10UpsertRootERNS_7ContextERKNS_10FileHandleERK5statxm",
+    "_ZN4dcfs11GetSyncOwedERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs11SetSyncOwedERNS_7sqlite310ConnectionEb",
+    "_ZN4dcfs12AskHowToSyncElRKNS_14FileDescriptorERNS_17BackingFilesystemE",
+    "_ZN4dcfs14BackingFstatfsERKNS_14FileDescriptorE",
+    "_ZN4dcfs14IdentifySourceERKNS_14FileDescriptorE",
+    "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
+    "_ZN4dcfs17GenericWayWarningEl",
+    "_ZN4dcfs20BackingFilesystemForElNSt3__117basic_string_viewIcNS0_11char_tra" +
+    "itsIcEEEE",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711FunctionRe" +
+    "fIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8syscalls18statmount_sb_flagsEm",
+    "_ZN4dcfs8syscalls5unameEv",
+]
+
+call_proof(
+    name = "owed_sync",
+    source = "proof_only/harness_owed_sync.cc",
+    src = "backing.cc",
+    stubs = [
+        ":durable_stubs",
+        ":log_stubs",
+        ":first_start_stubs",
+    ],
+    replaced = DURABLE_STUBS + FIRST_START_STUBS,
+    deps = DURABLE_DEPS,
+    plants = [
+        (
+            "the_debt_left",
+            "started-with-the-debt",
+            "  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncO" +
+            "wed(ctx.db, false); },\n" +
+            "                                     sqlite3::Durability::" +
+            "kSync));\n",
+            "  if (owed) return absl::OkStatus();\n" +
+            "  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncO" +
+            "wed(ctx.db, false); },\n" +
+            "                                     sqlite3::Durability::" +
+            "kSync));\n",
+        ),
+        (
+            "cleared_without_a_wal_fsync",
+            "debt-cleared-not-synced",
+            "SetSyncOwed(ctx.db, false); },\n" +
+            "                                     sqlite3::Durability::" +
+            "kSync));",
+            "SetSyncOwed(ctx.db, false); },\n" +
+            "                                     sqlite3::Durability::" +
+            "kNormal));",
+        ),
+        (
+            "a_failed_sync_passed_over",
+            "debt-cleared-though-failed",
+            "  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << \"the sync a fr" +
+            "esh start owes\";\n",
+            "  SyncEveryBacking(ctx).IgnoreError();\n",
+        ),
+        (
+            "synced_after_the_debt",
+            "debt-cleared-not-durable",
+            "  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << \"the sync a fr" +
+            "esh start owes\";\n" +
+            "  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncO" +
+            "wed(ctx.db, false); },\n" +
+            "                                     sqlite3::Durability::" +
+            "kSync));\n",
+            "  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncO" +
+            "wed(ctx.db, false); },\n" +
+            "                                     sqlite3::Durability::" +
+            "kSync));\n" +
+            "  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << \"the sync a fr" +
+            "esh start owes\";\n",
+        ),
+        (
+            "synced_though_not_owed",
+            "a-sync-not-owed",
+            "  if (!owed) return absl::OkStatus();\n",
+            "  if (!owed) return SyncEveryBacking(ctx);\n",
+        ),
+        (
+            "a_failed_start_goes_on",
+            "started-though-failed",
+            "  RETURN_IF_ERROR(SyncIfOwed(ctx));\n",
+            "  SyncIfOwed(ctx).IgnoreError();\n",
+        ),
+        (
+            "recorded_before_the_sync",
+            "recorded-while-owed",
+            "  RETURN_IF_ERROR(SyncIfOwed(ctx));\n",
+            "  RETURN_IF_ERROR(EnsureDirectory(ctx, kRootInode));\n" +
+            "  RETURN_IF_ERROR(SyncIfOwed(ctx));\n",
+        ),
+    ],
+)
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,

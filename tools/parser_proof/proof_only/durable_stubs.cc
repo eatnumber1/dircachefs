@@ -9,6 +9,7 @@
 // assumption; that one succeeds never is, since each may fail at any time.
 #include <fcntl.h>
 #include <linux/stat.h>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
 
 #include <cstdint>
@@ -116,7 +117,7 @@ absl::Status Refuse() {
 bool Writes() { return !g_durable.lost && !g_durable.read_only; }
 
 void CheckRoot(const FileDescriptor &fd) {
-  Check(&fd == g_durable.root, "another-descriptor");
+  Check(g_durable.starting || &fd == g_durable.root, "another-descriptor");
 }
 
 }  // namespace
@@ -146,6 +147,7 @@ absl::StatusOr<const FileDescriptor *absl_nonnull> MountFds::Get() const {
 absl::Status BackingSyncfs(const FileDescriptor &fd) {
   DurableGhost &g = g_durable;
   CheckRoot(fd);
+  g.syncfs_asked = true;
   World();
   // Of a read-only one, stopped or not, it returns before it looks
   // (fs/sync.c:sync_filesystem), but for the error of a file's data, which it
@@ -222,11 +224,12 @@ RawStatx RootStatx(DirFd, std::string_view, int, unsigned int) __asm__(
     "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11char_"
     "traitsIcEEEEij");
 RawStatx RootStatx(DirFd dir, std::string_view path, int flags, unsigned int) {
-  Check(dir.descriptor() == g_durable.root && path.empty() &&
-            flags == AT_EMPTY_PATH,
-        "another-descriptor");
+  bool root = g_durable.starting || dir.descriptor() == g_durable.root;
+  Check(root && path.empty() && flags == AT_EMPTY_PATH, "another-descriptor");
   World();
   RawStatx raw = {.status = Inlined(absl::OkStatus()), .value = {}};
+  raw.value.stx_mode = S_IFDIR;
+  raw.value.stx_ino = Any64("inode-number");
   bool shut_down =
       g_durable.stopped && g_durable.scheme == SyncScheme::kEachObjectAndAsk;
   if (shut_down || Either("statx")) raw.status = Inlined(Refuse());

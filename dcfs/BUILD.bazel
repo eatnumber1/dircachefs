@@ -1070,6 +1070,7 @@ cc_library(
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
     ],
     srcs = ["device_id.cc"],
     hdrs = ["device_id.h"],
@@ -1773,6 +1774,7 @@ cc_library(
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
     ],
     srcs = ["file_handle.cc"],
     hdrs = ["file_handle.h"],
@@ -3169,6 +3171,7 @@ cc_library(
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
     ],
     srcs = ["migrate.cc"],
     hdrs = ["migrate.h"],
