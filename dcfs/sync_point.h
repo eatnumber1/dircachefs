@@ -164,9 +164,10 @@ class SyncPoint {
   // durable, whatever has come into it after them. Nothing else is remembered
   // of the directories synced.
   ObjectSnapshot began_ = {};
-  // What was tried in vain: a directory is not tried again for each object
-  // below it, and a written file's row does not go with the commit.
-  absl::flat_hash_set<InodeId> failed_;
+  // The directories synced, or tried in vain: none is tried again, for itself
+  // or for an object below it. And the written files whose row does not go
+  // with the commit.
+  absl::flat_hash_set<InodeId> tried_;
   const SyncPoint *absl_nullable unproved_;
   // The guards' clock when the commit returned.
   FillSnapshot committed_at_ = {};

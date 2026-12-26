@@ -415,7 +415,6 @@ cc_library(
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
       "@absl//absl/time",
-      "@absl//absl/types:optional_ref",
     ],
 )
 
