@@ -92,8 +92,8 @@ class HiddenFiles {
   void Move(uint64_t ino, const NameInDirectory &from,
             const NameInDirectory &to);
   // The server has the hidden name. If this run does not know it, a run before
-  // it made it, and it waits (Wait).
-  void Found(uint64_t ino, const NameInDirectory &name);
+  // it made it, and it waits (Wait). Whether that is so.
+  bool Found(uint64_t ino, const NameInDirectory &name);
 
   // The hidden names of the file `ino`: links that the server counts, and that
   // no program is told of.
@@ -124,6 +124,11 @@ class HiddenFiles {
 
   // Every hidden name.
   std::vector<HiddenName> Names() const;
+  // The nodeids of the directories that have one, and of the files that this
+  // run gave one: a crash would leave what is recorded of them wrong, so their
+  // rows stay dirty (rule 8).
+  absl::btree_set<int64_t> Marked() const;
+  bool IsMarked(int64_t id) const;
 
   // The modification time of a directory from before a change of dcfs's own,
   // which it is to get back (rule 7), and is given only if none is kept: the
@@ -158,15 +163,24 @@ class HiddenFiles {
     bool any = false;
   };
 
+  // Whether it was not known.
+  bool Insert(uint64_t ino, NameInDirectory name);
   void EndWait(const HiddenName &hidden);
 
   HiddenNameNotes notes_;
   std::string boot_id_;
   uint32_t connection_ = 0;
-  // By inode number: no set is empty.
-  absl::btree_map<uint64_t, absl::btree_set<NameInDirectory>> files_;
+  struct File {
+    absl::btree_set<NameInDirectory> names;  // not empty
+    // Its nodeid, if this run gave it a hidden name.
+    std::optional<int64_t> id;
+  };
+  // By inode number.
+  absl::btree_map<uint64_t, File> files_;
+  // How many hidden names each directory has, by nodeid: no count is 0.
+  absl::btree_map<int64_t, int64_t> directories_;
   absl::flat_hash_map<int64_t, Opens> opens_;
-  // The files that were given a hidden name, by nodeid.
+  // The files of files_ with a nodeid, by that.
   absl::flat_hash_map<int64_t, uint64_t> inos_;
   // By inode number.
   absl::flat_hash_map<uint64_t, absl::btree_set<NameInDirectory>> doubted_;
