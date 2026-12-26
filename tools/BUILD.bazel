@@ -67,6 +67,12 @@ exports_files(
     visibility = ["//tools/style:__pkg__"],
 )
 
+# What it prints at its end, the badge reads (badge_json_test).
+exports_files(
+    ["reproducible_build.sh"],
+    visibility = ["//tools/badges:__pkg__"],
+)
+
 # The known subsumed formal tests, read by //formal:dcfs_modules_test.
 exports_files(
     ["subsumed_tlc_known.txt"],

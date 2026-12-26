@@ -14,6 +14,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "re2/re2.h"
 #include "tools/script_test.h"
 
 namespace dcfs {
@@ -70,6 +71,17 @@ TEST(ReproducibleBadgeTest, TheTwoVerdicts) {
               IsOkAndHolds(FieldsAre("bit-identical", "green")));
   EXPECT_THAT(ReproducibleBadge(Data("reproducible_differs.txt")),
               IsOkAndHolds(FieldsAre("differs", "red")));
+}
+
+// What the script says at its end is what the badge looks for.
+TEST(ReproducibleBadgeTest, TheScriptPrintsTheVerdictThatIsRead) {
+  ASSERT_OK_AND_ASSIGN(std::string script,
+                       ScriptReadFile(ScriptPathFromEnv("REPRODUCIBLE_BUILD")));
+  std::string verdict;
+  ASSERT_TRUE(RE2::PartialMatch(
+      script, R"re((?m)^echo "(reproducible: .*)"$)re", &verdict));
+  EXPECT_THAT(ReproducibleBadge(absl::StrCat(verdict, "\n")),
+              IsOkAndHolds(FieldsAre("bit-identical", "green")));
 }
 
 TEST(ReproducibleBadgeTest, NoVerdictIsAnError) {

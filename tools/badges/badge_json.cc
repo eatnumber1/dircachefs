@@ -128,7 +128,7 @@ absl::StatusOr<Badge> ReproducibleBadge(std::string_view output) {
   }
   if (RE2::PartialMatch(
           output,
-          R"((?m)^reproducible: .+ are byte-identical across two builds$)")) {
+          R"((?m)^reproducible: .+ is byte-identical across two builds$)")) {
     return Badge{.message = "bit-identical", .color = kGreen};
   }
   return InvalidArgumentErrorBuilder() << "no reproducible verdict line";

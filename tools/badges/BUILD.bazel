@@ -64,9 +64,11 @@ cc_test(
     data = [
         ":badge_json",
         ":testdata",
+        "//tools:reproducible_build.sh",
     ],
     env = {
         "BADGE_JSON": "$(rootpath :badge_json)",
+        "REPRODUCIBLE_BUILD": "$(rootpath //tools:reproducible_build.sh)",
         "TESTDATA": "tools/badges/testdata",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -80,6 +82,7 @@ cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@re2",
     ],
 )
 

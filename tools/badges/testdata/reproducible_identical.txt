@@ -1,1 +1,1 @@
-reproducible: dcfs/main dcfs/main_static man/dcfs.8 are byte-identical across two builds
+reproducible: the release bundle is byte-identical across two builds
