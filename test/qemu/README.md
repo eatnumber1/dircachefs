@@ -344,8 +344,8 @@ gets one unless its script needs a second CPU to mean anything.
 `//test/qemu:quiet_kernel_test` reads the settings back, checks that the
 guest has one vCPU, and that a dirty page stays dirty for 10 s without a
 `sync` (`nr_dirty` in `/proc/vmstat`) and is written by one. The determinism of
-the coverage this buys is measured by `tools/coverage_diff.py` over two
-`bazel coverage` runs of one commit: `docs/plan/notes/coverage-determinism-2026-10-08.md`.
+the coverage this buys was measured once, over two `bazel coverage` runs of one
+commit: `docs/plan/notes/coverage-determinism-2026-10-08.md`.
 
 ## A noisy run
 
@@ -1253,7 +1253,6 @@ gate is disabled.
 | the noisy run's knob takes effect (26.14e: sysctls, vCPUs, command-line word) | `//test/qemu:kernel_mode_test` (`guest/kernel_mode.h` over canned `/proc` trees: each mode rejects a guest of the other and every single departure), `//test/qemu:run_qemu_verdict_test` (`DCFS_NOISY` to `-smp` and `dcfs_noisy=1`), and the pair `quiet_kernel_test` / `noisy_kernel_test`, each failing under the other mode (the noisy job runs the second first) |
 | the identity oracle (26.14e: same object or ESTALE, never something gone) | `//test/qemu:identity_oracle_test` (the real `identity_check` over a fake `testutil`: a different object, another type, a ghost, a recycled backing inode, ENOENT, EIO, garbage and an empty answer are each rejected; ESTALE passes) and `fault_ace_mixed_test`'s `mixedfixtures` kind (a tampered handle record, and a file removed behind the running daemon, must be rejected by the real oracle) |
 | the noisy job's summary lists failed and flaky tests (26.14e) | `//tools:noisy_report_test` (canned build events: failures, flakes and timeouts listed, a clean run said clean, a damaged file an error, only findings' logs copied) |
-| coverage is the same in two runs of one commit (26.14: line and branch status per file, per test) | `//tools:coverage_diff_test` (the real `coverage_diff.py` over canned lcovs: identical pass; a line or branch covered in one run only, or missing, fails naming file and line; counts differ only under `--exact`; per test it names the test that differs) |
 | shipped dependency golden (26.9) | `//tools:shipped_deps_test` (the real comparison over a golden with a line removed) |
 | repository shape: third_party READMEs, guest scripts used, DISABLED_ checks listed (26.13), no bare `sleep` in a guest script beyond the shrinking list (15.6b) | `//tools:repo_shape_self_check_test` (fixture trees with a missing README, an unreferenced script, an unlisted check) |
 | commit subjects on the CI push range (26.13) | `//tools:commit_subjects_test` (canned subject lists through the real `//tools:commit_subjects`) |

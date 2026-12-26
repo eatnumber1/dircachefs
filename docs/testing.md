@@ -974,8 +974,7 @@ new baseline. The note does not fail the job. The gate is self-checked
 or more, which is a tooling artifact, not a count. The baseline began at 92.40%
 lines and 73.30% branches (step 8.1). Once, by hand, two `bazel coverage` runs
 of one commit were compared to measure the determinism the quiet kernel buys
-(`tools/coverage_diff.py`,
-`docs/plan/notes/coverage-determinism-2026-10-08.md`); no CI job runs that
+(`docs/plan/notes/coverage-determinism-2026-10-08.md`); no CI job runs that
 comparison.
 
 **Diff coverage** (step 25.39a, `//tools/diff_coverage:check`,
@@ -992,7 +991,7 @@ seconds. The commands are in `tools/agents/README.md`
 `tools/` files a range changes, before main moves (`docs/coverage.md`, "Diff
 coverage"), and analyses the whole tree under `bazel coverage --nobuild`
 ("The analysis of the tree"). It is self-checked
-by `//tools/diff_coverage:diff_coverage_test`.
+by `//tools/diff_coverage:diff_coverage_test` and `:check_test`.
 
 **What the number covers.** The report is taken from the small and medium
 tiers only (`--config=presubmit`); the large and enormous tests and the

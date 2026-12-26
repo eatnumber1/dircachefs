@@ -1,93 +1,128 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_python//python:py_binary.bzl", "py_binary")
-load("@rules_python//python:py_library.bzl", "py_library")
-load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# The diff-coverage check (docs/coverage.md, "Diff coverage").
-# Every line and branch a change adds or touches has a hit in the coverage
-# report, or is listed in docs/coverage.md with its reason.
-py_library(
-    name = "diff_coverage_lib",
-    srcs = [
-        "diff_coverage_check.py",
-        "diff_coverage_run.py",
+cc_library(
+    name = "diff_coverage",
+    testonly = True,
+    srcs = ["diff_coverage.cc"],
+    hdrs = ["diff_coverage.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2",
     ],
-    imports = ["."],
-    # //tools:ci_diff_coverage_test pins CI's call and the diff's flags.
-    visibility = ["//tools:__pkg__"],
-    deps = ["//tools:coverage_diff_lib"],
 )
 
-# The check, as one command: `bazel run //tools/diff_coverage:check --
-# --base=REV [--lcov=PATH]` (tools/agents/README.md, "diff_coverage_check").
-# It finds the report and computes the diff itself and writes nothing into
-# the tree it checks, which can be read-only. Its tests are
-# :diff_coverage_run_test, and the empty range among them is what
-# `bazel test //tools/...` runs.
-py_binary(
+cc_binary(
     name = "check",
-    srcs = ["check_main.py"],
+    testonly = True,
+    srcs = ["check_main.cc"],
     data = ["//tools:unchanged_lines"],
     env = {"UNCHANGED_LINES": "$(rootpath //tools:unchanged_lines)"},
-    main = "check_main.py",
     visibility = ["//tools:__pkg__"],
-    deps = [":diff_coverage_lib"],
+    deps = [
+        ":diff_coverage",
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "//tools:process_runner",
+        "//tools:unchanged_lines_lib",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
-# The self-check of the diff-coverage check. The fixtures are an
-# lcov file and diffs: an uncovered new branch and line must be refused, a
-# covered and a listed one accepted. The real docs/coverage.md must parse.
-py_test(
+cc_test(
     name = "diff_coverage_test",
     size = "small",
     timeout = "short",
-    srcs = ["diff_coverage_test.py"],
-    data = glob(["testdata/*"]) + ["//:docs/coverage.md"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":diff_coverage_lib"],
+    srcs = ["diff_coverage_test.cc"],
+    data = ["//:docs/coverage.md"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":diff_coverage",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
-# The one entry point, over repositories made in a temporary directory: the
-# same verdict as the two-input check on the same range, and no write into
-# the tree it checks.
-py_test(
-    name = "diff_coverage_run_test",
+cc_test(
+    name = "check_test",
     size = "small",
     timeout = "short",
-    srcs = ["diff_coverage_run_test.py"],
-    data = glob(["testdata/*"]) + [
-        "//:.github/ci/filter_lcov.sh",
+    srcs = ["check_test.cc"],
+    data = [
+        ":check",
+        "//:.github/workflows/ci.yml",
         "//tools:unchanged_lines",
     ],
-    env = {"UNCHANGED_LINES": "$(rootpath //tools:unchanged_lines)"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":diff_coverage_lib"],
+    env = {
+        "CHECK": "$(rootpath :check)",
+        "UNCHANGED_LINES": "$(rootpath //tools:unchanged_lines)",
+        "WORKFLOW": "$(rootpath //:.github/workflows/ci.yml)",
+        # git reads no configuration but this, commits as nobody, and starts no
+        # maintenance in the background, which could outlive the test.
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "t@example.com",
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "maintenance.auto",
+        "GIT_CONFIG_VALUE_0": "false",
+        "GIT_CONFIG_KEY_1": "gc.auto",
+        "GIT_CONFIG_VALUE_1": "0",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:command_runner",
+        "//tools:process_runner",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
-# Nothing names the in-tree inputs of the old two-input check. The
-# tree is found through MODULE.bazel's real path (as tools/repo_shape_test),
-# so the target is `external`: never served from the test cache, so every
-# presubmit runs it. It reads the files git tracks or would (3,521 of them):
-# 4.3 s alone, and it hit the 60 s limit in loaded presubmits (F318: five of
-# them), hence "moderate" (300 s). It ran that out too in a lane that held
-# megabytes of ignored reports, which it used to read (2026-12-12).
-py_test(
-    name = "no_input_dir_test",
-    size = "small",
-    timeout = "moderate",
-    srcs = ["no_input_dir_test.py"],
-    args = ["anchor=$(location //:MODULE.bazel)"],
-    data = ["//:MODULE.bazel"],
-    tags = [
-        "external",
-        "no-remote-exec",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+# Every C++ source of this package, for //tools:approved_macros_test (the
+# scan of macro definitions); tools/repo_shape.py checks that no package
+# with C++ lacks this group.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
@@ -103,3 +138,5 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+style_findings_here()

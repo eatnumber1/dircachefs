@@ -255,8 +255,7 @@ Checks that every line and branch a range of commits adds or touches is covered
 by a test, or listed in `docs/coverage.md` with its reason (plan step 25.39a;
 `docs/rules/style/never-lower-coverage.md`). The coverage gate checks only that
 the total does not fall below the baseline. It is one command in
-`//tools/diff_coverage` (Python, reusing the lcov parser of
-`tools/coverage_diff.py`) and is listed here because CI and `history_gate`
+`//tools/diff_coverage` (C++) and is listed here because CI and `history_gate`
 call it:
 
 ```bash
@@ -268,13 +267,11 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   and a diff from a gitignored directory inside the tree, through two label
   flags, and a session that may not write there could not run it; a check that
   writes into the tree it produces evidence for also leaves that tree
-  different. Now it makes the diff itself (the `git diff` that
-  `DIFF_COMMAND` in `diff_coverage_run.py` holds, with Git's myers algorithm
-  whatever the user's `diff.algorithm` says, read from a pipe), reads the
-  report where it is, and cuts the report with `.github/ci/filter_lcov.sh`
-  through a pipe (a report that is already cut is unchanged). The tree can be
-  read-only. `ci-coverage/` in CI is written by `.github/ci/coverage.sh`, the
-  coverage step, not by this command, which only reads it.
+  different. Now it makes the diff itself (`git diff`, with Git's myers
+  algorithm whatever the user's `diff.algorithm` says, read from a pipe) and
+  reads the report where it is. The tree can be read-only. `ci-coverage/` in
+  CI is written by `.github/ci/coverage.sh`, the coverage step, not by this
+  command, which only reads it.
 - `FIRST` is the slice's (or the step branch's) first commit; `FIRST^` is the
   base, so the first commit's tests are in the diff. `--head=REV` (default
   `HEAD`) ends the range. The workspace is `BUILD_WORKSPACE_DIRECTORY`, which
@@ -348,18 +345,15 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   runs. The whole gate keeps TIP's list of tests (F4059) for the next one as
   soon as the run set found nothing lost, also if it refuses later; it is
   `--before-tests` that never writes one.
-- Self-checks: `//tools/diff_coverage:diff_coverage_test` (an lcov file and
-  diffs: an uncovered new branch, line and block refused; a covered change, a
-  listed line, a deletion and an untouched uncovered line accepted),
-  `//tools/diff_coverage:diff_coverage_run_test` (the command over repositories
-  made in a temporary directory: the same verdict as the two-input form on the
-  same range, the empty range, the tree byte-identical, a read-only
-  checkout) and `//tools/diff_coverage:no_input_dir_test` (nothing names the
-  old directory). `bazel test //tools/...` runs them; the empty range is the
-  check on an empty diff.
+- Self-checks: `//tools/diff_coverage:diff_coverage_test` (a report and
+  changed lines: an uncovered new branch, line and block refused; a covered
+  change, a listed line and an untouched uncovered line accepted) and
+  `//tools/diff_coverage:check_test` (the command over a repository made in a
+  temporary directory: a range, the empty range, nothing written into the
+  tree). `bazel test //tools/...` runs them.
 - CI: the `coverage` job runs it on the report it just made, over
   `github.event.before..HEAD` (pushes) or the pull request's base and the
-  merge commit (`//tools:ci_diff_coverage_test` pins the call).
+  merge commit (`//tools/diff_coverage:check_test` pins the call).
 
 ## gated_files_tool
 

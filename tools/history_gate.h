@@ -82,8 +82,8 @@ bool IsDiffCoverageFile(std::string_view path);
 bool IsProductFile(std::string_view path);
 
 // Of `judged`, the files of dcfs/ that a finding of `verdict`, the output of
-// diff_coverage_check.py, names: `FILE:LINE: WHAT` or `FILE: WHAT`. All of them
-// if none does: a verdict this cannot read narrows nothing.
+// //tools/diff_coverage:check, names: `FILE:LINE: WHAT` or `FILE: WHAT`. All
+// of them if none does: a verdict this cannot read narrows nothing.
 std::vector<std::string> OpenProductFiles(
     std::string_view verdict, const std::vector<std::string> &judged);
 

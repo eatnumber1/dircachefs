@@ -1196,7 +1196,8 @@ TEST(BringsOwnTests, OnlyASourceOutsideDcfsAndToolsDoes) {
   }
 }
 
-// The findings of diff_coverage_check.py: `FILE:LINE: WHAT` or `FILE: WHAT`.
+// The findings of //tools/diff_coverage:check: `FILE:LINE: WHAT` or
+// `FILE: WHAT`.
 TEST(OpenProductFiles, AreThoseAFindingNames) {
   std::vector<std::string> judged = {"dcfs/a.cc", "dcfs/a.cc.h", "dcfs/b.h",
                                      "tools/widget.cc"};
