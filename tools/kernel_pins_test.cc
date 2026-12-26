@@ -270,6 +270,15 @@ TEST(KernelPinProblems, ACaseOnlyAHostTestHoldsRunsOnNoKernel) {
                                 HasSubstr("latest"))));
 }
 
+TEST(KernelPinProblems, ACaseInAFileThatNoTargetHoldsRunsOnNoKernel) {
+  EXPECT_THAT(
+      KernelPinProblems(
+          Pin(), {{"XFactsTest.Holds", {"test/qemu/guest/left_out_test.cc"}}},
+          Native(), World()),
+      ElementsAre(
+          AllOf(HasSubstr("6_18"), HasSubstr("6_12"), HasSubstr("latest"))));
+}
+
 TEST(KernelPinProblems, ALabelOfTheDcfsSetTheGraphLacksIsAProblem) {
   KernelPinWorld world = World();
   world.dcfs.insert("//dcfs:gone");

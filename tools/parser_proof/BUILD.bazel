@@ -2930,7 +2930,7 @@ cc_library(
 cc_library(
     name = "open_file_state",
     testonly = True,
-    srcs = ["open_file_state.cc"],
+    srcs = ["proof_only/open_file_state.cc"],
     hdrs = ["open_file_state.h"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
