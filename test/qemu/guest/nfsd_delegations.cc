@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "absl/container/btree_set.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -21,10 +22,12 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
+#include "test/qemu/guest/tracefs.h"
 
 namespace dcfs {
 namespace {
 
+constexpr std::string_view kRecallEvent = "nfsd_cb_recall";
 constexpr std::string_view kSuperblockKey = "superblock: \"";
 constexpr std::string_view kAccessKey = "access: ";
 constexpr std::string_view kFilenameKey = "filename: \"";
@@ -112,6 +115,23 @@ absl::StatusOr<absl::btree_set<uint64_t>> RegularFilesHeld(
     }
   }
   return held;
+}
+
+absl::Status NoteRecalls() {
+  RETURN_IF_ERROR(NewInstance());
+  return Write(
+      TracefsPath(absl::StrCat("events/nfsd/", kRecallEvent, "/enable")), "1");
+}
+
+absl::Status NoRecallYet() {
+  ASSIGN_OR_RETURN(std::string events, ReadFileToString(TracefsPath("trace")));
+  if (!absl::StrContains(events, absl::StrCat(kRecallEvent, ":"))) {
+    return absl::OkStatus();
+  }
+  return FailedPreconditionErrorBuilder()
+         << "nfsd recalled a delegation, so that it may refuse any later one "
+            "by chance:\n"
+         << events;
 }
 
 }  // namespace dcfs

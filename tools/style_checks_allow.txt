@@ -2356,7 +2356,6 @@ test/qemu/guest/mem_sampler.cc|Pids|failure_dropped|1
 test/qemu/guest/mem_sampler.cc|Publish|failure_dropped|1
 test/qemu/guest/mem_sampler_test.cc|MemSamplerTest::ExpectsAnAnnouncedFirstLine|failure_dropped|3
 test/qemu/guest/mem_sampler_test.cc|TEST_F|failure_dropped|2
-test/qemu/guest/nfs_removal_test.cc|Names|failure_dropped|1
 test/qemu/guest/poison_cache_test.cc|TEST|failure_dropped|3
 test/qemu/guest/remount_ro_durable_test.cc|SetUp|failure_dropped|2
 test/qemu/guest/remount_ro_durable_test.cc|TEST_F|failure_dropped|2

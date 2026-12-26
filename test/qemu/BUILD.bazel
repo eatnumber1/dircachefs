@@ -1432,10 +1432,12 @@ cc_library(
     srcs = ["guest/nfsd_delegations.cc"],
     hdrs = ["guest/nfsd_delegations.h"],
     deps = [
+        ":tracefs",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs/testonly:files",
         "@absl//absl/container:btree",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -6188,6 +6190,7 @@ qemu_cc_test(
     rootfs = "//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
+        ":nfsd_delegations",
         "//dcfs:span_of",
         "//dcfs:subprocess",
         "//dcfs/testonly:in_process_mount",
@@ -6240,6 +6243,7 @@ qemu_cc_test(
     rootfs = "//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
+        ":nfsd_delegations",
         ":timestamps",
         "//dcfs:file_handle",
         "//dcfs/testonly:in_process_mount",
@@ -6358,6 +6362,7 @@ cc_library(
         ":timestamps",
         
         ":kernel_facts_nfs_stack",
+        ":nfsd_delegations",
         "//dcfs:dirents",
         "//dcfs:nfs4_acl",
         "//dcfs:span_of",

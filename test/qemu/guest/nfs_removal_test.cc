@@ -45,6 +45,7 @@
 #include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
+#include "test/qemu/guest/nfsd_delegations.h"
 #include "test/qemu/guest/timestamps.h"
 
 namespace dcfs {
@@ -64,15 +65,33 @@ std::string Stat(const std::string &path) {
                          stx->stx_ctime.tv_nsec);
 }
 
+// On the server, for WaitForTheClockPast: no client looks into it, so that no
+// delegation is recalled for the name made there.
+constexpr std::string_view kClock = "/src/clock";
+
+// In each of the directories that ExpectAnOpenToAskLittle lists.
+constexpr int kListedFiles = 4;
+
 class NfsRemovalTest : public Cthon04Test {
  protected:
   void SetUp() override {
     ASSERT_THAT(EnterDebian(), IsOk());
     ASSERT_THAT(StartServer(NfsVersion::kV4), IsOk());
+    ASSERT_THAT(NoteRecalls(), IsOk());
     ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
                           "rw,fsid=0,no_subtree_check,no_root_squash",
                           absl::StrCat("127.0.0.1:", kSrc)}),
                 IsOk());
+    // Now, as Linux 7.3's client has a delegation of the root once it has
+    // mounted, which the server would recall for a new name in it.
+    ASSERT_THAT(Mkdir(Outside(kClock)), IsOk());
+    for (std::string_view name : {"by_client", "by_dcfs"}) {
+      std::string dir = absl::StrCat(Outside(kSrc), "/", name);
+      ASSERT_THAT(Mkdir(dir), IsOk());
+      for (int i = 0; i < kListedFiles; ++i) {
+        ASSERT_THAT(WriteFile(absl::StrCat(dir, "/", i), "text"), IsOk());
+      }
+    }
     ASSERT_THAT(
         InDebian(Command("/bin/mount", NfsMountArgs(NfsClientVersion::kV42,
                                                     "127.0.0.1:/", kNfs))),
@@ -123,8 +142,8 @@ class NfsRemovalTest : public Cthon04Test {
   void ExpectAnOpenToAskLittle();
 
   // The directory's names on the server.
-  static std::vector<std::string> Names() {
-    return ListDirectory(OnServer("")).value_or(std::vector<std::string>{});
+  static absl::StatusOr<std::vector<std::string>> Names() {
+    return ListDirectory(OnServer(""));
   }
 
   absl_nullable std::unique_ptr<InProcessMount> mount_;
@@ -151,11 +170,11 @@ void NfsRemovalTest::ExpectUnlinksAsTheServer() {
       ExpectTheServers("b", when);
       ExpectTheServers("", when);
     }
-    EXPECT_THAT(Names(), testing::ElementsAre("b"));
+    EXPECT_THAT(Names(), IsOkAndHolds(testing::ElementsAre("b")));
     // The last name, and nothing of the file after it.
     ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("b"), 0), IsOk());
     ExpectTheServers("", "after the last removal");
-    EXPECT_THAT(Names(), testing::IsEmpty());
+    EXPECT_THAT(Names(), IsOkAndHolds(testing::IsEmpty()));
     // One request for each, no rename.
     EXPECT_THAT(NfsClientCalls("REMOVE"), IsOkAndHolds(removes + 4));
     EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames));
@@ -186,7 +205,7 @@ void NfsRemovalTest::ExpectRenamesAsTheServer() {
   ExpectTheServers("over", "after a rename over it");
   ExpectTheServers("", "after a rename over an only name");
   EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames + 2));
-  EXPECT_THAT(Names(), testing::ElementsAre("old", "over"));
+  EXPECT_THAT(Names(), IsOkAndHolds(testing::ElementsAre("old", "over")));
 }
 
 // An xattr that is not there, of a file whose xattrs dcfs knows, is what the
@@ -388,16 +407,19 @@ void NfsRemovalTest::ExpectAnEarlyTimeAfterAnOpenFile() {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        BackingOpenat(DirFd::Cwd(), Through("open"),
                                      O_WRONLY | O_CREAT | O_CLOEXEC, 0644));
-  std::vector<std::string> names = Names();
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before, Names());
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("open"), 0), IsOk());
-  EXPECT_THAT(Names(), testing::Contains(testing::StartsWith(".nfs")));
+  EXPECT_THAT(Names(),
+              IsOkAndHolds(testing::Contains(testing::StartsWith(".nfs"))));
   ASSERT_OK_AND_ASSIGN(struct stat renamed,
                        BackingFstatat(DirFd::Cwd(), OnServer("")));
   ExpectTheServers("", "after an open file was renamed");
-  ASSERT_THAT(WaitForTheClockPast(Outside(kSrc), renamed.st_mtim), IsOk());
+  ASSERT_THAT(WaitForTheClockPast(Outside(kClock), renamed.st_mtim), IsOk());
   ASSERT_THAT(fd.Close(), IsOk());
   // The client sends the REMOVE by itself.
-  while (Names().size() >= names.size()) {
+  while (true) {
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, Names());
+    if (names.size() < before.size()) break;
   }
   EXPECT_NE(Stat(Through("")), Stat(OnServer("")));
 }
@@ -556,14 +578,6 @@ void NfsRemovalTest::ExpectAnotherNamesDirectoryToWait() {
 // does where dcfs has just listed the directory; where the client remembers
 // nothing of it, one LOOKUP more for each file.
 void NfsRemovalTest::ExpectAnOpenToAskLittle() {
-  constexpr int kListedFiles = 4;
-  for (std::string_view name : {"by_client", "by_dcfs"}) {
-    std::string dir = absl::StrCat(Outside(kSrc), "/", name);
-    ASSERT_THAT(Mkdir(dir), IsOk());
-    for (int i = 0; i < kListedFiles; ++i) {
-      ASSERT_THAT(WriteFile(absl::StrCat(dir, "/", i), "text"), IsOk());
-    }
-  }
   // Another mount, whose attributes the client keeps for as long as the test
   // runs, so that no request is made for their age.
   ASSERT_THAT(mount_->Stop(), IsOk());
@@ -602,6 +616,7 @@ void NfsRemovalTest::ExpectAnOpenToAskLittle() {
   ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
   EXPECT_THAT(asked_by_opens(natively), testing::Each(1));
   EXPECT_THAT(asked_by_opens(through), testing::Each(2));
+  EXPECT_THAT(NoRecallYet(), IsOk());
 }
 
 TEST_F(NfsRemovalTest, WhatIsLeftIsTheServers) {

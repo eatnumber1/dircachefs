@@ -3196,8 +3196,19 @@ NFS mount is held, nfsd lists nothing and the data is on the export. A dcfs
 that kept its backing descriptor after the user's close is red: the wait never
 ends and the guest's limit says so (scratch break, 6.18). The return is the
 kernel client's work, so what a recall alone shows of dcfs is that: what it
-holds open. A conflicting open on the server is the second way to recall, and
-is not covered.
+holds open.
+
+A conflicting open on the server is the second way to recall, and nfsd then
+gives none while that open lasts: the test ends with such a file, opened through
+dcfs, written and read back. For 30 to 60 s after the recall nfsd gives none
+either. What it keeps of the file is three bits of a hash of its handle, in a
+table of 256 (`fs/nfsd/nfs4state.c:block_delegations`), so that after some
+recalls it refuses other files too, by chance: a handle has the random
+generation of its inode.
+On 6.18 each of 600 new files got one, next to none after some 150 recalls, and
+each again when the table had expired (2026-12-25). So a test that needs a
+delegation runs where nothing was recalled before, as `NfsDelegationFactsTest`
+does and checks.
 
 ### A write delegation's return carries the file's times
 

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "absl/container/btree_set.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
 namespace dcfs {
@@ -46,6 +47,20 @@ absl::StatusOr<std::vector<Delegation>> ListDelegationsButRoot(
 // dcfs holds until their FORGET (HoldUntilForget).
 absl::StatusOr<absl::btree_set<uint64_t>> RegularFilesHeld(
     std::string_view mount);
+
+// Has the kernel note each recall of a delegation from now on, which nfsd makes
+// when something else uses the file or directory in a way that conflicts
+// (fs/nfsd/nfs4state.c:nfsd_break_deleg_cb). To be called when nfsd runs.
+absl::Status NoteRecalls();
+
+// An error, with the recalls, if one was noted. A test that needs the server to
+// give a delegation asks this once it has it. nfsd gives none for a handle that
+// is, or by chance looks like, one whose delegation it recalled in the last 30
+// to 60 s: it keeps three bits of a hash of each in a table of 256
+// (fs/nfsd/nfs4state.c:delegation_blocked, block_delegations; Linux v6.12.122,
+// v6.18.68 and v7.3.9), and a handle has the random generation of its inode.
+// The table is the module's and outlives a restart of nfsd.
+absl::Status NoRecallYet();
 
 }  // namespace dcfs
 

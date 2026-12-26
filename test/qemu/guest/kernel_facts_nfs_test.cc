@@ -93,6 +93,7 @@
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/nfs_server.h"
+#include "test/qemu/guest/nfsd_delegations.h"
 #include "test/qemu/guest/source_clone.h"
 #include "test/qemu/guest/timestamps.h"
 
@@ -324,10 +325,13 @@ struct OldHandleCase {
 
 class NfsFactsTest : public testing::Test {
  protected:
+  // The servers of the guest are started once, for all suites.
   static void SetUpTestSuite() {
+    if (StackPointer() != nullptr || !SuiteStatus().ok()) return;
     absl::StatusOr<std::unique_ptr<NfsStack>> stack = NfsStack::Start();
     SuiteStatus() = stack.status();
     if (stack.ok()) StackPointer() = *std::move(stack);
+    SuiteStatus().Update(NoteRecalls());
   }
   static void TearDownTestSuite() { StackPointer().reset(); }
 
@@ -745,6 +749,30 @@ void PinHeldAfterUnlink(const Held &held, std::string_view version,
     Pin(absl::StrCat(prefix, ".read"), Describe(ReadOneByte(held.fd)),
         alive ? "OK" : "ESTALE");
   }
+}
+
+// The cases that need the server to give the client a delegation. After a
+// recall it may refuse any by chance (NoRecallYet), so these cases run before
+// all others, and nothing is recalled in them before the last that they need.
+class NfsDelegationFactsTest : public NfsFactsTest {
+ protected:
+  static void TearDownTestSuite() {
+    // The next suite, if there is one, goes on with the same servers.
+    if (testing::UnitTest::GetInstance()->test_suite_to_run_count() == 1) {
+      NfsFactsTest::TearDownTestSuite();
+    }
+  }
+
+  void SetUp() override {
+    NfsFactsTest::SetUp();
+    ASSERT_THAT(NoRecallYet(), IsOk());
+  }
+};
+
+// The suites run in the order of their first cases, so this one makes the suite
+// the first.
+TEST_F(NfsDelegationFactsTest, RunBeforeAnyRecall) {
+  EXPECT_THAT(NoRecallYet(), IsOk());
 }
 
 // Why dcfs gives a removed file a hidden name of its own (russ, 2026-12-25:
@@ -2698,7 +2726,7 @@ void ExpectColdCalls(const absl::btree_map<std::string, OpCounts> &steps) {
 // reopen for FS_IOC_GETVERSION, the ACL and the xattr names): the
 // operations each step sends, summed over ten files on a client with nothing
 // cached (the ioctl itself is nfs_backing.sh's: ENOTTY).
-TEST_F(NfsFactsTest, TheCallsOfAColdListingPerFile) {
+TEST_F(NfsDelegationFactsTest, TheCallsOfAColdListingPerFile) {
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
   constexpr int kFiles = 10;
   std::string dir = absl::StrCat(nfs, "/d");
@@ -4117,8 +4145,7 @@ void PinTheFullServerOutcomes(
 // nfs4_delegation_flush_on_close). The fsync after the lost error is a real
 // fsync of the backing descriptor. A server that answers FLUSH 0
 // is a third column.
-TEST_F(NfsFactsTest, AFullServerThroughPassthroughIsTheBackings) {
-  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+TEST_F(NfsDelegationFactsTest, AFullServerThroughPassthroughIsTheBackings) {
   struct Run {
     std::string_view setup;
     std::string_view how;
@@ -4149,6 +4176,9 @@ TEST_F(NfsFactsTest, AFullServerThroughPassthroughIsTheBackings) {
     EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), pages, 0), IsOk());
   };
   ASSERT_THAT(FillTheServer(filler_fd, ServerDir(), pages), IsOk());
+  // Mounted only now: the client may take a delegation of the export's root,
+  // which a file made there at the server would have recalled.
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
   // The server's leases off for the undelegated runs, on again after.
   absl::Cleanup leases_on = [] {
     EXPECT_THAT(WriteFile("/proc/sys/fs/leases-enable", "1"), IsOk());
@@ -4207,6 +4237,7 @@ TEST_F(NfsFactsTest, AFullServerThroughPassthroughIsTheBackings) {
     if (server != nullptr) ASSERT_THAT(server->Unmount(), IsOk());
   }
   PinTheFullServerOutcomes(outcomes);
+  ASSERT_THAT(UnmountAll(), IsOk());
 }
 
 // An open by handle of a file that is now a .nfs file: it works (the handle
@@ -4456,45 +4487,6 @@ std::vector<NamesCase> NamesCases() {
   };
 }
 
-// The client's names in a directory after a statx that asked the server, where
-// the directory changed there. The statx gives the directory another verifier,
-// and the client asks for each name again (fs/nfs/dir.c:nfs_check_verifier).
-//
-// But Linux v7.3.9 may take a delegation of the directory with that GETATTR
-// (nfs4proc.c:_nfs4_proc_getattr), and then it takes the new change attribute
-// and leaves the verifier (inode.c:nfs_update_inode): it has the old names
-// until it sees another change of the directory. One that it had before is
-// recalled before the change is made, and does no harm. With lookupcache=none
-// it asks for each name, but for one it was told under the delegation.
-TEST_F(NfsFactsTest, NamesUnderADelegationOfTheDirectory) {
-  ASSERT_OK_AND_ASSIGN(std::string was, DirectoryDelegations());
-  absl::Cleanup restore = [&was] { RestoreDirectoryDelegations(was); };
-  bool delegates = !was.empty();
-  for (const auto &[version, protocol] :
-       {std::pair<std::string_view, NfsClientVersion>("v4_1",
-                                                      NfsClientVersion::kV41),
-        std::pair<std::string_view, NfsClientVersion>(
-            "v4_2", NfsClientVersion::kV42)}) {
-    for (const NamesCase &c : NamesCases()) {
-      SCOPED_TRACE(absl::StrCat(version, " ", c.tag));
-      if (delegates) {
-        ASSERT_THAT(WriteStringToFile(kDirectoryDelegations, c.delegations),
-                    IsOk());
-      }
-      ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(protocol, c.options));
-      std::string name = absl::StrCat(version, "_", c.tag);
-      std::string at_server = absl::StrCat(ServerDir(), "/", name);
-      std::string dir = absl::StrCat(nfs, "/", name);
-      ASSERT_THAT(MakeFiles(at_server, {"a", "gone"}), IsOk());
-      for (NameStep step : c.steps) {
-        ASSERT_THAT(TakeStep(step, at_server, dir), IsOk());
-      }
-      Pin(absl::StrCat("names.", version, ".", c.tag), NamesHad(at_server, dir),
-          delegates ? c.want : "a new, gone none, new there");
-    }
-  }
-}
-
 struct LongListing {
   int old = 0;  // how many of the names are of another file than was listed
   std::string requests;
@@ -4546,21 +4538,29 @@ std::vector<LongListingCase> LongListingCases(bool delegates) {
 // (nfs_use_readdirplus): in a long directory the other names are of the files
 // that had them before. The requests are the price of each option, of a client
 // that has nothing cached and of one whose names are all old.
-TEST_F(NfsFactsTest, ALongListingLeavesTheOldNames) {
+TEST_F(NfsDelegationFactsTest, ALongListingLeavesTheOldNames) {
   constexpr int kFiles = 600;
   ASSERT_OK_AND_ASSIGN(std::string was, DirectoryDelegations());
   bool delegates = !was.empty();
-  for (const auto &[tag, options, want] : LongListingCases(delegates)) {
-    SCOPED_TRACE(tag);
-    std::string at_server = absl::StrCat(ServerDir(), "/", tag);
-    std::string other = absl::StrCat(at_server, ".new");
-    std::string kept = absl::StrCat(at_server, ".kept");
-    for (const std::string &dir : {at_server, other}) {
+  std::vector<LongListingCase> cases = LongListingCases(delegates);
+  // Before the first mount, whose delegation of the export's root a directory
+  // made there would have recalled.
+  for (const LongListingCase &c : cases) {
+    std::string at_server = absl::StrCat(ServerDir(), "/", c.tag);
+    ASSERT_THAT(Mkdir(absl::StrCat(at_server, ".kept")), IsOk());
+    for (std::string_view suffix : {"", ".new"}) {
+      std::string dir = absl::StrCat(at_server, suffix);
       ASSERT_THAT(Mkdir(dir), IsOk());
       for (int i = 0; i < kFiles; ++i) {
         ASSERT_THAT(MakeFile(dir, absl::StrCat("f", i)), IsOk());
       }
     }
+  }
+  for (const auto &[tag, options, want] : cases) {
+    SCOPED_TRACE(tag);
+    std::string at_server = absl::StrCat(ServerDir(), "/", tag);
+    std::string other = absl::StrCat(at_server, ".new");
+    std::string kept = absl::StrCat(at_server, ".kept");
     ASSERT_OK_AND_ASSIGN(std::string nfs,
                          MountExport(NfsClientVersion::kV42, options));
     std::string dir = absl::StrCat(nfs, "/", tag);
@@ -4569,7 +4569,6 @@ TEST_F(NfsFactsTest, ALongListingLeavesTheOldNames) {
     Fact(absl::StrCat("names.long.", tag, ".cold"), cold.requests);
 
     // The files that had the names live on, elsewhere.
-    ASSERT_THAT(Mkdir(kept), IsOk());
     for (int i = 0; i < kFiles; ++i) {
       std::string name = absl::StrCat("/f", i);
       ASSERT_THAT(MoveFile(at_server + name, kept + name), IsOk());
@@ -4648,7 +4647,7 @@ absl::StatusOr<uint64_t> NfsdOpCount(size_t opnum) {
 // CONFIG_NFSD_V4_DELEG_TIMESTAMPS, which is unset here; 6.12 has none), and
 // knfsd commits it on a sync export (fs/nfsd/vfs.c:nfsd_setattr). The
 // spin-up ratchet's windows rest on it: test/qemu/README.md has the rest.
-TEST_F(NfsFactsTest, TheReturnOfAWriteDelegationCarriesTheTimes) {
+TEST_F(NfsDelegationFactsTest, TheReturnOfAWriteDelegationCarriesTheTimes) {
   constexpr int kFiles = 8;
   ASSERT_OK_AND_ASSIGN(std::string first, MountExport(NfsClientVersion::kV42));
   std::string dir = absl::StrCat(first, "/d");
@@ -4695,6 +4694,82 @@ TEST_F(NfsFactsTest, TheReturnOfAWriteDelegationCarriesTheTimes) {
   Fact("m13.setattrs_of_eight_written_files", absl::StrCat(setattrs));
   EXPECT_EQ(returns, static_cast<uint64_t>(kFiles));
   EXPECT_EQ(setattrs, KernelAtLeast(kLinux73) ? kFiles : 0u);
+}
+
+struct NamesRun {
+  NamesCase what;
+  std::string name;  // of its directory, and in the facts
+  NfsClientVersion version = NfsClientVersion::kV42;
+  std::string at_server = {};
+  std::string dir = {};
+  size_t taken = 0;  // how many of the steps
+};
+
+std::vector<NamesRun> NamesRuns() {
+  std::vector<NamesRun> runs;
+  for (const NamesCase &c : NamesCases()) {
+    runs.push_back({.what = c,
+                    .name = absl::StrCat("v4_1.", c.tag),
+                    .version = NfsClientVersion::kV41});
+    runs.push_back({.what = c,
+                    .name = absl::StrCat("v4_2.", c.tag),
+                    .version = NfsClientVersion::kV42});
+  }
+  return runs;
+}
+
+// Takes the next steps of `run` up to a statx of the directory, or all.
+absl::Status TakeSteps(NamesRun &run, bool all) {
+  while (run.taken < run.what.steps.size()) {
+    NameStep step = run.what.steps[run.taken++];
+    RETURN_IF_ERROR(TakeStep(step, run.at_server, run.dir));
+    if (!all && step == NameStep::kStatDirectory) break;
+  }
+  return absl::OkStatus();
+}
+
+// The client's names in a directory after a statx that asked the server, where
+// the directory changed there. The statx gives the directory another verifier,
+// and the client asks for each name again (fs/nfs/dir.c:nfs_check_verifier).
+//
+// But Linux v7.3.9 may take a delegation of the directory with that GETATTR
+// (nfs4proc.c:_nfs4_proc_getattr), and then it takes the new change attribute
+// and leaves the verifier (inode.c:nfs_update_inode): it has the old names
+// until it sees another change of the directory. One that it had before is
+// recalled before the change is made, and does no harm. With lookupcache=none
+// it asks for each name, but for one it was told under the delegation.
+TEST_F(NfsDelegationFactsTest, NamesUnderADelegationOfTheDirectory) {
+  // Each run takes its delegation before the first of them changes a directory
+  // that is delegated. The last case of the suite, as delegations are recalled
+  // from there on.
+  ASSERT_OK_AND_ASSIGN(std::string was, DirectoryDelegations());
+  absl::Cleanup restore = [&was] { RestoreDirectoryDelegations(was); };
+  auto set_parameter = [&was](const NamesCase &c) {
+    return was.empty()
+               ? absl::OkStatus()
+               : WriteStringToFile(kDirectoryDelegations, c.delegations);
+  };
+  std::vector<NamesRun> runs = NamesRuns();
+  for (NamesRun &run : runs) {
+    run.at_server = absl::StrCat(ServerDir(), "/", run.name);
+    ASSERT_THAT(MakeFiles(run.at_server, {"a", "gone"}), IsOk());
+  }
+  for (NamesRun &run : runs) {
+    SCOPED_TRACE(run.name);
+    ASSERT_THAT(set_parameter(run.what), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string nfs,
+                         MountExport(run.version, run.what.options));
+    run.dir = absl::StrCat(nfs, "/", run.name);
+    ASSERT_THAT(TakeSteps(run, /*all=*/false), IsOk());
+  }
+  ASSERT_THAT(NoRecallYet(), IsOk());
+  for (NamesRun &run : runs) {
+    SCOPED_TRACE(run.name);
+    ASSERT_THAT(set_parameter(run.what), IsOk());
+    ASSERT_THAT(TakeSteps(run, /*all=*/true), IsOk());
+    Pin(absl::StrCat("names.", run.name), NamesHad(run.at_server, run.dir),
+        was.empty() ? "a new, gone none, new there" : run.what.want);
+  }
 }
 
 }  // namespace

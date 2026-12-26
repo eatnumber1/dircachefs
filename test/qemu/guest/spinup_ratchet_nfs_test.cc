@@ -118,8 +118,8 @@
 // the callback channel up, a confirmed owner, no grace, and minor version 1
 // or more for a write open; Linux v6.12.122, v6.18.68 and v7.3.9, which read
 // alike). What can refuse a grant does not arise: delegation_blocked is true
-// only for a file whose delegation was recalled (block_delegations is called
-// from nfsd4_cb_recall_prepare alone), and a recall needs a second opener of
+// only once a delegation was recalled (NoRecallYet, which the test asks at its
+// end), and a recall needs a second opener of
 // the file (nfsd_break_deleg_cb, fi_had_conflict), while the export is
 // touched by this one client only after nfsd starts; and num_delegations stays
 // below max_delegations (set_max_delegations: free buffer pages >> 6, about a
@@ -794,6 +794,7 @@ class SpinupRatchetNfsTest : public Cthon04Test {
     // serves it, would refuse: measured first.
     ASSERT_THAT(disk_->MeasureControls(), IsOk());
     ASSERT_THAT(StartServer(NfsVersion::kV4, kLongestLease), IsOk());
+    ASSERT_THAT(NoteRecalls(), IsOk());
     // That the server took the lease: the client renews at a third of it.
     ASSERT_OK_AND_ASSIGN(
         std::string lease,
@@ -849,6 +850,7 @@ TEST_F(SpinupRatchetNfsTest, EveryAsleepWindowIsAsTheTableSays) {
   EXPECT_THAT(ran, IsOk());
   EXPECT_THAT(scenario.Stop(), IsOk());
   ASSERT_THAT(ran, IsOk());
+  ASSERT_THAT(NoRecallYet(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(kTable));
   ASSERT_OK_AND_ASSIGN(Table table, ParseTable(text));
   ASSERT_OK_AND_ASSIGN(std::string platform, PlatformOfKernel());

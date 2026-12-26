@@ -52,6 +52,7 @@
 #include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
+#include "test/qemu/guest/nfsd_delegations.h"
 
 namespace dcfs {
 namespace {
@@ -239,6 +240,7 @@ class NfsAclTest : public Cthon04Test {
                                ":twice\nlisted:x:", kListedGroup, ":twice\n")),
         IsOk());
     ASSERT_THAT(StartServer(NfsVersion::kV4), IsOk());
+    ASSERT_THAT(NoteRecalls(), IsOk());
     ASSERT_OK_AND_ASSIGN(std::string users,
                          ReadFileToString(Outside("/etc/passwd")));
     ASSERT_THAT(
@@ -426,6 +428,11 @@ void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
   ASSERT_THAT(MakeFile("changed", 0660), IsOk());
   ASSERT_THAT(MakeFile("narrowed", 0600, OneMoreReader()), IsOk());
   ASSERT_THAT(MakeFile("widened", 0600), IsOk());
+  // Now, as Linux 7.3's client gets a delegation of the directory, which the
+  // server would recall for a new name in it.
+  for (std::string_view name : {"stale_native", "stale_through"}) {
+    ASSERT_THAT(MakeFile(name, 04700), IsOk());
+  }
   MountDcfs();
   ExpectTheSame("changed", " before");
   ExpectTheSame("narrowed", " before");
@@ -454,6 +461,7 @@ void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
   Identity listed = {.uid = kListed, .gid = kNoGroup, .groups = {}};
   ASSERT_THAT(BackingSetxattr(Through("widened"), kList, BlobOf(list), 0),
               IsOk());
+  ASSERT_THAT(NoRecallYet(), IsOk());
   EXPECT_EQ(ModeOf(OnServer("widened")), "640");
   EXPECT_EQ(ModeOf(Natively("widened")), "600");
   EXPECT_THAT(Fares(listed, Natively("widened")), StartsWith("read=ok"));
@@ -484,15 +492,13 @@ void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
 
   // A write takes setuid from what the server has, not from a mode that is
   // older than the ACL: it stays as wide as it was made.
-  for (std::string_view name : {"stale_native", "stale_through"}) {
-    ASSERT_THAT(MakeFile(name, 04700), IsOk());
-  }
   MountDcfs();
   Identity owner = {.uid = kOwner, .gid = kNoGroup, .groups = {}};
   auto write_after_acl = [&](const std::string &path) {
     // The first open for writing gets the client a delegation, as the owner's
     // write below would, before the ACL is set.
     EXPECT_THAT(BackingOpenat(DirFd::Cwd(), path, O_RDWR), IsOk());
+    EXPECT_THAT(NoRecallYet(), IsOk());
     EXPECT_THAT(BackingSetxattr(path, kList, BlobOf(list), 0), IsOk());
     return Told(InChild(
         [&]() -> absl::StatusOr<std::string> {
@@ -737,13 +743,15 @@ void NfsAclTest::AFullServerIsToldAtTheClose() {
 }
 
 TEST_F(NfsAclTest, ThroughDcfsAsNatively) {
-  {
-    SCOPED_TRACE("WhoGetsInNativelyGetsInAndNobodyElse");
-    WhoGetsInNativelyGetsInAndNobodyElse();
-  }
+  // First: it needs delegations. Another case's use of the directory may get
+  // Linux 7.3's client one of it, which this one's new files would recall.
   {
     SCOPED_TRACE("AChangeOfTheListIsSeenAtOnce");
     AChangeOfTheListIsSeenAtOnce();
+  }
+  {
+    SCOPED_TRACE("WhoGetsInNativelyGetsInAndNobodyElse");
+    WhoGetsInNativelyGetsInAndNobodyElse();
   }
   {
     SCOPED_TRACE("TheServerDecidesForTheUser");

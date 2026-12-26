@@ -47,6 +47,8 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 
 // nfsd's longest lease (fs/nfsd/nfsctl.c:write_leasetime): its laundromat,
 // which also runs the reaper, comes an hour into the guest's life.
@@ -68,6 +70,10 @@ class NfsRecallTest : public Cthon04Test {
                 IsOk());
     ASSERT_THAT(EnterDebian(), IsOk());
     ASSERT_THAT(StartServer(NfsVersion::kV4, kLongestLease), IsOk());
+    ASSERT_THAT(NoteRecalls(), IsOk());
+    // A file only read, made on the server before the client mounts, whose
+    // delegation of the root it would recall.
+    ASSERT_THAT(WriteFile(OnServer("r"), "read only"), IsOk());
     ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
                           "rw,fsid=0,no_subtree_check,no_root_squash",
                           absl::StrCat("127.0.0.1:", kSrc)}),
@@ -76,8 +82,6 @@ class NfsRecallTest : public Cthon04Test {
         InDebian(Command("/bin/mount", NfsMountArgs(NfsClientVersion::kV42,
                                                     "127.0.0.1:/", kNfs))),
         IsOk());
-    // A file only read, made on the server before dcfs starts.
-    ASSERT_THAT(WriteFile(OnServer("r"), "read only"), IsOk());
     ASSERT_OK_AND_ASSIGN(
         mount_,
         InProcessMount::Start(Outside(kNfs), Outside(kMnt), "/cache/dcfs.db"));
@@ -169,9 +173,36 @@ class NfsRecallTest : public Cthon04Test {
                            st->st_nlink, st->st_mode);
   }
 
+  // Has nfsd recall the delegation of the file "r", and uses the file.
+  static void ExpectUseWithoutADelegation();
+
   absl_nullable std::unique_ptr<InProcessMount> mount_;
   std::vector<FileDescriptor> opened_;
 };
+
+// The server's own open of a file for writing recalls the delegation, and while
+// it lasts nfsd gives no other (fs/nfsd/nfs4state.c:nfsd4_check_conflicting_
+// opens). dcfs has no use for one: it opens the file as before, and what it
+// says and writes is what the client's mount does.
+void NfsRecallTest::ExpectUseWithoutADelegation() {
+  ASSERT_OK_AND_ASSIGN(uint64_t inode, InodeOf("r"));
+  ASSERT_THAT(BackingOpenat(DirFd::Cwd(), Through("r"), O_RDWR), IsOk());
+  ASSERT_THAT(NoRecallYet(), IsOk());
+  ASSERT_THAT(AnyListed({inode}), IsOkAndHolds(true));
+  // Waits for the return of the delegation.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor at_server,
+                       BackingOpenat(DirFd::Cwd(), OnServer("r"), O_WRONLY));
+  EXPECT_THAT(NoRecallYet(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  ASSERT_THAT(AnyListed({inode}), IsOkAndHolds(false));
+
+  ASSERT_THAT(WriteFile(Through("r"), "written again"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor open_file,
+                       BackingOpenat(DirFd::Cwd(), Through("r"), O_RDWR));
+  EXPECT_THAT(AnyListed({inode}), IsOkAndHolds(false));
+  EXPECT_EQ(Stat(Through("r")), Stat(OnClient("r")));
+  EXPECT_THAT(ReadFileToString(Through("r")), IsOkAndHolds("written again"));
+  EXPECT_THAT(ReadFileToString(OnServer("r")), IsOkAndHolds("written again"));
+}
 
 TEST_F(NfsRecallTest, DcfsGivesAndTakesAsTheClientDoesAfterARecall) {
   // Written, synced and closed: dcfs holds an O_PATH descriptor on each until
@@ -263,6 +294,9 @@ TEST_F(NfsRecallTest, DcfsGivesAndTakesAsTheClientDoesAfterARecall) {
   EXPECT_EQ(s0, "again");
   ASSERT_OK_AND_ASSIGN(std::string o, ReadFileToString(OnServer("o")));
   EXPECT_EQ(o, "still open");
+
+  // After all else, as nothing may be recalled before.
+  ExpectUseWithoutADelegation();
 }
 
 }  // namespace
