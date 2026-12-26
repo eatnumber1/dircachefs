@@ -59,6 +59,20 @@ absl::Status SetNonBlocking(const FileDescriptor &device) {
   return syscalls::fcntl<F_SETFL>(device, flags | O_NONBLOCK);
 }
 
+// Whether a failed read of the device, of errno `errnum`, says that the
+// connection is gone: aborted by an unmount or through fusectl
+// (fs/fuse/dev.c:fuse_dev_do_read, Linux v6.12, v6.18 and v7.3-rc7). ENODEV
+// once the abort is done; ECONNABORTED to a server granted FUSE_ABORT_ERROR,
+// as dcfs is not, and to any server whose read took a request while the abort
+// was under way.
+// Pinned: FusectlFactsTest.TheProbeWaitsForAPlainUnmountsTeardown
+// Pinned: FusectlFactsTest.AnAbortedConnectionTakesNoReplyAndReadsEnodev
+// Read, not pinned: the read during the abort (no test can hold the kernel
+// there)
+bool SaysConnectionGone(int errnum) {
+  return errnum == ENODEV || errnum == ECONNABORTED;
+}
+
 // `fd` to poll if it is set and valid (AddOnReadable), else none: poll then
 // ignores the entry.
 // chosen: room for /dev/fuse, main.cc's four extras and the termination
@@ -188,20 +202,17 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
   }
   absl::StatusOr<size_t> read = source_.Read(buffer_);
   if (!read.ok()) {
-    switch (StatusToErrno(read.status())) {
+    int errnum = StatusToErrno(read.status());
+    // As libfuse took ENODEV.
+    if (SaysConnectionGone(errnum)) {
+      device_gone_ = true;
+      return false;
+    }
+    switch (errnum) {
       // What the poll saw readable was taken back (SetNonBlocking): Run
       // polls again, which waits for the next message.
       case EAGAIN:
         return true;
-      // The connection is gone, as libfuse took it: an unmount, or an abort
-      // through fusectl, which reads ECONNABORTED only where the server was
-      // granted FUSE_ABORT_ERROR, as dcfs is not (fs/fuse/dev.c:
-      // fuse_dev_do_read, Linux v7.3-rc7).
-      // Pinned: FusectlFactsTest.TheProbeWaitsForAPlainUnmountsTeardown
-      // Pinned: FusectlFactsTest.AnAbortedConnectionTakesNoReplyAndReadsEnodev
-      case ENODEV:
-        device_gone_ = true;
-        return false;
       // Any other ends the loop with it. None is known: no read of the
       // device returns ENOENT, which libfuse read again, nor EINTR: the one
       // wait a signal interrupts is the wait for a request, and with O_NONBLOCK
@@ -541,11 +552,11 @@ std::optional<std::span<const char>> SessionLoop::ReadToDrain() {
   // into (the header's invariant).
   absl::StatusOr<size_t> read = source_.Read(drain_buffer_);
   if (!read.ok()) {
-    // ENODEV: the connection gone; Run ends once the request being served
-    // is answered, as its own read of ENODEV ends it. Any other failure
+    // The connection gone: Run ends once the request being served is
+    // answered, as its own read of the same errno ends it. Any other failure
     // (EAGAIN: taken back) ends the drain alone, and Run's next read
     // decides, as libfuse's drain did.
-    if (StatusToErrno(read.status()) == ENODEV) device_gone_ = true;
+    if (SaysConnectionGone(StatusToErrno(read.status()))) device_gone_ = true;
     return std::nullopt;
   }
   // A read shorter than a header ends the drain alone too, as libfuse's EIO

@@ -1045,11 +1045,12 @@ TEST(SessionLoopDrainTest, ADeviceGoneAtADrainEndsTheLoopAfterTheRequest) {
   EXPECT_THAT(script.requests, ElementsAre(StatfsRequest(kAfter)));
 }
 
-// The loop says that the device was gone only if a read said ENODEV, its own
-// or a drain's: not after a read that failed with anything else, as the
-// abort of a mount with abort_err does. The stop asks the kernel about the
-// mount only then (dcfs/superblock_probe.h).
-TEST(SessionLoopDrainTest, OnlyEnodevSaysTheDeviceIsGone) {
+// The loop says that the device was gone only if a read said ENODEV or
+// ECONNABORTED (a read that raced with the abort), its own or a drain's, and
+// then ends without a failure: not after a read that failed with anything
+// else. The stop asks the kernel about the mount only then
+// (dcfs/superblock_probe.h).
+TEST(SessionLoopDrainTest, OnlyAnAbortedConnectionSaysTheDeviceIsGone) {
   constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
   Script at_its_own_read;
   at_its_own_read.requests = {InitRequest()};
@@ -1059,8 +1060,19 @@ TEST(SessionLoopDrainTest, OnlyEnodevSaysTheDeviceIsGone) {
   at_a_drain.requests = {InitRequest(), StatfsRequest(kFirst), DeviceGone()};
   EXPECT_THAT(RunLoop(at_a_drain), absl_testing::IsOk());
   EXPECT_TRUE(at_a_drain.device_gone);
+  Script raced;
+  raced.requests = {InitRequest(), ReadFails(ECONNABORTED), StatfsRequest()};
+  EXPECT_THAT(RunLoop(raced), absl_testing::IsOk());
+  EXPECT_TRUE(raced.device_gone);
+  EXPECT_THAT(raced.requests, ElementsAre(StatfsRequest()));
+  Script raced_at_a_drain;
+  raced_at_a_drain.requests = {InitRequest(), StatfsRequest(kFirst),
+                               ReadFails(ECONNABORTED), StatfsRequest()};
+  EXPECT_THAT(RunLoop(raced_at_a_drain), absl_testing::IsOk());
+  EXPECT_TRUE(raced_at_a_drain.device_gone);
+  EXPECT_THAT(raced_at_a_drain.requests, ElementsAre(StatfsRequest()));
   Script failed;
-  failed.requests = {InitRequest(), ReadFails(ECONNABORTED)};
+  failed.requests = {InitRequest(), ReadFails(EIO)};
   EXPECT_THAT(RunLoop(failed), testing::Not(absl_testing::IsOk()));
   EXPECT_FALSE(failed.device_gone);
 }
@@ -1073,8 +1085,7 @@ TEST(SessionLoopDrainTest, OnlyEnodevSaysTheDeviceIsGone) {
 TEST(SessionLoopDrainTest, AFailedOrShortReadAtADrainEndsOnlyTheDrain) {
   // chosen: fewer bytes than fuse_in_header's 40.
   constexpr size_t kShort = 8;
-  for (const std::string &bad :
-       {ReadFails(ECONNABORTED), std::string(kShort, '\0')}) {
+  for (const std::string &bad : {ReadFails(EIO), std::string(kShort, '\0')}) {
     SCOPED_TRACE(bad);
     Script script;
     constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
@@ -1089,15 +1100,14 @@ TEST(SessionLoopDrainTest, AFailedOrShortReadAtADrainEndsOnlyTheDrain) {
 }
 
 // The loop's own read failing ends the loop with the read's errno, and
-// nothing after it is read: ECONNABORTED once the connection is aborted
-// through fusectl (fs/fuse/dev.c:fuse_dev_do_read, Linux v7.3-rc7), and
-// the errnos no read of the device returns: ENOENT, which libfuse took for
-// an interrupted read and read again (3.18.2
-// lib/fuse_lowlevel.c:_fuse_session_receive_buf), and EINTR, which libfuse
+// nothing after it is read. None of these does a read of the device return
+// (fs/fuse/dev.c:fuse_dev_do_read, Linux v7.3-rc7): EIO; ENOENT, which libfuse
+// took for an interrupted read and read again (3.18.2
+// lib/fuse_lowlevel.c:_fuse_session_receive_buf); and EINTR, which libfuse
 // returned to be polled again: a non-blocking read never waits (the same
 // fuse_dev_do_read: EAGAIN), so no signal interrupts one.
 TEST(SessionLoopReadTest, AFailedReadEndsTheLoopWithItsErrno) {
-  for (int errnum : {ECONNABORTED, ENOENT, EINTR}) {
+  for (int errnum : {EIO, ENOENT, EINTR}) {
     SCOPED_TRACE(errnum);
     Script script;
     script.requests = {InitRequest(), ReadFails(errnum), StatfsRequest()};

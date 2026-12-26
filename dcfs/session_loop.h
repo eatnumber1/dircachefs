@@ -156,9 +156,10 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // 3.18.2). Later calls do nothing.
   void Finish();
 
-  // Whether a read of the device returned ENODEV: the kernel has aborted the
-  // connection, so nothing waits for a reply of this daemon any more. False
-  // after a signal ended the loop, or another failure of the read.
+  // Whether a read of the device returned ENODEV or ECONNABORTED: the kernel
+  // has aborted the connection, or is about to have, so nothing waits for a
+  // reply of this daemon any more. False after a signal ended the loop, or
+  // another failure of the read.
   bool DeviceGone() const { return device_gone_; }
 
   // Called once, from Run, after the kernel's FUSE_INIT was answered and the
@@ -231,8 +232,8 @@ class SessionLoop final : public Interrupts, public KernelCache {
   absl::StatusOr<DecodedRequest> Decode(std::span<const char> message) const;
   void Drain();
   // One read of the device into drain_buffer_ for Drain: the message, or
-  // none when the read fails or is short (the drain then ends; ENODEV also
-  // marks the device gone).
+  // none when the read fails or is short (the drain then ends; ENODEV and
+  // ECONNABORTED also mark the device gone).
   std::optional<std::span<const char>> ReadToDrain();
   // The end check's status, OK without one.
   absl::Status CheckEnd();
@@ -258,7 +259,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   ReplySink &sink_;
   RequestHandler &handler_;
   TerminationFlag &termination_;
-  // Whether a read found the device gone (ENODEV): DeviceGone.
+  // Whether a read found the device gone (ENODEV, ECONNABORTED): DeviceGone.
   bool device_gone_ = false;
   // What the decoder accepts next: INIT until one is answered, and again
   // after a DESTROY (libfuse's got_init: lib/fuse_lowlevel.c:
