@@ -4834,7 +4834,10 @@ opener (the kernel takes one backing file per inode:
 fs/fuse/iomode.c:fuse_inode_uncached_io_start). They run at fsuid 0,
 ext4's default `resuid`, and with `CAP_SYS_RESOURCE`: they may use the
 reserve and skip quota hard limits and, under `quota_override`, btrfs
-qgroup limits (`APassthroughWriteUsesRootsReserve` pins the reserve).
+qgroup limits (`APassthroughWriteUsesRootsReserve` pins the reserve,
+`WhoMayExceedAQuotaThroughPassthrough` the quota on ext4). That stays,
+documented, until the kernel judges them by the writer's rights (row 14 of
+`docs/plan/notes/kernel-patches.md`; russ, 2026-12-26).
 Stores through a passthrough mapping are the faulting task's own
 (`backing_file_mmap` puts the credentials on around the mmap alone), as
 natively. dcfs asks for no writeback cache (`DirCacheFS::Init`), and no

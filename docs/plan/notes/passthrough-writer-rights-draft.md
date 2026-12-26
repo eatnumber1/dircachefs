@@ -1,0 +1,182 @@
+# A FUSE passthrough write judged by the writer's rights
+
+Row 14 of `kernel-patches.md`, and row 10 with it. A design and a sketch of
+the patch, from reading Linux v7.3-rc7. Nothing here was built, run or sent;
+russ sends it.
+
+## The problem
+
+The kernel makes a passthrough write with the credentials of the thread that
+registered the backing file (fs/fuse/backing.c:`fuse_backing_open`,
+fs/backing-file.c:`backing_file_write_iter`). The registration asks for
+`CAP_SYS_ADMIN`, so that thread is in practice root, with every capability.
+What the backing filesystem asks of the writer, it then asks of the daemon:
+
+- `CAP_SYS_RESOURCE`: ext4's quota limits (fs/quota/dquot.c:
+  `ignore_hardlimit`), its blocks reserved for root (fs/ext4/balloc.c:
+  `ext4_has_free_clusters`), btrfs's qgroup limits under `quota_override`
+  (fs/btrfs/qgroup.c:`qgroup_reserve`). ext4's reserve also asks the fsuid
+  and the groups.
+- `CAP_FSETID` and the groups: whether the write clears the setuid and
+  setgid bits (fs/attr.c:`setattr_should_drop_suidgid`). This is row 10.
+
+So any user goes past their own hard limit and into the reserve. Measured on
+6.12.122, 6.18.68 and 7.3.9 by `WhoMayExceedAQuotaThroughPassthrough` and
+`WhoMayUseTheReserveThroughPassthrough`
+(`test/qemu/guest/kernel_facts_passthrough_rights_test.cc`).
+
+A daemon cannot mend it. Registering without the capability refuses root
+what root may do, the same tests show; an inode takes one backing file, so
+one registration serves every opener; and an open file can be handed to a
+process with other rights, so the opener's rights are not the writer's.
+
+overlayfs, the other user of these helpers, takes `CAP_SYS_RESOURCE` out of
+its mounter's credentials: "Never override disk quota limits or use reserved
+space" (fs/overlayfs/super.c). That is wrong for root the other way round.
+
+## The change
+
+A flag in `fuse_backing_map.flags`. Today anything but 0 there is `EINVAL`,
+so a daemon learns whether the kernel has it by asking. Without the flag
+nothing changes.
+
+With it, a write or a splice to the file runs with a copy of the
+registration's credentials that has the writer's ids, groups, capabilities
+and user namespace. The security module's label stays the registration's.
+
+- The user namespace has to come with the capabilities. They count only
+  within it; a container root's set, read against the daemon's namespace,
+  would be real root's.
+- Reads and `mmap` stay as they are: no check there asks for these rights,
+  and a store through a mapping already runs as the task that faults
+  (`AStoreThroughAMappingUsesTheFaultersRights`).
+- The copy is kept in the `fuse_file` with a reference to the credentials it
+  was made for, under the inode lock that both write paths hold. Credentials
+  do not change once in use, so the same pointer means the same rights. One
+  writer costs one copy for each open file; writers that alternate on one
+  open file cost a copy at each turn.
+
+```diff
+--- a/include/uapi/linux/fuse.h
++++ b/include/uapi/linux/fuse.h
++/* Judge writes by the writer's ids, groups and capabilities */
++#define FUSE_BACKING_WRITER_RIGHTS	(1 << 0)
++
+ struct fuse_backing_map {
+--- a/fs/fuse/backing.c
++++ b/fs/fuse/backing.c
+@@ fuse_backing_open
+-	if (map->flags || map->padding)
++	if (map->flags & ~FUSE_BACKING_WRITER_RIGHTS || map->padding)
+ 		goto out;
+@@
+ 	fb->cred = get_current_cred();
++	fb->writer_rights = map->flags & FUSE_BACKING_WRITER_RIGHTS;
+--- a/fs/fuse/passthrough.c
++++ b/fs/fuse/passthrough.c
++/* The credentials of a write; under the inode lock. */
++static const struct cred *fuse_passthrough_write_cred(struct fuse_file *ff)
++{
++	const struct cred *writer = current_cred();
++	struct cred *cred;
++
++	if (!ff->writer_rights)
++		return ff->cred;
++	if (ff->writer == writer)
++		return ff->write_cred;
++
++	/* The registration's, its security label with them. */
++	scoped_with_creds(ff->cred)
++		cred = prepare_creds();
++	if (!cred)
++		return NULL;
++
++	cred->euid = writer->euid;
++	cred->egid = writer->egid;
++	cred->fsuid = writer->fsuid;
++	cred->fsgid = writer->fsgid;
++	set_groups(cred, writer->group_info);
++	cred->cap_permitted = writer->cap_permitted;
++	cred->cap_effective = writer->cap_effective;
++	put_user_ns(cred->user_ns);
++	cred->user_ns = get_user_ns(writer->user_ns);
++
++	put_cred(ff->write_cred);
++	put_cred(ff->writer);
++	ff->write_cred = cred;
++	ff->writer = get_cred(writer);
++	return cred;
++}
+@@ fuse_passthrough_write_iter, and fuse_passthrough_splice_write alike
+ 	struct backing_file_ctx ctx = {
+-		.cred = ff->cred,
+ 		.end_write = fuse_passthrough_end_write,
+ 	};
+@@
+ 	inode_lock(inode);
++	ctx.cred = fuse_passthrough_write_cred(ff);
++	if (!ctx.cred) {
++		inode_unlock(inode);
++		return -ENOMEM;
++	}
+```
+
+`fuse_passthrough_open` copies `writer_rights` from the `fuse_backing`, and
+`fuse_passthrough_release` drops the two references.
+
+## What the backing file then checks, and what could be refused
+
+| Check | Today | With the flag | Refused that works today |
+|---|---|---|---|
+| quota, reserve, qgroup limits | the daemon | the writer | yes: the point of the patch, as natively |
+| setuid and setgid removal by the backing file | the daemon, so a setgid bit can survive | the writer | no write is refused; the bits go as natively (row 10) |
+| the FUSE file's own removal (`file_remove_privs` in `backing_file_write_iter`) | the writer | the writer | no |
+| the security module (`rw_verify_area`, `security_file_permission`) | the daemon's label | the daemon's label | no |
+| NFS as the backing | the credentials the backing file was opened with (fs/nfs/inode.c:`alloc_nfs_open_context`) | the same | no |
+
+A `grep` for `capable`, `current_fsuid` and `current_cred` in fs/iomap, in
+ext4's `file.c` and `inode.c`, in `xfs_file.c` and in btrfs's `file.c` and
+`direct-io.c` finds nothing else on the write path. Other filesystems (CIFS,
+Ceph, 9p, another FUSE) were not read.
+
+One allowance is left: a security module can deny a process a capability
+that its credentials hold. That question is asked with the label, so the
+daemon's answers, and such a root would still go past the limits.
+
+## The simpler form, and why not
+
+Passing `current_cred()` whole is a few lines and no copy. The security
+module then judges the writer on the backing file, which is not the file the
+writer opened:
+
+- SELinux checks the writer's label against the backing file's
+  (`selinux_revalidate_file_permission`), where the policy may allow only the
+  FUSE mount's.
+- AppArmor looks up the backing file's path as the writer sees it. dcfs
+  serves from a private clone that is attached nowhere, so a confined writer
+  gets a disconnected path (security/apparmor/path.c:`disconnect`), which a
+  profile refuses unless it says `attach_disconnected`.
+
+Both would refuse writes that work today. The daemon's credentials were
+proposed on purpose, in ["fuse: Use daemon creds in passthrough
+mode"](https://patchwork.kernel.org/project/linux-fsdevel/patch/20210118192748.584213-8-balsini@android.com/mbox)
+(2021), so expect the question.
+
+## Before it is sent
+
+1. Build it and boot the two tables above with the flag set: every row must
+   match its "natively" row. Add row 10's mode, a writer in a user
+   namespace, and an open file handed from root to a user.
+2. Ask the reviewers whether `ucounts` should follow the user namespace in
+   the copy (nothing on the write path was found to use it), and whether they
+   prefer a helper in `kernel/cred.c`.
+3. A writer's credentials stay referenced until the file is closed or
+   another writer comes, their keyrings with them. Say so in the message.
+4. Search the linux-fsdevel and fuse-devel archives again. One web search on
+   2026-12-26 found no such proposal.
+
+## What dcfs does once a kernel has it
+
+It registers with the flag, and without it where the answer is `EINVAL`. With
+the flag it can pass through the mode of row 10, and the README's limitation
+holds only for older kernels.

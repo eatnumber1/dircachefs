@@ -2570,24 +2570,32 @@ recovery protocol, concurrency, and the test strategy.
   write fails with `ENOSPC` first and ends the loop). Free space and
   everything works again; the entries changed meanwhile are re-read after
   the next restart.
-- **Passthrough writes may use the blocks reserved for root.** The
-  kernel makes a passthrough write itself, with the credentials of the
-  thread that registered the backing file (fs/fuse/backing.c:
-  `fuse_backing_open`'s `get_current_cred()`, kept by
+- **Passthrough writes go past quota limits and may use the blocks
+  reserved for root.** The kernel makes a passthrough write itself, with
+  the credentials of the thread that registered the backing file
+  (fs/fuse/backing.c:`fuse_backing_open`'s `get_current_cred()`, kept by
   fs/fuse/passthrough.c:`fuse_passthrough_open` and put on by
   fs/backing-file.c:`backing_file_write_iter`, Linux v7.3-rc7), and dcfs
-  registers it as root, once per file for every opener. So a `write(2)`
-  that would get `ENOSPC` on an ext4 backing filesystem at its root
-  reserve (`mkfs -m`) writes into it through dcfs
-  (`APassthroughWriteUsesRootsReserve` in
-  `test/qemu/guest/caller_capabilities_test.cc`), and such writes skip
-  quota hard limits and, under btrfs's `quota_override`, qgroup limits.
-  The calls dcfs makes as the caller (create, mkdir, fallocate,
-  `copy_file_range`, truncate, xattrs, a declined write) decide the
-  reserve as natively (`CallsAsTheCallerUseRootsReserveAsNatively`), and
-  the quota limits by the same capability (not tested yet). A root caller
-  that dropped `CAP_SYS_RESOURCE` still skips quota hard limits through
-  dcfs.
+  registers it as root, once per file for every opener. So on an ext4
+  backing filesystem a user's `write(2)` that would get `EDQUOT` at a
+  quota's hard limit, or `ENOSPC` at the root reserve (`mkfs -m`),
+  succeeds through dcfs. `APassthroughWriteUsesRootsReserve` in
+  `test/qemu/guest/caller_capabilities_test.cc` shows the reserve through
+  dcfs; `WhoMayExceedAQuotaThroughPassthrough` and
+  `WhoMayUseTheReserveThroughPassthrough` in
+  `test/qemu/guest/kernel_facts_passthrough_rights_test.cc` show both for
+  a backing file registered as dcfs registers it, on Linux 6.12, 6.18 and
+  7.3. By reading, btrfs's qgroup limits are skipped the same way, only
+  with `quota_override` on, and xfs's quota is not. A store through a
+  mapping is judged by the rights of the process that makes it, as
+  natively (`AStoreThroughAMappingUsesTheFaultersRights`). It stays so
+  until the kernel can make these checks with the writer's own rights (row
+  14 of `docs/plan/notes/kernel-patches.md`). The calls dcfs makes as the
+  caller (create, mkdir, fallocate, `copy_file_range`, truncate, xattrs, a
+  declined write) decide the reserve as natively
+  (`CallsAsTheCallerUseRootsReserveAsNatively`), and the quota limits by
+  the same capability (not tested yet), but for a root caller that dropped
+  `CAP_SYS_RESOURCE`: it still skips quota hard limits through dcfs.
 - **A root caller without `CAP_SYS_ADMIN` sees `trusted.*` names.** ext4
   and xfs list `trusted.*` xattr names only to a holder of `CAP_SYS_ADMIN`;
   through dcfs a caller of another uid is listed as natively (dcfs leaves
