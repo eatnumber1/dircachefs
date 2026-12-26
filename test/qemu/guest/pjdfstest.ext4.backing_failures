@@ -1,9 +1,8 @@
 # pjdfstest failures on the backing ext4 file system with no dcfs: upstream
 # ext4/Linux/pjdfstest quirks, not something dcfs can or should "fix".
-# guest/pjdfstest.sh reads this list to tell which of dcfs's failures are
-# its own, and //test/qemu:pjdfstest_<shard>_native_test_ext4 (a guest with
-# no dcfs, pjd_native=1) fails unless a run on the backing gives exactly
-# this set: a drift of the kernel or the file system fails that test, so a
+# dcfs must fail exactly these (guest/dcfs_pjdfstest_test.cc), and
+# //test/qemu:pjdfstest_<shard>_native_test_ext4 (a guest with no dcfs) fails
+# unless a run on the backing gives exactly this set: a drift of the kernel or the file system fails that test, so a
 # stale list cannot hide a regression of dcfs. An entry added here is a
 # changed expectation.
 #

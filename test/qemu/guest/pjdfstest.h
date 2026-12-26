@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "absl/container/btree_set.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
 namespace dcfs {
@@ -50,6 +51,34 @@ absl::StatusOr<PjdfstestRun> RunPjdfstest(std::span<const std::string> shell,
                                           const std::string &tests,
                                           std::span<const std::string> files,
                                           const std::string &directory);
+
+// The suite as a guest has it.
+struct PjdfstestSuite {
+  // The directory with what Bazel put into the guest: the suite's program
+  // (stripped_pjdfstest/pjdfstest), its scripts (pjdfstest_tests, a zip file),
+  // guest/pjdfstest.shards and guest/pjdfstest.checks.
+  std::string data;
+  // As RunPjdfstest's.
+  std::vector<std::string> shell = {"/bin/busybox", "sh"};
+};
+
+// Unpacks the scripts beside the program, where they look for it, and gives
+// the guest, which has no /etc, the users and groups that they look up by name.
+absl::Status InstallPjdfstest(const PjdfstestSuite &suite);
+
+// The checks of a shard that failed, and those that were listed to.
+struct PjdfstestFailures {
+  absl::btree_set<std::string> seen;
+  absl::btree_set<std::string> listed;
+};
+
+// Runs `shard` of the installed `suite` in `directory`, as RunPjdfstest does.
+// `list` names the checks that are to fail, those of other shards too. An error
+// if not as many checks ran as guest/pjdfstest.checks says: a suite that
+// stopped early fails fewer.
+absl::StatusOr<PjdfstestFailures> RunPjdfstestShard(
+    const PjdfstestSuite &suite, std::string_view shard, std::string_view list,
+    const std::string &directory);
 
 }  // namespace dcfs
 

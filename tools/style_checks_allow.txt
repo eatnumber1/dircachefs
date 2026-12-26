@@ -2240,7 +2240,6 @@ test/qemu/harness_waits_test.cc|TearDown|failure_dropped|1
 test/qemu/host_sh_launcher_test.cc|TEST|failure_dropped|4
 test/qemu/host_tools_link.cc|HostToolsLink|bugprone-unused-return-value|1
 test/qemu/host_tools_link.cc|HostToolsLink|failure_dropped|1
-test/qemu/pjdfstest_shards_test.cc|ReadFile|failure_dropped|1
 test/qemu/pressure_probe.cc|WithDeadlock|failure_dropped|1
 test/qemu/pressure_probe_test.cc|Cut|failure_dropped|1
 test/qemu/pressure_probe_test.cc|RemovePath|failure_dropped|1

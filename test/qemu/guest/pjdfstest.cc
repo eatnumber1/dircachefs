@@ -10,6 +10,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_set.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -127,6 +128,46 @@ absl::StatusOr<PjdfstestRun> RunPjdfstest(std::span<const std::string> shell,
     AddResults(file, result.output, run);
   }
   return run;
+}
+
+absl::Status InstallPjdfstest(const PjdfstestSuite &suite) {
+  RETURN_IF_ERROR(MakeDirectory("/etc"));
+  RETURN_IF_ERROR(
+      WriteStringToFile("/etc/passwd",
+                        "root:x:0:0:root:/:/bin/sh\n"
+                        "nobody:x:65534:65534:nobody:/:/bin/false\n"));
+  RETURN_IF_ERROR(
+      WriteStringToFile("/etc/group", "root:x:0:\nnobody:x:65534:\n"));
+  ASSIGN_OR_RETURN(
+      SpawnResult unzip,
+      Spawn("/bin/busybox", {"unzip", "-q", suite.data + "/pjdfstest_tests",
+                             "-d", suite.data + "/stripped_pjdfstest"}));
+  if (unzip.wait_status == 0) return absl::OkStatus();
+  return InternalErrorBuilder() << "unzip: " << unzip.output;
+}
+
+absl::StatusOr<PjdfstestFailures> RunPjdfstestShard(
+    const PjdfstestSuite &suite, std::string_view shard, std::string_view list,
+    const std::string &directory) {
+  std::string tests = absl::StrCat(suite.data, "/stripped_pjdfstest/tests");
+  ASSIGN_OR_RETURN(
+      std::string table,
+      ReadFileToString(absl::StrCat(suite.data, "/guest/pjdfstest.shards")));
+  ASSIGN_OR_RETURN(
+      std::string counts,
+      ReadFileToString(absl::StrCat(suite.data, "/guest/pjdfstest.checks")));
+  ASSIGN_OR_RETURN(std::vector<std::string> files,
+                   PjdfstestShard(tests, table, shard));
+  ASSIGN_OR_RETURN(size_t checks, PjdfstestChecks(counts, shard));
+  ASSIGN_OR_RETURN(PjdfstestRun run,
+                   RunPjdfstest(suite.shell, tests, files, directory));
+  if (run.checks != checks) {
+    return FailedPreconditionErrorBuilder()
+           << "shard " << shard << " ran " << run.checks << " checks, not "
+           << checks;
+  }
+  return PjdfstestFailures{.seen = std::move(run.failures),
+                           .listed = PjdfstestListed(list, files)};
 }
 
 }  // namespace dcfs

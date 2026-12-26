@@ -25,11 +25,11 @@ bazel test //test/qemu:pjdfstest_test_btrfs
 (`pjdfstest_test`, with no suffix, is an alias for `pjdfstest_test_ext4`;
 see "Step 5.2" below.)
 
-See `test/qemu/guest/pjdfstest.sh` for the mechanics and
+See `test/qemu/guest/dcfs_pjdfstest_test.cc` for the mechanics and
 `third_party/pjdfstest/BUILD.pjdfstest` for how the (autoconf-less) binary
-is built. Each target is a test_suite over four shards
-(`PJDFSTEST_SHARDS` in `test/qemu/BUILD.bazel`: `rename`, `rename2`, `chown`
-and `rest`, one guest each: `pjdfstest_<shard>_test_<fstype>`); a shard's
+is built. Each target is a test_suite over five shards
+(`PJDFSTEST_SHARDS` in `test/qemu/BUILD.bazel`: `rename`, `rename2`, `chown`,
+`rest` and `rest2`, one guest each: `pjdfstest_<shard>_test_<fstype>`); a shard's
 serial log is the `test.outputs/serial.log` of that target in its
 `bazel-testlogs` directory.
 
@@ -63,46 +63,29 @@ difference, not a detection artifact. The same patch also swaps
 present in this project's busybox-only guest image) to busybox's own
 `md5sum`.
 
-A failure that reproduces on **both** runs is ext4/Linux/pjdfstest
-semantics (or a pjdfstest quirk on an OS/fs combination it doesn't
-specifically know about), not dcfs's fault, and is filtered out
-automatically by diffing the two failure sets. What's left -- failing
-against dcfs but not against raw ext4 -- is the **dcfs-specific** set,
-checked against the baseline in `test/qemu/guest/pjdfstest.expected_failures`
-(step 5.2: renamed `pjdfstest.ext4.expected_failures`, alongside new
-`pjdfstest.xfs.expected_failures`/`pjdfstest.btrfs.expected_failures` --
-every mention of either bare filename in this historical section is the
-step 4.5-7 name, still accurate for what was true then): any dcfs-specific
-failure not already in that baseline fails the test (a regression); any
-baseline entry that no longer fails is printed as an `info:` line so the
-baseline can be tightened. `test/qemu/guest/pjdfstest.ext4_failures`
-(step 5.2: renamed `pjdfstest.ext4.backing_failures`) lists the failures
-of ext4 alone. The guest script reads it to tell which
-of dcfs's failures are its own, and the `pjdfstest_<shard>_native_test_ext4`
-targets, guests with no dcfs, fail unless a run on ext4 gives exactly that
-list and the check counts of `pjdfstest.checks`: a kernel or ext4 drift
-fails those tests, so a stale list cannot hide a dcfs regression. They
-run again only when the kernel or the suite changes; before 2026-12-12
-every run repeated the suite on the backing, 37% of these tests' time.
+A check that fails on **both** is what Linux, the file system or a quirk of
+pjdfstest makes of it, not dcfs's fault. The checks that fail on each file system
+with no dcfs are listed in `test/qemu/guest/pjdfstest.<fstype>.backing_failures`,
+and the targets `pjdfstest_<shard>_native_test_<fstype>`, guests with no dcfs,
+fail unless a run on the file system gives exactly that list and the number of
+checks in `pjdfstest.checks`: a drift of the kernel or the file system fails those
+tests, so a stale list cannot hide a dcfs regression. They run again only when
+the kernel or the suite changes. A run on dcfs must fail exactly the listed
+checks too. One that fails on dcfs alone is a bug, and so is one that passes on
+dcfs alone: that is a difference from the backing, not better conformance.
 
-The guest script also greps dcfs's own stderr for "out-of-band change"
-warnings (step 4.6): pjdfstest's dcfs run only ever goes through the
-mount, so any such warning would itself be a dcfs bug (a false positive in
+The guest also looks in dcfs's log for "out-of-band change" warnings:
+pjdfstest changes the backing only through the mount, so any such warning would
+itself be a dcfs bug (a false positive in
 `ReconcileAttrs`/`VerifyBackingIdentity`). None were observed.
 
-(Step 5.2: the description above is written for ext4, the original and
-still the default backing filesystem; `guest/pjdfstest.sh` now detects
-the actual backing filesystem at runtime -- see `backing_fstype` in
-`guest/lib.sh` -- and the same mechanics apply verbatim to xfs and btrfs,
-substituting the detected name everywhere this section says "ext4": the
-work directory, the result files, and which checked-in baseline file
-(`pjdfstest.<fstype>.expected_failures`) gates pass/fail. `tests/conf`
-still hard-codes `fs="EXT4"` regardless of the real backing filesystem --
-see `0001-linux-portability.patch` -- which does not undermine the
-diffing logic: both the dcfs run and the direct-backing run make the
-*same* `fs="EXT4"`-driven `supported()`/`todo()` decisions either way, so
-a difference between their two failure sets is still a real behavioral
-difference and not a detection artifact.)
+`tests/conf` hard-codes `fs="EXT4"` on every file system (see
+`0001-linux-portability.patch`), so all runs make the same `supported()` and
+`todo()` decisions, and a difference between two of them is one of behaviour.
+
+(Until 2026-12-26 a shell script did this, with a second list,
+`pjdfstest.<fstype>.expected_failures`, of failures that were dcfs's own. It had
+been empty since step 4.7. The sections below name both as they were.)
 
 ## Counts (step 4.7)
 
@@ -114,12 +97,7 @@ difference and not a detection artifact.)
 | backing-only (fail on ext4, pass through dcfs) | -- | 0 |
 
 dcfs fails exactly the checks raw ext4 fails, all of them pjdfstest TODOs
-for documented Linux behavior (see "The 28 ext4 failures" below), and
-`pjdfstest.ext4.expected_failures` is empty (step 5.2 name). The guest
-script also lists the reverse set -- checks that fail directly on the
-backing filesystem but pass through dcfs (`note:` lines) -- since passing
-*more* than the backing filesystem is a divergence from it too, not better
-conformance.
+for documented Linux behavior (see "The 28 ext4 failures" below).
 
 Timings (KVM, this host, `-smp 2 -m 1024`): dcfs run ~199s, ext4-direct run
 ~188s, ~400s total wall time for the whole `pjdfstest_test` target --
@@ -302,13 +280,10 @@ Step 4.5 recorded 43 here: these 28 (measured on tmpfs, see above) plus
   `http_archive`, not a fork.** Kept as a single small unified diff
   (`third_party/pjdfstest/0001-linux-portability.patch`) rather than
   maintaining a full local copy of pjdfstest's `tests/` tree.
-- **The backing's failure list is checked, not trusted.** Since step 5.2 the
-  guest script reads `pjdfstest.<fstype>.backing_failures` to tell which of
-  dcfs's failures are its own, and the native targets (guests with no dcfs)
-  fail unless a run on the backing gives exactly that list, so a kernel or
-  file system drift cannot be absorbed silently into a stale "that's just
-  an ext4 quirk" snapshot. Only `pjdfstest.<fstype>.expected_failures`
-  (empty today) gates dcfs.
+- **The backing's failure list is checked, not trusted.** The native targets
+  (guests with no dcfs) fail unless a run on the backing gives exactly that
+  list, so a kernel or file system drift cannot be absorbed silently into a
+  stale "that's just an ext4 quirk" snapshot.
 
 ## Step 5.2: ext4, xfs and btrfs
 

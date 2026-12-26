@@ -24,6 +24,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 
 constexpr std::string_view kTable =
     "# a comment\n"
@@ -38,6 +39,9 @@ class PjdfstestTest : public testing::Test {
   void SetUp() override {
     work_ = absl::StrCat(TestEnvironmentValue("TEST_TMPDIR"), "/suite");
     ASSERT_THAT(MakeDirectory(work_), IsOk());
+    for (std::string_view below : {"/guest", "/stripped_pjdfstest"}) {
+      ASSERT_THAT(MakeDirectory(absl::StrCat(work_, below)), IsOk());
+    }
     ASSERT_THAT(MakeDirectory(Tests()), IsOk());
     ASSERT_THAT(MakeDirectory(Root()), IsOk());
     ASSERT_THAT(WriteStringToFile(absl::StrCat(Tests(), "/misc.sh"), ""),
@@ -45,7 +49,9 @@ class PjdfstestTest : public testing::Test {
   }
   void TearDown() override { RemoveAll(work_); }
 
-  std::string Tests() const { return absl::StrCat(work_, "/tests"); }
+  std::string Tests() const {
+    return absl::StrCat(work_, "/stripped_pjdfstest/tests");
+  }
   std::string Root() const { return absl::StrCat(work_, "/root"); }
 
   // The guest's own shell, by its whole path: a run starts in another
@@ -67,6 +73,20 @@ class PjdfstestTest : public testing::Test {
 
   absl::StatusOr<PjdfstestRun> Run(const std::vector<std::string> &files) {
     return RunPjdfstest(Shell(), Tests(), files, Root());
+  }
+
+  // Runs the shard "odd" of kTable, which has `checks` checks.
+  absl::StatusOr<PjdfstestFailures> RunOdd(int checks, std::string_view list) {
+    EXPECT_THAT(
+        WriteStringToFile(absl::StrCat(work_, "/guest/pjdfstest.shards"),
+                          kTable),
+        IsOk());
+    EXPECT_THAT(
+        WriteStringToFile(absl::StrCat(work_, "/guest/pjdfstest.checks"),
+                          absl::StrCat("odd ", checks, "\n")),
+        IsOk());
+    return RunPjdfstestShard({.data = work_, .shell = Shell()}, "odd", list,
+                             Root());
   }
 
  private:
@@ -134,6 +154,21 @@ TEST_F(PjdfstestTest, ATestFileRunsInTheDirectoryUnderTest) {
   EXPECT_EQ(run.checks, 1);
   EXPECT_THAT(ReadFileToString(absl::StrCat(Root(), "/here")),
               IsOkAndHolds("made\n"));
+}
+
+TEST_F(PjdfstestTest, AShardsFailuresAreBesideThoseListedForIt) {
+  AddTest("open", "00.t", "echo ok 1\necho not ok 2\n");
+  AddTest("rename", "02.t", "echo not ok 1\n");
+  ASSERT_OK_AND_ASSIGN(PjdfstestFailures failures,
+                       RunOdd(2, "open/00.t:1\nrename/02.t:1\n"));
+  EXPECT_THAT(failures.seen, ElementsAre("open/00.t:2"));
+  EXPECT_THAT(failures.listed, ElementsAre("open/00.t:1"));
+}
+
+TEST_F(PjdfstestTest, ASuiteThatStoppedEarlyIsAnError) {
+  AddTest("open", "00.t", "echo ok 1\n");
+  EXPECT_THAT(RunOdd(2, ""), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                      HasSubstr("ran 1 checks, not 2")));
 }
 
 TEST_F(PjdfstestTest, ADirectoryThatIsNotThereIsAnError) {

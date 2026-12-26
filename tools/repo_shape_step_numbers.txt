@@ -91,7 +91,6 @@ test/qemu/guest/mount_dcfs_systemd.sh 5
 test/qemu/guest/nfs.sh 4
 test/qemu/guest/noisy_kernel.sh 1
 test/qemu/guest/passthrough.sh 4
-test/qemu/guest/pjdfstest.sh 6
 test/qemu/guest/power.sh 1
 test/qemu/guest/quiet_kernel.sh 2
 test/qemu/guest/ram_disks.sh 1

@@ -880,7 +880,7 @@ a variable (end the line with `# helper-name-ok: why` when it is not one of
 the helpers). What it cannot see: a rare helper that C++ runs by path, and a
 name assembled from parts. The image's `init` still names `dcfs_bench` in the
 coverage `pidof` and `killall` lists: both pass over a program that is not
-there. Not yet moved: `pjdfstest`, SibylFS's `fs_test_*` and its suite tarball
+there. Not yet moved: SibylFS's `fs_test_*` and its suite tarball
 and the two `kernel_bugs` helpers (19 MB of the ASan image).
 
 What follows is how `ASAN_STRESS_LONG_MEM` was sized at 1024 MiB before that,
@@ -2014,7 +2014,7 @@ cannot fail from load: `mount_dcfs.sh` (the unmount helper took at least a
 second with the backing disk's writes delayed by `dm-delay` for two, under
 UML's virtual clock: a lower bound on a latency the test injected, which load
 only lengthens). The timings that other scripts print (`cancel_inventory.sh`,
-`destroy.sh`, `stress.sh`, `pjdfstest.sh`) decide nothing.
+`destroy.sh`, `stress.sh`) decide nothing.
 
 ### Load starvation
 
@@ -2330,21 +2330,15 @@ expectation in `guest/stress.sh` moves. What the run does prove is that
 whatever the operations did, dcfs and the backing file system agree
 afterwards, that nothing returned EIO, and that the daemon survived.
 
-**Step 6.2: pjdfstest shards.** `pjdfstest_test_<fstype>` is a `test_suite`
-over four guests, `pjdfstest_{rename,rename2,chown,rest}_test_<fstype>`,
-each `guest/pjdfstest.sh` with its shard on the kernel command line
-(`pjd_shard=`). The assignment is by a test file's path and fixed
-in `shard_of()` there (`rename/` in two by file number, with `chmod/` (moved
-from the chown shard in step 6.5, which was the longest by far) in the second;
-`chown/`; every other
-directory, including any pjdfstest adds later), so it does not depend on
-file order. Each shard runs the same two-run comparison on its own
-directories and applies only the part of
-`pjdfstest.<fstype>.expected_failures` that names them; the guest refuses to
-start without a valid shard and fails when more than 5% of the checks fail
-directly on the raw filesystem (a broken guest toolchain makes every check
-fail on both sides and look "not dcfs's fault": see the busybox
-`FEATURE_FANCY_TAIL` note in `docs/plan/log.md`).
+**pjdfstest shards.** `pjdfstest_test_<fstype>` is a `test_suite` over five
+guests, `pjdfstest_{rename,rename2,chown,rest,rest2}_test_<fstype>`
+(`pjdfstest.bzl`), each `guest/dcfs_pjdfstest_test.cc` with its shard in
+`--gtest_filter`. The assignment is by a test file's path and fixed in
+`guest/pjdfstest.shards` (`rename/` in two by file number, with `chmod/` in the
+second; `chown/`; every other directory in two), so it does not depend on file
+order, and `pjdfstest_shards_test` refuses a directory that is in no shard. A
+shard fails unless exactly the checks listed for its files fail, of exactly the
+number that `guest/pjdfstest.checks` says.
 
 **Step 5.2: ext4, xfs and btrfs.** `readonly_test`, `passthrough_test`,
 `setattr_test`, `handles_test`, `create_test`, `rename_test`, `write_test`,
@@ -2359,9 +2353,8 @@ duplicated: `guest/lib.sh`'s `backing_fstype` detects which filesystem
 `vdb` actually is (from the `statfs(2)` magic number -- `stat -f -c %T`
 is useless for this, since it prints "ext2/ext3" for ext4's magic
 regardless of actual ext2/3/4 version), and the handful of scripts that
-have a genuine filesystem-specific branch (`guest/pjdfstest.sh`'s
-per-filesystem baseline, `guest/create.sh`'s btrfs-subvolume-boundary
-check) use it. See README.md's "tested on" line and docs/conformance.md
+have a genuine filesystem-specific branch (`guest/create.sh`'s
+btrfs-subvolume-boundary check) use it. See README.md's "tested on" line and docs/conformance.md
 for what step 5.2 found: one real dcfs bug (btrfs does not support
 `FS_IOC_GETFSUUID` at all; fixed with a `BTRFS_IOC_FS_INFO` fallback) and
 otherwise no behavioral differences across the three filesystems --
@@ -3598,8 +3591,7 @@ systems) run on UML with `time_travel = "ext"` and have no QEMU target (russ,
 timestamps, which the virtual clock skips: measured 2026-12-18, one QEMU run
 took 99 to 126 s and five UML runs averaged 27 to 32 s, with the same totals
 line (ext4: 1497 checks, 27 failed, all 27 listed, none dcfs's own) in both.
-The disks are a raw `vda` (the ext disks have no gap) and the `vdb` the suite
-mounts, and the targets run in the ASan and UBSan builds as their UML targets
+The targets run in the ASan and UBSan builds as their UML targets
 (`uml_sanitizers = True`). The `rest`, `rename` and `rename2` shards stay on
 QEMU: `rest` gained nothing beyond the noise (UML 65 to 82 s on average against
 88 to 103 s, its worst runs slower than QEMU's).

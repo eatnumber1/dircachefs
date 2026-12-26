@@ -11,10 +11,7 @@
 #       <testutil-binary> <init> [src...]
 #       e2e initramfs (test/qemu/BUILD.bazel's :initramfs): busybox, dcfs,
 #       fhtest, testutil, guest/init, and every guest/*.sh test script
-#       (installed as /tests/<basename>); step 4.5 additionally recognizes
-#       any [src] path shaped like the pjdfstest cc_binary or a file from
-#       its ":tests" filegroup (see the case statement below) and installs
-#       those under /pjdfstest/; every other [src] is ignored -- the
+#       (installed as /tests/<basename>); every other [src] is ignored -- the
 #       genrule passes $(SRCS), which includes the named files above
 #       again. Step 26.3: strace, and (step 11.1) dmsetup, of the Debian guest
 #       tree (//test/env:strace_root, a path ending in trixie_guest_tree)
@@ -221,7 +218,7 @@ if [ "$MODE" = "unit" ]; then
 else
   mkdir -p "$ROOT/bin" "$ROOT/tests" "$ROOT/proc" "$ROOT/sys" "$ROOT/dev" \
     "$ROOT/tmp" "$ROOT/src" "$ROOT/cache" "$ROOT/mnt" \
-    "$ROOT/pjdfstest/tests" "$ROOT/usr/lib64" "$ROOT/usr/lib"
+    "$ROOT/usr/lib64" "$ROOT/usr/lib"
   make_lib_links
 
   cp "$BUSYBOX" "$ROOT/bin/busybox"
@@ -247,27 +244,7 @@ else
   copy_deps "$ROOT/bin/fhtest"
   copy_deps "$ROOT/bin/testutil"
 
-  # step 4.5: pjdfstest, matched by path shape rather than a dedicated
-  # argument so this stays additive -- $(SRCS) in the :initramfs genrule
-  # just needs "@pjdfstest//:pjdfstest" and "@pjdfstest//:tests" added to
-  # srcs (see test/qemu/BUILD.bazel) and every existing caller/argument
-  # is untouched. The pjdfstest binary's source path ends in
-  # ".../pjdfstest" (its own basename); every file from the ":tests"
-  # filegroup has "/tests/" somewhere in its path (pjdfstest's own
-  # tests/ directory) -- neither pattern collides with any other src
-  # this genrule passes (busybox/dcfs/fhtest/testutil/init/guest/*.sh
-  # all live under this repo's singular "test/qemu" directory).
-  # */tests/* (pjdfstest's own tests/ tree, which includes misc.sh) is
-  # checked before the generic *.sh guest-test-script pattern below, since
-  # tests/misc.sh would otherwise match *.sh first and land in the wrong
-  # place (/tests/misc.sh instead of /pjdfstest/tests/misc.sh).
-  # pjdfstest.<fstype>.expected_failures / pjdfstest.<fstype>.backing_failures
-  # (step 5.2; the checked-in per-filesystem failure baselines
-  # guest/pjdfstest.sh reads -- one enforced dcfs-specific baseline and one
-  # purely documentary backing-filesystem-failure record per fstype) are
-  # also matched by path shape here, ahead of the generic *.sh pattern for
-  # the same reason: both names end in "_failures", so one glob catches
-  # every current and future fstype's pair without listing each by name.
+  # Each matched by the shape of its path.
   for f in "$@"; do
     case "$f" in
     *debian/trixie_guest_tree)
@@ -305,19 +282,10 @@ else
       mkdir -p "$ROOT/sibylfs"
       cp "$f" "$ROOT/sibylfs/test-suite.tar.gz"
       ;;
-    */tests/*)
-      dest="$ROOT/pjdfstest/tests/${f#*/tests/}"
-      mkdir -p "$(dirname "$dest")"
-      cp "$f" "$dest"
-      ;;
-    */pjdfstest) cp "$f" "$ROOT/pjdfstest/pjdfstest" ;;
     */guest_bin/*)
       # The helper programs of the guest (GUEST_BIN in test/qemu/BUILD.bazel).
       cp "$f" "$ROOT/bin/$(basename "$f")"
       copy_deps "$ROOT/bin/$(basename "$f")"
-      ;;
-    */pjdfstest.*_failures | */pjdfstest.checks | */pjdfstest.shards)
-      cp "$f" "$ROOT/pjdfstest/$(basename "$f")"
       ;;
     */sibylfs.*_divergences)
       # step 12.18b: the baselines of guest/sibylfs.sh, one per file system.
@@ -335,7 +303,6 @@ else
   if [ -n "$(find "$ROOT/tests" -mindepth 1 -print -quit)" ]; then
     chmod +x "$ROOT/tests/"*
   fi
-  [ -f "$ROOT/pjdfstest/pjdfstest" ] && chmod +x "$ROOT/pjdfstest/pjdfstest"
 fi
 
 # The archive is made by the pinned busybox's own cpio (no host cpio: Phase

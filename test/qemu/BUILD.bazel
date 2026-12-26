@@ -48,6 +48,7 @@ load(
 )
 load(":memory_test.bzl", "memory_test", "memory_test_builds")
 load(":modules.bzl", "modules_cpio", "test_modules")
+load(":pjdfstest.bzl", "pjdfstest_guests")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(
     ":qemu_test.bzl",
@@ -231,10 +232,8 @@ stripped(
 
 # Guest initramfs shared by every qemu_test in this package: busybox,
 # dcfs (statically linked, see //dcfs:main_static), fhtest, testutil,
-# guest/init, every guest/*.sh test script (installed as /tests/<basename>;
-# see guest/init and scripts/mkinitramfs.sh), and (step 4.5) the pjdfstest
-# binary plus its tests/ tree, installed under /pjdfstest/ (see
-# //third_party/pjdfstest:BUILD.pjdfstest and guest/pjdfstest.sh).
+# guest/init and every guest/*.sh test script (installed as /tests/<basename>;
+# see guest/init and scripts/mkinitramfs.sh).
 #
 # Step 26.2: two of them, alike but for dcfs. :initramfs has the plain build
 # that ships (//dcfs:main_static); :initramfs_checked the testonly checking
@@ -248,8 +247,6 @@ stripped(
         dcfs,
         ":stripped/fhtest",
         ":stripped/testutil",
-        ":stripped_pjdfstest/pjdfstest",
-        "@pjdfstest//:tests",
         ":guest_bin/cost_report",
         ":guest_bin/flight_recorder",  # guest/init calls its start and stop
         ":guest_bin/kernel_oops",  # guest/init (mem_report) and lib.sh run it
@@ -266,8 +263,7 @@ stripped(
         "//third_party/sibylfs:test_suite",
         "//tools/kernel_bugs:guest_files",  # step 26.15: /kernel_bugs/
     ] +
-           GUEST_IMAGE_SCRIPTS + glob(["guest/pjdfstest.*_failures"]) +
-           ["guest/pjdfstest.checks", "guest/pjdfstest.shards"] +
+           GUEST_IMAGE_SCRIPTS +
            glob(["guest/sibylfs.*_divergences"]) + [
         "guest/fault_ace_mixed.expected_failures",  # step 26.14e
         "guest/request_budgets.txt",
@@ -6998,28 +6994,15 @@ kernel_facts_test(
     ],
 )
 
-# pjdfstest (step 4.5): POSIX conformance, ~8800 checks
-# (github.com/pjd/pjdfstest) run twice -- through the dcfs mount and
-# directly against the backing filesystem -- and diffed; see
-# guest/pjdfstest.sh and docs/conformance.md. Step 5.2: run against ext4,
-# xfs and btrfs (qemu_test_matrix below); guest/pjdfstest.sh picks the
-# right per-filesystem baseline (guest/pjdfstest.<fstype>.expected_failures)
-# at runtime from the detected backing filesystem.
+# pjdfstest: POSIX conformance, about 8,800 checks (github.com/pjd/pjdfstest;
+# guest/dcfs_pjdfstest_test.cc, docs/conformance.md), on each file system.
 #
-# Step 6.2: one guest per shard, named on the kernel command line (pjd_shard=;
-# guest/pjdfstest.shards fixes the assignment): rename and rename2
-# (rename/ in two by file number, chmod/ with the second), chown (chown/) and
-# rest and rest2 (every other directory, in two by the seconds each takes:
-# guest/pjdfstest.shards). In one guest the suite took 14-16 minutes on
-# a loaded host (ext4 989 s, btrfs 755 s, xfs 685 s, all three at once); the
-# shards take 3-4 minutes each (docs/plan/log.md, step 6.2). The tier was
-# enormous: three shards per filesystem would add about ten minutes to
-# presubmit. That cost is taken (russ, 2026-10-30/31: "moving the ~50 short
-# guest tests into presubmit"): measured 2026-10-31, four tests at a time, the
-# shards take 122 to 213 s each (docs/plan/notes/f304-sizing-2026-10-31.md),
-# so they are medium, nine of them about 23 minutes of test time.
-# `pjdfstest_test_<fstype>` and `pjdfstest_test` are test_suites over the
-# shards, so the old names still run everything.
+# One guest per shard (guest/pjdfstest.shards): rename and rename2 (rename/ in
+# two by file number, chmod/ with the second), chown (chown/) and rest and rest2
+# (every other directory). In one guest the suite took 14 to 16 minutes on a
+# loaded host. The shards are medium, so that presubmit has them (russ,
+# 2026-10-30/31: "moving the ~50 short guest tests into presubmit"): 122 to
+# 213 s each, four at a time (docs/plan/notes/f304-sizing-2026-10-31.md).
 PJDFSTEST_SHARDS = ["rename", "rename2", "chown", "rest", "rest2"]
 
 # The chown shards run on UML under time-travel=ext (row F1540): their time
@@ -7027,80 +7010,36 @@ PJDFSTEST_SHARDS = ["rename", "rename2", "chown", "rest", "rest2"]
 # virtual clock skips (about 100-126 s of wall time on QEMU, 27-32 s on UML).
 # The rest shards' gain was within the noise, so they stay on QEMU. The chown
 # shards have no QEMU target and run in the sanitizer builds as their UML
-# targets (uml_sanitizers). vda is raw, as time-travel=ext's disks have no
-# gap; the suite mounts vdb.
+# targets.
 PJDFSTEST_UML_SHARDS = ["chown"]
 
-[qemu_test(
-    name = "pjdfstest_%s_test_%s" % (shard, suffix),
-    mem = MEM_BIG_MODULES,
-    cmdline = "pjd_shard=" + shard,
-    disks = [
-        ("vda", "raw", "16M"),
-        fs_disk(("vdb", fstype, "512M"), journal),
+cc_library(
+    name = "dcfs_pjdfstest_lib",
+    testonly = 1,
+    srcs = ["guest/dcfs_pjdfstest_test.cc"],
+    deps = [
+        ":guest",
+        ":pjdfstest",
+        ":trim_label_probes",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
     ],
-    guest_script = "guest/pjdfstest.sh",
-    asan_mem = ASAN_BIG_DCFS_MEM,
-    size = "medium",
-    tags = fs_tags,
-    time_travel = "ext",
-    uml = True,
-    uml_sanitizers = True,
-) for shard in PJDFSTEST_UML_SHARDS
-  for suffix, fstype, journal, fs_tags in fs_variants(
-      "pjdfstest_%s_test" % shard,
-      SUPPORTED_FILESYSTEMS,
-  )]
+    alwayslink = True,
+)
 
-[qemu_test_matrix(
-    name = "pjdfstest_%s_test" % shard,
+[pjdfstest_guests(
+    asan_mem = ASAN_BIG_DCFS_MEM,
     mem = MEM_BIG_MODULES,
-    cmdline = "pjd_shard=" + shard,
-    disks = [("vdb", "ext4", "512M")],
-    guest_script = "guest/pjdfstest.sh",
-    asan_mem = ASAN_BIG_DCFS_MEM,
-    size = "medium",
-    other_size = "medium",
-) for shard in ["rename", "rename2", "rest", "rest2"]]
-
-# What the backing answers with no dcfs (guest/pjdfstest.sh, pjd_native=1):
-# the listed failures and check counts are what the kernel gives. The image
-# holds no dcfs, so these run again when the kernel or the suite changes,
-# not when dcfs does.
-[qemu_test(
-    name = "pjdfstest_%s_native_test_%s" % (shard, suffix),
-    cmdline = "pjd_native=1 pjd_shard=" + shard,
-    disks = [fs_disk(("vdb", fstype, "512M"), journal)],
-    guest_script = "guest/pjdfstest.sh",
-    no_dcfs = True,
-    size = "medium",
-    tags = fs_tags,
-) for shard in PJDFSTEST_SHARDS if shard not in PJDFSTEST_UML_SHARDS
-  for suffix, fstype, journal, fs_tags in fs_variants(
-      "pjdfstest_%s_native_test" % shard,
-      SUPPORTED_FILESYSTEMS,
-  )]
-
-# The chown shards' dcfs runs are UML's, so the backing they are listed
-# against is that kernel's too.
-[qemu_test(
-    name = "pjdfstest_%s_native_test_%s" % (shard, suffix),
-    cmdline = "pjd_native=1 pjd_shard=" + shard,
-    disks = [
-        ("vda", "raw", "16M"),
-        fs_disk(("vdb", fstype, "512M"), journal),
-    ],
-    guest_script = "guest/pjdfstest.sh",
-    no_dcfs = True,
-    size = "medium",
-    tags = fs_tags,
-    time_travel = "ext",
-    uml = True,
-) for shard in PJDFSTEST_UML_SHARDS
-  for suffix, fstype, journal, fs_tags in fs_variants(
-      "pjdfstest_%s_native_test" % shard,
-      SUPPORTED_FILESYSTEMS,
-  )]
+    shard = shard,
+    uml = shard in PJDFSTEST_UML_SHARDS,
+) for shard in PJDFSTEST_SHARDS]
 
 [test_suite(
     name = "pjdfstest_test_%s" % fstype,
@@ -10714,22 +10653,14 @@ cc_test(
     data = [
         "guest/pjdfstest.checks",
         "guest/pjdfstest.shards",
-        "guest/pjdfstest.sh",
-        _BUSYBOX,
         "@pjdfstest//:tests",
     ] + glob(["guest/pjdfstest.*_failures"]),
     env = {
-        "PJDFSTEST_BUSYBOX": "$(location %s)" % _BUSYBOX,
         "PJDFSTEST_CHECKS": "$(location guest/pjdfstest.checks)",
         "PJDFSTEST_LISTS": " ".join([
-            "$(location guest/pjdfstest.%s_failures)" % kind
-            for kind in [
-                "%s.%s" % (fstype, list_name)
-                for fstype in SUPPORTED_FILESYSTEMS
-                for list_name in ["backing", "expected"]
-            ]
+            "$(location guest/pjdfstest.%s.backing_failures)" % fstype
+            for fstype in SUPPORTED_FILESYSTEMS
         ]),
-        "PJDFSTEST_SCRIPT": "$(location guest/pjdfstest.sh)",
         "PJDFSTEST_SHARDS": " ".join(PJDFSTEST_SHARDS),
         "PJDFSTEST_TABLE": "$(location guest/pjdfstest.shards)",
         "PJDFSTEST_TESTS": "$(locations @pjdfstest//:tests)",
@@ -10756,7 +10687,7 @@ tree_zip(
 )
 
 # Runs a shard of pjdfstest in a directory of any file system, for a guest test
-# in C++ (guest/pjdfstest.sh is dcfs's own).
+# in C++.
 cc_library(
     name = "pjdfstest",
     testonly = 1,

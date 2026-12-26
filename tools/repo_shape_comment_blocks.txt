@@ -60,7 +60,6 @@ test/qemu/guest/nfs.sh 3
 test/qemu/guest/nfs_backing.sh 1
 test/qemu/guest/noisy_kernel.sh 1
 test/qemu/guest/passthrough.sh 2
-test/qemu/guest/pjdfstest.sh 2
 test/qemu/guest/power.sh 1
 test/qemu/guest/quiet_kernel.sh 1
 test/qemu/guest/readdir_boundary.sh 2

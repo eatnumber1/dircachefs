@@ -98,7 +98,6 @@ qemu_cc_test(
         "//bedrock/testonly:files",
         "//test/qemu:guest",
         "//test/qemu:pjdfstest",
-        "//test/qemu:spawn",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest",
