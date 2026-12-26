@@ -408,7 +408,7 @@
     "@@rules_distroless+//apt:extensions.bzl%apt": {
       "general": {
         "bzlTransitiveDigest": "omzIXX2jNzQRBI12IBENt3ZsLWKCt1ooWcbYgrB+Jgw=",
-        "usagesDigest": "NO91NlzMz8Vj0/nugi+FlOoIMh18941l8rJiseo64+8=",
+        "usagesDigest": "an1+MneOzRZzsDKUHyMJOlqF8Kogz04rlJkdyl55ykw=",
         "recordedInputs": [
           "REPO_MAPPING:rules_distroless+,bazel_lib bazel_lib+",
           "REPO_MAPPING:rules_distroless+,bazel_tools bazel_tools"

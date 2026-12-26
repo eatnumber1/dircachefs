@@ -5991,6 +5991,7 @@ TREE_CHECKS = [
     "//formal:dcfs_modules_test",
     "//formal/spec_check:spec_check_test",
     "//dcfs/testonly:cache_marks_test",
+    "//third_party/debian:pinned_test",
     "//tools/agents:bash_guard_test",
     "//tools/fuse_extract:reply_answers_test",
     "//tools/licence_use:tree_test",

@@ -206,7 +206,7 @@ trixie, Debian 13, resolved from the snapshots of 2026-10-06 and, for the
 `trixie-security` packages, 2026-12-10; the bookworm rootfs this replaced
 had 150, see "What changed since bookworm" below). All 137 were fetched by
 the build into this output base (the repositories
-`rules_distroless++apt+trixie*_*`: `control.tar.xz` and `data.tar.xz` of
+`+pinned+trixie*_*`: `control.tar.xz` and `data.tar.xz` of
 each) and 132 carry a `usr/share/doc/<package>/copyright` file, read from
 `data.tar.xz` and grouped here by identical `copyright` file: 93 distinct
 files, 41 GPL, 12 LGPL, 40 permissive by the first licence `Files: *`

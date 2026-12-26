@@ -42,7 +42,7 @@ std::string Lock() {
   return absl::StrCat(
       R"({"moduleExtensions":{"@@rules_distroless+//apt:extensions.bzl%apt":)",
       R"({"general":{"generatedRepoSpecs":{"small":{"repoRuleId":)",
-      R"("@@r//apt/private:t.bzl%translate","attributes":{"lock_content":")",
+      R"("@@r//apt/private:t.bzl%translate_dependency_set","attributes":{"lock_content":")",
       absl::StrReplaceAll(content, {{"\"", "\\\""}}), R"("}})",
       Deb("a-amd64-1-2.0-3-b1", "a.deb", R"("/trixie/b:amd64=1.0~rc1")"),
       Deb("b-amd64-1.0-rc1", "b.deb",
@@ -77,6 +77,43 @@ TEST(DebsLockTest, ASetThatNamesNoPackageIsAnError) {
               StatusIs(absl::StatusCode::kNotFound, HasSubstr("no package")));
 }
 
+// The text of the lock that Lock() has for its sets.
+constexpr std::string_view kPinned =
+    R"({"dependency_sets":{"small":{"sets":{"amd64":)"
+    R"({"/trixie/a:amd64":"1:2.0-3+b1"}}}}})"
+    "\n";
+
+// Lock() with a second set, `more`, of the content `content`.
+std::string LockOfTwoSets(std::string_view content) {
+  return absl::StrReplaceAll(
+      Lock(),
+      {{R"({"small":{)",
+        absl::StrCat(
+            R"({"more":{"repoRuleId":"@@r//apt/private:t.bzl)",
+            R"(%translate_dependency_set","attributes":{"lock_content":")",
+            absl::StrReplaceAll(content, {{"\"", "\\\""}, {"\n", ""}}),
+            R"("}},"small":{)")}});
+}
+
+TEST(DebsLockTest, ThePinnedPackagesAreWhatTheResolverRecorded) {
+  EXPECT_THAT(PinnedPackages(Lock()), IsOkAndHolds(kPinned));
+  EXPECT_THAT(PinnedPackages(LockOfTwoSets(kPinned)), IsOkAndHolds(kPinned));
+}
+
+TEST(DebsLockTest, SetsThatWereResolvedApartAreAnError) {
+  EXPECT_THAT(PinnedPackages(LockOfTwoSets("{}")),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("resolved apart")));
+}
+
+TEST(DebsLockTest, ALockWithoutASetPinsNothing) {
+  std::string lock =
+      absl::StrReplaceAll(Lock(), {{"%translate_dependency_set", "%other"}});
+  EXPECT_THAT(PinnedPackages(lock), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(PinnedPackages("{}"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
 // The command prints the lines, and nothing but an error without them.
 TEST(DebsLockTest, TheCommandPrintsTheLines) {
   std::string command = ScriptPathFromEnv("LOCK_DEBS");
@@ -87,8 +124,11 @@ TEST(DebsLockTest, TheCommandPrintsTheLines) {
                        RunScript(command, {path, "small"}));
   EXPECT_EQ(printed.exit_code, 0) << printed.output;
   EXPECT_THAT(LockedDebs(Lock(), "small"), IsOkAndHolds(printed.output));
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome pinned, RunScript(command, {path}));
+  EXPECT_EQ(pinned.exit_code, 0) << pinned.output;
+  EXPECT_EQ(pinned.output, kPinned);
   for (const std::vector<std::string> &args :
-       {std::vector<std::string>{path}, std::vector<std::string>{path, "large"},
+       {std::vector<std::string>{}, std::vector<std::string>{path, "large"},
         std::vector<std::string>{absl::StrCat(path, ".absent"), "small"}}) {
     ASSERT_OK_AND_ASSIGN(ScriptOutcome refused, RunScript(command, args));
     EXPECT_EQ(refused.exit_code, 2) << refused.output;

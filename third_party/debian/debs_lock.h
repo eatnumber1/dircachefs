@@ -18,6 +18,12 @@ namespace dcfs {
 absl::StatusOr<std::string> LockedDebs(std::string_view module_lock,
                                        std::string_view set);
 
+// The text of pinned.json, from which pinned.bzl makes the repositories of the
+// Debian packages: what the resolver recorded in `module_lock` for the package
+// sets of MODULE.bazel. A lock with no set, or with sets that were not resolved
+// together, is an error.
+absl::StatusOr<std::string> PinnedPackages(std::string_view module_lock);
+
 }  // namespace dcfs
 
 #endif  // DCFS_THIRD_PARTY_DEBIAN_DEBS_LOCK_H_
