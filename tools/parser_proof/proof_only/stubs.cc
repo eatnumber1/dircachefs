@@ -95,8 +95,9 @@ std::string CatPiecesOf(std::initializer_list<std::string_view>) { return {}; }
 
 // 3. An error Status with no text. The real one wraps ErrnoToStatus of EIO,
 // which is never OK (bedrock/status.cc), and is called on refusals only: a
-// refusal stays a refusal, and an accept never reaches it.
-absl::Status ProducedErrnoToStatus(int, std::string_view) {
+// refusal stays a refusal, and an accept never reaches it. (Weak: where the
+// errno decides, entry_stubs.cc has another.)
+[[gnu::weak]] absl::Status ProducedErrnoToStatus(int, std::string_view) {
   return InternalErrorBuilder();
 }
 

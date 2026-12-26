@@ -7,12 +7,18 @@
 #ifndef TOOLS_PARSER_PROOF_NAMES_GHOST_H_
 #define TOOLS_PARSER_PROOF_NAMES_GHOST_H_
 
+#include <linux/stat.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "bedrock/fd.h"
 #include "dcfs/metadata_cache.h"
+#include "fusewire/fuse_wire.h"
 #include "fusewire/kernel_cache.h"
 
 namespace dcfs {
@@ -32,6 +38,7 @@ inline constexpr InodeId kUnseen = 99;
 // and whether the kernel's attributes of it were dropped.
 struct Object {
   bool is_dir = false;
+  bool is_symlink = false;
   uint64_t links = 1;
   bool changed = false;
   // Whether this mutation alone changes it (Mutation::Owns).
@@ -44,6 +51,9 @@ struct Object {
   bool open = false;
   // Whether the kernel may store to it with no request (MayStoreUnseen).
   bool unseen = false;
+  // Whether what it may store is more than a time of access
+  // (DirCacheFS::KernelMayWrite).
+  bool written = false;
   bool counted = false;
   bool held = false;
   bool hold_refused = false;
@@ -65,6 +75,13 @@ struct Row {
   // Whether read after the syscall.
   bool fresh = false;
   uint64_t links = 1;
+  // Whether it holds no times, since no read gave any.
+  bool without_times = false;
+  // Whether this request inserted it, and whether it is in the dirty set.
+  bool born = false;
+  // Whether what it says was read while another change may have overlapped.
+  bool overlapped = false;
+  bool marked = false;
 };
 struct Dentry {
   LookupResult::Kind kind = LookupResult::Kind::kUnknown;
@@ -73,6 +90,21 @@ struct Dentry {
 struct NamesDatabase {
   std::array<Row, kObjects> rows;
   std::array<Dentry, kNames> dentries;
+};
+
+// The reads of a new object, in the order in which they are made.
+enum class Probe : uint8_t {
+  kNone = 0,
+  kGoneAgain,
+  kOpen,
+  kStatx,
+  kHandle,
+  kGeneration,
+  kFindRow,
+  kCachedTarget,
+  kOpenByHandle,
+  kReadTarget,
+  kXattrs,
 };
 
 struct Names {
@@ -85,6 +117,26 @@ struct Names {
   bool renames_held = false;
   // Whether the request is of the first name alone, a removal.
   bool one_name = false;
+  // Whether it gives the object at kDestination the first name: a link, or the
+  // making of the object.
+  bool gives_a_name = false;
+  bool makes_an_object = false;
+  // Which read of the new object fails: runs apart, one for each.
+  Probe failing_probe = Probe::kNone;
+  // Whether dcfs knows, with no sync, that the new row is dirty
+  // (DirtyState::durable).
+  bool known_dirty = false;
+  // The open that a CREATE makes: the kernel's handle, and whether the kernel
+  // has a file of its own for its reads and writes.
+  uint64_t handle = 0;
+  bool passthrough = false;
+  // Whether the new object has no name, a TMPFILE's; the sets of dcfs that it
+  // is in (open_files_held_, tmpfiles_); and whether it was ever held for
+  // writes, and is no longer among the files that were written.
+  bool unnamed = false;
+  std::array<const void *absl_nullable, 2> put_into = {};
+  bool ever_held = false;
+  bool written_taken = false;
   // Whether the request ends at a lookup: of a name that holds nothing or that
   // dcfs refuses, or of one that fails. In a run apart, for crux: the others
   // then have ids that it knows.
@@ -94,7 +146,9 @@ struct Names {
   bool fails = false;
   bool changes_though_it_fails = false;
   // Whether one of the directories cannot be opened for it: a run apart too.
+  // And whether that has come to pass.
   bool not_opened = false;
+  bool open_refused = false;
 
   NamesDatabase db;
   int transactions = 0;
@@ -107,6 +161,14 @@ struct Names {
   bool done = false;
   bool replied = false;
   int errnum = 0;
+  // Whether the reply is an entry, whether that was sent, and whether dcfs has
+  // counted it as a lookup.
+  bool entry_replied = false;
+  bool entry_sent = false;
+  bool lookup_counted = false;
+  // The sets of dcfs that the object at kDestination was taken from before the
+  // reply: DirCacheFS::tmpfiles_ (it has no name) and refused_deletes_.
+  std::array<const void *absl_nullable, 2> taken_from = {};
 };
 extern Names g_names __asm__("proof_names_ghost");
 
@@ -115,6 +177,44 @@ class NamesKernel final : public KernelCache {
  public:
   absl::Status DropAttributes(uint64_t ino) override;
 };
+
+// A size of what was read after the syscall, which a reply carries, and a
+// nanosecond field that is no time.
+inline constexpr int64_t kReadAfter = 1;
+inline constexpr uint32_t kNoTime = 1'000'000'000;
+// A statx of `id` now. The inode number says whose it is, and the device
+// whether it was read after the syscall.
+struct statx StatxOf(InodeId id);
+
+// What a failure to open or to read `id` by its handle may do besides
+// (dcfs/backing.cc:ForgetIfGone): its attributes become unknown, or its row
+// goes, and so do those of directories that lead to it, which may be any that
+// there is, alone too.
+void MayForget(InodeId id);
+// The syscall changes this object: what the cache says of it was made unknown,
+// durably, before.
+void Changes(size_t at);
+// NotFound, with no text (io_stubs.cc, OfErrno).
+absl::Status NoRow();
+// Whether a statement or a transaction fails, and before each statement. One
+// that fails does so alone, or ends the transaction that it is in.
+bool Fails(const void *absl_nonnull name);
+void CheckMayRun();
+absl::Status FailedStatement();
+// Phase 2 of a request that makes an object of the name `name`: it is there, or
+// the errno says why not.
+absl::Status MakeObject(std::string_view name);
+// The reply of `entry`, which is sent once, and what it says is so.
+absl::Status ReplyWithEntry(const EntryReply &entry);
+// The number that the kernel has for the file of a passthrough open.
+inline constexpr int32_t kBackingId = 5;
+// What the dirty set is to say that a power cut may take of the new object: the
+// object, until its directory is durable, or what is written to it too.
+DirtyNeeds NeedsOfTheMade();
+// What dcfs noted of it in memory (DirtyState::durable).
+DirtyNeeds NotedNeeds();
+// `fd` is of `id`, which dcfs has open.
+void CheckIsOpen(InodeId id, const FileDescriptor &fd);
 
 // What a stop or a power cut may find at any moment.
 void CheckTheNamesAreTrue();

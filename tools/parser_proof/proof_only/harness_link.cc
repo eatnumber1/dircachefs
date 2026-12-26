@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// A whole request: LINK (dcfs/dir_cache_fs.cc:Link, as it is, with what it
+// calls there, RecordNewLink, and the entry that is replied), for crux-llvm,
+// over the stubs of the database, the backing filesystem and the reply
+// (names_stubs.cc, entry_stubs.cc).
+
+// Proved, whatever fails: the database never says other than the backing
+// filesystem has, at each commit and when the syscall is made; an entry is
+// replied only of a link that was made, of the object that has the name, and
+// the kernel keeps its attributes only if they were read after the link and
+// nothing changes them unseen; a link that the syscall says was made and that
+// has no entry is answered EEXIST, on which the kernel forgets that the name is
+// absent; the kernel's attributes of both objects are dropped after any change,
+// or, of the linked object, come in the reply; each entry that is sent is
+// counted as a lookup; the file is no longer one without a name. Where no
+// statement fails and an entry is replied, all that is known is recorded: the
+// name if no other change overlaps the directory, and the attributes of each
+// object that none overlaps and that was read.
+
+// A run is of a link that is made, or that fails (FAILS), having made the link
+// (BUT_CHANGES) or not, or whose file or directory cannot be opened
+// (NOT_OPENED); all of them together are all links of a file that has a row.
+
+// Not covered: a stub or an object that was removed (RefuseStub, LinkRemoved);
+// a file with no name that is not open; one that dcfs reads through a
+// descriptor that it keeps after the last close (its set of written files is
+// empty here); a commit that fails but is durable, and the statements of
+// BeginLink, for which there is a stub (names_stubs.cc).
+// Nor what is answered to a LINK whose syscall failed though it made the
+// name (row F3227), as on a soft NFS mount whose server's answer is lost: dcfs
+// replies the error, and the kernel goes on having the name as absent.
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+
+#include "absl/status/status.h"
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/metadata_cache.h"
+#include "fusewire/fuse_request.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/names_ghost.h"
+#include "tools/parser_proof/proof_only/names_harness.h"
+
+namespace dcfs {
+namespace {
+
+#ifdef FAILS
+constexpr bool kFails = true;
+#else
+constexpr bool kFails = false;
+#endif
+#ifdef BUT_CHANGES
+constexpr bool kButChanges = true;
+#else
+constexpr bool kButChanges = false;
+#endif
+#ifdef NOT_OPENED
+constexpr bool kNotOpened = true;
+#else
+constexpr bool kNotOpened = false;
+#endif
+
+// The rarest that a run is for: the link recorded and replied; a change behind
+// an error.
+[[maybe_unused]] bool Rarest(bool success) {
+  if (kFails || kNotOpened) {
+    return g_names.asked &&
+           g_names.objects[kDestination].changed == kButChanges;
+  }
+  return success && g_names.db.dentries[0].kind == LookupResult::Kind::kFound &&
+         g_names.db.rows[kDestination].known;
+}
+
+void Prove() {
+  g_names.one_name = true;
+  g_names.gives_a_name = true;
+  g_names.fails = kFails;
+  g_names.changes_though_it_fails = kButChanges;
+  g_names.not_opened = kNotOpened;
+  if ((kNotOpened || (kFails && !kButChanges)) && Either("name-taken")) {
+    g_names.holds[0] = Either("by-it") ? kIds[kDestination] : kUnseen;
+  }
+  g_names.objects[kOldDirectory].is_dir = true;
+  Object &linked = g_names.objects[kDestination];
+  linked.unseen = Either("may-be-stored-to-unseen");
+  linked.written = linked.unseen && Either("may-be-written");
+  AnyUse(linked);
+  // One that is open may have no name yet (O_TMPFILE).
+  linked.links = Any32("links");
+  Assume(linked.links != 0 || linked.open);
+  // Fewer than a statx can say: one more is to come.
+  Assume(linked.links < std::numeric_limits<uint32_t>::max());
+  g_names.db.rows[kDestination].links = Any32("cached-links");
+  Assume(g_names.db.rows[kDestination].links >= linked.links);
+  for (size_t at : {kOldDirectory, kDestination}) {
+    g_names.objects[at].unreadable = Either("unreadable");
+    AnyKnowledge(at);
+    MayBeForgotten(at);
+    Row &row = g_names.db.rows[at];
+    Assume(!row.known || row.links == g_names.objects[at].links);
+    row.without_times = !row.known && Either("without-times");
+  }
+  MayKnowTheName(0);
+
+  absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
+    return fs.Link(request, kIds[kDestination], kIds[kOldDirectory], "a");
+  });
+
+  [[maybe_unused]] bool success = CheckAfterMaking(answer);
+#ifdef VACUITY_ACCEPT
+  Check(!Rarest(success), "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  Check(answer.ok() || !g_names.asked, "vacuity-refuse");
+#endif
+}
+
+}  // namespace
+}  // namespace dcfs
+
+int main() {
+  dcfs::Prove();
+  return 0;
+}

@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The edge of dcfs for the proofs of the requests that answer with an entry
+// (harness_link.cc), beside names_stubs.cc: the reads for the reply, the reply,
+// and what dcfs notes of the object in memory. Each stub is the contract of the
+// function it is linked over.
+#include <linux/stat.h>
+#include <sys/stat.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <string_view>
+#include <variant>
+
+#include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
+#include "bedrock/credentials.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/metadata_cache.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/fuse_wire.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/names_ghost.h"
+
+namespace dcfs {
+
+// A read of an object that the kernel may store to: nothing is recorded.
+absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {
+  Check(!g_names.in_flight && g_names.transactions == 0, "stat-early");
+  size_t at = PlaceOf(id);
+  Check(at < kObjects && !g_names.objects[at].open, "stat-inode");
+  if (Either("stat") || !g_names.db.rows[at].present) {
+    MayForget(id);
+    return AnyErrno();
+  }
+  return StatxOf(id);
+}
+absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, InodeId id,
+                                             const FileDescriptor &fd) {
+  Check(!g_names.in_flight && g_names.transactions == 0, "stat-early");
+  CheckIsOpen(id, fd);
+  if (Either("stat-open")) return AnyErrno();
+  return StatxOf(id);
+}
+
+// The server's check of the caller, before anything is done.
+absl::Status AccessAs(Context &, const Credentials &, InodeId id, int,
+                      absl::optional_ref<const FileDescriptor>) {
+  Check(!g_names.in_flight && !g_names.asked, "access-late");
+  Check(id == kIds[g_names.directory[0]], "access-inode");
+  if (Either("access")) {
+    MayForget(id);
+    return AnyErrno();
+  }
+  return absl::OkStatus();
+}
+
+// A set of dcfs lets the object go. It has a name then, which it must know to
+// have: without one, its row goes with its last lookup.
+size_t EraseFromSet(const void *absl_nonnull set, const InodeId &id) __asm__(
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
+    "FlatHashSetPolicyIlEEJEE5eraseIlEEmRKl");
+size_t EraseFromSet(const void *absl_nonnull set, const InodeId &id) {
+  if (g_names.replied || id != kIds[kDestination]) return 0;
+  for (const void *absl_nullable &member : g_names.put_into) {
+    if (member != set) continue;
+    member = nullptr;
+    return 1;
+  }
+  Check(g_names.done, "named-too-early");
+  if (g_names.taken_from[0] == nullptr) {
+    g_names.taken_from[0] = set;
+  } else if (g_names.taken_from[0] != set) {
+    g_names.taken_from[1] = set;
+  }
+  return Either("in-the-set") ? 1 : 0;
+}
+
+// A link of an object that has no row any more (DirCacheFS::removed_), which
+// the harness has none of.
+absl::Status
+LinkRemoved(const void *absl_nonnull, FuseRequest &, InodeId, InodeId, std::string_view) __asm__(
+    "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_11FuseRequestEllNSt3__117basic"
+    "_string_viewIcNS3_11char_traitsIcEEEE");
+absl::Status LinkRemoved(const void *absl_nonnull, FuseRequest &, InodeId,
+                         InodeId, std::string_view) {
+  Check(false, "link-of-a-removed-object");
+  return AnyErrno();
+}
+
+// Whether the kernel may write to it with no request.
+bool KernelMayWrite(const void *absl_nonnull, InodeId id) __asm__(
+    "_ZNK4dcfs10DirCacheFS14KernelMayWriteEl");
+bool KernelMayWrite(const void *absl_nonnull, InodeId id) {
+  size_t at = PlaceOf(id);
+  Check(at < kObjects, "other-inode");
+  return g_names.objects[at].written;
+}
+
+// What dcfs says of a reply that it could not record, or whose times are none:
+// warnings, on which nothing depends.
+bool MayWarnUncached(Context &) { return Either("may-warn"); }
+void AnswerUnrecorded(Context &, InodeId, std::string_view,
+                      const absl::Status &) {}
+void LogBadTimes(const void *absl_nonnull, InodeId, const ReplyAttr &) __asm__(
+    "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE");
+void LogBadTimes(const void *absl_nonnull, InodeId, const ReplyAttr &) {}
+
+// The real one (dcfs/time_convert.cc), but for the text of its error.
+absl::StatusOr<absl::Time> TimeOf(const struct timespec &ts) __asm__(
+    "_ZN4dcfs12FromTimespecERK8timespec");
+absl::StatusOr<absl::Time> TimeOf(const struct timespec &ts) {
+  if (ts.tv_nsec < 0 || ts.tv_nsec >= kNoTime) {
+    return absl::Status(absl::StatusCode::kInvalidArgument, "");
+  }
+  return absl::FromUnixSeconds(ts.tv_sec) + absl::Nanoseconds(ts.tv_nsec);
+}
+
+// An error of dcfs's own has its errno, as another has (io_stubs.cc).
+absl::Status ProducedErrnoToStatus(int error_number, std::string_view message) {
+  return ErrnoToStatus(error_number, message);
+}
+
+// The entry of a boundary's stub, or of a directory that dcfs is mounted over:
+// the harness has none of either.
+absl::StatusOr<EntryReply> StubEntry(const void *absl_nonnull, InodeId) __asm__(
+    "_ZN4dcfs10DirCacheFS9StubEntryEl");
+absl::StatusOr<EntryReply> StubEntry(const void *absl_nonnull, InodeId) {
+  Check(false, "entry-of-a-stub");
+  return AnyErrno();
+}
+absl::StatusOr<EntryReply> MountpointEntry(
+    const void *absl_nonnull,
+    InodeId) __asm__("_ZN4dcfs10DirCacheFS15MountpointEntryEl");
+absl::StatusOr<EntryReply> MountpointEntry(const void *absl_nonnull, InodeId) {
+  Check(false, "entry-of-a-mountpoint");
+  return AnyErrno();
+}
+
+absl::Status ReplyWithEntry(const EntryReply &entry) {
+  Check(!g_names.replied, "a-second-reply");
+  Check(!g_names.in_flight && g_names.transactions == 0, "reply-too-early");
+  Check(g_names.done, "entry-of-nothing");
+  InodeId id = static_cast<InodeId>(entry.nodeid);
+  Check(id == (g_names.unnamed ? kIds[kDestination] : g_names.holds[0]),
+        "entry-of-another");
+  const Object &object = g_names.objects[kDestination];
+  Check(S_ISDIR(entry.attr.st_mode) == object.is_dir, "entry-kind");
+  if (entry.attr_timeout > absl::ZeroDuration()) {
+    // The kernel answers from these for as long as nothing drops them.
+    Check(!object.written, "kept-though-written-unseen");
+    Check(!object.no_times, "kept-though-no-time");
+    Check(entry.attr.st_nlink == object.links, "entry-links");
+    Check(entry.attr.st_size == kReadAfter, "entry-old");
+  }
+  g_names.replied = true;
+  g_names.entry_replied = true;
+  if (Either("reply")) return AnyErrno();
+  g_names.entry_sent = true;
+  return absl::OkStatus();
+}
+
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): dcfs's class.
+absl::Status FuseRequest::ReplyEntry(const EntryReply &entry) {
+  return ReplyWithEntry(entry);
+}
+
+// The kernel's count of its lookups: one more for each entry that it got.
+using Lifetimes = DaemonLifetimes;
+absl::StatusOr<Lifetimes::Effects>
+CountLookup(Lifetimes &, Lifetimes::Input) __asm__(
+    "_ZN4dcfs13LifetimeTableINS_14FileDescriptorENS_10CachedAttrEE4StepENS"
+    "t3__17variantIJNS3_12EntryRepliedENS3_17WritableOpenBeganENS3_12RowGi"
+    "venBackENS3_11RecordNamedENS3_12LastReleasedENS3_10HoldResultENS3_7Re"
+    "tiredENS3_6ForgotENS3_11ForgotBatchENS3_13TmpfileUndoneENS3_9Destroye"
+    "dEEEE");
+absl::StatusOr<Lifetimes::Effects> CountLookup(Lifetimes &,
+                                               Lifetimes::Input input) {
+  Check(std::holds_alternative<Lifetimes::EntryReplied>(input), "lookup-kind");
+  Check(g_names.entry_sent && !g_names.lookup_counted, "lookup-not-of-a-reply");
+  g_names.lookup_counted = true;
+  return Lifetimes::Effects{};
+}
+
+}  // namespace dcfs

@@ -1220,8 +1220,11 @@ cc_library(
     name = "names_ghost",
     hdrs = ["names_ghost.h"],
     deps = [
+        "//bedrock:syscalls",
+        "//fusewire:fuse_wire",
         "//fusewire:kernel_cache",
         "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
     ],
 )
@@ -1230,8 +1233,10 @@ cc_library(
     name = "names_harness",
     hdrs = ["proof_only/names_harness.h"],
     deps = [
+        ":crucible",
         ":io_ghost",
         ":names_ghost",
+        "//bedrock:status",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//fusewire:fuse_request",
@@ -1269,6 +1274,85 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "entry_stubs",
+    srcs = ["proof_only/entry_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":names_ghost",
+        "//bedrock:credentials",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+    ],
+)
+
+cc_library(
+    name = "making_stubs",
+    srcs = ["proof_only/making_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":names_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:credentials",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "opening_stubs",
+    srcs = ["proof_only/opening_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":names_ghost",
+        "//bedrock:credentials",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "tmpfile_stubs",
+    srcs = ["proof_only/tmpfile_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":names_ghost",
+        "//bedrock:credentials",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
 # The symbols that log_stubs.cc and names_stubs.cc define.
 NAMES_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
@@ -1292,9 +1376,11 @@ NAMES_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
     "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE",
+    "_ZN4dcfs10LinkDentryERNS_7ContextElNSt3__117basic_string_viewIcNS2_11c" +
+    "har_traitsIcEEEEl",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
-    "_ZN4dcfs10LinkDentryERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
-    "char_traitsIcEEEEl",
+    "_ZN4dcfs11BeginCreateERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
+    "char_traitsIcEEEE",
     "_ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
     "char_traitsIcEEEEl",
     "_ZN4dcfs11BeginRenameERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
@@ -1320,7 +1406,11 @@ NAMES_STUBS = [
     "S2_11char_traitsIcEEEE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl",
+    "_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextElRKNS_14FileDescriptorEP5sta" +
+    "tx",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs6LinkAtERNS_7ContextEllNSt3__117basic_string_viewIcNS2_11char_" +
+    "traitsIcEEEE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
     "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
@@ -1334,9 +1424,117 @@ NAMES_STUBS = [
     "ng_viewIcNS5_11char_traitsIcEEEElS9_j",
     "_ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__117basic_stri" +
     "ng_viewIcNS5_11char_traitsIcEEEEi",
+    "_ZN4dcfs9BeginLinkERNS_7ContextEllNSt3__117basic_string_viewIcNS2_11ch" +
+    "ar_traitsIcEEEE",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
     "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
     "_ZNK4dcfs8Mutation4OwnsEl",
+]
+
+# The symbols that entry_stubs.cc defines, beside those.
+ENTRY_STUBS = [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hSetPolicyIlEEJEE5eraseIlEEmRKl",
+    "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_11FuseRequestEllNSt3__117basic_s" +
+    "tring_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
+    "_ZN4dcfs10DirCacheFS15MountpointEntryEl",
+    "_ZN4dcfs10DirCacheFS9StubEntryEl",
+    "_ZN4dcfs11FuseRequest10ReplyEntryERKNS_10EntryReplyE",
+    "_ZN4dcfs12FromTimespecERK8timespec",
+    "_ZN4dcfs13LifetimeTableINS_14FileDescriptorENS_10CachedAttrEE4StepENSt" +
+    "3__17variantIJNS3_12EntryRepliedENS3_17WritableOpenBeganENS3_12RowGive" +
+    "nBackENS3_11RecordNamedENS3_12LastReleasedENS3_10HoldResultENS3_7Retir" +
+    "edENS3_6ForgotENS3_11ForgotBatchENS3_13TmpfileUndoneENS3_9DestroyedEEE" +
+    "E",
+    "_ZN4dcfs15MayWarnUncachedERNS_7ContextE",
+    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKNS_14FileDescriptorE",
+    "_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewIcN" +
+    "S2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE",
+    "_ZN4dcfs8AccessAsERNS_7ContextERKNS_11CredentialsEliN4absl12lts_202608" +
+    "1712optional_refIKNS_14FileDescriptorEEE",
+    "_ZN4dcfs8StatNodeERNS_7ContextEl",
+    "_ZNK4dcfs10DirCacheFS14KernelMayWriteEl",
+]
+
+# The symbols that making_stubs.cc defines, beside those.
+MAKING_STUBS = [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirtyNeedsEEEJEE22find_or_prepare_insertIlEENSt3__" +
+    "14pairIPNS1_13map_slot_typeIlS5_EEbEERKT_",
+    "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE",
+    "_ZN4dcfs10ProcFdPathERKNS_14FileDescriptorE",
+    "_ZN4dcfs10SetSymlinkERNS_7ContextElNSt3__117basic_string_viewIcNS2_11c" +
+    "har_traitsIcEEEE",
+    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxm",
+    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11cha" +
+    "r_traitsIcEEEEij",
+    "_ZN4dcfs12FileClockNowEv",
+    "_ZN4dcfs12MayBePunchedERKNS_7ContextEl",
+    "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_11ch" +
+    "ar_traitsIcEEEEij",
+    "_ZN4dcfs13ReplaceXattrsERNS_7ContextElNSt3__14spanIKNS2_4pairINS2_12ba" +
+    "sic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEESA_EELm1844674407" +
+    "3709551615EEE",
+    "_ZN4dcfs14CachedReadlinkERNS_7ContextEl",
+    "_ZN4dcfs14ReadGenerationERKNS_14FileDescriptorEj",
+    "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
+    "_ZN4dcfs15MarkDirCompleteERNS_7ContextElb",
+    "_ZN4dcfs16BackingListxattrENSt3__117basic_string_viewIcNS0_11char_trai" +
+    "tsIcEEEEPcm",
+    "_ZN4dcfs17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+    "11char_traitsIcEEEEPcm",
+    "_ZN4dcfs17MarkXattrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs18MarkProducedByDcfsEN4absl12lts_202608176StatusE",
+    "_ZN4dcfs18RowOfBackingObjectERNS_7ContextERKNS_10FileHandleEmRK5statx",
+    "_ZN4dcfs19NoteIfRootIsRefusedERNS_7ContextERKN4absl12lts_202608176Stat" +
+    "usE",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7MkdirAtERNS_7ContextERKNS_11CredentialsERKNS_14FileDescriptor" +
+    "ENSt3__117basic_string_viewIcNS8_11char_traitsIcEEEEj",
+    "_ZN4dcfs7MknodAtERNS_7ContextERKNS_11CredentialsERKNS_14FileDescriptor" +
+    "ENSt3__117basic_string_viewIcNS8_11char_traitsIcEEEEjm",
+    "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551615E" +
+    "EENS_10DirtyNeedsE",
+    "_ZN4dcfs9SymlinkAtERNS_7ContextERKNS_11CredentialsERKNS_14FileDescript" +
+    "orENSt3__117basic_string_viewIcNS8_11char_traitsIcEEEESC_",
+    "_ZNK4dcfs10FileHandle11OpenQuietlyERKNS_8MountFdsEi",
+]
+
+# The symbols that opening_stubs.cc defines, beside those.
+OPENING_STUBS = [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyImN4dcfs10DirCacheFS8OpenFileEEEJEE22find_or_prepare_insertI" +
+    "mEENSt3__14pairIPNS1_13map_slot_typeImS6_EEbEERKT_",
+    "_ZN4dcfs10DirCacheFS12BeginWritingEl",
+    "_ZN4dcfs10DirCacheFS13ReconcileHoldEl",
+    "_ZN4dcfs10DirCacheFS16CountCreatedOpenElib",
+    "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenElbbNS0_7HoldRowE",
+    "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
+    "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
+    "_ZN4dcfs8CreateAtERNS_7ContextERKNS_11CredentialsERKNS_14FileDescripto" +
+    "rENSt3__117basic_string_viewIcNS8_11char_traitsIcEEEEij",
+    "_ZN4dcfs9HoldInodeERNS_7ContextEl",
+]
+
+# The symbols that tmpfile_stubs.cc defines, beside those.
+TMPFILE_STUBS = [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE22find_or_prepare_ins" +
+    "ertIlEENSt3__14pairIPNS1_13map_slot_typeIlS6_EEbEERKT_",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE5eraseENS8_8iteratorE",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hSetPolicyIlEEJEE22find_or_prepare_insertIlEENSt3__14pairIPlbEERKT_",
+    "_ZN4dcfs10DirCacheFS19RegisterBackingFileERKNS_14FileDescriptorE",
+    "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
+    "_ZN4dcfs12WrittenFiles4TakeEl",
+    "_ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi",
+    "_ZN4dcfs9BackingIdD1Ev",
+    "_ZN4dcfs9BackingIdD2Ev",
+    "_ZN4dcfs9EndWritesERNS_7ContextEl",
+    "_ZN4dcfs9TmpfileAtERNS_7ContextERKNS_11CredentialsERKNS_14FileDescript" +
+    "orEij",
 ]
 
 NAMES_DEPS = [
@@ -1529,6 +1727,449 @@ REMOVE_RUNS = {
     }.items()
     for end, end_defines in REMOVE_RUNS.items()
 ]
+
+# Up to five minutes of crux each: the landing gate's first tests do not wait
+# for them.
+SLOW_TAGS = ["slow-build"]
+
+# What a proof of a request that answers with an entry has beside.
+ENTRY_OVER = NAMES_OVER + [":entry_stubs"]
+ENTRY_REPLACED = NAMES_STUBS + ENTRY_STUBS
+
+# The mistakes that are planted in a link, by the proof that finds them.
+LINK_PLANTS = {
+    "link_file": [
+        (
+            "made_but_another_error",
+            "answer",
+            "    return LinkNotCompleted(src, newparent, newname, " +
+            "entry.status());",
+            "    return entry.status();",
+        ),
+        (
+            "linked_object_not_dropped",
+            "made-not-dropped",
+            "  DropKernelAttrs(std::to_array({src}), \"Link\");\n" +
+            "  return CreatedButNotCompleted(",
+            "  DropKernelAttrs(std::to_array({src == 0 ? src : newparent}),\n" +
+            "                  \"Link\");\n" +
+            "  return CreatedButNotCompleted(",
+        ),
+        (
+            "directory_not_dropped",
+            "not-dropped",
+            "  DropKernelAttrs(std::to_array({newparent}), \"Link\");\n\n",
+            "\n",
+        ),
+        (
+            "ended_before_it_is_recorded",
+            "statx-after-the-mutation",
+            "  LogPhase3Failure(\n      \"Link\", RecordNewLink(",
+            "  mutation.End();\n" +
+            "  LogPhase3Failure(\n      \"Link\", RecordNewLink(",
+        ),
+        (
+            "still_unnamed",
+            "still-unnamed",
+            "  tmpfiles_.erase(src);\n",
+            "\n",
+        ),
+        (
+            "delete_still_refused",
+            "still-unnamed",
+            "  refused_deletes_.erase(src);\n",
+            "\n",
+        ),
+        (
+            "lookup_not_counted",
+            "lookup-not-counted",
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{\n" +
+            "                             .id = static_cast<InodeId>(" +
+            "entry.nodeid)});\n",
+            "",
+        ),
+        (
+            "kept_though_written",
+            "kept-though-written-unseen",
+            "  if (KernelMayWrite(id) || removed_.Contains(id)) {",
+            "  if (removed_.Contains(id)) {",
+        ),
+        (
+            "kept_though_no_time",
+            "kept-though-no-time",
+            "  if (reply.raw_times.has_value()) return absl::ZeroDuration();",
+            "  if (reply.raw_times.has_value()) return kKernelCacheTimeout;",
+        ),
+        (
+            "kept_though_not_read",
+            "entry-old",
+            "  entry.attr_timeout = absl::ZeroDuration();\n" +
+            "  entry.entry_timeout = kKernelCacheTimeout;\n  return entry;",
+            "  entry.attr_timeout = kKernelCacheTimeout;\n" +
+            "  entry.entry_timeout = kKernelCacheTimeout;\n  return entry;",
+        ),
+        (
+            "name_not_owned",
+            "name-not-owned",
+            "    if (mutation.Owns(newparent)) {\n" +
+            "      RETURN_IF_ERROR(Phase3Step(ctx, \"Link\", [&] {\n" +
+            "        return LinkDentry(ctx, newparent, newname, src);",
+            "    if (true) {\n" +
+            "      RETURN_IF_ERROR(Phase3Step(ctx, \"Link\", [&] {\n" +
+            "        return LinkDentry(ctx, newparent, newname, src);",
+            "backing.cc",
+        ),
+        (
+            "name_not_recorded",
+            "name-not-recorded",
+            "      RETURN_IF_ERROR(Phase3Step(ctx, \"Link\", [&] {\n" +
+            "        return LinkDentry(ctx, newparent, newname, src);\n" +
+            "      }));\n",
+            "      if (newname.empty()) return absl::OkStatus();\n",
+            "backing.cc",
+        ),
+        (
+            "attributes_not_recorded",
+            "attributes-not-recorded",
+            "      return RecordPhase3Attrs(ctx, mutation, src, stx);",
+            "      return absl::OkStatus();",
+            "backing.cc",
+        ),
+    ],
+    "link_file_that_fails": [
+        (
+            "failed_but_taken_as_made",
+            "named-too-early",
+            "    return absl::StatusBuilder(std::move(linked));\n  }\n\n" +
+            "  // Phase 3, one transaction (row F1513): the new dentry,",
+            "  }\n\n" +
+            "  // Phase 3, one transaction (row F1513): the new dentry,",
+        ),
+    ],
+}
+
+# The runs of a link (harness_link.cc).
+[
+    call_proof(
+        name = name,
+        source = "proof_only/harness_link.cc",
+        src = "dir_cache_fs.cc",
+        defines = defines,
+        stubs = ENTRY_OVER,
+        replaced = ENTRY_REPLACED,
+        deps = NAMES_DEPS,
+        plants = LINK_PLANTS.get(name, []),
+        tags = SLOW_TAGS,
+    )
+    for name, defines in {
+        "link_file": [],
+        "link_file_that_fails": ["FAILS"],
+        "link_file_that_fails_but_changes": [
+            "FAILS",
+            "BUT_CHANGES",
+        ],
+        "link_file_not_opened": ["NOT_OPENED"],
+    }.items()
+]
+
+# What a proof of a request that makes an object has beside.
+MAKING_OVER = ENTRY_OVER + [
+    ":making_stubs",
+    ":opening_stubs",
+]
+MAKING_REPLACED = ENTRY_REPLACED + MAKING_STUBS + OPENING_STUBS
+
+# The mistakes that are planted in the making of an object, by the proof that
+# finds them.
+MAKE_PLANTS = {
+    "make_dir": [
+        (
+            "directory_not_dropped",
+            "not-dropped",
+            "  DropKernelAttrs(std::to_array({parent}), \"create\");\n",
+            "",
+        ),
+        (
+            "made_but_another_error",
+            "answer",
+            "    return CreatedButNotCompleted(parent, name, child.status());",
+            "    return child.status();",
+        ),
+        (
+            "any_probe_as_if_gone",
+            "answer",
+            "    if (!probed && CarriedErrno(child.status()) == ENOENT) {",
+            "    if (!probed) {",
+        ),
+        (
+            "ended_before_it_is_recorded",
+            "probe-name",
+            "  bool probed = false;\n" +
+            "  absl::StatusOr<NewChild> child = RecordNewChild(",
+            "  bool probed = false;\n  mutation.End();\n" +
+            "  absl::StatusOr<NewChild> child = RecordNewChild(",
+        ),
+        (
+            "name_not_owned",
+            "name-not-owned",
+            "    if (mutation.Owns(parent)) {\n" +
+            "      RETURN_IF_ERROR(LinkDentry(ctx, parent, name, row.id));",
+            "    if (true) {\n" +
+            "      RETURN_IF_ERROR(LinkDentry(ctx, parent, name, row.id));",
+            "backing.cc",
+        ),
+        (
+            "name_not_recorded",
+            "name-not-recorded",
+            "      RETURN_IF_ERROR(LinkDentry(ctx, parent, name, row.id));\n",
+            "",
+            "backing.cc",
+        ),
+        (
+            "directory_not_recorded",
+            "attributes-not-recorded",
+            "        return RecordPhase3Attrs(ctx, mutation, parent, " +
+            "*parent_stx);",
+            "        return absl::OkStatus();",
+            "backing.cc",
+        ),
+        (
+            "row_not_dirty",
+            "born-clean",
+            "    const InodeId new_id[] = {row.id};\n" +
+            "    RETURN_IF_ERROR(MarkDirty(ctx, new_id, needs));\n",
+            "",
+            "backing.cc",
+        ),
+        (
+            "known_dirty_though_not_inserted",
+            "taken-as-dirty",
+            "  if (created) ctx.dirty.durable.insert_or_assign(",
+            "  if (created || result.id != 0)\n" +
+            "    ctx.dirty.durable.insert_or_assign(",
+            "backing.cc",
+        ),
+        (
+            "not_known_dirty",
+            "not-taken-as-dirty",
+            "  if (created) ctx.dirty.durable.insert_or_assign(",
+            "  if (created && open_for_write)\n" +
+            "    ctx.dirty.durable.insert_or_assign(",
+            "backing.cc",
+        ),
+        (
+            "complete_though_overlapped",
+            "complete-though-another",
+            "    if (S_ISDIR(record.stx.stx_mode) && child_ok) {",
+            "    if (S_ISDIR(record.stx.stx_mode)) {",
+            "backing.cc",
+        ),
+        (
+            "known_though_overlapped",
+            "known-though-overlapped",
+            "    if (open_for_write || MayStoreUnseen(ctx, row.id) || " +
+            "!child_ok) {",
+            "    if (open_for_write || MayStoreUnseen(ctx, row.id)) {",
+            "backing.cc",
+        ),
+        (
+            "xattrs_though_overlapped",
+            "other-xattrs",
+            "    if (child_ok) {\n" +
+            "      if (record.symlink_target.has_value()) {",
+            "    if (true) {\n" +
+            "      if (record.symlink_target.has_value()) {",
+            "backing.cc",
+        ),
+    ],
+    "make_node": [
+        (
+            "known_though_written",
+            "known-though-written-unseen",
+            "    if (open_for_write || MayStoreUnseen(ctx, row.id) || " +
+            "!child_ok) {",
+            "    if (open_for_write || !child_ok) {",
+            "backing.cc",
+        ),
+    ],
+    "make_symlink": [
+        (
+            "another_target",
+            "other-target",
+            "SetSymlink(ctx, row.id, *record.symlink_target));",
+            "SetSymlink(ctx, row.id, record.name));",
+            "backing.cc",
+        ),
+    ],
+    "make_open_file": [
+        (
+            "writes_not_foretold",
+            "dirty-needs",
+            "                             .status();\n" +
+            "                       },\n                       writable));",
+            "                             .status();\n" +
+            "                       },\n                       false));",
+        ),
+        (
+            "another_flag",
+            "create-flags",
+            "open_flags, request.mode)\n" +
+            "                             .status();",
+            "open_flags | O_EXCL, request.mode)\n" +
+            "                             .status();",
+        ),
+        (
+            "not_opened_but_another_error",
+            "answer",
+            "return CreatedButNotCompleted(parent, name, counted.status());",
+            "return counted.status();",
+        ),
+        (
+            "not_held",
+            "handle-early",
+            "absl::Status hold = HoldCreatedOpen(child.id, writable, joins);",
+            "absl::Status hold = absl::OkStatus();",
+        ),
+        (
+            "held_for_reads_alone",
+            "hold-writable",
+            "absl::Status hold = HoldCreatedOpen(child.id, writable, joins);",
+            "absl::Status hold = HoldCreatedOpen(child.id, false, joins);",
+        ),
+        (
+            "not_given_back",
+            "open-left",
+            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
+            "                       HoldRow::kMaybeWritten);\n" +
+            "    return CreatedButNotCompleted(parent, name, hold);",
+            "    return CreatedButNotCompleted(parent, name, hold);",
+        ),
+        (
+            "handle_not_replied",
+            "reply-handle",
+            "  opened.fh = handle;\n\n  RETURN_IF_ERROR(req.ReplyCreate(",
+            "\n  RETURN_IF_ERROR(req.ReplyCreate(",
+        ),
+        (
+            "passthrough_not_replied",
+            "reply-backing",
+            "  OpenReply opened{.backing_id = counted->backing_id};\n\n" +
+            "  uint64_t handle = next_handle_++;\n  open_files_.emplace(\n" +
+            "      handle, OpenFile{.ino = child.id,",
+            "  OpenReply opened;\n\n" +
+            "  uint64_t handle = next_handle_++;\n  open_files_.emplace(\n" +
+            "      handle, OpenFile{.ino = child.id,",
+        ),
+        (
+            "lookup_not_counted",
+            "lookup-not-counted",
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{" +
+            ".id = child.id});\n" +
+            "  // The revalidation model's OpenF (formal/reval.tla), of a new",
+            "  // The revalidation model's OpenF (formal/reval.tla), of a new",
+        ),
+    ],
+    "make_dir_that_fails": [
+        (
+            "failed_but_taken_as_made",
+            "probe-early",
+            "  if (!created.ok()) {\n    mutation.End();\n" +
+            "    RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));\n" +
+            "    RefreshAfterFailure(std::to_array({parent}));\n" +
+            "    return created;\n  }\n",
+            "",
+        ),
+    ],
+    "make_dir_that_fails_but_changes": [
+        (
+            "directory_not_dropped",
+            "not-dropped",
+            "    DropKernelAttrs(mutation.Ids(), " +
+            "absl::StrCat(\"a change (\", status, \")\"));\n",
+            "",
+        ),
+    ],
+}
+
+# The runs of a request that makes an object (harness_make.cc).
+MAKE_RUNS = {
+    "": [],
+    "_that_fails": ["FAILS"],
+    "_that_fails_but_changes": [
+        "FAILS",
+        "BUT_CHANGES",
+    ],
+    "_not_opened": ["NOT_OPENED"],
+}
+
+[
+    call_proof(
+        name = name + end,
+        source = "proof_only/harness_make.cc",
+        src = "dir_cache_fs.cc",
+        defines = defines + end_defines,
+        stubs = MAKING_OVER,
+        replaced = MAKING_REPLACED,
+        deps = NAMES_DEPS,
+        plants = MAKE_PLANTS.get(name + end, []),
+        tags = SLOW_TAGS,
+    )
+    for name, defines in {
+        "make_dir": ["MKDIR"],
+        "make_node": [],
+        "make_symlink": ["SYMLINK"],
+        "make_open_file": ["CREATE"],
+    }.items()
+    for end, end_defines in MAKE_RUNS.items()
+]
+
+call_proof(
+    name = "make_tmpfile",
+    source = "proof_only/harness_tmpfile.cc",
+    src = "dir_cache_fs.cc",
+    stubs = MAKING_OVER + [":tmpfile_stubs"],
+    replaced = MAKING_REPLACED + TMPFILE_STUBS,
+    deps = NAMES_DEPS,
+    plants = [
+        (
+            "attributes_left_known",
+            "known-though-removed",
+            "    RETURN_IF_ERROR(MarkDirty(ctx, ids, " +
+            "DirtyNeeds::kWritten));\n" +
+            "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));\n",
+            "    RETURN_IF_ERROR(MarkDirty(ctx, ids, DirtyNeeds::kWritten));\n",
+            "backing.cc",
+        ),
+        (
+            "row_left_after_a_failure",
+            "row-left",
+            "    LogPhase3Failure(\"Tmpfile undo\", " +
+            "ForgetRemoved(child.id));\n",
+            "",
+        ),
+        (
+            "row_deleted_of_the_open_file",
+            "row-deleted-of-an-open-file",
+            "    EndWriting(child.id, /*stored=*/true);\n",
+            "    LogPhase3Failure(\"Tmpfile undo\", " +
+            "ForgetRemoved(child.id));\n" +
+            "    EndWriting(child.id, /*stored=*/true);\n",
+        ),
+        (
+            "still_unnamed_after_a_failure",
+            "member-left",
+            "    tmpfiles_.erase(child.id);\n    written_.Take(child.id);\n",
+            "    written_.Take(child.id);\n",
+        ),
+        (
+            "still_written_after_a_failure",
+            "written-left",
+            "    tmpfiles_.erase(child.id);\n    written_.Take(child.id);\n",
+            "    tmpfiles_.erase(child.id);\n",
+        ),
+    ],
+    tags = SLOW_TAGS,
+)
 
 # The mistakes that are planted in a rename, by the proof that finds them.
 RENAME_PLANTS = {
@@ -1871,10 +2512,6 @@ RENAME_RUNS = {
     ],
 }
 
-# Up to five minutes of crux each: the landing gate's first tests do not wait
-# for them.
-RENAME_TAGS = ["slow-build"]
-
 [
     call_proof(
         name = name,
@@ -1885,7 +2522,7 @@ RENAME_TAGS = ["slow-build"]
         replaced = NAMES_STUBS,
         deps = NAMES_DEPS,
         plants = RENAME_PLANTS.get(name, []),
-        tags = RENAME_TAGS,
+        tags = SLOW_TAGS,
     )
     for name, defines in RENAME_PROOFS.items()
 ]
@@ -1906,7 +2543,7 @@ RENAME_TAGS = ["slow-build"]
         name = name + "_proof_test",
         run = name,
         args = ["merged"],
-        tags = RENAME_TAGS,
+        tags = SLOW_TAGS,
     )
     for name in RENAME_RUNS
 ]

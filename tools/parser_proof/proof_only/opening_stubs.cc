@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The edge of dcfs for the proof of a CREATE (harness_make.cc), beside
+// making_stubs.cc: its syscall, what dcfs has in memory of an open file, and
+// the reply. How the opens are counted and held (dcfs/dir_cache_fs.cc,
+// CountCreatedOpen, BeginWriting, GiveBackFailedOpen) is proved apart; here
+// each does what it says, or fails.
+#include <fcntl.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
+#include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "bedrock/credentials.h"
+#include "bedrock/fd.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/metadata_cache.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/fuse_wire.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/names_ghost.h"
+
+namespace dcfs {
+
+namespace {
+
+Object &Made() { return g_names.objects[kDestination]; }
+
+}  // namespace
+
+absl::StatusOr<FileDescriptor> CreateAt(Context &, const Credentials &,
+                                        const FileDescriptor &,
+                                        std::string_view name, int flags,
+                                        mode_t) {
+  Check(!Made().is_dir && !Made().is_symlink, "make-kind");
+  Check(static_cast<uint32_t>(flags) == g_names.flags, "create-flags");
+  absl::Status made = MakeObject(name);
+  if (!made.ok()) return made;
+  return FileDescriptor();
+}
+
+// absl::StatusOr<DirCacheFS::CountedOpen> as it lies in memory.
+struct RawCounted {
+  uintptr_t status = 1;
+  std::optional<int32_t> backing_id;
+  bool held_here = true;
+};
+RawCounted CountOpen(
+    const void *absl_nonnull, InodeId id, int flags,
+    bool joins) __asm__("_ZN4dcfs10DirCacheFS16CountCreatedOpenElib");
+RawCounted CountOpen(const void *absl_nonnull, InodeId id, int flags,
+                     bool joins) {
+  Check(id == kIds[kDestination] && !joins, "open-inode");
+  Check(static_cast<uint32_t>(flags) == g_names.flags, "open-flags");
+  Check(!g_names.in_flight && g_names.transactions == 0, "open-early");
+  Check(!Made().open, "a-second-open");
+  RawCounted counted;
+  // The file is opened by its handle.
+  if (Either("open-made") || !g_names.db.rows[kDestination].present) {
+    MayForget(id);
+    counted.status = (static_cast<uintptr_t>(AnyErrno().raw_code()) << 2) + 1;
+    return counted;
+  }
+  if (Either("passthrough")) counted.backing_id = kBackingId;
+  g_names.passthrough = counted.backing_id.has_value();
+  Made().open = true;
+  return counted;
+}
+
+namespace {
+
+// The database says that it knows nothing of the new file for as long as it is
+// open. (dcfs/dir_cache_fs.cc, HoldCreatedOpen, asks one or the other of the
+// two below, and is so small that the compiler puts it into Create.)
+absl::Status Hold(InodeId id, bool writable) {
+  Check(id == kIds[kDestination] && Made().open && !Made().held, "hold-inode");
+  Check(writable == ((g_names.flags & O_ACCMODE) != O_RDONLY), "hold-writable");
+  Check(!g_names.in_flight && g_names.transactions == 0, "hold-early");
+  // The kernel gets the file to store to with the reply, not before.
+  if (Fails("hold")) return AnyErrno();
+  Made().unseen = true;
+  Made().written = Made().written || writable;
+  Made().held = true;
+  g_names.ever_held = true;
+  g_names.db.rows[kDestination].known = false;
+  CheckTheNamesAreTrue();
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status HoldInode(Context &, InodeId id) { return Hold(id, false); }
+
+absl::Status BeginToWrite(const void *absl_nonnull, InodeId id) __asm__(
+    "_ZN4dcfs10DirCacheFS12BeginWritingEl");
+absl::Status BeginToWrite(const void *absl_nonnull, InodeId id) {
+  return Hold(id, true);
+}
+
+// Asked only of a file that was open already, which is not covered.
+absl::Status JoinHold(const void *absl_nonnull,
+                      InodeId) __asm__("_ZN4dcfs10DirCacheFS13ReconcileHoldEl");
+absl::Status JoinHold(const void *absl_nonnull, InodeId) {
+  Check(false, "joined");
+  return absl::OkStatus();
+}
+
+// (`row`: a DirCacheFS::HoldRow, kMaybeWritten.)
+void GiveBackOpen(const void *absl_nonnull, InodeId id, bool writable, bool held_here, int row) __asm__(
+    "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenElbbNS0_7HoldRowE");
+void GiveBackOpen(const void *absl_nonnull, InodeId id, bool writable,
+                  bool held_here, int row) {
+  Check(id == kIds[kDestination] && Made().open, "give-back-inode");
+  Check(writable == ((g_names.flags & O_ACCMODE) != O_RDONLY),
+        "give-back-writable");
+  Check(held_here && row == 1, "give-back-hold");
+  Made().open = false;
+  Made().held = false;
+}
+
+uint64_t SampleWriteError(const Context &, InodeId) { return 0; }
+
+// The table of the opens gets this one, in memory that its value fits.
+constexpr size_t kOpenFileBytes = 128;
+struct PreparedOpen {
+  void *absl_nonnull slot;
+  bool inserted;
+};
+namespace {
+alignas(std::max_align_t) char g_open_file[kOpenFileBytes];
+}  // namespace
+PreparedOpen
+PrepareOpen(const void *absl_nonnull, const uint64_t &handle) __asm__(
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHa"
+    "shMapPolicyImN4dcfs10DirCacheFS8OpenFileEEEJEE22find_or_prepare_inser"
+    "tImEENSt3__14pairIPNS1_13map_slot_typeImS6_EEbEERKT_");
+PreparedOpen PrepareOpen(const void *absl_nonnull, const uint64_t &handle) {
+  Check(Made().held && handle != 0, "handle-early");
+  g_names.handle = handle;
+  return {.slot = &g_open_file, .inserted = true};
+}
+
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): dcfs's class.
+absl::Status FuseRequest::ReplyCreate(const EntryReply &entry,
+                                      const OpenReply &open) {
+  Check(open.fh != 0 && open.fh == g_names.handle, "reply-handle");
+  Check(Made().open && Made().held, "reply-not-open");
+  Check(open.backing_id.has_value() == g_names.passthrough, "reply-backing");
+  if (g_names.passthrough) {
+    Check(open.backing_id == kBackingId, "reply-backing-id");
+  }
+  return ReplyWithEntry(entry);
+}
+
+}  // namespace dcfs

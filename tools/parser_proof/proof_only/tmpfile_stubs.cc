@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The edge of dcfs for the proof of a TMPFILE (harness_tmpfile.cc), beside
+// opening_stubs.cc: the open that makes the file, its registration with the
+// kernel, and the sets and the table of dcfs that it goes into, with what takes
+// it from them again.
+#include <fcntl.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "bedrock/credentials.h"
+#include "bedrock/fd.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/metadata_cache.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/names_ghost.h"
+
+namespace dcfs {
+
+namespace {
+
+Object &Made() { return g_names.objects[kDestination]; }
+
+}  // namespace
+
+// The file has no name, and nothing of its directory changes.
+absl::StatusOr<FileDescriptor> TmpfileAt(Context &, const Credentials &,
+                                         const FileDescriptor &, int flags,
+                                         mode_t) {
+  Check(g_names.unnamed && !g_names.asked, "a-second-make");
+  Check(g_names.transactions == 0, "make-early");
+  Check(static_cast<uint32_t>(flags) == g_names.flags, "create-flags");
+  g_names.asked = true;
+  if (Either("make")) return AnyErrno();
+  g_names.done = true;
+  return FileDescriptor();
+}
+
+// The descriptor that all opens of the file share.
+absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &, int flags) {
+  Check(g_names.done && g_names.transactions == 0, "reopen-early");
+  Check((flags & O_ACCMODE) == O_RDONLY, "shared-may-write");
+  if (Either("reopen")) return AnyErrno();
+  return FileDescriptor();
+}
+
+// std::optional<BackingId> as it lies in memory.
+struct RawBackingId {
+  const void *absl_nullable device = nullptr;
+  int32_t value = kBackingId;
+  bool moved_from = false;
+};
+struct RawRegistration {
+  RawBackingId id;
+  bool engaged = false;
+};
+RawRegistration
+Register(const void *absl_nonnull, const FileDescriptor &) __asm__(
+    "_ZN4dcfs10DirCacheFS19RegisterBackingFileERKNS_14FileDescriptorE");
+RawRegistration Register(const void *absl_nonnull, const FileDescriptor &) {
+  Check(g_names.done && !g_names.passthrough, "register-early");
+  g_names.passthrough = Either("passthrough");
+  return {.id = {}, .engaged = g_names.passthrough};
+}
+// Of one that was not moved: the registration ends.
+BackingId::~BackingId() {
+  if (!moved_from_) g_names.passthrough = false;
+}
+
+// The table of the shared files gets this one, in memory that its value fits,
+// or loses it.
+constexpr size_t kBackingFileBytes = 512;
+struct PreparedFile {
+  void *absl_nonnull slot;
+  bool inserted;
+};
+namespace {
+alignas(std::max_align_t) char g_backing_file[kBackingFileBytes];
+}  // namespace
+PreparedFile PrepareFile(const void *absl_nonnull, const InodeId &id) __asm__(
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHashMa"
+    "pPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE22find_or_prepare_insertIlE"
+    "ENSt3__14pairIPNS1_13map_slot_typeIlS6_EEbEERKT_");
+PreparedFile PrepareFile(const void *absl_nonnull, const InodeId &id) {
+  Check(id == kIds[kDestination] && !Made().open, "open-inode");
+  Made().open = true;
+  return {.slot = &g_backing_file, .inserted = true};
+}
+struct FileIterator {
+  const void *absl_nullable control;
+  const void *absl_nullable slot;
+};
+void EraseFile(const void *absl_nonnull, FileIterator found) __asm__(
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHashMa"
+    "pPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE5eraseENS8_8iteratorE");
+void EraseFile(const void *absl_nonnull, FileIterator found) {
+  Check(found.control != nullptr && Made().open, "close-inode");
+  Made().open = false;
+  g_names.passthrough = false;
+}
+
+// The sets of the files that are open and of those that have no name.
+PreparedFile
+PrepareMember(const void *absl_nonnull set, const InodeId &id) __asm__(
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHa"
+    "shSetPolicyIlEEJEE22find_or_prepare_insertIlEENSt3__14pairIPlbEERKT_");
+PreparedFile PrepareMember(const void *absl_nonnull set, const InodeId &id) {
+  static InodeId member;
+  Check(id == kIds[kDestination] && Made().open, "member-inode");
+  if (g_names.put_into[0] == nullptr) {
+    g_names.put_into[0] = set;
+  } else {
+    Check(g_names.put_into[0] != set && g_names.put_into[1] == nullptr,
+          "a-second-member");
+    g_names.put_into[1] = set;
+  }
+  return {.slot = &member, .inserted = true};
+}
+
+// The end of what BeginWriting (opening_stubs.cc) began, though that failed.
+void EndWrites(Context &, InodeId id) {
+  Check(id == kIds[kDestination] && Made().open, "end-writing-early");
+  Made().held = false;
+}
+std::optional<FileDescriptor> TakeWritten(
+    const void *absl_nonnull,
+    InodeId id) __asm__("_ZN4dcfs12WrittenFiles4TakeEl");
+std::optional<FileDescriptor> TakeWritten(const void *absl_nonnull,
+                                          InodeId id) {
+  Check(id == kIds[kDestination], "take-inode");
+  g_names.written_taken = true;
+  return std::nullopt;
+}
+
+// As the other, whose caller has something to do in its transaction.
+absl::Status DeleteInode(Context &ctx, InodeId id) {
+  return ctx.db.Transaction([&] { return DeleteInode(ctx, id, [] {}); });
+}
+
+}  // namespace dcfs
