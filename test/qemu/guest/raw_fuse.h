@@ -254,11 +254,13 @@ class RawFuse {
     return Serve([this] { return BackingUmount2(mountpoint_, 0); });
   }
 
-  // Gives node `id` to a new object: the root's name `name` leads to it, and
-  // every later reply names it with `generation`. For between two Serves.
-  void ReuseNode(uint64_t id, uint64_t generation, std::string name) {
+  // Gives node `id` to a new object: `parent`'s name `name` leads to it, and
+  // every later reply names it with `generation`. For between two Serves, or
+  // in what OnNext calls.
+  void ReuseNode(uint64_t id, uint64_t generation, std::string name,
+                 uint64_t parent = kRoot) {
     nodes_[id].generation = generation;
-    names_[{kRoot, std::move(name)}] = id;
+    names_[{parent, std::move(name)}] = id;
   }
 
   // Whom `node` lets in: its owner, group and mode, and its ACL, or none if
@@ -298,11 +300,16 @@ class RawFuse {
   // From now on every copy is answered EOPNOTSUPP.
   void DeclineCopies() { decline_copies_ = true; }
 
-  // Calls `act` when the next request of `opcode` is to be answered, once: true
-  // if it has answered it (Send, Fail), false for the server's own answer.
+  // Calls `act` when the next request of one of `opcodes` is to be answered,
+  // once: true if it has answered it (Send, Fail), false for the server's own
+  // answer.
+  void OnNext(std::vector<uint32_t> opcodes,
+              absl::AnyInvocable<bool(const RequestHeader &)> act) {
+    on_next_ = {.opcodes = std::move(opcodes), .act = std::move(act)};
+  }
   void OnNext(uint32_t opcode,
               absl::AnyInvocable<bool(const RequestHeader &)> act) {
-    on_next_ = {.opcode = opcode, .act = std::move(act)};
+    OnNext(std::vector<uint32_t>{opcode}, std::move(act));
   }
   // Whether no request has called it yet.
   bool ActIsDue() const { return on_next_.act != nullptr; }
@@ -564,7 +571,8 @@ class RawFuse {
       return;
     }
     state_ = SessionState::kInitialized;
-    if (on_next_.act && header.opcode == on_next_.opcode) {
+    if (on_next_.act &&
+        std::ranges::count(on_next_.opcodes, header.opcode) != 0) {
       if (std::exchange(on_next_, {}).act(decoded->header)) return;
     }
     std::visit(Answerer{.s = *this, .h = decoded->header}, decoded->body);
@@ -607,7 +615,7 @@ class RawFuse {
   }
 
   struct Intercept {
-    uint32_t opcode = 0;
+    std::vector<uint32_t> opcodes = {};
     absl::AnyInvocable<bool(const RequestHeader &)> act = nullptr;
   };
 
@@ -698,6 +706,10 @@ class RawFuse {
       s.Send(h.unique, EncodeEntry(s.EntryOf(id)));
     }
     void operator()(const MknodRequest &r) {
+      if (s.names_.contains({h.nodeid, std::string(r.name)})) {
+        s.Fail(h.unique, ReplyError::Of<EEXIST>());
+        return;
+      }
       uint64_t id = s.MakeNode(r.mode);
       s.names_[{h.nodeid, std::string(r.name)}] = id;
       s.Send(h.unique, EncodeEntry(s.EntryOf(id)));
@@ -722,7 +734,11 @@ class RawFuse {
         return;
       }
       uint64_t id = it->second;
-      s.names_.erase(it);
+      if ((r.flags & RENAME_WHITEOUT) != 0) {
+        it->second = s.MakeNode(S_IFCHR);
+      } else {
+        s.names_.erase(it);
+      }
       s.names_[{r.newdir, std::string(r.newname)}] = id;
       s.Send(h.unique, "");
     }
@@ -794,8 +810,16 @@ class RawFuse {
     void operator()(const FlushRequest &) { s.Send(h.unique, ""); }
     void operator()(const AccessRequest &) { s.Send(h.unique, ""); }
     void operator()(const CreateRequest &r) {
-      uint64_t id = s.MakeNode(S_IFREG | (r.mode & kPermissionBits));
-      s.names_[{h.nodeid, std::string(r.name)}] = id;
+      auto [name, absent] =
+          s.names_.try_emplace({h.nodeid, std::string(r.name)});
+      if (!absent && (r.flags & O_EXCL) != 0) {
+        s.Fail(h.unique, ReplyError::Of<EEXIST>());
+        return;
+      }
+      if (absent) {
+        name->second = s.MakeNode(S_IFREG | (r.mode & kPermissionBits));
+      }
+      uint64_t id = name->second;
       s.Send(h.unique,
              EncodeCreate(s.EntryOf(id), {.fh = kCreatedHandle + id,
                                           .backing_id = std::nullopt}));
