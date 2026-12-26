@@ -101,7 +101,8 @@ def crux_run(
         module,
         limit = 900,
         keep = None,
-        strategy = "split-dfs"):
+        strategy = "split-dfs",
+        config = None):
     """The output of crux-llvm on `module`, then "exit N" and the clock.
 
     With `keep` (what a canary's verdict names: "memory" for the error of a
@@ -113,7 +114,18 @@ def crux_run(
     `strategy` is crux's --path-strategy: split-dfs keeps paths apart (merged,
     the dispatch of the decoder's variant cannot be resolved); always-merge
     joins them, for a function whose every call has several answers.
+
+    `config` is the label of a file of crux's settings, given in place of
+    --lax-pointers, which would set the rules of memory back. It says for each
+    rule what a proof with it no longer shows. Not lax-loads-and-stores: with
+    it crux finds no read outside an allocation.
     """
+    flags = _FLAGS % strategy
+    if config:
+        flags = flags.replace(
+            "--lax-pointers",
+            "--config=$$PWD/$(location " + config + ")",
+        )
     run = ("(export PATH=" +
            "$$(dirname $$PWD/$(location @dcfs_llvm//:bin/llvm-link)):" +
            "$$(dirname $$PWD/$(location " + Z3 + ")):$$PATH; " +
@@ -121,7 +133,7 @@ def crux_run(
            "python3 -c '" + _MEASURE + "' $$PWD/$(location " + name +
            ".measure) timeout -s KILL " + str(limit) +
            " $$PWD/$(location " + CRUX +
-           "/bin/crux-llvm) --solver=z3 --no-compile " + (_FLAGS % strategy) +
+           "/bin/crux-llvm) --solver=z3 --no-compile " + flags +
            " $$PWD/$(location " + module + ") || rc=$$?; " +
            "echo exit $${rc:-0}; test $${rc:-0} -lt 128)")
     out = "OUT=$$PWD/$(location " + name + ".txt); "
@@ -144,7 +156,7 @@ def crux_run(
             "@dcfs_llvm//:bin",
             "@dcfs_llvm//:lib",
             "@dcfs_llvm//:bin/llvm-link",
-        ],
+        ] + ([config] if config else []),
         outs = [name + ".txt", name + ".measure"],
         cmd = cmd,
         target_compatible_with = TARGETS,

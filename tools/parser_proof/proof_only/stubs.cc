@@ -2,13 +2,13 @@
 //
 // What crux-llvm is told in place of code it cannot run, each linked over the
 // original in the bitcode only (llvm-link --override, bitcode.bzl): the
-// product's code is not touched. With the bitcode step's own changes
-// (crux.bzl) and crux's three flags, this is all the proofs trust besides the
-// tool. Each stub says why it cannot make the decoder accept what it should
-// refuse, or refuse what it should accept. A stub of Abseil's or libc's
-// function has the original's symbol (`__asm__`, the mangled name of the
-// pinned Abseil): one that fails to override leaves the original, which crux
-// cannot run (the proofs are red) or can (they say more than with the stub).
+// product's code is not touched. With the bitcode step's own changes (crux.bzl)
+// and crux's three flags or a `config` of its own (crux_run), this is all that
+// the proofs trust but the tool. Each stub says why it cannot make the decoder
+// accept what it should refuse, or the reverse. A stub of Abseil's or libc's
+// function has the original's symbol (`__asm__`, the mangled name of the pinned
+// Abseil): one that fails to override leaves the original, which crux cannot
+// run (the proofs are red) or can (they say more than with the stub).
 #include <array>
 #include <cstddef>
 #include <cstdint>

@@ -189,6 +189,7 @@ def call_run(
         stubs = [],
         plants = [],
         keep = None,
+        config = None,
         deps = []):
     cc_library(
         name = name + "_lib",
@@ -222,6 +223,7 @@ def call_run(
         ":" + name + "_module",
         keep = keep,
         strategy = "always-merge",
+        config = config,
     )
 
 def call_proof(
@@ -232,6 +234,7 @@ def call_proof(
         defines = [],
         stubs = [],
         replaced = [],
+        config = None,
         deps = []):
     """A function that makes system calls, proved as it is (`source` says what).
 
@@ -243,10 +246,17 @@ def call_proof(
     code what replaced_names.txt says, and nothing else.
 
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
-    the symbols that those define. `deps` are what `source` needs beside what
-    every one does.
+    the symbols that those define. `config` is crux_run's. `deps` are what
+    `source` needs beside what every one does.
     """
-    call_run(name, source, defines, stubs, deps = deps)
+    call_run(
+        name,
+        source,
+        defines,
+        stubs,
+        config = config,
+        deps = deps,
+    )
     verdict_test(name + "_proof_test", name, ["merged"])
     replaced_names(name + "_replaced", ":" + name + "_bc")
     cc_test(
@@ -269,6 +279,7 @@ def call_proof(
             source,
             defines + ["VACUITY_" + side.upper()],
             stubs,
+            config = config,
             deps = deps,
         )
         verdict_test(run + "_test", run, ["found", "vacuity-" + side])
@@ -291,6 +302,7 @@ def call_proof(
             defines,
             stubs,
             [":" + run + "_plant_lib"],
+            config = config,
             deps = deps,
         )
         verdict_test(run + "_canary_test", run, ["found", what])
