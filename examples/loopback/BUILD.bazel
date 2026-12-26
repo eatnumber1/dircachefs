@@ -52,6 +52,7 @@ cc_binary(
         "@absl//absl/cleanup",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:node_hash_map",
+        "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",

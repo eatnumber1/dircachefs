@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <linux/falloc.h>
 #include <sys/mman.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 
@@ -404,6 +405,28 @@ TEST_F(LoopbackTest, AHandleOfADeletedFileOpensNothing) {
   ASSERT_OK_AND_ASSIGN(struct stat next, syscalls::stat(Source("next")));
   ASSERT_EQ(next.st_ino, deleted.st_ino);
   EXPECT_EQ(dcfs::CarriedErrno(OpenHandle(handle, Mount("")).status()), ESTALE);
+}
+
+// A file system mounted below the source has no numbers that last, so a later
+// daemon must not take a handle of an earlier one for another file.
+TEST_F(LoopbackTest, AHandleOnAMountBelowTheSourceNamesNoOtherFileLater) {
+  ASSERT_THAT(dcfs::Mkdir(Source("below")), IsOk());
+  ASSERT_THAT(syscalls::mount("tmpfs", Source("below"), "tmpfs", 0, nullptr),
+              IsOk());
+  absl::Cleanup unmount = [&] {
+    EXPECT_THAT(syscalls::umount2(Source("below"), MNT_DETACH), IsOk());
+  };
+  ASSERT_THAT(WriteFile(Source("below/first"), "first"), IsOk());
+  ASSERT_THAT(WriteFile(Source("below/second"), "second"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileHandle first,
+                       FileHandle::Of(dcfs::DirFd::kCwd, Mount("below/first")));
+  Restart();
+
+  // Both daemons were asked for `below` and then for one file. The descriptor
+  // keeps the kernel's knowledge of the second.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor second,
+                       syscalls::open(Mount("below/second"), O_RDONLY));
+  EXPECT_EQ(dcfs::CarriedErrno(OpenHandle(first, Mount("")).status()), ESTALE);
 }
 
 // The directory above the source has a handle that anyone can make up.

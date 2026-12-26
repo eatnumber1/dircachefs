@@ -29,6 +29,7 @@
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/node_hash_map.h"
+#include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -177,9 +178,14 @@ class Nodes {
   absl::node_hash_map<uint64_t, Node> nodes_;
   absl::flat_hash_map<Identity, uint64_t> by_identity_;
   // The node id of the next object that has none of its own: with handles_, an
-  // object of the root's file system has its inode number. Never given twice,
-  // so such an entry needs no generation, and above every inode number of ext4.
-  uint64_t next_ = uint64_t{std::numeric_limits<uint32_t>::max()} + 1;
+  // object of the root's file system has its inode number. This process gives
+  // none twice, so such an entry needs no generation. An NFS client may still
+  // hold a handle that an earlier process gave out, which must not name another
+  // file now: nothing of that process is known, so each starts at random, above
+  // every inode number of ext4 and low enough that it never reaches the end.
+  uint64_t next_ = absl::Uniform<uint64_t>(
+      absl::BitGen(), uint64_t{std::numeric_limits<uint32_t>::max()} + 1,
+      std::numeric_limits<uint64_t>::max() / 2);
 };
 
 // The files and directories the kernel has open.
