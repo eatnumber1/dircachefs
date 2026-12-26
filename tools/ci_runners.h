@@ -3,8 +3,8 @@
 // (row F4028, row F3064): the history gate's formal stage for a manual TLC
 // test, a CI job that selects it by a tag it carries or names its label, or
 // a test_suite that a job on a schedule or a push runs and Bazel expands to
-// it. Shared by tools/unrun_exact_pins_test.cc and
-// tools/supported_filesystems_test.cc.
+// it. Shared by tools/unrun_exact_pins_test.cc,
+// tools/supported_filesystems_test.cc and tools/kernel_pins_test.cc.
 #ifndef DCFS_TOOLS_CI_RUNNERS_H_
 #define DCFS_TOOLS_CI_RUNNERS_H_
 
