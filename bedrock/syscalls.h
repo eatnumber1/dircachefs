@@ -124,6 +124,7 @@ struct CapabilitySets {
 // kernel/capability.c:123 (Linux v7.3-rc7); SELinux's PROCESS__GETCAP). capset
 // fails with EPERM for an effective capability outside the permitted set, or a
 // permitted one the thread does not have.
+// Pinned: CredentialsFactsTest.ACapsetTakesWhatIsPermittedAndRefusesTheRest
 absl::StatusOr<CapabilitySets> capget();
 absl::Status capset(const CapabilitySets &sets);
 
@@ -284,12 +285,13 @@ absl::StatusOr<FileDescriptor> pidfd_getfd(const FileDescriptor &pidfd,
 // process_vm_readv(2) (no flags) of `local.size()` bytes at `remote` in
 // the memory of task `pid` into `local`: how many it read, which is fewer
 // where the readable memory there ends. It needs ptrace attach access to
-// the task (mm/process_vm_access.c:process_vm_rw_core, mm_access with
-// PTRACE_MODE_ATTACH_REALCREDS; ESRCH for no such task), and reads only
-// what the task itself may read: pin_user_pages_remote without FOLL_FORCE
-// (the same file, process_vm_rw_single_vec; Linux v6.12 and v7.3-rc7), so
-// a PROT_NONE page fails as an unmapped one does, with EFAULT
-// (kernel_facts_test.cc:ProcessVmReadvFactsTest).
+// the task by the real ids (mm/process_vm_access.c:process_vm_rw_core; ESRCH
+// for no such task), and reads only what the task itself may (no FOLL_FORCE,
+// process_vm_rw_single_vec; Linux v6.12 and v7.3-rc7): a PROT_NONE page fails
+// as an unmapped one does, with EFAULT.
+// Pinned: ProcessVmReadvFactsTest.AReadThatRunsOffTheReadableMemoryIsShort
+// Pinned: ProcessVmReadvFactsTest.NothingReadableThereIsEfault
+// Pinned: ProcessVmReadvFactsTest.NoSuchTaskIsEsrch
 absl::StatusOr<size_t> process_vm_readv(pid_t pid, std::span<char> local,
                                         uint64_t remote);
 
@@ -607,6 +609,7 @@ absl::Status sync_file_range(const FileDescriptor &fd, int64_t offset,
 // shows, `sb_flags` (SB_RDONLY, SB_SYNCHRONOUS, SB_DIRSYNC, SB_LAZYTIME, as
 // MS_* values; fs/namespace.c:statmount_sb_basic, Linux v6.18). An error if the
 // kernel did not fill them.
+// Pinned: StatmountLazytimeTest.ShowsLazytimeOfAMountMadeWithItAndNotWithout
 absl::StatusOr<uint32_t> statmount_sb_flags(uint64_t mnt_id);
 // The same asking for STATMOUNT_MNT_BASIC: the mount's MOUNT_ATTR_* flags,
 // `mnt_attr` (MountRuleTest.WhereTheSourceTakesNoAccessTimeDcfsGivesNone sees

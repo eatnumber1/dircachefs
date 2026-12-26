@@ -48,6 +48,7 @@ absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id);
 // /proc/self/ns/user is the nsfs inode USER_NS_INIT_INO
 // (include/uapi/linux/nsfs.h:50 (Linux v7.3-rc7); PROC_USER_INIT_INO, the
 // same number, since Linux 3.8).
+// Pinned: UserNamespaceFactsTest.OnlyTheInitUserNamespaceHasUserNsInitIno
 absl::StatusOr<bool> InInitUserNamespace();
 
 }  // namespace dcfs

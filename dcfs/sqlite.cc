@@ -490,12 +490,14 @@ absl::Status Connection::MakeDurable() {
   // recovered after a power loss, as long as no earlier fsync of the WAL
   // failed (which the check above returns): Linux reports a writeback error
   // once and later fsyncs return 0
-  // (Documentation/filesystems/vfs.rst:718, Linux v7.3-rc7), while the pages
+  // (Documentation/filesystems/vfs.rst, "Handling errors during writeback",
+  // Linux v7.3-rc7), while the pages
   // it could not write may never reach the disk (ext4 records the error and
   // ends the folio's writeback without dirtying it again:
-  // fs/ext4/page-io.c:114 and :137, Linux v7.3-rc7), and recovery stops at
+  // fs/ext4/page-io.c:ext4_finish_bio, Linux v7.3-rc7), and recovery stops at
   // that gap. SQLITE_SYNC_NORMAL is what SQLite's own WAL syncs
   // pass at synchronous=NORMAL or FULL.
+  // Pinned: FileDataErrorFactsTest.ADescriptorIsToldOnceAndTheNewSizeIsLostExceptOnExt4
   if (int rc = wal->pMethods->xSync(wal, SQLITE_SYNC_NORMAL); rc != SQLITE_OK) {
     wal_->failure = absl::StatusBuilder(Sqlite3ErrorCodeToStatus(rc))
                     << "fsync of the cache database's WAL";

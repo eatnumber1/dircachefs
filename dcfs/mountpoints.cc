@@ -41,6 +41,7 @@ absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
   for (const std::string &name : names) {
     // Not by O_DIRECTORY, which has an NFS client mount what the server has
     // there (fs/namei.c:follow_automount, Linux v6.18).
+    // Pinned: NfsFactsTest.ACloneOfAnNfsMountAndOfItsAutomountedChild
     absl::StatusOr<FileDescriptor> dir =
         BackingOpenat(source_fd, name, O_PATH | O_NOFOLLOW);
     absl::StatusOr<struct statx> read =

@@ -493,6 +493,7 @@ absl::StatusOr<std::optional<uint64_t>> GetMountId(sqlite3::Connection &db) {
   // Stored as SQLite's signed 64-bit INTEGER: a unique mount id starts at
   // 2^31 and counts up by one per mount (fs/namespace.c:mnt_alloc_id), far
   // below 2^63.
+  // Pinned: MountIdFactsTest.EachMountOfTheDeviceHasANewLargerId
   return ReadCacheState<std::optional<uint64_t>>(
       db, kSqlGetMountId, [](sqlite3::Statement &row) {
         std::optional<int64_t> id = row.Column<std::optional<int64_t>>(0);

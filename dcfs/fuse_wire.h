@@ -34,6 +34,7 @@ namespace dcfs {
 // the minor the reply names: fs/fuse/inode.c:process_init_reply, Linux
 // v7.3-rc7). fuse_wire.cc checks that //third_party/linux_uapi's header is
 // exactly this version, so a new pin is a deliberate edit here too.
+// Pinned: KernelFactsFuseRequestsTest.TheRequestsOfAFileAreDecodedAsSent
 inline constexpr uint32_t kFuseProtocolMajor = 7;
 inline constexpr uint32_t kFuseProtocolMinor = 46;
 
@@ -177,6 +178,7 @@ std::string EncodeIoctl(int32_t result, std::string_view out);
 // [offset, offset + length), or its attributes alone for a negative offset
 // (fs/fuse/inode.c:fuse_reverse_inval_inode, Linux v7.3-rc7). The whole
 // message, written to the device as a reply is.
+// Pinned: FuseInvalInodeFactsTest.ANegativeOffsetDropsTheAttributesAlone
 WireBytes<kFuseInvalInodeSize> EncodeInvalInode(uint64_t nodeid, int64_t offset,
                                                 int64_t length);
 
@@ -290,6 +292,7 @@ WireBytes<kFuseInitOutSize> EncodeInit(const InitGrants &grants,
 
 // A request's header (fuse_in_header). For an INTERRUPT, `unique` has
 // FUSE_INT_REQ_BIT set (fs/fuse/dev.c:fuse_read_interrupt, Linux v7.3-rc7).
+// Pinned: KernelFactsFuseInterruptTest.ASignalQueuesAnInterruptOfTheRequest
 struct RequestHeader {
   uint32_t opcode = 0;
   uint64_t unique = 0;
@@ -568,6 +571,8 @@ absl::StatusOr<RequestHeader> DecodeRequestHeader(
 // FORGET or a BATCH_FORGET (fs/fuse/dev.c:fuse_read_forget, Linux v7.3-rc7:
 // no request, so nothing to answer), nor for an INTERRUPT, whose reply only
 // says "again" or "never" (fs/fuse/dev.c:fuse_dev_do_write).
+// Pinned: KernelFactsFuseRequestsTest.OneForgetIsAForgetAndSeveralAreABatch
+// Pinned: KernelFactsFuseInterruptTest.AnEagainReplyQueuesTheInterruptAgain
 bool AwaitsReply(uint32_t opcode);
 
 // The FATTR_* bits `changes` names, as libfuse 3.18.2 handed them to its

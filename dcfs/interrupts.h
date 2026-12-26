@@ -16,6 +16,8 @@
 // Production: SessionLoop (dcfs/session_loop.h), which drains /dev/fuse at
 // an interruption point and keeps which requests an INTERRUPT named. Tests:
 // a fake.
+// Pinned: KernelFactsFuseInterruptTest.ASignalQueuesAnInterruptOfTheRequest
+// Pinned: KernelFactsFuseInterruptTest.WhichSignalsQueueAnInterrupt
 
 #include <cstdint>
 

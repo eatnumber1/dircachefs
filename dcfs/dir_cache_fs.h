@@ -153,8 +153,8 @@ class DirCacheFS : private Bookkeeping {
   // opens go on without it (fs/fuse/passthrough.c:fuse_passthrough_open gave
   // each a backing file of its own). An OPEN dcfs has answered and the kernel
   // not yet finished either has the registered file by now, and counts as an
-  // open one from then on, or finds no registration and fails (the program's
-  // open(2) with EIO): so a later no stays one.
+  // open one from then on, or finds none and fails with EIO.
+  // Pinned: FusePassthroughFactsTest.AnOpenGoesOnAfterItsRegistrationEnds
   void EndPassthrough();
   // Readable when an entry of the fusectl mount went (IN_DELETE, which
   // Linux sends from 6.17 on and 6.12 does not: kernel_facts_fusectl_test):
@@ -1182,6 +1182,7 @@ class DirCacheFS : private Bookkeeping {
   // called at most once per inode: this struct is that one registration,
   // shared by every OpenFile of the inode regardless of each open's own
   // access mode.
+  // Pinned: FusePassthroughFactsTest.AnInodeHasOneRegistrationWhileItIsOpen
   struct BackingFile {
     // O_RDONLY, whatever the opens ask: an open file that may write keeps a
     // program from starting from the backing's own path (ETXTBSY:
@@ -1279,6 +1280,7 @@ class DirCacheFS : private Bookkeeping {
     int own_fd_flags = 0;
     // O_SYNC or O_DSYNC if the program asked for it: no F_SETFL changes that
     // (fs/fcntl.c:setfl).
+    // Pinned: FuseSyncOpenFactsTest.FSetflChangesNeitherSyncFlag
     int sync_flags = 0;
     // How far this open has been told of writes that failed (WriteError).
     uint64_t write_errors_seen = 0;
@@ -1290,6 +1292,7 @@ class DirCacheFS : private Bookkeeping {
   // The same if `sync_flags` ask for it, of a copy_file_range or an fallocate
   // that `open` has just made. The kernel sends an FSYNC after a write on such
   // an open (fs/fuse/file.c:fuse_cache_write_iter), and none after these.
+  // Pinned: FuseSyncOpenFactsTest.NoFsyncFollowsACopyOrAnAllocation
   absl::Status SyncIfAsked(OpenFile &open, int sync_flags);
 
   // The opens of directories, by handle: how far each has been told of writes
@@ -1301,8 +1304,7 @@ class DirCacheFS : private Bookkeeping {
   absl::btree_map<uint64_t, OpenDirectory> open_directories_;
 
   // The descriptor a declined READ or WRITE of `open` goes through, given
-  // the request's flags (fi.flags, the file's f_flags at the request:
-  // test/qemu/guest/kernel_facts_test.cc:FuseRequestFactsTest). With none of
+  // the request's flags (fi.flags, the file's f_flags then). With none of
   // kOwnFdFlags, the inode's shared descriptor (write_fd for a write); with
   // some, `open`'s own, reopened from the shared one with them, the request's
   // access mode and O_APPEND, as the kernel opens its backing file on the
@@ -1310,6 +1312,7 @@ class DirCacheFS : private Bookkeeping {
   // v7.3-rc7), and again when an F_SETFL changed them. The reopen is at the
   // request, so a backing that refuses it fails the READ or WRITE, not the
   // open (docs/plan/notes/per-open-flags.md, "A reopen the backing refuses").
+  // Pinned: FuseRequestFactsTest.AReadOrWriteCarriesTheFlagsTheFileHasThen
   absl::StatusOr<std::reference_wrapper<const FileDescriptor>> IoFd(
       OpenFile &open, const BackingFile &backing, int request_flags,
       bool write);
@@ -1412,6 +1415,7 @@ class DirCacheFS : private Bookkeeping {
   // v7.3-rc7), for good. No registration is asked for after it. Atomic:
   // opens on several threads read it, and the one exchange that sets it is
   // the one that logs.
+  // Pinned: FusePassthroughFactsTest.ARegistrationWithoutTheGrantIsEperm
   std::atomic<bool> passthrough_off_ = false;
   // Set by the first registration refused for its file alone (ELOOP, or
   // anything else); the exchange that sets it logs, once: they recur per

@@ -53,6 +53,7 @@ absl::StatusOr<FileDescriptor> CloneInNewNamespace(
   // mount's. The whole f_flag is compared: on one superblock (equal st_dev)
   // only the per-mount bits can differ (fs/statfs.c:flags_by_mnt, Linux
   // v6.18), so every per-mount flag counts, those added later too.
+  // Pinned: CloneFactsTest.TheCloneHasTheSourcesMountFlagsAtCloneTime
   ASSIGN_OR_RETURN(struct statvfs held_mount, BackingFstatvfs(source));
   ASSIGN_OR_RETURN(struct statvfs found_mount, BackingFstatvfs(copy));
   if (held_mount.f_flag != found_mount.f_flag) {

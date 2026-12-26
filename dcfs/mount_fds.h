@@ -17,6 +17,7 @@ namespace dcfs {
 // more clone of it, for reads that move no access time): a database serves one
 // filesystem, the clone it is read through has no mount below it (CloneSource),
 // and a btrfs subvolume below it is a stub. Not thread-safe.
+// Pinned: CloneFactsTest.TheCloneIsAnOPathDescriptor
 class MountFds {
  public:
   MountFds() = default;

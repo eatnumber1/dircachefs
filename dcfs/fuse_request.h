@@ -44,6 +44,7 @@ class ReplySink {
   // Writes one whole message, `parts` in order (a fuse_out_header first),
   // as one writev(2) of the device: OK, or the write's errno, which is the
   // kernel's answer (fs/fuse/dev.c:fuse_dev_do_write, Linux v7.3-rc7).
+  // Pinned: FuseDeviceFactsTest.AReplyWithNoPendingRequestFailsWithEnoent
   virtual absl::Status Write(std::span<const struct iovec> parts) = 0;
 };
 
@@ -194,6 +195,7 @@ class FuseRequest {
   // hold all of `out` there (EFAULT, a short count); else the read's error
   // (ESRCH, EPERM, ENOSYS). The request must name a thread (not pid 0).
   // Does not consume the request; must be called before a Reply*.
+  // Pinned: FuseShutdownFactsTest.TheServerGetsOnlyThePointerAndReadsTheFlagThere
   absl::Status ReadCallerMemory(uint64_t address, std::span<char> out) const;
 
   // Replies with `entry`.

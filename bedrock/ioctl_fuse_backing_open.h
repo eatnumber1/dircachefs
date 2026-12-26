@@ -19,6 +19,7 @@ namespace dcfs {
 // passthrough backing file and returns its backing id, or the kernel's errno
 // (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7). The kernel takes a
 // struct with the descriptor's number, which only syscalls.cc may read.
+// Pinned: BackingCallsFactsTest.FusePassthroughRegistersRegularFilesOnly
 template <>
 struct IoctlRequest<FUSE_DEV_IOC_BACKING_OPEN> {
   static constexpr std::string_view kName = "FUSE_DEV_IOC_BACKING_OPEN";
@@ -30,6 +31,7 @@ struct IoctlRequest<FUSE_DEV_IOC_BACKING_OPEN> {
 // the backing id FUSE_DEV_IOC_BACKING_OPEN returned
 // (fs/fuse/backing.c:fuse_backing_close, Linux v7.3-rc7). What libfuse
 // 3.18.2's fuse_passthrough_close sends (lib/fuse_lowlevel.c).
+// Pinned: FusePassthroughFactsTest.AnOpenGoesOnAfterItsRegistrationEnds
 template <>
 struct IoctlRequest<FUSE_DEV_IOC_BACKING_CLOSE> {
   static constexpr std::string_view kName = "FUSE_DEV_IOC_BACKING_CLOSE";

@@ -1018,6 +1018,8 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   // attributes are unknown until its last FORGET reconciles them
   // (RelinkKeepsUnknown), and its row is a mutation's dirty row, as a
   // created object's is (formal/dcfs.tla's "frelink").
+  // Pinned: RelinkFactsTest.AFileWhoseLastNameWentGetsNoOther
+  // Pinned: RelinkFactsTest.ATmpfileGetsItsFirstNameAndNoneAfterIt
   RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
   InodeId ids[] = {id};
   RETURN_IF_ERROR(MarkDirty(ctx, ids, DirtyNeeds::kWritten));

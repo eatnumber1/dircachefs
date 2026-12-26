@@ -48,6 +48,7 @@
 // default ACL. Unlike the credentials, the umask is per process (the
 // fs_struct); worker threads will need unshare(CLONE_FS), as virtiofsd
 // does. Outside a switch it is whatever it was (0 in the daemon: main.cc).
+// Pinned: CredentialsFactsTest.AnFsuidMovesTheFilesystemCapabilitiesAlone
 
 #ifndef DCFS_AS_CALLER_H_
 #define DCFS_AS_CALLER_H_

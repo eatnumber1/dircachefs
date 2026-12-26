@@ -212,6 +212,8 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // "Ioctls"). An inode the kernel does not hold has nothing cached to drop:
   // OK. Fails with the write's errno; from a request's handler, EINVAL from
   // an aborted connection is the one cause.
+  // Pinned: FuseInvalInodeFactsTest.ItIsTakenWhileARequestOnTheInodeIsServed
+  // Pinned: FuseInvalInodeFactsTest.AnInodeNotHeldIsEnoent
   absl::Status DropAttributes(uint64_t ino) override;
 
  private:

@@ -125,6 +125,11 @@ TEST_F(MountIdFactsTest, EachMountOfTheDeviceHasANewLargerId) {
   for (size_t i = 1; i < ids.size(); ++i) {
     EXPECT_GT(ids[i], ids[i - 1]) << "cycle " << i;
   }
+  // They count up from 2^31 (fs/namespace.c:mnt_alloc_id), so a boot's stay
+  // far below the 2^63 of a signed integer.
+  constexpr uint64_t kFirst = uint64_t{1} << 31;
+  EXPECT_GE(ids.front(), kFirst);
+  EXPECT_LT(ids.back(), 2 * kFirst);
 }
 
 // An open descriptor keeps its mount's id: a remount keeps the mount, and

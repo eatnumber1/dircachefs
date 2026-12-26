@@ -16,6 +16,7 @@ namespace dcfs {
 // fsuid leaves 0, and puts back from the permitted set when it returns:
 // include/linux/capability.h:CAP_FS_SET, used by
 // security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7).
+// Pinned: CredentialsFactsTest.AnFsuidMovesTheFilesystemCapabilitiesAlone
 inline constexpr CapabilitySet kFilesystemCapabilities =
     CapabilitySet::FromKernel(
         (uint64_t{1} << CAP_CHOWN) | (uint64_t{1} << CAP_MKNOD) |

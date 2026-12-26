@@ -42,13 +42,13 @@ namespace {
 // The status of a failed write of a reply, of errno `error_number`. The
 // kernel's write of a reply fails with ENOENT when the connection was
 // aborted, or no request it read has the reply's unique id
-// (fs/fuse/dev.c:2217 and :2258, Linux v6.18, `fuse_dev_do_write`); libfuse
-// 3.18.2 took it as "interrupted" (lib/fuse_lowlevel.c:247,
-// `fuse_write_msg_dev`), its reading: the kernel waits out an interrupted
-// request the daemon has read (fs/fuse/dev.c:581-585, `request_wait_answer`).
+// (fs/fuse/dev.c:fuse_dev_do_write, Linux v6.18). libfuse 3.18.2 took it as
+// "interrupted", but the kernel waits out an interrupted request the daemon
+// has read (fs/fuse/dev.c:request_wait_answer).
 // It is no failure of dcfs, so it is not marked as produced by it (the handler
 // logs only what ProducedByDcfs says), but why the kernel stopped waiting is
 // open (F605), so it is logged below ERROR.
+// Pinned: FuseDeviceFactsTest.AReplyWithNoPendingRequestFailsWithEnoent
 absl::Status ReplyOutcomeToStatus(int error_number, std::string_view message) {
   if (error_number != ENOENT) {
     return ProducedErrnoToStatus(error_number, message);
@@ -229,6 +229,7 @@ namespace {
 // the calling thread's id), or nullopt for the pid 0 the kernel sends for a
 // caller outside the pid namespace dcfs mounted in (fuse_request_init's
 // pid_nr_ns, fs/fuse/req.c:13 (Linux v7.3-rc7)), which names no process.
+// Pinned: KernelFactsFuseInterruptTest.ACallerOutsideTheServersPidNamespaceHasPidZero
 std::optional<pid_t> CallerPid(const RequestHeader &header) {
   if (header.pid == 0) return std::nullopt;
   return static_cast<pid_t>(header.pid);
@@ -260,6 +261,7 @@ absl::StatusOr<CapabilitySet> CapabilitiesShown(
 // Whether `proc` shows CAP_FSETID for `uid` (CapabilitiesShown), as
 // setattr_should_drop_suidgid's capable(CAP_FSETID) asks for it (fs/attr.c:75
 // (Linux v7.3-rc7)).
+// Pinned: SetidFactsTest.AChangeClearsSetidBitsByTheCallersCapFsetid
 absl::StatusOr<bool> CapFsetidShown(const ProcDir &proc_dir,
                                     const absl::StatusOr<ProcCredentials> &proc,
                                     pid_t pid, uid_t uid) {

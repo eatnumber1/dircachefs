@@ -29,6 +29,7 @@ namespace {
 // Makes the superblock of the mount `root` is the root of read-write and
 // leaves every mount's own flags as they are (vfs_cmd_reconfigure runs
 // reconfigure_super alone, fs/fsopen.c, Linux v7.3-rc7).
+// Pinned: RemountFactsTest.AReconfigureLeavesTheMountsFlagAndSetattrClearsIt
 absl::Status SuperblockReadWrite(const FileDescriptor &root) {
   ASSIGN_OR_RETURN(FileDescriptor context,
                    syscalls::fspick(root, "", FSPICK_EMPTY_PATH));

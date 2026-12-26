@@ -307,6 +307,7 @@ absl::StatusOr<BackingFd> open_tree(const BackingFd &dirfd,
 // inotify_add_watch follows it only without IN_DONT_FOLLOW, and a watch
 // with it is on the link's own inode, which reports nothing of the object), so
 // a mask with IN_DONT_FOLLOW is InvalidArgument.
+// Pinned: BackingCallsFactsTest.InotifyDontFollowWatchesTheLinkNotTheObject
 absl::StatusOr<int> inotify_add_watch(const FileDescriptor &inotify,
                                       const BackingFd &target, uint32_t mask);
 absl::StatusOr<size_t> getxattr(const BackingFd &fd, std::string_view name,
@@ -325,6 +326,7 @@ absl::Status truncate(const BackingFd &fd, off_t length);
 // own inode, which no backing descriptor may be), and O_CREAT with O_EXCL
 // together (build_open_flags adds O_NOFOLLOW to them, and the open of the link
 // that exists is EEXIST).
+// Pinned: BackingCallsFactsTest.NoFollowOpensTheLinkItself
 absl::StatusOr<BackingFd> open(const BackingFd &fd, int flags, mode_t mode = 0);
 absl::Status fchmodat(const BackingFd &fd, mode_t mode);
 absl::Status utimensat(const BackingFd &fd, const struct timespec times[2]);
@@ -336,6 +338,8 @@ absl::Status utimensat(const BackingFd &fd, const struct timespec times[2]);
 // appended; on a detached open_tree clone the path is from the clone's root.
 // At most PATH_MAX - 1 bytes: a longer path is ENAMETOOLONG
 // (fs/proc/base.c:do_proc_readlink).
+// Pinned: BackingCallsFactsTest.ReadlinkOfTheLinkIsDPathAtMostPathMaxMinusOne
+// Pinned: CloneFactsTest.SetnsIntoItsOwnNamespaceLeavesAChroot
 absl::StatusOr<std::string> readlink(const FileDescriptor &fd_dir,
                                      const BackingFd &fd);
 

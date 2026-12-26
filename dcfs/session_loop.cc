@@ -48,12 +48,12 @@ namespace dcfs {
 namespace {
 
 // F1583: a request a poll saw leaves /dev/fuse if its caller is killed first
-// (fs/fuse/dev.c:fuse_remove_pending_req, Linux v7.3-rc7; kernel_facts_test.cc:
-// AKilledCallersUnreadRequestLeavesTheDevice), and a blocking read then
-// sleeps until the next message (fuse_dev_do_read): in a drain, with the
-// request being served unanswered. libfuse opens the device blocking
+// (fs/fuse/dev.c:fuse_remove_pending_req, Linux v7.3-rc7), and a blocking
+// read then sleeps until the next message (fuse_dev_do_read): in a drain, with
+// the request being served unanswered. libfuse opens the device blocking
 // (3.18.2 lib/mount.c:fuse_mount_sys); non-blocking, the read fails with
 // EAGAIN instead. Every wait for a message is then WaitForRequest's poll.
+// Pinned: FuseDeviceFactsTest.AKilledCallersUnreadRequestLeavesTheDevice
 absl::Status SetNonBlocking(const FileDescriptor &device) {
   ASSIGN_OR_RETURN(int flags, syscalls::fcntl<F_GETFL>(device));
   return syscalls::fcntl<F_SETFL>(device, flags | O_NONBLOCK);
@@ -74,6 +74,7 @@ absl::optional_ref<const FileDescriptor> Pollable(const FileDescriptor *fd) {
 // shorter than a header (the kernel hands out whole messages:
 // fs/fuse/dev.c:fuse_dev_do_read, Linux v7.3-rc7), which libfuse's read
 // refused with EIO (3.18.2 _fuse_session_receive_buf).
+// Pinned: KernelFactsFuseRequestsTest.TheRequestsOfAFileAreDecodedAsSent
 absl::Status CheckWhole(size_t n) {
   if (n >= kFuseInHeaderSize) return absl::OkStatus();
   return ProducedErrnoToStatus(
@@ -238,6 +239,7 @@ void SessionLoop::ServeMessage(std::span<const char> message) {
     // (fs/fuse/dev.c:fuse_copy_args, Linux v7.3-rc7), so a message whose
     // len is not is none the kernel framed, and its unique names no request
     // it waits on.
+    // Pinned: KernelFactsFuseRequestsTest.TheRequestsOfAFileAreDecodedAsSent
     if (!std::exchange(header_refusal_logged_, true)) {
       LOG(ERROR) << header.status() << " (said once)";
     }
@@ -476,6 +478,7 @@ bool SessionLoop::Interrupted() {
 absl::Status SessionLoop::DropAttributes(uint64_t ino) {
   // A negative offset: the attributes alone
   // (fs/fuse/inode.c:fuse_reverse_inval_inode, Linux v7.3-rc7).
+  // Pinned: FuseInvalInodeFactsTest.ANegativeOffsetDropsTheAttributesAlone
   constexpr int64_t kAttributesOnly = -1;
   WireBytes<kFuseInvalInodeSize> notification =
       EncodeInvalInode(ino, kAttributesOnly, /*length=*/0);
@@ -485,6 +488,7 @@ absl::Status SessionLoop::DropAttributes(uint64_t ino) {
   // (fs/fuse/inode.c:fuse_reverse_inval_inode's fuse_ilookup, Linux
   // v7.3-rc7): an object a change replaced or removed that the kernel never
   // looked up, or has forgotten. Nothing is left to drop.
+  // Pinned: FuseInvalInodeFactsTest.AnInodeNotHeldIsEnoent
   if (absl::Status written = sink_.Write(parts);
       !written.ok() && StatusToErrno(written) != ENOENT) {
     return written;

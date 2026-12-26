@@ -105,9 +105,11 @@ struct IoctlRequest<BLKFLSBUF> {
 // its argument is the flag, which the filesystem reads (get_user in
 // fs/ext4/ioctl.c:ext4_ioctl_shutdown, fs/xfs/xfs_ioctl.c:xfs_file_ioctl,
 // fs/btrfs/ioctl.c:btrfs_ioctl_shutdown, Linux v7.3-rc7).
+// Pinned: StoppedFilesystemFactsTest.TheCapabilityIsCheckedBeforeTheFlagIsRead
 inline constexpr uint64_t kFsIocShutdown = _IOR('X', 125, uint32_t);
 // Its flags (include/uapi/linux/fs.h, FS_SHUTDOWN_FLAGS_*, Linux v7.3-rc7):
 // freeze and sync first, commit the log first, or neither.
+// Pinned: StoppedFilesystemFactsTest.AFlagAboveNologflushIsEinvalAndStopsNothing
 inline constexpr uint32_t kShutdownDefault = 0;
 inline constexpr uint32_t kShutdownLogflush = 1;
 inline constexpr uint32_t kShutdownNologflush = 2;

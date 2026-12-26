@@ -340,6 +340,7 @@ absl::StatusOr<RequestBody> DecodeTmpfile(ArgReader &reader) {
   // The kernel sends the new file's dentry name too
   // (fs/fuse/dir.c:fuse_create_open, Linux v7.3-rc7 and v6.12), which means
   // nothing for a file with no name; libfuse ignores it.
+  // Pinned: KernelFactsFuseRequestsTest.TheRequestsOnNamesAreDecodedAsSent
   RETURN_IF_ERROR(reader.Name().status());
   return Ended(
       reader,
@@ -726,6 +727,7 @@ WireBytes<kFuseInvalInodeSize> EncodeInvalInode(uint64_t nodeid, int64_t offset,
   header.len = kFuseInvalInodeSize;
   // A notification is a reply with unique 0 whose error is its code
   // (fs/fuse/dev.c:fuse_dev_do_write, Linux v7.3-rc7).
+  // Pinned: FuseInvalInodeFactsTest.ANegativeOffsetDropsTheAttributesAlone
   header.error = FUSE_NOTIFY_INVAL_INODE;
   fuse_notify_inval_inode_out body = {};
   body.ino = nodeid;

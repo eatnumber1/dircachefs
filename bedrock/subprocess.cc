@@ -239,12 +239,12 @@ absl::Status SendSome(Streams &streams, std::string_view &rest) {
     // gets neither EAGAIN nor EINTR. POLLOUT is unix_writable (net/unix/
     // af_unix.c), the socket's allocated memory times four within its send
     // buffer, so the check of sock_alloc_send_pskb (net/core/sock.c) for room
-    // passes; and with no wait to interrupt, a signal has no EINTR to cause.
-    // SendSome also runs when poll wakes with POLLHUP or POLLERR and no
-    // POLLOUT, the child gone while the buffer is full: unix_release_sock
-    // (net/unix/af_unix.c) has then set SEND_SHUTDOWN on this end, and
-    // unix_stream_sendmsg answers that with EPIPE before it looks at room.
-    // Both are pinned in the kernel facts test (UnixSocketFactsTest).
+    // passes; and MSG_DONTWAIT never waits, so a signal has no wait to cut
+    // short. SendSome also runs with no POLLOUT, the child gone while the
+    // buffer is full: unix_release_sock has then set SEND_SHUTDOWN, which
+    // unix_stream_sendmsg answers with EPIPE before it looks at room.
+    // Pinned: UnixSocketFactsTest.ASendAfterPolloutOfMoreThanTheRoomSendsPartOfIt
+    // Pinned: UnixSocketFactsTest.ASendToAClosedPeerOfAFullSocketIsEpipeNotEagain
     int error = StatusToErrno(sent.status());
     if (error != EPIPE && error != ECONNRESET) return sent.status();
     rest = {};
