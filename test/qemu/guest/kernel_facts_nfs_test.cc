@@ -13,7 +13,6 @@
 #include <linux/fuse.h>
 #include <linux/limits.h>
 #include <linux/posix_acl.h>
-#include <linux/posix_acl_xattr.h>
 #include <linux/stat.h>
 #include <sched.h>
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
@@ -35,7 +34,6 @@
 #include <cstdint>
 #include <ctime>
 #include <initializer_list>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -95,6 +93,7 @@
 #include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/nfs_server.h"
 #include "test/qemu/guest/nfsd_delegations.h"
+#include "test/qemu/guest/posix_acl.h"
 #include "test/qemu/guest/source_clone.h"
 #include "test/qemu/guest/timestamps.h"
 #include "test/qemu/guest/tracefs.h"
@@ -360,6 +359,45 @@ class NfsFactsTest : public testing::Test {
          absl::StrCat("rw,sync,", subtree_check ? "" : "no_",
                       "subtree_check,no_root_squash,fsid=", fsid_, extra),
          absl::StrCat("127.0.0.1:", export_)});
+  }
+
+  // For ADirectoryIsSearchedAsWhoSendsTheHandleOfWhatIsInIt.
+  static constexpr std::string_view kSearchedDevice = "/dev/dcfs-scsi/sdb";
+  static constexpr uid_t kSearchMember = 3001;
+  static constexpr uid_t kSearchListed = 3002;
+  static constexpr gid_t kSearchers = 6000;
+
+  // "b/searched/f" on a disk that a server can be started afresh with.
+  void MakeSearched() {
+    constexpr mode_t kGroupSearches = 0750;
+    ASSERT_THAT(MountBelow(kSearchedDevice, "b"), IsOk());
+    std::string dir = absl::StrCat(ServerDir(), "/b/searched");
+    ASSERT_THAT(Mkdir(dir), IsOk());
+    ASSERT_THAT(WriteFile(absl::StrCat(dir, "/f"), "text"), IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), dir, 0, kSearchers, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), dir, kGroupSearches, 0), IsOk());
+    ASSERT_THAT(BackingSetxattr(dir, "system.posix_acl_access",
+                                SearchedBy(kSearchListed), 0),
+                IsOk());
+  }
+
+  // What `user` reads of it by its handle on such a server: "OK", or why not.
+  absl::StatusOr<std::string> ReadByHandle(const Identity &user) {
+    ASSIGN_OR_RETURN(std::string warm, MountExport(NfsClientVersion::kV42));
+    ASSIGN_OR_RETURN(Handle handle,
+                     Handle::Of(absl::StrCat(warm, "/b/searched/f")));
+    RETURN_IF_ERROR(RestartServerWithTheBelowDiskRemounted(kSearchedDevice));
+    ASSIGN_OR_RETURN(std::string cold, MountExport(NfsClientVersion::kV42));
+    ASSIGN_OR_RETURN(FileDescriptor mount,
+                     BackingOpenat(DirFd::Cwd(), absl::StrCat(cold, "/b"),
+                                   O_RDONLY | O_DIRECTORY));
+    absl::StatusOr<FileDescriptor> f = handle.Open(mount, O_PATH);
+    if (!f.ok()) return absl::StrCat("open ", Describe(f));
+    return Describe(InChild(
+        [&]() -> absl::StatusOr<std::string> {
+          return ReadFileToString(ProcFdPath(*f));
+        },
+        user));
   }
 
   // Mounts the disk `device` (/dev/dcfs-scsi/sdb) on `name` below the export,
@@ -2646,36 +2684,8 @@ TEST_F(NfsFactsTest, OpenByHandleWithNothingCachedOnEachVersion) {
   }
 }
 
-// Appends the `width` low bytes of `value`, least significant first.
-void PutLittleEndian(std::vector<uint8_t> &out, uint32_t value, size_t width) {
-  for (size_t i = 0; i < width; ++i) {
-    out.push_back(static_cast<uint8_t>(
-        value >> (std::numeric_limits<uint8_t>::digits * i)));
-  }
-}
-
 constexpr uint16_t kReadWrite = ACL_READ | ACL_WRITE;
 constexpr uint16_t kReadExecute = ACL_READ | ACL_EXECUTE;
-
-// An entry of a POSIX ACL in its xattr form: `perm` for `tag`, and for `id`
-// where the tag has one.
-struct PosixEntry {
-  uint16_t tag = ACL_OTHER;
-  uint16_t perm = 0;
-  uint32_t id = static_cast<uint32_t>(ACL_UNDEFINED_ID);
-};
-
-// system.posix_acl_access's value of `entries` (acl(5)'s order).
-std::vector<uint8_t> PosixAcl(std::initializer_list<PosixEntry> entries) {
-  std::vector<uint8_t> acl;
-  PutLittleEndian(acl, POSIX_ACL_XATTR_VERSION, sizeof(uint32_t));
-  for (const PosixEntry &entry : entries) {
-    PutLittleEndian(acl, entry.tag, sizeof(uint16_t));
-    PutLittleEndian(acl, entry.perm, sizeof(uint16_t));
-    PutLittleEndian(acl, entry.id, sizeof(uint32_t));
-  }
-  return acl;
-}
 
 // M5: a file with an ACL on the server. The server's mode shows the
 // list's mask where the group's bits are; NFSv4 has no POSIX ACL to show the
@@ -2958,6 +2968,31 @@ TEST_F(NfsFactsTest, ListingXattrsNeedsTheRightToReadTheObject) {
   Pin("listxattr.first", Describe(names(path, /*ask_first=*/false)), "EACCES");
   EXPECT_THAT(names(path, /*ask_first=*/true),
               absl_testing::IsOkAndHolds("system.nfs4_acl;"));
+}
+
+// Whom the directory of an object lets search it, for a request that has only
+// the object's handle, on a server that has nothing in memory. With
+// subtree_check nfsd is the user who asks before it opens the handle
+// (fs/nfsd/nfsfh.c:nfsd_set_fh_dentry), and the directory's owner, mode and ACL
+// decide, with all the user's groups; without, nobody asks the directory.
+TEST_F(NfsFactsTest, ADirectoryIsSearchedAsWhoSendsTheHandleOfWhatIsInIt) {
+  std::vector<std::pair<std::string_view, Identity>> users = {
+      {"stranger", {.uid = kStrangerUid, .gid = kStrangerGid, .groups = {}}},
+      {"member",
+       {.uid = kSearchMember, .gid = kStrangerGid, .groups = {kSearchers}}},
+      {"listed", {.uid = kSearchListed, .gid = kStrangerGid, .groups = {}}}};
+  ASSERT_NO_FATAL_FAILURE(MakeSearched());
+  ASSERT_THAT(Export(",crossmnt"), IsOk());
+  for (const auto &[who, user] : users) {
+    ASSERT_OK_AND_ASSIGN(std::string read, ReadByHandle(user));
+    Pin(absl::StrCat("search.plain.", who), read, "OK");
+  }
+  ASSERT_THAT(ExportWithSubtreeCheck(",crossmnt"), IsOk());
+  for (const auto &[who, user] : users) {
+    ASSERT_OK_AND_ASSIGN(std::string read, ReadByHandle(user));
+    Pin(absl::StrCat("search.subtree.", who), read,
+        who == "stranger" ? "ESTALE" : "OK");
+  }
 }
 
 // The list that a Linux server makes of its own POSIX one
