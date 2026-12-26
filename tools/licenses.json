@@ -10,6 +10,7 @@
     "@@zlib+": "zlib",
     "@@sqlite3+": "blessing",
     "@@+http_archive+ltp": "GPL-2.0",
+    "@@+http_archive+siphash": "CC0-1.0",
     "@@+http_archive+snapraid": "GPL-3.0-or-later",
     "@@+http_archive+valgrind": "GPL-3.0-or-later",
     "@@+http_archive+cthon04": "BSD-2-Clause OR GPL-2.0-only",

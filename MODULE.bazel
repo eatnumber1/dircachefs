@@ -157,6 +157,17 @@ http_archive(
 
 
 
+# SipHash's reference implementation, for the names that dcfs gives removed
+# files on NFS (dcfs/sip_hash.h). The pin and the licence are
+# third_party/siphash/README.md.
+http_archive(
+    name = "siphash",
+    build_file = "//third_party/siphash:BUILD.siphash",
+    integrity = "sha256-byiUrsUTFRAYw2VNlhT88QwPWUPNbjyjdkaKJM2BkN4=",
+    strip_prefix = "SipHash-32d067603b93b47828700880649198e0bfbbcffa",
+    url = "https://github.com/veorq/SipHash/archive/32d067603b93b47828700880649198e0bfbbcffa.tar.gz",
+)
+
 # SnapRAID v15.2: the parity tool russ's file server runs, built from its
 # git tag as a test-only static binary for the guest (row F1613). The pin, the
 # config.h and the licence are third_party/snapraid/README.md.

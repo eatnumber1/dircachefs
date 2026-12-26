@@ -234,6 +234,55 @@ cc_library(
     ],
 )
 
+# SipHash-2-4 (third_party/siphash), wrapped.
+cc_library(
+    name = "sip_hash",
+    srcs = ["sip_hash.cc"],
+    hdrs = ["sip_hash.h"],
+    deps = [
+      "@siphash",
+    ],
+)
+
+cc_test(
+    name = "sip_hash_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["sip_hash_test.cc"],
+    deps = [
+      ":sip_hash",
+      "@absl//absl/algorithm:container",
+      "@googletest//:gtest_main",
+      "@siphash//:vectors",
+    ],
+)
+
+# The names that dcfs gives removed files on NFS.
+cc_library(
+    name = "hidden_names",
+    srcs = ["hidden_names.cc"],
+    hdrs = ["hidden_names.h"],
+    deps = [
+      ":file_handle",
+      ":sip_hash",
+      "@absl//absl/strings",
+      "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "hidden_names_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["hidden_names_test.cc"],
+    deps = [
+      ":file_handle",
+      ":hidden_names",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
+    ],
+)
+
 # The cache database's files reached by the directory's held descriptor
 # (docs/rules/design/fds-never-paths.md): SQLite's unix VFS's system calls.
 cc_library(

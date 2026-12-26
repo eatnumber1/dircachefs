@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
+# The package marker for //third_party/siphash: MODULE.bazel's http_archive
+# names the overlay as a label of this directory.
+exports_files(["BUILD.siphash"])

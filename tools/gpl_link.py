@@ -38,6 +38,9 @@ ALLOWED = frozenset((
     "zlib",
     # blessing is public domain, as docs/licenses.md reads SQLite.
     "blessing",
+    # SipHash: public domain, or a licence with no conditions where a work
+    # cannot be given to it.
+    "CC0-1.0",
 ))
 
 

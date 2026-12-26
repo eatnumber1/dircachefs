@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# BUILD file for @siphash (see MODULE.bazel's http_archive and
+# third_party/siphash/README.md): the reference SipHash, as it is.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+exports_files(["LICENSE_CC0"])
+
+cc_library(
+    name = "siphash",
+    srcs = ["siphash.c"],
+    hdrs = ["siphash.h"],
+    # Third-party upstream code: not held to this project's -Werror.
+    copts = ["-w"],
+    visibility = ["//visibility:public"],
+)
+
+# The published test vectors.
+cc_library(
+    name = "vectors",
+    testonly = True,
+    hdrs = ["vectors.h"],
+    visibility = ["//visibility:public"],
+)
