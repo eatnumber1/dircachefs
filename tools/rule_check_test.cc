@@ -48,6 +48,16 @@ TEST(SplitSentencesTest, SplitsAtAFullStopOutsideCode) {
   EXPECT_THAT(SplitSentences(" \n"), IsEmpty());
 }
 
+TEST(SplitSentencesTest, AListItemIsASentenceWithoutItsMark) {
+  EXPECT_THAT(SplitSentences("- Code must use\n  a.\n- Code - b.\n"),
+              ElementsAre("Code must use a.", "Code - b."));
+}
+
+TEST(PathListTest, HoldsThePathsAndNotTheComments) {
+  EXPECT_THAT(PathList("# Not yet.\n\na.md\n b.md \n"),
+              ElementsAre("a.md", "b.md"));
+}
+
 TEST(CheckRulesTest, AcceptsRulesThatAgree) {
   EXPECT_THAT(Refusals({File("a", "Code must not contain a timer.\n"),
                         File("b",

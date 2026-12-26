@@ -1,0 +1,63 @@
+# The words of the project's rules, each with one meaning. tools/rule_language.h
+# says what a line is, and //tools:rule_files_test reads the rules with them.
+#
+# Before you add a term, look for one that means the same: two names for one
+# thing hide a contradiction from the check.
+
+# Who a rule binds.
+term agent
+term dcfs
+term russ
+
+# Things.
+term affected test
+term backing filesystem
+term binary
+term code
+term comment
+term crash
+term durable text
+term error
+term history gate
+term large test
+term lifecycle event
+term line
+term main
+term message
+term pinned external source
+term production code
+term range
+term reason
+term report
+term request
+term review finding
+term shipped binary
+term source
+term SQL statement
+term state
+term string
+term symbol
+term test
+term text
+term ungated range
+
+verb approve approves
+verb build builds
+verb cite cites
+verb contain contains
+verb exist exists
+verb fail fails
+verb fix fixes
+verb forward forwards
+verb guard guards
+verb land lands
+verb log logs
+verb name names
+verb produce produces
+verb reach reaches
+verb run runs
+verb use uses
+
+# What a thing is, or how a thing is done.
+state degraded
+state first
