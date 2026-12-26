@@ -314,6 +314,7 @@ py_library(
 SHIPPED_BINARIES = [
     "//dcfs:main",
     "//third_party/debian:debian_exec",
+    "//third_party/debian:lock_debs",
     "//third_party/debian:tree_links",
     "//third_party/linux:need_fragment",
     "//tools:atime_results",
@@ -1992,6 +1993,40 @@ cc_test(
     deps = [
         ":script_test",
         "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The checked-in mke2fs profile gives the ext4 features it names and 4 KiB
+# blocks at every size, and MKE2FS_CONFIG alone decides. The test is here and
+# not beside the profile: the style checks do not read third_party/e2fsprogs.
+cc_test(
+    name = "mke2fs_conf_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mke2fs_conf_test.cc"],
+    data = [
+        "//test/env:debugfs",
+        "//test/env:mke2fs",
+        "//third_party/e2fsprogs:mke2fs.conf",
+    ],
+    env = {
+        "CONF": "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
+        "DEBUGFS": "$(rootpath //test/env:debugfs)",
+        "MKE2FS": "$(rootpath //test/env:mke2fs)",
+    },
+    deps = [
+        ":script_test",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

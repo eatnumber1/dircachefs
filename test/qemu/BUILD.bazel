@@ -7888,9 +7888,6 @@ filegroup(
     name = "host_entry_scripts",
     testonly = True,
     srcs = [
-        "//third_party/debian:scripts/ownership_test.sh",
-        "//third_party/debian:scripts/version_check.sh",
-        "//third_party/e2fsprogs:mke2fs_conf_test.sh",
         "cost_report_test.sh",
         "coverage_pipeline_test.sh",
         "guest_syntax_test.sh",
@@ -7930,7 +7927,6 @@ filegroup(
         "scripts/cov-lcov.sh",
         "scripts/mkinitramfs.sh",
         "scripts/xfstests-notrun.sh",
-        "//third_party/debian:scripts/lock_debs.sh",
     ],
     visibility = ["//tools:__pkg__"],  # host_sh_structure_test: it is complete
 )

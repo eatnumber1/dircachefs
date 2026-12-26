@@ -1,6 +1,4 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
-load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -11,32 +9,6 @@ tree_files()
 # (MKE2FS_CONFIG), so a filesystem never depends on a host or built-in
 # default. See README.md.
 exports_files(["mke2fs.conf"])
-
-# The script of a host_sh_test: read by //test/qemu:host_script_commands_test.
-exports_files(
-    ["mke2fs_conf_test.sh"],
-    visibility = ["//test/qemu:__pkg__"],
-)
-
-# The profile gives the ext4 feature set it names, 4 KiB blocks at every
-# size, and MKE2FS_CONFIG alone decides (docs/plan/audits/
-# review-2026-10-06-waves-1-2.md, L5/L10).
-host_sh_test(
-    name = "mke2fs_conf_test",
-    size = "small",
-    srcs = ["mke2fs_conf_test.sh"],
-    args = [
-        "$(location //test/env:mke2fs)",
-        "$(location //test/env:debugfs)",
-        "$(location mke2fs.conf)",
-    ],
-    data = [
-        "mke2fs.conf",
-        "//test/env:debugfs",
-        "//test/env:mke2fs",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(

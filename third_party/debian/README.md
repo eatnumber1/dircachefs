@@ -176,8 +176,8 @@ reading the extension source at the pinned version). Concretely:
   set, the transitive ones too (137 lines of `<file name> <sha256>`), the human
   reviewable form of what `MODULE.bazel.lock` records, so a pin change shows
   up as a plain-text diff. `version_check_test` compares it with
-  `MODULE.bazel.lock` (through `scripts/lock_debs.sh`); regenerate with
-  `sh third_party/debian/scripts/lock_debs.sh MODULE.bazel.lock debian >
+  `MODULE.bazel.lock` (through `debs_lock.h`); regenerate with
+  `bazel run //third_party/debian:lock_debs -- "$PWD"/MODULE.bazel.lock debian >
   third_party/debian/debs.lock`. (The live resolution cannot be queried for
   the transitive packages from Bazel: only the 23 named ones have targets
   visible from the root module, so for those versions are checked live and
@@ -432,8 +432,8 @@ from the listed packages' `:data` alone.
 `trixie_host.lock` (174 `.deb`s), `trixie_guest.lock` (64) and
 `trixie_xfstests.lock` (172) and `trixie_xfstests_build.lock` (19) list, as `debs.lock` does for the NFS rootfs,
 every `.deb` Bazel fetches for the set: the listed packages and everything
-`depends_on` reaches, python3 included (`scripts/lock_debs.sh
-MODULE.bazel.lock <set>`). `version_check_trixie_*_test` (`version_check.sh`,
+`depends_on` reaches, python3 included (`lock_debs`, with the set's
+name). `version_check_trixie_*_test` (`version_check_test.cc`,
 as for the rootfs, with `trixie_*_packages.lock` for the named packages'
 versions) fail when MODULE.bazel.lock and a lock differ.
 

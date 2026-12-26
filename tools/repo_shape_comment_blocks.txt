@@ -88,9 +88,6 @@ test/qemu/scripts/run-qemu.sh 3
 test/qemu/scripts/xfstests-notrun.sh 1
 test/qemu/testdata/cov_fork_fixture.cc 1
 third_party/debian/BUILD.bazel 1
-third_party/debian/scripts/lock_debs.sh 1
-third_party/debian/scripts/ownership_test.sh 2
-third_party/debian/scripts/version_check.sh 1
 third_party/tlaplus/tlc.bzl 1
 third_party/xfstests/shim/xfs/xfs.h 1
 tools/base/BUILD.bazel 1

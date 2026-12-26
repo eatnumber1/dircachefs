@@ -62,7 +62,12 @@ third_party/debian/closure_check.h | ours | - | - | -
 third_party/debian/closure_check_test.cc | ours | - | - | -
 third_party/debian/closure_tree_test.cc | ours | - | - | -
 third_party/debian/debian_exec.cc | ours | - | - | -
+third_party/debian/debs_lock.cc | ours | - | - | -
+third_party/debian/debs_lock.h | ours | - | - | -
+third_party/debian/debs_lock_main.cc | ours | - | - | -
+third_party/debian/debs_lock_test.cc | ours | - | - | -
 third_party/debian/host_tools_test.cc | ours | - | - | -
+third_party/debian/ownership_test.cc | ours | - | - | -
 third_party/debian/pahole_probe.cc | ours | - | - | -
 third_party/debian/tree_links.cc | ours | - | - | -
 third_party/debian/tree_links.h | ours | - | - | -
@@ -70,4 +75,5 @@ third_party/debian/tree_links_main.cc | ours | - | - | -
 third_party/debian/tree_links_test.cc | ours | - | - | -
 third_party/debian/tree_shape_test.cc | ours | - | - | -
 third_party/debian/trixie_lists_test.cc | ours | - | - | -
+third_party/debian/version_check_test.cc | ours | - | - | -
 

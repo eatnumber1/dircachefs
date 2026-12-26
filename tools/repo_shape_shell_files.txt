@@ -14,10 +14,6 @@
 .github/ci/prepare.sh
 .github/ci/profile.sh
 third_party/act/act.sh.tpl
-third_party/debian/scripts/lock_debs.sh
-third_party/debian/scripts/ownership_test.sh
-third_party/debian/scripts/version_check.sh
-third_party/e2fsprogs/mke2fs_conf_test.sh
 third_party/tlaplus/tla_java_tool.sh.tpl
 third_party/tlaplus/tlc_test_runner.sh.tpl
 tools/githooks/commit-msg

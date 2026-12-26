@@ -12,6 +12,5 @@
 # shrink-only: bars:1
 //man:flags_consistency_test | README.md, dcfs/main.cc and dcfs/mount_dcfs.cc: three named files
 //test/qemu:guest_syntax_test | guest/init and guest/*.sh of test/qemu and two scripts under tools/kernel_bugs: the guest scripts it parses with busybox sh -n
-//test/qemu:host_script_commands_test | the host scripts of test/qemu, third_party/debian, third_party/e2fsprogs and tools that host_sh_structure_test (in TREE_CHECKS) keeps complete, and the runner and guest libraries
 //third_party/llvm:source_overlay_test | the overlay's stub directory, overlay.bzl, MODULE.bazel, .bazelrc and tools/sbom/pins.json: named files
 //tools:style_checks_self_check_test | style_checks.bzl, .bazelrc, .clang-tidy and test/qemu/sanitized.bzl: four named files

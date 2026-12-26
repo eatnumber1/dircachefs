@@ -5,7 +5,6 @@ load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
-load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -15,17 +14,6 @@ load(":trixie_packages.bzl", "TRIXIE_GUEST", "TRIXIE_HOST", "TRIXIE_PYTHON", "TR
 load(":trixie.bzl", "KBUILD_TOOL_PROGRAMS", "KBUILD_USERS", "PYTHON_PATH", "TEST_TOOL_PROGRAMS", "trixie_host_tools", "trixie_python_tool")
 
 tree_files()
-
-# The scripts of host_sh_test targets and the scripts they run: read by
-# //test/qemu:host_script_commands_test.
-exports_files(
-    [
-        "scripts/lock_debs.sh",
-        "scripts/ownership_test.sh",
-        "scripts/version_check.sh",
-    ],
-    visibility = ["//test/qemu:__pkg__"],
-)
 
 # Phase 4, part c (docs/plan/phases/04-pinned-host-tools.md): the Debian
 # NFS-test rootfs image, built by Bazel from packages rules_distroless
@@ -236,35 +224,113 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# Test first: fails the moment the resolved packages' versions drift from
-# packages.lock (a new snapshot pin, a package-list edit, or -- without
-# either -- rules_distroless resolving something unexpected), or the fetched
-# .deb files (all of them, transitive packages included) drift from debs.lock.
-# See scripts/version_check.sh; @debian//:dpkg_status is rules_distroless's
-# own synthesized /var/lib/dpkg/status, scoped to just the packages named in
-# MODULE.bazel's apt.install (not their transitive dependencies), so the full
-# list comes from MODULE.bazel.lock via scripts/lock_debs.sh. The lock itself
-# is made authoritative by `common --lockfile_mode=error` (.bazelrc).
-host_sh_test(
-    name = "version_check_test",
+# The packages of each set are those checked in (version_check_test.cc): a new
+# snapshot pin or list, or another resolution, turns these red. The trixie
+# lists are the SBOM's input. @SET//:dpkg_status is rules_distroless's own
+# status file, of the packages that MODULE.bazel names; MODULE.bazel.lock,
+# which `--lockfile_mode=error` (.bazelrc) makes authoritative, has them all.
+[
+    cc_test(
+        name = test,
+        size = "small",
+        timeout = "short",
+        srcs = ["version_check_test.cc"],
+        data = [
+            debs,
+            packages,
+            "//:MODULE.bazel.lock",
+            "//test/env:busybox",
+            "@%s//:dpkg_status" % dependency_set,
+        ],
+        env = {
+            "BUSYBOX": "$(rootpath //test/env:busybox)",
+            "DEBS": "$(rootpath %s)" % debs,
+            "MODULE_LOCK": "$(rootpath //:MODULE.bazel.lock)",
+            "PACKAGES": "$(rootpath %s)" % packages,
+            "SET": dependency_set,
+            "STATUS": "$(rootpath @%s//:dpkg_status)" % dependency_set,
+        },
+        target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+        deps = [
+            ":debs_lock",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "//tools:script_test",
+            "@absl//absl/algorithm:container",
+            "@absl//absl/strings",
+            "@googletest//:gtest",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for test, dependency_set, debs, packages in [
+        ("version_check_test", "debian", "debs.lock", "packages.lock"),
+    ] + [
+        (
+            "version_check_%s_test" % name,
+            name,
+            "%s.lock" % name,
+            "%s_packages.lock" % name,
+        )
+        for name in [
+            "trixie_guest",
+            "trixie_host",
+            "trixie_python",
+            "trixie_xfstests",
+            "trixie_xfstests_build",
+        ]
+    ]
+]
+
+# The text of debs.lock and trixie_*.lock from MODULE.bazel.lock.
+cc_library(
+    name = "debs_lock",
+    srcs = ["debs_lock.cc"],
+    hdrs = ["debs_lock.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+cc_test(
+    name = "debs_lock_test",
     size = "small",
-    srcs = ["scripts/version_check.sh"],
-    args = [
-        "$(location @debian//:dpkg_status)",
-        "$(location packages.lock)",
-        "$(location scripts/lock_debs.sh)",
-        "$(location //:MODULE.bazel.lock)",
-        "$(location debs.lock)",
-        "debian",
+    timeout = "short",
+    srcs = ["debs_lock_test.cc"],
+    data = [":lock_debs"],
+    env = {"LOCK_DEBS": "$(rootpath :lock_debs)"},
+    deps = [
+        ":debs_lock",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
-    data = [
-        "debs.lock",
-        "packages.lock",
-        "scripts/lock_debs.sh",
-        "//:MODULE.bazel.lock",
-        "@debian//:dpkg_status",
+)
+
+cc_binary(
+    name = "lock_debs",
+    srcs = ["debs_lock_main.cc"],
+    visibility = ["//tools:__pkg__"],
+    deps = [
+        ":debs_lock",
+        "//dcfs:span_of",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 # The image has real ownership: before Phase 4's e2fsprogs follow-up every
@@ -273,19 +339,31 @@ host_sh_test(
 # spot-checks root:root on a few paths, /bin/mount's setuid bit and the ext4
 # features the checked-in mke2fs.conf asks for; rootfs_invariant_test (below)
 # checks every path against the tar.
-host_sh_test(
+cc_test(
     name = "ownership_test",
     size = "small",
-    srcs = ["scripts/ownership_test.sh"],
-    args = [
-        "$(location //test/env:debugfs)",
-        "$(location :rootfs)",
-    ],
+    timeout = "short",
+    srcs = ["ownership_test.cc"],
     data = [
         ":rootfs",
         "//test/env:debugfs",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "DEBUGFS": "$(rootpath //test/env:debugfs)",
+        "IMAGE": "$(rootpath :rootfs)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//dcfs:status",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The pinned package lists, read by //tools/sbom:sbom_test: the NFS rootfs's
@@ -320,41 +398,6 @@ genrule(
         "//tools/sbom:__pkg__",
     ],
 )
-
-# Test first: the SBOM's input for each trixie set (the set's closure in
-# MODULE.bazel.lock, and the versions of the packages MODULE.bazel names), the
-# way version_check_test checks the NFS rootfs's.
-[
-    host_sh_test(
-        name = "version_check_%s_test" % name,
-        size = "small",
-        timeout = "short",
-        srcs = ["scripts/version_check.sh"],
-        args = [
-            "$(location @%s//:dpkg_status)" % name,
-            "$(location %s_packages.lock)" % name,
-            "$(location scripts/lock_debs.sh)",
-            "$(location //:MODULE.bazel.lock)",
-            "$(location %s.lock)" % name,
-            name,
-        ],
-        data = [
-            "scripts/lock_debs.sh",
-            "%s.lock" % name,
-            "%s_packages.lock" % name,
-            "//:MODULE.bazel.lock",
-            "@%s//:dpkg_status" % name,
-        ],
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
-    )
-    for name in [
-        "trixie_guest",
-        "trixie_host",
-        "trixie_python",
-        "trixie_xfstests",
-        "trixie_xfstests_build",
-    ]
-]
 
 # The real image against the tar it was made from: for every member of
 # @debian//:flat (resolved through the tar's own symlinks), one batched

@@ -17,7 +17,7 @@ is e2fsprogs 1.47's own profile written out, with 4 KiB blocks at every size
 `has_journal,extent,huge_file,flex_bg,metadata_csum,metadata_csum_seed,
 64bit,dir_nlink,extra_isize,orphan_file`.
 
-`//third_party/e2fsprogs:mke2fs_conf_test` makes images with it and checks
+`//tools:mke2fs_conf_test` makes images with it and checks
 the features (so changing the profile needs the test's expectation changed
 too), the block size at 2 MiB, 64 MiB and 256 MiB, and that the environment
 variable, not a baked-in path, decides.

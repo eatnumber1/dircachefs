@@ -305,7 +305,7 @@ inline absl::Status EnterDebian() {
 }
 
 // Adds the user _rpc: the image has no /etc/passwd
-// (third_party/debian/scripts/ownership_test.sh). Both NFS cells failed in
+// (third_party/debian/ownership_test.cc). Both NFS cells failed in
 // rpc.nfsd without this line among other setup changes. The need for the
 // line is a hypothesis: no run isolates it. The file is
 // created, not appended to, so an image that gains one fails here rather

@@ -113,7 +113,7 @@ Lists ListsIn(std::string_view text, std::string_view before,
 // {package: what it depends on}, from the deb_import repositories of the lock.
 // The lock is pretty-printed JSON, and each spec reads `"target_name": ...`,
 // `"urls": [` and the url, `"depends_on": [` and one `"/suite/pkg:amd64=ver"`
-// per line, in that order (third_party/debian/scripts/lock_debs.sh reads it
+// per line, in that order (third_party/debian/debs_lock.cc reads it
 // the same way).
 absl::btree_map<std::string, absl::btree_set<std::string>> Dependencies(
     std::string_view lock) {
