@@ -24,11 +24,15 @@
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -36,6 +40,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/spawn.h"
 
 namespace loopback {
 namespace {
@@ -355,6 +360,90 @@ TEST_F(LoopbackTest, AnAbsentSourceIsRefusedByName) {
                                       {"loopback", Source("absent"), elsewhere},
                                       "fuse.loopback", elsewhere),
               StatusIs(testing::_, testing::HasSubstr("absent")));
+}
+
+// The line of `mountpoint` in the mount table, in fstab(5)'s form.
+absl::StatusOr<std::string> MountLine(std::string_view mountpoint) {
+  ASSIGN_OR_RETURN(std::string table, ReadFileToString("/proc/self/mounts"));
+  for (std::string_view line : absl::StrSplit(table, '\n')) {
+    if (absl::StrContains(line, absl::StrCat(" ", mountpoint, " "))) {
+      return std::string(line);
+    }
+  }
+  return dcfs::NotFoundErrorBuilder() << "no mount at " << mountpoint;
+}
+
+// The program as mount(8) calls it. Spawn reads the output to its end, so a
+// daemon that kept the stream would hang the test.
+absl::StatusOr<dcfs::SpawnResult> MountHelper(std::vector<std::string> args) {
+  args.insert(args.begin(), "mount.fuse.loopback");
+  return dcfs::Spawn("/test/data/loopback", args);
+}
+
+TEST_F(LoopbackTest, TheMountHelperReturnsAndTheMountIsServed) {
+  std::string mountpoint = Source("mountpoint");
+  std::string served = Source("served");
+  ASSERT_THAT(dcfs::Mkdir(mountpoint), IsOk());
+  ASSERT_THAT(dcfs::Mkdir(served), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(served, "/file"), "served"), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(
+      dcfs::SpawnResult result,
+      MountHelper({"a_name", mountpoint, "-t", "fuse.loopback", "-o",
+                   absl::StrCat("rw,noatime,source=", served), "-o",
+                   "nosuid"}));
+  ASSERT_EQ(result.wait_status, 0) << result.output;
+  absl::Cleanup unmount = [&] {
+    EXPECT_THAT(syscalls::umount2(mountpoint, 0), IsOk());
+  };
+  EXPECT_THAT(ReadFileToString(absl::StrCat(mountpoint, "/file")),
+              IsOkAndHolds("served"));
+  EXPECT_THAT(
+      MountLine(mountpoint),
+      IsOkAndHolds(testing::StartsWith(absl::StrCat(
+          "a_name ", mountpoint, " fuse.loopback rw,nosuid,noatime,"))));
+
+  // As mount(8) asks for it: with the options that the mount table shows.
+  ASSERT_OK_AND_ASSIGN(
+      result, MountHelper({"a_name", mountpoint, "-o",
+                           "rw,nosuid,noatime,user_id=0,group_id=0,default_"
+                           "permissions,allow_other,remount,ro"}));
+  ASSERT_EQ(result.wait_status, 0) << result.output;
+  EXPECT_THAT(WriteFile(absl::StrCat(mountpoint, "/new"), ""),
+              StatusIs(testing::_, testing::HasSubstr("Read-only")));
+}
+
+TEST_F(LoopbackTest, TheMountHelperSaysWhatItCannotDo) {
+  std::string mountpoint = Source("mountpoint");
+  ASSERT_THAT(dcfs::Mkdir(mountpoint), IsOk());
+  struct Refusal {
+    std::vector<std::string> args;
+    std::string_view message;
+  };
+  std::vector<Refusal> refusals = {
+      {.args = {Source("absent"), mountpoint}, .message = "No such file"},
+      {.args = {Source(""), mountpoint, "-o", "ro,quota"},
+       .message = "no such option: quota"},
+      {.args = {Source(""), mountpoint, "-f"},
+       .message = "unknown argument -f"},
+      {.args = {Source(""), mountpoint, "-o"},
+       .message = "unknown argument -o"},
+      {.args = {Source(""), "mountpoint"}, .message = "not absolute"},
+      {.args = {mountpoint}, .message = "usage:"}};
+  for (const auto &[args, message] : refusals) {
+    ASSERT_OK_AND_ASSIGN(dcfs::SpawnResult result, MountHelper(args));
+    EXPECT_NE(result.wait_status, 0);
+    EXPECT_THAT(result.output, testing::HasSubstr(message));
+  }
+  EXPECT_THAT(MountLine(mountpoint), StatusIs(absl::StatusCode::kNotFound));
+}
+
+TEST_F(LoopbackTest, TheProgramWithoutAMountPointSaysHowToCallIt) {
+  std::vector<std::string> args = {"loopback", Source("")};
+  ASSERT_OK_AND_ASSIGN(dcfs::SpawnResult result,
+                       dcfs::Spawn("/test/data/loopback", args));
+  EXPECT_NE(result.wait_status, 0);
+  EXPECT_THAT(result.output, testing::HasSubstr("usage:"));
 }
 
 // A default ACL gives a new file its mode, and the umask has no say in it

@@ -7,12 +7,14 @@
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/statvfs.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <span>
 #include <string>
@@ -32,12 +34,15 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "dcfs/fork_split.h"
 #include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_mount.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/session_loop.h"
 #include "dcfs/termination_signals.h"
+#include "examples/loopback/mount_request.h"
 
 namespace loopback {
 namespace {
@@ -594,40 +599,74 @@ class Loopback final : public dcfs::RequestHandler {
   OpenFiles files_;
 };
 
-// Mounts a FUSE file system of this type at `mountpoint`: the device it is
-// served through.
-absl::StatusOr<FileDescriptor> Mount(std::string_view mountpoint) {
+// The call of mount(2) that `request` is, with the options `data`.
+absl::Status CallMount(const MountRequest &request, const std::string &data) {
+  return syscalls::mount(request.name.c_str(), request.mountpoint,
+                         "fuse.loopback", request.flags, data.c_str());
+}
+
+// Mounts a FUSE file system of this type: the device it is served through.
+absl::StatusOr<FileDescriptor> Mount(const MountRequest &request) {
   ASSIGN_OR_RETURN(FileDescriptor device,
                    syscalls::open(dcfs::kFuseDevice, O_RDWR | O_CLOEXEC));
   std::array<std::string, 2> options = {"default_permissions", "allow_other"};
   std::string data =
       dcfs::FuseMountData(options, syscalls::FuseDeviceOption(device),
                           syscalls::getuid(), syscalls::getgid());
-  RETURN_IF_ERROR(syscalls::mount("loopback", mountpoint, "fuse.loopback",
-                                  MS_NOSUID | MS_NODEV, data.c_str()));
+  RETURN_IF_ERROR(CallMount(request, data));
   return device;
+}
+
+// Leaves the terminal, the directory and the standard streams of whoever
+// started the program: they may wait for the streams' end.
+absl::Status LeaveCaller() {
+  RETURN_IF_ERROR(syscalls::setsid().status());
+  RETURN_IF_ERROR(syscalls::chdir("/"));
+  ASSIGN_OR_RETURN(FileDescriptor null, syscalls::open("/dev/null", O_RDWR));
+  for (int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
+    RETURN_IF_ERROR(syscalls::dup2(null, fd));
+  }
+  return absl::OkStatus();
+}
+
+// Goes on in a child, and ends this process. The mount is there already: the
+// kernel keeps what is asked of it until the child serves.
+absl::Status GoToBackground() {
+  return dcfs::ForkSplit(
+             []() -> absl::StatusOr<bool> {
+               RETURN_IF_ERROR(LeaveCaller());
+               return true;
+             },
+             [](auto /*child*/) { return EXIT_SUCCESS; })
+      .status();
 }
 
 }  // namespace
 
-absl::Status Serve(std::string_view source, std::string_view mountpoint) {
-  ASSIGN_OR_RETURN(FileDescriptor root,
-                   syscalls::open(source, O_PATH | O_DIRECTORY | O_CLOEXEC));
+absl::Status Serve(const MountRequest &request) {
+  if ((request.flags & MS_REMOUNT) != 0) {
+    return CallMount(request, /*data=*/"");
+  }
+  ASSIGN_OR_RETURN(
+      FileDescriptor root,
+      syscalls::open(request.source, O_PATH | O_DIRECTORY | O_CLOEXEC));
   Loopback fs(std::move(root));
 
   dcfs::TerminationFlag termination;
   dcfs::TerminationSignals handlers =
       dcfs::TerminationSignals::Install(termination);
-  ASSIGN_OR_RETURN(FileDescriptor device, Mount(mountpoint));
+  ASSIGN_OR_RETURN(FileDescriptor device, Mount(request));
   dcfs::DeviceMessageSource messages(device);
   dcfs::DeviceReplySink replies(device);
   uint64_t unique = 0;
   dcfs::SessionLoop loop(messages, unique, replies, fs, termination);
-  absl::Status served = loop.Run();
+  absl::Status served =
+      request.background ? GoToBackground() : absl::OkStatus();
+  if (served.ok()) served = loop.Run();
   // After a signal or a failure the mount is still there. Whoever has a file
   // open in it gets ENOTCONN once the device is closed.
   if (!loop.DeviceGone()) {
-    served.Update(syscalls::umount2(mountpoint, MNT_DETACH));
+    served.Update(syscalls::umount2(request.mountpoint, MNT_DETACH));
   }
   loop.Finish();
   return served;

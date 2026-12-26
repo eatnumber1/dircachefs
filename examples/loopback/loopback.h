@@ -8,15 +8,16 @@
 // by this repository's harness: to write another, replace the operations in
 // loopback.cc and keep the shape of the tests.
 
-#include <string_view>
-
 #include "absl/status/status.h"
+#include "examples/loopback/mount_request.h"
 
 namespace loopback {
 
-// Serves `source` at `mountpoint` until it is unmounted or the process gets
-// SIGINT, SIGTERM or SIGHUP. Must run as root, with no other thread.
-absl::Status Serve(std::string_view source, std::string_view mountpoint);
+// Mounts what `request` asks for and serves it until it is unmounted or the
+// process gets SIGINT, SIGTERM or SIGHUP. In the background it is a child that
+// serves, and the caller exits with status 0 once the file system is mounted.
+// A remount returns when it is done. Must run as root, with no other thread.
+absl::Status Serve(const MountRequest &request);
 
 }  // namespace loopback
 

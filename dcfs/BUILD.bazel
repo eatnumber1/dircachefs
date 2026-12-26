@@ -1654,7 +1654,10 @@ cc_library(
 cc_library(
     name = "fork_split",
     hdrs = ["fork_split.h"],
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+      "//examples/loopback:__pkg__",
+      "//test/qemu:__pkg__",
+    ],
     deps = [
       "//bedrock:syscalls_process",
       "@absl//absl/status",
