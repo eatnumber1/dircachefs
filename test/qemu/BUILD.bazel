@@ -8293,39 +8293,99 @@ cc_test(
     ],
 )
 
-# R3 (L5): run-qemu.sh formats the scratch disks with the pinned tools it is
-# given, logs them, and refuses host paths (fake qemu and mkfs; no guest).
-host_sh_test(
-    name = "run_qemu_mkfs_test",
-    size = "small",
-    srcs = ["run_qemu_mkfs_test.sh"],
-    args = ["$(location scripts/run-qemu.sh)"],
-    data = [
-        ":pressure_probe",
-        "scripts/run-qemu.sh",
+# The stand-in for the programs run-qemu.sh is given, and the fixture that
+# reads what each was asked.
+cc_binary(
+    name = "fake_run_qemu_tool",
+    testonly = 1,
+    srcs = ["fake_run_qemu_tool.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment_of_this_process",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
-    env = {
-        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
-    },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# Step 26.17: run-qemu.sh --ram-disks makes no image, runs no mkfs, attaches no
-# drive, passes the specs to the guest and appends the mkfs archive; and
-# refuses what cannot be RAM-backed (fake qemu; no guest).
-host_sh_test(
+cc_library(
+    name = "run_qemu_calls",
+    testonly = 1,
+    srcs = ["run_qemu_calls.cc"],
+    hdrs = ["run_qemu_calls.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        ":spawn",
+        ":test_environment_value",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+RUN_QEMU_CALLS_DATA = [
+    ":fake_run_qemu_tool",
+    ":host_sh_launcher",
+    ":host_tools",
+    ":pressure_probe",
+    "scripts/run-qemu.sh",
+]
+
+RUN_QEMU_CALLS_ENV = {
+    "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
+    "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+    "FAKE_RUN_QEMU_TOOL": "$(rootpath :fake_run_qemu_tool)",
+    "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
+    "RUN_QEMU": "$(rootpath scripts/run-qemu.sh)",
+}
+
+# The disks run-qemu.sh makes: the pinned mkfs tools it is given, a host's
+# refused, and the device each disk is.
+cc_test(
+    name = "run_qemu_mkfs_test",
+    size = "small",
+    srcs = ["run_qemu_mkfs_test.cc"],
+    data = RUN_QEMU_CALLS_DATA,
+    env = RUN_QEMU_CALLS_ENV,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":run_qemu_calls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# run-qemu.sh --ram-disks: nothing is made on the host, and what cannot be
+# RAM-backed is refused.
+cc_test(
     name = "run_qemu_ram_disks_test",
     size = "small",
-    srcs = ["run_qemu_ram_disks_test.sh"],
-    args = ["$(location scripts/run-qemu.sh)"],
-    env = {
-        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
-    },
-    data = [
-        ":pressure_probe",
-        "scripts/run-qemu.sh",
+    srcs = ["run_qemu_ram_disks_test.cc"],
+    data = RUN_QEMU_CALLS_DATA,
+    env = RUN_QEMU_CALLS_ENV,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":run_qemu_calls",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@re2",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 # Step 26.17: self-check of ram_disks_test's verdicts: the real
@@ -8470,8 +8530,6 @@ filegroup(
         "mkinitramfs_test.sh",
         "ram_disks_lib_test.sh",
         "run_qemu_cost_test.sh",
-        "run_qemu_mkfs_test.sh",
-        "run_qemu_ram_disks_test.sh",
         "run_qemu_verdict_test.sh",
         "scripts/run-qemu.sh",
     ],

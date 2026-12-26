@@ -93,8 +93,6 @@ test/qemu/identity_oracle_test.sh 95
 test/qemu/mkinitramfs_test.sh 103
 test/qemu/ram_disks_lib_test.sh 46
 test/qemu/run_qemu_cost_test.sh 211
-test/qemu/run_qemu_mkfs_test.sh 193
-test/qemu/run_qemu_ram_disks_test.sh 107
 test/qemu/run_qemu_verdict_test.sh 439
 test/qemu/scripts/check-lcov.sh 37
 test/qemu/scripts/cov-lcov.sh 43
