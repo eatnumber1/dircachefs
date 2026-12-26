@@ -17,6 +17,6 @@
 //bedrock/testonly:files
 //dcfs:fd_test_bin
 
-# the testonly wrappers of the calls only tests make: memfd_create, and sendmsg and recvmsg, which pass descriptor numbers in SCM_RIGHTS
+# the testonly wrappers of the calls only tests make: memfd_create, for one
 //bedrock/testonly:syscalls_extra
 

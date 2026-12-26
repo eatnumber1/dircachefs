@@ -25,6 +25,7 @@ MAIN_DEPS = [
     ":version",
     ":backing",
     ":cache_fs_regime",
+    ":clone_namespace",
     ":clone_source",
     "//bedrock:fusectl",
     ":held_mounts",
@@ -1010,6 +1011,7 @@ cc_library(
     hdrs = ["fuse_init_policy.h"],
     srcs = ["fuse_init_policy.cc"],
     visibility = [
+        "//dcfs/testonly:__pkg__",
         "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
@@ -1420,6 +1422,7 @@ cc_library(
       "//bedrock:syscalls_process",
       "@absl//absl/log",
       "@absl//absl/status",
+      "@absl//absl/status:status_builder",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
@@ -1573,6 +1576,7 @@ qemu_cc_test(
       "//bedrock/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
       "@googletest//:gtest_main",
     ],
 )
@@ -1665,14 +1669,9 @@ wrapped_qemu_cc_test(
       # file given its device's name).
       "-Wl,--wrap=_ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_" +
       "string_viewIcNS1_11char_traitsIcEEEES0_S5_j",
-      # Fail on demand: the lock's flock, and BackingFstatat and
-      # BackingFstat by their mangled names (the daemon's looks at its
-      # lock file's name and at its descriptor).
+      # Fail on demand: the lock's flock.
       "-Wl,--wrap=posix_spawn",
       "-Wl,--wrap=flock",
-      "-Wl,--wrap=_ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_" +
-      "viewIcNS1_11char_traitsIcEEEEi",
-      "-Wl,--wrap=_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE",
     ],
     deps = [
       "//bedrock/testonly:wrapper_calls",
@@ -1715,8 +1714,8 @@ qemu_cc_test(
 
 
 # Step 15.2: ForkDaemon's parent side; the wrap of setsid fails a detach,
-# those of read and waitpid the wrapper's own read of the report and wait,
-# those of send and close the daemon's own.
+# those of recvmsg and waitpid the wrapper's own read of the report and wait,
+# those of sendmsg and close the daemon's own.
 wrapped_qemu_cc_test(
     name = "startup_channel_fault_test",
     wrappers = "suite",
@@ -1724,13 +1723,15 @@ wrapped_qemu_cc_test(
     srcs = ["startup_channel_fault_test.cc"],
     linkopts = [
         "-Wl,--wrap=setsid",
-        "-Wl,--wrap=read",
+        "-Wl,--wrap=recvmsg",
         "-Wl,--wrap=waitpid",
-        "-Wl,--wrap=send",
+        "-Wl,--wrap=sendmsg",
         "-Wl,--wrap=close",
     ],
     deps = [
       "//bedrock/testonly:wrapper_calls",
+      "//bedrock:fusectl",
+      "//bedrock/testonly:files",
       ":exit_status",
       ":mount_dcfs",
       ":startup_channel",
@@ -1744,6 +1745,7 @@ wrapped_qemu_cc_test(
       "@absl//absl/log:log_sink",
       "@absl//absl/log:log_sink_registry",
       "@absl//absl/status",
+      "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
       "@googletest//:gtest_main",
@@ -2925,7 +2927,11 @@ wrapped_qemu_cc_test(
 # process's own namespace and /proc, no backing descriptor.
 cc_library(
     name = "clone_namespace",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    # //test/qemu: kernel_facts_detached_mount_test mounts as dcfs does.
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     srcs = ["clone_namespace.cc"],
     hdrs = ["clone_namespace.h"],
     deps = [
@@ -4106,7 +4112,7 @@ cc_binary(
     linkopts = [
         "-Wl,--wrap=fsync",
         "-Wl,--wrap=pwrite64",
-        "-Wl,--wrap=send",
+        "-Wl,--wrap=sendmsg",
         # BackingRenameat2, by its mangled name (see hold_hooks.cc).
         "-Wl,--wrap=_ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_" +
         "viewIcNS1_11char_traitsIcEEEES0_S5_j",
@@ -4120,6 +4126,12 @@ cc_binary(
         "-Wl,--wrap=_ZN4dcfs13SourceMountIdERKNS_15HeldSourceMountE",
         "-Wl,--wrap=_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_" +
         "11char_traitsIcEEEEj",
+        # syscalls::move_mount, the attach of the mount, and ChooseInit,
+        # likewise (startup_window_test's holds and its refused INIT).
+        "-Wl,--wrap=_ZN4dcfs8syscalls10move_mountENS_5DirFdENSt3__117basic_" +
+        "string_viewIcNS2_11char_traitsIcEEEES1_S6_j",
+        "-Wl,--wrap=_ZN4dcfs10ChooseInitERKNS_9InitOfferEjjNS_14Symlink" +
+        "RereadsE",
     ],
     linkstatic = True,
     visibility = [

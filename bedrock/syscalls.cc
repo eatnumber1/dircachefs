@@ -2,6 +2,7 @@
 #include "bedrock/syscalls.h"
 
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
+#include <asm-generic/socket.h>
 #include <bits/time.h>
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
@@ -53,6 +54,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/container/fixed_array.h"
 #include "absl/functional/function_ref.h"
@@ -72,6 +74,7 @@
 #include "bedrock/msan.h"
 #include "bedrock/poll_timeout.h"
 #include "bedrock/ret_check.h"
+#include "bedrock/span_of.h"
 #include "bedrock/status.h"
 
 // glibc exports capget(2) and capset(2) but declares them in no header: the
@@ -658,6 +661,87 @@ absl::StatusOr<size_t> send(const FileDescriptor &fd, const void *buf,
     return ErrnoToStatus(errno, absl::StrCat("send(", FdAccess::Get(fd), ")"));
   }
   return static_cast<size_t>(n);
+}
+
+namespace {
+
+// The `size` bytes of data after `header` in its control buffer (cmsg(3)).
+std::span<char> ControlData(struct cmsghdr &header, size_t size) {
+  return SpanOf(reinterpret_cast<char *>(CMSG_DATA(&header)), size);
+}
+
+// The descriptors that `header`, of type SCM_RIGHTS, carries: `fds` owns them.
+void TakeDescriptors(struct cmsghdr &header, std::vector<FileDescriptor> &fds) {
+  std::span<const char> data =
+      ControlData(header, header.cmsg_len - CMSG_LEN(0));
+  for (; data.size() >= sizeof(int); data = data.subspan(sizeof(int))) {
+    fds.push_back(FdAccess::Wrap(Load<int>(data)));
+  }
+}
+
+}  // namespace
+
+absl::StatusOr<ReceivedMessage> recvmsg(const FileDescriptor &socket,
+                                        std::span<std::byte> buffer,
+                                        size_t max_fds) {
+  // Aligned for struct cmsghdr.
+  std::vector<uint64_t> control(
+      (CMSG_SPACE(max_fds * sizeof(int)) + sizeof(uint64_t) - 1) /
+      sizeof(uint64_t));
+  struct iovec iov = {.iov_base = buffer.data(), .iov_len = buffer.size()};
+  struct msghdr message = {};
+  message.msg_iov = &iov;
+  message.msg_iovlen = 1;
+  message.msg_control = control.data();
+  message.msg_controllen = control.size() * sizeof(uint64_t);
+  ssize_t count = ::recvmsg(FdAccess::Get(socket), &message, MSG_CMSG_CLOEXEC);
+  if (count == -1) return ErrnoToStatus(errno, "recvmsg");
+  ReceivedMessage received;
+  received.size = static_cast<size_t>(count);
+  for (struct cmsghdr *header = CMSG_FIRSTHDR(&message); header != nullptr;
+       header = CMSG_NXTHDR(&message, header)) {
+    if (header->cmsg_level == SOL_SOCKET && header->cmsg_type == SCM_RIGHTS) {
+      TakeDescriptors(*header, received.fds);
+    }
+  }
+  // Owned already, so that a refusal closes them. The control buffer is
+  // padded to alignment, so it can hold one more descriptor than asked for
+  // (CMSG_SPACE(4) == CMSG_SPACE(8)).
+  if ((message.msg_flags & MSG_CTRUNC) != 0 || received.fds.size() > max_fds) {
+    return DataLossErrorBuilder()
+           << "more than " << max_fds << " descriptors were sent";
+  }
+  return received;
+}
+
+absl::StatusOr<size_t> sendmsg(const FileDescriptor &socket,
+                               std::span<const std::byte> data,
+                               std::span<const FileDescriptor *const> fds) {
+  std::vector<uint64_t> control(
+      (CMSG_SPACE(fds.size() * sizeof(int)) + sizeof(uint64_t) - 1) /
+      sizeof(uint64_t));
+  // sendmsg does not write through iov_base.
+  struct iovec iov = {.iov_base = const_cast<std::byte *>(data.data()),
+                      .iov_len = data.size()};
+  struct msghdr message = {};
+  message.msg_iov = &iov;
+  message.msg_iovlen = 1;
+  if (!fds.empty()) {
+    message.msg_control = control.data();
+    message.msg_controllen = CMSG_SPACE(fds.size() * sizeof(int));
+    struct cmsghdr *header = CMSG_FIRSTHDR(&message);
+    header->cmsg_level = SOL_SOCKET;
+    header->cmsg_type = SCM_RIGHTS;
+    header->cmsg_len = CMSG_LEN(fds.size() * sizeof(int));
+    std::span<char> room = ControlData(*header, fds.size() * sizeof(int));
+    for (const FileDescriptor *fd : fds) {
+      Store(room, FdAccess::Get(*fd));
+      room = room.subspan(sizeof(int));
+    }
+  }
+  ssize_t count = ::sendmsg(FdAccess::Get(socket), &message, MSG_NOSIGNAL);
+  if (count == -1) return ErrnoToStatus(errno, "sendmsg");
+  return static_cast<size_t>(count);
 }
 
 absl::StatusOr<size_t> read(const FileDescriptor &fd, void *buf, size_t count) {

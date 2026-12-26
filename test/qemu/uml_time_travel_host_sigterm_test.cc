@@ -148,8 +148,8 @@ TEST_F(HostSigtermTest, SigtermWritesTheLastMessagesAndWhatItWaitsFor) {
   ASSERT_OK_AND_ASSIGN(guest_, ConnectUnix(time_travel_socket_));
   Send({.op = TimeTravelOp::kStart, .seq = 1, .time = 0});
   Bytes start_ack(kMessageBytes);
-  ASSERT_OK_AND_ASSIGN(ReceivedMessage ack,
-                       Recvmsg(guest_, start_ack, kStartAckFds));
+  ASSERT_OK_AND_ASSIGN(syscalls::ReceivedMessage ack,
+                       syscalls::recvmsg(guest_, start_ack, kStartAckFds));
   ASSERT_EQ(ack.size, kMessageBytes);
   Send(
       {.op = TimeTravelOp::kRequest, .seq = kRequestSeq, .time = kRequestedNs});

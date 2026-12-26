@@ -206,6 +206,22 @@ TEST(PathUsesAfterMountTest, ACommaInsideAStringDoesNotMoveTheArguments) {
                   "8 renameat2(5, \"x,\\\"y\", 6, \"/z\", 0) = 0")));
 }
 
+// The clone of the mount and the way back out of the namespace it was made in
+// (MountFuse) belong to the mount, right after it and once; anywhere else, or
+// to another directory, they are uses.
+TEST(PathUsesAfterMountTest, LeavingTheMountsNamespaceIsNotAUse) {
+  constexpr std::string_view kClone =
+      "7 open_tree(AT_FDCWD, \"/mnt\", OPEN_TREE_CLONE|OPEN_TREE_CLOEXEC) = 6";
+  constexpr std::string_view kBack = "7 chroot(\".\") = 0";
+  constexpr std::string_view kElsewhere = "7 chroot(\"/x\") = 0";
+  EXPECT_THAT(Uses({kClone, kBack}), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(Uses({kClone, kBack, kClone, kBack}),
+              IsOkAndHolds(ElementsAre(kClone, kBack)));
+  EXPECT_THAT(Uses({kBack}), IsOkAndHolds(ElementsAre(kBack)));
+  EXPECT_THAT(Uses({kClone, kElsewhere}),
+              IsOkAndHolds(ElementsAre(kClone, kElsewhere)));
+}
+
 TEST(PathUsesAfterMountTest, AResumedMountStartsTheCheck) {
   EXPECT_THAT(
       PathUsesAfterMount("7 mount(\"dcfs\", \"/mnt\", \"fuse.dcfs\", 0, \"\" "
@@ -569,17 +585,25 @@ TEST(FdsNeverPathsTest, ADaemonLogsToSyslogWithoutAPath) {
 TEST(FdsNeverPathsTest, ADaemonWithNoLoggerSaysSoThroughTheWrapper) {
   absl::Status removed = syscalls::unlink(kLogSocket);
   ASSERT_TRUE(removed.ok() || StatusToErrno(removed) == ENOENT) << removed;
-  // Under strace -f (StartTraced), whose pid lives as long as the daemon.
-  std::string log = absl::StrCat(TestTmp(), "/strace_no_logger.log");
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       StartTraced("no_logger", log, {.foreground = false}));
-  // Read once the wrapper has surely exited (with the daemon, strace does):
-  // it prints the warning when the daemon's report ends, which may be after
-  // the mount answers.
-  EXPECT_THAT(mount->Unmount(), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::string said, mount->Log());
-  EXPECT_THAT(said, HasSubstr("the daemon's log is lost: "));
-  EXPECT_THAT(said, HasSubstr("connecting to the syslog socket /dev/log"));
+  std::string src = absl::StrCat(TestTmp(), "/no_logger_src");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  // To the wrapper's exit, as mount(8) waits for it: it attaches the mount
+  // before it exits, and until then its descriptor of the mount keeps
+  // umount(2) from it (EBUSY).
+  std::vector<std::string> mount = {"mount.dcfs", "-o",
+                                    "dcfs.cache_db=/cache/no_logger.db", src,
+                                    std::string(kMnt)};
+  ASSERT_OK_AND_ASSIGN(ProgramRun wrapper,
+                       RunProgram(kDcfsBinary, mount, Capture::kOutput));
+  EXPECT_EQ(wrapper.wait_status, 0) << wrapper.output;
+  EXPECT_THAT(wrapper.output, HasSubstr("the daemon's log is lost: "));
+  EXPECT_THAT(wrapper.output,
+              HasSubstr("connecting to the syslog socket /dev/log"));
+  // The helper of umount(8) waits for the daemon's exit too.
+  std::vector<std::string> unmount = {"umount.fuse.dcfs", std::string(kMnt)};
+  ASSERT_OK_AND_ASSIGN(ProgramRun helper,
+                       RunProgram(kDcfsBinary, unmount, Capture::kOutput));
+  EXPECT_EQ(helper.wait_status, 0) << helper.output;
 }
 
 // The type of the topmost mount at `path`, or "" if none.
@@ -759,6 +783,36 @@ TEST(FdsNeverPathsTest, StartupErrorsMountNothing) {
                   testing::_, HasSubstr("creating cache database directory")));
 }
 
+// A MOUNTPOINT that is a file or is not there is refused before the daemon
+// starts: the helper names it and says why, and nothing is mounted.
+TEST(FdsNeverPathsTest, AMountPointThatIsNoDirectoryIsRefused) {
+  std::string src = absl::StrCat(TestTmp(), "/mountpoint_src");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  std::string file = absl::StrCat(TestTmp(), "/mountpoint_file");
+  ASSERT_THAT(WriteFile(file), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string before, ReadMountinfo());
+  struct Case {
+    std::string mountpoint;
+    std::string_view why;
+  };
+  for (const Case &c :
+       {Case{.mountpoint = file,
+             .why = "is not a directory: a file cannot be a dcfs mount point"},
+        Case{.mountpoint = absl::StrCat(file, "_missing"),
+             .why = "No such file or directory"}}) {
+    std::vector<std::string> argv = {"mount.dcfs", "-o",
+                                     "dcfs.cache_db=/cache/mountpoint.db", src,
+                                     c.mountpoint};
+    ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                         RunProgram(kDcfsBinary, argv, Capture::kOutput));
+    EXPECT_NE(run.wait_status, 0) << c.mountpoint;
+    EXPECT_THAT(run.output,
+                AllOf(HasSubstr(absl::StrCat("MOUNTPOINT ", c.mountpoint)),
+                      HasSubstr(c.why)));
+    EXPECT_THAT(ReadMountinfo(), IsOkAndHolds(before));
+  }
+}
+
 // The names in the lock directory /run/dcfs that a start leaves: its pending
 // files (pending-PID.*) and its device's (<major>_<minor>.*). None when the
 // directory is not there.
@@ -876,13 +930,13 @@ TEST(FdsNeverPathsTest, AFailureOfTheDaemonsFilesMountsNothing) {
   }
 }
 
-// The lock file's rename that fails after the mount, made to fail with
-// ENOMEM by strace: with no file at the device's name it is the start's one
-// renameat2 (RENAME_NOREPLACE), so the test first removes what earlier
-// tests' daemons, all exited, left in /run/dcfs. The start fails and says so,
-// the mount is left dead, and nothing of the daemon is left in /run/dcfs: no
-// pending file, and nothing at the device's name, which it never had.
-TEST(FdsNeverPathsTest, ALockFileRenameThatFailsLeavesADeadMountAndNoFile) {
+// The lock file's rename, the start's one, made to fail with ENOMEM by strace
+// (a renameat: glibc's renameat2 makes that call when it has no flags). What
+// earlier tests' daemons, all exited, left in /run/dcfs is removed first. The
+// start fails and says so, and nothing is left: no mount (row
+// F1453: the mount is attached last), no pending file, and nothing at the
+// device's name, which it never had.
+TEST(FdsNeverPathsTest, ALockFileRenameThatFailsLeavesNoMountAndNoFile) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> before, DaemonFilesLeft());
   for (const std::string &name : before) {
     ASSERT_THAT(syscalls::unlink(absl::StrCat(kDaemonLockDir, "/", name)),
@@ -901,9 +955,9 @@ TEST(FdsNeverPathsTest, ALockFileRenameThatFailsLeavesADeadMountAndNoFile) {
       "-f",
       "-qq",
       "-e",
-      "trace=renameat2",
+      "trace=renameat",
       "-e",
-      "inject=renameat2:error=ENOMEM:when=1",
+      "inject=renameat:error=ENOMEM:when=1",
       "-o",
       absl::StrCat(TestTmp(), "/strace_lock_rename.log"),
       "--",
@@ -917,11 +971,9 @@ TEST(FdsNeverPathsTest, ALockFileRenameThatFailsLeavesADeadMountAndNoFile) {
   EXPECT_NE(run.wait_status, 0);
   EXPECT_THAT(run.output, HasSubstr("putting the lock file in place as "));
   EXPECT_THAT(run.output, HasSubstr("Cannot allocate memory"));
-  EXPECT_THAT(run.output, HasSubstr("is left, dead, for umount: dcfs could not "
-                                    "start serving it"));
-  EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds("fuse.dcfs"));
+  EXPECT_THAT(run.output, testing::Not(HasSubstr("is left, dead")));
+  EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds(testing::Ne("fuse.dcfs")));
   EXPECT_THAT(DaemonFilesLeft(), IsOkAndHolds(IsEmpty()));
-  ASSERT_THAT(BackingUmount2(kMnt, 0), IsOk());
 }
 
 // strace's options that fail the `when`th `call` (1-based) touching `path`
@@ -945,23 +997,29 @@ constexpr std::string_view kMountinfoBeneathProc = "self/mountinfo";
 // made to fail by strace: the start says why and mounts nothing. procfs's
 // root, opened at startup (the first openat on /proc), and the cache
 // database's directory, opened again for SQLite (the first openat of
-// /cache itself: the database's own open names the file).
+// /cache itself: the database's own open names the file), and the mount point,
+// opened again to be held once the request is found good (its second openat).
 TEST(FdsNeverPathsTest, AStartupOpenThatFailsMountsNothing) {
   struct Fault {
     std::string_view name;
     std::string_view path;
     std::string_view says;
+    int when = 1;
   };
   for (const Fault &fault :
        {Fault{.name = "proc", .path = "/proc", .says = "/proc"},
         Fault{.name = "cache_dir",
               .path = "/cache",
-              .says = "dcfs.cache_db=/cache/fault_open_cache_dir.db"}}) {
+              .says = "dcfs.cache_db=/cache/fault_open_cache_dir.db"},
+        Fault{.name = "mount_point",
+              .path = kMnt,
+              .says = "MOUNTPOINT /mnt",
+              .when = 2}}) {
     std::string log =
         absl::StrCat(TestTmp(), "/strace_open_", fault.name, ".log");
     absl::StatusOr<std::unique_ptr<DcfsMount>> mount =
         StartTraced(absl::StrCat("fault_open_", fault.name), log,
-                    FailOn(fault.path, "openat", "EACCES", 1));
+                    FailOn(fault.path, "openat", "EACCES", fault.when));
     EXPECT_THAT(mount, StatusIs(testing::_, AllOf(HasSubstr(fault.says),
                                                   HasSubstr("Permission "
                                                             "denied"))))
@@ -1014,40 +1072,8 @@ TEST(FdsNeverPathsTest, ACacheDirectoryThatCannotBeNamedMountsNothing) {
   EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds(testing::Ne("fuse.dcfs")));
 }
 
-// The mount table read through the held procfs descriptor after the mount
-// (the first openat of "self/mountinfo" beneath it), made to fail: the start
-// fails and says so, the mount is left dead, and the daemon's pending files are
-// removed (no device's name is its yet).
-TEST(FdsNeverPathsTest, AMountTableThatCannotBeReadAfterTheMountLeavesItDead) {
-  std::string src = absl::StrCat(TestTmp(), "/mountinfo_src");
-  ASSERT_THAT(Mkdir(src), IsOk());
-  std::string bin = absl::StrCat(TestTmp(), "/mountinfo_bin");
-  ASSERT_THAT(Mkdir(bin), IsOk());
-  std::string helper = absl::StrCat(bin, "/mount.dcfs");
-  ASSERT_THAT(syscalls::symlink(kDcfsBinary, helper), IsOk());
-  std::vector<std::string> argv = {"strace", "-f", "-qq"};
-  Traced fault = FailOn(kMountinfoBeneathProc, "openat", "ENOMEM", 1);
-  argv.insert(argv.end(), fault.trace.begin(), fault.trace.end());
-  argv.insert(
-      argv.end(),
-      {"-o", absl::StrCat(TestTmp(), "/strace_mountinfo.log"), "--", helper,
-       "-o", "dcfs.foreground,dcfs.cache_db=/cache/mountinfo.db", src,
-       std::string(kMnt)});
-  ASSERT_OK_AND_ASSIGN(ProgramRun run,
-                       RunProgram("/usr/bin/strace", argv, Capture::kOutput));
-  EXPECT_NE(run.wait_status, 0);
-  EXPECT_THAT(run.output, HasSubstr("Cannot allocate memory"));
-  EXPECT_THAT(run.output, HasSubstr("is left, dead, for umount: dcfs could not "
-                                    "start serving it"));
-  EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds("fuse.dcfs"));
-  EXPECT_THAT(
-      DaemonFilesLeft(),
-      IsOkAndHolds(testing::Each(testing::Not(StartsWith("pending-")))));
-  ASSERT_THAT(BackingUmount2(kMnt, 0), IsOk());
-}
-
 // At shutdown, once the session has ended, two steps that can fail only
-// warn: the mount table read to say how the mount is left (the second
+// warn: the mount table read to say how the mount is left (the daemon's one
 // openat of "self/mountinfo" beneath procfs's root), and the dup2(2) of
 // /dev/null onto /dev/fuse that ends the connection first (fuse_session_destroy
 // closes /dev/fuse after it in any case). The daemon still exits 0 at the
@@ -1058,12 +1084,9 @@ TEST(FdsNeverPathsTest, AShutdownStepThatFailsOnlyWarns) {
     Traced how;
     std::string says;
   };
-  // After the start's, once the mount is there.
-  constexpr int kMountinfoAtShutdown = 2;
   for (const Fault &fault :
        {Fault{.name = "mountinfo",
-              .how = FailOn(kMountinfoBeneathProc, "openat", "ENOMEM",
-                            kMountinfoAtShutdown),
+              .how = FailOn(kMountinfoBeneathProc, "openat", "ENOMEM", 1),
               .says = absl::StrCat("cannot tell whether the mount at ", kMnt,
                                    " is left for umount")},
         Fault{.name = "dup2",

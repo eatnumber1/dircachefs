@@ -28,16 +28,22 @@
 // EPERM, as it does for a daemon without CAP_SYS_ADMIN, so that the start's
 // own fusectl mount (bedrock/fusectl.h) fails (startup_window_test).
 //
-// While `$DCFS_HOLD_DIR/fail_ready_send` exists, a send with no MSG_DONTWAIT
-// (the startup channel's: the syslog sink's has it) fails with EBADF, so that
-// the daemon cannot tell its waiting wrapper that it serves
-// (startup_window_test).
+// While `$DCFS_HOLD_DIR/fail_ready_send` exists, a sendmsg (the startup
+// channel's alone) fails with EBADF, so that the daemon cannot tell its waiting
+// wrapper that it serves (startup_window_test).
+//
+// While `$DCFS_HOLD_DIR/before_attach` exists, the mount wrapper writes 'A' to
+// `event` and blocks as above before it attaches the daemon's mount; while
+// `$DCFS_HOLD_DIR/after_attach` exists, it writes 'a' and blocks once it has.
+// While `$DCFS_HOLD_DIR/fail_init` exists, the daemon refuses the kernel's
+// FUSE_INIT (startup_window_test).
 //
 // While `$DCFS_HOLD_DIR/fail_mount_id` exists, SourceMountId fails with EIO,
 // so that main.cc's start cannot say which instance of the backing it serves
 // (startup_window_test).
 
 #include <fcntl.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 
 #include <cerrno>
@@ -61,19 +67,22 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "dcfs/fuse_init_policy.h"
 #include "dcfs/mounts_below.h"
+#include "fusewire/fuse_wire.h"
+#include "fusewire/init_choice.h"
 
 extern "C" {
 // The wrapped libc functions: the linker resolves these names.
 ssize_t __real_pwrite64(int fd, const void *absl_nullable buf, size_t count,
                         off64_t offset);
 int __real_fsync(int fd);
-ssize_t __real_send(int fd, const void *absl_nonnull buf, size_t count,
-                    int flags);
+ssize_t __real_sendmsg(int fd, const struct msghdr *absl_nonnull message,
+                       int flags);
 // The prototype of each function the linker's --wrap calls instead.
 decltype(__real_pwrite64) __wrap_pwrite64;
 decltype(__real_fsync) __wrap_fsync;
-decltype(__real_send) __wrap_send;
+decltype(__real_sendmsg) __wrap_sendmsg;
 }
 
 namespace dcfs {
@@ -109,8 +118,23 @@ RealFsopen(std::string_view fsname, unsigned int flags) asm(
 absl::StatusOr<uint64_t> RealSourceMountId(const HeldSourceMount &source) asm(
     "__real__ZN4dcfs13SourceMountIdERKNS_15HeldSourceMountE");
 
+absl::Status
+RealMoveMount(DirFd from_dirfd, std::string_view from_path, DirFd to_dirfd, std::string_view to_path, unsigned int flags) asm(
+    "__real__ZN4dcfs8syscalls10move_mountENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEES1_S6_j");
+absl::StatusOr<InitChoice>
+RealChooseInit(const InitOffer &offer, uint32_t max_stack_depth, uint32_t page_size, SymlinkRereads symlink_rereads) asm(
+    "__real__ZN4dcfs10ChooseInitERKNS_9InitOfferEjjNS_14SymlinkRereadsE");
+
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
 // they must be external
+absl::Status
+WrapMoveMount(DirFd from_dirfd, std::string_view from_path, DirFd to_dirfd, std::string_view to_path, unsigned int flags) asm(
+    "__wrap__ZN4dcfs8syscalls10move_mountENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEES1_S6_j");
+absl::StatusOr<InitChoice>
+WrapChooseInit(const InitOffer &offer, uint32_t max_stack_depth, uint32_t page_size, SymlinkRereads symlink_rereads) asm(
+    "__wrap__ZN4dcfs10ChooseInitERKNS_9InitOfferEjjNS_14SymlinkRereadsE");
 absl::StatusOr<uint64_t> WrapSourceMountId(const HeldSourceMount &source) asm(
     "__wrap__ZN4dcfs13SourceMountIdERKNS_15HeldSourceMountE");
 absl::StatusOr<FileDescriptor>
@@ -215,12 +239,6 @@ bool ArmedFailure(std::string_view leaf) {
   return !armed.empty() && syscalls::stat(armed).ok();
 }
 
-// Whether a send with `flags` fails: the startup channel's (no MSG_DONTWAIT,
-// which the syslog sink's has) while `fail_ready_send` exists.
-bool FailsSend(int flags) {
-  return (flags & MSG_DONTWAIT) == 0 && ArmedFailure("fail_ready_send");
-}
-
 }  // namespace
 
 absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd,
@@ -249,6 +267,26 @@ absl::StatusOr<uint64_t> WrapSourceMountId(const HeldSourceMount &source) {
     return ErrnoToStatus(EIO, "hold_hooks: fail_mount_id");
   }
   return RealSourceMountId(source);
+}
+
+absl::Status WrapMoveMount(DirFd from_dirfd, std::string_view from_path,
+                           DirFd to_dirfd, std::string_view to_path,
+                           unsigned int flags) {
+  if (ArmedFailure("before_attach")) Hold('A');
+  absl::Status moved =
+      RealMoveMount(from_dirfd, from_path, to_dirfd, to_path, flags);
+  if (ArmedFailure("after_attach")) Hold('a');
+  return moved;
+}
+
+absl::StatusOr<InitChoice> WrapChooseInit(const InitOffer &offer,
+                                          uint32_t max_stack_depth,
+                                          uint32_t page_size,
+                                          SymlinkRereads symlink_rereads) {
+  if (ArmedFailure("fail_init")) {
+    return FailedPreconditionErrorBuilder() << "hold_hooks: fail_init";
+  }
+  return RealChooseInit(offer, max_stack_depth, page_size, symlink_rereads);
 }
 
 absl::Status WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
@@ -297,13 +335,11 @@ int __wrap_fsync(int fd) {
 }
 
 // The linker resolves this name.
-ssize_t __wrap_send(int fd, const void *absl_nonnull buf, size_t count,
-                    int flags) {
-  if (dcfs::FailsSend(flags)) {
-    // A send on no descriptor: EBADF, an error that is not "gone".
-    return __real_send(-1, buf, count, flags);
-  }
-  return __real_send(fd, buf, count, flags);
+ssize_t __wrap_sendmsg(int fd, const struct msghdr *absl_nonnull message,
+                       int flags) {
+  // A send on no descriptor: EBADF, an error that is not "gone".
+  bool fails = dcfs::ArmedFailure("fail_ready_send");
+  return __real_sendmsg(fails ? -1 : fd, message, flags);
 }
 
 }  // extern "C"

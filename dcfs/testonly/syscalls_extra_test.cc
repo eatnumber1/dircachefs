@@ -303,12 +303,12 @@ TEST(SyscallsExtraTest, SendmsgPassesAMemfdToRecvmsg) {
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   std::array<std::byte, 2> data = {std::byte{1}, std::byte{2}};
   std::array<const FileDescriptor *, 1> fds = {&memfd};
-  ASSERT_OK_AND_ASSIGN(size_t sent, Sendmsg(pair.first, data, fds));
+  ASSERT_OK_AND_ASSIGN(size_t sent, syscalls::sendmsg(pair.first, data, fds));
   EXPECT_EQ(sent, data.size());
 
   std::array<std::byte, 2> buffer = {};
-  ASSERT_OK_AND_ASSIGN(ReceivedMessage received,
-                       Recvmsg(pair.second, buffer, 2));
+  ASSERT_OK_AND_ASSIGN(syscalls::ReceivedMessage received,
+                       syscalls::recvmsg(pair.second, buffer, 2));
   EXPECT_EQ(received.size, data.size());
   ASSERT_EQ(received.fds.size(), 1u);
   std::string read_back(kContents.size(), '\0');
@@ -328,8 +328,8 @@ TEST(SyscallsExtraTest, ShutdownEndsThePeersStreamThoughADuplicateIsOpen) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor duplicate, syscalls::dup(pair.first));
   ASSERT_THAT(Shutdown(pair.first, SHUT_RDWR), IsOk());
   std::array<std::byte, 1> buffer = {};
-  ASSERT_OK_AND_ASSIGN(ReceivedMessage received,
-                       Recvmsg(pair.second, buffer, 0));
+  ASSERT_OK_AND_ASSIGN(syscalls::ReceivedMessage received,
+                       syscalls::recvmsg(pair.second, buffer, 0));
   EXPECT_EQ(received.size, 0u);  // the end of the stream
   // A descriptor that is not a connected socket is refused.
   ASSERT_OK_AND_ASSIGN(FileDescriptor memfd, MemfdCreate("m", 0));
@@ -344,9 +344,9 @@ TEST(SyscallsExtraTest, RecvmsgRefusesMoreDescriptorsThanItWasGiven) {
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   std::array<std::byte, 1> data = {std::byte{1}};
   std::array<const FileDescriptor *, 2> fds = {&first, &second};
-  ASSERT_THAT(Sendmsg(pair.first, data, fds), IsOk());
+  ASSERT_THAT(syscalls::sendmsg(pair.first, data, fds), IsOk());
   std::array<std::byte, 1> buffer = {};
-  EXPECT_EQ(Recvmsg(pair.second, buffer, 1).status().code(),
+  EXPECT_EQ(syscalls::recvmsg(pair.second, buffer, 1).status().code(),
             absl::StatusCode::kDataLoss);
 }
 
@@ -362,11 +362,11 @@ TEST(SyscallsExtraTest, RecvmsgRefusesATruncatedControlMessage) {
   std::array<std::byte, 1> data = {std::byte{1}};
   constexpr size_t kSent = 3;
   std::array<const FileDescriptor *, kSent> fds = {&first, &second, &third};
-  ASSERT_THAT(Sendmsg(pair.first, data, fds), IsOk());
+  ASSERT_THAT(syscalls::sendmsg(pair.first, data, fds), IsOk());
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
                        ListDirectory("/proc/self/fd"));
   std::array<std::byte, 1> buffer = {};
-  EXPECT_EQ(Recvmsg(pair.second, buffer, 2).status().code(),
+  EXPECT_EQ(syscalls::recvmsg(pair.second, buffer, 2).status().code(),
             absl::StatusCode::kDataLoss);
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> after,
                        ListDirectory("/proc/self/fd"));
@@ -383,9 +383,10 @@ TEST(SyscallsExtraTest, ListenUnixTakesAConnectionBeforeItIsAccepted) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor client, ConnectUnix(path));
   ASSERT_OK_AND_ASSIGN(FileDescriptor accepted, Accept4(listener, 0));
   std::array<std::byte, 1> sent = {std::byte{'x'}};
-  ASSERT_THAT(Sendmsg(client, sent, {}), IsOk());
+  ASSERT_THAT(syscalls::sendmsg(client, sent, {}), IsOk());
   std::array<std::byte, 1> received = {};
-  ASSERT_OK_AND_ASSIGN(ReceivedMessage message, Recvmsg(accepted, received, 0));
+  ASSERT_OK_AND_ASSIGN(syscalls::ReceivedMessage message,
+                       syscalls::recvmsg(accepted, received, 0));
   EXPECT_EQ(message.size, 1u);
   EXPECT_EQ(received, sent);
 }
@@ -399,7 +400,8 @@ TEST(SyscallsExtraTest, ConnectUnixDatagramReachesTheBoundPath) {
   constexpr std::string_view kText = "abc";
   ASSERT_THAT(syscalls::send(client, kText.data(), kText.size(), 0), IsOk());
   std::array<std::byte, kText.size() + 1> received = {};
-  ASSERT_OK_AND_ASSIGN(ReceivedMessage message, Recvmsg(server, received, 0));
+  ASSERT_OK_AND_ASSIGN(syscalls::ReceivedMessage message,
+                       syscalls::recvmsg(server, received, 0));
   EXPECT_EQ(message.size, kText.size());
   EXPECT_EQ(static_cast<char>(received[1]), 'b');
 }
@@ -430,10 +432,10 @@ TEST(SyscallsExtraTest, AdoptInheritedDescriptorTakesAnOpenNumber) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor adopted,
                        AdoptInheritedDescriptor(kInheritedNumber));
   std::array<std::byte, 1> sent = {std::byte{'y'}};
-  ASSERT_THAT(Sendmsg(adopted, sent, {}), IsOk());
+  ASSERT_THAT(syscalls::sendmsg(adopted, sent, {}), IsOk());
   std::array<std::byte, 1> received = {};
-  ASSERT_OK_AND_ASSIGN(ReceivedMessage message,
-                       Recvmsg(pair.second, received, 0));
+  ASSERT_OK_AND_ASSIGN(syscalls::ReceivedMessage message,
+                       syscalls::recvmsg(pair.second, received, 0));
   EXPECT_EQ(message.size, 1u);
   EXPECT_EQ(
       StatusToErrno(AdoptInheritedDescriptor(kInheritedNumber + 1).status()),

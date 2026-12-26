@@ -20,7 +20,6 @@
 #include <string>
 #include <string_view>
 
-#include "absl/base/log_severity.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
@@ -45,13 +44,11 @@ absl::StatusOr<std::string> CanonicalMountpoint(std::string_view mountpoint);
 
 // The daemon's side, at shutdown. dcfs never unmounts itself (russ,
 // 2026-12-11: "Yes, on a signal just leave a dead mount."): if its mount, on
-// `device`, is still the topmost at `mountpoint` in `mountinfo`, says that
-// it is left for umount, at `severity` (INFO when a signal stopped it, ERROR
-// when it never served).
-// Says nothing if the mount is gone or detached (an unmount from outside
-// ended the loop). Returns whether it said so: the mount is left.
-bool SayMountLeft(std::string_view mountinfo, std::string_view mountpoint,
-                  std::string_view device, absl::LogSeverity severity);
+// `device`, is the topmost at `mountpoint` in `mountinfo`, says at INFO that
+// it is left for umount. Says nothing if the mount is gone or detached (an
+// unmount from outside ended the loop), or not attached yet.
+void SayMountLeft(std::string_view mountinfo, std::string_view mountpoint,
+                  std::string_view device);
 
 // The daemon's side, at startup, before its mount: the lock directory `dir`
 // (made, the one level, if it is not there: /run is the system's), opened
@@ -89,24 +86,32 @@ struct PendingDaemonFiles {
 };
 
 // The daemon's side, after its instance lock and BEFORE its mount (russ,
-// 2026-12-11, "Option 1": what can fail is done before the mount): in the
+// 2026-12-11, "Option 1": a failed start leaves nothing): in the
 // lock directory `dir`, pending-TOKEN.lock, empty, made with O_EXCL and
 // locked LOCK_EX|LOCK_NB. A name that is there is never removed; on a failure
 // what was made is removed. Every call is relative to `dir` (docs/design.md,
 // "Unmount").
 absl::StatusOr<PendingDaemonFiles> PrepareDaemonFiles(FileDescriptor dir);
 
-// The daemon's side, after its mount: gives the lock file of `pending` the
-// name of its device (`mountinfo`'s line for `mountpoint`) by a rename,
-// replacing one there only under its lock, and only while that one is still
-// at the name. On a failure its pending name is removed and the device's name
-// left, another daemon's. Invariant: once its lock file is at <dev>.lock the
-// daemon holds its flock until the kernel tears it down; no code releases it
-// (WaitWhileMakerRuns rests on it). docs/design.md, "Which lock key";
-// formal/instance.tla, LockHeldWhileNamed and MakerStopped.
+// The mount a start has made and nobody has attached yet. While `mount` is
+// open the kernel gives `device` to no other mount
+// (kernel_facts_detached_mount_test, TheDeviceNumberIsKeptUntilTheLastClose).
+struct DetachedMount {
+  FileDescriptor mount;
+  std::string device;  // "0:<minor>", as mountinfo shows it
+};
+
+// The daemon's side, after its mount is made and before it is attached: gives
+// the lock file of `pending` the name of its device by a rename, over a file
+// there only once it has that file's lock. `mount` stays open until this
+// returns, so the name is no other start's. On a failure its pending name is
+// removed and the device's name left, another daemon's. Invariant: once its
+// lock file is at <dev>.lock the daemon holds its flock until the kernel
+// tears it down; no code releases it (WaitWhileMakerRuns rests on it).
+// docs/design.md, "Which lock key"; formal/instance.tla, LockHeldWhileNamed
+// and MakerStopped, and the known bug instance_sends_early.
 absl::StatusOr<DaemonLock> PublishDaemonFiles(PendingDaemonFiles pending,
-                                              std::string_view mountinfo,
-                                              std::string_view mountpoint);
+                                              const DetachedMount &mount);
 
 // What the daemon does when its mount is gone and it has shut down, before it
 // closes its cache database and lets go of the instance lock (dcfs/main.cc
@@ -121,7 +126,7 @@ void RemoveDaemonFiles(const DaemonLock &lock);
 
 // The helper's side: the lock file of the mount on `device` in `dir`, opened
 // read-only before the unmount, for WaitWhileMakerRuns. nullopt, not waited
-// on: no lock file (INFO: its daemon has shut down, or is still starting);
+// on: no lock file (INFO: its daemon has shut down);
 // one that cannot be opened (WARNING).
 std::optional<FileDescriptor> LockFileToWaitFor(
     std::string_view device, std::string_view dir = kDaemonLockDir);

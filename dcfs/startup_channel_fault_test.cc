@@ -3,13 +3,15 @@
 // reports ready, one that reports a failure, one that dies without a word
 // (exiting or killed), and one that cannot detach (a link-time wrap of
 // setsid fails it); the daemon's own failures, a send that fails or stops
-// short and a close that fails (wraps of send and close, set in the daemon's
+// short and a close that fails (wraps of sendmsg and close, set in the daemon's
 // process only); and the wrapper's own, a read of the channel and a wait for
-// the daemon (wraps of read and waitpid, set in the wrapper's process only).
+// the daemon (wraps of recvmsg and waitpid, set in the wrapper's process only).
 // The forked child is the "daemon": it runs `body` and exits. The wrapper is a
 // process of its own, since ForkDaemon exits in it (step 26.14f). A target of
 // its own because of the wrap (BUILD.bazel).
 
+#include <bits/types/struct_iovec.h>
+#include <fcntl.h>
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
@@ -20,6 +22,8 @@
 #include <cerrno>
 #include <cstddef>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/base/attributes.h"
@@ -31,12 +35,15 @@
 #include "absl/log/log_sink.h"
 #include "absl/log/log_sink_registry.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/mount_dcfs.h"
@@ -45,16 +52,18 @@
 #include "gtest/gtest.h"
 
 extern "C" pid_t __real_setsid();
-extern "C" ssize_t __real_read(int fd, void *buf, size_t count);
+extern "C" ssize_t __real_recvmsg(int fd, struct msghdr *absl_nonnull message,
+                                  int flags);
 extern "C" pid_t __real_waitpid(pid_t pid, int *wstatus, int options);
-extern "C" ssize_t __real_send(int fd, const void *absl_nonnull buf,
-                               size_t count, int flags);
+extern "C" ssize_t __real_sendmsg(int fd,
+                                  const struct msghdr *absl_nonnull message,
+                                  int flags);
 extern "C" int __real_close(int fd);
 // The prototype of each function the linker's --wrap calls instead.
 extern "C" decltype(__real_setsid) __wrap_setsid;
-extern "C" decltype(__real_read) __wrap_read;
+extern "C" decltype(__real_recvmsg) __wrap_recvmsg;
 extern "C" decltype(__real_waitpid) __wrap_waitpid;
-extern "C" decltype(__real_send) __wrap_send;
+extern "C" decltype(__real_sendmsg) __wrap_sendmsg;
 extern "C" decltype(__real_close) __wrap_close;
 
 namespace dcfs {
@@ -70,6 +79,8 @@ bool g_setsid_fails = false;
 // reads and waits are not failed.
 bool g_read_fails = false;
 bool g_waitpid_fails = false;
+// Whether a wait that has returned is an ERROR line of its own (kWaited).
+bool g_waits_are_said = false;
 // Set in the daemon's process only, by a test's body: its next send fails
 // or sends one byte or answers ECONNRESET, its next close fails after it
 // closed.
@@ -85,6 +96,10 @@ int Fails(int error) {
 
 // A fault of the wrapper's own process.
 enum class WrapperFault { kNone, kRead, kWaitpid };
+
+// The ERROR line that __wrap_waitpid adds once a wait of the wrapper's has
+// returned, where a test asks for it.
+constexpr std::string_view kWaited = "the wrapper waited for the daemon";
 
 // Sends each ERROR line to a descriptor (the test's end of a socket pair),
 // ended by a NUL: a line's message may span lines (a whole Status, with its
@@ -125,8 +140,25 @@ void ReportFailuresOfTheBody() {
   }
 }
 
+// A mount that is attached nowhere, as the daemon's.
+FileDescriptor DetachedMount() {
+  absl::StatusOr<FileDescriptor> mount = MountDetached("tmpfs", 0);
+  EXPECT_TRUE(mount.ok()) << mount.status();
+  return *std::move(mount);
+}
+
+// ForkDaemon, for a mount point at `path`.
+absl::StatusOr<StartupReporter> ForkDaemonAt(const std::string &path) {
+  ASSIGN_OR_RETURN(FileDescriptor held,
+                   BackingOpenat(DirFd::kCwd, path, O_PATH));
+  MountPoint at = {.directory = std::move(held), .path = path};
+  return ForkDaemon(at);
+}
+
 struct WrapperRun {
   int exit_status = -1;
+  // The wrapper attached a mount at its mount point (gone again).
+  bool mounted = false;
   std::vector<std::string> errors;
 };
 
@@ -136,10 +168,13 @@ struct WrapperRun {
 // wrapper's exit status and the ERROR lines it logged.
 WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
                       int child_exit = 0,
-                      WrapperFault fault = WrapperFault::kNone) {
+                      WrapperFault fault = WrapperFault::kNone,
+                      bool say_waits = false) {
   auto channel = syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
   EXPECT_TRUE(channel.ok()) << channel.status();
   auto &[read_end, write_end] = *channel;
+  absl::StatusOr<std::string> at = MakeTempDirectory("/tmp", "at");
+  EXPECT_TRUE(at.ok()) << at.status();
   absl::StatusOr<pid_t> wrapper = syscalls::fork();
   EXPECT_TRUE(wrapper.ok()) << wrapper.status();
   if (*wrapper == 0) {
@@ -147,8 +182,9 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
     ErrorLinesTo errors(write_end);
     g_read_fails = fault == WrapperFault::kRead;
     g_waitpid_fails = fault == WrapperFault::kWaitpid;
+    g_waits_are_said = say_waits;
     // Returns in the daemon only.
-    absl::StatusOr<StartupReporter> forked = ForkDaemon();
+    absl::StatusOr<StartupReporter> forked = ForkDaemonAt(*at);
     if (!forked.ok()) syscalls::_exit(111);
     g_read_fails = false;
     g_waitpid_fails = false;
@@ -170,14 +206,34 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
   EXPECT_TRUE(WIFEXITED(wait_status)) << "wait status " << wait_status;
   run.exit_status = WEXITSTATUS(wait_status);
   run.errors = absl::StrSplit(text, '\0', absl::SkipEmpty());
+  run.mounted = BackingUmount2(*at, 0).ok();
   return run;
 }
 
-TEST(ForkDaemonTest, ReadyMakesTheWrapperExitZero) {
-  const WrapperRun run =
-      RunWrapper([](StartupReporter &r) { EXPECT_TRUE(r.Ready().ok()); });
+TEST(ForkDaemonTest, ReadyMakesTheWrapperAttachTheMountAndExitZero) {
+  const WrapperRun run = RunWrapper(
+      [](StartupReporter &r) { EXPECT_TRUE(r.Ready(DetachedMount()).ok()); });
   EXPECT_EQ(run.exit_status, 0);
   EXPECT_THAT(run.errors, testing::IsEmpty());
+  EXPECT_TRUE(run.mounted);
+}
+
+// The wrapper says at which mount point, and waits for the daemon's exit, so
+// that the cache is free once it returns
+// (StartupWindowTest.AnAttachThatFailsIsReportedAndLeavesTheCacheFree).
+TEST(ForkDaemonTest, AnAttachThatFailsIsPrinted) {
+  WrapperRun run = RunWrapper(
+      [](StartupReporter &r) {
+        absl::StatusOr<FileDescriptor> no_mount =
+            BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY);
+        EXPECT_TRUE(no_mount.ok());
+        EXPECT_TRUE(r.Ready(*std::move(no_mount)).ok());
+      },
+      /*child_exit=*/0, WrapperFault::kNone, /*say_waits=*/true);
+  EXPECT_EQ(run.exit_status, kMountExitFailure);
+  EXPECT_THAT(run.errors, ElementsAre(HasSubstr("attaching the mount at "),
+                                      HasSubstr(kWaited)));
+  EXPECT_FALSE(run.mounted);
 }
 
 TEST(ForkDaemonTest, AFailureIsPrintedAndItsStatusReturned) {
@@ -205,7 +261,7 @@ TEST(ForkDaemonTest, AFailedSendOfReadyIsReturnedToTheDaemon) {
   WrapperRun run = RunWrapper([](StartupReporter &r) {
     g_send_fault = SendFault::kFails;
     constexpr int kNotTold = 5;
-    if (!r.Ready().ok()) syscalls::_exit(kNotTold);
+    if (!r.Ready(DetachedMount()).ok()) syscalls::_exit(kNotTold);
   });
   EXPECT_THAT(run.errors, ElementsAre(AllOf(HasSubstr("before it was ready"),
                                             HasSubstr("exit status 5"))));
@@ -216,7 +272,7 @@ TEST(ForkDaemonTest, AFailedSendOfReadyIsReturnedToTheDaemon) {
 TEST(ForkDaemonTest, AnEconnresetOfTheSendIsAWrapperThatIsGone) {
   WrapperRun run = RunWrapper([](StartupReporter &r) {
     g_send_fault = SendFault::kReset;
-    EXPECT_TRUE(r.Ready().ok());
+    EXPECT_TRUE(r.Ready(DetachedMount()).ok());
   });
   EXPECT_THAT(run.errors,
               ElementsAre(HasSubstr("dcfs exited before it was ready")));
@@ -239,7 +295,7 @@ TEST(ForkDaemonTest, AFailedSendOfAWarningIsLoggedAndTheReportGoesOn) {
     g_send_fault = SendFault::kFails;
     r.Warn("the daemon's log is lost");
     g_send_fault = SendFault::kNone;
-    EXPECT_TRUE(r.Ready().ok());
+    EXPECT_TRUE(r.Ready(DetachedMount()).ok());
   });
   EXPECT_EQ(run.exit_status, 0);
   EXPECT_THAT(run.errors, ElementsAre(AllOf(HasSubstr("warning"),
@@ -249,7 +305,7 @@ TEST(ForkDaemonTest, AFailedSendOfAWarningIsLoggedAndTheReportGoesOn) {
 TEST(ForkDaemonTest, AFailedCloseOfTheChannelIsLoggedByTheDaemon) {
   WrapperRun run = RunWrapper([](StartupReporter &r) {
     g_close_fails = true;
-    EXPECT_TRUE(r.Ready().ok());
+    EXPECT_TRUE(r.Ready(DetachedMount()).ok());
   });
   EXPECT_EQ(run.exit_status, 0);
   EXPECT_THAT(run.errors, ElementsAre(AllOf(HasSubstr("close"),
@@ -281,17 +337,18 @@ TEST(ForkDaemonTest, ADaemonThatCannotDetachReportsWhy) {
   EXPECT_THAT(run.errors, ElementsAre(HasSubstr("setsid")));
 }
 
-// A read of the channel that fails is no report: the daemon is not said to
-// have exited (it may be serving), and is not waited for.
+// A read of the channel that fails is no report: it is not said how the daemon
+// ended.
 TEST(ForkDaemonTest, AFailedReadOfTheReportIsReportedAsSuch) {
-  WrapperRun run =
-      RunWrapper([](StartupReporter &r) { EXPECT_TRUE(r.Ready().ok()); },
-                 /*child_exit=*/0, WrapperFault::kRead);
+  WrapperRun run = RunWrapper(
+      [](StartupReporter &r) { EXPECT_TRUE(r.Ready(DetachedMount()).ok()); },
+      /*child_exit=*/0, WrapperFault::kRead, /*say_waits=*/true);
   EXPECT_EQ(run.exit_status, kMountExitFailure);
   EXPECT_THAT(run.errors,
               ElementsAre(AllOf(HasSubstr("Could not read the startup report"),
-                                HasSubstr("read("),
-                                Not(HasSubstr("before it was ready")))));
+                                HasSubstr("recvmsg"),
+                                Not(HasSubstr("before it was ready"))),
+                          HasSubstr(kWaited)));
 }
 
 // A wait that fails (ECHILD: whoever ran the wrapper ignores SIGCHLD, so the
@@ -321,17 +378,18 @@ extern "C" pid_t __wrap_setsid() {
   return __real_setsid();
 }
 
-extern "C" ssize_t __wrap_read(int fd, void *buf, size_t count) {
+extern "C" ssize_t __wrap_recvmsg(int fd, struct msghdr *absl_nonnull message,
+                                  int flags) {
   if (dcfs::g_read_fails) {
     [[gnu::section("dcfs_wrappers"),
       gnu::used]] static constinit dcfs::WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "read"){dcfs::WrapperScope::kScenario, ""};
+            "recvmsg"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
     return dcfs::Fails(EIO);
   }
-  return __real_read(fd, buf, count);
+  return __real_recvmsg(fd, message, flags);
 }
 
 extern "C" pid_t __wrap_waitpid(pid_t pid, int *wstatus, int options) {
@@ -344,29 +402,35 @@ extern "C" pid_t __wrap_waitpid(pid_t pid, int *wstatus, int options) {
     calls.Fired();
     return dcfs::Fails(ECHILD);
   }
-  return __real_waitpid(pid, wstatus, options);
+  pid_t waited = __real_waitpid(pid, wstatus, options);
+  if (dcfs::g_waits_are_said) LOG(ERROR) << dcfs::kWaited;
+  return waited;
 }
 
-extern "C" ssize_t __wrap_send(int fd, const void *absl_nonnull buf,
-                               size_t count, int flags) {
+extern "C" ssize_t __wrap_sendmsg(int fd,
+                                  const struct msghdr *absl_nonnull message,
+                                  int flags) {
   if (dcfs::g_send_fault != dcfs::SendFault::kNone) {
     [[gnu::section("dcfs_wrappers"),
       gnu::used]] static constinit dcfs::WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "send"){dcfs::WrapperScope::kScenario, ""};
+            "sendmsg"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
     if (dcfs::g_send_fault == dcfs::SendFault::kFails) {
-      return __real_send(-1, buf, count, flags);  // EBADF
+      return __real_sendmsg(-1, message, flags);  // EBADF
     }
     if (dcfs::g_send_fault == dcfs::SendFault::kReset) {
       dcfs::g_send_fault = dcfs::SendFault::kNone;
       return dcfs::Fails(ECONNRESET);
     }
     dcfs::g_send_fault = dcfs::SendFault::kNone;
-    return __real_send(fd, buf, 1, flags);
+    struct iovec first = {.iov_base = message->msg_iov->iov_base, .iov_len = 1};
+    struct msghdr shorter = *message;
+    shorter.msg_iov = &first;
+    return __real_sendmsg(fd, &shorter, flags);
   }
-  return __real_send(fd, buf, count, flags);
+  return __real_sendmsg(fd, message, flags);
 }
 
 extern "C" int __wrap_close(int fd) {

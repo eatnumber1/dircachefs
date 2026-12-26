@@ -162,7 +162,6 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
-#include "bedrock/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -480,7 +479,7 @@ absl::Status Scenario::WriteHoldingTheRelease() {
   RETURN_IF_ERROR(BackingWrite(file, "later", 5).status());
   std::array<std::byte, 1> byte = {};
   std::array<const FileDescriptor *, 1> passed = {&file};
-  RETURN_IF_ERROR(Sendmsg(in_flight_.first, byte, passed).status());
+  RETURN_IF_ERROR(syscalls::sendmsg(in_flight_.first, byte, passed).status());
   return file.Close();
 }
 

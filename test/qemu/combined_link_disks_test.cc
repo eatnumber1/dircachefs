@@ -232,8 +232,9 @@ class CombinedLinkDisksTest : public ::testing::Test {
                                 const Bytes &payload,
                                 const FileDescriptor &fd) {
     std::array<const FileDescriptor *, 1> fds = {&fd};
-    return Sendmsg(disks_[disk].peer,
-                   VhostMessage(request, kVhostUserVersion, payload), fds)
+    return syscalls::sendmsg(disks_[disk].peer,
+                             VhostMessage(request, kVhostUserVersion, payload),
+                             fds)
         .status();
   }
 
@@ -300,8 +301,9 @@ class CombinedLinkDisksTest : public ::testing::Test {
     ASSERT_THAT(SendGuest({.op = TimeTravelOp::kStart, .seq = 1, .time = 0}),
                 IsOk());
     Bytes start_ack(kMessageBytes);
-    ASSERT_OK_AND_ASSIGN(ReceivedMessage ack,
-                         Recvmsg(time_travel_peer_, start_ack, kStartAckFds));
+    ASSERT_OK_AND_ASSIGN(
+        syscalls::ReceivedMessage ack,
+        syscalls::recvmsg(time_travel_peer_, start_ack, kStartAckFds));
     ASSERT_EQ(ack.size, kMessageBytes);
     ASSERT_THAT(
         SendGuest({.op = TimeTravelOp::kUpdate, .seq = 2, .time = kKickTime}),

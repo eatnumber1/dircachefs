@@ -95,6 +95,10 @@ inline absl::StatusBuilder OutOfRangeErrorBuilder(
     absl::SourceLocation loc = absl::SourceLocation::current()) {
   return absl::StatusBuilder(absl::StatusCode::kOutOfRange, loc);
 }
+inline absl::StatusBuilder DataLossErrorBuilder(
+    absl::SourceLocation loc = absl::SourceLocation::current()) {
+  return absl::StatusBuilder(absl::StatusCode::kDataLoss, loc);
+}
 
 absl::StatusOr<int> GetErrnoFromStatus(const absl::Status &status);
 

@@ -38,7 +38,6 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
-#include "bedrock/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -156,7 +155,7 @@ class StopProofTest : public ::testing::Test {
                          syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
     std::array<std::byte, 1> byte = {};
     std::array<const FileDescriptor *, 1> passed = {&file};
-    ASSERT_THAT(Sendmsg(sockets.first, byte, passed), IsOk());
+    ASSERT_THAT(syscalls::sendmsg(sockets.first, byte, passed), IsOk());
     ASSERT_THAT(file.Close(), IsOk());
     in_flight_ = std::move(sockets);
   }

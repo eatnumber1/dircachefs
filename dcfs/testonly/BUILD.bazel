@@ -1054,9 +1054,12 @@ cc_library(
     visibility = ["//dcfs:__pkg__"],
     deps = [
         "//bedrock:backing_syscalls",
-        "//dcfs:mounts_below",
         "//bedrock:status",
         "//bedrock:syscalls",
+        "//dcfs:fuse_init_policy",
+        "//dcfs:mounts_below",
+        "//fusewire:fuse_wire",
+        "//fusewire:init_choice",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/log",

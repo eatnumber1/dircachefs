@@ -203,17 +203,17 @@ not do. The [manual](manual.md) says how to run it.
   when the kernel can tell the daemon to finish before `umount` returns
   (`docs/plan/notes/kernel-patches.md`, patch 6).
 - **A mount started while the daemon of an earlier mount with the same device
-  number is still shutting down waits for it.** The daemon of a new mount
-  takes its lock after the kernel's mount exists, so for that long the mount
-  point is mounted and not yet served: requests block, and `mount` does not
-  return. Ctrl-C ends the `mount` command and leaves the daemon waiting (it
-  finishes starting when the earlier daemon exits; `kill` it, or `umount -l`
-  the mount point, to cancel). If the new mount point covers something the
-  earlier daemon needs to finish (another instance's cache directory, or
-  `/run/dcfs`, where its lock file is), the two wait for each
-  other: the new daemon for the old one's exit, the old one for a path the
-  unserved mount hides. Ctrl-C, or systemd's start timeout, breaks it. Keep
-  cache databases and `/run/dcfs` out from under dcfs mount points.
+  number is still shutting down waits for it.** For that long nothing is
+  mounted at the mount point, and `mount` does not return. Ctrl-C ends the
+  `mount` command and leaves the daemon waiting: it holds its cache database
+  until the earlier daemon exits, then ends without mounting anything. `kill`
+  it to end it at once.
+- **A daemon that dies in the instant before its mount appears leaves a dead
+  mount, and `mount` succeeds.** The daemon starts to serve first, and `mount`
+  attaches the mount as its last step without asking the daemon again. It is
+  as if the daemon had died just after: the mount answers
+  `Transport endpoint is not connected` until you unmount it. A start that
+  fails in any other way leaves nothing mounted.
 - **dcfs aborts if it is refused `CLOCK_REALTIME`.** Each log line takes its
   time from Abseil, which ends the process when that read fails. No kernel dcfs
   runs on refuses it; a seccomp policy of the administrator's could.

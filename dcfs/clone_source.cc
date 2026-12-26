@@ -74,6 +74,12 @@ absl::StatusOr<FileDescriptor> CloneInNewNamespace(
   return BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY);
 }
 
+// What makes a clone move no access time.
+constexpr struct mount_attr kNoAtime = {.attr_set = MOUNT_ATTR_NOATIME,
+                                        .attr_clr = MOUNT_ATTR__ATIME,
+                                        .propagation = 0,
+                                        .userns_fd = 0};
+
 absl::StatusOr<FileDescriptor> CloneWith(const FileDescriptor &source,
                                          const struct mount_attr &changes) {
   return InPrivateMountNamespace([&](ReadFdLink read_link) {
@@ -89,10 +95,7 @@ absl::StatusOr<FileDescriptor> CloneSource(const FileDescriptor &source) {
 
 absl::StatusOr<FileDescriptor> CloneSourceNoAtime(
     const FileDescriptor &source) {
-  return CloneWith(source, {.attr_set = MOUNT_ATTR_NOATIME,
-                            .attr_clr = MOUNT_ATTR__ATIME,
-                            .propagation = 0,
-                            .userns_fd = 0});
+  return CloneWith(source, kNoAtime);
 }
 
 absl::StatusOr<SourceClones> CloneSourceToServe(const FileDescriptor &source) {
@@ -111,11 +114,22 @@ absl::StatusOr<SourceClones> CloneSourceToServe(const FileDescriptor &source) {
                      _ << kQuestion);
     id_map = std::move(maps).value_or(std::string(kIdMapNotShown));
   }
-  ASSIGN_OR_RETURN(FileDescriptor serving, CloneSource(source));
-  ASSIGN_OR_RETURN(FileDescriptor no_atime, CloneSourceNoAtime(source));
-  return SourceClones{.serving = std::move(serving),
-                      .no_atime = std::move(no_atime),
-                      .id_map = std::move(id_map)};
+  // Both in one namespace: while it lives, its copy of the mount table keeps
+  // the superblock of every mount that is unmounted meanwhile.
+  std::optional<FileDescriptor> no_atime;
+  auto clone_twice =
+      [&](ReadFdLink read_link) -> absl::StatusOr<FileDescriptor> {
+    ASSIGN_OR_RETURN(FileDescriptor clone,
+                     CloneInNewNamespace(source, kNoAtime, read_link));
+    no_atime.emplace(std::move(clone));
+    return CloneInNewNamespace(source, {}, read_link);
+  };
+  ASSIGN_OR_RETURN(FileDescriptor serving,
+                   InPrivateMountNamespace(clone_twice));
+  return SourceClones{
+      .serving = std::move(serving),
+      .no_atime = std::move(no_atime).value_or(FileDescriptor()),
+      .id_map = std::move(id_map)};
 }
 
 }  // namespace dcfs

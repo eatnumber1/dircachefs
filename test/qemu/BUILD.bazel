@@ -1540,7 +1540,6 @@ cc_library(
             "//bedrock/testonly:assert_ok_and_assign",
             "//bedrock/testonly:files",
             "//bedrock/testonly:process",
-            "//bedrock/testonly:syscalls_extra",
             "@absl//absl/status",
             "@absl//absl/status:status_macros",
             "@absl//absl/status:status_matchers",
@@ -1593,7 +1592,6 @@ cc_library(
             "//bedrock/testonly:assert_ok_and_assign",
             "//bedrock/testonly:files",
             "//bedrock/testonly:process",
-            "//bedrock/testonly:syscalls_extra",
             "@absl//absl/status",
             "@absl//absl/status:status_macros",
             "@absl//absl/status:status_matchers",
@@ -4858,6 +4856,37 @@ kernel_facts_test(
     ],
 )
 
+# A FUSE mount kept as a detached clone and attached last
+# (guest/kernel_facts_detached_mount_test.cc, F1453): FUSE_INIT is sent and
+# answered before the attach, the attach asks the server nothing, the mount
+# table shows what mount(2) shows, and a clone never attached goes with its
+# descriptor. On 6.12, 6.18 and the latest kernel.
+kernel_facts_test(
+    name = "kernel_facts_detached_mount_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_detached_mount_test.cc"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//dcfs:clone_namespace",
+        "//bedrock:fusectl",
+        "//fusewire:linux_uapi_fuse",
+        "//bedrock:proc_file",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What a daemon under test did, by its counters file (guest/daemon_costs.h).
 cc_library(
     name = "daemon_costs",
@@ -5967,7 +5996,6 @@ cc_library(
         "@absl//absl/time",
         ":backing_probes",
         "//bedrock/testonly:process",
-        "//bedrock/testonly:syscalls_extra",
         ":daemon_costs",
         ":guest",
         "//bedrock:backing_syscalls",
@@ -11407,11 +11435,10 @@ qemu_cc_test(
     ],
 )
 
-# The umount helper run between a daemon's mount and the renames that give
-# its files in /run/dcfs the mount's device's names ("Option 1": what can fail
-# is done before the mount): it finds no daemon and does not wait, and the
-# daemon, released, fails and leaves nothing. The hold build stops the daemon
-# at its first rename.
+# A start held or made to fail at each step before its mount is attached
+# ("Option 1": a failed start leaves nothing), and just after it: what is
+# mounted, what is left, and that the umount helper waits for the daemon from
+# the attach on. The hold build stops the daemon there.
 qemu_cc_test(
     name = "startup_window_test",
     size = "small",
@@ -11430,7 +11457,6 @@ qemu_cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//dcfs/testonly:cache_rows",
         "//bedrock/testonly:files",
-        "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -14178,6 +14204,7 @@ cc_library(
     deps = [
         ":socket_io",
         ":vhost_user_blk",
+        "//bedrock:syscalls",
         "//bedrock/testonly:syscalls_extra",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

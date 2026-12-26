@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/startup_channel.h"
 
+#include <fcntl.h>
 #include <sys/socket.h>
 
+#include <array>
 #include <cstddef>
 #include <string>
 #include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
@@ -34,12 +37,46 @@ std::string ReadAll(const FileDescriptor &fd) {
   }
 }
 
+// What a test sends as the daemon's mount where nobody attaches it.
+FileDescriptor AnyDescriptor() {
+  absl::StatusOr<FileDescriptor> null =
+      BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY);
+  EXPECT_THAT(null, IsOk());
+  return *std::move(null);
+}
+
+// The mount comes with the word that dcfs serves, and the daemon keeps no
+// descriptor of it, which would make its umount fail with EBUSY: one end
+// of a socket pair stands for it, whose peer sees the end once the last is
+// closed.
+TEST(StartupReporterTest, ReadyHandsTheMountOver) {
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSERT_OK_AND_ASSIGN(auto mount,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  StartupReporter reporter(std::move(pair.first));
+  EXPECT_THAT(reporter.Ready(std::move(mount.first)), IsOk());
+  {
+    constexpr size_t kMoreThanSent = 8;
+    std::array<std::byte, kMoreThanSent> bytes = {};
+    ASSERT_OK_AND_ASSIGN(syscalls::ReceivedMessage message,
+                         syscalls::recvmsg(pair.second, bytes, 1));
+    EXPECT_EQ(message.size, 1);
+    ASSERT_EQ(message.fds.size(), 1);
+    char byte = 'm';
+    EXPECT_THAT(BackingWrite(message.fds[0], &byte, 1), IsOk());
+    EXPECT_THAT(BackingRead(mount.second, &byte, 1),
+                absl_testing::IsOkAndHolds(1));
+  }
+  EXPECT_EQ(ReadAll(mount.second), "");
+}
+
 TEST(StartupReporterTest, ReadyIsReportedOnceAndClosesTheChannel) {
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   StartupReporter reporter(std::move(pair.first));
   EXPECT_TRUE(reporter.pending());
-  EXPECT_THAT(reporter.Ready(), IsOk());
+  EXPECT_THAT(reporter.Ready(AnyDescriptor()), IsOk());
   EXPECT_FALSE(reporter.pending());
   reporter.Fail(absl::InternalError("too late"));  // no-op
   StartupReport report = DecodeStartupReport(ReadAll(pair.second));
@@ -52,7 +89,7 @@ TEST(StartupReporterTest, FailureCarriesTheMessageAndExitStatus) {
   StartupReporter reporter(std::move(pair.first));
   reporter.Fail(NativeMountError(32, "mount: wrong fs type"));
   EXPECT_FALSE(reporter.pending());
-  EXPECT_THAT(reporter.Ready(), IsOk());  // no-op
+  EXPECT_THAT(reporter.Ready(AnyDescriptor()), IsOk());  // no-op
   StartupReport report = DecodeStartupReport(ReadAll(pair.second));
   EXPECT_FALSE(report.ready);
   EXPECT_EQ(report.exit_status, 32);
@@ -67,7 +104,7 @@ TEST(StartupReporterTest, AWarningGoesAheadOfTheReport) {
   StartupReporter reporter(std::move(pair.first));
   reporter.Warn("the daemon's log is lost");
   EXPECT_TRUE(reporter.pending());
-  EXPECT_THAT(reporter.Ready(), IsOk());
+  EXPECT_THAT(reporter.Ready(AnyDescriptor()), IsOk());
   reporter.Warn("too late");  // no-op
   StartupReport report = DecodeStartupReport(ReadAll(pair.second));
   EXPECT_TRUE(report.ready);
@@ -78,7 +115,7 @@ TEST(StartupReporterTest, AWarningGoesAheadOfTheReport) {
 TEST(StartupReporterTest, AnInertReporterReportsNothing) {
   StartupReporter reporter;
   EXPECT_FALSE(reporter.pending());
-  EXPECT_THAT(reporter.Ready(), IsOk());
+  EXPECT_THAT(reporter.Ready(AnyDescriptor()), IsOk());
   reporter.Fail(absl::InternalError("nobody to tell"));
 }
 
@@ -87,7 +124,7 @@ TEST(StartupReporterTest, AWrapperThatIsGoneIsNotFatal) {
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   StartupReporter reporter(std::move(pair.first));
   ASSERT_THAT(pair.second.Close(), absl_testing::IsOk());
-  EXPECT_THAT(reporter.Ready(), IsOk());  // EPIPE, not SIGPIPE
+  EXPECT_THAT(reporter.Ready(AnyDescriptor()), IsOk());  // EPIPE, not SIGPIPE
   EXPECT_FALSE(reporter.pending());
 }
 
@@ -99,7 +136,7 @@ TEST(StartupReporterTest, AWrapperThatClosedWithTheWarningUnreadIsGone) {
   StartupReporter reporter(std::move(pair.first));
   reporter.Warn("the daemon's log is lost");
   ASSERT_THAT(pair.second.Close(), IsOk());
-  EXPECT_THAT(reporter.Ready(), IsOk());
+  EXPECT_THAT(reporter.Ready(AnyDescriptor()), IsOk());
   EXPECT_FALSE(reporter.pending());
 }
 

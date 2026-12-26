@@ -331,6 +331,7 @@ cc_library(
       ":msan",
       ":poll_timeout",
       ":ret_check",
+      ":span_of",
       ":status",
       "@absl//absl/base:core_headers",
       "@absl//absl/base:nullability",

@@ -506,6 +506,18 @@ TEST(CloneSourceFaultTest, EachFailureOfTheClonesToServeComesBack) {
   }
 }
 
+// One private namespace serves both clones: a second one would fail here. While
+// it lives, its copy of the mount table keeps what is unmounted meanwhile.
+TEST(CloneSourceTest, TheClonesToServeAreMadeInOneNamespace) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor source,
+      BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY));
+  g_fault = {.call = "unshare", .skip = 1};
+  EXPECT_THAT(CloneSourceToServe(source), IsOk());
+  EXPECT_EQ(g_fault.skip, 0);
+  g_fault = {};
+}
+
 // The clone for dcfs's own reads differs from the other by noatime alone: it
 // refuses no less, and follows a noatime SOURCE.
 TEST(CloneSourceTest, TheNoAtimeCloneHasTheSourcesOtherFlags) {

@@ -17,6 +17,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/syscalls_extra.h"
 #include "test/qemu/socket_io.h"
 #include "test/qemu/vhost_user_blk.h"
@@ -40,8 +41,9 @@ absl::StatusOr<VhostUserMessage> ReadMessageOn(
   if (fds == nullptr) {
     RETURN_IF_ERROR(ReadMessage(socket, header));
   } else {
-    ASSIGN_OR_RETURN(ReceivedMessage first,
-                     Recvmsg(socket, header, UnixVhostUserLink::kMaxFds));
+    ASSIGN_OR_RETURN(
+        syscalls::ReceivedMessage first,
+        syscalls::recvmsg(socket, header, UnixVhostUserLink::kMaxFds));
     *fds = std::move(first.fds);
     if (first.size == 0) return absl::OutOfRangeError("peer closed");
     RETURN_IF_ERROR(ReadRest(socket, std::span(header).subspan(first.size)));

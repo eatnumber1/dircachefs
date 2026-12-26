@@ -294,6 +294,25 @@ bool IsSuccessfulMount(std::string_view line) {
          absl::EndsWith(absl::StripTrailingAsciiWhitespace(line), "= 0");
 }
 
+// The first of `lines` from `after`, the one after dcfs's mount(2), that the
+// daemon makes with its mount up. The mount is made in a mount namespace of its
+// own (main.cc, MountFuse), and the two calls that follow it end that: the
+// clone of the mount, by its path there, and the chroot back to the root the
+// daemon had. Those two in that order, or none.
+std::vector<std::string_view>::const_iterator SkipLeavingTheNamespace(
+    std::vector<std::string_view>::const_iterator after,
+    std::vector<std::string_view>::const_iterator end) {
+  constexpr std::ptrdiff_t kCalls = 2;
+  if (end - after < kCalls) return after;
+  std::optional<Call> clone = ParseCall(*after);
+  std::optional<Call> back = ParseCall(*(after + 1));
+  bool leaves = clone.has_value() && clone->name == "open_tree" &&
+                absl::StrContains(clone->arguments, "OPEN_TREE_CLONE") &&
+                back.has_value() && back->name == "chroot" &&
+                back->arguments.starts_with("\".\")");
+  return leaves ? after + kCalls : after;
+}
+
 // Whether any AF_UNIX address in `arguments` is a path: a sun_path="..."
 // that is not empty (an unnamed address) and not the magic link of a
 // descriptor (the rule's item 5). Each is looked at: sendmmsg's
@@ -321,7 +340,8 @@ absl::StatusOr<std::vector<std::string>> PathUsesAfterMount(
               "the mounted daemon was seen";
   }
   std::vector<std::string> uses;
-  for (auto it = mounted + 1; it != lines.end(); ++it) {
+  for (auto it = SkipLeavingTheNamespace(mounted + 1, lines.end());
+       it != lines.end(); ++it) {
     std::optional<Call> call = ParseCall(*it);
     if (!call.has_value()) continue;
     if (absl::c_linear_search(kAddressCalls, call->name)) {

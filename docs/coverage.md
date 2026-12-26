@@ -23,16 +23,11 @@ under `bazel coverage`).
   wait on timers (`docs/style.md`, "No timers"). (The umount helper's own
   wait has no `EINTR` loop: it installs no handler, so the kernel restarts
   the call.)
-- **`LockOldFile`, a `flock` failure other than `EWOULDBLOCK`, and
-  `NameStillNames`, an `fstatat` failure other than `ENOENT` on the lock's
-  path** (a lock the kernel refuses, a path that changes under the daemon):
-  the first needs
-  `ENOLCK` or `EBADF` from a valid descriptor, the second a directory that is
-  swapped for a file between the `openat` and the `fstatat`. Neither has a
-  syscall fault fake in the tests (`--wrap` fakes exist for the backing
-  syscalls, not for `flock`/`fstatat` of the helper's own files), and the swap
-  has no event to key on. Both return the error with the path in it; nothing
-  else runs after them.
+- **`LockOldFile`, a `flock` failure other than `EWOULDBLOCK`** (a lock the
+  kernel refuses): it needs `ENOLCK` or `EBADF` from a valid descriptor. It has
+  no syscall fault fake in the tests (`--wrap` fakes exist for the backing
+  syscalls, not for `flock` of the helper's own files). It returns the error
+  with the path in it; nothing else runs after it.
 - **`RunUmount`, a `waitpid` failure**: the child is ours and is never
   reaped by anything else, so `ECHILD` cannot happen, and the helper installs
   no handler, so there is no `EINTR`; a failure would be an invalid argument
@@ -306,8 +301,13 @@ add its row here.
 | `dcfs/testonly/btrfs_source_fixture.h` | `ASSIGN_OR_RETURN(` | a fixture's own setup call failing fails the test that made it; nothing injects that |
 | `dcfs/testonly/btrfs_source_fixture.h` | `RETURN_IF_ERROR(` | a fixture's own setup call failing fails the test that made it; nothing injects that |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(MountFlags backing_flags, SourceMountFlags(source_fd));` | fstatvfs(2) of the clone's root fails only on an I/O error or out of memory. The link-time hold hooks that fail named backing calls (dcfs/testonly/hold_hooks.cc, by --wrap in //dcfs:main_static_hold) wrap none of fstatvfs, and the error is returned as it is, one statement of the macro; a hook, an armed guest test and its limit would test the macro's return and nothing of dcfs; InitRoot's own fstatvfs of the same descriptor has the same branch, covered by no test either |
+| `dcfs/main.cc` | `ASSIGN_OR_RETURN(std::string path, read_link(number));` | readlinkat(2) of a descriptor that dcfs holds, in the procfs that InPrivateMountNamespace has just opened, fails only out of memory; the error is returned as it is, before the mount |
+| `dcfs/main.cc` | `ASSIGN_OR_RETURN(struct statx root,` | statx(2) of the mount just cloned, by its descriptor and with no attribute asked for, makes no request (DetachedMountFactsTest.TheDeviceNumberIsToldWithNoRequest), so it fails only out of memory; a start that fails with the clone held is tested (ARecordOfTheConnectionThatFailsLeavesNothing) |
+| `dcfs/main.cc` | `ASSIGN_OR_RETURN(struct stat st, BackingFstat(directory),` | fstat(2) of the mount point just opened fails only if its file system fails or is gone in that instant; the open's failure, reported by the same words, is tested (AMountPointThatIsNoDirectoryIsRefused) |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened),` | the daemon meets a CloneSource error when SOURCE is covered by a mount or removed between PrepareDaemon's open of it and the clone (backing_test: ACloneOfACoveredSourceIsRefused, ACloneOfARemovedSourceFails), or when a call fails that clone_source_test fails by --wrap; no test can make that window or wrap the daemon's own calls |
 | `bedrock/syscalls.cc` | `if (::uname(&names) == -1) return ErrnoToStatus(errno, "uname");` | uname(2) fails only with EFAULT for a bad pointer, and the buffer is a local struct |
+| `bedrock/syscalls.cc` | `if (header->cmsg_level == SOL_SOCKET && header->cmsg_type == SCM_RIGHTS) {` | another kind of control message comes only to a socket with an option such as SO_PASSCRED or SO_TIMESTAMP set, and nothing here sets one: there is no setsockopt wrapper |
+| `bedrock/syscalls.cc` | `struct cmsghdr *header = CMSG_FIRSTHDR(&message);` | the macro's branch for a control buffer shorter than one header; the line is reached only with a buffer of CMSG_SPACE, which is longer |
 | `dcfs/dir_cache_fs.cc` | `while (true) {` | the false branch of an infinite loop does not exist (ListCached resolves a listing's unknown names until it returns) |
 | `dcfs/backing.cc` | `ASSIGN_OR_RETURN(bool all_known, IsDirComplete(ctx, dir));` | the error of a read of the cache in a recovering start, right after the listing that it asks about was committed to the same database; the start's re-read logs it and counts it as every other failure of it (RereadFailed) |
 | `dcfs/umount_helper.cc` | `while (true) {` | the false branch of an infinite loop does not exist (ReadFileAt reads until it returns); russ, 2026-12-12 |

@@ -126,8 +126,8 @@ TEST_F(UmlTimeTravelHostTest, ServesTheGuestsConnectionsInItsOrderAndEndsOk) {
                            .op = TimeTravelOp::kStart, .seq = 1, .time = 0})),
               IsOk());
   Bytes start_ack(kMessageBytes);
-  ASSERT_OK_AND_ASSIGN(ReceivedMessage ack,
-                       Recvmsg(time_travel, start_ack, kStartAckFds));
+  ASSERT_OK_AND_ASSIGN(syscalls::ReceivedMessage ack,
+                       syscalls::recvmsg(time_travel, start_ack, kStartAckFds));
   EXPECT_EQ(ack.size, kMessageBytes);
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor device,
@@ -158,8 +158,8 @@ TEST_F(UmlTimeTravelHostTest,
                            .op = TimeTravelOp::kStart, .seq = 1, .time = 0})),
               IsOk());
   Bytes start_ack(kMessageBytes);
-  ASSERT_OK_AND_ASSIGN(ReceivedMessage ack,
-                       Recvmsg(time_travel, start_ack, kStartAckFds));
+  ASSERT_OK_AND_ASSIGN(syscalls::ReceivedMessage ack,
+                       syscalls::recvmsg(time_travel, start_ack, kStartAckFds));
   EXPECT_EQ(ack.size, kMessageBytes);
   time_travel = FileDescriptor();
   EXPECT_THAT(done_.get(), IsOk());
@@ -494,8 +494,8 @@ class DeviceGuest {
   absl::Status SendWithFd(std::uint32_t request, const Bytes &payload,
                           const FileDescriptor &fd) {
     std::array<const FileDescriptor *, 1> fds = {&fd};
-    return Sendmsg(device_, VhostMessage(request, kVhostUserVersion, payload),
-                   fds)
+    return syscalls::sendmsg(
+               device_, VhostMessage(request, kVhostUserVersion, payload), fds)
         .status();
   }
 
@@ -630,8 +630,9 @@ class UmlTimeTravelHostCutTest : public UmlTimeTravelHostTest {
                          ConnectUnix(options_.time_travel_socket));
     ASSERT_NO_FATAL_FAILURE(Say(TimeTravelOp::kStart, 1, 0));
     Bytes start_ack(kMessageBytes);
-    ASSERT_THAT(Recvmsg(time_travel_, start_ack, kStartAckFds).status(),
-                IsOk());
+    ASSERT_THAT(
+        syscalls::recvmsg(time_travel_, start_ack, kStartAckFds).status(),
+        IsOk());
     ASSERT_THAT(guest_.Connect(options_.disks[0].vhost_user_socket), IsOk());
     ASSERT_THAT(guest_.SetUpRing(kGuest + kUsedAt), IsOk());
     ASSERT_THAT(guest_.Enable(), IsOk());

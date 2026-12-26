@@ -18,7 +18,8 @@
 namespace dcfs {
 
 // The lines of `log` (strace -f -qq, tracing %file and the socket calls that
-// take an address) after the first mount(2) that returned 0 whose syscall
+// take an address) after the first mount(2) that returned 0, and the two calls
+// by which dcfs leaves the mount namespace it made it in, whose syscall
 // resolves a path from the current directory or from /: an absolute path, a
 // relative one with no directory argument or with AT_FDCWD, or an AF_UNIX
 // socket path (unix(7) resolves it as a file name). /proc/self/fd/N (the

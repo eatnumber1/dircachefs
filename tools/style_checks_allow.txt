@@ -570,15 +570,13 @@ dcfs/sqlite_test.cc|TEST|status_uninitialized|4
 dcfs/sqlite_test.cc|TEST|status_without_builder|1
 dcfs/sqlite_test.cc|TEST_F|status_without_builder|4
 dcfs/sqlite_test.cc|TestTmpFile|concurrency-mt-unsafe|1
-dcfs/startup_channel.cc|AwaitReportAndExit|misc-include-cleaner|1
 dcfs/startup_channel.cc|DescribeWaitStatus|misc-include-cleaner|3
 dcfs/startup_channel.cc|ReadReport|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/startup_channel_fault_test.cc|<file scope>|pointer_without_nullability|2
+dcfs/startup_channel_fault_test.cc|<file scope>|pointer_without_nullability|1
 dcfs/startup_channel_fault_test.cc|RunWrapper|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/startup_channel_fault_test.cc|RunWrapper|status_dropped|1
 dcfs/startup_channel_fault_test.cc|TEST|const_local_value|4
 dcfs/startup_channel_fault_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/startup_channel_fault_test.cc|__wrap_read|pointer_without_nullability|1
 dcfs/startup_channel_fault_test.cc|__wrap_waitpid|pointer_without_nullability|1
 dcfs/startup_channel_test.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/startup_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
@@ -789,7 +787,6 @@ bedrock/testonly/syscalls_extra.cc|Mprotect|pointer_without_nullability|1
 bedrock/testonly/syscalls_extra.cc|Mremap|pointer_without_nullability|1
 bedrock/testonly/syscalls_extra.cc|RemapFilePages|pointer_without_nullability|1
 bedrock/testonly/syscalls_extra.cc|Rseq|pointer_without_nullability|1
-bedrock/testonly/syscalls_extra.cc|Recvmsg|status_without_builder|1
 bedrock/testonly/syscalls_extra.cc|UnixAddress|status_without_builder|1
 bedrock/testonly/syscalls_extra.h|<file scope>|pointer_without_nullability|7
 dcfs/testonly/syscalls_extra_test.cc|SecondByteOf|pointer_without_nullability|2
@@ -1113,7 +1110,6 @@ test/qemu/guest/sqlite_verdict.cc|Judge|optional_ref_argument|2
 test/qemu/guest/sqlite_verdict.h|<file scope>|optional_ref_argument|2
 test/qemu/guest/stacked_backing_test.cc|Differential|const_local_value|1
 test/qemu/guest/stacked_backing_test.cc|Stack|const_local_value|1
-test/qemu/guest/startup_window_test.cc|AtRename|status_without_builder|2
 test/qemu/guest/startup_window_test.cc|Said|status_without_builder|1
 test/qemu/guest/startup_window_test.cc|Start|status_without_builder|1
 test/qemu/guest/statmount_lazytime_test.cc|MountId|status_without_builder|1
@@ -2219,9 +2215,7 @@ test/qemu/guest/spinup_ratchet_test.cc|Option|failure_dropped|1
 test/qemu/guest/spinup_ratchet_test.cc|Platform|failure_dropped|1
 test/qemu/guest/spinup_ratchet_test.cc|Scenario::Window|failure_dropped|1
 test/qemu/guest/stacked_backing_test.cc|WritesPastTheRoom|failure_dropped|1
-test/qemu/guest/startup_window_test.cc|AtRename|failure_dropped|1
 test/qemu/guest/startup_window_test.cc|LockDirNames|failure_dropped|1
-test/qemu/guest/startup_window_test.cc|TEST|failure_dropped|1
 test/qemu/guest/stop_proof_test.cc|ExpectTheWriterKeepsTheStopFromBeingClean|failure_dropped|2
 test/qemu/guest/sync_point_cost_test.cc|AFirstFileWakesTheFlusher|failure_dropped|1
 test/qemu/guest/sync_point_cost_test.cc|Measure|bugprone-unused-return-value|1

@@ -56,8 +56,9 @@ absl::Status UnixTimeTravelLink::SendStartAck(
   }
   ASSIGN_OR_RETURN(FileDescriptor log, syscalls::open("/dev/null", O_WRONLY));
   std::array<const FileDescriptor *, 2> fds = {&shared, &log};
-  ASSIGN_OR_RETURN(size_t sent,
-                   Sendmsg(socket_, std::as_bytes(std::span(&ack, 1)), fds));
+  ASSIGN_OR_RETURN(
+      size_t sent,
+      syscalls::sendmsg(socket_, std::as_bytes(std::span(&ack, 1)), fds));
   if (sent != sizeof ack) return absl::DataLossError("short START ACK");
   return absl::OkStatus();
 }

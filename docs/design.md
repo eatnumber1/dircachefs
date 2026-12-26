@@ -1605,14 +1605,15 @@ guards the disk. The model checks it as `SourceBusyWhileServing`
 (`MC_ident_mounts.cfg`; `known_bugs/ident_source_not_held` is the clone
 alone).
 
-**A second clone, for dcfs's own reads.** `CloneSourceNoAtime` makes another
-such clone with `MOUNT_ATTR_NOATIME`. Through it dcfs reads the target of each
-symlink that it caches, which no program asked for (`ReadTarget`): a
-`readlinkat` moves the symlink's access time by its mount's rule, and has no
-flag against that. It is a mount of its own, so SOURCE and the first clone keep
-their flags, and a read-only SOURCE has it too. A btrfs subvolume below SOURCE
-is a stub, with nothing read through it. On NFS the server moves the time of a
-symlink that is read, whatever the client's mount says (row F3147).
+**A second clone, for dcfs's own reads.** `CloneSourceToServe` makes another
+such clone with `MOUNT_ATTR_NOATIME`, in the same private namespace. Through
+it dcfs reads the target of each symlink that it caches, which no program
+asked for (`ReadTarget`): a `readlinkat` moves the symlink's access time by
+its mount's rule, and has no flag against that. It is a mount of its own, so
+SOURCE and the first clone keep their flags, and a read-only SOURCE has it
+too. A btrfs subvolume below SOURCE is a stub, with nothing read through it.
+On NFS the server moves the time of a symlink that is read, whatever the
+client's mount says (row F3147).
 
 **A subvolume's identity** is derived from it and stored nowhere
 (`DeriveSubvolumeIdentity`, `dcfs/subvolume.h`): nodeid 2^63 plus its tree id,
@@ -3850,7 +3851,7 @@ file", `formal/dcfs.tla`):
 symlink's target are served from the cache, and what dcfs itself reads to
 fill it moves no access time either. It lists a directory (F3156; a listing, a
 lookup or a start may ask for it) and reads a symlink's target through a clone
-of SOURCE's mount that moves none (`CloneSourceNoAtime`). `OpenToList` alone
+of SOURCE's mount that moves none (`CloneSourceToServe`). `OpenToList` alone
 opens a directory to be listed, and what it gives is all that `ReadNames`
 takes. (`O_NOATIME` would not do: the kernel refuses it for an object whose
 owner an idmapped mount does not map.) The kernel lists too: to open a
@@ -5588,6 +5589,43 @@ passes `fsname=<spec>` (with libfuse's escaping of `\` and `,`) and
 `subtype=dcfs`, so mountinfo, `df` and `findmnt` show `fuse.dcfs` and
 SOURCE as written, not a path of a namespace nobody sees.
 
+**A mount attached last** (row F1453). While a start can still fail, its mount
+is attached nowhere, so a failure leaves nothing. The daemon makes it with the
+mount(2) it always made, but in a mount namespace of its own
+(`InPrivateMountNamespace`, `dcfs/clone_namespace.h`), takes a clone of it
+(`open_tree` with `OPEN_TREE_CLONE`) and leaves that namespace, which goes with
+its own copy. The clone is the mount, held by one descriptor. The namespace's
+mounts are made private before anything is mounted there, so nothing reaches
+the caller's namespace. Not `fsopen` and `fsmount`: `fsconfig(2)` takes no
+string of 256 bytes or more (`fs/fsopen.c`), and SOURCE may be longer.
+
+On the detached mount the daemon puts its lock file in place ("Unmount"),
+records its connection in the cache database and answers the kernel's FUSE_INIT.
+Then it sends the descriptor to the wrapper with its "ready"
+("Daemonization") and keeps none, and the wrapper attaches the mount
+(`move_mount`) on the mount point it opened before the fork, or on what was
+mounted over it since. So mount(8)'s exit status is the attach's. The mount
+point is opened with `O_PATH` alone: `O_DIRECTORY` would trigger an automount
+there, and the mount under way may be the one that systemd's automount unit
+waits for. A foreground dcfs, which has no wrapper, attaches its mount itself
+once it has answered FUSE_INIT; the attach asks the daemon nothing.
+
+- **The start fails:** the daemon removes its lock file and closes the
+  descriptor, and the mount and its connection go.
+- **The attach fails** (the mount point was removed meanwhile): the wrapper
+  closes the descriptor, waits for the daemon, whose device is gone, to exit,
+  and reports the failure, so that the next start finds the cache free.
+- **The wrapper is killed before the attach:** nothing was mounted, and the
+  mount goes with the last descriptor. The daemon finds its device gone and
+  shuts down in order.
+- **The wrapper is killed after the attach:** the daemon goes on serving.
+- **The daemon dies between its "ready" and the attach:** the wrapper attaches
+  a dead mount and mount(8) succeeds, as if the daemon had died just after. The
+  administrator unmounts it.
+
+The kernel's side is `kernel_facts_detached_mount_test`; the start's is
+`startup_window_test`.
+
 **Unmount** (step 15.6b; russ, 2026-10-09). The kernel does not wait for the
 daemon of a plain FUSE mount: `fuse_conn_destroy` sends FUSE_DESTROY and waits
 for its answer only when `fc->destroy` is set, which is for `fuseblk` and
@@ -5630,7 +5668,8 @@ process down: no code of its own ever closes that descriptor
 file at the device's name; after it, if the unmount ended the mount's
 superblock, it takes a blocking shared `flock` of that file, which is granted
 once no process holds the file's lock, and lets go at once. No file at the
-name: no daemon to wait for (it has shut down, or is still starting), and the
+name: no daemon to wait for (it has shut down: a mount is attached only once
+its daemon's file is there), and the
 helper says so and returns. The wait is one system call that only a fatal
 signal ends (Ctrl-C, or systemd killing the helper: it installs no handler,
 and the kernel restarts the call after a signal that has none). No timer, no
@@ -5684,50 +5723,38 @@ What the helper's return means, by how the daemon ended
 
 How the daemon puts its lock file in place. Its files in `/run/dcfs` are named
 by the device number of its FUSE mount, `<major>_<minor>`, which exists only
-once mount(2) has made the mount, and everything that can fail is done before
-the mount (russ, 2026-12-11, "Option 1": a failed start leaves nothing;
-`docs/rules/design/dcfs-never-unmounts.md`). So before its mount (`MountFuse`),
-after its instance lock, the daemon makes its lock file under a name of its
-own (`PrepareDaemonFiles`): `pending-TOKEN.lock`, empty, made with `O_EXCL`
-and locked with `flock(LOCK_EX|LOCK_NB)`. TOKEN is 128 random bits, so that a
-start never touches a file it did not make (a pid would name a killed start's
-leftovers to the next process that has the pid). A name that is there already
-is another process's and is never removed. Any failure removes what was made,
-and the start fails with nothing mounted. A start killed before it published
-its file leaves it until `/run` is emptied at boot; nothing reads a pending
-name.
+once the mount is made, and a start that fails leaves nothing (russ,
+2026-12-11, "Option 1"; `docs/rules/design/dcfs-never-unmounts.md`). So before
+its mount (`MountFuse`), after its instance lock, the daemon makes its lock
+file under a name of its own (`PrepareDaemonFiles`): `pending-TOKEN.lock`,
+empty, made with `O_EXCL` and locked with `flock(LOCK_EX|LOCK_NB)`. TOKEN is
+128 random bits, so that a start never touches a file it did not make (a pid
+would name a killed start's leftovers to the next process that has the pid). A
+name that is there already is another process's and is never removed. Any
+failure removes what was made, and the start fails with nothing mounted. A
+start killed before it published its file leaves it until `/run` is emptied at
+boot; nothing reads a pending name.
 
-After the mount the daemon only renames (`PublishDaemonFiles`), every call
-through a held descriptor: it finds its device in `/proc/self/mountinfo` by
-the canonical mount point (resolved before the mount exists: afterwards a path
-lookup would ask the daemon, which is not serving yet) and renames its lock
-file to `<major>_<minor>.lock` (below, "Which lock key"), so that it appears
-there already locked. Nothing after that rename can fail. What can fail before
-it, after the mount, is a read of procfs or a rename on tmpfs running out of
-memory, and a signal ending the wait for an earlier daemon of the device
-number; then the daemon removes its pending file and leaves the device's name,
-another daemon's, and the mount is left dead with an ERROR, as when the
-kernel's FUSE_INIT is refused (dcfs never unmounts itself). As it shuts down,
-once its mount is gone, it removes its lock file's name, then closes its
-database and lets go of the instance lock. A daemon whose mount is left dead
-(a signal, a refused FUSE_INIT), that exited at once after a failed
-credential restore, or that cannot tell,
-leaves the file, as a killed daemon does: removed first, an unmount of the
-dead mount while the daemon still ran would find no lock file and return at
-once (`formal/instance.tla`, the known bug `instance_dead_mount_removes_files`).
-The next daemon of the device number replaces it.
+The mount is made detached (`MountFuse`; "The wrapper", "A mount attached
+last"), and its device number is asked of its descriptor. The daemon then
+renames its lock file to `<major>_<minor>.lock` (`PublishDaemonFiles`; below,
+"Which lock key"), through a held descriptor, so that it appears there already
+locked. It attaches nothing before that, so an `umount` of the mount, whenever
+it comes, finds the lock file of the daemon to wait for. What can fail with the
+mount made (the rename out of memory on tmpfs, a signal ending the wait for an
+earlier daemon of the device number, the cache's record of the connection, a
+FUSE_INIT the kernel refuses) removes the daemon's lock file and closes the
+mount, which goes. As it shuts down, once its mount is gone, it removes its
+lock file's name, then closes its database and lets go of the instance lock. A
+daemon whose mount is left dead (a signal), that exited at once after a failed
+credential restore, or that cannot tell, leaves the file, as a killed daemon
+does: removed first, an unmount of the dead mount while the daemon still ran
+would find no lock file and return at once (`formal/instance.tla`, the known
+bug `instance_dead_mount_removes_files`). The next daemon of the device number
+replaces it.
 
-An unmount while the daemon is still starting, after its mount and before its
-lock file has the device's name, does not wait: the helper finds no lock file,
-or a killed daemon's, whose maker has exited (`startup_window_test`).
-`mount(8)` has not returned then (it returns once the daemon answered
-FUSE_INIT), so systemd has not counted the unit mounted; such an unmount is a
-person's. Creating the superblock before attaching it (the new mount API:
-`fsopen`, `fsconfig`, `fsmount` give the device number before `move_mount`
-makes the mount visible) would close even this window and leave nothing to
-fail after the mount but `move_mount` itself; not done: dcfs's own mount
-(`fusewire/fuse_mount.h`) makes the mount(2) libfuse's `fuse_session_mount` made
-until row F440, byte for byte, which the guest tests pin.
+Until the start is done there is nothing to unmount at the mount point
+(`startup_window_test`).
 
 The helper waits only for its own mount's daemon: a killed daemon's lock file
 outlives it, and a daemon of the same database started by hand at another
@@ -5762,29 +5789,27 @@ only the lock file, in `/run/dcfs`, and fusectl's directories.
 
 **Which lock key** (decision for step 15.6b round 2). The device number can be
 reused: anonymous device numbers are freed during the unmount, so a mount made
-right after may get the same one while the old daemon is still exiting. A
-start that finds a file at `<major>_<minor>.lock` therefore takes its lock by
+right after may get the same one while the old daemon is still exiting. A start
+that finds a file at `<major>_<minor>.lock` therefore takes its lock by
 *blocking* `LOCK_EX` (it first tries without blocking and logs one INFO line,
-"still shutting down", only if it must wait), compares `fstat` of the
-descriptor with `fstatat` of the name, and only while it holds that lock and
-the file is still the one at the name renames its own lock file over it,
-letting go of the old one after. The holder unlinks the file before it
-exits, and another start may have replaced it meanwhile: a start that was
-granted the lock of a file no longer at the name looks again. If no file is
-at the name, the rename does not replace (`RENAME_NOREPLACE`), and one another
-start put there first (`EEXIST`) is looked at again. So the file at the name
-is replaced only by its lock's holder, a daemon's lock file stays at the name
-for as long as it lives, and two starts of one device number never both
-put theirs there (`formal/instance.tla`: `LockHeldWhileNamed`, `NamedToOwn`;
-the known bugs `instance_release_old_early` and `instance_rename_replaces`
-are the two shortcuts). A signal ends the daemon's wait with an error. The
-alternative, keying the file by the mount's *unique* mount id (`STATX_MNT_ID_UNIQUE`, which is never
-reused), was rejected: the daemon cannot `statx` its own mount point before it
-serves it (the call asks the daemon), and the id the mountinfo line of a mount
-that is about to be made carries is the old, reusable one; the unique id comes
-from `listmount`/`statmount`, a second lookup of the mount that this design avoids.
-The device number plus the blocking lock and the identity check is
-correct without either.
+"still shutting down", only if it must wait), and then renames its own lock
+file over whatever is at the name, letting go of the old one after. The old
+daemon removes the file by its name before it exits, so the wait for its lock
+is what keeps that from removing the new one's. No other start is at the name:
+the daemon holds a descriptor of its mount until the rename is done, and the
+kernel gives a device number to no other mount while one is open
+(`get_anon_bdev` and `free_anon_bdev`, `fs/super.c`: the number is freed as the
+superblock is shut down; `kernel_facts_detached_mount_test`,
+`TheDeviceNumberIsKeptUntilTheLastClose`). So the file at the name is replaced
+only once its lock's holder is gone, and a daemon's lock file stays at the name
+for as long as it lives (`formal/instance.tla`: `LockHeldWhileNamed`,
+`NamedToOwn`; the known bug `instance_sends_early` is a start that lets go of
+its mount too soon). A signal ends the daemon's wait with an error. The
+alternative, keying the file by the mount's *unique* mount id
+(`STATX_MNT_ID_UNIQUE`, which is never reused), was rejected: it names one
+mount, and a bind mount of the filesystem or its copy in another namespace has
+another, while the daemon is the superblock's. The device number plus the
+blocking lock is correct without it.
 
 **Did this unmount end the superblock?** A bind mount of the filesystem, an
 rbind, a copy in another mount namespace and `umount -r` on a busy mount all
@@ -5829,12 +5854,13 @@ forwarded and does not wait. An unmount that does not go through the helper
 
 **Timeouts and cancellation.** Neither side has a timer. The helper's wait ends
 with a signal (Ctrl-C; systemd's stop timeout kills it). The daemon that must
-wait for an earlier daemon of the same device number has already made the
-kernel's mount, so the mount point is mounted and not served for that long;
-`mount(8)` has no timeout and the wrapper waits for the daemon's start; Ctrl-C
-ends the wrapper, not the daemon (detached), which finishes starting when the
-earlier daemon exits, or can be ended with SIGTERM (the lock wait returns on the signal and the start
-fails; no test lands a signal there, docs/coverage.md). `umount -l` of the mount point cancels it too.
+wait for an earlier daemon of the same device number has attached nothing yet,
+so for that long the mount point is as it was. `mount(8)` has no timeout and
+the wrapper waits for the daemon's start. Ctrl-C ends the wrapper, not the
+daemon (detached), which holds its cache database until the earlier daemon
+exits, and then finds nobody to attach its mount and shuts down. SIGTERM ends
+it at once (the lock wait returns on the signal and the start fails; no test
+lands a signal there, docs/coverage.md).
 
 **Why `allow_other` is always on** (step 15.8; russ, 2026-10-09). FUSE's
 default, that only the user who mounted can reach the mount, exists because an
@@ -6182,19 +6208,15 @@ unmount. We can be a dead mount until the administrator intervenes." And:
 So when the backing fails, and when dcfs is stopped by a signal, the mount
 stays in place and dead until the administrator unmounts it.
 
-**A start does what can fail before it mounts.** A start that failed after
-mount(2) would leave a dead mount while mount(8) reports the failure, and
-systemd would count the mount unit mounted. russ chose, 2026-12-11, "Option
-1", which was put to him as: do everything that can fail before the mount,
-so a failed start leaves nothing; only the kernel refusing the FUSE
-handshake remains after mount(2), and that case leaves a dead mount with an
-ERROR. So the umount helper's lock file in `/run/dcfs` is made and locked
-before the mount under a name of the daemon's own, and after it only renamed
-to the mount's device's name ("The wrapper", "Unmount"). What can still fail
-before that rename, a procfs read or a tmpfs rename out of memory or a signal
-while the daemon waits for an earlier daemon of the same device number, ends
-as the refused handshake does: a dead mount and an ERROR; nothing can fail
-after it.
+**A start that fails leaves nothing.** A dead mount left by a start that
+failed would be there while mount(8) reports the failure, and systemd would
+count the mount unit mounted. russ chose, 2026-12-11, "Option 1", which was
+put to him as: do everything that can fail before the mount, so a failed start
+leaves nothing. So a start attaches its mount last (row F1453): the mount is
+made detached, everything that can fail is done on it, the FUSE handshake
+included, and the mount wrapper attaches it as its last step ("The wrapper",
+"A mount attached last"). A start that fails before that closes the mount's
+descriptor, and the mount goes with it.
 
 A daemon that leaves a dead mount leaves its lock file in `/run/dcfs` too, as
 a killed daemon does, so that the administrator's umount waits for it to
@@ -6204,7 +6226,7 @@ exit.
 (`dcfs/umount_helper.h`; `umount_helper_test`'s `PrepareDaemonFilesTest`
 and `PublishDaemonFilesTest`); `formal/instance.tla` checks the start's
 order (`FailedLeavesNothing`, with the known bug
-`instance_prepare_after_mount`) and the dead mount's files
+`instance_attach_first`) and the dead mount's files
 (`instance_dead_mount_removes_files`).
 
 ### Daemonization (mount.dcfs)
@@ -6219,22 +6241,21 @@ also keeps fork out of a threaded process: no thread, SQLite connection or
 FUSE session exists yet to be inherited.
 
 The daemon reports once over a socket pair (`dcfs/startup_channel.h`): "ready"
-from `SessionLoop` (`SetOnInit`) after the kernel's FUSE_INIT was answered
-and the session continues (so ready means serving, and a refused INIT is a
-failure whose reason the wrapper prints), or the failure's text and exit
-status (`StartupReport`: `R`, or `E`, the status byte and the message),
-after any warnings for mount(8)'s standard error (`EncodeStartupWarning`:
-that the daemon's log is lost, for one). A
-refused INIT ends the loop with `EPROTO` and no more than that, after
-`SessionLoop` logged the reason at ERROR, so `LastErrorSink` (an
-`absl::LogSink` that lives until the first INIT) keeps the text of the
-last ERROR logged, and the report uses it instead of the bare `EPROTO`.
-The wrapper prints a failure as one ERROR line on its own standard error
-and exits with the status; a daemon that dies without a word is reported
-with how it died (`waitpid`'s status). The reporter
-closes its end after the one report, so the wrapper sees the end of it, and
-a failure after "ready" is the daemon's own to log. The exit statuses are
-described under "The wrapper".
+from `SessionLoop` (`SetOnInit`) after the kernel's FUSE_INIT was answered and
+the session continues (so ready means serving, and a refused INIT is a failure
+whose reason the wrapper prints), with the mount's descriptor (`SCM_RIGHTS`)
+for the wrapper to attach ("A mount attached last"), or the failure's text and
+exit status (`StartupReport`: `R`, or `E`, the status byte and the message),
+after any warnings for mount(8)'s standard error (`EncodeStartupWarning`: that
+the daemon's log is lost, for one). A refused INIT ends the loop with `EPROTO`
+and no more than that, after `SessionLoop` logged the reason at ERROR, so
+`LastErrorSink` (an `absl::LogSink` that lives until the first INIT) keeps the
+text of the last ERROR logged, and the report uses it instead of the bare
+`EPROTO`. The wrapper prints a failure as one ERROR line on its own standard
+error and exits with the status; a daemon that dies without a word is reported
+with how it died (`waitpid`'s status). The reporter closes its end after the
+one report, so the wrapper sees the end of it, and a failure after "ready" is
+the daemon's own to log. The exit statuses are described under "The wrapper".
 
 Readiness is the pipe, not `sd_notify`: systemd mount units do not use
 `NOTIFY_SOCKET` for mount helpers; a mount unit is finished when the helper

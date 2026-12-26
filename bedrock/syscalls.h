@@ -26,6 +26,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -361,6 +362,27 @@ absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> socketpair(
 // never SIGPIPE, if `flags` has MSG_NOSIGNAL.
 absl::StatusOr<size_t> send(const FileDescriptor &fd, const void *buf,
                             size_t count, int flags);
+
+// What one recvmsg(2) took off a socket: how many bytes of the buffer it
+// filled (0 at the end of the stream), and the descriptors (SCM_RIGHTS) that
+// arrived with them, which the caller now owns.
+struct ReceivedMessage {
+  size_t size = 0;
+  std::vector<FileDescriptor> fds;
+};
+
+// recvmsg(2) into `buffer`, taking at most `max_fds` descriptors with
+// MSG_CMSG_CLOEXEC. DataLoss if more descriptors were sent than fit (the
+// kernel closes the surplus: man 7 unix).
+absl::StatusOr<ReceivedMessage> recvmsg(const FileDescriptor &socket,
+                                        std::span<std::byte> buffer,
+                                        size_t max_fds);
+
+// sendmsg(2) of `data` with the descriptors `fds` (SCM_RIGHTS), which stay
+// the caller's; never SIGPIPE (MSG_NOSIGNAL). The bytes sent.
+absl::StatusOr<size_t> sendmsg(const FileDescriptor &socket,
+                               std::span<const std::byte> data,
+                               std::span<const FileDescriptor *const> fds);
 
 // --- dcfs's own files off the backing filesystem ----------------------------
 //

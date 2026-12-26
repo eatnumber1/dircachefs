@@ -119,8 +119,8 @@ TEST_F(TimeTravelLinkTest, StartAckCarriesTheSharedPageAndALogFd) {
   ASSERT_THAT(link_->SendStartAck(ack, page), IsOk());
 
   Bytes wire(kTimeTravelMessageBytes);
-  ASSERT_OK_AND_ASSIGN(ReceivedMessage received,
-                       Recvmsg(peer_, wire, kStartAckFds));
+  ASSERT_OK_AND_ASSIGN(syscalls::ReceivedMessage received,
+                       syscalls::recvmsg(peer_, wire, kStartAckFds));
   EXPECT_EQ(received.size, kTimeTravelMessageBytes);
   EXPECT_EQ(wire, AsBytes(ack));
   ASSERT_EQ(received.fds.size(), 2u);
@@ -180,10 +180,10 @@ TEST_F(VhostUserLinkTest, AMessageWithAPayloadAndAnFdArrivesIntact) {
       BackingPwrite(memfd, contents.data(), contents.size(), 0));
   ASSERT_EQ(written, contents.size());
   std::array<const FileDescriptor *, 1> fds = {&memfd};
-  ASSERT_THAT(Sendmsg(peer_,
-                      VhostMessage(kVhostUserSetMemTable, kSomeFlags,
-                                   ToBytes("abcdef")),
-                      fds),
+  ASSERT_THAT(syscalls::sendmsg(peer_,
+                                VhostMessage(kVhostUserSetMemTable, kSomeFlags,
+                                             ToBytes("abcdef")),
+                                fds),
               IsOk());
   ASSERT_THAT(
       WriteAll(peer_, VhostMessage(kVhostUserVringKick, kVhostUserVersion, {})),
@@ -270,9 +270,9 @@ TEST_F(VhostUserLinkTest, TheBackendChannelIsTheFdOfSetSlaveReqFd) {
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   std::array<const FileDescriptor *, 1> fds = {&channel.first};
   ASSERT_THAT(
-      Sendmsg(peer_,
-              VhostMessage(kVhostUserSetSlaveReqFd, kVhostUserVersion, {}),
-              fds),
+      syscalls::sendmsg(
+          peer_, VhostMessage(kVhostUserSetSlaveReqFd, kVhostUserVersion, {}),
+          fds),
       IsOk());
   ASSERT_OK_AND_ASSIGN(VhostUserMessage set, link_->ReceiveMessage());
   EXPECT_EQ(set.request, kVhostUserSetSlaveReqFd);

@@ -202,8 +202,9 @@ class CombinedLinkTest : public ::testing::Test {
   absl::Status SendDeviceWithFd(std::uint32_t request, const Bytes &payload,
                                 const FileDescriptor &fd) {
     std::array<const FileDescriptor *, 1> fds = {&fd};
-    return Sendmsg(vhost_user_peer_,
-                   VhostMessage(request, kVhostUserVersion, payload), fds)
+    return syscalls::sendmsg(vhost_user_peer_,
+                             VhostMessage(request, kVhostUserVersion, payload),
+                             fds)
         .status();
   }
 
@@ -271,8 +272,9 @@ class CombinedLinkTest : public ::testing::Test {
     ASSERT_THAT(SendGuest({.op = TimeTravelOp::kStart, .seq = 1, .time = 0}),
                 IsOk());
     Bytes start_ack(kMessageBytes);
-    ASSERT_OK_AND_ASSIGN(ReceivedMessage ack,
-                         Recvmsg(time_travel_peer_, start_ack, kStartAckFds));
+    ASSERT_OK_AND_ASSIGN(
+        syscalls::ReceivedMessage ack,
+        syscalls::recvmsg(time_travel_peer_, start_ack, kStartAckFds));
     ASSERT_EQ(ack.size, kMessageBytes);
     EXPECT_EQ(ack.fds.size(), kStartAckFds);
     // The guest's clock, then the kick at that time, then it sleeps.
