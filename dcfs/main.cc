@@ -676,14 +676,17 @@ absl::Status TellTheWrapperItServes(StartupReporter &reporter) {
 }
 
 // Why SOURCE, which is on NFS, is not served: what has to change for it to be,
-// if anything does, and else that dcfs has no support for NFS yet.
-absl::Status RefuseNfs(const HeldSourceMount &source) {
+// if anything does, and else that dcfs has no support for NFS yet. `root` is
+// SOURCE's root.
+absl::Status RefuseNfs(const HeldSourceMount &source,
+                       const FileDescriptor &root) {
   ASSIGN_OR_RETURN(std::string options, SuperblockOptions(source));
-  if (SpeaksNfs4(options)) {
-    RETURN_IF_ERROR(RefuseDirectoryDelegations(
-        ReadProcFile(kDirectoryDelegationsFile),
-        BackingFstatat(DirFd::Cwd(), kModulesDirectory).status()));
-  }
+  RETURN_IF_ERROR(RefuseMountOptions(options));
+  RETURN_IF_ERROR(RefuseDirectoryDelegations(
+      ReadProcFile(kDirectoryDelegationsFile),
+      BackingFstatat(DirFd::Cwd(), kModulesDirectory).status()));
+  RETURN_IF_ERROR(RefuseIdsByName(ReadProcFile(kNumericIdsFile)));
+  RETURN_IF_ERROR(RefuseSquashedRoot(RemoveNobodysXattr(root)));
   return UnimplementedErrorBuilder()
          << "SOURCE is on NFS, which dcfs does not support yet (README, "
             "\"Network backings\")";
@@ -762,7 +765,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                                options.mountpoints.end());
   ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, source_fd));
   if (root.source.kind == SourceIdentity::Kind::kNfs) {
-    return RefuseNfs(held_source);
+    return RefuseNfs(held_source, source_fd);
   }
   ASSIGN_OR_RETURN(auto mountpoints_on_backing,
                    CheckMountpointsOnBacking(ctx.filesystem, source_fd,

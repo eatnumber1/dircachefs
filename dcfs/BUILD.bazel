@@ -3676,7 +3676,11 @@ cc_library(
     hdrs = ["nfs_client.h"],
     visibility = ["//test/qemu:__pkg__"],
     deps = [
+        ":as_caller",
+        ":backing_syscalls",
+        ":credentials",
         ":status",
+        ":syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",

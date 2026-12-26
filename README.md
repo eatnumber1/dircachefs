@@ -943,12 +943,36 @@ for as long as dcfs runs: turned on again meanwhile, dcfs may record old names.
 On a running system write `N` to the parameter's file, then unmount every mount
 of that export or of a directory in it, those in containers too, and mount
 SOURCE again: such mounts share what the client knows, and it may be old
-already. A mount by NFSv3 needs none of this. Where `/sys` is not mounted dcfs
-cannot ask, and refuses.
+already. Where `/sys` is not mounted dcfs cannot ask, and refuses.
 
-The server must also take this machine's users for its own: a mount with
-`sec=sys`, and an export with `no_root_squash` and without `all_squash`. dcfs
-decides from its cache who may read, by the user's number.
+And it will require **mount options that make NFS most like a local
+filesystem**. dcfs refuses to start on a mount with others, and says which one
+to change:
+
+- `vers=4.2` or `vers=4.1`: no NFSv3, no NFSv4.0.
+- `hard` (the default), not `soft` or `softerr`: with these a request fails when
+  the server does not answer in time, and the server may still carry it out
+  later.
+- no `softreval`: with it the client shows what it knew before while the server
+  does not answer, and dcfs would record that.
+- `fatal_neterrors=none` (Linux 6.15 and later have the option, and it is the
+  default but in a container): requests wait while the network is away. The
+  first mount of a server in a network namespace sets this for all its mounts
+  there, so each of them needs it.
+- `sec=sys`: no Kerberos.
+
+The other options that matter are yours to choose. `noac` and `sync` are not
+needed, and cost a request for every look or write. A `remount` changes none of
+the options above; unmount SOURCE and mount it anew.
+
+The server must also take this machine's users for its own, by their numbers:
+dcfs decides from its cache who may read, by the user's number. So the export
+needs `no_root_squash` and no `all_squash` (dcfs refuses to start if it finds
+root squashed), and
+`/sys/module/nfs/parameters/nfs4_disable_idmapping` must be `Y`, which is the
+default. A mount keeps what that file said when it was made: after a change,
+unmount every mount of that export, those in containers too, and mount SOURCE
+again.
 
 **Who gets in.** An NFSv4 server decides by the mode and its ACLs, which the
 client shows as `system.nfs4_acl` without checking them. Through dcfs both the

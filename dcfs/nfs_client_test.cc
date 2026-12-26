@@ -3,6 +3,7 @@
 
 #include <cerrno>
 #include <string>
+#include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -19,11 +20,87 @@ using ::testing::AllOf;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
-TEST(SpeaksNfs4, IsWhatTheVersionSays) {
-  EXPECT_FALSE(SpeaksNfs4("rw,vers=3,rsize=65536,hard"));
-  EXPECT_TRUE(SpeaksNfs4("rw,vers=4.2,rsize=65536,hard"));
-  EXPECT_TRUE(SpeaksNfs4("rw,vers=4.0"));
-  EXPECT_TRUE(SpeaksNfs4("rw,mountvers=3"));
+TEST(RefuseMountOptions, WhatMatchesANativeFileSystemIsTaken) {
+  for (std::string_view options :
+       {"rw,vers=4.2,rsize=65536,hard,fatal_neterrors=none,sec=sys",
+        // Linux v6.12 has no fatal_neterrors.
+        "rw,vers=4.1,rsize=65536,hard,proto=tcp,sec=sys,local_lock=none"}) {
+    EXPECT_THAT(RefuseMountOptions(options), IsOk()) << options;
+  }
+}
+
+TEST(RefuseMountOptions, ARefusalNamesTheOptionAndWhatToMountWith) {
+  struct Case {
+    std::string_view options;
+    std::string_view named;
+    std::string_view instead;
+  };
+  for (const Case &c : {
+           Case{.options = "rw,vers=3,hard,sec=sys",
+                .named = "with vers=3:",
+                .instead = "vers=4.2"},
+           Case{.options = "rw,vers=4.0,hard,sec=sys",
+                .named = "with vers=4.0:",
+                .instead = "vers=4.2"},
+           Case{.options = "rw,vers=4.,hard,sec=sys",
+                .named = "with vers=4.:",
+                .instead = "vers=4.2"},
+           Case{.options = "rw,hard,sec=sys,mountvers=4.2",
+                .named = "with no vers=:",
+                .instead = "vers=4.2"},
+           Case{.options = "rw,vers=4.2,soft,sec=sys",
+                .named = "with soft:",
+                .instead = "hard"},
+           Case{.options = "rw,vers=4.2,softerr,sec=sys",
+                .named = "with softerr:",
+                .instead = "hard"},
+           Case{.options = "rw,vers=4.2,softreval,hard,sec=sys",
+                .named = "with softreval:",
+                .instead = "without softreval"},
+           Case{.options = "rw,vers=4.2,hard,"
+                           "fatal_neterrors=ENETDOWN:ENETUNREACH,sec=sys",
+                .named = "with fatal_neterrors=ENETDOWN:ENETUNREACH:",
+                .instead = "fatal_neterrors=none, once every other mount"},
+           Case{.options = "rw,vers=4.2,hard,sec=krb5p",
+                .named = "with sec=krb5p:",
+                .instead = "sec=sys"},
+           Case{.options = "rw,vers=4.2,hard",
+                .named = "with no sec=:",
+                .instead = "sec=sys"},
+       }) {
+    EXPECT_THAT(RefuseMountOptions(c.options),
+                StatusIs(absl::StatusCode::kFailedPrecondition,
+                         AllOf(HasSubstr(c.named), HasSubstr(c.instead))))
+        << c.options;
+  }
+}
+
+TEST(RefuseIdsByName, NumbersAreTakenAndNamesRefused) {
+  EXPECT_THAT(RefuseIdsByName("Y\n"), IsOk());
+  for (const std::string &text : {"N\n", "", "1\n"}) {
+    EXPECT_THAT(
+        RefuseIdsByName(text),
+        StatusIs(absl::StatusCode::kFailedPrecondition,
+                 AllOf(HasSubstr("nfs4_disable_idmapping says"),
+                       HasSubstr("write Y"), HasSubstr("unmount every mount"))))
+        << text;
+  }
+  EXPECT_THAT(RefuseIdsByName(ErrnoToStatus(ENOENT, "open(the file)")),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("cannot be read (")));
+}
+
+TEST(RefuseSquashedRoot, OnlyEaccesTellsOne) {
+  auto refuse = [](int error) {
+    return RefuseSquashedRoot(ErrnoToStatus(error, "removexattr"));
+  };
+  EXPECT_THAT(refuse(EACCES), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                       AllOf(HasSubstr("with no_root_squash"),
+                                             HasSubstr("without all_squash"))));
+  for (int error : {ENODATA, EROFS, EPERM, EOPNOTSUPP, EIO}) {
+    EXPECT_THAT(refuse(error), IsOk()) << error;
+  }
+  EXPECT_THAT(RefuseSquashedRoot(absl::OkStatus()), IsOk());
 }
 
 TEST(RefuseDirectoryDelegations, AClientThatTakesNoneIsTaken) {

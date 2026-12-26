@@ -175,9 +175,10 @@ class NfsSourceTest : public Cthon04Test {
   std::string child_;
 
   // Exports `disk` with fsid=0, which is the root of an NFSv4 server's name
-  // space too (exports(5)), and mounts it, soft: a request to a server that is
-  // away fails.
-  absl::Status Serve(std::string_view disk) {
+  // space too (exports(5)), and mounts it, soft unless `options` say otherwise:
+  // a request to a server that is away fails.
+  absl::Status Serve(std::string_view disk,
+                     std::string_view options = "soft,timeo=1,retrans=1") {
     RETURN_IF_ERROR(InDebian({"/usr/sbin/exportfs", "-o",
                               "rw,fsid=0,no_subtree_check,no_root_squash",
                               absl::StrCat("127.0.0.1:", disk)}));
@@ -186,7 +187,7 @@ class NfsSourceTest : public Cthon04Test {
                                          version_ == NfsClientVersion::kV3
                                              ? absl::StrCat("127.0.0.1:", disk)
                                              : "127.0.0.1:/",
-                                         kNfs, "soft,timeo=1,retrans=1")));
+                                         kNfs, options)));
   }
   static absl::Status Unserve(std::string_view disk) {
     RETURN_IF_ERROR(InDebian({"/bin/umount", std::string(kNfs)}));
@@ -236,34 +237,52 @@ class NfsSourceTest : public Cthon04Test {
         .status();
   }
 
-  // The daemon serves no NFS yet. With NFSv4 it says so only where the client
+  absl::Status StartTheDaemon() const {
+    return DcfsMount::Start(
+               {.source = Outside(kNfs),
+                .mountpoint = Outside(kMnt),
+                .cache_db = absl::StrCat("/cache/daemon_", child_)})
+        .status();
+  }
+
+  // The daemon serves no NFS yet. It says so only of a mount that it could
+  // serve: with NFSv4.1 or later, hard (what else is in RefuseMountOptions its
+  // unit test has), of a client that sends the ids of users as numbers and
   // takes no delegations of directories: Linux 7.3's does until it is told not
   // to. Without /sys, here under an empty file system, it cannot know.
   void ExpectTheDaemonToRefuse() const {
-    auto start = [this] {
-      return DcfsMount::Start(
-          {.source = Outside(kNfs),
-           .mountpoint = Outside(kMnt),
-           .cache_db = absl::StrCat("/cache/daemon_", child_)});
-    };
+    auto start = [this] { return StartTheDaemon(); };
+    if (version_ == NfsClientVersion::kV3) {
+      EXPECT_THAT(start(), StatusIs(testing::_, HasSubstr("with vers=3:")));
+      return;
+    }
     absl::StatusOr<std::string> delegations =
         ReadProcFile(kDirectoryDelegationsFile);
-    if (version_ != NfsClientVersion::kV3) {
-      ASSERT_THAT(BackingMount("tmpfs", "/sys", "tmpfs", 0, nullptr), IsOk());
-      EXPECT_THAT(start(), StatusIs(testing::_, HasSubstr("mount sysfs")));
-      ASSERT_THAT(BackingUmount2("/sys", 0), IsOk());
-    }
+    ASSERT_THAT(BackingMount("tmpfs", "/sys", "tmpfs", 0, nullptr), IsOk());
+    EXPECT_THAT(start(), StatusIs(testing::_, HasSubstr("mount sysfs")));
+    ASSERT_THAT(BackingUmount2("/sys", 0), IsOk());
     bool takes_them = StatusToErrno(delegations.status()) != ENOENT;
-    if (takes_them) ASSERT_THAT(delegations, IsOkAndHolds("Y\n"));
-    if (takes_them && version_ != NfsClientVersion::kV3) {
+    if (takes_them) {
+      ASSERT_THAT(delegations, IsOkAndHolds("Y\n"));
       EXPECT_THAT(start(),
                   StatusIs(testing::_, HasSubstr("directory_delegations says "
                                                  "\"Y\", not N")));
       ASSERT_THAT(WriteStringToFile(kDirectoryDelegationsFile, "N"), IsOk());
     }
+    ASSERT_THAT(ReadProcFile(kNumericIdsFile), IsOkAndHolds("Y\n"));
+    ASSERT_THAT(WriteStringToFile(kNumericIdsFile, "N"), IsOk());
+    EXPECT_THAT(start(), StatusIs(testing::_, HasSubstr("write Y")));
+    ASSERT_THAT(WriteStringToFile(kNumericIdsFile, "Y"), IsOk());
     EXPECT_THAT(start(),
                 StatusIs(testing::_, HasSubstr("SOURCE is on NFS, which dcfs "
                                                "does not support yet")));
+    // Last, as the client keeps what the server lets root do.
+    ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
+                          "rw,fsid=0,no_subtree_check,root_squash",
+                          absl::StrCat("127.0.0.1:", kThisDisk)}),
+                IsOk());
+    EXPECT_THAT(start(),
+                StatusIs(testing::_, HasSubstr("with no_root_squash")));
     if (takes_them) {
       ASSERT_THAT(WriteStringToFile(kDirectoryDelegationsFile, *delegations),
                   IsOk());
@@ -320,10 +339,13 @@ TEST_F(NfsSourceTest, ACacheOfAnotherExportOfTheSameFsidIsRefused) {
     ASSERT_THAT(ChangeApart(here, there), IsOk());
     ASSERT_THAT(ChangeApart(this_disk, other_disk), IsOk());
 
+    ASSERT_THAT(Serve(kThisDisk, "hard"), IsOk());
+    ExpectTheDaemonToRefuse();
+    ASSERT_THAT(Unserve(kThisDisk), IsOk());
+
     ASSERT_THAT(Serve(kThisDisk), IsOk());
     std::string mount = Outside(kNfs);
     std::string child = absl::StrCat(mount, "/", child_);
-    ExpectTheDaemonToRefuse();
     ASSERT_OK_AND_ASSIGN(ClientObject this_root, ObjectAt(mount));
     ASSERT_OK_AND_ASSIGN(ClientObject this_child, ObjectAt(child));
     ASSERT_THAT(Start(/*fill=*/true), IsOk());

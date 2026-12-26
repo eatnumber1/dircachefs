@@ -801,12 +801,16 @@ on NFS in unit tests in a guest, and no test-only switch is needed.
 What step 10's start must also settle (2026-12-24, from step 9's reviews):
 
 - `root_squash`, the default of an export: dcfs would refuse everybody
-  everything. The start asks `faccessat(W_OK)` as root on SOURCE's root; if
-  that is refused, `removexattr` of a `user.` name that nobody has tells why:
-  `EACCES` or `EPERM` a squashed root (refuse, naming `no_root_squash`),
-  `ENODATA` or `EROFS` not. A root that all may write, and a SOURCE mounted
-  read-only, are not seen: the log's line at the first refusal remains. From
-  the sources; a guest test pins each answer.
+  everything. **Done** (2026-12-26, dcfs/nfs_client.h, `RefuseSquashedRoot`):
+  `removexattr` of a `user.` name that nobody has, by root on SOURCE's root, is
+  `EACCES` of a squashed root alone, if asked with credentials that the client
+  knows nothing of yet: for those that it has asked about, as an open does, it
+  says `EACCES` itself for a read-only export or an immutable directory too. An
+  immutable directory gives `EPERM`, so that is no sign, and `faccessat` is not
+  needed. A root that the user it is taken for may write,
+  a read-only export or mount, and NFSv4.1, which has no user xattrs, are not
+  seen: the log's line at the first refusal remains
+  (`kernel_facts_nfs_test`, `ARemovalOfAnXattrTellsASquashedRoot`).
 - Ids as numbers. The checks as the caller, the ACLs and the removal of
   setuid rest on them. Two Linux machines with `sec=sys` send numbers. Refuse
   the two certain signs of names, `sec=krb5*` and

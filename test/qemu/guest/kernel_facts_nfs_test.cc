@@ -76,6 +76,7 @@
 #include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
 #include "dcfs/nfs4_acl.h"
+#include "dcfs/nfs_client.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/span_of.h"
 #include "dcfs/status.h"
@@ -102,6 +103,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 
 // The counts of the mount whose mount point (as this process sees it) is
 // `mount_point`: the lines below "per-op statistics" of its device block
@@ -189,6 +191,8 @@ std::string Describe(const absl::Status &status) {
       return "EBUSY";
     case EOVERFLOW:
       return "EOVERFLOW";
+    case EROFS:
+      return "EROFS";
     default:
       return absl::StrCat("errno ", StatusToErrno(status));
   }
@@ -1852,6 +1856,29 @@ TEST_F(NfsFactsTest, TheBlockFoundByPathIsAnotherMountsWhereAnotherStands) {
       "count+0 silly_name=new");
 }
 
+// Those of the options that the file system mounted at `mount_point` shows for
+// itself (the last field of /proc/self/mountinfo) that start with one of
+// `keys`, in the order shown. `mount_point` has nothing that is escaped there.
+absl::StatusOr<std::string> ShownOptions(
+    std::string_view mount_point,
+    std::initializer_list<std::string_view> keys) {
+  ASSIGN_OR_RETURN(std::string mounts,
+                   ReadFileToString("/proc/self/mountinfo"));
+  std::vector<std::string_view> named;
+  for (std::string_view line : absl::StrSplit(mounts, '\n')) {
+    if (!absl::StrContains(line, absl::StrCat(" ", mount_point, " "))) continue;
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    for (std::string_view option : absl::StrSplit(fields.back(), ',')) {
+      if (absl::c_any_of(keys, [&](std::string_view key) {
+            return absl::StartsWith(option, key);
+          })) {
+        named.push_back(option);
+      }
+    }
+  }
+  return absl::StrJoin(named, " ");
+}
+
 // How /proc/self/mountinfo names the version of a mount, in the options that
 // its last field shows (fs/nfs/super.c:nfs_show_nfs_version). dcfs tells by it
 // whether the client can have delegations.
@@ -1863,17 +1890,123 @@ TEST_F(NfsFactsTest, TheMountTableNamesTheVersion) {
         {NfsClientVersion::kV41, "vers=4.1"},
         {NfsClientVersion::kV42, "vers=4.2"}}) {
     ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(version));
-    ASSERT_OK_AND_ASSIGN(std::string mounts,
-                         ReadFileToString("/proc/self/mountinfo"));
-    std::vector<std::string> named;
-    for (std::string_view line : absl::StrSplit(mounts, '\n')) {
-      if (!absl::StrContains(line, absl::StrCat(" ", nfs, " "))) continue;
-      std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
-      for (std::string_view option : absl::StrSplit(fields.back(), ',')) {
-        if (absl::StartsWith(option, "vers=")) named.emplace_back(option);
-      }
-    }
-    EXPECT_THAT(named, testing::ElementsAre(want));
+    EXPECT_THAT(ShownOptions(nfs, {"vers="}), IsOkAndHolds(want));
+  }
+}
+
+// What dcfs looks at in the options that a mount shows, but for the version.
+constexpr std::initializer_list<std::string_view> kAskedOptions = {
+    "hard", "soft", "fatal_neterrors=", "sec="};
+
+// A mount shows each option that dcfs refuses by the name that it is refused
+// by, and a mount that asked for nothing shows the defaults
+// (fs/nfs/super.c:nfs_show_mount_options). Linux v6.12 has no fatal_neterrors.
+// Read, not pinned: krb5, krb5i and krb5p show as sec= too
+// (fs/nfs/super.c:nfs_pseudoflavour_to_name), which takes a Kerberos server.
+TEST_F(NfsFactsTest, AMountShowsWhatDcfsAsksOfItsOptions) {
+  ASSERT_OK_AND_ASSIGN(std::string plain, MountExport(NfsClientVersion::kV42));
+  ASSERT_OK_AND_ASSIGN(std::string shown, ShownOptions(plain, kAskedOptions));
+  bool has_fatal = absl::StrContains(shown, "fatal_neterrors=");
+  std::string_view waits = has_fatal ? "fatal_neterrors=none " : "";
+  EXPECT_EQ(shown, absl::StrCat("hard ", waits, "sec=sys"));
+  // softerr takes softreval with it (fs/nfs/fs_context.c:Opt_softerr).
+  for (const auto &[option, first] :
+       {std::pair<std::string_view, std::string_view>("soft", "soft"),
+        {"softerr", "softerr softreval"},
+        {"softreval", "hard softreval"}}) {
+    ASSERT_OK_AND_ASSIGN(std::string nfs,
+                         Remount(NfsClientVersion::kV42, option));
+    EXPECT_THAT(ShownOptions(nfs, kAskedOptions),
+                IsOkAndHolds(absl::StrCat(first, " ", waits, "sec=sys")));
+  }
+  if (has_fatal) {
+    ASSERT_OK_AND_ASSIGN(std::string nfs,
+                         Remount(NfsClientVersion::kV42,
+                                 "fatal_neterrors=ENETDOWN:ENETUNREACH"));
+    EXPECT_THAT(
+        ShownOptions(nfs, kAskedOptions),
+        IsOkAndHolds("hard fatal_neterrors=ENETDOWN:ENETUNREACH sec=sys"));
+  }
+}
+
+// removexattr of a name that no file has, by root on the root of a mount, says
+// whether the server takes root for somebody else: it looks whether the caller
+// may write first (fs/nfsd/vfs.c:nfsd_removexattr, nfsd_permission), and for a
+// read-only export and an immutable directory before that. Once the client has
+// asked what these credentials may do, as the open here makes it, it says
+// EACCES by itself if that has no write, for any of those reasons
+// (fs/nfs/nfs4proc.c:nfs4_xattr_set_nfs4_user), so dcfs asks with others
+// (RemoveNobodysXattr). User xattrs came with NFSv4.2.
+TEST_F(NfsFactsTest, ARemovalOfAnXattrTellsASquashedRoot) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor exported,
+      BackingOpenat(DirFd::Cwd(), ServerDir(), O_RDONLY | O_DIRECTORY));
+  auto set_flags = [&exported](int flags) {
+    return BackingIoctl<FS_IOC_SETFLAGS>(exported, &flags).status();
+  };
+  struct Case {
+    std::string_view name;
+    std::string_view extra = {};  // of the export's options
+    NfsClientVersion version = NfsClientVersion::kV42;
+    int flags = 0;
+    std::string_view known = "EACCES";  // to the credentials of the open
+    std::string_view want = {};
+  };
+  for (const Case &c : {
+           Case{.name = "root", .known = "ENODATA", .want = "ENODATA"},
+           Case{.name = "root_squash",
+                .extra = ",root_squash",
+                .want = "EACCES"},
+           Case{.name = "all_squash", .extra = ",all_squash", .want = "EACCES"},
+           Case{.name = "read_only", .extra = ",ro", .want = "EROFS"},
+           Case{.name = "read_only_and_root_squash",
+                .extra = ",ro,root_squash",
+                .want = "EROFS"},
+           Case{.name = "immutable", .flags = FS_IMMUTABLE_FL, .want = "EPERM"},
+           Case{.name = "v4_1",
+                .version = NfsClientVersion::kV41,
+                .known = "EOPNOTSUPP",
+                .want = "EOPNOTSUPP"},
+       }) {
+    ASSERT_THAT(Export(c.extra), IsOk());
+    ASSERT_THAT(set_flags(c.flags), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string nfs, Remount(c.version));
+    absl::StatusOr<FileDescriptor> root =
+        BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY);
+    absl::Status known = BackingRemovexattr(nfs, "user.nobody_has_this");
+    absl::Status removed =
+        root.ok() ? RemoveNobodysXattr(*root) : root.status();
+    ASSERT_THAT(set_flags(0), IsOk());
+    ASSERT_THAT(root, IsOk());
+    Pin(absl::StrCat("squash.removexattr_known.", c.name), Describe(known),
+        c.known);
+    Pin(absl::StrCat("squash.removexattr.", c.name), Describe(removed), c.want);
+  }
+}
+
+// A remount that asks for another of them leaves the mount as it is, so what a
+// start of dcfs has seen stays so while it runs. It fails
+// (fs/nfs/super.c:nfs_compare_remount_data); but one with another sec= is said
+// to have worked, as mount(8) passes the old one too and either will do
+// (fs/nfs/fs_context.c:nfs_parse_security_flavors).
+TEST_F(NfsFactsTest, ARemountChangesNoneOfTheOptionsThatDcfsAsksFor) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  ASSERT_OK_AND_ASSIGN(
+      std::string before,
+      ShownOptions(nfs, {"vers=", "hard", "soft", "fatal_neterrors=", "sec="}));
+  std::string inside = nfs.substr(kDebian.size());
+  for (std::string_view option :
+       {"soft", "softerr", "softreval", "vers=4.1",
+        "fatal_neterrors=ENETDOWN:ENETUNREACH", "sec=krb5"}) {
+    EXPECT_EQ(
+        InDebian({"/bin/mount", "-o", absl::StrCat("remount,", option), inside})
+            .ok(),
+        option == "sec=krb5")
+        << option;
+    EXPECT_THAT(ShownOptions(
+                    nfs, {"vers=", "hard", "soft", "fatal_neterrors=", "sec="}),
+                IsOkAndHolds(before))
+        << option;
   }
 }
 

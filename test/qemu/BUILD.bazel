@@ -6377,6 +6377,7 @@ cc_library(
         ":nfsd_delegations",
         "//dcfs:dirents",
         "//dcfs:nfs4_acl",
+        "//dcfs:nfs_client",
         "//dcfs:span_of",
         "//dcfs:subprocess",
         "@absl//absl/base:no_destructor",

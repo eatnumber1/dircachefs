@@ -21,6 +21,8 @@
 # main's (row F3038): makes and opens a block special file in a tmpfs of its own, to ask about the mount's superblock at the stop
 //dcfs:superblock_probe
 //dcfs:superblock_probe_test_bin
+# main's: removexattr on SOURCE's root of a name that nobody has, to ask an NFS server whether it squashes root
+//dcfs:nfs_client
 //dcfs:main
 //dcfs:main_static
 //dcfs:main_static_hold
