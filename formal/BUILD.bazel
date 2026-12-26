@@ -821,6 +821,17 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# Its other side: a stop with only a reader is no such witness (row F3084).
+tlc_test(
+    name = "atime_reach_lostrelease_reader_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_atime_reach_lostrelease_reader.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 # F's security.capability (dcfs_atime.tla, "The capability xattr"): the
 # record stays exact when phase 1 forgets it unless it is held absent, and
 # a setattr of F open for writing with it absent records nothing.
@@ -1436,6 +1447,8 @@ KNOWN_BUGS = {
     # E's guard's type (TypeOK's `ge` conjunct, the S7 mutation run).
     "rename_end_releases_e": "Invariant TypeOK is violated",
     "rename_sync_clears_e": "Action property ClearOnlyAfterSync is violated",
+    # The same for F's row, on F's guard (row F3084).
+    "sync_clears_file_in_flight": "Action property DirtyBeforeChange is violated",
     "rename_recover_keeps_e": "Invariant DotDotFollows is violated",
     # F1442: a sync point that clears the dirty set over a stopped backing
     # filesystem (6.12's ext4 answers syncfs with 0 once stopped).
@@ -1526,6 +1539,19 @@ KNOWN_BUG_TIMEOUTS = {"rename_stale_source": "long"}
     )
     for bug, violation in KNOWN_BUGS.items()
 ]
+
+# Row F3084: no step that changes nothing is enabled where the requests are
+# stuck. One would hide the deadlock from TLC.
+tlc_test(
+    name = "stuck_request_is_a_deadlock_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/stuck_request_is_a_deadlock.cfg",
+    expect_deadlock = True,
+    spec = "known_bugs/interrupt_not_replied.tla",
+    srcs = MODEL,
+)
 
 # Step 22.5: the reduction of the safety configurations' arrival
 # (CanArriveWhereItMatters) keeps the counterexamples of the known bugs it
@@ -1641,6 +1667,21 @@ PREMISES = {
     "clear_only_after_sync_file": (
         "atime_release_always_clean",
         "Action property ClearOnlyAfterSync is violated",
+    ),
+    # Row F3084 (the mutation run's survivors): two conditions of
+    # ClearOnlyAfterSync, and DeadRowUnknown for a mapping with no writer,
+    # each the only one that its cell breaks.
+    "clear_only_after_sync_in_flight": (
+        "sync_clears_file_in_flight",
+        "Action property ClearOnlyAfterSync is violated",
+    ),
+    "clear_only_after_sync_name": (
+        "sync_born_row_on_file_fsync",
+        "Action property ClearOnlyAfterSync is violated",
+    ),
+    "dead_row_unknown_mapping": (
+        "cap_filled_while_written",
+        "Invariant DeadRowUnknown is violated",
     ),
     # P6-S7: TriState's clause for E, on the bug that keeps E's attributes
     # known through a rename (the mutation run's survivor of the clause
