@@ -3029,6 +3029,110 @@ GONE_ROWS_KNOWN_BUGS = {
     for bug, violation in GONE_ROWS_KNOWN_BUGS.items()
 ]
 
+# The names below model (names_below.tla; README.md, "The names below model";
+# row F3078): what dcfs serves from its cache is true though the objects below a
+# dcfs.mountpoints name change natively.
+tlc_test(
+    name = "names_below_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_names_below.cfg",
+    spec = "names_below.tla",
+)
+
+tlc_test(
+    name = "names_below_links_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_names_below_links.cfg",
+    spec = "names_below.tla",
+)
+
+tlc_test(
+    name = "names_below_counts_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_names_below_counts.cfg",
+    spec = "names_below.tla",
+)
+
+tlc_test(
+    name = "names_below_starts_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_names_below_starts.cfg",
+    spec = "names_below.tla",
+)
+
+tlc_test(
+    name = "names_below_untold_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_names_below_untold.cfg",
+    spec = "names_below.tla",
+)
+
+tlc_test(
+    name = "names_below_hears_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_names_below_hears.cfg",
+    spec = "names_below.tla",
+)
+
+# What it leaves out (limitations/names_below_untold_data.tla).
+tlc_test(
+    name = "limitation_names_below_untold_data_test",
+    resources = "default",
+    size = "small",
+    timeout = "moderate",
+    config = "limitations/names_below_untold_data.cfg",
+    expect_violation = "Invariant ServedIsTrue is violated",
+    spec = "limitations/names_below_untold_data.tla",
+    srcs = ["names_below.tla"],
+)
+
+# Its known bugs: each rule left out.
+NAMES_BELOW_KNOWN_BUGS = {
+    "names_below_records_below": "ServedIsTrue",
+    "names_below_count_ignored": "ServedIsTrue",
+    "names_below_forgets_by_name": "ServedIsTrue",
+    "names_below_not_at_recovery": "ServedIsTrue",
+    "names_below_names_alone": "ServedIsTrue",
+    "names_below_link_counted": "OnlyOutsideRecorded",
+    "names_below_move_kept": "OnlyOutsideRecorded",
+    "names_below_move_first": "OnlyOutsideRecorded",
+    "names_below_names_served": "ServedNamesTrue",
+    "names_below_name_lasts": "KeptNamesTrue",
+    "names_below_names_recorded": "ServedNamesTrue",
+    "names_below_files_alone": "ServedIsTrue",
+    "names_below_moved_by_id": "ServedNamesTrue",
+    "names_below_file_unmarked": "ServedIsTrue",
+    "names_below_release_ignored": "ServedIsTrue",
+    "names_below_release_forgotten": "ServedIsTrue",
+    "names_below_level_changed": "ServedIsTrue",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        resources = tlc_class("known_bug_%s_test" % bug),
+        size = "small",
+        timeout = "moderate",
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "known_bugs/%s.tla" % bug,
+        srcs = ["names_below.tla"],
+    )
+    for bug, invariant in NAMES_BELOW_KNOWN_BUGS.items()
+]
+
 # The pinned subvolume roots model (subvol_pins.tla; README.md, "The pinned
 # subvolume roots model"; the clone-of-SOURCE plan's slice S5d): a stub's
 # replies carry its root's current attributes, from a pin kept until dcfs

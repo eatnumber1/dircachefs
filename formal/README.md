@@ -53,6 +53,10 @@ deleted: it is never below the file's links, and the row of a removed file
 goes though the file could not be read: see
 [The gone rows model](#the-gone-rows-model).
 
+`names_below.tla` covers what dcfs caches while `dcfs.mountpoints` has a name
+below which programs change things natively, with no request to dcfs: see
+[The names below model](#the-names-below-model).
+
 `nfs_removal.tla` covers the removal and the replacement of a file on an
 NFS backing, where the server forgets a file with its last name and the
 kernel's client changes the directory with no request of dcfs's: see
@@ -105,8 +109,9 @@ Contents:
 27. [The NFS removal model](#the-nfs-removal-model)
 28. [The listing model](#the-listing-model)
 29. [The gone rows model](#the-gone-rows-model)
-30. [The kernel cache model](#the-kernel-cache-model)
-31. [The flight-recorder model](README-flight-recorder.md)
+30. [The names below model](#the-names-below-model)
+31. [The kernel cache model](#the-kernel-cache-model)
+32. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 
@@ -6777,6 +6782,165 @@ the disk cannot read (`docs/design.md`, "Matching a row to a backing object").
 | `known_bugs/gone_rows_link_not_counted` | rule 1 left out (`BugLinkNotCounted`) | `NoLiveRowGoes` | f, an `O_TMPFILE` file, is linked at a; crash before phase 3; its count still says 0, and the start's sweep takes its row, though a names it |
 | `known_bugs/gone_rows_no_count_off` | rule 2 left out (`BugNoCountOff`) | `RemovedRowsGo` | f's only link is removed and phase 3 cannot read it (`EMFILE`); a sync point clears its dirty row; no stop or start finds the row |
 | `known_bugs/gone_rows_no_retry` | rule 3 left out (`BugNoRetry`) | `RemovedRowsGo` | f's last link is removed and the database refuses the delete; a sync point clears its dirty row; no stop or start finds the row |
+
+## The names below model
+
+`names_below.tla` (row F3078) covers `dcfs.mountpoints`: below such a name
+programs change the backing natively, and no request tells dcfs. No path leads
+there through dcfs, but an NFS client's handle does, and so does another link
+of a file.
+
+An object is **known to be outside** once a read of it has shown so: of a
+directory, that its `..` leads to the root past the set names; of a file, that
+the cache has as many names of it as it has links, for a name is recorded only
+in a directory that is known to be outside. It stays known, whatever names the
+cache loses, until dcfs links or renames the file into or out of a directory
+that is not, or until rule B. In the database it is one column: `inodes.nlink`
+is `NULL` if the object is not known to be outside. Three rules:
+
+- **A.** While names are set, a row has facts only if its object is known to be
+  outside, and a name, present or absent, or a listing, is served only if its
+  directory is. Anything else is read from the backing at each request, and the
+  kernel gets it with a timeout of 0. A name is recorded only if its directory
+  is known to be outside, for which the backing is asked (`..`) first where it
+  is not. The kernel gets every file's name with a timeout of 0, wherever it
+  is: a `RENAME` has no reply that could end the old one, so the name would
+  take it along to a place below. Directories keep theirs.
+- **B.** A start with a name that the last had not looks at the names that the
+  cache has. A row that they do not show to be outside the last names and the
+  new is not known to be so any more: it loses its facts, and a directory the
+  names in it, in a durable transaction before anything is read. No row goes,
+  so handles stay valid, and no mark. A start that recovers marked objects does
+  so too, if either had names, and goes by none of these objects' own names: a
+  power loss may have undone the move that took one outside, with all that is
+  in it. (An object with no mark is where its name says, though the directory
+  that has the name is marked: a move marks what it moves.)
+- **C.** While names are set, the record that first shows an object to be
+  outside comes with a dirty mark, in one transaction: what it says may be a
+  native change of a moment ago, and a power loss may bring back the state
+  before. The same until the next boot after a name was taken out. An object
+  that dcfs itself makes outside is known to be there, and marked by its
+  creation.
+
+Later records need no mark, because nobody but dcfs brings what is outside
+below a name. A native `link` or `rename` cannot where the name is a mount of
+its own or a btrfs subvolume: the kernel answers `EXDEV`, through
+`/proc/self/fd` and with `AT_EMPTY_PATH` too, as it compares the mounts of the
+two paths. Where it is a plain directory, or by the source's own path, it can,
+but it changes the file's number of links and the outer directory, which are
+outside: a change of the backing behind dcfs, which its contract rules out.
+A client with a handle may also move things across a set name through dcfs:
+
+- A `LINK` of a file, and its `RENAME`, go through, both ways. Native programs
+  see a new name below before dcfs's reply is out, so what is known of the file
+  goes before the call: phase 1 takes its number of links from the row, durably,
+  and then the kernel is told to drop its attributes and ACLs. The reply, and
+  each later one, has a timeout of 0. An exchange does this for both files.
+- Such a move records nothing of what the call was meant to do. Phase 1 has made
+  the names and the file unknown, and directly after the call dcfs looks up the
+  name or names outside, as the next request would (`LookupF`): it records what
+  is there, while the disk is awake, and the directory's listing stays whole. If
+  that look-up fails they stay unknown. Phase 3 could not tell what it moved, as
+  a native program may have put another object in the file's place just before
+  the call, or have written to the file by its new name and removed that before
+  the record. A `LINK`'s source is a descriptor, so the file is the one that was
+  asked for.
+- A `RENAME` that takes a directory across gets `EXDEV`, as between two mounts,
+  and so does an exchange with a directory on either side: it would move all
+  that is in the directory, and dcfs would have to find those rows first.
+  (If a native program puts a directory in a file's place just before the call,
+  it does come out. No name in it was recorded while it was below, and what is
+  read of it and of all below it comes with a mark, by rule C.) Whether a
+  rename crosses is decided by what is known of each parent, and where that is
+  not that it is outside by the backing's `..`: dcfs never refuses because it
+  does not know.
+
+A native `mv` of a directory that is outside is against the contract of
+dcfs, so the cached way is right (`SidesTrue`).
+
+**A cache that is deleted** knows no last names. Before it records anything it
+syncs the backing once (`SyncIfOwed`, `dcfs/backing.cc`), so that a native
+change of a moment ago cannot be undone any more, and needs no mark. That sync
+does not hear for certain of a write that has failed, if another program was
+told of it: the limitation below, and on a filesystem that dcfs knows no better
+sync for, also of one that failed before dcfs ran.
+
+A name that is a btrfs subvolume needs none of the rules: a link does not cross
+it, and dcfs has no row below it. It is not in the database's list of names.
+
+The model has two names, one directory below the first (which may be moved away
+while its name is not set) and one file with a place for a link outside and one
+or two below. A power loss leaves the backing in any state since the last sync
+point, and the database in any since its last durable commit.
+
+**The level of a mark** (`dirty.needs`) is a constant. 1 is too low for a
+file: a commit of btrfs or ext4 leaves its data unwritten. With 2 (btrfs, xfs,
+and ext4 with a journal) a sync point clears the mark once its `fsync`
+succeeds; 3 (elsewhere) stays until a reboot. Anything but a regular file has
+no data, and its mark is 1 there: a symlink cannot be opened to sync it, and a
+FIFO has no `fsync`. That 2 is enough rests on those three filesystems stopping
+at a failed write of metadata; where one goes on, a change of a link or a
+directory can be lost with nobody told (`Untold`).
+
+| Action | The code |
+|---|---|
+| `LookupF`, `LookupS`, `ByHandle` | requests that read what the row does not know |
+| `Write`, `Remove`, `MoveOut` | changes through dcfs |
+| `Begin`, `Call`, `Record` | a `LINK` or a file's `RENAME` with names set: phase 1 with the drop of the kernel's attributes, the call, and phase 3 if the move does not cross |
+| `RaceOut` | a `RENAME` of a file, in whose place a native program has just put a directory |
+| `LoseName` | a removal that was cut short |
+| `Sync` | a sync point |
+| `NativeStep` | a change below the names, by another program |
+| `Configure` | the administrator changes the option |
+| `DeleteCache` | the administrator deletes the cache |
+| `Stop`, `Crash`, `PowerLoss`, `Start` | the ends of a run, and a start |
+
+| Property | Says |
+|---|---|
+| `ServedIsTrue` | what a running dcfs has recorded of an object is what the backing has |
+| `ServedNamesTrue` | a name that dcfs serves with no look at the backing is there |
+| `KeptNamesTrue` | with names set, a name that the kernel has with no timeout is there |
+| `OnlyOutsideRecorded` | with names set, nothing is recorded, known to be outside, or kept by the kernel with no timeout, that can change unseen |
+| `SidesTrue` | the cached way from a directory to the root is on the same side of the set names as the directory |
+
+**Not covered**: a program that keeps a file open or mapped for writing once
+the file's last link below is gone, or once the name is taken out.
+
+| Configuration | Test (tier) | Checks | States |
+|---|---|---|---|
+| `MC_names_below.cfg` | `names_below_test` (default) | two names, two changes, three starts; level 2 | 31,306,028 |
+| `MC_names_below_links.cfg` | `names_below_links_test` (default) | one name, a file with two links below, two changes, three starts | 10,000,442 |
+| `MC_names_below_counts.cfg` | `names_below_counts_test` (default) | the same with three changes and two starts | 19,058,496 |
+| `MC_names_below_starts.cfg` | `names_below_starts_test` (default) | one name, one link below, two changes, four starts; the cache may be deleted | 12,105,156 |
+| `MC_names_below_untold.cfg` | `names_below_untold_test` (default) | any write may fail with dcfs not told; level 3 | 6,210,409 |
+| `MC_names_below_hears.cfg` | `names_below_hears_test` (default) | a write of data may fail with only a native program told, but a sync point also asks the whole filesystem (`syncfs`), which dcfs does not do; level 2 | 11,302,393 |
+
+**Limitation** (`limitations/names_below_untold_data`): with level 2 and no
+such question, `ServedIsTrue` is violated. A native program's write below a
+name fails after the program closed or synced the file, and only that program is
+told; the link below goes; dcfs reads the file by its link outside, and a sync
+point clears the mark; after a power loss the file has its old size, and the
+cache the new one.
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/names_below_records_below` | rule A left out (`BugRecordsBelow`) | `ServedIsTrue` | an object below a name is read by handle and recorded; a native change of it |
+| `known_bugs/names_below_count_ignored` | rule A does not ask for the number of links (`BugCountIgnored`) | `ServedIsTrue` | f is known by its name outside; the name is set; a native change by the link below |
+| `known_bugs/names_below_forgets_by_name` | rule B only for what the known names lead to, as until F3078 (`BugForgetsByName`) | `ServedIsTrue` | an object is recorded by handle, with no name; the name is set; a native change |
+| `known_bugs/names_below_not_at_recovery` | rule B not at a recovering start (`BugNotAtRecovery`) | `ServedIsTrue` | f is recorded in a directory; the directory is moved away through dcfs and its old name set; a power loss undoes the move; a native change of f |
+| `known_bugs/names_below_names_alone` | a file's number of links stays the one last read, whether others may link it or not (`BugNamesAlone`) | `ServedIsTrue` | f is read below; a client renames it to a place outside, just after a native change of it; the next record of f comes with no mark; a power loss undoes the change |
+| `known_bugs/names_below_link_counted` | after a LINK below that could not read f, its number of links is one more (`BugLinkCounted`) | `OnlyOutsideRecorded` | a client links f below, and only its name is recorded; a native link beside it; dcfs removes the client's, and f's number is that of its names outside |
+| `known_bugs/names_below_move_kept` | a `LINK` or `RENAME` that goes below leaves the kernel the file's attributes (`BugMoveKept`) | `OnlyOutsideRecorded` | the kernel has f's attributes with no timeout; a client renames f below |
+| `known_bugs/names_below_move_first` | the row and the kernel lose what they have only after the call (`BugMoveFirst`) | `OnlyOutsideRecorded` | a client renames f below, and dcfs has not recorded it yet |
+| `known_bugs/names_below_name_lasts` | the kernel gets the name of a file outside with no timeout (`BugNameLasts`) | `KeptNamesTrue` | a client looks f up outside and renames it below, where f is replaced natively |
+| `known_bugs/names_below_names_recorded` | a name below is recorded, though not served (`BugNamesRecorded`) | `ServedNamesTrue` | f is looked up below and removed natively; its directory comes out by a race |
+| `known_bugs/names_below_files_alone` | rule C, while names are set, for files alone (`BugFilesAlone`) | `ServedIsTrue` | a directory comes out by a race and is recorded there; a power loss puts it back below, where it changes natively |
+| `known_bugs/names_below_moved_by_id` | a `RENAME` from below records f at its new name, whatever it moved (`BugMovedById`) | `ServedNamesTrue` | f's name below is given to another file just before the call |
+| `known_bugs/names_below_names_served` | rule A for facts but not for names (`BugNamesServed`) | `ServedNamesTrue` | f is looked up below; its name there is removed natively |
+| `known_bugs/names_below_file_unmarked` | rule C left out (`BugFileUnmarked`) | `ServedIsTrue` | f's link below is removed natively; a look-up records f; a power loss undoes the removal |
+| `known_bugs/names_below_release_ignored` | rule C only while names are set (`BugReleaseIgnored`) | `ServedIsTrue` | the name is taken out; f is first recorded, with a native change; a power loss undoes the change |
+| `known_bugs/names_below_release_forgotten` | rule C only until the next start (`BugReleaseForgotten`) | `ServedIsTrue` | the same with another start before the look-up |
+| `known_bugs/names_below_level_changed` | level 1 | `ServedIsTrue` | a sync point's commit leaves f's data unwritten; a power loss |
 
 ## The kernel cache model
 

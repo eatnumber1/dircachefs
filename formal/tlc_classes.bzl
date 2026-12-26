@@ -142,6 +142,23 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_gone_rows_link_not_counted_test": "small",
     "known_bug_gone_rows_no_count_off_test": "small",
     "known_bug_gone_rows_no_retry_test": "small",
+    "known_bug_names_below_count_ignored_test": "small",
+    "known_bug_names_below_file_unmarked_test": "small",
+    "known_bug_names_below_files_alone_test": "small",
+    "known_bug_names_below_forgets_by_name_test": "small",
+    "known_bug_names_below_level_changed_test": "small",
+    "known_bug_names_below_link_counted_test": "small",
+    "known_bug_names_below_move_first_test": "small",
+    "known_bug_names_below_move_kept_test": "small",
+    "known_bug_names_below_moved_by_id_test": "small",
+    "known_bug_names_below_name_lasts_test": "small",
+    "known_bug_names_below_names_alone_test": "small",
+    "known_bug_names_below_names_recorded_test": "small",
+    "known_bug_names_below_names_served_test": "small",
+    "known_bug_names_below_not_at_recovery_test": "small",
+    "known_bug_names_below_records_below_test": "small",
+    "known_bug_names_below_release_forgotten_test": "small",
+    "known_bug_names_below_release_ignored_test": "small",
     "known_bug_cachefs_wal_ckpt_no_db_sync_test": "small",  # 2,825
     "known_bug_cachefs_wal_ckpt_no_wal_sync_test": "small",  # 179
     "known_bug_cachefs_wal_header_not_synced_test": "small",  # 5,243
