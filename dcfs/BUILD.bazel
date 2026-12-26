@@ -309,6 +309,43 @@ cc_test(
     ],
 )
 
+cc_library(
+    name = "cache_mark",
+    srcs = ["cache_mark.cc"],
+    hdrs = ["cache_mark.h"],
+    deps = [
+      "//bedrock:backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+# The link-time wrap of fsync counts the directory's and fails it; a target of
+# its own, so the wrapping touches no other test.
+wrapped_qemu_cc_test(
+    name = "cache_mark_test",
+    wrappers = "suite",
+    size = "small",
+    srcs = ["cache_mark_test.cc"],
+    linkopts = ["-Wl,--wrap=fsync"],
+    deps = [
+      ":cache_mark",
+      "//bedrock:backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock/testonly:assert_ok_and_assign",
+      "//bedrock/testonly:wrapper_calls",
+      "@absl//absl/base:nullability",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
+    ],
+)
+
 # The cache database's files reached by the directory's held descriptor
 # (docs/rules/design/fds-never-paths.md): SQLite's unix VFS's system calls.
 cc_library(
