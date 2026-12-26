@@ -4433,8 +4433,6 @@ cc_test(
     srcs = ["test_needs_test.cc"],
     data = [
         "@xfstests//:scripts",
-        "//test/env:busybox",
-        "//test/qemu:guest/xfstests.shard.awk",
         ":all_build_files",
         ":guest_test_sources",
         ":guest_tests_without_needs.txt",
@@ -4470,9 +4468,7 @@ cc_test(
         "UML_PROVIDES": "$(rootpath //test/qemu:uml_provides.txt)",
         "TEST_NEEDS_FIT": "$(rootpath :test_needs_fit)",
         "TREE_ANCHOR": "$(rootpath //:tree_build)",
-        "XFSTESTS_BUSYBOX": "$(rootpath //test/env:busybox)",
         "XFSTESTS_SCRIPTS": "$(rootpaths @xfstests//:scripts)",
-        "XFSTESTS_SHARD_AWK": "$(rootpath //test/qemu:guest/xfstests.shard.awk)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -4488,6 +4484,7 @@ cc_test(
         "//bedrock:syscalls",
         "//bedrock/testonly:files",
         "//test/qemu:uml_verdict_lib",
+        "//test/qemu:xfstests_lists_lib",
         "//third_party/linux:need_fragment_lib",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",

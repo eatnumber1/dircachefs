@@ -51,7 +51,7 @@ dcfs/umount_helper.h 1
 formal/BUILD.bazel 49
 fusewire/fuse_request_channel_test.cc 1
 man/BUILD.bazel 1
-test/qemu/BUILD.bazel 103
+test/qemu/BUILD.bazel 101
 test/qemu/cost_report_test.sh 1
 test/qemu/coverage_pipeline_test.sh 2
 test/qemu/crash_states.c 1
@@ -116,8 +116,6 @@ test/qemu/guest/syscall_traces.sh 4
 test/qemu/guest/systemd_install.sh 1
 test/qemu/guest/systemd_run.sh 1
 test/qemu/guest/write.sh 8
-test/qemu/guest/xfstests.sh 4
-test/qemu/guest/xfstests_lib.sh 1
 test/qemu/guest_syntax_test.sh 1
 test/qemu/kernel_mode_test.sh 1
 test/qemu/mkinitramfs_test.sh 1
@@ -132,9 +130,7 @@ test/qemu/scripts/check-lcov.sh 1
 test/qemu/scripts/cov-lcov.sh 2
 test/qemu/scripts/mkinitramfs.sh 13
 test/qemu/scripts/run-qemu.sh 39
-test/qemu/scripts/xfstests-notrun.sh 1
 test/qemu/testdata/cov_fork_fixture.cc 1
-test/qemu/xfstests_notrun_test.sh 2
 third_party/debian/BUILD.bazel 1
 third_party/debian_cloud/BUILD.bazel 1
 third_party/llvm/BUILD.bazel 1

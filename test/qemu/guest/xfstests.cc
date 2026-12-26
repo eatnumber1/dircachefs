@@ -23,6 +23,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "absl/types/span.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
@@ -106,9 +107,10 @@ class Batch {
     // chosen: of a wrong output, more than the ten lines check shows itself.
     std::vector<std::pair<std::string, std::string>> environment = {
         {"DIFF_LENGTH", "40"}};
-    auto print = [](std::string_view piece) {
+    auto print = [this](std::string_view piece) {
       absl::PrintF("%s", piece);
       static_cast<void>(std::fflush(stdout));
+      if (suite_.ended) TellEnded(piece);
     };
     // The exit status says nothing that the results do not: it is 1 when a test
     // failed. A daemon that a mount left running holds the output open.
@@ -150,6 +152,21 @@ class Batch {
   const std::string &Output() const { return output_; }
 
  private:
+  // Tells suite_.ended of each test whose line ends in `piece`, the next of
+  // check's output. The line of a test starts with its name.
+  void TellEnded(std::string_view piece) {
+    std::vector<std::string_view> ends = absl::StrSplit(piece, '\n');
+    for (std::string_view end :
+         absl::MakeConstSpan(ends).first(ends.size() - 1)) {
+      absl::StrAppend(&line_, end);
+      std::string_view name =
+          std::string_view(line_).substr(0, line_.find(' '));
+      if (absl::c_linear_search(ids_, name)) suite_.ended(name);
+      line_.clear();
+    }
+    absl::StrAppend(&line_, ends.back());
+  }
+
   std::string ResultPath(std::string_view id, std::string_view kind) const {
     return absl::StrCat(suite_.directory, "/results/", id, kind);
   }
@@ -172,6 +189,8 @@ class Batch {
   const XfstestsSuite &suite_;
   std::span<const std::string> ids_;
   std::string output_;
+  // What check has printed of the line it is at.
+  std::string line_;
 };
 
 }  // namespace

@@ -3,8 +3,8 @@
 // the full, asan and ubsan shards every test tagged `xfstests`, so a target
 // that runs xfstests and lacks the tag would run in those jobs too (and
 // twice as much CI as intended). The tags come from the xfstests_test macro
-// (xfstests.bzl); this checks that BUILD.bazel starts no xfstests guest script
-// any other way (a qemu_test, or a macro of its own), and that the macro is
+// (xfstests.bzl); this checks that BUILD.bazel starts the xfstests guests no
+// other way (a qemu_test, or a macro of its own), and that the macro is
 // used for the shards at all. Environment, from BUILD.bazel: BUILD_FILE.
 #include <cstddef>
 #include <regex>
@@ -36,13 +36,13 @@ struct Scan {
   size_t macro_calls = 0;
 };
 
-// Walks BUILD.bazel's lines keeping the rule or macro call each guest_script
+// Walks BUILD.bazel's lines keeping the rule or macro call each guest_binary
 // line belongs to: the last line that starts a call at column 0 or in a list
 // comprehension ("[name(").
 Scan ScanBuildFile(const std::string &contents) {
   static const absl::NoDestructor<std::regex> kCallStart(R"(^\[?[a-z_]+\()");
-  static const absl::NoDestructor<std::regex> kXfstestsScript(
-      R"re(guest_script *= *"guest/xfstests)re");
+  static const absl::NoDestructor<std::regex> kXfstestsProgram(
+      R"re(guest_binary *= *"[^"]*xfstests)re");
   Scan scan;
   std::string call;
   size_t line_number = 0;
@@ -52,11 +52,9 @@ Scan ScanBuildFile(const std::string &contents) {
     if (std::regex_search(line, (*kCallStart))) {
       call = line.substr(0, line.find('('));
       if (absl::StartsWith(call, "[")) call.erase(0, 1);
+      if (call == "xfstests_test") ++scan.macro_calls;
     }
-    if (!std::regex_search(line, *kXfstestsScript)) continue;
-    if (call == "xfstests_test") {
-      ++scan.macro_calls;
-    } else {
+    if (std::regex_search(line, *kXfstestsProgram)) {
       scan.bypasses.push_back(
           absl::StrCat(line_number, ": ", line, " (in ", call, ")"));
     }
@@ -75,17 +73,16 @@ class XfstestsTagsTest : public testing::Test {
   Scan scan_;
 };
 
-TEST_F(XfstestsTagsTest, NoXfstestsGuestScriptStartsWithoutTheMacro) {
+TEST_F(XfstestsTagsTest, NoXfstestsGuestStartsWithoutTheMacro) {
   EXPECT_THAT(scan_.bypasses, testing::IsEmpty())
-      << "xfstests guest scripts started without xfstests_test:\n"
+      << "xfstests guests started without xfstests_test:\n"
       << absl::StrJoin(scan_.bypasses, "\n");
 }
 
 TEST_F(XfstestsTagsTest, TheMacroIsUsedForTheShards) {
   EXPECT_GE(scan_.macro_calls, kMinimumMacroCalls)
       << "only " << scan_.macro_calls
-      << " xfstests_test calls with a guest script (shards, slow shards, "
-         "native shards, dev)";
+      << " xfstests_test calls (shards, slow shards, native shards, dev)";
 }
 
 }  // namespace

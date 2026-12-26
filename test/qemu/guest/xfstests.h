@@ -15,8 +15,10 @@
 #include <cstddef>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -61,6 +63,9 @@ struct XfstestsSuite {
   std::string scratch = {};
   // How many tests one `check` is given.
   size_t batch = kXfstestsBatch;
+  // Called with the name of each test when `check` has printed its result, for
+  // a caller that counts what each test cost. Empty: nobody is told.
+  absl::AnyInvocable<void(std::string_view id) const> ended = {};
 };
 
 // The suite in the image mounted at `root`, entered with chroot(8). `check`

@@ -71,6 +71,8 @@
 //test/qemu:clock_fails_test_bin
 //test/qemu:counters_move_test_bin
 //test/qemu:dcfs_passthrough_write_requests_test_bin
+//test/qemu:dcfs_xfstests
+//test/qemu:syslog_receiver
 //test/qemu:nfs_recall_test_bin
 //test/qemu:nfsd_delegations
 //test/qemu:rename_diff_test_bin
@@ -370,6 +372,7 @@
 //test/qemu:rootfs_image
 //test/qemu:xfstests
 //test/qemu:xfstests_image_test_bin
+//test/qemu:fake_xfstests_check
 //test/qemu:xfstests_test
 //dcfs:startup_channel_test_bin
 //dcfs:syscalls_process_test_bin

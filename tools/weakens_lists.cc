@@ -321,10 +321,10 @@ WeakensFinding Loosening(const FileDiff &file, const Entry &entry,
 // third_party/pynfs/baseline.txt) and test/qemu/uml_provides.txt and
 // uml_ext_provides.txt: an ADDED entry is a finding (one moved from another
 // list is added to this one); a removed one is not, since the test must now
-// pass. The raw lines of xfstests.skipped_reasons are awk regexes, so any ADDED
+// pass. The raw lines of xfstests.skipped_reasons are regexes, so any ADDED
 // or changed line is a finding (a widened regex cannot be told from another). A
 // reason is free text, but a *.notrun reason is compared by the runner
-// (guest/xfstests_lib.sh), so a CHANGED one is a finding. A golden
+// (guest/xfstests_lists.h), so a CHANGED one is a finding. A golden
 // (guest/sync_point.golden) is judged like an assertion: any added or removed
 // line is a finding.
 

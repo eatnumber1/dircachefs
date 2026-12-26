@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/xfstests_lists.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -157,6 +158,16 @@ TEST(XfstestsUnexpectedTest, TheListedOutcomesAreNone) {
       IsEmpty());
 }
 
+// However few tests ran: the lists say which do not, in both directions.
+TEST(XfstestsUnexpectedTest, ARunOfTestsThatAreAllListedAsNotRunIsAGoodOne) {
+  std::vector<std::string> ids = {"generic/002"};
+  std::vector<XfstestsResult> results = {NotRun("generic/002", "no fiemap")};
+  EXPECT_THAT(XfstestsUnexpected(
+                  {.not_run = {{.id = "generic/002", .reason = "no fiemap"}}},
+                  ids, results, "qemu"),
+              IsEmpty());
+}
+
 TEST(XfstestsUnexpectedTest, EveryOtherOutcomeIsNamed) {
   EXPECT_THAT(Unexpected({Pass("generic/001"), Pass("generic/002"),
                           Fail("generic/003")}),
@@ -192,6 +203,14 @@ TEST(XfstestsUnexpectedTest, ARunWithoutResultsIsNotAGoodOne) {
   EXPECT_THAT(Unexpected({}), ElementsAre("no results"));
 }
 
+TEST(XfstestsReasonInTest, IsAllOfItUnlessItHasOneForEachGuest) {
+  EXPECT_EQ(XfstestsReasonIn("no tool || uml: x", "uml"), "no tool || uml: x");
+  constexpr std::string_view kEach = "qemu: no disk: vdc || uml: no tool";
+  EXPECT_EQ(XfstestsReasonIn(kEach, "qemu"), "no disk: vdc");
+  EXPECT_EQ(XfstestsReasonIn(kEach, "uml"), "no tool");
+  EXPECT_EQ(XfstestsReasonIn("uml: no tool", "qemu"), std::nullopt);
+}
+
 TEST(XfstestsUnexpectedTest, AReasonForEachGuestCountsInItsOwn) {
   auto differences = [](std::string_view listed, std::string_view guest) {
     return Unexpected({Fail("generic/001"), NotRun("generic/002", "no a"),
@@ -201,6 +220,11 @@ TEST(XfstestsUnexpectedTest, AReasonForEachGuestCountsInItsOwn) {
   EXPECT_THAT(differences("qemu: no a || uml: no b", "qemu"), IsEmpty());
   EXPECT_THAT(differences("uml: no b || qemu: no a", "qemu"), IsEmpty());
   EXPECT_THAT(differences("qemu: no a || uml: no b", "uml"),
+              ElementsAre(HasSubstr("not-run reason changed: generic/002")));
+  // An entry for the other guest alone is none for this one.
+  EXPECT_THAT(Unexpected({Fail("generic/001"), NotRun("generic/002", ""),
+                          Pass("generic/003")},
+                         "uml: no a", "qemu"),
               ElementsAre(HasSubstr("not-run reason changed: generic/002")));
   EXPECT_THAT(differences("no a || no b", "qemu"),
               ElementsAre(HasSubstr("not-run reason changed: generic/002")));

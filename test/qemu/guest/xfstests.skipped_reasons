@@ -1,11 +1,11 @@
 # The reasons for "not run" that are good ones (russ, 2026-12-12: "I agree to
 # skip tests that don't run, if the reason for not running is good"): the test
 # cannot run through any FUSE file system, or needs its scratch device to be a
-# block disk, which a directory under dcfs is not. One awk regular expression a
+# block disk, which a directory under dcfs is not. One regular expression a
 # line, matched against the reason of guest/xfstests.<fstype>.notrun.
 #
 # A listed test whose reason matches is left out of the shards a landing waits
-# for (guest/xfstests.shard.awk) and run by the xfstests_notrun_* targets,
+# for (guest/dcfs_xfstests_plan.h) and run by the xfstests_notrun_* targets,
 # which are postsubmit: there it must still be "not run", for the same reason.
 # 398 of about 571 listed tests a file system match; at four emulated seconds
 # each they were a third of the shards' time.

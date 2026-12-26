@@ -157,7 +157,6 @@ exports_files([
     "guest/cost_lib.sh",
     "guest/init",
     "guest/strace_lib.sh",
-    "guest/xfstests.shard.awk",
     "scripts/mkinitramfs.sh",
     "scripts/run-qemu.sh",
     "scripts/cov-lcov.sh",
@@ -8226,7 +8225,6 @@ filegroup(
         "run_qemu_ram_disks_test.sh",
         "run_qemu_verdict_test.sh",
         "scripts/run-qemu.sh",
-        "xfstests_notrun_test.sh",
     ],
     visibility = ["//tools:__pkg__"],
 )
@@ -8252,7 +8250,6 @@ filegroup(
         "scripts/check-lcov.sh",
         "scripts/cov-lcov.sh",
         "scripts/mkinitramfs.sh",
-        "scripts/xfstests-notrun.sh",
     ],
     visibility = ["//tools:__pkg__"],  # host_sh_structure_test: it is complete
 )
@@ -9087,7 +9084,7 @@ tla_trace_test(
     unit = True,
 )
 
-# Step 26.17: the per-test cost lines of an xfstests shard (guest/xfstests.sh:
+# Step 26.17: the per-test cost lines of an xfstests shard (XfstestsCostLine:
 # wall time, the daemon's CPU, the disks' I/O) of a dcfs run and of a native run
 # side by side, so that 17.3 can say where the slow tests spend their time.
 py_library(
@@ -9108,17 +9105,6 @@ py_test(
     srcs = ["scripts/xfstests_costs_test.py"],
     main = "scripts/xfstests_costs_test.py",
     deps = [":xfstests_costs"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-# Step 26.17: scripts/xfstests-notrun.sh reads the results line in its new form.
-host_sh_test(
-    name = "xfstests_notrun_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["xfstests_notrun_test.sh"],
-    args = ["$(location scripts/xfstests-notrun.sh)"],
-    data = ["scripts/xfstests-notrun.sh"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -9684,7 +9670,7 @@ py_binary(
     main = "scripts/mkxfstests_rootfs.py",
 )
 
-# The per-filesystem lists of tests that guest/xfstests.sh reads, installed in
+# The per-filesystem lists of tests that the xfstests guests read, installed in
 # the image beside the tests.
 filegroup(
     name = "xfstests_lists",
@@ -9694,7 +9680,6 @@ filegroup(
         "guest/xfstests.*.excluded",
         "guest/xfstests.*.slow",
         "guest/xfstests.excluded",
-        "guest/xfstests.shard.awk",
         "guest/xfstests.skipped_reasons",
         "guest/xfstests.slow",
     ]),
@@ -9703,7 +9688,7 @@ filegroup(
 # The xfstests guest's /sbin/mount.fuse.dcfs (guest/xfstests_mount_wrapper.cc):
 # the cost cgroup, the backing's remount (row F1442), then the real helper.
 # Named helper_* so that mkxfstests_rootfs.py stages it as a src/ helper
-# (xfstests/src/mount_fuse_dcfs), where guest/xfstests.sh takes it from.
+# (xfstests/src/mount_fuse_dcfs), where the guest takes it from.
 cc_binary(
     name = "helper_mount_fuse_dcfs",
     testonly = 1,
@@ -9848,7 +9833,10 @@ cc_library(
 # xfstests on any file system (guest/xfstests.h).
 cc_library(
     name = "xfstests_lists_lib",
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = [
+        "//examples/loopback:__pkg__",
+        "//tools:__pkg__",
+    ],
     testonly = True,
     srcs = ["guest/xfstests_lists.cc"],
     hdrs = ["guest/xfstests_lists.h"],
@@ -9877,6 +9865,7 @@ cc_library(
         "//bedrock:subprocess",
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -9906,6 +9895,8 @@ cc_binary(
     testonly = True,
     srcs = ["guest/fake_xfstests_check_main.cc"],
     deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
         ":environment_of_this_process",
         "//bedrock:span_of",
         "//bedrock:status",
@@ -9929,6 +9920,7 @@ cc_test(
     env = {"FAKE_CHECK": "$(rootpath :fake_xfstests_check)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "//bedrock:syscalls",
         ":environment",
         ":test_environment_value",
         ":xfstests",
@@ -9944,6 +9936,125 @@ cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+# Which tests a guest of dcfs's own xfstests shards runs, from its kernel
+# command line and the lists (guest/dcfs_xfstests_plan.h).
+cc_library(
+    name = "dcfs_xfstests_plan",
+    testonly = True,
+    srcs = ["guest/dcfs_xfstests_plan.cc"],
+    hdrs = ["guest/dcfs_xfstests_plan.h"],
+    deps = [
+        ":xfstests",
+        ":xfstests_lists_lib",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "dcfs_xfstests_plan_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/dcfs_xfstests_plan_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":dcfs_xfstests_plan",
+        ":xfstests_lists_lib",
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What daemons log, for a test to read (guest/syslog_receiver.h).
+cc_library(
+    name = "syslog_receiver",
+    testonly = True,
+    srcs = ["guest/syslog_receiver.cc"],
+    hdrs = ["guest/syslog_receiver.h"],
+    deps = [
+        "//bedrock/testonly:syscalls_extra",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:process",
+        "@absl//absl/log",
+        "@absl//absl/memory",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "syslog_receiver_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/syslog_receiver_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:files",
+        ":syslog_receiver",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The program of the xfstests_* guests, in their image.
+cc_binary(
+    name = "dcfs_xfstests",
+    testonly = True,
+    srcs = ["guest/dcfs_xfstests_main.cc"],
+    features = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":cost_cpu_stat",
+        ":dcfs_xfstests_plan",
+        ":environment_of_this_process",
+        ":syslog_receiver",
+        ":xfstests",
+        ":xfstests_lists_lib",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -10016,6 +10127,7 @@ genrule(
         "@xfstests//:scripts",
         "@xfstests//:aio-stress",
         ":helper_mount_fuse_dcfs",
+        ":dcfs_xfstests",
         ":xfstests_mount",
         ":xfstests_umount",
     ] + [
@@ -10041,6 +10153,7 @@ genrule(
           "$(locations @xfstests//:helper_fssum) " +
           "$(location :helper_mount_fuse_dcfs) " +
           " ".join(["$(locations @xfstests//:helper_%s)" % name for name in XFSTESTS_HELPERS + XFSTESTS_VFS_HELPERS]) +
+          " --wrapper dcfs_xfstests=$(location :dcfs_xfstests)" +
           " --wrapper mount=$(location :xfstests_mount)" +
           " --wrapper umount=$(location :xfstests_umount)" +
           " --list $(locations :xfstests_lists)",
@@ -10053,15 +10166,15 @@ genrule(
 )
 
 # xfstests' generic tests against dcfs on each backing file system, in
-# XFSTESTS_SHARDS guests each (guest/xfstests.sh, told its shard on the
+# XFSTESTS_SHARDS guests each (dcfs_xfstests, told its shard on the
 # command line; a test's shard is a hash of its name modulo the count,
-# guest/xfstests.shard.awk, so a change to the lists moves no other test).
+# guest/xfstests_lists.h, so a change to the lists moves no other test).
 # 23, a prime: h = 31 * h + byte puts ids that differ in a few digits apart by
 # a product of small numbers (generic/611 and 251 by 3720 = 60 * 62), so they
 # share a shard under any count that divides it (20, 24, 30, 40, 60); with 20
 # the three longest btrfs tests, 585, 611 and 251, shared shard 15.
 # Large: CI only. xfstests_dev_test_<fstype> is for working on the suite: edit
-# its cmdline to name the tests to run (no gate); see guest/xfstests.sh.
+# its cmdline to name the tests to run (no gate); see guest/dcfs_xfstests_plan.h.
 XFSTESTS_SHARDS = range(1, 24)
 
 # The tests that are most of a shard's time under emulation, each in a guest
@@ -10145,7 +10258,7 @@ XFSTESTS_SLOW_SHARDS = {
 # User-Mode Linux kernel instead, on every file system: 336 to 948 s at full
 # length, with one CPU where the shards have two (README, "UML own guests"). A
 # shard leaves them out and keeps every other test's position
-# (guest/xfstests.shard.awk).
+# (guest/dcfs_xfstests_plan.h).
 XFSTESTS_UML_OWN = [
     "generic/089",
     "generic/476",
@@ -10186,7 +10299,6 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     fstype = fstype,
     journal = journal,
     cmdline = _XFSTESTS_SHARD_FLAGS % shard,
-    guest_script = "guest/xfstests.sh",
     tags = fs_tags + (
         _POSTSUBMIT_TAGS if (shard, fstype) in _XFSTESTS_POSTSUBMIT else []
     ),
@@ -10221,7 +10333,6 @@ xfstests_test(
     }),
     cmdline = _XFSTESTS_SHARD_FLAGS % 1,
     fstype = "ext4",
-    guest_script = "guest/xfstests.sh",
     sanitized = True,
 )
 
@@ -10232,7 +10343,6 @@ xfstests_test(
     ),
     fstype = fstype,
     journal = journal,
-    guest_script = "guest/xfstests.sh",
     tags = fs_tags + (_POSTSUBMIT_TAGS if (
         (test_id, fstype) in _XFSTESTS_HEAVY_POSTSUBMIT
     ) else []),
@@ -10258,7 +10368,6 @@ xfstests_test(
     # derives it, though that test runs in the shards above.
     cpus = 2 if shard == xfstests_shard_of("generic/650", 4) else 1,
     fstype = fstype,
-    guest_script = "guest/xfstests.sh",
     tags = _POSTSUBMIT_TAGS,
 ) for shard in range(1, 5) for fstype in SUPPORTED_FILESYSTEMS]
 
@@ -10270,7 +10379,6 @@ xfstests_test(
         XFSTESTS_SLOW_SHARDS[fstype],
     ) + _XFSTESTS_UML_OWN_FLAG,
     fstype = fstype,
-    guest_script = "guest/xfstests.sh",
     tags = ["manual", "xfstests-slow"],
 ) for fstype in XFSTESTS_SLOW_SHARDS
  for shard in range(1, XFSTESTS_SLOW_SHARDS[fstype] + 1)]
@@ -10286,14 +10394,13 @@ xfstests_test(
     cmdline = "xfstests_set=slow xfstests_one=" + test_id +
               _XFSTESTS_UML_OWN_FLAG + " dcfs_counters=required",
     fstype = fstype,
-    guest_script = "guest/xfstests.sh",
     tags = ["manual"],
     uml = True,
     uml_only = True,
 ) for test_id in XFSTESTS_UML_OWN for fstype in XFSTESTS_SLOW_SHARDS]
 
 # The same shards on the native file system, without dcfs: what the backing
-# answers, for triage (guest/xfstests.sh, xfstests_native=1). No gate.
+# answers, for triage (xfstests_native=1). No gate.
 [xfstests_test(
     name = "xfstests_%d_native_test_%s" % (shard, fstype),
     # One CPU, but the shard where generic/650 hot-plugs CPU 1.
@@ -10305,7 +10412,6 @@ xfstests_test(
     # generic/551 gets through dcfs (see _XFSTESTS_HEAVY_POSTSUBMIT).
     block_size = 4096 if fstype == "btrfs" else None,
     fstype = fstype,
-    guest_script = "guest/xfstests.sh",
     no_dcfs = True,
     tags = ["manual"],
 ) for shard in XFSTESTS_SHARDS for fstype in SUPPORTED_FILESYSTEMS]
@@ -10376,7 +10482,6 @@ _XFSTESTS_SHUTDOWN_CASES = [
     cmdline = "xfstests_run=" + ",".join(_XFSTESTS_SHUTDOWN_CASES[part]) +
               " xfstests_gate=1",
     fstype = fstype,
-    guest_script = "guest/xfstests.sh",
 ) for part in range(len(_XFSTESTS_SHUTDOWN_CASES))
   for fstype in ["ext4", "xfs"]]
 
@@ -10384,7 +10489,6 @@ _XFSTESTS_SHUTDOWN_CASES = [
     name = "xfstests_dev_test_" + fstype,
     cmdline = "xfstests_run=generic/001,generic/002",
     fstype = fstype,
-    guest_script = "guest/xfstests.sh",
     tags = ["manual"],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
@@ -10396,7 +10500,6 @@ xfstests_test(
     name = "xfstests_ext_rootfs_test_ext4",
     cmdline = "xfstests_run=generic/001",
     fstype = "ext4",
-    guest_script = "guest/xfstests.sh",
     time_travel = "ext",
     uml = True,
     uml_sanitizers = True,
@@ -10413,7 +10516,6 @@ xfstests_test(
     cmdline = "xfstests_run=generic/192 xfstests_gate=1",
     fstype = fstype,
     journal = journal,
-    guest_script = "guest/xfstests.sh",
     tags = fs_tags,
     time_travel = "ext",
     uml = True,
@@ -10427,7 +10529,6 @@ xfstests_test(
     name = "xfstests_dev_native_test_" + fstype,
     cmdline = "xfstests_run=generic/001,generic/002 xfstests_native=1",
     fstype = fstype,
-    guest_script = "guest/xfstests.sh",
     no_dcfs = True,
     tags = ["manual"],
 ) for fstype in SUPPORTED_FILESYSTEMS]
@@ -10457,8 +10558,6 @@ cc_test(
     ],
 )
 
-# The hang policy: guest/xfstests.sh has no time of its own, and names the
-# test it started; and the shard of a test is a hash of its name.
 _BUSYBOX = "//test/env:busybox"
 
 # The helpers of the idle tests (guest/lib.sh disk_kernel_name and
@@ -10520,24 +10619,13 @@ cc_test(
 )
 
 cc_test(
-    name = "xfstests_script_test",
+    name = "xfstests_shards_test",
     size = "small",
     timeout = "short",
-    srcs = ["xfstests_script_test.cc"],
-    data = [
-        "BUILD.bazel",
-        "guest/lib.sh",
-        "guest/xfstests.shard.awk",
-        "guest/xfstests.sh",
-        "guest/xfstests_lib.sh",
-        _BUSYBOX,
-    ],
+    srcs = ["xfstests_shards_test.cc"],
+    data = ["BUILD.bazel"],
     env = {
         "XFSTESTS_BUILD": "$(location BUILD.bazel)",
-        "XFSTESTS_BUSYBOX": "$(location %s)" % _BUSYBOX,
-        "XFSTESTS_GATE_LIB": "$(location guest/xfstests_lib.sh)",
-        "XFSTESTS_LIB": "$(location guest/lib.sh)",
-        "XFSTESTS_SHARD_AWK": "$(location guest/xfstests.shard.awk)",
         "XFSTESTS_HEAVY": ",".join(XFSTESTS_HEAVY),
         "XFSTESTS_UML_OWN": ",".join(XFSTESTS_UML_OWN),
         "XFSTESTS_UML_OWN_TARGETS": " ".join(sorted([
@@ -10599,12 +10687,13 @@ cc_test(
                 for i in range(1, 401)
             ]
         ]),
-        "XFSTESTS_SCRIPT": "$(location guest/xfstests.sh)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        ":spawn",
         ":test_environment_value",
+        ":xfstests_lists_lib",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
@@ -10701,35 +10790,6 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Step 17.1: self-check of the xfstests gate (guest/xfstests_lib.sh): the real
-# functions over canned results and lists, each kind of breach rejected.
-cc_test(
-    name = "xfstests_gate_test",
-    size = "small",
-    srcs = ["xfstests_gate_test.cc"],
-    data = [
-        "guest/lib.sh",
-        "guest/xfstests_lib.sh",
-        "//test/env:busybox",
-    ],
-    env = {
-        "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "LIB_SH": "$(rootpath guest/lib.sh)",
-        "XFSTESTS_LIB": "$(rootpath guest/xfstests_lib.sh)",
-    },
-    timeout = "short",
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":busybox_shell",
-        ":test_environment_value",
-        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

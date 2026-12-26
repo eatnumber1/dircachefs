@@ -27,7 +27,7 @@ constexpr std::string_view kRamDisks = "ramdisk_lib.sh";
 constexpr std::string_view kSystemd = "systemd_install.sh";
 
 // A character a file name does not start after or end before: the word the
-// name is in would be another one (my_lib.sh, xfstests.shard.awk).
+// name is in would be another one (my_lib.sh, lib.sh.orig).
 bool InWord(char c) {
   return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' ||
          c == '.' || c == '-';

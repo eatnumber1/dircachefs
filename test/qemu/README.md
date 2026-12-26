@@ -1218,7 +1218,7 @@ gate is disabled.
 | the memory warning leaves out the RAM disks' tmpfs (26.17) | `//test/qemu:run_qemu_verdict_test` (canned MEM lines with and without `peak_ramdisks`) |
 | a test's disks are RAM disks (26.17: loop device over the capped tmpfs, size, filesystem, rotational, ext4 inode tables marked zeroed and the checked-in profile used, `sectors_read` and `device_sectors` by device) | `//test/qemu:ram_disks_test` in the guest; `//test/qemu:ram_disks_lib_test` runs the real verdicts (`guest/ram_disks_lib.sh`) over canned values, each check failing alone for the value it judges |
 | require_commands (missing applets in guest) | `//test/qemu:require_commands_test` (sources the real `guest/lib.sh`) |
-| xfstests-expected-failures (an unlisted failure, a listed test that passes, does not run or times out, an unlisted timeout, a "not run" test that is not on the notrun list or whose reason changed, a listed "not run" test that runs, a test with no result, a run in which fewer than an eighth of the tests ran) and xfstests-lists (reasons, duplicates, unknown tests, a test in two lists or in a list but not run by the set) | `//test/qemu:xfstests_gate_test` (sources the real `guest/xfstests_lib.sh`, which `xfstests.sh` calls, under the pinned busybox ash and gawk) |
+| the outcome lists of xfstests (an unlisted failure, a listed test that passes or does not run, a "not run" test that is not listed or whose reason changed, a listed "not run" test that runs, a test with no result or with two, a run with no results; an entry without a reason, listed twice, in two lists, of no test or of a test in no shard) | `//test/qemu:xfstests_lists_test`; `//test/qemu:dcfs_xfstests_plan_test` has which tests a guest runs and when it judges them |
 | the xfstests tag (a target of the shards that lacks it would run in the full and sanitizer jobs too) and the test selection that leaves it out | `//test/qemu:xfstests_tags_test`, `//tools:ci_test_driver_test` |
 | the xfstests runtime has every library its programs need and every program `common/config` makes fatal | `//test/qemu:xfstests_runtime_test` (it also checks a bash without its readline and a missing program) |
 | pjdfstest tooling health (the tail -1 lesson) | `//test/qemu:pjdfstest_<shard>_native_test_<fstype>`: a run on the backing must give exactly the listed failures and the check counts of `guest/pjdfstest.checks` |
@@ -1266,7 +1266,7 @@ gate is disabled.
 | FUSE requests per user-level operation (26.4b: `guest/request_budgets.txt`) | `//test/qemu:request_lib_test` (the real `guest/request_lib.sh` delta over canned counter snapshots, and a request count above its budget failing) |
 | the guest's cost accounting (26.17: the CPU of the cgroup the daemon is started in, read in microseconds, and `cost_exec.sh`, which joins it before the exec) | `//test/qemu:cost_report_test` (the real functions of `guest/init` over canned cgroup files: a missing cgroup is an error, not 0; the command runs with its arguments intact and its own pid in `cgroup.procs`; not at all if the cgroup cannot be joined; `lib.sh`'s reader is `init`'s) |
 | the load-starvation flag (26.17: the host's CPU pressure over the run's wall time, 20%) | `//test/qemu:run_qemu_cost_test` (a fake clock and a pressure file moved by the fake qemu: 30% and 20% flag a run in the time line and the verdict, 19% does not, a failing run and one without a MEM line carry it, a host without the file has none and says so) and `//test/qemu:run_qemu_verdict_test` (the first boot of a power cut carries it) |
-| the xfstests cost lines (26.17: the daemon's CPU and the disks' I/O per test; the comparison with the native run; the notrun list read from them) | `//test/qemu:xfstests_costs_test` (canned dcfs and native logs: the numbers of a line, the order, extra time and how much of it is CPU, a test native did not run, a log from before the lines refused; the command line) and `//test/qemu:xfstests_notrun_test` (a log of the new form gives the list, the old form gives nothing); the guest script itself is run by the `xfstests` job, and by `xfstests_dev_test_<fstype>` (`manual`) |
+| the xfstests cost lines (26.17: the daemon's CPU and the disks' I/O per test; the comparison with the native run) | `//test/qemu:xfstests_costs_test` (canned dcfs and native logs: the numbers of a line, the order, extra time and how much of it is CPU, a test native did not run, a log from before the lines refused; the command line); `//test/qemu:dcfs_xfstests_plan_test` has the line that the guest prints; the guest's program itself is run by the `xfstests` job, and by `xfstests_dev_test_<fstype>` (`manual`) |
 | the disks' I/O is counted (26.17: `cost_disk_counts` and `cost_cgroup_io`, which no budget could notice failing, since a count below its budget passes) | `//test/qemu:boot_test` and `//test/qemu:ram_disks_test` (`cost_selfcheck`: a direct write of 1 MiB must show in the counters of a virtio disk, a SCSI disk (`boot_test`'s) and a RAM disk and in the cgroup's `io.stat`; with the disks' glob pointing at nothing both fail, saying `disks reads=0 writes=0 ...`), `//test/qemu:cost_report_test` (the sums, the difference of two readings and the cgroup's counts over canned files, other devices left out) and `//test/qemu:run_qemu_cost_test` (a COST line whose disk counts are `reads=?` fails) |
 | CPU time and the disks' and the daemon's counts are reports, never a verdict | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: a large CPU count passes without a load-starved mark; the CPU line `dcfs CPU ... (reported, not held)` is printed on noisy, TCG, ASan, UBSan, coverage and load-starved runs; the disks' and the daemon's counts are printed as reports and fail nothing) and `//test/qemu:strace_lib_test` (the hang-guard tolerance arithmetic) |
 | the TLA+ model passes its mechanical checks (12.27a: every constant a configuration needs assigned, every action's frame complete, no orphaned property, no undefined name; what the checks cannot read is a finding) | `//formal/spec_check:spec_check_self_check_test` (the real checks over committed known-bad modules, one per failure, with the exact file, line and name each must report, the 22.5 case (a constant of an extended module) included, and known-good ones; a module SANY rejects, a configuration TLC rejects and a recursive action fail closed) |
@@ -1824,7 +1824,7 @@ held)`) without comparing it with a bound. A test whose daemon is not
 started by `start_daemon`, or that a guest
 under systemd runs, counts 0.
 
-xfstests puts its daemons in the same cgroup (`guest/xfstests.sh` makes
+xfstests puts its daemons in the same cgroup (the guest makes
 `mount.fuse.dcfs` a program, `guest/xfstests_mount_wrapper.cc`, that joins it,
 mounts the backing filesystem again (row F1442) and then is dcfs under the
 name it was called by), so each test's results line has the daemon's CPU,
@@ -2853,7 +2853,8 @@ file system image that `guest/init` chroots into, as the NFS test does with
 its Debian image; `third_party/xfstests/README.md` ("The runtime") says what is
 in it, what was left out and which tests that turns into "not run".
 
-- `guest/xfstests.sh` mounts the devices `/dev/vda` and `/dev/vdb` natively, on
+- `guest/dcfs_xfstests_main.cc` mounts the devices `/dev/vda` and `/dev/vdb`
+  natively, on
   `/backing/test` and `/backing/scratch` (dcfs serves a directory, not a
   device: step 15.11), and makes the directory `fs` of each xfstests'
   `TEST_DEV` and `SCRATCH_DEV`; xfstests mounts them through
@@ -2862,25 +2863,23 @@ in it, what was left out and which tests that turns into "not run".
   directory is not the native mount's root because `umount ROOT` would
   unmount the native file system, which dcfs holds. A directory is not a block
   device, so the tests that act on the raw devices are "not run" with
-  xfstests' own reason ("require ... to be valid block disk"). The script
+  xfstests' own reason ("require ... to be valid block disk"). The program
   runs the tests of group `auto` less
   `guest/xfstests.excluded`, `guest/xfstests.<fstype>.excluded` and the slow
-  tests (below), ten per `check` (fewer when the run's own time is nearly
-  spent), and compares the outcome of each with the lists of the file system:
+  tests (below), ten per `check`, and compares the outcome of each with the
+  lists of the file system:
   `xfstests.<fstype>.expected_failures` (each with its reason) and
   `xfstests.<fstype>.notrun` (each with xfstests' reason, digits as N). The
-  run fails on a failure that is not listed; on a listed test that passes,
-  does not run or times out (a listed failure is deterministic); on a "not
+  run fails on a failure that is not listed; on a listed test that passes
+  or does not run (a listed failure is deterministic); on a "not
   run" test that is not on the notrun list or whose reason changed (xfstests
   turns a broken probe of O_DIRECT, fallocate, xattrs, ACLs, statx, ... into
   "not run", so a test that used to pass must not slip into it unseen) and on
-  a listed "not run" test that ran; on a test with no result; and when fewer
-  than an eighth of the tests ran (a fifth do: the rest are "not run" for what
-  FUSE cannot do; a broken runtime reports everything "not run").
-  `xfstests_lib.sh` has the checks and `xfstests_gate_test` their known-bad
-  fixtures. `scripts/xfstests-notrun.sh` writes a notrun list from the serial
-  logs of a run; read it before listing it, since a reason that says a probe
-  broke (`xfs_io ... failed`) is a finding. The QEMU and UML guests share
+  a listed "not run" test that ran; on a test with no result.
+  `guest/xfstests_lists.h` has the checks and `xfstests_lists_test` their
+  known-bad cases. The run names each "not run" test that is not listed, with
+  the reason to list; read it first, since a reason that says a probe broke
+  (`xfs_io ... failed`) is a finding. The QEMU and UML guests share
   the lists; a test whose reason differs between them (generic/413 and 605:
   QEMU's dax mount fails, UML has no huge page size) lists one for each,
   `generic/413 qemu: R1 || uml: R2`, and each guest's run gives its own.
@@ -2902,26 +2901,25 @@ in it, what was left out and which tests that turns into "not run".
   helper returns when the daemon has exited, so a remount finds the cache
   database free, and xfstests' unmount/mount cycles regression-test it. The
   helper learns that the unmount ended the superblock from fusectl, so the
-  guest mounts it (`xfstests-fusectl`): without it umount returned at once,
+  guest mounts it: without it umount returned at once,
   and under load generic/464, 524, 610 and 754 found the cache database still
   locked by the old daemon (step 26.22).
-  `check`'s output goes through a pipe that the script reads
-  a line at a time. No test has a time of its own, and the run has none: the
-  harness's limit (the shard's class, `eternal`) is the only guard, and the
-  script logs "xfstests: generic/NNN started (hang suspected in generic/NNN if
-  the run is killed before its result)" as each test starts, so a run the
-  limit kills names the test. A slow test on a slow host (TCG) is no failure.
+  No test has a time of its own, and the run has none: the harness's limit
+  (the shard's class, `eternal`) is the only guard, and `check` prints the name
+  of each test as it starts, so a run the limit kills names the test. A slow
+  test on a slow host (TCG) is no failure.
 - `xfstests_<n>_test_<fstype>` are the shards (twenty-three per file
   system, a prime count, see `BUILD.bazel`; `enormous`, `eternal`, 1024 MiB,
   one vCPU; shard 15 has two),
   `xfstests_test_<fstype>` the
   suites over them. BUILD gives each guest
   `xfstests_shard=<n> xfstests_shards=23` (`XFSTESTS_SHARDS`), and the shard
-  of a test is a hash of its name modulo 23 (`guest/xfstests.shard.awk`:
+  of a test is a hash of its name modulo 23 (`XfstestsShard` of
+  `guest/xfstests_lists.h`:
   `h = 31 * h + byte` mod 2^32 over the id, Java's `String.hashCode`; an id
   that is not ASCII is refused), so adding, removing or excluding a test
   moves no other test and a shard's budgets and cache stay valid for the
-  tests they were measured on (`xfstests_script_test` pins the hash and
+  tests they were measured on (`xfstests_shards_test` pins the hash and
   checks that property). Every one carries the tags `xfstests` and
   `xfstests-<fstype>`.
 - **Slow tests (17.3)**: 40 tests take most of the 200 s limit or more through
@@ -2933,7 +2931,7 @@ in it, what was left out and which tests that turns into "not run".
   meant for the weekly run, with the same gate and its own lists
   (`xfstests.slow.<fstype>.expected_failures` and `.notrun`, empty until step
   17.3 writes them from the first runs). BUILD passes set, shard and count on
-  the kernel command line directly to `guest/xfstests.sh`. File-order
+  the kernel command line directly to the guest's program. File-order
   positions k and k+K pair expensive tests with cheap ones, K = ceil(count/2);
   two 1500 s limits fit the unchanged 3400 s run budget. The repo-shape check
   rejects shard counts that disagree with the lists.

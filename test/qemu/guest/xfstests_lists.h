@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -88,6 +89,11 @@ struct XfstestsResult {
 // the lists have it: a number is N, so that a size or a pid does not change it,
 // white space is one space, and it is cut after 100 characters.
 std::string XfstestsReason(std::string_view text);
+
+// The reason that a list entry's `listed` has for the guest `guest`, "qemu" or
+// "uml": all of it, unless it has one for each. None if it has none for it.
+std::optional<std::string_view> XfstestsReasonIn(std::string_view listed,
+                                                 std::string_view guest);
 
 // How `results` differ from what `lists` say of `ids`, one line each; none if
 // each test of `ids` has the outcome listed for it, a pass if none is. A test

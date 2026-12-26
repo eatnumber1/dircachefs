@@ -75,7 +75,7 @@ constexpr int kLtpPass = 0;
 constexpr int kLtpTconf = 32;
 
 // The tail of a failing case's output, for triage from the serial log
-// (guest/xfstests.sh report_failure prints 40 lines the same way).
+// (guest/dcfs_xfstests_main.cc prints 40 lines of the log the same way).
 constexpr int kFailOutputLines = 40;
 
 enum class Verdict { kPass, kFail, kSkip };

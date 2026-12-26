@@ -93,8 +93,6 @@ test/qemu/guest/syscall_traces.sh 188
 test/qemu/guest/systemd_install.sh 48
 test/qemu/guest/systemd_run.sh 30
 test/qemu/guest/write.sh 525
-test/qemu/guest/xfstests.sh 336
-test/qemu/guest/xfstests_lib.sh 100
 test/qemu/guest_syntax_test.sh 16
 test/qemu/identity_oracle_test.sh 95
 test/qemu/kernel_mode_test.sh 76
@@ -108,5 +106,3 @@ test/qemu/scripts/check-lcov.sh 37
 test/qemu/scripts/cov-lcov.sh 43
 test/qemu/scripts/mkinitramfs.sh 207
 test/qemu/scripts/run-qemu.sh 825
-test/qemu/scripts/xfstests-notrun.sh 4
-test/qemu/xfstests_notrun_test.sh 28

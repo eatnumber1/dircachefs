@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Where do the slow xfstests cases spend their time? (step 26.17, for 17.3)
 
-guest/xfstests.sh prints a line per test:
+guest/dcfs_xfstests_main.cc prints a line per test:
 
     xfstests: generic/001 pass 12s dcfs-cpu=2.500s reads=10 writes=40 sectors_read=80 sectors_written=900 flushes=30
 

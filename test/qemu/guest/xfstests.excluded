@@ -1,12 +1,10 @@
-# Tests of the generic group that guest/xfstests.sh does not run (global; the
+# Tests of the generic group that the xfstests guests do not run (global; the
 # file system's own are in xfstests.<fstype>.excluded), each with the reason.
 # One "generic/NNN <reason>" per line. A test that cannot apply to a FUSE file
 # system is not listed: xfstests' own _require_* checks make it "not run". These
 # are tests that cannot be run in this guest at all (they fail on the native
 # file system too, or need a stand-alone coreutils program, or race an unmount
-# against a mount of the same device, or trip on the SysV semaphore that the
-# guest's syslogd holds in the IPC namespace they share, or act on the raw
-# scratch block device).
+# against a mount of the same device, or act on the raw scratch block device).
 # Tests that take most of the limit or more through dcfs are in
 # xfstests.slow, not here.
 generic/192 its verdict is a wall-clock gap (sleep 5, then an atime 5 to 7 s later), and under emulation or UML basic time travel the daemon's disk waits between the stamps add 1 to 4 s (ext4 5 of 10 and xfs 1 of 10 failed on UML; natively 10 of 10 passed): excluded from the QEMU and basic-mode shards, where its atime deltas depend on host time; it runs under time-travel=ext, where the disk waits are fixed in virtual time, in //test/qemu:xfstests_ext_generic_192_test_{ext4,xfs,btrfs}_uml (russ, 2026-12-14: "Exclude until external mode"; row F1540)

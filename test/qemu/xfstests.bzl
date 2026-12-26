@@ -22,11 +22,11 @@ _ASCII = (
 )
 
 def xfstests_shard_of(test_id, shards):
-    """The shard of a test: guest/xfstests.shard.awk's hash, in Starlark.
+    """The shard of a test: XfstestsShard's (guest/xfstests_lists.h), in Starlark.
 
     h = 31 * h + byte (mod 2^32) over the bytes of the id, the shard h mod
     shards plus one. An id with a byte outside 32 to 126 fails the load, as
-    the awk refuses it. xfstests_script_test compares the two.
+    XfstestsShard refuses it. xfstests_shards_test compares the two.
 
     Args:
         test_id: "generic/NNN".
@@ -55,7 +55,6 @@ _KERNEL_MODULES = ["loop", "overlay"]
 def xfstests_test(
         name,
         fstype,
-        guest_script,
         tags = [],
         mem = 1024,
         asan_mem = 1984,
@@ -63,13 +62,12 @@ def xfstests_test(
         sanitized = False,
         journal = True,
         **kwargs):
-    """A qemu_test of an xfstests guest script on a backing file system.
+    """A qemu_test of xfstests in a guest, on a backing file system.
 
     Args:
         name: the target's name.
         fstype: ext4, xfs or btrfs: the backing file system of both disks; the
             test also gets the tag xfstests-<fstype>.
-        guest_script: the guest/xfstests*.sh script.
         tags: more tags (the slow and native variants add `manual`).
         mem: guest RAM in MiB (measured: README.md, "Guest memory").
         asan_mem: guest RAM in MiB for --config=asan/ubsan builds (measured:
@@ -80,7 +78,7 @@ def xfstests_test(
             --config the run has (qemu_test's `sanitized`).
         journal: False makes both disks of an ext4 without a journal and
             tells the guest, for the file systems it makes itself
-            (dcfs_ext4_mkfs=, guest/xfstests.sh).
+            (dcfs_ext4_mkfs=, guest/dcfs_xfstests_plan.h).
         **kwargs: for qemu_test (cmdline, `uml`, ...).
     """
     cmdline = kwargs.pop("cmdline", "")
@@ -97,7 +95,8 @@ def xfstests_test(
             fs_disk(("vdb", fstype, "1G"), journal),
         ],
         cpus = cpus,
-        guest_script = guest_script,
+        # guest/dcfs_xfstests_main.cc, which the image holds.
+        guest_binary = "/usr/local/bin/dcfs_xfstests",
         mem = mem,
         asan_mem = asan_mem,
         modules = _KERNEL_MODULES,

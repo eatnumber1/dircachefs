@@ -4,11 +4,13 @@
 // when a test starts, the results/ files, and the last lines `Ran:`, `Not run:`
 // and `Failures:`). The file `plan` of the current directory says what each
 // does, one `ID WHAT` per line: fail, notrun, interrupt (check gets a signal in
-// the test), interrupt-once or daemon (the test leaves a process behind that
-// has the output, until the FIFO `daemon` is written to); any other test
-// passes. Each call adds a line with its arguments to the file `calls`.
-#include <sys/types.h>
+// the test), interrupt-once, daemon (the test leaves a process behind that has
+// the output, until the FIFO `daemon` is written to) or watch (the test ends
+// when its name has come out of the FIFO `log`, the runner's output); any other
+// test passes. Each call adds a line with its arguments to the file `calls`.
+#include <fcntl.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -22,10 +24,13 @@
 #include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls_process.h"
@@ -41,6 +46,30 @@ absl::Status LeaveDaemon() {
   if (pid != 0) return absl::OkStatus();
   bool released = dcfs::ReadFileToString("daemon").ok();
   dcfs::syscalls::_exit(released ? EXIT_SUCCESS : EXIT_FAILURE);
+}
+
+// Returns when the log, which stays open, has the name of the test `id`.
+absl::Status WaitForNameInLog(std::string_view id) {
+  static_cast<void>(std::fflush(stdout));
+  ASSIGN_OR_RETURN(dcfs::FileDescriptor log,
+                   dcfs::BackingOpenat(dcfs::DirFd::kCwd, "log", O_RDONLY));
+  std::string seen;
+  while (!absl::StrContains(seen, id)) {
+    // chosen: more than check prints before the name.
+    constexpr size_t kPiece = 256;
+    std::array<char, kPiece> piece = {};
+    ASSIGN_OR_RETURN(size_t size,
+                     dcfs::BackingRead(log, piece.data(), piece.size()));
+    if (size == 0) return dcfs::InternalErrorBuilder() << "the log ended";
+    absl::StrAppend(&seen, std::string_view(piece.data(), size));
+  }
+  return absl::OkStatus();
+}
+
+// What the test `id` does beside its result.
+absl::Status RunTest(std::string_view id, std::string_view what) {
+  if (what == "watch") return WaitForNameInLog(id);
+  return what == "daemon" ? LeaveDaemon() : absl::OkStatus();
 }
 
 // `check` has an empty input: a test that read one would wait for a person.
@@ -78,7 +107,7 @@ absl::Status Check(std::span<const std::string> ids) {
     ran.push_back(id);
     interrupted = what == "interrupt" || (what == "interrupt-once" && first);
     if (interrupted) break;
-    if (what == "daemon") RETURN_IF_ERROR(LeaveDaemon());
+    RETURN_IF_ERROR(RunTest(id, what));
     std::string result = absl::StrCat("results/", id);
     if (what == "notrun") {
       RETURN_IF_ERROR(dcfs::WriteStringToFile(absl::StrCat(result, ".notrun"),

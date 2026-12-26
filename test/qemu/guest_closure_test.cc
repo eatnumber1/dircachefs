@@ -43,10 +43,9 @@ TEST(Names, ACommentLineNamesNothing) {
 }
 
 TEST(Names, AWordThatOnlyStartsWithAFileNameIsNotIt) {
-  GuestClosureTexts texts = {{"xfstests.sh", ""}, {"lib.sh", ""}};
-  EXPECT_THAT(
-      GuestClosureNames("awk -f xfstests.shard.awk\n. my_lib.sh2\n", texts),
-      IsEmpty());
+  GuestClosureTexts texts = {{"lib.sh", ""}};
+  EXPECT_THAT(GuestClosureNames("cat lib.sh.orig\n. my_lib.sh2\n", texts),
+              IsEmpty());
 }
 
 TEST(Closures, AreTransitiveAndLeaveOutTheScriptItself) {

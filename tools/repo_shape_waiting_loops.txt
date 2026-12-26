@@ -5,5 +5,4 @@
 # only shrinks). FORMAT: path count
 # shrink-only: count
 
-test/qemu/guest/xfstests.sh 1
 tools/smoke_readonly.sh 1

@@ -10,11 +10,11 @@ import unittest
 
 import xfstests_costs
 
-# What guest/xfstests.sh prints per test: wall time, the CPU of the processes
+# What an xfstests guest prints per test: wall time, the CPU of the processes
 # that run dcfs's code (the daemon), and the disks' I/O between the test's end
 # and the previous one's.
 DCFS = """\
-xfstests.sh: shard 1/6: 4 tests, limit 200s each
+xfstests: 4 tests on ext4
 xfstests: generic/001 pass 12s dcfs-cpu=2.500s reads=10 writes=40 sectors_read=80 sectors_written=900 flushes=30
 xfstests: generic/002 pass 3s dcfs-cpu=0.100s reads=1 writes=5 sectors_read=8 sectors_written=40 flushes=2
 xfstests: generic/003 notrun 1s dcfs-cpu=0.000s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: this test requires a block device
@@ -42,7 +42,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(got['generic/003']['status'], 'notrun')
 
     def test_other_lines_are_not_tests(self):
-        self.assertEqual(xfstests_costs.parse('xfstests.sh: shard 1/6\n'), {})
+        self.assertEqual(xfstests_costs.parse('xfstests: 4 tests on ext4\n'), {})
 
     def test_a_log_from_before_the_cost_lines_is_refused(self):
         old = 'xfstests: generic/001 pass 12s dcfs-cpu=40ticks\n'

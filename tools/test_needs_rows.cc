@@ -2,7 +2,6 @@
 #include "tools/test_needs_rows.h"
 
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,8 +26,6 @@ namespace {
 
 // `//label | need | evidence`: three fields.
 constexpr size_t kRowFields = 3;
-// Java's String.hashCode multiplier, which guest/xfstests.shard.awk uses.
-constexpr uint32_t kHashMultiplier = 31;
 
 }  // namespace
 
@@ -111,22 +108,6 @@ absl::btree_set<std::string> Needy(
   }
   return labels;
 }
-
-}  // namespace
-
-uint32_t NameHash(std::string_view name) {
-  uint32_t h = 0;
-  for (char c : name) {
-    h = (h * kHashMultiplier) + static_cast<unsigned char>(c);
-  }
-  return h;
-}
-
-int NeedShardOf(std::string_view name, int k) {
-  return static_cast<int>(NameHash(name) % static_cast<uint32_t>(k)) + 1;
-}
-
-namespace {
 
 // The kernel a guest test runs on: the one it names among its inputs, else
 // the first. Two named are a problem.

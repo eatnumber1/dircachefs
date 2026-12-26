@@ -129,7 +129,6 @@ CONTENT_FILES = [
     "pjdfstest.shards",
     "sync_point.golden",
     "syscall_traces_create.golden",
-    "xfstests.shard.awk",
     "xfstests.skipped_reasons",
 ]
 
