@@ -1520,4 +1520,264 @@ manual_guest_tests_suite(
     visibility = ["//tools:__pkg__"],
 )
 
+# Which object a row means (identity_stubs.cc).
+cc_library(
+    name = "names_ghost",
+    hdrs = ["names_ghost.h"],
+    deps = [
+        "//bedrock:syscalls",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_wire",
+        "//fusewire:kernel_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+cc_library(
+    name = "identity_ghost",
+    hdrs = ["identity_ghost.h"],
+    deps = [
+        ":names_ghost",
+        "//bedrock:syscalls",
+    ],
+)
+
+cc_library(
+    name = "identity_stubs",
+    srcs = ["proof_only/identity_stubs.cc"],
+    deps = [
+        ":crucible",
+        ":identity_ghost",
+        ":io_ghost",
+        ":names_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+# The symbols that log_stubs.cc and identity_stubs.cc define.
+OPEN_NODE_STUBS = [
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBuf" +
+    "ferILNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_" +
+    "traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10Warni" +
+    "ngTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTa" +
+    "gE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_" +
+    "string_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basi" +
+    "c_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIyEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN4absl12lts_2026081715status_internal9StatusRep10SetPayloadENSt3" +
+    "__117basic_string_viewIcNS3_11char_traitsIcEEEENS0_4CordE",
+    "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21Unty" +
+    "pedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+    "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
+    "_ZN4dcfs10FileHandle12FromDirEntryERKNS_14FileDescriptorENSt3__117" +
+    "basic_string_viewIcNS4_11char_traitsIcEEEE",
+    "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE",
+    "_ZN4dcfs10KnownBtimeERK5statx",
+    "_ZN4dcfs10ProcFdPathERKNS_14FileDescriptorE",
+    "_ZN4dcfs11BtimeOrZeroENSt3__18optionalIN4absl12lts_202608174TimeEE" +
+    "E",
+    "_ZN4dcfs11BtimeOrZeroERKNS_10CachedAttrE",
+    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_trait" +
+    "sIcEEEE",
+    "_ZN4dcfs11PresentNameERNS_7ContextEl",
+    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+    "1char_traitsIcEEEEij",
+    "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+    "11char_traitsIcEEEEij",
+    "_ZN4dcfs14ReadGenerationERKNS_14FileDescriptorEj",
+    "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10Ca" +
+    "chedAttrERK5statx",
+    "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
+    "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    "_ZNK4absl12lts_2026081718container_internal12raw_hash_setINS1_17Fl" +
+    "atHashSetPolicyIlEEJEE19EmplaceDecomposableclIlJRKlEEENSt3__14pair" +
+    "INS5_8iteratorEbEERKT_DpOT0_",
+    "_ZNK4dcfs10FileHandle11OpenQuietlyERKNS_8MountFdsEi",
+    "_ZNK4dcfs10FileHandle4OpenERKNS_8MountFdsEji",
+    "_ZNK4dcfs8MountFds10GetNoAtimeEv",
+    "_ZNK4dcfs8MountFds3GetEv",
+]
+
+OPEN_NODE_DEPS = [
+    ":identity_ghost",
+    ":names_ghost",
+    "//bedrock:status",
+    "//dcfs:context",
+    "//dcfs:metadata_cache",
+    "//dcfs:protocol_events",
+    "//dcfs:sqlite",
+    "@absl//absl/random",
+]
+
+# What tells a gone object, by the name's answer.
+NAME_HOLDS_ANOTHER = "  if (now.ok() && *now != handle) return absl::OkStatus();\n"
+
+# The mistakes that are planted in an open, by the proof that finds them.
+OPEN_NODE_PLANTS = {
+    "open_node_0": [
+        (
+            "generation_passed_over",
+            "descriptor-of-another",
+            "    same = gen == 0 || gen == attr.backing_gen;\n",
+            "",
+        ),
+        (
+            "birth_time_passed_over",
+            "descriptor-of-another",
+            "    same = BtimesAgree(attr.btime, found_btime);\n",
+            "",
+        ),
+        (
+            "inode_number_passed_over",
+            "descriptor-of-another",
+            "  bool same = stx.stx_ino == attr.backing_ino;\n",
+            "  bool same = true;\n",
+        ),
+        (
+            "compared_with_an_older_read",
+            "snapshot-after-the-open",
+            "ReconcileAttrs(ctx, snapshot, id, attr, stx)",
+            "ReconcileAttrs(ctx, {.seq = std::max(snapshot.seq, " +
+            "BeginFill(ctx).seq)}, id, attr, stx)",
+        ),
+        (
+            "an_unread_generation_is_another",
+            "row-of-an-object-that-is-there",
+            "    same = gen == 0 || gen == attr.backing_gen;\n",
+            "    same = gen == attr.backing_gen;\n",
+        ),
+    ],
+    "open_node_0_replaced": [
+        (
+            "a_replaced_objects_row_left",
+            "name-asked-for-nothing",
+            "    RETURN_IF_ERROR(ForgetStale(ctx, id));\n    return ErrnoToStatus(\n",
+            "    return ErrnoToStatus(\n",
+        ),
+    ],
+    "open_node_1": [
+        (
+            "the_name_holds_it",
+            "row-of-an-object-that-is-there",
+            NAME_HOLDS_ANOTHER,
+            "  if (now.ok() && (*now != handle || *now == handle)) " +
+            "return absl::OkStatus();\n",
+        ),
+        (
+            "the_name_cannot_be_read",
+            "row-of-an-object-that-is-there",
+            "  if (ErrnoOf(now.status()) == ENOENT) return absl::OkStatus();\n",
+            "  if (!now.ok()) return absl::OkStatus();\n",
+        ),
+        (
+            "the_directorys_row_cannot_be_read",
+            "row-of-an-object-that-is-there",
+            "if (absl::IsNotFound(GetAttr(ctx, named->parent).status())) " +
+            "return stale;",
+            "if (!GetAttr(ctx, named->parent).ok()) return stale;",
+        ),
+        (
+            "no_name_is_gone",
+            "row-of-an-object-that-is-there",
+            "      status.SetPayload(kMayBeGoneTypeUrl, absl::Cord(\"yes\"));\n" +
+            "      return status;\n",
+            "      return stale;\n",
+        ),
+        (
+            "a_doubt_not_told",
+            "row-of-what-is-gone-left",
+            "      status.SetPayload(kMayBeGoneTypeUrl, absl::Cord(\"yes\"));\n",
+            "",
+        ),
+        (
+            "attributes_left_known",
+            "known-though-undecided",
+            "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));\n" +
+            "    return absl::StatusBuilder(gone.status())",
+            "    return absl::StatusBuilder(gone.status())",
+        ),
+        (
+            "a_gone_objects_row_left",
+            "row-of-what-is-gone-left",
+            "    RETURN_IF_ERROR(ForgetGone(ctx, row.id, row.row.attr));\n",
+            "    if (row.id == 0) RETURN_IF_ERROR(ForgetGone(ctx, row.id, " +
+            "row.row.attr));\n",
+        ),
+    ],
+    "open_node_2": [
+        (
+            "a_directory_with_no_name_is_gone",
+            "row-of-an-object-that-is-there",
+            "if (stale.size() > 1 || stale.back().id == kRootInode) break;",
+            "if (stale.size() > 1) return stale;",
+        ),
+        (
+            "estale_of_an_undecided_one",
+            "estale-of-what-is-there",
+            "      ProducedErrnoToStatus(EIO, \"no cached name can",
+            "      ErrnoToStatus(ESTALE, \"no cached name can",
+        ),
+    ],
+    "open_node_by_name_0": [
+        (
+            "another_by_that_name",
+            "reopen-another",
+            "  if (there != handle) {\n",
+            "  if (there != handle && there.bytes.empty()) {\n",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = name,
+        source = "proof_only/harness_open_node.cc",
+        src = "backing.cc",
+        defines = ["STALE_LEVELS=%d" % stale] + defines,
+        stubs = [
+            ":identity_stubs",
+            ":log_stubs",
+        ],
+        replaced = OPEN_NODE_STUBS,
+        deps = OPEN_NODE_DEPS,
+        plants = OPEN_NODE_PLANTS.get(name, []),
+    )
+    for name, stale, defines in [
+        (
+            "open_node_%s%d%s" % (by, stale, replaced),
+            stale,
+            (["BY_NAME"] if by else []) + (["REPLACED"] if replaced else []),
+        )
+        for by in ["", "by_name_"]
+        for stale in range(5)
+        # The root is never replaced.
+        for replaced in (["", "_replaced"] if stale < 3 else [""])
+    ]
+]
+
 style_findings_here()
