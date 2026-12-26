@@ -64,7 +64,8 @@ style_findings(
 
 # Compiled with layering_check, so with the toolchain's module map, and with
 # -Wincomplete-umbrella an error: the build fails if the map lists a file as
-# an `umbrella` (third_party/toolchains_llvm/README.md).
+# an `umbrella` (third_party/llvm/README.md, "From
+# another module").
 cc_library(
     name = "umbrella_fixture",
     testonly = True,

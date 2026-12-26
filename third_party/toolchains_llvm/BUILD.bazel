@@ -1,5 +1,0 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("//tools:tree_files.bzl", "tree_files")
-
-tree_files()
-

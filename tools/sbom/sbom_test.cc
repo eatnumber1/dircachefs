@@ -352,7 +352,7 @@ TEST_F(PinsTest, AShippedEntryHasACommitAndAGithubPurl) {
 }
 
 // libc++, libc++abi, libunwind and compiler-rt's builtins are in every binary:
-// llvm-project at the llvm_version of MODULE.bazel.
+// llvm-project, the release that MODULE.bazel fetches.
 TEST_F(PinsTest, TheToolchainsStaticRuntimeIsShipped) {
   ASSERT_OK_AND_ASSIGN(SbomPair sboms, Make());
   EXPECT_THAT(
@@ -363,11 +363,11 @@ TEST_F(PinsTest, TheToolchainsStaticRuntimeIsShipped) {
                 Purl(HasSubstr("ca7933e47d3a3451d81e72ac174dcb5aa28b59d1")))));
   std::string module = files_.module;
   files_.module = absl::StrReplaceAll(
-      module, {{"llvm_version = \"22.1.8\"", "llvm_version = \"22.1.9\""}});
+      module, {{"\"LLVM-22.1.8-Linux-X64\"", "\"LLVM-22.1.9-Linux-X64\""}});
   EXPECT_THAT(Make(), RefusesWith("llvm-project: pins.json says version 22.1.8 "
                                   "but MODULE.bazel.lock resolved 22.1.9"));
-  files_.module = absl::StrReplaceAll(module, {{"llvm_version", "llvm_v"}});
-  EXPECT_THAT(Make(), RefusesWith("MODULE.bazel has no llvm_version"));
+  files_.module = absl::StrReplaceAll(module, {{"strip_prefix", "strip"}});
+  EXPECT_THAT(Make(), RefusesWith("MODULE.bazel has no strip_prefix"));
 }
 
 // The binary links glibc dynamically, but a link takes the startfiles Scrt1.o,

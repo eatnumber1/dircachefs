@@ -15,9 +15,6 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
-#include "bedrock/testonly/assert_ok_and_assign.h"
-#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "re2/re2.h"
@@ -29,8 +26,8 @@ namespace {
 
 using ::testing::Each;
 using ::testing::ElementsAre;
-using ::testing::EndsWith;
 using ::testing::HasSubstr;
+using ::testing::Key;
 using ::testing::Not;
 using ::testing::SizeIs;
 
@@ -109,8 +106,9 @@ TEST(SourcePinTest, EveryPlaceNamesTheToolchainsRelease) {
       Matched(archive, R"(strip_prefix = "llvm-project-([0-9.]+)\.src")"),
       Matched(Call("llvm_distribution", "dcfs_llvm"),
               R"(/LLVM-([0-9.]+)-Linux-X64\.tar\.xz")"),
-      Matched(Call("llvm.toolchain", "llvm_toolchain"),
-              R"re(llvm_version = "([0-9.]+)")re"),
+      Matched(Text("TOOLCHAIN"),
+              R"re(\n    llvm_toolchain\([^)]*\n        llvm_version = )re"
+              R"re("([0-9.]+)")re"),
       Pin("/toolchain_runtime/llvm-project/version"),
   };
   EXPECT_THAT(found, Each(release));
@@ -174,20 +172,18 @@ TEST(OverlayTest, NoFlagOfItIsGlobal) {
   EXPECT_THAT(Text("BAZELRC"), Not(HasSubstr("@llvm-project")));
 }
 
-// The one new_local_repository call that makes the stub `name`, whose empty
-// libraries are `libraries`: no srcs, hdrs, deps, includes, defines or copts.
-std::string Stub(std::string_view name,
-                 const std::vector<std::string> &libraries) {
-  std::string call =
-      absl::StrCat("new_local_repository(\n    name = \"", name,
-                   "\",\n    build_file_content = \"\"\"\n"
-                   "load(\"@rules_cc//cc:defs.bzl\", \"cc_library\")\n");
+// The BUILD file of a stub whose empty libraries are `libraries`, as
+// empty_libraries.bzl writes it: no srcs, hdrs, deps, includes, defines or
+// copts.
+std::string Stub(const std::vector<std::string> &libraries) {
+  std::string build =
+      "load(\"@rules_cc//cc:defs.bzl\", \"cc_library\")\n\n"
+      "exports_files([\"BUILD.bazel\"])\n";
   for (const std::string &library : libraries) {
-    absl::StrAppend(&call, "\ncc_library(name = \"", library,
+    absl::StrAppend(&build, "\ncc_library(name = \"", library,
                     "\", visibility = [\"//visibility:public\"])\n");
   }
-  absl::StrAppend(&call, "\"\"\",\n    path = \"third_party/llvm/stub\",\n)");
-  return call;
+  return build;
 }
 
 TEST(StubTest, EachRepositoryTheOverlayNamesIsEmpty) {
@@ -195,22 +191,13 @@ TEST(StubTest, EachRepositoryTheOverlayNamesIsEmpty) {
   // off: `@pfm//:pfm_external` and `@pfm//:pfm_system` in llvm/BUILD.bazel,
   // `@llvm_zstd//:zstd` and `@llvm_zlib//:zlib-ng` in third-party/BUILD.bazel.
   // Bazel resolves the labels of every branch when it loads the package, so
-  // each repository has to exist.
-  absl::btree_map<std::string, std::string> stubs = {
-      {"llvm_zlib", Stub("llvm_zlib", {"zlib-ng"})},
-      {"llvm_zstd", Stub("llvm_zstd", {"zstd"})},
-      {"pfm", Stub("pfm", {"pfm_external", "pfm_system"})},
-  };
-  EXPECT_EQ(Calls("new_local_repository"), stubs);
-}
-
-TEST(StubTest, TheDirectoryHoldsOnlyItsReadme) {
-  std::string directory(
-      absl::StripSuffix(ScriptPathFromEnv("STUB"), "/README.md"));
-  ASSERT_THAT(directory, EndsWith("/third_party/llvm/stub"));
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
-                       ListDirectory(directory));
-  EXPECT_THAT(names, ElementsAre("README.md"));
+  // each repository has to exist. The BUILD files are read as the rule wrote
+  // them.
+  EXPECT_THAT(Calls("empty_libraries"),
+              ElementsAre(Key("llvm_zlib"), Key("llvm_zstd"), Key("pfm")));
+  EXPECT_EQ(Text("LLVM_ZLIB"), Stub({"zlib-ng"}));
+  EXPECT_EQ(Text("LLVM_ZSTD"), Stub({"zstd"}));
+  EXPECT_EQ(Text("PFM"), Stub({"pfm_external", "pfm_system"}));
 }
 
 }  // namespace

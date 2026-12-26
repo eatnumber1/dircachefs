@@ -7,7 +7,7 @@ self-check is given the same list.
 """
 
 # Run as the toolchain's actions run them: through the symlinks of
-# @llvm_toolchain's bin/ (external/toolchains_llvm++llvm+llvm_toolchain/bin),
+# @llvm_toolchain's bin/ (external/+toolchain+llvm_toolchain/bin),
 # found next to $(AR).
 TOOLCHAIN_BIN_TOOLS = [
     "clang-cpp",

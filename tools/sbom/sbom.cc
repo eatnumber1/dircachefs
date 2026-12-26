@@ -250,6 +250,7 @@ struct ModulePins {
 };
 
 ModulePins PinsOf(const std::vector<ModuleCall> &calls) {
+  static const absl::NoDestructor<RE2> kRelease("LLVM-([0-9.]+)-Linux-X64");
   ModulePins pins;
   for (const ModuleCall &call : calls) {
     if (call.function == "bazel_dep") {
@@ -258,8 +259,8 @@ ModulePins PinsOf(const std::vector<ModuleCall> &calls) {
                call.function == "http_file") {
       pins.repositories.insert_or_assign(call.Text("name"), call);
     }
-    if (call.arguments.contains("llvm_version")) {
-      pins.llvm_version = call.Text("llvm_version");
+    if (call.function == "llvm_distribution") {
+      RE2::FullMatch(call.Text("strip_prefix"), *kRelease, &pins.llvm_version);
     }
   }
   return pins;
@@ -303,7 +304,8 @@ absl::StatusOr<std::vector<SbomComponent>> LinkedComponents(
   for (const auto &[name, pin] : pins.toolchain_runtime) {
     if (module.llvm_version.empty()) {
       return InvalidArgumentErrorBuilder()
-             << "MODULE.bazel has no llvm_version for 'toolchain_runtime'";
+             << "MODULE.bazel has no strip_prefix of an LLVM release for "
+                "'toolchain_runtime'";
     }
     ASSIGN_OR_RETURN(SbomComponent component,
                      ShippedComponent(name, pin, module.llvm_version,
