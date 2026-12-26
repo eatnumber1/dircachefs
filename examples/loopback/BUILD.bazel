@@ -2,7 +2,7 @@
 # A complete file system tested by this repository's harness, to start another
 # one from (examples/loopback/loopback.h).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load("//test/qemu:ltp_lock_tests.bzl", "LTP_LOCK_TESTS")
+load("//test/qemu:ltp_lock_tests.bzl", "LTP_LOCK_PROGRAMS")
 load(
     "//test/qemu:manual_tests.bzl",
     "daily_manual_tests_suite",
@@ -34,7 +34,7 @@ cc_binary(
         "mount_request.cc",
         "mount_request.h",
     ],
-    visibility = ["//visibility:private"],
+    visibility = ["//visibility:public"],
     deps = [
         ":source_handles",
         "//bedrock:fork_split",
@@ -143,7 +143,7 @@ qemu_cc_test(
     size = "medium",
     srcs = ["ltp_test.cc"],
     asan_mem = 960,
-    data = ["@ltp//:" + case_name for case_name in LTP_LOCK_TESTS],
+    data = LTP_LOCK_PROGRAMS,
     dcfs = True,
     disks = [("vdb", "ext4", "512M")],
     fs = LOOPBACK,
@@ -228,6 +228,7 @@ pynfs_rootfs(
 
 pynfs_guest_tests(
     cmdline = "dcfs_pynfs_daemon=/opt/pynfs/loopback",
+    fs = LOOPBACK,
     guest_binary = "/opt/pynfs/runner",
     no_dcfs = True,
     rootfs = ":rootfs_pynfs",

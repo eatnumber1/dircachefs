@@ -1277,7 +1277,7 @@ def guest_class(label, limits = GUEST_LIMITS):
     """
     return limits[label][0] if label in limits else "eternal"
 
-def guest_timeout(name, base = None):
+def guest_timeout(name, base = None, limits = None):
     """The timeout class of the test `name` of the package being loaded.
 
     Args:
@@ -1286,14 +1286,18 @@ def guest_timeout(name, base = None):
             (kernel_variants.bzl): a variant with no row of its own has its
             base's class, as the same test on another kernel; a variant with
             one (measured on its kernel) has its own.
+        limits: the measured table of another repository's file system
+            (guest_filesystem's `limits`), or None for this one's tables.
 
     Returns:
         The class; fails with the refusal for a test in neither table.
     """
+    measured = GUEST_LIMITS if limits == None else limits
+    unmeasured = UNMEASURED if limits == None else []
     label = "//%s:%s" % (native.package_name(), name)
-    if base and label not in GUEST_LIMITS and label not in UNMEASURED:
+    if base and label not in measured and label not in unmeasured:
         label = "//%s:%s" % (native.package_name(), base)
-    refusal = guest_limit_refusal(label, GUEST_LIMITS, UNMEASURED)
+    refusal = guest_limit_refusal(label, measured, unmeasured)
     if refusal:
         fail(refusal)
-    return guest_class(label)
+    return guest_class(label, measured)

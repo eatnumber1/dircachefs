@@ -5,6 +5,8 @@ Each is the target @ltp//:NAME (third_party/ltp/README.md, "The MAP of the lock
 cases").
 """
 
+load("//test/qemu:labels.bzl", "own")
+
 LTP_LOCK_TESTS = [
     "fcntl05",
     "fcntl09",
@@ -36,3 +38,6 @@ LTP_LOCK_TESTS = [
     "flock06",
     "flock07",
 ]
+
+# Their programs, for qemu_cc_test's data.
+LTP_LOCK_PROGRAMS = [own("@ltp//:" + case_name) for case_name in LTP_LOCK_TESTS]

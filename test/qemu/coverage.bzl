@@ -7,18 +7,20 @@ an extra virtio disk, and run-qemu.sh turns them into an lcov file in
 COVERAGE_DIR (scripts/cov-lcov.sh). In any other build these return nothing.
 """
 
-COVERAGE_BUILD = "//tools/build_settings:coverage_build"
+load("//test/qemu:labels.bzl", "own", "own_rootpath")
+
+COVERAGE_BUILD = own("//tools/build_settings:coverage_build")
 
 # The binaries of the shared e2e initramfs that are our code, beside the daemon
 # (guest_filesystem.bzl).
 _E2E_OBJECTS = [
-    "//tools/base:fhtest",
-    "//tools/base:testutil",
+    own("//tools/base:fhtest"),
+    own("//tools/base:testutil"),
 ]
 
 # The rare helpers (guest_helpers.bzl) that coverage measures, by name.
 _RARE_HELPER_OBJECTS = {
-    "dcfs_bench": "//bench:dcfs_bench",
+    "dcfs_bench": own("//bench:dcfs_bench"),
 }
 
 def e2e_coverage_objects(helpers):
@@ -38,11 +40,11 @@ def e2e_coverage_objects(helpers):
     ]
 
 _TOOLS = [
-    "//test/qemu:cov_collect",
-    "//test/qemu:scripts/cov-lcov.sh",
-    "@dcfs_llvm//:bin/llvm-cov",
-    "@dcfs_llvm//:bin/llvm-profdata",
-    "@dcfs_llvm//:runtime_libs",
+    own("//test/qemu:cov_collect"),
+    own("//test/qemu:scripts/cov-lcov.sh"),
+    own("@dcfs_llvm//:bin/llvm-cov"),
+    own("@dcfs_llvm//:bin/llvm-profdata"),
+    own("@dcfs_llvm//:runtime_libs"),
 ]
 
 def coverage_data(objects):
@@ -57,13 +59,13 @@ def coverage_args(objects):
     return select({
         COVERAGE_BUILD: [
             "--cov-collect",
-            "$(rootpath //test/qemu:cov_collect)",
+            own_rootpath("//test/qemu:cov_collect"),
             "--cov-script",
-            "$(rootpath //test/qemu:scripts/cov-lcov.sh)",
+            own_rootpath("//test/qemu:scripts/cov-lcov.sh"),
             "--cov-llvm-profdata",
-            "$(rootpath @dcfs_llvm//:bin/llvm-profdata)",
+            own_rootpath("@dcfs_llvm//:bin/llvm-profdata"),
             "--cov-llvm-cov",
-            "$(rootpath @dcfs_llvm//:bin/llvm-cov)",
+            own_rootpath("@dcfs_llvm//:bin/llvm-cov"),
         ] + [
             a
             for o in objects

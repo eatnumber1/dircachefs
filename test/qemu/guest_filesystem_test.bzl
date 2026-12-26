@@ -36,6 +36,7 @@ def _image_impl(ctx):
     asserts.equals(env, "//test/qemu:initramfs_no_dcfs", fs_image(DCFS, "none"))
     asserts.equals(env, "//test/qemu:initramfs_sanitized", fs_image(DCFS, "sanitized"))
     asserts.equals(env, "//other:initramfs", fs_image(_PLAIN_ONLY, "plain"))
+    asserts.equals(env, "//test/qemu:initramfs_no_dcfs", fs_image(_PLAIN_ONLY, "none"))
     return unittest.end(env)
 
 def _build_refusal_impl(ctx):

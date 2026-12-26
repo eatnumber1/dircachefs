@@ -2136,6 +2136,21 @@ groups, in a forked child), `Snapshot`, `CompareTrees`,
 One backing filesystem per target: a test that ran on ext4, xfs and btrfs is a
 list comprehension over the three (see `removed_test_<fstype>`).
 
+### A test in another repository
+
+A Bazel module that depends on this one can call `qemu_cc_test`, `qemu_test`
+and `pynfs_guest_tests` in its own BUILD files. It describes its file system
+once, with `guest_filesystem` (`guest_filesystem.bzl`), and passes that as
+`fs`. `examples/loopback` is a whole file system tested this way.
+
+- `limits` of `guest_filesystem` holds the timeout class of each of its tests,
+  measured as the rows of `GUEST_LIMITS` are. The labels are its own
+  (`//:guest_test`), one for each kernel (`_6_12`, `_latest`).
+- A label in these macros names this repository only through `own()`
+  (`labels.bzl`): a plain string would name the caller's.
+- The UML runner refuses no test of another module for its needs, since
+  `test_needs.txt` has rows for this repository's tests only.
+
 ### Giving a test a real disk
 
 A test that needs `TEST_TMPDIR` to be a real filesystem (most of the ones

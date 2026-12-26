@@ -7,6 +7,8 @@ a module: the declaration stays as the kernel needs of the test
 (test/qemu/test_needs.txt), and the archive of it is empty.
 """
 
+load("//test/qemu:labels.bzl", "own", "own_location")
+
 # The module of each backing or root filesystem type a test's `disks` and
 # `rootfs` name.
 _FS_MODULES = {
@@ -65,9 +67,9 @@ def modules_cpio(modules):
         native.genrule(
             name = name + "_cpio",
             testonly = 1,
-            srcs = ["//test/env:busybox"],
+            srcs = [own("//test/env:busybox")],
             outs = [name + ".cpio.gz"],
-            cmd = ": | $(location //test/env:busybox) cpio -o -H newc " +
+            cmd = ": | " + own_location("//test/env:busybox") + " cpio -o -H newc " +
                   "| gzip -1 > $@",
         )
     return ":" + name + ".cpio.gz"

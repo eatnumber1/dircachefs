@@ -6,6 +6,7 @@ differential that third_party/pynfs/README.md specifies, which
 //third_party/pynfs:runner does.
 """
 
+load("//test/qemu:labels.bzl", "own", "own_location")
 load("//test/qemu:qemu_test.bzl", "qemu_test")
 
 # Not under the sanitizers (so the shards have no uml_sanitizers): the runner
@@ -16,9 +17,9 @@ load("//test/qemu:qemu_test.bzl", "qemu_test")
 # -coverage at third_party/pynfs/BUILD.bazel, so the coverage build is still
 # fully static.)
 _COMPATIBLE = select({
-    "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
-    "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
-    "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+    own("//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
+    own("//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
+    own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -61,31 +62,31 @@ def pynfs_rootfs(name, filesystem, visibility = None):
         visibility: the target's.
     """
     files = [
-        "//third_party/pynfs:baseline.txt",
-        "//third_party/pynfs:locking_tests.txt",
-        "//third_party/pynfs:runner",
+        own("//third_party/pynfs:baseline.txt"),
+        own("//third_party/pynfs:locking_tests.txt"),
+        own("//third_party/pynfs:runner"),
     ] + ([filesystem] if filesystem else [])
     tools = [
-        "//third_party/debian:mkrootfs",
-        "//third_party/e2fsprogs:mke2fs.conf",
-        "//test/env:debugfs",
-        "//test/env:host_tools_root",
-        "//test/env:mke2fs",
+        own("//third_party/debian:mkrootfs"),
+        own("//third_party/e2fsprogs:mke2fs.conf"),
+        own("//test/env:debugfs"),
+        own("//test/env:host_tools_root"),
+        own("//test/env:mke2fs"),
     ]
     native.genrule(
         name = name,
         testonly = 1,
         srcs = [
-            "@debian//:flat",
-            "@pynfs//:all",
+            own("@debian//:flat"),
+            own("@pynfs//:all"),
         ] + files,
         outs = [name + ".ext4"],
-        cmd = "$(location //third_party/debian:mkrootfs) " +
-              "--flat $(location @debian//:flat) " +
+        cmd = own_location("//third_party/debian:mkrootfs") + " " +
+              "--flat " + own_location("@debian//:flat") + " " +
               "--out $@ --size 768M " +
-              "--mke2fs $(location //test/env:mke2fs) " +
-              "--debugfs $(location //test/env:debugfs) " +
-              "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
+              "--mke2fs " + own_location("//test/env:mke2fs") + " " +
+              "--debugfs " + own_location("//test/env:debugfs") + " " +
+              "--mke2fs-conf " + own_location("//third_party/e2fsprogs:mke2fs.conf") + " " +
               "--source-date-epoch 1796908391 " +
               # The whole pinned tree at /opt/pynfs: every $(location) of the
               # @pynfs filegroup carries the external-repository prefix
@@ -94,7 +95,7 @@ def pynfs_rootfs(name, filesystem, visibility = None):
               # external/+http_archive+pynfs/nfs4.0/xdrdef/nfs4.x lands at
               # /opt/pynfs/nfs4.0/xdrdef/nfs4.x).
               "--tree /opt/pynfs=%s/ " % Label("@pynfs//:all").workspace_root +
-              "$(locations @pynfs//:all) " +
+              "$(locations %s) " % own("@pynfs//:all") +
               # An empty prefix names each of the others by its basename, so
               # all land directly under /opt/pynfs.
               "--tree /opt/pynfs/= " +

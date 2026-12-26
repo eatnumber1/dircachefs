@@ -7,15 +7,17 @@ binary's ELF headers with the toolchain's llvm-readelf and copies the
 interpreter and the libraries from the sysroot (step 7.1b).
 """
 
+load("//test/qemu:labels.bzl", "own", "own_location")
+
 # Environment of the mkinitramfs.sh command line (in a genrule's `cmd`).
 GUEST_LIBS_ENV = (
-    "DCFS_SYSROOT=$(location @dcfs_llvm//sysroot) " +
-    "DCFS_READELF=$(location @dcfs_llvm//:bin/llvm-readelf)"
+    "DCFS_SYSROOT=" + own_location("@dcfs_llvm//sysroot") + " " +
+    "DCFS_READELF=" + own_location("@dcfs_llvm//:bin/llvm-readelf")
 )
 
 # Add to the genrule's `tools`.
 GUEST_LIBS_TOOLS = [
-    "@dcfs_llvm//:bin/llvm-readelf",
-    "@dcfs_llvm//:runtime_libs",
-    "@dcfs_llvm//sysroot",
+    own("@dcfs_llvm//:bin/llvm-readelf"),
+    own("@dcfs_llvm//:runtime_libs"),
+    own("@dcfs_llvm//sysroot"),
 ]

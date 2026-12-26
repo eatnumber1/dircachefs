@@ -62,7 +62,7 @@ load(":kernel_variants.bzl", "NOT_ON")
 load(":kernel_variants_test.bzl", "kernel_variants_test_suite")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":sanitized.bzl", "sanitized")
-load(":ltp_lock_tests.bzl", "LTP_LOCK_TESTS")
+load(":ltp_lock_tests.bzl", "LTP_LOCK_PROGRAMS")
 load(":sibylfs_data.bzl", "SIBYLFS_DATA")
 load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
 load(":xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
@@ -229,7 +229,7 @@ stripped(
     name = "pjdfstest_stripped",
     src = "@pjdfstest//:pjdfstest",
     out = "stripped_pjdfstest/pjdfstest",
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
 )
 
 # Guest initramfs shared by every qemu_test in this package: busybox,
@@ -276,7 +276,7 @@ stripped(
     ],
     outs = [name + ".cpio.gz"],
     testonly = 1,
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     # The sanitized daemon is built with ASan's and UBSan's flags whatever the
     # invocation says, which --config=msan's would meet (sanitized.bzl); the
     # rule's own transition hides the build from a select() on it.
@@ -681,7 +681,7 @@ exports_files(
         "guest/pjdfstest.shards",
         "guest/sibylfs.ext4.backing_divergences",
     ],
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
 )
 
 exports_files(
@@ -2278,7 +2278,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/sibylfs.cc"],
     hdrs = ["guest/sibylfs.h"],
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     deps = [
         ":sibylfs_accounts_lib",
         "//bedrock:status",
@@ -2306,7 +2306,7 @@ cc_binary(
         "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     deps = [
         ":sibylfs_accounts_lib",
         "//bedrock:span_of",
@@ -6575,7 +6575,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/nfs_server.cc"],
     hdrs = ["guest/nfs_server.h"],
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     deps = [
         "//bedrock:ret_check",
         "//bedrock:status",
@@ -6658,7 +6658,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/cthon04_fixture.cc"],
     hdrs = ["guest/cthon04_test.h"],
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     deps = CTHON04_TEST_DEPS,
 )
 
@@ -9501,10 +9501,7 @@ cc_library(
     testonly = 1,
     srcs = ["spawn.cc"],
     hdrs = ["spawn.h"],
-    visibility = [
-        "//examples/loopback:__pkg__",
-        "//tools:__pkg__",
-    ],
+    visibility = ["//visibility:public"],
     deps = [
         ":environment",
         ":environment_of_this_process",
@@ -10149,7 +10146,7 @@ cc_binary(
 # The programs of a guest test's `rootfs`.
 cc_library(
     name = "rootfs_image",
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     testonly = True,
     srcs = ["guest/rootfs_image.cc"],
     hdrs = ["guest/rootfs_image.h"],
@@ -10170,10 +10167,7 @@ cc_library(
 # xfstests on any file system (guest/xfstests.h).
 cc_library(
     name = "xfstests_lists_lib",
-    visibility = [
-        "//examples/loopback:__pkg__",
-        "//tools:__pkg__",
-    ],
+    visibility = ["//visibility:public"],
     testonly = True,
     srcs = ["guest/xfstests_lists.cc"],
     hdrs = ["guest/xfstests_lists.h"],
@@ -10191,7 +10185,7 @@ cc_library(
 
 cc_library(
     name = "xfstests",
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     testonly = True,
     srcs = ["guest/xfstests.cc"],
     hdrs = ["guest/xfstests.h"],
@@ -10452,7 +10446,7 @@ cc_test(
 # device in the guest) and ASan (mke2fs, writing the staged helpers).
 genrule(
     name = "xfstests_rootfs",
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     testonly = 1,
     srcs = [
         ":xfstests_lists",
@@ -11080,7 +11074,7 @@ cc_test(
 tree_zip(
     name = "pjdfstest_tests",
     srcs = ["@pjdfstest//:tests"],
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
 )
 
 # Runs a shard of pjdfstest in a directory of any file system, for a guest test
@@ -11090,7 +11084,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/pjdfstest.cc"],
     hdrs = ["guest/pjdfstest.h"],
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     deps = [
         ":spawn",
         "//bedrock:status",
@@ -11238,7 +11232,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/guest.cc"],
     hdrs = ["guest/guest.h"],
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     deps = [
         ":flush_devices_lib",
         "//bedrock:escape",
@@ -11624,7 +11618,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/ltp.cc"],
     hdrs = ["guest/ltp.h"],
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     deps = [
         ":ltp_case_name",
         "//bedrock:status",
@@ -11664,7 +11658,7 @@ qemu_cc_test(
     name = "ltp_locks_test_ext4",
     size = "large",
     srcs = ["guest/ltp_locks_test.cc"],
-    data = ["@ltp//:" + case_name for case_name in LTP_LOCK_TESTS],
+    data = LTP_LOCK_PROGRAMS,
     dcfs = True,
     disks = LTP_LOCKS_DISKS,
     deps = [

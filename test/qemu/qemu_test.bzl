@@ -12,6 +12,7 @@ test/qemu/scripts/run-qemu.sh for the boot/verdict mechanics and
 test/qemu/guest/init for the guest side.
 """
 
+load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load(
@@ -190,10 +191,10 @@ def scripts_cpio(script, ram_disks, systemd, helpers):
     # Only //test/qemu has guest scripts. A test of another package runs a
     # program of its image, so its archive holds no script: the one that
     # //test/qemu:rootfs_program_test has too.
-    if native.package_name() != "test/qemu":
-        return "//test/qemu:%s.cpio.gz" % name
+    if native.package_relative_label(":" + name) != Label("//test/qemu:" + name):
+        return own("//test/qemu:%s.cpio.gz" % name)
     cmd = " ".join([
-        "$(location //test/qemu:make_scripts_archive)",
+        own_location("//test/qemu:make_scripts_archive"),
         "--list=$(location :" + name + ".list)",
     ] + (["--script=" + script] if script else []) + [
         "--image=" + f
@@ -221,14 +222,14 @@ def scripts_cpio(script, ram_disks, systemd, helpers):
         native.genrule(
             name = name + "_cpio",
             testonly = 1,
-            srcs = ["//test/qemu:guest/init"] + native.glob(["guest/*.sh"]) + [
-                "//test/qemu:guest_bin/" + h
+            srcs = [own("//test/qemu:guest/init")] + native.glob(["guest/*.sh"]) + [
+                own("//test/qemu:guest_bin/" + h)
                 for h in helpers
             ],
             outs = [name + ".cpio.gz", name + ".list"],
             cmd = cmd,
-            visibility = ["//examples/loopback:__pkg__"],
-            tools = ["//test/qemu:make_scripts_archive"],
+            visibility = [own("//examples/loopback:__pkg__")],
+            tools = [own("//test/qemu:make_scripts_archive")],
         )
     return ":" + name + ".cpio.gz"
 
@@ -248,21 +249,21 @@ def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 256):
     sanitizer_args = ["--mem", str(asan_mem)]
     sanitizer_cov_args = ["--mem", str(asan_mem + cov_extra)]
     return select({
-        "//tools/build_settings:coverage_build": ["--mem", str(mem + plain_cov_extra)],
-        "//tools/build_settings:coverage_asan_build": sanitizer_cov_args,
-        "//tools/build_settings:coverage_ubsan_build": sanitizer_cov_args,
-        "//tools/build_settings:asan_build": sanitizer_args,
-        "//tools/build_settings:ubsan_build": sanitizer_args,
-        "//tools/build_settings:msan_build": ["--mem", str(asan_mem + MSAN_EXTRA_MEM)],
+        own("//tools/build_settings:coverage_build"): ["--mem", str(mem + plain_cov_extra)],
+        own("//tools/build_settings:coverage_asan_build"): sanitizer_cov_args,
+        own("//tools/build_settings:coverage_ubsan_build"): sanitizer_cov_args,
+        own("//tools/build_settings:asan_build"): sanitizer_args,
+        own("//tools/build_settings:ubsan_build"): sanitizer_args,
+        own("//tools/build_settings:msan_build"): ["--mem", str(asan_mem + MSAN_EXTRA_MEM)],
         "//conditions:default": ["--mem", str(mem)],
     })
 
 def sanitizer_args():
     """run-qemu.sh --cmdline dcfs_sanitizer=<asan|ubsan> (a select()); guest/init exports it as DCFS_SANITIZER."""
     return select({
-        "//tools/build_settings:asan_build": ["--cmdline", "dcfs_sanitizer=asan"],
-        "//tools/build_settings:ubsan_build": ["--cmdline", "dcfs_sanitizer=ubsan"],
-        "//tools/build_settings:msan_build": ["--cmdline", "dcfs_sanitizer=msan"],
+        own("//tools/build_settings:asan_build"): ["--cmdline", "dcfs_sanitizer=asan"],
+        own("//tools/build_settings:ubsan_build"): ["--cmdline", "dcfs_sanitizer=ubsan"],
+        own("//tools/build_settings:msan_build"): ["--cmdline", "dcfs_sanitizer=msan"],
         "//conditions:default": [],
     })
 
@@ -272,10 +273,10 @@ def expected_skips_select(
         expected_skips_msan = {}):
     """run-qemu.sh --expected-skips=, with a sanitizer build's skips added."""
     return select({
-        "//tools/build_settings:asan_build": expected_skips_args(
+        own("//tools/build_settings:asan_build"): expected_skips_args(
             dict(expected_skips, **expected_skips_asan),
         ),
-        "//tools/build_settings:msan_build": expected_skips_args(
+        own("//tools/build_settings:msan_build"): expected_skips_args(
             dict(expected_skips, **expected_skips_msan),
         ),
         "//conditions:default": expected_skips_args(expected_skips),
@@ -293,10 +294,10 @@ def resolve_mem(mem, asan_mem, default, asan_default):
     return mem, asan_mem
 
 _UML_MKFS_DATA = [
-    "//test/env:mke2fs",
-    "//third_party/e2fsprogs:mke2fs.conf",
-    "//test/env:mkfs_xfs",
-    "//test/env:mkfs_btrfs",
+    own("//test/env:mke2fs"),
+    own("//third_party/e2fsprogs:mke2fs.conf"),
+    own("//test/env:mkfs_xfs"),
+    own("//test/env:mkfs_btrfs"),
 ]
 
 def _uml_compatibility(time_travel, sanitizers):
@@ -356,15 +357,15 @@ def uml_runner_args(
     rootfs_args = ["--rootfs", "$(rootpath " + rootfs + ")"] if rootfs else []
     plain_append = ["--append", "'" + cmdline + "'"] if cmdline else []
     append_args = select({
-        "//tools/build_settings:asan_build": [
+        own("//tools/build_settings:asan_build"): [
             "--append",
             "'" + cmdline + " dcfs_sanitizer=asan'",
         ],
-        "//tools/build_settings:ubsan_build": [
+        own("//tools/build_settings:ubsan_build"): [
             "--append",
             "'" + cmdline + " dcfs_sanitizer=ubsan'",
         ],
-        "//tools/build_settings:msan_build": [
+        own("//tools/build_settings:msan_build"): [
             "--append",
             "'" + cmdline + " dcfs_sanitizer=msan'",
         ],
@@ -381,41 +382,41 @@ def uml_runner_args(
     ] + select({
         # Host side: the runner's own arguments: the rows differ by build and
         # the host's select() names it. The most specific condition wins.
-        "//tools/build_settings:coverage_asan_build": ["coverage-asan"],
-        "//tools/build_settings:coverage_ubsan_build": ["coverage-ubsan"],
-        "//tools/build_settings:asan_build": ["asan"],
-        "//tools/build_settings:ubsan_build": ["ubsan"],
-        "//tools/build_settings:msan_build": ["msan"],
+        own("//tools/build_settings:coverage_asan_build"): ["coverage-asan"],
+        own("//tools/build_settings:coverage_ubsan_build"): ["coverage-ubsan"],
+        own("//tools/build_settings:asan_build"): ["asan"],
+        own("//tools/build_settings:ubsan_build"): ["ubsan"],
+        own("//tools/build_settings:msan_build"): ["msan"],
         COVERAGE_BUILD: ["coverage"],
-        "//tools/build_settings:plain_build": ["plain"],
+        own("//tools/build_settings:plain_build"): ["plain"],
         # Any other configuration has no rows: the run fails, naming it.
         "//conditions:default": ["unlisted"],
     }) if expect else []
     return [
         "--mke2fs",
-        "$(rootpath //test/env:mke2fs)",
+        own_rootpath("//test/env:mke2fs"),
         "--mke2fs-conf",
-        "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
+        own_rootpath("//third_party/e2fsprogs:mke2fs.conf"),
         "--mkfs-xfs",
-        "$(rootpath //test/env:mkfs_xfs)",
+        own_rootpath("//test/env:mkfs_xfs"),
         "--mkfs-xfs-options",
         XFS_MKFS_OPTIONS,
         "--mkfs-btrfs",
-        "$(rootpath //test/env:mkfs_btrfs)",
+        own_rootpath("//test/env:mkfs_btrfs"),
         "--guest-init",
-        "$(rootpath //test/qemu:guest/init)",
+        own_rootpath("//test/qemu:guest/init"),
         "--guest-wrapper",
-        "$(rootpath //test/qemu:uml_guest)",
+        own_rootpath("//test/qemu:uml_guest"),
         "--label",
         label,
         "--needs",
-        "$(rootpath //test/qemu:test_needs.txt)",
+        own_rootpath("//test/qemu:test_needs.txt"),
         "--provides",
-        "$(rootpath //test/qemu:uml_provides.txt)",
+        own_rootpath("//test/qemu:uml_provides.txt"),
     ] + (
         [
             "--provides-ext",
-            "$(rootpath //test/qemu:uml_ext_provides.txt)",
+            own_rootpath("//test/qemu:uml_ext_provides.txt"),
         ] if time_travel == "ext" else []
     ) + expected_skips_select(
         expected_skips,
@@ -424,7 +425,7 @@ def uml_runner_args(
     ) + uml_time_travel_args(
         time_travel,
         boots,
-        "$(rootpath //test/qemu:uml_time_travel_host)",
+        own_rootpath("//test/qemu:uml_time_travel_host"),
         seed,
         schedule,
         request_log,
@@ -435,7 +436,7 @@ def uml_runner_args(
         mem,
         asan_mem,
     ) + [
-        "$(rootpath //third_party/linux:uml_6_18)",
+        own_rootpath("//third_party/linux:uml_6_18"),
         "$(rootpath " + initramfs + ")",
     ] + disk_args
 
@@ -450,25 +451,25 @@ def uml_runner_data(
     """The files uml_runner_args names: a `_uml` cc_test's `data`, a
     tla_trace_test's `uml_data`."""
     return _UML_MKFS_DATA + [
-        "//third_party/linux:uml_6_18",
+        own("//third_party/linux:uml_6_18"),
         initramfs,
-        "//test/qemu:guest/init",
-        "//test/qemu:uml_guest",
-        "//test/qemu:test_needs.txt",
-        "//test/qemu:uml_provides.txt",
+        own("//test/qemu:guest/init"),
+        own("//test/qemu:uml_guest"),
+        own("//test/qemu:test_needs.txt"),
+        own("//test/qemu:uml_provides.txt"),
     ] + (
-        ["//test/qemu:uml_ext_provides.txt"] if time_travel == "ext" else []
+        [own("//test/qemu:uml_ext_provides.txt")] if time_travel == "ext" else []
     ) + ([expect] if expect else []) + ([rootfs] if rootfs else []) + (
         [scripts] if scripts else []
     ) + (
         [modules] if modules else []
     ) + (
-        ["//test/qemu:uml_time_travel_host"] if time_travel == "ext" else []
+        [own("//test/qemu:uml_time_travel_host")] if time_travel == "ext" else []
     ) + coverage_data(cov_objects) + select({
         # The declared tools cov_collect runs cov-lcov.sh with. Not in
         # coverage_data: a run-qemu.sh target has them already (host_sh),
         # and a label twice in its data fails analysis.
-        COVERAGE_BUILD: ["//test/qemu:host_tools"],
+        COVERAGE_BUILD: [own("//test/qemu:host_tools")],
         "//conditions:default": [],
     })
 
@@ -498,6 +499,7 @@ def uml_test_target(
         expected_skips = {},
         expected_skips_asan = {},
         expected_skips_msan = {},
+        guest_limits = None,
         expect_hang = False,
         expect_dump = "",
         expect_bound = "",
@@ -532,6 +534,7 @@ def uml_test_target(
         asan_mem: guest RAM for the sanitizer builds.
         disks: the disk tuples of the QEMU target.
         tags: the QEMU target's tags.
+        guest_limits: the `limits` of its file system (guest_filesystem.bzl).
         scripts: the label of the archive of a shell-driven test's guest
             scripts.
         e2e_script: the guest script's basename, for a shell-driven test, or
@@ -597,17 +600,17 @@ def uml_test_target(
         name = label_name + "_uml",
         exec_properties = GUEST_TEST_EXEC_PROPERTIES,
         size = size,
-        timeout = guest_timeout(label_name + "_uml"),
+        timeout = guest_timeout(label_name + "_uml", limits = guest_limits),
         # A coverage run's cov_collect runs cov-lcov.sh with the declared host
         # tools alone, as run-qemu.sh does (row F1523).
         env = select({
             COVERAGE_BUILD: dict(
                 env,
-                DCFS_HOST_TOOLS = "$(rootpath //test/qemu:host_tools)",
+                DCFS_HOST_TOOLS = own_rootpath("//test/qemu:host_tools"),
             ),
             "//conditions:default": env,
         }),
-        deps = ["//test/qemu:uml_runner_lib"],
+        deps = [own("//test/qemu:uml_runner_lib")],
         data = uml_runner_data(
             initramfs,
             time_travel = time_travel,
@@ -1002,14 +1005,14 @@ def qemu_test(
     power_cut_args = ["--power-cut", ",".join(power_cut)] if power_cut else []
     power_cut_args += ["--cmdline", "'" + cmdline + "'"] if cmdline else []
 
-    ram_disks_data = ["//test/qemu:fstools_cpio"] if ram_disks else []
-    ram_disks_args = ["--ram-disks", "$(location //test/qemu:fstools_cpio)"] if ram_disks else []
-    systemd_data = [systemd_image, "//test/env:qemu_img"] if systemd_image else []
+    ram_disks_data = [own("//test/qemu:fstools_cpio")] if ram_disks else []
+    ram_disks_args = ["--ram-disks", own_location("//test/qemu:fstools_cpio")] if ram_disks else []
+    systemd_data = [systemd_image, own("//test/env:qemu_img")] if systemd_image else []
     systemd_args = [
         "--systemd-image",
         "$(location " + systemd_image + ")",
         "--qemu-img",
-        "$(location //test/env:qemu_img)",
+        own_location("//test/env:qemu_img"),
     ] if systemd_image else []
     boots_args = ["--boots", str(boots)] if boots > 1 else []
 
@@ -1041,30 +1044,30 @@ def qemu_test(
     # run-qemu.sh does no host lookup of its own. See run-qemu.sh's usage
     # comment and test/qemu/README.md.
     qemu_data = [
-        "//test/env:qemu_system",
-        "//test/env:qboot",
+        own("//test/env:qemu_system"),
+        own("//test/env:qboot"),
         # R3 (L5): the pinned mkfs tools for the scratch disks.
-        "//test/env:mkfs_btrfs",
-        "//test/env:mke2fs",
-        "//third_party/e2fsprogs:mke2fs.conf",
-        "//test/env:mkfs_xfs",
-        "//test/qemu:pressure_probe",
+        own("//test/env:mkfs_btrfs"),
+        own("//test/env:mke2fs"),
+        own("//third_party/e2fsprogs:mke2fs.conf"),
+        own("//test/env:mkfs_xfs"),
+        own("//test/qemu:pressure_probe"),
     ]
     qemu_args = [
         "--mke2fs",
-        "$(location //test/env:mke2fs)",
+        own_location("//test/env:mke2fs"),
         "--mke2fs-conf",
-        "$(location //third_party/e2fsprogs:mke2fs.conf)",
+        own_location("//third_party/e2fsprogs:mke2fs.conf"),
         "--mkfs-xfs",
-        "$(location //test/env:mkfs_xfs)",
+        own_location("//test/env:mkfs_xfs"),
         "--cmdline",
         XFS_MKFS_WORD,
         "--mkfs-btrfs",
-        "$(location //test/env:mkfs_btrfs)",
+        own_location("//test/env:mkfs_btrfs"),
         "--qemu",
-        "$(location //test/env:qemu_system)",
+        own_location("//test/env:qemu_system"),
         "--qboot",
-        "$(location //test/env:qboot)",
+        own_location("//test/env:qboot"),
     ]
 
     mem, asan_mem = resolve_mem(mem, asan_mem, E2E_MEM, E2E_ASAN_MEM)
@@ -1113,6 +1116,7 @@ def qemu_test(
             asan_mem,
             disks,
             uml_tags,
+            guest_limits = fs.limits,
             scripts = scripts_archive,
             e2e_script = test_word,
             rootfs = rootfs,
@@ -1149,9 +1153,9 @@ def qemu_test(
         host_sh_test(
             name = target["name"],
             exec_properties = GUEST_TEST_EXEC_PROPERTIES,
-            srcs = ["scripts/run-qemu.sh"],
+            srcs = [own("//test/qemu:scripts/run-qemu.sh")],
             data = [
-                target["kernel"],
+                own(target["kernel"]),
                 modules_archive,
                 scripts_archive,
             ] + qemu_data + [
@@ -1162,7 +1166,7 @@ def qemu_test(
                 "$(location " + modules_archive + ")",
                 "--scripts",
                 "$(location " + scripts_archive + ")",
-                "$(location " + target["kernel"] + ")",
+                own_location(target["kernel"]),
                 "$(location " + initramfs + ")",
                 test_word,
             ] + disk_args,
@@ -1170,16 +1174,16 @@ def qemu_test(
                 "e2e",
             ] + resource_tags + target["tags"] + concurrency_tags,
             env = dict({
-                "DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)",
+                "DCFS_PRESSURE_PROBE": own_rootpath("//test/qemu:pressure_probe"),
             }, **dict(block_size_env, **env)),
             size = size,
-            timeout = guest_timeout(target["name"], target["base"]),
+            timeout = guest_timeout(target["name"], target["base"], fs.limits),
             # uml_only: no platform runs the QEMU target, so a by-name run
             # fails at once ("incompatible") and a wildcard skips it; the UML
             # guest below keeps the caller's constraints.
             target_compatible_with = (
                 target_compatible_with + target["target_compatible_with"] +
-                (["@platforms//:incompatible"] if uml_only else [])
+                ([own("@platforms//:incompatible")] if uml_only else [])
             ),
         )
 
