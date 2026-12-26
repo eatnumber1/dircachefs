@@ -24,9 +24,10 @@ std::string EscapeBytes(std::string_view bytes);
 // EscapeBytes, appending to `out` (no allocation of its own).
 void AppendEscapedBytes(std::string_view bytes, std::string &out);
 
-// The inverse of EscapeBytes: accepts exactly what EscapeBytes can produce,
-// and returns nullopt for anything else (a lone backslash, an unknown
-// escape, a bad hex digit, an unescaped byte EscapeBytes would have escaped).
+// The inverse of EscapeBytes: accepts what EscapeBytes can produce, and "\xNN"
+// also for a byte that EscapeBytes writes shorter ("\x41" is "A"). Returns
+// nullopt for anything else (a lone backslash, an unknown escape, a bad hex
+// digit, an unescaped byte EscapeBytes would have escaped).
 std::optional<std::string> UnescapeBytes(std::string_view escaped);
 
 // UnescapeBytes, appending to `out`; returns false (leaving `out` in an

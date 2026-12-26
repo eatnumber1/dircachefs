@@ -19,6 +19,13 @@ exports_files([
     "syscalls.h",  # //tools:repo_shape_self_check_test
 ])
 
+# The sources that are proved, copied with one break planted for each canary of
+# tools/parser_proof.
+exports_files(
+    ["escape.cc"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
 # The descriptor types of the backing filesystem (backing_fd.h). Only the
 # overloads of :backing_syscalls and //dcfs/testonly:backing_adopt
 # reach into them, which tools/style_matchers/backing_access.query pins.

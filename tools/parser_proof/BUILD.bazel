@@ -23,6 +23,7 @@ load(
     "proof_shape",
     "verdict_test",
 )
+load(":text_proofs.bzl", "text_proof")
 
 tree_files()
 
@@ -1950,6 +1951,121 @@ call_proof(
         ),
     ],
 )
+
+# The readers of texts that the kernel or a program hands dcfs, as they are.
+cc_library(
+    name = "text_harness",
+    hdrs = ["text_harness.h"],
+    deps = [":crucible"],
+)
+
+text_proof(
+    name = "escape",
+    source = "proof_only/harness_escape.cc",
+    defines = ["MOST_BYTES=2"],
+    lib = "//bedrock:escape",
+    src = "//bedrock:escape.cc",
+    plants = [
+        (
+            "a_digit_too_many",
+            "escape-length",
+            "          out += \"\\\\x\";\n",
+            "          out += \"\\\\x0\";\n",
+        ),
+        (
+            "the_wrong_letter",
+            "escape-form",
+            "        out += \"\\\\t\";\n",
+            "        out += \"\\\\n\";\n",
+        ),
+        (
+            "digits_swapped",
+            "escape-form",
+            "          out += kHexDigits[c >> kNibbleBits];\n" +
+            "          out += kHexDigits[c & kNibbleMask];\n",
+            "          out += kHexDigits[c & kNibbleMask];\n" +
+            "          out += kHexDigits[c >> kNibbleBits];\n",
+        ),
+        (
+            "not_the_inverse",
+            "round-trip",
+            "        out += '\\r';\n",
+            "        out += '\\n';\n",
+        ),
+    ],
+)
+
+# Texts for which the answer outgrows the string's own bytes.
+text_proof(
+    name = "escape_long",
+    source = "proof_only/harness_escape.cc",
+    defines = ["LONG"],
+    lib = "//bedrock:escape",
+    src = "//bedrock:escape.cc",
+)
+
+text_proof(
+    name = "unescape",
+    source = "proof_only/harness_escape.cc",
+    defines = [
+        "UNESCAPE",
+        "LEAST_BYTES=0",
+        "MOST_BYTES=4",
+    ],
+    lib = "//bedrock:escape",
+    src = "//bedrock:escape.cc",
+    plants = [
+        (
+            "a_bare_quote_taken",
+            "unescape-verdict",
+            "c > kLastPrintableAscii || c == '\"') {",
+            "c > kLastPrintableAscii) {",
+        ),
+        (
+            "a_read_past_the_end",
+            "memory",
+            "kHexEscapeTailSize = 3;",
+            "kHexEscapeTailSize = 2;",
+        ),
+        (
+            "a_digit_read_twice",
+            "unescape-length",
+            "        i += 2;\n",
+            "        i += 1;\n",
+        ),
+        (
+            "the_wrong_digit",
+            "unescape-bytes",
+            "| lo);",
+            "| hi);",
+        ),
+        (
+            "escaped_as_another",
+            "escaped-again",
+            "        out += \"\\\\t\";\n",
+            "        out += \"\\\\n\";\n",
+        ),
+    ],
+)
+
+# The same for longer texts: slower, so the breaks are planted above.
+[
+    text_proof(
+        name = "unescape_%d_bytes" % n,
+        source = "proof_only/harness_escape.cc",
+        defines = [
+            "UNESCAPE",
+            "LEAST_BYTES=%d" % n,
+            "MOST_BYTES=%d" % n,
+        ],
+        lib = "//bedrock:escape",
+        src = "//bedrock:escape.cc",
+    )
+    for n in [
+        5,
+        6,
+    ]
+]
 
 # The reads of xattrs (xattr_stubs.cc).
 cc_library(
