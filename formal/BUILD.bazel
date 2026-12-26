@@ -32,12 +32,11 @@ load(":tlc_classes.bzl", "tlc_class", "tlc_pin")
 # verdict stays TLC's). atime_relink_crash's margin on a runner is row F2005.
 
 # The workers of the longest checks. A machine with fewer CPUs runs such a
-# test alone (Bazel's `cpu:16` tag; tried with --local_resources=cpu=4), with
-# as many workers as it has CPUs (tools/tlc_test_runner.h). The
-# kcache configurations have no VIEW, so their states are the same for any
-# number; the others have one, under which TLC's distinct count can depend on
-# the workers (row F3018), so each has its count pinned (tlc_pin): 3 or 4
-# workers and 16 find the same (2026-12-23).
+# check alone (its action claims 16 CPUs), with as many workers as it has CPUs
+# (//third_party/tlaplus:run/TlcRun.java). The kcache configurations have no
+# VIEW, so their states are the same for any number; the others have one, under
+# which TLC's distinct count can depend on the workers (row F3018), so each has
+# its count pinned (tlc_pin): 3 or 4 workers and 16 find the same (2026-12-23).
 LONG_WORKERS = 16
 
 # The ten-module dcfs.tla chain; srcs of every tlc_test.
@@ -4412,7 +4411,7 @@ VIEW_DISTINCT_STATES = 1354595
     tlc_test(
         name = "atime_view_%s_w%s_test" % (variant, workers),
         # The class sets the heap; `workers` overrides its workers and the
-        # cpu tag, since the number of workers is what this varies.
+        # CPUs, since the number of workers is what this varies.
         resources = "largest" if workers > 4 else "default",
         size = "large",
         timeout = "eternal",

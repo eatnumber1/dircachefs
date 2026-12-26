@@ -1248,7 +1248,11 @@ TLC_ERROR_MARKERS = re.compile(
 
 
 def first_failure(tail):
-    """(target, is_timeout) of the first failed test in Bazel's output."""
+    """(target, is_timeout) of the first failed test in Bazel's output. A
+    model that takes too long fails its action, and so has no test result."""
+    m = re.search(r"^ERROR: .*Checking the model of (//\S+) failed", tail, re.M)
+    if m and "tlc_run: TLC did not end by itself within" in tail:
+        return m.group(1), True
     m = re.search(r"^(FAIL|TIMEOUT):\s+(//\S+)", tail, re.M)
     return (m.group(2), m.group(1) == "TIMEOUT") if m else ("", False)
 
@@ -1282,15 +1286,18 @@ def tla_error_line(block):
 
 def judge_tla(rc, tail, m):
     """(status, killer) of one TLA+ mutant from Bazel's exit status: 0
-    survived; 3 a test failed or timed out: `killed` (also a known_bug test
-    that no longer finds its counterexample), unless TLC itself failed with
-    an error rather than a violation (`invalid`: a parse, type or
-    evaluation error of the mutant); anything else is a tooling error."""
+    survived; 3 a test failed or timed out, or 1 for a model that takes too
+    long: `killed` (also a known_bug test that no longer finds its
+    counterexample), unless TLC itself failed with an error rather than a
+    violation (`invalid`: a parse, type or evaluation error of the mutant);
+    anything else is a tooling error."""
     if rc == 0:
         return "survived", ""
+    target, too_long = first_failure(tail)
+    if rc == 1 and too_long:
+        return "killed", target
     if rc != 3:
         return "error", ""
-    target, _ = first_failure(tail)
     if tla_error_line(failure_block(tail, target)):
         return "invalid", ""
     return "killed", target

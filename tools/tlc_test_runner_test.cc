@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Tests of what a tlc_test runs: the verdict on what TLC printed and exited
-// with (tools/tlc_test_runner.h), and the program around it
-// (tools/tlc_test_main.cc) with a `java` that stands in for TLC
+// Tests of a tlc_test (third_party/tlaplus/tlc.bzl): the program of its action
+// (third_party/tlaplus/run/TlcRun.java) with a program that stands in for TLC
 // (tools/testonly/fake_java_main.cc), so that the test controls what "TLC"
-// does.
+// does; the verdict on what TLC printed and exited with
+// (tools/tlc_test_runner.h); and the program that gives it
+// (tools/tlc_test_main.cc).
 #include "tools/tlc_test_runner.h"
 
 #include <fcntl.h>
@@ -25,12 +26,9 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
-#include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -45,22 +43,24 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
-using ::testing::ElementsAre;
 using ::testing::EndsWith;
 using ::testing::Field;
 using ::testing::HasSubstr;
-using ::testing::Pair;
 
-constexpr std::string_view kClean =
+constexpr std::string_view kNoError =
     "Model checking completed. No error has been found.\n";
+constexpr std::string_view kClean =
+    "Model checking completed. No error has been found.\n"
+    "9 states generated, 3 distinct states found, 0 states left on queue.\n";
 constexpr std::string_view kInvariant = "Error: Invariant Inv is violated.\n";
 constexpr std::string_view kDeadlock = "Error: Deadlock reached.\n";
+// TLC's last line.
+constexpr std::string_view kFinished =
+    "Finished in 01s at (2026-12-26 18:34:23)\n";
 
 // The options file of a test that expects no error, and `more` lines.
 std::string OptionsText(std::string_view more = "") {
-  return absl::StrCat(
-      "java=java\njar=tlc.jar\nspec=m.tla\nconfig=m.cfg\nxmx=512m\n",
-      "workers=1\n", more);
+  return absl::StrCat("tlc_output=t.tlc_output\n", more);
 }
 
 // Matches a run that passed, or failed, and whose last line is `line`.
@@ -78,13 +78,14 @@ auto Fails(std::string_view line) {
 }
 
 // The verdict of the test with the options `more` on a TLC that printed
-// `output` and exited with `status`.
+// `output` and its last line, and exited with `status`.
 absl::StatusOr<TlcVerdict> Judge(std::string_view more, int status,
                                  std::string_view output,
                                  std::string_view coverage = "") {
   ASSIGN_OR_RETURN(TlcTestOptions options,
                    ParseTlcTestOptions(OptionsText(more)));
-  return JudgeTlc(options, status, output, coverage);
+  std::string whole = absl::StrCat(output, kFinished);
+  return JudgeTlc(options, {.status = status, .output = whole}, coverage);
 }
 
 TEST(ParseTlcTestOptionsTest, RefusesWhatIsNoOption) {
@@ -94,9 +95,9 @@ TEST(ParseTlcTestOptionsTest, RefusesWhatIsNoOption) {
   EXPECT_THAT(ParseTlcTestOptions(OptionsText("expect_deadlock=1\n")),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("not an option: expect_deadlock=1")));
-  EXPECT_THAT(ParseTlcTestOptions(OptionsText("spec=other.tla\n")),
+  EXPECT_THAT(ParseTlcTestOptions(OptionsText("tlc_output=other\n")),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("repeated key: spec")));
+                       HasSubstr("repeated key: tlc_output")));
   EXPECT_THAT(ParseTlcTestOptions(OptionsText("coverage=\n")),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("no value: coverage=")));
@@ -109,51 +110,48 @@ TEST(ParseTlcTestOptionsTest, RefusesWhatIsNoOption) {
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("expect_distinct_states is not a positive "
                                  "number: 0")));
-  EXPECT_THAT(ParseTlcTestOptions("workers=all\n"),
+  EXPECT_THAT(ParseTlcTestOptions(OptionsText("expect_distinct_states=all\n")),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("workers is not a positive number: all")));
+                       HasSubstr("expect_distinct_states is not a positive "
+                                 "number: all")));
 }
 
 TEST(ParseTlcTestOptionsTest, NeedsWhatEveryTestHas) {
-  EXPECT_THAT(ParseTlcTestOptions("java=java\njar=j\nspec=s\nconfig=c\n"
-                                  "xmx=1g\n"),
+  EXPECT_THAT(ParseTlcTestOptions("expect_deadlock=true\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("missing key: workers")));
+                       HasSubstr("missing key: tlc_output")));
 }
 
-TEST(TlcInputsTest, RefusesTwoInputsOfOneName) {
-  ASSERT_OK_AND_ASSIGN(
-      TlcTestOptions options,
-      ParseTlcTestOptions(OptionsText("srcs=a/lib.tla\nsrcs=b/lib.tla\n")));
-  EXPECT_THAT(TlcInputs(options),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("two inputs share the basename lib.tla")));
+TEST(ParseTlcRunTest, ReadsTheStatusAndTheOutputBeforeIt) {
+  // A model can print the action's own line.
+  constexpr std::string_view kPrinted = "one\ntlc_run: exit status 0\ntwo\n";
+  std::string text = absl::StrCat(kPrinted, "\ntlc_run: exit status 12\n");
+  ASSERT_OK_AND_ASSIGN(TlcRun run, ParseTlcRun(text));
+  EXPECT_EQ(run.status, 12);
+  EXPECT_EQ(run.output, kPrinted);
 }
 
-TEST(TlcInputsTest, NamesEachInputByItsBasename) {
+TEST(ParseTlcRunTest, RefusesATextThatWasCutShort) {
+  for (std::string_view text : {"", "one\n", "one\n\ntlc_run: exit status 1",
+                                "one\n\ntlc_run: exit status 12\nmore\n"}) {
+    EXPECT_THAT(ParseTlcRun(text),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("TLC's output is cut short")))
+        << text;
+  }
+}
+
+// TLC says that it found no error before it is done with everything else.
+TEST(JudgeTlcTest, NeedsTlcsLastLine) {
   ASSERT_OK_AND_ASSIGN(TlcTestOptions options,
-                       ParseTlcTestOptions(OptionsText("srcs=a/lib.tla\n")));
-  EXPECT_THAT(TlcInputs(options),
-              absl_testing::IsOkAndHolds(
-                  ElementsAre(Pair("lib.tla", "a/lib.tla"),
-                              Pair("m.cfg", "m.cfg"), Pair("m.tla", "m.tla"))));
-}
-
-// The whole command. The fingerprint function and the seed are fixed: TLC
-// picks both at random when it is told neither.
-TEST(TlcArgvTest, HasTheClassAndTheTestsOwnArguments) {
-  TlcTestOptions options = {.java = "../jdk/bin/java",
-                            .jar = "../tla2tools.jar",
-                            .spec = "formal/MC.tla",
-                            .config = "formal/MC_small.cfg",
-                            .tlc_args = {"-coverage", "1"},
-                            .workers = 2,
-                            .xmx = "1g"};
-  EXPECT_EQ(absl::StrJoin(TlcArgv(options, "/r", "/w", "/t", 8), " "),
-            "/r/../jdk/bin/java -XX:+UseParallelGC -XX:ParallelGCThreads=2 "
-            "-Xmx1g -Xss4m -Djava.io.tmpdir=/t -jar /r/../tla2tools.jar "
-            "-workers 2 -fp 0 -seed 0 -cleanup -metadir /w/states "
-            "-config MC_small.cfg -coverage 1 MC");
+                       ParseTlcTestOptions(OptionsText()));
+  constexpr std::string_view kWhy =
+      "TLC's output has no line \"Finished in\" at its end";
+  EXPECT_THAT(JudgeTlc(options, {.status = 0, .output = kClean}, ""),
+              Fails(kWhy));
+  std::string more = absl::StrCat(kClean, kFinished, "more\n");
+  EXPECT_THAT(JudgeTlc(options, {.status = 0, .output = more}, ""),
+              Fails(kWhy));
 }
 
 TEST(JudgeTlcTest, CleanRunPasses) {
@@ -164,6 +162,18 @@ TEST(JudgeTlcTest, CleanRunNeedsItsStatusAndItsMessage) {
   constexpr std::string_view kWhy = "expected TLC to find no error";
   EXPECT_THAT(Judge("", 1, kClean), Fails(kWhy));
   EXPECT_THAT(Judge("", 0, "Starting...\n"), Fails(kWhy));
+}
+
+// A model may end the run itself (TLCSet("exit", TRUE)), and TLC then says
+// that it found no error.
+TEST(JudgeTlcTest, CleanRunLeavesNoStateUnchecked) {
+  EXPECT_THAT(
+      Judge("", 0,
+            absl::StrCat(kNoError,
+                         "9 states generated, 3 distinct states "
+                         "found, 1 states left on queue.\n")),
+      Fails("TLC did not check every state: its output has no line that ends "
+            "in \"0 states left on queue\""));
 }
 
 TEST(JudgeTlcTest, ExpectedViolationPassesForSafetyAndLiveness) {
@@ -252,7 +262,7 @@ TEST(JudgeTlcTest, ExpectedOutputIsCheckedWithAViolation) {
 std::string Final(std::string_view generated, std::string_view distinct) {
   return absl::StrCat(generated, " states generated, ", distinct,
                       " distinct states found, 0 states left on queue.\n",
-                      kClean);
+                      kNoError);
 }
 
 // A progress line with a queue left is not the final one, and the generated
@@ -285,7 +295,7 @@ TEST(JudgeTlcTest, ExpectedDistinctStatesNeedAFinalLine) {
       Judge("expect_distinct_states=42\n", 0,
             absl::StrCat("9 states generated, 42 distinct states found, "
                          "3 states left on queue.\n",
-                         kClean)),
+                         kNoError)),
       Fails("expected 42 distinct states, TLC found none"));
 }
 
@@ -345,7 +355,7 @@ TEST(JudgeTlcTest, CoverageReportThatCannotBeReadIsAnError) {
                        HasSubstr("two lines for Gone")));
 }
 
-// ---- The program -----------------------------------------------------------
+// ---- The program that judges ------------------------------------------------
 
 using Environment = std::vector<std::pair<std::string, std::string>>;
 
@@ -354,119 +364,68 @@ class TlcTestProgramTest : public testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(root_, ScriptNewDirectory("runfiles"));
-    ASSERT_OK_AND_ASSIGN(scratch_, ScriptNewDirectory("scratch"));
-    ASSERT_THAT(syscalls::symlink(ScriptPathFromEnv("FAKE_JAVA"), Path("java")),
+    ASSERT_THAT(ScriptWriteFile(Path("t.tlc_output"),
+                                absl::StrCat(kClean, kFinished,
+                                             "\ntlc_run: exit status 0\n")),
                 IsOk());
-    ASSERT_THAT(ScriptWriteFile(Path("m.tla"), "\n"), IsOk());
-    ASSERT_THAT(ScriptWriteFile(Path("m.cfg"), "\n"), IsOk());
-    ASSERT_THAT(ScriptWriteFile(Path("lib/x.tla"), "\n"), IsOk());
   }
 
   std::string Path(std::string_view name) const {
     return absl::StrCat(root_, "/", name);
   }
 
-  // Writes the options file, and returns the program's environment with
-  // `more`.
-  absl::StatusOr<Environment> Prepare(std::string_view options,
-                                      const Environment &more) {
-    RETURN_IF_ERROR(ScriptWriteFile(Path("t.options"), options));
-    Environment environment = {{"DCFS_TLC_TEST_OPTIONS", "t.options"},
-                               {"TEST_TMPDIR", scratch_}};
-    environment.insert(environment.end(), more.begin(), more.end());
-    return environment;
-  }
-
   absl::StatusOr<ScriptOutcome> Run(std::string_view options,
-                                    const Environment &more = {}) {
-    ASSIGN_OR_RETURN(Environment environment, Prepare(options, more));
+                                    const Environment &environment = {
+                                        {"DCFS_TLC_TEST_OPTIONS",
+                                         "t.options"}}) {
+    RETURN_IF_ERROR(ScriptWriteFile(Path("t.options"), options));
     return RunScript(ScriptPathFromEnv("TLC_TEST_TOOL"), {},
                      {.directory = root_, .environment = environment});
   }
 
   std::string root_;
-  std::string scratch_;
 };
 
-TEST_F(TlcTestProgramTest, RunsTlcOnCopiesAndPrintsItsOutputOnce) {
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
-                       Run(OptionsText("srcs=lib/x.tla\n"),
-                           {{"FAKE_JAVA_OUTPUT", std::string(kClean)},
-                            {"TMPDIR", "/somewhere/shared"}}));
-  EXPECT_EQ(run.exit_code, 0) << run.output;
-  EXPECT_THAT(run.output,
-              HasSubstr(absl::StrCat("\nTMPDIR: ", scratch_, "/tmp\n")));
-  EXPECT_THAT(run.output, HasSubstr("\nFILES: m.cfg m.tla x.tla\n"));
-  EXPECT_THAT(run.output,
-              EndsWith(absl::StrCat("x.tla\n", kClean,
-                                    "\ntlc_test: TLC exited with status 0\n"
-                                    "tlc_test: PASS: no error found\n")));
-}
-
-// What an earlier run left is gone: TLC sees this run's files alone.
-TEST_F(TlcTestProgramTest, StartsFromAnEmptyDirectory) {
-  ASSERT_THAT(ScriptWriteFile(absl::StrCat(scratch_, "/tlc/old/left.tla"), ""),
-              IsOk());
+TEST_F(TlcTestProgramTest, PrintsWhatTlcPrintedAndThenTheVerdict) {
   ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Run(OptionsText()));
-  EXPECT_THAT(run.output, HasSubstr("\nFILES: m.cfg m.tla\n"));
+  EXPECT_EQ(run.exit_code, 0) << run.output;
+  EXPECT_EQ(run.output, absl::StrCat(kClean, kFinished,
+                                     "\ntlc_test: TLC exited with status 0\n"
+                                     "tlc_test: PASS: no error found\n"));
 }
 
-// TLC's standard error is output too.
-TEST_F(TlcTestProgramTest, FailsWithTlcsStatusAndItsErrorOutput) {
-  ASSERT_OK_AND_ASSIGN(
-      ScriptOutcome run,
-      Run(OptionsText("expect_violation=Invariant Inv is violated\n"
-                      "expect_output=said on stderr\n"),
-          {{"FAKE_JAVA_OUTPUT", std::string(kInvariant)},
-           {"FAKE_JAVA_ERROR", "said on stderr\n"},
-           {"FAKE_JAVA_STATUS", "75"}}));
+TEST_F(TlcTestProgramTest, FailsWithTheReason) {
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
+                       Run(OptionsText("expect_deadlock=true\n")));
   EXPECT_EQ(run.exit_code, 1) << run.output;
   EXPECT_THAT(run.output,
-              EndsWith("tlc_test: TLC exited with status 75\n"
-                       "tlc_test: FAIL: expected TLC to report a violation "
-                       "(exit status 12 or 13), got 75\n"));
+              EndsWith("tlc_test: FAIL: expected TLC to report a deadlock "
+                       "(exit status 11), got 0\n"));
 }
 
 TEST_F(TlcTestProgramTest, ReadsTheCommittedCoverageReport) {
   ASSERT_THAT(ScriptWriteFile(Path("report.txt"), "Step 1\n"), IsOk());
   ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
-                       Run(OptionsText("coverage=report.txt\n"),
-                           {{"FAKE_JAVA_OUTPUT", std::string(kClean)}}));
+                       Run(OptionsText("coverage=report.txt\n")));
   EXPECT_EQ(run.exit_code, 1) << run.output;
   EXPECT_THAT(run.output, EndsWith("are taken by no step now: Step\n"));
 }
 
-// A TLC that is killed has not finished, whatever it printed.
-TEST_F(TlcTestProgramTest, FailsWhenTlcIsKilled) {
-  // SIGKILL, and what a shell reports for it (128 more).
-  ASSERT_OK_AND_ASSIGN(
-      ScriptOutcome run,
-      Run(OptionsText(), {{"FAKE_JAVA_OUTPUT", std::string(kClean)},
-                          {"FAKE_JAVA_SIGNAL", "9"}}));
-  EXPECT_EQ(run.exit_code, 1);
-  EXPECT_THAT(run.output, HasSubstr("tlc_test: TLC exited with status 137\n"));
-}
+constexpr int kNoVerdict = 2;
 
-// A java that is not there is 127, as a shell has it, which no test expects.
-TEST_F(TlcTestProgramTest, FailsWithoutJava) {
-  ASSERT_THAT(syscalls::unlink(Path("java")), IsOk());
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Run(OptionsText()));
-  EXPECT_EQ(run.exit_code, 1);
-  EXPECT_THAT(run.output, HasSubstr("tlc_test: TLC exited with status 127\n"));
-}
-
-TEST_F(TlcTestProgramTest, SaysWhyItCannotRunTlc) {
-  constexpr int kNoVerdict = 2;
+TEST_F(TlcTestProgramTest, SaysWhyItHasNoRunToJudge) {
+  ASSERT_THAT(ScriptWriteFile(Path("cut.tlc_output"), kClean), IsOk());
   struct Case {
     std::string options;
-    Environment environment = {};
+    Environment environment = {{"DCFS_TLC_TEST_OPTIONS", "t.options"}};
     std::string_view why;
   };
   for (const Case &broken : std::vector<Case>{
-           {.options = "java=java\n", .why = "missing key: jar"},
-           {.options = OptionsText("srcs=other/m.tla\n"),
-            .why = "share the basename m.tla"},
-           {.options = OptionsText("srcs=gone.tla\n"), .why = "gone.tla"},
+           {.options = "expect_deadlock=true\n",
+            .why = "missing key: tlc_output"},
+           {.options = "tlc_output=gone.tlc_output\n",
+            .why = "gone.tlc_output"},
+           {.options = "tlc_output=cut.tlc_output\n", .why = "is cut short"},
            {.options = OptionsText("coverage=gone.txt\n"), .why = "gone.txt"},
            {.options = OptionsText(),
             .environment = {{"DCFS_TLC_TEST_OPTIONS", ""}},
@@ -474,9 +433,6 @@ TEST_F(TlcTestProgramTest, SaysWhyItCannotRunTlc) {
            {.options = OptionsText(),
             .environment = {{"DCFS_TLC_TEST_OPTIONS", "gone.options"}},
             .why = "gone.options"},
-           {.options = OptionsText(),
-            .environment = {{"TEST_TMPDIR", ""}},
-            .why = "TEST_TMPDIR is not set"},
        }) {
     ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
                          Run(broken.options, broken.environment));
@@ -487,15 +443,12 @@ TEST_F(TlcTestProgramTest, SaysWhyItCannotRunTlc) {
 
 // Becomes the program, with a standard output that takes nothing. Returns only
 // on failure.
-absl::Status ExecWithAFullOutput(const std::string &root,
-                                 const Environment &environment) {
+absl::Status ExecWithAFullOutput(const std::string &root) {
   std::vector<std::string> argv = {ScriptPathFromEnv("TLC_TEST_TOOL")};
   // The coverage build's name for the file of the program's record.
   std::vector<std::string> variables = {
-      absl::StrCat("LLVM_PROFILE_FILE=", ScriptEnv("LLVM_PROFILE_FILE"))};
-  for (const auto &[name, value] : environment) {
-    variables.push_back(absl::StrCat(name, "=", value));
-  }
+      absl::StrCat("LLVM_PROFILE_FILE=", ScriptEnv("LLVM_PROFILE_FILE")),
+      "DCFS_TLC_TEST_OPTIONS=t.options"};
   ASSIGN_OR_RETURN(FileDescriptor full, syscalls::open("/dev/full", O_WRONLY));
   RETURN_IF_ERROR(syscalls::dup2(full, STDOUT_FILENO));
   RETURN_IF_ERROR(syscalls::chdir(root));
@@ -504,14 +457,111 @@ absl::Status ExecWithAFullOutput(const std::string &root,
 
 // A log without TLC's output is no record of a pass.
 TEST_F(TlcTestProgramTest, HasNoVerdictWhenItCannotPrint) {
-  constexpr int kNoVerdict = 2;
-  ASSERT_OK_AND_ASSIGN(
-      Environment environment,
-      Prepare(OptionsText(), {{"FAKE_JAVA_OUTPUT", std::string(kClean)}}));
+  ASSERT_THAT(ScriptWriteFile(Path("t.options"), OptionsText()), IsOk());
   // gtest's EXPECT_EXIT expands to an unbraced if.
   // NOLINTNEXTLINE(readability-inconsistent-ifelse-braces)
-  EXPECT_EXIT(LOG(ERROR) << ExecWithAFullOutput(root_, environment),
+  EXPECT_EXIT(LOG(ERROR) << ExecWithAFullOutput(root_),
               testing::ExitedWithCode(kNoVerdict), "cannot print TLC's output");
+}
+
+// ---- The program of the action ----------------------------------------------
+
+// Runs TlcRun with fake_java for the program it starts.
+class TlcRunTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(root_, ScriptNewDirectory("execroot"));
+    ASSERT_THAT(ScriptWriteFile(Path("m.tla"), "\n"), IsOk());
+    ASSERT_THAT(ScriptWriteFile(Path("lib/x.tla"), "\n"), IsOk());
+  }
+
+  std::string Path(std::string_view name) const {
+    return absl::StrCat(root_, "/", name);
+  }
+
+  // No test's TLC takes `seconds`, but the one that must be stopped.
+  absl::StatusOr<ScriptOutcome> Run(const Environment &environment = {},
+                                    std::string_view seconds = "3600") {
+    return RunScript(
+        ScriptPathFromEnv("TLC_RUN_TOOL"),
+        {"--output=out", "--workers=16", absl::StrCat("--seconds=", seconds),
+         "--input=m.tla", "--input=lib/x.tla", "--",
+         ScriptPathFromEnv("FAKE_JAVA"), "-workers", "{workers}", "-n{workers}",
+         "{root}/tla.jar", "{tmp}"},
+        {.directory = root_, .environment = environment});
+  }
+
+  std::string root_;
+};
+
+TEST_F(TlcRunTest, RunsTlcOnCopiesAndRecordsItsOutputAndStatus) {
+  // What an earlier run left is gone.
+  ASSERT_THAT(ScriptWriteFile(Path("out.scratch/tlc/old/left.tla"), ""),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
+                       Run({{"FAKE_JAVA_OUTPUT", "printed"},
+                            {"FAKE_JAVA_ERROR", "said on stderr\n"},
+                            {"FAKE_JAVA_STATUS", "12"},
+                            {"TMPDIR", root_}}));
+  EXPECT_EQ(run.exit_code, 0) << run.output;
+  // Bazel shows what a successful action prints.
+  EXPECT_EQ(run.output, "");
+  ASSERT_OK_AND_ASSIGN(std::string recorded, ReadFileToString(Path("out")));
+  std::string scratch = Path("out.scratch");
+  EXPECT_THAT(
+      recorded,
+      AllOf(HasSubstr(absl::StrCat(" ", root_, "/tla.jar ", scratch, "/tmp\n")),
+            EndsWith(absl::StrCat("\nTMPDIR: ", scratch,
+                                  "/tmp\nFILES: m.tla x.tla\nprinted\n"
+                                  "said on stderr\n"
+                                  "\ntlc_run: exit status 12\n"))));
+  EXPECT_THAT(ReadFileToString(absl::StrCat(scratch, "/tlc/m.tla")),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A TLC that is killed, or that had no memory or disk (255, among other
+// errors), has said nothing about the model: Bazel must not keep it for the
+// next run.
+TEST_F(TlcRunTest, FailsWhenTlcDidNotEndByItself) {
+  struct Case {
+    Environment environment;
+    std::string_view status;
+  };
+  for (const Case &ended : std::vector<Case>{
+           {.environment = {{"FAKE_JAVA_SIGNAL", "9"}}, .status = "137"},
+           {.environment = {{"FAKE_JAVA_STATUS", "153"}}, .status = "153"},
+           {.environment = {{"FAKE_JAVA_STATUS", "255"}}, .status = "255"},
+           {.environment = {{"FAKE_JAVA_STATUS", "1"}}, .status = "1"},
+       }) {
+    Environment environment = ended.environment;
+    environment.emplace_back("FAKE_JAVA_OUTPUT", "Progress(7)");
+    ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Run(environment));
+    EXPECT_EQ(run.exit_code, 1);
+    EXPECT_THAT(run.output,
+                AllOf(HasSubstr("Progress(7)"),
+                      EndsWith(absl::StrCat("tlc_run: TLC did not end by "
+                                            "itself: exit status ",
+                                            ended.status, "\n"))));
+    ASSERT_OK_AND_ASSIGN(std::string recorded, ReadFileToString(Path("out")));
+    EXPECT_THAT(ParseTlcRun(recorded),
+                StatusIs(absl::StatusCode::kInvalidArgument));
+  }
+}
+
+// Bazel stops no action, so a model that has grown would hold up a build for
+// good. The FIFO is never written to: TLC can end only by being stopped.
+TEST_F(TlcRunTest, StopsATlcThatTakesTooLong) {
+  std::string fifo = Path("never");
+  // chosen: rw-------, for this user alone.
+  constexpr mode_t kMode = 0600;
+  // S_IFIFO: its last definition is in a header that others here include.
+  // NOLINTNEXTLINE(misc-include-cleaner)
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, fifo, S_IFIFO | kMode, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
+                       Run({{"FAKE_JAVA_WAITS", fifo}}, "1"));
+  EXPECT_EQ(run.exit_code, 1);
+  EXPECT_THAT(run.output, EndsWith("tlc_run: TLC did not end by itself within "
+                                   "1 s: exit status 137\n"));
 }
 
 // Restricts the calling thread, and what it starts, to one of its CPUs.
@@ -531,57 +581,16 @@ absl::Status KeepOneCpu() {
 }
 
 // A long check asks for more workers than a CI runner has CPUs.
-TEST_F(TlcTestProgramTest, HasNoMoreWorkersThanCpus) {
-  ASSERT_OK_AND_ASSIGN(Environment environment,
-                       Prepare("java=java\njar=j\nspec=m.tla\nconfig=m.cfg\n"
-                               "xmx=1g\nworkers=16\n",
-                               {}));
+TEST_F(TlcRunTest, HasNoMoreWorkersThanCpus) {
   // The program inherits this thread's affinity, which the other tests need
   // back.
   ASSERT_OK_AND_ASSIGN(cpu_set_t before, syscalls::sched_getaffinity(0));
   ASSERT_THAT(KeepOneCpu(), IsOk());
-  absl::StatusOr<ScriptOutcome> run =
-      RunScript(ScriptPathFromEnv("TLC_TEST_TOOL"), {},
-                {.directory = root_, .environment = environment});
+  absl::StatusOr<ScriptOutcome> run = Run();
   EXPECT_THAT(syscalls::sched_setaffinity(0, before), IsOk());
   ASSERT_THAT(run, IsOk());
-  EXPECT_THAT(run->output, HasSubstr(" -workers 1 "));
-  EXPECT_THAT(run->output, HasSubstr("-XX:ParallelGCThreads=1 "));
-}
-
-// TLC prints a line and keeps running until the FIFO it reads ends: the line
-// must reach the program's output before that, as it must when Bazel kills a
-// test that timed out. If it does not, this test waits for it until Bazel
-// ends it.
-TEST_F(TlcTestProgramTest, PrintsOutputWhileTlcRuns) {
-  constexpr std::string_view kProgress = "Progress(7): 1234 states generated";
-  std::string fifo = absl::StrCat(scratch_, "/end_of_tlc");
-  // chosen: rw-------, for this user alone.
-  constexpr mode_t kMode = 0600;
-  // S_IFIFO: its last definition is in a header that others here include.
-  // NOLINTNEXTLINE(misc-include-cleaner)
-  ASSERT_THAT(BackingMknodat(DirFd::kCwd, fifo, S_IFIFO | kMode, 0), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      Environment environment,
-      Prepare(OptionsText(), {{"FAKE_JAVA_OUTPUT", std::string(kProgress)},
-                              {"FAKE_JAVA_WAITS", fifo}}));
-  std::string seen;
-  // What the write that lets TLC end returned, once.
-  std::vector<absl::Status> ended;
-  auto on_output = [&](std::string_view piece) {
-    seen.append(piece);
-    if (ended.empty() && absl::StrContains(seen, kProgress)) {
-      ended.push_back(WriteStringToFile(fifo, ""));
-    }
-  };
-  std::vector<std::string> argv = {ScriptPathFromEnv("TLC_TEST_TOOL")};
-  ASSERT_OK_AND_ASSIGN(ProgramRun run,
-                       RunProgram(argv.front(), argv, Capture::kStdout,
-                                  {.directory = root_,
-                                   .environment = environment,
-                                   .on_output = on_output}));
-  EXPECT_THAT(ended, ElementsAre(IsOk()));
-  EXPECT_THAT(run.output, HasSubstr("tlc_test: TLC exited with status 0"));
+  ASSERT_OK_AND_ASSIGN(std::string recorded, ReadFileToString(Path("out")));
+  EXPECT_THAT(recorded, HasSubstr("ARGS: -workers 1 -n1 "));
 }
 
 }  // namespace

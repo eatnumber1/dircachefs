@@ -5282,14 +5282,9 @@ cc_binary(
         ":script_test",
         ":tlc_test_runner",
         "//bedrock:status",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
-        "//bedrock:syscalls_process",
         "//bedrock/testonly:files",
-        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
-        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -5356,16 +5351,17 @@ cc_test(
     data = [
         ":fake_java",
         ":tlc_test_tool",
+        "//third_party/tlaplus:tlc_run_tool",
     ],
     env = {
         "FAKE_JAVA": "$(rootpath :fake_java)",
+        "TLC_RUN_TOOL": "$(rootpath //third_party/tlaplus:tlc_run_tool)",
         "TLC_TEST_TOOL": "$(rootpath :tlc_test_tool)",
     },
     deps = [
         ":script_test",
         ":tlc_test_runner",
         "//bedrock:backing_syscalls",
-        "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "//bedrock/testonly:assert_ok_and_assign",

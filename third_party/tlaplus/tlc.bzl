@@ -5,6 +5,12 @@ TLC runs on the host (it needs neither root nor kernel control, so the
 QEMU rule in AGENTS.md does not apply), on the hermetic remote JDK pinned
 in MODULE.bazel, with the tla2tools.jar pinned there too.
 
+TLC runs in a build action, and the test only judges what it printed. The
+action's inputs are the model, its configuration, TLC and the JDK, and no
+program of ours: a change of //bedrock or of the judge runs no model again
+(russ, 2026-12-26, on what holds up landings; the model tests held up 8 of 27
+gates that day, by 90 minutes, with no model changed).
+
 A test either expects TLC to find no error (the default), or, with
 `expect_violation`, expects TLC to report exactly that violation: the
 known-bug variants in //formal/known_bugs and the documented gaps in
@@ -18,22 +24,30 @@ at all.
 load("@rules_java//java/common:java_common.bzl", "java_common")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//tools:remote_cpus.bzl", "remote_cpus")
-load(":refusals.bzl", "tlc_order_refusal", "tlc_outcomes_refusal", "tlc_resources_refusal")
+load(
+    ":refusals.bzl",
+    "tlc_inputs_refusal",
+    "tlc_order_refusal",
+    "tlc_outcomes_refusal",
+    "tlc_resources_refusal",
+    "tlc_workers_refusal",
+)
+
+# The execution group of the action that runs TLC.
+_EXEC_GROUP = "tlc"
 
 # Resource classes (step 12.25), as (workers, -Xmx, memory in MB for Bazel).
 # TLC's -workers and the JVM's -XX:ParallelGCThreads are both `workers`, and
-# the `cpu:N` tag is the same N. The numbers are the low-load measurement,
+# the action claims as many CPUs (TLC_RESOURCE_SETS). The numbers are the
+# low-load measurement,
 # docs/plan/notes/tlc-scaling-lowload-2026-10-18.md ("Conclusions": CPU per
 # state rises with workers, -Xmx from 512m to 4g never slowed TLC) and
 # docs/plan/notes/time-analysis-2026-10-18.md section 4.1 (RSS at -Xmx512m,
 # 1g and 1536m; lane-5's 2660 MB run of large_test and nolock_test). The
-# memory tags are step 12.25's (plan phase 12), each above the measured RSS:
+# memory figures are step 12.25's (plan phase 12), each above the measured RSS:
 # at 1g 0.58 to 1.05 GB (time-analysis 4.1), 0.49 GB (liveness, 2 workers,
 # 488 MB) and 1.17 GB (MC_interrupt, 2 workers; both tlc-scaling-lowload
-# note); at 512m 0.37 to 0.67 GB. The tags'
-# forms are Bazel 9.2's: "cpu:N" (test encyclopedia, "Other resources") and
-# "resources:<name>:<amount>"
-# (ExecutionRequirements.RESOURCES; memory in MB). Each target's class is
+# note); at 512m 0.37 to 0.67 GB. Each target's class is
 # in formal/BUILD.bazel and formal/tlc_classes.bzl.
 #   small:   under 100 k distinct states; 1 worker.
 #   default: 100 k states and up, not in largest; 3 workers (a remote
@@ -51,6 +65,100 @@ TLC_CLASSES = {
     "default": (3, "1g", 1300),
     "largest": (4, "3g", 3500),
 }
+
+# The seconds of a test's `timeout` (Bazel's test encyclopedia), which here
+# bounds the action that runs TLC. run/TlcRun.java keeps it: Bazel gives an
+# action no limit, and the execution requirement "timeout" does nothing (a
+# model of 82 s passed with 5 s, 2026-12-26).
+_TIMEOUT_SECONDS = {
+    "short": "60",
+    "moderate": "300",
+    "long": "900",
+    "eternal": "3600",
+}
+
+# What an action takes of this machine when it runs here, by its class and its
+# workers. Bazel takes a function that is no closure, so each pair has its own.
+# An action that claims more CPUs than the machine has runs alone.
+def _small_1(_os, _inputs):
+    return {"cpu": 1, "memory": TLC_CLASSES["small"][2]}
+
+def _small_3(_os, _inputs):
+    return {"cpu": 3, "memory": TLC_CLASSES["small"][2]}
+
+def _default_1(_os, _inputs):
+    return {"cpu": 1, "memory": TLC_CLASSES["default"][2]}
+
+def _default_3(_os, _inputs):
+    return {"cpu": 3, "memory": TLC_CLASSES["default"][2]}
+
+def _default_4(_os, _inputs):
+    return {"cpu": 4, "memory": TLC_CLASSES["default"][2]}
+
+def _default_16(_os, _inputs):
+    return {"cpu": 16, "memory": TLC_CLASSES["default"][2]}
+
+def _largest_1(_os, _inputs):
+    return {"cpu": 1, "memory": TLC_CLASSES["largest"][2]}
+
+def _largest_4(_os, _inputs):
+    return {"cpu": 4, "memory": TLC_CLASSES["largest"][2]}
+
+def _largest_16(_os, _inputs):
+    return {"cpu": 16, "memory": TLC_CLASSES["largest"][2]}
+
+TLC_RESOURCE_SETS = {
+    ("small", 1): _small_1,
+    ("small", 3): _small_3,
+    ("default", 1): _default_1,
+    ("default", 3): _default_3,
+    ("default", 4): _default_4,
+    ("default", 16): _default_16,
+    ("largest", 1): _largest_1,
+    ("largest", 4): _largest_4,
+    ("largest", 16): _largest_16,
+}
+
+def tlc_command(java, jar, spec, config, xmx, tlc_args):
+    """Returns TLC's command line, with run/TlcRun.java's {root}, {tmp} and
+    {workers} in it.
+
+    Args:
+      java: the path of the JDK's `java` below {root}.
+      jar: the path of TLC's jar below {root}.
+      spec: the basename of the root module.
+      config: the basename of the configuration.
+      xmx: the JVM's heap limit, as -Xmx takes it.
+      tlc_args: the test's own arguments.
+    """
+
+    # -XX:ParallelGCThreads: as many as the workers, the test's resource class.
+    # -fp, -seed: TLC draws both at random when it is told neither. The first
+    # picks the hash by which it knows a state again, so which states could be
+    # taken for one another would differ from run to run; fixed, a run repeats.
+    # -cleanup drops the state files of earlier runs, and -metadir keeps this
+    # one's apart from the modules.
+    return [
+        "{root}/" + java,
+        "-XX:+UseParallelGC",
+        "-XX:ParallelGCThreads={workers}",
+        "-Xmx" + xmx,
+        "-Xss4m",
+        "-Djava.io.tmpdir={tmp}",
+        "-jar",
+        "{root}/" + jar,
+        "-workers",
+        "{workers}",
+        "-fp",
+        "0",
+        "-seed",
+        "0",
+        "-cleanup",
+        "-metadir",
+        "states",
+        "-config",
+        config,
+    ] + tlc_args + [spec.removesuffix(".tla")]
 
 def tlc_timeout(timeout, expect_violation):
     """Returns the timeout of a tlc_test that asks for `timeout`.
@@ -73,24 +181,28 @@ def tlc_timeout(timeout, expect_violation):
         return "moderate"
     return timeout
 
-def tlc_tags(resources, workers):
-    """Returns the tags Bazel schedules a tlc_test by.
+def tlc_exec_properties(resources, workers):
+    """Returns what a tlc_test asks an executor for.
 
     Args:
-      resources: the class, a key of TLC_CLASSES; any other value gives no
-        tags (the rule fails analysis on it).
+      resources: the class, a key of TLC_CLASSES; any other value asks for
+        nothing (the rule fails analysis on it).
       workers: None, or the number that overrides the class's workers.
 
     Returns:
-      The `cpu:N` and `resources:memory:N` tags.
+      The `exec_properties`, for the action that runs TLC alone: the test only
+      reads a file.
     """
     if resources not in TLC_CLASSES:
-        return []
+        return {}
     class_workers, _, memory_mb = TLC_CLASSES[resources]
-    return [
-        "cpu:%d" % (workers or class_workers),
-        "resources:memory:%d" % memory_mb,
-    ]
+    cpus = workers or class_workers
+    if cpus < 2:
+        return {}
+    return {
+        _EXEC_GROUP + "." + key: value
+        for key, value in remote_cpus(cpus, memory_mb).items()
+    }
 
 def _tlc_test_impl(ctx):
     refusal = tlc_outcomes_refusal(
@@ -107,20 +219,56 @@ def _tlc_test_impl(ctx):
     )
     if refusal:
         fail(refusal)
+    inputs = [ctx.file.spec, ctx.file.config] + ctx.files.srcs
+    refusal = tlc_inputs_refusal(ctx.label.name, [f.basename for f in inputs])
+    if refusal:
+        fail(refusal)
     class_workers, xmx, _ = TLC_CLASSES[ctx.attr.resources]
     workers = ctx.attr.workers or class_workers
+    refusal = tlc_workers_refusal(
+        ctx.label.name,
+        ctx.attr.resources,
+        workers,
+        TLC_RESOURCE_SETS,
+    )
+    if refusal:
+        fail(refusal)
     runtime = ctx.attr._jdk[java_common.JavaRuntimeInfo]
+    output = ctx.actions.declare_file(ctx.label.name + ".tlc_output")
+    ctx.actions.run(
+        executable = runtime.java_executable_exec_path,
+        arguments = [
+            # It copies files and waits: a small JVM that starts at once.
+            "-Xmx32m",
+            "-XX:+UseSerialGC",
+            "-XX:TieredStopAtLevel=1",
+            "-cp",
+            ctx.file._tlc_run.path,
+            "TlcRun",
+            "--output=" + output.path,
+            "--workers=%d" % workers,
+            "--seconds=" + _TIMEOUT_SECONDS[ctx.attr.timeout],
+        ] + ["--input=" + f.path for f in inputs] + ["--"] + tlc_command(
+            java = runtime.java_executable_exec_path,
+            jar = ctx.file._jar.path,
+            spec = ctx.file.spec.basename,
+            config = ctx.file.config.basename,
+            xmx = xmx,
+            tlc_args = ctx.attr.tlc_args,
+        ),
+        inputs = depset(
+            inputs + [ctx.file._jar, ctx.file._tlc_run],
+            transitive = [runtime.files],
+        ),
+        outputs = [output],
+        resource_set = TLC_RESOURCE_SETS[(ctx.attr.resources, workers)],
+        exec_group = _EXEC_GROUP,
+        mnemonic = "Tlc",
+        progress_message = "Checking the model of %{label}",
+    )
+
     # The options file of tools/tlc_test_main.cc (`key=value` lines).
-    options = [
-        "java=" + runtime.java_executable_runfiles_path,
-        "jar=" + ctx.file._jar.short_path,
-        "spec=" + ctx.file.spec.short_path,
-        "config=" + ctx.file.config.short_path,
-        "workers=%d" % workers,
-        "xmx=" + xmx,
-    ]
-    options += ["srcs=" + f.short_path for f in ctx.files.srcs]
-    options += ["tlc_args=" + arg for arg in ctx.attr.tlc_args]
+    options = ["tlc_output=" + output.short_path]
     options += ["expect_output=" + line for line in ctx.attr.expect_output]
     if ctx.attr.expect_violation:
         options.append("expect_violation=" + ctx.attr.expect_violation)
@@ -142,13 +290,7 @@ def _tlc_test_impl(ctx):
     )
     coverage = [ctx.file.coverage] if ctx.file.coverage else []
     runfiles = ctx.runfiles(
-        files = [
-            ctx.file._jar,
-            ctx.file.spec,
-            ctx.file.config,
-            options_file,
-        ] + ctx.files.srcs + coverage,
-        transitive_files = runtime.files,
+        files = [output, options_file] + coverage,
     ).merge(ctx.attr._runner[DefaultInfo].default_runfiles)
     return [
         DefaultInfo(executable = executable, runfiles = runfiles),
@@ -160,6 +302,7 @@ def _tlc_test_impl(ctx):
 _tlc_test = rule(
     implementation = _tlc_test_impl,
     test = True,
+    exec_groups = {_EXEC_GROUP: exec_group()},
     doc = "Runs TLC on `spec` with `config`; passes iff the outcome is the expected one.",
     attrs = {
         "spec": attr.label(
@@ -233,6 +376,11 @@ _tlc_test = rule(
             default = "@remotejdk21_linux//:jdk",
             providers = [java_common.JavaRuntimeInfo],
         ),
+        "_tlc_run": attr.label(
+            default = "//third_party/tlaplus:tlc_run",
+            allow_single_file = True,
+            doc = "The compiled run/TlcRun.java.",
+        ),
         "_runner": attr.label(
             default = "//tools:tlc_test_tool",
             executable = True,
@@ -251,11 +399,14 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
         //formal/spec_check:spec_check_test.
       resources: a key of TLC_CLASSES (required, so that a target cannot
         run without declaring what it needs): sets the workers, -Xmx and
-        the `cpu:N` and `resources:memory:N` tags Bazel schedules by. An
+        the CPUs and memory Bazel schedules the action that runs TLC by. An
         unknown class fails the build when the target is analyzed.
-      workers: overrides the class's workers (and the `cpu:N` tag) where
-        the number of workers is what an experiment varies (step 23.8b).
+      workers: overrides the class's workers (and the CPUs) where the number
+        of workers is what an experiment varies (step 23.8b), and for the
+        longest checks. A pair TLC_RESOURCE_SETS lacks fails the analysis.
       tags: more tags.
+      srcs: (in kwargs) the other modules. TLC reads every module from one
+        directory, so no two files of a test may share a basename.
       expect_deadlock: (in kwargs) TLC must report a deadlock. Not with
         expect_violation: the two are different outcomes.
       expect_violation: (in kwargs) the exact text TLC prints for the
@@ -274,30 +425,23 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
             kwargs["timeout"],
             kwargs.get("expect_violation", ""),
         )
-    exec_properties = {}
-    if resources in TLC_CLASSES and (workers or TLC_CLASSES[resources][0]) >= 2:
-        exec_properties = remote_cpus(
-            workers or TLC_CLASSES[resources][0],
-            TLC_CLASSES[resources][2],
-        )
     _tlc_test(
         name = name,
-        exec_properties = exec_properties,
+        exec_properties = tlc_exec_properties(resources, workers),
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         resources = resources,
         workers = workers or 0,
-        tags = tags + tlc_tags(resources, workers),
+        tags = tags,
         **kwargs
     )
 
-def _compile_jar(ctx, runtime, classpath, out, mnemonic):
+def _compile_classes(ctx, runtime, classpath, classes, mnemonic):
     """Compiles `ctx.file.src` against the jars `classpath`, with the pinned
-    JDK, into the jar `out`. Every lint is an error but two that report the
+    JDK, into the directory `classes`. Every lint is an error but two that report the
     pinned jars, not the source: `path` (tla2tools.jar's manifest Class-Path
     names a CommunityModules.jar beside it, which is not in the sandbox) and
     `classfile` (CommunityModules-deps.jar's classes use annotation methods its
     copy of TLC's Evaluation lacks)."""
-    classes = ctx.actions.declare_directory(ctx.label.name + "_classes")
     ctx.actions.run(
         executable = runtime.java_home + "/bin/javac",
         arguments = [
@@ -317,6 +461,11 @@ def _compile_jar(ctx, runtime, classpath, out, mnemonic):
         mnemonic = mnemonic + "Classes",
         progress_message = "Compiling %{label} against the pinned TLC",
     )
+
+def _compile_jar(ctx, runtime, classpath, out, mnemonic):
+    """Compiles `ctx.file.src` as _compile_classes does, into the jar `out`."""
+    classes = ctx.actions.declare_directory(ctx.label.name + "_classes")
+    _compile_classes(ctx, runtime, classpath, classes, mnemonic)
     ctx.actions.run(
         executable = runtime.java_home + "/bin/jar",
         arguments = ["cf", out.path, "-C", classes.path, "."],
@@ -325,6 +474,36 @@ def _compile_jar(ctx, runtime, classpath, out, mnemonic):
         mnemonic = mnemonic,
         progress_message = "Archiving %{label}",
     )
+
+def _tlc_run_classes_impl(ctx):
+    # A directory and no jar: a jar has the time it was made, and every model
+    # would run again after each new build of it.
+    classes = ctx.actions.declare_directory(ctx.label.name)
+    _compile_classes(
+        ctx,
+        ctx.attr._jdk[java_common.JavaRuntimeInfo],
+        [ctx.file._jar],
+        classes,
+        "TlcRun",
+    )
+    return [DefaultInfo(files = depset([classes]))]
+
+tlc_run_classes = rule(
+    implementation = _tlc_run_classes_impl,
+    doc = "Compiles the program of tlc_test's action into a directory, with " +
+          "the pinned JDK, against the pinned TLC jar.",
+    attrs = {
+        "src": attr.label(allow_single_file = [".java"], mandatory = True),
+        "_jar": attr.label(
+            default = "@tla2tools//file",
+            allow_single_file = True,
+        ),
+        "_jdk": attr.label(
+            default = "@remotejdk21_linux//:jdk",
+            providers = [java_common.JavaRuntimeInfo],
+        ),
+    },
+)
 
 def _tlc_overrides_jar_impl(ctx):
     runtime = ctx.attr._jdk[java_common.JavaRuntimeInfo]
@@ -411,14 +590,21 @@ _tla_java_tool = rule(
     },
 )
 
-def tla_java_tool(name, **kwargs):
+def tla_java_tool(
+        name,
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        **kwargs):
     """A Java program built against the pinned TLA+ tools; see _tla_java_tool.
 
-    Like tlc_test, it runs on the host whatever the build configuration.
+    Args:
+      name: the target's name.
+      target_compatible_with: as of every rule. By default it is left out of the
+        sanitizer and coverage builds, as a tlc_test is.
+      **kwargs: the rest of _tla_java_tool's attributes.
     """
     _tla_java_tool(
         name = name,
         testonly = True,
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        target_compatible_with = target_compatible_with,
         **kwargs
     )

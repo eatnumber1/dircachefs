@@ -523,8 +523,6 @@ add its row here.
 | `bench/process.cc` | `n.ok() ? *n : size_t{0}, n.status().ToString());` | the arguments of that message |
 | `tools/base/progress.cc` | `return printed >= 0 && std::fflush(stdout) == 0 ? 0 : 1;` | the never-taken branch is a standard output that refuses the line; the C programs of the guests that call this have the console, and none is given a full one |
 | `tools/toolchain_hermetic_filter.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
-| `tools/tlc_test_main.cc` | `dcfs::syscalls::getcwd());` | getcwd(2) fails only in a directory that has been removed; the runner starts in the runfiles that hold its options file, which it has just read |
-| `tools/tlc_test_main.cc` | `dcfs::syscalls::sched_getaffinity(0));` | sched_getaffinity(2) of the caller fails only for a mask smaller than the kernel's, on a machine of more than 1024 CPUs |
 
 ## Known coverage artifacts
 

@@ -2,6 +2,7 @@
 # The TLA+ tools: see README.md. The jar itself is @tla2tools//file
 # (MODULE.bazel); tlc.bzl defines tlc_test.
 
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load(":testonly/refusals_test.bzl", "tlc_refusals_test_suite")
 load(":testonly/tlc_classes_test.bzl", "tlc_classes_test")
 
@@ -19,7 +20,12 @@ tlc_refusals_test_suite(name = "refusals_test")
 # (tlc2.overrides.TLCOverrides, put first on the class path) instead of the
 # jar's own registry, which lists one that TLC 1.7.4 cannot load: see
 # README.md.
-load(":tlc.bzl", "tla_java_tool", "tlc_overrides_jar")
+load(
+    ":tlc.bzl",
+    "tla_java_tool",
+    "tlc_overrides_jar",
+    "tlc_run_classes",
+)
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -29,6 +35,23 @@ tlc_overrides_jar(
     name = "tlc_overrides",
     src = "overrides/tlc2/overrides/TLCOverrides.java",
     visibility = ["//visibility:public"],
+)
+
+# The program of every tlc_test's action.
+tlc_run_classes(
+    name = "tlc_run",
+    src = "run/TlcRun.java",
+    visibility = ["//visibility:public"],
+)
+
+# The same program for //tools:tlc_test_runner_test, which every build runs: its
+# coverage is that of the runner, our C++.
+tla_java_tool(
+    name = "tlc_run_tool",
+    src = "run/TlcRun.java",
+    main_class = "TlcRun",
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    visibility = ["//tools:__pkg__"],
 )
 
 # What SANY and TLC's configuration reader make of a module and

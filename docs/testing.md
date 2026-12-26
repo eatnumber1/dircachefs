@@ -431,9 +431,11 @@ The formal model is the strongest evidence for the protocol and the one whose
 limits are most precisely known. `formal/README.md` (written to assume no TLA+
 background) is the reference; this section is the
 summary a reader needs to judge it. The checker is TLC, run on the host on a
-pinned JDK (`third_party/tlaplus/`); each Bazel test is one TLC run, built by
-the `tlc_test` macro (`third_party/tlaplus/tlc.bzl`), host-only, so it is
-excluded from sanitizer and coverage builds.
+pinned JDK (`third_party/tlaplus/`); each Bazel test judges one TLC run, both
+made by the `tlc_test` macro (`third_party/tlaplus/tlc.bzl`), host-only, so it
+is excluded from sanitizer and coverage builds. The run is a build action, so a
+model runs again only when it, TLC or the JDK changes, and not when the judge
+or a library of ours does.
 
 ### What exists
 

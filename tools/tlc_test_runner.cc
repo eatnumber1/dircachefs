@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/tlc_test_runner.h"
 
-#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -21,7 +20,6 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "bedrock/status.h"
 #include "re2/re2.h"
 
@@ -43,18 +41,9 @@ constexpr std::string_view kNoErrorText =
 // Names and counts: the actions of a coverage report.
 using Coverage = absl::btree_map<std::string, int64_t>;
 
-std::string_view Basename(std::string_view path) {
-  return path.substr(path.rfind('/') + 1);
-}
-
-std::string Below(std::string_view directory, std::string_view path) {
-  return absl::StrCat(directory, "/", path);
-}
-
-template <typename Number>
-absl::StatusOr<Number> PositiveNumber(std::string_view key,
-                                      std::string_view value) {
-  Number number = 0;
+absl::StatusOr<int64_t> PositiveNumber(std::string_view key,
+                                       std::string_view value) {
+  int64_t number = 0;
   if (!absl::SimpleAtoi(value, &number) || number <= 0) {
     return InvalidArgumentErrorBuilder()
            << key << " is not a positive number: " << value;
@@ -68,16 +57,10 @@ absl::Status SetOption(std::string_view line,
                        absl::btree_set<std::string> *absl_nonnull seen) {
   absl::btree_map<std::string_view, std::vector<std::string> *absl_nonnull>
       lists = {
-          {"srcs", &options->srcs},
-          {"tlc_args", &options->tlc_args},
           {"expect_output", &options->expect_output},
       };
   absl::btree_map<std::string_view, std::string *absl_nonnull> strings = {
-      {"java", &options->java},
-      {"jar", &options->jar},
-      {"spec", &options->spec},
-      {"config", &options->config},
-      {"xmx", &options->xmx},
+      {"tlc_output", &options->tlc_output},
       {"expect_violation", &options->expect_violation},
       {"coverage", &options->coverage},
   };
@@ -98,13 +81,9 @@ absl::Status SetOption(std::string_view line,
     *string->second = value;
     return absl::OkStatus();
   }
-  if (key == "workers") {
-    ASSIGN_OR_RETURN(options->workers, PositiveNumber<int>(key, value));
-    return absl::OkStatus();
-  }
   if (key == "expect_distinct_states") {
     ASSIGN_OR_RETURN(options->expect_distinct_states,
-                     PositiveNumber<int64_t>(key, value));
+                     PositiveNumber(key, value));
     return absl::OkStatus();
   }
   if (line == "expect_deadlock=true") {
@@ -198,7 +177,8 @@ std::optional<int64_t> DistinctStates(
 
 // Why the outcome is not the one `options` expects, or nothing if it is.
 std::optional<std::string> WrongOutcome(const TlcTestOptions &options,
-                                        int status, std::string_view output) {
+                                        int status, std::string_view output,
+                                        std::optional<int64_t> states) {
   if (options.expect_deadlock) {
     if (status != kDeadlock) {
       return absl::StrCat(
@@ -215,6 +195,10 @@ std::optional<std::string> WrongOutcome(const TlcTestOptions &options,
     if (status != 0 || !absl::StrContains(output, kNoErrorText)) {
       return "expected TLC to find no error";
     }
+    if (!states.has_value()) {
+      return "TLC did not check every state: its output has no line that ends "
+             "in \"0 states left on queue\"";
+    }
     return std::nullopt;
   }
   if (status != kSafetyViolation && status != kLivenessViolation) {
@@ -227,6 +211,12 @@ std::optional<std::string> WrongOutcome(const TlcTestOptions &options,
                         options.expect_violation);
   }
   return std::nullopt;
+}
+
+// Whether TLC's own last line is there, which it prints after every verdict.
+bool HasClosingLine(std::string_view output) {
+  std::string_view text = absl::StripTrailingAsciiWhitespace(output);
+  return absl::StartsWith(text.substr(text.rfind('\n') + 1), "Finished in ");
 }
 
 // The outcome `options` expects, for the line that says it was found.
@@ -267,71 +257,30 @@ absl::StatusOr<TlcTestOptions> ParseTlcTestOptions(std::string_view text) {
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     RETURN_IF_ERROR(SetOption(line, &options, &seen));
   }
-  for (std::string_view key :
-       {"java", "jar", "spec", "config", "xmx", "workers"}) {
-    if (!seen.contains(key)) {
-      return InvalidArgumentErrorBuilder() << "missing key: " << key;
-    }
+  if (!seen.contains("tlc_output")) {
+    return InvalidArgumentErrorBuilder() << "missing key: tlc_output";
   }
   return options;
 }
 
-absl::StatusOr<absl::btree_map<std::string, std::string>> TlcInputs(
-    const TlcTestOptions &options) {
-  std::vector<std::string> paths = {options.spec, options.config};
-  paths.insert(paths.end(), options.srcs.begin(), options.srcs.end());
-  absl::btree_map<std::string, std::string> inputs;
-  for (std::string &path : paths) {
-    std::string name(Basename(path));
-    if (!inputs.try_emplace(name, std::move(path)).second) {
-      return InvalidArgumentErrorBuilder()
-             << "two inputs share the basename " << name;
-    }
+absl::StatusOr<TlcRun> ParseTlcRun(std::string_view text) {
+  static constexpr LazyRE2 kRun = {
+      .pattern_ = R"((?s)(.*)\ntlc_run: exit status ([0-9]+)\n)"};
+  TlcRun run;
+  if (!RE2::FullMatch(text, *kRun, &run.output, &run.status)) {
+    return InvalidArgumentErrorBuilder()
+           << "TLC's output is cut short: it does not end with its exit status";
   }
-  return inputs;
+  return run;
 }
 
-std::vector<std::string> TlcArgv(const TlcTestOptions &options,
-                                 std::string_view root, std::string_view work,
-                                 std::string_view tmp, int cpus) {
-  std::string workers = absl::StrCat(std::min(options.workers, cpus));
-  // -XX:ParallelGCThreads: as many as the workers, the test's resource class.
-  // -fp, -seed: TLC draws both at random when it is told neither. The first
-  // picks the hash by which it knows a state again, so which states could be
-  // taken for one another would differ from run to run; fixed, a run repeats.
-  // -cleanup drops the state files of earlier runs, and -metadir keeps this
-  // one's out of the inputs' directory.
-  std::vector<std::string> argv = {
-      Below(root, options.java),
-      "-XX:+UseParallelGC",
-      absl::StrCat("-XX:ParallelGCThreads=", workers),
-      absl::StrCat("-Xmx", options.xmx),
-      "-Xss4m",
-      absl::StrCat("-Djava.io.tmpdir=", tmp),
-      "-jar",
-      Below(root, options.jar),
-      "-workers",
-      workers,
-      "-fp",
-      "0",
-      "-seed",
-      "0",
-      "-cleanup",
-      "-metadir",
-      Below(work, "states"),
-      "-config",
-      std::string(Basename(options.config))};
-  argv.insert(argv.end(), options.tlc_args.begin(), options.tlc_args.end());
-  argv.emplace_back(absl::StripSuffix(Basename(options.spec), ".tla"));
-  return argv;
-}
-
-absl::StatusOr<TlcVerdict> JudgeTlc(const TlcTestOptions &options, int status,
-                                    std::string_view output,
+absl::StatusOr<TlcVerdict> JudgeTlc(const TlcTestOptions &options,
+                                    const TlcRun &run,
                                     std::string_view coverage) {
-  std::vector<std::string_view> lines = absl::StrSplit(output, '\n');
-  TlcVerdict verdict = {.report = absl::StrCat(
-                            "tlc_test: TLC exited with status ", status, "\n")};
+  std::vector<std::string_view> lines = absl::StrSplit(run.output, '\n');
+  TlcVerdict verdict = {
+      .report =
+          absl::StrCat("tlc_test: TLC exited with status ", run.status, "\n")};
   auto fail = [&verdict](std::string_view why) {
     absl::StrAppend(&verdict.report, "tlc_test: FAIL: ", why, "\n");
     return verdict;
@@ -360,9 +309,13 @@ absl::StatusOr<TlcVerdict> JudgeTlc(const TlcTestOptions &options, int status,
       why.has_value()) {
     return fail(*why);
   }
-  if (std::optional<std::string> why = WrongOutcome(options, status, output);
+  if (std::optional<std::string> why =
+          WrongOutcome(options, run.status, run.output, DistinctStates(lines));
       why.has_value()) {
     return fail(*why);
+  }
+  if (!HasClosingLine(run.output)) {
+    return fail("TLC's output has no line \"Finished in\" at its end");
   }
   verdict.passed = true;
   absl::StrAppend(&verdict.report, "tlc_test: PASS: ", Expected(options), "\n");

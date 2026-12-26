@@ -357,6 +357,17 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(self.judge(3, tail),
                          ("killed", "//formal:large_x_test"))
 
+    def test_a_model_that_takes_too_long_is_a_kill_by_its_test(self):
+        tail = ("ERROR: /r/formal/BUILD.bazel:87:9: Checking the model of "
+                "//formal:small_test failed: (Exit 1): java failed\n"
+                "tlc_run: TLC did not end by itself within 300 s: "
+                "exit status 137\n")
+        self.assertEqual(self.judge(1, tail), ("killed", "//formal:small_test"))
+        self.assertTrue(mutate.needs_confirm("tla", tail))
+        # A TLC that was killed says nothing of the mutant.
+        self.assertEqual(self.judge(1, tail.replace(" within 300 s", ""))[0],
+                         "error")
+
     def test_a_build_failure_is_a_tooling_error(self):
         self.assertEqual(self.judge(1, "ERROR: no such package")[0], "error")
         self.assertEqual(self.judge(2, "")[0], "error")

@@ -7,10 +7,11 @@ control) on a hermetic JDK, never the host's.
 
 What is here:
 
-- `tlc.bzl`: the `tlc_test` rule. It copies the specification's modules and
-  configuration into the test's scratch directory, runs TLC, and passes if
-  TLC finds no error, or, with `expect_violation`, if TLC reports exactly
-  that violation (exit status 12 or 13 and the given text), or, with
+- `tlc.bzl`: the `tlc_test` rule. A build action (mnemonic `Tlc`) copies the
+  specification's modules and configuration into a scratch directory, runs TLC
+  and keeps its output and exit status; the test reads them, and passes if
+  TLC found no error and left no state unchecked, or, with
+  `expect_violation`, if TLC reports exactly that violation (exit status 12 or 13 and the given text), or, with
   `expect_deadlock`, if TLC reports a deadlock (exit status 11 and its
   message; only there). Any other outcome fails, a parse error (exit status
   150 and up) included.
@@ -24,8 +25,16 @@ What is here:
   Every `tlc_test` names a resource class (`resources = "small"`,
   `"default"` or `"largest"`; `TLC_CLASSES` in `tlc.bzl`) that fixes
   TLC's `-workers`, the JVM's `-XX:ParallelGCThreads` and `-Xmx`, and the
-  `cpu:N` and `resources:memory:N` tags Bazel schedules by; a missing or
-  unknown class fails the build (step 12.25).
+  CPUs and memory Bazel schedules the action by; a missing or unknown class
+  fails the build (step 12.25).
+- `run/TlcRun.java` is the action's program (target `:tlc_run`). It stops a
+  TLC that takes longer than the test's `timeout`. It fails, so that Bazel
+  keeps nothing, when TLC was stopped, was killed or could not run. No program
+  of ours but this one is among the action's inputs, so a model runs again only
+  when it, its configuration, TLC, the JDK or this program changes
+  (`testonly/tlc_classes_test.bzl` holds the list). `bazel build` of a
+  `tlc_test` runs its model, too. `--nocache_test_results` repeats only the
+  verdict; `--modify_execution_info=Tlc=+no-cache` runs TLC itself again.
 - `tools/tlc_test_main.cc` is the program every `tlc_test` runs, with the
   options file the rule writes; `tools/tlc_test_runner.h` is its verdict.
 - `overrides/tlc2/overrides/TLCOverrides.java` and the `tlc_overrides_jar`
@@ -95,7 +104,7 @@ All are declared in `MODULE.bazel`.
    `curl -sL <url> | sha256sum` (twice, to be sure the asset is stable).
 3. Update the `urls` and `sha256` of the `tla2tools` `http_file` in
    `MODULE.bazel`, and the version above.
-4. TLC's exit statuses are part of `tools/tlc_test_runner.cc`'s contract:
+4. TLC's last line, "Finished in", and its exit statuses are part of `tools/tlc_test_runner.cc`'s contract:
    check that a violation still exits with 12 (safety) or 13 (liveness),
    for example by running one known-bug test, and that a parse error exits
    with something else.

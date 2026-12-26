@@ -8,9 +8,11 @@ One skylib unit test per refusal, each asserting the exact message
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load(
     "//third_party/tlaplus:refusals.bzl",
+    "tlc_inputs_refusal",
     "tlc_order_refusal",
     "tlc_outcomes_refusal",
     "tlc_resources_refusal",
+    "tlc_workers_refusal",
 )
 load("//third_party/tlaplus:tlc.bzl", "tlc_timeout")
 
@@ -47,6 +49,39 @@ def _resources_impl(ctx):
 
 _resources_test = unittest.make(_resources_impl)
 
+def _workers_impl(ctx):
+    env = unittest.begin(ctx)
+    claims = {("small", 1): None, ("default", 3): None}
+    asserts.equals(env, None, tlc_workers_refusal("t", "small", 1, claims))
+    asserts.equals(
+        env,
+        "tlc_test t: no claim for 3 workers of the class small; fix: add the " +
+        "pair to TLC_RESOURCE_SETS; see third_party/tlaplus/tlc.bzl, " +
+        "\"tlc_test: workers\"",
+        tlc_workers_refusal("t", "small", 3, claims),
+    )
+    return unittest.end(env)
+
+_workers_test = unittest.make(_workers_impl)
+
+def _inputs_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(
+        env,
+        None,
+        tlc_inputs_refusal("t", ["m.tla", "m.cfg", "lib.tla"]),
+    )
+    asserts.equals(
+        env,
+        "tlc_test t: two of its files are named lib.tla, and TLC reads all " +
+        "modules from one directory; fix: rename one of them; see " +
+        "third_party/tlaplus/tlc.bzl, \"tlc_test: srcs\"",
+        tlc_inputs_refusal("t", ["m.tla", "lib.tla", "m.cfg", "lib.tla"]),
+    )
+    return unittest.end(env)
+
+_inputs_test = unittest.make(_inputs_impl)
+
 def _order_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(env, None, tlc_order_refusal("t", False))
@@ -76,6 +111,8 @@ _temporal_timeout_test = unittest.make(_temporal_timeout_impl)
 _TESTS = {
     "outcomes": _outcomes_test,
     "resources": _resources_test,
+    "workers": _workers_test,
+    "inputs": _inputs_test,
     "order": _order_test,
     "temporal_timeout": _temporal_timeout_test,
 }

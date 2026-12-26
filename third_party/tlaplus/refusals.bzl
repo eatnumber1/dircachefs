@@ -37,6 +37,32 @@ def tlc_resources_refusal(name, resources, classes):
         )
     return None
 
+def tlc_workers_refusal(name, resources, workers, resource_sets):
+    """Why tlc_test(name) refuses `workers`, given the pairs with a claim."""
+    if (resources, workers) not in resource_sets:
+        return refusal(
+            "tlc_test %s: no claim for %d workers of the class %s" % (
+                name,
+                workers,
+                resources,
+            ),
+            "add the pair to TLC_RESOURCE_SETS",
+            "third_party/tlaplus/tlc.bzl, \"tlc_test: workers\"",
+        )
+    return None
+
+def tlc_inputs_refusal(name, basenames):
+    """Why tlc_test(name) refuses its files, given their basenames."""
+    for i, basename in enumerate(basenames):
+        if basename in basenames[:i]:
+            return refusal(
+                "tlc_test %s: two of its files are named %s, and TLC reads " %
+                (name, basename) + "all modules from one directory",
+                "rename one of them",
+                "third_party/tlaplus/tlc.bzl, \"tlc_test: srcs\"",
+            )
+    return None
+
 def tlc_order_refusal(name, suite_declared):
     """Why tlc_test(name) refuses to be declared after the tlc_runs suite."""
     if suite_declared:

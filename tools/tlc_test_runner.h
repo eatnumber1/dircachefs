@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What a tlc_test (third_party/tlaplus/tlc.bzl) runs and how it judges it: the
-// options the rule writes, TLC's command line, and the verdict on what TLC
-// printed and exited with. tools/tlc_test_main.cc runs TLC in between.
+// How a tlc_test (third_party/tlaplus/tlc.bzl) judges a run of TLC: the options
+// the rule writes, what the rule's action recorded of the run, and the verdict
+// on what TLC printed and exited with.
 #ifndef DCFS_TOOLS_TLC_TEST_RUNNER_H_
 #define DCFS_TOOLS_TLC_TEST_RUNNER_H_
 
@@ -11,7 +11,6 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 
 namespace dcfs {
@@ -19,15 +18,8 @@ namespace dcfs {
 // The attributes of a tlc_test. A path is relative to the runfiles, which are
 // the working directory when the test starts.
 struct TlcTestOptions {
-  std::string java = {};
-  std::string jar = {};
-  std::string spec = {};
-  std::string config = {};
-  std::vector<std::string> srcs = {};
-  std::vector<std::string> tlc_args = {};
-  int workers = 0;
-  // The JVM's heap limit, as -Xmx takes it.
-  std::string xmx = {};
+  // The file third_party/tlaplus/run/TlcRun.java wrote.
+  std::string tlc_output = {};
   // The outcome: a violation with this text, a deadlock, or, with neither, no
   // error.
   std::string expect_violation = {};
@@ -45,19 +37,17 @@ struct TlcTestOptions {
 // test has are errors.
 absl::StatusOr<TlcTestOptions> ParseTlcTestOptions(std::string_view text);
 
-// The inputs TLC reads, from the name each has in TLC's directory to its path.
-// TLC reads every module from one directory, so two inputs that share a name
-// are an error.
-absl::StatusOr<absl::btree_map<std::string, std::string>> TlcInputs(
-    const TlcTestOptions &options);
+// A run of TLC that came to its end.
+struct TlcRun {
+  int status = 0;
+  // What TLC printed, on either stream.
+  std::string_view output = {};
+};
 
-// TLC's command, for a run in `work` that starts from the runfiles `root` and
-// keeps its temporary files in `tmp`. It has no more workers than `cpus`: a
-// long check asks for more than a CI runner has, and the states are the same
-// for any number.
-std::vector<std::string> TlcArgv(const TlcTestOptions &options,
-                                 std::string_view root, std::string_view work,
-                                 std::string_view tmp, int cpus);
+// Reads the text of a `tlc_output` file, which the result points into. A text
+// without the line of the exit status at its end is one that was cut short: an
+// error.
+absl::StatusOr<TlcRun> ParseTlcRun(std::string_view text);
 
 struct TlcVerdict {
   bool passed = false;
@@ -66,12 +56,10 @@ struct TlcVerdict {
   std::string report = {};
 };
 
-// Judges the TLC run that printed `output` and exited with `status`, or was
-// ended by a signal, which is 128 more than the signal, as a shell has it.
-// `coverage` is the text of the committed coverage report, if there is one.
-// An error is a report that cannot be read.
-absl::StatusOr<TlcVerdict> JudgeTlc(const TlcTestOptions &options, int status,
-                                    std::string_view output,
+// Judges `run`. `coverage` is the text of the committed coverage report, if
+// there is one. An error is a report that cannot be read.
+absl::StatusOr<TlcVerdict> JudgeTlc(const TlcTestOptions &options,
+                                    const TlcRun &run,
                                     std::string_view coverage);
 
 }  // namespace dcfs
