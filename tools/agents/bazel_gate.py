@@ -8,13 +8,13 @@ below, found on PATH or in ~/.cache/dcfs, or downloaded and verified
 (resolve_launcher). A command that may run an action is refused while the
 output base's disk is short of space (space_refusal), and a test or coverage
 command that sets --test_timeout is refused (test_limit_refusal); a coverage
-command, and a sanitizer's, runs in an output base of its own (apart); an
-accepted command starts its client at once, at nice 10 (lower_priority) and
-in the CPU group of the lanes (lanes_slice): nothing queues, nothing is
-counted. The wrapper forwards SIGINT, SIGTERM, SIGHUP and SIGQUIT to the client
-and returns its status;
-a `bazel run`'s program it runs itself, and a signal before the program may
-start cancels the program (exit 128+N).
+command, and a sanitizer's, runs in an output base of its own (apart), and a
+build says of which commit it is and who runs it (described); an accepted
+command starts its client at once, at nice 10 (lower_priority) and in the CPU
+group of the lanes (lanes_slice): nothing queues, nothing is counted. The
+wrapper forwards SIGINT, SIGTERM, SIGHUP and SIGQUIT to the client and returns
+its status; a `bazel run`'s program it runs itself, and a signal before the
+program may start cancels the program (exit 128+N).
 The disk check and the pin are always on: no environment variable or argument
 turns either off (russ, F214, "no escape hatch"; 2026-12-19, "pin the
 launcher").
@@ -382,6 +382,51 @@ def apart(argv, directory):
             "--symlink_prefix=" + links, *argv[at + 1:]], said
 
 
+# The commands that build, and so stand on BuildBuddy with their metadata.
+DESCRIBED = frozenset(("build", "coverage", "run", "test"))
+
+
+def source_of(environ):
+    """Which of our kinds of checkout runs this, as a tag on BuildBuddy."""
+    if "GITHUB_ACTIONS" in environ:
+        return "github"
+    if "HISTORY_GATE_JUDGE" in environ:
+        return "gate"
+    if "CLAUDE_CODE_REMOTE" in environ:
+        return "cloud"
+    return "lane"
+
+
+def described(argv, directory):
+    """argv, with the commit, the branch and the source of a build in the flags
+    that BuildBuddy shows and filters by. They reach the build event stream
+    alone and are part of no action's key. On a GitHub runner BuildBuddy reads
+    commit and branch from the environment, as it does for no other source.
+    https://www.buildbuddy.io/docs/guide-metadata
+    """
+    command, _ = command_parts(argv)
+    top = next((top for top in (directory, *directory.parents)
+                if (top / ".git").exists()), None)
+    if command not in DESCRIBED or top is None:
+        return argv
+    said = {"TAGS": source_of(os.environ)}
+    if "GITHUB_ACTIONS" not in os.environ:
+        # The commit, then the branch, which is `HEAD` where none is checked
+        # out. git fails in a repository with no commit.
+        asked = subprocess.run(
+            ["git", "-C", top, "rev-parse", "HEAD", "--abbrev-ref", "HEAD"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            check=False)
+        if asked.returncode == 0:
+            said["COMMIT_SHA"], branch = asked.stdout.split()
+            if branch != "HEAD":
+                said["BRANCH_NAME"] = branch
+    at = startup_end(argv) + 1
+    return [*argv[:at],
+            *("--build_metadata=%s=%s" % pair for pair in said.items()),
+            *argv[at:]]
+
+
 def others_running(here, proc="/proc"):
     """The line that says how many other checkouts than `here` run a Bazel
     client now, or None where none does. It stops nothing: three sessions
@@ -501,6 +546,7 @@ def main(argv):
     bazel_args, said = apart(bazel_args, pathlib.Path.cwd())
     if said:
         print(said, file=sys.stderr)
+    bazel_args = described(bazel_args, pathlib.Path.cwd())
 
     # The launcher is resolved after the room is known and before any
     # handler or client: only a file with the pinned hash is ever run.
