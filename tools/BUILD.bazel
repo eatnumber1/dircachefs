@@ -1303,6 +1303,35 @@ cc_test(
     ],
 )
 
+# Reads a rule file of docs/rules/ (rule_file.h).
+cc_library(
+    name = "rule_file",
+    srcs = ["rule_file.cc"],
+    hdrs = ["rule_file.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "rule_file_test",
+    size = "small",
+    srcs = ["rule_file_test.cc"],
+    deps = [
+        ":rule_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Prints a file of a remote test from a BuildBuddy invocation, with the API key
 # of ~/.bazelrc (buildbuddy_log.h).
 cc_library(
