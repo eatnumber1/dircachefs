@@ -242,7 +242,6 @@ enum class SqlGroup {
   kCore,
   kDirty,
   kXattrs,
-  kForgotten,
   kHeldMounts,
   kXattrWrites,
   kIdentity,

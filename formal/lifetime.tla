@@ -255,9 +255,9 @@ AfterForgetNamed(s, n, cnt, named) == Settled(AfterForget(s, n, cnt), s, named)
 AfterDestroy(s, named) == Settled(AfterReset(s), s, named)
 
 \* The start's probe of a recovered row by handle (ProbeRecoveredRows): its
-\* row goes if its object was freed (ESTALE) or has no link left.
-AfterProbe(s, freed) ==
-    IF s.row /\ freed THEN [s EXCEPT !.row = FALSE, !.nl0 = FALSE] ELSE s
+\* row goes if the object has no link left (`gone`).
+AfterProbe(s, gone) ==
+    IF s.row /\ gone THEN [s EXCEPT !.row = FALSE, !.nl0 = FALSE] ELSE s
 
 \* The start's sweep (ForgetUnnamedRows): a row with nlink 0 and no
 \* name goes.
@@ -287,6 +287,7 @@ VARIABLES
     carried,  \* whether that row is one this run carries from an orderly stop
     queued,   \* the rows the start still has to probe (ProbeRecoveredRows's
               \* list, in memory)
+    left,     \* the rows whose probe said ESTALE (history)
     forgetErr, \* a FORGET forgot more than dcfs counted (history)
     lnkO      \* the objects an O_TMPFILE made that no link has named yet:
               \* the kernel's I_LINKABLE, without which a LINK of an object
@@ -295,7 +296,7 @@ VARIABLES
               \* relink")
 
 subVars == <<sv, treeOf, nextTree>>
-crashVars == <<crashes, cut, queued, carried>>
+crashVars == <<crashes, cut, queued, carried, left>>
 vars == <<st, obj, nextId, subVars, bName, bState, pend, run, clean,
           crashVars, forgetErr, lnkO>>
 
@@ -316,6 +317,7 @@ TypeOK ==
     /\ crashes \in 0..MaxCrashes
     /\ cut \in Ids \cup {0}
     /\ carried \in BOOLEAN /\ (carried => cut # 0)
+    /\ left \subseteq Ids
     /\ queued \subseteq Ids
     /\ forgetErr \in BOOLEAN
     /\ lnkO \subseteq Objs
@@ -376,7 +378,7 @@ Init ==
     /\ clean = TRUE
     /\ crashes = 0
     /\ cut = 0 /\ carried = FALSE
-    /\ queued = {}
+    /\ queued = {} /\ left = {}
     /\ forgetErr = FALSE
     /\ lnkO = {}
 
@@ -606,7 +608,7 @@ Crash ==
     /\ carried' = (carried /\ pend.id = 0)
     /\ queued' = {}
     /\ lnkO' = {}
-    /\ UNCHANGED <<obj, nextId, subVars, bName, forgetErr>>
+    /\ UNCHANGED <<obj, nextId, subVars, bName, left, forgetErr>>
     /\ Freed(bState)
 
 \* The next start (StartRun): at every start, the sweep of unnamed rows
@@ -645,7 +647,7 @@ RestartWith(forget) ==
                      THEN st[i] ELSE AfterSweep(st[i], Named(obj[i]))]
     /\ NewTreeCounter
     /\ UNCHANGED <<obj, nextId, sv, treeOf, bName, bState, pend, clean,
-                   crashes, forgetErr, lnkO>>
+                   crashes, left, forgetErr, lnkO>>
 Restart == RestartWith(FALSE)
 
 \* Not the code since step 12.6b (known_bugs/lifetime_probe_list_in_memory,
@@ -654,11 +656,14 @@ Restart == RestartWith(FALSE)
 RestartForgetsProbeList == RestartWith(TRUE)
 
 \* Startup's probe of one listed row by handle
-\* (ProbeRecoveredRows): the row goes if its object was freed (ESTALE) or
-\* has no link left.
+\* (ProbeRecoveredRows). Of a removed object the backing says that it has no
+\* link left (something else has it open), and the row goes; or ESTALE, as it
+\* may of a live one that the disk cannot read, and the row stays.
 ProbeRow(i) ==
     /\ run = "probing" /\ i \in queued
-    /\ st' = [st EXCEPT ![i] = AfterProbe(@, bState[obj[i]] = "dead")]
+    /\ \E gone \in {FALSE, bState[obj[i]] = "dead"} :
+         /\ st' = [st EXCEPT ![i] = AfterProbe(@, gone)]
+         /\ left' = IF gone \/ ~st[i].row THEN left ELSE left \cup {i}
     /\ queued' = queued \ {i}
     /\ UNCHANGED <<obj, nextId, subVars, bName, bState, pend, run, clean,
                    crashes, cut, carried, forgetErr, lnkO>>
@@ -668,14 +673,14 @@ ProbesDone ==
     /\ run = "probing" /\ queued = {}
     /\ run' = "up"
     /\ UNCHANGED <<st, obj, nextId, subVars, bName, bState, pend, clean,
-                   crashes, cut, queued, carried, forgetErr, lnkO>>
+                   crashes, cut, queued, carried, left, forgetErr, lnkO>>
 
 \* A sync point (SyncBacking: syncfs, then ClearDirty) while serving takes
 \* the recovered row out of the dirty set.
 SyncPoint ==
     /\ Up /\ cut # 0 /\ cut' = 0 /\ carried' = FALSE
     /\ UNCHANGED <<st, obj, nextId, subVars, bName, bState, pend, run, clean,
-                   crashes, queued, forgetErr, lnkO>>
+                   crashes, queued, left, forgetErr, lnkO>>
 
 -----------------------------------------------------------------------------
 (* Subvolumes (row F1346; the plan's slice S3): a subvolume at a name of  *)
@@ -807,9 +812,9 @@ UnnamedRowsSwept ==
             st[i].row /\ st[i].nl0 /\ ~Named(obj[i]) => st[i].op > 0
 
 \* Stronger than UnnamedRowsSwept (formal/findings/): no row is left of an
-\* object that has been freed.
+\* object that has been freed, but one whose probe could not tell.
 RowsNameLiveObjects ==
-    Up => \A i \in Ids : st[i].row => bState[obj[i]] = "alive"
+    Up => \A i \in Ids \ left : st[i].row => bState[obj[i]] = "alive"
 
 \* (7) Recovery is idempotent (FSCQ's crash condition for recovery, step
 \* 12.6): what the start still has to do is durable, so that a crash

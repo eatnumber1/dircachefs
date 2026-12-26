@@ -21,7 +21,7 @@ plain | write-32m | ms | 120
 plain | fsync-after-32m | ms | 80
 plain | write-fsync-32m | ms | 120
 plain | cold-read-32m | ms | 60
-plain | destroy-finishrun-500 | ms | 120
+plain | destroy-finishrun-500 | ms | 110
 plain | start-clean | ms | 50
 plain | start-after-crash-500-dirty | ms | 100
 plain | disk0-read | runs | 1

@@ -771,20 +771,15 @@ struct Populated {
 // there, neither the directory's nor that of a symlink whose target it reads
 // (ReadTarget): a program's READDIR is stamped in the cache
 // (DirCacheFS::StampAtime), and nothing else that lists would natively move
-// one. With `names_left`: ResourceExhausted, and nothing recorded, if `dir` has
-// more names than that; else what is left of it after them.
-absl::StatusOr<Populated> PopulateDirectory(
-    Context &ctx, InodeId dir,
-    absl::optional_ref<size_t> names_left = std::nullopt);
+// one.
+absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir);
 
 // A readdir's first steps (formal/dcfs.tla, RDFrom and ReaddirStep): whether
 // every name of `dir` has a row (ChildrenComplete, the list check); if not, one
 // population and the check again. OK once each has one,
 // though some may be unknown; EAGAIN if another request kept the population
-// from being recorded (not populated again). `names_left`: PopulateDirectory's.
-absl::Status ListUntilComplete(
-    Context &ctx, InodeId dir,
-    absl::optional_ref<size_t> names_left = std::nullopt);
+// from being recorded (not populated again).
+absl::Status ListUntilComplete(Context &ctx, InodeId dir);
 
 // Looks `name` up in `parent`, resolving it from the backing filesystem if
 // the cache cannot answer: by ResolveName if `parent`'s listing is

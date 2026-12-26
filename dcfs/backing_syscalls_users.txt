@@ -227,8 +227,11 @@
 //test/qemu:cthon04_tlock1_ext4_local_bin
 //test/qemu:cthon04_tlock1_ext4_nfs3_bin
 //test/qemu:cthon04_tlock1_ext4_nfs4_bin
+//test/qemu:cut_removal
+//test/qemu:cut_removal_test_ext4_bin
 //test/qemu:mem_sampler_lib
 //test/qemu:mkinitramfs_tree_test
+//test/qemu:removal_power_loss_test_ext4_bin
 //test/qemu:remount_ro_durable_test_btrfs_bin
 //test/qemu:remount_ro_durable_test_ext4_bin
 //test/qemu:remount_ro_durable_test_xfs_bin

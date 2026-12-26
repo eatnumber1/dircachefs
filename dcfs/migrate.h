@@ -222,13 +222,6 @@ absl::Status SetMountId(sqlite3::Connection &db, uint64_t mount_id);
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db);
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
 
-// cache_state.closed_mountpoints: the directories of dcfs.mountpoints that are
-// closed (cache::CloseOnly), by their inodes.id.
-absl::StatusOr<std::vector<int64_t>> GetClosedMountpoints(
-    sqlite3::Connection &db);
-absl::Status SetClosedMountpoints(sqlite3::Connection &db,
-                                  std::span<const int64_t> closed);
-
 // The held_mounts table (schema.sql; row F1630): the FUSE connections of
 // this cache's runs, which may outlive their run; one more, this run's;
 // one fewer (it is gone). Each a single statement. The list is

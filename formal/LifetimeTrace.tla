@@ -190,8 +190,8 @@ T_LifeStart ==
 \* on another boot or instance of the backing, or with a dead connection
 \* alive: the stop makes no sync point, so a clean shutdown may leave the
 \* row dirty; lifetime.tla's RestartWith) probed the row by handle
-\* (Startup, once the mount fds exist): it went (`gone`) iff its object was
-\* freed, which is iff it has no name.
+\* (Startup, once the mount fds exist): it went (`gone`) iff it has no name.
+\* One that answered ESTALE is not reported.
 T_LifeProbe ==
     /\ Ev("probe") /\ nd.row /\ ~BugNoRecoveredProbe
     /\ E.gone = ~named

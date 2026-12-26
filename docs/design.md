@@ -713,58 +713,64 @@ read. If the way up ends at a directory with no name, it is `EIO`.
 If the object is there, a listing or a lookup of its name finds the row again
 by its handle and names it. If it is gone, the row costs its space and no
 more. It goes when the inode number comes back with another object, or by one
-of three rules (row F3078; `formal/gone_rows.tla`):
+of two rules (row F3078):
 
 - **A removal records what it knows.** `inodes.nlink` is never below the
   object's link count while a name of it is known: a `LINK` raises it in its
   phase 1. So a removal that cannot read the object (`ESTALE`, `EMFILE`)
   takes one off it, and at 0 the row goes. A delete that the database refuses
-  is tried again at the next removal and at the stop.
-- **A start that recovers asks the names.** The phase 1 of a removal of an
-  object's only link says so in the row (`inodes.removing_only_link`): then
-  the object has no link but at a name the cache can still ask about. The
-  probe of the dirty rows (`ProbeRecoveredRows`) notes the ones that say
-  `ESTALE`. If one has that mark, the start looks every unknown name up and
-  lists the directories whose listing it lost, as a readdir would
-  (`ForgetGoneRows`). Finding a name of the object takes the mark; a noted row
-  that still has it goes.
-  A power loss may also give a removed directory back, with the object in it
-  and no row of it in the cache. So a directory that such a start first finds,
-  or that is found while a row is kept, is listed too (`EnsureDirectory`).
-  One read that fails keeps all of them, for the next start that recovers,
-  dirty or not, which probes them again; so one bad directory keeps them for as
-  long as it is bad. So do more than 10,000 names to list, over all levels, a
-  directory counted as ten (some 1,000 reads of a cold disk; `kNamesToList`):
-  nobody is served meanwhile, and a gone row costs its space alone. But what a
-  start listed is listed, so the next one gets further, and a client's own
-  listing helps too. A start whose database refuses to record what is kept
-  fails: a sync point of its run would clear the dirty rows, and no later start
-  would know.
-- **A tree known whole decides the rest.** If every named directory's listing
-  is complete, a row that no name holds is a gone object's, whatever its link
-  count (`ForgetNamelessRows`, at a start after an unclean stop or one that
-  recovered a row). It reads the cache alone, and leaves a file that a dead
-  mount may still have open. A directory of `dcfs.mountpoints` is never listed
-  and may hold a file's other link, so with one this rule decides nothing.
+  is tried again at the next removal and at the stop. No part of this can go
+  (`formal/gone_rows.tla`). Without the count of a `LINK` before it happens,
+  an `O_TMPFILE` file that a crash cuts off after its first link still says 0
+  links, and `ForgetUnnamedRows` deletes a live file's row with its dirty
+  mark. Without the count off, the row stays for good where one commit syncs
+  everything (ext4 with a journal, btrfs), as that clears a mark and asks no
+  handle; and an NFS backing says `ESTALE` of every removed file.
+- **A start that recovers opens each dirty row by its handle**
+  (`ProbeRecoveredRows`). A removal marks its object dirty before its syscall,
+  so the row of one that a crash or a power loss cut short is among them. The
+  row goes if the object has no link left, or if its number has another object.
+  It stays if the handle answers `ESTALE` or fails otherwise: that is no proof
+  (above). The backing's handle of a live object works again once the disk can
+  read it, and so must ours: NFS clients keep their handles (russ, 2026-12-25,
+  asked "Should dcfs keep the README's promise that NFS clients' file handles
+  stay valid?": "Yes, that's a firm requirement.").
 
-A directory of `dcfs.mountpoints` holds what dcfs is not to list, often another
-directory, so it could keep every row for ever. The first start with a new name
-therefore closes it (`NoteMountpointsInCache`): it takes the mark from every
-row, as an object's lost name may be in there, forgets what is cached below it,
-and syncs the backing once (`MakeDurable`: a `syncfs`, as a fresh cache's start
-does, whatever the dirty set says; on a filesystem dcfs has no choices for, not
-while the fsync of a directory has failed, of which a later `syncfs` says
-nothing). From then on nothing changes there through dcfs, so no start asks it
-for a name the cache lost. A power loss can still bring something back into it
-where the `syncfs` was wrong (an ext4 whose journal stopped while idle, or an
-error that an earlier `syncfs` was told). That has its only name below the
-mountpoint, and the rows of such dcfs forgets by design: an NFS handle of it
-says `ESTALE`.
+A gone object's row that both rules miss stays, and no start decides it later:
+the removal failed to record itself (the database refused), or a crash or a
+power loss cut it short. The daemon killed leaves one at most, the removal in
+flight; a power loss, those since the last durable commit of the database whose
+object had a durable mark already. Each costs some 150 bytes of the cache, and
+nobody is served from it: nothing but a handle leads to it, and that answers
+`ESTALE` (`test/qemu/guest/cut_removal_test.cc`). Its mark goes with the next
+commit where one commit syncs everything; where each object is synced it stays,
+and each sync point that runs opens the handle again.
 
-A row stays that has no such mark (a power loss took back the records of its
-removals, its other link was never listed, or no start had decided it when a
-directory of `dcfs.mountpoints` was closed), while some directory is not listed
-or there is a directory of `dcfs.mountpoints`.
+**Where a row is deleted.** A dirty mark protects a row only while the row is
+there: the object's next row is a clean one. So each place that deletes one has
+to know that the object is gone, or that the disk has its changes:
+
+- **Gone, for its inode number or its handle has another object**:
+  `VerifyBackingIdentity`, `UpsertInode`, `UpsertRoot`.
+- **Gone, for its handle answers `ESTALE`, and its cached name is absent or
+  another object's, or a directory above it is gone**: `ForgetIfGone`.
+- **Gone, for its link count was read as 0**: a removal's phase 3, the last
+  close, the last `FORGET` of a written file, a start's probe
+  (`ProbeRecoveredRow`), the undo of an `O_TMPFILE`. And a removed directory.
+  Each again where the database refused the delete (`RetryRefusedDeletes`).
+- **Gone, for its row's count says so**: a removal that cannot read the object,
+  as above. Nothing checks that count after a power loss.
+- **Gone, for it had no link and no name when the last run recorded it**:
+  `ForgetUnnamedRows`, at every start. A power loss can undo the removal of a
+  file that was open: that file's row goes too, though it lives. After one the
+  disk has all there is, so only its NFS handle is lost.
+- **Maybe not gone**: what is cached below a name of `dcfs.mountpoints`
+  (`ForgetBelow`), all but the rows of files in the dirty set, which stay with
+  their mark and nothing else (`KeepMarksOfFilesBelow`). An NFS client loses
+  the handles of what goes: a defect (row F3135).
+- **The whole cache, whatever is gone**: a start that replaces it, and a
+  database that somebody deleted. A fresh one syncs the backing before it
+  records anything (`SyncIfOwed`).
 
 The checks cost a few opens and a `name_to_handle_at` per name, on an error
 path only, with no interruption point before them: `OpenNode` also runs

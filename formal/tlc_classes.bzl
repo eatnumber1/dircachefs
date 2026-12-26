@@ -138,6 +138,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_borndirty_sync_keeps_durable_test": "small",  # 507
     "known_bug_borndirty_trusts_any_row_test": "small",  # 338
     "known_bug_borndirty_two_commits_test": "small",  # 171
+    "known_bug_gone_rows_link_not_counted_test": "small",
+    "known_bug_gone_rows_no_count_off_test": "small",
+    "known_bug_gone_rows_no_retry_test": "small",
     "known_bug_cachefs_wal_ckpt_no_db_sync_test": "small",  # 2,825
     "known_bug_cachefs_wal_ckpt_no_wal_sync_test": "small",  # 179
     "known_bug_cachefs_wal_header_not_synced_test": "small",  # 5,243
@@ -160,24 +163,6 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_fset_while_writing_records_current_test": "small",  # not yet measured
     "known_bug_file_setattr_end_skipped_test": "small",  # 24
     "known_bug_fsync_skips_durable_point_test": "small",  # 456
-    "known_bug_gone_rows_closed_asked_test": "default",  # 136,852
-    "known_bug_gone_rows_closed_keeps_test": "default",  # 218,064
-    "known_bug_gone_rows_closed_unsynced_test": "small",
-    "known_bug_gone_rows_kept_not_probed_test": "small",
-    "known_bug_gone_rows_count_for_sole_test": "small",
-    "known_bug_gone_rows_covered_ignored_test": "small",
-    "known_bug_gone_rows_forgotten_dirs_unread_test": "small",
-    "known_bug_gone_rows_failed_reads_ignored_test": "small",
-    "known_bug_gone_rows_found_dir_not_asked_test": "default",  # 623,862
-    "known_bug_gone_rows_kept_once_test": "small",
-    "known_bug_gone_rows_link_not_counted_test": "small",
-    "known_bug_gone_rows_no_count_off_test": "small",
-    "known_bug_gone_rows_no_retry_test": "small",
-    "known_bug_gone_rows_no_whole_test": "small",
-    "known_bug_gone_rows_unprobed_lost_test": "small",
-    "known_bug_gone_rows_unread_dir_ignored_test": "default",  # 110,990
-    "known_bug_gone_rows_unrecorded_goes_on_test": "default",  # 4,002,812
-    "known_bug_gone_rows_whole_unknown_test": "small",
     "known_bug_ident_btime_overwrite_test": "small",  # 37
     "known_bug_ident_btime_unmasked_kept_test": "small",  # 49
     "known_bug_ident_btime_unmasked_match_test": "small",  # 8

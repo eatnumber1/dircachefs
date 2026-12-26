@@ -2066,7 +2066,6 @@ bench/process.cc|BenchDcfsProcess::Crash|failure_dropped|3
 bench/process.cc|BenchDcfsProcess::Start|failure_dropped|3
 bench/process.cc|BenchDcfsProcess::Stop|failure_dropped|3
 dcfs/absolute_paths_test.cc|TearDown|failure_dropped|1
-dcfs/backing.cc|ListAsked|failure_dropped|1
 dcfs/backing_fault_test.cc|ExpectsAnExitAtOnce|failure_dropped|2
 dcfs/backing_fault_test.cc|Flush|failure_dropped|1
 dcfs/backing_fault_test.cc|IdentLines|failure_dropped|1

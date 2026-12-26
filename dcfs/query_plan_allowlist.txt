@@ -15,45 +15,6 @@ r.inode = d.parent WHERE d.state = 'unknown' AND r.children_complete = 1 ORDER
 BY d.parent, d.rowid
 | Partial index dentries_unknown, once per recovering start (recovered rows).
 
-INSERT INTO directories (inode, children_complete, epoch) VALUES (?, 0, ? OR
-EXISTS (SELECT 1 FROM kept_rows AS k CROSS JOIN inodes AS i ON i.id = k.inode
-WHERE i.removing_only_link = 2)) ON CONFLICT (inode) DO NOTHING
-| Table kept_rows, almost always empty (F3078).
-
-SELECT k.inode FROM kept_rows AS k CROSS JOIN inodes AS i ON i.id = k.inode
-WHERE i.removing_only_link = 2 ORDER BY k.inode
-| Table kept_rows, almost always empty, once per recovering start (F3078).
-
-DELETE FROM kept_rows WHERE NOT EXISTS (SELECT 1 FROM inodes AS i WHERE i.id =
-kept_rows.inode AND i.removing_only_link = 2)
-| Table kept_rows, almost always empty, once per recovering start (F3078).
-
-UPDATE inodes SET removing_only_link = 0 WHERE removing_only_link = 1 AND id IN
-(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
-| Table dirty, once per recovering start, which probed each of them (F3078).
-
-UPDATE inodes SET removing_only_link = 0 WHERE removing_only_link > 0
-| Table inodes, at a start with a new name in dcfs.mountpoints (F3078).
-
-SELECT EXISTS (SELECT 1 FROM dirty AS c LEFT JOIN inodes AS i ON i.id = c.inode
-WHERE c.needs = 3 AND (i.id IS NULL OR (i.mode & ?) = ?))
-| Table dirty, at a start with a new name in dcfs.mountpoints (F3078).
-
-SELECT r.inode FROM directories AS r WHERE r.children_complete = 0 AND (r.epoch
-> 0 OR EXISTS (SELECT 1 FROM dentries AS d WHERE d.parent = r.inode AND d.state
-= 'unknown')) ORDER BY r.inode LIMIT ?
-| Table directories, at a start where a recovered row says ESTALE (F3078).
-
-SELECT r.inode FROM directories AS r WHERE (r.children_complete = 0 OR EXISTS
-(SELECT 1 FROM dentries AS u WHERE u.parent = r.inode AND u.state = 'unknown'))
-AND (r.inode = ? OR EXISTS (SELECT 1 FROM dentries AS d WHERE d.inode =
-r.inode)) LIMIT 1
-| Table directories, once per recovering start (F3078).
-
-SELECT (SELECT COUNT(*) FROM inodes) - (SELECT COUNT(DISTINCT inode) FROM
-dentries WHERE inode IS NOT NULL)
-| Two indexes, once per recovering start with every directory listed (F3078).
-
 SELECT d.inode, CASE d.reason WHEN 'mutation' THEN 0 WHEN 'atime' THEN 1 WHEN
 'store' THEN 1 ELSE 2 END AS reason, COALESCE(r.children_complete, 0) FROM
 dirty AS d LEFT JOIN directories AS r ON r.inode = d.inode WHERE d.carried = 0

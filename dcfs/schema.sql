@@ -70,13 +70,7 @@
 --                     wipe resets it and a power loss may roll it back:
 --                     the new row's random generation (fuse_gen) keeps an
 --                     old handle of the nodeid stale.
---   closed_mountpoints  the inodes.id of the directories of dcfs.mountpoints
---                     that are closed (cache::CloseOnly), with commas: at the
---                     first start with such a name, once what was cached below
---                     it is forgotten and the backing is synced, so that
---                     nothing the cache lost since is there and no start asks
---                     it (cache::ListForgottenListings). Here, as every start
---                     reads this row anyway.
+--   closed_mountpoints  not used (F3078).
 CREATE TABLE cache_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   schema_version INTEGER NOT NULL,
@@ -93,14 +87,8 @@ CREATE TABLE cache_state (
 -- One row per unique backing identity (backing_ino, backing_gen).
 -- `nlink` is never below the object's link count while a name of it is
 -- known, attributes current or not: a LINK's phase 1 raises it, and only a
--- removal that happened lowers it (formal/gone_rows.tla, CountIsABound).
--- `removing_only_link` is not 0 if the phase 1 of a removal found the name it
--- removes to be the object's only link (or a LINK's gave an unnamed file its
--- first): the object is gone unless a name the cache lost holds it, one marked
--- unknown or one in a directory whose listing was forgotten (directories.epoch
--- above 0). That lets a recovering start forget the row if its handle says
--- ESTALE; 2 says that one tried and could not tell. Finding the object at a
--- name sets it back to 0, and so does the LINK of a named file.
+-- removal that happened lowers it.
+-- `removing_only_link` is not used (F3078).
 -- `id` is the FUSE nodeid, minted once and never reused. `fuse_gen` is the
 -- FUSE generation reported to the kernel for this nodeid -- the root row
 -- (id = FUSE_ROOT_ID = 1) always reports generation 0.
@@ -141,15 +129,7 @@ CREATE TABLE inodes (
   UNIQUE (backing_ino, backing_gen)
 ) STRICT;
 
--- Where a start looks for the rows whose removing_only_link is 2: almost always
--- none. No such row is missing here: the transaction that sets the 2 inserts it
--- (cache::KeepUndecided), and only one without it is dropped, by a recovering
--- start (cache::ForgetRemovalsOfTheReached). (Were one missing, only
--- ForgetNamelessRows would find the row.) One whose 2 or whose inode row went
--- stays until then and says nothing: readers check the 2, so neither would a
--- new object with its id, which AUTOINCREMENT does not hand out again.
--- Only starts write this table. An index of inodes would cost each create and
--- rename its cursor, and a foreign key each deletion a lookup.
+-- Not used (F3078).
 CREATE TABLE kept_rows (
   inode INTEGER PRIMARY KEY
 ) STRICT;
@@ -282,9 +262,6 @@ END;
 -- epoch: bumped by every write that clears children_complete, so that a
 -- mutation's phase 3 can restore the completeness its own phase 1 cleared
 -- only if nothing else cleared it meanwhile (cache::RestoreDirComplete).
--- Above 0 also says that names of the directory may have been known and
--- forgotten: one a recovering start first finds begins at 1
--- (cache::EnsureDirectory).
 CREATE TABLE directories (
   inode INTEGER PRIMARY KEY REFERENCES inodes (id) ON DELETE CASCADE,
   children_complete INTEGER NOT NULL DEFAULT 0,  -- bool

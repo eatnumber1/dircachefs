@@ -20,30 +20,12 @@ AND (atime_s > :atime_s OR (atime_s = :atime_s AND atime_ns > :atime_ns)) THEN
 atime_ns ELSE :atime_ns END, mtime_s = ?, mtime_ns = ?, ctime_s = ?, ctime_ns =
 ?, btime_s = COALESCE(?, btime_s), btime_ns = COALESCE(?, btime_ns) WHERE id = ?
 | todo
-INSERT INTO directories (inode, children_complete, epoch) VALUES (?, 0, ? OR
-EXISTS (SELECT 1 FROM kept_rows AS k CROSS JOIN inodes AS i ON i.id = k.inode
-WHERE i.removing_only_link = 2)) ON CONFLICT (inode) DO NOTHING
+INSERT INTO directories (inode, children_complete) VALUES (?, 0) ON CONFLICT
+(inode) DO NOTHING
 | todo
-UPDATE inodes SET attrs_valid = 0, removing_only_link = ((mode & ?) = ? OR nlink
-<= 1) WHERE id = ?
-| todo
-UPDATE inodes SET attrs_valid = 0, nlink = nlink + 1, removing_only_link =
-(nlink = 0) WHERE id = ?
+UPDATE inodes SET attrs_valid = 0, nlink = nlink + 1 WHERE id = ?
 | todo
 UPDATE inodes SET nlink = nlink - 1 WHERE id = ? AND nlink > 0
-| todo
-UPDATE inodes SET removing_only_link = 2 WHERE id = ? AND removing_only_link = 1
-| todo
-INSERT OR IGNORE INTO kept_rows (inode) VALUES (?)
-| todo
-SELECT k.inode FROM kept_rows AS k CROSS JOIN inodes AS i ON i.id = k.inode
-WHERE i.removing_only_link = 2 ORDER BY k.inode
-| todo
-DELETE FROM kept_rows WHERE NOT EXISTS (SELECT 1 FROM inodes AS i WHERE i.id =
-kept_rows.inode AND i.removing_only_link = 2)
-| todo
-UPDATE inodes SET removing_only_link = 0 WHERE removing_only_link = 1 AND id IN
-(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
 | todo
 UPDATE dirty SET needs = ?1 WHERE inode = ?2 AND needs < ?1
 | todo
@@ -54,9 +36,6 @@ UPDATE dirty SET needs = 3 WHERE needs = 2
 INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 3
 FROM held_inodes WHERE written = 1 ON CONFLICT (inode) DO UPDATE SET reason =
 'mutation', needs = 3
-| todo
-SELECT EXISTS (SELECT 1 FROM dirty AS c LEFT JOIN inodes AS i ON i.id = c.inode
-WHERE c.needs = 3 AND (i.id IS NULL OR (i.mode & ?) = ?))
 | todo
 SELECT inode, untold FROM dirty WHERE untold != 0
 | todo

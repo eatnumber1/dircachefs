@@ -304,6 +304,53 @@ TEST_F(FaultLookupTest, AListingNamesAFileWhoseInodeCannotBeRead) {
   EXPECT_EQ(StatErrnoFromDcfs(served_known), 0);
 }
 
+// The daemon dies after a change of a file, and the next one starts while the
+// file cannot be read: its handle through dcfs works again once the disk does,
+// as the backing's own (ProbeRecoveredRow, dcfs/backing.cc).
+TEST_F(FaultLookupTest, AFileNotReadAtAStartKeepsItsHandle) {
+  std::string served_known = absl::StrCat(kMnt, kKnown);
+  auto handle_of = [](const std::string &path) -> absl::StatusOr<FileHandle> {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     BackingOpenat(DirFd::Cwd(), path, O_PATH));
+    return FileHandle::FromFd(fd);
+  };
+  auto open = [](std::string_view root, const FileHandle &handle) {
+    absl::StatusOr<FileDescriptor> mount =
+        BackingOpenat(DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
+    if (!mount.ok()) return mount.status();
+    return handle.OpenOn(*mount, O_RDONLY).status();
+  };
+  MountSpec spec = {.source = std::string(kSrc),
+                    .mountpoint = std::string(kMnt),
+                    .cache_db = absl::StrCat(TestTmp(), "/unread.db")};
+  ASSERT_NO_FATAL_FAILURE(MakeLayout());
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  ASSERT_OK_AND_ASSIGN(mount_, DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(FileHandle native,
+                       handle_of(absl::StrCat(kSrc, kKnown)));
+  ASSERT_OK_AND_ASSIGN(FileHandle served, handle_of(served_known));
+  ASSERT_THAT(open(kMnt, served), IsOk());
+  ASSERT_THAT(syscalls::chmod(served_known, kFileMode), IsOk());
+  ASSERT_THAT(mount_->Crash(), IsOk());
+  mount_.reset();
+  ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
+  backing_mounted_ = false;
+  ASSERT_THAT(MountBacking(*disk_), IsOk());
+  backing_mounted_ = true;
+
+  ASSERT_THAT(disk_->ErrorReads(), IsOk());
+  ASSERT_OK_AND_ASSIGN(mount_, DcfsMount::Start(spec));
+  ASSERT_EQ(StatusToErrno(open(kSrc, native)), ESTALE) << "it was in memory";
+  EXPECT_EQ(StatusToErrno(open(kMnt, served)), ESTALE);
+  ASSERT_THAT(disk_->Heal(), IsOk());
+
+  EXPECT_THAT(open(kSrc, native), IsOk());
+  EXPECT_THAT(open(kMnt, served), IsOk());
+  EXPECT_THAT(handle_of(served_known), IsOkAndHolds(served));
+  EXPECT_THAT(ReadFileToString(served_known),
+              IsOkAndHolds(std::string(kKnownContents)));
+}
+
 // The file that shows which filesystem a path leads to: the one mounted there.
 constexpr std::string_view kOnTop = "on_top";
 
