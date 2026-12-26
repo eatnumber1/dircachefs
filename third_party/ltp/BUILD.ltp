@@ -123,7 +123,7 @@ genrule(
         # strip it so $$T mirrors the repo root, where configure expects
         # its files.
         for f in $(locations :configure_inputs); do
-            r=$${f#external/+http_archive+ltp/}
+            r=$${f#external/*+ltp/}
             mkdir -p $$T/$$(dirname $$r)
             cp $$f $$T/$$r
         done

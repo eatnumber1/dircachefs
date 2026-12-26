@@ -11,5 +11,5 @@ filegroup(
     name = "all",
     srcs = glob(["**/*"]),
     # @@// names the main repository from this overlay's context.
-    visibility = ["@@//third_party/debian:__pkg__"],
+    visibility = ["@dircachefs//third_party/debian:__pkg__"],
 )

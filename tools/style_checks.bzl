@@ -271,12 +271,18 @@ def _build_of(name, compatible):
 # build on x86-64, and the sanitizers'. What each setting says in each (the
 # builds are exclusive; the checks run on x86-64).
 _BUILDS = ("", "asan", "ubsan", "msan")
+
+def _printed(label):
+    """`label` as a select's str() names it: the main repository has no @@."""
+    text = str(label)
+    return text.removeprefix("@@") if text.startswith("@@//") else text
+
 _SETTINGS = {
-    "@@platforms//cpu:x86_64": _BUILDS,
-    "//tools/build_settings:plain_build": ("",),
-    "//tools/build_settings:asan_build": ("asan",),
-    "//tools/build_settings:ubsan_build": ("ubsan",),
-    "//tools/build_settings:msan_build": ("msan",),
+    str(Label("@platforms//cpu:x86_64")): _BUILDS,
+    _printed(Label("//tools/build_settings:plain_build")): ("",),
+    _printed(Label("//tools/build_settings:asan_build")): ("asan",),
+    _printed(Label("//tools/build_settings:ubsan_build")): ("ubsan",),
+    _printed(Label("//tools/build_settings:msan_build")): ("msan",),
 }
 
 def _term_holds_in(term, build):

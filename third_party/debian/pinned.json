@@ -1,0 +1,140 @@
+{
+ "trixie_guest": {
+  "btrfs-progs": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/b/btrfs-progs/btrfs-progs_6.14-1_amd64.deb",
+   "sha256": "ae3ab86d467b8b765ea1ea3e264c11a07a6f8a73e6b3df665c787d45b9b3491f"
+  },
+  "busybox-static": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/b/busybox/busybox-static_1.37.0-6+b9_amd64.deb",
+   "sha256": "598a3fd92bdafc34cd81196b2952ad36e910e47a4ecf162f8ce5e8e262598e53"
+  },
+  "dmsetup": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/l/lvm2/dmsetup_1.02.205-2_amd64.deb",
+   "sha256": "4771f7ab0a907a8e5d02a6358ff016ae7cb49124906bada02fa882e141b615a0"
+  },
+  "e2fsprogs": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/e/e2fsprogs/e2fsprogs_1.47.2-3+b12_amd64.deb",
+   "sha256": "e9e638eb3e22b5f14d01ce0b28aa512a5a22fcc0e70d1c733444579b67ea236b"
+  },
+  "gcc-14-base": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_amd64.deb",
+   "sha256": "5b6825de4263824b78c4c51f6476414f3b4e89c2ab63e81dc8b9b5501e867cf6"
+  },
+  "libblkid1": {
+   "url": "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_amd64.deb",
+   "sha256": "81535f3c2c0efc732965907c8749103a0a26377c761622c9ce39b4c92dcde52f"
+  },
+  "libbsd0": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/libb/libbsd/libbsd0_0.12.2-2_amd64.deb",
+   "sha256": "e5a85986fa6bec3307ab1bc860736b478b331882bc45e17675a7bdf88eecb43a"
+  },
+  "libc6": {
+   "url": "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb",
+   "sha256": "e9bb3497fa0def62266ef6300d07ce830ef52d52922352723417d3719ef87f0e"
+  },
+  "libcap2": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_amd64.deb",
+   "sha256": "89fc4d34fc7a28ad6f0fcd0c561ab253b9dedf6f77f5a000b47c276c8295bf67"
+  },
+  "libcom-err2": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_amd64.deb",
+   "sha256": "bd43e020b8fed399db3eebf098111f10fba4c436fff99ccad72cc7e27c9764ec"
+  },
+  "libdevmapper1.02.1": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/l/lvm2/libdevmapper1.02.1_1.02.205-2_amd64.deb",
+   "sha256": "e924e0df8823987f271b7d3a375dc2f8adcd76db66f09d0273043c885edb0af0"
+  },
+  "libedit2": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/libe/libedit/libedit2_3.1-20250104-1_amd64.deb",
+   "sha256": "b002ea172b9c1e34a67bc497c523c67bb74c3f0a4e98113cb083990a1f1d3bfe"
+  },
+  "libext2fs2t64": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/e/e2fsprogs/libext2fs2t64_1.47.2-3+b12_amd64.deb",
+   "sha256": "9f5783fa48239e42260d41846fbc6c8b19c233251063524456096195660eaa09"
+  },
+  "libgcc-s1": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_amd64.deb",
+   "sha256": "3c71917b490d1a17aed43196a2787a256ecf060526cdb20216a74bedc061b150"
+  },
+  "libicu76": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/i/icu/libicu76_76.1-4_amd64.deb",
+   "sha256": "c1bf762996de9ecba9b9d871e4928a8090f023a3e9e7fa3240b3d90f892a01dc"
+  },
+  "libinih1": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/libi/libinih/libinih1_59-1_amd64.deb",
+   "sha256": "22e51939acb45906a57851508290782a2a704fce5208e213e951268b3c799c4a"
+  },
+  "liblzma5": {
+   "url": "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/x/xz-utils/liblzma5_5.8.1-1+deb13u2_amd64.deb",
+   "sha256": "b38acab30f295bf1066a6632e31cbd0a1980f2924b38040cda131d5dea5384ec"
+  },
+  "liblzo2-2": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/l/lzo2/liblzo2-2_2.10-3+b1_amd64.deb",
+   "sha256": "f3032201fe2928a87e13f05ce256ff3ac2a7860c7e594dc51ae6d7348a4466ce"
+  },
+  "libmd0": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/libm/libmd/libmd0_1.1.0-2+b1_amd64.deb",
+   "sha256": "7244ec3839b61fac0c1884fe08aaa040f26e8f1f35f1f5d3482eacefd30d1b44"
+  },
+  "libpcre2-8-0": {
+   "url": "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_amd64.deb",
+   "sha256": "e226f661d918f04daf38cdbc4806b7ed7d6ef95c7eb0ade692fc350e31970040"
+  },
+  "libreiserfscore0t64": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/r/reiserfsprogs/libreiserfscore0t64_3.6.27-9_amd64.deb",
+   "sha256": "138245c2abc72dc0428328da0a5991cae176d51b20552a313f566ccbca7f8a98"
+  },
+  "libselinux1": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/libs/libselinux/libselinux1_3.8.1-1_amd64.deb",
+   "sha256": "68bb8d32bd8d6d7d2f5952a169db03d1484b46ae1e52abccdec42a19dccea5d5"
+  },
+  "libss2": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/e/e2fsprogs/libss2_1.47.2-3+b12_amd64.deb",
+   "sha256": "c5d38d71984c1bf774c1254238636e605fc4e0dc24d853f709921eb740327f4a"
+  },
+  "libstdc++6": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libstdc++6_14.2.0-19_amd64.deb",
+   "sha256": "ab1fa05837aa7a92aae748fd07a18a35f7d18bb4a71c4724fe2bbf0e32089de0"
+  },
+  "libtinfo6": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/n/ncurses/libtinfo6_6.5+20250216-2_amd64.deb",
+   "sha256": "8b9f6a7983e9418564e48a627518de4c03917b56efe68d7f3e93bd8fffa1cc10"
+  },
+  "libudev1": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/s/systemd/libudev1_257.13-1~deb13u1_amd64.deb",
+   "sha256": "5d41c284f5a93b05bc7d648b61a02dd2bb9ff05b2261ad1a8b7d96044a0cfa88"
+  },
+  "libunwind8": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/libu/libunwind/libunwind8_1.8.1-0.1_amd64.deb",
+   "sha256": "db21a86dd05c93413f0ef36282a9c64d32410d240f332273a53be1408bec1f62"
+  },
+  "liburcu8t64": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/libu/liburcu/liburcu8t64_0.15.2-2_amd64.deb",
+   "sha256": "bf6d8fe515004a491947c72af8ce2c015c5f9b4e8d024b81952ee8f372d507e9"
+  },
+  "libuuid1": {
+   "url": "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_amd64.deb",
+   "sha256": "c1bf4c4c3ff48c57fabf93307dfb56996b60cfa33927afc4158b5db36fb2721e"
+  },
+  "libzstd1": {
+   "url": "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/libz/libzstd/libzstd1_1.5.7+dfsg-1+deb13u1_amd64.deb",
+   "sha256": "23a6f8a774d5dceda5f759b4ecdcdd652dfbefbf8271912e6a7ab0ee3250dc75"
+  },
+  "logsave": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/e/e2fsprogs/logsave_1.47.2-3+b12_amd64.deb",
+   "sha256": "aa028720743b79bd054749af34c501c093f0ab5e044e4dc44273765be5e95de5"
+  },
+  "strace": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/s/strace/strace_6.13+ds-1_amd64.deb",
+   "sha256": "cae290b67cf835350a2cde58ca332256fba475784b3e02a9a8677d73eaf47511"
+  },
+  "xfsprogs": {
+   "url": "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/x/xfsprogs/xfsprogs_6.13.0-2+deb13u1_amd64.deb",
+   "sha256": "79e00160bfc45d25a46d2709edd364afb41723d9b96713de8f6c80b6a17f2d74"
+  },
+  "zlib1g": {
+   "url": "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb",
+   "sha256": "8c27c342230503b73dfde629642c3b352e87b554e06d60cf58772f236a305ceb"
+  }
+ }
+}

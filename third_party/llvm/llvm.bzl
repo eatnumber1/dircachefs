@@ -161,7 +161,11 @@ def _with_runtime_libs(template):
             fail("the toolchains_llvm template has no filegroup %s of " % name +
                  "the shape llvm.bzl rewrites; update _TOOL_FILEGROUPS")
         template = template.replace(old, new)
-    return template
+    old = 'filegroup(\n    name = "clang",\n    srcs = [\n'
+    if template.count(old) != 1:
+        fail("the toolchains_llvm template has no filegroup clang of the " +
+             "shape llvm.bzl rewrites")
+    return template.replace(old, old + '        ":clang_cfg",\n')
 
 def _python(rctx, args, what):
     result = rctx.execute(

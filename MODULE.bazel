@@ -7,7 +7,6 @@ bazel_dep(name = "sqlite3", version = "3.53.4", repo_name="sqlite")
 # libaio and liburing: linked only into the testonly xfstests programs of the
 # guest (third_party/xfstests/README.md).
 bazel_dep(name = "libaio", version = "0.3.113.bcr.2")
-bazel_dep(name = "liburing", version = "2.14")
 bazel_dep(name = "rules_cc", version = "0.2.25")
 bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
@@ -669,7 +668,7 @@ trixie.install(
     include_transitive = False,
     suites = ["trixie", "trixie-updates", "trixie-security"],
 )
-use_repo(trixie, "debian", "trixie_guest", "trixie_host", "trixie_python", "trixie_xfstests", "trixie_xfstests_build")
+use_repo(trixie, "debian", "trixie_host", "trixie_python", "trixie_xfstests", "trixie_xfstests_build")
 
 # Phase 12.1: the TLA+ model checker (third_party/tlaplus/). TLC ships as
 # one jar (tla2tools.jar, the v1.7.4 stable release; v1.8.0 is a rolling
@@ -894,32 +893,7 @@ llvm_distribution(
     url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-Linux-X64.tar.xz",
 )
 
-llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
-llvm.toolchain(
-    name = "llvm_toolchain",
-    cxx_standard = {"": "c++20"},
-    llvm_version = "22.1.8",
-    stdlib = {"": "builtin-libc++"},
-)
-llvm.toolchain_root(
-    name = "llvm_toolchain",
-    label = "@dcfs_llvm//:clang",
-)
-llvm.sysroot(
-    name = "llvm_toolchain",
-    label = "@dcfs_llvm//sysroot",
-    targets = ["linux-x86_64"],
-)
-llvm.extra_compiler_files(
-    name = "llvm_toolchain",
-    label = "@dcfs_llvm//:clang_cfg",
-    targets = ["linux-x86_64"],
-)
-llvm.extra_linker_files(
-    name = "llvm_toolchain",
-    label = "@dcfs_llvm//:clang_cfg",
-    targets = ["linux-x86_64"],
-)
+llvm = use_extension("//third_party/llvm:toolchain.bzl", "toolchain")
 use_repo(llvm, "llvm_toolchain")
 
 register_toolchains("@llvm_toolchain//:all")
@@ -961,56 +935,26 @@ llvm_configure(
 # empty library, never a second copy of a library the repository links
 # (docs/rules/style/one-copy-of-each-library.md).
 # //third_party/llvm:source_overlay_test fails if one is not empty.
-new_local_repository = use_repo_rule(
-    "@bazel_tools//tools/build_defs/repo:local.bzl",
-    "new_local_repository",
-)
+empty_libraries = use_repo_rule("//third_party/llvm:empty_libraries.bzl", "empty_libraries")
 
-new_local_repository(
-    name = "llvm_zlib",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
+empty_libraries(name = "llvm_zlib", libraries = ["zlib-ng"])
 
-cc_library(name = "zlib-ng", visibility = ["//visibility:public"])
-""",
-    path = "third_party/llvm/stub",
-)
+empty_libraries(name = "llvm_zstd", libraries = ["zstd"])
 
-new_local_repository(
-    name = "llvm_zstd",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
+empty_libraries(name = "pfm", libraries = ["pfm_external", "pfm_system"])
 
-cc_library(name = "zstd", visibility = ["//visibility:public"])
-""",
-    path = "third_party/llvm/stub",
-)
-
-new_local_repository(
-    name = "pfm",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
-
-cc_library(name = "pfm_external", visibility = ["//visibility:public"])
-
-cc_library(name = "pfm_system", visibility = ["//visibility:public"])
-""",
-    path = "third_party/llvm/stub",
-)
-
-# toolchains_llvm: see third_party/toolchains_llvm/README.md.
-single_version_override(
-    module_name = "toolchains_llvm",
-    patch_strip = 1,
-    patches = ["//third_party/toolchains_llvm:0001-umbrella-only-directories.patch"],
-    version = "1.11.1",
-)
-
-# liburing: see third_party/liburing/README.md.
-single_version_override(
-    module_name = "liburing",
-    patch_strip = 1,
+# liburing: see third_party/liburing/README.md. An archive and not a bazel_dep:
+# only the root module's overrides apply, so a bazel_dep's patch is lost in
+# any other build. The overlay is the registry's.
+http_archive(
+    name = "liburing",
+    integrity = "sha256-X4CWQQiYHGrZecc18LSHfV9JkUwqBi+OiCgvJr9h3gw=",
+    patch_args = ["-p1"],
     patches = ["//third_party/liburing:0001-absolute-cc-for-configure.patch"],
+    remote_file_integrity = {"BUILD.bazel": "sha256-kGSANWQ6XWFmBYDIe8xKPvnn4NplBczFVSDJDUgd/jM="},
+    remote_file_urls = {"BUILD.bazel": ["https://bcr.bazel.build/modules/liburing/2.14/overlay/BUILD.bazel"]},
+    strip_prefix = "liburing-liburing-2.14",
+    url = "https://github.com/axboe/liburing/archive/refs/tags/liburing-2.14.tar.gz",
 )
 
 # The kernel.org release the 6.18 User-Mode Linux kernel is built from
@@ -1122,3 +1066,6 @@ filegroup(name = "all", srcs = glob(["**"]), visibility = ["//visibility:public"
         "https://github.com/Z3Prover/z3/releases/download/z3-4.15.2/z3-4.15.2-x64-glibc-2.39.zip",
     ],
 )
+
+deb_set = use_repo_rule("//third_party/debian:pinned.bzl", "deb_set")
+deb_set(name = "trixie_guest", lock = "//third_party/debian:pinned.json", set = "trixie_guest")
