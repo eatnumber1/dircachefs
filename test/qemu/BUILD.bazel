@@ -7676,6 +7676,31 @@ qemu_cc_test(
     ],
 )
 
+# Files read while the cache's disk, a tmpfs, is full
+# (guest/full_cache_read_test.cc).
+qemu_cc_test(
+    name = "full_cache_read_test",
+    size = "small",
+    srcs = ["guest/full_cache_read_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The clock of a listing's access time (guest/listing_atime_test.cc).
 qemu_cc_test(
     name = "listing_atime_test",
