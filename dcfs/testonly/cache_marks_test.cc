@@ -241,7 +241,7 @@ std::string FactList() {
   std::optional<std::string> text =
       ReadRepoFile("dcfs/testonly/cache_facts.txt");
   EXPECT_TRUE(text.has_value());
-  return text.value_or("");
+  return text.has_value() ? *text : "";
 }
 
 TEST(CacheFactsTest, TheListHasTheRowsOfTheMarksAndNoOther) {

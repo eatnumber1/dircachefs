@@ -40,7 +40,7 @@ namespace {
 constexpr Ino kRootNodeId = 1;
 
 int64_t RootLookupsOf(const Bookkeeping &fs) {
-  return static_cast<int64_t>(fs.Lookups(kRootNodeId).value_or(0));
+  return static_cast<int64_t>(LookupsHeld(fs, kRootNodeId));
 }
 
 }  // namespace

@@ -41,6 +41,10 @@ extern const dcfs::WrapperCalls __stop_dcfs_wrappers[];
 namespace dcfs {
 namespace {
 
+// What gtest runs with no --gtest_filter: every test. A command line without
+// the flag therefore does not override the filter the run reports.
+constexpr char kGtestDefaultFilter[] = "*";
+
 // A page of counters shared with the children this process forks, one for
 // each counter of the section: a wrapper that fires in a child (a daemon
 // that detaches, a process of a namespace) still counts for the run. Made
@@ -110,7 +114,8 @@ class WrapperCallsEnvironment : public ::testing::Environment {
         .cover_list = flags.cover_list,
         .filter_overridden =
             flags.filter_repeated ||
-            GTEST_FLAG_GET(filter) != flags.gtest_filter.value_or("*"),
+            GTEST_FLAG_GET(filter) !=
+                flags.gtest_filter.value_or(kGtestDefaultFilter),
         .total_shards = TotalShards(),
         .repeat = GTEST_FLAG_GET(repeat),
         .also_run_disabled = GTEST_FLAG_GET(also_run_disabled_tests),

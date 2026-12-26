@@ -41,7 +41,21 @@
 #include "sqlite3.h"
 
 namespace dcfs {
+
+uint64_t LookupsHeld(const Bookkeeping &fs, Ino id) {
+  return fs.Lookups(id).value_or(0);
+}
+
 namespace {
+
+// Whether an inode row's nlink, NULL when unknown, is a count of at least 1.
+bool HasLinks(std::optional<int64_t> nlink) {
+  return nlink.has_value() && *nlink > 0;
+}
+
+std::string NlinkText(std::optional<int64_t> nlink) {
+  return nlink.has_value() ? absl::StrCat(*nlink) : "NULL";
+}
 
 // The prefix of every statement the checker runs (InvariantChecker::
 // kSqlMarker, which the cost counter leaves out).
@@ -220,7 +234,8 @@ absl::Status CheckSubvolume(Context &ctx, int64_t rowid) {
       return Violation(kTriState, "stub ", nodeid, " of dentry \"",
                        EscapeBytes(row.Column<std::string>(kName)),
                        "\" of inode ", row.Column<int64_t>(kParent),
-                       " whose dentry is ", state.value_or("missing"));
+                       " whose dentry is ",
+                       state.has_value() ? *state : "missing");
     }
     return absl::OkStatus();
   });
@@ -744,7 +759,7 @@ void InvariantChecker::CheckForgetting(Context &ctx, const Bookkeeping &fs,
   // FORGET and drops the count (DropLookups); here it is a violation: some
   // reply that handed out the nodeid was not counted.
   std::optional<FakeBookkeeping> tampered;
-  const uint64_t counted = Seen(fs, tampered).Lookups(id).value_or(0);
+  const uint64_t counted = LookupsHeld(Seen(fs, tampered), id);
   if (counted < forgotten) {
     Fail(Violation(kLookupCount, "FORGET of ", forgotten, " lookups of nodeid ",
                    ino, ", but ", counted, " counted"));
@@ -1223,10 +1238,10 @@ absl::Status InvariantChecker::CheckInodeRow(const Context &ctx,
     return Violation(kTriState, "inode ", id,
                      ": attributes recorded as current with a column NULL");
   }
-  if (valid && nlink.value_or(0) <= 0) {
+  if (valid && !HasLinks(nlink)) {
     return Violation(kTriState, "inode ", id,
                      ": attributes recorded as current with nlink ",
-                     nlink.value_or(0));
+                     NlinkText(nlink));
   }
   // docs/design.md, "Generations": a non-root node's generation is a nonzero
   // 32-bit value.
@@ -1599,7 +1614,7 @@ absl::Status InvariantChecker::CheckBookkeeping(
       [&](auto each) { fs.ForEachLookup([&](Ino id, uint64_t) { each(id); }); },
       [&](InodeId id) { return fs.Lookups(id).has_value(); },
       [&](InodeId id) {
-        if (fs.Lookups(id).value_or(0) > 0) return absl::OkStatus();
+        if (LookupsHeld(fs, id) > 0) return absl::OkStatus();
         return Violation(kLookupCount, "nodeid ", static_cast<uint64_t>(id),
                          " has a lookup count of 0");
       }));
@@ -1825,7 +1840,7 @@ absl::Status InvariantChecker::CheckOpenCount(const Bookkeeping &fs) {
 }
 
 absl::Status InvariantChecker::CheckRemoved(const Bookkeeping &fs, InodeId id) {
-  if (fs.Lookups(id).value_or(0) == 0) {
+  if (LookupsHeld(fs, id) == 0) {
     return Violation(kRemovedRecord, "nodeid ", static_cast<uint64_t>(id),
                      " has a removed record but the kernel holds no lookup "
                      "of it");

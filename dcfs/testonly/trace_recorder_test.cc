@@ -497,9 +497,11 @@ TEST_F(TraceRecorderTest, DirectoryNamedByTheRequestsResolveIsCut) {
 
 // The plan of the rename of `src` to a name of the root that holds nothing.
 RenamePlan PlanInRoot(InodeId src) {
-  return PlanRename({.parent = kRootInode, .newparent = kRootInode, .src = src},
-                    /*flags=*/0)
-      .value_or(RenamePlan());
+  std::optional<RenamePlan> plan =
+      PlanRename({.parent = kRootInode, .newparent = kRootInode, .src = src},
+                 /*flags=*/0);
+  EXPECT_TRUE(plan.has_value()) << "the rename is planned";
+  return plan.has_value() ? *plan : RenamePlan();
 }
 
 // A rename of "a" over "b" in the root with `flags`, whose renameat2

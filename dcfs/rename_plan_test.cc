@@ -170,7 +170,8 @@ TEST(RenamePlanTest, EveryRenameIsRecordedAsRenameat2LeavesIt) {
           std::optional(kSource + kFar)}) {
       auto with = [&](uint32_t flags) {
         SCOPED_TRACE(absl::StrCat("new parent ", newparent, ", destination ",
-                                  dst.value_or(0), ", flags ", flags));
+                                  dst.has_value() ? absl::StrCat(*dst) : "none",
+                                  ", flags ", flags));
         ExpectPlanned({.parent = kParent,
                        .newparent = newparent,
                        .src = kSource,

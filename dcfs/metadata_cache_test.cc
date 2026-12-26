@@ -330,10 +330,11 @@ auto IsFoundAs(InodeId id) {
 // The plan of a rename without flags that succeeds.
 RenamePlan PlanOf(InodeId parent, InodeId newparent, InodeId src,
                   std::optional<InodeId> dst) {
-  return PlanRename(
-             {.parent = parent, .newparent = newparent, .src = src, .dst = dst},
-             /*flags=*/0)
-      .value_or(RenamePlan());
+  std::optional<RenamePlan> plan = PlanRename(
+      {.parent = parent, .newparent = newparent, .src = src, .dst = dst},
+      /*flags=*/0);
+  EXPECT_TRUE(plan.has_value()) << "the rename is planned";
+  return plan.has_value() ? *plan : RenamePlan();
 }
 
 class MetadataCacheTest : public ::testing::Test {

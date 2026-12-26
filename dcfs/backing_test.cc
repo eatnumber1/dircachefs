@@ -164,7 +164,6 @@ using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::Field;
 using ::testing::HasSubstr;
-using ::testing::Ne;
 using ::testing::Not;
 using ::testing::Optional;
 
@@ -834,9 +833,8 @@ TEST_F(BackingTest, UnchangedNodesReportNothing) {
   }
   ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, file));
   EXPECT_TRUE(after.valid);
-  ASSERT_THAT(before.times, Ne(std::nullopt));
-  EXPECT_THAT(after.times, TimeIs(&StatxTimeSet::ctime,
-                                  before.times.value_or(StatxTimeSet{}).ctime));
+  if (!before.times.has_value()) FAIL() << "the row has no times";
+  EXPECT_THAT(after.times, TimeIs(&StatxTimeSet::ctime, before.times->ctime));
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(true));
   EXPECT_THAT(ListXattrs(ctx_, file), IsOkAndHolds(Optional(_)));
 }

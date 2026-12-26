@@ -212,8 +212,8 @@ TEST(FusectlTest, AConnectionLivesUntilItsMountGoes) {
                        MakeTempDirectory(::testing::TempDir(), "fuse"));
   ASSERT_OK_AND_ASSIGN(OwnConnection own, MountOwnConnection(mountpoint));
   std::optional<DeadConnection> seen = LookAtConnection(fusectl, own.number);
-  ASSERT_TRUE(seen.has_value());
-  DeadConnection dead = seen.value_or(DeadConnection{});
+  if (!seen.has_value()) FAIL() << "no connection of ours";
+  DeadConnection dead = *seen;
   EXPECT_NE(dead.directory, std::nullopt);
   EXPECT_TRUE(ConnectionLives(fusectl, dead, /*own=*/std::nullopt));
   ASSERT_THAT(own.device.Close(), IsOk());
@@ -234,15 +234,15 @@ TEST(FusectlTest, AReusedNumberIsNotTheConnection) {
                        MakeTempDirectory(::testing::TempDir(), "fuse"));
   ASSERT_OK_AND_ASSIGN(OwnConnection first, MountOwnConnection(mountpoint));
   std::optional<DeadConnection> seen = LookAtConnection(fusectl, first.number);
-  ASSERT_TRUE(seen.has_value());
-  DeadConnection dead = seen.value_or(DeadConnection{});
+  if (!seen.has_value()) FAIL() << "no connection of ours";
+  DeadConnection dead = *seen;
   ASSERT_THAT(BackingUmount2(mountpoint, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(OwnConnection second, MountOwnConnection(mountpoint));
   ASSERT_EQ(second.number, first.number) << "the number was not reused";
   EXPECT_FALSE(ConnectionLives(fusectl, dead, /*own=*/std::nullopt));
   std::optional<DeadConnection> now = LookAtConnection(fusectl, second.number);
-  ASSERT_TRUE(now.has_value());
-  DeadConnection alive = now.value_or(DeadConnection{});
+  if (!now.has_value()) FAIL() << "no connection of ours";
+  DeadConnection alive = *now;
   EXPECT_TRUE(ConnectionLives(fusectl, alive, /*own=*/std::nullopt));
   EXPECT_THAT(BackingUmount2(mountpoint, 0), IsOk());
 }
@@ -256,8 +256,8 @@ TEST(FusectlTest, ThisRunsOwnNumberIsNoDeadConnection) {
                        MakeTempDirectory(::testing::TempDir(), "fuse"));
   ASSERT_OK_AND_ASSIGN(OwnConnection own, MountOwnConnection(mountpoint));
   std::optional<DeadConnection> seen = LookAtConnection(fusectl, own.number);
-  ASSERT_TRUE(seen.has_value());
-  DeadConnection dead = seen.value_or(DeadConnection{});
+  if (!seen.has_value()) FAIL() << "no connection of ours";
+  DeadConnection dead = *seen;
   EXPECT_TRUE(ConnectionLives(fusectl, dead, /*own=*/own.number + 1));
   EXPECT_FALSE(ConnectionLives(fusectl, dead, /*own=*/own.number));
   EXPECT_THAT(BackingUmount2(mountpoint, 0), IsOk());

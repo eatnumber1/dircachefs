@@ -505,7 +505,7 @@ class SequenceCheck {
     }
     absl::StatusOr<std::optional<InodeId>> found =
         AskRow(cache, kObjectIno, probe);
-    if (!found.ok() || found->value_or(0) != id) {
+    if (!found.ok() || !found->has_value() || **found != id) {
       return "RowOfBackingObject does not find the upserted row";
     }
     return "";

@@ -2240,6 +2240,14 @@ class DirCacheFSTest : public ::testing::Test {
 
   // A FORGET of `n` of the kernel's lookups of `id` (no reply).
   void Forget(InodeId id, uint64_t n) { ForgetOn(se_, id, n); }
+  // A FORGET of every lookup dcfs counts of `id`. The test fails if it counts
+  // none: Forget(id, 0) would then change nothing and the test would go on
+  // as if the kernel had let go.
+  void ForgetHeld(InodeId id) {
+    uint64_t held = LookupsHeld(fs_->bookkeeping(), id);
+    ASSERT_GT(held, 0u) << "nodeid " << static_cast<uint64_t>(id);
+    Forget(id, held);
+  }
   void ForgetOn(TestSession *se, InodeId id, uint64_t n) {
     struct fuse_forget_in in = {};
     in.nlookup = n;
@@ -6662,10 +6670,10 @@ TEST_F(DirCacheFSTest, AnObjectIsUnchangedByItsNumberAndChangeTime) {
   ASSERT_OK_AND_ASSIGN(
       AttrAndHandle row,
       GetAttrAndHandle(ctx_, static_cast<InodeId>(entry.nodeid)));
-  CachedObject as_it_is = {
-      .handle = row.handle,
-      .ino = row.attr.backing_ino,
-      .ctime = row.attr.times.value_or(StatxTimeSet{}).ctime};
+  if (!row.attr.times.has_value()) FAIL() << "the row has no times";
+  CachedObject as_it_is = {.handle = row.handle,
+                           .ino = row.attr.backing_ino,
+                           .ctime = row.attr.times->ctime};
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
               IsOkAndHolds(ObjectNow::kUnchanged));
@@ -10815,7 +10823,7 @@ TEST_F(AtimeTest, TheLastForgetOfAnUnsettledRelinkEndsItsWrittenHold) {
   // object may store after it.
   ASSERT_THAT(SyncWhole(ctx_), IsOk());
   ASSERT_THAT(DirtyReason(tmp.id), IsOkAndHolds(std::nullopt));
-  uint64_t lookups = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  uint64_t lookups = LookupsHeld(fs_->bookkeeping(), tmp.id);
   ASSERT_NE(lookups, 0u);
   FillSnapshot before = BeginFill(ctx_);
   Forget(tmp.id, lookups);
@@ -10879,7 +10887,7 @@ TEST_F(AtimeTest, TheLastForgetOfAnUnsettledRelinkWhoseRecordFailsKeepsIt) {
   observers_->Remove(corrupt.get());
   ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
   RepairRows();
-  uint64_t lookups = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  uint64_t lookups = LookupsHeld(fs_->bookkeeping(), tmp.id);
   ASSERT_NE(lookups, 0u);
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
                        "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
@@ -12392,7 +12400,7 @@ TEST_F(DirCacheFSTest, AReaddirAfterAnUnrecordedRelinkLetsTheRecordGo) {
   EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
   EXPECT_EQ(attr.fuse_gen, linked.generation);
-  uint64_t held = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  uint64_t held = LookupsHeld(fs_->bookkeeping(), tmp.id);
   ASSERT_GT(held, 0u);
   AllLogCapture log;
   Forget(tmp.id, held);
@@ -12468,7 +12476,7 @@ TEST_F(DirCacheFSTest,
   EXPECT_EQ(log.Count(absl::LogSeverity::kError, "could not read whether"), 1)
       << log.Dump();
   EXPECT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "nothing known";
-  uint64_t held = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  uint64_t held = LookupsHeld(fs_->bookkeeping(), tmp.id);
   ASSERT_GT(held, 0u);
   Forget(tmp.id, held);
   EXPECT_EQ(log.Count(absl::LogSeverity::kError, "ESTALE"), 0) << log.Dump();
@@ -12491,7 +12499,7 @@ TEST_F(DirCacheFSTest, TheLastForgetOfAnUnrecordedRelinkGivesItsRowBack) {
   auto [link, linked] = LinkEntry(tmp.id, kRootInode, "t");
   ASSERT_EQ(link.error, 0);
   ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
-  uint64_t held = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  uint64_t held = LookupsHeld(fs_->bookkeeping(), tmp.id);
   ASSERT_GT(held, 0u);
   Forget(tmp.id, held);
   EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
@@ -12635,7 +12643,7 @@ TEST_F(DirCacheFSTest, ARelinkedObjectsLastForgetRecordsIt) {
   ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);
   ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
   AppendToFile(Path("named"), "stored");
-  Forget(tmp.id, fs_->bookkeeping().Lookups(tmp.id).value_or(0));
+  ForgetHeld(tmp.id);
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(attr.st.st_size, 6);
@@ -12669,7 +12677,7 @@ class RelinkHoldsNoDescriptorTest : public DirCacheFSTest {
     auto [getattr, served] = Getattr(tmp.id);
     ASSERT_EQ(getattr.error, 0);
     EXPECT_EQ(served.size, 6u);
-    Forget(tmp.id, fs_->bookkeeping().Lookups(tmp.id).value_or(0));
+    ForgetHeld(tmp.id);
     ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
     EXPECT_FALSE(attr.valid);
     EXPECT_EQ(log.Count(absl::LogSeverity::kError), 0) << log.Dump();
@@ -12695,7 +12703,7 @@ TEST_F(DirCacheFSTest, AnUnrecordedRelinkWhoseForgetCannotRecordIsLogged) {
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
   StatxFailure() = EIO;
   ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, 0);
-  uint64_t held = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  uint64_t held = LookupsHeld(fs_->bookkeeping(), tmp.id);
   ASSERT_GT(held, 0u);
   AllLogCapture log;
   StatxFailure() = EIO;
@@ -17293,7 +17301,7 @@ TEST_F(DirCacheFSTest, AWrittenFileIsLetGoOfBeforeItsRemovalWouldRenameIt) {
   auto held = [&] { return fs_->bookkeeping().HeldFdCount(); };
   auto known = [&](std::string_view name) {
     InodeId id = ids[name];
-    Forget(id, fs_->bookkeeping().Lookups(id).value_or(0));
+    ForgetHeld(id);
     absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
     EXPECT_THAT(row, IsOk()) << name;
     return row.ok() && row->valid;
@@ -17362,7 +17370,9 @@ TEST_F(DirCacheFSTest, AFileThatLostANameIsNotHeldUntilItsForget) {
     EXPECT_EQ(held(), 0u);
     write(id);
     EXPECT_EQ(held(), 0u);
-    forgets.emplace_back(id, fs_->bookkeeping().Lookups(id).value_or(0));
+    uint64_t counted = LookupsHeld(fs_->bookkeeping(), id);
+    ASSERT_GT(counted, 0u);
+    forgets.emplace_back(id, counted);
   }
   // One alone, the others in a batch: then each may be held again.
   Forget(forgets.back().first, forgets.back().second);
@@ -17396,7 +17406,7 @@ TEST_F(DirCacheFSTest, AFileThatLostANameStaysHeldElsewhere) {
   EXPECT_EQ(Unlink(kRootInode, "a").error, 0);
   EXPECT_EQ(fs_->bookkeeping().HeldFdCount(), 1u);
   write();
-  Forget(file, fs_->bookkeeping().Lookups(file).value_or(0));
+  ForgetHeld(file);
   EXPECT_THAT(GetAttr(ctx_, file),
               IsOkAndHolds(testing::Field(&CachedAttr::valid, true)));
 }
@@ -18604,9 +18614,9 @@ TEST_F(DirCacheFSTest, DestroyLetsGoOfEveryNodeid) {
   ASSERT_EQ(Release(f, fh).error, 0);
   ASSERT_EQ(Lookup(kRootInode, "g").first.error, 0);
   ASSERT_EQ(Unlink(kRootInode, "g").error, 0);
-  ASSERT_GT(fs_->bookkeeping().Lookups(f).value_or(0), 0u);
+  ASSERT_GT(LookupsHeld(fs_->bookkeeping(), f), 0u);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
-  EXPECT_EQ(fs_->bookkeeping().Lookups(f).value_or(0), 0u)
+  EXPECT_EQ(LookupsHeld(fs_->bookkeeping(), f), 0u)
       << "the kernel holds no nodeid after DESTROY";
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   ASSERT_THAT(FinishRun(ctx_), IsOk());
@@ -27118,7 +27128,9 @@ class InterruptRun : public DirCacheFSTest {
   // backing call on (-1: from the start, as for one interrupted before its
   // dispatch; nullopt: never).
   Outcome Run(std::string_view scenario, std::optional<int> at) {
-    sweep_.at = at.value_or(-2);
+    // No interrupt ever: no backing call is numbered below -1.
+    constexpr int kNever = -2;
+    sweep_.at = at.has_value() ? *at : kNever;
     sweep_.interrupts.pending = at == -1;
     sweep_.armed = true;
     int error = Request(scenario);

@@ -189,6 +189,12 @@ namespace dcfs {
 // The FUSE opcode name of `op` ("LOOKUP", "BATCH_FORGET", ...).
 std::string_view OpName(Op op);
 
+// The lookups the kernel holds of `id`, by dcfs's count. No entry means none:
+// DropLookups erases a count that reaches 0 and a nodeid dcfs never replied
+// with has none, so Bookkeeping::Lookups' nullopt is a fact about the kernel,
+// not a missing reading.
+uint64_t LookupsHeld(const Bookkeeping &fs, Ino id);
+
 class InvariantChecker final : public ProtocolEvents {
  public:
   // See the top of this file for the DirCacheFS-wide recounts.

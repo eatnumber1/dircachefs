@@ -353,9 +353,10 @@ void ApplyTake(int64_t id, WrittenFiles &files, Model &model) {
   std::optional<FileDescriptor> taken = files.Take(id);
   model.lost_a_name.erase(id);
   auto entry = model.entries.find(id);
-  ino_t expected = 0;
-  if (entry != model.entries.end()) expected = entry->second.value_or(0);
-  ASSERT_EQ(taken.has_value(), expected != 0);
+  // An entry with no inode is one that holds no descriptor: nothing to take.
+  std::optional<ino_t> expected;
+  if (entry != model.entries.end()) expected = entry->second;
+  ASSERT_EQ(taken.has_value(), expected.has_value());
   if (taken.has_value()) EXPECT_EQ(InodeOf(taken.value()), expected);
   if (entry != model.entries.end()) model.entries.erase(entry);
 }
