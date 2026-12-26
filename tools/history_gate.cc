@@ -1081,6 +1081,10 @@ bool IsLabel(std::string_view word) {
          word.find_first_of(", \t") == std::string_view::npos;
 }
 
+// How each reason that waives a lost test begins (WaiverProblem).
+constexpr auto kWaiverForms = std::to_array<std::string_view>(
+    {"moved to ", "subsumed by ", "subject deleted: ", "russ "});
+
 // The digits of a date: year, month, day.
 constexpr std::array<size_t, 3> kDateWidths = {4, 2, 2};
 
@@ -1215,6 +1219,24 @@ std::string RussProblem(std::string_view rest, std::string_view date) {
 }
 
 }  // namespace
+
+bool MisplacedWaiver(std::string_view text) {
+  if (ParseWeakensEntry(text).has_value()) return false;
+  std::vector<std::string_view> words =
+      absl::StrSplit(text, ' ', absl::SkipEmpty());
+  for (size_t at = 0; at < words.size(); ++at) {
+    std::string_view word = words[at];
+    if (!absl::ConsumeSuffix(&word, ":") || !IsLabel(word)) continue;
+    std::string reason = absl::StrJoin(
+        words.begin() + static_cast<std::ptrdiff_t>(at) + 1, words.end(), " ");
+    if (absl::c_any_of(kWaiverForms, [&reason](std::string_view form) {
+          return absl::StartsWith(reason, form);
+        })) {
+      return true;
+    }
+  }
+  return false;
+}
 
 std::string WaiverProblem(std::string_view reason, std::string_view label,
                           std::string_view date, const WaiverFacts &facts) {

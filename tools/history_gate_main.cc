@@ -36,7 +36,9 @@
 //     expected value carries a `Weakens: REASON` trailer;
 //   - //tools:grows_tool: a commit that adds a row to a list that only shrinks
 //     (a `# shrink-only:` line in its header), or raises a count in one,
-//     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h).
+//     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h);
+//   - no `Weakens:` entry gives a reason that waives a lost test to a label
+//     that does not come first (dcfs::MisplacedWaiver): it waives nothing.
 //
 // Group 2, at TIP, in the order that brings the verdicts soonest. A refusal,
 // here and in the groups after, is said whole, text and fix, the moment it is
@@ -783,6 +785,7 @@ class Gate {
                                    const std::vector<std::string> &roots);
   void KeepList(const std::string &repo);
   void KeepTipList();
+  bool MisplacedWaivers();
   bool WeakensLines(
       std::vector<std::pair<std::string, dcfs::WeakensEntry>> *lines);
   std::vector<std::string> BazelTestArguments(
@@ -1484,6 +1487,21 @@ bool Gate::RunRangeTools() {
                                        "; fix: the report above from ", name,
                                        " says what to change"));
     }
+  }
+  return MisplacedWaivers();
+}
+
+// The entries that waive no test because their label does not come first: the
+// messages alone say so, and the run set would only minutes later.
+bool Gate::MisplacedWaivers() {
+  std::vector<std::pair<std::string, dcfs::WeakensEntry>> weakens;
+  if (!WeakensLines(&weakens)) return false;
+  for (const auto &[commit, entry] : weakens) {
+    if (!dcfs::MisplacedWaiver(entry.text)) continue;
+    refusals_.push_back(absl::StrCat(
+        Short(commit), ": `Weakens: ", entry.text,
+        "` waives no test, since its label does not come first; fix: ",
+        dcfs::WaiverGrammar()));
   }
   return true;
 }

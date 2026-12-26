@@ -795,6 +795,29 @@ TEST(WaiverProblem, RussCostsARealDateNotAfterTheCommitAndWords) {
   }
 }
 
+TEST(MisplacedWaiver, ALabelThatIsNotFirstWithAReasonOfAWaiver) {
+  for (std::string_view text :
+       {"tools/x_test.cc //a:u: moved to //a:v",
+        "tools/x_test.cc //a:u: subsumed by //a:v, WHY",
+        "test/BUILD.bazel //a:t, //a:u: subject deleted: a/u.cc",
+        "x_test.cc: //a:u: russ 2026-12-24: \"Yes please\""}) {
+    EXPECT_TRUE(MisplacedWaiver(text)) << text;
+  }
+}
+
+// A label first is JudgeLostTest's to judge, and any other prose with a label
+// is a reason for weakens_tool, which names a file and waives no lost test.
+TEST(MisplacedWaiver, NoOtherEntryIsOne) {
+  for (std::string_view text :
+       {"//a:u: moved to //a:v", "//a:t, //a:u: subsumed by //a:v",
+        "//a:u: no gate runs it any more", "tools/x_test.cc",
+        "tools/BUILD.bazel //a:u: loses its external rows",
+        "tools/x_test.cc X.Y: moved to //a:v",
+        "tools/x_test.cc X.Y: its check moved to //a:v", "//a:u:", ""}) {
+    EXPECT_FALSE(MisplacedWaiver(text)) << text;
+  }
+}
+
 TEST(WaiverProblem, AnythingElseIsNoneOfTheThree) {
   for (std::string_view reason :
        {"runs every night", "only a night runs it now", "it is gone",

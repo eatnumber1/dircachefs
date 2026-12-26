@@ -307,6 +307,11 @@ struct ParsedWeakens {
 };
 std::optional<ParsedWeakens> ParseWeakensEntry(std::string_view text);
 
+// Whether the entry `text` gives a label a reason of the three below but does
+// not begin with it (`FILE //a:t: moved to //x:t`): it can waive no test,
+// whatever the run set says.
+bool MisplacedWaiver(std::string_view text);
+
 // Why `reason` is none of the three that waive a test that stopped running, or
 // empty when it is one and holds: `moved to //x:t[, WHY]` or `subsumed by`
 // (//x:t is in TIP's run set); `subject deleted: PATH[, WHY]` (PATH exists at

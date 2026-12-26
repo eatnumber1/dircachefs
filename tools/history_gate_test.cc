@@ -5004,6 +5004,19 @@ TEST_F(WaiverTest, ANightOnlyReasonInProseIsRefused) {
   RefusedBecause("none of the three");
 }
 
+// A waiver whose label does not come first can never hold: it is refused with
+// the range checks, minutes before the run set would find the test lost.
+TEST_F(WaiverTest, AWaiverWhoseLabelIsNotFirstIsRefusedWithTheRangeChecks) {
+  DropUForV("Weakens: run_set.txt //a:u: moved to //a:v\n");
+  ForgetLogs();
+  Result run = Refuses(absl::StrCat(
+      "history gate: REFUSED: ", ShortId(Rev("HEAD")),
+      ": `Weakens: run_set.txt //a:u: moved to //a:v` waives no test, since "
+      "its label does not come first; fix: "));
+  EXPECT_THAT(run.out, HasSubstr("`Weakens: //a:t: moved to //x:t[, WHY]`"));
+  EXPECT_EQ(Log(".runset"), "") << "the run set was listed after a refusal";
+}
+
 TEST_F(WaiverTest, ASubsumedByAManualTestIsRefused) {
   // The fake lists the tests of run_set.txt as the run set: //a:manual is in
   // the tree, tagged manual, and so is not in it.
