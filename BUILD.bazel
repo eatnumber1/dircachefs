@@ -28,6 +28,8 @@ exports_files([
     "docs/plan/notes/clang-tidy-inventory-2026-10-23.md",  # //tools:clang_tidy_inventory_test
     "docs/rules/style/commit-body.md",  # //tools:commit_subjects_rules_test (F1618)
     "docs/rules/style/commit-subject.md",  # //tools:commit_subjects_rules_test (F1618)
+    "docs/rules/unconverted.txt",  # //tools:rule_files_test
+    "docs/rules/words.txt",  # //tools:rule_files_test
     "MODULE.bazel",
     "MODULE.bazel.lock",
     "osv-scanner.toml",
@@ -53,4 +55,18 @@ filegroup(
     name = "rule_files",
     srcs = glob(["docs/rules/**"]),
     visibility = ["//tools:__subpackages__"],
+)
+
+# The rules themselves, without the templates and the pages generated from them
+# (//tools:rule_files_test).
+filegroup(
+    name = "rules",
+    srcs = glob(
+        ["docs/rules/*/*.md"],
+        exclude = [
+            "docs/rules/*/_*.md",
+            "docs/rules/slices/**",
+        ],
+    ),
+    visibility = ["//tools:__pkg__"],
 )

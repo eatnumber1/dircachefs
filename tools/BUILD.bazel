@@ -1388,25 +1388,6 @@ cc_library(
     ],
 )
 
-cc_binary(
-    name = "rule_check",
-    srcs = ["rule_check_main.cc"],
-    deps = [
-        ":refusal",
-        ":rule_check_lib",
-        ":rule_language",
-        "//bedrock:status",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
-        "@absl//absl/base:nullability",
-        "@absl//absl/flags:parse",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
 cc_test(
     name = "rule_check_test",
     size = "small",
@@ -1429,6 +1410,38 @@ cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+# docs/rules/ passes the check: a rule file is written in the rule language, or
+# is on the list of those not yet converted.
+cc_test(
+    name = "rule_files_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_check_main.cc"],
+    args = [
+        "$(rootpath //:docs/rules/words.txt)",
+        "$(rootpath //:docs/rules/unconverted.txt)",
+        "$(rootpaths //:rules)",
+    ],
+    data = [
+        "//:docs/rules/unconverted.txt",
+        "//:docs/rules/words.txt",
+        "//:rules",
+    ],
+    deps = [
+        ":refusal",
+        ":rule_check_lib",
+        ":rule_language",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
     ],
 )
 

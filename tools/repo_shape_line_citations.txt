@@ -86,7 +86,6 @@ docs/rules/style/_sections.md 2
 docs/rules/style/adl-hooks-hidden-friends.md 1
 docs/rules/style/bazel-comments.md 1
 docs/rules/style/bazel-target-names.md 1
-docs/rules/style/comments-name-source.md 4
 docs/rules/style/context-first.md 1
 docs/rules/style/fakes-not-mocks.md 1
 docs/rules/style/guest-script-line-protocol.md 2

@@ -764,9 +764,8 @@ If a signature allows failure, it is handled: returned, logged or decided on. [d
 
 ### 1.6b No intentional crashes
 
-No `CHECK`, `LOG(FATAL)`, `assert`, `abort` or `exit` in production code: return
-a `Status`, `RET_CHECK` an invariant, build fallibly in a static `Create`; a
-crash needs russ's review. [details](/docs/rules/style/no-intentional-crashes.md)
+Production code must not use `CHECK`, `LOG(FATAL)`, `assert`, `abort` or
+`exit`. Only russ may approve a crash. [details](/docs/rules/style/no-intentional-crashes.md)
 
 - **Tests may crash on what is not under test, and must not ASSERT it**
   (russ, 2026-10-09): "crashes are permitted in tests when invariants
@@ -781,9 +780,8 @@ crash needs russ's review. [details](/docs/rules/style/no-intentional-crashes.md
   rule of thumb (section 1.6, item 6): `ASSERT_THAT(..., IsOk())` on a setup
   line is also fine. `ASSERT_*`/`EXPECT_*` are for the property the test is
   about.
-- No `abort`, `exit`, `__assert_fail`, `std::terminate` or fatal Abseil log
-  (`CHECK`, `LOG(FATAL)`) in the shipped binary, and no `CHECK`, `assert` or
-  `exit` in production code. [details](/docs/rules/style/no-crashes-mechanized.md)
+- A shipped binary must not contain `abort`, `exit`, `__assert_fail` or
+  `std::terminate`. [details](/docs/rules/style/no-crashes-mechanized.md)
 
 ### 1.6a Shape of a function that does several things
 
@@ -993,25 +991,16 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
 Abseil logging, `absl/log/log.h` and `check.h`, with Abseil's own flags and
 nothing on top: no wrapper macros, no `DLOG`/`DCHECK`, no `--log_dir`. [details](/docs/rules/style/abseil-logging.md)
 
-**Levels (russ, 2026-10-08).**
-- `FATAL` (`CHECK`): dcfs cannot continue safely: a violated invariant, or
-  a cache whose schema or identity cannot be reconciled.
-- `ERROR`: the caller got an error that dcfs produced rather than one it
-  forwarded from the backing filesystem, or dcfs refused to do its job:
-  startup refusals, a failed reply or close, a cache-disk I/O error shown
-  as `EIO`, a backing change that could not be recorded, a failed recovery
-  probe.
-- `WARNING`: nothing failed for the caller but state is degraded or
-  surprising: an out-of-band change, recovery after an unclean shutdown, a
-  loose cache mode, a missing kernel capability with a fallback.
-- `INFO`: the lifecycle narrative: start (source, cache, mount point,
-  options), the recovery summary with counts, each sync point with rows
-  cleared and duration, shutdown clean or unclean with the reason, and the
-  first backing access after an idle period.
-- `VLOG(1)` (`--v=1`): one line per request that reached the backing
-  filesystem, and why. `VLOG(2)`: every request with its reply. `VLOG(3)`:
-  SQL statements and step counts. A message that builds strings is guarded
-  with `VLOG_IS_ON(n)`: the hot paths stay cheap at the default level.
+- When dcfs produces an error, dcfs must log the error at `ERROR`.
+- When dcfs forwards an error, dcfs must not log the error at `ERROR`.
+- When a state is degraded, dcfs must log the state at `WARNING`.
+- dcfs must log each lifecycle event at `INFO`.
+- When a request reaches the backing filesystem, dcfs must log the request at
+  `VLOG(1)`.
+- dcfs must log each request at `VLOG(2)`.
+- dcfs must log each SQL statement at `VLOG(3)`.
+- When a message builds a string, code must guard the message with
+  `VLOG_IS_ON`. [details](/docs/rules/style/logging-levels.md)
 
 **Return a failed Status or log, never both.** A function that returns a
 non-OK status does not also log it: its caller, or that caller's caller,
@@ -1162,40 +1151,14 @@ the obvious what or how." Apply the core principles:
 - **A comment in a lower layer says what its function does for any caller.**
   Why a particular caller calls it is written at that caller (russ,
   2026-10-17: "You stated exactly the reason why.").
-- **Code added for a reason names its source**: the code that needs it
-  (`dir_cache_fs.cc:532`), the audit finding (`audit-tristate F1`,
-  `context.h:37`), the conformance case ("found via pjdfstest's chmod/02.t:
-  a name one byte past NAME_MAX got ENOENT ... instead of ENAMETOOLONG",
-  `backing.cc:1185`), the model step (`// Model: UnlinkPhase1's ENOENT
-  branch`, `dir_cache_fs.cc:836`), the follow-up row whose decision it carries
-  out (a bare id such as `F207`, whose row stays in
-  `docs/plan/followups/`; Church, the rules foreman, 2026-11-06) or the
-  commit (`fuse_request_channel_
-  test.cc:1`: "Regression test for 0795d12").
+- When code exists for a reason, a comment must name the source of the reason. [details](/docs/rules/style/comments-name-source.md)
 - Cite a kernel file as path:symbol with the kernel version, never a line;
   a comment that cites one says `Pinned: Suite.Case` or
   `Read, not pinned: WHAT`, and the reference stays. [details](/docs/rules/style/kernel-citation-form.md)
 
-**Durable text that cites this repository cites a path and a symbol, never a
-line number.** russ, 2026-11-01: "Is the file:line citation requirement
-carrying its weight? It seems to add a lot of reviewer burden. Maybe
-file:function instead? Up to you." Main decided:
-
-1. A design note, a doc, a README or a code comment that cites this
-   repository gives the path and a symbol: a function, a class, a test name,
-   a rule id, or for Markdown the heading's anchor. For example
-   `dcfs/backing.cc:RecordNewChild`, or `docs/x.md:the-pre-merge-record` for a
-   heading. Lines in this repository move with every edit and rebase, so a
-   cited line goes stale at the next merge.
-2. An external source at an exact immutable pin (libfuse fuse-3.18.2, QEMU at a
-   tag) keeps `path:line` and the version. The kernel is cited as
-   [how to cite the kernel](/docs/rules/style/kernel-citation-form.md) says,
-   and so is the version of a QEMU line citation of a path the kernel also
-   has.
-3. A review finding and a report describe one commit, so they keep `file:line`.
-
-Existing line citations are converted as the files that hold them are touched,
-not in a sweep.
+- Durable text must cite a symbol instead of a line.
+- Durable text may cite a line of a pinned external source.
+- A review finding and a report must cite a line. [details](/docs/rules/style/cite-by-symbol.md)
 
 - **Length**: one to three lines for a block, up to about ten for a non-local
   invariant; longer reasoning goes in `docs/design.md` and the comment points

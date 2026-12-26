@@ -28,9 +28,12 @@ struct RuleSource {
 
 // The sentences of `text`: each ends with a full stop before a space, a line
 // end or the end of `text`, and outside backticks. Line ends and repeated
-// spaces become one space. Words after the last full stop are a sentence too,
-// for the parser to refuse.
+// spaces become one space, and the mark of a list item (`- `) does too. Words
+// after the last full stop are a sentence too, for the parser to refuse.
 std::vector<std::string> SplitSentences(std::string_view text);
+
+// The paths of `list`, one to a line; a line that starts with `#` is a comment.
+absl::btree_set<std::string> PathList(std::string_view list);
 
 // Every refusal for `files`. `unconverted` holds the paths of the files not
 // yet converted, and may name only such files.

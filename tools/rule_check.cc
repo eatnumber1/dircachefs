@@ -13,7 +13,9 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "absl/types/span.h"
 #include "tools/refusal.h"
 #include "tools/rule_file.h"
@@ -34,6 +36,16 @@ struct ConvertedRule {
 
 bool IsSpace(char c) {
   return absl::ascii_isspace(static_cast<unsigned char>(c));
+}
+
+// Whether a list item starts at `i`.
+bool IsItemMark(std::string_view text, size_t i) {
+  return (i == 0 || text[i - 1] == '\n') &&
+         absl::StartsWith(text.substr(i), "- ");
+}
+
+bool IsFullStop(std::string_view text, size_t i) {
+  return text[i] == '.' && (i + 1 == text.size() || IsSpace(text[i + 1]));
 }
 
 // `status` without the trail of the places it passed through, which says
@@ -124,20 +136,28 @@ std::vector<std::string> SplitSentences(std::string_view text) {
   std::string sentence;
   bool code = false;
   for (size_t i = 0; i < text.size(); ++i) {
-    if (IsSpace(text[i])) {
+    if (IsSpace(text[i]) || IsItemMark(text, i)) {
       if (!sentence.empty() && sentence.back() != ' ') sentence.push_back(' ');
       continue;
     }
     sentence.push_back(text[i]);
     if (text[i] == '`') code = !code;
-    if (text[i] == '.' && !code &&
-        (i + 1 == text.size() || IsSpace(text[i + 1]))) {
+    if (!code && IsFullStop(text, i)) {
       sentences.push_back(std::exchange(sentence, ""));
     }
   }
   absl::StripTrailingAsciiWhitespace(&sentence);
   if (!sentence.empty()) sentences.push_back(std::move(sentence));
   return sentences;
+}
+
+absl::btree_set<std::string> PathList(std::string_view list) {
+  absl::btree_set<std::string> paths;
+  for (std::string_view line : absl::StrSplit(list, '\n')) {
+    line = absl::StripAsciiWhitespace(line);
+    if (!line.empty() && line[0] != '#') paths.emplace(line);
+  }
+  return paths;
 }
 
 std::vector<Refusal> CheckRules(

@@ -14,9 +14,8 @@ index_with: backing-syscalls-only-in-backing
 index_label: No intentional crashes: the checks
 ---
 
-No `abort`, `exit`, `__assert_fail`, `std::terminate` or fatal Abseil log
-(`CHECK`, `LOG(FATAL)`) in the shipped binary, and no `CHECK`, `assert` or
-`exit` in production code.
+A shipped binary must not contain `abort`, `exit`, `__assert_fail` or
+`std::terminate`.
 
 <!-- background -->
 
@@ -36,3 +35,6 @@ whose severity is not INFO, WARNING or ERROR (or a choice between them),
 `assert`, `abort`, `std::terminate`, `exit` or `quick_exit` (not a forked
 child's `_exit`) in any file that is not `*_test.cc` or under
 `testonly/`; its allowlist has no such site.
+
+What production code may not use is in
+[no intentional crashes](/docs/rules/style/no-intentional-crashes.md).

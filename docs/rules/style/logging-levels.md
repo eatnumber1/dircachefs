@@ -13,9 +13,22 @@ index_order: 440
 index_with: status-or-log
 ---
 
+- When dcfs produces an error, dcfs must log the error at `ERROR`.
+- When dcfs forwards an error, dcfs must not log the error at `ERROR`.
+- When a state is degraded, dcfs must log the state at `WARNING`.
+- dcfs must log each lifecycle event at `INFO`.
+- When a request reaches the backing filesystem, dcfs must log the request at
+  `VLOG(1)`.
+- dcfs must log each request at `VLOG(2)`.
+- dcfs must log each SQL statement at `VLOG(3)`.
+- When a message builds a string, code must guard the message with
+  `VLOG_IS_ON`.
+
+<!-- background -->
+
 **Levels (russ, 2026-10-08).**
-- `FATAL` (`CHECK`): dcfs cannot continue safely: a violated invariant, or
-  a cache whose schema or identity cannot be reconciled.
+- `FATAL` is not used: russ banned intentional crashes a day later
+  ([no intentional crashes](/docs/rules/style/no-intentional-crashes.md)).
 - `ERROR`: the caller got an error that dcfs produced rather than one it
   forwarded from the backing filesystem, or dcfs refused to do its job:
   startup refusals, a failed reply or close, a cache-disk I/O error shown

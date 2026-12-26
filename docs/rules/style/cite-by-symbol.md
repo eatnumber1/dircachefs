@@ -13,6 +13,12 @@ index_order: 825
 index_text: Durable text that cites this repository (notes, docs, READMEs, code comments) cites a path and a symbol, never a line; an external source at an immutable pin keeps path:line and its version, but a kernel citation has no line (russ, 2026-11-16, relayed by Brooks); a review or report cites file:line (russ asked, 2026-11-01; Main decided).
 ---
 
+- Durable text must cite a symbol instead of a line.
+- Durable text may cite a line of a pinned external source.
+- A review finding and a report must cite a line.
+
+<!-- background -->
+
 **Durable text that cites this repository cites a path and a symbol, never a
 line number.** russ, 2026-11-01: "Is the file:line citation requirement
 carrying its weight? It seems to add a lot of reviewer burden. Maybe

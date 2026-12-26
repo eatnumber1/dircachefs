@@ -3,9 +3,9 @@
 //
 //   rule_check WORDS UNCONVERTED FILE...
 //
-// WORDS is the word list, UNCONVERTED a list of rule files not yet converted,
-// one path to a line, spelled as among FILE. The exit code is 0 if nothing is
-// refused, 3 if a rule is, and 2 if the check could not be made.
+// WORDS is the word list, docs/rules/words.txt, and UNCONVERTED the list of the
+// rule files not yet converted, docs/rules/unconverted.txt. The exit code is 0
+// if nothing is refused, 3 if a rule is, and 2 if the check could not be made.
 #include <fcntl.h>
 
 #include <span>
@@ -19,7 +19,6 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
@@ -55,8 +54,7 @@ absl::StatusOr<std::vector<dcfs::Refusal>> Check(
     ASSIGN_OR_RETURN(std::string contents, ReadFile(path));
     files.push_back({.path = path, .contents = std::move(contents)});
   }
-  return dcfs::CheckRules(
-      files, words, absl::StrSplit(unconverted, '\n', absl::SkipWhitespace()));
+  return dcfs::CheckRules(files, words, dcfs::PathList(unconverted));
 }
 
 }  // namespace

@@ -488,9 +488,10 @@ Never edit files in the main checkout: work on a branch in your lane and land it
 there only by `git merge --ff-only`; the guard on main refuses to move main
 unless the checkout equals the new tip. [details](/docs/rules/process/main-checkout-never-dirty.md)
 
-Main moves only over a range whose tests pass at its tip: the history gate runs
-them and records the pass, and the guard on main refuses a fast-forward over a
-range with no record. [details](/docs/rules/process/broken-main-blocks-merges.md)
+- An agent must not land an ungated range.
+- The history gate must run each affected test.
+- The history gate must not run a large test.
+- When a test fails on main, an agent must first fix the test. [details](/docs/rules/process/broken-main-blocks-merges.md)
 
 ## Docs are code
 
