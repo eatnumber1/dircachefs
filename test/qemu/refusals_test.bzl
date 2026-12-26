@@ -246,13 +246,13 @@ def _boots_impl(ctx):
 _ONE_PROGRAM = (
     "qemu_test(t): exactly one of guest_script and guest_binary; fix: give " +
     "guest_script (guest/<name>.sh) or guest_binary (a program in the " +
-    "systemd image), not both and not neither; see " +
+    "test's image), not both and not neither; see " +
     "test/qemu/qemu_test.bzl, \"qemu_test: guest_binary\""
 )
 _BINARY = (
-    "qemu_test(t): guest_binary is a program in the systemd image; fix: " +
-    "set systemd_image and an absolute guest_binary path, or use " +
-    "guest_script instead; see test/qemu/qemu_test.bzl, " +
+    "qemu_test(t): guest_binary is a program in the test's image; fix: " +
+    "set systemd_image or rootfs, and an absolute guest_binary path, or " +
+    "use guest_script instead; see test/qemu/qemu_test.bzl, " +
     "\"qemu_test: guest_binary\""
 )
 
@@ -264,24 +264,29 @@ def _guest_program_impl(ctx):
         _ONE_PROGRAM,
         _qemu_test(guest_binary = "/usr/local/bin/t", systemd_image = ":s"),
     )
-    asserts.equals(
-        env,
-        None,
-        _qemu_test(
-            guest_script = None,
-            guest_binary = "/usr/local/bin/t",
-            systemd_image = ":s",
-        ),
-    )
+    for image in ["systemd_image", "rootfs"]:
+        asserts.equals(
+            env,
+            None,
+            _qemu_test(
+                guest_script = None,
+                guest_binary = "/usr/local/bin/t",
+                **{image: ":s"}
+            ),
+        )
+        asserts.equals(
+            env,
+            _BINARY,
+            _qemu_test(
+                guest_script = None,
+                guest_binary = "t",
+                **{image: ":s"}
+            ),
+        )
     asserts.equals(
         env,
         _BINARY,
         _qemu_test(guest_script = None, guest_binary = "/usr/local/bin/t"),
-    )
-    asserts.equals(
-        env,
-        _BINARY,
-        _qemu_test(guest_script = None, guest_binary = "t", systemd_image = ":s"),
     )
     return unittest.end(env)
 

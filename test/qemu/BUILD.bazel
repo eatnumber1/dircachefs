@@ -5988,6 +5988,17 @@ cc_binary(
     ],
 )
 
+# guest_binary with a rootfs: guest/init runs the image's own program.
+qemu_test(
+    name = "rootfs_program_test",
+    guest_binary = "/usr/bin/true",
+    kernel_series = "a harness self-test that starts no dcfs",
+    mem = 384,
+    rootfs = "//third_party/debian:rootfs",
+    size = "small",
+    uml = True,
+)
+
 qemu_test(
     name = "mount_libmount_options_test",
     guest_binary = "/usr/local/bin/mount_libmount_options",

@@ -382,21 +382,23 @@ if [ -f /test/run ]; then
 fi
 
 # --- e2e mode -----------------------------------------------------------
-TEST=$(sed -n 's/.*\bdcfs_test=\([^ ]*\).*/\1/p' /proc/cmdline)
-if [ -z "$TEST" ]; then
-  echo "init: no dcfs_test= on the kernel command line"
+# fail_test WHY: ends the guest, whose test could not start.
+fail_test() {
+  echo "$1"
   echo "TEST-FAILED"
   finish
   exit 1
+}
+
+TEST=$(sed -n 's/.*\bdcfs_test=\([^ ]*\).*/\1/p' /proc/cmdline)
+if [ -z "$TEST" ]; then
+  fail_test "init: no dcfs_test= on the kernel command line"
 fi
 
 SCRIPT="/tests/$TEST"
-# An absolute TEST is a binary of the systemd image (guest_binary): not here.
+# An absolute TEST is a program of the test's image (guest_binary): not here.
 if [ ! -f "$SCRIPT" ] && [ "${TEST#/}" = "$TEST" ]; then
-  echo "init: $SCRIPT not found"
-  echo "TEST-FAILED"
-  finish
-  exit 1
+  fail_test "init: $SCRIPT not found"
 fi
 
 # qemu_test's ram_disks (step 26.17): run-qemu.sh --ram-disks attached no disk
@@ -407,10 +409,7 @@ RAMDISKS=$(sed -n 's/.*\bdcfs_ramdisks=\([^ ]*\).*/\1/p' /proc/cmdline)
 if [ -n "$RAMDISKS" ]; then
   . /tests/ramdisk_lib.sh
   if ! ram_disks_make "$RAMDISKS"; then
-    echo "init: making the RAM disks $RAMDISKS failed"
-    echo "TEST-FAILED"
-    finish
-    exit 1
+    fail_test "init: making the RAM disks $RAMDISKS failed"
   fi
 fi
 
@@ -549,10 +548,7 @@ if [ -n "$SYSTEMD_ROOT" ]; then
   fi
   install_dcfs_into /newroot
   if ! sh /tests/systemd_install.sh /newroot "$TEST"; then
-    echo "init: guest/systemd_install.sh failed"
-    echo "TEST-FAILED"
-    finish
-    exit 1
+    fail_test "init: guest/systemd_install.sh failed"
   fi
   # The sampler lives in the old root (its /proc is gone with the switch):
   # stop it, and leave the counters it began with for the unit's own.
@@ -573,7 +569,7 @@ fi
 
 # qemu_test's optional rootfs= attribute (test/qemu/qemu_test.bzl) attaches
 # a Debian rootfs image (third_party/debian/scripts/mkrootfs.py) as an extra
-# virtio-blk disk and names it here. When present, run guest_script chrooted
+# virtio-blk disk and names it here. When present, run the test chrooted
 # into that Debian tree instead of directly from the initramfs, so it has
 # GNU userspace and nfs-utils (rpc.nfsd/rpc.mountd/exportfs/mount.nfs4)
 # available -- none of which fit in the busybox-only initramfs. Networking
@@ -583,10 +579,7 @@ fi
 if [ -n "$ROOTFS" ]; then
   mkdir -p /newroot
   if ! mount -t ext4 "$ROOTFS" /newroot; then
-    echo "init: failed to mount $ROOTFS on /newroot"
-    echo "TEST-FAILED"
-    finish
-    exit 1
+    fail_test "init: failed to mount $ROOTFS on /newroot"
   fi
   # The cgroup of the cost accounting (the binds are not recursive) and the
   # directory of the daemons' cost counters, which cost_report reads here.
@@ -599,7 +592,10 @@ if [ -n "$ROOTFS" ]; then
 
   ip link set lo up
 
-  chroot /newroot /bin/sh "/tests/$TEST"
+  case "$TEST" in
+  /*) chroot /newroot "$TEST" ;;
+  *) chroot /newroot /bin/sh "$SCRIPT" ;;
+  esac
   rc=$?
 else
   # No -e: the test scripts report every check with their own PASS/FAIL

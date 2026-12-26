@@ -191,16 +191,16 @@ def qemu_test_refusal(
         return refusal(
             prefix + "exactly one of guest_script and guest_binary",
             "give guest_script (guest/<name>.sh) or guest_binary (a program " +
-            "in the systemd image), not both and not neither",
+            "in the test's image), not both and not neither",
             "test/qemu/qemu_test.bzl, \"qemu_test: guest_binary\"",
         )
     if guest_binary != None and not (
-        systemd_image and guest_binary.startswith("/")
+        (systemd_image or rootfs) and guest_binary.startswith("/")
     ):
         return refusal(
-            prefix + "guest_binary is a program in the systemd image",
-            "set systemd_image and an absolute guest_binary path, or use " +
-            "guest_script instead",
+            prefix + "guest_binary is a program in the test's image",
+            "set systemd_image or rootfs, and an absolute guest_binary path, " +
+            "or use guest_script instead",
             "test/qemu/qemu_test.bzl, \"qemu_test: guest_binary\"",
         )
     if size == None:
@@ -1028,7 +1028,7 @@ def scripts_cpio_name(script, ram_disks, systemd):
 
     Args:
         script: the guest script's file name, e.g. "cancel.sh"; "" for a
-            test whose program is a binary in its systemd image.
+            test whose program is a binary in its image.
         ram_disks: whether the test's disks are the guest's RAM.
         systemd: whether the test boots a systemd image.
 
