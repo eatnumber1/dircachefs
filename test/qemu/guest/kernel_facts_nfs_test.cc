@@ -3652,6 +3652,171 @@ TEST_F(NfsFactsTest, EachCloseOfTwoOpensTellsTheError) {
   }
 }
 
+// The time a program gave a directory, against what is removed there later. An
+// unlink of a file that somebody holds, by O_PATH too, is a rename, and the
+// REMOVE at the last close moves the time the program set since. An rmdir finds
+// the .nfs name until then. A file that nobody holds goes before the unlink
+// returns. Whoever renames a file himself and removes it later, as dcfs does,
+// is as late.
+TEST_F(NfsFactsTest, ALateRemoveMovesTheTimeAProgramSet) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  constexpr time_t kSet = 1000000000;
+  auto set_time = [](const std::string &dir) {
+    struct timespec times[2] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+                                {.tv_sec = kSet, .tv_nsec = 0}};
+    return BackingUtimensat(DirFd::Cwd(), dir, times, 0);
+  };
+  auto time_kept = [this](std::string_view dir) -> std::string {
+    absl::StatusOr<struct statx> stx =
+        Fresh(absl::StrCat(ServerDir(), "/", dir));
+    if (!stx.ok()) return Describe(stx.status());
+    return stx->stx_mtime.tv_sec == kSet ? "kept" : "moved";
+  };
+  for (std::string_view kind : {"path", "open", "mapping"}) {
+    std::string name = absl::StrCat("d_", kind);
+    std::string d = absl::StrCat(nfs, "/", name);
+    ASSERT_THAT(MakeFiles(d, {"f"}), IsOk());
+    ASSERT_OK_AND_ASSIGN(Holder holder, HoldFile(kind, absl::StrCat(d, "/f")));
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), 0),
+                IsOk());
+    ASSERT_THAT(set_time(d), IsOk());
+    Pin(absl::StrCat("late.", kind, ".held"), time_kept(name), "kept");
+    Pin(absl::StrCat("late.", kind, ".rmdir_while_held"),
+        Describe(BackingUnlinkat(DirFd::Cwd(), d, AT_REMOVEDIR)), "ENOTEMPTY");
+    ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/", name, "/keep"), "x"),
+                IsOk());
+    ASSERT_THAT(set_time(d), IsOk());
+    ASSERT_THAT(ReleaseHolder(holder), IsOk());
+    ASSERT_THAT(Settle(d), IsOk());
+    Pin(absl::StrCat("late.", kind, ".released"), time_kept(name), "moved");
+  }
+  std::string d = absl::StrCat(nfs, "/d_nobody");
+  ASSERT_THAT(MakeFiles(d, {"f", "g"}), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), 0), IsOk());
+  ASSERT_THAT(set_time(d), IsOk());
+  Pin("late.nobody", time_kept("d_nobody"), "kept");
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), absl::StrCat(d, "/g"),
+                               DirFd::Cwd(), absl::StrCat(d, "/h"), 0),
+              IsOk());
+  ASSERT_THAT(set_time(d), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/h"), 0), IsOk());
+  Pin("late.own_rename", time_kept("d_nobody"), "moved");
+}
+
+// Fills the one block of the last of the three empty directories `dirs` with
+// names, so that a name more makes it grow; the others are for finding out
+// how many names that takes.
+absl::Status FillTheLastBlock(const std::vector<std::string> &dirs) {
+  ASSIGN_OR_RETURN(struct stat empty, BackingFstatat(DirFd::Cwd(), dirs[0]));
+  auto name_of = [](size_t size, int number) {
+    return absl::StrFormat("%0*d", static_cast<int>(size), number);
+  };
+  std::vector<std::string> names;
+  size_t next_dir = 0;
+  // Long names, then short ones: each round's last name made its directory
+  // grow, so the next directory gets all names but that one.
+  for (size_t size : {size_t{64}, size_t{3}}) {
+    const std::string &dir = dirs[next_dir++];
+    for (const std::string &name : names) {
+      RETURN_IF_ERROR(WriteFile(absl::StrCat(dir, "/", name), ""));
+    }
+    for (int number = 0;; ++number) {
+      std::string name = name_of(size, number);
+      RETURN_IF_ERROR(WriteFile(absl::StrCat(dir, "/", name), ""));
+      ASSIGN_OR_RETURN(struct stat now, BackingFstatat(DirFd::Cwd(), dir));
+      if (now.st_size != empty.st_size) break;
+      names.push_back(std::move(name));
+    }
+  }
+  for (const std::string &name : names) {
+    RETURN_IF_ERROR(WriteFile(absl::StrCat(dirs[next_dir], "/", name), ""));
+  }
+  return absl::OkStatus();
+}
+
+// A full disk, and a directory of ext4 whose block is full. A name more needs
+// a block, so a rename to a longer name in the directory gives ENOSPC, and so
+// does the unlink of a file that somebody holds, by O_PATH too. A rename
+// over it fails with ETXTBSY: the client renames the file first
+// (fs/nfs/unlink.c:nfs_sillyrename), and fs/nfs/dir.c:nfs_rename does not
+// hand on why it could not. An unlink of a file that nobody holds needs no
+// space, nor does a rename over one.
+TEST_F(NfsFactsTest, ARemovalOnAFullDisk) {
+  constexpr mode_t kMode = 0644;
+  // chosen: the files the case takes, and a length above every name's.
+  constexpr size_t kFiles = 4;
+  constexpr size_t kLonger = 68;
+  std::vector<std::string> dirs;
+  for (std::string_view name : {"p1", "p2", "d"}) {
+    dirs.push_back(absl::StrCat(ServerDir(), "/", name));
+    ASSERT_THAT(Mkdir(dirs.back()), IsOk());
+  }
+  ASSERT_THAT(FillTheLastBlock(dirs), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string d = absl::StrCat(nfs, "/d");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, ListDirectory(d));
+  absl::c_sort(names);
+  ASSERT_GE(names.size(), kFiles);
+  auto file = [&](size_t i) { return absl::StrCat(d, "/", names[i]); };
+  std::string longer = absl::StrCat(d, "/", std::string(kLonger, 'h'));
+  std::string filler = absl::StrCat(ServerDir(), "/filler");
+  std::string pages = absl::StrCat(ServerDir(), "/pages");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor filler_fd,
+      BackingOpenat(DirFd::Cwd(), filler, O_WRONLY | O_CREAT, kMode));
+  absl::Cleanup remove = [&] {
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), pages, 0), IsOk());
+  };
+  ASSERT_THAT(FillTheServer(filler_fd, ServerDir(), pages), IsOk());
+  auto rename = [](const std::string &from, const std::string &to) {
+    return Describe(BackingRenameat2(DirFd::Cwd(), from, DirFd::Cwd(), to, 0));
+  };
+  auto unlink = [](const std::string &path) {
+    return Describe(BackingUnlinkat(DirFd::Cwd(), path, 0));
+  };
+  Pin("full.rename_to_a_longer_name", rename(file(0), longer), "ENOSPC");
+  Pin("full.link",
+      Describe(BackingLinkat(DirFd::Cwd(), file(0), DirFd::Cwd(), longer, 0)),
+      "ENOSPC");
+  for (std::string_view kind : {"path", "open"}) {
+    ASSERT_OK_AND_ASSIGN(Holder holder, HoldFile(kind, file(1)));
+    Pin(absl::StrCat("full.", kind, ".unlink"), unlink(file(1)), "ENOSPC");
+    Pin(absl::StrCat("full.", kind, ".rename_over"), rename(file(2), file(1)),
+        absl::StrCat("errno ", ETXTBSY));
+    ASSERT_THAT(ReleaseHolder(holder), IsOk());
+  }
+  Pin("full.nobody.rename_over", rename(file(2), file(1)), "OK");
+  Pin("full.nobody.unlink", unlink(file(kFiles - 1)), "OK");
+}
+
+// A file with as many links as ext4 allows (fs/ext4/ext4.h:EXT4_LINK_MAX)
+// takes no other, but a rename over one of them is served, and the file
+// stays, by its other names.
+TEST_F(NfsFactsTest, ARenameOverAFileWithTheMostLinks) {
+  constexpr int kMostLinks = 65000;
+  std::string server = absl::StrCat(ServerDir(), "/d");
+  ASSERT_THAT(MakeFiles(server, {"f", "g"}), IsOk());
+  for (int links = 1; links < kMostLinks; ++links) {
+    ASSERT_THAT(
+        BackingLinkat(DirFd::Cwd(), absl::StrCat(server, "/f"), DirFd::Cwd(),
+                      absl::StrCat(server, "/", links), 0),
+        IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string f = absl::StrCat(nfs, "/d/f");
+  Pin("most_links.link",
+      Describe(BackingLinkat(DirFd::Cwd(), f, DirFd::Cwd(),
+                             absl::StrCat(nfs, "/d/more"), 0)),
+      absl::StrCat("errno ", EMLINK));
+  Pin("most_links.rename_over",
+      Describe(BackingRenameat2(DirFd::Cwd(), absl::StrCat(nfs, "/d/g"),
+                                DirFd::Cwd(), f, 0)),
+      "OK");
+  ASSERT_OK_AND_ASSIGN(struct statx other, Fresh(absl::StrCat(nfs, "/d/1")));
+  EXPECT_EQ(other.stx_nlink, uint32_t{kMostLinks - 1});
+}
+
 // The same of a write that the server refuses after the last close, a store
 // through a mapping whose file has a hole there: a new open is told of it while
 // a descriptor pins the inode, and hears nothing and reads what the server has

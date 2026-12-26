@@ -762,6 +762,34 @@ TEST(KernelFactsFuseRequestsTest, OneForgetIsAForgetAndSeveralAreABatch) {
   }
 }
 
+// A request can reach the server before a FORGET that was queued before it:
+// fs/fuse/dev.c:fuse_dev_do_read hands out the FORGET first only while
+// `forget_batch` is above 0, and it starts at 0. A server that reads on until
+// the device is empty has every FORGET queued before the request, for a
+// FORGET is held back only for a pending request. One thread queues both
+// here: a RELEASEDIR waits for no reply. Linux v7.3, v6.18 and v6.12.
+TEST(KernelFactsFuseRequestsTest, ARequestOvertakesAForgetQueuedBeforeIt) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("overtaken_forget", {}));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor held, fuse->Serve([&]() -> absl::StatusOr<FileDescriptor> {
+        RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), fuse->In("g")).status());
+        return BackingOpenat(DirFd::Cwd(), fuse->In("d"),
+                             O_RDONLY | O_DIRECTORY);
+      }));
+  size_t before = fuse->LogSize();
+  ASSERT_THAT(DropDentriesAndInodes(), IsOk());
+  ASSERT_THAT(held.Close(), IsOk());
+  auto nothing = [] { return absl::OkStatus(); };
+  ASSERT_THAT(fuse->Serve(nothing), IsOk());
+  std::vector<uint32_t> opcodes;
+  for (const DecodedRequest &request : fuse->Decoded(before)) {
+    opcodes.push_back(request.header.opcode);
+  }
+  EXPECT_THAT(opcodes, testing::ElementsAre(uint32_t{FUSE_RELEASEDIR},
+                                            uint32_t{FUSE_FORGET}));
+}
+
 // A node id that comes again with another generation is another inode to the
 // kernel (fs/fuse/inode.c:fuse_iget, fuse_stale_inode): the one it held turns
 // bad, so its holder gets EIO, and no name of it moves to the new one
