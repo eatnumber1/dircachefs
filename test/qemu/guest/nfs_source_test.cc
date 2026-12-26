@@ -215,7 +215,7 @@ class NfsSourceTest : public Cthon04Test {
         BackingOpenat(DirFd::kCwd, source, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened));
     FileDescriptor root = std::move(clones.serving);
-    mounts.SetNoAtime(std::move(clones.no_atime), clones.source_is_idmapped);
+    mounts.SetNoAtime(std::move(clones.no_atime), std::move(clones.id_map));
     ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, root));
     EXPECT_EQ(identity.source.kind, SourceIdentity::Kind::kNfs);
     auto look_at =

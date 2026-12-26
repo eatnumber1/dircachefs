@@ -163,6 +163,7 @@ absl::Status ForgetDirtyRow(Context &ctx, const RowKey &key);
 absl::Status ForgetCleanShutdown(Context &ctx, const RowKey &key);
 absl::Status ForgetSynced(Context &ctx, const RowKey &key);
 absl::Status ForgetClosedMountpoints(Context &ctx, const RowKey &key);
+absl::Status ForgetIdMap(Context &ctx, const RowKey &key);
 absl::Status ForgetPinSweep(Context &ctx, const RowKey &key);
 absl::Status ForgetLastPlaceholder(Context &ctx, const RowKey &key);
 

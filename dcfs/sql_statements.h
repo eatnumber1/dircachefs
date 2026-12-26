@@ -697,6 +697,13 @@ inline constexpr std::string_view kSqlRecoverInvalidateInodesAtime =
     "UPDATE inodes SET attrs_valid = 0 WHERE id IN "
     "(SELECT inode FROM dirty WHERE reason != 'mutation' AND carried = 0)";
 
+// All that a mount's id mapping changes (cache::ForgetEveryOwner).
+inline constexpr std::string_view kSqlForgetAllAttributes =
+    "UPDATE inodes SET attrs_valid = 0";
+inline constexpr std::string_view kSqlForgetAllXattrValues =
+    "UPDATE xattrs SET state = 'unknown', value = NULL, recorded = 0 "
+    "WHERE state = 'present'";
+
 // An unseen store's rows: and the one xattr (?, security.capability) a
 // mapping's MADV_REMOVE removes, unknown (formal/dcfs_base.tla,
 // CapForgetting). For an inode with a row (the xattrs foreign key).
@@ -816,6 +823,13 @@ inline constexpr std::string_view kSqlGetSyncOwed =
 
 inline constexpr std::string_view kSqlSetSyncOwed =
     "UPDATE cache_state SET sync_owed = ? WHERE id = 1";
+
+inline constexpr std::string_view kSqlGetSourceIdMap =
+    "SELECT source_id_map FROM cache_state WHERE id = 1";
+inline constexpr std::string_view kSqlSetSourceIdMap =
+    "UPDATE cache_state SET source_id_map = ? WHERE id = 1";
+inline constexpr std::string_view kSqlForgetSourceIdMap =
+    "UPDATE cache_state SET source_id_map = NULL WHERE id = 1";
 
 inline constexpr std::string_view kSqlGetClosedMountpoints =
     "SELECT closed_mountpoints FROM cache_state WHERE id = 1";
@@ -987,6 +1001,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlRecoverInvalidateInodesAtime,
     kSqlRecoverForgetStoredXattr,
     kSqlRecoverResetXattrs,
+    kSqlForgetAllAttributes,
+    kSqlForgetAllXattrValues,
     kSqlRecoverResetSymlinks,
     kSqlUnknownRows,
     kSqlUnknownNamesInListings,
@@ -1011,6 +1027,9 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlSetLastPlaceholderId,
     kSqlGetSyncOwed,
     kSqlSetSyncOwed,
+    kSqlGetSourceIdMap,
+    kSqlSetSourceIdMap,
+    kSqlForgetSourceIdMap,
     kSqlGetClosedMountpoints,
     kSqlSetClosedMountpoints,
     kSqlListHeldMounts,

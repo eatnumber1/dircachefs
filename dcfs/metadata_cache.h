@@ -1291,6 +1291,14 @@ absl::Status ReviseNeeds(Context &ctx, LastRun last, bool same_instance);
 // (formal/dcfs_steps.tla, CarriedAcross). Returns how many there are.
 absl::StatusOr<int64_t> CarryDirty(Context &ctx);
 
+// At a start whose SOURCE may map ids otherwise than the last one's: every
+// owner and group, and so all attributes, are unknown, and so is the value of
+// every xattr (an ACL and a file capability have ids in them). The names, the
+// marks, the link counts and the times stay: the times of a directory and a
+// symlink are the only record of what dcfs stamped. In the caller's
+// transaction.
+absl::Status ForgetEveryOwner(Context &ctx);
+
 // Before RecoverDirty, at a start that may trust no row (another boot,
 // another instance of the backing filesystem, or a dead connection alive):
 // no row is carried any more. In a commit of its own: a crash after it only

@@ -487,9 +487,9 @@ TEST(CloneSourceTest, AMountThatCannotBeAskedForItsMappingIsRefused) {
       FileDescriptor source,
       BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(SourceClones clones, CloneSourceToServe(source));
-  EXPECT_FALSE(clones.source_is_idmapped);
+  EXPECT_EQ(clones.id_map, "");
   EXPECT_THAT(CloneSourceToServe(clones.serving),
-              StatusIs(absl::StatusCode::kNotFound, HasSubstr("idmapped")));
+              StatusIs(absl::StatusCode::kNotFound, HasSubstr("map ids")));
 }
 
 // The question, and each of the two clones, can fail.

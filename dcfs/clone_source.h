@@ -6,6 +6,7 @@
 
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
+#include "dcfs/mount_fds.h"
 
 namespace dcfs {
 
@@ -25,14 +26,14 @@ absl::StatusOr<FileDescriptor> CloneSource(const FileDescriptor &source);
 // that.
 absl::StatusOr<FileDescriptor> CloneSourceNoAtime(const FileDescriptor &source);
 
-// The two, and whether SOURCE's own mount is idmapped (statmount(2), which
-// every kernel that dcfs runs on has: a failure is an error), as a start makes
+// The two, and how SOURCE's own mount maps ids (statmount(2), which every
+// kernel that dcfs runs on has: a failure is an error), as a start makes
 // them (PrepareDaemon in main.cc, and each test that
 // starts dcfs over a SOURCE in its own process).
 struct SourceClones {
   FileDescriptor serving;
   FileDescriptor no_atime;
-  bool source_is_idmapped = false;
+  SourceIdMap id_map;
 };
 absl::StatusOr<SourceClones> CloneSourceToServe(const FileDescriptor &source);
 

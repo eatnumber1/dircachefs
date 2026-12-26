@@ -17,19 +17,25 @@
 //   means the same instance; a remount (MS_REMOUNT) keeps the mount and so
 //   the id; a bind mount of the same filesystem is another mount, with
 //   another id (the start then recovers: the safe side);
-// - reading it makes no request to the disk.
+// - reading it makes no request to the disk;
+// and of the id mapping of the mount, which a start compares too
+// (dcfs/backing.cc:ForgetOwnersMappedOtherwise): an attached mount keeps it,
+// and statmount(2) shows it since Linux 6.15.
 // STATX_MNT_ID_UNIQUE is from 98d2b4308197 (v6.8-rc1); the oldest kernel
 // tested is 6.12.
 //
 // vdc is the filesystem each test mounts and unmounts; vdb holds TestTmp().
 
 #include <fcntl.h>
+#include <linux/mount.h>
 #include <linux/stat.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,21 +46,26 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/kernel_release.h"
 
 namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::Eq;
 using ::testing::Ne;
 
 // The unique mount id of the mount `fd` was opened through.
@@ -154,6 +165,67 @@ TEST_F(MountIdFactsTest, ARemountKeepsTheIdAndABindMountHasAnother) {
   bound = FileDescriptor();
   EXPECT_THAT(BackingUmount2(bind, 0), IsOk());
   root = FileDescriptor();
+  EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
+}
+
+// A mount gets its id mapping before it is attached, and never another one,
+// whether it has one or not (fs/namespace.c:can_idmap_mount).
+TEST_F(MountIdFactsTest, AnAttachedMountsIdMappingCannotChange) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, Mount());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor userns, UserNamespaceMappingRootTo(1000));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor other, UserNamespaceMappingRootTo(2000));
+  EXPECT_EQ(StatusToErrno(IdmapDetachedMount(root, userns)), EINVAL);
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor clone,
+      syscalls::open_tree(DirFd::kCwd, mount_point_, OPEN_TREE_CLONE));
+  root = FileDescriptor();
+  EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
+  ASSERT_THAT(IdmapDetachedMount(clone, userns), IsOk());
+  ASSERT_THAT(syscalls::move_mount(clone, "", DirFd::kCwd, mount_point_,
+                                   MOVE_MOUNT_F_EMPTY_PATH),
+              IsOk());
+  EXPECT_EQ(StatusToErrno(IdmapDetachedMount(clone, other)), EPERM);
+  clone = FileDescriptor();
+  EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
+}
+
+// The maps in the order they were given, as the caller's user namespace has
+// their ids; of a mount that is not idmapped nothing, on every kernel.
+TEST_F(MountIdFactsTest, TheKernelShowsAMountsMapsSince615) {
+  ASSERT_OK_AND_ASSIGN(bool shows_maps, KernelIsAtLeast(6, 15));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, Mount());
+  ASSERT_OK_AND_ASSIGN(uint64_t plain, MountId(root));
+  EXPECT_THAT(syscalls::statmount_id_maps(plain),
+              IsOkAndHolds(Eq(std::nullopt)));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor clone,
+      syscalls::open_tree(DirFd::kCwd, mount_point_, OPEN_TREE_CLONE));
+  root = FileDescriptor();
+  EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::statmount_id_maps(plain).status()), ENOENT);
+  // As many lines as a map can have, 340 (UID_GID_MAP_MAX_EXTENTS), each short:
+  // the write that sets a map is of less than a page.
+  constexpr int kMostLines = 340;
+  constexpr int kShownFrom = 1000;
+  std::string map;
+  std::vector<std::string> shown;
+  for (int i = 0; i < kMostLines; ++i) {
+    // No two lines are next to each other, so the kernel keeps them apart.
+    int id = 2 * i;
+    shown.push_back(absl::StrCat(id, " ", kShownFrom + id, " 1"));
+    absl::StrAppend(&map, shown.back(), "\n");
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor userns, UserNamespaceWithMap(map));
+  ASSERT_THAT(IdmapDetachedMount(clone, userns), IsOk());
+  ASSERT_THAT(syscalls::move_mount(clone, "", DirFd::kCwd, mount_point_,
+                                   MOVE_MOUNT_F_EMPTY_PATH),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t mapped, MountId(clone));
+  std::string lines = absl::StrJoin(shown, ",");
+  std::optional<std::string> want;
+  if (shows_maps) want = absl::StrCat("uid ", lines, ";gid ", lines);
+  EXPECT_THAT(syscalls::statmount_id_maps(mapped), IsOkAndHolds(want));
+  clone = FileDescriptor();
   EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
 }
 

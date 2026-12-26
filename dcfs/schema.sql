@@ -70,6 +70,13 @@
 --                     wipe resets it and a power loss may roll it back:
 --                     the new row's random generation (fuse_gen) keeps an
 --                     old handle of the nodeid stale.
+--   source_id_map     how the mount SOURCE was opened in mapped ids at the
+--                     last start (StartRun; SourceIdMap, dcfs/mount_fds.h):
+--                     '' if not at all. Every owner, group, ACL and file
+--                     capability here is as that mount shows it. NULL: not
+--                     known (before the first start, after an update from
+--                     v0.3.0, whose starts did not look, or while a start
+--                     forgets them), so the next start forgets them.
 --   closed_mountpoints  the names of dcfs.mountpoints that the last start had
 --                     (not those of subvolumes), with a / before each and after
 --                     the last, a . first if one was taken out since the
@@ -87,7 +94,8 @@ CREATE TABLE cache_state (
   sync_owed INTEGER NOT NULL DEFAULT 0,
   last_placeholder_id INTEGER NULL,
   subvolume_rows_dropped INTEGER NOT NULL DEFAULT 0,
-  closed_mountpoints TEXT NOT NULL DEFAULT ''
+  closed_mountpoints TEXT NOT NULL DEFAULT '',
+  source_id_map TEXT NULL
 ) STRICT;
 
 -- One row per unique backing identity (backing_ino, backing_gen).

@@ -2,6 +2,8 @@
 #ifndef DCFS_MOUNT_FDS_H_
 #define DCFS_MOUNT_FDS_H_
 
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -10,6 +12,12 @@
 #include "bedrock/fd.h"
 
 namespace dcfs {
+
+// How SOURCE's own mount maps ids, as cache_state.source_id_map has it: "" if
+// it maps none, else its maps (syscalls::statmount_id_maps), or kIdMapNotShown
+// if the kernel does not show them, which it does since Linux 6.15.
+using SourceIdMap = std::string;
+inline constexpr std::string_view kIdMapNotShown = "not shown";
 
 // The source's mount fd, once the start has set it: handles open through it.
 // A real descriptor of SOURCE's root, not O_PATH, which open_by_handle_at
@@ -38,15 +46,16 @@ class MountFds {
 
   // The same directory on a mount that moves no access time, for what dcfs
   // reads for itself: a symlink's target, a directory's names. (O_NOATIME is
-  // refused for one whose owner an idmapped mount does not map.) And whether
-  // the source's mount is such a one, as SourceClones says: a mount keeps that.
+  // refused for one whose owner an idmapped mount does not map.) And how the
+  // source's mount maps ids, as SourceClones says: a mount keeps that.
   // Returns the fd, as GetNoAtime().
-  const FileDescriptor &SetNoAtime(FileDescriptor fd, bool source_is_idmapped) {
+  const FileDescriptor &SetNoAtime(FileDescriptor fd, SourceIdMap id_map) {
     no_atime_ = std::move(fd);
-    source_is_idmapped_ = source_is_idmapped;
+    source_id_map_ = std::move(id_map);
     return no_atime_;
   }
-  bool source_is_idmapped() const { return source_is_idmapped_; }
+  const SourceIdMap &source_id_map() const { return source_id_map_; }
+  bool source_is_idmapped() const { return !source_id_map_.empty(); }
 
   // Returns that fd, as Get(). NotFound before the first SetNoAtime.
   absl::StatusOr<const FileDescriptor *absl_nonnull> GetNoAtime() const;
@@ -58,7 +67,7 @@ class MountFds {
   // Neither is valid until set, nor once moved from.
   FileDescriptor source_;
   FileDescriptor no_atime_;
-  bool source_is_idmapped_ = false;
+  SourceIdMap source_id_map_;
 };
 
 }  // namespace dcfs

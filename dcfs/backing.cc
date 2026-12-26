@@ -84,6 +84,7 @@
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
+#include "dcfs/mount_fds.h"
 #include "dcfs/mount_flags.h"
 #include "dcfs/nfs4_acl.h"
 #include "dcfs/protocol_events.h"
@@ -4764,6 +4765,30 @@ absl::StatusOr<std::string> ForgetForMountpoints(Context &ctx, bool rebooted) {
   return FormatClosedMountpoints(now);
 }
 
+// Forgets what SOURCE's mount shows by its id mapping, unless that is known to
+// be the last start's. Where the kernel does not show the maps, it is if the
+// mount is the same one: no one can change the mapping of an attached mount
+// (fs/namespace.c:can_idmap_mount, Linux v6.18). That vouches for the owners
+// only as the last start looked at their mapping too, which v0.3.0 did not.
+// Pinned: MountIdFactsTest.AnAttachedMountsIdMappingCannotChange
+absl::Status ForgetOwnersMappedOtherwise(Context &ctx, bool first_start,
+                                         bool same_mount) {
+  if (first_start) return absl::OkStatus();  // Nothing is cached.
+  const SourceIdMap &now = ctx.mounts.source_id_map();
+  ASSIGN_OR_RETURN(std::optional<std::string> last, GetSourceIdMap(ctx.db));
+  if (last == now && (now != kIdMapNotShown || same_mount)) {
+    return absl::OkStatus();
+  }
+  LOG(INFO) << "SOURCE's mount is not known to map ids as at the last start: "
+               "owners, groups and xattrs are read again when used";
+  // A start that ends before it records its own mapping leaves it all to the
+  // next.
+  return ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(ForgetEveryOwner(ctx));
+    return ForgetSourceIdMap(ctx.db);
+  });
+}
+
 LastRun HowItEnded(bool unclean, bool rebooted) {
   if (rebooted) return LastRun::kAnotherBoot;
   return unclean ? LastRun::kDied : LastRun::kStopped;
@@ -4813,6 +4838,8 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   // left, and so are their objects (dcfs_steps.tla, CarriedAcross). So a
   // crash of a run that wrote nothing costs its start no disk read.
   if (!carries) RETURN_IF_ERROR(UncarryDirty(ctx));
+  RETURN_IF_ERROR(ForgetOwnersMappedOtherwise(
+      ctx, /*first_start=*/!last_boot_id.has_value(), same_instance));
   // A dead connection of this cache lives (formal/dcfs_steps.tla,
   // DeadConnectionMayLive): every file open when a run ended may still be
   // read or written through its dead mount, so RecoverDirty makes each such
@@ -4899,6 +4926,7 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
         }
         RETURN_IF_ERROR(SetBootId(ctx.db, boot_id));
         RETURN_IF_ERROR(SetMountId(ctx.db, mount_id));
+        RETURN_IF_ERROR(SetSourceIdMap(ctx.db, ctx.mounts.source_id_map()));
         return SetClosedMountpoints(ctx.db, mountpoints);
       },
       sqlite3::Durability::kSync));

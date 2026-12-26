@@ -48,7 +48,7 @@ TEST(MountFdsTest, HoldsTheOneSetLast) {
   // The other clone is no second filesystem to sync.
   ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, OpenPlaceholderFd());
   std::string path = ProcFdPath(no_atime);
-  fds.SetNoAtime(std::move(no_atime), /*source_is_idmapped=*/false);
+  fds.SetNoAtime(std::move(no_atime), /*id_map=*/"");
   ASSERT_OK_AND_ASSIGN(const FileDescriptor *got, fds.GetNoAtime());
   EXPECT_EQ(ProcFdPath(*got), path);
   EXPECT_FALSE(fds.source_is_idmapped());

@@ -620,6 +620,13 @@ absl::StatusOr<uint32_t> statmount_sb_flags(uint64_t mnt_id);
 // `mnt_attr` (MountRuleTest.WhereTheSourceTakesNoAccessTimeDcfsGivesNone sees
 // MOUNT_ATTR_IDMAP in it).
 absl::StatusOr<uint64_t> statmount_mnt_attr(uint64_t mnt_id);
+// The same asking for STATMOUNT_MNT_UIDMAP and STATMOUNT_MNT_GIDMAP: how the
+// mount, an idmapped one, maps ids, "uid FIRST SHOWN COUNT,...;gid ...", by the
+// caller's user namespace, without the maps this has no ids for. nullopt if the
+// kernel does not show it, which it does since Linux 6.15 (fs/namespace.c:
+// statmount_mnt_uidmap), or if the mount is not idmapped.
+// Pinned: MountIdFactsTest.TheKernelShowsAMountsMapsSince615
+absl::StatusOr<std::optional<std::string>> statmount_id_maps(uint64_t mnt_id);
 absl::Status fallocate(const FileDescriptor &fd, int mode, off_t offset,
                        off_t len);
 absl::StatusOr<size_t> pread(const FileDescriptor &fd, void *buf, size_t count,

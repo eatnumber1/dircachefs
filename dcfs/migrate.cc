@@ -523,6 +523,30 @@ absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed) {
   return absl::OkStatus();
 }
 
+absl::StatusOr<std::optional<std::string>> GetSourceIdMap(
+    sqlite3::Connection &db) {
+  return ReadCacheState<std::optional<std::string>>(
+      db, kSqlGetSourceIdMap, [](sqlite3::Statement &row) {
+        return row.Column<std::optional<std::string>>(0);
+      });
+}
+
+absl::Status SetSourceIdMap(sqlite3::Connection &db, std::string_view id_map) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlSetSourceIdMap));
+  RETURN_IF_ERROR(stmt->Bind(1, id_map));
+  RETURN_IF_ERROR(stmt->ExecuteOnce());
+  RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
+  return absl::OkStatus();
+}
+
+absl::Status ForgetSourceIdMap(sqlite3::Connection &db) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                   db.Prepared(kSqlForgetSourceIdMap));
+  RETURN_IF_ERROR(stmt->ExecuteOnce());
+  RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
+  return absl::OkStatus();
+}
+
 absl::StatusOr<std::string> GetClosedMountpoints(sqlite3::Connection &db) {
   return ReadCacheState<std::string>(
       db, kSqlGetClosedMountpoints,

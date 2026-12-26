@@ -2920,6 +2920,11 @@ absl::Status ReviseNeeds(Context &ctx, LastRun last, bool same_instance) {
   });
 }
 
+absl::Status ForgetEveryOwner(Context &ctx) {
+  RETURN_IF_ERROR(Execute(ctx, kSqlForgetAllAttributes).status());
+  return Execute(ctx, kSqlForgetAllXattrValues).status();
+}
+
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
   int64_t count = 0;
   auto recover = [&]() -> absl::Status {

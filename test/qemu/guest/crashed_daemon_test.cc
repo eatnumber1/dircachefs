@@ -61,6 +61,7 @@
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "dcfs/instance_lock.h"
+#include "dcfs/migrate.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
@@ -738,13 +739,14 @@ absl::StatusOr<LeftByADeadMount> LeaveADeadMount(
 }
 
 // The older-schema database a test plants: `bytes`, which this build's daemon
-// left, with the version before this build's and `sql` run on it.
+// left, with the newest version whose caches an update does not keep and `sql`
+// run on it.
 absl::Status PlantOlderCache(const std::string &path, std::string_view bytes,
                              std::string_view sql) {
   RETURN_IF_ERROR(WriteFile(path, bytes));
-  return RunSql(path, absl::StrCat("UPDATE cache_state SET schema_version = "
-                                   "schema_version - 1; ",
-                                   sql));
+  return RunSql(path, absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                   OldestKept(kSchemaVersion, kSchemaSteps) - 1,
+                                   "; ", sql));
 }
 
 // held_mounts as schemas 10 to 12 had it, and as none did.

@@ -131,6 +131,10 @@ absl::Status ForgetClosedMountpoints(Context &ctx, const RowKey & /*key*/) {
   return Run(ctx, "UPDATE cache_state SET closed_mountpoints = ''");
 }
 
+absl::Status ForgetIdMap(Context &ctx, const RowKey & /*key*/) {
+  return ForgetSourceIdMap(ctx.db);
+}
+
 absl::Status ForgetPinSweep(Context &ctx, const RowKey & /*key*/) {
   return Run(ctx,
              "UPDATE cache_state SET "
@@ -218,6 +222,10 @@ ForgetList MakeForgetList() {
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"closed_mountpoints"},
                               .forget = ForgetClosedMountpoints});
+  // The next start forgets every owner.
+  list.forgettable.push_back({.table = "cache_state",
+                              .columns = {"source_id_map"},
+                              .forget = ForgetIdMap});
   // The next sweep asks of every pin (DirCacheFS::SweepPins).
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"subvolume_rows_dropped"},
@@ -434,6 +442,9 @@ CacheMarks MakeCacheMarks() {
               "a counter for this run's sweep");
   bookkeeping("cache_state", {"last_placeholder_id"},
               "keeps ids apart within one cache; what a client loses is H1b");
+  bookkeeping("cache_state", {"source_id_map"},
+              "whether these rows' owners can be trusted; a fresh cache has "
+              "none");
   bookkeeping("cache_state", {"closed_mountpoints"},
               "what was already forgotten from these rows");
   only_here("inodes", {"id", "fuse_gen"}, "H1");

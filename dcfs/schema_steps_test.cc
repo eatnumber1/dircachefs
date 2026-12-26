@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -414,6 +415,8 @@ TEST(SchemaStepsTest, EachReleasedCacheIsJudgedThenKept) {
     now = ObjectNow::kUnchanged;
     EXPECT_THAT(Migrate(db, root, facts), IsOk());
     EXPECT_THAT(GetSchemaVersion(db), IsOkAndHolds(kSchemaVersion));
+    // So the first start forgets the owners (IdMapRestartTest).
+    EXPECT_THAT(GetSourceIdMap(db), IsOkAndHolds(std::nullopt));
     EXPECT_THAT(Rows(db, "SELECT id, fuse_gen FROM inodes ORDER BY id", 2),
                 IsOkAndHolds(ElementsAre("1|0", "7|12345")));
   }

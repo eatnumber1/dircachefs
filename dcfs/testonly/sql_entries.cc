@@ -516,6 +516,21 @@ SqlOutcome NoneCarried(const SqlDb &db, std::span<const SqlCell>) {
   return out;
 }
 
+// ForgetEveryOwner: no attributes are known, and no xattr's value; which names
+// there are, and which there are not, still is.
+SqlOutcome NoOwnerKnown(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    row["attrs_valid"] = int64_t{0};
+  }
+  for (const SqlRow &row : SqlRowsOf(out.after, "xattrs")) {
+    if (row["state"] != SqlCell("present")) continue;
+    row["state"] = "unknown";
+    row["value"] = SqlCell{};
+  }
+  return out;
+}
+
 // DoubtUnlinkedRows: of a count of 0 nothing is known from now on.
 SqlOutcome UnlinkedDoubted(const SqlDb &db, std::span<const SqlCell>) {
   SqlOutcome out{.after = db};
@@ -1674,6 +1689,20 @@ std::vector<SqlEntry> MakeDirtyEntries() {
           {.mutant = "UPDATE dirty SET carried = 0 WHERE carri: drop conjunct "
                      "after WHERE (carried ...)",
            .reason = "a row not carried stays not carried"}}});
+  entries.push_back(SqlEntry{
+      .name = "ForgetEveryOwner",
+      .group = SqlGroup::kDirty,
+      .tables = {"inodes", "xattrs"},
+      .statements = {kSqlForgetAllAttributes, kSqlForgetAllXattrValues},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(ForgetEveryOwner(ctx));
+        return std::vector<SqlCells>{};
+      },
+      .spec = NoOwnerKnown,
+      // A present xattr has a value, by a CHECK.
+      .vary = {"xattrs.value"}});
   entries.push_back(
       SqlEntry{.name = "DoubtUnlinkedRows",
                .group = SqlGroup::kDirty,

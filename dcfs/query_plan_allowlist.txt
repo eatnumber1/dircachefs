@@ -27,6 +27,13 @@ UPDATE dirty SET carried = 1 WHERE carried = 0
 UPDATE dirty SET carried = 0 WHERE carried = 1
 | A start that trusts none (a reboot, a remount) carries none any more.
 
+UPDATE inodes SET attrs_valid = 0
+| A start that finds SOURCE's mount mapping ids otherwise trusts no owner.
+
+UPDATE xattrs SET state = 'unknown', value = NULL, recorded = 0 WHERE state =
+'present'
+| The same start trusts no ACL and no file capability either.
+
 UPDATE inodes SET nlink = NULL, attrs_valid = 0 WHERE nlink = 0
 | Partial index inodes_unlinked, at a start after a reboot (F3078).
 

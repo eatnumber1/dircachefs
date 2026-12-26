@@ -137,6 +137,7 @@
 #include "absl/synchronization/notification.h"
 #include "absl/time/simulated_clock.h"
 #include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
 #include "absl/types/source_location.h"
 #include "absl/types/span.h"
 #include "bedrock/backing_syscalls.h"
@@ -1893,6 +1894,7 @@ class DirCacheFSTest : public ::testing::Test {
       ASSERT_THAT(InitRoot(ctx_, std::move(owned)), IsOk());
       // As StartRun does: no name of dcfs.mountpoints was set before.
       ASSERT_THAT(SetClosedMountpoints(db_, "/"), IsOk());
+      ASSERT_THAT(SetSourceIdMap(db_, id_map_), IsOk());
     }
     // As the disk is served, unless a test means another way.
     if (scheme_.has_value()) ctx_.filesystem.sync_scheme = *scheme_;
@@ -2046,13 +2048,12 @@ class DirCacheFSTest : public ::testing::Test {
 
   // Gives `mounts` the source's clone that moves no access time, as main.cc
   // does.
-  absl::Status SetNoAtime(MountFds &mounts,
-                          bool source_is_idmapped = false) const {
+  absl::Status SetNoAtime(MountFds &mounts) const {
     ASSIGN_OR_RETURN(
         FileDescriptor opened,
         BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
     ASSIGN_OR_RETURN(FileDescriptor clone, CloneSourceNoAtime(opened));
-    mounts.SetNoAtime(std::move(clone), source_is_idmapped);
+    mounts.SetNoAtime(std::move(clone), id_map_);
     return absl::OkStatus();
   }
 
@@ -2994,6 +2995,7 @@ class DirCacheFSTest : public ::testing::Test {
   // The unique mount id of SOURCE's mount the next Restart passes: a test
   // that changes it stands for an unmount and a mount of the backing.
   uint64_t mount_id_ = kMountId;
+  SourceIdMap id_map_;  // As a start finds SOURCE's mount.
   sqlite3::Connection db_;
   MountFds mounts_;
   absl::BitGen bitgen_{std::seed_seq{4, 10}};
@@ -5998,9 +6000,10 @@ TEST_F(GoneRowsTest, AStartThatCarriesDirtyRowsLooksForNoGoneRow) {
   // The statement steps of such a start before row F3078, and six of row
   // F3061's (one for the failures no program was told of; two looks at the
   // oldest rows, three steps each, for one at them all), and two for the names
-  // of dcfs.mountpoints that the last start had, and this one. A step more may
+  // of dcfs.mountpoints that the last start had, and this one, and two for how
+  // the mounts of SOURCE that the two starts found map ids. A step more may
   // read the cache's disk, which may sleep.
-  constexpr int64_t kSteps = 38;
+  constexpr int64_t kSteps = 40;
   EXPECT_EQ(counter.counts().steps, kSteps);
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
                           "1 dirty entries carried as they are"),
@@ -14252,7 +14255,8 @@ class IdmappedSourceTest : public ListingAtimeTest {
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime,
                          IdmappedClone(MOUNT_ATTR_NOATIME));
     mounts_.Set(std::move(served));
-    mounts_.SetNoAtime(std::move(no_atime), /*source_is_idmapped=*/true);
+    mounts_.SetNoAtime(std::move(no_atime),
+                       /*id_map=*/std::string(kIdMapNotShown));
     ASSERT_NO_FATAL_FAILURE(ReadAgain());
     ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, d_));
     ASSERT_EQ(row.st.st_uid, kOverflowId);
@@ -14664,7 +14668,7 @@ TEST_F(ClockTest, AReadOfAForgottenTargetThatFailsIsTheAnswer) {
   observers_->Remove(&stat);
   EXPECT_EQ(readlink(), 0);
   ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
-  mounts_.SetNoAtime(FileDescriptor(), /*source_is_idmapped=*/false);
+  mounts_.SetNoAtime(FileDescriptor(), /*id_map=*/"");
   EXPECT_NE(readlink(), 0) << "a run without the mount that moves no time";
 }
 
@@ -21119,6 +21123,188 @@ class RereadTest : public DirCacheFSTest {
   InodeId link_ = 0;
   std::vector<std::string> start_calls_;
 };
+
+constexpr std::string_view kIdMap = "uid 0 100000 1000;gid 0 100000 1000";
+constexpr std::string_view kOtherIdMap = "uid 0 200000 1000;gid 0 200000 1000";
+
+// What a start does with the owners in its cache, by what the last start
+// recorded of SOURCE's mount and what this one finds.
+class IdMapRestartTest : public DirCacheFSTest {
+ protected:
+  void SetUp() override {
+    DirCacheFSTest::SetUp();
+    ASSERT_THAT(MakeDirectory(Path("d")), IsOk());
+    WriteFile(Path("d/f"));
+    std::array<uint8_t, 1> value = {'v'};
+    ASSERT_THAT(BackingSetxattr(Path("d/f"), "user.k", value, 0), IsOk());
+    Start();
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_OK_AND_ASSIGN(f_, Id("f", d_));
+    ASSERT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true));
+  }
+
+  // All attributes and f's xattr have been read.
+  absl::Status KnowAll() {
+    return db_.ExecScript(
+        "UPDATE inodes SET attrs_valid = 1;"
+        "UPDATE xattrs SET state = 'present', value = x'76'");
+  }
+
+  // The last start, on boot "boot", recorded `mount_id` and `id_map`; dcfs has
+  // read all since, and stopped.
+  void LeaveCache(uint64_t mount_id,
+                  absl::optional_ref<const std::string> id_map) {
+    ASSERT_THAT(KnowAll(), IsOk());
+    ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+    ASSERT_THAT(SetMountId(db_, mount_id), IsOk());
+    ASSERT_THAT(id_map.has_value() ? SetSourceIdMap(db_, *id_map)
+                                   : ForgetSourceIdMap(db_),
+                IsOk());
+    ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
+  }
+
+  // Whether f's attributes and xattrs are known: both, or neither.
+  bool KnowsOwner(Context &ctx) const {
+    absl::StatusOr<CachedAttr> attr = GetAttr(ctx, f_);
+    EXPECT_THAT(attr, IsOk());
+    auto names = ListXattrs(ctx, f_);
+    EXPECT_THAT(names, IsOk());
+    if (!attr.ok() || !names.ok()) return false;
+    EXPECT_EQ(attr->valid, names->has_value());
+    return attr->valid;
+  }
+
+  InodeId d_ = 0;
+  InodeId f_ = 0;
+};
+
+TEST_F(IdMapRestartTest, OwnersAreKeptWhereTheMappingIsKnownToBeTheSame) {
+  struct Case {
+    std::string_view what;
+    std::optional<std::string> last;
+    SourceIdMap now;
+    bool same_mount = false;
+    std::string_view boot = "boot";
+    bool kept = false;
+  };
+  std::string map(kIdMap);
+  std::string other(kOtherIdMap);
+  std::string hidden(kIdMapNotShown);
+  std::array cases = {
+      Case{.what = "plain again", .last = "", .now = "", .kept = true},
+      Case{.what = "the same maps", .last = map, .now = map, .kept = true},
+      Case{.what = "mapped now", .last = "", .now = map},
+      Case{.what = "plain now", .last = map, .now = ""},
+      Case{.what = "other maps", .last = map, .now = other},
+      Case{.what = "other maps, whatever mount was recorded",
+           .last = map,
+           .now = other,
+           .same_mount = true},
+      Case{.what = "a cache of v0.3.0, on another mount",
+           .last = std::nullopt,
+           .now = ""},
+      Case{.what = "a cache of v0.3.0, on the same mount",
+           .last = std::nullopt,
+           .now = "",
+           .same_mount = true},
+      Case{.what = "maps not shown, on another mount",
+           .last = hidden,
+           .now = hidden},
+      Case{.what = "maps not shown, on the same mount",
+           .last = hidden,
+           .now = hidden,
+           .same_mount = true,
+           .kept = true},
+      Case{.what = "maps not shown, the same mount id on another boot",
+           .last = hidden,
+           .now = hidden,
+           .same_mount = true,
+           .boot = "another"},
+      Case{.what = "maps shown no more", .last = map, .now = hidden},
+      Case{.what = "maps shown now", .last = hidden, .now = map}};
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.what);
+    ASSERT_NO_FATAL_FAILURE(
+        LeaveCache(c.same_mount ? mount_id_ : mount_id_ + 1, c.last));
+    id_map_ = c.now;
+    ASSERT_THAT(Restart(c.boot,
+                        [&](Context &ctx) {
+                          EXPECT_EQ(KnowsOwner(ctx), c.kept);
+                          EXPECT_THAT(IsDirComplete(ctx, d_),
+                                      IsOkAndHolds(true));
+                        }),
+                IsOk());
+    EXPECT_THAT(GetSourceIdMap(db_), IsOkAndHolds(c.now));
+  }
+}
+
+// What the mapping does not change stays: that an object is outside every name
+// of dcfs.mountpoints, the access time that dcfs alone has, and the marks of
+// what a power loss may undo.
+TEST_F(IdMapRestartTest, ForgottenOwnersTakeNothingElseAlong) {
+  constexpr int64_t kStamped = 4'000'000'000;  // chosen: later than now
+  InodeId ids[] = {f_};
+  ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET atime_s = ", kStamped)),
+              IsOk());
+  ASSERT_NO_FATAL_FAILURE(LeaveCache(mount_id_, std::string(kIdMap)));
+  id_map_ = std::string(kOtherIdMap);
+  ASSERT_THAT(
+      Restart("boot",
+              [&](Context &ctx) {
+                ASSERT_OK_AND_ASSIGN(CachedAttr d, GetAttr(ctx, d_));
+                EXPECT_EQ(d.valid, false);
+                ASSERT_NE(d.times, std::nullopt);
+                EXPECT_EQ(absl::ToUnixSeconds(d.times->atime), kStamped);
+                EXPECT_THAT(KnownOutside(ctx, d_), IsOkAndHolds(true));
+                EXPECT_THAT(KnownOutside(ctx, f_), IsOkAndHolds(true));
+                EXPECT_THAT(HasMutationMark(ctx, f_), IsOkAndHolds(true));
+              }),
+      IsOk());
+}
+
+// A start that cannot read which mapping the owners are of is refused.
+TEST_F(IdMapRestartTest, AMappingThatCannotBeReadRefusesTheStart) {
+  ASSERT_NO_FATAL_FAILURE(LeaveCache(mount_id_, std::string()));
+  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state "
+                       "RENAME COLUMN source_id_map TO taken"),
+              IsOk());
+  EXPECT_THAT(Restart("boot"), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state "
+                       "RENAME COLUMN taken TO source_id_map"),
+              IsOk());
+  EXPECT_THAT(Restart("boot"), IsOk());
+}
+
+// A start that forgot the owners and ended before it recorded its own mount may
+// have read some again: over the last run's mount and mapping they are wrong.
+TEST_F(IdMapRestartTest, AStartCutShortLeavesNoOwnerToTrust) {
+  for (bool shown : {true, false}) {
+    SCOPED_TRACE(shown);
+    std::string last(kIdMapNotShown);
+    std::string cut_short(kIdMapNotShown);
+    if (shown) {
+      last = std::string(kIdMap);
+      cut_short = std::string(kOtherIdMap);
+    }
+    ASSERT_NO_FATAL_FAILURE(LeaveCache(mount_id_, last));
+    ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_boot BEFORE UPDATE OF "
+                         "boot_id ON cache_state BEGIN SELECT RAISE(FAIL, "
+                         "'refused'); END"),
+                IsOk());
+    ++mount_id_;
+    id_map_ = cut_short;
+    EXPECT_THAT(Restart("boot"), Not(IsOk()));
+    ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_boot"), IsOk());
+    ASSERT_THAT(KnowAll(), IsOk());
+    --mount_id_;
+    id_map_ = last;
+    ASSERT_THAT(
+        Restart("boot",
+                [&](Context &ctx) { EXPECT_EQ(KnowsOwner(ctx), false); }),
+        IsOk());
+  }
+}
 
 // A modified file in a directory whose listing the recovery kept: only the
 // file's own name is unknown, so only it is probed, and the directory is not

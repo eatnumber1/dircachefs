@@ -1498,6 +1498,10 @@ from 0.3.0 on: over a cache of 0.2 a newer version starts a cold cache
 in its place (a WARNING says so),
 but refuses to start while an earlier dcfs mount of the source still lives,
 which a program's open file keeps after a dead daemon or `umount -l`.
+After the first start of a newer version over a cache of 0.3.0, dcfs keeps
+every name and listing, but reads the owner, mode, size and xattrs of each file
+again when they are next used: 0.3.0 did not record how the source's mount maps
+user and group ids.
 A version refuses a database whose schema is newer than it knows (after a
 downgrade, delete the database as
 [Wiping the cache of one instance](#wiping-the-cache-of-one-instance)
@@ -2067,7 +2071,7 @@ recovery protocol, concurrency, and the test strategy.
   mounted filesystem (see [Instances, trees and
   boundaries](#instances-trees-and-boundaries)): bind the filesystem you want
   over that name of the dcfs mount. The clone is made at the start from what
-  SOURCE's mount is then, which has two limits.
+  SOURCE's mount is then, which has three limits.
   - Its per-mount flags are SOURCE's as they are at the start. A later bind
     remount of SOURCE's mount (`mount -o remount,bind,ro`, `noatime`) is not
     seen. A remount of the filesystem itself is seen where it makes it
@@ -2082,6 +2086,11 @@ recovery protocol, concurrency, and the test strategy.
     refuses the start. russ accepted the race (2026-12-15: "Just let the race
     exist, but add a test to show that the race is present"); the test is
     `dcfs/backing_test.cc`: `ACloneOfAnIdmappedBindOverTheSourceIsAccepted`.
+  - On Linux before 6.15 an idmapped mount does not show how it maps ids. So if
+    SOURCE is on one there, the first start after each reboot, and after each
+    new mount of SOURCE, makes dcfs read the owner, mode, size and xattrs of
+    each file again when they are next used, though the mapping may be the
+    same.
 
   A btrfs subvolume is not a mount, so it is in the clone, and all objects
   of a FUSE mount share one `st_dev`: so dcfs shows it as a **stub**, an

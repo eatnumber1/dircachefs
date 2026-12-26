@@ -3088,6 +3088,23 @@ TEST_F(MetadataCacheTest, ANumberThatCannotBeReadIsAnError) {
   EXPECT_THAT(GetSubvolumeRowsDropped(ctx_), Not(IsOk()));
 }
 
+// A start that cannot record or forget the mapping must not go on as if it had.
+TEST_F(MetadataCacheTest, AnIdMapThatCannotBeRecordedIsAnError) {
+  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state "
+                       "RENAME COLUMN source_id_map TO taken"),
+              IsOk());
+  EXPECT_THAT(SetSourceIdMap(db_, ""), Not(IsOk()));
+  EXPECT_THAT(ForgetSourceIdMap(db_), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("ALTER TABLE cache_state "
+                       "RENAME COLUMN taken TO source_id_map"),
+              IsOk());
+  ASSERT_THAT(db_.Exec("DELETE FROM cache_state"), IsOk());
+  EXPECT_THAT(SetSourceIdMap(db_, ""), StatusIs(absl::StatusCode::kInternal,
+                                                HasSubstr("row is missing")));
+  EXPECT_THAT(ForgetSourceIdMap(db_), StatusIs(absl::StatusCode::kInternal,
+                                               HasSubstr("row is missing")));
+}
+
 TEST_F(MetadataCacheTest, XattrReplaceMakesSetComplete) {
   ASSERT_OK_AND_ASSIGN(UpsertResult r, Make(70));
   std::string binary("\x00\xff", 2);

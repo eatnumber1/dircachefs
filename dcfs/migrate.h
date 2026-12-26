@@ -28,8 +28,9 @@ namespace dcfs {
 // `held_inodes`; v13 held_mounts by connection alone; v14 mount_id,
 // dirty.carried; v15 dirty.reason, held_inodes.written, xattrs.recorded; v16
 // dirty.needs; v17 source_identity (v18: its kind); v19 removing_only_link,
-// `kept_rows`; v20 dirty.needs's failed, dirty.untold; v21 closed_mountpoints.
-inline constexpr int kSchemaVersion = 21;
+// `kept_rows`; v20 dirty.needs's failed, dirty.untold; v21 closed_mountpoints;
+// v22 source_id_map.
+inline constexpr int kSchemaVersion = 22;
 
 // What makes a database of schema version `from` one of `from` + 1.
 struct SchemaStep {
@@ -38,15 +39,18 @@ struct SchemaStep {
 };
 
 // The steps from the oldest schema whose caches an update keeps to this
-// build's, one for each version between: none before the first change after
-// v0.3 (russ, 2026-12-24: "Yes after v0.3"). dcfs/released_schemas has each
+// build's, one for each version between: from v0.3.0's, v21, on (russ,
+// 2026-12-24: "Yes after v0.3"). dcfs/released_schemas has each
 // schema that a release has made, and schema_steps_test holds what the steps
 // make of it to schema.sql.
 //
 // A step runs inside a transaction, with foreign keys on, so it cannot rebuild
 // a table that others refer to the plain way: DROP TABLE deletes the rows
 // first, and the deletion of `inodes`'s takes every name and xattr along.
-inline constexpr std::array<SchemaStep, 0> kSchemaSteps = {};
+inline constexpr std::array<SchemaStep, 1> kSchemaSteps = {{
+    {.from = 21,
+     .sql = "ALTER TABLE cache_state ADD COLUMN source_id_map TEXT"},
+}};
 
 // Whether `steps` go one version at a time and end at `version`.
 constexpr bool LeadTo(std::span<const SchemaStep> steps, int version) {
@@ -221,6 +225,13 @@ absl::Status SetMountId(sqlite3::Connection &db, uint64_t mount_id);
 // it and clears it).
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db);
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
+
+// cache_state.source_id_map, as schema.sql has it. ForgetSourceIdMap makes it
+// NULL: by which mapping the cache has its owners is not known.
+absl::StatusOr<std::optional<std::string>> GetSourceIdMap(
+    sqlite3::Connection &db);
+absl::Status SetSourceIdMap(sqlite3::Connection &db, std::string_view id_map);
+absl::Status ForgetSourceIdMap(sqlite3::Connection &db);
 
 // cache_state.closed_mountpoints, as schema.sql has it.
 absl::StatusOr<std::string> GetClosedMountpoints(sqlite3::Connection &db);

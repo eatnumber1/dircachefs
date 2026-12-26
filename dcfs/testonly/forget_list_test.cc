@@ -393,13 +393,16 @@ TEST_F(ForgetFunctionTest, TheCacheStateFactsGoToTheSafeSide) {
   ASSERT_THAT(SetSyncOwed(db_, false), IsOk());
   ASSERT_THAT(db_.Exec("UPDATE cache_state SET closed_mountpoints = '1'"),
               IsOk());
+  ASSERT_THAT(SetSourceIdMap(db_, ""), IsOk());
   ASSERT_OK_AND_ASSIGN(int64_t dropped, GetSubvolumeRowsDropped(ctx_));
   ASSERT_THAT(ForgetCleanShutdown(ctx_, {}), IsOk());
   ASSERT_THAT(ForgetSynced(ctx_, {}), IsOk());
   ASSERT_THAT(ForgetClosedMountpoints(ctx_, {}), IsOk());
+  ASSERT_THAT(ForgetIdMap(ctx_, {}), IsOk());
   ASSERT_THAT(ForgetPinSweep(ctx_, {}), IsOk());
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
+  EXPECT_THAT(GetSourceIdMap(db_), IsOkAndHolds(std::nullopt));
   // The old value is not there: the update finds no row of it.
   ASSERT_THAT(
       db_.Exec("DELETE FROM cache_state WHERE closed_mountpoints = '1'"),

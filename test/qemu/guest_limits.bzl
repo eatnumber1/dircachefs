@@ -664,6 +664,7 @@ GUEST_LIMITS = {
     "//test/qemu:write_error_nojournal_test": ("short", 1, 5.2, 5.2, "2026-12-24", "plain"),
     "//test/qemu:clock_fails_test_uml": ("short", 1, 5, 10, "2026-12-25", "plain"),
     "//test/qemu:listing_atime_test": ("short", 1, 5, 10, "2026-12-24", "plain"),
+    "//test/qemu:source_id_map_test": ("short", 1, 5, 10, "2026-12-26", "plain"),
     "//test/qemu:generic_sync_test": ("short", 1, 6, 12, "2026-12-24", "plain"),
     # Fourteen mounts, half of them dcfs's: on a slow host, where the boot took
     # 34 s, btrfs's was killed at the short limit as it ended (2026-12-24).

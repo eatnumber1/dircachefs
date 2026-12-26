@@ -1748,6 +1748,7 @@ version 14 added `cache_state.mount_id` and `dirty.carried`; version 15
 | `clean_shutdown` | 1 after an orderly stop (WAL checkpointed, no writer's row left; the backing is not synced and the dirty set stays); set to 0, durably, at every start. 0 at the next start means the last run crashed, or stopped with a file still open for writing or without being able to record the stop. |
 | `boot_id` | `/proc/sys/kernel/random/boot_id` at the last start: a start whose boot id differs recovers the dirty set, and recovery logs whether the machine rebooted (a kernel crash or power loss) or only the daemon died. |
 | `mount_id` | The unique mount id (`statx` `STATX_MNT_ID_UNIQUE`) of SOURCE's mount at the last start: the instance of the backing filesystem that run served. A start after a clean stop on the same boot over the same instance carries the dirty set as it is. |
+| `source_id_map` | How the mount SOURCE was opened in mapped ids at the last start ('' if not at all): owners, groups, ACLs and file capabilities are cached as that mount shows them ("A SOURCE that maps ids otherwise", below). NULL where it is not known. |
 | `sync_owed` | 1 in every fresh database: the start syncs the backing once before it caches anything, then clears it. |
 | `subvolume_rows_dropped` | How many `subvolumes` rows have been deleted (trigger `subvolumes_dropped`): the sweep of the stub pins (`DirCacheFS::SweepPins`) looks for a pin whose row went only once it has moved. |
 | `last_placeholder_id` | The highest nodeid ever handed to a snapshot's placeholder of a nested subvolume (NULL before the first): the next one's is the one above, so none is handed out twice, even after one went ([Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source)). A wipe resets it and a power loss may roll it back: the new row's random generation keeps an old handle of the nodeid stale. |
@@ -2987,6 +2988,24 @@ devices the race audit estimated one WAL flush at 20 to 60 microseconds on an
 SSD with power-loss protection, 0.2 to 2 ms on a consumer NVMe drive without
 it, and 1 to 5 ms on a SATA SSD; an untar-like workload issues two to four
 phase-1 commits per file.
+
+### A SOURCE that maps ids otherwise
+
+An idmapped mount changes the ids its callers see: the owner and group of a
+stat, the ids in a POSIX ACL and the root id in `security.capability`. dcfs
+caches them as SOURCE's mount shows them, so they are true of that mapping
+only, and the next start may find SOURCE on a mount with another. `StartRun`
+compares the two (`ForgetOwnersMappedOtherwise`, `dcfs/backing.cc`) and, where
+they differ, makes every attribute and every xattr value unknown; names,
+listings, targets, absent xattrs, the dirty set and the access times dcfs
+stamped itself stay. Linux 6.15 and later show a mount's mapping
+(`STATMOUNT_MNT_UIDMAP`). Before that only the same mount on the same boot is
+known to map alike, because nobody can change the mapping of an attached mount.
+v0.3.0 recorded no mapping and kept the owners over a change of it, so even the
+same mount does not vouch for its cache: the column is NULL there, and the first
+start forgets them. The start makes it NULL in the transaction that forgets the
+owners, and records its own mapping with the boot id, so a start cut short
+leaves the next one to forget them again.
 
 ### What the clean-shutdown flag adds
 
@@ -6017,8 +6036,9 @@ fork):
    records, forgetting the gone ones; `StartRun`: recover the dirty set if
    the last run was not clean or anything is dirty, keep the files open
    when a run ended if a connection lives on the same boot, else close
-   each hold late, then durably record `clean_shutdown = 0` and the boot
-   id (and, after a reboot, drop every `held_mounts` row).
+   each hold late, forget every owner if SOURCE's mount is not known to map
+   ids as at the last start, then durably record `clean_shutdown = 0` and the
+   boot id (and, after a reboot, drop every `held_mounts` row).
 9. `InitRoot`: refresh the root row's handle and attributes and
    make the source descriptor the source's mount fd.
 10. The names of `dcfs.mountpoints`, checked on the backing before step 6, are

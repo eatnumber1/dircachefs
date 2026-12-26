@@ -8,6 +8,7 @@
 #include <sys/statvfs.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,6 +22,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "dcfs/clone_namespace.h"
+#include "dcfs/mount_fds.h"
 
 namespace dcfs {
 namespace {
@@ -95,19 +97,25 @@ absl::StatusOr<FileDescriptor> CloneSourceNoAtime(
 
 absl::StatusOr<SourceClones> CloneSourceToServe(const FileDescriptor &source) {
   // Of SOURCE's own mount: a clone's is in no namespace, and cannot be asked.
-  constexpr std::string_view kQuestion = "is SOURCE's mount idmapped?";
+  constexpr std::string_view kQuestion = "how does SOURCE's mount map ids?";
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(source, "", AT_EMPTY_PATH, STATX_MNT_ID_UNIQUE),
                    _ << kQuestion);
   ASSIGN_OR_RETURN(uint64_t attributes,
                    syscalls::statmount_mnt_attr(stx.stx_mnt_id),
                    _ << kQuestion);
+  SourceIdMap id_map;
+  if ((attributes & MOUNT_ATTR_IDMAP) != 0) {
+    ASSIGN_OR_RETURN(std::optional<std::string> maps,
+                     syscalls::statmount_id_maps(stx.stx_mnt_id),
+                     _ << kQuestion);
+    id_map = std::move(maps).value_or(std::string(kIdMapNotShown));
+  }
   ASSIGN_OR_RETURN(FileDescriptor serving, CloneSource(source));
   ASSIGN_OR_RETURN(FileDescriptor no_atime, CloneSourceNoAtime(source));
-  return SourceClones{
-      .serving = std::move(serving),
-      .no_atime = std::move(no_atime),
-      .source_is_idmapped = (attributes & MOUNT_ATTR_IDMAP) != 0};
+  return SourceClones{.serving = std::move(serving),
+                      .no_atime = std::move(no_atime),
+                      .id_map = std::move(id_map)};
 }
 
 }  // namespace dcfs

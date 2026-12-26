@@ -47,6 +47,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -1245,6 +1246,72 @@ absl::StatusOr<uint64_t> statmount_mnt_attr(uint64_t mnt_id) {
   struct statmount result = {};
   RETURN_IF_ERROR(Statmount(mnt_id, STATMOUNT_MNT_BASIC, result));
   return result.mnt_attr;
+}
+
+namespace {
+
+// What struct statmount has since Linux 6.15 (include/uapi/linux/mount.h), and
+// dcfs's kernel headers, 6.12's, do not.
+// Pinned: MountIdFactsTest.TheKernelShowsAMountsMapsSince615
+constexpr size_t kBeforeIdMaps = 136;
+constexpr size_t kAfterIdMaps = 344;
+constexpr uint64_t kStatmountUidMap = 0x2000;
+constexpr uint64_t kStatmountGidMap = 0x4000;
+struct StatmountIdMaps {
+  uint64_t size_and_options;
+  uint64_t mask;  // what the kernel filled in
+  std::array<uint8_t, kBeforeIdMaps> between;
+  uint32_t uid_count;
+  uint32_t uid_offset;  // in the strings after the struct
+  uint32_t gid_count;
+  uint32_t gid_offset;
+  std::array<uint8_t, kAfterIdMaps> after;
+};
+static_assert(sizeof(StatmountIdMaps) == sizeof(struct statmount));
+
+// The first `count` strings of `text`, each ended by a NUL, with commas
+// between.
+std::string JoinStrings(std::string_view text, uint32_t count) {
+  std::string joined;
+  for (uint32_t i = 0; i < count; ++i) {
+    size_t length = text.find('\0');
+    absl::StrAppend(&joined, i == 0 ? "" : ",", text.substr(0, length));
+    text.remove_prefix(length + 1);
+  }
+  return joined;
+}
+
+}  // namespace
+
+absl::StatusOr<std::optional<std::string>> statmount_id_maps(uint64_t mnt_id) {
+  // A map has at most 340 lines (UID_GID_MAP_MAX_EXTENTS,
+  // include/linux/user_namespace.h), each of three numbers of 10 digits, and
+  // three characters between and after them.
+  // Read, not pinned: were there more, the call would fail with EOVERFLOW, and
+  // the start with it.
+  constexpr size_t kMostLines = 340;
+  constexpr size_t kMostLine = 33;
+  constexpr size_t kMostText = 2 * kMostLines * kMostLine;
+  struct Answer {
+    StatmountIdMaps maps;
+    std::array<char, kMostText> text;
+  };
+  auto answer = std::make_unique<Answer>();
+  struct mnt_id_req request = {.size = MNT_ID_REQ_SIZE_VER0,
+                               .mnt_ns_fd = 0,
+                               .mnt_id = mnt_id,
+                               .param = kStatmountUidMap | kStatmountGidMap,
+                               .mnt_ns_id = 0};
+  if (::syscall(SYS_statmount, &request, answer.get(), sizeof(Answer), 0) ==
+      -1) {
+    return ErrnoToStatus(errno, "statmount");
+  }
+  const StatmountIdMaps &maps = answer->maps;
+  if ((maps.mask & request.param) != request.param) return std::nullopt;
+  std::string_view text(answer->text.data(), answer->text.size());
+  return absl::StrCat(
+      "uid ", JoinStrings(text.substr(maps.uid_offset), maps.uid_count),
+      ";gid ", JoinStrings(text.substr(maps.gid_offset), maps.gid_count));
 }
 
 absl::Status fallocate(const FileDescriptor &fd, int mode, off_t offset,

@@ -447,7 +447,7 @@ struct PreparedDaemon {
   FileDescriptor source_fd;
   // The same of CloneSourceNoAtime.
   FileDescriptor no_atime_fd;
-  bool source_is_idmapped = false;
+  SourceIdMap id_map;
   StackDepth backing_stack_depth;
   // The nosuid, nodev and noexec of the dcfs mount.
   MountFlags mount_flags;
@@ -580,7 +580,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   return PreparedDaemon{.held_source = std::move(held_source),
                         .source_fd = std::move(source_fd),
                         .no_atime_fd = std::move(clones.no_atime),
-                        .source_is_idmapped = clones.source_is_idmapped,
+                        .id_map = std::move(clones.id_map),
                         .backing_stack_depth = backing_stack_depth,
                         .mount_flags = choice.flags,
                         .context = std::move(choice.context),
@@ -754,7 +754,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   MountFds mounts;
   // What only looks at the source does it through this one.
   const FileDescriptor &look_through = mounts.SetNoAtime(
-      std::move(prepared.no_atime_fd), prepared.source_is_idmapped);
+      std::move(prepared.no_atime_fd), std::move(prepared.id_map));
   absl::BitGen bitgen;
   Context ctx{.db = db, .mounts = mounts, .rng = bitgen};
   // Observes nothing, except in the testonly checking and recording builds

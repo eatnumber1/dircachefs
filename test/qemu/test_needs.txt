@@ -1281,6 +1281,15 @@
 //test/qemu:snapraid_layout_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:snapraid_layout_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:snapraid_smoke_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:source_id_map_test | ext4_acl | guest/source_id_map_test.cc SetUp sets system.posix_acl_access and system.posix_acl_default on ext4 files
+//test/qemu:source_id_map_test | ext4_security | guest/source_id_map_test.cc SetUp sets security.capability on an ext4 file
+//test/qemu:source_id_map_test | io_counters | guest/source_id_map_test.cc ReadsToLook compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:source_id_map_test_6_12 | ext4_acl | guest/source_id_map_test.cc SetUp sets system.posix_acl_access and system.posix_acl_default on ext4 files
+//test/qemu:source_id_map_test_6_12 | ext4_security | guest/source_id_map_test.cc SetUp sets security.capability on an ext4 file
+//test/qemu:source_id_map_test_6_12 | io_counters | guest/source_id_map_test.cc ReadsToLook compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:source_id_map_test_latest | ext4_acl | guest/source_id_map_test.cc SetUp sets system.posix_acl_access and system.posix_acl_default on ext4 files
+//test/qemu:source_id_map_test_latest | ext4_security | guest/source_id_map_test.cc SetUp sets security.capability on an ext4 file
+//test/qemu:source_id_map_test_latest | io_counters | guest/source_id_map_test.cc ReadsToLook compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:sparse_copy_declined_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:sparse_copy_declined_test_btrfs | module_overlay | the modules bundle has overlay
 //test/qemu:sparse_copy_declined_test_ext4 | module_overlay | the modules bundle has overlay
