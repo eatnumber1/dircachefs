@@ -9,6 +9,7 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "dcfs/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -31,6 +32,12 @@ struct timespec CoarseNow() {
       syscalls::clock_gettime(CLOCK_REALTIME_COARSE);
   EXPECT_THAT(now.status(), IsOk());
   return now.value_or(timespec{});
+}
+
+absl::Time FineNow() {
+  absl::StatusOr<struct timespec> now = syscalls::clock_gettime(CLOCK_REALTIME);
+  EXPECT_THAT(now.status(), IsOk());
+  return now.ok() ? absl::TimeFromTimespec(*now) : absl::InfiniteFuture();
 }
 
 // Inode times follow the tick before multigrain timestamps (Linux 6.13);
@@ -70,6 +77,21 @@ TEST(CoarseClockTest, MultigrainTimestampsNeedNoWait) {
   struct timespec future = {.tv_sec = CoarseNow().tv_sec + kAnHour,
                             .tv_nsec = 0};
   EXPECT_THAT(WaitOutACoarseStamp(future, kMultigrain), IsOk());
+}
+
+// A stamp is no later than the fine clock. It is waited out from anywhere in a
+// tick: each turn begins an eighth of a millisecond further into one.
+TEST(CoarseClockTest, EveryStampIsWaitedOut) {
+  constexpr int kTurns = 100;
+  constexpr absl::Duration kStep = absl::Microseconds(125);
+  for (int turn = 0; turn < kTurns; ++turn) {
+    ASSERT_THAT(NextTick(), IsOk());
+    absl::Time tick = FineNow();
+    absl::Time stamp = tick;
+    while (stamp < tick + turn * kStep) stamp = FineNow();
+    ASSERT_THAT(WaitOutEveryStamp(), IsOk());
+    EXPECT_GT(absl::TimeFromTimespec(CoarseNow()), stamp) << "turn " << turn;
+  }
 }
 
 }  // namespace

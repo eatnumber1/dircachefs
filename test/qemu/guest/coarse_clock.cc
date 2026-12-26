@@ -80,4 +80,13 @@ absl::StatusOr<absl::Time> NextTick() {
   return now;
 }
 
+absl::Status WaitOutEveryStamp() {
+  ASSIGN_OR_RETURN(auto fine, syscalls::clock_gettime(CLOCK_REALTIME));
+  absl::Time now = absl::InfinitePast();
+  while (now <= absl::TimeFromTimespec(fine)) {
+    ASSIGN_OR_RETURN(now, CoarseNow());
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace dcfs

@@ -46,6 +46,14 @@ absl::StatusOr<absl::Time> CoarseNow();
 // Its next time, once that has come, on any kernel.
 absl::StatusOr<absl::Time> NextTick();
 
+// Returns when CLOCK_REALTIME_COARSE is later than every time that the kernel
+// has stamped until the call, on any kernel. One tick is not enough for that:
+// the coarse clock is behind the fine one, by up to a tick, also right after it
+// has moved, so it can still be before a fine stamp. A file read then gets a
+// fine access time, before which a change in the next tick may be stamped
+// (fs/inode.c:current_time, Linux v6.18.68; Read, not pinned).
+absl::Status WaitOutEveryStamp();
+
 }  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_COARSE_CLOCK_H_

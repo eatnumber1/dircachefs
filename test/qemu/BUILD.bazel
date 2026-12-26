@@ -11072,6 +11072,7 @@ cc_library(
     srcs = ["guest/forget_harness.cc"],
     hdrs = ["guest/forget_harness.h"],
     deps = [
+        ":coarse_clock",
         ":daemon_costs",
         "//dcfs:backing_syscalls",
         "//dcfs:context",
@@ -11126,6 +11127,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/time",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

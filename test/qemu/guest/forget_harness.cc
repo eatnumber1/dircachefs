@@ -53,6 +53,7 @@
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/forget_list.h"
 #include "dcfs/testonly/in_process_mount.h"
+#include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/daemon_costs.h"
 
 namespace dcfs {
@@ -920,28 +921,11 @@ std::string MoveWord(const Answers &before, const std::string &key,
   return was->second == value ? "same" : "moved";
 }
 
-// Waits, on the clock's value and not on the time, until the kernel's coarse
-// clock is past what it read when the last change was made: a time that the
-// kernel stamped (from that clock) is then before any access that follows, so
-// relatime moves a directory's atime at the first look and not again, as it
-// does through the daemon, where drop_caches and the waits lie between. Without
-// it a change and the look after it could share a tick and the atime would
-// move one look later, in some runs only.
-absl::Status PassOneTick() {
-  ASSIGN_OR_RETURN(struct timespec start,
-                   syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
-  while (true) {
-    ASSIGN_OR_RETURN(struct timespec now,
-                     syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
-    if (now.tv_sec != start.tv_sec || now.tv_nsec != start.tv_nsec) {
-      return absl::OkStatus();
-    }
-  }
-}
-
 // Whether the atime of a directory or symlink moved since the answer before:
-// the clocks of two runs differ, so a run is compared on that. That native's
-// answer does not depend on the tick is PassOneTick's doing.
+// the clocks of two runs differ, so a run is compared on that. Each native
+// change is waited out (WaitOutEveryStamp) before the look after it, as
+// drop_caches and its waits do in a run through the daemon: relatime then moves
+// the atime at the first look and not again.
 void MarkMoves(const Answers &before, Answers &now) {
   Answers moves;
   for (const auto &[key, value] : now) {
@@ -958,7 +942,7 @@ absl::Status RecordStep(Side &side, int n, Answers &previous,
   const Step &step = Steps()[static_cast<size_t>(n - 1)];
   absl::Status op = step.op(side);
   if (step.hold.has_value()) RETURN_IF_ERROR(OpenHold(side, *step.hold));
-  RETURN_IF_ERROR(PassOneTick());
+  RETURN_IF_ERROR(WaitOutEveryStamp());
   native[n] = NativeAnswers(side, op);
   MarkMoves(previous, native[n]);
   previous = native[n];
@@ -989,13 +973,13 @@ absl::Status ForgetHarness::RecordNativeAt(int point, bool clean) {
   RETURN_IF_ERROR(ReplayTo(side, point));
   // The warm-up of a run at its point, then the first answers: what the run
   // saw at the warm-up is what its forget may take back.
-  RETURN_IF_ERROR(PassOneTick());
+  RETURN_IF_ERROR(WaitOutEveryStamp());
   Answers previous = NativeAnswers(side, absl::OkStatus());
   previous = NativeAnswers(side, absl::OkStatus());
   // The clean moment of the run (Session::CleanMoment), whose change is this.
   if (clean) {
     RETURN_IF_ERROR(ProveCommit(side));
-    RETURN_IF_ERROR(PassOneTick());
+    RETURN_IF_ERROR(WaitOutEveryStamp());
   }
   native[point] = NativeAnswers(side, absl::OkStatus());
   MarkMoves(previous, native[point]);
