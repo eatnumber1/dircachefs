@@ -152,6 +152,10 @@ class RawFuse {
     bool async_read = false;
     // FUSE_CACHE_SYMLINKS: the kernel keeps the target of a symlink.
     bool cache_symlinks = false;
+    // The entries of what a lookup or a listing replies have a timeout of 0,
+    // whatever dcfs_policy says: as dcfs replies of what may be below a name of
+    // dcfs.mountpoints.
+    bool entries_expire = false;
     // FUSE_POSIX_ACL: the kernel keeps the ACLs it reads in the inode.
     bool posix_acl = false;
     // The mount option default_permissions: the kernel checks each access.
@@ -533,7 +537,8 @@ class RawFuse {
     return {.nodeid = id,
             .generation = nodes_[id].generation,
             .attr = AttrOf(id),
-            .entry_timeout = absl::InfiniteDuration(),
+            .entry_timeout = options_.entries_expire ? absl::ZeroDuration()
+                                                     : absl::InfiniteDuration(),
             .attr_timeout = options_.dcfs_policy ? absl::InfiniteDuration()
                                                  : absl::ZeroDuration()};
   }

@@ -204,6 +204,15 @@ class PlainFuseHandlesTest : public FuseHandlesTestBase {
   }
 };
 
+// A mount as dcfs makes its own, of names that may not be kept.
+class ExpiringFuseHandlesTest : public FuseHandlesTestBase {
+ protected:
+  RawFuse::Options MountOptions() const override {
+    return {
+        .export_support = true, .dcfs_policy = true, .entries_expire = true};
+  }
+};
+
 // T3. A node id replied with generation 2^32 + 5 has 5 in its handle: the
 // kernel keeps 32 bits (fuse_iget takes an int), and a lookup that replies the
 // same 2^32 + 5, or 5, is the same inode, not a stale one.
@@ -314,6 +323,153 @@ TEST_F(FuseHandlesTest, AForgottenDirectoryInALargeParentIsReadPageByPage) {
   EXPECT_THAT(seen, testing::Contains(Request(FUSE_READDIR, kRoot)));
   EXPECT_THAT(seen, testing::Contains(Request(FUSE_LOOKUP, kRoot, "d")));
   EXPECT_THAT(seen, testing::Contains(Request(FUSE_RELEASEDIR, kRoot)));
+}
+
+// The OPENDIR of a parent that get_name reads has flags 0 (fs/exportfs/expfs.c:
+// get_name opens it with dentry_open, O_RDONLY), and that of a 64-bit program
+// never: openat and open_by_handle_at add O_LARGEFILE (fs/open.c:
+// force_o_largefile; so does openat2, read there and not run here). By this
+// dcfs tells the walk that connects a
+// directory below a name of dcfs.mountpoints from a program that lists the name
+// (DirCacheFS::Opendir). It is no promise of the kernel's developers. If the
+// first half changes, such a handle is ESTALE; if the second does, a program
+// sees what the native mount shows. (Linux 6.12.122, 6.18.68 and 7.3.9.)
+TEST_F(FuseHandlesTest, OnlyTheExportCodesOpenOfADirectoryHasNoFlags) {
+  auto flags_of = [&](size_t mark) {
+    std::vector<uint32_t> flags;
+    for (const DecodedRequest &request : fuse_->Decoded(mark)) {
+      if (const auto *open = std::get_if<OpendirRequest>(&request.body)) {
+        flags.push_back(open->flags);
+      }
+    }
+    return flags;
+  };
+  ASSERT_OK_AND_ASSIGN(Held held, HandleOf("d"));
+  Forget();
+  size_t mark = fuse_->LogSize();
+  ASSERT_EQ(OpenErrno(held.handle), 0);
+  EXPECT_THAT(flags_of(mark), testing::ElementsAre(0));
+
+  mark = fuse_->LogSize();
+  absl::Status opened = fuse_->Serve([&]() -> absl::Status {
+    std::string dir = fuse_->In("d");
+    // As plainly as a program can.
+    RETURN_IF_ERROR(BackingOpenat(DirFd::Cwd(), dir, O_RDONLY).status());
+    RETURN_IF_ERROR(
+        BackingOpenByHandleAt(mount_, held.handle.get(), O_RDONLY).status());
+    return ListDirectory(dir).status();
+  });
+  ASSERT_THAT(opened, IsOk());
+  std::vector<uint32_t> flags = flags_of(mark);
+  EXPECT_THAT(flags, testing::SizeIs(3));
+  EXPECT_THAT(flags, testing::Each(testing::Ne(0)));
+}
+
+// A path walk goes through ".." in the dentries, and asks nothing: a LOOKUP of
+// ".." is always the export code's (fs/namei.c:handle_dots).
+TEST_F(FuseHandlesTest, APathWalkThroughDotDotAsksNoLookupOfIt) {
+  size_t mark = fuse_->LogSize();
+  absl::Status walked = fuse_->Serve([&]() -> absl::Status {
+    RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), fuse_->In("d/../f")).status());
+    ASSIGN_OR_RETURN(FileDescriptor dir,
+                     BackingOpenat(DirFd::Cwd(), fuse_->In("d"), O_PATH));
+    return BackingOpenat(dir, "..", O_RDONLY).status();
+  });
+  ASSERT_THAT(walked, IsOk());
+  EXPECT_THAT(NodeRequests(fuse_->Decoded(mark)),
+              testing::Each(testing::Not(testing::EndsWith(" name .."))));
+}
+
+// The lookup that ends the walk comes from the thread that read the listing,
+// and once the listing is closed (get_name's __fput_sync): the open file is no
+// more, and only the thread tells the lookup from a program's. In 6.12.122,
+// 6.18.68 and 7.3.9.
+TEST_F(ExpiringFuseHandlesTest, TheWalksThreadLooksTheNameUpAfterItsListing) {
+  ASSERT_OK_AND_ASSIGN(Held held, HandleOf("d"));
+  Forget();
+  size_t mark = fuse_->LogSize();
+  ASSERT_EQ(OpenErrno(held.handle), 0);
+  std::vector<DecodedRequest> all = fuse_->Decoded(mark);
+  EXPECT_THAT(
+      NodeRequests(all),
+      testing::ElementsAre(
+          Request(FUSE_LOOKUP, kDir, "."), Request(FUSE_LOOKUP, kDir, ".."),
+          Request(FUSE_OPENDIR, kRoot), Request(FUSE_READDIRPLUS, kRoot),
+          Request(FUSE_RELEASEDIR, kRoot), Request(FUSE_LOOKUP, kRoot, "d")));
+  for (const DecodedRequest &request : all) {
+    if (request.header.opcode == FUSE_LOOKUP ||
+        request.header.opcode == FUSE_READDIRPLUS) {
+      EXPECT_EQ(request.header.pid, fuse_->caller_thread())
+          << request.header.opcode;
+    }
+  }
+}
+
+// The walk leaves its name in the dentries; with an entry timeout of 0 each
+// later path walk asks the server for it again, and gets what that then says.
+TEST_F(ExpiringFuseHandlesTest, ANameThatAWalkLeftIsAskedForAgain) {
+  ASSERT_OK_AND_ASSIGN(Held held, HandleOf("d"));
+  Forget();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor open, fuse_->Serve([&] {
+    return BackingOpenByHandleAt(mount_, held.handle.get(), O_PATH);
+  }));
+  for (int i = 0; i < 2; ++i) {
+    size_t mark = fuse_->LogSize();
+    ASSERT_THAT(fuse_
+                    ->Serve([&] {
+                      return BackingFstatat(DirFd::Cwd(), fuse_->In("d"));
+                    })
+                    .status(),
+                IsOk());
+    EXPECT_THAT(NodeRequests(fuse_->Decoded(mark)),
+                testing::ElementsAre(Request(FUSE_LOOKUP, kRoot, "d")));
+  }
+}
+
+// A rename moves a dentry with the timeout it has (fs/dcache.c:d_move), and its
+// reply has none to set: a name kept for good is kept so in its new place.
+TEST_F(FuseHandlesTest, ARenamedNameKeepsItsTimeout) {
+  size_t mark = 0;
+  absl::Status moved = fuse_->Serve([&]() -> absl::Status {
+    RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), fuse_->In("f")).status());
+    RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), fuse_->In("d")).status());
+    return BackingRenameat2(DirFd::Cwd(), fuse_->In("f"), DirFd::Cwd(),
+                            fuse_->In("d/f"), 0);
+  });
+  ASSERT_THAT(moved, IsOk());
+  mark = fuse_->LogSize();
+  ASSERT_THAT(fuse_
+                  ->Serve([&] {
+                    return BackingFstatat(DirFd::Cwd(), fuse_->In("d/f"));
+                  })
+                  .status(),
+              IsOk());
+  EXPECT_THAT(NodeRequests(fuse_->Decoded(mark)),
+              testing::Each(testing::Not(testing::HasSubstr("name f"))));
+}
+
+// A file's handle that carries its directory's, as nfsd's on an export with
+// subtree_check: the directory is listed for the file's name, with no LOOKUP of
+// ".." before it if the directory is connected already (fs/exportfs/expfs.c:
+// exportfs_decode_fh_raw). name_to_handle_at gives such a handle since 6.13;
+// on 6.12 only nfsd does (names_below_nfs_test).
+TEST_F(ExpiringFuseHandlesTest, AFilesHandleListsItsDirectory) {
+  constexpr int kHandleConnectable = 0x002;  // AT_HANDLE_CONNECTABLE
+  absl::StatusOr<ExportedHandle> handle =
+      fuse_->Serve([&]() -> absl::StatusOr<ExportedHandle> {
+        return ExportedHandle::Of(fuse_->In("f"), kHandleConnectable);
+      });
+  if (!handle.ok()) {
+    ASSERT_EQ(StatusToErrno(handle.status()), EINVAL);
+    GTEST_SKIP() << "this kernel gives no such handle";
+  }
+  Forget();
+  size_t mark = fuse_->LogSize();
+  ASSERT_EQ(OpenErrno(*handle), 0);
+  std::vector<std::string> seen = NodeRequests(fuse_->Decoded(mark));
+  EXPECT_THAT(seen, testing::IsSupersetOf({Request(FUSE_OPENDIR, kRoot),
+                                           Request(FUSE_READDIRPLUS, kRoot)}));
+  EXPECT_THAT(seen, testing::Each(testing::Not(testing::EndsWith(" name .."))));
 }
 
 // The same on a mount that is not offered READDIRPLUS and whose attributes
