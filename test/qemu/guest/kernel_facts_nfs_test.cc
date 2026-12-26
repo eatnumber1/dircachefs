@@ -4268,12 +4268,17 @@ absl::StatusOr<std::vector<std::pair<std::string, uint64_t>>> InodesListed(
 constexpr std::string_view kDirectoryDelegations =
     "/sys/module/nfsv4/parameters/directory_delegations";
 
-absl::StatusOr<bool> HasDirectoryDelegations() {
-  absl::Status there =
-      BackingStatx(DirFd::Cwd(), kDirectoryDelegations, 0, STATX_TYPE).status();
-  if (absl::IsNotFound(there)) return false;
-  RETURN_IF_ERROR(there);
-  return true;
+// What the parameter says; "" for a kernel without it.
+absl::StatusOr<std::string> DirectoryDelegations() {
+  absl::StatusOr<std::string> says = ReadFileToString(kDirectoryDelegations);
+  if (absl::IsNotFound(says.status())) return "";
+  return says;
+}
+
+// Puts it back as it `was`.
+void RestoreDirectoryDelegations(const std::string &was) {
+  if (was.empty()) return;
+  EXPECT_THAT(WriteStringToFile(kDirectoryDelegations, was), IsOk());
 }
 
 // After a statx of a directory that asks the server the client's names in it
@@ -4287,7 +4292,9 @@ absl::StatusOr<bool> HasDirectoryDelegations() {
 // gives the number of what is below.) So it is without delegations of
 // directories, which dcfs asks for: NamesUnderADelegationOfTheDirectory.
 TEST_F(NfsFactsTest, NamesAfterAStatxOfTheDirectoryAreTheServers) {
-  ASSERT_OK_AND_ASSIGN(bool delegates, HasDirectoryDelegations());
+  ASSERT_OK_AND_ASSIGN(std::string was, DirectoryDelegations());
+  absl::Cleanup restore = [&was] { RestoreDirectoryDelegations(was); };
+  bool delegates = !was.empty();
   if (delegates) {
     ASSERT_THAT(WriteStringToFile(kDirectoryDelegations, "N"), IsOk());
   }
@@ -4336,9 +4343,6 @@ TEST_F(NfsFactsTest, NamesAfterAStatxOfTheDirectoryAreTheServers) {
       EXPECT_EQ(there.stx_ino, ino) << file;
     }
     EXPECT_THAT(names, testing::UnorderedElementsAre("a", "c", "d", "kept"));
-  }
-  if (delegates) {
-    ASSERT_THAT(WriteStringToFile(kDirectoryDelegations, "Y"), IsOk());
   }
 }
 
@@ -4463,7 +4467,9 @@ std::vector<NamesCase> NamesCases() {
 // recalled before the change is made, and does no harm. With lookupcache=none
 // it asks for each name, but for one it was told under the delegation.
 TEST_F(NfsFactsTest, NamesUnderADelegationOfTheDirectory) {
-  ASSERT_OK_AND_ASSIGN(bool delegates, HasDirectoryDelegations());
+  ASSERT_OK_AND_ASSIGN(std::string was, DirectoryDelegations());
+  absl::Cleanup restore = [&was] { RestoreDirectoryDelegations(was); };
+  bool delegates = !was.empty();
   for (const auto &[version, protocol] :
        {std::pair<std::string_view, NfsClientVersion>("v4_1",
                                                       NfsClientVersion::kV41),
@@ -4486,9 +4492,6 @@ TEST_F(NfsFactsTest, NamesUnderADelegationOfTheDirectory) {
       Pin(absl::StrCat("names.", version, ".", c.tag), NamesHad(at_server, dir),
           delegates ? c.want : "a new, gone none, new there");
     }
-  }
-  if (delegates) {
-    ASSERT_THAT(WriteStringToFile(kDirectoryDelegations, "Y"), IsOk());
   }
 }
 
@@ -4545,7 +4548,8 @@ std::vector<LongListingCase> LongListingCases(bool delegates) {
 // that has nothing cached and of one whose names are all old.
 TEST_F(NfsFactsTest, ALongListingLeavesTheOldNames) {
   constexpr int kFiles = 600;
-  ASSERT_OK_AND_ASSIGN(bool delegates, HasDirectoryDelegations());
+  ASSERT_OK_AND_ASSIGN(std::string was, DirectoryDelegations());
+  bool delegates = !was.empty();
   for (const auto &[tag, options, want] : LongListingCases(delegates)) {
     SCOPED_TRACE(tag);
     std::string at_server = absl::StrCat(ServerDir(), "/", tag);
