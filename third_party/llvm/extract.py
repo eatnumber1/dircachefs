@@ -26,15 +26,24 @@ files under that directory are unpacked, directly into OUT_DIR.
 `usrmerge` adds the `lib` and `lib64` links of a merged-usr tree (Debian 13)
 to the sysroot once its packages are unpacked.
 
+LLVM's archive is an .xz of some 480 blocks, each compressed by itself, so
+`llvm` decodes several at once (XzBlocks): 1.9 GB through one decoder took 234 s
+of every cold start on 4 CPUs (2026-12-26). The bytes written are the same.
+
 Both unpack with the `data` extraction filter (no absolute paths, no links out
 of OUT_DIR) and fail when nothing is written.
 """
 
 import argparse
+import bisect
+import concurrent.futures
+import io
+import lzma
 import os
 import re
 import sys
 import tarfile
+import zlib
 
 SKIP = re.compile(
     "|".join([
@@ -63,8 +72,181 @@ SKIP = re.compile(
     ]))
 
 
+# Decoders at once, and the largest block decoded whole in memory (LLVM's are
+# 24 MiB). At most 2 * MAX_WORKERS + 1 decoded blocks are held. LLVM's archive
+# peaked at 0.4 GiB with 4 decoders and at 0.8 GiB with 8 (2026-12-26); many
+# builds share a machine, so 4.
+MAX_WORKERS = 4
+MAX_BLOCK_BYTES = 64 * 2**20
+
+
 class ExtractError(Exception):
     pass
+
+
+# The .xz format: https://tukaani.org/xz/xz-file-format.txt. A stream is a
+# header (12 bytes), blocks, an index of their sizes and a footer (12 bytes).
+_XZ_EDGE = 12
+
+
+def _read_number(data, at):
+    """The multibyte integer (1.2) of `data` at `at`, and where it ends."""
+    value = shift = 0
+    while True:
+        byte = data[at]
+        at += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, at
+
+
+def _write_number(value):
+    out = bytearray()
+    while value >= 0x80:
+        out.append(value & 0x7F | 0x80)
+        value >>= 7
+    out.append(value)
+    return bytes(out)
+
+
+def _padded(size):
+    return (size + 3) & ~3
+
+
+def _with_crc(data):
+    return data + zlib.crc32(data).to_bytes(4, "little")
+
+
+def xz_index(records):
+    """An xz index (4) of `records`, [(unpadded size, uncompressed size)]."""
+    index = b"\0" + _write_number(len(records)) + b"".join(
+        _write_number(size) for record in records for size in record)
+    return _with_crc(index.ljust(_padded(len(index)), b"\0"))
+
+
+def xz_footer(header, index):
+    """The footer (2.1.2) of a stream with this header and index."""
+    fields = (len(index) // 4 - 1).to_bytes(4, "little") + header[6:8]
+    return zlib.crc32(fields).to_bytes(4, "little") + fields + b"YZ"
+
+
+def _read_index(file):
+    """The stream header and the index records of an .xz file, or None where
+    it is not one stream from the first byte to the last."""
+    size = file.seek(0, os.SEEK_END)
+    if size < 2 * _XZ_EDGE:
+        return None
+    file.seek(0)
+    header = file.read(_XZ_EDGE)
+    file.seek(size - _XZ_EDGE)
+    footer = file.read(_XZ_EDGE)
+    index_size = (int.from_bytes(footer[4:8], "little") + 1) * 4
+    index_at = size - _XZ_EDGE - index_size
+    if index_at < _XZ_EDGE:
+        return None
+    file.seek(index_at)
+    index = file.read(index_size)
+    if (index != _with_crc(index[:-4]) or index[0] != 0
+            or footer != xz_footer(header, index)):
+        return None
+    count, at = _read_number(index, 1)
+    records = []
+    for _ in range(count):
+        unpadded, at = _read_number(index, at)
+        uncompressed, at = _read_number(index, at)
+        records.append((unpadded, uncompressed))
+    if _XZ_EDGE + sum(_padded(r[0]) for r in records) != index_at:
+        return None  # another stream comes first
+    return header, records
+
+
+class XzBlocks(io.RawIOBase):
+    """The uncompressed bytes of an .xz file, its blocks decoded by `workers`
+    threads ahead of the reader (lzma drops the GIL while it decodes).
+
+    A block that a seek passes over is not decoded, unless a worker had begun.
+    """
+
+    def __init__(self, file, header, records, workers):
+        super().__init__()
+        self._file = file
+        self._header = header
+        self._records = records
+        self._workers = workers
+        self._offsets = [_XZ_EDGE]  # where each block starts in the file
+        self._starts = [0]  # and in the uncompressed bytes
+        for unpadded, uncompressed in records:
+            self._offsets.append(self._offsets[-1] + _padded(unpadded))
+            self._starts.append(self._starts[-1] + uncompressed)
+        self._at = 0
+        self._decoded = {}  # block number: the future of its bytes
+        self._pool = concurrent.futures.ThreadPoolExecutor(workers)
+
+    def _decode(self, number):
+        """The bytes of a block, which lzma decodes and checks as a stream
+        that has only this block."""
+        unpadded, uncompressed = self._records[number]
+        block = os.pread(self._file.fileno(), _padded(unpadded),
+                         self._offsets[number])
+        index = xz_index([(unpadded, uncompressed)])
+        return lzma.decompress(
+            self._header + block + index + xz_footer(self._header, index),
+            format=lzma.FORMAT_XZ)
+
+    def _block(self, number):
+        # The block before stays: tarfile steps back one byte at each member.
+        wanted = range(max(number - 1, 0),
+                       min(number + 2 * self._workers, len(self._records)))
+        for other in [n for n in self._decoded if n not in wanted]:
+            self._decoded.pop(other).cancel()
+        for other in wanted:
+            if other >= number and other not in self._decoded:
+                self._decoded[other] = self._pool.submit(self._decode, other)
+        return self._decoded[number].result()
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self._at
+
+    def seek(self, offset, whence=os.SEEK_SET):
+        base = {os.SEEK_SET: 0, os.SEEK_CUR: self._at,
+                os.SEEK_END: self._starts[-1]}[whence]
+        self._at = base + offset
+        return self._at
+
+    def readinto(self, buffer):
+        if self._at >= self._starts[-1]:
+            return 0
+        number = bisect.bisect_right(self._starts, self._at) - 1
+        begin = self._at - self._starts[number]
+        part = memoryview(self._block(number))[begin:begin + len(buffer)]
+        buffer[:len(part)] = part
+        self._at += len(part)
+        return len(part)
+
+    def close(self):
+        self._pool.shutdown(cancel_futures=True)
+        self._decoded.clear()
+        super().close()
+
+
+def open_xz(file):
+    """The uncompressed bytes of the .xz `file`: through XzBlocks, or through
+    one decoder where a block is too large to hold in memory or the file is
+    not one stream."""
+    found = _read_index(file)
+    if found is None or max(
+            (r[1] for r in found[1]), default=0) > MAX_BLOCK_BYTES:
+        file.seek(0)
+        return lzma.open(file)
+    workers = min(len(os.sched_getaffinity(0)), MAX_WORKERS)
+    return io.BufferedReader(XzBlocks(file, *found, workers), 2**20)
 
 
 def _normal(name):
@@ -90,7 +272,8 @@ def _dangling_links(out):
 def extract_llvm(archive, prefix, out):
     prefix = prefix.rstrip("/") + "/"
     kept = skipped = 0
-    with tarfile.open(archive, mode="r|xz") as tar:
+    with open(archive, "rb") as file, open_xz(file) as data, \
+            tarfile.open(fileobj=data, mode="r:", copybufsize=2**20) as tar:
         for member in tar:
             if not member.name.startswith(prefix):
                 continue
