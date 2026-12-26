@@ -10,6 +10,25 @@ local_path_override(
     path = "../..",
 )
 
+# Debian packages of this module's own, from another snapshot of the suite
+# that the repository's come from. Nothing here builds them: they are here to
+# leave the repository's packages alone.
+bazel_dep(name = "rules_distroless", version = "0.9.4")
+apt = use_extension("@rules_distroless//apt:extensions.bzl", "apt")
+apt.sources_list(
+    architectures = ["amd64"],
+    components = ["main"],
+    suites = ["trixie"],
+    types = ["deb"],
+    uris = ["https://snapshot.debian.org/archive/debian/20260901T000000Z"],
+)
+apt.install(
+    dependency_set = "own_packages",
+    packages = ["bash"],
+    suites = ["trixie"],
+)
+use_repo(apt, "own_packages")
+
 # What a module that depends on the repository has to write to compile with its
 # toolchain. Without it Bazel takes the machine's compiler here, without a
 # word, because rules_cc comes before dircachefs.

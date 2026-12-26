@@ -28,6 +28,7 @@
     "rules_shell": {"purl": "pkg:github/bazelbuild/rules_shell", "kind": "build-rules"},
     "bazel_skylib": {"purl": "pkg:github/bazelbuild/bazel-skylib", "kind": "build-rules"},
     "rules_distroless": {"purl": "pkg:github/bazel-contrib/rules_distroless", "kind": "build-rules"},
+    "bazel_lib": {"purl": "pkg:github/bazel-contrib/bazel-lib", "kind": "build-rules"},
     "rules_java": {"purl": "pkg:github/bazelbuild/rules_java", "kind": "build-rules"},
     "rules_python": {"purl": "pkg:github/bazel-contrib/rules_python", "kind": "build-rules"},
     "platforms": {"purl": "pkg:github/bazelbuild/platforms", "kind": "build-rules"},

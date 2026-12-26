@@ -35,12 +35,18 @@ into `~/.cache/dcfs` (see "What this replaces" below).
    (pick an entry from the listing, not a guessed/rounded timestamp --
    `snapshot.debian.org` only serves the exact runs it published).
 2. Update the `uris` value in MODULE.bazel's `apt.sources_list`.
-3. `bazel mod deps --lockfile_mode=update` (any other Bazel command now
-   fails with "MODULE.bazel.lock is no longer up-to-date": see "Lockfile"
-   below), then `bazel test //third_party/debian:version_check_test` --
-   this fails, with a diff, if any resolved package's version or any
-   .deb's checksum changed; update `packages.lock` and `debs.lock` to
-   match (see "Lockfile" below) once the new versions are intentional.
+3. `bazel mod deps --lockfile_mode=update`, which resolves the packages again,
+   then write what it resolved into the file the build reads:
+
+   ```bash
+   bazel run //third_party/debian:lock_debs -- "$PWD"/MODULE.bazel.lock > \
+       /tmp/pinned.json && cp /tmp/pinned.json third_party/debian/pinned.json
+   ```
+
+   Then `bazel test //third_party/debian/...` fails, with a diff, if any
+   resolved package's version or any .deb's checksum changed; update
+   `packages.lock`, `debs.lock` and the trixie sets' lists to match (see
+   "The lock" below) once the new versions are intentional.
 4. `bazel build //third_party/debian:rootfs` and re-run
    `bazel test //test/qemu:nfs_test`.
 5. Re-run the full suite (`bazel test //...`).
@@ -137,51 +143,48 @@ in-guest runner are Python):
   takes the distribution package). It generates the suite's XDR modules in
   the guest, once, before the first test run.
 
-## Lockfile
+## The lock
 
-`rules_distroless` 0.9.4 (the latest version on the BCR as of 2026-10-05;
-the plan asked for "BCR, latest") resolves packages through Bazel's
-module-extension **facts** cache (`module_ctx.facts`, available since
-Bazel 9 -- this repository pins Bazel 9.2.0, `.bazelversion`), not through
-the older, separately-checked-in `<name>.lock.json` file the
-`rules_distroless` README's "Lockfiles" section still documents (that path
--- `apt.lock(into = ...)` plus `bazel run @debian//:lock` -- is explicitly
-only taken `if not use_facts` in `apt/extensions.bzl`; confirmed by
-reading the extension source at the pinned version). Concretely:
+`pinned.json` has every package of the six sets: its version, address,
+**sha256** and dependencies. `pinned.bzl`, an extension of this module, makes
+the repositories from it, one for a package and one for a set (`@debian`,
+`@trixie_guest`, ...), and Bazel checks each .deb against its sha256 when it
+fetches it.
 
-- Every resolved package (name, version, architecture, URL, **sha256**) is
-  recorded by Bazel itself in this repository's own already-checked-in
-  `MODULE.bazel.lock`, exactly the same way every other `bazel_dep`/
-  `http_archive` pin in this project already is (`pjdfstest`, ...) -- there is nothing extra to check in for this to be
-  reproducible and auditable; `git diff MODULE.bazel.lock` shows exactly
-  what changed on a pin update.
-- **`common --lockfile_mode=error`** (`.bazelrc`, R3/L9): Bazel never
-  rewrites `MODULE.bazel.lock` silently. Verified by changing the snapshot
-  timestamp, and separately by deleting `strace` from `apt.install`: each
-  fails the next Bazel command with `MODULE.bazel.lock is no longer
-  up-to-date because the usages of the extension
-  '@@rules_distroless+//apt:extensions.bzl%apt' have changed`. The facts
-  rules_distroless 0.9.4 keeps are part of the extension's recorded
-  result in `MODULE.bazel.lock` (`generatedRepoSpecs`: one `deb_import`
-  per package with its URL and **sha256**, verified when Bazel downloads
-  the .deb), so no separate explicit lock file is needed for enforcement.
-  To change a pin on purpose: edit `MODULE.bazel`, run
-  `bazel mod deps --lockfile_mode=update`, and refresh the two checked-in
-  lists below.
+The file is what `rules_distroless` 0.9.4 resolved from the `apt.install` calls
+of `MODULE.bazel`. Its own extension could serve the build too, and did, but it
+serves all modules of a build at once and has one address for a suite: a module
+that depends on this one and has another snapshot of `trixie` changed the
+packages here, or failed to find them (`test/non_root_module`). So here it only
+resolves, as a `dev_dependency`, which Bazel ignores in other modules' builds.
+
+The chain from `MODULE.bazel` to the build has a check at each step:
+
+- `MODULE.bazel` to `MODULE.bazel.lock`, where Bazel records what the resolver
+  made (`generatedRepoSpecs`): **`common --lockfile_mode=error`** (`.bazelrc`,
+  R3/L9), so Bazel never rewrites it silently. A changed `apt.install` or
+  snapshot fails with `MODULE.bazel.lock is no longer up-to-date because the
+  usages of the extension '@@rules_distroless+//apt:extensions.bzl%apt' have
+  changed`. Bazel says so only when a target needs the resolver's repositories;
+  `:resolved_sets` is that target, in the data of `:pinned_test`.
+- `MODULE.bazel.lock` to `pinned.json`: `:pinned_test`.
+- `pinned.json` to what is fetched: the sha256s.
+
+Two lists of each set are the reviewable form of the same facts, so that a
+pin change shows up as a plain-text diff:
+
 - `third_party/debian/packages.lock`: the 23 explicitly requested
   packages' resolved versions (name and full Debian version, epoch
-  included), checked against the live resolution
+  included), checked against the fetched packages
   (`@debian//:dpkg_status`) by `//third_party/debian:version_check_test`.
 - `third_party/debian/debs.lock` (R3/L9): every .deb of the `debian`
-  set, the transitive ones too (137 lines of `<file name> <sha256>`), the human
-  reviewable form of what `MODULE.bazel.lock` records, so a pin change shows
-  up as a plain-text diff. `version_check_test` compares it with
-  `MODULE.bazel.lock` (through `debs_lock.h`); regenerate with
+  set, the transitive ones too (137 lines of `<file name> <sha256>`), which
+  `version_check_test` compares with `MODULE.bazel.lock` (through
+  `debs_lock.h`); regenerate with
   `bazel run //third_party/debian:lock_debs -- "$PWD"/MODULE.bazel.lock debian >
-  third_party/debian/debs.lock`. (The live resolution cannot be queried for
-  the transitive packages from Bazel: only the 23 named ones have targets
-  visible from the root module, so for those versions are checked live and
-  for the rest the lock file is what is compared.)
+  third_party/debian/debs.lock`. (Only the 23 named packages
+  have a dpkg status, so the versions of those are checked in the fetched
+  files, and for the rest the lock file is what is compared.)
 
 ## Image assembly
 
@@ -517,7 +520,8 @@ guest cpio that S7 builds from `:trixie_guest_tree` and `:trixie_xfstests_tree`.
 
 1. Change the `uris` of the three trixie `sources_list` calls in
    `MODULE.bazel` to timestamps of runs `snapshot.debian.org` published.
-2. `bazel mod deps --lockfile_mode=update`.
+2. `bazel mod deps --lockfile_mode=update`, and write `pinned.json` with
+   `lock_debs` ("Updating the pin" above, step 3).
 3. `bazel test //third_party/debian:all`. `trixie_lists_test` names a new
    dependency: add the package to the list in `MODULE.bazel` and in
    `trixie_packages.bzl`, lock again, or put it in `NotNeeded()` with a

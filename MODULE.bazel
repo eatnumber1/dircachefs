@@ -207,7 +207,15 @@ bazel_dep(name = "rules_distroless", version = "0.9.4")
 # F1541). trixie and trixie-updates come from archive run
 # 20261006T082722Z; trixie-security from its own archive run, the run of the
 # sysroot libc6 below.
-trixie = use_extension("@rules_distroless//apt:extensions.bzl", "apt")
+#
+# The extension only resolves: the build's packages come from what it resolved,
+# checked in as third_party/debian/pinned.json (README.md, "The lock"). A
+# module that depends on this one does not resolve them, hence dev_dependency.
+trixie = use_extension(
+    "@rules_distroless//apt:extensions.bzl",
+    "apt",
+    dev_dependency = True,
+)
 trixie.sources_list(
     architectures = ["amd64"],
     components = ["main"],
@@ -668,7 +676,24 @@ trixie.install(
     include_transitive = False,
     suites = ["trixie", "trixie-updates", "trixie-security"],
 )
-use_repo(trixie, "debian", "trixie_guest", "trixie_host", "trixie_python", "trixie_xfstests", "trixie_xfstests_build")
+use_repo(
+    trixie,
+    debian_resolved = "debian",
+    trixie_guest_resolved = "trixie_guest",
+    trixie_host_resolved = "trixie_host",
+    trixie_python_resolved = "trixie_python",
+    trixie_xfstests_build_resolved = "trixie_xfstests_build",
+    trixie_xfstests_resolved = "trixie_xfstests",
+)
+
+# rules_distroless's rule that recompresses a package's files names the zstd
+# toolchain in the repository of the package, so ours have to see it.
+bazel_dep(name = "bazel_lib", version = "3.1.0")
+bazel_lib_toolchains = use_extension("@bazel_lib//lib:extensions.bzl", "toolchains")
+use_repo(bazel_lib_toolchains, "zstd_toolchains")
+
+pinned = use_extension("//third_party/debian:pinned.bzl", "pinned")
+use_repo(pinned, "debian", "trixie_guest", "trixie_host", "trixie_python", "trixie_xfstests", "trixie_xfstests_build")
 
 # Phase 12.1: the TLA+ model checker (third_party/tlaplus/). TLC ships as
 # one jar (tla2tools.jar, the v1.7.4 stable release; v1.8.0 is a rolling

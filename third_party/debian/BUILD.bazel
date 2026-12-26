@@ -229,7 +229,8 @@ py_test(
 # snapshot pin or list, or another resolution, turns these red. The trixie
 # lists are the SBOM's input. @SET//:dpkg_status is rules_distroless's own
 # status file, of the packages that MODULE.bazel names; MODULE.bazel.lock,
-# which `--lockfile_mode=error` (.bazelrc) makes authoritative, has them all.
+# which `--lockfile_mode=error` (.bazelrc) makes authoritative, has them all
+# (:pinned_test).
 [
     cc_test(
         name = test,
@@ -281,7 +282,7 @@ py_test(
     ]
 ]
 
-# The text of debs.lock and trixie_*.lock from MODULE.bazel.lock.
+# The text of pinned.json, debs.lock and trixie_*.lock from MODULE.bazel.lock.
 cc_library(
     name = "debs_lock",
     srcs = ["debs_lock.cc"],
@@ -313,6 +314,38 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Names a target of the resolver's repositories (MODULE.bazel) and fetches no
+# package. Its use is that Bazel then checks that MODULE.bazel.lock is as new as
+# MODULE.bazel, which `apt` alone reads: the build's packages are pinned.json's.
+genquery(
+    name = "resolved_sets",
+    expression = "@debian_resolved//:linux_amd64",
+    scope = ["@debian_resolved//:linux_amd64"],
+)
+
+cc_test(
+    name = "pinned_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pinned_test.cc"],
+    data = [
+        "pinned.json",
+        ":resolved_sets",
+        "//:MODULE.bazel.lock",
+    ],
+    env = {
+        "MODULE_LOCK": "$(rootpath //:MODULE.bazel.lock)",
+        "PINNED": "$(rootpath pinned.json)",
+    },
+    deps = [
+        ":debs_lock",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
