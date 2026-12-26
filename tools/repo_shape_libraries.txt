@@ -55,7 +55,6 @@ module:google_benchmark | benchmark | linked | linked by the bench binaries
 module:googletest | googletest | linked | linked by every C++ test
 module:libaio | libaio | linked | linked by the testonly xfstests programs
 module:libpfm | libpfm | linked | linked by google_benchmark
-module:liburing | liburing | linked | linked by the testonly xfstests programs
 module:re2 | re2 | linked | linked by the C++ tools
 module:simdjson | simdjson | linked | linked by the tools (graph_diff reads the build graph with it)
 module:sqlite3 | sqlite | linked | linked by dcfs (the BCR amalgamation)
@@ -108,6 +107,7 @@ repository:buildozer | - | outside | a host tool (BUILD file editor)
 repository:cthon04 | cthon04 | linked | tlock, tlocklfs and tlock64 are built from it as test binaries
 repository:debian_cloud_image | - | outside | a guest image
 repository:glibc_copying_lib | - | outside | glibc's LGPL-2.1 text for the release notices: a text file, no library (tools/release)
+repository:liburing | liburing | linked | linked by the testonly xfstests programs
 repository:linux_uapi_fuse_h | linux-uapi-fuse | linked | the kernel's FUSE protocol header: constants and structs; dcfs includes it (dcfs/fuse_wire.cc)
 repository:google_styleguide | - | outside | the pinned style guides, data
 repository:llvm-project | - | outside | the LLVM overlay (llvm_configure) laid over repository:llvm-raw: the same source, no other copy

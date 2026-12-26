@@ -4,10 +4,9 @@ module(name = "dircachefs", version = "0.4.0")
 bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name="absl")
 bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
 bazel_dep(name = "sqlite3", version = "3.53.4", repo_name="sqlite")
-# libaio and liburing: linked only into the testonly xfstests programs of the
+# libaio, and liburing below: linked only into the testonly xfstests programs of the
 # guest (third_party/xfstests/README.md).
 bazel_dep(name = "libaio", version = "0.3.113.bcr.2")
-bazel_dep(name = "liburing", version = "2.14")
 bazel_dep(name = "rules_cc", version = "0.2.25")
 bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
@@ -956,11 +955,17 @@ empty_libraries(
     ],
 )
 
-# liburing: see third_party/liburing/README.md.
-single_version_override(
-    module_name = "liburing",
-    patch_strip = 1,
+# liburing: see third_party/liburing/README.md, which says why it is no
+# bazel_dep. The BUILD file is the Bazel Central Registry's.
+http_archive(
+    name = "liburing",
+    integrity = "sha256-X4CWQQiYHGrZecc18LSHfV9JkUwqBi+OiCgvJr9h3gw=",
+    patch_args = ["-p1"],
     patches = ["//third_party/liburing:0001-absolute-cc-for-configure.patch"],
+    remote_file_integrity = {"BUILD.bazel": "sha256-kGSANWQ6XWFmBYDIe8xKPvnn4NplBczFVSDJDUgd/jM="},
+    remote_file_urls = {"BUILD.bazel": ["https://bcr.bazel.build/modules/liburing/2.14/overlay/BUILD.bazel"]},
+    strip_prefix = "liburing-liburing-2.14",
+    url = "https://github.com/axboe/liburing/archive/refs/tags/liburing-2.14.tar.gz",
 )
 
 # The kernel.org release the 6.18 User-Mode Linux kernel is built from
