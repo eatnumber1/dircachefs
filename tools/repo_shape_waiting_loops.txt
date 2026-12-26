@@ -5,4 +5,3 @@
 # only shrinks). FORMAT: path count
 # shrink-only: count
 
-tools/smoke_readonly.sh 1

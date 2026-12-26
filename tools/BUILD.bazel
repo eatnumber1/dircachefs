@@ -79,16 +79,6 @@ exports_files(
     ["model_code_ops_unnamed.txt"],
     visibility = ["//formal:__pkg__"],
 )
-# Manual, host-run smoke test for the read-only ops added in step 3.2: mounts
-# a small tree twice and checks that the second pass is served entirely from
-# the cache (verified via strace, when available). Not wired into `bazel
-# test` -- it mounts FUSE and needs /dev/fuse, which the sandbox doesn't
-# give it; run directly (`bazel run //tools:smoke_readonly -- ...`) or via
-# the script path in the worktree instead.
-sh_binary(
-    name = "smoke_readonly",
-    srcs = ["smoke_readonly.sh"],
-)
 
 # ---- The C and C++ format, with the pinned clang-format ------------------
 

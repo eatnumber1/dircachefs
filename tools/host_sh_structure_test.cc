@@ -46,12 +46,12 @@ const Prefixes &KnownUnconverted() {
 // The BUILD files that hold sh_binary rules, and how many. Each is a program
 // that drives something outside a hermetic test, so its commands are the
 // machine's (F1523, "Open after the rewrite"):
-//   tools/BUILD.bazel: smoke_readonly (mounts dcfs with FUSE and runs strace)
-//     and reproducible_build (starts Bazel in two output bases, with git).
+//   tools/BUILD.bazel: reproducible_build (starts Bazel in two output bases,
+//     with git).
 const absl::btree_map<std::string_view, int> &ShBinaryFiles() {
   static const absl::NoDestructor<absl::btree_map<std::string_view, int>>
       kFiles({
-          {"tools/BUILD.bazel", 2},
+          {"tools/BUILD.bazel", 1},
       });
   return *kFiles;
 }

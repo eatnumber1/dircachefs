@@ -89,4 +89,3 @@ tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1
 tools/repo_shape.py 1
 tools/reproducible_build.sh 1
-tools/smoke_readonly.sh 1
