@@ -12,11 +12,13 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
@@ -287,10 +289,15 @@ TEST(SqlCheck, ReportsAMutantThatNeverRan) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("the mutant never ran")));
 }
 
-// A group with no target would never run, and nothing else says so: the
-// targets BUILD.bazel makes are the groups there are, and each has an entry.
-TEST(SqlCheck, EveryGroupHasATargetAndAnEntry) {
-  std::vector<std::string_view> targets = absl::StrSplit(DCFS_SQL_GROUPS, ',');
+// A group or a part with no target would never run, and nothing else says so:
+// the targets BUILD.bazel makes (`group:part/parts`) are all the parts, from 0,
+// of the groups there are, and each group has an entry.
+TEST(SqlCheck, EveryPartOfAGroupHasATargetAndEveryGroupAnEntry) {
+  absl::btree_map<std::string, std::vector<std::string>> targets;
+  for (std::string_view target : absl::StrSplit(DCFS_SQL_TARGETS, ',')) {
+    std::pair<std::string, std::string> named = absl::StrSplit(target, ':');
+    targets[named.first].push_back(named.second);
+  }
   std::vector<std::string_view> groups;
   for (size_t i = 0; i < kSqlGroupCount; ++i) {
     SqlGroup group = static_cast<SqlGroup>(i);
@@ -298,7 +305,18 @@ TEST(SqlCheck, EveryGroupHasATargetAndAnEntry) {
     EXPECT_THAT(SqlEntries(), Contains(Field(&SqlEntry::group, Eq(group))))
         << SqlGroupName(group);
   }
-  EXPECT_THAT(targets, UnorderedElementsAreArray(groups));
+  std::vector<std::string_view> with_a_target;
+  with_a_target.reserve(targets.size());
+  for (const auto &[group, parts] : targets) {
+    with_a_target.push_back(group);
+    std::vector<std::string> all;
+    all.reserve(parts.size());
+    for (size_t part = 0; part < parts.size(); ++part) {
+      all.push_back(absl::StrCat(part, "/", parts.size()));
+    }
+    EXPECT_THAT(parts, UnorderedElementsAreArray(all)) << group;
+  }
+  EXPECT_THAT(with_a_target, UnorderedElementsAreArray(groups));
 }
 
 TEST(SqlCheck, ReportsAnEmptyScope) {

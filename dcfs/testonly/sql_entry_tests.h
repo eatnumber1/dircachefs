@@ -10,13 +10,15 @@
 
 #include <string_view>
 
+#include "dcfs/testonly/sql_exhaustive.h"
+
 namespace dcfs {
 
-// Registers the tests of the entries of the group of that name (SqlGroupName);
-// true, so that a target can call it from the initializer of a variable. A
-// name that is no group's, or a group with no entry, registers a test that
-// fails, so that the target does not pass with nothing run.
-bool RegisterEntryTests(std::string_view name);
+// Registers the tests of `part` of each entry of the group of that name
+// (SqlGroupName); true, so that a target can call it from the initializer of a
+// variable. A name that is no group's, or a group with no entry, registers a
+// test that fails, so that the target does not pass with nothing run.
+bool RegisterEntryTests(std::string_view name, SqlPart part);
 
 }  // namespace dcfs
 

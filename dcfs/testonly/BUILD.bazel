@@ -1441,12 +1441,7 @@ cc_library(
         ":sql_exhaustive",
         ":sql_exhaustive_api",
         "@absl//absl/base:nullability",
-        "//tools/base:environment",
-        "@absl//absl/container:flat_hash_map",
         "@absl//absl/log",
-        "@absl//absl/log:check",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
         "@googletest//:gtest",
     ],
 )
@@ -1465,32 +1460,38 @@ SQL_GROUPS = {
     "marks": "sql_exhaustive_marks_test",
     "inode_rows": "sql_exhaustive_inode_rows_test",
     "upsert": "sql_exhaustive_upsert_test",
-    "recover": "sql_exhaustive_recover_test",
 }
 
-# The groups whose target is sharded: each shard runs every entry's baseline
-# and a share of its mutants (SqlPart). Their wrapper check is off (a sharded
-# run's firings cannot be summed): each part sees a mutant that never swapped,
-# "the mutant never ran". Each shard more repeats the baseline: recover took
-# 2099 s in 16 shards, the longest 319 s, and takes 706 s in 4, the longest
-# 205 s (2026-12-25). The target is "eternal": a sanitizer's build takes
-# several times as long.
-SQL_GROUP_SHARDS = {
+# The groups with a target for each of so many parts (SqlPart), each of which
+# runs every entry's baseline and a share of its mutants: targets, not shards of
+# one, so that CI deals them over its runners. Each part more repeats the
+# baseline: recover took 2099 s in 16 parts, the longest 319 s, and takes 706 s
+# in 4, the longest 205 s (2026-12-25). They are "eternal": a sanitizer's build
+# takes several times as long.
+SQL_GROUP_PARTS = {
     "recover": 4,
 }
 
-SQL_GROUP_TARGETS_SHARDED = [SQL_GROUPS[group] for group in SQL_GROUP_SHARDS]
+# Each target of a group: its name, group, part and count of parts.
+SQL_GROUP_TARGETS = [
+    (target, group, 0, 1)
+    for group, target in SQL_GROUPS.items()
+] + [
+    ("sql_exhaustive_%s_part%d_test" % (group, part), group, part, parts)
+    for group, parts in SQL_GROUP_PARTS.items()
+    for part in range(parts)
+]
 
 # The exhaustive tests of the functions that run statements with logic
 # (sql_simple_test.cc says which statements), a target for each group of
 # entries, so that none is long; and one for the tests of the check itself,
-# which is told the groups, to say that each has a target.
+# which is told the targets, to say that each group has all its parts.
 [
     wrapped_cc_test(
         name = name,
         wrappers = wrappers,
         size = "medium",
-        timeout = "eternal" if name in SQL_GROUP_TARGETS_SHARDED else "long",
+        timeout = timeout,
         srcs = [source],
         local_defines = defines,
         shard_count = shards,
@@ -1510,20 +1511,29 @@ SQL_GROUP_TARGETS_SHARDED = [SQL_GROUPS[group] for group in SQL_GROUP_SHARDS]
             "@googletest//:gtest_main",
         ],
     )
-    for name, source, defines, wrappers, shards in [
+    for name, timeout, source, defines, wrappers, shards in [
         (
             target,
+            "eternal" if parts > 1 else "long",
             "sql_exhaustive_group_test.cc",
-            ['DCFS_SQL_GROUP=\\"%s\\"' % group],
-            "off" if group in SQL_GROUP_SHARDS else "suite",
-            SQL_GROUP_SHARDS.get(group),
+            [
+                'DCFS_SQL_GROUP=\\"%s\\"' % group,
+                "DCFS_SQL_PART=%d" % part,
+                "DCFS_SQL_PARTS=%d" % parts,
+            ],
+            "suite",
+            None,
         )
-        for group, target in SQL_GROUPS.items()
+        for target, group, part, parts in SQL_GROUP_TARGETS
     ] + [
         (
             "sql_exhaustive_check_test",
+            "long",
             "sql_exhaustive_check_test.cc",
-            ['DCFS_SQL_GROUPS=\\"%s\\"' % ",".join(SQL_GROUPS.keys())],
+            ['DCFS_SQL_TARGETS=\\"%s\\"' % ",".join([
+                "%s:%d/%d" % (group, part, parts)
+                for _, group, part, parts in SQL_GROUP_TARGETS
+            ])],
             # Off: the firings of a sharded run cannot be summed
             # (wrapper_calls.h); the groups' targets prove the one wrapper.
             "off",

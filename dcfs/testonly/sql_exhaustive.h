@@ -339,14 +339,14 @@ constexpr int kSqlKeepingSets = 3;
 // The databases a scope has before its entry must say why (large_scope).
 constexpr int64_t kSqlDatabasesMax = 100'000;
 
-// One part of an entry's check, for a target that is sharded (shard_count in
-// BUILD.bazel): every part runs the baseline over all scopes and the checks of
-// the prepared texts, and a share of the mutants: the ones whose place in the
-// entry's list (the listed equivalents dealt first, one to a part, then the
-// others), counted from 0, leaves `index` when divided by `count`. The
-// parts together run each mutant once; a part that is out of range, or fewer
-// parts than `count`, leave mutants that no part ran, and the registered tests
-// are `count` for each entry (sql_entry_tests.cc), as many as there are shards.
+// One part of an entry's check, for a group with a target for each part
+// (SQL_GROUP_PARTS in BUILD.bazel): every part runs the baseline over all
+// scopes and the checks of the prepared texts, and a share of the mutants: the
+// ones whose place in the entry's list (the listed equivalents dealt first, one
+// to a part, then the others), counted from 0, leaves `index` when divided by
+// `count`. The parts together run each mutant once; a part that is out of range
+// is refused, and sql_exhaustive_check_test says that a group's targets are all
+// of its parts.
 struct SqlPart {
   size_t index = 0;
   size_t count = 1;
