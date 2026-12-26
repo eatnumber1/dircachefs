@@ -27,7 +27,6 @@
 #include <ctime>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,7 +37,6 @@
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
-#include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
@@ -210,22 +208,7 @@ int NumberOf(const FileDescriptor &fd) {
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`.
-absl::Status CloseIt(FileDescriptor) __asm__(
-    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE");
-absl::Status CloseIt(FileDescriptor fd) {
-  std::move(fd).Leak();
-  return absl::OkStatus();
-}
-
-// A status that gets a payload stays the code that it is, not a pointer to one
-// with a text, which crux cannot join with a code (absl/status/status.h,
-// Status::SetPayload). The one payload is MayBeGone's (dcfs/backing.cc).
-void *absl_nonnull StillInlined(uintptr_t status) __asm__(
-    "_ZN4absl12lts_202608176Status15PrepareToModifyEm");
-void *absl_nonnull StillInlined(uintptr_t status) {
-  // NOLINTNEXTLINE(performance-no-int-to-ptr): nothing looks behind it
-  return reinterpret_cast<void *>(status);
-}
+// The one payload is MayBeGone's (dcfs/backing.cc).
 void KeepPayload(void *absl_nonnull, std::string_view, const void *absl_nonnull) __asm__(
     "_ZN4absl12lts_2026081715status_internal9StatusRep10SetPayloadENSt3__"
     "117basic_string_viewIcNS3_11char_traitsIcEEEENS0_4CordE");
@@ -255,42 +238,6 @@ Inserted InsertAsked(const void *absl_nonnull, const InodeId &id,
           .is_new = !std::exchange(asked, true)};
 }
 
-// Whether two runs of bytes differ: a handle's.
-int BytesDiffer(const void *absl_nonnull a, const void *absl_nonnull b,
-                size_t size) __asm__("bcmp");
-int BytesDiffer(const void *absl_nonnull a, const void *absl_nonnull b,
-                size_t size) {
-  std::span<const uint8_t> of_a = SpanOf(static_cast<const uint8_t *>(a), size);
-  std::span<const uint8_t> of_b = SpanOf(static_cast<const uint8_t *>(b), size);
-  for (size_t at = 0; at < size; ++at) {
-    if (of_a[at] != of_b[at]) return 1;
-  }
-  return 0;
-}
-
-// Of a line of the log (log_stubs.cc), a time in it too.
-std::string FormatNothing(std::string_view, std::span<const void *>) __asm__(
-    "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_"
-    "21UntypedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE");
-std::string FormatNothing(std::string_view, std::span<const void *>) {
-  return {};
-}
-void *absl_nonnull
-LogUnsignedLong(void *absl_nonnull message, const uint64_t &) __asm__(
-    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIyEERS2_RKT_");
-void *absl_nonnull LogUnsignedLong(void *absl_nonnull message,
-                                   const uint64_t &) {
-  return message;
-}
-
-// A static of a function, made once: there is one thread.
-int GuardAcquire(const uint8_t *absl_nonnull guard) __asm__(
-    "__cxa_guard_acquire");
-int GuardAcquire(const uint8_t *absl_nonnull guard) {
-  return *guard == 0 ? 1 : 0;
-}
-void GuardRelease(uint8_t *absl_nonnull guard) __asm__("__cxa_guard_release");
-void GuardRelease(uint8_t *absl_nonnull guard) { *guard = 1; }
 // NOLINTEND(misc-use-internal-linkage)
 
 // --- The cache --------------------------------------------------------------

@@ -3669,7 +3669,6 @@ cc_library(
         ":io_ghost",
         ":names_ghost",
         "//bedrock:backing_syscalls",
-        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//dcfs:backing",
@@ -3682,7 +3681,7 @@ cc_library(
     ],
 )
 
-# The symbols that log_stubs.cc and identity_stubs.cc define.
+# The symbols that log_stubs.cc, plain_stubs.cc and identity_stubs.cc define.
 OPEN_NODE_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
     "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBuf" +
@@ -3899,6 +3898,7 @@ OPEN_NODE_PLANTS = {
         stubs = [
             ":identity_stubs",
             ":log_stubs",
+            ":plain_stubs",
         ],
         replaced = OPEN_NODE_STUBS,
         deps = OPEN_NODE_DEPS,
@@ -3918,6 +3918,248 @@ OPEN_NODE_PLANTS = {
         for replaced in (["", "_replaced"] if stale < 3 else [""])
     ]
 ]
+
+cc_library(
+    name = "plain_stubs",
+    srcs = ["proof_only/plain_stubs.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+# Finding a directory's parent.
+cc_library(
+    name = "parent_ghost",
+    hdrs = ["parent_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "parent_stubs",
+    srcs = ["proof_only/parent_stubs.cc"],
+    deps = [
+        ":crucible",
+        ":io_ghost",
+        ":parent_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+# The symbols that log_stubs.cc, plain_stubs.cc and parent_stubs.cc define.
+PARENT_OF_STUBS = [
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBuf" +
+    "ferILNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_" +
+    "traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10Warni" +
+    "ngTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTa" +
+    "gE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_" +
+    "string_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basi" +
+    "c_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIyEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN4absl12lts_2026081715status_internal9StatusRep10SetPayloadENSt3" +
+    "__117basic_string_viewIcNS3_11char_traitsIcEEEENS0_4CordE",
+    "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21Unty" +
+    "pedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+    "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
+    "_ZN4dcfs10FileHandle12FromDirEntryERKNS_14FileDescriptorENSt3__117" +
+    "basic_string_viewIcNS4_11char_traitsIcEEEE",
+    "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE",
+    "_ZN4dcfs10KnownBtimeERK5statx",
+    "_ZN4dcfs11BtimeOrZeroENSt3__18optionalIN4absl12lts_202608174TimeEE" +
+    "E",
+    "_ZN4dcfs11BtimeOrZeroERKNS_10CachedAttrE",
+    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_trait" +
+    "sIcEEEE",
+    "_ZN4dcfs11PresentNameERNS_7ContextEl",
+    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4" +
+    "BornE",
+    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+    "1char_traitsIcEEEEij",
+    "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+    "11char_traitsIcEEEEij",
+    "_ZN4dcfs14CachedParentOfERNS_7ContextEl",
+    "_ZN4dcfs14MayStoreUnseenERKNS_7ContextEl",
+    "_ZN4dcfs14ReadGenerationERKNS_14FileDescriptorEj",
+    "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10Ca" +
+    "chedAttrERK5statx",
+    "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
+    "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Fu" +
+    "nctionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551" +
+    "615EEENS_10DirtyNeedsE",
+    "_ZNK4dcfs10FileHandle11OpenQuietlyERKNS_8MountFdsEi",
+    "_ZNK4dcfs10FileHandle4OpenERKNS_8MountFdsEji",
+]
+
+PARENT_OF_PLANTS = [
+    (
+        "read_from_the_directory_itself",
+        "another-directory",
+        "  return ParentOf(ctx, snapshot, dir, up_fd);\n",
+        "  return ParentOf(ctx, snapshot, dir, dir_fd);\n",
+    ),
+    (
+        "told_as_current",
+        "told-other-attributes",
+        "ParentRecorded(ctx, dir, parent, snapshot.seq, filled);\n",
+        "ParentRecorded(ctx, dir, parent, snapshot.seq, true);\n",
+    ),
+    (
+        "a_write_after_the_transaction",
+        "write-outside-a-transaction",
+        "    RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));\n" +
+        "    parent = row.id;\n    return absl::OkStatus();\n  }));\n",
+        "    parent = row.id;\n    return absl::OkStatus();\n  }));\n" +
+        "  RETURN_IF_ERROR(EnsureDirectory(ctx, parent));\n",
+    ),
+    (
+        "interrupted_after_the_snapshot",
+        "interrupted-late",
+        "    RETURN_IF_ERROR(CheckInterrupted(ctx, *interruption_point));\n" +
+        "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
+        "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n" +
+        "  if (interruption_point.has_value()) {\n" +
+        "    RETURN_IF_ERROR(CheckInterrupted(ctx, *interruption_point));\n" +
+        "  }\n",
+    ),
+    (
+        "an_interrupt_passed_over",
+        "found-though-interrupted",
+        "    RETURN_IF_ERROR(CheckInterrupted(ctx, *interruption_point));\n" +
+        "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
+        "    CheckInterrupted(ctx, *interruption_point).IgnoreError();\n" +
+        "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
+    ),
+    (
+        "the_directory_itself",
+        "not-the-parent",
+        "BackingOpenat(dir_fd, \"..\", O_PATH | O_DIRECTORY));\n  return " +
+        "ParentOf(",
+        "BackingOpenat(dir_fd, \".\", O_PATH | O_DIRECTORY));\n  return " +
+        "ParentOf(",
+    ),
+    (
+        "cached_parent_passed_over",
+        "asked-though-cached",
+        "  if (cached.has_value()) return *cached;\n",
+        "  if (cached.has_value() && dir == 0) return *cached;\n",
+    ),
+    (
+        "root_not_known_again",
+        "another-row-of-the-root",
+        "  if (root_attr.backing_ino == stx.stx_ino) return kRootInode;\n",
+        "  if (root_attr.backing_ino == 0) return kRootInode;\n",
+    ),
+    (
+        "reserved_number_taken",
+        "reserved-number",
+        "      RefuseReservedIno(stx, absl::StrCat(\"the parent of " +
+        "directory \", dir)));\n",
+        "      stx.stx_ino == 0 ? RefuseReservedIno(stx, \"\") : " +
+        "absl::OkStatus());\n",
+    ),
+    (
+        "snapshot_after_the_read",
+        "snapshot-after-the-read",
+        "  return ParentOf(ctx, snapshot, dir, up_fd);\n",
+        "  return ParentOf(ctx, dir == 0 ? snapshot : BeginFill(ctx), " +
+        "dir, up_fd);\n",
+    ),
+    (
+        "generation_not_kept",
+        "row-with-another-generation",
+        "    ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, handle, " +
+        "stx, gen));\n    filled =",
+        "    ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, handle, " +
+        "stx, gen & 1));\n    filled =",
+    ),
+    (
+        "overlap_passed_over",
+        "known-though-overlapped",
+        "    filled = CanFill(ctx, snapshot, row.id) && " +
+        "!MayStoreUnseen(ctx, row.id) &&\n",
+        "    filled = !MayStoreUnseen(ctx, row.id) &&\n",
+    ),
+    (
+        "unseen_stores_passed_over",
+        "known-though-stored-to",
+        "    filled = CanFill(ctx, snapshot, row.id) && " +
+        "!MayStoreUnseen(ctx, row.id) &&\n",
+        "    filled = CanFill(ctx, snapshot, row.id) &&\n",
+    ),
+    (
+        "bad_times_passed_over",
+        "known-without-times",
+        "!MayStoreUnseen(ctx, row.id) &&\n             " +
+        "StatxTimesAreTimes(stx);\n    if (!filled) {",
+        "!MayStoreUnseen(ctx, row.id);\n    if (!filled) {",
+    ),
+    (
+        "a_new_row_not_marked",
+        "a-new-row-not-dirty",
+        "    if (row.created) {\n      const InodeId born[] = {row.id};\n",
+        "    if (row.created && row.id == 0) {\n      const InodeId " +
+        "born[] = {row.id};\n",
+    ),
+    (
+        "no_row_of_a_directory",
+        "committed-though-incomplete",
+        "    RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));\n    parent " +
+        "= row.id;\n",
+        "    parent = row.id;\n",
+    ),
+]
+
+call_proof(
+    name = "parent_of",
+    source = "proof_only/harness_parent_of.cc",
+    src = "backing.cc",
+    stubs = [
+        ":log_stubs",
+        ":parent_stubs",
+        ":plain_stubs",
+    ],
+    replaced = PARENT_OF_STUBS,
+    deps = [
+        ":parent_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:protocol_events",
+        "//dcfs:sqlite",
+        "@absl//absl/random",
+    ],
+    plants = PARENT_OF_PLANTS,
+)
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only the
 # targets declared above it (tools/test_needs_test checks the order).
