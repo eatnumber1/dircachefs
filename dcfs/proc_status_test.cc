@@ -100,6 +100,21 @@ TEST(ProcStatusTest, ReadsThisProcess) {
   EXPECT_THAT(InInitUserNamespace(), IsOkAndHolds(true));
 }
 
+// kthreadd is thread 2 of the guest. A task's name may hold a parenthesis and
+// what looks like the fields after it.
+TEST(ProcStatusTest, TellsAKernelThread) {
+  ASSERT_OK_AND_ASSIGN(ProcDir proc, ProcDir::Open());
+  constexpr pid_t kKthreadd = 2;
+  EXPECT_THAT(proc.IsKernelThread(kKthreadd), IsOkAndHolds(true));
+  EXPECT_THAT(proc.IsKernelThread(syscalls::getpid()), IsOkAndHolds(false));
+  EXPECT_THAT(ProcDir().IsKernelThread(kKthreadd), Not(IsOk()));
+  EXPECT_THAT(IsKernelThreadStat("7 (a) S 1 1 1 0 -1 2097152) S 1 1 1 0 -1 64"),
+              IsOkAndHolds(false));
+  EXPECT_THAT(IsKernelThreadStat("7 (a) S 1 1 1 0 -1"), Not(IsOk()));
+  EXPECT_THAT(IsKernelThreadStat("7 (a) S 1 1 1 0 -1 x"), Not(IsOk()));
+  EXPECT_THAT(IsKernelThreadStat("7"), Not(IsOk()));
+}
+
 // A filesystem uid other than 0 drops the filesystem capabilities, CAP_FSETID
 // among them, from the effective set (security/commoncap.c:cap_task_fix_setuid
 // (Linux v7.3-rc7)), and /proc shows both, for another thread of this

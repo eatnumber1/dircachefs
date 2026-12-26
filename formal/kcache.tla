@@ -497,7 +497,11 @@ Create(n, o) ==
 \* object failing), "create_eexist" CreatedButNotCompleted's EEXIST. The
 \* kernel drops its negative dentry on EEXIST only, and marks nothing of
 \* D's on an error. With "error_paths" dcfs replies EEXIST and drops D's
-\* attributes.
+\* attributes. A backing that fails the create itself with o made is
+\* "create_error" too: dcfs then replies ESTALE, and gives the error to the
+\* LOOKUP that the kernel repeats the call with, which drops the dentry as
+\* well (DirCacheFS::AskedAgain; one step here). Not modelled: the callers
+\* that repeat nothing (nfsd, a socket's bind), for which it stays (F3207).
 CreateFails(n, o) ==
     /\ CanChange
     /\ KValid(n) /\ kE[n] = Neg /\ bN[n] = NoObj /\ o \notin used

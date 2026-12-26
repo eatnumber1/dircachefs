@@ -156,6 +156,14 @@ class FuseRequest {
   // the request; must be called before a Reply*.
   absl::StatusOr<bool> CallerHasCapFsetid(const ProcDir &proc) const;
 
+  // The thread that sent the request, or 0: the header's pid (CallerPid).
+  uint32_t caller_thread() const { return header_.pid; }
+  uint32_t opcode() const { return header_.opcode; }
+
+  // Whether `proc` shows that a thread of a program sent the request: no
+  // kernel thread, as nfsd's are. False where it cannot say.
+  bool CallerIsShownAProgram(const ProcDir &proc) const;
+
   // The filesystem uid that the request came with, in the init user namespace.
   uid_t caller_uid() const { return header_.uid; }
 

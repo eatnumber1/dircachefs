@@ -38,6 +38,12 @@ absl::StatusOr<ProcCredentials> ParseProcStatus(std::string_view status);
 absl::StatusOr<std::optional<std::vector<uint32_t>>> ParseNsPids(
     std::string_view status);
 
+// Whether `stat`, the contents of a task's stat file, is a kernel thread's:
+// PF_KTHREAD (include/linux/sched.h) in its flags (do_task_stat,
+// fs/proc/array.c (Linux v7.3-rc7)).
+// Pinned: FuseUnderNfsdFactsTest.AFailedCreateLeavesTheNameAbsentForClients
+absl::StatusOr<bool> IsKernelThreadStat(std::string_view stat);
+
 // Whether `outer_id` is an id of the reader's user namespace that the map
 // `map_text` (a uid_map or gid_map file's contents: lines of "inside outside
 // count", user_namespaces(7)) maps into its namespace: that is, whether it

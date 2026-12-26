@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 #include "absl/functional/overload.h"
@@ -89,11 +90,15 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
     if (!mountpoint.has_value() && ctx.mountpoints.MarksFirstRecords()) {
       fs.LookAtSides(request);
     }
+    std::optional<absl::Status> failed = fs.TakeFailedMake(fr, request);
+    auto serve = [&] {
+      return mountpoint.has_value()
+                 ? fs.ServeMountpoint(fr, request, *mountpoint,
+                                      [&] { return handler(fs, fr); })
+                 : handler(fs, fr);
+    };
     absl::Status status =
-        scope.Finish(mountpoint.has_value()
-                         ? fs.ServeMountpoint(fr, request, *mountpoint,
-                                              [&] { return handler(fs, fr); })
-                         : handler(fs, fr));
+        scope.Finish(failed.has_value() ? *std::move(failed) : serve());
     // Before the next request can reach a nodeid the request gave its row
     // back to without an entry reply (a listing's), or the invariant
     // checks read it.

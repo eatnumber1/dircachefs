@@ -111,6 +111,21 @@ row was recorded but whose attributes cannot be refreshed is replied as
 done, with the row's last attributes and a zero attribute timeout
 (`EntryAfterPhase2`), as a link is.
 
+**A create that the backing fails with its name made** (row F3207; ext4 can:
+`fs/ext4/namei.c:ext4_add_nondir`, Linux v6.18) is replied as `ESTALE`, if
+the re-resolve after the failure does not find the name absent
+(`DirCacheFS::AskedAgain`). The kernel then makes the program's call again,
+once, and looks the name up first. That `LOOKUP` gets the backing's error
+(`TakeFailedMake`), which the program gets, and the kernel drops its absent
+entry. The error waits in one note for the whole daemon, for the thread that
+sent the create, and any other request of that thread drops it but those of the
+walk to the name. The backing's own error is the reply, and the kernel keeps the
+name as absent until it is asked to make it once more, where nobody makes the
+call again: bind(2) of a Unix socket, and a kernel thread, such as nfsd's. An
+overlayfs with its upper layer on dcfs gets the error too, by repeating the
+create, but keeps the name as absent itself. mkdir(2) leaves the name as absent
+natively too.
+
 **A read whose record fails is answered.** What a request read from the
 backing it replies, whether or not the cache could record it
 (`AnswerUnrecorded`, `backing.h`): attributes, a symlink's target, xattrs,

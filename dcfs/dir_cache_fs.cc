@@ -2309,10 +2309,55 @@ void DirCacheFS::NoteBackingAccess(std::string_view what, absl::Time at) {
   }
 }
 
+absl::Status DirCacheFS::AskedAgain(const FuseRequest &req, InodeId parent,
+                                    std::string_view name,
+                                    absl::Status failed) {
+  int error = StatusToErrno(failed);
+  if (error == EEXIST || error == ENOENT) return failed;
+  // As the re-resolve left it: unknown where that failed too.
+  absl::StatusOr<LookupResult> now = CachedLookup(ctx_, parent, name);
+  if (now.ok() && now->kind == LookupResult::Kind::kNegative) return failed;
+  if (!req.CallerIsShownAProgram(opts_.proc_dir)) return failed;
+  absl::Status again = ErrnoToStatus(
+      ESTALE,
+      absl::StrCat("Asks for the name again after: ", failed.ToString()));
+  failed_make_ = {.thread = req.caller_thread(),
+                  .opcode = req.opcode(),
+                  .parent = parent,
+                  .name = std::string(name),
+                  .error = std::move(failed)};
+  return again;
+}
+
+std::optional<absl::Status> DirCacheFS::TakeFailedMake(
+    const FuseRequest &req, const ProtocolRequest &request) {
+  if (!failed_make_.has_value() ||
+      failed_make_->thread != req.caller_thread()) {
+    return std::nullopt;
+  }
+  bool names_it = req.nodeid() == failed_make_->parent &&
+                  request.name == failed_make_->name;
+  if (names_it &&
+      (request.op == Op::kLookup || req.opcode() == failed_make_->opcode)) {
+    absl::Status error = std::move(failed_make_->error);
+    failed_make_.reset();
+    return error;
+  }
+  // What a walk asks of the directories and symlinks on its way (Linux
+  // v7.3-rc7): fs/fuse/dir.c:fuse_dentry_revalidate and fuse_lookup,
+  // fuse_get_link, fuse_perm_getattr, and fs/fuse/acl.c:fuse_get_inode_acl.
+  // No ACCESS: dcfs's mount has default_permissions (fuse_permission).
+  // Pinned: FuseAbsentNameFactsTest.TheRepeatedWalkSendsFourKindsOfRequest
+  bool of_a_walk = request.op == Op::kLookup || request.op == Op::kReadlink ||
+                   request.op == Op::kGetattr || request.op == Op::kGetxattr;
+  if (!of_a_walk) failed_make_.reset();
+  return std::nullopt;
+}
+
 absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     InodeId parent, std::string_view name,
     absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)> do_create,
-    bool open_for_write) {
+    const FuseRequest *absl_nullable asked_again, bool open_for_write) {
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(parent).status());
 
@@ -2349,7 +2394,8 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
     RefreshAfterFailure(std::to_array({parent}));
-    return created;
+    if (asked_again == nullptr) return created;
+    return AskedAgain(*asked_again, parent, name, std::move(created));
   }
 
   // Phase 3, one transaction (row F1513; RecordNewChild): the new
@@ -3047,11 +3093,16 @@ absl::Status DirCacheFS::Mknod(FuseRequest &req, InodeId parent,
                                std::string_view name, mode_t mode, dev_t rdev) {
   if (IsStub(parent)) return RefuseStub(req, parent, "mknod");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  ASSIGN_OR_RETURN(
-      NewChild child,
-      CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
-        return MknodAt(ctx_, caller, parent_fd, name, mode, rdev);
-      }));
+  // bind(2) of a Unix socket does not make its call again.
+  // Pinned: FuseAbsentNameFactsTest.AFailedBindIsNotRepeatedAndLeavesTheNameAbsent
+  bool repeats = !S_ISSOCK(mode);
+  ASSIGN_OR_RETURN(NewChild child, CreateChild(
+                                       parent, name,
+                                       [&](const FileDescriptor &parent_fd) {
+                                         return MknodAt(ctx_, caller, parent_fd,
+                                                        name, mode, rdev);
+                                       },
+                                       repeats ? &req : nullptr));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
@@ -3067,11 +3118,13 @@ absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId parent,
                                std::string_view name, mode_t mode) {
   if (IsStub(parent)) return RefuseStub(req, parent, "mkdir");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  ASSIGN_OR_RETURN(
-      NewChild child,
-      CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
-        return MkdirAt(ctx_, caller, parent_fd, name, mode);
-      }));
+  ASSIGN_OR_RETURN(NewChild child, CreateChild(
+                                       parent, name,
+                                       [&](const FileDescriptor &parent_fd) {
+                                         return MkdirAt(ctx_, caller, parent_fd,
+                                                        name, mode);
+                                       },
+                                       /*asked_again=*/nullptr));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
@@ -3204,11 +3257,13 @@ absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
                                  InodeId parent, std::string_view name) {
   if (IsStub(parent)) return RefuseStub(req, parent, "symlink");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  ASSIGN_OR_RETURN(
-      NewChild child,
-      CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
-        return SymlinkAt(ctx_, caller, parent_fd, name, link);
-      }));
+  ASSIGN_OR_RETURN(NewChild child,
+                   CreateChild(
+                       parent, name,
+                       [&](const FileDescriptor &parent_fd) {
+                         return SymlinkAt(ctx_, caller, parent_fd, name, link);
+                       },
+                       &req));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
@@ -5878,7 +5933,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
                                          open_flags, request.mode)
                              .status();
                        },
-                       writable));
+                       &req, writable));
   // The kernel sends CREATE only for a name it just found absent
   // (fs/namei.c:lookup_open, fs/fuse/dir.c:fuse_atomic_open; Linux
   // v7.3-rc7), so in-band the object is new. One dcfs has open is an

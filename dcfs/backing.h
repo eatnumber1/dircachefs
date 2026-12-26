@@ -1476,6 +1476,11 @@ class ProcDir final {
   // has exited.
   absl::StatusOr<ProcCredentials> ReadCredentials(pid_t tid) const;
 
+  // Whether thread `tid` is a kernel thread (IsKernelThreadStat of
+  // <tid>/task/<tid>/stat, which any reader may open). An error if the thread
+  // has exited.
+  absl::StatusOr<bool> IsKernelThread(pid_t tid) const;
+
   // Whether thread `tid`'s user namespace is this process's: the nsfs inode
   // fstatat(2) of <tid>/task/<tid>/ns/user reaches, against the one Open
   // read (the daemon calls neither setns(2) nor unshare(2), so its own
