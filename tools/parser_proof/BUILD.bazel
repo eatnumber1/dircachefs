@@ -1467,6 +1467,301 @@ call_proof(
     ],
 )
 
+# A file's last release (release_stubs.cc).
+cc_library(
+    name = "release_ghost",
+    hdrs = ["release_ghost.h"],
+    deps = [
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "release_stubs",
+    srcs = [
+        "proof_only/release_stubs.cc",
+        "proof_only/written_table_stub.cc",
+    ],
+    deps = [
+        ":io_ghost",
+        ":release_ghost",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+RELEASE_DEPS = [
+    ":release_ghost",
+    "//dcfs:context",
+    "//dcfs:protocol_events",
+    "//dcfs:sqlite",
+    "@absl//absl/container:flat_hash_set",
+    "@absl//absl/random",
+    "@absl//absl/time",
+]
+
+# The symbols that log_stubs.cc and release_stubs.cc define.
+RELEASE_STUBS = [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs12WrittenFiles5EntryEEEJEE4findIlEENS8_8iteratorERKl",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferI" +
+    "LNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIc" +
+    "EEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10WarningTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_stri" +
+    "ng_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basic_st" +
+    "ringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS3" +
+    "_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEESB" +
+    "_EELm18446744073709551615EEE",
+    "_ZN4dcfs10ReadXattrsERNS_7ContextERKNS_14FileDescriptorE",
+    "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
+    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcE" +
+    "EEE",
+    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11cha" +
+    "r_traitsIcEEEEij",
+    "_ZN4dcfs12MarkAtimeRowERNS_7ContextEl",
+    "_ZN4dcfs14MarkAtimeDirtyERNS_7ContextEl",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs19XattrsRecordedWholeERNS_7ContextEl",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7EndHoldERNS_7ContextEl",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+    "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8HeldCopyERNS_7ContextEl",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    "_ZN4dcfs9SameAttrsERKNS_10CachedAttrERK5statx",
+]
+
+call_proof(
+    name = "release_record",
+    source = "proof_only/harness_release_record.cc",
+    src = "backing.cc",
+    stubs = [
+        ":log_stubs",
+        ":release_stubs",
+    ],
+    replaced = RELEASE_STUBS,
+    deps = RELEASE_DEPS,
+    plants = [
+        (
+            "stored_to_unseen",
+            "known-though-stored-to-unseen",
+            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
+            "if (stx.stx_nlink == 0) {",
+        ),
+        (
+            "a_dead_mounts_writer",
+            "known-though-stored-to-unseen",
+            "||\n" +
+            "         ctx.dead_held.contains(id);",
+            ";",
+        ),
+        (
+            "removed_file",
+            "known-though-removed",
+            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
+            "if (MayStoreUnseen(ctx, id)) {",
+        ),
+        (
+            "snapshot_after_the_statx",
+            "snapshot-after-the-statx",
+            "      if (fetched != nullptr) *fetched = *stx;\n" +
+            "    }\n" +
+            "    WarnUncached(",
+            "      if (fetched != nullptr) *fetched = *stx;\n" +
+            "    }\n" +
+            "    snapshot = BeginFill(ctx);\n" +
+            "    WarnUncached(",
+        ),
+        (
+            "fill_not_asked",
+            "record-not-allowed",
+            "      if (record.fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, " +
+            "*stx));\n" +
+            "      // Guarded",
+            "      if (stx.ok()) RETURN_IF_ERROR(WriteAttrs(ctx, id, " +
+            "*stx));\n" +
+            "      // Guarded",
+        ),
+        (
+            "decided_before_the_xattrs",
+            "record-not-allowed",
+            "    if (xattrs && stx.ok()) {\n" +
+            "      set = ReadReleasedXattrs(ctx, id, fd);\n" +
+            "    }\n" +
+            "    ReleaseRecord record =\n" +
+            "        DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? " +
+            "&*stx : nullptr);\n",
+            "    ReleaseRecord record =\n" +
+            "        DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? " +
+            "&*stx : nullptr);\n" +
+            "    if (xattrs && stx.ok()) {\n" +
+            "      set = ReadReleasedXattrs(ctx, id, fd);\n" +
+            "    }\n",
+        ),
+        (
+            "always_clean",
+            "change-not-dirty",
+            "  record.clean = FindsTheCopy(*held, *stx);",
+            "  record.clean = held->has_value() || !FindsTheCopy(*held, *stx);",
+        ),
+        (
+            "no_copy_compared",
+            "compared-with-no-copy",
+            "  return held->valid && SameAttrs(*held, stx);",
+            "  return SameAttrs(*held, stx);",
+        ),
+        (
+            "failed_mark_ignored",
+            "change-not-dirty",
+            "      if (!record.clean) RETURN_IF_ERROR(MarkAtimeDirty(ctx, " +
+            "id));\n" +
+            "      return EndHold(ctx, id);\n" +
+            "    }));\n" +
+            "    // Model: the last",
+            "      if (!record.clean) MarkAtimeDirty(ctx, " +
+            "id).IgnoreError();\n" +
+            "      return EndHold(ctx, id);\n" +
+            "    }));\n" +
+            "    // Model: the last",
+        ),
+        (
+            "guard_left",
+            "guard-not-advanced",
+            "      if (!record.clean) RETURN_IF_ERROR(MarkAtimeDirty(ctx, " +
+            "id));\n" +
+            "      return EndHold(ctx, id);\n" +
+            "    }));\n" +
+            "    // Model: the last",
+            "      if (!record.clean) RETURN_IF_ERROR(MarkAtimeRow(ctx, " +
+            "id));\n" +
+            "      return EndHold(ctx, id);\n" +
+            "    }));\n" +
+            "    // Model: the last",
+        ),
+        (
+            "dead_mounts_hold_ended",
+            "hold-lost",
+            "      if (dead_held) return MarkAtimeRow(ctx, id);\n",
+            "      if (dead_held) RETURN_IF_ERROR(MarkAtimeRow(ctx, id));\n",
+        ),
+        (
+            "hold_left",
+            "record-hold",
+            "      if (!record.clean) RETURN_IF_ERROR(MarkAtimeDirty(ctx, " +
+            "id));\n" +
+            "      return EndHold(ctx, id);\n" +
+            "    }));\n" +
+            "    // Model: the last",
+            "      if (!record.clean) RETURN_IF_ERROR(MarkAtimeDirty(ctx, " +
+            "id));\n" +
+            "      return record.clean ? EndHold(ctx, id) : " +
+            "absl::OkStatus();\n" +
+            "    }));\n" +
+            "    // Model: the last",
+        ),
+        (
+            "no_row_an_error",
+            "no-row-an-error",
+            "    if (absl::IsNotFound(row)) {\n" +
+            "      ctx.events->AttrsFilled(ctx, id, false);",
+            "    if (absl::IsAlreadyExists(row)) {\n" +
+            "      ctx.events->AttrsFilled(ctx, id, false);",
+        ),
+        (
+            "bad_times_told_recorded",
+            "event-recorded",
+            "record.fill && StatxTimesAreTimes(*stx) &&",
+            "record.fill &&",
+        ),
+        (
+            "a_statx_not_given",
+            "fetched",
+            "      if (fetched != nullptr) *fetched = *stx;\n" +
+            "    }\n",
+            "      if (fetched != nullptr) fetched->stx_size = " +
+            "stx->stx_size;\n" +
+            "    }\n",
+        ),
+        (
+            "written_hold_ended",
+            "hold-lost",
+            "      if (written) return MarkAtimeDirty(ctx, id);\n",
+            "      if (written) RETURN_IF_ERROR(MarkAtimeDirty(ctx, id));\n",
+        ),
+        (
+            "failed_xattrs_ignored",
+            "statement-after-the-end",
+            "        RETURN_IF_ERROR(FillXattrs(ctx, snapshot, id, " +
+            "*set).status());",
+            "        FillXattrs(ctx, snapshot, id, *set).IgnoreError();",
+        ),
+        (
+            "a_dead_mounts_xattrs",
+            "xattrs-of-a-dead-mounts-file",
+            "  if (ctx.dead_held.contains(id)) return std::nullopt;\n" +
+            "  absl::StatusOr<bool> whole",
+            "  absl::StatusOr<bool> whole",
+        ),
+        (
+            "written_file_current",
+            "known-though-stored-to-unseen",
+            "(ctx.written != nullptr && ctx.written->Contains(id)) ||\n" +
+            "         (ctx.removed",
+            "(ctx.removed",
+        ),
+        (
+            "record_not_made",
+            "record-current",
+            "  record.fill = CanFill(ctx, snapshot, id);",
+            "  record.fill = CanFill(ctx, snapshot, id) && stx->stx_size != 0;",
+        ),
+        (
+            "kept_hold_left_clean",
+            "kept-hold-not-dirty",
+            "      if (written) return MarkAtimeDirty(ctx, id);\n",
+            "      if (written) return absl::OkStatus();\n",
+        ),
+        (
+            "xattrs_dropped",
+            "record-xattrs",
+            "      if (set.has_value()) {\n" +
+            "        RETURN_IF_ERROR(FillXattrs(ctx, snapshot,",
+            "      if (set.has_value() && !written) {\n" +
+            "        RETURN_IF_ERROR(FillXattrs(ctx, snapshot,",
+        ),
+        (
+            "hold_ended_after_the_record",
+            "statement-outside",
+            "      return EndHold(ctx, id);\n" +
+            "    }));\n" +
+            "    // Model: the last",
+            "      return absl::OkStatus();\n" +
+            "    }));\n" +
+            "    if (!written) RETURN_IF_ERROR(EndHold(ctx, id));\n" +
+            "    // Model: the last",
+        ),
+    ],
+)
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,
