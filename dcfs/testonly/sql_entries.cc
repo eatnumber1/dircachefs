@@ -4568,6 +4568,124 @@ std::vector<SqlEntry> MakeUpsertEntries() {
   return entries;
 }
 
+// --- UpsertRoot ---
+
+// UpsertRoot, of the backing inode number args[0] and the variant args[1]:
+// NotFound if the root has no row. Else every other row of the number goes (as
+// DeleteInode has it), and the root's row takes the identity, the handle and
+// the reply; of a reply whose times are no times, the link count alone.
+SqlOutcome RootUpserted(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  if (!HasInode(out.after, kRootInode)) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  int64_t ino = Number(args[kInoArgument]);
+  int64_t variant = Number(args[kVariantArgument]);
+  std::vector<int64_t> stale;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("backing_ino") == ino && row.Int("id") != kRootInode) {
+      stale.push_back(row.Int("id"));
+    }
+  }
+  for (int64_t id : stale) {
+    RemoveInode(out.after, id);
+  }
+  struct statx stx = AttrStatx(ReplyOf(variant), static_cast<uint64_t>(ino));
+  FileHandle handle = HandleOf(variant);
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") != kRootInode) {
+      continue;
+    }
+    row["backing_ino"] = ino;
+    row["backing_gen"] = GenerationOf(variant);
+    row["handle_type"] = int64_t{handle.handle_type};
+    row["handle"] = std::string(handle.bytes.begin(), handle.bytes.end());
+    if (stx.stx_atime.tv_nsec == kNoTimeNanos) {
+      row["attrs_valid"] = int64_t{0};
+      row["nlink"] = kNewNlink;
+    } else {
+      RecordReply(row, stx);
+    }
+  }
+  return out;
+}
+
+constexpr int kRowsOfTheRootAndTwoOthers = 3;
+
+// The variants of `variants` whose times are times, or those whose are not.
+std::vector<int64_t> WithTimes(bool times, std::vector<int64_t> variants) {
+  std::erase_if(variants, [&](int64_t variant) {
+    return (ReplyOf(variant).no_time != kNoTimeSelected) != times;
+  });
+  return variants;
+}
+
+// UpsertRoot with a reply whose times are times, or with one whose are not:
+// each has its own UPDATE.
+SqlEntry MakeUpsertRootEntry(bool times) {
+  // Of another generation and handle than the first's.
+  constexpr int64_t kOther = 1;
+  int64_t stale = ValueOf(kOther, kGenerationPlace) +
+                  ValueOf(kOther, kHandlePlace) +
+                  (times ? ValueOf(kOther, kSecondsPlace)
+                         : ValueOf(kNoTimeSelected, kNoTimePlace));
+  constexpr std::string_view kSecondsDecide =
+      "in the atime_s CASE: where the seconds are equal both arms give the "
+      "same atime_s";
+  std::vector<SqlEquivalent> atime_cases = Joined(
+      {Listed({"UPDATE inodes SET backing_ino = ?, backi: drop conjunct after "
+               "AND (atime_ns ...)",
+               "UPDATE inodes SET backing_ino = ?, backi: > -> >= after "
+               "atime_s",
+               "UPDATE inodes SET backing_ino = ?, backi: > -> >= after "
+               "atime_ns"},
+              kSecondsDecide),
+       Listed({"UPDATE inodes SET backing_ino = ?, backi: > -> >= after "
+               "atime_ns #2"},
+              "in the atime_ns CASE: where the nanoseconds are equal too, "
+              "keeping the row's and taking the reply's give the same value")});
+  return SqlEntry{
+      .name = times ? "UpsertRoot" : "UpsertRootWithNoTimes",
+      .group = SqlGroup::kIdentity,
+      .tables = {"inodes", "dentries", "subvolumes", "directories", "symlinks",
+                 "xattrs", "held_inodes", "cache_state"},
+      .statements = {kSqlRequireInode, kSqlFindStaleRootInodes, kSqlDeleteInode,
+                     times ? kSqlUpdateRoot : kSqlUpdateRootIdentity},
+      .arguments = "ol",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        int64_t variant = Number(args[kVariantArgument]);
+        struct statx stx =
+            AttrStatx(ReplyOf(variant),
+                      static_cast<uint64_t>(Number(args[kInoArgument])));
+        RETURN_IF_ERROR(
+            UpsertRoot(ctx, HandleOf(variant), stx,
+                       static_cast<uint64_t>(GenerationOf(variant))));
+        return std::vector<SqlCells>{};
+      },
+      .spec = RootUpserted,
+      // What is written: the root's row alone, over each reply; then the rows
+      // of the number that go, two at most, and those that stay.
+      .first = SqlScopeShape{.id_values = {kRootInode},
+                             .row_tables = {"inodes"},
+                             .rows_max = 1,
+                             .attribute_tuples = 1,
+                             .limits = WithTimes(times, ReplyVariants()),
+                             .values = {{"inodes.handle_type", {int64_t{2}}},
+                                        {"inodes.handle", {std::string("A")}},
+                                        {"inodes.backing_ino", {kSqlOwnKey}}},
+                             .tuples = AttrTuples()},
+      .second =
+          SqlScopeShape{.id_values = {kRootInode, kFirstRowId, kSecondRowId},
+                        .row_tables = {"inodes"},
+                        .rows_max = kRowsOfTheRootAndTwoOthers,
+                        .attribute_tuples = kNoneAndADirectorys,
+                        .limits = {stale}},
+      .equivalent =
+          times ? Joined({DeletedHangers(), atime_cases}) : DeletedHangers(),
+      .precondition = HandlesAreWhole};
+}
+
 std::vector<SqlEntry> MakeInodeRowEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -5157,6 +5275,234 @@ std::vector<SqlEntry> MakeFailureEntries() {
   return entries;
 }
 
+// ---------------------------------------------------------------------------
+// The counts of links, and the rows that go with the last name.
+
+// EnsureDirectory: NotFound if there is no row; else the directory has a
+// record, an incomplete listing's if it had none.
+SqlOutcome DirectoryEnsured(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t id = Number(args[0]);
+  if (!HasInode(out.after, id)) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  if (!RowOf(out.after, "directories", "inode", id).has_value()) {
+    out.after.at("directories").rows.push_back({id, int64_t{0}, int64_t{0}});
+  }
+  return out;
+}
+
+// The object gets a link more, or (`by` -1) has one fewer: only a count that
+// is known changes, and none falls below zero.
+void CountLinks(const SqlRow &row, int64_t by) {
+  if (row["nlink"] != SqlCell() && row.Int("nlink") + by >= 0) {
+    row["nlink"] = row.Int("nlink") + by;
+  }
+}
+
+// BeginLink, of the object args[0], the name args[1] in the directory args[2]:
+// NotFound if either has no row. Else the name is unknown, the attributes of
+// both are, the object's count has the link that is to come, and both have a
+// mutation's row.
+SqlOutcome LinkBegun(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t object = Number(args[0]);
+  int64_t directory = Number(args[2]);
+  if (!HasInode(out.after, object) || !HasInode(out.after, directory)) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  PutName(out.after, args[2], args[1], "unknown", SqlCell{});
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") == object || row.Int("id") == directory) {
+      row["attrs_valid"] = int64_t{0};
+    }
+    if (row.Int("id") == object) {
+      CountLinks(row, 1);
+    }
+  }
+  MutationRows(out.after, {directory, object}, kNeedsChanged);
+  return out;
+}
+
+// BeginMutation of an inode whose dirty row is known to be durable with the
+// needs args[1], for a change that needs args[2]: the row needs at least that,
+// and nothing else of it changes; what is known to need as much is not asked.
+SqlOutcome KnownRowRaised(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::optional<SqlRow> row =
+      RowOf(out.after, "dirty", "inode", Number(args[0]));
+  if (row.has_value() && Number(args[1]) < Number(args[2])) {
+    (*row)["needs"] = std::max(row->Int("needs"), Number(args[2]));
+  }
+  return out;
+}
+
+// CountLinkOff.
+SqlOutcome LinkCountedOff(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") == Number(args[0])) {
+      CountLinks(row, -1);
+    }
+  }
+  return out;
+}
+
+// ForgetUnnamedRows: every row but the root's of an object that is no
+// directory, has no link and no name goes, with what hangs off it (as
+// DeleteInode has it). The answer is how many went.
+SqlOutcome UnnamedRowsForgotten(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  absl::btree_set<int64_t> named;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    if (Is(row["state"], "present")) {
+      named.insert(row.Int("inode"));
+    }
+  }
+  std::vector<int64_t> gone;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    bool unlinked = row["nlink"] == SqlCell(int64_t{0}) &&
+                    (row.Int("mode") & S_IFMT) != S_IFDIR;
+    if (unlinked && row.Int("id") != kRootInode &&
+        !named.contains(row.Int("id"))) {
+      gone.push_back(row.Int("id"));
+    }
+  }
+  for (int64_t id : gone) {
+    RemoveInode(out.after, id);
+  }
+  out.rows = {{static_cast<int64_t>(gone.size())}};
+  return out;
+}
+
+// The index in SqlAttributeTuples() of the unlinked file's.
+constexpr size_t kUnlinkedFileTuple = 3;
+
+// An unlinked file, and a directory with no link.
+std::vector<SqlTuple> UnlinkedTuples() {
+  SqlTuple directory = SqlAttributeTuples().at(kDirectoryTuple);
+  directory["nlink"] = int64_t{0};
+  return {SqlAttributeTuples().at(kUnlinkedFileTuple), std::move(directory)};
+}
+
+// The entries of the links group.
+std::vector<SqlEntry> MakeLinkEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(
+      SqlEntry{.name = "EnsureDirectory",
+               .group = SqlGroup::kLinks,
+               .tables = {"inodes", "directories"},
+               .statements = {kSqlRequireInode, kSqlEnsureDirectory},
+               .arguments = "i",
+               .function = CallOnInode(EnsureDirectory),
+               .spec = DirectoryEnsured,
+               .vary = {"directories.epoch"}});
+  entries.push_back(SqlEntry{
+      .name = "BeginLink",
+      .group = SqlGroup::kLinks,
+      .tables = {"inodes", "dentries", "subvolumes", "cache_state", "dirty"},
+      .statements = {kSqlRequireInode, kSqlPutDentry, kSqlInvalidateAttr,
+                     kSqlInvalidateLinked, kSqlInsertDirty},
+      .arguments = "ini",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ctx.dirty.seq = 0;  // the first row of a run takes the seq 1
+        ctx.dirty.durable.clear();
+        RETURN_IF_ERROR(BeginLink(ctx, Number(args[0]), Number(args[2]),
+                                  Text(args[1]), /*crossing=*/{})
+                            .status());
+        return std::vector<SqlCells>{};
+      },
+      .spec = LinkBegun,
+      // The names and the attributes, of an object and a directory; then the
+      // dirty rows, of one inode that is both. (Phase 1's commit is a durable
+      // one, which nests in a durable one only.)
+      .first = SqlScopeShape{.row_tables = {"inodes", "dentries", "subvolumes"},
+                             .names = 1,
+                             .fixed = {"dirty.inode", "dirty.reason",
+                                       "dirty.carried", "dirty.needs"},
+                             .durable = true},
+      .second = SqlScopeShape{.ids = 1,
+                              .row_tables = {"inodes", "dirty"},
+                              .rows_max = 2,
+                              .durable = true},
+      .equivalent = Joined(
+          {Listed({"INSERT INTO dentries (parent, name, stat: inode -> parent"},
+                  kInodeIsNull),
+           Listed({"INSERT INTO dirty (inode, reason, seq, n: < -> <= after "
+                   "needs"},
+                  "a row at the needs asked is set to them"),
+           UnrefusingNeverFires(kWritesUnknown),
+           StubCounterNeverFires(kNoStubGoes)})});
+  entries.push_back(SqlEntry{
+      .name = "BeginMutationAgain",
+      .group = SqlGroup::kLinks,
+      .tables = {"dirty"},
+      .statements = {kSqlRaiseDirtyNeeds},
+      .arguments = "ibb",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        InodeId id = Number(args[0]);
+        ctx.dirty.durable.clear();
+        ctx.dirty.durable.emplace(id, static_cast<DirtyNeeds>(Number(args[1])));
+        RETURN_IF_ERROR(BeginMutation(ctx, std::span(&id, 1),
+                                      [] { return absl::OkStatus(); },
+                                      static_cast<DirtyNeeds>(Number(args[2])),
+                                      /*crossing=*/{})
+                            .status());
+        return std::vector<SqlCells>{};
+      },
+      .spec = KnownRowRaised,
+      .equivalent = {{.mutant = "UPDATE dirty SET needs = ?1 WHERE inode : < "
+                                "-> <= after needs",
+                      .reason = "a row at the needs asked is set to them"}}});
+  entries.push_back(SqlEntry{.name = "CountLinkOff",
+                             .group = SqlGroup::kLinks,
+                             .tables = {"inodes"},
+                             .statements = {kSqlCountLinkOff},
+                             .arguments = "i",
+                             .function = CallOnInode(CountLinkOff),
+                             .spec = LinkCountedOff});
+  entries.push_back(SqlEntry{
+      .name = "ForgetUnnamedRows",
+      .group = SqlGroup::kLinks,
+      .tables = {"inodes", "dentries", "subvolumes", "directories", "symlinks",
+                 "xattrs", "held_inodes", "cache_state"},
+      .statements = {kSqlSweepUnlinkedInodes},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(int64_t count, ForgetUnnamedRows(ctx));
+        return std::vector<SqlCells>{{count}};
+      },
+      .spec = UnnamedRowsForgotten,
+      // A present value joins xattrs.state by a CHECK.
+      .vary = {"xattrs.value"},
+      // The rows that go and those that stay, by their attributes and names;
+      // then what hangs off one that goes.
+      .first = SqlScopeShape{.id_values = {kRootInode, kDirectoryBelowRoot},
+                             .row_tables = {"inodes", "dentries"},
+                             .tuples = UnlinkedTuples()},
+      .second =
+          SqlScopeShape{
+              .attribute_tuples = 1, .names = 1, .tuples = UnlinkedTuples()},
+      .equivalent = Joined(
+          {Listed({"DELETE FROM inodes WHERE id != ? AND nli: drop conjunct "
+                   "after AND (state ...)"},
+                  "a name with an inode is present (the CHECK of dentries "
+                  "joins the two)"),
+           Listed({"drop trigger inodes_delete_unknowns"},
+                  "no name leads to a row that goes"),
+           Listed({"drop trigger dentries_unrefused"},
+                  "its WHEN wants a name going to present or absent; none is "
+                  "written here"),
+           Listed({"drop ON DELETE CASCADE of subvolumes",
+                   "drop trigger dentries_refused_deleted"},
+                  "a stub goes with its name's row or with the inode's, and is "
+                  "counted once either way (as for DeleteInode)")})});
+  return entries;
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
@@ -5168,6 +5514,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeFailureEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeLinkEntries()) {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeXattrEntries()) {
@@ -5191,6 +5540,8 @@ std::vector<SqlEntry> SqlMakeEntries() {
   for (SqlEntry &entry : MakeUpsertEntries()) {
     entries.push_back(std::move(entry));
   }
+  entries.push_back(MakeUpsertRootEntry(/*times=*/true));
+  entries.push_back(MakeUpsertRootEntry(/*times=*/false));
   for (SqlEntry &entry : MakeInodeRowEntries()) {
     entries.push_back(std::move(entry));
   }

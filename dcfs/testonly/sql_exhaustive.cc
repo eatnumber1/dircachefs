@@ -2608,6 +2608,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "sweep";
     case SqlGroup::kFailures:
       return "failures";
+    case SqlGroup::kLinks:
+      return "links";
     case SqlGroup::kCount:
       break;
   }

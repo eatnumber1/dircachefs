@@ -1287,6 +1287,7 @@ SQL_GROUPS = {
     "covered_new": "sql_exhaustive_covered_new_test",
     "sweep": "sql_exhaustive_sweep_test",
     "failures": "sql_exhaustive_failures_test",
+    "links": "sql_exhaustive_links_test",
 }
 
 # The groups with a target for each of so many parts (SqlPart), each of which
