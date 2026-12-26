@@ -1324,6 +1324,19 @@ TEST(OutputBaseOfLink, ALinkToAnythingElseHasNone) {
   EXPECT_EQ(OutputBaseOfLink(""), std::nullopt);
 }
 
+TEST(TransientScopeArguments, NameTheSliceOfTheScopeWhenItHasOne) {
+  constexpr pid_t kServer = 11;
+  constexpr int kWeight = 100;
+  std::vector<pid_t> pids = {kServer};
+  std::vector<std::string> arguments = TransientScopeArguments(
+      "dcfs-after-7.scope", pids, kWeight, "app-dcfs_lanes.slice");
+  EXPECT_THAT(
+      std::vector<std::string>(arguments.begin() + 9, arguments.end()),
+      ::testing::ElementsAre("dcfs-after-7.scope", "fail", "3", "PIDs", "au",
+                             "1", "11", "CPUWeight", "t", "100", "Slice", "s",
+                             "app-dcfs_lanes.slice", "0"));
+}
+
 TEST(TransientScopeArguments, StartATransientScopeOfTheProcesses) {
   constexpr pid_t kGate = 7;
   constexpr pid_t kServer = 11;
@@ -1331,7 +1344,7 @@ TEST(TransientScopeArguments, StartATransientScopeOfTheProcesses) {
   constexpr int kWeight = 1000;
   std::vector<pid_t> pids = {kGate, kServer, kCoverageServer};
   EXPECT_THAT(
-      TransientScopeArguments("dcfs-landing-7.scope", pids, kWeight),
+      TransientScopeArguments("dcfs-landing-7.scope", pids, kWeight, ""),
       ::testing::ElementsAre(
           "--user", "--quiet", "--timeout=10", "call",
           "org.freedesktop.systemd1", "/org/freedesktop/systemd1",

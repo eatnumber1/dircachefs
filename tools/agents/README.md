@@ -87,9 +87,11 @@ What `main` does, in order:
    defeat it.
 3. It installs handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT, and starts the
    client with the arguments as given (startup options, command, `run --`
-   program arguments), at nice 10, which the Bazel server it starts keeps; a
-   run's program has the gate's own priority. A signal that comes before the
-   client is bound waits and is sent to it; one that comes after is forwarded.
+   program arguments), at nice 10 and, where a user's systemd runs, in the CPU
+   group the lanes share (`app-dcfs_lanes.slice`, beside a landing's own group);
+   the Bazel server it starts keeps both; a run's program has neither. A signal
+   that comes before the client is bound waits and is sent to it; one that comes
+   after is forwarded.
    The gate returns the client's status (128+N for a client killed by signal N).
    A `bazel run` that names no `--script_path` of its own gets one, before its
    `--`: the client builds and writes a script, and the gate runs the script as

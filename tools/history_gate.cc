@@ -1346,7 +1346,8 @@ std::optional<std::string> OutputBaseOfLink(std::string_view target) {
 
 std::vector<std::string> TransientScopeArguments(std::string_view name,
                                                  std::span<const pid_t> pids,
-                                                 int cpu_weight) {
+                                                 int cpu_weight,
+                                                 std::string_view slice) {
   // How long busctl waits for the reply: the call returns before the move is
   // done, and a user manager that does not answer must not hold the gate.
   std::vector<std::string> arguments = {"--user",
@@ -1360,15 +1361,22 @@ std::vector<std::string> TransientScopeArguments(std::string_view name,
                                         "ssa(sv)a(sa(sv))",
                                         std::string(name),
                                         "fail",
-                                        "2",
+                                        slice.empty() ? "2" : "3",
                                         "PIDs",
                                         "au",
                                         absl::StrCat(pids.size())};
   for (pid_t pid : pids) arguments.push_back(absl::StrCat(pid));
-  for (const std::string &word : {std::string("CPUWeight"), std::string("t"),
-                                  absl::StrCat(cpu_weight), std::string("0")}) {
+  for (const std::string &word :
+       {std::string("CPUWeight"), std::string("t"), absl::StrCat(cpu_weight)}) {
     arguments.push_back(word);
   }
+  if (!slice.empty()) {
+    for (std::string_view word :
+         {std::string_view("Slice"), std::string_view("s"), slice}) {
+      arguments.emplace_back(word);
+    }
+  }
+  arguments.emplace_back("0");
   return arguments;
 }
 

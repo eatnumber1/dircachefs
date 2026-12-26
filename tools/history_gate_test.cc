@@ -7238,16 +7238,20 @@ class CpuGroupTest : public HistoryGateTest {
     return std::string(rest.substr(0, rest.find(' ')));
   }
 
-  // The call that puts `pids` into the scope `scope` with `weight`.
+  // The call that puts `pids` into the scope `scope` with `weight`: the
+  // landing's beside the slice of the lanes, the one after it inside.
   static std::string Call(const std::string &gate, std::string_view scope,
                           const std::vector<std::string> &pids, int weight) {
+    bool after = scope == "dcfs-after";
+    std::string_view slice = after ? " Slice s app-dcfs_lanes.slice" : "";
     return absl::StrCat(
         "ppid=", gate,
         " --user --quiet --timeout=10 call org.freedesktop.systemd1 "
         "/org/freedesktop/systemd1 org.freedesktop.systemd1.Manager "
         "StartTransientUnit ssa(sv)a(sa(sv)) ",
-        scope, "-", gate, ".scope fail 2 PIDs au ", pids.size(), " ",
-        absl::StrJoin(pids, " "), " CPUWeight t ", weight, " 0");
+        scope, "-", gate, ".scope fail ", after ? "3" : "2", " PIDs au ",
+        pids.size(), " ", absl::StrJoin(pids, " "), " CPUWeight t ", weight,
+        slice, " 0");
   }
 
   std::vector<std::string> servers_;
@@ -7273,7 +7277,7 @@ TEST_F(CpuGroupTest, TheLandingMovesItselfAndBothServersAndThenThemOut) {
   std::string gate = GateOf(calls[0]);
   EXPECT_NE(gate, "");
   EXPECT_EQ(calls[0],
-            Call(gate, "dcfs-landing", {gate, Pid(out), Pid(coverage)}, 1000));
+            Call(gate, "dcfs-landing", {gate, Pid(out), Pid(coverage)}, 300));
   EXPECT_EQ(calls[1], Call(gate, "dcfs-after", {Pid(out), Pid(coverage)}, 100));
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
                            "history gate: CPU group dcfs-landing-", gate,
@@ -7312,7 +7316,7 @@ TEST_F(CpuGroupTest, StartedBelowTheTopItMovesTheServersToo) {
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 2u) << absl::StrJoin(calls, "\n");
   std::string gate = GateOf(calls[0]);
-  EXPECT_EQ(calls[0], Call(gate, "dcfs-landing", {gate, Pid(out)}, 1000));
+  EXPECT_EQ(calls[0], Call(gate, "dcfs-landing", {gate, Pid(out)}, 300));
 }
 
 TEST_F(CpuGroupTest, AServerOfAnotherCheckoutIsLeftAlone) {
@@ -7321,7 +7325,7 @@ TEST_F(CpuGroupTest, AServerOfAnotherCheckoutIsLeftAlone) {
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 1u) << absl::StrJoin(calls, "\n");
   EXPECT_EQ(calls[0],
-            Call(GateOf(calls[0]), "dcfs-landing", {GateOf(calls[0])}, 1000));
+            Call(GateOf(calls[0]), "dcfs-landing", {GateOf(calls[0])}, 300));
 }
 
 // A lane with no link, a link that names no output base, a base with no pid
@@ -7343,7 +7347,7 @@ TEST_F(CpuGroupTest, WithNoServerItMovesOnlyItself) {
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 4u) << absl::StrJoin(calls, "\n");
   for (const std::string &call : calls) {
-    EXPECT_EQ(call, Call(GateOf(call), "dcfs-landing", {GateOf(call)}, 1000));
+    EXPECT_EQ(call, Call(GateOf(call), "dcfs-landing", {GateOf(call)}, 300));
   }
 }
 

@@ -362,12 +362,14 @@ std::optional<std::vector<std::string>> ScriptEnvironment(
 std::optional<std::string> OutputBaseOfLink(std::string_view target);
 
 // The arguments of `busctl` that ask the user's systemd for a transient scope
-// `name` holding `pids`, with the CPU weight `cpu_weight`
+// `name` holding `pids`, with the CPU weight `cpu_weight`, in the slice
+// `slice` (empty: the manager's app.slice)
 // (org.freedesktop.systemd1.Manager.StartTransientUnit). The call is bounded
 // by busctl's own timeout; its result never decides a verdict.
 std::vector<std::string> TransientScopeArguments(std::string_view name,
                                                  std::span<const pid_t> pids,
-                                                 int cpu_weight);
+                                                 int cpu_weight,
+                                                 std::string_view slice);
 
 // The list of the tests a passed gate kept for the commit it judged (TIP), so
 // that the next gate, whose BASE that commit is, does not analyse the tree

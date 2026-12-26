@@ -191,14 +191,15 @@ test. The gate cannot normalize it: a guest's `CALIBRATION` line is in the
 test log, which `--test_output=errors` does not print for a passing test.
 
 A landing started by hand gives itself, and the Bazel servers of its lane, a
-CPU group of its own while it runs (`dcfs-landing-PID.scope`, weight 1000, one
+CPU group of its own while it runs (`dcfs-landing-PID.scope`, weight 300, one
 `busctl` call to the user's systemd), so that the dozen other Bazel commands of
 this machine do not starve it; when it ends, the servers that live on go to a
-group of weight 100. With the same three commits at a load of 70 to 90 the run
-set took 67 s instead of 295 s, the coverage analysis 236 s instead of 360 s
-and the diff coverage 304 s instead of 499 s (2026-12-24). It changes speed
-only: a call that fails is one line, and no verdict reads it. CI's modes ask
-for none (`tools/history_gate_main.cc`, "CPU group").
+group of weight 100 in the slice all lanes share. With the same three commits
+at a load of 70 to 90 the run set took 67 s instead of 295 s, the coverage
+analysis 236 s instead of 360 s and the diff coverage 304 s instead of 499 s
+(2026-12-24, with weight 1000). It changes speed only: a call that fails is one
+line, and no verdict reads it. CI's modes ask for none
+(`tools/history_gate_main.cc`, "CPU group").
 
 | Where | What runs | Source |
 |---|---|---|

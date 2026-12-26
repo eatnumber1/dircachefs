@@ -212,10 +212,11 @@
 // CPU group (default mode only): so that a landing is not starved by the
 // dozen Bazel commands of this machine, the gate asks the user's systemd once
 // (`busctl`, StartTransientUnit) for a scope dcfs-landing-PID.scope, weight
-// 1000, holding itself and the lane's running Bazel servers (the output bases
+// 300, holding itself and the lane's running Bazel servers (the output bases
 // of the links bazel-out and bazel-coverage-out, by Bazel's pid file, and only
 // a server whose working directory is the checkout). Whatever ends the gate,
-// the servers still alive then go to dcfs-after-PID.scope, weight 100. A call
+// the servers still alive then go to dcfs-after-PID.scope, weight 100, in the
+// slice where tools/agents/bazel_gate.py starts every lane's client. A call
 // that fails is one line, and no verdict reads it. The gate of BASE, which it
 // hands over to, is told by HISTORY_GATE_SCOPE and asks for none.
 
@@ -395,12 +396,15 @@ constexpr char kToolsVariable[] = "HISTORY_GATE_TOOLS";
 constexpr char kScopeVariable[] = "HISTORY_GATE_SCOPE";
 // The CPU weights of the landing's group and of the one the lane's servers
 // leave it for (systemd.resource-control(5): 1 to 10000, 100 the default).
-// Both are in user@UID.service, which weighs as much as all of the sessions'
-// work together. The second is no less than the default: beside a landing of
-// another lane it leaves a server a twentieth of the machine, about what each
-// of a dozen busy lanes gets, where a tenth of it would starve the lane.
-constexpr int kLandingCpuWeight = 1000;
+// The landing's is in the user manager's app.slice beside the slice of all
+// lanes, whose weight is the default: a landing gets three quarters of what
+// the two use and the lanes a quarter. At 1000 the lanes would get an
+// eleventh, and Bazel's client kills a server that does not answer for 20 s
+// (measured with Bazel 9.2.0; --connect_timeout_secs does not change it).
+constexpr int kLandingCpuWeight = 300;
 constexpr int kAfterCpuWeight = 100;
+// The slice of the lanes (tools/agents/bazel_gate.py, lanes_slice).
+constexpr std::string_view kLanesSlice = "app-dcfs_lanes.slice";
 // Where Bazel writes the pid of its server, under the output base.
 constexpr char kServerPidFile[] = "/server/server.pid.txt";
 constexpr char kBeforeTestsFlag[] = "--before-tests";
@@ -840,7 +844,7 @@ class Gate {
   bool EnterCpuGroup();
   void LeaveCpuGroup();
   absl::Status StartScope(std::string_view name, std::span<const pid_t> pids,
-                          int cpu_weight);
+                          int cpu_weight, std::string_view slice);
   bool Judge();
   bool JudgeBeforeTests();
   bool CheckTheRange();
@@ -4460,7 +4464,8 @@ bool Gate::Handover() {
 // the move is done, which is no matter. A signal that arrives meanwhile ends
 // the call (RunWatched); the caller looks for it.
 absl::Status Gate::StartScope(std::string_view name,
-                              std::span<const pid_t> pids, int cpu_weight) {
+                              std::span<const pid_t> pids, int cpu_weight,
+                              std::string_view slice) {
   // With HISTORY_GATE_TOOLS the self-check's own busctl, never the real one.
   ASSIGN_OR_RETURN(
       std::string busctl,
@@ -4475,7 +4480,7 @@ absl::Status Gate::StartScope(std::string_view name,
        OrDefault(Env("DBUS_SESSION_BUS_ADDRESS"),
                  absl::StrCat("unix:path=", runtime, "/bus"))}};
   std::vector<std::string> argv =
-      dcfs::TransientScopeArguments(name, pids, cpu_weight);
+      dcfs::TransientScopeArguments(name, pids, cpu_weight, slice);
   argv.insert(argv.begin(), "busctl");
   Said said;
   ASSIGN_OR_RETURN(dcfs::ChildResult run,
@@ -4502,7 +4507,7 @@ bool Gate::EnterCpuGroup() {
   std::vector<pid_t> pids = {syscalls::getpid()};
   std::vector<pid_t> servers = LaneServers(lane_);
   pids.insert(pids.end(), servers.begin(), servers.end());
-  absl::Status moved = StartScope(scope_, pids, kLandingCpuWeight);
+  absl::Status moved = StartScope(scope_, pids, kLandingCpuWeight, "");
   if (SignalPending()) return Interrupted();
   Say(moved.ok()
           ? absl::StrCat("history gate: CPU group ", scope_,
@@ -4520,7 +4525,7 @@ void Gate::LeaveCpuGroup() {
   std::vector<pid_t> servers = LaneServers(lane_);
   if (servers.empty()) return;
   std::string after = absl::StrCat("dcfs-after-", syscalls::getpid(), ".scope");
-  absl::Status moved = StartScope(after, servers, kAfterCpuWeight);
+  absl::Status moved = StartScope(after, servers, kAfterCpuWeight, kLanesSlice);
   // Silent when it went well: the verdict is the last word of the log.
   if (moved.ok()) return;
   Say(absl::StrCat("history gate: no CPU group of its own: ", moved));
