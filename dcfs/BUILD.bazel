@@ -3891,7 +3891,7 @@ wrapped_qemu_cc_test(
 )
 
 # The cases of the root fsync's version gate: a target of their own, with
-# no I/O budget lines (test/qemu/guest/io_budgets.txt).
+# no I/O budget lines.
 wrapped_qemu_cc_test(
     name = "backing_version_gate_test",
     wrappers = "suite",

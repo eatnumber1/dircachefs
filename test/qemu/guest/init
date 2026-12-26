@@ -441,7 +441,7 @@ install_dcfs_into() {
   (cd /bin && cp "$@" $root/usr/local/bin/) && cp -a /tests/. $root/tests/ ||
     { echo "cp into $root: rootfs margin too small"; echo TEST-FAILED; finish; }
 
-  # Under --config=asan/--config=ubsan, dcfs/fhtest/testutil above are
+  # Under --config=asan/--config=ubsan, dcfs, fhtest and testutil above are
   # dynamically linked (see dcfs/BUILD.bazel's main_static select()),
   # and need their shared-library closure -- already copied into this
   # initramfs's own /lib, /lib64 by mkinitramfs.sh's copy_deps() -- to
@@ -469,7 +469,7 @@ install_dcfs_into() {
   #
   # Fix: leave the rootfs's own /lib, /lib64 (and so every other
   # binary in it) completely untouched, and instead give
-  # dcfs/fhtest/testutil their own isolated copy of their loader and
+  # dcfs, fhtest and testutil their own isolated copy of their loader and
   # library closure under /opt/dcfs-libs, invoked explicitly (`ld.so
   # --library-path`) instead of through the normal, rootfs-wide
   # dynamic-linking resolution a bare exec would use. A no-op for a

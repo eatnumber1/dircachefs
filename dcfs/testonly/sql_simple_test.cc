@@ -30,9 +30,6 @@
 // a unique key (the schema's index list), a subprogram (a trigger or a
 // foreign-key action: a second Init in the listing).
 //
-// docs/plan/notes/sql-small-scope-study-2026-12-24.md is the study this is
-// slice 1 of.
-//
 // The complexity ratchet (F3097; russ, 2026-12-24: "ok"). A statement, a
 // trigger and a C++ function each have a number of constructs, from the
 // tokens of sql_text.h: each JOIN, each subquery (EXISTS, IN, scalar, CTE),

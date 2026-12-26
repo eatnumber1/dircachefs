@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The kernel facts that the switch to a request's caller (dcfs/as_caller.cc)
 // rests on, and that the proofs of it take for the kernel
-// (tools/parser_proof/io_stubs.cc), pinned: what the calls that change a
-// thread's ids and capabilities do to them. Kernel citations are path:symbol
-// in Linux v6.18. Each case runs in a thread of its own, whose credentials end
-// with it. No dcfs is mounted.
+// (tools/parser_proof/proof_only/io_stubs.cc), pinned: what the calls that
+// change a thread's ids and capabilities do to them. Kernel citations are
+// path:symbol in Linux v6.18. Each case runs in a thread of its own, whose
+// credentials end with it. No dcfs is mounted.
 #include <linux/capability.h>
 #include <sys/types.h>
 

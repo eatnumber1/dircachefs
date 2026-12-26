@@ -1,5 +1,5 @@
-// Known-bad input of char_pointer_string.query. This file is neither an exit
-// file nor dcfs/fuse_ops.cc, so even a libfuse callback is checked.
+// Known-bad input of char_pointer_string.query. This file is no exit
+// file, so even a libfuse callback is checked.
 #include <array>
 #include <cstddef>
 #include <vector>
@@ -40,7 +40,7 @@ void BadLocals() {
   (void)lambda;
 }
 
-// Only dcfs/fuse_ops.cc exempts a callback's parameters.
+// No exemption is for a callback's parameters.
 const char *CallbackReturn(fuse_req_t req, const char *name);  // HIT
 
 void BadLookup(fuse_req_t req, unsigned long parent, const char *name) {  // HIT

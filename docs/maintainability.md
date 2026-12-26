@@ -679,11 +679,10 @@ one file per review (`<step>/<role>-<round>.tsv`), with its date, step,
 round, reviewer, severity (`blocker`, `should`, `nit`, `none`), category,
 rule violated, file, summary, whether it could be mechanized (`checked`,
 `could`, `no`), and outcome.
-No tool maintains it any more (`tools/agents/review_findings.py` was
-deleted). The counts below are of the 183 rows of
-`docs/plan/review-findings.tsv` at commit 44f56f660 (before F854 split it into
-the directory; 25 dated 2026-10-17, 158 dated 2026-10-18); the directory holds
-more now. 176 of the 183 are findings, from six steps (25.34
+No tool maintains it any more (its script was deleted). The counts below are
+of the 183 rows of the one ledger file at commit 44f56f660 (before F854 split
+it into the directory; 25 dated 2026-10-17, 158 dated 2026-10-18); the directory
+holds more now. 176 of the 183 are findings, from six steps (25.34
 with 77, 22.5 with 40, 25.28b with 23, 17.6 with 16, 12.24 with 10, 17.2e with
 10); the other 7 are clean-review rows (severity `none`: four `agents`, one each
 for 12.24, 25.33 and 25.33b). Treat the percentages below as indications.
@@ -869,9 +868,8 @@ Things to worry about, in one list, in the order a reader should weigh them:
 ## 15. Metrics
 
 **Size.** The figures below count non-blank, non-comment lines over
-`git ls-files`, by area and language (the tool that did,
-`tools/agents/dashboard_lanes.py`, was deleted). The areas: **prod**
-(`dcfs/` minus tests and `testonly/`), **test**
+`git ls-files`, by area and language (the tool that did was deleted).
+The areas: **prod** (`dcfs/` minus tests and `testonly/`), **test**
 (`dcfs/*_test.cc`, `dcfs/testonly/`, `test/`), **model** (`formal/`), and
 **tools** (everything else, including `bench/`, `third_party/` overlays and
 `.github/`). Run at `ac3374df`:

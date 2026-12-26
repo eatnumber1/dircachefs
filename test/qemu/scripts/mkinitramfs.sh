@@ -31,7 +31,7 @@
 #       verbatim, guest/init word-splits it), and each `name:path` data file
 #       copied to /test/data/<name>.
 #
-# In both modes, any dynamically linked binary (dcfs/fhtest/testutil/the
+# In both modes, any dynamically linked binary (dcfs, fhtest, testutil, the
 # test binary; normal builds are fully static -- see qemu_cc_test.bzl -- but
 # ASan/UBSan builds cannot be) gets its ELF interpreter and the shared
 # libraries it needs (its DT_NEEDED entries, and theirs) copied into the

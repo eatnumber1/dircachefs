@@ -2641,7 +2641,7 @@ TEST(FuseRequestFactsTest, AReadOrWriteCarriesTheFlagsTheFileHasThen) {
 // ---------------------------------------------------------------------------
 
 // The server's mount options for these tests: dcfs always mounts with
-// default_permissions (dcfs/mount_dcfs.cc, dcfs/mount_options.cc).
+// default_permissions (dcfs/mount_dcfs.cc, dcfs/mount_options.h).
 constexpr std::string_view kAsDcfsMounts = ",default_permissions";
 
 // Where `want` is in `records`, or records.size() if it is not.

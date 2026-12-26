@@ -18,7 +18,7 @@ struct Badge {
   std::string_view color;
 };
 
-// From the verdict of tools/coverage_gate.sh in `output`; green if no value is
+// From the verdict of tools/coverage_gate.cc in `output`; green if no value is
 // below its one in `baseline`, the text of dcfs/coverage_baseline.txt.
 absl::StatusOr<Badge> CoverageBadge(std::string_view output,
                                     std::string_view baseline);

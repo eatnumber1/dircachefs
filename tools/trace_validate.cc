@@ -51,14 +51,14 @@ constexpr std::string_view kName = kTraceValidateName;
 
 // How many lines of TLC's output a failure shows: its tail, then the lines
 // after each `Error:`.
-// chosen: the numbers formal/trace_validate.sh printed (tail -n 40, head -n
+// chosen: the numbers the shell version printed (tail -n 40, head -n
 // 20, grep -A3); they only bound what a person reads.
 constexpr size_t kErrorTailLines = 40;
 constexpr size_t kErrorLines = 20;
 constexpr size_t kErrorContext = 3;
 
 // How many lines of the guest's output a failed run shows.
-// chosen: the 200 formal/trace_validate.sh showed (tail -n 200).
+// chosen: the 200 the shell version showed (tail -n 200).
 constexpr size_t kGuestTailLines = 200;
 
 // The first event of a trace file is its begin line.

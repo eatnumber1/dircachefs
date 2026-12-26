@@ -4443,7 +4443,7 @@ absl::StatusOr<std::optional<RowProbe>> ProbeListedRow(Context &ctx,
 // At a start after an unclean shutdown: the rows that were dirty (a
 // mutation's phase 1, or a write, since the last sync point) may stand for
 // objects their mutation removed, if the crash fell between its backing
-// syscall and its phase 3 (formal/findings/lifetime_crash_before_settle,
+// syscall and its phase 3 (formal/known_bugs/lifetime_crash_before_settle,
 // step 12.4b): no name leads to them any more (RecoverDirty made every
 // name of a dirty inode unknown, so none has a present dentry), and their
 // nlink column is not 0, so ForgetUnnamedRows keeps them. Each is probed by
@@ -4660,7 +4660,7 @@ absl::Status CloseHolds(Context &ctx, std::span<const HeldRow> held,
 // Forgets the rows whose last release never came (review L5; ForgetUnnamedRows)
 // and returns how many. At every start, clean or not: a DESTROY with an
 // unlinked file still open for reading ends in a clean shutdown
-// (formal/findings/lifetime_destroy_with_open_files, step 12.4b); the partial
+// (formal/known_bugs/lifetime_destroy_with_open_files, step 12.4b); the partial
 // index keeps it from reading the whole table. Best effort: a row left behind
 // only costs a re-probe, so a failure is logged and startup goes on.
 int64_t SweepUnnamedRows(Context &ctx) {

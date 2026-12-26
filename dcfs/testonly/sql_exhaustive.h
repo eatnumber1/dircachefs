@@ -3,8 +3,8 @@
 #define DCFS_TESTONLY_SQL_EXHAUSTIVE_H_
 
 // The exhaustive small-scope check of a dcfs function and the SQL it runs
-// (docs/plan/notes/sql-small-scope-study-2026-12-24.md; russ, 2026-12-24:
-// "Ok to your adjusted SQL rule": every statement with logic gets one).
+// (russ, 2026-12-24: "Ok to your adjusted SQL rule": every statement with
+// logic gets one).
 //
 // What a person writes for a function is its specification: what it returns
 // and what it does to the database as a whole, as a plain function over the

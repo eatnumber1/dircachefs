@@ -123,7 +123,7 @@ repository:pfm | - | outside | an empty stub for the libpfm the LLVM overlay nam
 repository:pjdfstest | - | outside | a test suite that runs in the guests
 repository:pynfs | - | outside | a test suite that runs in the guests
 repository:sibylfs_checker | - | outside | a host tool
-repository:sibylfs_src | - | outside | the model's Lem source, read by hand for formal/Ideal.tla
+repository:sibylfs_src | - | outside | the model's Lem source, read by hand for the ideal file system model (step 12.16a)
 repository:sibylfs_test_suite | - | outside | test scripts for the guests
 repository:siphash | siphash | linked | the checksum of the names dcfs gives removed files on NFS
 repository:snapraid | snapraid | linked | built as a test binary and run in one guest

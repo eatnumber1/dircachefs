@@ -191,7 +191,7 @@ http_archive(
 )
 
 # Phase 4, part c (third_party/debian/): the Debian NFS-test rootfs image,
-# replacing test/qemu/scripts/mkrootfs-debian.sh's mmdebstrap run.
+# which mmdebstrap built before.
 # rules_distroless's apt extension resolves and fetches a pinned package
 # list from a fixed snapshot.debian.org timestamp; third_party/debian/
 # assembles the result into an ext4 image. See third_party/debian/README.md

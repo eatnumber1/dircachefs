@@ -2916,6 +2916,48 @@ cc_test(
     ],
 )
 
+# The files that comments and pages name are in the tree (cited_files.h).
+cc_library(
+    name = "cited_files",
+    srcs = ["cited_files.cc"],
+    hdrs = ["cited_files.h"],
+    deps = [
+        ":refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "cited_files_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cited_files_test.cc"],
+    data = [
+        "cited_files_allow.txt",
+        ":all_files_manifest",
+    ],
+    env = {
+        "ALL_FILES": "$(rootpath :all_files_manifest)",
+        "ALLOW": "$(rootpath cited_files_allow.txt)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":cited_files",
+        ":refusal",
+        ":refusal_testonly",
+        ":test_environment",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The generated page has its sections and options (//man:dcfs_8).
 cc_test(
     name = "man_page_test",
@@ -6312,6 +6354,7 @@ TREE_CHECKS = [
     "//tools:bedrock_deps_test",
     "//tools:fusewire_deps_test",
     "//tools:cache_trust_test",
+    "//tools:cited_files_test",
     "//tools:fd_raw_users_test",
     "//tools:flock_users_test",
     "//tools:duplicate_tests_test",
@@ -6696,7 +6739,7 @@ qemu_cc_test(
     ],
 )
 
-# What CI's sandbox gives a test, asserted (tools/stage_parity.cc). Manual so
+# What CI's sandbox gives a test, asserted (tools/stage_parity_test.cc). Manual so
 # that no pattern runs it alone: stage_parity_test (below) runs it under the
 # launcher.
 cc_test(

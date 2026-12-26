@@ -170,7 +170,7 @@ succeed" or "as a non-owner, should be denied" -- then sees the wrong
 owner and gets the wrong answer.
 
 This explains the failure groups pjdfstest turned up (see
-`test/qemu/guest/pjdfstest.expected_failures` for the exact list):
+`test/qemu/guest/pjdfstest.ext4.backing_failures` for the exact list):
 
 | Group | Files | Symptom |
 |---|---|---|
@@ -250,10 +250,9 @@ Step 4.5 recorded 43 here: these 28 (measured on tmpfs, see above) plus
   instance, as of step 4.5.** `qemu_test` (`test/qemu/qemu_test.bzl`) then
   hard-coded `size = "large"` / `timeout = "long"` (900s) with no way to
   override either, and `qemu_test.bzl` was off limits for this step (a
-  concurrent agent was editing it, `test/qemu/run-qemu.sh`,
-  `test/qemu/guest/init` and `test/qemu/kernel.bzl` on another branch for
-  an NFS test). Since two ~8800-check suites plus a directory-complete FUSE
-  round trip for every check comfortably exceeds 900s in the worst case,
+  concurrent agent was editing it on another branch for an NFS test). Since
+  two ~8800-check suites plus a directory-complete FUSE round trip for every
+  check comfortably exceeds 900s in the worst case,
   `pjdfstest_test` was instead a direct `sh_test` in
   `test/qemu/BUILD.bazel` that mirrored what the macro generates (same
   `srcs`/`data`/`tags`/`args` shape, same `scripts/run-qemu.sh` entry

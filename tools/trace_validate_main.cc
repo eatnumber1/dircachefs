@@ -114,7 +114,7 @@ absl::Status Stage(const TraceValidateOptions &options,
 // TLC on one trace: -deadlock because the trace ends where the model may have
 // more to do; one worker because the search is a line.
 // chosen: the JVM and TLC flags (-Xmx1g, -Xss16m, -coverage 60) are the ones
-// formal/trace_validate.sh ran TLC with; no source gives better ones.
+// the shell version ran TLC with; no source gives better ones.
 absl::StatusOr<dcfs::ProgramRun> RunTlc(const TraceValidateOptions &options,
                                         std::string_view cwd,
                                         const std::string &work,

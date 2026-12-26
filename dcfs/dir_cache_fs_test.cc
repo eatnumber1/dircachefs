@@ -19580,7 +19580,7 @@ TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
 // stub's nodeid still answers for its own boundary meanwhile, and the
 // names refused again, in the other order, keep their nodeids and
 // generations; no nodeid passes to the other boundary
-// (formal/findings/lifetime_stub_nodeid_reused, fixed).
+// (formal/known_bugs/lifetime_stub_nodeid_reused, fixed).
 TEST_F(DirCacheFSTest, ForgottenStubsKeepTheirNodeids) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp1"), 0755), IsOk());
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp2"), 0755), IsOk());
@@ -20980,7 +20980,7 @@ TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
 // lazy unmount): its row, kept by phase 3 with nlink 0 until the last
 // release that never comes, goes at the next start although that start is
 // clean (no writable open kept anything dirty)
-// (formal/findings/lifetime_destroy_with_open_files, fixed).
+// (formal/known_bugs/lifetime_destroy_with_open_files, fixed).
 TEST_F(DirCacheFSTest, CleanStartSweepsTheRowOfAFileOpenAtDestroy) {
   WriteFile(Path("f"));
   Start();
