@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the shards of CI's test driver are balanced by: how long each long test
 // ran on CI (seconds, rounded; 20 s or more), in run 51342403807 (2026-12-23);
+// those of //dcfs/testonly are the sums of their shards on the remote executors
+// (2026-12-25);
 // the model checks of `full` take the whole runner each, so a shard of them
 // lasts their sum. style_checks_test stands for the clang-tidy actions it asks
 // for: 8,220 s when every file is linted anew (run 51378590506), nothing when
@@ -23,6 +25,14 @@ inline constexpr int kDefaultTestSeconds = 3;
 // 840 s (the noisy job's estimate), stress_long and sync_point_cost 900 s,
 // stress_random 3600 s (the size's timeouts).
 inline constexpr std::pair<std::string_view, int> kTestSeconds[] = {
+    {"//dcfs/testonly:matching_rows_test", 125},
+    {"//dcfs/testonly:sql_exhaustive_check_test", 473},
+    {"//dcfs/testonly:sql_exhaustive_dirty_test", 22},
+    {"//dcfs/testonly:sql_exhaustive_marks_test", 72},
+    {"//dcfs/testonly:sql_exhaustive_names_test", 59},
+    {"//dcfs/testonly:sql_exhaustive_recover_test", 706},
+    {"//dcfs/testonly:sql_exhaustive_test", 39},
+    {"//dcfs/testonly:sql_exhaustive_upsert_test", 31},
     {"//dcfs:backing_fault_test", 20},
     {"//dcfs:dir_cache_fs_slope_test", 60},
     {"//dcfs:dir_cache_fs_test", 40},

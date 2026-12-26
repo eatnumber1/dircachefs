@@ -1471,11 +1471,12 @@ SQL_GROUPS = {
 # The groups whose target is sharded: each shard runs every entry's baseline
 # and a share of its mutants (SqlPart). Their wrapper check is off (a sharded
 # run's firings cannot be summed): each part sees a mutant that never swapped,
-# "the mutant never ran". The slowest shard of recover: 315 s plain, 744 s
-# under asan (2026-12-25): the heaviest listed equivalent on top of the
-# baseline each part pays, so the target is "eternal".
+# "the mutant never ran". Each shard more repeats the baseline: recover took
+# 2099 s in 16 shards, the longest 319 s, and takes 706 s in 4, the longest
+# 205 s (2026-12-25). The target is "eternal": a sanitizer's build takes
+# several times as long.
 SQL_GROUP_SHARDS = {
-    "recover": 16,
+    "recover": 4,
 }
 
 SQL_GROUP_TARGETS_SHARDED = [SQL_GROUPS[group] for group in SQL_GROUP_SHARDS]
