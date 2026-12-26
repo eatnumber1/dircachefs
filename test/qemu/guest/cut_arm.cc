@@ -2,7 +2,7 @@
 #include "test/qemu/guest/cut_arm.h"
 
 #include <cstddef>
-#include <iostream>
+#include <cstdio>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,7 +12,9 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/status.h"
 #include "test/qemu/cut_boot.h"
 #include "test/qemu/guest/kernel_log.h"
 #include "test/qemu/guest/kernel_oops.h"
@@ -46,9 +48,11 @@ std::vector<std::string> CutArmLines(std::string_view kernel_log) {
 absl::Status ArmCut() {
   ASSIGN_OR_RETURN(std::string log, KernelLog());
   for (const std::string &line : CutArmLines(log)) {
-    std::cout << line << '\n';
+    absl::PrintF("%s\n", line);
   }
-  std::cout << std::flush;
+  if (std::fflush(stdout) != 0) {
+    return InternalErrorBuilder() << "cannot flush the lines of the cut";
+  }
   return absl::OkStatus();
 }
 

@@ -5,11 +5,11 @@
 // back), and on a kernel older than 6.18 every disk's share of the writeback
 // threshold (guest.h, ReserveDiskWriteback). Says what it could not set, as
 // init did; a failure changes no verdict by itself.
-#include <iostream>
 #include <string_view>
 #include <utility>
 
 #include "absl/status/status.h"
+#include "absl/strings/str_format.h"
 #include "test/qemu/guest/guest.h"
 
 int main() {
@@ -30,15 +30,16 @@ int main() {
     absl::Status status =
         dcfs::WriteFile(std::string("/proc/sys/vm/").append(name), value);
     if (!status.ok()) {
-      std::cout << "init: could not set vm." << name << " to " << value << ": "
-                << status << "\n";
+      absl::PrintF("init: could not set vm.%s to %s: %v\n", name, value,
+                   status);
     }
   }
   absl::Status shares = dcfs::ReserveDiskWriteback();
   if (!shares.ok()) {
-    std::cout << "init: could not give the disks their share of the "
-                 "writeback threshold: "
-              << shares << "\n";
+    absl::PrintF(
+        "init: could not give the disks their share of the writeback "
+        "threshold: %v\n",
+        shares);
   }
   return 0;
 }

@@ -416,6 +416,9 @@ cc_binary(
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
+    deps = [
+        "@absl//absl/strings:str_format",
+    ],
 )
 
 cc_library(
@@ -1634,6 +1637,7 @@ cc_binary(
     deps = [
         ":guest",
         "@absl//absl/status",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -2202,6 +2206,8 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "//dcfs:status",
     ],
 )
 
@@ -2572,6 +2578,7 @@ cc_binary(
     deps = [
         ":guest",
         "@absl//absl/status",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -2870,7 +2877,11 @@ cc_test(
     timeout = "short",
     srcs = ["progress_test.cc"],
     deps = [
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
         "//tools/base:progress",
+        "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
     ],
 )
@@ -9397,6 +9408,7 @@ cc_binary(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -13527,6 +13539,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -13598,6 +13611,7 @@ cc_binary(
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
+        "//dcfs/testonly:syscalls_extra",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

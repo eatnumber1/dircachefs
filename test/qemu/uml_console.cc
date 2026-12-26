@@ -27,6 +27,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "dcfs/fd.h"
@@ -54,8 +55,7 @@ constexpr std::size_t kSchedstatFields = 3;
 std::optional<absl::Duration> MonotonicNow() {
   absl::StatusOr<timespec> now = syscalls::clock_gettime(CLOCK_MONOTONIC);
   if (!now.ok()) {
-    std::printf("uml_runner: no limit without a clock: %s\n",
-                now.status().ToString().c_str());
+    absl::PrintF("uml_runner: no limit without a clock: %v\n", now.status());
     return std::nullopt;
   }
   return absl::DurationFromTimespec(*now);
@@ -85,7 +85,7 @@ Wait WaitForConsole(const FileDescriptor &console, absl::Duration timeout) {
   syscalls::PollEntry waiting[] = {{.fd = console, .events = POLLIN}};
   absl::StatusOr<int> ready = syscalls::poll(waiting, timeout);
   if (!ready.ok()) {
-    std::printf("uml_runner: %s\n", ready.status().ToString().c_str());
+    absl::PrintF("uml_runner: %v\n", ready.status());
     return Wait::kFailed;
   }
   return *ready == 0 ? Wait::kTimeout : Wait::kReadable;
@@ -242,7 +242,7 @@ bool CopyChunk(const FileDescriptor &console, std::string *pending,
   absl::StatusOr<std::size_t> count =
       syscalls::read(console, buffer, sizeof buffer);
   if (!count.ok()) {
-    std::printf("uml_runner: console: %s\n", count.status().ToString().c_str());
+    absl::PrintF("uml_runner: console: %v\n", count.status());
     return false;
   }
   if (*count == 0) return false;

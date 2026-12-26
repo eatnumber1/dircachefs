@@ -31,7 +31,8 @@ std::vector<std::string> CutArmLines(std::string_view kernel_log);
 // Reads the kernel's ring buffer (klogctl's SIZE_BUFFER and READ_ALL, as
 // kernel_oops_main.cc does) and prints CutArmLines of it on standard output,
 // flushed: a guest test calls it just before the cut's request. The
-// kernel's error when the ring buffer cannot be read, and then no marker.
+// kernel's error when the ring buffer cannot be read, and then no marker;
+// an internal error when standard output cannot be flushed.
 absl::Status ArmCut();
 
 }  // namespace dcfs

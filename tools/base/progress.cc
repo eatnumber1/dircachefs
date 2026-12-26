@@ -3,9 +3,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <ctime>
-#include <iostream>
-#include <ostream>
 #include <string>
 #include <string_view>
 
@@ -29,11 +28,10 @@ extern "C" int TestutilProgress(const void *absl_nonnull tag, size_t tag_size,
   std::timespec now{};
   // TIME_UTC is always supported; the call cannot fail.
   static_cast<void>(std::timespec_get(&now, TIME_UTC));
-  std::cout << dcfs::ProgressLine(
-                   std::string_view(static_cast<const char *>(tag), tag_size),
-                   std::string_view(static_cast<const char *>(step), step_size),
-                   now)
-            << '\n';
-  std::cout.flush();
-  return std::cout.good() ? 0 : 1;
+  int printed = absl::PrintF(
+      "%s\n",
+      dcfs::ProgressLine(
+          std::string_view(static_cast<const char *>(tag), tag_size),
+          std::string_view(static_cast<const char *>(step), step_size), now));
+  return printed >= 0 && std::fflush(stdout) == 0 ? 0 : 1;
 }

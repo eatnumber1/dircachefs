@@ -254,7 +254,7 @@ std::vector<std::string> VhostUserSockets(const Options &options) {
 constexpr std::uint64_t kEpochNs = 1'700'000'000'000'000'000;
 
 bool Fail(const std::string &message) {
-  static_cast<void>(std::fprintf(stderr, "uml_runner: %s\n", message.c_str()));
+  absl::FPrintF(stderr, "uml_runner: %s\n", message);
   return false;
 }
 
@@ -958,14 +958,14 @@ bool WriteInitrd(const Options &options, const std::string &initrd) {
 void PrintGuestWall(const absl::StatusOr<timespec> &start,
                     const absl::StatusOr<timespec> &end, int status) {
   if (!start.ok() || !end.ok()) {
-    std::printf("\numl_runner: guest wall unknown, wait status %d\n", status);
+    absl::PrintF("\numl_runner: guest wall unknown, wait status %d\n", status);
     return;
   }
   double seconds =
       static_cast<double>(end->tv_sec - start->tv_sec) +
       (static_cast<double>(end->tv_nsec - start->tv_nsec) / kNanosPerSecond);
-  std::printf("\numl_runner: guest wall %.1f s, wait status %d\n", seconds,
-              status);
+  absl::PrintF("\numl_runner: guest wall %.1f s, wait status %d\n", seconds,
+               status);
 }
 
 // With several boots, says how much of the guest limit has gone when boot
@@ -1140,7 +1140,7 @@ std::optional<std::string> RunBoot(
   std::optional<int> host_status;
   if (host.has_value()) {
     host_status = FinishHost(&*host);
-    std::printf("uml_runner: time-travel host wait status %d\n", *host_status);
+    absl::PrintF("uml_runner: time-travel host wait status %d\n", *host_status);
     if (CompareRequests(options)) {
       // The host's log, as it would have been on our standard error.
       std::string text = EchoRequestLog(directory);
@@ -1190,7 +1190,7 @@ std::string ExpectationProblem(
     return absl::StrCat("cannot read ", options.expect_file);
   }
   if (noisy) {
-    std::printf("uml_runner: %s\n", dcfs::UmlRowsNotJudgedNote(true).c_str());
+    absl::PrintF("uml_runner: %s\n", dcfs::UmlRowsNotJudgedNote(true));
   }
   return dcfs::UmlExpectationProblem(
       options.expect_file, expected, options.build,
@@ -1213,7 +1213,7 @@ std::string RunProblem(const Options &options, bool noisy,
   std::string problem =
       dcfs::UmlSkipsProblem(options.expected_skips, skips, &notes);
   absl::c_for_each(notes, [](const std::string &note) {
-    std::printf("uml_runner: %s\n", note.c_str());
+    absl::PrintF("uml_runner: %s\n", note);
   });
   if (problem.empty()) problem = BootsProblem(options, cuts, logs, requests);
   if (problem.empty()) {
@@ -1227,12 +1227,12 @@ std::string RunProblem(const Options &options, bool noisy,
 // guest found it, as run-qemu.sh's verdict does, and the run passes.
 int EndOfFailedBoot(const Options &options, const std::string &reason) {
   if (options.expect_deadlock && absl::StartsWith(reason, "deadlock: ")) {
-    std::printf(
+    absl::PrintF(
         "uml_runner: the deadlock was expected: the test passes "
         "(DCFS_EXPECT_DEADLOCK)\n== RESULT: PASS ==\n");
     return 0;
   }
-  std::printf("== RESULT: FAIL (%s) ==\n", reason.c_str());
+  absl::PrintF("== RESULT: FAIL (%s) ==\n", reason);
   return 1;
 }
 
@@ -1274,14 +1274,13 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
     // A problem of several lines (UmlExpectationProblem's rows to paste) keeps
     // them whole, each on a line of its own after the verdict.
     std::size_t newline = problem.find('\n');
-    std::printf("== RESULT: FAIL (%s) ==\n",
-                problem.substr(0, newline).c_str());
+    absl::PrintF("== RESULT: FAIL (%s) ==\n", problem.substr(0, newline));
     if (newline != std::string::npos) {
-      std::printf("%s\n", problem.substr(newline + 1).c_str());
+      absl::PrintF("%s\n", problem.substr(newline + 1));
     }
     return 1;
   }
-  std::printf("== RESULT: PASS ==\n");
+  absl::PrintF("== RESULT: PASS ==\n");
   return 0;
 }
 

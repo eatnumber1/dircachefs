@@ -12,9 +12,9 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
-#include <iostream>
 #include <optional>
 #include <span>
 #include <string>
@@ -29,6 +29,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
@@ -524,7 +525,7 @@ int FsckMain(std::span<const std::string> words) {
     return kFsckUsage;
   }
   if (args->version) {
-    std::cout << "fsck.dcfs (dcfs " << kVersion << ")" << '\n';
+    absl::PrintF("fsck.dcfs (dcfs %s)\n", kVersion);
     return kFsckOk;
   }
 
@@ -550,8 +551,8 @@ int FsckMain(std::span<const std::string> words) {
 
   int status = kFsckOk;
   // 1. The backing filesystem.
-  std::cout << EscapeBytes(args->device)
-            << ": dcfs serves a directory: there is no device to check" << '\n';
+  absl::PrintF("%s: dcfs serves a directory: there is no device to check\n",
+               EscapeBytes(args->device));
 
   // 2. The cache database.
   if (!split->cache_db.has_value()) {
@@ -561,8 +562,8 @@ int FsckMain(std::span<const std::string> words) {
   }
   const CacheReport cache = CheckCacheDatabase(*split->cache_db, args->mode);
   for (const std::string &line : cache.lines) {
-    (cache.status == kFsckOk ? std::cout : std::cerr)
-        << "fsck.dcfs: " << line << '\n';
+    absl::FPrintF(cache.status == kFsckOk ? stdout : stderr, "fsck.dcfs: %s\n",
+                  line);
   }
   return CombineFsckStatus(status, cache.status);
 }
