@@ -16,13 +16,16 @@ index_order: 320
 index_text: No polling loop in checked-in code; no `pgrep -f` or `pkill -f` of your own pattern (russ, 2026-10-20: "Polling loops are only banned in checked-in code. Agents may use polling loops while working on a change.").
 ---
 
-No polling loop in checked-in code (agents may poll while working on a
-change), and no `pgrep -f` or `pkill -f` of your own pattern.
+Checked-in code must not contain a polling loop. An agent may run a polling
+loop. The polling loop of an agent must check whether the awaited process
+exists.
 
 <!-- background -->
 
-No polling loop in checked-in code; no `pgrep -f` or `pkill -f` of your own
-pattern. russ, 2026-10-20: "Polling loops are only banned in checked-in
+No polling loop in checked-in code; for `pgrep -f` and `pkill -f` of your own
+pattern see [no pkill of yourself](/docs/rules/agents/no-pkill-self.md). A loop
+that waits for a run also tests `kill -0 PID`, so that it ends when the run
+dies. russ, 2026-10-20: "Polling loops are only banned in checked-in
 code. Agents may use polling loops while working on a change." About 90
 orphaned background loops, each waiting on a pattern that matched its own
 command line, were found on 2026-10-07.

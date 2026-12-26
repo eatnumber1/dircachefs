@@ -16,6 +16,11 @@ index_order: 120
 index_text: Warnings are errors: `-Werror` today, `-Weverything -Werror` from phase 7.
 ---
 
+A build must treat each warning as an error. A suppression must carry a
+comment.
+
+<!-- background -->
+
 Warnings: `-Werror`, `-Wimplicit-fallthrough`, `-Wno-sign-compare`
 today (`.bazelrc`); from phase 7 `-Weverything -Werror` with every
 disabled warning listed in `.bazelrc` with a reason. A suppression

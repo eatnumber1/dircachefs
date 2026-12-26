@@ -16,6 +16,15 @@ index_order: 220
 index_text: No timers in the codebase (russ, 2026-10-09: "Timers are inherently brittle."): wait on the event.
 ---
 
+- Code must wait for an event instead of a time.
+- When an event does not send a signal, code may use a timeout.
+- A timeout must carry a comment.
+- Only russ may approve a timer of dcfs.
+- The correctness of a design must not depend on a time bound.
+- The efficiency of a design may depend on a time bound.
+
+<!-- background -->
+
 russ, 2026-10-09, on the restart race: "I don't like timers in our code.
 They're necessary sometimes ... Timers are inherently brittle. If things are
 slow, the system breaks. This system should work on everything ranging from an

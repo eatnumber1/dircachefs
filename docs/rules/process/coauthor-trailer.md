@@ -13,6 +13,11 @@ index_order: 570
 index_text: The trailer names the model that wrote the commit (russ, 2026-10-18).
 ---
 
+A commit must carry a `Co-Authored-By` line. The `Co-Authored-By` line must
+name the model of the author.
+
+<!-- background -->
+
 **The trailer names the model that wrote the commit** (russ, 2026-10-18:
 "Whichever model is the author should be listed as co-author.").
 (Orchestrator's reading:) a brief says "include a Co-Authored-By trailer

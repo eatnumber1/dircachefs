@@ -236,6 +236,7 @@ the guide. A rule a check enforces is in
 ## A step, start to finish
 
 - [Test weakening](/docs/rules/process/test-weakening.md)
+- [One review](/docs/rules/process/one-review.md)
 
 ## Docs are code
 
@@ -266,8 +267,7 @@ the guide. A rule a check enforces is in
 
 ## What russ asked for in conversation
 
-- [Keys stay on this machine and go through their
-  tool](/docs/rules/process/keys-stay-on-this-machine.md)
+- [Keys stay on this machine](/docs/rules/process/keys-stay-on-this-machine.md)
 
 ## 1.6b No intentional crashes
 

@@ -16,6 +16,12 @@ index_order: 310
 index_text: A behaviour is tested one way: two tests that cover the same behaviour are deduplicated, and a suite that fully subsumes another is not run beside it (russ, 2026-12-11).
 ---
 
+An author must not write a duplicate test. When an upstream test duplicates a
+dcfs test, the author must delete the dcfs test. When a dcfs test subsumes an
+upstream test, an author must not run the upstream test.
+
+<!-- background -->
+
 **A behaviour is tested one way; two tests that cover the same behaviour
 are deduplicated.** russ, 2026-12-11: "You should set a goal (rule?) that
 we only want to test behaviors one way. Two tests which cover the same

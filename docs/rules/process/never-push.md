@@ -16,6 +16,12 @@ index_order: 280
 index_text: Only the Integration session pushes and publishes (russ, 2026-12-22); confirm destructive actions first.
 ---
 
+Only Integration may push main. Only Integration may publish. Integration
+must push main by fast-forward. Integration may push a branch. A cloud thread
+may push a cloud branch. A cloud thread must not open a pull request.
+
+<!-- background -->
+
 **Only the Integration session pushes and publishes** (russ, 2026-12-22, on
 the older ban on all pushing: "that's a stale rule. Main can now push and
 publish"). Main is the name that Integration had until russ renamed the role

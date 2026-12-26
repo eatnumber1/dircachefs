@@ -31,6 +31,12 @@ process (its waves and file ownership table) is in `history.md`.
 
 <!-- rules: broken-main-blocks-merges -->
 
+<!-- rules: landing -->
+
+<!-- rules: one-review -->
+
+<!-- rules: little-process -->
+
 ## Docs are code
 
 <!-- rules: docs-are-code -->
@@ -94,6 +100,7 @@ nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
 <!-- rules: dont-modify-linux -->
 <!-- rules: never-push -->
 <!-- rules: confirm-destructive -->
+<!-- rules: docker-is-production -->
 
 ## Rules for every agent
 

@@ -17,6 +17,30 @@ index_order: 800
 index_text: The history check lists every deleted test case, every assertion statement that is gone from the function that had it and every expected value changed in a looser assertion (a change from one exact expectation to another is none; russ, 2026-12-18; "Fix the weakens trailer so it's only needed on weakening tests") in a diff and refuses the commit unless it carries a Weakens: trailer with a reason; Main judges the reason; a real loosening of a dcfs test goes to russ, who is also asked where AGENTS.md says so. A test that stops running is refused by the gate unless a Weakens entry names its label and gives one of three reasons, each checked: moved to or subsumed by a test in the run set at TIP, subject deleted (a path at BASE and not at TIP, no part of the test), or russ's dated words.
 ---
 
+- An author must not weaken a test for speed or a pass.
+- When a commit weakens a test, the commit must carry a `Weakens` line.
+- Integration must judge each `Weakens` line.
+- When a commit loosens a dcfs test, russ must judge the `Weakens` line.
+- When a commit deletes a check that no other check subsumes, russ must judge
+  the `Weakens` line.
+- When a commit deletes the last check of a kind, russ must judge the `Weakens`
+  line.
+- When a commit deletes product behaviour, russ must judge the `Weakens` line.
+- When a commit removes a test from the history gate, the `Weakens` line must
+  name the replacement, the deleted subject or the ruling of russ.
+- When a commit grows a shrink-only list, the commit must carry a `Grows` line.
+
+<!-- background -->
+
+**When a check is subsumed** (russ, 2026-12-20: "Adopt as written"). Deleting
+a test or check, or narrowing it to fewer builds, needs no ruling from russ
+when its `Weakens:` line names the check that subsumes it and shows one of:
+the same verdict by construction (the remaining check runs the same code on
+the same inputs at least as often in the gate); the same verdict by
+measurement (every run on record agrees, and a deliberate break the removed
+check catches is caught by the remaining one too); or its subject deleted in
+the same range. A kind is a build, a file system, a kernel or a tool.
+
 **A commit that deletes a test case, loses an assertion from a function
 or changes an expected value in a looser assertion does not
 merge without a `Weakens:` trailer whose reason its judge accepts.** The
@@ -212,7 +236,7 @@ and _may_ go to me subject to your judgement, *except* for dcfs tests
 which must go to me."). A change that checks as much as before does not (russ,
 2026-12-18, to Main, on F1583, a dcfs test whose expectation went from one
 exact value to another: "If it is not a loosening it does not need me"). russ
-is also asked where `AGENTS.md` says so ("What protects the product", item 4).
+is also asked in the cases the rule names.
 A dcfs test is any test that checks dcfs's behaviour, wherever it lives, the
 guest tests and the models of dcfs's own protocol among them, not the
 tooling's.

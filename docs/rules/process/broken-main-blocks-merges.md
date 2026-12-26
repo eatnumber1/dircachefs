@@ -10,20 +10,19 @@ applies_when: A test is red on main, or you are about to land.
 section: broken-main-blocks-merges
 order: 30
 layout: block
-title: Broken main blocks merges
+title: A broken main
 index: process
 index_order: 96
-index_text: Main moves only over a range whose affected tests, the readers of its files through the test graph, pass at the tip (russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main branch is broken, merges block on it getting fixed."; amended 2026-10-27).
+index_text: Main moves only over a range whose tests all pass at the tip (russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main branch is broken, merges block on it getting fixed."; every test, a cached pass included, since 2026-12-12).
 ---
 
 - An agent must not land an ungated range.
-- The history gate must run each affected test.
-- The history gate must not run a large test.
+- The history gate must run each test.
 - When a test fails on main, an agent must first fix the test.
 
 <!-- background -->
 
-Main moves only over a range whose affected tests pass at its tip. A test
+Main moves only over a range whose tests pass at its tip. A test
 is affected by a change when it reads one of the change's files through the
 test graph (`bazel query rdeps` from the files, which `//tools:test_graph`
 holds), a docs change included (russ, 2026-11-01: "docs are code"). The
@@ -37,6 +36,9 @@ branch is broken, merges block on it getting fixed." Amended 2026-10-27
 that can change its outcome, and no others, because the build graph decides
 "provably unrelated", not judgement.
 
-Large and enormous tests run in CI, not at the merge (russ, 2026-10-29:
-"Don't run large tests at every merge"), except the ones a step's own
-evidence needs ([test first](/docs/rules/style/test-first.md)).
+Since 2026-12-12 the gate runs every test of the tree at the tip, not only
+the affected ones, and a pass that Bazel serves from its cache counts
+([how a range lands](/docs/rules/process/landing.md)); the manual tests stay
+out, but for the models and kernel variants that the range affects. That
+replaces the ruling of 2026-10-29 (russ: "Don't run large tests at every
+merge").

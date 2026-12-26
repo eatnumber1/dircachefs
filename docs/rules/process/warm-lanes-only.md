@@ -16,6 +16,10 @@ index_order: 35
 index_text: Dispatch into the lanes through setup_lane.py; never a fresh clone per job.
 ---
 
+When an agent starts a worker, the agent must name the lane of the worker.
+
+<!-- background -->
+
 Dispatch every job into one of the lanes
 (`~/Sources/dircachefs/lanes/lane-N`; which lanes,
 `numbered-trusted-lanes.md`), never a fresh clone per job (the orchestrator's

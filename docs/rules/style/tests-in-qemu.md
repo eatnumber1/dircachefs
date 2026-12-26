@@ -16,12 +16,15 @@ index_order: 30
 index_text: Every test of dcfs runs in a QEMU guest as root; only checks that need neither run on the host.
 ---
 
+A dcfs test must run in a guest. A dcfs test must run as root. A host test
+must not need root or a kernel.
+
+<!-- background -->
+
 Every test of dcfs runs in a QEMU guest as root: `qemu_cc_test` for GoogleTest
 binaries, `qemu_test`/`qemu_test_matrix` for guest scripts; only checks that
 need neither root nor a kernel run on the host. repo_shape refuses a host test
 that links the FUSE-mounting source.
-
-<!-- background -->
 
 **Every test of dcfs runs in a QEMU guest as root**: `qemu_cc_test` for
 GoogleTest binaries, `qemu_test`/`qemu_test_matrix` for guest scripts

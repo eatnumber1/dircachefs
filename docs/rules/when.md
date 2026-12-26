@@ -6,13 +6,15 @@
 Read the rules whose line fits what you are about to do. Only
 the rules that say when they apply are here.
 
+- A branch is ready to land: [How a range lands](/docs/rules/process/landing.md)
+- A change is ready for review, or you review one:
+  [One review](/docs/rules/process/one-review.md)
 - A test is red on main, or you are about to land:
-  [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md)
+  [A broken main](/docs/rules/process/broken-main-blocks-merges.md)
 - The commit-msg hook refuses your commit:
   [No commit without its hook](/docs/rules/process/no-commit-no-verify.md)
 - The disk is short of space or inodes, or you want to clean a Bazel output
-  base: [Bazel output bases are Integration's to
-  clean](/docs/rules/process/bazel-output-bases.md)
+  base: [Output bases](/docs/rules/process/bazel-output-bases.md)
 - You add a test, or find two that cover the same behaviour: [Test each
   behaviour one way](/docs/rules/style/test-each-behaviour-one-way.md)
 - You add or run a test of dcfs:
@@ -23,16 +25,18 @@ the rules that say when they apply are here.
   [No sed in place](/docs/rules/agents/no-sed-in-place.md)
 - You are about to push, open a pull request, send mail or publish anything:
   [Only Integration pushes and publishes](/docs/rules/process/never-push.md)
+- You are about to run a Docker command:
+  [Docker is production](/docs/rules/process/docker-is-production.md)
 - You are about to stop or signal a process:
   [Kill only your own processes](/docs/rules/process/kill-only-your-own.md)
 - You are about to use pkill or pgrep:
-  [No pkill self](/docs/rules/agents/no-pkill-self.md)
+  [No pkill of yourself](/docs/rules/agents/no-pkill-self.md)
 - You build, test, generate or run anything in the repository:
   [Everything goes through Bazel](/docs/rules/style/everything-through-bazel.md)
-- You commit to main or work near the main checkout: [The main checkout is never
-  dirty](/docs/rules/process/main-checkout-never-dirty.md)
+- You commit to main or work near the main checkout:
+  [The main checkout](/docs/rules/process/main-checkout-never-dirty.md)
 - You create, download or edit a file:
-  [Stay in lane](/docs/rules/process/stay-in-lane.md)
+  [Write in your lane](/docs/rules/process/stay-in-lane.md)
 - You delete, loosen, narrow or skip a test, or change a value it expects:
   [Test weakening](/docs/rules/process/test-weakening.md)
 - You found a bug or are about to fix one:
@@ -40,25 +44,26 @@ the rules that say when they apply are here.
 - You give a job or a worker a place to run:
   [Warm lanes only](/docs/rules/process/warm-lanes-only.md)
 - You handle a key, a cookie or any other credential, or output that may hold
-  one: [Keys stay on this machine and go through their
-  tool](/docs/rules/process/keys-stay-on-this-machine.md)
+  one:
+  [Keys stay on this machine](/docs/rules/process/keys-stay-on-this-machine.md)
 - You need a checkout to work in:
   [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
 - You need a script that changes the repository, or want to change tools/agents:
-  [Repository-changing tools live in
-  tools/](/docs/rules/process/repository-tools.md)
+  [Repository tools](/docs/rules/process/repository-tools.md)
 - You run a command in a lane:
-  [Cd into lane](/docs/rules/agents/cd-into-lane.md)
+  [Run in your lane](/docs/rules/agents/cd-into-lane.md)
 - You see a compiler or clang-tidy warning, or want to suppress one:
   [Warnings are errors](/docs/rules/style/warnings-are-errors.md)
 - You set up a lane for a new piece of work:
   [Lane clones](/docs/rules/process/lane-clones.md)
 - You start a Bazel server that runs guest tests:
-  [Bazel KVM](/docs/rules/process/bazel-kvm.md)
+  [Bazel with KVM](/docs/rules/process/bazel-kvm.md)
 - You touch how dcfs starts, or a call that needs a privilege:
   [Root required](/docs/rules/design/root-required.md)
 - You wait for something to finish, or write a loop that waits:
   [No polling loops](/docs/rules/agents/no-polling-loops.md)
+- You want to add a rule, a check or a tool:
+  [Little process](/docs/rules/process/little-process.md)
 - You write a wait, a timeout, a sleep or a retry, or a design that assumes a
   delay: [No timers](/docs/rules/style/no-timers.md)
 - Your change adds code, deletes tests or moves the coverage numbers:
