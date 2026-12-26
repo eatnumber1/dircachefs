@@ -1,0 +1,18 @@
+# docs/rules/style/constant-values.md: a fixed value is an inline constexpr
+# constant kName, not a function that returns it. Reported: the definition of
+# a function without parameters whose body is one return of a constant
+# expression, whatever its linkage and constexpr or not.
+# "Constant" is read from the expression: it holds no `this`, no variable that
+# is not constexpr, no call of a function and no constructor that is not
+# constexpr, and no lambda, new or throw.
+# A type with a destructor somebody wrote (std::string, std::vector) has no
+# constexpr variable, nor has a class that holds one as a member, so their
+# functions are not reported.
+# Not reported, and nothing else is (russ, 2026-10-24: "otherwise why would we
+# want to allow it?"): a virtual function, which a caller reaches through its
+# base, and the names an interface outside this repository calls: `main`, and
+# `size` of a container (std::size, std::ranges).
+let destroyed hasUnqualifiedDesugaredType(recordType(hasDeclaration(cxxRecordDecl(hasMethod(cxxDestructorDecl(isUserProvided()))))))
+let holdsDestroyed hasUnqualifiedDesugaredType(recordType(hasDeclaration(cxxRecordDecl(has(fieldDecl(hasType(destroyed)))))))
+let nonConstant expr(anyOf(cxxThisExpr(), cxxNewExpr(), cxxThrowExpr(), lambdaExpr(), cxxConstructExpr(hasType(destroyed)), declRefExpr(to(varDecl(unless(isConstexpr())))), callExpr(unless(callee(functionDecl(isConstexpr())))), cxxConstructExpr(unless(hasDeclaration(cxxConstructorDecl(anyOf(isConstexpr(), isDefaulted())))))))
+match functionDecl(isDefinition(), ours, parameterCountIs(0), unless(isMain()), unless(cxxMethodDecl(anyOf(isVirtual(), hasName("size")))), unless(returns(anyOf(destroyed, holdsDestroyed))), hasBody(compoundStmt(statementCountIs(1), has(returnStmt(hasReturnValue(expr(unless(nonConstant), unless(hasDescendant(nonConstant))))))))).bind("constant_function")
