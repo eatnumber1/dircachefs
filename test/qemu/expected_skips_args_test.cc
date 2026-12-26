@@ -21,13 +21,12 @@ using ::testing::ElementsAre;
 
 TEST(ExpectedSkipsArgsTest, AMatrixTargetCarriesItsOwnFileSystemsNamesSorted) {
   std::string ext4 = TestEnvironmentValue("ARGS_EXT4");
-  EXPECT_TRUE(absl::StrContains(
-      ext4,
-      "--expected-skips=?error-reads-data-open,?error-reads-setattr,"
-      "?error-reads-setxattr,"
-      "fsynced-then-error-reads-data-fsync-fails,"
-      "?fsynced-then-error-reads-data-open,?fsynced-then-error-reads-setattr,"
-      "?fsynced-then-error-reads-setxattr"))
+  EXPECT_TRUE(absl::StrContains(ext4,
+                                "--expected-skips=?error-reads-setattr,"
+                                "?error-reads-setxattr,"
+                                "fsynced-then-error-reads-data-fsync-fails,"
+                                "?fsynced-then-error-reads-setattr,"
+                                "?fsynced-then-error-reads-setxattr"))
       << ext4;
 }
 

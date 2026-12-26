@@ -195,7 +195,8 @@ TEST_F(KernelFailurePatternsTest,
       if (!absl::StrContains(line, "btrfs_destroy_inode")) continue;
       std::string_view code = absl::StripLeadingAsciiWhitespace(line);
       // The lines that search the log, not the comments or the echoes.
-      if (absl::StrContains(line, "grep") || code.starts_with("/")) {
+      if (absl::StrContains(line, "grep") || code.starts_with("/") ||
+          absl::StrContains(line, "kernel_silent")) {
         ++searches;
         EXPECT_TRUE(absl::StrContains(line, pattern)) << file << ": " << line;
       }

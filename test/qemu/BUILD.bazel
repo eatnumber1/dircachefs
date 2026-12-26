@@ -3394,9 +3394,6 @@ qemu_test_matrix(
             ),
         },
         "ext4": {
-            "error-reads-data-open": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
             "error-reads-setattr": (
                 "may pass: succeeded without device I/O, so no failure was met"
             ),
@@ -3406,9 +3403,6 @@ qemu_test_matrix(
             "fsynced-then-error-reads-data-fsync-fails": (
                 "the fsync needs no write-back read: the write after the " +
                 "failure works in place, which this target checks"
-            ),
-            "fsynced-then-error-reads-data-open": (
-                "may pass: succeeded without device I/O, so no failure was met"
             ),
             "fsynced-then-error-reads-setattr": (
                 "may pass: succeeded without device I/O, so no failure was met"

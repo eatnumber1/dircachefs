@@ -1395,7 +1395,7 @@ named is the cell's failure-met check:
 | setxattr | gap | `setxattr`, `setxattr-not-recorded-present` or `-succeeded-not-recorded-absent`, `setxattr-after-recovery` | as setattr |
 | link | gap | `link-fails`, `link-not-recorded-present`, `link-count-not-valid-as-2`, `link-after-recovery` | asserted |
 | symlink | gap | `symlink-fails`, `symlink-not-recorded-present`, `symlink-after-recovery` | asserted |
-| write-through data | gap | `data-attributes-not-valid-while-open`, `data-fsync-fails`, `data-open`, `data-after-recovery`, `failed-write-inode-still-dirty` (after a failed fsync and an in-place recovery); `effects-on-backing` and `served-equals-backing` close every mode | `data-fsync-fails` asserted where writes fail; SKIP where the fsync worked; `data-open` skip where it worked |
+| write-through data | gap | `data-attributes-not-valid-while-open`, `data-fsync-fails`, `data-open`, `data-after-recovery`, `failed-write-inode-still-dirty` (after a failed fsync and an in-place recovery); `effects-on-backing` and `served-equals-backing` close every mode | `data-fsync-fails` asserted but in `fsynced-then-error-reads`, where the fsync works (a SKIP); `data-open` writes a byte in a cold page and is asserted |
 
 What the filesystems answer (the `fault_recover:` lines of the logs): ext4 fails
 a read with EIO and, once its journal has aborted, answers every change with

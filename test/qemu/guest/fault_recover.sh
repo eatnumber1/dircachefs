@@ -341,14 +341,12 @@ unpin_inodes() {
 	PIN_PIDS=""
 }
 
-# kernel_warns: fails, saying "kernel: <the warning>", if the kernel has logged
-# the btrfs_destroy_inode warning.
-kernel_warns() {
-	if dmesg | grep -q "WARNING: .*btrfs_destroy_inode"; then
-		echo "kernel: $(dmesg | grep -m 1 'WARNING: .*btrfs_destroy_inode' | sed 's/^[^]]*] //')"
-		return 1
-	fi
-	return 0
+# kernel_silent PATTERN: fails, saying "kernel: <the line>", if the kernel has
+# logged a line that matches PATTERN.
+kernel_silent() {
+	said=$(dmesg | grep -m 1 "$1") || return 0
+	echo "kernel: ${said#*] }"
+	return 1
 }
 
 # remount_backing: the daemon killed, both filesystems mounted again on healthy
@@ -398,22 +396,12 @@ run_mode() {
 	ino_sxp=$(stat -c %i "$SRC/$R/sx")
 	ino_lnp=$(stat -c %i "$SRC/$R/ln")
 	ino_wdp=$(stat -c %i "$SRC/$R/wd")
-	# ext4's first mode only: the priming's changes are not written back when
-	# the failure comes. A real clock passes the journal's 5 s commit interval
-	# in the script's own time, a time-travel clock does not (measured on UML:
-	# a sleep of 6 s here does what the sync does), and without either
-	# error-reads found the directories it must read cached: create, unlink and
-	# rename succeeded. Not xfs: a sync there (measured on UML, 2026-12-19)
-	# makes error-reads-data-open skip ("succeeded: it needed no device I/O").
-	# Not btrfs: a sync changed none of its skips. Not ext4's other modes:
-	# the fsynced-then-error-reads mode's needs are below.
-	[ "$FSTYPE$MODE" = ext4error-reads ] && sync
 	# ext4's fsynced-then-error-reads mode: the check that a write through
 	# dcfs works in place after the table is switched back, with no remount
 	# (recovered-without-remount, data-after-recovery), needs the written
 	# file's fsync not to fail. On QEMU it did not (data-fsync-fails skips: the
-	# fsync worked). On UML it failed with EIO and then EUCLEAN, whether the
-	# sync above ran or not, and the test remounted instead. One block
+	# fsync worked). On UML it failed with EIO and then EUCLEAN, whether a
+	# sync came first or not, and the test remounted instead. One block
 	# written and fsynced first makes the fsync work (measured), as on QEMU;
 	# why is not shown.
 	if [ "$MODE" = fsynced-then-error-reads ]; then
@@ -425,7 +413,25 @@ run_mode() {
 	else
 		fail "$MODE-writer-open" "testutil writehold did not report READY: $(cat /tmp/writer.out)"; exit "$FAILED"
 	fi
-	# The writer's page stays dirty: the failure must meet it.
+	# The writer's page stays dirty: a failure of writes must meet it. One of
+	# reads meets nothing where a read needs none, so before it all is written:
+	# the drops below spare what is dirty, and an early write-back of that page
+	# left its tree blocks so, and the fsync nothing to read (shown on each file
+	# system by an fsync here). By a freeze: a sync leaves xfs's metadata dirty,
+	# in its log alone (fs/xfs/xfs_super.c:xfs_fs_sync_fs, xfs_fs_freeze, Linux
+	# v6.18; Read, not pinned: an fsync that works, which is a failure below).
+	if [ "$MODE" = error-reads ]; then
+		# On xfs a change of the file's inode follows, which holds the inode's
+		# block in memory: without it the append below reads that block for the
+		# inode's new time, and that failure shuts xfs down before a write-back
+		# can fail. xfs's own push of its log, every 30 s, would let go of the
+		# block: the thaw starts it anew, by then with two hours
+		# (fs/xfs/xfs_super.c:xfs_fs_unfreeze).
+		[ "$FSTYPE" != xfs ] || echo 720000 >/proc/sys/fs/xfs/xfssyncd_centisecs
+		fd_freeze back && fd_thaw back &&
+			{ [ "$FSTYPE" != xfs ] || chmod 644 "$M/wd/data$S"; } ||
+			fail "$MODE-clean" "the backing is not clean, or xfs's inode is"
+	fi
 	[ "$FSTYPE" = btrfs ] && [ "$PIN" = 1 ] && pin_inodes
 	# Held: the writer's file, its directory wd and the mode's tree $R.
 	quiet 3 "$WRITER_PID" && cp "$DCFS_COUNTERS_FILE" /tmp/counters.before
@@ -499,35 +505,33 @@ b$S"
 	fill_fails "$MODE-getattr-fails" "$GA" 7 pass "Input/output error"
 	fails "$MODE-symlink-fails" "ln -s target$S $M/sy/sym$S"
 	# Write-through data: the writer's page is dirty. fsync of the file through
-	# dcfs must say so where writes fail; where only reads fail it may still
-	# need one (a block bitmap, to allocate), so either is recorded. A new
-	# writable open of the file may work (the inode is held).
+	# dcfs must say so where writes fail; where only reads fail a page is made
+	# now, and its write-back must read the metadata that places it. A new open
+	# for writing of the held file may work, but not a write of one byte in its
+	# cold first page.
+	[ "$MODE" = error-reads ] && echo y >>"$M/wd/data$S"
 	out=$("$TESTUTIL" fsync "$M/wd/data$S" 2>&1)
 	echo "fault_recover: $MODE: data fsync says: ${out:-ok}"
-	case "$out" in
-	ERR*)
+	case "$MODE: $out" in
+	*ERR*)
 		DATA_FSYNC_FAILED=1
 		error_cell "$MODE-data-fsync-fails" 1 "$out"
 		;;
-	*)
-		case "$MODE" in
-		error-reads | fsynced-then-error-reads) skip "$MODE-data-fsync-fails" "the fsync worked: no write-back needed a read" ;;
-		*) fail "$MODE-data-fsync-fails" "fsync of the written file returned '${out:-ok}' on a failed filesystem" ;;
-		esac
-		;;
+	fsynced-then-error-reads:*) skip "$MODE-data-fsync-fails" "the fsync worked: no write-back needed a read" ;;
+	*) fail "$MODE-data-fsync-fails" "fsync of the written file returned '${out:-ok}' on a failed filesystem" ;;
 	esac
-	may_succeed "$MODE-data-open" "echo y >>$M/wd/data$S"
+	[ "$FSTYPE:$MODE" != xfs:error-reads ] || kernel_silent "Shutting down" ||
+		fail "$MODE-xfs-is-up" "xfs shut down: no write-back failed for a read"
+	fails "$MODE-data-open" "echo | dd of=$M/wd/data$S conv=notrunc bs=1"
 	# A mode that fails reads must be met by at least one fill (the rest may be
 	# answered from caches).
-	case "$MODE" in
-	error-reads | fsynced-then-error-reads | error-io | dead)
+	if [ "$MODE" != error-writes ]; then
 		if [ "$FILL_ERRORS" -ge 1 ]; then
 			pass "$MODE-some-fill-fails"
 		else
 			fail "$MODE-some-fill-fails" "no lookup, getattr or readdir met the failing reads"
 		fi
-		;;
-	esac
+	fi
 	# 4. what the database says, while the daemon is idle.
 	# The RELEASEs of the handles the operations opened since the snapshot.
 	wait_ok waithandles $DCFS_COUNTERS_FILE /tmp/counters.before -- $DAEMON_PID
@@ -713,7 +717,7 @@ main() {
 		run_mode "$n" "$mode"
 	done
 	if [ "$PIN" = 0 ]; then
-		disabled BTRFS_FAILED_INODE_READ_WARNS "btrfs's iget error path warns in btrfs_destroy_inode when a cold inode cannot be read (kernel 6.18)" kernel_warns
+		disabled BTRFS_FAILED_INODE_READ_WARNS "btrfs's iget error path warns in btrfs_destroy_inode when a cold inode cannot be read (kernel 6.18)" kernel_silent "WARNING: .*btrfs_destroy_inode"
 	fi
 	require_no_reclaim no-reclaim
 	exit "$FAILED"
