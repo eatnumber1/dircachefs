@@ -303,8 +303,10 @@ bool Statement::ColumnIsNull(int index) {
 
 namespace {
 
-// The sqlite3_set_clientdata key of a connection's observer.
-constexpr char kObserverKey[] = "dcfs.observer";
+// The sqlite3_set_clientdata key of a connection's observer. Aligned to the 32
+// bytes that glibc's AVX2 strcmp loads at once: each statement compares it, and
+// near the end of a page, where the linker may put it, that takes more steps.
+alignas(32) constexpr char kObserverKey[] = "dcfs.observer";
 
 ProtocolEvents *ObserverOf(::sqlite3 *db) {
   return db == nullptr ? nullptr
