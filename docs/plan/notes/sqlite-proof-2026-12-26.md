@@ -1,0 +1,115 @@
+Written by: Opus 5.6 (2026-12-26), a cloud thread
+
+# Proofs of dcfs over the real SQLite: how, on what trust, how far
+
+Asked by russ, 2026-12-26: "Since SQLite is just C code, could we extend the
+proof into it too? We would need to then only have fakes for the syscalls it
+performs". Marks: (measured) a run in a cloud container of 4 CPUs and 15 GB;
+(read) SQLite 3.53.4's source; (inferred).
+
+## Answer
+
+Yes, for one operation of the cache at a time, on a small database, with the
+bytes of a name, a nodeid or the failing system call unknown. crux-llvm runs
+dcfs's C++, SQLite's C (dcfs's own copy, unchanged) and nothing else but
+stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
+
+| Proof | For every | Says | Time, memory |
+|---|---|---|---|
+| `lookup` | nodeid of a parent (64 bits), name of 2 bytes | `CachedLookup` answers what the rows say: a name present, absent, or of no row | 33 s, 3.5 GB |
+| `set_negative` | name of 2 bytes that the cache lacks | `SetNegative` succeeds, the name is then absent, and the two names in the cache are as they were | 87 s, 6.9 GB |
+| `set_negative_cached` | each of those two names | the same, of the other one | 36 s, 3.6 GB |
+| `set_negative_fails` | one system call that fails with EIO, or none | all or nothing: OK and absent, or an error and as it was; the other name is as it was | 75 s, 6.8 GB |
+
+Each answer is asked of the connection that wrote and of a second one, whose
+own page cache is not told: it has what it says from the write-ahead log. No
+fault was found, in dcfs or in SQLite.
+
+Breaks planted in dcfs and in a copy of SQLite are found, one at least for each
+check. In dcfs: a nodeid cut to a byte, a failed step taken for done, a name
+written as another, another name forgotten, and an error where no call failed.
+In SQLite: a comparison of keys that reads one byte of two, a row in conflict
+left as it was, a failed commit reported as done, and, for one nodeid of the
+2^64, a read and a write one byte past a block of the heap.
+
+## How
+
+1. SQLite is compiled as it is written (`-O1 -Xclang -disable-llvm-passes`).
+   Optimized, it works out addresses outside of an object ahead of the check
+   that they are inside, and joins fields into wider loads; crux refuses both.
+   It is no slower so.
+2. The text of the module is rewritten where crux-llvm 0.12 lacks something:
+   variable arguments, `SQLITE_TRANSIENT`, the order of an address and null,
+   prefetches, poison (`module_text.h`). What the program does is the same.
+3. The setup runs natively. To open a database, make dcfs's schema and prepare
+   its statements is 4 million instructions, for which crux ran out of 12 GB
+   after 151 s. So the module is compiled for the machine too, runs the setup
+   three times, and the memory it leaves (globals and heap, each address by
+   name) is what the proof's module starts with (`snapshot_text.h`).
+4. crux keeps paths apart (`split-dfs`): what is unknown decides sizes of
+   records, and joined paths then have pointers of unknown offset, which
+   end in no memory.
+5. crux's HTML report is off (`crux.conf`): it alone took 12 GB. Its checks of
+   memory are on, but for two: an order and an equality of addresses of
+   different objects, which SQLite asks for, may be asked.
+   `lax-loads-and-stores` is not on, so a read of what was never written is an
+   error.
+
+## What is trusted
+
+- `proof_only/os_stubs.cc`: files in memory, one process, one thread, a clock
+  that stands still. A write lands whole or not at all. The opens, stats,
+  mmaps and closes do not fail.
+- `proof_only/status_stubs.cc`: an error's `absl::Status` is its code alone, for
+  crux cannot read the bits absl puts in an address. So no message, payload or
+  errno is proved, and `IsStorageFailure` may answer either.
+- The rewriting of the module, and Clang's compilation of it at these flags,
+  not at the shipped ones.
+- That the setup's memory is what crux would have had. A byte in which its three
+  runs differ was never written, or is of an address that the proof cannot have
+  (of something gone, of the stack, of the C library's own). It is undefined in
+  the proof, and a use of it is red. An address one past the end of a global is
+  written as the start of the next, where they touch: the same but for a
+  comparison of the two. A use after free of a block of the setup is not found,
+  a second free of one is.
+- Where memory lies: crux orders objects by their allocation, so a result that
+  hangs on their order is proved for one layout.
+
+## How far it goes
+
+- The rows are a present name and an absent one, in a directory whose listing is
+  not complete. The states `refused` and `unknown`, and "no row, and the listing
+  is complete, so absent", are in no proof here.
+- `malloc` never fails.
+- The calls that `set_negative_fails` can fail are ten (measured): two locks
+  taken, six writes to the log, two locks given back. No read is among them, for
+  the setup left the pages in memory, no truncation or sync, for a commit at
+  synchronous=NORMAL makes none, and no checkpoint is due.
+- A failure is EIO with nothing done. A write of Linux may also put down a part
+  of its bytes, or say ENOSPC after that, for which SQLite has another path, and
+  a lock may say EAGAIN.
+- The salts of the log and SQLite's random numbers are those of the setup.
+- Bounds are those of what malloc gave. SQLite cuts its small blocks
+  (lookaside) and its pages out of larger ones, and a step from one of those
+  into the next is not found.
+- An unknown integer that is stored in a row is some seven paths, one for each
+  size SQLite stores it in. One is cheap; two (measured: a rowid and a value)
+  ran out of 12 GB. A row of sixteen unknown attributes needs all but one fixed,
+  a run for each.
+- An unknown 64-bit value written and read back through the C API: 63 s
+  (measured), so the first is no trouble.
+- A break that made one name of the 65,536 go unwritten ended in no memory
+  (13 GB), not in a find: a proof that fails can cost more than one that holds.
+- Names of an unknown length were not tried, nor were tables of many pages, a
+  checkpoint in the middle, a second writer, or SQLite's parser on unknown SQL.
+- Not a crash. A model of what a power loss leaves of the files, and a recovery
+  by the second connection, would go in `os_stubs.cc`; the recovery reads the
+  whole log with its checksums, at a cost not known.
+
+## What it is for
+
+The proofs of whole requests (`tools/parser_proof`) stand in for the functions
+of `metadata_cache.cc`, and say what those do. A proof here is of such a
+function down to the system calls, so it can say that the stand-in tells the
+truth. That is the order to go on in: for each function that a stand-in
+replaces, the smallest database that has its cases.
