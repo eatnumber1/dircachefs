@@ -13,6 +13,13 @@ index_order: 40
 index_with: protocol-change-updates-model
 ---
 
+When a commit changes a protocol step, the commit must change the model step of
+the protocol step. When a model covers a fixed bug, the fixed bug must have a
+`known_bugs/` variant. A changed model step must have a protocol event and a
+`Trace.tla` action.
+
+<!-- background -->
+
 `formal/README.md` ("Changing the model", "Trace validation") has the
 conventions; follow it. In short: a protocol change edits the step in
 `formal/dcfs.tla` that stands for the code and keeps its comment naming the

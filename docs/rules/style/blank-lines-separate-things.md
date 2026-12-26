@@ -14,6 +14,11 @@ index_with: do-thing-handle-return
 index_note: (russ, 2026-10-11)
 ---
 
+A blank line must separate the blocks of a function. A blank line must not
+separate a call and the error handling of the call.
+
+<!-- background -->
+
 **Blank lines separate the things a function does; error handling is
 part of its thing** (russ, 2026-10-11): "use empty lines between
 different 'things' that the function does (not error handling, that's

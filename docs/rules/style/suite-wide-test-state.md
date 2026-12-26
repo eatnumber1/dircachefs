@@ -14,8 +14,8 @@ index_text: Test conventions, split out of larger rules:
 index_note: (orchestrator ruling, 2026-10-18)
 ---
 
-Suite-wide state is a static `absl::NoDestructor<State>` reached through a
-function, or a `::testing::Environment`; never a raw `new` pointer.
+The shared state of a test suite must be an `absl::NoDestructor` or a
+`::testing::Environment`.
 
 <!-- background -->
 

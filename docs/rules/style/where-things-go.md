@@ -13,6 +13,11 @@ index_order: 650
 index_text: Docs: decisions go in design.md, behavior in manual.md and limitations.md, plan files belong to the orchestrator.
 ---
 
+`docs/design.md` must hold each design decision. `docs/limitations.md` must
+state each limitation. `docs/plan/` must hold the plan and the log.
+
+<!-- background -->
+
 **Where things go.** Decisions and reasons: `docs/design.md`. User-facing
 behavior: `docs/manual.md`, and limitations: `docs/limitations.md`
 (together the source of the `dcfs(8)` man page). What dcfs is, how to

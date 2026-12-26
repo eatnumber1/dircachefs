@@ -13,6 +13,11 @@ index_order: 270
 index_with: test-against-minimum-kernel
 ---
 
+A test must use `EXPECT_*` instead of `ASSERT_*`. When a later check depends
+on a value, a test may check the value with `ASSERT_*`.
+
+<!-- background -->
+
 **`EXPECT_*`, not `ASSERT_*`**, unless continuing would use an invalid
 value or make the later checks meaningless: `ASSERT_OK_AND_ASSIGN(InodeId
 f, Id("f"))` for a value the test goes on to use, and `ASSERT_EQ(ro.error,

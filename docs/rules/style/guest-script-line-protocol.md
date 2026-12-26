@@ -13,6 +13,11 @@ index_order: 300
 index_with: test-against-minimum-kernel
 ---
 
+A guest script must print a `TEST` line for each check. When a check fails,
+the guest script must exit with `1`.
+
+<!-- background -->
+
 **Guest scripts** (`test/qemu/guest/*.sh`, section 4): one line per check,
 `TEST <name> PASS`, `TEST <name> FAIL (<why>)` or `TEST <name> SKIP
 (<why>)` (`lib.sh:17-19`; names lower case with hyphens: 768 vs 0

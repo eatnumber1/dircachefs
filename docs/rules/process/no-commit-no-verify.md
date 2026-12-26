@@ -16,9 +16,7 @@ index_order: 235
 index_text: Never `git commit --no-verify` or `-n`: change the message to what the hook asks for; bash_guard refuses it.
 ---
 
-Never `git commit --no-verify` (or `-n`) or `git merge --no-verify`: change
-the message to what the commit-msg hook asks for. Mechanization repairs a hook
-that is wrong or broken.
+An agent must not run `git commit` or `git merge` with `--no-verify`.
 
 <!-- background -->
 

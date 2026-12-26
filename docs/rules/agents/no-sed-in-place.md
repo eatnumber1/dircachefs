@@ -16,8 +16,7 @@ index_order: 335
 index_text: Never `sed -i` or `--in-place`: edit with the Edit tool; bash_guard refuses it.
 ---
 
-Never `sed -i` or `--in-place`, not even as a no-op on `/dev/null`: edit with
-the Edit tool, or Write for a whole file.
+An agent must not run `sed -i`.
 
 <!-- background -->
 

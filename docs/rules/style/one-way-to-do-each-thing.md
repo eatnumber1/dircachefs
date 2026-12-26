@@ -13,6 +13,11 @@ index_order: 280
 index_text: One way to do each thing (an agent's rule; russ, 2026-12-22: "I agree with the rule").
 ---
 
+When a new mechanism subsumes an old mechanism, the commit must delete the
+old mechanism.
+
+<!-- background -->
+
 **One way to do each thing** (an agent's rule; russ, 2026-12-22: "you came up
 with it, but I agree with the rule"; written on 2026-10-10, after russ asked
 about a duplicate mechanism in backing.cc's xattr writes, which kept a `/proc`

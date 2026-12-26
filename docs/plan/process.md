@@ -15,14 +15,9 @@ process (its waves and file ownership table) is in `history.md`.
 
 ## Mechanical first (russ, 2026-10-18)
 
-- **A new tool or check starts with a survey of prior art** (russ,
-  2026-10-19: "If you want to come up with fewer rules that are more broad,
-  that's ok too"): native checks, upstream tools and the authoritative
-  model's own extension points. Its brief and plan entry name the chosen
-  mechanism and why the more authoritative options do not fit
-  ([`rule-authoritative-model`](/docs/rules/style/authoritative-model.md)).
-  Reviewers check both; a sign of re-deriving the model sends the step back
-  to design, not to a patch.
+- Before an author writes a new tool or a new check, the author must survey the
+  prior art. The brief of a new tool must name the mechanism and the reason for
+  the mechanism. [details](/docs/rules/process/survey-and-name-mechanism.md)
 
 ## A step, start to finish
 
@@ -173,17 +168,13 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
 
 - When a machine has KVM, an agent must run Bazel with KVM. When a Bazel server
   lacks KVM, the agent must stop the Bazel server. [details](/docs/rules/process/bazel-kvm.md)
-- Never pipe Bazel through `tail`, `head` or `grep` in an `&&` chain (the
-  pager's status hides a failure): `set -o pipefail` first, or a separate
-  command; bash_guard refuses it. [details](/docs/rules/process/no-pipe-bazel.md)
+- An agent must not run Bazel in a pipe without `set -o pipefail`. [details](/docs/rules/process/no-pipe-bazel.md)
 - Never `bazel run --config=fast` (it is defined only for `test`); hand the flag
   to a tool after `--`:
   `bazel run //tools:some_tool -- --bazel_flag=--config=fast`. [details](/docs/rules/process/no-bazel-run-fast.md)
 - An agent must not run `git reset --hard` in a checkout with an uncommitted
   change. [details](/docs/rules/process/no-reset-hard-dirty.md)
-- Never `git commit --no-verify` (or `-n`) or `git merge --no-verify`: change
-  the message to what the commit-msg hook asks for. Mechanization repairs a hook
-  that is wrong or broken. [details](/docs/rules/process/no-commit-no-verify.md)
+- An agent must not run `git commit` or `git merge` with `--no-verify`. [details](/docs/rules/process/no-commit-no-verify.md)
 - Until Phase 6 lands: `bazel test //...` runs everything, about 30
   minutes for the full ext4/xfs/btrfs matrix; `bazel test //dcfs:...` or
   single targets during development; `--config=asan` at the end of each
@@ -390,15 +381,8 @@ process. An agent must signal a process by the PID of the process. [details](/do
   - Never pipe Bazel through `tail` or `head` in an `&&` chain
     ([`rule-no-pipe-bazel`](/docs/rules/process/no-pipe-bazel.md)).
   - A subagent returns a summary, not raw output.
-- **russ's pronouns are he/him** (russ, 2026-11-20: "My pronouns are
-  he/him"). "He", "him" and "his" for russ are his stated pronouns, so a
-  reviewer does not flag them as a guess.
-
-  **A pronoun guessed from a name is not a finding** (russ, 2026-11-27:
-  "Pronouns guessed from names are acceptable."). "He" for an agent named
-  Dijkstra, say, is acceptable, and a reviewer does not raise it. Why (the
-  author's reading, row F1233, not russ's words): the paragraph above concerns
-  russ's stated pronouns and is not a ban on any other pronoun.
+- A text may use a masculine pronoun for russ. A reviewer must not report a
+  guessed pronoun. [details](/docs/rules/process/russ-pronouns.md)
 
 ## Tests exercise the production path (russ, 2026-10-29)
 
@@ -431,17 +415,8 @@ writes a tree that matches the tar). russ agreed with the rule adjustments on
 How to apply: the reviewer asks, for each option in a choice, which property
 it is the only way to check. If neither is, the answer is to drop both, and a
 ruling on which to keep waits.
-**At design review, ask: is this the simplest design that proves the
-property?** A design that adds an image, a guest or a second path to prove
-what a smaller one proves is over-built.
-
-Why: the Debian lane rootfs slice 2 added an ext4 image and a guest test where
-a tiny synthetic root through the real extract path proves the same property.
-russ agreed with the rule adjustments on 2026-10-29.
-
-How to apply: at design review, the author names the property and the smallest
-design that shows it. If a larger design is kept, the note says what the small
-one cannot show.
+A design must be the simplest design that proves the property. The author of a
+larger design must state the reason for the larger design. [details](/docs/rules/process/simplest-design-proves-property.md)
 **A property that exists only on the maintainer's host (its kernel policy, its
 devices, its real caches) is checked there, by a host acceptance check. Every
 other property stays in QEMU guests.** The "tests run in QEMU guests" rule
@@ -599,12 +574,8 @@ and the change that makes the next occurrence explain itself is merged: a
 log line, a counter, a dump or an assertion at the place where the failure
 was hidden. The first application is F317, cleared in log 6ac98052 once
 its observability merged.
-- **Review is the bottleneck, and tests are placed accordingly** (russ,
-  2026-10-18: "Code review is expensive in tokens, and that's our real
-  bottleneck"): (Orchestrator's decision under that rule, step 5.13:) a test
-  moves to a later CI wave only if it is not catching bugs before review. The CI
-  cache is large and not duplicated (russ, 2026-10-18: "I'd prefer a large CI
-  cache to no cache hits, as long as there's no duplication."; step 5.6).
+- An author may move a test to a later CI wave. When a test finds a bug before
+  the review, an author must not move the test to a later CI wave. [details](/docs/rules/process/review-is-bottleneck.md)
 
 - An agent must not print, log, copy or commit a credential. An agent must not
   send a credential. A tool may send a credential to the service of the
@@ -661,23 +632,9 @@ its observability merged.
   This applies [report only what you
   observed](/docs/rules/process/report-only-observed.md) to a claim that
   something is fixed.
-- **There is no deadline; speed is not a reason to skip a check** (russ,
-  2026-10-24: "stepping back, take a deep breath, and move carefully. It feels
-  like you're rushing and making mistakes. There's no hurry. We've got no
-  deadline."). That evening's mistakes all came from speed: a merge that landed
-  only a step's tests, two lane collisions, three jobs at once on a
-  rate-limited endpoint, a pattern kill that took out a fix. Before an action
-  that changes state (a dispatch, a kill, a merge, a lane's use), look first:
-  who is in the lane, what a pattern matches, what is committed. A red main or
-  a waiting queue is not a reason to improvise around a result that has not
-  arrived.
-- **A design parameter, threshold or bound gets a descriptive name, not a
-  letter** (russ, 2026-10-30, about the test regime's bounds D and K, now the
-  "maximum stale age" and the "maximum unverified changes": "stop referring to
-  it as D and K. Use descriptive names."). A letter makes the reader remember a
-  definition; a name carries its meaning wherever it appears. The same name is
-  used in messages to russ, in notes and in briefs; code names it under Google's
-  naming rules (`max_stale_age`).
+- An agent must not skip a check for speed. Before an agent changes a state,
+  the agent must check the state. [details](/docs/rules/process/no-hurry.md)
+- The name of a design parameter must describe the design parameter. [details](/docs/rules/process/descriptive-names.md)
 - When a model fits a question, an agent must propose a model step to russ. [details](/docs/rules/process/formal-methods-proposals.md)
 
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get

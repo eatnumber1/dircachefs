@@ -13,6 +13,11 @@ index_order: 280
 index_with: test-against-minimum-kernel
 ---
 
+A test of a log string must check each important field. A test of a log
+string must not check the whole log string.
+
+<!-- background -->
+
 **A debug or log string is tested for its important fields, never
 against a hard-coded whole.** One substring (or regex) per field the
 reader of the string depends on: for a file handle's `ToString`, the

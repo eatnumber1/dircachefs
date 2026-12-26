@@ -13,6 +13,11 @@ index_order: 418
 index_text: There is no deadline: speed is not a reason to skip a check, and before an action that changes state (a dispatch, a kill, a merge, a lane's use) look first (russ, 2026-10-24).
 ---
 
+An agent must not skip a check for speed. Before an agent changes a state,
+the agent must check the state.
+
+<!-- background -->
+
 **There is no deadline; speed is not a reason to skip a check** (russ,
 2026-10-24: "stepping back, take a deep breath, and move carefully. It feels
 like you're rushing and making mistakes. There's no hurry. We've got no

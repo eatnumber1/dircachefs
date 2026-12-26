@@ -41,7 +41,6 @@ rules that have one are in
 - [Undocumented kernel behaviour only when nothing else
   serves](/docs/rules/design/undocumented-kernel-behaviour.md)
 - [Root required](/docs/rules/design/root-required.md)
-- [No bounded delay](/docs/rules/design/no-bounded-delay.md)
 
 ## Identity model
 

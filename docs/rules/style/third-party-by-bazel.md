@@ -13,6 +13,11 @@ index_order: 560
 index_with: bazel-style
 ---
 
+Bazel must fetch each third-party dependency. The `README.md` of a pin must
+state the source, the checksum and the update procedure of the pin.
+
+<!-- background -->
+
 `third_party/<name>/` holds only what we write for a pin (BUILD overlay,
 patches, config, lock files) and a `README.md` with a "Pin" section
 (version, URL, sha256, how the sha256 was obtained, date) and an

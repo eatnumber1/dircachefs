@@ -14,6 +14,10 @@ index_with: one-copy-of-each-library
 index_label: style 3
 ---
 
+An author should not change a third-party dependency.
+
+<!-- background -->
+
 In general, leave third-party dependencies unmodified (russ, 2026-10-24:
 "In general I'd prefer leaving our third-party dependencies unmodified.").
 There are no carried patches against the LLVM overlay: 25.160's tablegen

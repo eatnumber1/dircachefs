@@ -14,9 +14,7 @@ index_with: pointer-nullability
 index_note: (orchestrator ruling, 2026-10-18)
 ---
 
-Include a POSIX macro (`WIFEXITED`, `SIGKILL`, `SEEK_SET`) from the C header
-include-cleaner names, with `NOLINTNEXTLINE(modernize-deprecated-headers)` and
-the reason in the comment above.
+Code must include a POSIX macro from the C header of the POSIX macro.
 
 <!-- background -->
 

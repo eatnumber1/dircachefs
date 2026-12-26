@@ -14,8 +14,8 @@ index_with: pointer-nullability
 index_note: (orchestrator ruling, 2026-10-18)
 ---
 
-An optional, non-owning, read-only argument is `absl::optional_ref<const T>`,
-not `const std::optional<T> &`; a small trivially copyable T is by value.
+An optional read-only argument must be an `absl::optional_ref`. An optional
+argument of a small type must be a `std::optional`.
 
 <!-- background -->
 

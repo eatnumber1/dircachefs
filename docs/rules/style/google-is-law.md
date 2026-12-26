@@ -14,6 +14,12 @@ index_text: Google's style rulings, when unambiguous and not overruled by our st
 index_label: style
 ---
 
+Code must follow the Google style guide. A local style rule may overrule the
+Google style guide. When an unclear case has two readings, russ must judge the
+unclear case.
+
+<!-- background -->
+
 **Google's rulings are law** (russ, 2026-10-19: "For future reference, the
 Google style guide's rulings, when unambiguous and not overruled by our
 local style guide, are law. The only time when judgement plays a role is

@@ -14,6 +14,11 @@ index_with: google-shell-applies
 index_note: (russ, 2026-10-17)
 ---
 
+A new test helper must use C++ instead of shell. A C++ test helper may run a
+simple shell command.
+
+<!-- background -->
+
 **C++ over shell, with two allowances** (russ, 2026-10-17: shell has little
 tooling and weak style enforcement, "we can do it in C++ with only a few
 helper functions just fine ... and harder-to-measure things like style are

@@ -13,8 +13,8 @@ index_order: 350
 index_with: error-handling-one-page
 ---
 
-`absl::Status` and `StatusOr<T>` are the only error channel: no error codes,
-no `errno` outside the syscall wrappers.
+A function must return an error as an `absl::Status` or a `StatusOr`. Code must
+not use `errno` outside a syscall wrapper.
 
 <!-- background -->
 

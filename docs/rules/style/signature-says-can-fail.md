@@ -13,6 +13,12 @@ index_order: 410
 index_with: function-shape
 ---
 
+The wrapper of a fallible syscall must return an `absl::Status` or a
+`StatusOr`. The wrapper of an infallible syscall must not return an
+`absl::Status`.
+
+<!-- background -->
+
 **The signature says whether a call can fail; nothing else needs to**
 (russ, 2026-10-10: "If the syscall can fail it returns a Status, and
 Status cannot be silently ignored (it has `[[nodiscard]]`)"). A

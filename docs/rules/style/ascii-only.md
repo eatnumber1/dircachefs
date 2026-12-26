@@ -13,8 +13,8 @@ index_order: 260
 index_with: std-optional-string-view
 ---
 
-ASCII only in code and prose, in every tracked file but vendored
-`third_party/` code, with no exception; a comment's dash is ` -- `.
+A tracked file must not contain a non-ASCII character. A vendored file may
+contain a non-ASCII character.
 
 <!-- background -->
 

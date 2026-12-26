@@ -13,9 +13,7 @@ index_order: 330
 index_with: types-over-comments
 ---
 
-`enum class`, nested inside the type it belongs to when it belongs to one,
-converted when touched; `cppcoreguidelines-use-enum-class` fails an unscoped
-one.
+An enum must be an `enum class`. The enum of a type must be in the type.
 
 <!-- background -->
 

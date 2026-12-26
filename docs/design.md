@@ -464,9 +464,6 @@ the slope at zero.
   consistency"). The kernel's `FSYNC` and `FSYNCDIR` get exactly that fsync:
   dcfs passes it through and adds no barrier (step 25.28b; [Sync
   points](#sync-points)).
-- The text of this rule is a bullet of [No timers](/docs/rules/style/no-timers.md):
-  no design's correctness rests on any actor, dcfs included, finishing within
-  a bound of time (russ, 2026-11-20).
 
 ## Where dcfs is going
 
@@ -6334,9 +6331,7 @@ the call chain added.
 
 ### A guest has four virtio devices
 
-A guest has four virtio-mmio slots (a fifth collides with the RTC on IRQ 8 and
-panics the kernel), so a test target needing a fifth device is refused: put
-disks behind the virtio-scsi controller. [details](/docs/rules/design/design-virtio-device-limit.md)
+A guest must not have a fifth virtio device. [details](/docs/rules/design/design-virtio-device-limit.md)
 
 ### Test-first
 

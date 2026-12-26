@@ -13,6 +13,10 @@ index_order: 419
 index_text: A design parameter, threshold or bound gets a descriptive name, not a letter, in messages, notes and briefs (russ, 2026-10-30).
 ---
 
+The name of a design parameter must describe the design parameter.
+
+<!-- background -->
+
 **A design parameter, threshold or bound gets a descriptive name, not a
 letter** (russ, 2026-10-30, about the test regime's bounds D and K, now the
 "maximum stale age" and the "maximum unverified changes": "stop referring to

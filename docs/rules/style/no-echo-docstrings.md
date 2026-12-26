@@ -13,6 +13,10 @@ index_order: 470
 index_with: comments-self-explanatory
 ---
 
+A docstring must not repeat the name of the function.
+
+<!-- background -->
+
 **Ban redundant method-name-echoing docstrings.** Never write a docstring
 whose words simply mirror the function name and arguments. Bad (the real
 declarations in dcfs/backing.h, with the echoing comment that would replace

@@ -13,9 +13,8 @@ index_order: 130
 index_text: `Context &ctx` first, no globals or `thread_local`, no database transaction across a backing syscall.
 ---
 
-`Context &ctx` first in every function that touches the cache database,
-mount table, fill guards or dirty set; the protocol-event scopes take the
-recorder first.
+The first parameter of a cache function must be the `Context`. The first
+parameter of a protocol-event scope must be the recorder.
 
 <!-- background -->
 

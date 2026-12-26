@@ -13,6 +13,12 @@ index_order: 130
 index_text: Test sizes are tiers: every test declares `size` and `timeout`; `small` runs constantly, `medium` before submitting, `large` and `enormous` in CI.
 ---
 
+A test must have an explicit size. A host test must have an explicit timeout.
+A guest test must not have an explicit timeout. An author must choose the
+size of a test by the measured duration.
+
+<!-- background -->
+
 **Tiers**: Bazel `size`. `small` (about a minute in all,
 `--config=fast`), `medium` (`--config=presubmit`), `large`/`enormous`
 (CI). Every test declares `size` and `timeout`; a guest test declares

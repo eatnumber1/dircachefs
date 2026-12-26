@@ -13,8 +13,8 @@ index_order: 420
 index_with: function-shape
 ---
 
-Program output is `absl::PrintF`, `FPrintF`, `SNPrintF` or `StrFormat`, never
-iostreams or the C printf family; a log line is `LOG`.
+A program must print output with `absl::PrintF`, `absl::FPrintF`,
+`absl::SNPrintF` or `absl::StrFormat`.
 
 <!-- background -->
 

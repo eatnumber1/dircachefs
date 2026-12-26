@@ -13,6 +13,11 @@ index_order: 535
 index_text: russ's pronouns are he/him (russ, 2026-11-20: "My pronouns are he/him"); "he" for russ is stated, not guessed; and a pronoun guessed from a name is not a finding (russ, 2026-11-27: "Pronouns guessed from names are acceptable.").
 ---
 
+A text may use a masculine pronoun for russ. A reviewer must not report a
+guessed pronoun.
+
+<!-- background -->
+
 **russ's pronouns are he/him** (russ, 2026-11-20: "My pronouns are
 he/him"). "He", "him" and "his" for russ are his stated pronouns, so a
 reviewer does not flag them as a guess.

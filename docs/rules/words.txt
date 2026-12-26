@@ -21,6 +21,8 @@ term worker : agent
 term 80 columns
 term Abseil
 term Abseil checklist
+term action
+term ADL hook
 term another range : range
 term approval
 term argument
@@ -37,8 +39,12 @@ term Bazel target
 term behaviour
 term behaviour change
 term binary
+term blank line
 term block comment : comment
+term blocks
+term boundary
 term branch
+term brief
 term bug
 term build
 term BUILD file
@@ -47,16 +53,22 @@ term build step
 term buildifier
 term bytes
 term C file : file
+term C header
 term C struct
+term C++
+term C++ test helper
+term cache function
 term call
 term call site
 term caller
 term cancellation test
 term capability
 term change
+term changed model step
 term check
 term checked-in code : code
 term checkout
+term checksum
 term choice
 term clang-format
 term class
@@ -90,7 +102,10 @@ term dependency
 term dependency list
 term descriptor
 term design
+term design decision
+term design parameter
 term destructive action
+term disabled guest check
 term Docker daemon
 term Docker network
 term Docker prune
@@ -104,26 +119,33 @@ term durable text
 term duration
 term effect
 term efficiency
+term enum
 term environment
 term errno
 term error
 term error branch
+term error handling
 term event
 term exit code
 term explicit size
+term explicit timeout
 term fact
 term failing test
 term failure
 term fake
 term fallback
+term fallible syscall
 term fast-forward
+term fifth virtio device
 term file
 term file handle
 term file name
 term filesystem
 term finding
 term finished backing syscall
+term first parameter
 term fix
+term fixed bug
 term flag
 term follow-up
 term follow-up row
@@ -138,13 +160,17 @@ term function
 term FUSE operation
 term generation
 term Google Python style guide
+term Google style guide
 term GPL header
+term guessed pronoun
 term guest
 term guest filesystem
 term guest script
+term guest test : dcfs test
 term header
 term header comment : comment
 term heading
+term hidden friend
 term history gate
 term host
 term host script
@@ -153,36 +179,52 @@ term host tool
 term hyphens
 term ignored field
 term image
+term important field
 term include block
 term indirect dependency
+term infallible syscall
 term injectable dependency
 term installed credential
 term interrupted syscall
 term interruption
+term interruption point
 term invariant
 term kernel
+term kernel-facts test
 term kind
 term KVM
 term lane
+term larger design
 term last check
 term last committed state
+term later check
+term later CI wave
 term layout
 term LGPL header
 term library
 term library default
 term lifecycle event
+term limitation
+term Limitations section
 term limits
 term line
 term live lane
+term local style rule
+term log
+term log string
 term lower case
 term machine
 term main : branch
 term main checkout
 term maker
 term marketing
+term masculine pronoun
 term matrix test
+term measured duration
 term measured number
+term mechanism
 term message
+term minimum supported kernel
 term missing privilege
 term mock
 term model
@@ -192,23 +234,31 @@ term most useful answer
 term mutable global
 term mutation
 term name
+term new check
 term new home
 term new line
+term new mechanism
+term new test helper
 term new tip
 term new tool
 term node id
+term non-ASCII character
 term number
 term object
 term obvious step
 term offset
+term old mechanism
 term old procedure
 term operation
 term operation selector
 term option
+term optional argument
+term optional read-only argument
 term order
 term orphan process
 term output
 term output base
+term external input
 term parallel tool
 term parameter
 term pass
@@ -216,12 +266,18 @@ term path
 term PID
 term pin
 term pinned external source
+term pipe
+term place
+term plan
 term poll
 term polling loop
 term ported test
+term POSIX macro
 term POSIX shell
+term precondition
 term prefix
 term printed file name
+term prior art
 term privilege
 term procedure
 term process
@@ -229,7 +285,12 @@ term product behaviour
 term production code
 term production file
 term production struct
+term program
+term property
 term protocol
+term protocol event
+term protocol step
+term protocol-event scope
 term pull request
 term pure virtual interface
 term purpose
@@ -242,6 +303,7 @@ term range
 term read
 term reason
 term record
+term recorder
 term reference
 term reformat commit
 term replacement
@@ -265,12 +327,17 @@ term script check
 term self-matching pattern
 term sentence case
 term service
+term sharded test
 term shared list
+term shared state
+term shell
 term shipped binary
 term short inline function
 term short macro
 term shrink-only list
 term signal
+term simple shell command
+term simplest design
 term single commit
 term single dependency
 term single syscall
@@ -278,6 +345,7 @@ term single test target
 term singleton
 term size
 term slow operation
+term small type
 term snake case
 term source
 term source file
@@ -294,42 +362,58 @@ term style
 term suppression
 term surviving subject
 term symbol
+term sync point
 term syscall helper
+term syscall wrapper
 term tag
 term template argument
 term test
 term test helper
 term test hook
+term test suite
 term test-only code
 term test-only library
 term test-only syscall helper
 term text
+term third-party dependency
 term tie
 term time
 term time bound
 term timeout
 term timer
 term tool
+term tracked file : file
 term transaction
 term trusted lane
 term turn
+term two readings
+term type
+term typed value
+term unclear case
 term uncommitted change
 term undo
 term unexcused retry loop
 term ungated range
+term unique lookup
 term unit
 term unobserved result
 term unsubsumed check : check
 term untracked-file check
 term unused include
 term unusual flag
+term update procedure
 term upstream test
 term use
 term utility
+term value
+term variant
+term vendored file : tracked file
 term warning
+term whole log string
 term wording
 term work
 term wrapped object
+term wrapper
 
 verb add adds
 verb announce announces
@@ -339,9 +423,11 @@ verb build builds
 verb carry carries
 verb change changes
 verb check checks
+verb choose chooses
 verb cite cites
 verb come comes
 verb commit commits
+verb consume consumes
 verb contain contains
 verb convert converts
 verb coordinate coordinates
@@ -360,8 +446,11 @@ verb exceed exceeds
 verb exist exists
 verb exit exits
 verb explain explains
+verb express expresses
 verb fail fails
+verb fetch fetches
 verb file files
+verb find finds
 verb fit fits
 verb fix fixes
 verb follow follows
@@ -385,17 +474,20 @@ verb load loads
 verb log logs
 verb loosen loosens
 verb lower lowers
+verb make makes
 verb mark marks
 verb move moves
 verb name names
 verb narrate narrates
 verb need needs
 verb open opens
+verb overrule overrules
 verb patch patches
 verb poll polls
 verb print prints
 verb produce produces
 verb propose proposes
+verb prove proves
 verb publish publishes
 verb push pushes
 verb quote quotes
@@ -414,6 +506,7 @@ verb rewrite rewrites
 verb run runs
 verb select selects
 verb send sends
+verb separate separates
 verb signal signals
 verb skip skips
 verb sort sorts
@@ -422,6 +515,7 @@ verb state states
 verb stay stays
 verb stop stops
 verb subsume subsumes
+verb survey surveys
 verb take takes
 verb treat treats
 verb trust trusts

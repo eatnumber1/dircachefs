@@ -13,6 +13,10 @@ index_order: 160
 index_text: The kernel-facts pins run in the default gate (russ, 2026-12-21).
 ---
 
+The history gate must run each kernel-facts test.
+
+<!-- background -->
+
 **The kernel-facts pins run in the default gate** (russ, 2026-12-21: "Yes,
 move the whole family"; this replaces his ruling of 2026-10-18, steps 17.6
 and 17.6b, that they run only weekly because they test the kernel, not

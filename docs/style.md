@@ -14,14 +14,9 @@ A pinned local copy of all four, rendered to Markdown, is built by
 `bazel-bin/third_party/google_styleguide/{cpp,python,shell,markdown}.md`
 (`third_party/google_styleguide/README.md`); reviewers and agents read the
 relevant section there rather than rely on memory, and need no network.
-**Google's rulings are law** (russ, 2026-10-19: "For future reference, the
-Google style guide's rulings, when unambiguous and not overruled by our
-local style guide, are law. The only time when judgement plays a role is
-when the style guides are ambiguous, in which case obvious cases you can
-disambiguate yourself, otherwise come to me."). An agent or reviewer does
-not weigh a Google ruling against taste; only a rule here overrules it, and
-where the guides are ambiguous a clear case is settled by the agent and any
-other goes to russ.
+Code must follow the Google style guide. A local style rule may overrule the
+Google style guide. When an unclear case has two readings, russ must judge the
+unclear case. [details](/docs/rules/style/google-is-law.md)
 
 Bazel files follow Bazel's BUILD style guide as buildifier enforces it. A
 section here says only what adds to or narrows Google's rules, or covers
@@ -78,9 +73,7 @@ use it as design guidance rather than firm rules."
   its input list complete.
 - A Bazel target must not include the header of an indirect dependency. Code
   must not contain an unused include. [details](/docs/rules/style/include-what-you-use.md)
-- Include a POSIX macro (`WIFEXITED`, `SIGKILL`, `SEEK_SET`) from the C header
-  include-cleaner names, with `NOLINTNEXTLINE(modernize-deprecated-headers)` and
-  the reason in the comment above. [details](/docs/rules/style/posix-macro-includes.md)
+- Code must include a POSIX macro from the C header of the POSIX macro. [details](/docs/rules/style/posix-macro-includes.md)
 - **No copies of UAPI definitions.** The pinned sysroot's headers
   (`<linux/fs.h>` and the rest of trixie's linux-libc-dev, step 7.1b, and the
   headers of the -dev packages pinned into the sysroot) are the only source of a
@@ -319,16 +312,15 @@ use it as design guidance rather than firm rules."
   (`std::copy(in.begin(), in.end(), out)`); applies to tests too. [details](/docs/rules/style/absl-container-algorithms.md)
 - A buffer whose size is known when it is made and never changes is an
   `absl::FixedArray`, not `std::vector<T> v(n)` or `std::string(n, '\0')`. [details](/docs/rules/style/fixed-arrays.md)
-- ADL hooks (`AbslStringify`, `AbslHashValue`, `operator<<`, `swap`) are hidden
-  friends: defined inside their class, in its namespace. [details](/docs/rules/style/adl-hooks-hidden-friends.md)
+- An ADL hook must be a hidden friend. [details](/docs/rules/style/adl-hooks-hidden-friends.md)
 - A class may inherit only from a pure virtual interface. A fake must hold the
   wrapped object by reference. [details](/docs/rules/style/composition-over-inheritance.md)
 - A production file must not contain test-only code. Production code must not
   contain a test hook. [details](/docs/rules/style/test-only-code-location.md)
 - A module must have a header, a source file and a test. The header comment of
   a module must state the purpose of the module. [details](/docs/rules/style/module-layout.md)
-- ASCII only in code and prose, in every tracked file but vendored
-  `third_party/` code, with no exception; a comment's dash is ` -- `. [details](/docs/rules/style/ascii-only.md)
+- A tracked file must not contain a non-ASCII character. A vendored file may
+  contain a non-ASCII character. [details](/docs/rules/style/ascii-only.md)
 - No exceptions: no `throw` or `catch`, `-fno-exceptions` throughout the build
   (external source builds too), and a status dropped on purpose is
   `.IgnoreError()`. A dependency that needs exceptions is listed with its reason
@@ -368,18 +360,10 @@ use it as design guidance rather than firm rules."
   moves. Use `absl::flat_hash_map` mostly; `node_hash_*` only for stable keys
   too, with a comment saying why. [details](/docs/rules/style/hash-table-choice.md)
 - A `TODO` comment must name the awaited work. [details](/docs/rules/style/todo-topic.md)
-- **`ReadOne` is for unique lookups only** (`metadata_cache.cc`): a primary
-  or unique key, an aggregate, or `LIMIT 1`. It stops after the first row
-  (no step to find the end: one statement step less per lookup, and
-  `test/qemu/guest/syscall_budgets.txt` counts steps), so a second row would
-  go unnoticed. A query that could return several and must check uses
-  `ForEachRow` with `LIMIT 2` (`ParentOf`). There is no debug-only second
-  step: it would restore the step the budgets count (a count the same in
-  any build, the guests' -O2 daemon included); the checking build (26.2)
-  is the place for one.
+- Code may use `ReadOne` only for a unique lookup. [details](/docs/rules/style/readone-unique-lookups.md)
 
-An optional, non-owning, read-only argument is `absl::optional_ref<const T>`,
-not `const std::optional<T> &`; a small trivially copyable T is by value. [details](/docs/rules/style/optional-ref-arguments.md)
+An optional read-only argument must be an `absl::optional_ref`. An optional
+argument of a small type must be a `std::optional`. [details](/docs/rules/style/optional-ref-arguments.md)
 
 ### 1.3 Namespaces
 
@@ -444,9 +428,7 @@ refuses identifiers matching `^Dcfs[A-Z]` in `dcfs/*.h` and `dcfs/*.cc`
 
 ### 1.4 Enums
 
-`enum class`, nested inside the type it belongs to when it belongs to one,
-converted when touched; `cppcoreguidelines-use-enum-class` fails an unscoped
-one. [details](/docs/rules/style/enum-class.md)
+An enum must be an `enum class`. The enum of a type must be in the type. [details](/docs/rules/style/enum-class.md)
 
 Express invariants in the type system, not in comments. A field meaningful
 only for some kinds or states is modelled with types (a distinct kind, or
@@ -482,14 +464,8 @@ into types immediately. Evidence: the `DcfsMount` `pid_ = 0` bug
 (`kill(0, SIGKILL)`) found by the 25.34 review. russ, 2026-10-17: "I agree
 with your style language" (the numeric part: "Yes").
 
-Raw input becomes a typed value at the boundary. Input from outside the
-program (FUSE request fields, `statx` results, SQL rows, paths and names,
-flags, environment and command-line values) is converted once, by a
-constructor or factory that rejects bad input and returns `absl::StatusOr<T>`.
-The code inside the boundary takes only the typed value, so it never sees
-unchecked data. This is `rule-types-over-comments` applied to inputs. russ,
-2026-10-24: "I like your fourth measure of parse, don't validate. Let's get
-that one in too."
+Code must convert external input into a typed value at the boundary. Code
+inside the boundary must not read an external input. [details](/docs/rules/style/parse-dont-validate.md)
 
 ### 1.5 `syscalls.h`
 
@@ -626,8 +602,8 @@ filesystem reached differently) needs a different implementation behind
 the same calls: those are the conditions under which an injected object
 earns its place.
 
-`absl::Status` and `StatusOr<T>` are the only error channel: no error codes,
-no `errno` outside the syscall wrappers. [details](/docs/rules/style/status-only-error-channel.md)
+A function must return an error as an `absl::Status` or a `StatusOr`. Code must
+not use `errno` outside a syscall wrapper. [details](/docs/rules/style/status-only-error-channel.md)
 
 **Propagate with Abseil's macros, by their short names** (russ,
 2026-10-10): `RETURN_IF_ERROR` and `ASSIGN_OR_RETURN`, which
@@ -821,16 +797,8 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
   explains an earlier failure. So: `setrlimit(want)`; `if (!ok) { LOG the
   nr_open refusal; fall through to the hard-limit attempt }`;
   `setrlimit(hard)`; `if (!ok) { LOG that too; return; }`.
-- **Blank lines separate the things a function does; error handling is
-  part of its thing** (russ, 2026-10-11): "use empty lines between
-  different 'things' that the function does (not error handling, that's
-  part of the 'thing'). If you have a hard time teasing out the things the
-  function does into logical blocks, you've maybe got them too coupled
-  together like in RaiseFileLimit today." A block is a call and its
-  handling; the next block starts after a blank line; a block with no
-  name that could be written above it as a one-line comment is a sign the
-  function's things are tangled, and a function whose blocks are many is
-  a function to split along those blank lines.
+- A blank line must separate the blocks of a function. A blank line must not
+  separate a call and the error handling of the call. [details](/docs/rules/style/blank-lines-separate-things.md)
 - Code must undo a step with an `absl::Cleanup`. An error branch must not
   contain an undo. [details](/docs/rules/style/undo-is-cleanup.md)
 - **A function releases what it acquired on its own error paths** (russ,
@@ -877,27 +845,12 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
   [no raw syscalls](/docs/rules/style/no-raw-syscalls.md)). A non-kernel
   resource held raw is review's, and so is the Python clause, which row
   F1099's check will cover in part.
-- **The signature says whether a call can fail; nothing else needs to**
-  (russ, 2026-10-10: "If the syscall can fail it returns a Status, and
-  Status cannot be silently ignored (it has `[[nodiscard]]`)"). A
-  `syscalls::` wrapper for a call that can fail returns `absl::Status` or
-  `StatusOr`, which the compiler refuses to drop; one for a call that
-  cannot fail returns its value or nothing (`syscalls::setfsuid` returns
-  the previous uid, `syscalls.h:34`). So a bare call is correct by
-  construction and needs no comment, no result check, no read-back and no
-  branch (1.10a). The one thing to get right is the wrapper's signature
-  (section 1.5): a syscall that can fail must not be wrapped as if it
-  could not.
+- The wrapper of a fallible syscall must return an `absl::Status` or a
+  `StatusOr`. The wrapper of an infallible syscall must not return an
+  `absl::Status`. [details](/docs/rules/style/signature-says-can-fail.md)
 - A comment must state a fact at the line that needs the fact. A comment must
   not narrate a statement. [details](/docs/rules/style/comments-are-facts.md)
-- **Prefer a `Status` consumed by the statement that makes it**
-  (preference, not a rule; russ: "Sometimes you need to do something in
-  between, but prefer other constructs if possible").
-  `RETURN_IF_ERROR(f())`, `ASSIGN_OR_RETURN`, `RET_CHECK`. A
-  `Status` variable that outlives one statement, and a ladder of
-  `if (status.ok())`, is the failure path written by hand and hides which
-  call failed; reach for it only when something must happen between the
-  failure and the return that a `Cleanup` cannot express, and say what.
+- The statement that makes a `Status` should consume the `Status`. [details](/docs/rules/style/prefer-status-consumed.md)
 - **Rulings from the first style review (25.15; orchestrator's rulings,
   2026-10-10, under russ's "use your judgement"; russ may override any):**
   1. When one function handles the same failure after several calls, the
@@ -935,8 +888,8 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
      taking the output container by reference, not an immediately
      invoked lambda. Ruling from the 22.5 style review, made by the
      orchestrator under russ's rulings above.
-- Program output is `absl::PrintF`, `FPrintF`, `SNPrintF` or `StrFormat`, never
-  iostreams or the C printf family; a log line is `LOG`. [details](/docs/rules/style/program-output.md)
+- A program must print output with `absl::PrintF`, `absl::FPrintF`,
+  `absl::SNPrintF` or `absl::StrFormat`. [details](/docs/rules/style/program-output.md)
 - Function shape: no `else` after a return, cognitive complexity of at most 15
   (never raise it without russ), a `Status` local declared with its initializer,
   no `if (x.ok())` holding 3+ statements. [details](/docs/rules/style/function-shape-mechanized.md)
@@ -981,9 +934,8 @@ dropped from a message".
 
 The review checklist of `docs/plan/process.md`; the reviewer greps for
 each.
-- `Context &ctx` first in every function that touches the cache database,
-  mount table, fill guards or dirty set; the protocol-event scopes take the
-  recorder first. [details](/docs/rules/style/context-first.md)
+- The first parameter of a cache function must be the `Context`. The first
+  parameter of a protocol-event scope must be the recorder. [details](/docs/rules/style/context-first.md)
 - Code must not contain a mutable global, a singleton or a `thread_local`. [details](/docs/rules/style/no-globals.md)
 - After startup, dcfs must reach an object by a descriptor or a file handle.
   After startup, dcfs must not use a path. [details](/docs/rules/style/no-paths-after-startup.md)
@@ -1051,13 +1003,8 @@ each.
 A comment must explain an invariant or a reason. A comment must not explain an
 obvious step. [details](/docs/rules/style/comments-explain-why.md)
 
-- **Self-explanatory code first.** Express preconditions, valid states, and
-  argument order through the type system (`SourceIdentity` in dcfs/device_id.h,
-  `FileHandle` in dcfs/file_handle.h), RAII wrappers (`FileDescriptor` in
-  bedrock/fd.h), `static_assert`, and C++20 `requires` concepts. Zero comments
-  on obvious accessors, getters, setters, or standard operators (`operator==` on
-  `FileHandle` needs none). If a comment merely restates what the types, names,
-  or compiler checks say, delete the comment.
+- Code should express a precondition with a type instead of a comment. A
+  comment must not repeat a type or a name. [details](/docs/rules/style/comments-self-explanatory.md)
 - **Document timeless invariants, footguns, and deliberate omissions.** Comments
   are strictly reserved for things the type system cannot express:
   - *Deliberate design omissions*: Why an obvious method or capability was
@@ -1078,19 +1025,7 @@ obvious step. [details](/docs/rules/style/comments-explain-why.md)
     tracker, say what it does and what dcfs does about it: ext4 casefold
     (`chattr +F`) makes lookups case-insensitive, so dcfs refuses the
     `FS_IOC_SETFLAGS` that sets it (dcfs/dir_cache_fs.cc, step 23.7).
-- **Ban redundant method-name-echoing docstrings.** Never write a docstring
-  whose words simply mirror the function name and arguments. Bad (the real
-  declarations in dcfs/backing.h, with the echoing comment that would replace
-  their real ones):
-  - Bad: `// Syncs the file descriptor.`
-    `absl::Status FsyncFd(int fd, bool datasync);`
-  - Bad: `// Unlinks the name in the parent.`
-    `absl::Status UnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::string_view name, int flags);`
-  - Bad: `// Returns the generation.`
-    `absl::StatusOr<uint64_t> ReadGeneration(int opath_fd, mode_t mode);`
-  Only document a method if it has non-obvious lifetime bindings
-  (`ABSL_ATTRIBUTE_LIFETIME_BOUND`), transfer of ownership, side-effects, or
-  concurrency preconditions.
+- A docstring must not repeat the name of the function. [details](/docs/rules/style/no-echo-docstrings.md)
 - The comment of a function must describe the function for each caller. The
   comment of a call must state the reason for the call. [details](/docs/rules/style/comments-lower-layer.md)
 - When code exists for a reason, a comment must name the source of the reason. [details](/docs/rules/style/comments-name-source.md)
@@ -1148,28 +1083,13 @@ obvious step. [details](/docs/rules/style/comments-explain-why.md)
   replaces the plan step this section once listed as a source.
 - Code may use a block comment only for an argument name. A C file may use a
   block comment. [details](/docs/rules/style/block-comments-argument-names.md)
-- **Sync-point terms** (russ, 2026-10-18,
-  "Sorry, what? fsync _is_ a sync point, just not a syncfs point."). `FSYNC`
-  and `FSYNCDIR` are sync points, "a file's sync point", and run no syncfs;
-  the periodic one, which the sync timer or a request starts, is "the periodic
-  sync point" (it runs no syncfs either since row F3061; "a program's sync",
-  `DCFS_IOC_SYNC`, does). An interruption point's
-  name says where it is, not which operation owns it (russ, 2026-10-18, "Huh?
-  Why not 'an fsync's interrupt point'?", then "Do it."): "a create's
-  syscall", "an fsync's syscall".
+- `FSYNC` is a sync point. `FSYNCDIR` is a sync point. The name of an
+  interruption point must state the place of the interruption point. [details](/docs/rules/style/sync-point-terms.md)
 
 ### 1.10 One abstraction over variants; branching is discouraged
 
-- **One abstraction over variants, not an `if` at every use.** When a value
-  can come from two sources or a behavior has two forms (a filesystem's UUID
-  or the mount-point-plus-fsid fallback; relatime or noatime; a kernel
-  capability present or absent), build one object once from whichever
-  applies and give the rest of the code a single interface; never branch on
-  the variant at each use site. In the tree: `Context::atime` is an
-  `AtimePolicy` chosen once from the mount options (`context.h`), and the
-  read path asks the policy, it does not re-read the options; the Phase 14
-  source identity will be one object built at start-up from the UUID or the
-  fallback.
+- Code must choose a variant once. The use of a value must not check the
+  variant of the value. [details](/docs/rules/style/one-abstraction-over-variants.md)
 - **Branching is discouraged, not forbidden**: sometimes a branch is
   necessary. Every branch is another path to understand and to test
   separately, so look for the shape that needs none before writing one:
@@ -1200,16 +1120,8 @@ obvious step. [details](/docs/rules/style/comments-explain-why.md)
     `REPLACEMENTS` dictionaries of `tools/mutation/operators.py`), and one
     object built once over variants (the first rule).
 - Code may return a `Status` with `RETURN_IF_ERROR`. [details](/docs/rules/style/branching-not-error-handling.md)
-- **One way to do each thing** (an agent's rule; russ, 2026-12-22: "you came up
-  with it, but I agree with the rule"; written on 2026-10-10, after russ asked
-  about a duplicate mechanism in backing.cc's xattr writes, which kept a `/proc`
-  reopen beside the path form that already served every file type). When a
-  change adds a mechanism (a second way to reach an object, a second code path
-  for a case), ask whether it subsumes an existing one. If it does, remove the
-  old one in the same change; if you leave both, say why in your report. A
-  reviewer asks of every diff: after it, is there still one way to do each thing
-  it touches? A new mechanism that subsumes an older one, left in place, is a
-  finding.
+- When a new mechanism subsumes an old mechanism, the commit must delete the
+  old mechanism. [details](/docs/rules/style/one-way-to-do-each-thing.md)
 
 ### 1.10a Every branch names its reachable cause; no code for the impossible
 
@@ -1370,12 +1282,11 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
 
 - When an author changes behaviour, the author must first write a failing test.
   A commit that changes behaviour must quote the failure of the test. [details](/docs/rules/style/test-first.md)
-- **Test against the minimum supported kernel.** See
-  [design](/docs/rules/design/test-minimum-kernel.md).
+- A test must run on the minimum supported kernel. [details](/docs/rules/style/test-against-minimum-kernel.md)
 - A dcfs test must run in a guest. A dcfs test must run as root. A host test
   must not need root or a kernel. [details](/docs/rules/style/tests-in-qemu.md)
-- Suite-wide state is a static `absl::NoDestructor<State>` reached through a
-  function, or a `::testing::Environment`; never a raw `new` pointer. [details](/docs/rules/style/suite-wide-test-state.md)
+- The shared state of a test suite must be an `absl::NoDestructor` or a
+  `::testing::Environment`. [details](/docs/rules/style/suite-wide-test-state.md)
 - The name of a test must state a behaviour. A test must not carry the
   `DISABLED_` prefix. When a guest filesystem lacks a capability, a test may
   skip with a reason. [details](/docs/rules/style/googletest.md)
@@ -1396,14 +1307,8 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
   expectation's message, so an added expectation carries a matcher or a
   message that names the property, and unrelated scenarios never share a
   test.
-- **`EXPECT_*`, not `ASSERT_*`**, unless continuing would use an invalid
-  value or make the later checks meaningless: `ASSERT_OK_AND_ASSIGN(InodeId
-  f, Id("f"))` for a value the test goes on to use, and `ASSERT_EQ(ro.error,
-  0)` on the opens whose handles every later line releases. Everything else
-  (`EXPECT_EQ(Release(f, ro_fh).error, 0)` and the lines after it) is
-  `EXPECT_*`, so that one failure does not hide the next. (Today
-  `ASSERT_THAT` is used about as often as `EXPECT_THAT` (854 and 860):
-  conversion of the existing tests is 7.5/7.5b.)
+- A test must use `EXPECT_*` instead of `ASSERT_*`. When a later check depends
+  on a value, a test may check the value with `ASSERT_*`. [details](/docs/rules/style/expect-not-assert.md)
 - **Matchers over booleans.** `EXPECT_THAT(value, Matcher)` with gMock
   (`Contains`, `ElementsAre`, `UnorderedElementsAre`, `HasSubstr`, `Field`,
   `Property`, `Pointee`) and the status matchers `IsOk()`, `IsOkAndHolds(m)`
@@ -1419,52 +1324,19 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
   to convert. Shell guest tests do the same by hand: a FAIL line prints the
   observed and the expected value (`fail "$1-mnt" "backing reads: vdb $b_vdb
   -> $a_vdb"` in `check_cold`).
-- **A debug or log string is tested for its important fields, never
-  against a hard-coded whole.** One substring (or regex) per field the
-  reader of the string depends on: for a file handle's `ToString`, the
-  filesystem uuid, the subvolume, the handle type and the handle bytes; for
-  a node's, the node id, the generation and the handle length. Neither the
-  separators between them nor the order is part of the contract, so a
-  reformatting that keeps every field does not break the test, and a field
-  that goes missing does (`FileHandleValueTest.ToStringHasEveryField`). A
-  string that is a format other code parses (a wire or database key) is a
-  different thing, and its exact bytes are tested.
+- A test of a log string must check each important field. A test of a log
+  string must not check the whole log string. [details](/docs/rules/style/test-strings-by-fields.md)
 - A test must use a fake instead of a mock. A `--wrap` fake must have a single
   test target. [details](/docs/rules/style/fakes-not-mocks.md)
 - A test helper must not use a production struct with an ignored field. [details](/docs/rules/style/test-helper-structs.md)
 - A test of the request layer must use the forged-request harness. [details](/docs/rules/style/forged-request-harness.md)
-- **Guest scripts** (`test/qemu/guest/*.sh`, section 4): one line per check,
-  `TEST <name> PASS`, `TEST <name> FAIL (<why>)` or `TEST <name> SKIP
-  (<why>)` (`lib.sh:17-19`; names lower case with hyphens: 768 vs 0
-  underscores); a FAIL sets `FAILED=1`; the script ends `exit "$FAILED"`.
-  There is no `DISABLED` state. Shared helpers are in `lib.sh`
-  (`start_daemon`, `restart_daemon`, `drop_caches_quiesced`,
-  `backing_fstype`, `sectors_read`). "Served from the cache" is checked by
-  dropping every kernel cache and comparing the backing device's sectors
-  read before and after (`check_cold`, `write.sh:101`; `warm-metadata-vdb`
-  in `copy.sh`). A test about filesystem-dependent behavior is a
-  `qemu_test_matrix` (ext4, xfs, btrfs) and branches on `backing_fstype`
-  only for a genuine per-filesystem difference.
-- **Tiers**: Bazel `size`. `small` (about a minute in all,
-  `--config=fast`), `medium` (`--config=presubmit`), `large`/`enormous`
-  (CI). Every test declares `size` and `timeout`; a guest test declares
-  `size` only (the QEMU macros refuse a missing size, and a timeout: its class
-  is its row of test/qemu/guest_limits.bzl, russ 2026-12-19: "Limit class,
-  sizes kept"); pick the tier from the measured
-  duration. The soak test is `manual`.
-- **Shard with Bazel's `shard_count`** (russ, 2026-10-18, step 5.12). Prefer
-  `shard_count` for googletest tests (Bazel sets `TEST_TOTAL_SHARDS` and
-  `TEST_SHARD_INDEX`; googletest splits its cases). A guest test's QEMU
-  runner forwards both variables and touches `TEST_SHARD_STATUS_FILE`;
-  pjdfstest splits its file list by the same variables. TLC configurations
-  cannot shard (12.25), and the style checks are build actions parallelized
-  by `--jobs`, not `shard_count`.
-- **The kernel-facts pins run in the default gate** (russ, 2026-12-21: "Yes,
-  move the whole family"; this replaces his ruling of 2026-10-18, steps 17.6
-  and 17.6b, that they run only weekly because they test the kernel, not
-  dcfs). The kernels are pinned tarballs, so a `kernel_facts_*` result changes
-  only when its test, its helper, a dcfs library it links or a kernel changes,
-  and the gate serves a cached pass until then.
+- A guest script must print a `TEST` line for each check. When a check fails,
+  the guest script must exit with `1`. [details](/docs/rules/style/guest-script-line-protocol.md)
+- A test must have an explicit size. A host test must have an explicit timeout.
+  A guest test must not have an explicit timeout. An author must choose the
+  size of a test by the measured duration. [details](/docs/rules/style/test-tiers.md)
+- A sharded test must use `shard_count`. [details](/docs/rules/style/shard-count.md)
+- The history gate must run each kernel-facts test. [details](/docs/rules/style/kernel-facts-in-gate.md)
 - **Every kernel invariant dcfs relies on is pinned by a test** (russ,
   2026-10-18: "For this and everything else that we're relying on kernel
   invariants like this, add a test. I think we have a CI stage for
@@ -1616,17 +1488,8 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
   list must carry a comment. [details](/docs/rules/style/bazel-comments.md)
 - An author must sort each dependency list. A line of a dependency list must
   contain a single dependency. [details](/docs/rules/style/bazel-dependency-lists.md)
-- `third_party/<name>/` holds only what we write for a pin (BUILD overlay,
-  patches, config, lock files) and a `README.md` with a "Pin" section
-  (version, URL, sha256, how the sha256 was obtained, date) and an
-  "Updating the pin" procedure (`third_party/tlaplus/README.md`).
-  Third-party code is fetched by Bazel: the Bazel Central Registry
-  (`bazel_dep`), else `http_archive`/`http_file` with a sha256.
-  Debian's packages are pinned to a snapshot by the lock files of
-  `third_party/debian` (each `.deb` has its sha256), and
-  `third_party/debian/README.md` says how.
-  Third-party test-only code may instead be checked in, still pinned
-  ([test-only code](/docs/rules/licenses/test-only-code.md)).
+- Bazel must fetch each third-party dependency. The `README.md` of a pin must
+  state the source, the checksum and the update procedure of the pin. [details](/docs/rules/style/third-party-by-bazel.md)
 - No binary file in the repository without russ's permission: bring an external
   artifact in as a pinned Bazel external, and list an approved binary in
   `tools/approved_binaries.txt`. [details](/docs/rules/style/no-binary-blobs.md)
@@ -1643,12 +1506,7 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
   RTTI, `-funsigned-char`, `LLVM_ENABLE_ABI_BREAKING_CHECKS`, `NDEBUG`,
   `-fPIC`); only the toolchain's own runtimes are prebuilt. No check enforces
   the ABI part yet (F432): review does. [details](/docs/rules/style/one-copy-of-each-library.md)
-- In general, leave third-party dependencies unmodified (russ, 2026-10-24:
-  "In general I'd prefer leaving our third-party dependencies unmodified.").
-  There are no carried patches against the LLVM overlay: 25.160's tablegen
-  and AllTargetsCodeGens levers are dropped, and flags such as `--force_pic`
-  are not patches. The from-source scope ruling and the open hermetic-llvm
-  question are in [the 25.160 survey note](/docs/plan/notes/llvm-from-source-2026-10-24.md).
+- An author should not change a third-party dependency. [details](/docs/rules/style/third-party-unmodified.md)
 
 ## 4. Shell
 
@@ -1676,14 +1534,8 @@ spaces."). A tab-indented file is converted, in one commit, by
   80 columns. [details](/docs/rules/style/guest-scripts-busybox-sh.md)
 - A guest script must not use `set -e`. When a check fails, the guest script
   must print a `FAIL` line. A guest script must exit with `$FAILED`. [details](/docs/rules/style/guest-scripts-no-set-e.md)
-- **C++ over shell, with two allowances** (russ, 2026-10-17: shell has little
-  tooling and weak style enforcement, "we can do it in C++ with only a few
-  helper functions just fine ... and harder-to-measure things like style are
-  better developed in C++"). Host Python tools stay Python (russ agreed,
-  2026-10-17). A C++ test helper may shell out (`system("mount a b")`) where
-  that is significantly simpler: "Don't overcomplicate it too much." The
-  full port of the guest scripts is a later phase, timed at the
-  orchestrator's choice.
+- A new test helper must use C++ instead of shell. A C++ test helper may run a
+  simple shell command. [details](/docs/rules/style/cpp-over-shell-allowances.md)
 - The header comment of a script must state the purpose of the script. The name
   of a script check must use lower case and hyphens. [details](/docs/rules/style/script-header-comment.md)
 - Before an author adds a line to a guest script, the author must format the
@@ -1694,8 +1546,7 @@ spaces."). A tab-indented file is converted, in one commit, by
 - Every `test/qemu/guest/*.sh` is the `guest_script` of a test, is sourced by
   another guest script, or is a named helper in `tools/repo_shape.py`'s
   exception list. [details](/docs/rules/style/guest-scripts-used.md)
-- Name every `disabled NAME` guest check as `DISABLED_NAME` in
-  `docs/limitations.md`. [details](/docs/rules/style/disabled-checks-listed.md)
+- `docs/limitations.md` must name each disabled guest check. [details](/docs/rules/style/disabled-checks-listed.md)
 
 ## 5. Python
 
@@ -1705,9 +1556,8 @@ spaces."). A tab-indented file is converted, in one commit, by
 - The docstring of a Python module must state the purpose of the Python module.
   A Python module must read a command line with `argparse`. The `main` function
   of a Python module must return the exit code. [details](/docs/rules/style/python-modules.md)
-- A Python test must use `unittest`. A Python test must have an explicit size.
-  A Python test must read the path of each data file from an argument. A Python
-  test must run on the host. [details](/docs/rules/style/python-tests.md)
+- A Python test must use `unittest`. A Python test must read the path of each
+  data file from an argument. A Python test must run on the host. [details](/docs/rules/style/python-tests.md)
 - A Python function must take the environment and the clock as a parameter. A
   Python test must not patch an injectable dependency. [details](/docs/rules/style/python-tests-inject-environment.md)
 - **Python releases what it acquired in a `with`, a `finally` or a handler that
@@ -1770,27 +1620,15 @@ spaces."). A tab-indented file is converted, in one commit, by
 
 ## 6. TLA+
 
-`formal/README.md` ("Changing the model", "Trace validation") has the
-conventions; follow it. In short: a protocol change edits the step in
-`formal/dcfs.tla` that stands for the code and keeps its comment naming the
-dcfs function; a fixed bug the model can express gets a `known_bugs/`
-variant whose test expects the counterexample; a changed step gets its
-protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
-`bazel test //formal/...` passes. Comments are boxed `(* ... *)` blocks
-(`formal/dcfs.tla:1-20`).
+When a commit changes a protocol step, the commit must change the model step of
+the protocol step. When a model covers a fixed bug, the fixed bug must have a
+`known_bugs/` variant. A changed model step must have a protocol event and a
+`Trace.tla` action. [details](/docs/rules/style/tla-conventions.md)
 
 ## 7. Docs and commits
 
-- **Where things go.** Decisions and reasons: `docs/design.md`. User-facing
-  behavior: `docs/manual.md`, and limitations: `docs/limitations.md`
-  (together the source of the `dcfs(8)` man page). What dcfs is, how to
-  build it and where the rest is: `README.md`, which stays short. Test
-  usage: `test/qemu/README.md`. A pin: its
-  `third_party/<name>/README.md`. Plan, log, status: `docs/plan/`. The
-  implementing agent writes its own step's "As built" notes in that
-  step's phase file; everything else in `docs/plan/` (status, log, other
-  steps, ledger) is the orchestrator's, and an
-  agent reports what else it needs.
+- `docs/design.md` must hold each design decision. `docs/limitations.md` must
+  state each limitation. `docs/plan/` must hold the plan and the log. [details](/docs/rules/style/where-things-go.md)
 - A document must use full sentences. A document must not contain marketing. A
   measured number must carry a unit, a date and an environment. A decision must
   name the maker and the date of the decision. A heading must use sentence

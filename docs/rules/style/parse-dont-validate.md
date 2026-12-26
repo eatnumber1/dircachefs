@@ -13,6 +13,11 @@ index_order: 325
 index_text: Parse, don't validate: raw input becomes a typed value at the boundary, through a factory that returns StatusOr, so the code inside never sees unchecked data (russ, 2026-10-24: "I like your fourth measure of parse, don't validate. Let's get that one in too.").
 ---
 
+Code must convert external input into a typed value at the boundary. Code
+inside the boundary must not read an external input.
+
+<!-- background -->
+
 Raw input becomes a typed value at the boundary. Input from outside the
 program (FUSE request fields, `statx` results, SQL rows, paths and names,
 flags, environment and command-line values) is converted once, by a

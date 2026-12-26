@@ -13,9 +13,8 @@ index_order: 1060
 index_with: adl-hooks-hidden-friends
 ---
 
-A Python test must use `unittest`. A Python test must have an explicit size.
-A Python test must read the path of each data file from an argument. A Python
-test must run on the host.
+A Python test must use `unittest`. A Python test must read the path of each
+data file from an argument. A Python test must run on the host.
 
 <!-- background -->
 

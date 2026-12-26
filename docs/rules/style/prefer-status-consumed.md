@@ -13,6 +13,10 @@ index_order: 950
 index_with: adl-hooks-hidden-friends
 ---
 
+The statement that makes a `Status` should consume the `Status`.
+
+<!-- background -->
+
 **Prefer a `Status` consumed by the statement that makes it**
 (preference, not a rule; russ: "Sometimes you need to do something in
 between, but prefer other constructs if possible").

@@ -13,8 +13,7 @@ index_order: 70
 index_with: guest-scripts-used
 ---
 
-Name every `disabled NAME` guest check as `DISABLED_NAME` in
-`docs/limitations.md`.
+`docs/limitations.md` must name each disabled guest check.
 
 <!-- background -->
 

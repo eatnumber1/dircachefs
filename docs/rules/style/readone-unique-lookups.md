@@ -14,6 +14,10 @@ index_with: std-optional-string-view
 index_label: `ReadOne`
 ---
 
+Code may use `ReadOne` only for a unique lookup.
+
+<!-- background -->
+
 **`ReadOne` is for unique lookups only** (`metadata_cache.cc`): a primary
 or unique key, an aggregate, or `LIMIT 1`. It stops after the first row
 (no step to find the end: one statement step less per lookup, and

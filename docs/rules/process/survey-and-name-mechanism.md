@@ -13,6 +13,12 @@ index_order: 670
 index_text: A new tool or check starts with a survey of prior art, and its brief and plan entry name the mechanism and why more authoritative options do not fit (russ, 2026-10-19: "If you want to come up with fewer rules that are more broad, that's ok too").
 ---
 
+Before an author writes a new tool or a new check, the author must survey the
+prior art. The brief of a new tool must name the mechanism and the reason for
+the mechanism.
+
+<!-- background -->
+
 **A new tool or check starts with a survey of prior art** (russ,
 2026-10-19: "If you want to come up with fewer rules that are more broad,
 that's ok too"): native checks, upstream tools and the authoritative
