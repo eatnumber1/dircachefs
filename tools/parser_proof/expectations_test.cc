@@ -33,8 +33,8 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
-#include "dcfs/fuse_init_policy.h"
-#include "dcfs/fuse_wire.h"
+#include "fusewire/fuse_init_policy.h"
+#include "fusewire/fuse_wire.h"
 #include "gtest/gtest.h"
 #include "tools/fuse_extract/decoder_reference.h"
 

@@ -190,7 +190,7 @@ are measured on that real (wall) clock, so setting the system clock forward
 brings the next periodic sync point early and setting it back delays it.
 
 dcfs serves requests one at a time in its blocking session loop
-(`SessionLoop`, `dcfs/session_loop.h`: libfuse's loop plus the interrupt
+(`SessionLoop`, `fusewire/session_loop.h`: libfuse's loop plus the interrupt
 drain), which wakes for a message, for the sync timer, and goes on by itself
 while a point has steps left (`SessionLoop::WorkIsLeft`). An idle daemon keeps
 the cache commits of reads unsynced until its next request or its shutdown,

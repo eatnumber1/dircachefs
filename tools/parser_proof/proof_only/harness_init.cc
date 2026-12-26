@@ -14,8 +14,8 @@
 
 #include "absl/status/statusor.h"
 #include "bedrock/span_of.h"
-#include "dcfs/fuse_init_policy.h"
-#include "dcfs/fuse_wire.h"
+#include "fusewire/fuse_init_policy.h"
+#include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/harness_common.h"
 

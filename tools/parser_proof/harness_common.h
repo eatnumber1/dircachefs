@@ -20,7 +20,7 @@
 
 #include "absl/status/statusor.h"
 #include "bedrock/span_of.h"
-#include "dcfs/fuse_wire.h"
+#include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/expectations.h"
 

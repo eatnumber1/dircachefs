@@ -23,13 +23,13 @@
 #include "bedrock/file_clock.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/dirty_ages.h"
-#include "dcfs/interrupts.h"
-#include "dcfs/kernel_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/write_error.h"
 #include "dcfs/written_files.h"
+#include "fusewire/interrupts.h"
+#include "fusewire/kernel_cache.h"
 
 namespace dcfs {
 
@@ -426,13 +426,13 @@ struct Context {
   // production; trace validation's recorder in the testonly builds. Never
   // null; not owned.
   ProtocolEvents *events = &NoProtocolEvents();
-  // Whether the request being served was interrupted (dcfs/interrupts.h):
+  // Whether the request being served was interrupted (fusewire/interrupts.h):
   // SessionLoop in the daemon, never in unit tests unless they set one.
   // Never null; not owned.
   Interrupts *interrupts = &NoInterrupts();
   // The kernel's FUSE caches, for the attributes it keeps after a file
-  // attribute set (dcfs/kernel_cache.h): SessionLoop in the daemon, never in
-  // unit tests unless they set one. Never null; not owned.
+  // attribute set (fusewire/kernel_cache.h): SessionLoop in the daemon, never
+  // in unit tests unless they set one. Never null; not owned.
   KernelCache *kernel_cache = &NoKernelCache();
   // The `unique` of the FUSE request being served, 0 outside one (the join
   // key of the kernel's trace: docs/plan/notes/kernel-tracing-2026-10-31.md,

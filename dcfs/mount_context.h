@@ -15,7 +15,7 @@ namespace dcfs {
 // dcfs.context=VALUE is the SELinux label of the dcfs mount, the kernel's
 // `context=` (russ, 2026-12-21: "Ok to context= as the one approved setting,
 // and refusing the other three."). The option as it goes into the data of
-// the mount(2) (dcfs/fuse_mount.h): `context="VALUE"`, the value in double
+// the mount(2) (fusewire/fuse_mount.h): `context="VALUE"`, the value in double
 // quotes and otherwise as written, which the kernel's SELinux option parser
 // keeps whole across the commas of an MLS range (security/selinux/hooks.c,
 // selinux_sb_eat_lsm_opts, Linux v6.12 and v7.3). InvalidArgument for an

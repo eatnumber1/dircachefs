@@ -2,7 +2,7 @@
 // A FUSE server of the test's own on /dev/fuse (no libfuse, no dcfs), for the
 // guest tests that pin what the kernel sends: it serves a small tree, answers
 // each request so that the syscall of the test returns, and keeps every
-// message it reads, which //dcfs:fuse_wire then decodes. The golden request
+// message it reads, which //fusewire:fuse_wire then decodes. The golden request
 // bytes of docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 4, are
 // the kernel's own, never typed. Every wait is for an event, never a time.
 #ifndef TEST_QEMU_GUEST_RAW_FUSE_H_
@@ -49,7 +49,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
-#include "dcfs/fuse_wire.h"
+#include "fusewire/fuse_wire.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fuse_read_buffer.h"
 #include "test/qemu/guest/guest.h"

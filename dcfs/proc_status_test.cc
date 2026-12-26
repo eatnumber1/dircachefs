@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/proc_status.h"
+#include "bedrock/proc_status.h"
 
 #include <linux/capability.h>
 #include <sys/types.h>

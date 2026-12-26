@@ -379,6 +379,8 @@ TEST(IsProductSource, IsASourceOfDcfsThatIsNoTestAndNoTestonly) {
   EXPECT_TRUE(IsProductSource("dcfs/schema.sql"));
   EXPECT_FALSE(IsProductSource("dcfs/released_schemas/schema_v21.sql"));
   EXPECT_TRUE(IsProductSource("dcfs/a.h"));
+  EXPECT_TRUE(IsProductSource("bedrock/a.cc"));
+  EXPECT_TRUE(IsProductSource("fusewire/a.cc"));
   EXPECT_FALSE(IsProductSource("dcfs/a_test.cc"));
   EXPECT_FALSE(IsProductSource("bedrock/testonly/files.h"));
   EXPECT_FALSE(IsProductSource("test/qemu/guest/a.cc"));

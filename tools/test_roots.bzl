@@ -13,6 +13,7 @@ TEST_ROOT_PACKAGES = [
     "examples/loopback",
     "formal",
     "formal/spec_check",
+    "fusewire",
     "man",
     "test/qemu",
     "third_party/abseil_tips",

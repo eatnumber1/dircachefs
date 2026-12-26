@@ -1172,6 +1172,7 @@ TEST(IsDiffCoverageFile, IsASourceOrHeaderOfDcfs) {
   EXPECT_FALSE(IsDiffCoverageFile("dcfsx/main.cc"));
   EXPECT_TRUE(IsProductFile("dcfs/main.cc"));
   EXPECT_TRUE(IsProductFile("bedrock/syscalls.cc"));
+  EXPECT_TRUE(IsProductFile("fusewire/fuse_wire.cc"));
   EXPECT_FALSE(IsProductFile("tools/dcfs/main.cc"));
 }
 
@@ -1183,6 +1184,7 @@ TEST(BringsOwnTests, OnlyASourceOutsideDcfsAndToolsDoes) {
   EXPECT_TRUE(BringsOwnTests("test/qemu/guest/atime.sh"));
   EXPECT_TRUE(BringsOwnTests("bench/bench.cc"));
   EXPECT_FALSE(BringsOwnTests("dcfs/main.cc"));
+  EXPECT_FALSE(BringsOwnTests("fusewire/fuse_wire.cc"));
   EXPECT_FALSE(BringsOwnTests("tools/widget.cc"));
   EXPECT_TRUE(BringsOwnTests("test/qemu/waitexit.c"));
   EXPECT_TRUE(BringsOwnTests("dcfsx/main.cc"));
@@ -1195,11 +1197,13 @@ TEST(BringsOwnTests, OnlyASourceOutsideDcfsAndToolsDoes) {
 }
 
 TEST(RoundsOf, DcfssOwnTestsComeFirstAndTheOthersSecond) {
-  CoverageRounds rounds = RoundsOf(
-      {"//dcfs:status_test", "//test/qemu:boot_test",
-       "//dcfs/testonly:files_test", "//dcfsx:a_test", "//tools:b_test"});
+  CoverageRounds rounds =
+      RoundsOf({"//dcfs:status_test", "//test/qemu:boot_test",
+                "//dcfs/testonly:files_test", "//dcfsx:a_test",
+                "//fusewire:fuse_wire_test", "//tools:b_test"});
   EXPECT_THAT(rounds.own, ::testing::ElementsAre("//dcfs:status_test",
-                                                 "//dcfs/testonly:files_test"));
+                                                 "//dcfs/testonly:files_test",
+                                                 "//fusewire:fuse_wire_test"));
   EXPECT_THAT(rounds.others,
               ::testing::ElementsAre("//test/qemu:boot_test", "//dcfsx:a_test",
                                      "//tools:b_test"));

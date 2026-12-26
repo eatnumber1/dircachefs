@@ -22,7 +22,7 @@ import argparse
 import os
 import sys
 
-DEFAULT_PREFIXES = ("bedrock/", "dcfs/", "bench/", "tools/")
+DEFAULT_PREFIXES = ("bedrock/", "dcfs/", "fusewire/", "bench/", "tools/")
 
 
 def parse(text):

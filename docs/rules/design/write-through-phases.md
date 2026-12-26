@@ -208,7 +208,7 @@ change could be installed after it, and not at all on an error reply. So
 dcfs drops the kernel's attributes of every inode a change through it
 touched, success or not, and at a writable open
 (`DirCacheFS::DropKernelAttrs`: `FUSE_NOTIFY_INVAL_INODE`, attributes
-only; `dcfs/kernel_cache.h`; `formal/kcache.tla`'s `drop_after_change`,
+only; `fusewire/kernel_cache.h`; `formal/kcache.tla`'s `drop_after_change`,
 `error_paths` and `drop_at_open`). It sends no other notification.
 
 ### Row lifetime

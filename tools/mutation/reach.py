@@ -27,7 +27,7 @@ import json
 import os
 import sys
 
-PREFIXES = ("bedrock/", "dcfs/")
+PREFIXES = ("bedrock/", "dcfs/", "fusewire/")
 USABLE = ("PASSED", "FLAKY")
 TWIN = "_uml"
 

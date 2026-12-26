@@ -35,7 +35,7 @@ dcfs/clone_namespace.cc | InNewNamespace | startup: in a mount namespace of its 
 dcfs/clone_source.cc | CloneInNewNamespace | startup: in a mount namespace of its own, before fuse_session_mount, opens SOURCE again by the path /proc/self/fd shows for it (the rule's item 1)
 dcfs/clone_namespace.cc | ReturnTo | startup: chroot(".") back to the root the caller had, before fuse_session_mount (the rule's item 1)
 dcfs/mounts_below.cc | BackingStackDepth | startup: PrepareDaemon reads the stack depth of SOURCE's layers (statx of each layer's path in mountinfo) before fuse_session_mount
-dcfs/proc_status.cc | InInitUserNamespace | startup: RequireInitUserNamespace refuses to start outside the init user namespace (a stat of /proc/self/ns/user)
+bedrock/proc_status.cc | InInitUserNamespace | startup: RequireInitUserNamespace refuses to start outside the init user namespace (a stat of /proc/self/ns/user)
 dcfs/startup_channel.cc | DetachDaemon | startup: the forked daemon's chdir("/") and stdio on /dev/null, before fuse_session_mount
 dcfs/umount_helper.cc | OpenDaemonLockDir | startup: MountHelperMain makes and opens the lock directory /run/dcfs before fuse_session_mount, which the daemon reaches by descriptor after it
 dcfs/main.cc | OpenDaemonDirs | startup: MountHelperMain opens /dev/null before fuse_session_mount, which the daemon reaches by descriptor after it (AbortConnection)

@@ -5,8 +5,8 @@
 (testonly), its bitcode (bitcode.bzl), the module crux-llvm reads, crux-llvm's
 output, and a test (verdict_test.cc) that is green only if that output says
 "Valid" with every goal proved. `canary` does the same with a copy of
-dcfs/fuse_wire.cc that has one planted break, and a test that is green only if
-the tool finds it: a tool that stops finding things turns the canary red.
+fusewire/fuse_wire.cc that has one planted break, and a test that is green only
+if the tool finds it: a tool that stops finding things turns the canary red.
 
 `call_proof` does all of that for a function of dcfs that makes system calls:
 its harness over the stubs of the calls (io_stubs.cc), with the paths merged.
@@ -49,8 +49,8 @@ def _harness(name, source, defines, overrides, deps = [], keep = None):
             ":crucible",
             ":expectations",
             ":row_shapes_lib",
-            "//dcfs:fuse_wire",
-            "//dcfs:linux_uapi_fuse",
+            "//fusewire:fuse_wire",
+            "//fusewire:linux_uapi_fuse",
             "//bedrock:span_of",
             "//tools/fuse_extract:decoder_reference_lib",
             "@absl//absl/status:statusor",
@@ -134,7 +134,7 @@ def canary(
         deps = []):
     """A shape's harness run over a fuse_wire.cc with one break planted.
 
-    `plant` is the dict of substitutions in `src` (//dcfs:fuse_wire.cc). The
+    `plant` is the dict of substitutions in `src` (//fusewire:fuse_wire.cc). The
     test is green only if the tool disproves the check `what` names (the tag
     of a `check` of the harness, or text of the tool's output).
     """
@@ -146,7 +146,7 @@ def canary(
     cc_library(
         name = name + "_plant_lib",
         srcs = [":" + name + "_plant"],
-        deps = ["//dcfs:fuse_wire", "//bedrock:status"] + deps,
+        deps = ["//fusewire:fuse_wire", "//bedrock:status"] + deps,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     _harness(
@@ -200,7 +200,7 @@ def call_run(
             "//dcfs:backing",
             "//bedrock:capability_set",
             "//bedrock:credentials",
-            "//dcfs:fuse_init_policy",
+            "//fusewire:fuse_init_policy",
             "//bedrock:syscalls",
             "@absl//absl/status",
             "@absl//absl/status:statusor",

@@ -110,7 +110,7 @@ daemons() {
 # (fs/fuse/inode.c fuse_conn_destroy -> fuse_abort_conn) and ends a RELEASE
 # not read yet, which makes DESTROY find the file open on some runs only
 # (F1553). The list fiq->pending is FIFO (fs/fuse/dev.c) and dcfs serves one
-# request at a time (dcfs/session_loop.cc).
+# request at a time (fusewire/session_loop.cc).
 unmount_check() {
 	stat -f "$2" >/dev/null 2>&1; umount "$2" 2>"$OUT"
 	urc=$?

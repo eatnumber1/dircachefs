@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The requests the kernel sends over /dev/fuse, as bytes, decoded by
-// //dcfs:fuse_wire (the server is test/qemu/guest/raw_fuse.h). Each test
+// //fusewire:fuse_wire (the server is test/qemu/guest/raw_fuse.h). Each test
 // makes the syscalls that send some opcodes and checks that
 // DecodeDeviceMessage gives back the fields the syscalls named. Linux
 // v7.3-rc7, and v6.18 and v6.12 where a test says so.
@@ -50,8 +50,8 @@
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
-#include "dcfs/fuse_wire.h"
 #include "dcfs/testonly/fuse_init_offers.h"
+#include "fusewire/fuse_wire.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/observed.h"
@@ -671,7 +671,8 @@ TEST(KernelFactsFuseRequestsTest, AnEntryWithNoNodeIdIsAskedForWhenUsed) {
   EXPECT_THAT(listed, ElementsAre(Pair("a", kFirstEntryIno),
                                   Pair("b", kFirstEntryIno + 1)));
   EXPECT_THAT(FindAll<ReaddirplusRequest>(fuse->Decoded()), Not(IsEmpty()));
-  // A DT_* value is the S_IFMT bits of the mode, shifted (dcfs/fuse_wire.cc).
+  // A DT_* value is the S_IFMT bits of the mode, shifted
+  // (fusewire/fuse_wire.cc).
   constexpr int kTypeShift = 12;
   constexpr size_t kTypeAt = offsetof(syscalls::linux_dirent64, d_type);
   EXPECT_EQ(buffer[kTypeAt], S_IFREG >> kTypeShift);

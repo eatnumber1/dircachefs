@@ -6160,7 +6160,7 @@ class HostTestsKernelLayerTest(unittest.TestCase):
 
     def test_a_host_test_that_links_only_the_syscall_wrappers_passes(self):
         for layer in ("//bedrock:syscalls", "//bedrock:backing_syscalls",
-                      "//dcfs:session_loop"):
+                      "//fusewire:session_loop"):
             with self.subTest(layer=layer):
                 self.assertEqual([], self.problems([
                     graph_rule("//t:host_test", "cc_test", deps=["//t:lib"]),

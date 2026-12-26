@@ -45,7 +45,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/syscalls_extra.h"
-#include "dcfs/fuse_wire.h"
+#include "fusewire/fuse_wire.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -324,9 +324,10 @@ TEST(FuseInvalInodeFactsTest, ItIsTakenWhileARequestOnTheInodeIsServed) {
 // notification for that end (ilookup5): a server of one thread would wait for
 // itself. But the READ holds the open file, whose close holds the inode till
 // its RELEASE is answered (fs/fuse/file.c:fuse_prepare_release). That rests on
-// dcfs never answering an OPEN with ENOSYS (dcfs/fuse_wire.h:ReplyError makes
-// it EOPNOTSUPP): v6.12 and v6.18 then hold no inode. If the READ did not hold
-// it here, the unlink would not return and the test would end at its limit.
+// dcfs never answering an OPEN with ENOSYS (fusewire/fuse_wire.h:ReplyError
+// makes it EOPNOTSUPP): v6.12 and v6.18 then hold no inode. If the READ did not
+// hold it here, the unlink would not return and the test would end at its
+// limit.
 TEST(FuseInvalInodeFactsTest, AnUnansweredReadaheadKeepsTheInode) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("inval_reading", {.dcfs_policy = true,

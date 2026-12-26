@@ -567,6 +567,7 @@ genquery(
     ],
     scope = [
         "//bedrock:style_findings",
+        "//fusewire:style_findings",
         "//bedrock/testonly:style_findings",
     ],
 )
@@ -2853,6 +2854,7 @@ cc_test(
         "//:.github/workflows/ci.yml",
         "//dcfs:all_cxx_sources",
         "//bedrock:all_cxx_sources",
+        "//fusewire:all_cxx_sources",
         "//dcfs:schema.sql",
         "//test/qemu:all_cxx_sources",
     ] + [
@@ -2877,7 +2879,8 @@ cc_test(
         "TEST_SOURCES": (
             "$(rootpaths //test/qemu:all_cxx_sources) " +
             "$(rootpaths //dcfs:all_cxx_sources) " +
-            "$(rootpaths //bedrock:all_cxx_sources)"
+            "$(rootpaths //bedrock:all_cxx_sources) " +
+            "$(rootpaths //fusewire:all_cxx_sources)"
         ),
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -3078,6 +3081,7 @@ py_test(
         "tidy_config=$(rootpath //:.clang-tidy)",
         "$(rootpaths //dcfs:style_findings)",
         "$(rootpaths //bedrock:style_findings)",
+        "$(rootpaths //fusewire:style_findings)",
         "$(rootpaths //dcfs/testonly:style_findings)",
         "$(rootpaths //bedrock/testonly:style_findings)",
         "$(rootpaths //test/qemu:style_findings)",
@@ -3106,6 +3110,7 @@ py_test(
         "//bench:style_findings",
         "//dcfs:style_findings",
         "//bedrock:style_findings",
+        "//fusewire:style_findings",
         "//dcfs/testonly:style_findings",
         "//bedrock/testonly:style_findings",
         "//examples/loopback:style_findings",
@@ -3275,6 +3280,7 @@ py_test(
         "$(locations //bench:all_cxx_sources)",
         "$(locations //dcfs:all_cxx_sources)",
         "$(locations //bedrock:all_cxx_sources)",
+        "$(locations //fusewire:all_cxx_sources)",
         "$(locations //dcfs/testonly:all_cxx_sources)",
         "$(locations //bedrock/testonly:all_cxx_sources)",
         "$(locations //examples/loopback:all_cxx_sources)",
@@ -3296,6 +3302,7 @@ py_test(
         "//bench:all_cxx_sources",
         "//dcfs:all_cxx_sources",
         "//bedrock:all_cxx_sources",
+        "//fusewire:all_cxx_sources",
         "//dcfs/testonly:all_cxx_sources",
         "//bedrock/testonly:all_cxx_sources",
         "//examples/loopback:all_cxx_sources",
@@ -3358,6 +3365,7 @@ py_binary(
         "//bench:style_findings",
         "//dcfs:style_findings",
         "//bedrock:style_findings",
+        "//fusewire:style_findings",
         "//dcfs/testonly:style_findings",
         "//bedrock/testonly:style_findings",
         "//examples/loopback:style_findings",
@@ -3765,7 +3773,7 @@ WRAP_BINARIES = [
     "//dcfs:main_static_traced_fault_generation_moves",
     "//dcfs:main_static_traced_fault_recheck_blind",
     "//dcfs:mount_holders_test_bin",
-    "//dcfs:session_loop_test_bin",
+    "//fusewire:session_loop_test_bin",
     "//dcfs:sqlite_durable_test_bin",
     "//dcfs:startup_channel_fault_test_bin",
     "//dcfs:subprocess_test_bin",

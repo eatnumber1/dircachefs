@@ -52,10 +52,12 @@
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
 #include "bedrock/proc_file.h"
+#include "bedrock/proc_status.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/termination_signals.h"
 #include "dcfs/absolute_paths.h"
 #include "dcfs/backing.h"
 #include "dcfs/cache_fs_regime.h"
@@ -65,11 +67,8 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fuse_dispatch.h"
-#include "dcfs/fuse_mount.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/instance_lock.h"
-#include "dcfs/interrupts.h"
-#include "dcfs/kernel_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_context.h"
 #include "dcfs/mount_dcfs.h"
@@ -79,19 +78,20 @@
 #include "dcfs/mountpoints.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/nfs_client.h"
-#include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/remount.h"
-#include "dcfs/session_loop.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/sqlite_files_at.h"
 #include "dcfs/startup_channel.h"
 #include "dcfs/superblock_probe.h"
 #include "dcfs/syscalls_timerfd.h"
 #include "dcfs/syslog_sink.h"
-#include "dcfs/termination_signals.h"
 #include "dcfs/umount_helper.h"
 #include "dcfs/version.h"
+#include "fusewire/fuse_mount.h"
+#include "fusewire/interrupts.h"
+#include "fusewire/kernel_cache.h"
+#include "fusewire/session_loop.h"
 
 namespace dcfs {
 namespace {
@@ -307,7 +307,7 @@ void AbortConnection(const FileDescriptor &device,
   }
 }
 
-// The mount (dcfs/fuse_mount.h): opens the FUSE device and mounts it at
+// The mount (fusewire/fuse_mount.h): opens the FUSE device and mounts it at
 // `mountpoint`, a directory, with the source `source` (SOURCE as written:
 // mountinfo's source field), the mountflags `flags` (MountFlagWord) and
 // FuseMountData of `options`. Returns the device, which serves the mount's
@@ -809,7 +809,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   if (!dead_connections.empty()) {
     fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
   }
-  // The mount's data (dcfs/fuse_mount.h): dcfs's own options, then
+  // The mount's data (fusewire/fuse_mount.h): dcfs's own options, then
   // dcfs.context's label. What the kernel shows for the mount (mountinfo,
   // df, findmnt) is the spec as written, with the type fuse.dcfs.
   std::vector<std::string> fuse_options = opts.mount_options;
@@ -891,11 +891,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   SuperblockProbe superblock = SuperblockProbe::Of(*held);
 
   // The session loop, draining /dev/fuse at an interruption point so that a
-  // request sees its own FUSE_INTERRUPT (dcfs/session_loop.h). The wrapper
+  // request sees its own FUSE_INTERRUPT (fusewire/session_loop.h). The wrapper
   // waiting for this daemon is told when the kernel's FUSE_INIT has been
   // answered: from then on dcfs is serving.
   // dcfs reads the device, decodes and serves every message, and writes
-  // the replies (dcfs/session_loop.h). The device's descriptor, held here,
+  // the replies (fusewire/session_loop.h). The device's descriptor, held here,
   // also registers passthrough backing files.
   fs.set_device(device);
   DeviceMessageSource messages(device);

@@ -115,7 +115,7 @@ class StyleMatchersTest(unittest.TestCase):
         for path in ("bedrock/syscalls.cc", "dcfs/syscalls_flock.cc",
                      "bedrock/syscalls_process.cc", "dcfs/sqlite.cc",
                      "dcfs/sqlite_files_at.cc",
-                     "dcfs/fuse_request.cc", "./bedrock/syscalls.cc",
+                     "fusewire/fuse_request.cc", "./bedrock/syscalls.cc",
                      "/x/execroot/_main/dcfs/sqlite.cc"):
             self.assertTrue(re.search(regex.group(1), path),
                             "the exit regex misses " + path +
@@ -123,10 +123,10 @@ class StyleMatchersTest(unittest.TestCase):
                             "tools/style_matchers/char_pointer_string.query")
         for path in ("bedrock/syscalls.h", "dcfs/syscalls_flock.h",
                      "bedrock/syscalls_process.h", "dcfs/sqlite.h",
-                     "dcfs/fuse_request.h", "bedrock/backing_syscalls.cc",
+                     "fusewire/fuse_request.h", "bedrock/backing_syscalls.cc",
                      "bedrock/backing_syscalls.h", "dcfs/fuse_ops.cc",
                      "dcfs/syscalls_test.cc", "dcfs/syscalls_process_test.cc",
-                     "dcfs/sqlite_test.cc", "dcfs/fuse_request_test.cc",
+                     "dcfs/sqlite_test.cc", "fusewire/fuse_request_test.cc",
                      "dcfs/sqlite_files_at.h", "dcfs/sqlite_files_at_test.cc",
                      "dcfs/main.cc", "bench/syscalls.cc"):
             self.assertFalse(re.search(regex.group(1), path),

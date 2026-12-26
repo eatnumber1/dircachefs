@@ -103,6 +103,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/proc_file.h"
+#include "bedrock/proc_status.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
@@ -112,7 +113,6 @@
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "dcfs/backing_filesystem.h"
-#include "dcfs/proc_status.h"
 #include "dcfs/syscalls_flock.h"
 #include "dcfs/testonly/capabilities.h"
 #include "gmock/gmock.h"
@@ -858,7 +858,7 @@ TEST(SetidFactsTest, AnAccessAclClearsSetgidOutsideTheGroupWithoutCapFsetid) {
 // The user namespace and /proc
 //
 // mount.dcfs refuses a child user namespace by /proc/self/ns/user's inode
-// (dcfs/proc_status.h's InInitUserNamespace, USER_NS_INIT_INO,
+// (bedrock/proc_status.h's InInitUserNamespace, USER_NS_INIT_INO,
 // include/uapi/linux/nsfs.h:50); NS_GET_PARENT cannot tell, since it fails
 // with EPERM in every user namespace (fs/nsfs.c:235-238 calls ns_get_owner,
 // kernel/user_namespace.c:1377-1393, which refuses any owner outside the

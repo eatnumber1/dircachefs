@@ -11,7 +11,6 @@ dcfs/backing_version_gate_test.cc 1 | a test sets errno in a --wrap fake of a li
 dcfs/device_id_fault_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/dir_cache_fs_test.cc 18 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/fsck_test.cc 2 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
-dcfs/session_loop_test.cc 6 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/sqlite_durable_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/sqlite_files_at.cc 2 | the C hooks of the SQLite VFS return -1 with errno set, as the libc calls they stand for do (the C ABI of the hook, not a Status)
 dcfs/startup_channel_fault_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
@@ -20,6 +19,7 @@ dcfs/syslog_sink_test.cc 1 | a test sets errno in a --wrap fake of a libc call, 
 dcfs/testonly/hold_hooks.cc 1 | a --wrap fake sets errno as the libc call it stands for does
 dcfs/testonly/trace_recorder_test.cc 4 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/umount_helper_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
+fusewire/session_loop_test.cc 6 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 test/qemu/guest/cthon04_failure_test.cc 4 | a guest test reads the errno of a libc call it makes to see the kernel's answer
 test/qemu/guest/kernel_cache_test.cc 1 | a guest test reads the errno of a libc call it makes to see the kernel's answer
 test/qemu/spawn.cc 5 | a host-side test tool reads the errno of its own libc calls (EINTR loops, mkdir, write)

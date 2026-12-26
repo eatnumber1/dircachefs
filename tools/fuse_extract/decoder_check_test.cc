@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
-// dcfs's FUSE request decoders and reply encoders (dcfs/fuse_wire.{h,cc}),
+// dcfs's FUSE request decoders and reply encoders (fusewire/fuse_wire.{h,cc}),
 // set against the table the Linux kernel's own source gives
 // (tools/fuse_extract/table.txt). The decoders stay hand-written; this test
 // is the check that they say what the table says, for every op the table
@@ -49,7 +49,7 @@
 // test (a size-0 item, `fuse_zero_header`, is nothing on the wire and is
 // dropped). A row's `compat=adjusted` stage rewrites a request only below the
 // minors the kernel's `compat minor < ...` row lists; dcfs replies
-// kFuseProtocolMinor in INIT (dcfs/fuse_wire.h), which must be at or above
+// kFuseProtocolMinor in INIT (fusewire/fuse_wire.h), which must be at or above
 // all of them. A row whose guard is `opaque` is a shape the kernel may send.
 // `fuse_conn.setxattr_ext` is resolved against what ChooseInit grants a kernel
 // that offers every flag, and `fuse_conn.minor < N` against the minor it
@@ -65,7 +65,7 @@
 // REPLIES. For an op whose derived row gives a reply size, the encoder dcfs
 // replies with has exactly that size (a compile-time constant of its return
 // type, compared with the row here). An op whose reply is no body (`out=-`)
-// is answered with a header alone by dcfs/fuse_request.cc, which this test
+// is answered with a header alone by fusewire/fuse_request.cc, which this test
 // does not read. Whether a request waits for a reply at all (`noreply`) is what
 // AwaitsReply says of its op.
 #include <linux/fuse.h>
@@ -105,7 +105,7 @@
 #include "absl/time/time.h"
 #include "bedrock/span_of.h"
 #include "bedrock/testonly/files.h"
-#include "dcfs/fuse_wire.h"
+#include "fusewire/fuse_wire.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
@@ -1378,7 +1378,7 @@ TEST(DecoderCheckTest, ARequestAwaitsAReplyWhenItsRowSaysSo) {
 // The fields of a header built by hand that are not zero. dcfs reads the node
 // of a FORGET from it, and nothing but the opcode and the length of the two
 // others', whose nodes and target are in their arguments
-// (dcfs/fuse_dispatch.cc, dcfs/session_loop.cc).
+// (dcfs/fuse_dispatch.cc, fusewire/session_loop.cc).
 TEST(DecoderCheckTest, TheHeadersBuiltByHandHaveWhatDcfsReads) {
   absl::btree_map<std::string, absl::btree_set<std::string>> headers;
   std::string table = Read("TABLE");

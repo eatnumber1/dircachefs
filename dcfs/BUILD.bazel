@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//formal:trace.bzl", "tla_trace_test")
-load("//third_party/linux_uapi:system_header.bzl", "system_header")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//tools:shipped_sources.bzl", "shipped_sources")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -30,15 +29,15 @@ MAIN_DEPS = [
     "//bedrock:fusectl",
     ":held_mounts",
     ":protocol_events",
-    ":interrupts",
-    ":kernel_cache",
-    ":session_loop",
-    ":termination_signals",
+    "//fusewire:interrupts",
+    "//fusewire:kernel_cache",
+    "//fusewire:session_loop",
+    "//bedrock:termination_signals",
     ":context",
     ":dir_cache_fs",
     ":file_handle",
     ":fuse_dispatch",
-    ":fuse_mount",
+    "//fusewire:fuse_mount",
     ":metadata_cache",
     ":migrate",
     ":mount_fds",
@@ -51,7 +50,7 @@ MAIN_DEPS = [
     ":mountpoints",
     ":nfs_client",
     "//bedrock:proc_file",
-    ":proc_status",
+    "//bedrock:proc_status",
     ":remount",
     ":sqlite",
     ":sqlite_files_at",
@@ -894,53 +893,6 @@ wrapped_qemu_cc_test(
     deps = BACKING_FAULT_DEPS,
 )
 
-
-cc_library(
-    name = "fuse_request",
-    hdrs = ["fuse_request.h"],
-    srcs = ["fuse_request.cc"],
-    visibility = [
-        "//dcfs/testonly:__pkg__",
-        "//examples/loopback:__pkg__",
-        "//tools/parser_proof:__pkg__",
-    ],
-    deps = [
-      ":backing",
-      "//bedrock:capability_set",
-      "//bedrock:credentials",
-      ":fuse_init_policy",
-      ":fuse_wire",
-      ":proc_status",
-      "//bedrock:ret_check",
-      "//bedrock:status",
-      "//bedrock:syscalls",
-      "@absl//absl/container:fixed_array",
-      "@absl//absl/container:flat_hash_set",
-      "@absl//absl/log",
-      "@absl//absl/log:check",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/time",
-    ],
-)
-
-# include/uapi/linux/fuse.h of Linux v7.3, the FUSE protocol, minor 46
-# (//third_party/linux_uapi): `#include <linux/fuse.h>` in a target that
-# depends on this finds it before the sysroot's older copy. BSD-2-Clause,
-# which the header's dual licence offers (third_party/linux_uapi/README.md).
-system_header(
-    name = "linux_uapi_fuse",
-    hdr = "//third_party/linux_uapi:fuse_h",
-    include_as = "linux/fuse.h",
-    visibility = [
-      "//dcfs/testonly:__pkg__",
-      "//test/qemu:__pkg__",
-      "//tools/fuse_extract:__pkg__",
-      "//tools/parser_proof:__pkg__",
-    ],
-)
-
 # The sources that are proved, copied with one break planted for each canary of
 # tools/parser_proof.
 exports_files(
@@ -948,162 +900,8 @@ exports_files(
       "as_caller.cc",
       "backing.cc",
       "dir_cache_fs.cc",
-      "fuse_init_policy.cc",
-      "fuse_wire.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
-)
-
-# The FUSE wire format (fuse_wire.h): requests decoded and replies encoded,
-# with the kernel's protocol header of //third_party/linux_uapi. Pure: no
-# syscalls and no FUSE library, so its tests are host tests.
-cc_library(
-    name = "fuse_wire",
-    hdrs = ["fuse_wire.h"],
-    srcs = ["fuse_wire.cc"],
-    visibility = [
-      "//dcfs/testonly:__pkg__",
-      "//examples/loopback:__pkg__",
-      "//test/qemu:__pkg__",
-      "//tools/fuse_extract:__pkg__",
-      "//tools/parser_proof:__pkg__",
-    ],
-    deps = [
-      "//bedrock:span_of",
-      "//bedrock:status",
-      ":linux_uapi_fuse",
-      "@absl//absl/algorithm:container",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/time",
-    ],
-)
-
-cc_test(
-    name = "fuse_wire_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["fuse_wire_test.cc"],
-    deps = [
-      ":fuse_wire",
-      "//bedrock:span_of",
-      "//bedrock:status",
-      ":linux_uapi_fuse",
-      "@absl//absl/base:nullability",
-      "@absl//absl/status",
-      "@absl//absl/status:status_matchers",
-      "@absl//absl/status:statusor",
-      "@absl//absl/time",
-      "@googletest//:gtest_main",
-    ],
-)
-
-# The layout of each kernel's FUSE protocol header against the one fuse_wire
-# compiles against: fuse_layout_facts.inc, the facts dcfs depends on, is
-# compiled once per header into a table (fuse_layout_facts_*.cc), and
-# fuse_layout_test compares each kernel's with the vendored header's. The
-# kernels' headers are read out of their pinned tarballs
-# (//third_party/linux_uapi:fuse_h_*), so a kernel bump re-checks itself.
-# Each table's library depends on its own header only: two would put two
-# `<linux/fuse.h>` on one include path. 6.12 (protocol 7.41) lacks the
-# 7.45 facts, so only the others include them.
-cc_library(
-    name = "fuse_layout_facts",
-    hdrs = ["fuse_layout_facts.h"],
-)
-
-[
-    (
-        system_header(
-            name = "fuse_layout_header_" + series,
-            hdr = "//third_party/linux_uapi:fuse_h_" + series,
-            include_as = "linux/fuse.h",
-        ),
-        cc_library(
-            name = "fuse_layout_facts_" + series,
-            srcs = [
-                "fuse_layout_facts.inc",
-                "fuse_layout_facts_7_45.inc",
-                "fuse_layout_facts_%s.cc" % series,
-            ] + (
-                # The vendored header is the newest kernel's, byte for byte:
-                # this fails the build where a kernel bump leaves it behind.
-                ["//third_party/linux_uapi:pin_is_newest_kernel"] if series == "latest" else []
-            ),
-            deps = [
-                ":fuse_layout_facts",
-                ":fuse_layout_header_" + series,
-            ],
-        ),
-    )
-    for series in ["6_12", "6_18", "latest"]
-]
-
-cc_library(
-    name = "fuse_layout_facts_vendored",
-    srcs = [
-        "fuse_layout_facts.inc",
-        "fuse_layout_facts_7_45.inc",
-        "fuse_layout_facts_vendored.cc",
-    ],
-    deps = [
-        ":fuse_layout_facts",
-        ":linux_uapi_fuse",
-    ],
-)
-
-cc_test(
-    name = "fuse_layout_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["fuse_layout_test.cc"],
-    deps = [
-        ":fuse_layout_facts",
-        ":fuse_layout_facts_6_12",
-        ":fuse_layout_facts_6_18",
-        ":fuse_layout_facts_latest",
-        ":fuse_layout_facts_vendored",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# What dcfs answers a FUSE_INIT (fuse_init_policy.h), for fuse_wire to
-# encode.
-cc_library(
-    name = "fuse_init_policy",
-    hdrs = ["fuse_init_policy.h"],
-    srcs = ["fuse_init_policy.cc"],
-    visibility = [
-      "//dcfs/testonly:__pkg__",
-      "//examples/loopback:__pkg__",
-      "//tools/fuse_extract:__pkg__",
-      "//tools/parser_proof:__pkg__",
-    ],
-    deps = [
-      ":fuse_wire",
-      "//bedrock:status",
-      "@absl//absl/status:statusor",
-    ],
-)
-
-cc_test(
-    name = "fuse_init_policy_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["fuse_init_policy_test.cc"],
-    deps = [
-      ":fuse_init_policy",
-      ":fuse_wire",
-      ":linux_uapi_fuse",
-      "@absl//absl/status",
-      "@absl//absl/status:status_matchers",
-      "@absl//absl/status:statusor",
-      "@googletest//:gtest_main",
-    ],
 )
 
 
@@ -1156,25 +954,6 @@ qemu_cc_test(
     ],
 )
 
-# Step 17.2e: a FUSE caller's ids, groups and capabilities, and its user
-# namespace, as /proc shows them (ProcDir reads them).
-cc_library(
-    name = "proc_status",
-    # //test/qemu: kernel_facts_test pins the namespace check's kernel fact.
-    visibility = ["//test/qemu:__pkg__"],
-    hdrs = ["proc_status.h"],
-    srcs = ["proc_status.cc"],
-    deps = [
-      "//bedrock:capability_set",
-      "//bedrock:status",
-      "//bedrock:syscalls",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-    ],
-)
-
 
 qemu_cc_test(
     name = "proc_status_test",
@@ -1182,7 +961,7 @@ qemu_cc_test(
     srcs = ["proc_status_test.cc"],
     deps = [
       ":backing",
-      ":proc_status",
+      "//bedrock:proc_status",
       "//bedrock:syscalls",
       "//bedrock/testonly:assert_ok_and_assign",
       "//bedrock/testonly:process",
@@ -1190,60 +969,6 @@ qemu_cc_test(
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/strings",
-      "@googletest//:gtest_main",
-    ],
-)
-
-qemu_cc_test(
-    name = "fuse_request_test",
-    size = "small",
-    srcs = ["fuse_request_test.cc"],
-    deps = [
-      ":backing",
-      ":fuse_request",
-      "//bedrock:span_of",
-      ":fuse_wire",
-      ":linux_uapi_fuse",
-      "//bedrock:status",
-      "@absl//absl/base:log_severity",
-      "@absl//absl/log:log_entry",
-      "@absl//absl/log:log_sink",
-      "@absl//absl/log:log_sink_registry",
-      "@absl//absl/status",
-      "@absl//absl/time",
-      "@googletest//:gtest_main",
-    ],
-)
-
-# FuseRequest over a fake device whose write of a reply fails with a chosen
-# errno, and its caller's credentials from the request's header and /proc
-# (fuse_request_channel_test.cc).
-qemu_cc_test(
-    name = "fuse_request_channel_test",
-    size = "small",
-    srcs = ["fuse_request_channel_test.cc"],
-    deps = [
-      ":backing",
-      "//bedrock:capability_set",
-      "//bedrock:credentials",
-      ":fuse_request",
-      ":fuse_wire",
-      ":linux_uapi_fuse",
-      "//bedrock:status",
-      "//bedrock:syscalls",
-      "//bedrock:backing_syscalls",
-      "//bedrock/testonly:assert_ok_and_assign",
-      "//bedrock/testonly:files",
-      "//bedrock/testonly:process",
-      "//bedrock/testonly:thread_at_fsuid",
-      "@absl//absl/functional:any_invocable",
-      "@absl//absl/log:log_sink",
-      "@absl//absl/log:log_sink_registry",
-      "@absl//absl/strings",
-      "@absl//absl/synchronization",
-      "@absl//absl/time",
-      "@absl//absl/status",
-      "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
     ],
 )
@@ -1257,13 +982,13 @@ cc_library(
     srcs = ["fuse_dispatch.cc"],
     deps = [
       ":context",
-      ":interrupts",
+      "//fusewire:interrupts",
       ":protocol_events",
       ":dcfs_ioctl",
       ":dir_cache_fs",
-      ":fuse_init_policy",
-      ":fuse_request",
-      ":fuse_wire",
+      "//fusewire:fuse_init_policy",
+      "//fusewire:fuse_request",
+      "//fusewire:fuse_wire",
       ":metadata_cache",
       "//bedrock:ret_check",
       "//bedrock:span_of",
@@ -1541,34 +1266,6 @@ cc_test(
       ":mount_flags",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
-      "@googletest//:gtest_main",
-    ],
-)
-
-# The data of the FUSE mount, which dcfs makes with mount(2) (fuse_mount.h).
-cc_library(
-    name = "fuse_mount",
-    visibility = [
-      "//dcfs/testonly:__pkg__",
-      "//examples/loopback:__pkg__",
-    ],
-    hdrs = ["fuse_mount.h"],
-    srcs = ["fuse_mount.cc"],
-    deps = [
-      "@absl//absl/strings",
-      "@absl//absl/strings:str_format",
-    ],
-)
-
-# The mount's data. The mount itself is every guest test's that mounts
-# dcfs; //test/qemu:mount_flags_mirror_test pins its call and its failures.
-cc_test(
-    name = "fuse_mount_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["fuse_mount_test.cc"],
-    deps = [
-      ":fuse_mount",
       "@googletest//:gtest_main",
     ],
 )
@@ -1948,52 +1645,6 @@ qemu_cc_test(
     ],
 )
 
-# Step 15.2: SessionLoop's FUSE_INIT callback, on forged requests. The wrap
-# of poll sends SIGTERM just before the loop's wait.
-wrapped_qemu_cc_test(
-    name = "session_loop_test",
-    wrappers = "suite",
-    size = "small",
-    srcs = ["session_loop_test.cc"],
-    linkopts = [
-      "-Wl,--wrap=poll",
-      "-Wl,--wrap=sigaction",
-      "-Wl,--wrap=_ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t",
-      "-Wl,--wrap=_ZN4dcfs8syscalls13signalfd_readERKNS_14FileDescriptorE",
-    ],
-    deps = [
-      "//bedrock:span_of",
-      "@absl//absl/base:nullability",
-      "@absl//absl/algorithm:container",
-      ":fuse_init_policy",
-      ":fuse_request",
-      ":fuse_wire",
-      ":linux_uapi_fuse",
-      ":session_loop",
-      "//bedrock:status",
-      "//bedrock:syscalls",
-      "//bedrock:backing_syscalls",
-      "//bedrock:syscalls_process",
-      ":termination_signals",
-      "//bedrock/testonly:assert_ok_and_assign",
-      "//bedrock/testonly:files",
-      "//bedrock/testonly:wrapper_calls",
-      "@absl//absl/base:log_severity",
-      "@absl//absl/cleanup",
-      "@absl//absl/functional:any_invocable",
-      "@absl//absl/log:log_entry",
-      "@absl//absl/log:log_sink",
-      "@absl//absl/log:log_sink_registry",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:status_matchers",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/synchronization",
-      "@googletest//:gtest_main",
-    ],
-)
-
 
 # Step 15.2: ForkDaemon's parent side; the wrap of setsid fails a detach,
 # those of read and waitpid the wrapper's own read of the report and wait,
@@ -2191,8 +1842,8 @@ cc_library(
     hdrs = ["dir_cache_fs.h"],
     deps = [
       ":backing_filesystem",
-      ":fuse_init_policy",
-      ":linux_uapi_fuse",
+      "//fusewire:fuse_init_policy",
+      "//fusewire:linux_uapi_fuse",
       ":lifetime_table",
       ":written_files",
       ":file_handle",
@@ -2207,9 +1858,9 @@ cc_library(
       "//bedrock:fusectl",
       ":migrate",
       ":mounts_below",
-      ":fuse_request",
-      ":fuse_wire",
-      ":kernel_cache",
+      "//fusewire:fuse_request",
+      "//fusewire:fuse_wire",
+      "//fusewire:kernel_cache",
       ":metadata_cache",
       ":mount_options",
       ":nfs4_acl",
@@ -2258,15 +1909,15 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":context",
     ":dir_cache_fs",
     ":fuse_dispatch",
-    ":fuse_init_policy",
-    ":fuse_wire",
+    "//fusewire:fuse_init_policy",
+    "//fusewire:fuse_wire",
     "//bedrock:fusectl",
-    ":linux_uapi_fuse",
+    "//fusewire:linux_uapi_fuse",
     ":mounts_below",
-    ":interrupts",
-    ":kernel_cache",
-    ":session_loop",
-    ":termination_signals",
+    "//fusewire:interrupts",
+    "//fusewire:kernel_cache",
+    "//fusewire:session_loop",
+    "//bedrock:termination_signals",
     ":metadata_cache",
     ":migrate",
     ":mountpoints",
@@ -3577,86 +3228,6 @@ qemu_cc_test(
     ],
 )
 
-cc_library(
-    name = "interrupts",
-    visibility = ["//dcfs/testonly:__pkg__"],
-    srcs = ["interrupts.cc"],
-    hdrs = ["interrupts.h"],
-    deps = ["@absl//absl/base:no_destructor"],
-)
-
-cc_library(
-    name = "kernel_cache",
-    visibility = [
-        "//dcfs/testonly:__pkg__",
-        "//tools/parser_proof:__pkg__",
-    ],
-    srcs = ["kernel_cache.cc"],
-    hdrs = ["kernel_cache.h"],
-    deps = [
-      "@absl//absl/base:no_destructor",
-      "@absl//absl/status",
-    ],
-)
-
-# The daemon's handlers of SIGHUP, SIGINT, SIGTERM and SIGPIPE
-# (termination_signals.h), which libfuse's once were.
-cc_library(
-    name = "termination_signals",
-    srcs = ["termination_signals.cc"],
-    hdrs = ["termination_signals.h"],
-    visibility = [
-      "//dcfs/testonly:__pkg__",
-      "//examples/loopback:__pkg__",
-      "//test/qemu:__pkg__",
-    ],
-    deps = [
-      "//bedrock:status",
-      "//bedrock:syscalls",
-      "@absl//absl/base:nullability",
-      "@absl//absl/container:inlined_vector",
-      "@absl//absl/status",
-      "@absl//absl/status:statusor",
-    ],
-)
-
-cc_library(
-    name = "session_loop",
-    visibility = [
-      "//dcfs/testonly:__pkg__",
-      "//examples/loopback:__pkg__",
-    ],
-    srcs = ["session_loop.cc"],
-    hdrs = ["session_loop.h"],
-    deps = [
-      "//bedrock:span_of",
-      ":backing",
-      ":fuse_init_policy",
-      ":fuse_request",
-      ":fuse_wire",
-      ":interrupts",
-      ":kernel_cache",
-      ":linux_uapi_fuse",
-      "//bedrock:ret_check",
-      "//bedrock:status",
-      "//bedrock:syscalls",
-      ":termination_signals",
-      "@absl//absl/cleanup",
-      "@absl//absl/container:flat_hash_map",
-      "@absl//absl/container:flat_hash_set",
-      "@absl//absl/container:inlined_vector",
-      "@absl//absl/functional:any_invocable",
-      "@absl//absl/functional:overload",
-      "@absl//absl/log",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/time",
-      "@absl//absl/types:optional_ref",
-    ],
-)
-
 qemu_cc_test(
     name = "interruption_point_test",
     size = "small",
@@ -3699,8 +3270,8 @@ cc_library(
       ":dirty_ages",
       "//bedrock:syscalls",
       ":write_error",
-      ":interrupts",
-      ":kernel_cache",
+      "//fusewire:interrupts",
+      "//fusewire:kernel_cache",
       ":mount_fds",
       ":protocol_events",
       ":sqlite",
@@ -3901,6 +3472,7 @@ cc_library(
     name = "backing",
     visibility = [
         "//dcfs/testonly:__pkg__",
+        "//fusewire:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
@@ -3919,15 +3491,15 @@ cc_library(
       "//bedrock:credentials",
       ":device_id",
       ":file_handle",
-      ":fuse_wire",
+      "//fusewire:fuse_wire",
       ":metadata_cache",
       ":migrate",
       ":mount_flags",
       ":mounts_below",
-      ":proc_status",
+      "//bedrock:proc_status",
       "//bedrock:ret_check",
       "//bedrock:span_of",
-      ":termination_signals",
+      "//bedrock:termination_signals",
       "//bedrock:status",
       ":subvolume",
       "//bedrock:syscalls",
@@ -4061,7 +3633,7 @@ wrapped_qemu_cc_test(
       "//bedrock:backing_syscalls",
       ":context",
       ":file_handle",
-      ":interrupts",
+      "//fusewire:interrupts",
       ":metadata_cache",
       ":mount_fds",
       ":protocol_events",
@@ -4146,7 +3718,7 @@ wrapped_qemu_cc_test(
       ":metadata_cache",
       ":migrate",
       ":mount_fds",
-      ":proc_status",
+      "//bedrock:proc_status",
       ":protocol_events",
       ":sqlite",
       "//bedrock:status",
@@ -4519,7 +4091,7 @@ test_suite(
 )
 
 # Who links a library, for the goldens below: its direct dependents in the
-# transitive closure of every test of dcfs's packages and of the guest tests
+# transitive closure of every test of dcfs, of fusewire and of the guest tests
 # (//test/qemu:every_test), the daemon variants and the benchmark library.
 USERS_UNIVERSE = [
     "//dcfs:every_test",
@@ -4528,6 +4100,7 @@ USERS_UNIVERSE = [
     "//dcfs:main_static_traced",
     "//bench:bench_lib",
     "//dcfs/testonly:every_test",
+    "//fusewire:every_test",
     "//test/qemu:every_test",
 ]
 

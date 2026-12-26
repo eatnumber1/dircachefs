@@ -25,13 +25,13 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/interrupts.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/btrfs_source_fixture.h"
+#include "fusewire/interrupts.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -256,7 +256,7 @@ TEST_F(SubvolumeFaultTest, TheHoldersOpenFailureIsReturned) {
   EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "openat", 0, EMFILE), EMFILE);
 }
 
-// Every request interrupted (dcfs/interrupts.h).
+// Every request interrupted (fusewire/interrupts.h).
 class AlwaysInterrupted final : public Interrupts {
  public:
   bool Interrupted() override { return true; }

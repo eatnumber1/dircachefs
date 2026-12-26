@@ -1087,7 +1087,7 @@ absl::StatusOr<uint64_t> BlockedMask(std::string_view status) {
 // thread of the daemon can take it instead: the thread that serves blocks
 // them for the loop (SessionLoop::Run), and dcfs makes no other thread. A
 // thread that did not block them could take the signal through the
-// daemon's handler (dcfs/termination_signals.h) and the loop would never
+// daemon's handler (bedrock/termination_signals.h) and the loop would never
 // learn of it. Lists every task of the running daemon with its name, and
 // requires `tasks` of them.
 void ExpectTheTasksBlockTheSignals(pid_t pid, size_t tasks) {

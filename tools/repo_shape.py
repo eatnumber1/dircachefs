@@ -1019,9 +1019,9 @@ TEST_REASON = re.compile(
 TEST_REASON_ALLOWLIST = {}
 
 # The directories of the product's own code, bench/ and the tools aside.
-PRODUCT_TOPS = ("bedrock/", "dcfs/")
+PRODUCT_TOPS = ("bedrock/", "dcfs/", "fusewire/")
 
-PRODUCTION_DIRS = ("bedrock", "dcfs", "bench")
+PRODUCTION_DIRS = ("bedrock", "dcfs", "fusewire", "bench")
 
 
 def production_sources(root):
@@ -1180,7 +1180,8 @@ def testonly_template_and_function_names(root):
     is neither."""
     tests = [set(), set()]
     production = [set(), set()]
-    for top in ("bedrock", "dcfs", "bench", "examples", "tools", "test",
+    for top in ("bedrock", "dcfs", "fusewire", "bench", "examples",
+                "tools", "test",
                 "third_party"):
         for dirpath, _, files in walk(os.path.join(root, top)):
             for name in files:
@@ -1271,7 +1272,8 @@ def fixed_array_files(root):
     """The .h and .cc files under dcfs/ and the .cc files under tools/, at any
     depth, but not *_test.cc nor what is in a testonly/ directory."""
     for top, exts in (("bedrock", (".h", ".cc")),
-                      ("dcfs", (".h", ".cc")), ("tools", (".cc",))):
+                      ("dcfs", (".h", ".cc")),
+                      ("fusewire", (".h", ".cc")), ("tools", (".cc",))):
         paths = []
         for directory, _, names in walk(os.path.join(root, top)):
             below = os.path.relpath(directory, root)
@@ -1383,7 +1385,7 @@ def absl_macro_sites(text):
 def absl_macro_files(root):
     """Every .h and .cc under dcfs/, bench/, tools/ and test/qemu/guest/
     (fixtures included)."""
-    for top in ("bedrock", "dcfs", "bench", "examples", "tools",
+    for top in ("bedrock", "dcfs", "fusewire", "bench", "examples", "tools",
                 os.path.join("test", "qemu", "guest")):
         for dirpath, _, names in walk(os.path.join(root, top)):
             for name in sorted(names):
@@ -2454,7 +2456,7 @@ ABSL_STD_RE = re.compile(
     r"in_place_t|in_place)\b")
 # The checks over the code of dcfs/, bench/, tools/ and test/, as far as the
 # fixtures of the matchers (known-bad inputs) go.
-CODE_SCAN_TOPS = ("bedrock/", "dcfs/", "bench/", "tools/", "test/")
+CODE_SCAN_TOPS = ("bedrock/", "dcfs/", "fusewire/", "bench/", "tools/", "test/")
 CODE_SCAN_EXEMPT = ("tools/style_matchers/", "third_party/")
 
 
@@ -2649,7 +2651,7 @@ def errno_outside_wrappers(root, tracked=None):
 
 NODE_HASH_RE = re.compile(r"\bnode_hash_(?:map|set)\s*<")
 NODE_HASH_REASON_RE = re.compile(r"\bkeys?\b", re.IGNORECASE)
-NODE_HASH_TOPS = ("bedrock/", "dcfs/", "bench/", "tools/", "test/")
+NODE_HASH_TOPS = ("bedrock/", "dcfs/", "fusewire/", "bench/", "tools/", "test/")
 # The fixtures of the matchers are known-bad inputs, not code that runs.
 NODE_HASH_EXEMPT = "tools/style_matchers/"
 
@@ -3991,7 +3993,8 @@ def first_person_in_docs(root, tracked=None):
         root)
 
 
-SCAN_DIRS = ("bedrock", "dcfs", "tools", "bench", "examples", "test/qemu")
+SCAN_DIRS = ("bedrock", "dcfs", "fusewire", "tools", "bench", "examples",
+             "test/qemu")
 SCAN_GROUP = "all_cxx_sources"
 
 

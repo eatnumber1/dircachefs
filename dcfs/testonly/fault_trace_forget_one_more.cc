@@ -12,8 +12,8 @@
 #include <span>
 #include <vector>
 
-#include "dcfs/fuse_wire.h"
 #include "dcfs/metadata_cache.h"
+#include "fusewire/fuse_wire.h"
 
 namespace dcfs {
 

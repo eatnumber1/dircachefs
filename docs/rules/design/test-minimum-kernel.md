@@ -47,5 +47,5 @@ series (russ, 2026-10-19: "Yes. Keep the Debian 6.12 headers.";
 [kernel headers match the test
 kernel](/docs/rules/style/kernel-headers-match-test-kernel.md)). The one
 exception to the headers rule is `USER_NS_INIT_INO`, copied as the constant
-`kInitUserNamespaceInode` in `dcfs/proc_status.cc` because the 6.12 headers
+`kInitUserNamespaceInode` in `bedrock/proc_status.cc` because the 6.12 headers
 predate it (russ, 2026-10-18).

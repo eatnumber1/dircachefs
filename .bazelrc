@@ -75,7 +75,7 @@ build --copt=-O2
 # Each function and object of dcfs/ in a section of its own, so that a link
 # with --gc-sections can leave out what is not used (//tools:stage). Not of
 # external code, which does not change from commit to commit.
-build --per_file_copt=^(bedrock|dcfs)/.*\\.cc$@-ffunction-sections,-fdata-sections
+build --per_file_copt=^(bedrock|dcfs|fusewire)/.*\\.cc$@-ffunction-sections,-fdata-sections
 # C++ policy, including external source builds and exec-configuration tools.
 # See docs/rules/style/no-exceptions.md for the compiler and Bazel references.
 build --cxxopt=-fno-exceptions
@@ -186,7 +186,7 @@ dcfs/sqlite_files_at(_test)?\\.cc@-Wno-cast-function-type-strict
 # elsewhere.
 build --per_file_copt=\
 .*(_test|_guest)[^/]*\\.(cc|h),-external/.*,-\\x40.*@-Wno-reserved-identifier
-build --per_file_copt=(bedrock|dcfs)/testonly/.*\\.cc@-Wno-reserved-identifier
+build --per_file_copt=(bedrock|dcfs|fusewire)/testonly/.*\\.cc@-Wno-reserved-identifier
 build --per_file_copt=\
 third_party/xfstests/no_leak_check\\.c@-Wno-reserved-identifier
 #
@@ -304,7 +304,7 @@ build:ubsan --//tools/build_settings:sanitizer=ubsan
 # kernels' action keys) takes them by name: `--config=coverage_build`.
 coverage --config=coverage_build
 build:coverage_build --collect_code_coverage
-build:coverage_build --instrumentation_filter=^//(bedrock|dcfs|bench|examples|tools)[/:],-^//tools/warnings[/:]
+build:coverage_build --instrumentation_filter=^//(bedrock|dcfs|fusewire|bench|examples|tools)[/:],-^//tools/warnings[/:]
 # (The report is the coverage command's alone; it changes no action.)
 coverage --combined_report=lcov
 # Host tests (plain cc_test) measure too: with these two Bazel's native LLVM

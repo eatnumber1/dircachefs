@@ -408,12 +408,12 @@ dcfs/fsck_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fsck_test.cc|TestFile|concurrency-mt-unsafe|1
 dcfs/fsck_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fuse_dispatch.cc|LogRequest|pointer_without_nullability|2
-dcfs/fuse_request.cc|FuseRequest::~FuseRequest|misc-include-cleaner|1
-dcfs/fuse_request_channel_test.cc|FakeGetattr|pointer_without_nullability|1
-dcfs/fuse_request_channel_test.cc|TEST|bugprone-unchecked-optional-access|11
-dcfs/fuse_request_channel_test.cc|TEST|const_local_value|1
-dcfs/fuse_request_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|5
-dcfs/fuse_request_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
+fusewire/fuse_request.cc|FuseRequest::~FuseRequest|misc-include-cleaner|1
+fusewire/fuse_request_channel_test.cc|FakeGetattr|pointer_without_nullability|1
+fusewire/fuse_request_channel_test.cc|TEST|bugprone-unchecked-optional-access|11
+fusewire/fuse_request_channel_test.cc|TEST|const_local_value|1
+fusewire/fuse_request_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|5
+fusewire/fuse_request_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/instance_lock_test.cc|OpenCache|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/instance_lock_test.cc|Acquire|status_without_builder|1
 dcfs/log_open_flags_test.cc|TEST|const_local_value|1
@@ -507,7 +507,7 @@ bedrock/poll_timeout.cc|PollMilliseconds|syscalls_helper|1
 bedrock/poll_timeout.h|<file scope>|syscalls_helper|1
 bedrock/proc_file.cc|ReadProcFile|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/proc_file_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2
+bedrock/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/proc_status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/protocol_events.h|<file scope>|pointer_without_nullability|1
 dcfs/protocol_events.h|<file scope>|function_pointer|1
@@ -520,19 +520,19 @@ bedrock/ret_check.h|RetCheckStreamable|pointer_without_nullability|1
 dcfs/ret_check_test.cc|CheckFalseInStatusOrFunction|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/ret_check_test.cc|CheckOkPropagatesFailure|performance-unnecessary-copy-initialization|1
 dcfs/ret_check_test.cc|EvaluatedOnce|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/session_loop.cc|Pollable|pointer_without_nullability|1
-dcfs/session_loop.cc|SessionLoop::Drain|google-runtime-int|1
-dcfs/session_loop.h|<file scope>|pointer_without_nullability|3
-dcfs/session_loop_test.cc|<file scope>|misc-include-cleaner|1
-dcfs/session_loop_test.cc|<file scope>|pointer_without_nullability|2
-dcfs/session_loop_test.cc|FakeWritev|misc-include-cleaner|1
-dcfs/session_loop_test.cc|FakeWritev|pointer_without_nullability|1
-dcfs/session_loop_test.cc|PipeDuringIdleWait|pointer_without_nullability|1
-dcfs/session_loop_test.cc|RunLoop|status_uninitialized|1
-dcfs/session_loop_test.cc|TEST|readability-implicit-bool-conversion|1
-dcfs/session_loop_test.cc|__wrap_poll|pointer_without_nullability|1
-dcfs/session_loop_test.cc|BlockedSignals|status_without_builder|2
-dcfs/session_loop_test.cc|Init|status_without_builder|1
+fusewire/session_loop.cc|Pollable|pointer_without_nullability|1
+fusewire/session_loop.cc|SessionLoop::Drain|google-runtime-int|1
+fusewire/session_loop.h|<file scope>|pointer_without_nullability|3
+fusewire/session_loop_test.cc|<file scope>|misc-include-cleaner|1
+fusewire/session_loop_test.cc|<file scope>|pointer_without_nullability|2
+fusewire/session_loop_test.cc|FakeWritev|misc-include-cleaner|1
+fusewire/session_loop_test.cc|FakeWritev|pointer_without_nullability|1
+fusewire/session_loop_test.cc|PipeDuringIdleWait|pointer_without_nullability|1
+fusewire/session_loop_test.cc|RunLoop|status_uninitialized|1
+fusewire/session_loop_test.cc|TEST|readability-implicit-bool-conversion|1
+fusewire/session_loop_test.cc|__wrap_poll|pointer_without_nullability|1
+fusewire/session_loop_test.cc|BlockedSignals|status_without_builder|2
+fusewire/session_loop_test.cc|Init|status_without_builder|1
 dcfs/smoke_test.cc|TEST|misc-use-internal-linkage|1
 dcfs/sqlite.cc|ApplyOpenPragmas|const_local_value|1
 dcfs/sqlite.cc|Connection::Get|pointer_without_nullability|1

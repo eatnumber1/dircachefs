@@ -68,28 +68,28 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "bedrock/ioctl_requests.h"           // IWYU pragma: keep
+#include "bedrock/proc_status.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/termination_signals.h"
 #include "dcfs/as_caller.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/fuse_wire.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_flags.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/nfs4_acl.h"
-#include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
-#include "dcfs/termination_signals.h"
 #include "dcfs/time_convert.h"
 #include "dcfs/written_files.h"
+#include "fusewire/fuse_wire.h"
 
 namespace dcfs {
 namespace {

@@ -48,13 +48,14 @@ cc_library(
     visibility = [
         "//bedrock/testonly:__pkg__",
         "//bench:__pkg__",
-        "//dcfs/testonly:__pkg__",
         "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//fusewire:__pkg__",
         "//test/qemu:__pkg__",
+        "//tools:__pkg__",
         "//tools/base:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/release:__pkg__",
-        "//tools:__pkg__",
     ],
     deps = [
       ":backing_fd",
@@ -70,8 +71,9 @@ cc_library(
     name = "capability_set",
     visibility = [
         "//bedrock/testonly:__pkg__",
-        "//dcfs/testonly:__pkg__",
         "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//fusewire:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
@@ -110,8 +112,9 @@ cc_library(
     name = "credentials",
     visibility = [
         "//bedrock/testonly:__pkg__",
-        "//dcfs/testonly:__pkg__",
         "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//fusewire:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
@@ -267,8 +270,9 @@ cc_library(
     name = "ret_check",
     visibility = [
         "//bedrock/testonly:__pkg__",
-        "//dcfs/testonly:__pkg__",
         "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//fusewire:__pkg__",
         "//test/qemu:__pkg__",
     ],
     hdrs = ["ret_check.h"],
@@ -296,17 +300,18 @@ cc_library(
     visibility = [
         "//bedrock/testonly:__pkg__",
         "//bench:__pkg__",
-        "//dcfs/testonly:__pkg__",
         "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
         "//examples/loopback:__pkg__",
+        "//fusewire:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/debian:__pkg__",
         "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
+        "//tools:__pkg__",
         "//tools/base:__pkg__",
         "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",
-        "//tools:__pkg__",
     ],
     # Abseil's unprefixed RETURN_IF_ERROR / ASSIGN_OR_RETURN for every
     # dependent (style 1.6, russ 2026-10-10); bedrock/status.h refuses to build
@@ -372,19 +377,20 @@ cc_library(
     visibility = [
         "//bedrock/testonly:__pkg__",
         "//bench:__pkg__",
-        "//dcfs/testonly:__pkg__",
         "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
         "//examples/loopback:__pkg__",
+        "//fusewire:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/debian:__pkg__",
         "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
+        "//tools:__pkg__",
         "//tools/agents:__pkg__",
         "//tools/base:__pkg__",
         "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/release:__pkg__",
-        "//tools:__pkg__",
     ],
     hdrs = [
       "syscalls.h",
@@ -434,16 +440,17 @@ cc_library(
     visibility = [
         "//bedrock/testonly:__pkg__",
         "//bench:__pkg__",
-        "//dcfs/testonly:__pkg__",
         "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
         "//examples/loopback:__pkg__",
+        "//fusewire:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
+        "//tools:__pkg__",
         "//tools/agents:__pkg__",
         "//tools/base:__pkg__",
         "//tools/parser_proof:__pkg__",
-        "//tools:__pkg__",
     ],
     deps = [
       ":fd_raw",
@@ -454,6 +461,52 @@ cc_library(
       "@absl//absl/status",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
+    ],
+)
+
+# A FUSE caller's ids, groups and capabilities, and its user
+# namespace, as /proc shows them (ProcDir reads them).
+cc_library(
+    name = "proc_status",
+    # //test/qemu: kernel_facts_test pins the namespace check's kernel fact.
+    visibility = [
+        "//dcfs:__pkg__",
+        "//fusewire:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
+    hdrs = ["proc_status.h"],
+    srcs = ["proc_status.cc"],
+    deps = [
+      ":capability_set",
+      ":status",
+      ":syscalls",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+# The daemon's handlers of SIGHUP, SIGINT, SIGTERM and SIGPIPE
+# (termination_signals.h), which libfuse's once were.
+cc_library(
+    name = "termination_signals",
+    srcs = ["termination_signals.cc"],
+    hdrs = ["termination_signals.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//examples/loopback:__pkg__",
+        "//fusewire:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
+    deps = [
+      ":status",
+      ":syscalls",
+      "@absl//absl/base:nullability",
+      "@absl//absl/container:inlined_vector",
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
     ],
 )
 

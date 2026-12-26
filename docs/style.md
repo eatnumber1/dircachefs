@@ -152,7 +152,7 @@ use it as design guidance rather than firm rules."
   Debian 6.12 headers."); a missing UAPI
   definition is fixed by upgrading the headers, never by pasting a constant.
   This strengthens rule-no-uapi-copies. One exception, granted by russ
-  (2026-10-18): the `USER_NS_INIT_INO` definition in `dcfs/proc_status.cc`,
+  (2026-10-18): the `USER_NS_INIT_INO` definition in `bedrock/proc_status.cc`,
   written as an `#ifndef USER_NS_INIT_INO` block, because the 6.12 headers
   lack it and raising the minimum for one constant is not worth it.
 - Include blocks are what clang-format's Google style produces: own header,

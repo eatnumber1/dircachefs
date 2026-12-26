@@ -402,7 +402,7 @@ the slope at zero.
   [kernel headers match the test
   kernel](/docs/rules/style/kernel-headers-match-test-kernel.md)). The one
   exception to the headers rule is `USER_NS_INIT_INO`, copied as the constant
-  `kInitUserNamespaceInode` in `dcfs/proc_status.cc` because the 6.12 headers
+  `kInitUserNamespaceInode` in `bedrock/proc_status.cc` because the 6.12 headers
   predate it (russ, 2026-10-18).
 - A dcfs built for an older kernel keeps working on newer kernels while the
   kernel keeps its compatibility promise: the FUSE code reads a longer struct by
@@ -2173,7 +2173,7 @@ change could be installed after it, and not at all on an error reply. So
 dcfs drops the kernel's attributes of every inode a change through it
 touched, success or not, and at a writable open
 (`DirCacheFS::DropKernelAttrs`: `FUSE_NOTIFY_INVAL_INODE`, attributes
-only; `dcfs/kernel_cache.h`; `formal/kcache.tla`'s `drop_after_change`,
+only; `fusewire/kernel_cache.h`; `formal/kcache.tla`'s `drop_after_change`,
 `error_paths` and `drop_at_open`). It sends no other notification.
 
 ### Row lifetime
@@ -2686,7 +2686,7 @@ are measured on that real (wall) clock, so setting the system clock forward
 brings the next periodic sync point early and setting it back delays it.
 
 dcfs serves requests one at a time in its blocking session loop
-(`SessionLoop`, `dcfs/session_loop.h`: libfuse's loop plus the interrupt
+(`SessionLoop`, `fusewire/session_loop.h`: libfuse's loop plus the interrupt
 drain), which wakes for a message, for the sync timer, and goes on by itself
 while a point has steps left (`SessionLoop::WorkIsLeft`). An idle daemon keeps
 the cache commits of reads unsynced until its next request or its shutdown,
@@ -2965,7 +2965,7 @@ mount after the crash, unseen (`known_bugs/carry_touched_row`,
 ### Today
 
 dcfs serves one request at a time on one thread, in its own loop
-(`SessionLoop`, `dcfs/session_loop.h`), which reads `/dev/fuse` itself,
+(`SessionLoop`, `fusewire/session_loop.h`), which reads `/dev/fuse` itself,
 answers `INIT` and `DESTROY`, and hands every other message to
 `FuseDispatch`. `DirCacheFS::Init` leaves out `FUSE_OVER_IO_URING`: its
 INIT reply never asks for it (`ChooseInit`), so the kernel sends no
@@ -3153,7 +3153,7 @@ syscall:
 How an interruption point learns of the interrupt: the kernel queues a
 request's `FUSE_INTERRUPT` only after dcfs read the request, and libfuse's
 own loop reads the next message only once the handler has returned, so a
-request never saw its own interrupt. `SessionLoop` (`dcfs/session_loop.h`,
+request never saw its own interrupt. `SessionLoop` (`fusewire/session_loop.h`,
 the daemon's loop) drains `/dev/fuse` without blocking at each interruption
 point (one `poll`): an interrupt goes to libfuse at once (`do_interrupt`
 marks the request, `fuse_req_interrupted` reports it), and the drain stops
@@ -4133,7 +4133,7 @@ Step 23.4.
   expire: `kKernelCacheTimeout`), although
   dcfs's cache has the new ones (the refresh above). So dcfs drops them
   itself before it replies (`KernelCache::DropAttributes`,
-  `dcfs/kernel_cache.h`): `fuse_lowlevel_notify_inval_inode` with a
+  `fusewire/kernel_cache.h`): `fuse_lowlevel_notify_inval_inode` with a
   negative offset, attributes only. Unlike the entry notifications ("Why
   the kernel is not told"), that takes no inode lock
   (`fs/fuse/inode.c:fuse_reverse_inval_inode` takes only the inode's
@@ -4491,7 +4491,7 @@ staleness until the kernel evicts what it cached. (The deadlock analysis is
 from reading the kernel source; it was not reproduced in a test.) This is
 about changes made behind dcfs's back. For changes of its own dcfs does
 send one notification, an attributes-only `_inval_inode`, which takes no
-inode lock (`DirCacheFS::DropKernelAttrs`, `dcfs/kernel_cache.h`; see
+inode lock (`DirCacheFS::DropKernelAttrs`, `fusewire/kernel_cache.h`; see
 [Phase 3](#phase-3) and "Ioctls" under "copy_file_range, reflinks, ioctls
 and O_TMPFILE").
 
@@ -5528,7 +5528,7 @@ person's. Creating the superblock before attaching it (the new mount API:
 `fsopen`, `fsconfig`, `fsmount` give the device number before `move_mount`
 makes the mount visible) would close even this window and leave nothing to
 fail after the mount but `move_mount` itself; not done: dcfs's own mount
-(`dcfs/fuse_mount.h`) makes the mount(2) libfuse's `fuse_session_mount` made
+(`fusewire/fuse_mount.h`) makes the mount(2) libfuse's `fuse_session_mount` made
 until row F440, byte for byte, which the guest tests pin.
 
 The helper waits only for its own mount's daemon: a killed daemon's lock file
@@ -5901,7 +5901,7 @@ fork):
     `allow_other` is always on"), plus `dcfs.context`, `fsname`,
     `subtype=dcfs` and `ro` if `dcfs.ro`, and the backing mount's `nosuid`,
     `nodev` and `noexec` ("Why the dcfs mount has the backing's flags");
-    install dcfs's signal handlers (`dcfs/termination_signals.h`); run the
+    install dcfs's signal handlers (`bedrock/termination_signals.h`); run the
     session loop. `Init` requests
     export support, readdirplus, symlink caching, directory ioctls and
     passthrough; requires
@@ -5917,7 +5917,7 @@ fork):
 ### Shutdown
 
 `SIGTERM`, `SIGINT` or `SIGHUP` stop the session loop (dcfs's handlers,
-`dcfs/termination_signals.h`, which follow the rules libfuse's handlers
+`bedrock/termination_signals.h`, which follow the rules libfuse's handlers
 had: no `SA_RESTART`, a
 signal the daemon inherited as ignored stays ignored for the whole run,
 and `SIGPIPE` gets a handler that does nothing), as do an external

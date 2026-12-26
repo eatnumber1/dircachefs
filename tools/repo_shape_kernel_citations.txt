@@ -15,6 +15,8 @@
 README.md 9
 bedrock/capability_set.h 1
 bedrock/credentials.h 1
+bedrock/proc_status.cc 1
+bedrock/proc_status.h 1
 bedrock/syscalls.h 2
 bench/dm_delay.cc 4
 dcfs/backing.cc 10
@@ -22,13 +24,9 @@ dcfs/backing_fault_test.cc 1
 dcfs/backing_test.cc 4
 dcfs/dir_cache_fs.cc 12
 dcfs/dir_cache_fs_test.cc 10
-dcfs/fuse_request.cc 3
-dcfs/fuse_request_channel_test.cc 3
 dcfs/metadata_cache.h 3
 dcfs/metadata_cache_test.cc 2
 dcfs/mount_dcfs.cc 3
-dcfs/proc_status.cc 1
-dcfs/proc_status.h 1
 dcfs/proc_status_test.cc 1
 dcfs/syscalls_test.cc 3
 dcfs/testonly/backing_fixture.h 2
@@ -75,6 +73,8 @@ formal/dcfs_sync.tla 24
 formal/known_bugs/sync_aged_clears_young.tla 1
 formal/known_bugs/sync_straddles_attach.tla 1
 formal/known_bugs/sync_written_row_on_commit.tla 1
+fusewire/fuse_request.cc 3
+fusewire/fuse_request_channel_test.cc 3
 test/qemu/flight_channel_pattern.h 1
 test/qemu/flight_decoder.cc 2
 test/qemu/guest/caller_capabilities_test.cc 3

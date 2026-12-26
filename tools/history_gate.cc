@@ -64,7 +64,9 @@ std::string_view LabelOf(std::string_view line) {
 }  // namespace
 
 bool IsProductFile(std::string_view path) {
-  return absl::StartsWith(path, "dcfs/") || absl::StartsWith(path, "bedrock/");
+  return absl::StartsWith(path, "dcfs/") ||
+         absl::StartsWith(path, "bedrock/") ||
+         absl::StartsWith(path, "fusewire/");
 }
 
 bool BringsOwnTests(std::string_view path) {
@@ -102,8 +104,9 @@ std::vector<std::string> TestsThatCover(std::string_view file,
 CoverageRounds RoundsOf(const std::vector<std::string> &tests) {
   CoverageRounds rounds;
   for (const std::string &test : tests) {
-    bool own =
-        absl::StartsWith(test, "//dcfs:") || absl::StartsWith(test, "//dcfs/");
+    bool own = absl::StartsWith(test, "//dcfs:") ||
+               absl::StartsWith(test, "//dcfs/") ||
+               absl::StartsWith(test, "//fusewire:");
     (own ? rounds.own : rounds.others).push_back(test);
   }
   return rounds;

@@ -36,13 +36,13 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
-#include "dcfs/fuse_init_policy.h"
-#include "dcfs/fuse_mount.h"
-#include "dcfs/fuse_request.h"
-#include "dcfs/fuse_wire.h"
-#include "dcfs/session_loop.h"
-#include "dcfs/termination_signals.h"
+#include "bedrock/termination_signals.h"
 #include "examples/loopback/mount_request.h"
+#include "fusewire/fuse_init_policy.h"
+#include "fusewire/fuse_mount.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/fuse_wire.h"
+#include "fusewire/session_loop.h"
 
 namespace loopback {
 namespace {

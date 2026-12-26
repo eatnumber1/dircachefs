@@ -1767,7 +1767,7 @@ TEST(CallerCapabilitiesTest, TrustedXattrNamesAreListedAsNatively) {
 // "Caller credentials"). A check the kernel's FUSE side makes before it sends
 // the request has already seen the request's true credentials, so for those
 // the backing call keeps the daemon's capabilities, as for every uid-0 call
-// (dcfs/fuse_request.cc:FuseRequest::Caller, dcfs/backing.cc:AsCaller). A
+// (fusewire/fuse_request.cc:FuseRequest::Caller, dcfs/backing.cc:AsCaller). A
 // check only the backing makes gets the caller's own capability as /proc
 // shows it, root's included: FITRIM, the label and ext4's journal-data flag
 // below go as natively for a root that dropped the capability.

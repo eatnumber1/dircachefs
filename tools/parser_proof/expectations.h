@@ -23,7 +23,7 @@
 
 #include "absl/base/nullability.h"
 #include "bedrock/span_of.h"
-#include "dcfs/fuse_wire.h"
+#include "fusewire/fuse_wire.h"
 #include "tools/fuse_extract/decoder_reference.h"
 #include "tools/parser_proof/row_shapes.h"
 

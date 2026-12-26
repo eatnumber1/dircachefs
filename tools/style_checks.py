@@ -77,7 +77,7 @@ import re
 
 import approved_macros
 
-OURS = re.compile(r"^(bedrock|dcfs|tools|bench|examples|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
+OURS = re.compile(r"^(bedrock|dcfs|fusewire|tools|bench|examples|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
 FILE_SCOPE = "<file scope>"
 FUNCTION_RULE = "function"
 # The check whose allowlist rows hold the measured value, not a count
@@ -91,7 +91,7 @@ DOOR_CALL_RULE = "door_twin_call"
 UNORDERED_RULE = "unordered_walk"
 # The tree whose walks are counted: the matcher reports in every tree of OURS
 # (its path filter is `ours`, like every matcher's); only dcfs/ is judged.
-UNORDERED_SCOPE = ("bedrock/", "dcfs/")
+UNORDERED_SCOPE = ("bedrock/", "dcfs/", "fusewire/")
 UNORDERED_ALLOWLIST = "tools/unordered_walk_sites.txt"
 UNORDERED_FIX = ("walk a sorted copy (a vector: for (id : SortedKeys(table))), "
                  "or, where the order cannot escape, add a line with its "

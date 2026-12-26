@@ -157,7 +157,8 @@ def default_killers(lang, tier):
     `//formal` tests of the small tier and then (unless `--tier small`) the
     medium tier (a size filter applies to a whole invocation, so two)."""
     if lang != "tla":
-        return "--config=fast //dcfs/...;//dcfs:dir_cache_fs_trace_test"
+        return "--config=fast //dcfs/... //fusewire/...;" \
+            "//dcfs:dir_cache_fs_trace_test"
     small = "--config=fast //formal/..."
     if tier == "small":
         return small
@@ -729,11 +730,12 @@ def graph_entries(args, workspace):
     """(entries, problems) of the files the build graph says are
     shipped (scope_graph.py); `--files` is a path prefix."""
     p = bazel(args, workspace, "query",
-              'kind("cc_.* rule", //bedrock/... + //dcfs/...)',
+              'kind("cc_.* rule", //bedrock/... + //dcfs/... + //fusewire/...)',
               "--output=streamed_jsonproto", "--noimplicit_deps")
     rules = scope_graph.rules_from(p.stdout.decode())
     listed = subprocess.run(
-        ["git", "ls-files", "-z", "--", "bedrock", "dcfs"], cwd=workspace,
+        ["git", "ls-files", "-z", "--", "bedrock", "dcfs", "fusewire"],
+        cwd=workspace,
         capture_output=True, check=True).stdout.decode().split("\0")
     def read(path):
         try:
@@ -1311,9 +1313,10 @@ def needs_confirm(lang, tail):
 WHO_NOTICES = ("drop-branch",)
 EDGE = re.compile(r'^\s*"([^"]+)" -> "([^"]+)"')
 DAEMON_QUERY = 'attr(srcs, "dcfs:main.cc", kind(cc_binary, //dcfs/...))'
-KILLER_TESTS = ('attr(size, small, tests(//dcfs/...)) + '
+KILLER_TESTS = ('attr(size, small, tests(//dcfs/... + //fusewire/...)) + '
                 '//dcfs:dir_cache_fs_trace_test')
-OUTSIDE_TESTS = 'attr(size, small, rdeps(//dcfs/... + //test/..., %s))'
+OUTSIDE_TESTS = ('attr(size, small, rdeps(//dcfs/... + //fusewire/... + '
+                 '//test/..., %s))')
 
 
 def parse_graph(text):

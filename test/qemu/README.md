@@ -830,7 +830,7 @@ redzones and allocator metadata. The unchanged-code backing OOM reported
 `qemu_cc_test(dcfs=True)` has both the GoogleTest process and the daemon
 (`guest/guest.cc`, `DcfsMount::Spawn` forks and execs it). Ordinary unit
 guests have only the former. dcfs serves requests on `SessionLoop::Run`'s
-calling thread (`dcfs/session_loop.cc`), not a libfuse worker pool: do not
+calling thread (`fusewire/session_loop.cc`), not a libfuse worker pool: do not
 multiply its thread-local quarantine by a hypothetical worker count. Small
 forked helpers and the allocator's live data still use the working-set
 allowance, not a guaranteed full quarantine for every short-lived process.

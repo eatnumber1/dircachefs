@@ -4,7 +4,7 @@
 scope.txt names files and the library that compiles each by hand. For a
 one-off run over every branch of dcfs the list is not kept by hand: a new
 file must be in without anybody thinking of it. It comes from the rules of
-`bazel query 'kind("cc_.* rule", //bedrock/... + //dcfs/...)'`
+`bazel query 'kind("cc_.* rule", //bedrock/... + //dcfs/... + //fusewire/...)'`
 (as streamed JSON) and from
 the files git lists under bedrock/ and dcfs/:
 
@@ -68,7 +68,7 @@ def shipped(rule):
 
 
 INCLUDE = re.compile(
-    rb'^[ \t]*#[ \t]*include[ \t]*"((?:bedrock|dcfs)/[^"]+)"', re.M)
+    rb'^[ \t]*#[ \t]*include[ \t]*"((?:bedrock|dcfs|fusewire)/[^"]+)"', re.M)
 
 
 def included_by(path, read, seen=None):

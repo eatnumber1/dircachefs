@@ -70,4 +70,4 @@ the mount covers the path, the path leads back into dcfs.
    `/etc/mtab`, checked it and `/run/mount/utab` with access(2), took
    the realpath(3) of the mount point's parent and ran
    `/bin/mount --no-canonicalize -i -f`. dcfs makes its own mount
-   (`dcfs/fuse_mount.h`) and keeps no mtab: mountinfo is the table.
+   (`fusewire/fuse_mount.h`) and keeps no mtab: mountinfo is the table.

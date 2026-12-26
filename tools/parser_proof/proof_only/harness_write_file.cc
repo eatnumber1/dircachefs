@@ -32,7 +32,7 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
-#include "dcfs/fuse_init_policy.h"
+#include "fusewire/fuse_init_policy.h"
 #include "tools/parser_proof/io_ghost.h"
 
 namespace dcfs {

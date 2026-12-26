@@ -4837,7 +4837,9 @@ py_test(
         "trace_bzl=$(rootpath trace.bzl)",
         "measured=$(rootpath tlc_measured.tsv)",
         "subsumed=$(rootpath //tools:subsumed_tlc_known.txt)",
-        "\"sources=$(rootpaths //dcfs:all_cxx_sources) $(rootpaths //bedrock:all_cxx_sources)\"",
+        "\"sources=$(rootpaths //dcfs:all_cxx_sources) " +
+        "$(rootpaths //bedrock:all_cxx_sources) " +
+        "$(rootpaths //fusewire:all_cxx_sources)\"",
         "unnamed=$(rootpath //tools:model_code_ops_unnamed.txt)",
         "runs=$(rootpath :tlc_runs_query)",
         "\"files=$(rootpaths :model_files)\"",
@@ -4851,6 +4853,7 @@ py_test(
         ":tlc_runs_query",
         "//dcfs:all_cxx_sources",
         "//bedrock:all_cxx_sources",
+        "//fusewire:all_cxx_sources",
         "//tools:model_code_ops_unnamed.txt",
         "//tools:subsumed_tlc_known.txt",
         "//tools/mutation:BUILD.bazel",

@@ -28,15 +28,15 @@
 #include "bedrock/capability_set.h"
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
+#include "bedrock/proc_status.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/fuse_wire.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_flags.h"
-#include "dcfs/proc_status.h"
 #include "dcfs/subvolume.h"
+#include "fusewire/fuse_wire.h"
 
 // The backing layer: the layering rule is that the cache (metadata_cache.h)
 // and the FUSE-op layer (dir_cache_fs.cc) never touch the backing

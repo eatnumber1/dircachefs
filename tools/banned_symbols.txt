@@ -228,10 +228,13 @@ allow dcfs/_objs/umount_helper/* _ZN4dcfs8syscalls8realpath* | startup only: the
 # put into every object of ours (a function of ours that calls assert or
 # std::terminate stays a violation).
 allow bedrock/* __assert_fail via _ZN4absl* | as in the dcfs/ row below
+allow fusewire/* __assert_fail via _ZN4absl* | as in the dcfs/ row below
 allow dcfs/* __assert_fail via _ZN4absl* | an assert inside an Abseil header function compiled into the object (the fastbuild does not define NDEBUG)
 allow bedrock/* __assert_fail via _ZNK4absl* | as in the dcfs/ row below
+allow fusewire/* __assert_fail via _ZNK4absl* | as in the dcfs/ row below
 allow dcfs/* __assert_fail via _ZNK4absl* | the same, in a const Abseil member function
 allow bedrock/* __assert_fail via _ZZN4absl* | as in the dcfs/ row below
+allow fusewire/* __assert_fail via _ZZN4absl* | as in the dcfs/ row below
 allow dcfs/* __assert_fail via _ZZN4absl* | the same, in a lambda inside an Abseil header function
 
 # Abseil: formatting and diagnostics internals.

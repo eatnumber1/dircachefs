@@ -32,9 +32,6 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/fuse_init_policy.h"
-#include "dcfs/fuse_request.h"
-#include "dcfs/fuse_wire.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/lifetime_table.h"
 #include "dcfs/metadata_cache.h"
@@ -43,6 +40,9 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/sync_point.h"
 #include "dcfs/written_files.h"
+#include "fusewire/fuse_init_policy.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/fuse_wire.h"
 
 namespace dcfs {
 

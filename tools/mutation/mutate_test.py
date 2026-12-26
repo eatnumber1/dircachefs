@@ -446,14 +446,14 @@ class BackfillTest(unittest.TestCase):
         def action(config):
             return {"arguments": [
                 "clang", "-isystem", "bazel-out/%s/bin/k/include" % config,
-                "dcfs/fuse_wire.cc", "-o",
+                "fusewire/fuse_wire.cc", "-o",
                 "bazel-out/%s/bin/o.o" % config]}
         actions = [action("k8-opt"), action("k8-fastbuild")]
         found = mutate.pick_action(actions, "bazel-out/k8-fastbuild/bin",
-                                   "dcfs/fuse_wire.cc")
+                                   "fusewire/fuse_wire.cc")
         self.assertIn("bazel-out/k8-fastbuild/bin/k/include", found)
         self.assertIsNone(mutate.pick_action(
-            actions, "bazel-out/k8-dbg/bin", "dcfs/fuse_wire.cc"))
+            actions, "bazel-out/k8-dbg/bin", "fusewire/fuse_wire.cc"))
         self.assertIsNone(mutate.pick_action(
             actions, "bazel-out/k8-fastbuild/bin", "dcfs/other.cc"))
 
