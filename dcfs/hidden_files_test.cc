@@ -139,6 +139,36 @@ TEST(HiddenFilesTest, TakesInANameThatItFinds) {
   EXPECT_FALSE(files.HasPrior());
 }
 
+// A file of an earlier run that this one hid too: the earlier name does not
+// wait at the kernel's FORGET, as a program of the earlier mount may have it,
+// and is not let go before that, as one of this run's may.
+TEST(HiddenFilesTest, ANameOfAnEarlierRunNeedsBothGone) {
+  constexpr int64_t kId = 9;
+  HiddenNameFile file = {.ino = 1,
+                         .handle = {.handle_type = 1, .bytes = {1}},
+                         .directory = {.handle_type = 1, .bytes = {2}}};
+  HiddenFiles::HiddenName prior = {.ino = 1, .name = In(2, "a")};
+  for (bool forgotten : {false, true}) {
+    SCOPED_TRACE(forgotten);
+    ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
+    ASSERT_TRUE(files.Found(1, prior.name));
+    files.KeepPrior(prior);
+    HiddenFiles::HiddenName own = {
+        .ino = 1,
+        .name = In(2, files.Make(file, kId, /*directory=*/2, /*random=*/1))};
+    if (forgotten) files.Forgotten(kId);
+    if (forgotten) EXPECT_THAT(files.WaitingIn(2), ElementsAre(own));
+    if (forgotten) {
+      EXPECT_THAT(files.EndPrior(), ElementsAre(prior));
+    } else {
+      EXPECT_THAT(files.EndPrior(), IsEmpty());
+      files.Forgotten(kId);
+      EXPECT_THAT(files.WaitingIn(2),
+                  testing::UnorderedElementsAre(own, prior));
+    }
+  }
+}
+
 TEST(HiddenFilesTest, DoubtsANameUntilItIsSettledOrGone) {
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   for (std::string name : {"a", "b"}) {
