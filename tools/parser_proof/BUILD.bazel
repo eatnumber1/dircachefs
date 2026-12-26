@@ -32,6 +32,12 @@ tree_files()
 
 package(default_testonly = True)
 
+# heap_canaries, for the proofs there.
+exports_files(
+    ["proof_only/harness_heap.cc"],
+    visibility = ["//tools/sqlite_proof:__pkg__"],
+)
+
 # The expectation of each decoded request (expectations.h), for the proofs.
 cc_library(
     name = "expectations",
@@ -831,6 +837,7 @@ canary(
 # proved, up to what bounds, and what is not covered.
 cc_library(
     name = "io_ghost",
+    visibility = ["//tools/sqlite_proof:__pkg__"],
     hdrs = ["io_ghost.h"],
     deps = [
         "//tools/kernel_proof:credential_calls",
@@ -842,6 +849,7 @@ cc_library(
 # The system calls (io_stubs.cc).
 cc_library(
     name = "io_stubs",
+    visibility = ["//tools/sqlite_proof:__pkg__"],
     srcs = ["proof_only/io_stubs.cc"],
     deps = [
         "//bedrock/proof:crucible",

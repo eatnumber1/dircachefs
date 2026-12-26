@@ -1,0 +1,388 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Proofs of dcfs's code over the real SQLite: from a function of dcfs through
+# its C++ and SQLite's C to the system calls, which alone are faked
+# (proof_only/os_stubs.cc). How it works, what it trusts and how far it goes:
+# docs/plan/notes/sqlite-proof-2026-12-26.md.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load(
+    "//test/qemu:host_only.bzl",
+    "HOST_ONLY_CC_COMPATIBLE",
+    "HOST_ONLY_COMPATIBLE",
+)
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+load("//tools/parser_proof:proofs.bzl", "heap_canaries")
+load(
+    ":snapshot_proof.bzl",
+    "SQLITE_COPTS",
+    "STUB_COPTS",
+    "replacement",
+    "snapshot_proof",
+)
+
+tree_files()
+
+package(default_testonly = True)
+
+cc_library(
+    name = "module_text",
+    srcs = ["module_text.cc"],
+    hdrs = ["module_text.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "module_text_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["module_text_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":module_text",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "snapshot_text",
+    srcs = ["snapshot_text.cc"],
+    hdrs = ["snapshot_text.h"],
+    deps = [
+        ":module_text",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "snapshot_text_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["snapshot_text_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":snapshot_text",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "prepare_module",
+    testonly = True,
+    srcs = ["prepare_module.cc"],
+    deps = [
+        ":module_text",
+        ":snapshot_text",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "prepare_module_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["prepare_module_test.cc"],
+    data = [":prepare_module"],
+    env = {"PREPARE_MODULE": "$(rootpath :prepare_module)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# dcfs's own SQLite (@sqlite), its source unchanged.
+cc_library(
+    name = "sqlite",
+    srcs = ["@sqlite//:sqlite3.c"],
+    copts = SQLITE_COPTS,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+cc_library(
+    name = "heap_block",
+    hdrs = ["proof_only/heap_block.h"],
+)
+
+cc_library(
+    name = "heap",
+    srcs = ["proof_only/heap.cc"],
+    copts = STUB_COPTS,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":heap_block",
+        "//bedrock/proof:crucible",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "os_ghost",
+    hdrs = ["proof_only/os_ghost.h"],
+)
+
+cc_library(
+    name = "os_stubs",
+    srcs = ["proof_only/os_stubs.cc"],
+    copts = STUB_COPTS,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":os_ghost",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "status_stubs",
+    srcs = ["proof_only/status_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs:sqlite",
+        "//bedrock/proof:crucible",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+cc_library(
+    name = "cache_world",
+    srcs = ["proof_only/cache_world.cc"],
+    hdrs = ["proof_only/cache_world.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:migrate",
+        "//dcfs:mount_fds",
+        "//dcfs:sqlite",
+        "//bedrock/proof:crucible",
+        "@absl//absl/base:nullability",
+        "@absl//absl/random",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+replacement(
+    name = "status_replacement",
+    lib = ":status_stubs",
+)
+
+replacement(
+    name = "log_replacement",
+    lib = "//bedrock/proof:log_stubs",
+)
+
+# That crux with this package's settings finds an access outside an allocation.
+heap_canaries(config = "crux.conf")
+
+snapshot_proof(
+    name = "lookup",
+    memory_mb = 4000,
+    plants = [
+        (
+            "a_parent_cut_to_a_byte",
+            "of-no-directory",
+            "//dcfs:metadata_cache.cc",
+            "Query(ctx, kSqlLookup, parent, Blob(name))",
+            "Query(ctx, kSqlLookup, parent & 0xff, Blob(name))",
+        ),
+        (
+            "sqlite_compares_one_byte_of_two",
+            "of-the-root",
+            "@sqlite//:sqlite3.c",
+            "rc = memcmp(&aKey1[d1], pRhs->z, nCmp);",
+            "rc = memcmp(&aKey1[d1], pRhs->z, nCmp==2 ? 1 : nCmp);",
+        ),
+        (
+            "sqlite_reads_past_a_block",
+            "memory",
+            "@sqlite//:sqlite3.c",
+            "sqlite3VdbeMemSetInt64(&p->aVar[i-1], iValue);",
+            """if( iValue==1234567 ) iValue = ((char*)p->db)[sizeof(sqlite3)];
+    sqlite3VdbeMemSetInt64(&p->aVar[i-1], iValue);""",
+        ),
+        (
+            "sqlite_writes_past_a_block",
+            "memory-store",
+            "@sqlite//:sqlite3.c",
+            "sqlite3VdbeMemSetInt64(&p->aVar[i-1], iValue);",
+            """if( iValue==1234567 ) ((char*)p->db)[sizeof(sqlite3)] = 1;
+    sqlite3VdbeMemSetInt64(&p->aVar[i-1], iValue);""",
+        ),
+    ],
+    source = "proof_only/harness_lookup.cc",
+    vacuity = ["accept", "refuse"],
+)
+
+# SetNegative's write, and what the breaks below put in its place; the setup
+# itself calls it, for "zz".
+_WRITE = """PutDentry(ctx, parent, name, "absent", std::nullopt)"""
+
+_WRITE_ANOTHER = """PutDentry(ctx, parent, name == "zz" ? name : "ab",
+                     "absent", std::nullopt)"""
+
+_FORGETS_ANOTHER = """PutDentry(ctx, parent, name == "ab" ? "zz" : name,
+                     name == "ab" ? "unknown" : "absent", std::nullopt)"""
+
+# And all of it, with an error where there is none.
+_SET = """  return ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(RequireInode(ctx, parent));
+    return """ + _WRITE + """;
+  });
+"""
+
+_SAYS_AN_ERROR = _SET.replace("return ctx", "absl::Status set = ctx") + """
+  return name == "ab" ? absl::InternalError("") : set;
+"""
+
+snapshot_proof(
+    name = "set_negative",
+    memory_mb = 7500,
+    plants = [
+        (
+            "a_name_written_as_another",
+            "another-name",
+            "//dcfs:metadata_cache.cc",
+            _WRITE,
+            _WRITE_ANOTHER,
+        ),
+    ],
+    source = "proof_only/harness_set_negative.cc",
+    vacuity = ["accept"],
+)
+
+snapshot_proof(
+    name = "set_negative_cached",
+    defines = ["IN_THE_CACHE"],
+    memory_mb = 7500,
+    plants = [
+        (
+            "sqlite_leaves_a_row_in_conflict",
+            "absent",
+            "@sqlite//:sqlite3.c",
+            "onError = OE_Update;  /* DO UPDATE */",
+            "onError = OE_Ignore;",
+        ),
+        (
+            "another_name_forgotten",
+            "a-name-already-absent",
+            "//dcfs:metadata_cache.cc",
+            _WRITE,
+            _FORGETS_ANOTHER,
+        ),
+        (
+            "an_error_of_its_own",
+            "set",
+            "//dcfs:metadata_cache.cc",
+            _SET,
+            _SAYS_AN_ERROR,
+        ),
+    ],
+    source = "proof_only/harness_set_negative.cc",
+    vacuity = ["accept"],
+)
+
+snapshot_proof(
+    name = "set_negative_fails",
+    memory_mb = 7500,
+    plants = [
+        (
+            "a_failed_step_is_done",
+            "all-or-nothing",
+            "//dcfs:sqlite.cc",
+            "if (rc == SQLITE_DONE) return false;",
+            "if (rc != SQLITE_ROW) return false;",
+        ),
+        (
+            "sqlite_says_a_failed_commit_is_done",
+            "all-or-nothing",
+            "@sqlite//:sqlite3.c",
+            """sqlite3SystemError(db, rc);
+          p->rc = rc;""",
+            "sqlite3SystemError(db, rc);",
+        ),
+        (
+            "another_name_forgotten",
+            "another-name",
+            "//dcfs:metadata_cache.cc",
+            _WRITE,
+            _FORGETS_ANOTHER,
+        ),
+        (
+            "an_error_of_its_own",
+            "an-error-with-no-failure",
+            "//dcfs:metadata_cache.cc",
+            _SET,
+            _SAYS_AN_ERROR,
+        ),
+    ],
+    source = "proof_only/harness_set_negative_fails.cc",
+    vacuity = ["accept", "refuse"],
+)
+
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph
+# (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:test_graph. Last: it reads only the
+# targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()
