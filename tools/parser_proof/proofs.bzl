@@ -122,6 +122,10 @@ def proof_shape(
                 target_compatible_with = HOST_ONLY_COMPATIBLE,
             )
 
+def _kept(what):
+    # crux prints its whole memory for each such find (crux_run's `keep`).
+    return what if what in ["memory", "memory-store"] else None
+
 def canary(
         name,
         shape_source,
@@ -157,7 +161,7 @@ def canary(
         deps,
         # A run that prints its whole memory for each find keeps the lines the
         # verdict reads (crux_run).
-        keep = what if what == "memory" else None,
+        keep = _kept(what),
     )
     cc_test(
         name = name + "_canary_test",
@@ -302,6 +306,8 @@ def call_proof(
             defines,
             stubs,
             [":" + run + "_plant_lib"],
+            # As in canary.
+            keep = _kept(what),
             config = config,
             deps = deps,
         )

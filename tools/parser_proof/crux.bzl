@@ -103,6 +103,11 @@ def heap_name(config):
     return config.split(":")[-1].split("/")[-1].replace(".", "_") + "_heap"
 
 def _check_heap_canaries(name, config):
+    if "/" in config:
+        # Two of one name in two packages would share their canaries' names.
+        fail("%s: %s is not of this package; fix: name a file of it" %
+             (name, config))
+
     # The file's own canaries are made while there are none.
     own = heap_name(config)
     if name.startswith(own + "_"):
@@ -128,11 +133,11 @@ def crux_run(
         config = None):
     """The output of crux-llvm on `module`, then "exit N" and the clock.
 
-    With `keep` (what a canary's verdict names: "memory" for the error of a
-    read outside an allocation) the output is cut to the lines the verdict
-    reads (verdict_main keep): a run that prints its whole memory for each
-    find wrote 36 MB, which every new run stores in the caches. The status of
-    the genrule is the tool's, as without it.
+    With `keep` (what a canary's verdict names: "memory" for the error of a read
+    outside an allocation, "memory-store" for a write's) the output is cut to
+    the lines the verdict reads (verdict_main keep): a run that prints its whole
+    memory for each find wrote 36 MB, which every new run stores in the caches.
+    The status of the genrule is the tool's, as without it.
 
     `strategy` is crux's --path-strategy: split-dfs keeps paths apart (merged,
     the dispatch of the decoder's variant cannot be resolved); always-merge
