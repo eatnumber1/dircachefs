@@ -102,6 +102,7 @@ cc_test(
         "//:.github/workflows/landing.yml",
         "//:.github/workflows/mutation-drop-branch-backfill.yml",
         "//:.github/workflows/mutation.yml",
+        "//:.mergify.yml",
     ],
     env = {
         "BACKFILL_WORKFLOW": "$(rootpath //:.github/workflows/mutation-drop-branch-backfill.yml)",
@@ -110,6 +111,7 @@ cc_test(
         "CI_WORKFLOW": "$(rootpath //:.github/workflows/ci.yml)",
         "KEY_ACTION": "$(rootpath //:.github/actions/buildbuddy-key/action.yml)",
         "LANDING_WORKFLOW": "$(rootpath //:.github/workflows/landing.yml)",
+        "MERGIFY": "$(rootpath //:.mergify.yml)",
         "PREPARE": "$(rootpath //:.github/ci/prepare.sh)",
         "RESTORE_ACTION": "$(rootpath //:.github/actions/disk-cache-restore/action.yml)",
         "ROTATION_WORKFLOW": "$(rootpath //:.github/workflows/mutation.yml)",

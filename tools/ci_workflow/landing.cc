@@ -10,6 +10,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "tools/ci_workflow/workflow.h"
 
@@ -123,6 +124,27 @@ Problems KeyActionProblems(std::string_view action) {
             "the script holds an expression", problems);
     Require(!absl::StrContains(step.script, "set -x"),
             "the script prints its commands", problems);
+  }
+  return problems;
+}
+
+Problems QueueProblems(std::string_view mergify) {
+  std::string code = CodeLines(mergify);
+  std::vector<std::string_view> queues = absl::StrSplit(code, "\n  - name: ");
+  if (queues.size() < 2) return {"no queue"};
+  queues.erase(queues.begin());
+  Problems problems;
+  for (std::string_view queue : queues) {
+    std::string_view name = queue.substr(0, queue.find('\n'));
+    for (std::string_view line :
+         {std::string_view("\n    merge_method: rebase\n"),
+          std::string_view("\n      - base = main\n"),
+          std::string_view("\n      - check-success = landing\n")}) {
+      Require(absl::StrContains(absl::StrCat(queue, "\n"), line),
+              absl::StrCat("the queue ", name, " lacks the line",
+                           absl::StrReplaceAll(line, {{"\n", " "}})),
+              problems);
+    }
   }
   return problems;
 }
