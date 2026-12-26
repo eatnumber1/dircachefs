@@ -2765,7 +2765,8 @@ cc_test(
 )
 
 # What runs a test on its own, read from the workflow and the test graph:
-# shared by unrun_exact_pins_test and supported_filesystems_test.
+# shared by unrun_exact_pins_test, supported_filesystems_test and
+# kernel_pins_test.
 cc_library(
     name = "ci_runners",
     testonly = 1,
@@ -2828,7 +2829,6 @@ cc_library(
     srcs = ["kernel_pins.cc"],
     hdrs = ["kernel_pins.h"],
     deps = [
-        ":ci_runners",
         ":guest_test_graph",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -2878,10 +2878,12 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":ci_runners",
         ":guest_test_graph",
         ":kernel_pins",
         ":test_environment",
         "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
