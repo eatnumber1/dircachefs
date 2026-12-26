@@ -82,6 +82,14 @@ TEST_F(SyslogReceiverTest, AnEmptyMessageIsNotTheEnd) {
   EXPECT_THAT(receiver->Finish(), IsOkAndHolds(ElementsAre("", "more")));
 }
 
+TEST_F(SyslogReceiverTest, AReceiverThatNobodyFinishedEndsItsSocket) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SyslogReceiver> receiver,
+                       SyslogReceiver::Start(path_));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor daemon, ConnectedTo(path_));
+  receiver.reset();
+  EXPECT_EQ(StatusToErrno(Send(daemon, "late")), ECONNREFUSED);
+}
+
 // A daemon that connects now logs nothing, whatever it has to say.
 TEST_F(SyslogReceiverTest, APathWithNoReceiverIsAnError) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<SyslogReceiver> receiver,
