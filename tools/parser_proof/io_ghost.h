@@ -13,23 +13,17 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "tools/kernel_proof/credential_calls.h"
 
 namespace dcfs {
 
 struct IoGhost {
-  // The thread: its fsuid, its fsgid, its one supplementary group, its umask
-  // and its capabilities.
-  uid_t fsuid = 0;
-  gid_t fsgid = 0;
-  gid_t group = 0;
-  mode_t umask = 0;
-  uint64_t effective = 0;
-  uint64_t permitted = 0;
-  // Whether a step of the switch to the caller was refused, whether the steps
-  // are those back, and whether one of those was refused.
+  // The thread, as the stand-ins of the kernel's calls keep it.
+  CredentialThread thread = {};
+  // Whether the kernel refused a call that it could have done, and whether it
+  // refused the last one of those that change the thread.
   bool refused = false;
-  bool back = false;
-  bool ending = false;
+  bool last_refused = false;
   // How often the body of the switch ran.
   int bodies = 0;
 

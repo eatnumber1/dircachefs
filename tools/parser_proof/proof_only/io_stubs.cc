@@ -4,15 +4,14 @@
 // and keeps what it did (io_ghost.h). They are linked over the wrappers in the
 // bitcode only (bitcode.bzl).
 //
-// The kernel is not proved: what the calls do is written here by hand, each
-// rule beside the kernel facts case that pins it. An errno is any the kernel
-// has, more than a call may give, so a proof covers what it may.
-//
+// The kernel is not proved here: what the calls do is written by hand. An errno
+// is any the kernel has, more than a call may give, so a proof covers what it
+// may. The calls on a thread's credentials are credential_stubs.cc's, whose
+// rules are proved against the kernel.
+
 // include-cleaner attributes struct iovec to bits/types/struct_iovec.h.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
-#include <linux/capability.h>
-#include <sys/stat.h>
 #include <sys/uio.h>  // RWF_NOAPPEND
 
 #include <algorithm>
@@ -26,13 +25,10 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
-#include "bedrock/capability_set.h"
-#include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
-#include "bedrock/syscalls.h"
 #include "tools/parser_proof/io_ghost.h"
 
 namespace dcfs {
@@ -75,21 +71,6 @@ absl::Status AnyErrno() {
 }
 
 namespace {
-
-// Whether a step of the switch to the caller is refused, on the way or back.
-bool StepIsRefused(const void *absl_nonnull name) {
-  if (Either(name)) return false;
-  if (g_io.back) {
-    g_io.ending = true;
-  } else {
-    g_io.refused = g_io.back = true;
-  }
-  return true;
-}
-
-bool Holds(int capability) {
-  return CapabilitySet::FromKernel(g_io.effective).Has(capability);
-}
 
 // A write of `bytes` at `at`: an errno, or any count of them. An errno says
 // here that the file has taken none. Of a file that is written through (chattr
@@ -137,104 +118,12 @@ namespace dcfs {
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, as
 // the symbols they override (the `__asm__` of each).
-uid_t FsUid() __asm__("_ZN7bedrock8syscalls5fsuidEv");
-gid_t FsGid() __asm__("_ZN7bedrock8syscalls5fsgidEv");
-absl::Status SetFsUid(uid_t uid) __asm__("_ZN7bedrock8syscalls8setfsuidEj");
-absl::Status SetFsGid(gid_t gid) __asm__("_ZN7bedrock8syscalls8setfsgidEj");
-absl::Status SetGroups(std::span<const gid_t> groups) __asm__(
-    "_ZN7bedrock8syscalls9setgroupsENSt"
-    "3__14spanIKjLm18446744073709551615EEE");
-absl::StatusOr<int> GetGroups(int size, gid_t *absl_nullable list) __asm__(
-    "_ZN7bedrock8syscalls9getgroupsEiPj");
-mode_t SetUmask(mode_t mask) __asm__("_ZN7bedrock8syscalls5umaskEj");
-absl::StatusOr<syscalls::CapabilitySets> CapGet() __asm__(
-    "_ZN7bedrock8syscalls6capgetEv");
-absl::Status CapSet(const syscalls::CapabilitySets &sets) __asm__(
-    "_ZN7bedrock8syscalls6capsetERKNS0_14CapabilitySetsE");
 [[noreturn]] void Exit(int) __asm__("_ZN7bedrock8syscalls5_ExitEi");
 
-uid_t FsUid() { return g_io.fsuid; }
-gid_t FsGid() { return g_io.fsgid; }
-
-// security/commoncap.c:cap_task_fix_setuid (Linux v6.18).
-// Pinned: CredentialsFactsTest.AnFsuidMovesTheFilesystemCapabilitiesAlone
-// Pinned: CredentialsFactsTest.AnFsuidNeedsCapSetuidInTheEffectiveSet
-absl::Status SetFsUid(uid_t uid) {
-  if (StepIsRefused("setfsuid")) return AnyErrno();
-  Check(Holds(CAP_SETUID), "setfsuid-capability");
-  constexpr uint64_t kFilesystem = kFilesystemCapabilities.ToKernel();
-  if (g_io.fsuid == 0 && uid != 0) g_io.effective &= ~kFilesystem;
-  if (g_io.fsuid != 0 && uid == 0) {
-    g_io.effective |= g_io.permitted & kFilesystem;
-  }
-  g_io.fsuid = uid;
-  return absl::OkStatus();
-}
-
-// kernel/sys.c:__sys_setfsgid (Linux v6.18).
-// Pinned: CredentialsFactsTest.AnFsgidAndGroupsChangeNoCapability
-// Pinned: CredentialsFactsTest.AnFsgidAndGroupsNeedCapSetgidInTheEffectiveSet
-absl::Status SetFsGid(gid_t gid) {
-  if (StepIsRefused("setfsgid")) return AnyErrno();
-  Check(Holds(CAP_SETGID), "setfsgid-capability");
-  g_io.fsgid = gid;
-  return absl::OkStatus();
-}
-
-// kernel/groups.c:SYSCALL_DEFINE2(setgroups) (Linux v6.18), pinned by the same
-// two. One group: both sets have one (harness_run_as_caller.cc).
-absl::Status SetGroups(std::span<const gid_t> groups) {
-  if (StepIsRefused("setgroups")) return AnyErrno();
-  Check(Holds(CAP_SETGID), "setgroups-capability");
-  Check(groups.size() == 1, "setgroups-count");
-  g_io.group = groups.front();
-  return absl::OkStatus();
-}
-
-absl::StatusOr<int> GetGroups(int size, gid_t *absl_nullable list) {
-  if (StepIsRefused("getgroups")) return AnyErrno();
-  if (size != 0) *list = g_io.group;
-  return 1;
-}
-
-// Permission bits alone, which the kernel keeps as they are.
-// Pinned: UmaskFactsTest.OnlyThePermissionBitsAreKept
-mode_t SetUmask(mode_t mask) {
-  constexpr mode_t kPermissions = S_IRWXU | S_IRWXG | S_IRWXO;
-  Check(mask <= kPermissions, "umask-bits");
-  mode_t before = g_io.umask;
-  g_io.umask = mask;
-  return before;
-}
-
-absl::StatusOr<syscalls::CapabilitySets> CapGet() {
-  if (StepIsRefused("capget")) return AnyErrno();
-  syscalls::CapabilitySets sets;
-  sets.effective = CapabilitySet::FromKernel(g_io.effective);
-  sets.permitted = CapabilitySet::FromKernel(g_io.permitted);
-  return sets;
-}
-
-// security/commoncap.c:cap_capset (Linux v6.18). None is refused here: nobody
-// asks for a capability that is not permitted.
-// Pinned: CredentialsFactsTest.ACapsetTakesWhatIsPermittedAndRefusesTheRest
-absl::Status CapSet(const syscalls::CapabilitySets &sets) {
-  if (StepIsRefused("capset")) return AnyErrno();
-  // What is no capability is dropped.
-  // Pinned: CredentialsFactsTest.ACapsetDropsWhatIsNoCapability
-  constexpr uint64_t kAll = kEveryCapability.ToKernel();
-  uint64_t effective = sets.effective.ToKernel() & kAll;
-  uint64_t permitted = sets.permitted.ToKernel() & kAll;
-  Check(sets.inheritable.ToKernel() == 0, "capset-inheritable");
-  Check((permitted & ~g_io.permitted) == 0, "capset-permitted");
-  Check((effective & ~permitted) == 0, "capset-effective");
-  g_io.effective = effective;
-  g_io.permitted = permitted;
-  return absl::OkStatus();
-}
-
-// The end of the process: nothing of the run goes on.
+// The end of the process: nothing of the run goes on. It ends only where the
+// kernel refused the call before it (credential_stubs.cc).
 void Exit(int) {
+  Check(g_io.last_refused, "exit-without-a-refusal");
   Assume(false);
   __builtin_unreachable();
 }
