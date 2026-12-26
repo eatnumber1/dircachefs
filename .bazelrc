@@ -314,6 +314,13 @@ build:coverage_build --copt=-runtime-counter-relocation
 # four dcfs daemons at once), and a function's counters then disagree, which
 # llvm-cov shows as a branch count of 2^32-1 (a negative difference).
 build:coverage_build --copt=-fprofile-update=atomic
+# As the plain build's daemon in a guest is compiled. Without it a guest, which
+# emulates the CPU, took up to 15 times as long. The counters are the front
+# end's, so the report is the same.
+build:coverage_build --copt=-O2
+# Third-party code has no counters: the filter above chooses what is reported,
+# not what is instrumented.
+build:coverage_build --per_file_copt=external/.*@-fno-profile-instr-generate,-fno-coverage-mapping
 
 # Coverage with sanitizers (step 7.2/7.4):
 coverage:asan --config=asan

@@ -4,6 +4,13 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@dircachefs//test/qemu:unsanitized.bzl", "unsanitized")
 
+# A third-party program measures nothing of dcfs: under `bazel coverage` it is
+# built as in the plain build, without counters (.bazelrc's coverage_build takes
+# them from all third-party code) and so without the runtime that would write
+# them. The runtime of a program with no counters prints an error, which
+# run-qemu.sh reads as a lost profile.
+_NO_COVERAGE = ["-coverage", "-llvm_coverage_map_format"]
+
 def guest_helper_binary(name, **kwargs):
     """A cc_binary named `name` that --config=msan builds uninstrumented.
 
@@ -16,7 +23,8 @@ def guest_helper_binary(name, **kwargs):
     """
     visibility = kwargs.pop("visibility", None)
     testonly = kwargs.get("testonly")
-    cc_binary(name = name + "_plain", **kwargs)
+    features = kwargs.pop("features", []) + _NO_COVERAGE
+    cc_binary(name = name + "_plain", features = features, **kwargs)
     unsanitized(
         name = name,
         files = ":" + name + "_plain",

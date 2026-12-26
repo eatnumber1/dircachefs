@@ -28,10 +28,11 @@ guest_daemon_optimized_test = analysistest.make(_optimized_impl)
 def _untransitioned_impl(ctx):
     env = analysistest.begin(ctx)
     copts = analysistest.target_under_test(env)[GuestDaemonInfo].copts
-    asserts.false(
+    asserts.equals(
         env,
-        OPTIMIZE_FLAG in copts,
-        "%s added under a sanitizer or coverage: %s" % (OPTIMIZE_FLAG, copts),
+        list(ctx.fragments.cpp.copts),
+        copts,
+        "the daemon's flags are not the build's under a sanitizer or coverage",
     )
     return analysistest.end(env)
 
@@ -40,6 +41,7 @@ guest_daemon_untransitioned_test = analysistest.make(
     # A transition cannot set --define, so coverage stands for the configs
     # that keep their own flags (their select()s are alike).
     config_settings = {"//command_line_option:collect_code_coverage": True},
+    fragments = ["cpp"],
 )
 
 _DAEMONS = [
@@ -104,16 +106,18 @@ def _sanitized_impl(ctx):
     copts = analysistest.target_under_test(env)[_ImageSrcsInfo].copts
     asserts.true(env, len(copts) > 0, "the image takes no guest daemon")
     for label, flags in copts.items():
-        for flag in ("-fsanitize=address", "-fsanitize=undefined", "-O1"):
+        for flag in ("-fsanitize=address", "-fsanitize=undefined"):
             asserts.true(
                 env,
                 flag in flags,
                 "%s missing from the daemon %s: %s" % (flag, label, flags),
             )
-        asserts.false(
+        # The last one is what clang obeys: coverage_build's -O2 comes before.
+        asserts.equals(
             env,
-            OPTIMIZE_FLAG in flags,
-            "%s on the sanitized daemon %s: %s" % (OPTIMIZE_FLAG, label, flags),
+            "-O1",
+            ([None] + [f for f in flags if f.startswith("-O")])[-1],
+            "the optimization of the sanitized daemon %s: %s" % (label, flags),
         )
     return analysistest.end(env)
 
