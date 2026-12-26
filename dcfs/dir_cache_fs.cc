@@ -188,6 +188,8 @@ void NoteBestEffort(std::string_view what, const absl::Status &status) {
 //    the owner, group and other bits, fs/posix_acl.c:516-559), so it
 //    rewrites the ACL as it was. system.posix_acl_default is never touched
 //    by a chmod.
+//  - btrfs.compression: a FS_IOC_SETFLAGS on btrfs sets or removes it, for
+//    any flags (BackingFilesystem::xattrs_of_flags).
 //  - security.capability: removed by chown/chgrp (even chown(-1, -1);
 //    chown_common's ATTR_KILL_PRIV, fs/open.c:816-818) and truncate
 //    (do_truncate, fs/open.c:57) and by any write, fallocate or
@@ -252,6 +254,13 @@ std::span<const std::string_view> XattrsRemovedBySetattr(
   if (RunsAChown(update) || update.request.changes.size) {
     return kXattrsRemovedByWrite;
   }
+  return {};
+}
+
+// The side-effect xattrs that a forwarded ioctl `cmd` may change.
+std::span<const std::string_view> XattrsChangedByIoctl(
+    const BackingFilesystem &filesystem, unsigned int cmd) {
+  if (cmd == FS_IOC_SETFLAGS) return filesystem.xattrs_of_flags;
   return {};
 }
 
@@ -6425,12 +6434,17 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   ASSIGN_OR_RETURN(Credentials caller,
                    sets_flags ? req.CallerWithItsCapabilities(opts_.proc_dir)
                               : req.Caller(opts_.proc_dir));
-  // A set changes the inode's flags and its ctime: a mutation of its
-  // attributes (none for a removed object, which has no row: see Setattr).
+  // A set changes the inode's flags and its ctime, and a FS_IOC_SETFLAGS maybe
+  // xattrs: a mutation of its attributes and of those (none for a removed
+  // object, which has no row: see Setattr).
   const bool removed = removed_.Contains(id);
+  std::span<const std::string_view> side_effects =
+      XattrsChangedByIoctl(ctx_.filesystem, cmd);
   std::optional<Mutation> mutation;
   if (!removed) {
-    ASSIGN_OR_RETURN(Mutation begun, BeginAttrChange(ctx_, id));
+    ASSIGN_OR_RETURN(
+        Mutation begun,
+        BeginAttrChange(ctx_, id, {.changed = side_effects, .removed = {}}));
     mutation.emplace(std::move(begun));
   }
   // An interruption point before the backing syscall
@@ -6456,7 +6470,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   if (mutation.has_value()) {
     // Phase 3, one transaction (row F1513; AttrChangePhase3): the
     // attributes, read through `fd`. Failures are logged, never replied.
-    AttrChangePhase3(*mutation, id, fd, {}, "Ioctl",
+    AttrChangePhase3(*mutation, id, fd, side_effects, "Ioctl",
                      [] { return absl::OkStatus(); });
   }
   // The kernel keeps the attributes it cached of `id` after a fileattr set

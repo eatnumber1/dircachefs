@@ -6500,6 +6500,27 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   EXPECT_EQ(Ioctl(d, FS_IOC_SETFLAGS, plain, 0, FUSE_IOCTL_DIR).error, -EIO);
 }
 
+// Of flags whose change the cache cannot note first (its disk is full) the
+// backing keeps the old ones.
+TEST_F(DirCacheFSTest, AFlagsChangeThatCannotBeRecordedIsNotMade) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  Reply get = Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int));
+  ASSERT_EQ(get.error, 0);
+  int flags = 0;
+  ReadBytes(get.payload.substr(sizeof(struct fuse_ioctl_out)), flags);
+  int nodump = flags ^ FS_NODUMP_FL;
+  std::string in(reinterpret_cast<const char *>(&nodump), sizeof(nodump));
+  ASSERT_THAT(ctx_.db.Exec("CREATE TEMP TRIGGER full BEFORE UPDATE ON inodes "
+                           "BEGIN SELECT RAISE(FAIL, 'disk full'); END"),
+              IsOk());
+  EXPECT_NE(Ioctl(f, FS_IOC_SETFLAGS, in, 0).error, 0);
+  EXPECT_EQ(Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int)).payload, get.payload);
+  ASSERT_THAT(ctx_.db.Exec("DROP TRIGGER full"), IsOk());
+  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, in, 0).error, 0);
+}
+
 // An ioctl the backing refuses after phase 1 forgot the attributes reads
 // them again there and then: the next stat is served from the cache.
 TEST_F(DirCacheFSTest, AfterAFailedIoctlAStatReadsNoBacking) {

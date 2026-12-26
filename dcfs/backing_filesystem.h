@@ -164,6 +164,12 @@ struct BackingFilesystem {
   // Pinned: XfsAclFactsTest.AChangeOfEitherNameOrOfTheModeChangesBothValues
   std::span<const XattrNames> two_named_xattrs = {};
 
+  // The xattrs that FS_IOC_SETFLAGS may set or remove, whichever flags it sets;
+  // generically none. btrfs keeps FS_COMPR_FL as btrfs.compression
+  // (fs/btrfs/ioctl.c:btrfs_fileattr_set, Linux v6.12, v6.18, v7.3-rc7).
+  // Pinned: BtrfsPropertyFactsTest.TheCompressedFlagIsAnXattrToo
+  std::span<const std::string_view> xattrs_of_flags = {};
+
   // Whether the flags of the source's mount say how a read moves an access time
   // (AtimePolicy). An NFS client moves none itself (S_NOATIME, fs/nfs/inode.c:
   // nfs_fhget, Linux v6.18): the server does, by its own mount's flags.

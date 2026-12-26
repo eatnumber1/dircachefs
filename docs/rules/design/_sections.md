@@ -3795,6 +3795,8 @@ contents bypass the cache.
     clear setuid or setgid, which leaves the ACL as it was: the ACL holds
     none of those bits, `__posix_acl_chmod_masq`, fs/posix_acl.c:516-559
     (Linux v7.3-rc7));
+  - `btrfs.compression` on a `FS_IOC_SETFLAGS`, on btrfs, which sets or
+    removes it (`btrfs_compression_test`);
   - `security.capability` on chown or chgrp (even `chown(-1, -1)`),
     truncate, and any write, fallocate or copy_file_range, which remove it.
 

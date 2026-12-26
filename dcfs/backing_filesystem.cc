@@ -46,6 +46,8 @@ constexpr std::pair<int, int> kSyncfsReportsStoppedXfsFrom = {5, 17};
 constexpr int64_t kZfsMagic = 0x2FC12FC1;
 constexpr int64_t kBcachefsMagic = 0xCA451A4E;
 
+constexpr std::string_view kBtrfsXattrsOfFlags[] = {"btrfs.compression"};
+
 constexpr XattrNames kXfsAclNames[] = {
     {.name = "system.posix_acl_access", .other = "trusted.SGI_ACL_FILE"},
     {.name = "system.posix_acl_default", .other = "trusted.SGI_ACL_DEFAULT"},
@@ -106,6 +108,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.inode_answers_from_memory = true;
       fs.flushes_at_close = false;
       fs.sync_scheme = SyncScheme::kOneCommit;
+      fs.xattrs_of_flags = kBtrfsXattrsOfFlags;
       fs.has_own_choices = true;
       break;
     case EXT4_SUPER_MAGIC:

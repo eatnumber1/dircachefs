@@ -12287,6 +12287,49 @@ qemu_cc_test(
     ],
 )
 
+# btrfs's compression property, which a change of the inode's flags changes
+# (F3224): in the kernel, and through dcfs as natively.
+kernel_facts_test(
+    name = "kernel_facts_btrfs_property_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_btrfs_property_test.cc"],
+    disks = [("vdb", "btrfs", "320M")],
+    deps = [
+        ":guest",
+        ":shown_xattrs",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+qemu_cc_test(
+    name = "btrfs_compression_test",
+    size = "small",
+    srcs = ["guest/btrfs_compression_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "btrfs", "320M")],
+    deps = [
+        ":guest",
+        ":shown_xattrs",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What a change that fails can have changed (F3202,
 # guest/kernel_facts_failed_changes_test.cc): the mode, the ctime. The test
 # fills vdb, so it is small.
