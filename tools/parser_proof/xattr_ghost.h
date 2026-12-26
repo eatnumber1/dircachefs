@@ -5,13 +5,12 @@
 #ifndef TOOLS_PARSER_PROOF_XATTR_GHOST_H_
 #define TOOLS_PARSER_PROOF_XATTR_GHOST_H_
 
-#include <sys/types.h>
-
 #include <array>
 #include <cstddef>
 #include <string_view>
 
 #include "bedrock/capability_set.h"
+#include "bedrock/credentials.h"
 #include "dcfs/as_caller.h"
 
 namespace dcfs {
@@ -29,9 +28,18 @@ struct ShortBytes {
   std::string_view view() const { return {bytes.data(), length}; }
 };
 
+// Lengths of names and values. libc++ keeps a string of up to 22 bytes inside
+// the object and leaves the rest of it unwritten, which crux refuses to copy;
+// of a longer one, less the one byte that a sizing may take, every byte is
+// written.
+inline constexpr size_t kLong = 24;
+inline constexpr size_t kLonger = 25;
+
 struct StoredXattr {
   ShortBytes name;
   ShortBytes value;
+  // Listed no more: a read of it finds none.
+  bool gone = false;
 };
 
 // A call that asks for a length (size 0) and the one that then reads: what the
@@ -39,7 +47,7 @@ struct StoredXattr {
 enum class Sizing { kExact, kOneLess, kOneMore };
 
 // Which call failed.
-enum class FailedCall { kNone, kList, kValue, kSwitch };
+enum class FailedCall { kNone, kList, kValue, kSwitch, kChange };
 
 struct XattrGhost {
   // The object, by the number of a descriptor on it.
@@ -60,10 +68,12 @@ struct XattrGhost {
   FailedCall failed = FailedCall::kNone;
   size_t failed_xattr = 0;
   bool grew = false;
+  // Whether the last read of a value was the caller's.
+  bool read_as_caller = false;
 
-  // The switch to the caller (as_caller.h), 0 where there is none to be: how
-  // often its body ran, and whether it runs.
-  uid_t caller = 0;
+  // The switch to the caller (as_caller.h), who is XattrCaller() where there is
+  // one to be: how often its body ran, and whether it runs.
+  bool has_caller = false;
   int bodies = 0;
   bool as_caller = false;
   CapabilitySet required;
@@ -72,9 +82,20 @@ struct XattrGhost {
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern XattrGhost g_xattr __asm__("proof_xattr_ghost");
 
+// The one whose request it is: no part of it is root's.
+Credentials XattrCaller();
+
+// Whether the call that is made now fails. Each stub of a call asks it once.
+bool XattrCallFails();
+// The bytes of a known name.
+ShortBytes KnownName(std::string_view name);
 // Any bytes, `length` of them: a value's, or a name's, which has no NUL.
 ShortBytes AnyValue(size_t length);
 ShortBytes AnyName(size_t length);
+// `length` bytes, none or kLong or kLonger, of which the first and the last are
+// any.
+ShortBytes AnyLongValue(size_t length);
+ShortBytes AnyLongName(size_t length);
 // Any errno the kernel has.
 int AnyError();
 

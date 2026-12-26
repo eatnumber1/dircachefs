@@ -4,6 +4,8 @@
 // caller. Each stub checks what it is asked for and answers as the call does
 // (listxattr(2), getxattr(2)) of the object of the ghost (xattr_ghost.h).
 
+#include <sys/types.h>
+
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +30,21 @@ namespace dcfs {
 
 XattrGhost g_xattr;
 
+namespace {
+
+constexpr uid_t kCaller = 1000;
+constexpr gid_t kCallersGroup = 1001;
+constexpr gid_t kCallersOtherGroup = 1002;
+
+}  // namespace
+
+Credentials XattrCaller() {
+  return {.uid = kCaller,
+          .gid = kCallersGroup,
+          .groups = {kCallersOtherGroup},
+          .capabilities = {}};
+}
+
 ShortBytes AnyValue(size_t length) {
   ShortBytes any;
   any.length = length;
@@ -45,11 +62,45 @@ ShortBytes AnyName(size_t length) {
   return any;
 }
 
+ShortBytes KnownName(std::string_view name) {
+  ShortBytes known;
+  known.length = name.size();
+#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+  for (size_t i = 0; i < name.size(); ++i) known.bytes[i] = name[i];
+  return known;
+}
+
+bool XattrCallFails() { return g_xattr.calls++ == g_xattr.failing; }
+
 int AnyError() {
   int error = static_cast<int>(Any32("error"));
   constexpr int kMostErrno = 4095;  // include/linux/err.h:MAX_ERRNO
   Assume(error > 0 && error <= kMostErrno);
   return error;
+}
+
+namespace {
+
+// `length` bytes, of which the first and the last are any.
+ShortBytes WithAnyEnds(size_t length, const ShortBytes &ends) {
+  ShortBytes some;
+  some.length = length;
+#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+  for (size_t i = 0; i < length; ++i) some.bytes[i] = 'n';
+  if (length == 0) return some;
+  some.bytes[0] = ends.bytes[0];
+  some.bytes[length - 1] = ends.bytes[1];
+  return some;
+}
+
+}  // namespace
+
+ShortBytes AnyLongValue(size_t length) {
+  return WithAnyEnds(length, AnyValue(2));
+}
+
+ShortBytes AnyLongName(size_t length) {
+  return WithAnyEnds(length, AnyName(2));
 }
 
 namespace {
@@ -61,7 +112,7 @@ constexpr char kFirstFd = 'A';
 bool ThisCallFails(std::string_view path) {
   Check(path.size() == 2 && path[1] == static_cast<char>(kFirstFd + g_xattr.fd),
         "call-object");
-  return g_xattr.calls++ == g_xattr.failing;
+  return XattrCallFails();
 }
 
 // A length that the call asks for alone, `length` being what its read meets.
@@ -115,7 +166,7 @@ absl::StatusOr<size_t> ListOfNames(std::string_view path,
                                    signed char *absl_nullable list,
                                    size_t size) {
   // A client's list is read as the client.
-  Check(g_xattr.as_caller == (g_xattr.caller != 0), "list-as-another");
+  Check(g_xattr.as_caller == g_xattr.has_caller, "list-as-another");
   if (ThisCallFails(path)) {
     g_xattr.failed = FailedCall::kList;
     return ErrnoToStatus(g_xattr.error, "");
@@ -140,6 +191,7 @@ absl::StatusOr<size_t> BackingGetxattr(std::string_view path,
                                        std::string_view name,
                                        void *absl_nullable value, size_t size) {
   bool fails = ThisCallFails(path);
+  g_xattr.read_as_caller = g_xattr.as_caller;
   for (size_t i = 0; i < g_xattr.count; ++i) {
     const StoredXattr &xattr = g_xattr.xattrs[i];
     if (name != xattr.name.view()) continue;
@@ -148,6 +200,7 @@ absl::StatusOr<size_t> BackingGetxattr(std::string_view path,
       g_xattr.failed_xattr = i;
       return ErrnoToStatus(g_xattr.error, "");
     }
+    if (xattr.gone) return ErrnoToStatus(ENODATA, "");
     size_t length = xattr.value.length;
     if (size == 0) {
       return Sized(length,
@@ -168,11 +221,14 @@ absl::StatusOr<size_t> BackingGetxattr(std::string_view path,
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
                          RootCapabilities root,
                          absl::FunctionRef<void()> body) {
-  Check(caller.uid == g_xattr.caller, "switch-caller");
+  Check(g_xattr.has_caller && caller.uid == kCaller &&
+            caller.gid == kCallersGroup && caller.groups.size() == 1 &&
+            caller.groups[0] == kCallersOtherGroup,
+        "switch-caller");
   Check(!g_xattr.as_caller, "switch-in-a-switch");
   g_xattr.required = required;
   g_xattr.root = root;
-  if (g_xattr.calls++ == g_xattr.failing) {
+  if (XattrCallFails()) {
     g_xattr.failed = FailedCall::kSwitch;
     return ErrnoToStatus(g_xattr.error, "");
   }

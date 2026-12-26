@@ -6,8 +6,8 @@
 // Proved, for up to two xattrs whose names have 24 or 25 bytes and whose values
 // none or 24, the first and the last of them any (kLong says why no fewer), on
 // a filesystem with derived xattrs or without, for a failure of any one call
-// with any errno, and for a list or a value that shrank or grew between its
-// sizing and its read:
+// with any errno, and for a list or a value that shrank or grew by one byte
+// between its sizing and its read:
 // - an answer has every name that is listed, in order, each with its own value,
 //   and nothing else: but for the derived ones, and one that is gone (ENODATA)
 //   when its value is read;
@@ -17,7 +17,8 @@
 // them joined again is harness_xattr_list.cc.
 //
 // Not covered: the ACL that dcfs makes on NFS (nfs4_acls: AclOf); more names,
-// longer ones, and names that differ in length by more; a value that shrank to
+// longer ones, and names that differ in length by more; a derived prefix of
+// more than the one byte here (the real one has twelve); a value that shrank to
 // 22 bytes or fewer (harness_xattr_sized.cc reads short ones); two calls that
 // fail; a list or value that is sized as empty and is not when it is read
 // (nothing reads it: it is recorded as empty, as it was at the sizing).
@@ -27,44 +28,19 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "absl/random/random.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
-#include "dcfs/context.h"
-#include "dcfs/protocol_events.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
 #include "tools/parser_proof/xattr_ghost.h"
 
 namespace dcfs {
 namespace {
-
-// A T that is never constructed, for a reference that nothing looks behind, or
-// never destroyed, for one whose destructor is no part of the proof.
-template <typename T>
-union Storage {
-  Storage() : none() {}
-  Storage(const Storage &) = delete;
-  Storage &operator=(const Storage &) = delete;
-  Storage(Storage &&) = delete;
-  Storage &operator=(Storage &&) = delete;
-  ~Storage() {}
-  char none;
-  T value;
-};
-
-// Lengths of names and values. libc++ keeps a string of up to 22 bytes inside
-// the object and leaves the rest of it unwritten, which crux refuses to copy;
-// of a longer one, less the one byte that a sizing may take, every byte is
-// written.
-constexpr size_t kLong = 24;
-constexpr size_t kLonger = 25;
 
 // The prefix of a derived name, on a filesystem that has them.
 constexpr std::string_view kDerived = "s";
@@ -103,25 +79,13 @@ struct Object {
   bool has_derived = false;
 };
 
-// `length` bytes, of which the first and the last are any.
-ShortBytes WithAnyEnds(size_t length, const ShortBytes &ends) {
-  ShortBytes some;
-  some.length = length;
-#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-  for (size_t i = 0; i < length; ++i) some.bytes[i] = 'n';
-  if (length == 0) return some;
-  some.bytes[0] = ends.bytes[0];
-  some.bytes[length - 1] = ends.bytes[1];
-  return some;
-}
-
 void AnObject(const Object &object, const Trouble &trouble) {
   g_xattr = {};
   for (const Shape &shape : {object.first, object.second}) {
     if (shape.name == 0) continue;
     StoredXattr &xattr = g_xattr.xattrs[g_xattr.count++];
-    xattr.name = WithAnyEnds(shape.name, AnyName(2));
-    xattr.value = WithAnyEnds(shape.value, AnyValue(2));
+    xattr.name = AnyLongName(shape.name);
+    xattr.value = AnyLongValue(shape.value);
     Assume((xattr.name.bytes[0] == kDerived[0]) == shape.derived);
   }
   // A list has a name once.
@@ -164,21 +128,12 @@ void CheckAnswer(const Object &object, const Xattrs &answer) {
 
 void ProveRead(const Object &object, const Trouble &trouble) {
   AnObject(object, trouble);
-  Storage<sqlite3::Connection> db;
-  Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
-  Storage<absl::BitGen> numbers;
-  ProtocolEvents events;
-  Storage<Context> ctx;
-  new (&ctx.value)
-      Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
-  ctx.value.events = &events;
-  // The first call was made: its time is not asked for again.
-  ctx.value.first_backing_call = "first";
-  if (object.has_derived) ctx.value.filesystem.derived_xattrs = kDerived;
+  XattrContext ctx;
+  if (object.has_derived) ctx.get().filesystem.derived_xattrs = kDerived;
   FileDescriptor fd;
   g_xattr.fd = -1;
 
-  absl::StatusOr<Xattrs> read = ReadXattrs(ctx.value, fd);
+  absl::StatusOr<Xattrs> read = ReadXattrs(ctx.get(), fd);
 
   if (read.ok()) {
     CheckAnswer(object, *read);

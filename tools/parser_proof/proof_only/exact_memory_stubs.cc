@@ -53,7 +53,8 @@ int SameBytes(const Byte *absl_nonnull one, const Byte *absl_nonnull other,
 
 // The two copies of stubs.cc (5), eight bytes at a time where the length
 // allows: crux takes no pointer apart into bytes, and a vector of strings that
-// grows moves theirs so. Any other length is one of characters.
+// grows moves theirs so. Any other length is one of characters. Right, as
+// there, while the destination does not lie inside the source ahead of it.
 struct [[gnu::packed, gnu::may_alias]] Word {
   uint64_t word;
 };

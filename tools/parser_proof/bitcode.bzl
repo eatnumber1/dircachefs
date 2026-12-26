@@ -15,8 +15,10 @@ the rest only what those refer to, one reference after another (llvm-link
 --only-needed): for a `dep` that reaches libraries crux-llvm cannot read
 (SQLite's tables of relative addresses), which its functions do not call. The
 objects of `plants` replace, there, what is defined in the rest, and those of
-`last` what the overrides define. The output
-groups `roots` and `all` are the two, for replaced_names below.
+`last` what the overrides define. Clang inlines none of the functions
+`not_inlined` (by their symbols), so that an override of one replaces it for its
+callers in its own file too. The output groups `roots` and `all` are the two,
+for replaced_names below.
 """
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -34,9 +36,11 @@ _FLAGS = [
     "-speculate-one-expensive-inst=false",
 ]
 
-def _transition_impl(settings, _attr):
-    copt = settings["//command_line_option:copt"]
-    return {"//command_line_option:copt": copt + _FLAGS}
+def _transition_impl(settings, attr):
+    copt = settings["//command_line_option:copt"] + _FLAGS
+    for function in attr.not_inlined:
+        copt = copt + ["-mllvm", "-force-attribute=%s:noinline" % function]
+    return {"//command_line_option:copt": copt}
 
 _bitcode_transition = transition(
     implementation = _transition_impl,
@@ -123,6 +127,7 @@ bitcode = rule(
             cfg = _bitcode_transition,
         ),
         "only_needed": attr.bool(),
+        "not_inlined": attr.string_list(),
         "last": attr.label_list(
             providers = [CcInfo],
             cfg = _bitcode_transition,

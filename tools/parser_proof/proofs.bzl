@@ -194,6 +194,7 @@ def call_run(
         plants = [],
         keep = None,
         last = [],
+        not_inlined = [],
         config = None,
         deps = []):
     cc_library(
@@ -220,6 +221,7 @@ def call_run(
         overrides = [":stubs", ":io_stubs"] + stubs,
         only_needed = True,
         last = last,
+        not_inlined = not_inlined,
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -241,6 +243,7 @@ def call_proof(
         stubs = [],
         replaced = [],
         last = [],
+        not_inlined = [],
         config = None,
         deps = []):
     """A function that makes system calls, proved as it is (`source` says what).
@@ -254,8 +257,9 @@ def call_proof(
 
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
     the symbols that those define. `last` are the ones that replace a stub of
-    stubs.cc or io_stubs.cc. `config` is crux_run's. `deps` are what `source`
-    needs beside what every one does.
+    stubs.cc or io_stubs.cc. `not_inlined` are those of `replaced` that dcfs's
+    own file calls (bitcode.bzl). `config` is crux_run's. `deps` are what
+    `source` needs beside what every one does.
     """
     call_run(
         name,
@@ -263,6 +267,7 @@ def call_proof(
         defines,
         stubs,
         last = last,
+        not_inlined = not_inlined,
         config = config,
         deps = deps,
     )
@@ -289,6 +294,7 @@ def call_proof(
             defines + ["VACUITY_" + side.upper()],
             stubs,
             last = last,
+            not_inlined = not_inlined,
             config = config,
             deps = deps,
         )
@@ -315,6 +321,7 @@ def call_proof(
             # As in canary.
             keep = _kept(what),
             last = last,
+            not_inlined = not_inlined,
             config = config,
             deps = deps,
         )

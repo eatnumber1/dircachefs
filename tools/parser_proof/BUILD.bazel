@@ -1957,6 +1957,7 @@ cc_library(
     hdrs = ["xattr_ghost.h"],
     deps = [
         "//bedrock:capability_set",
+        "//bedrock:credentials",
         "//dcfs:as_caller",
     ],
 )
@@ -1977,6 +1978,44 @@ cc_library(
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "xattr_context",
+    hdrs = ["xattr_context.h"],
+    deps = [
+        "//dcfs:context",
+        "//dcfs:protocol_events",
+        "//dcfs:sqlite",
+        "@absl//absl/random",
+    ],
+)
+
+cc_library(
+    name = "xattr_change_ghost",
+    hdrs = ["xattr_change_ghost.h"],
+    deps = [
+        ":xattr_ghost",
+        "//bedrock:syscalls",
+        "//dcfs:metadata_cache",
+    ],
+)
+
+cc_library(
+    name = "xattr_change_stubs",
+    srcs = ["proof_only/xattr_change_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":xattr_change_ghost",
+        ":xattr_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
     ],
 )
 
@@ -2012,6 +2051,15 @@ call_proof(
     stubs = [":xattr_stubs"],
     deps = [":xattr_ghost"],
     plants = [
+        (
+            "without_the_callers_groups",
+            "switch-caller",
+            "return AsCaller(caller, [&] { return ListXattrsFdSized(fd, " +
+            "size); });",
+            "Credentials without = caller;\n  without.groups.clear();\n" +
+            "  return AsCaller(without, [&] { return " +
+            "ListXattrsFdSized(fd, size); });",
+        ),
         (
             "a_byte_too_much_room",
             "too-long-for-the-room",
@@ -2179,11 +2227,8 @@ call_proof(
 )
 
 XATTR_DEPS = [
+    ":xattr_context",
     ":xattr_ghost",
-    "//dcfs:context",
-    "//dcfs:protocol_events",
-    "//dcfs:sqlite",
-    "@absl//absl/random",
 ]
 
 # The reads of the objects of harness_xattr_whole.cc beside the two below.
@@ -2325,6 +2370,304 @@ call_proof(
             "list-length",
             "    bytes.append(name);\n    bytes.push_back('\\0');",
             "    bytes.append(name);",
+        ),
+    ],
+)
+
+XATTR_CHANGE_DEPS = [
+    ":xattr_change_ghost",
+    ":xattr_context",
+    ":xattr_ghost",
+]
+
+XATTR_CHANGE_REPLACED = XATTR_STUBS + [
+    ("_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11c" +
+     "har_traitsIcEEEEij"),
+    ("_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
+     "char_traitsIcEEEEij"),
+    ("_ZN4dcfs15BackingSetxattrENSt3__117basic_string_viewIcNS0_11char_tra" +
+     "itsIcEEEES4_NS0_4spanIKhLm18446744073709551615EEEi"),
+    ("_ZN4dcfs16BackingFsetxattrERKNS_14FileDescriptorENSt3__117basic_stri" +
+     "ng_viewIcNS3_11char_traitsIcEEEENS3_4spanIKhLm18446744073709551615EE" +
+     "Ei"),
+    ("_ZN4dcfs18BackingRemovexattrENSt3__117basic_string_viewIcNS0_11char_" +
+     "traitsIcEEEES4_"),
+    ("_ZN4dcfs19BackingFremovexattrERKNS_14FileDescriptorENSt3__117basic_s" +
+     "tring_viewIcNS3_11char_traitsIcEEEE"),
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE",
+]
+
+XATTR_CHANGE_NOT_INLINED = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"]
+
+XATTR_CHANGE_STUBS = [
+    ":xattr_change_stubs",
+    ":xattr_stubs",
+]
+
+call_proof(
+    name = "xattr_set_by_inode",
+    source = "proof_only/harness_xattr_change.cc",
+    src = "backing.cc",
+    defines = ["BY=By::kInode"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_CHANGE_NOT_INLINED,
+    replaced = XATTR_CHANGE_REPLACED,
+    stubs = XATTR_CHANGE_STUBS,
+    deps = XATTR_CHANGE_DEPS,
+    plants = [
+        (
+            "the_flags_dropped",
+            "flags",
+            "return BackingFsetxattr(fd, name, value, flags);",
+            "return BackingFsetxattr(fd, name, value, flags & 0);",
+        ),
+        (
+            "a_byte_short",
+            "value-that-is-set",
+            "return SetXattrOPath(fd, name, value, flags);",
+            "return SetXattrOPath(fd, name, value.subspan(1), flags);",
+        ),
+        (
+            "as_the_daemon",
+            "changed-as-the-daemon",
+            "return SetXattrAsCaller(caller, name, [&] {\n" +
+            "          return SetXattrOPath(fd, name, value, flags);\n" +
+            "        });",
+            "static_cast<void>(caller);\n" +
+            "        return SetXattrOPath(fd, name, value, flags);",
+        ),
+        (
+            "an_acl_as_any_other",
+            "capabilities",
+            "return AsCallerWithCapFsetidOf(caller, std::forward<Op>(op));",
+            "return AsCaller(caller, std::forward<Op>(op));",
+        ),
+        (
+            "any_other_as_an_acl",
+            "root-capabilities",
+            "if (name == kAclAccessXattr) {\n" +
+            "    return AsCallerWith",
+            "if (!name.empty()) {\n" +
+            "    return AsCallerWith",
+        ),
+        (
+            "a_special_file_opened",
+            "reopened-a-special-file",
+            "if (S_ISREG(type) || S_ISDIR(type)) {\n" +
+            "    if (open_fd.has_value()) {",
+            "if (type != 0) {\n" +
+            "    if (open_fd.has_value()) {",
+        ),
+        (
+            "a_directory_by_its_path",
+            "changed-by",
+            "if (S_ISREG(type) || S_ISDIR(type)) {\n" +
+            "    if (open_fd.has_value()) {",
+            "if (S_ISREG(type)) {\n" +
+            "    if (open_fd.has_value()) {",
+        ),
+        (
+            "a_failure_is_ok",
+            "answer",
+            "RETURN_IF_ERROR(apply_opath(opath_fd));",
+            "apply_opath(opath_fd).IgnoreError();",
+        ),
+        (
+            "another_errno",
+            "errno",
+            "RETURN_IF_ERROR(apply_opath(opath_fd));",
+            "if (!apply_opath(opath_fd).ok()) return " +
+            "ErrnoToStatus(EIO, \"\");",
+        ),
+        (
+            "set_twice",
+            "changed-twice",
+            "RETURN_IF_ERROR(apply_real(fd));",
+            "RETURN_IF_ERROR(apply_real(fd));\n" +
+            "      RETURN_IF_ERROR(apply_real(fd));",
+        ),
+        (
+            "read_back_before_it",
+            "read-back",
+            "mode_t type = stx.stx_mode & S_IFMT;\n" +
+            "  if (S_ISREG(type) || S_ISDIR(type)) {\n" +
+            "    if (open_fd.has_value()) {",
+            "mode_t type = stx.stx_mode & S_IFMT;\n" +
+            "  if (read_back != nullptr) *read_back = XattrOf({}, " +
+            "opath_fd, name);\n" +
+            "  read_back = nullptr;\n" +
+            "  if (S_ISREG(type) || S_ISDIR(type)) {\n" +
+            "    if (open_fd.has_value()) {",
+        ),
+        (
+            "the_value_asked_for",
+            "read-back",
+            "                               &read_back));\n" +
+            "  return read_back;",
+            "                               &read_back));\n" +
+            "  read_back = std::string(value);\n" +
+            "  return read_back;",
+        ),
+        (
+            "unread_is_none",
+            "read-back-though-unread",
+            "                               &read_back));\n" +
+            "  return read_back;",
+            "                               &read_back));\n" +
+            "  if (!read_back.ok()) read_back = std::nullopt;\n" +
+            "  return read_back;",
+        ),
+        (
+            "none_is_unread",
+            "not-read-back",
+            "    if (IsNoSuchXattr(value.status())) return std::nullopt;\n",
+            "",
+        ),
+        (
+            "unread_for_another_errno",
+            "read-back-errno",
+            "                               &read_back));\n" +
+            "  return read_back;",
+            "                               &read_back));\n" +
+            "  if (!read_back.ok()) read_back = ErrnoToStatus(EIO, \"\");\n" +
+            "  return read_back;",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_set_by_fd",
+    source = "proof_only/harness_xattr_change.cc",
+    src = "backing.cc",
+    defines = ["BY=By::kInodeAndFd"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_CHANGE_NOT_INLINED,
+    replaced = XATTR_CHANGE_REPLACED,
+    stubs = XATTR_CHANGE_STUBS,
+    deps = XATTR_CHANGE_DEPS,
+    plants = [
+        (
+            "the_open_one_unused",
+            "changed-by",
+            "    if (open_fd.has_value()) {\n" +
+            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+            "    if (open_fd.has_value() && type == 0) {\n" +
+            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_set_removed",
+    source = "proof_only/harness_xattr_change.cc",
+    src = "backing.cc",
+    defines = ["BY=By::kFdAlone"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_CHANGE_NOT_INLINED,
+    replaced = XATTR_CHANGE_REPLACED,
+    stubs = XATTR_CHANGE_STUBS,
+    deps = XATTR_CHANGE_DEPS,
+    plants = [
+        (
+            "the_flags_dropped",
+            "flags",
+            "                        int flags) {\n" +
+            "  auto [apply_real, apply_opath] =\n" +
+            "      SetXattrOps(caller, name, BlobOf(value), flags);\n" +
+            "  return",
+            "                        int flags) {\n" +
+            "  auto [apply_real, apply_opath] =\n" +
+            "      SetXattrOps(caller, name, BlobOf(value), flags & 0);\n" +
+            "  return",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_by_inode",
+    source = "proof_only/harness_xattr_change.cc",
+    src = "backing.cc",
+    defines = [
+        "BY=By::kInode",
+        "REMOVE",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_CHANGE_NOT_INLINED,
+    replaced = XATTR_CHANGE_REPLACED,
+    stubs = XATTR_CHANGE_STUBS,
+    deps = XATTR_CHANGE_DEPS,
+    plants = [
+        (
+            "as_the_daemon",
+            "changed-as-the-daemon",
+            "return AsCaller(caller, [&] { return RemoveXattrOPath(fd, " +
+            "name); });",
+            "static_cast<void>(caller);\n" +
+            "        return RemoveXattrOPath(fd, name);",
+        ),
+        (
+            "as_an_acl_is_set",
+            "root-capabilities",
+            "return AsCaller(caller, [&] { return " +
+            "BackingFremovexattr(fd, name); });",
+            "return AsCallerWithCapFsetidOf(\n" +
+            "            caller, [&] { return BackingFremovexattr(fd, " +
+            "name); });",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_by_fd",
+    source = "proof_only/harness_xattr_change.cc",
+    src = "backing.cc",
+    defines = [
+        "BY=By::kInodeAndFd",
+        "REMOVE",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_CHANGE_NOT_INLINED,
+    replaced = XATTR_CHANGE_REPLACED,
+    stubs = XATTR_CHANGE_STUBS,
+    deps = XATTR_CHANGE_DEPS,
+    plants = [
+        (
+            "the_open_one_unused",
+            "changed-by",
+            "    if (open_fd.has_value()) {\n" +
+            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+            "    if (open_fd.has_value() && type == 0) {\n" +
+            "      RETURN_IF_ERROR(apply_real(*open_fd));",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_removed",
+    source = "proof_only/harness_xattr_change.cc",
+    src = "backing.cc",
+    defines = [
+        "BY=By::kFdAlone",
+        "REMOVE",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_CHANGE_NOT_INLINED,
+    replaced = XATTR_CHANGE_REPLACED,
+    stubs = XATTR_CHANGE_STUBS,
+    deps = XATTR_CHANGE_DEPS,
+    plants = [
+        (
+            "of_another_name",
+            "another-change",
+            "                           std::string_view name) {\n" +
+            "  auto [apply_real, apply_opath] = RemoveXattrOps(caller, " +
+            "name);\n" +
+            "  return ApplyXattrOpOn(",
+            "                           std::string_view name) {\n" +
+            "  auto [apply_real, apply_opath] = RemoveXattrOps(caller, " +
+            "name.substr(1));\n" +
+            "  return ApplyXattrOpOn(",
         ),
     ],
 )

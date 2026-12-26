@@ -14,14 +14,12 @@
 // - no such xattr, or a filesystem without them, is an absent one, and an empty
 //   list; every other errno is the answer;
 // - one call is made, on the object of the descriptor, and a list's as the
-//   caller with the daemon's capabilities.
+//   caller, its groups included, with the daemon's capabilities.
 //
 // Not covered: a write past the room that stays inside the buffer's own 256
 // bytes (absl::FixedArray's, on the stack), as crux knows allocations; longer
 // values and lists (nothing decides by a length but whether it fits); that each
 // stub is what its call does.
-
-#include <sys/types.h>
 
 #include <array>
 #include <cerrno>
@@ -30,7 +28,6 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
-#include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
@@ -42,7 +39,6 @@ namespace dcfs {
 namespace {
 
 constexpr size_t kMostRoom = 7;
-constexpr uid_t kCaller = 1000;
 
 // Whether an answer of `length` bytes, which are `all`, is a call's with `size`
 // bytes of room.
@@ -127,13 +123,11 @@ void ProveList(size_t first, size_t second, size_t size, int failing) {
   g_xattr.xattrs[1].name = AnyName(second);
   g_xattr.failing = failing;
   g_xattr.error = AnyError();
-  g_xattr.caller = kCaller;
+  g_xattr.has_caller = true;
 
   FileDescriptor fd;
   g_xattr.fd = -1;
-  Credentials caller = {
-      .uid = kCaller, .gid = 0, .groups = {}, .capabilities = {}};
-  absl::StatusOr<XattrBytes> read = ListXattrsFdSized(caller, fd, size);
+  absl::StatusOr<XattrBytes> read = ListXattrsFdSized(XattrCaller(), fd, size);
 
   Check(g_xattr.bodies == (failing == 0 ? 0 : 1), "not-as-the-caller");
   Check(g_xattr.calls == (failing == 0 ? 1 : 2), "one-call");
