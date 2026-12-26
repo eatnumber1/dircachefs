@@ -51,6 +51,10 @@ std::string MakeHiddenName(const HiddenNameKey &key, const HiddenNameFile &file,
                          Checksum(key, file, random));
 }
 
+bool MayBeHiddenName(std::string_view name) {
+  return name.starts_with(kPrefix);
+}
+
 bool IsHiddenName(const HiddenNameKey &key, std::string_view name,
                   const HiddenNameFile &file) {
   constexpr size_t kRandomAt = kPrefix.size() + kHexDigits + 1;
