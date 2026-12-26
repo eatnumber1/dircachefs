@@ -61,6 +61,7 @@ load(":kernel_variants.bzl", "NOT_ON")
 load(":kernel_variants_test.bzl", "kernel_variants_test_suite")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":sanitized.bzl", "sanitized")
+load(":ltp_lock_tests.bzl", "LTP_LOCK_TESTS")
 load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
 load(":xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
 load(
@@ -11238,47 +11239,13 @@ qemu_cc_test(
     ],
 )
 
-# The LTP lock cases F1131 ships (the MAP table of
-# third_party/ltp/README.md): the 29 fcntl and flock binaries whose asserts
-# are about lock calls (POSIX, OFD, flock and leases), one case each through
-# a dcfs mount over ext4. The names here are the one list of the cases: they
-# are the data= that puts each binary at /test/data in the guest, and
-# :ltp_locks_initramfs_test expects each of them in the initramfs that data=
-# carries. The verdicts are recorded, not judged (the runner's header):
+# The LTP lock cases (ltp_lock_tests.bzl), one case each through a dcfs mount
+# over ext4. The list is the data= that puts each binary at /test/data in the
+# guest, and :ltp_locks_initramfs_test expects each of them in the initramfs
+# that data= carries. The verdicts are recorded, not judged (the test's header):
 # F1131's catalogue is the foreman's. Size large (CI): 29 cases, the longest
 # (fcntl14) taking 15.3 s in
 # docs/plan/notes/F1131/captures/ltp-guest-green-at-949f4039c.log.
-LTP_LOCK_TESTS = [
-    "fcntl05",
-    "fcntl09",
-    "fcntl10",
-    "fcntl11",
-    "fcntl13",
-    "fcntl14",
-    "fcntl15",
-    "fcntl16",
-    "fcntl17",
-    "fcntl18",
-    "fcntl19",
-    "fcntl20",
-    "fcntl21",
-    "fcntl22",
-    "fcntl23",
-    "fcntl24",
-    "fcntl25",
-    "fcntl26",
-    "fcntl27",
-    "fcntl32",
-    "fcntl33",
-    "fcntl34",
-    "fcntl36",
-    "flock01",
-    "flock02",
-    "flock03",
-    "flock04",
-    "flock06",
-    "flock07",
-]
 
 # The backing disk, and the guest's allowances (README.md "Guest memory").
 # Keep the conservative allowances used by the retained guest capture
@@ -11298,6 +11265,48 @@ cc_library(
     deps = ["@absl//absl/strings"],
 )
 
+# Runs LTP cases in a directory of any file system.
+cc_library(
+    name = "ltp",
+    testonly = 1,
+    srcs = ["guest/ltp.cc"],
+    hdrs = ["guest/ltp.h"],
+    visibility = ["//examples/loopback:__pkg__"],
+    deps = [
+        ":ltp_case_name",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "ltp_runner_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/ltp_test.cc"],
+    data = [_BUSYBOX],
+    env = {"LTP_BUSYBOX": "$(location %s)" % _BUSYBOX},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":ltp",
+        ":test_environment_value",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 qemu_cc_test(
     name = "ltp_locks_test_ext4",
     size = "large",
@@ -11307,14 +11316,11 @@ qemu_cc_test(
     disks = LTP_LOCKS_DISKS,
     deps = [
         ":guest",
-        ":ltp_case_name",
-        "//bedrock:status",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
+        ":ltp",
         "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:files",
-        "@absl//absl/status",
+        "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",

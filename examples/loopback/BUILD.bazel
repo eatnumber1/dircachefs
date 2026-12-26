@@ -2,6 +2,7 @@
 # A complete file system tested by this repository's harness, to start another
 # one from (examples/loopback/loopback.h).
 load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("//test/qemu:ltp_lock_tests.bzl", "LTP_LOCK_TESTS")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -99,6 +100,29 @@ qemu_cc_test(
         "//test/qemu:guest",
         "//test/qemu:pjdfstest",
         "//test/qemu:spawn",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# LTP's lock cases. fcntl14 alone takes 15 s. The guest's memory holds the 29
+# programs, as //test/qemu:ltp_locks_test_ext4's does.
+qemu_cc_test(
+    name = "ltp_test",
+    size = "medium",
+    srcs = ["ltp_test.cc"],
+    asan_mem = 960,
+    data = ["@ltp//:" + case_name for case_name in LTP_LOCK_TESTS],
+    dcfs = True,
+    disks = [("vdb", "ext4", "512M")],
+    fs = LOOPBACK,
+    mem = 640,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//test/qemu:guest",
+        "//test/qemu:ltp",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest",
