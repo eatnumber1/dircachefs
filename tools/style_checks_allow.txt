@@ -485,7 +485,6 @@ dcfs/mounts_below_test.cc|SetUp|concurrency-mt-unsafe|1
 bedrock/msan.h|KernelWrote|pointer_without_nullability|1
 bedrock/poll_timeout.cc|PollMilliseconds|syscalls_helper|1
 bedrock/poll_timeout.h|<file scope>|syscalls_helper|1
-bedrock/proc_file.cc|ReadProcFile|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/proc_file_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 bedrock/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/proc_status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1

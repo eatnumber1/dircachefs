@@ -1069,6 +1069,7 @@ absl::Status DirCacheFS::RemoveDirectory(
     removed = remove();
   }
   if (!removed.ok()) return removed;
+  hidden_files.EndSuspicion(directory->id);
   // Else each run would leave a note of every directory that it removed.
   absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx_, directory->id);
   LogIfFailed(
@@ -1107,6 +1108,7 @@ absl::StatusOr<bool> DirCacheFS::EmptyOfHiddenNames(
         absl::c_linear_search(waiting, hidden)
             ? RemoveHiddenAt(ctx_, hidden_files, hidden.ino, hidden.name)
             : MoveHiddenTo(ctx_, hidden_files, hidden, parent));
+    AskForNameOfClient(directory.id, mutation.Ids());
   }
   return true;
 }
@@ -1124,6 +1126,9 @@ absl::Status DirCacheFS::RenameName(
       !plan.replaced) {
     return rename();
   }
+  absl::Cleanup ask = [&] {
+    AskForNameOfClient(names.newparent, std::to_array({dst->id}));
+  };
   if (S_ISDIR(dst->before.st.st_mode)) {
     return RemoveDirectory(names.newparent, dst, rename);
   }
@@ -1133,6 +1138,20 @@ absl::Status DirCacheFS::RenameName(
   RETURN_IF_ERROR(ReplaceAt(ctx_, hidden_files, caller, names, *dst));
   HoldByHiddenName(*dst, held_dst);
   return absl::OkStatus();
+}
+
+void DirCacheFS::AskForNameOfClient(InodeId directory,
+                                    std::span<const InodeId> files) {
+  if (!ctx_.hidden_files.has_value() ||
+      !ctx_.hidden_files->ClientMayHaveKeptOne()) {
+    return;
+  }
+  ctx_.hidden_files->Suspect(directory, files);
+  LogIfFailed(MarkDirComplete(ctx_, directory, false),
+              "having a directory listed again that may have a name of the NFS "
+              "client's");
+  DropKernelAttrs(std::to_array({directory}), "a removal");
+  DropKernelAttrs(files, "a removal");
 }
 
 void DirCacheFS::RemoveHiddenNames(uint64_t ino) {
@@ -1174,6 +1193,7 @@ absl::Status DirCacheFS::TryRemoveHiddenName(
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status unlinked =
       RemoveHiddenAt(ctx_, hidden_files, hidden.ino, hidden.name);
+  AskForNameOfClient(directory, mutation.Ids());
   MutationReturned(mutation, unlinked, /*journaled=*/true);
   return unlinked;
 }
@@ -1308,8 +1328,23 @@ absl::StatusOr<RemovedRead> ReadThrough(Context &ctx, InodeId id,
 
 }  // namespace
 
+uint32_t DirCacheFS::MostLinksAfterRemoval(InodeId id) const {
+  constexpr uint32_t kAny = std::numeric_limits<uint32_t>::max();
+  if (!ctx_.hidden_files.has_value()) return kAny;
+  absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+  LogPhase3Failure("a removal", row.status());
+  if (!row.ok() || row->st.st_nlink == 0) return kAny;
+  return static_cast<uint32_t>(row->st.st_nlink - 1);
+}
+
+bool DirCacheFS::HasNoName(InodeId id) const {
+  if (!ctx_.hidden_files.has_value()) return false;
+  absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+  return row.ok() && !row->valid && row->st.st_nlink == 0;
+}
+
 bool DirCacheFS::ReadRemoved(Removal &removal, InodeId parent, bool is_dir,
-                             std::string_view op) {
+                             std::string_view op, uint32_t most_links) {
   // A directory has exactly one link that matters here and no open-file
   // state in dcfs (Opendir keeps nothing), so the backing rmdir removed it
   // for good; its (necessarily empty) children cascade away with it. Below a
@@ -1332,6 +1367,9 @@ bool DirCacheFS::ReadRemoved(Removal &removal, InodeId parent, bool is_dir,
   absl::StatusOr<RemovedRead> read = fd.has_value()
                                          ? ReadThrough(ctx_, removal.id, *fd)
                                          : ReadRemovedAttrs(ctx_, removal.id);
+  if (read.ok() && read->stx.has_value()) {
+    read->stx->stx_nlink = std::min(read->stx->stx_nlink, most_links);
+  }
   if (read.ok()) {
     // Not open with no link left: gone but for a held descriptor (or
     // something outside dcfs pins the inode, but nothing reaches it through
@@ -1356,7 +1394,10 @@ bool DirCacheFS::ReadRemoved(Removal &removal, InodeId parent, bool is_dir,
 
 void DirCacheFS::ReadRemoval(Removal &removal, InodeId parent, bool is_dir,
                              std::string_view op) {
-  if (ReadRemoved(removal, parent, is_dir, op)) return;
+  if (ReadRemoved(removal, parent, is_dir, op,
+                  MostLinksAfterRemoval(removal.id))) {
+    return;
+  }
   // A directory's count is not of its names. A leftover row is harmless.
   if (is_dir) return;
   // Not read: its handle no longer decodes, which says nothing by itself
@@ -2057,14 +2098,21 @@ absl::Duration DirCacheFS::NameTimeoutIn(InodeId dir,
                                                 : entry.entry_timeout;
 }
 
+absl::Duration DirCacheFS::EntryTimeoutFor(std::string_view name) const {
+  return MayHaveNameOfClient(ctx_, name) ? absl::ZeroDuration()
+                                         : kKernelCacheTimeout;
+}
+
 absl::Duration DirCacheFS::AttrTimeoutFor(InodeId id) const {
   // A store through a MAP_SHARED mapping (KernelMayWrite) changes the file
   // without invalidating the kernel's cache; a zero timeout makes it ask,
   // and dcfs answers from a descriptor it holds (audit-races F1b). A
   // removed object has left written_ but may still be mapped
   // (formal/kcache.tla's Zero).
-  // What is not known to be outside every mountpoint name changes natively.
-  if (KernelMayWrite(id) || removed_.Contains(id) || !IsKnownOutside(id)) {
+  // What is not known to be outside every mountpoint name changes natively,
+  // and the NFS client changes what is suspect as unseen.
+  if (KernelMayWrite(id) || removed_.Contains(id) || !IsKnownOutside(id) ||
+      IsSuspect(ctx_, id)) {
     return absl::ZeroDuration();
   }
   return kKernelCacheTimeout;
@@ -3189,7 +3237,8 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
 
   ASSIGN_OR_RETURN(LookupResult result, LookupOrPopulate(ctx_, parent, name));
   if (result.kind == LookupResult::Kind::kNegative) {
-    return req.ReplyNegativeEntry(NegativeTimeoutIn(parent));
+    return req.ReplyNegativeEntry(
+        std::min(NegativeTimeoutIn(parent), EntryTimeoutFor(name)));
   }
   // LookupOrPopulate never returns kUnknown -- it always resolves to a
   // positive entry, a (possibly freshly-cached) negative one, or a refused
@@ -3208,6 +3257,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     remade_placeholder_.reset();
   };
   ASSIGN_OR_RETURN(EntryReply entry, EntryAtName(result.id));
+  entry.entry_timeout = std::min(entry.entry_timeout, EntryTimeoutFor(name));
   RETURN_IF_ERROR(ReplyEntry(req, entry));
   if (remade_placeholder_.has_value()) {
     placeholders_.insert_or_assign(result.id, *remade_placeholder_);
@@ -3582,6 +3632,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status unlinked =
       RemoveName(caller, parent, name, child.id, is_dir, before, held);
+  AskForNameOfClient(parent, std::to_array({child.id}));
   // Model: UnlinkSyscall.
   MutationReturned(mutation, unlinked, /*journaled=*/true);
   if (!unlinked.ok()) {
@@ -3818,7 +3869,8 @@ void DirCacheFS::RecordReplaced(InodeId id, InodeId parent,
   // already (RecordCrossing's look-up lists the directory, with another link of
   // the file), or a native program may have made another name of the file
   // below. The attributes stay unknown, and a leftover row is harmless.
-  ReadRemoved(removal, parent, S_ISDIR(row->st.st_mode), op);
+  ReadRemoved(removal, parent, S_ISDIR(row->st.st_mode), op,
+              std::numeric_limits<uint32_t>::max());
   absl::Status recorded =
       ctx_.db.Transaction([&] { return RecordRemoval(ended, removal, op); });
   LogPhase3Failure(op, recorded);
@@ -5104,19 +5156,20 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
       }
     }
   }
-  // The last release ends the hold and records what the kernel's reads and
-  // writes through passthrough left. A release that leaves another open only
-  // drops its count (FReleaseFrom).
-  if (last) {
-    EndLastOpen(id, backing_file.fd, writes_end, ReleasedXattrsWanted(id),
-                released);
-  }
+  // A release that leaves another open only drops its count (FReleaseFrom).
   if (!last) {
     // The revalidation model's ReleaseF (formal/reval.tla).
     ctx_.events->FileReleased(ctx_, id, writable, SharedFdOf(id));
     NoteLifetime(id, LifetimeStep::kReleased, writable ? 1 : 0);
     return req.ReplyErrno(0);
   }
+  // The last release ends the hold and records what the kernel's reads and
+  // writes through passthrough left. The file's last name may have become one
+  // of the NFS client's, which the read here counts and the row does not
+  // (MostLinksAfterRemoval).
+  bool has_no_name = HasNoName(id);
+  EndLastOpen(id, backing_file.fd, writes_end, ReleasedXattrsWanted(id),
+              released);
 
   // Row lifetime (see ReadRemoval): the last dcfs open of a file
   // whose last link is gone takes the row with it. A row whose attributes
@@ -5130,7 +5183,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
   bool delete_row = false;
   if (!attr.has_value()) attr = GetAttr(ctx_, id);
   if (attr->ok() && !(*attr)->valid && released.stx_mask != 0) {
-    delete_row = released.stx_nlink == 0;
+    delete_row = released.stx_nlink == 0 || has_no_name;
   }
   if (!attr->ok() && !absl::IsNotFound(attr->status())) {
     LOG(WARNING) << "Release: could not read the cached attributes of inode "
@@ -5421,6 +5474,7 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
   // guard event of `dir`. A listing that could not be recorded is
   // reported (EAGAIN), not populated again.
   // TODO(coroutines): wait for what kept it from being recorded instead.
+  RETURN_IF_ERROR(AskAgainForNamesOfClient(ctx_, dir));
   ASSIGN_OR_RETURN(ListingState state, GetListingState(ctx_, dir, cursor));
   if (!state.complete) {
     RETURN_IF_ERROR(ListUntilComplete(ctx_, dir));
@@ -5553,7 +5607,8 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
       return absl::OkStatus();
     }
     RETURN_IF_ERROR(entry.status());
-    entry->entry_timeout = NameTimeoutIn(dir, *entry);
+    entry->entry_timeout =
+        std::min(NameTimeoutIn(dir, *entry), EntryTimeoutFor(e.name));
     entries.push_back(
         {.name = e.name, .entry = *entry, .off = e.next_cursor + 2});
   }

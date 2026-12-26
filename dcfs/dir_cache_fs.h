@@ -730,6 +730,10 @@ class DirCacheFS : private Bookkeeping {
   // program changed their directories, whose times move (formal/nfs_removal.
   // tla, rules 5 and 7).
   void RemoveHiddenNames(uint64_t ino);
+  // After a call that removes a name in `directory`, of one of `files`, or
+  // that failed: whether the NFS client has kept the file by a name of its own
+  // (HiddenFiles::Suspect).
+  void AskForNameOfClient(InodeId directory, std::span<const InodeId> files);
   // Those that runs before this one left on this boot, once none of their
   // connections lives.
   bool HasPriorHiddenNames() const;
@@ -914,6 +918,9 @@ class DirCacheFS : private Bookkeeping {
   absl::Duration NameTimeoutIn(InodeId dir, const EntryReply &entry) const;
   // The same for "there is no such name".
   absl::Duration NegativeTimeoutIn(InodeId dir) const;
+  // Of the entry `name`, or of its absence: none for a name of the form of the
+  // NFS client's own.
+  absl::Duration EntryTimeoutFor(std::string_view name) const;
 
   // WithStatx of inode `id`'s row, logging a time that is no time
   // (LogBadTimes); the reply carries it as reported, uncached.
@@ -1272,6 +1279,13 @@ class DirCacheFS : private Bookkeeping {
                            std::span<const AttrsRead> reads,
                            std::string_view op);
 
+  // The most links that a removal of a name of `id` can have left: on NFS one
+  // less than the row has. A count that is read after it may have a name that
+  // the NFS client gave the file instead (formal/nfs_removal.tla, rule 9).
+  uint32_t MostLinksAfterRemoval(InodeId id) const;
+  // Whether a removal left the row of `id` no link.
+  bool HasNoName(InodeId id) const;
+
   // What phase 3 makes of an object one of whose names a backing unlink or
   // rename-over removed (the row-lifetime rule), read before the
   // transaction (ReadRemoval): its row retired (a directory, or a file gone
@@ -1300,9 +1314,10 @@ class DirCacheFS : private Bookkeeping {
   void ReadRemoval(Removal &removal, InodeId parent, bool is_dir,
                    std::string_view op);
   // What ReadRemoval has from the reads alone: false, with the fate still
-  // kNothing, if there is no answer.
+  // kNothing, if there is no answer. A count above `most_links` is taken for
+  // that.
   bool ReadRemoved(Removal &removal, InodeId parent, bool is_dir,
-                   std::string_view op);
+                   std::string_view op, uint32_t most_links);
   // Inside phase 3's transaction: the row deleted or its attributes
   // recorded, as `removal` says (a Phase3Step).
   absl::Status RecordRemoval(const Mutation &mutation, Removal &removal,
