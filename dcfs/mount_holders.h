@@ -19,6 +19,8 @@
 // device 0:N.
 // Pinned: FindTheWriterTest.AfterAKill
 // Pinned: FusectlFactsTest.MappingAfterUmountLAfterAKill
+// Pinned: FusectlFactsTest.CwdAfterUmountLAfterATerm
+// Pinned: FusectlFactsTest.AnotherNamespaceAfterATerm
 //
 // Nothing here fails the refusal that asks: what cannot be read is counted
 // and said, and a program that exits meanwhile is no loss.

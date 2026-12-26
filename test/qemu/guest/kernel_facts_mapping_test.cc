@@ -43,8 +43,7 @@
 //  - remap_file_pages (mm/mmap.c: since Linux 4.0 a do_mmap of vma->vm_file,
 //    the backing file, which runs its ->mmap: ext4_file_mmap's and xfs's
 //    file_accessed may move the access time, with no request; btrfs_file_mmap
-//    likewise): nothing written. Tested (the access time is not compared:
-//    row F3026).
+//    likewise): nothing written. Tested.
 //  - process_madvise (mm/madvise.c:vector_madvise) of one's own process
 //    takes every advice madvise does, MADV_REMOVE included (the remote-only
 //    list, process_madvise_remote_valid, applies when mm != current->mm, at
@@ -74,6 +73,7 @@
 // on each tested kernel and filesystem.
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/falloc.h>
 #include <linux/fuse.h>
 #include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
@@ -84,6 +84,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <memory>
 #include <optional>
 #include <span>
@@ -298,6 +299,39 @@ TEST(MappingFactsTest, AStoreChangesTheDataAndTheTimesOnly) {
   ExpectAfter("store", Store, /*privileges_kept=*/true);
 }
 
+// `f` of the backing directory `src` as the backing file system stats it.
+absl::StatusOr<struct stat> StatOfF(const Mapped &mapped) {
+  return BackingFstatat(DirFd::kCwd, Path(mapped.src, "f"));
+}
+
+std::pair<int64_t, int64_t> Ordered(const struct timespec &time) {
+  return {time.tv_sec, time.tv_nsec};
+}
+
+// A store into a hole allocates its block and stamps mtime and ctime
+// (page_mkwrite's file_update_time), with no request.
+TEST(MappingFactsTest, AStoreIntoAHoleMovesTheBlocksTheMtimeAndTheCtime) {
+  ASSERT_OK_AND_ASSIGN(Mapped mapped, MapOnADeadMount("hole"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor backing,
+                       syscalls::open(Path(mapped.src, "f"), O_RDWR));
+  ASSERT_THAT(
+      BackingFallocate(backing, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, 0,
+                       static_cast<off_t>(mapped.length)),
+      IsOk());
+  ASSERT_THAT(BackingFsync(backing), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat before, StatOfF(mapped));
+  ASSERT_THAT(WaitForTheClockPast(mapped.src, before.st_ctim), IsOk());
+
+  EXPECT_THAT(AsUnprivilegedWriter(mapped, Store), IsOkAndHolds("ok"));
+  // The block is allocated at the latest by the write back.
+  ASSERT_THAT(BackingFsync(backing), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat after, StatOfF(mapped));
+  EXPECT_GT(after.st_blocks, before.st_blocks);
+  EXPECT_GT(Ordered(after.st_mtim), Ordered(before.st_mtim));
+  EXPECT_GT(Ordered(after.st_ctim), Ordered(before.st_ctim));
+  EXPECT_THAT(syscalls::munmap(mapped.addr, mapped.length), IsOk());
+}
+
 TEST(MappingFactsTest, PopulateWriteIsAStore) {
   ExpectAfter(
       "populate",
@@ -349,7 +383,7 @@ TEST(MappingFactsTest, DontneedColdAndWillneedChangeNothing) {
 // The backing file's ->mmap runs again, through the dead mount, with no
 // request: the backing directory's names and attributes, and the file's
 // size, mode and xattrs, stay as they were (ExpectAfter compares those, not
-// the data or the times: the access time is row F3026's).
+// the data or the times).
 TEST(MappingFactsTest, RemapFilePagesKeepsNamesSizeModeAndXattrs) {
   ExpectAfter(
       "remap",
@@ -357,6 +391,66 @@ TEST(MappingFactsTest, RemapFilePagesKeepsNamesSizeModeAndXattrs) {
         return RemapFilePages(m.addr, PageSize(), 1);
       },
       /*privileges_kept=*/true);
+}
+
+// chosen: a time long past, older than any mtime here.
+constexpr struct timespec kOldTime = {.tv_sec = 1'000'000'000, .tv_nsec = 0};
+
+// Sets the access time of `path` to kOldTime, which the next access moves
+// whatever relatime says: it is older than the mtime.
+absl::Status SetOldAccessTime(std::string_view path) {
+  constexpr struct timespec kTimes[2] = {kOldTime,
+                                         {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
+  return BackingUtimensat(DirFd::kCwd, path, kTimes, 0);
+}
+
+// What that ->mmap does change: its file_accessed moves the backing file's
+// access time.
+TEST(MappingFactsTest, RemapFilePagesMovesTheAccessTime) {
+  ASSERT_OK_AND_ASSIGN(Mapped mapped, MapOnADeadMount("remap_atime"));
+  ASSERT_THAT(SetOldAccessTime(Path(mapped.src, "f")), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat before, StatOfF(mapped));
+  ASSERT_EQ(Ordered(before.st_atim), Ordered(kOldTime));
+
+  EXPECT_THAT(AsUnprivilegedWriter(mapped,
+                                   [](const Mapped &m) -> absl::Status {
+                                     return RemapFilePages(m.addr, PageSize(),
+                                                           1);
+                                   }),
+              IsOkAndHolds("ok"));
+  ASSERT_OK_AND_ASSIGN(struct stat after, StatOfF(mapped));
+  EXPECT_GT(Ordered(after.st_atim), Ordered(before.st_atim));
+  EXPECT_EQ(Ordered(after.st_mtim), Ordered(before.st_mtim));
+  EXPECT_THAT(syscalls::munmap(mapped.addr, mapped.length), IsOk());
+}
+
+// Of a shared mapping made from a read-only open the kernel refuses it, and
+// moves no access time: the mapping has no VM_SHARED (mm/mmap.c:do_mmap, for a
+// file opened without FMODE_WRITE), which remap_file_pages asks for. So only
+// a file that had a writable open is mapped again after its close.
+TEST(MappingFactsTest, RemapFilePagesOfAReadOnlyOpensMappingIsRefused) {
+  std::string src = Path(TestTmp(), "remap_reader_src");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_THAT(WriteStringToFile(Path(src, "f"), std::string(PageSize(), 'x')),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> server,
+                       MountMirror("remap_reader_mnt", src));
+  ASSERT_OK_AND_ASSIGN(
+      void *mapping, server->Serve([&]() -> absl::StatusOr<void *> {
+        ASSIGN_OR_RETURN(FileDescriptor fd,
+                         syscalls::open(server->In("f"), O_RDONLY));
+        ASSIGN_OR_RETURN(
+            void *addr,
+            syscalls::mmap(nullptr, PageSize(), PROT_READ, MAP_SHARED, fd, 0));
+        RETURN_IF_ERROR(fd.Close());
+        return addr;
+      }));
+  ASSERT_THAT(SetOldAccessTime(Path(src, "f")), IsOk());
+  EXPECT_EQ(Result(RemapFilePages(mapping, PageSize(), 0)), "EINVAL");
+  ASSERT_OK_AND_ASSIGN(struct stat after,
+                       BackingFstatat(DirFd::kCwd, Path(src, "f")));
+  EXPECT_EQ(Ordered(after.st_atim), Ordered(kOldTime));
+  EXPECT_THAT(syscalls::munmap(mapping, PageSize()), IsOk());
 }
 
 TEST(MappingFactsTest, MprotectAndMremapChangeNothing) {

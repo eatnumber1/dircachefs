@@ -550,6 +550,31 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOnNamesAreDecodedAsSent) {
   EXPECT_EQ(access.mask, kMayExec);
 }
 
+// An O_TMPFILE file can get its first name with no open left that the server
+// knows: an O_PATH open of /proc/self/fd/N sends no OPEN (fs/open.c:
+// do_dentry_open returns before ->open), and the link of it is a LINK alone.
+TEST(KernelFactsFuseRequestsTest, ATmpfileIsLinkedByAnOpenTheServerNeverSaw) {
+  ASSERT_OK_AND_ASSIGN(auto fuse, RawFuse::Mount("tmpfile_link", {}));
+  EXPECT_THAT(fuse->Serve([&]() -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor file,
+                     BackingOpenat(DirFd::kCwd, fuse->mountpoint(),
+                                   O_TMPFILE | O_RDWR, kPrivateMode));
+    ASSIGN_OR_RETURN(FileDescriptor path,
+                     BackingOpenat(DirFd::kCwd, ProcFdPath(file), O_PATH));
+    RETURN_IF_ERROR(file.Close());
+    // The RELEASE is read before the link is asked for.
+    RETURN_IF_ERROR(Barrier(*fuse));
+    RETURN_IF_ERROR(BackingLinkat(DirFd::kCwd, ProcFdPath(path), DirFd::kCwd,
+                                  fuse->In("named"), AT_SYMLINK_FOLLOW));
+    return Barrier(*fuse);
+  }),
+              IsOk());
+  std::vector<DecodedRequest> all = fuse->Decoded();
+  EXPECT_THAT(FindAll<OpenRequest>(all), IsEmpty());
+  EXPECT_EQ(FindAll<ReleaseRequest>(all).size(), 1u);
+  EXPECT_EQ(Find<LinkRequest>(all, "LINK").second.newname, "named");
+}
+
 // ---------------------------------------------------------------------------
 // Directories
 // ---------------------------------------------------------------------------

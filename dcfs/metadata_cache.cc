@@ -1113,6 +1113,7 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   // the row, so no crash leaves one without the other; NoteRowBack puts
   // the inode in written_ once this commits.
   // Pinned: LeaseFactsTest.ASharedMappingIsRefusedUntilItGoes
+  // Pinned: KernelFactsFuseRequestsTest.ATmpfileIsLinkedByAnOpenTheServerNeverSaw
   if (hold == ReinstatedHold::kNone) return absl::OkStatus();
   RETURN_IF_ERROR(MarkWrittenHeld(ctx, id));
   // Written from here on (MayBePunched), before written_ has it: so that

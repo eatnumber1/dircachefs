@@ -33,8 +33,9 @@ class WrittenFiles {
   // them, and which remap_file_pages(2) of a mapping moves after the close: it
   // maps the file again (mm/mmap.c; its mmap calls file_accessed; row F3026).
   // Pinned: MappingFactsTest.AStoreChangesTheDataAndTheTimesOnly
+  // Pinned: MappingFactsTest.AStoreIntoAHoleMovesTheBlocksTheMtimeAndTheCtime
   // Pinned: MappingFactsTest.RemoveRemovesTheCapabilityAndTheSetidBits
-  // Pinned: MappingAtimeFactsTest.AMmapStampsTheAtimeAndAFaultAfterTheCloseDoesNot
+  // Pinned: MappingFactsTest.RemapFilePagesMovesTheAccessTime
   struct StoreFields {
     uint16_t mode = 0;
     uint64_t size = 0;

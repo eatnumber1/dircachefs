@@ -427,6 +427,8 @@ class Child {
     return absl::OkStatus();
   }
 
+  pid_t pid() const { return pid_; }
+
  private:
   Child(pid_t pid, FileDescriptor socket)
       : pid_(pid), socket_(std::move(socket)) {}
@@ -630,6 +632,34 @@ absl::StatusOr<uint32_t> DeviceMappedAt(const void *absl_nonnull address) {
   return NotFoundErrorBuilder() << "no mapping at " << start;
 }
 
+// The device of what the magic link `link` of the proc mount `proc` leads to,
+// "MAJOR:MINOR", from the kernel's cache: AT_STATX_DONT_SYNC and a mask of 0
+// send no request (fs/fuse/dir.c:fuse_update_get_attr).
+absl::StatusOr<std::string> DeviceLinked(const FileDescriptor &proc,
+                                         std::string_view link) {
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(proc, link, AT_STATX_DONT_SYNC, /*mask=*/0));
+  return absl::StrCat(stx.stx_dev_major, ":", stx.stx_dev_minor);
+}
+
+// The devices of the mounts that the mount namespace of process `pid` has:
+// the third field of each mountinfo line, "MAJOR:MINOR" in decimal
+// (Documentation/filesystems/proc.rst).
+absl::StatusOr<std::vector<std::string>> DevicesMountedFor(pid_t pid) {
+  ASSIGN_OR_RETURN(std::string text,
+                   ReadFileToString(absl::StrCat("/proc/", pid, "/mountinfo")));
+  std::vector<std::string> devices;
+  for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    std::vector<std::string> fields = absl::StrSplit(line, ' ');
+    constexpr size_t kDevice = 2;
+    if (fields.size() <= kDevice) {
+      return InternalErrorBuilder() << "mountinfo line " << line;
+    }
+    devices.push_back(fields[kDevice]);
+  }
+  return devices;
+}
+
 // How a dead mount's last hold on its superblock goes.
 enum class Hold {
   // No file open: the attached mount alone; umount(2) ends it.
@@ -742,6 +772,10 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
   ASSERT_TRUE(absl::SimpleAtoi(conn, &connection_number));
   ASSERT_OK_AND_ASSIGN(SuperProbe probe, SuperProbe::Make(connection_number));
   ASSERT_EQ(probe.Ask(), "ENOSYS");
+  std::string device = absl::StrCat("0:", connection_number);
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor proc,
+      BackingOpenat(DirFd::kCwd, "/proc", O_PATH | O_DIRECTORY));
   if (stop == Stop::kTerm) ASSERT_THAT(server->EndRegistrations(), IsOk());
   ASSERT_THAT(server->Die(), IsOk());
   EXPECT_EQ(Lives(fusectl, conn), "ok") << "after the server's end";
@@ -788,12 +822,22 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
       ASSERT_THAT(BackingUmount2(mnt, MNT_DETACH), IsOk());
       EXPECT_EQ(Lives(fusectl, conn), "ok") << "after umount -l";
       EXPECT_EQ(probe.Ask(), "ENOSYS");
+      EXPECT_THAT(DeviceLinked(proc, "self/cwd"), IsOkAndHolds(device));
+      EXPECT_THAT(InChild([&proc]() -> absl::StatusOr<std::string> {
+                    RETURN_IF_ERROR(syscalls::chroot("."));
+                    return DeviceLinked(proc, "self/root");
+                  }),
+                  IsOkAndHolds(device));
       ASSERT_THAT(syscalls::fchdir(*home), IsOk());
       break;
     case Hold::kNamespace:
       ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
       EXPECT_EQ(Lives(fusectl, conn), "ok") << "after the original's unmount";
       EXPECT_EQ(probe.Ask(), "ENOSYS");
+      EXPECT_THAT(DevicesMountedFor(syscalls::getpid()),
+                  IsOkAndHolds(Not(Contains(device))));
+      EXPECT_THAT(DevicesMountedFor(other_namespace->pid()),
+                  IsOkAndHolds(Contains(device)));
       ASSERT_THAT(other_namespace->Unmount(), IsOk());
       break;
     case Hold::kOpenTree:
