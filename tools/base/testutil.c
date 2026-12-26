@@ -500,8 +500,42 @@ static void print_err(int err) {
   printf("ERR %s\n", name ? name : "UNKNOWN");
 }
 
+/* Whether strtoll or strtoull read all of `text` as a number. */
+static int read_whole(const char *text, const char *end) {
+  return end != text && *end == '\0' && errno == 0;
+}
+
+/* A text that is no number is a value that the caller lacks, such as an unset
+ * variable of a guest's shell: it ends testutil before it does anything, and is
+ * never read as 0 (as a uid, root). */
+__attribute__((noreturn)) static void refuse_number(const char *text) {
+  fprintf(stderr, "testutil: '%s' is no number\n", text);
+  exit(2);
+}
+
+static long long number(const char *text, int base) {
+  char *end;
+  long long value;
+
+  errno = 0;
+  value = strtoll(text, &end, base);
+  if (!read_whole(text, end)) refuse_number(text);
+  return value;
+}
+
+/* For a seed, which has all 64 bits. */
+static uint64_t unsigned_number(const char *text) {
+  char *end;
+  uint64_t value;
+
+  errno = 0;
+  value = strtoull(text, &end, 10);
+  if (!read_whole(text, end)) refuse_number(text);
+  return value;
+}
+
 static int cmd_truncate(const char *path, const char *size_str) {
-  off_t size = (off_t)strtoll(size_str, NULL, 10);
+  off_t size = (off_t)number(size_str, 10);
 
   if (truncate(path, size) == -1) {
     print_err(errno);
@@ -526,8 +560,8 @@ static uint64_t splitmix64_next(uint64_t *state) {
  * same in every run, and as incompressible. */
 static int cmd_seedfile(const char *path, const char *bytes_str,
                         const char *seed_str) {
-  uint64_t remaining = strtoull(bytes_str, NULL, 10);
-  uint64_t state = strtoull(seed_str, NULL, 10);
+  uint64_t remaining = unsigned_number(bytes_str);
+  uint64_t state = unsigned_number(seed_str);
   unsigned char chunk[65536];
   int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 
@@ -562,8 +596,8 @@ static int cmd_utimens(const char *path, const char *sec_str,
                        const char *nsec_str) {
   struct timespec times[2];
 
-  times[0].tv_sec = (time_t)strtoll(sec_str, NULL, 10);
-  times[0].tv_nsec = (long)strtoll(nsec_str, NULL, 10);
+  times[0].tv_sec = (time_t)number(sec_str, 10);
+  times[0].tv_nsec = (long)number(nsec_str, 10);
   times[1] = times[0];
 
   if (utimensat(AT_FDCWD, path, times, AT_SYMLINK_NOFOLLOW) == -1) {
@@ -591,8 +625,8 @@ static int next_tick(void) {
 static int cmd_utimes2(const char *path, const char *atime_str,
                        const char *mtime_str) {
   struct timespec times[2] = {
-      {.tv_sec = (time_t)strtoll(atime_str, NULL, 10)},
-      {.tv_sec = (time_t)strtoll(mtime_str, NULL, 10)},
+      {.tv_sec = (time_t)number(atime_str, 10)},
+      {.tv_sec = (time_t)number(mtime_str, 10)},
   };
 
   if (utimensat(AT_FDCWD, path, times, 0) == -1) {
@@ -603,7 +637,7 @@ static int cmd_utimes2(const char *path, const char *atime_str,
 }
 
 static int cmd_lchmod(const char *path, const char *mode_str) {
-  mode_t mode = (mode_t)strtol(mode_str, NULL, 8);
+  mode_t mode = (mode_t)number(mode_str, 8);
 
   if (fchmodat(AT_FDCWD, path, mode, AT_SYMLINK_NOFOLLOW) == -1) {
     print_err(errno);
@@ -614,8 +648,8 @@ static int cmd_lchmod(const char *path, const char *mode_str) {
 
 static int cmd_lchown(const char *path, const char *uid_str,
                       const char *gid_str) {
-  uid_t uid = (uid_t)strtol(uid_str, NULL, 10);
-  gid_t gid = (gid_t)strtol(gid_str, NULL, 10);
+  uid_t uid = (uid_t)number(uid_str, 10);
+  gid_t gid = (gid_t)number(gid_str, 10);
 
   if (fchownat(AT_FDCWD, path, uid, gid, AT_SYMLINK_NOFOLLOW) == -1) {
     print_err(errno);
@@ -760,7 +794,7 @@ static int cmd_mmapwrite(const char *path, const char *delay_str,
   } else {
     printf("MAPPED\n");
     fflush(stdout);
-    sleep((unsigned int)atoi(delay_str));
+    sleep((unsigned int)number(delay_str, 10));
   }
   p[0] = (char)(p[0] + 1);
   if (msync(p, 4096, MS_SYNC) == -1) {
@@ -827,8 +861,8 @@ static int cmd_reclaim_counters(void) {
 
 static int cmd_reclaim_report(const char *base_pages, const char *base_slabs) {
   long long pages, slabs;
-  long long bp = strtoll(base_pages, NULL, 10);
-  long long bs = strtoll(base_slabs, NULL, 10);
+  long long bp = number(base_pages, 10);
+  long long bs = number(base_slabs, 10);
 
   if (read_reclaim(&pages, &slabs) != 0) return 1;
   printf(
@@ -840,7 +874,7 @@ static int cmd_reclaim_report(const char *base_pages, const char *base_slabs) {
 
 static int cmd_reclaim_check(const char *base_pages) {
   long long pages, slabs;
-  long long bp = strtoll(base_pages, NULL, 10);
+  long long bp = number(base_pages, 10);
 
   if (read_reclaim(&pages, &slabs) != 0) return 1;
   if (pages == bp) {
@@ -1268,8 +1302,8 @@ static int cmd_fallocate(const char *path, const char *mode_str,
                          const char *offset_str, const char *len_str) {
   int fd;
   int mode;
-  off_t offset = (off_t)strtoll(offset_str, NULL, 10);
-  off_t len = (off_t)strtoll(len_str, NULL, 10);
+  off_t offset = (off_t)number(offset_str, 10);
+  off_t len = (off_t)number(len_str, 10);
 
   if (strcmp(mode_str, "0") == 0) {
     mode = 0;
@@ -1303,7 +1337,7 @@ static int cmd_fallocate(const char *path, const char *mode_str,
 static int cmd_writehold(const char *path, const char *how,
                          const char *nbytes_str) {
   int flags;
-  long long remaining = strtoll(nbytes_str, NULL, 10);
+  long long remaining = number(nbytes_str, 10);
   char buf[4096];
   int fd;
 
@@ -1380,7 +1414,7 @@ static int cmd_sql(const char *db_path, const char *query) {
 static int cmd_sqlite_lock(const char *db_path, const char *seconds_str) {
   sqlite3 *db;
   char *errmsg = NULL;
-  int hold_seconds = atoi(seconds_str);
+  int hold_seconds = (int)number(seconds_str, 10);
   int rc = sqlite3_open(db_path, &db);
 
   if (rc != SQLITE_OK) {
@@ -1425,8 +1459,8 @@ static int keep_ambient_capability(unsigned long cap) {
 // runas with argv[2..] its <uid> <gid> <groups> -- <cmd>, keeping capability
 // `cap` (-1 for none, runas itself) as runascap does.
 static int run_as(char *argv[], long cap) {
-  uid_t uid = (uid_t)strtoul(argv[2], NULL, 10);
-  gid_t gid = (gid_t)strtoul(argv[3], NULL, 10);
+  uid_t uid = (uid_t)number(argv[2], 10);
+  gid_t gid = (gid_t)number(argv[3], 10);
   gid_t groups[64];
   size_t ngroups = 0;
 
@@ -1467,7 +1501,7 @@ static int run_as(char *argv[], long cap) {
 static int cmd_runas(char *argv[]) { return run_as(argv, -1); }
 
 static int cmd_runascap(char *argv[]) {
-  return run_as(&argv[1], strtol(argv[2], NULL, 10));
+  return run_as(&argv[1], number(argv[2], 10));
 }
 
 static int cmd_dropcap(char *argv[]) {
@@ -1475,7 +1509,7 @@ static int cmd_dropcap(char *argv[]) {
     fprintf(stderr, "testutil dropcap: expected -- before the command\n");
     return 1;
   }
-  if (prctl(PR_CAPBSET_DROP, strtoul(argv[2], NULL, 10), 0, 0, 0) == -1) {
+  if (prctl(PR_CAPBSET_DROP, number(argv[2], 10), 0, 0, 0) == -1) {
     print_err(errno);
     return 1;
   }
@@ -1765,7 +1799,7 @@ static int cmd_getflags(const char *path) {
 }
 
 static int cmd_setflags(const char *path, const char *hex) {
-  int flags = (int)strtol(hex, NULL, 16);
+  int flags = (int)number(hex, 16);
   int fd = open(path, O_RDONLY | O_NONBLOCK);
 
   if (fd == -1 || ioctl(fd, FS_IOC_SETFLAGS, &flags) == -1) {
@@ -1986,7 +2020,7 @@ static int cmd_readdir_ino(const char *dir, int small_first) {
 
 static int cmd_mkfiles(const char *dir, const char *prefix, const char *suffix,
                        const char *count_str) {
-  long long count = strtoll(count_str, NULL, 10);
+  long long count = number(count_str, 10);
   char name[PATH_MAX];
 
   for (long long i = 0; i < count; i++) {
@@ -3148,9 +3182,9 @@ static uint64_t rng(void) {
 
 static int cmd_names_random(const char *root, const char *seed_str,
                             const char *count_str) {
-  uint64_t count = strtoull(count_str, NULL, 10), idx;
+  uint64_t count = unsigned_number(count_str), idx;
 
-  rng_state = strtoull(seed_str, NULL, 10);
+  rng_state = unsigned_number(seed_str);
   if (chdir(root) == -1) {
     print_err(errno);
     return 1;

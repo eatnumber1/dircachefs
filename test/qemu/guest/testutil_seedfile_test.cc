@@ -3,8 +3,11 @@
 // guest scripts use where they once read /dev/urandom for the content of a
 // file: the same size and the same bytes in every run, a different stream for
 // another seed, and every byte value in it.
+// And of each command of testutil that takes a number: a text that
+// is none, an unset shell variable's "" above all, is refused, not read as 0.
 #include <sys/wait.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14,8 +17,10 @@
 
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -27,7 +32,9 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::testing::Eq;
+using ::testing::HasSubstr;
 using ::testing::Ne;
 
 constexpr std::string_view kTestutil = "/test/data/testutil";
@@ -114,6 +121,62 @@ TEST(TestutilSeedfileTest, AFailureIsNamedAndExitsOne) {
                        Testutil({"seedfile", "/dev/full", "8", "1"}));
   EXPECT_THAT(full.exit_code, Eq(1));
   EXPECT_THAT(full.output, testing::HasSubstr("ERR ENOSPC"));
+}
+
+// Every place of a number in the commands: "N" in `args` is where the text that
+// is none goes.
+TEST(TestutilSeedfileTest, ATextThatIsNoNumberIsRefused) {
+  std::string file = absl::StrCat(TestTmp(), "/numbers");
+  ASSERT_THAT(Testutil({"seedfile", file, "8", "1"}), IsOk());
+  std::string database = absl::StrCat(TestTmp(), "/numbers.db");
+  std::vector<std::vector<std::string>> places = {
+      {"truncate", file, "N"},
+      {"seedfile", file, "N", "1"},
+      {"seedfile", file, "8", "N"},
+      {"utimens", file, "N", "0"},
+      {"utimens", file, "0", "N"},
+      {"utimes2", file, "N", "0"},
+      {"utimes2", file, "0", "N"},
+      {"lchmod", file, "N"},
+      {"lchown", file, "N", "0"},
+      {"lchown", file, "0", "N"},
+      {"mmapwrite", file, "N"},
+      {"mmapwrite-closed", file, "N"},
+      {"reclaim-report", "N", "0"},
+      {"reclaim-report", "0", "N"},
+      {"reclaim-check", "N"},
+      {"fallocate", file, "0", "N", "1"},
+      {"fallocate", file, "0", "0", "N"},
+      {"sqlite-lock", database, "N"},
+      {"runas", "N", "0", "-", "--", "/bin/true"},
+      {"runas", "0", "N", "-", "--", "/bin/true"},
+      {"runascap", "N", "1", "1", "-", "--", "/bin/true"},
+      {"dropcap", "N", "--", "/bin/true"},
+      {"setflags", file, "N"},
+      {"mkfiles", std::string(TestTmp()), "p", "s", "N"},
+      {"names-random", std::string(TestTmp()), "N", "0"},
+      {"names-random", std::string(TestTmp()), "1", "N"},
+      {"writehold", file, "append", "N"},
+  };
+  for (const std::vector<std::string> &place : places) {
+    for (std::string_view text : {"", "1x", "99999999999999999999999"}) {
+      std::vector<std::string> args = place;
+      std::ranges::replace(args, "N", text);
+      SCOPED_TRACE(absl::StrCat(absl::StrJoin(place, " "), ", N='", text, "'"));
+      ASSERT_OK_AND_ASSIGN(Outcome run, Testutil(args));
+      EXPECT_THAT(run.exit_code, Eq(2));
+      EXPECT_THAT(run.output, HasSubstr("is no number"));
+    }
+  }
+}
+
+// A number that the kernel refuses is the kernel's to name: 64 capabilities fit
+// its sets, so 64 is none (prctl(2), PR_CAPBSET_DROP).
+TEST(TestutilSeedfileTest, ACapabilityThatIsNoneIsAFailure) {
+  ASSERT_OK_AND_ASSIGN(Outcome run,
+                       Testutil({"dropcap", "64", "--", "/bin/true"}));
+  EXPECT_THAT(run.exit_code, Eq(1));
+  EXPECT_THAT(run.output, HasSubstr("ERR EINVAL"));
 }
 
 TEST(TestutilSeedfileTest, AnUnknownCommandPrintsTheUsageAndExitsTwo) {
