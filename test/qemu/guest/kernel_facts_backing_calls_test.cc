@@ -13,6 +13,7 @@
 #include <linux/posix_acl_xattr.h>
 #include <linux/stat.h>
 #include <sys/inotify.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 
 #include <array>
@@ -34,6 +35,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
@@ -42,8 +44,10 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/fsync_facts.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -145,6 +149,73 @@ TEST_F(BackingCallsFactsTest, OpenTreeCloneMakesAMountOfItsOwn) {
                        syscalls::open_tree(dir_, "", AT_EMPTY_PATH));
   EXPECT_NE(mount_id(copy), mount_id(dir_));
   EXPECT_EQ(mount_id(same), mount_id(dir_));
+}
+
+// The mount options in a task's mountinfo say of an idmapped mount that it is
+// one (fs/proc_namespace.c:show_vfsmnt_opts), of an overlayfs too, which can be
+// idmapped since Linux 7.3 (fs/overlayfs/super.c:ovl_fs_type, FS_ALLOW_IDMAP).
+// A task that has another root since is not shown the mounts outside it
+// (show_mountinfo), though it may hold a descriptor there.
+TEST_F(BackingCallsFactsTest, MountinfoShowsAnIdMapToWhoeverReachesTheMount) {
+  for (std::string_view leaf : {"lower", "upper", "work", "at"}) {
+    ASSERT_THAT(BackingMkdirat(dir_, leaf, kDirMode), IsOk());
+  }
+  std::string at = absl::StrCat(path_, "/at");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor proc,
+      BackingOpenat(DirFd::Cwd(), "/proc", O_PATH | O_DIRECTORY));
+  // Fields of a line of mountinfo (proc_pid_mountinfo(5)); the type is where it
+  // is for a mount that has one optional field at most: none here has a peer.
+  constexpr size_t kMountPoint = 4;
+  constexpr size_t kOptions = 5;
+  constexpr size_t kType = 7;
+  // The options and the type of the topmost mount at `at`, the last listed,
+  // after a chroot(2) to `root`.
+  auto shown = [&](const std::string &root) {
+    return InChild([&]() -> absl::StatusOr<std::string> {
+      RETURN_IF_ERROR(syscalls::chroot(root));
+      ASSIGN_OR_RETURN(FileDescriptor file,
+                       BackingOpenat(proc, "self/mountinfo", O_RDONLY));
+      ASSIGN_OR_RETURN(std::string mounts, ReadAllFromBacking(file));
+      std::string topmost = "none";
+      for (std::string_view line : absl::StrSplit(mounts, '\n')) {
+        std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+        if (fields.size() <= kType || fields[kMountPoint] != at) continue;
+        topmost = absl::StrCat(fields[kOptions], " ", fields[kType]);
+      }
+      return topmost;
+    });
+  };
+  // Clones what is at `from` and mounts the clone at `at`, idmapped.
+  auto idmap = [&](const std::string &from) -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor userns, UserNamespaceMappingRootTo(1));
+    ASSIGN_OR_RETURN(FileDescriptor tree,
+                     syscalls::open_tree(DirFd::Cwd(), from, OPEN_TREE_CLONE));
+    RETURN_IF_ERROR(IdmapDetachedMount(tree, userns));
+    return syscalls::move_mount(tree, "", DirFd::Cwd(), at,
+                                MOVE_MOUNT_F_EMPTY_PATH);
+  };
+  ASSERT_THAT(idmap(absl::StrCat(path_, "/lower")), IsOk());
+  EXPECT_THAT(shown("/"), IsOkAndHolds("rw,relatime,idmapped ext4"));
+  EXPECT_THAT(shown(absl::StrCat(path_, "/upper")), IsOkAndHolds("none"));
+  ASSERT_THAT(BackingUmount2(at, 0), IsOk());
+
+  std::string layers =
+      absl::StrCat("lowerdir=", path_, "/lower,upperdir=", path_,
+                   "/upper,workdir=", path_, "/work");
+  ASSERT_THAT(BackingMount("overlay", at, "overlay", 0, layers.c_str()),
+              IsOk());
+  EXPECT_THAT(shown("/"), IsOkAndHolds("rw,relatime overlay"));
+  ASSERT_OK_AND_ASSIGN(bool idmaps, KernelIsAtLeast(7, 3));
+  absl::Status mapped = idmap(at);
+  if (idmaps) {
+    ASSERT_THAT(mapped, IsOk());
+    EXPECT_THAT(shown("/"), IsOkAndHolds("rw,relatime,idmapped overlay"));
+    ASSERT_THAT(BackingUmount2(at, 0), IsOk());
+  } else {
+    EXPECT_EQ(StatusToErrno(mapped), EINVAL) << mapped;
+  }
+  ASSERT_THAT(BackingUmount2(at, 0), IsOk());
 }
 
 // IN_DONT_FOLLOW on the path of a /proc/self/fd link watches the link's own

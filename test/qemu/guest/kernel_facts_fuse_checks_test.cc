@@ -8,6 +8,7 @@
 // include-cleaner has ESTALE from here, not from <cerrno>.
 #include <asm-generic/errno.h>
 #include <fcntl.h>
+#include <linux/capability.h>
 #include <linux/fuse.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
@@ -42,6 +43,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/span_of.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -469,6 +471,48 @@ TEST(FuseSetattrFactsTest, OnlyAChmodSendsAMode) {
                                      static_cast<gid_t>(-1), 0);
             }),
             "ok: SETATTR");
+}
+
+// Root with CAP_CHOWN alone chowns alice's setuid and setgid file. Natively
+// fs/attr.c:notify_change makes the loss of those bits a change of mode, which
+// setattr_prepare refuses to anyone but the owner and a holder of CAP_FOWNER.
+// On FUSE that mode is gone before it is asked (fs/fuse/dir.c:fuse_setattr), so
+// the request comes, and the server alone can refuse: that a SETATTR came says
+// nothing of its caller's CAP_FOWNER.
+TEST(FuseSetattrFactsTest, AChownThatClearsSetuidIsNotAskedOfTheCaller) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<Server> server, Server::Mount("chowns"));
+  std::string native = absl::StrCat(TestTmp(), "/chowns-native");
+  ASSERT_THAT(WriteFile(native), IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), native, kAliceUid, kAliceGid, 0),
+              IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), native, kSetidMode, 0), IsOk());
+  auto chown_holding = [](const std::string &file, uid_t to,
+                          std::span<const int> held) {
+    return InChild([&]() -> absl::StatusOr<std::string> {
+      syscalls::CapabilitySets sets;
+      for (int capability : held) {
+        sets.effective.Add(capability);
+        sets.permitted.Add(capability);
+      }
+      RETURN_IF_ERROR(syscalls::capset(sets));
+      return Outcome(
+          BackingFchownat(DirFd::Cwd(), file, to, static_cast<gid_t>(-1), 0));
+    });
+  };
+  std::string served = server->In("f");
+  constexpr auto kSame = static_cast<uid_t>(-1);
+  constexpr std::array kChown = {CAP_CHOWN};
+  constexpr std::array kAndFowner = {CAP_CHOWN, CAP_FOWNER};
+  for (auto [to, sent] :
+       {std::pair<uid_t, std::string_view>(kSame, "SETATTR"),
+        std::pair<uid_t, std::string_view>(0, "SETATTR uid kill_suidgid")}) {
+    SCOPED_TRACE(sent);
+    server->Take();
+    EXPECT_THAT(chown_holding(native, to, kChown), IsOkAndHolds("EPERM"));
+    EXPECT_THAT(chown_holding(served, to, kChown), IsOkAndHolds("ok"));
+    EXPECT_THAT(server->Take(), testing::Contains(sent));
+  }
+  EXPECT_THAT(chown_holding(native, 0, kAndFowner), IsOkAndHolds("ok"));
 }
 
 // The kernel judges a chmod by the owner it holds (fs/attr.c:setattr_prepare),

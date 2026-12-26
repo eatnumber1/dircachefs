@@ -440,6 +440,9 @@
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_bug_ext4_casefold_tune_test | unicode | the reproducer turns the casefold feature on and lists a +F directory (guest/kernel_bug_repro.sh ext4_casefold_tune)
+//test/qemu:kernel_facts_backing_calls_test | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:kernel_facts_backing_calls_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:kernel_facts_backing_calls_test_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_blocked_disk_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_blocked_disk_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_blocked_disk_test | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -1172,6 +1175,9 @@
 //test/qemu:sqlite_durability_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:stacked_backing_test | fuse_passthrough | guest/stacked_backing_test.cc:195 expects exactly one "too deep" line, which only a passthrough backing registration produces
 //test/qemu:stacked_backing_test | module_overlay | the modules bundle has overlay
+//test/qemu:stacked_backing_test | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:stacked_backing_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:stacked_backing_test_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:stop_proof_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:stop_proof_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:stop_proof_test_btrfs_latest | module_btrfs | the modules bundle has btrfs

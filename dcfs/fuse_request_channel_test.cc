@@ -30,6 +30,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -56,6 +57,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/process.h"
 #include "dcfs/testonly/thread_at_fsuid.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -104,6 +106,10 @@ struct FakeChannel {
   // `mode_capabilities`.
   std::optional<std::pair<uid_t, gid_t>> mode_capabilities_over;
   std::optional<CapabilitySet> mode_capabilities;
+  // If set, FakeGetattr stores CallerIsShownWithout(it, the ids of
+  // `mode_capabilities_over` or root's)'s result in `shown_without`.
+  std::optional<int> read_shown_without;
+  std::optional<bool> shown_without;
   // If set, FakeGetattr runs it after Caller() and before
   // CallerHasCapFsetid().
   absl::AnyInvocable<void()> between_reads;
@@ -147,6 +153,12 @@ void FakeGetattr(FakeChannel *channel, FuseRequest &fr) {
     channel->mode_capabilities = fr.CallerModeCapabilitiesOver(
         channel->proc_dir, channel->mode_capabilities_over->first,
         channel->mode_capabilities_over->second);
+  }
+  if (channel->read_shown_without.has_value()) {
+    auto [owner, group] =
+        channel->mode_capabilities_over.value_or(std::pair<uid_t, gid_t>(0, 0));
+    channel->shown_without = fr.CallerIsShownWithout(
+        channel->proc_dir, *channel->read_shown_without, owner, group);
   }
   if (channel->reply_attr_then_fail) {
     struct stat st = {};
@@ -363,9 +375,12 @@ TEST(FuseRequestChannelTest, ANamespacesModeCapabilitiesGoByTheIdsItMaps) {
         std::pair(std::pair<uid_t, gid_t>(kUnmapped, 0), CapabilitySet())}) {
     FakeChannel channel;
     channel.mode_capabilities_over = ids;
+    channel.read_shown_without = CAP_FOWNER;
     channel.request_pid = static_cast<uint32_t>(child);
     channel.request_uid = kThreadFsuid;
     RunGetattr(channel);
+    EXPECT_THAT(channel.shown_without, testing::Optional(!want.Has(CAP_FOWNER)))
+        << ids.first << ":" << ids.second;
     EXPECT_THAT(channel.mode_capabilities,
                 testing::Optional(testing::Property(&CapabilitySet::ToKernel,
                                                     want.ToKernel())))
@@ -389,6 +404,61 @@ TEST(FuseRequestChannelTest, CallerWithoutCapFsetidInProcHasNone) {
   RunGetattr(channel);
   EXPECT_THAT(channel.cap_fsetid,
               testing::Optional(absl_testing::IsOkAndHolds(false)));
+}
+
+// A caller is shown to be without a capability only by its own credentials that
+// lack it: not by a holder's, by another uid's in its place, or by none.
+TEST(FuseRequestChannelTest, OnlyItsOwnCredentialsShowACallerWithout) {
+  ThreadAtFsuid thread(kThreadFsuid, CapFsetid::kDropped);
+  auto mine = static_cast<uint32_t>(syscalls::getpid());
+  auto its = static_cast<uint32_t>(thread.tid());
+  WarningCapture capture;
+  for (auto [pid, uid, want] :
+       {std::tuple(its, uint32_t{kThreadFsuid}, true),
+        std::tuple(its, 0U, false), std::tuple(mine, 0U, false),
+        std::tuple(0U, 0U, false)}) {
+    FakeChannel channel;
+    channel.read_shown_without = CAP_FSETID;
+    channel.request_pid = pid;
+    channel.request_uid = uid;
+    RunGetattr(channel);
+    EXPECT_THAT(channel.shown_without, testing::Optional(want))
+        << pid << " " << uid;
+  }
+  EXPECT_THAT(capture.lines, testing::IsEmpty())
+      << absl::StrJoin(capture.lines, "\n");
+}
+
+// Nor where what decides it cannot be read, here of a thread that is gone
+// since: the user namespace that a capability counts in, and for one that it
+// does not hold, its mount table. That is said, once a minute, so of the first
+// here.
+TEST(FuseRequestChannelTest, ACapabilityThatCannotBeJudgedIsTakenAsHeld) {
+  constexpr int kHeldByNobody = 63;  // CapEff's last bit: no capability yet
+  for (int capability : {CAP_FOWNER, kHeldByNobody}) {
+    std::promise<pid_t> tid;
+    absl::Notification done;
+    std::thread thread([&] {
+      tid.set_value(syscalls::gettid());
+      done.WaitForNotification();
+    });
+    FakeChannel channel;
+    channel.read_caller = true;
+    channel.read_shown_without = capability;
+    pid_t caller = tid.get_future().get();
+    channel.request_pid = static_cast<uint32_t>(caller);
+    channel.between_reads = [&] {
+      done.Notify();
+      JoinUntilGone(thread, caller);
+    };
+    WarningCapture capture;
+    RunGetattr(channel);
+    EXPECT_THAT(channel.shown_without, testing::Optional(false)) << capability;
+    if (capability == kHeldByNobody) continue;
+    EXPECT_THAT(capture.lines,
+                testing::ElementsAre(testing::HasSubstr("taken as held")))
+        << absl::StrJoin(capture.lines, "\n");
+  }
 }
 
 // A caller other than root brings the capabilities its /proc status shows
@@ -476,12 +546,15 @@ TEST(FuseRequestChannelTest, CapFsetidOfPidZeroIsNoneAndIsWarnedAbout) {
 // tid names no task for the rest of the test.
 TEST(FuseRequestChannelTest, ACallerThatExitedHasNoGroupsNorCapFsetid) {
   std::promise<pid_t> tid;
-  std::thread([&] { tid.set_value(syscalls::gettid()); }).join();
+  std::thread thread([&] { tid.set_value(syscalls::gettid()); });
+  pid_t gone = tid.get_future().get();
+  JoinUntilGone(thread, gone);
   FakeChannel channel;
   channel.read_caller = true;
   channel.read_cap_fsetid = true;
   channel.read_cap_fsetid_over = true;
-  channel.request_pid = static_cast<uint32_t>(tid.get_future().get());
+  channel.read_shown_without = CAP_FSETID;
+  channel.request_pid = static_cast<uint32_t>(gone);
   channel.request_uid = 0;
   channel.request_gid = 0;
   WarningCapture capture;
@@ -491,6 +564,7 @@ TEST(FuseRequestChannelTest, ACallerThatExitedHasNoGroupsNorCapFsetid) {
                   testing::Field(&Credentials::groups, testing::IsEmpty()))));
   EXPECT_THAT(channel.cap_fsetid_over,
               testing::Optional(absl_testing::IsOkAndHolds(false)));
+  EXPECT_THAT(channel.shown_without, testing::Optional(false));
   EXPECT_THAT(channel.cap_fsetid,
               testing::Optional(absl_testing::IsOkAndHolds(false)));
   EXPECT_THAT(

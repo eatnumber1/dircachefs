@@ -295,6 +295,7 @@ CapabilitySet EffectiveOf(const Request &request) {
   its_own.Add(CAP_SETFCAP);
   if (caller.uid != 0) return its_own;
   CapabilitySet daemons = kEveryCapability;
+  if (caller.lacks_cap_fowner) daemons.Remove(CAP_FOWNER);
   switch (request.root) {
     case RootCapabilities::kTheDaemons:
       return daemons;
@@ -377,6 +378,12 @@ std::vector<Credentials> Callers() {
                          .capabilities = held});
     }
   }
+  callers.push_back({.uid = 0,
+                     .gid = kCallersGid,
+                     .groups = {kCallersGroup},
+                     .umask = kUmask,
+                     .lacks_cap_fowner = true,
+                     .capabilities = {}});
   return callers;
 }
 

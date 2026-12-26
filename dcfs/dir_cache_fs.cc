@@ -2389,11 +2389,21 @@ auto InItsOwnNamespace(const FuseRequest &req ABSL_ATTRIBUTE_LIFETIME_BOUND,
 
 // A SETATTR that runs a chown (RunsAChown) runs it with CAP_FSETID
 // exactly where the caller holds it over the inode, as a native chown asks
-// (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)).
-absl::Status SetCapFsetidForChown(const FuseRequest &req, const ProcDir &proc,
-                                  const AttrUpdate &update,
-                                  const StatFields &st, Credentials &caller) {
+// (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)), and root's without
+// CAP_FOWNER where it is shown to hold none over the inode: a caller of another
+// uid runs with its own anyway, but root's has the daemon's for what the kernel
+// asked before it sent the request, and it does not ask this. Unknown is taken
+// as held here (F3193): where dcfs runs in a pid namespace of its own, that is
+// every root outside it, the machine's too.
+absl::Status SetCapabilitiesForChown(const FuseRequest &req,
+                                     const ProcDir &proc,
+                                     const AttrUpdate &update,
+                                     const StatFields &st,
+                                     Credentials &caller) {
   if (!RunsAChown(update)) return absl::OkStatus();
+  caller.lacks_cap_fowner =
+      caller.uid == 0 &&
+      req.CallerIsShownWithout(proc, CAP_FOWNER, st.st_uid, st.st_gid);
   return SetCapFsetidWrtInode(req, proc, st, caller);
 }
 
@@ -2470,7 +2480,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   RETURN_IF_ERROR(
       SetCapFsetidOverInode(req, opts_.proc_dir, update, current.st, caller));
   RETURN_IF_ERROR(
-      SetCapFsetidForChown(req, opts_.proc_dir, update, current.st, caller));
+      SetCapabilitiesForChown(req, opts_.proc_dir, update, current.st, caller));
 
   // Phase 1 of the write-through rule (see backing.cc's file comment):
   // mark the cached attributes, and the xattrs the backing filesystem
@@ -2586,8 +2596,8 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
   ASSIGN_OR_RETURN(ReplyAttr before, RequireAttrOrRemoved(id));
   RETURN_IF_ERROR(SetCapFsetidOverInode(req, opts_.proc_dir, update,
                                         before.attr.st, caller));
-  RETURN_IF_ERROR(SetCapFsetidForChown(req, opts_.proc_dir, update,
-                                       before.attr.st, caller));
+  RETURN_IF_ERROR(SetCapabilitiesForChown(req, opts_.proc_dir, update,
+                                          before.attr.st, caller));
   BackingCall("SetAttrFd");
   absl::Status set = SetAttrFd(caller, removed.fd, update,
                                InItsOwnNamespace(req, opts_.proc_dir));

@@ -70,6 +70,13 @@ struct Credentials {
   // fs/posix_acl.c:posix_acl_update_mode (Linux v7.3-rc7)). Only those two
   // consult it (as_caller.h's AsCallerWithCapFsetidOf); false everywhere else.
   bool cap_fsetid_wrt_inode = false;
+  // Whether a root caller is shown to lack CAP_FOWNER over the inode a SETATTR
+  // chowns (FuseRequest::CallerIsShownWithout): its backing calls then lack it
+  // too, though they keep the daemon's other capabilities. A chown that clears
+  // setuid or setgid needs it of anyone but the owner, and the kernel's FUSE
+  // side asks nobody. False everywhere else.
+  // Pinned: FuseSetattrFactsTest.AChownThatClearsSetuidIsNotAskedOfTheCaller
+  bool lacks_cap_fowner = false;
   // The capabilities a caller other than root holds in dcfs's user
   // namespace, its whole effective set as its /proc status shows it
   // (FuseRequest::Caller). AsCaller makes the backing call with these and no

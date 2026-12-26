@@ -19,6 +19,8 @@
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fs.h>
+#include <linux/mount.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 
 #include <cstddef>
@@ -39,6 +41,7 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
@@ -48,8 +51,10 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/fsync_facts.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -472,6 +477,151 @@ TEST_F(OverlayOverDcfsTest, AnUpperOnDcfsTakesFileFlagsAsOnTheDisk) {
               "chattr +j EPERM flags=Ad");
     EXPECT_EQ(dcfs_result, native_result);
   }
+}
+
+// What root holding `caps` gets from chown(path, -1, -1) of setuid files in an
+// overlayfs `name`, laid out as `layers` and idmapped by `map` if that is
+// given (UserNamespaceWithMap), and what each file then shows: root's "mine",
+// alice's "hers", and hers that was copied up before, "hers-up" (a chown that
+// copies up reaches the upper while the copy is open for writing). "hers-too"
+// is appended to instead, a removal of setuid whose request says no more than
+// that chown's. "beside" is alice's too, outside the overlayfs, in its upper's
+// file system.
+absl::StatusOr<std::string> ChownThroughOverlay(std::string_view name,
+                                                const Layers &layers,
+                                                std::span<const int> caps,
+                                                std::string_view map = "") {
+  std::string lower = Path(layers.lower_base, absl::StrCat(name, "_lower"));
+  std::string merged = Path(TestTmp(), absl::StrCat(name, "_merged"));
+  std::string upper = Path(layers.upper_base, absl::StrCat(name, "_upper"));
+  std::string work = Path(layers.upper_base, absl::StrCat(name, "_work"));
+  for (const std::string &dir : {lower, merged, upper, work}) {
+    RETURN_IF_ERROR(Mkdir(dir));
+  }
+  for (auto [file, owner] :
+       {std::pair<std::string_view, uid_t>("mine", 0),
+        std::pair<std::string_view, uid_t>("hers", kAliceUid),
+        std::pair<std::string_view, uid_t>("hers-too", kAliceUid),
+        std::pair<std::string_view, uid_t>("hers-up", kAliceUid)}) {
+    std::string path = Path(lower, file);
+    RETURN_IF_ERROR(WriteFile(path, "lower\n"));
+    RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, owner, owner, 0));
+    RETURN_IF_ERROR(syscalls::chmod(path, 04755));
+  }
+  std::string options =
+      absl::StrCat("lowerdir=", lower, ",upperdir=", upper, ",workdir=", work);
+  RETURN_IF_ERROR(
+      BackingMount("overlay", merged, "overlay", 0, options.c_str()));
+  if (!map.empty()) {
+    ASSIGN_OR_RETURN(FileDescriptor userns, UserNamespaceWithMap(map));
+    ASSIGN_OR_RETURN(
+        FileDescriptor tree,
+        syscalls::open_tree(DirFd::Cwd(), merged, OPEN_TREE_CLONE));
+    RETURN_IF_ERROR(BackingUmount2(merged, 0));
+    if (absl::Status mapped = IdmapDetachedMount(tree, userns); !mapped.ok()) {
+      return absl::StrCat("not idmapped: ", Outcome(mapped));
+    }
+    RETURN_IF_ERROR(syscalls::move_mount(tree, "", DirFd::Cwd(), merged,
+                                         MOVE_MOUNT_F_EMPTY_PATH));
+  }
+  RETURN_IF_ERROR(syscalls::chmod(Path(merged, "hers-up"), 04755));
+  std::vector<std::string> steps;
+  auto step = [&](std::string_view file,
+                  absl::FunctionRef<absl::Status(const std::string &)> change,
+                  std::string_view dir) -> absl::Status {
+    std::string path = Path(dir, file);
+    ASSIGN_OR_RETURN(std::string did,
+                     AsHolding(0, caps, [&]() -> absl::StatusOr<std::string> {
+                       return Outcome(change(path));
+                     }));
+    ASSIGN_OR_RETURN(struct stat st, syscalls::stat(path));
+    steps.push_back(absl::StrFormat("%s %s %d %o", file, did, st.st_uid,
+                                    st.st_mode & kModeBits));
+    return absl::OkStatus();
+  };
+  auto chown_nothing = [](const std::string &path) {
+    return BackingFchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+                           static_cast<gid_t>(-1), 0);
+  };
+  RETURN_IF_ERROR(step("mine", chown_nothing, merged));
+  RETURN_IF_ERROR(step("hers", chown_nothing, merged));
+  RETURN_IF_ERROR(step(
+      "hers-too",
+      [](const std::string &path) -> absl::Status {
+        ASSIGN_OR_RETURN(FileDescriptor fd,
+                         syscalls::open(path, O_WRONLY | O_APPEND));
+        return BackingWrite(fd, "x\n", 2).status();
+      },
+      merged));
+  RETURN_IF_ERROR(step("hers-up", chown_nothing, merged));
+  std::string outside = Path(layers.upper_base, absl::StrCat(name, "_outside"));
+  RETURN_IF_ERROR(Mkdir(outside));
+  std::string beside = Path(outside, "beside");
+  RETURN_IF_ERROR(WriteFile(beside, "beside\n"));
+  RETURN_IF_ERROR(
+      BackingFchownat(DirFd::Cwd(), beside, kAliceUid, kAliceUid, 0));
+  RETURN_IF_ERROR(syscalls::chmod(beside, 04755));
+  RETURN_IF_ERROR(step("beside", chown_nothing, outside));
+  RETURN_IF_ERROR(BackingUmount2(merged, 0));
+  return absl::StrJoin(steps, "; ");
+}
+
+// overlayfs asks its caller for the ownership itself (ovl_setattr calls
+// setattr_prepare with the mode still in), and then acts with its mounter's
+// credentials in the caller's task. So that root's own lack of CAP_FOWNER,
+// which /proc shows for that task, must refuse nothing that overlayfs let
+// through: a copy-up's chown is of a file that it just made, and a write's
+// removal of setuid is no chown.
+TEST_F(OverlayOverDcfsTest, AnUpperOnDcfsTakesChownsAsOnTheDisk) {
+  Layers natively{
+      .lower_base = native_, .upper_base = native_, .upper_on_disk = native_};
+  Layers through{
+      .lower_base = native_, .upper_base = mnt_, .upper_on_disk = source_};
+  std::vector<int> neither;
+  for (int cap : AllCapabilities()) {
+    if (cap != CAP_FOWNER && cap != CAP_FSETID) neither.push_back(cap);
+  }
+  EXPECT_THAT(ChownThroughOverlay("chown_native", natively, neither),
+              absl_testing::IsOkAndHolds("mine ok 0 755; hers EPERM 1000 4755; "
+                                         "hers-too ok 1000 755; "
+                                         "hers-up EPERM 1000 4755; "
+                                         "beside EPERM 1000 4755"));
+  EXPECT_THAT(ChownThroughOverlay("chown_dcfs", through, neither),
+              absl_testing::IsOkAndHolds("mine ok 0 755; hers EPERM 1000 4755; "
+                                         "hers-too ok 1000 755; "
+                                         "hers-up EPERM 1000 4755; "
+                                         "beside EPERM 1000 4755"));
+}
+
+// Through an idmapped overlayfs, which shows alice's file as root's and root's
+// as alice's, root is the owner that it asks for, whoever owns the file below.
+// dcfs cannot tell such a chown from one that the same root makes on dcfs
+// itself while the overlayfs is in its mount table, so that one passes too,
+// where the disk refuses it (F3198; russ, 2026-12-26: "Yes").
+TEST_F(OverlayOverDcfsTest, AnIdmappedOverlayTakesChownsAsOnTheDisk) {
+  Layers natively{
+      .lower_base = native_, .upper_base = native_, .upper_on_disk = native_};
+  Layers through{
+      .lower_base = native_, .upper_base = mnt_, .upper_on_disk = source_};
+  std::string map = absl::StrCat("0 ", kAliceUid, " 1\n", kAliceUid, " 0 1\n");
+  std::vector<int> neither;
+  for (int cap : AllCapabilities()) {
+    if (cap != CAP_FOWNER && cap != CAP_FSETID) neither.push_back(cap);
+  }
+  ASSERT_OK_AND_ASSIGN(
+      std::string native,
+      ChownThroughOverlay("idmap_native", natively, neither, map));
+  constexpr std::string_view kThroughIt =
+      "mine EPERM 1000 4755; hers ok 0 755; hers-too ok 0 755; "
+      "hers-up ok 0 755; beside ";
+  constexpr std::string_view kNoSuchOverlay = "not idmapped: EINVAL";
+  ASSERT_OK_AND_ASSIGN(bool idmaps, KernelIsAtLeast(7, 3));
+  EXPECT_EQ(native, idmaps ? absl::StrCat(kThroughIt, "EPERM 1000 4755")
+                           : kNoSuchOverlay);
+  EXPECT_THAT(ChownThroughOverlay("idmap_dcfs", through, neither, map),
+              absl_testing::IsOkAndHolds(
+                  idmaps ? absl::StrCat(kThroughIt, "ok 1000 755")
+                         : std::string(kNoSuchOverlay)));
 }
 
 // A copy-up lists and copies the lower's xattrs with the mounter's

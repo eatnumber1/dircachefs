@@ -77,6 +77,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_flags.h"
+#include "dcfs/mounts_below.h"
 #include "dcfs/nfs4_acl.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
@@ -4161,6 +4162,11 @@ absl::StatusOr<bool> ProcDir::MapsUid(pid_t tid, uid_t uid) const {
 absl::StatusOr<bool> ProcDir::MapsGid(pid_t tid, gid_t gid) const {
   ASSIGN_OR_RETURN(std::string map, ReadFile(TaskEntry(tid, "gid_map")));
   return IdMapMaps(map, gid);
+}
+
+absl::StatusOr<bool> ProcDir::SeesAnIdmappedOverlay(pid_t tid) const {
+  ASSIGN_OR_RETURN(std::string mounts, ReadFile(TaskEntry(tid, "mountinfo")));
+  return ListsIdmappedOverlay(mounts);
 }
 
 absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync) {

@@ -18,6 +18,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/process.h"
 #include "dcfs/testonly/thread_at_fsuid.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -119,8 +120,9 @@ TEST(ProcStatusTest, ReadsAThreadThatDroppedCapFsetid) {
 // test.
 TEST(ProcStatusTest, AThreadThatExitedIsUnreadable) {
   std::promise<pid_t> tid;
-  std::thread([&] { tid.set_value(syscalls::gettid()); }).join();
+  std::thread thread([&] { tid.set_value(syscalls::gettid()); });
   pid_t gone = tid.get_future().get();
+  JoinUntilGone(thread, gone);
   ASSERT_OK_AND_ASSIGN(ProcDir proc, ProcDir::Open());
   EXPECT_THAT(proc.ReadCredentials(gone), Not(IsOk()));
   EXPECT_THAT(proc.SharesMyUserNamespace(gone), Not(IsOk()));
@@ -173,8 +175,9 @@ TEST(ProcStatusTest, ATaskMapsIdsThroughItsMapFiles) {
   EXPECT_THAT(proc.MapsUid(syscalls::getpid(), 0), IsOkAndHolds(true));
   EXPECT_THAT(proc.MapsGid(syscalls::getpid(), 2000), IsOkAndHolds(true));
   std::promise<pid_t> tid;
-  std::thread([&] { tid.set_value(syscalls::gettid()); }).join();
+  std::thread thread([&] { tid.set_value(syscalls::gettid()); });
   pid_t gone = tid.get_future().get();
+  JoinUntilGone(thread, gone);
   EXPECT_THAT(proc.MapsUid(gone, 0), Not(IsOk()));
   EXPECT_THAT(proc.MapsGid(gone, 0), Not(IsOk()));
 }

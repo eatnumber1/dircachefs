@@ -2237,7 +2237,7 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::ReadDirtyRows|failure_dropp
 dcfs/testonly/invariant_checker.cc|InvariantChecker::SeeDirtyChanges|failure_dropped|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::SeeHeldChanges|failure_dropped|1
 dcfs/testonly/process.cc|RunCommand|failure_dropped|1
-dcfs/testonly/process.cc|UserNamespaceMappingRootTo|failure_dropped|3
+dcfs/testonly/process.cc|UserNamespaceWithMap|failure_dropped|3
 dcfs/testonly/snapshot_after_syncfs.cc|WrapBeginSync|failure_dropped|1
 dcfs/testonly/sql_exhaustive.cc|Observe|failure_dropped|1
 dcfs/testonly/sql_exhaustive_check_test.cc|TEST|bugprone-unused-return-value|1

@@ -2092,6 +2092,27 @@ recovery protocol, concurrency, and the test strategy.
   keep them, and as root, its chown of a setgid file without group
   execute, outside the file's group, clears setgid where the backing
   filesystem would keep it.
+  A root that holds `CAP_CHOWN` and not `CAP_FOWNER`, and that dcfs cannot
+  see, can chown (by any call: `chown`, `fchown`, `lchown`, `fchownat`) a
+  setuid file of another user, or a setgid one whose bit the chown clears:
+  it succeeds and clears the bits, where the backing filesystem refuses it
+  with `EPERM`. dcfs cannot see a process outside its pid namespace, so
+  this takes a dcfs that runs in a pid namespace of its own, as in a
+  container, and a caller outside it, on the machine or in another
+  container; a container below dcfs's pid namespace is seen. Running
+  dcfs's container in the machine's pid namespace (`--pid=host`) avoids
+  it. It does not help where a security module hides the caller from dcfs.
+  Linux 7.3 can mount an overlayfs with mapped user ids, and dcfs cannot
+  tell what a root without `CAP_FOWNER` does through one from what it does
+  on dcfs itself. So where such an overlayfs is in that root's mount table
+  (`/proc/PID/mountinfo`), its chown of another user's setuid or setgid
+  file directly on dcfs succeeds and clears the bits, as above. And where
+  it uses such an overlayfs that is not in that table, a chown that the
+  overlayfs allows it fails with `EPERM`, if the file's owner on dcfs is
+  another user: by a descriptor from another container, by one from
+  outside the root directory that it has changed to since (`chroot`), or
+  by one of an overlayfs that is open but mounted nowhere. Both end with
+  a kernel fix (FUSE asking for the owner itself).
   dcfs needs a kernel with
   `FUSE_CAP_HANDLE_KILLPRIV_V2` (Linux 5.11 and later) and refuses to
   mount without it (`docs/design.md`, "Caller credentials").

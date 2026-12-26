@@ -17,7 +17,8 @@
 // whether SOURCE's own mount went read-only by itself (ForcedReadOnly), and
 // the stack depth of its filesystem (BackingStackDepth). Both read SOURCE's
 // own mount, held as a HeldSourceMount, and never the clone dcfs serves
-// from, which is not in this process's mountinfo. mount_dcfs.cc reads
+// from, which is not in this process's mountinfo. ListsIdmappedOverlay reads
+// another task's, while dcfs serves. mount_dcfs.cc reads
 // mountinfo's path fields with UnescapeMountinfoPath.
 namespace dcfs {
 
@@ -123,6 +124,14 @@ class HeldSourceMount {
 
   FileDescriptor fd_;
 };
+
+// Whether `mountinfo`, the contents of a task's mountinfo file, lists an
+// overlayfs that is mounted with an id map: a line of the type "overlay" with
+// "idmapped" among its mount options (proc_pid_mountinfo(5)). It lists the
+// mounts of the task's mount namespace below the task's root, no others.
+// InvalidArgument for a line without those fields.
+// Pinned: BackingCallsFactsTest.MountinfoShowsAnIdMapToWhoeverReachesTheMount
+absl::StatusOr<bool> ListsIdmappedOverlay(std::string_view mountinfo);
 
 }  // namespace dcfs
 

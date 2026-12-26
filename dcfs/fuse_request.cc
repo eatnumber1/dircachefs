@@ -402,6 +402,33 @@ absl::StatusOr<bool> FuseRequest::CallerHasNamespacedCapFsetidOver(
   return CallerCapFsetid(proc, std::make_pair(file_uid, file_gid));
 }
 
+bool FuseRequest::CallerIsShownWithout(const ProcDir &proc_dir, int capability,
+                                       uid_t file_uid, gid_t file_gid) const {
+  std::optional<pid_t> pid = CallerPid(header_);
+  // Caller() has logged both of these.
+  if (!pid.has_value()) return false;
+  const absl::StatusOr<ProcCredentials> &proc =
+      CallerProcCredentials(proc_dir, *pid);
+  if (!proc.ok() || proc->fsuid != header_.uid) return false;
+  CapabilitySet wanted;
+  wanted.Add(capability);
+  absl::StatusOr<CapabilitySet> shown =
+      CapabilitiesShown(proc_dir, proc, *pid, header_.uid, wanted);
+  if (shown.ok() && !shown->Has(capability)) {
+    shown = NamespacedCapabilitiesShownOver(proc_dir, proc, *pid, header_.uid,
+                                            wanted, file_uid, file_gid);
+  }
+  if (shown.ok() && shown->Has(capability)) return false;
+  absl::StatusOr<bool> through_overlay =
+      shown.ok() ? proc_dir.SeesAnIdmappedOverlay(*pid) : shown.status();
+  if (through_overlay.ok()) return !*through_overlay;
+  // Rate limited: one per request while it lasts.
+  LOG_EVERY_N_SEC(WARNING, 60)
+      << "pid " << *pid << ": capability " << capability << " unverifiable ("
+      << through_overlay.status() << "); taken as held";
+  return false;
+}
+
 CapabilitySet FuseRequest::CallerModeCapabilitiesOver(const ProcDir &proc_dir,
                                                       uid_t file_uid,
                                                       gid_t file_gid) const {

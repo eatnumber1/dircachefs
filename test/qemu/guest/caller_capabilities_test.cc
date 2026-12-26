@@ -1877,6 +1877,143 @@ std::string AsRootWithoutBothWays(
   return result;
 }
 
+// The chowns of alice's file by a root, and what it can read of the file then:
+// "EPERM EACCES 1000:1000 4700".
+std::string ChownedByRootHolding(std::string_view path, mode_t mode, uid_t uid,
+                                 gid_t gid, std::span<const int> caps) {
+  if (absl::Status made = MakeFile(path, kAliceUid, kAliceGid, mode);
+      !made.ok()) {
+    return Outcome(made);
+  }
+  absl::StatusOr<std::string> did =
+      InChildHolding(Root(), caps, [&]() -> absl::StatusOr<std::string> {
+        std::string chowned =
+            Outcome(BackingFchownat(DirFd::Cwd(), path, uid, gid, 0));
+        return absl::StrCat(chowned, " ",
+                            Outcome(ReadFileToString(path).status()));
+      });
+  return absl::StrCat(did.ok() ? *did : Outcome(did.status()), " ",
+                      Owner(path));
+}
+
+// A root that dropped CAP_FOWNER may not chown another's file where that clears
+// setuid or setgid: the kernel's FUSE side does not ask (Pinned:
+// FuseSetattrFactsTest.AChownThatClearsSetuidIsNotAskedOfTheCaller), so dcfs
+// must. Where the chown clears nothing it is the caller's by CAP_CHOWN alone:
+// setgid without group execute stays for a holder of CAP_FSETID
+// (fs/attr.c:setattr_should_drop_sgid).
+TEST(CallerCapabilitiesTest, ARootWithoutCapFownerChownsAsNatively) {
+  constexpr auto kSame = static_cast<uint32_t>(-1);
+  struct Chown {
+    std::string_view name;
+    mode_t mode;
+    uid_t uid;
+    gid_t gid;
+    std::vector<int> caps;
+    std::string_view want;
+  };
+  constexpr mode_t kSetuid = 04700;
+  constexpr mode_t kSetgid = 02770;
+  constexpr mode_t kLocking = 02600;  // setgid without group execute
+  constexpr mode_t kPlain = 0600;
+  Chown chowns[] = {
+      {.name = "suid-none",
+       .mode = kSetuid,
+       .uid = kSame,
+       .gid = kSame,
+       .caps = {CAP_CHOWN},
+       .want = "EPERM EACCES 1000:1000 4700"},
+      {.name = "suid-uid",
+       .mode = kSetuid,
+       .uid = 0,
+       .gid = kSame,
+       .caps = {CAP_CHOWN},
+       .want = "EPERM EACCES 1000:1000 4700"},
+      {.name = "sgid-gid",
+       .mode = kSetgid,
+       .uid = kSame,
+       .gid = 0,
+       .caps = {CAP_CHOWN},
+       .want = "EPERM EACCES 1000:1000 2770"},
+      {.name = "locking-uid",
+       .mode = kLocking,
+       .uid = 0,
+       .gid = kSame,
+       .caps = {CAP_CHOWN},
+       .want = "EPERM EACCES 1000:1000 2600"},
+      {.name = "locking-held",
+       .mode = kLocking,
+       .uid = 0,
+       .gid = kSame,
+       .caps = {CAP_CHOWN, CAP_FSETID},
+       .want = "ok ok 0:1000 2600"},
+      {.name = "plain-uid",
+       .mode = kPlain,
+       .uid = 0,
+       .gid = kSame,
+       .caps = {CAP_CHOWN},
+       .want = "ok ok 0:1000 600"},
+      {.name = "suid-fowner",
+       .mode = kSetuid,
+       .uid = 0,
+       .gid = kSame,
+       .caps = {CAP_CHOWN, CAP_FOWNER},
+       .want = "ok ok 0:1000 700"},
+  };
+  for (const Chown &c : chowns) {
+    SCOPED_TRACE(c.name);
+    std::string name = absl::StrCat("root-chown-", c.name);
+    EXPECT_EQ(ChownedByRootHolding(Path(Native(), name), c.mode, c.uid, c.gid,
+                                   c.caps),
+              c.want);
+    EXPECT_EQ(
+        ChownedByRootHolding(Path(kMnt, name), c.mode, c.uid, c.gid, c.caps),
+        c.want);
+  }
+}
+
+// The same root in a user namespace of its own, whose map says whether its
+// CAP_FOWNER is one over the file.
+TEST(CallerCapabilitiesTest, ANamespacesRootChownsAsNatively) {
+  for (auto [map, want] : {std::pair<std::string_view, std::string_view>(
+                               "0 0 1\n", "EPERM 1000:1000 4700"),
+                           std::pair<std::string_view, std::string_view>(
+                               "0 0 1\n1000 1000 1\n", "ok 1000:1000 700")}) {
+    SCOPED_TRACE(map);
+    for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+      std::string path = Path(dir, "userns-chown");
+      ASSERT_THAT(MakeFile(path, kAliceUid, kAliceGid, 04700), IsOk());
+      absl::StatusOr<std::string> did = InUserNamespace(
+          map, map,
+          [&]() -> absl::StatusOr<std::string> {
+            return Outcome(ChownNothing(path));
+          },
+          [] { return absl::OkStatus(); });
+      EXPECT_EQ(absl::StrCat(did.ok() ? *did : Outcome(did.status()), " ",
+                             Owner(path)),
+                want)
+          << path;
+    }
+  }
+}
+
+// An object with no name left, which dcfs serves by the descriptor it kept.
+TEST(CallerCapabilitiesTest, ARootWithoutCapFownerChownsARemovedAsNatively) {
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    std::string path = Path(dir, "root-chown-removed");
+    ASSERT_THAT(MakeFile(path, kAliceUid, kAliceGid, 04700), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::open(path, O_PATH));
+    ASSERT_THAT(syscalls::unlink(path), IsOk());
+    EXPECT_THAT(InChildHolding(Root(), std::vector<int>{CAP_CHOWN},
+                               [&]() -> absl::StatusOr<std::string> {
+                                 return Outcome(BackingFchownat(fd, "", 0, 0,
+                                                                AT_EMPTY_PATH));
+                               }),
+                IsOkAndHolds("EPERM"))
+        << dir;
+  }
+}
+
 // FITRIM and a label set make one check, capable(CAP_SYS_ADMIN)
 // (fs/ext4/ioctl.c:__ext4_ioctl and ext4_ioctl_setlabel (Linux v7.3-rc7)),
 // and the kernel makes none for a FUSE ioctl (fs/fuse/ioctl.c:fuse_do_ioctl),

@@ -1326,7 +1326,8 @@ absl::Status FinishRun(Context &ctx,
 // object's own owner and group, not by what the kernel holds of them; the
 // ftruncate keeps CAP_FSETID, through a descriptor reopened as root, and the
 // chown has CAP_FSETID exactly where `caller.cap_fsetid_wrt_inode` says the
-// caller holds it; the chmod has beside `caller.capabilities` what
+// caller holds it, and root's no CAP_FOWNER where `caller.lacks_cap_fowner`
+// says so; the chmod has beside `caller.capabilities` what
 // `in_own_namespace` answers for that owner and group; the mode change of
 // `kill_priv` runs as root (docs/design.md, "Caller credentials", "Run as the
 // caller" and "Stay root"). A request that has a mode is a chmod, never a
@@ -1453,6 +1454,11 @@ class ProcDir final {
   // <tid>/task/<tid>/uid_map, or gid_map, which any reader may open.
   absl::StatusOr<bool> MapsUid(pid_t tid, uid_t uid) const;
   absl::StatusOr<bool> MapsGid(pid_t tid, gid_t gid) const;
+
+  // Whether thread `tid`'s mount table lists an overlayfs mounted with an id
+  // map (ListsIdmappedOverlay of <tid>/task/<tid>/mountinfo, which any reader
+  // may open).
+  absl::StatusOr<bool> SeesAnIdmappedOverlay(pid_t tid) const;
 
   // Whether a stat shows an owner or a group that has no mapping as `uid` or
   // as `gid`: two settings of the kernel, asked each time.

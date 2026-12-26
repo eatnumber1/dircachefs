@@ -166,6 +166,19 @@ class FuseRequest {
                                                         uid_t file_uid,
                                                         gid_t file_gid) const;
 
+  // Whether `proc` shows that the caller holds `capability` nowhere that counts
+  // over an inode of owner `file_uid` and group `file_gid`: not in dcfs's user
+  // namespace, nor in one of its own that maps them (for CAP_FOWNER, the owner)
+  // (NamespacedCapabilitiesShownOver). False, unlike those above,
+  // wherever /proc does not show the request's own credentials: a caller in
+  // another pid namespace, or a task acting with others', as overlayfs does
+  // with its mounter's. False too where the caller's mount table lists an
+  // overlayfs with an id map (Linux 7.3), or cannot be read: such an overlayfs
+  // asks the caller about an owner it has mapped, lets it through, and sends
+  // the caller's own task here, where the inode's owner is another.
+  bool CallerIsShownWithout(const ProcDir &proc, int capability, uid_t file_uid,
+                            gid_t file_gid) const;
+
   // CAP_FOWNER and CAP_FSETID, as far as the caller holds them in a user
   // namespace of its own, not dcfs's, that maps an inode's owner `file_uid`,
   // and for CAP_FSETID its group `file_gid`: for a chmod, what the kernel

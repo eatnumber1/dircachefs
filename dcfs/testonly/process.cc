@@ -13,6 +13,7 @@
 
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -76,6 +77,12 @@ absl::Status EndProgram(pid_t pid) {
   return syscalls::waitpid(pid, nullptr, 0).status();
 }
 
+void JoinUntilGone(std::thread &thread, pid_t tid) {
+  thread.join();
+  std::string entry = absl::StrCat("/proc/self/task/", tid);
+  while (syscalls::stat(entry).ok()) std::this_thread::yield();
+}
+
 absl::StatusOr<std::vector<int>> DescriptorsOn(pid_t pid,
                                                std::string_view path) {
   ASSIGN_OR_RETURN(struct stat file, syscalls::stat(path));
@@ -110,6 +117,10 @@ absl::StatusOr<FileDescriptor> BoundUnixDatagramSocket(std::string_view path) {
 }
 
 absl::StatusOr<FileDescriptor> UserNamespaceMappingRootTo(uid_t outside) {
+  return UserNamespaceWithMap(absl::StrCat("0 ", outside, " 1\n"));
+}
+
+absl::StatusOr<FileDescriptor> UserNamespaceWithMap(std::string_view map) {
   ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) {
@@ -139,7 +150,6 @@ absl::StatusOr<FileDescriptor> UserNamespaceMappingRootTo(uid_t outside) {
   }
   // Each map is set by one write, which is whole or an error
   // (kernel/user_namespace.c:map_write, Linux v6.18).
-  std::string map = absl::StrCat("0 ", outside, " 1\n");
   for (std::string_view name : {"uid_map", "gid_map"}) {
     ASSIGN_OR_RETURN(
         FileDescriptor file,

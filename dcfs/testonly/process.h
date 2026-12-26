@@ -6,6 +6,7 @@
 
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -34,6 +35,10 @@ absl::StatusOr<pid_t> RunCopiedProgram(const std::string &path);
 // Kills `pid`, a child, and waits for it.
 absl::Status EndProgram(pid_t pid);
 
+// Joins `thread`, whose tid is `tid`, and returns once /proc has no entry of
+// it: a join returns as the kernel clears the tid, early in the thread's exit.
+void JoinUntilGone(std::thread &thread, pid_t tid);
+
 // The descriptors process `pid` has open on the file at `path`, lowest first:
 // the entries of /proc/<pid>/fd that stat(2) follows to the same inode.
 absl::StatusOr<std::vector<int>> DescriptorsOn(pid_t pid,
@@ -50,6 +55,10 @@ absl::StatusOr<FileDescriptor> BoundUnixDatagramSocket(std::string_view path);
 // unshares it and waits; the descriptor keeps the namespace once the child is
 // reaped, which it is on every return.
 absl::StatusOr<FileDescriptor> UserNamespaceMappingRootTo(uid_t outside);
+
+// The same with `map` as its uid_map and its gid_map: a line for each run of
+// ids, "INSIDE OUTSIDE COUNT\n".
+absl::StatusOr<FileDescriptor> UserNamespaceWithMap(std::string_view map);
 
 }  // namespace dcfs
 

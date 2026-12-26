@@ -4700,6 +4700,39 @@ call therefore follows three rules.
    `FuseCheckedCapabilityFactsTest`. This is what lets overlayfs's
    requests go as on the disk (`overlay_over_dcfs_test`'s
    `OverlayOverDcfsTest`). It grants nothing to a caller other than root.
+
+   One such request proves nothing of `CAP_FOWNER` (F3198). A chown that
+   clears setuid or setgid changes the mode, which natively needs the
+   owner or a holder; `fuse_setattr` takes that change out before the
+   kernel asks (`FuseSetattrFactsTest`'s
+   `AChownThatClearsSetuidIsNotAskedOfTheCaller`). So the backing's chown
+   runs without `CAP_FOWNER` where `/proc` shows a task of fsuid 0 that
+   does not hold it over the inode, in dcfs's user namespace or its own
+   (`FuseRequest::CallerIsShownWithout`), and the backing refuses what it
+   refuses natively (`caller_capabilities_test`'s
+   `ARootWithoutCapFownerChownsAsNatively`,
+   `ANamespacesRootChownsAsNatively`). Unknown means held here, unlike in
+   rule 2: a dcfs that runs in a pid namespace of its own sees no caller
+   outside it, so taking the capability as absent would refuse the
+   machine's own root such a chown, and taking it as held lets a root
+   without `CAP_FOWNER` make one that natively it may not (F3193). overlayfs
+   asks the calling task itself first, with that mode still in
+   (fs/overlayfs/inode.c:ovl_setattr (Linux v7.3-rc7)), and its own
+   chowns, of files it just made, clear no bit
+   (`AnUpperOnDcfsTakesChownsAsOnTheDisk`). An overlayfs that is mounted
+   with an id map (Linux 7.3) asks the task about the owner that it has
+   mapped, though, and dcfs sees the same task and another owner. The
+   request does not say that it came through one, so where the task's
+   mount table lists such an overlayfs the capability counts as held too
+   (`FuseRequest::CallerIsShownWithout`, `ProcDir::SeesAnIdmappedOverlay`;
+   `AnIdmappedOverlayTakesChownsAsOnTheDisk`). The table is read only for
+   a root shown to lack the capability. Two differences from the backing
+   are left, which russ allowed until kernel patch 4 (2026-12-26: "Yes"):
+   that root's chown on dcfs itself passes meanwhile, and one through an
+   overlayfs that its table does not list is refused, however the root
+   holds it: by a descriptor from another container, by one from outside
+   its root directory after a `chroot`, or by one of an overlayfs that is
+   mounted nowhere.
 2. At three sites whose check only the backing makes, the call gets the
    caller's own capability as `/proc` shows it
    (`FuseRequest::CallerWithItsCapabilities`), uid 0 included: FITRIM and
