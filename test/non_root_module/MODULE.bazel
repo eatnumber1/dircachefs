@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# A module that depends on this repository and is the root module in its place
+# (README.md). It is no package of the repository: .bazelignore names it.
+module(name = "non_root_module")
+
+bazel_dep(name = "rules_cc", version = "0.2.25")
+bazel_dep(name = "dircachefs")
+local_path_override(
+    module_name = "dircachefs",
+    path = "../..",
+)
