@@ -1332,6 +1332,40 @@ cc_test(
     ],
 )
 
+# Reads and compares the sentences of the rules (rule_language.h).
+cc_library(
+    name = "rule_language",
+    srcs = ["rule_language.cc"],
+    hdrs = ["rule_language.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_test(
+    name = "rule_language_test",
+    size = "small",
+    srcs = ["rule_language_test.cc"],
+    deps = [
+        ":rule_language",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Prints a file of a remote test from a BuildBuddy invocation, with the API key
 # of ~/.bazelrc (buildbuddy_log.h).
 cc_library(
