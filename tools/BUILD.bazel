@@ -1622,6 +1622,51 @@ cc_test(
     ],
 )
 
+# The program linked statically for its test in a guest with no loader.
+cc_binary(
+    name = "rule_check_static",
+    testonly = 1,
+    srcs = ["rule_check_main.cc"],
+    features = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":refusal",
+        ":rule_check_lib",
+        ":rule_language",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "rule_check_main_test",
+    size = "small",
+    srcs = ["rule_check_main_test.cc"],
+    cov_objects = [":rule_check_static"],
+    data = [":rule_check_static"],
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # AGENTS.md from its template and the rule files (agents_md.h).
 cc_library(
     name = "agents_md_lib",
@@ -1703,6 +1748,49 @@ cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
+    ],
+)
+
+# The program linked statically for its test in a guest with no loader.
+cc_binary(
+    name = "agents_md_static",
+    testonly = 1,
+    srcs = ["agents_md_main.cc"],
+    features = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":agents_md_lib",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "agents_md_main_test",
+    size = "small",
+    srcs = ["agents_md_main_test.cc"],
+    cov_objects = [":agents_md_static"],
+    data = [":agents_md_static"],
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 

@@ -71,9 +71,8 @@ bool IsCode(std::string_view token) { return absl::StartsWith(token, "`"); }
 // token.
 absl::StatusOr<std::vector<std::string>> Tokens(std::string_view text) {
   std::vector<std::string> tokens;
-  while (true) {
-    text = absl::StripLeadingAsciiWhitespace(text);
-    if (text.empty()) return tokens;
+  text = absl::StripLeadingAsciiWhitespace(text);
+  while (!text.empty()) {
     size_t length = 1;
     if (text[0] == '`') {
       length = text.find('`', 1);
@@ -91,8 +90,9 @@ absl::StatusOr<std::vector<std::string>> Tokens(std::string_view text) {
     } else {
       tokens.emplace_back(token);
     }
-    text.remove_prefix(length);
+    text = absl::StripLeadingAsciiWhitespace(text.substr(length));
   }
+  return tokens;
 }
 
 struct NounList {
@@ -594,7 +594,10 @@ bool Follows(const Act &part, const Act &whole, const WordList &words) {
   bool limits =
       absl::c_any_of(part.sentence.phrases, [&](const RulePhrase &phrase) {
         return IsOnly(phrase) &&
-               !absl::c_linear_search(whole.sentence.phrases, phrase);
+               absl::c_none_of(whole.sentence.phrases,
+                               [&](const RulePhrase &other) {
+                                 return other.text == phrase.text;
+                               });
       });
   return subject && !limits && ObjectWithin(part, whole, words) &&
          MannerWithin(part.sentence, whole.sentence, words);

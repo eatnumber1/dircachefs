@@ -20,6 +20,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::HasSubstr;
@@ -89,6 +90,11 @@ auto Refused(std::string_view message) {
 
 auto Term(std::string_view term) { return Field(&RuleNoun::term, term); }
 
+auto Noun(std::string_view term, std::string_view qualifier) {
+  return AllOf(Term(term), Field(&RuleNoun::qualifier, qualifier),
+               Field(&RuleNoun::every, false));
+}
+
 absl::StatusOr<RuleRelation> Relation(std::string_view first,
                                       std::string_view second) {
   ASSIGN_OR_RETURN(WordList words, Words());
@@ -134,6 +140,10 @@ TEST(WordListTest, RefusesAWordWithTwoMeanings) {
               Refused("line 1: 'that' belongs to the grammar"));
   EXPECT_THAT(WordList::Parse("term clone\nsay checkout : clone"),
               Refused("'clone' is both a word to use and one to replace"));
+  EXPECT_THAT(WordList::Parse("verb clone clones\nsay create : clone"),
+              Refused("'clone' is both a word to use and one to replace"));
+  EXPECT_THAT(WordList::Parse("state stable\nsay durable : stable"),
+              Refused("'stable' is both a word to use and one to replace"));
   EXPECT_THAT(WordList::Parse("say checkout : clone\nsay copy : clone"),
               Refused("line 2: 'say copy : clone' says again"));
 }
@@ -177,8 +187,7 @@ TEST(ParseRuleSentenceTest, GivesAPhraseToTheVerbAndOfAndThatToTheNoun) {
   ASSERT_OK_AND_ASSIGN(RuleSentence rule,
                        Read("Code must not use the string of a test instead "
                             "of a `Status`."));
-  EXPECT_THAT(rule.objects, ElementsAre(RuleNoun{.term = "string",
-                                                 .qualifier = "of a test"}));
+  EXPECT_THAT(rule.objects, ElementsAre(Noun("string", "of a test")));
   EXPECT_THAT(rule.phrases,
               ElementsAre(Field(&RulePhrase::text, "instead of a `Status`")));
 }
@@ -186,17 +195,14 @@ TEST(ParseRuleSentenceTest, GivesAPhraseToTheVerbAndOfAndThatToTheNoun) {
 TEST(ParseRuleSentenceTest, GivesAPhraseAfterAThatClauseToTheVerbOfTheClause) {
   ASSERT_OK_AND_ASSIGN(RuleSentence rule,
                        Read("An author must fix a test that fails in a gate."));
-  EXPECT_THAT(rule.objects,
-              ElementsAre(RuleNoun{.term = "test",
-                                   .qualifier = "that fails in a gate"}));
+  EXPECT_THAT(rule.objects, ElementsAre(Noun("test", "that fails in a gate")));
   EXPECT_THAT(rule.phrases, IsEmpty());
 }
 
 TEST(ParseRuleSentenceTest, GivesAPhraseBeforeTheVerbToTheSubject) {
   ASSERT_OK_AND_ASSIGN(RuleSentence rule,
                        Read("Code in a test may use a timer."));
-  EXPECT_THAT(rule.subjects,
-              ElementsAre(RuleNoun{.term = "code", .qualifier = "in a test"}));
+  EXPECT_THAT(rule.subjects, ElementsAre(Noun("code", "in a test")));
 }
 
 TEST(ParseRuleSentenceTest, ReadsAChoiceOfStates) {
@@ -211,6 +217,8 @@ TEST(ParseRuleSentenceTest, ReadsAChoiceOfStates) {
 TEST(ParseRuleSentenceTest, RefusesAListWithTwoReadings) {
   EXPECT_THAT(Read("Code must use a test, a tool and a timer or a string."),
               Refused("has 'or' where"));
+  EXPECT_THAT(Read("Code must use a test or a tool and a timer."),
+              Refused("has 'and' where"));
   EXPECT_THAT(Read("Code must use a test, a tool."),
               Refused("ends where 'and' or 'or'"));
 }
@@ -228,6 +236,7 @@ TEST(ParseRuleSentenceTest, ReadsEachShape) {
         "Code must not use a tool that no test runs.",
         "When no gate runs, an author must run each test.",
         "When a test does not fail, a gate must run the tool to test code.",
+        "A test that never fails must lower the baseline.",
         "When a gate never fails, an author must write a large test."}) {
     EXPECT_THAT(Read(text), IsOk()) << text;
   }
@@ -238,6 +247,28 @@ TEST(ParseRuleSentenceTest, RefusesAWordThatIsNotListed) {
               Refused("has 'nuke' where a verb of the word list"));
   EXPECT_THAT(Read("An agent must not create a gizmo."),
               Refused("has 'gizmo' where a term of the word list"));
+}
+
+TEST(ParseRuleSentenceTest, RefusesAWordThatIsNotListedInAPhrase) {
+  EXPECT_THAT(Read("Code must use a timer in a gizmo."),
+              Refused("has 'gizmo' where a term of the word list"));
+}
+
+TEST(ParseRuleSentenceTest, RefusesAConditionWithNoVerb) {
+  EXPECT_THAT(Read("When a test, an author must fix the test."),
+              Refused("has ',' where a verb of the word list"));
+  EXPECT_THAT(Read("When a test does fail, an author must fix the test."),
+              Refused("has 'fail' where 'not'"));
+  EXPECT_THAT(Read("When a test does not nuke, an author must fix the test."),
+              Refused("has 'nuke' where a verb of the word list"));
+}
+
+TEST(ParseRuleSentenceTest, RefusesAGrammarWordInTheWrongPlace) {
+  EXPECT_THAT(Read("of a test."), Refused("has 'of' where a term"));
+  EXPECT_THAT(Read("An agent must push only main."),
+              Refused("has 'only' where a term"));
+  EXPECT_THAT(Read("An agent must print, a test."),
+              Refused("has ',' where a term"));
 }
 
 TEST(ParseRuleSentenceTest, NamesTheWordToUse) {
@@ -275,6 +306,8 @@ TEST(CompareRulesTest, APermissionConflictsWithABroaderBan) {
 TEST(CompareRulesTest, ADutyTowardsEachThingConflictsWithABanOnSome) {
   constexpr std::string_view kBan = "The gate must not run a large test.";
   EXPECT_THAT(Relation("The gate must run each test.", kBan),
+              IsOkAndHolds(RuleRelation::kConflict));
+  EXPECT_THAT(Relation("The gate must run any test.", kBan),
               IsOkAndHolds(RuleRelation::kConflict));
   EXPECT_THAT(Relation("The gate must run a test.", kBan),
               IsOkAndHolds(RuleRelation::kNone));
@@ -321,6 +354,33 @@ TEST(CompareRulesTest, ABroaderDutyRepeatsANarrowerOneAndNotTheReverse) {
   EXPECT_THAT(Relation("The gate must run each large test.",
                        "The gate must run each test."),
               IsOkAndHolds(RuleRelation::kRepeats));
+}
+
+TEST(CompareRulesTest, WhatNarrowsANounNarrowsARule) {
+  constexpr std::string_view kBan =
+      "An agent must not push the branch of an author.";
+  EXPECT_THAT(Relation("An agent may push the main of an author.", kBan),
+              IsOkAndHolds(RuleRelation::kConflict));
+  EXPECT_THAT(Relation("An agent may push the main of a reader.", kBan),
+              IsOkAndHolds(RuleRelation::kNone));
+}
+
+TEST(CompareRulesTest, AStateNarrowsARule) {
+  constexpr std::string_view kFirst = "An agent must first run a test.";
+  EXPECT_THAT(Relation("An author must first run a test.", kFirst),
+              IsOkAndHolds(RuleRelation::kRepeats));
+  EXPECT_THAT(Relation(kFirst, "An agent must run a test."),
+              IsOkAndHolds(RuleRelation::kNone));
+}
+
+TEST(CompareRulesTest, RulesUnderOneConditionAreCompared) {
+  constexpr std::string_view kBan =
+      "When a test fails, an agent must not push a branch.";
+  EXPECT_THAT(
+      Relation("When a test fails, an author must not push a branch.", kBan),
+      IsOkAndHolds(RuleRelation::kRepeats));
+  EXPECT_THAT(Relation("When a test fails, an author may push a branch.", kBan),
+              IsOkAndHolds(RuleRelation::kConflict));
 }
 
 TEST(CompareRulesTest, AConditionNarrowsARule) {
@@ -404,6 +464,18 @@ TEST(CompareRulesTest, ADutyTowardsTwoThingsHoldsForEach) {
 TEST(CompareRulesTest, ADutyInTwoPlacesDoesNotFollowFromADutyInOne) {
   EXPECT_THAT(Relation("An author must run the tool in a test and a gate.",
                        "An author must run the tool in a test."),
+              IsOkAndHolds(RuleRelation::kNone));
+}
+
+TEST(CompareRulesTest, ABanOnTwoPlacesAtOnceDoesNotFollowFromABanOnAThird) {
+  EXPECT_THAT(Relation("Code must not use a tool in a string and a gate.",
+                       "Code must not use a tool in a test."),
+              IsOkAndHolds(RuleRelation::kNone));
+}
+
+TEST(CompareRulesTest, ADutyInOnePlaceOnlyDoesNotFollowFromOneInABroader) {
+  EXPECT_THAT(Relation("Code must use a timer only in a large test.",
+                       "Code must use a timer only in a test."),
               IsOkAndHolds(RuleRelation::kNone));
 }
 

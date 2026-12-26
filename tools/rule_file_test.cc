@@ -36,6 +36,11 @@ TEST(ParseRuleFileTest, ReadsAListInBracketsNoneAndOneItem) {
                   Pair("who", ElementsAre("everyone"))));
 }
 
+TEST(ParseRuleFileTest, AListWithNoClosingBracketIsOneItem) {
+  ASSERT_OK_AND_ASSIGN(RuleFile rule, ParseRuleFile("---\nwho: [a\n---\n"));
+  EXPECT_THAT(rule.lists, ElementsAre(Pair("who", ElementsAre("[a"))));
+}
+
 TEST(ParseRuleFileTest, KeepsAValueThatLooksLikeAListUnderAnotherKey) {
   ASSERT_OK_AND_ASSIGN(RuleFile rule,
                        ParseRuleFile("---\ntitle: [a, b]\nempty:\n---\n"));
@@ -73,6 +78,9 @@ TEST(ParseRuleFileTest, RefusesAKeyGivenTwice) {
   EXPECT_THAT(ParseRuleFile("---\nwho: session\nwho: worker\n---\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        "has the front matter key who twice"));
+  EXPECT_THAT(ParseRuleFile("---\nid: rule-a\nid: rule-b\n---\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       "has the front matter key id twice"));
 }
 
 }  // namespace

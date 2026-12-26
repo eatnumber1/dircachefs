@@ -36,6 +36,11 @@ TEST(AgentsPageTest, PutsARuleWhereTheTemplateNamesIt) {
                    "timer is bad.\n\nThe end.\n"));
 }
 
+TEST(AgentsPageTest, KeepsALineThatOnlyStartsAsAMark) {
+  EXPECT_THAT(AgentsPage("<!-- rule: style/a", {}),
+              IsOkAndHolds("<!-- rule: style/a"));
+}
+
 TEST(AgentsPageTest, WrapsAnItemButNotInsideCodeOrALink) {
   absl::btree_map<std::string, std::string> files = {
       {"docs/rules/style/a.md",

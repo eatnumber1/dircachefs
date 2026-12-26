@@ -90,8 +90,6 @@ struct RuleNoun {
   std::string qualifier;
   // Whether it speaks of every such thing (`each`, `any`).
   bool every = false;
-
-  friend bool operator==(const RuleNoun &, const RuleNoun &) = default;
 };
 
 struct RulePhrase {
@@ -101,8 +99,6 @@ struct RulePhrase {
   // Whether `and` joins the nouns.
   bool all = false;
   std::string text;
-
-  friend bool operator==(const RulePhrase &, const RulePhrase &) = default;
 };
 
 enum class RuleModal {
