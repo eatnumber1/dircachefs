@@ -57,6 +57,17 @@
 (* runs before they arrive does not cover them (`queued`; QueuedWrites,    *)
 (* limitations/app_sync_queued_writes.cfg).                                *)
 (*                                                                         *)
+(* Without passthrough, what a program stored through a shared mapping it  *)
+(* still holds is in dirty pages of the FUSE inode (`queued` too;          *)
+(* HeldStores). DCFS_IOC_SYNC does not start their WRITEs, on any kernel   *)
+(* (limitations/app_sync_held_stores_ioctl.cfg). sync(2) starts them and   *)
+(* does not wait for their replies (_sync.cfg) before Linux 6.16, in       *)
+(* 6.18.68 and from 6.19 on (f9a49aa302a0, 76f9377cd2ab); the releases     *)
+(* between do wait. fsync waits for them (all three:                       *)
+(* kernel_facts_sync_calls_test's Declined cases), and a read-only remount *)
+(* is refused while the mapping lasts (kernel_facts_fuse_cache_test,       *)
+(* AMappingRefusesAReadOnlyRemount).                                       *)
+(*                                                                         *)
 (* Abstractions: a call that fails promises nothing and changes nothing    *)
 (* here (but the remount's revert); the cache database's own durability is *)
 (* durability.tla's; a failure of the cache's storage ends the run, whose  *)
@@ -74,6 +85,10 @@ CONSTANTS
     \* Linux before 6.16 without passthrough: a mapping's WRITEs may wait in
     \* FUSE's background queue after their writeback ended.
     QueuedWrites,
+    \* Without passthrough: a mapping still held has dirty pages.
+    HeldStores,
+    \* Not the code: an fsync answered before what it covers is durable.
+    BugFsyncAnswersEarly,
     \* Not the code: the helper's read-only remount with no sync (the code
     \* before row F1643: RemountDcfs made only the kernel's remount).
     BugRemountSkipsSync,
@@ -85,6 +100,9 @@ ASSUME /\ Objects # {}
        /\ CacheCanFail \in BOOLEAN
        /\ DirectRemounts \in BOOLEAN
        /\ QueuedWrites \in BOOLEAN
+       /\ HeldStores \in BOOLEAN
+       /\ ~(QueuedWrites /\ HeldStores) \* one meaning of `queued` at a time
+       /\ BugFsyncAnswersEarly \in BOOLEAN
        /\ BugRemountSkipsSync \in BOOLEAN
        /\ BugRemountSyncsBeforeFlip \in BOOLEAN
 
@@ -100,7 +118,9 @@ VARIABLES
     remount,
     cacheFailed, \* the cache's storage failed: the daemon serves nothing
     pending,     \* objects with a change not yet durable on the backing
-    queued,      \* objects with a WRITE in FUSE's background queue
+    \* objects with a change that has not reached the daemon: a WRITE in
+    \* FUSE's background queue, or with HeldStores a dirty page of a mapping
+    queued,
     \* For each kind, the objects whose changes a call of it that returned
     \* OK covered, unchanged since.
     promised,
@@ -128,11 +148,12 @@ Promise(k, objs) == promised' = [promised EXCEPT ![k] = @ \cup objs]
 \* A change of `o` through dcfs: its backing's page cache holds it, not yet
 \* durable, and no earlier call covers it. A read-only superblock refuses
 \* it (mnt_want_write: EROFS), and so does a dead mount. With QueuedWrites
-\* it may instead wait in FUSE's background queue.
+\* or HeldStores it may instead not have reached the daemon (`queued`).
 Write(o) ==
     /\ Serving /\ ~ro
     /\ \/ /\ pending' = pending \cup {o} /\ UNCHANGED queued
-       \/ /\ QueuedWrites /\ queued' = queued \cup {o}
+       \/ /\ QueuedWrites \/ HeldStores
+          /\ queued' = queued \cup {o}
           /\ UNCHANGED pending
     /\ promised' = [k \in Kinds |-> promised[k] \ {o}]
     /\ UNCHANGED <<mounted, ro, remount, cacheFailed, broken>>
@@ -173,7 +194,9 @@ CacheFails ==
 \* after the kernel has waited for its WRITEs (fuse_sync_writes).
 Fsync(o) ==
     /\ Serving
-    /\ pending' = pending \ {o} /\ queued' = queued \ {o}
+    /\ IF BugFsyncAnswersEarly
+       THEN UNCHANGED <<pending, queued>>
+       ELSE pending' = pending \ {o} /\ queued' = queued \ {o}
     /\ Promise("fsync", {o})
     /\ UNCHANGED <<mounted, ro, remount, cacheFailed, broken>>
 
@@ -214,12 +237,17 @@ Mount ==
 -----------------------------------------------------------------------------
 (* The read-only remount through mount.fuse.dcfs.                          *)
 
+\* With HeldStores: no mapping is held, and the pages of those that were are
+\* in the backing file. From Linux 6.16 on an unmap waits for them
+\* (fuse_vma_close); before, only until they are queued (QueuedWrites).
+NoneHeld == HeldStores => queued = {}
+
 \* The kernel's remount: no new writer from here on, and none left, no
 \* writable mapping of this mount either (sb_prepare_remount_readonly refuses
 \* with EBUSY otherwise: a step that changes nothing). In the bug's order it
 \* comes after the sync, and the remount returns OK then.
 RemountFlip ==
-    /\ Serving /\ ~ro
+    /\ Serving /\ ~ro /\ NoneHeld
     /\ \/ /\ remount = "none" /\ ~BugRemountSyncsBeforeFlip
           /\ ro' = TRUE /\ remount' = "flipped"
           /\ UNCHANGED promised
@@ -253,7 +281,7 @@ RemountSyncFails ==
 \* A read-only remount by mount(2) with no helper: the kernel's
 \* fuse_reconfigure syncs nothing below dcfs (fuse_sync_fs, as Syncfs).
 DirectRemount ==
-    /\ DirectRemounts /\ mounted /\ ~ro /\ remount = "none"
+    /\ DirectRemounts /\ mounted /\ ~ro /\ remount = "none" /\ NoneHeld
     /\ ro' = TRUE /\ Promise("remount_ro", Objects)
     /\ UNCHANGED <<mounted, remount, cacheFailed, pending, broken, queued>>
 

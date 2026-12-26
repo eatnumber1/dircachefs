@@ -5217,7 +5217,10 @@ says that a kind's promise was never broken:
 | unmount | `UnmountKept` | not kept: the stop (`FinishRun`) makes no request to the backing's device (russ, 2026-12-22) |
 
 `MC_app_sync.cfg` checks the first four, with the cache's storage able to
-fail. The limitations, small tests that expect their property violated:
+fail. `MC_app_sync_held_stores.cfg` checks `FsyncKept` and `RemountKept`
+without passthrough, from Linux 6.16 on, with stores of a shared mapping still
+held (`HeldStores`, row F3048). The limitations, small tests that expect their
+property violated:
 
 | Configuration | Property | What it shows |
 |---|---|---|
@@ -5225,11 +5228,14 @@ fail. The limitations, small tests that expect their property violated:
 | `limitations/app_sync_direct_remount.cfg` | `RemountKept` | a read-only remount by `mount(2)` with no helper (a program's own call, `mount -i`): `fuse_reconfigure` syncs nothing below dcfs |
 | `limitations/app_sync_unmount.cfg` | `UnmountKept` | a write, an unmount, a power loss |
 | `limitations/app_sync_queued_writes.cfg` | `RemountKept` | Linux before 6.16 without passthrough (`QueuedWrites`): a shared mapping's WRITE waits in FUSE's background queue after its page writeback ended (`fuse_writepage_locked`'s temporary folio, `fs/fuse/file.c`, v6.12; removed by 0c58a97f919c, v6.16), the remount's flip and sync, a power loss |
+| `limitations/app_sync_held_stores_sync.cfg` | `SyncKept` | without passthrough (`HeldStores`), before Linux 6.16, in 6.18.68 and from 6.19 on: a store through a shared mapping still held, `sync(2)`, which starts its WRITE and does not wait for the reply, a power loss (`SyncCallsFactsTest.DeclinedSyncReturnsBeforeTheStoresArrive`) |
+| `limitations/app_sync_held_stores_ioctl.cfg` | `IoctlKept` | the same store on any kernel, `DCFS_IOC_SYNC`, which does not start its WRITE, a power loss (`SyncCallsFactsTest.DeclinedTheIoctlMissesTheStoresStillMapped`) |
 
 Known bugs:
 
 | Variant | Bug | Expected | The counterexample |
 |---|---|---|---|
+| `app_sync_fsync_answers_early` | not the code: an fsync answered before what it covers is durable (`BugFsyncAnswersEarly`) | `FsyncKept` | a write, the fsync, a power loss |
 | `app_sync_remount_skips_sync` | the code before row F1643: the helper's read-only remount made only the kernel's remount (`BugRemountSkipsSync`) | `RemountKept` | a write, the remount, a power loss |
 | `app_sync_remount_syncs_before_flip` | not the code: the daemon's sync first, then the kernel's remount (`BugRemountSyncsBeforeFlip`) | `RemountKept` | the sync, a write, the remount, a power loss |
 
@@ -5242,10 +5248,14 @@ cut loses what was written).
 
 ```sh
 bazel test //formal:app_sync_test \
+           //formal:app_sync_held_stores_test \
+           //formal:known_bug_app_sync_fsync_answers_early_test \
            //formal:known_bug_app_sync_remount_skips_sync_test \
            //formal:known_bug_app_sync_remount_syncs_before_flip_test \
            //formal:limitation_app_sync_syncfs_test \
            //formal:limitation_app_sync_queued_writes_test \
+           //formal:limitation_app_sync_held_stores_sync_test \
+           //formal:limitation_app_sync_held_stores_ioctl_test \
            //formal:limitation_app_sync_direct_remount_test \
            //formal:limitation_app_sync_unmount_test
 ```

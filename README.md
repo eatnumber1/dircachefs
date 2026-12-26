@@ -2196,8 +2196,8 @@ recovery protocol, concurrency, and the test strategy.
   eCryptfs or a FUSE filesystem, that start
   reads the file at its first access once the mapping is gone. Fixing this
   fully needs a kernel change (docs/design.md, "mmap after close").
-- **Without passthrough, `sync(2)` and `DCFS_IOC_SYNC` may miss what a
-  program wrote through a shared `mmap` it still holds, on every kernel.**
+- **Without passthrough, `DCFS_IOC_SYNC`, and on most kernels `sync(2)`,
+  may miss what a program wrote through a shared `mmap` it still holds.**
   They can return before those pages reach the backing filesystem, so a
   power cut just after loses them. `fsync` or `msync(MS_SYNC)` of the file
   is not affected, nor is anything written with `write(2)`. dcfs runs
@@ -2206,9 +2206,10 @@ recovery protocol, concurrency, and the test strategy.
   built without `CONFIG_FUSE_PASSTHROUGH`, and for a file the kernel had no
   memory to register; never otherwise for ext4, xfs or btrfs. For
   `sync(2)`, the kernel starts writing the pages to dcfs and does not wait
-  (`sync_inodes_sb` returns early for FUSE from v7.0, 76f9377cd2ab, and in
-  6.18.68; before 6.16 it waited only until the WRITEs were queued); the
-  ioctl does not start it (`kernel_facts_sync_calls_test`).
+  (FUSE is left out of the wait from v6.19, f9a49aa302a0 and 76f9377cd2ab,
+  and in 6.18.68; before 6.16 it waited only until the WRITEs were queued;
+  6.16, 6.17 and the first 6.18 releases do wait); the ioctl does not start
+  it, on any kernel (`kernel_facts_sync_calls_test`).
 - **On Linux before 6.16, without passthrough, a read-only remount or
   `DCFS_IOC_SYNC` may miss a shared mapping's last writes.** There the
   kernel ends a mapped page's writeback once it has queued the WRITE to
