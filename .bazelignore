@@ -4,3 +4,6 @@ lanes
 # Frozen review snapshots (.review/r-N) hold old BUILD files that no longer
 # load against the current rules; `bazel query //...` must not read them.
 .review
+# Git makes and removes directories here (tmp_objdir-*) while Bazel lists
+# them for //..., which ends the build with "Failed to list directory contents".
+.git
