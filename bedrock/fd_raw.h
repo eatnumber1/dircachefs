@@ -57,4 +57,6 @@ class FdAccess {
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+
 #endif  // BEDROCK_FD_RAW_H_

@@ -14,4 +14,6 @@ absl::StatusOr<int> PollMilliseconds(absl::Duration timeout);
 
 }  // namespace dcfs::syscalls
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_POLL_TIMEOUT_H_

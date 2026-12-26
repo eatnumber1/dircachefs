@@ -103,6 +103,8 @@ inline absl::StatusBuilder RetCheckFailStatus(
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+
 // Suppresses "dangling else" warnings/ambiguity, following the same idiom
 // absl's status macros use.
 #define DCFS_RET_CHECK_ELSE_BLOCKER_ \

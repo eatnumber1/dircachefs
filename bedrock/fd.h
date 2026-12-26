@@ -100,4 +100,6 @@ std::string ProcFdInfoPath(const FileDescriptor &fd);
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_FD_H_

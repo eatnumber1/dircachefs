@@ -18,4 +18,6 @@ absl::StatusOr<absl::flat_hash_map<std::string, std::string>> ReadEnvironment();
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // DCFS_BEDROCK_ENVIRONMENT_H_

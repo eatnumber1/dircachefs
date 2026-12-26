@@ -27,7 +27,7 @@ absl::Status Run(std::span<const std::string_view> args) {
 }  // namespace
 
 int main(int argc, char *argv[]) {
-  std::span<char *> words = dcfs::SpanOf(argv, static_cast<size_t>(argc));
+  std::span<char *> words = bedrock::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> args(words.begin(), words.end());
   if (absl::Status served = Run(args); !served.ok()) {
     absl::FPrintF(stderr, "loopback: %v\n", served);

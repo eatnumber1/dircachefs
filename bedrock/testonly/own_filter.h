@@ -18,4 +18,6 @@ std::string OwnFilterConflict(std::optional<std::string_view> env_filter,
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_TESTONLY_OWN_FILTER_H_

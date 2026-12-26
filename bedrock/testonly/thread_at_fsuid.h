@@ -70,4 +70,6 @@ class ThreadAtFsuid {
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+
 #endif  // BEDROCK_TESTONLY_THREAD_AT_FSUID_H_

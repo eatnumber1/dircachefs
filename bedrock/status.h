@@ -134,4 +134,6 @@ absl::Status OkIfErrno(const absl::Status &status, int expected);
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_STATUS_H_

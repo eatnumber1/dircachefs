@@ -110,4 +110,6 @@ int SignalIgnoredByDefault();
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_TERMINATION_SIGNALS_H_

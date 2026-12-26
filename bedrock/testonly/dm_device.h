@@ -187,4 +187,6 @@ class DmDevice {
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+
 #endif  // BEDROCK_TESTONLY_DM_DEVICE_H_

@@ -21,4 +21,6 @@ absl::StatusOr<std::string> ReadMountinfo();
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_PROC_FILE_H_

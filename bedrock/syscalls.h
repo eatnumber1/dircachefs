@@ -685,4 +685,6 @@ std::string FuseDeviceOption(const FileDescriptor &device);
 
 }  // namespace dcfs::syscalls
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_SYSCALLS_H_

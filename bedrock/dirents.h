@@ -93,4 +93,6 @@ absl::Status ForEachDirentName(std::span<const char> records, Visit visit) {
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+
 #endif  // BEDROCK_DIRENTS_H_

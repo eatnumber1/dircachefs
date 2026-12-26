@@ -120,4 +120,6 @@ std::vector<std::string> UnfiredWrappers(std::span<const WrapperCalls> counters,
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_TESTONLY_WRAPPER_CALLS_H_

@@ -25,4 +25,6 @@ ClockReading FineClockNow();
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_FILE_CLOCK_H_

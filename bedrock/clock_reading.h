@@ -38,4 +38,6 @@ static_assert(sizeof(ClockReading) == 2 * sizeof(void *) &&
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_CLOCK_READING_H_

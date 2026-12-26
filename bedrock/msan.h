@@ -24,4 +24,6 @@ inline void KernelWrote([[maybe_unused]] const void *start,
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+
 #endif  // BEDROCK_MSAN_H_

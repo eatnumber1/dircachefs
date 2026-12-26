@@ -36,4 +36,6 @@ class CapabilitySet {
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+
 #endif  // BEDROCK_CAPABILITY_SET_H_

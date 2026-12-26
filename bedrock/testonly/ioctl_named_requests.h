@@ -58,4 +58,6 @@ inline absl::Status ConfigureLoopDevice(const FileDescriptor &loop,
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+
 #endif  // BEDROCK_TESTONLY_IOCTL_NAMED_REQUESTS_H_

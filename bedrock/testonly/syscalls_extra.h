@@ -246,4 +246,6 @@ std::vector<int> DescriptorNumbers(std::span<const FileDescriptor> fds);
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_TESTONLY_SYSCALLS_EXTRA_H_

@@ -251,4 +251,6 @@ struct IoctlRequest<TCSBRK> {
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_IOCTL_REQUESTS_H_

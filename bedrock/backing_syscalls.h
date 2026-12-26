@@ -394,4 +394,6 @@ absl::Status fcntl(const BackingFd &fd, int flags) {
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_BACKING_SYSCALLS_H_

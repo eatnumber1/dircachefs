@@ -171,4 +171,6 @@ absl::Status sched_setscheduler(pid_t pid, int policy, int priority);
 
 }  // namespace dcfs::syscalls
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_SYSCALLS_PROCESS_H_

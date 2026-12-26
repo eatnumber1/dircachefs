@@ -115,4 +115,6 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_SUBPROCESS_H_

@@ -62,4 +62,6 @@ absl::StatusOr<FileDescriptor> UserNamespaceWithMap(std::string_view map);
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_TESTONLY_PROCESS_H_

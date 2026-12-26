@@ -86,4 +86,6 @@ struct OverflowIds {
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_PROC_STATUS_H_

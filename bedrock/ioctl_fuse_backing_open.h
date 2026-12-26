@@ -40,4 +40,6 @@ struct IoctlRequest<FUSE_DEV_IOC_BACKING_CLOSE> {
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_IOCTL_FUSE_BACKING_OPEN_H_

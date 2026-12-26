@@ -209,4 +209,6 @@ inline absl::StatusOr<std::string> MakeTempDirectory(std::string_view parent,
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+
 #endif  // BEDROCK_TESTONLY_FILES_H_

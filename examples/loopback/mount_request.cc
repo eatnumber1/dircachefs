@@ -72,7 +72,8 @@ absl::Status ApplyOption(std::string_view option, MountRequest &request) {
   const auto *known = absl::c_find_if(
       kFlagOptions, [&](const FlagOption &o) { return o.name == option; });
   if (known == kFlagOptions.end()) {
-    return dcfs::InvalidArgumentErrorBuilder() << "no such option: " << option;
+    return bedrock::InvalidArgumentErrorBuilder()
+           << "no such option: " << option;
   }
   request.flags = (request.flags & ~known->clear) | known->set;
   return absl::OkStatus();
@@ -93,16 +94,16 @@ absl::StatusOr<MountRequest> ParseHelper(
       ++i;
       if (arg == "-o") absl::StrAppend(&options, args[i], ",");
     } else if (arg != "-s" && arg != "-n" && arg != "-v") {
-      return dcfs::InvalidArgumentErrorBuilder()
+      return bedrock::InvalidArgumentErrorBuilder()
              << "unknown argument " << arg << "; " << kUsage;
     }
   }
   if (operands.size() != 2) {
-    return dcfs::InvalidArgumentErrorBuilder() << kUsage;
+    return bedrock::InvalidArgumentErrorBuilder() << kUsage;
   }
   // The process that serves leaves this directory, and unmounts by the path.
   if (!absl::StartsWith(operands[1], "/")) {
-    return dcfs::InvalidArgumentErrorBuilder()
+    return bedrock::InvalidArgumentErrorBuilder()
            << "the mount point " << operands[1] << " is not absolute";
   }
   MountRequest request = {.name = std::string(operands[0]),
@@ -124,7 +125,7 @@ absl::StatusOr<MountRequest> ParseCommandLine(
   }
   constexpr size_t kForegroundArgs = 3;
   if (args.size() != kForegroundArgs) {
-    return dcfs::InvalidArgumentErrorBuilder() << kUsage;
+    return bedrock::InvalidArgumentErrorBuilder() << kUsage;
   }
   return MountRequest{.name = std::string(args[1]),
                       .source = std::string(args[1]),

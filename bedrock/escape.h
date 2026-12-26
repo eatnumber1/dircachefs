@@ -40,4 +40,6 @@ bool AppendUnescapedBytes(std::string_view escaped, std::string &out);
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_ESCAPE_H_

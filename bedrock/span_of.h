@@ -63,4 +63,6 @@ void Store(std::span<char> bytes, const T &value) {
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+
 #endif  // BEDROCK_SPAN_OF_H_

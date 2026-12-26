@@ -85,4 +85,6 @@ bool ConnectionLives(const FileDescriptor &fusectl,
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;
+
 #endif  // BEDROCK_FUSECTL_H_

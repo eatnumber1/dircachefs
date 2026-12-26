@@ -103,4 +103,6 @@ struct Credentials {
 
 }  // namespace dcfs
 
+namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+
 #endif  // BEDROCK_CREDENTIALS_H_
