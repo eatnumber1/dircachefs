@@ -296,7 +296,8 @@
  *       exit 2: an absent counter is not 0), then exits 0. A predicate
  *       is KEY>=N, KEY==N or A-a0==B-b0 (A less a0 equals B less b0). An
  *       inotify watch on the file's directory wakes it at each change, also
- *       the file's creation or replacement by rename; it says what it waits
+ *       the file's replacement by rename (no file is an error, exit 2: a
+ *       daemon that writes none is not waited for); it says what it waits
  *       for on stderr before its first wait. Exits 2 on a malformed
  *       predicate, a pid that is not one or an unwatchable directory.
  *       The pids after "--" (no predicate holds one: each has ">=" or
@@ -307,8 +308,7 @@
  *   testutil count <file> <key>
  *       Prints the value of the counter <key> of the counters file <file>
  *       (a key or a file that is not there is an error, exit 2, never a 0,
- *       here and in the waits: F4076; a wait goes on while there is no file
- *       yet): a delta of it over the
+ *       here and in the waits: F4076): a delta of it over the
  *       test's own syscalls needs no wait, their replies being counted when
  *       they return (guest/passthrough.sh, guest/write.sh).
  *   testutil waithandles <file> <before> [<nodes>] [-- <pid>...]

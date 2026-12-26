@@ -347,6 +347,7 @@ class WaitcountTest : public testing::Test {
   // EndHolder() sets. Ended and not yet reaped (holder.Exit()) it is a
   // zombie, whose pidfd is readable.
   std::unique_ptr<Waiter> StartHolder() {
+    WriteTo(dir_ + "/holder", "ended 0\n");
     return std::make_unique<Waiter>(
         std::vector<std::string>{dir_ + "/holder", "ended==1"});
   }
@@ -392,7 +393,25 @@ TEST_F(WaitcountTest, AValueThatIsNoNumberIsAnError) {
   EXPECT_EQ(w.Exit(), 2);
 }
 
-TEST_F(WaitcountTest, NoFileYetIsWaitedForAlsoWhenTheCountIsZero) {
+// A daemon that counts has its file before it serves, so with no file there is
+// nobody to wait for: a daemon that writes none (large guest tests boot such a
+// one) would be waited for until the test's time is up.
+TEST_F(WaitcountTest, NoFileIsAnErrorNotAWait) {
+  auto daemon = StartHolder();
+  for (const std::vector<std::string> &args :
+       {std::vector<std::string>{file_, "lookup_nodes==0"},
+        {file_, "lookup_nodes==0", "--", daemon->Pid()}}) {
+    Waiter w(args);
+    EXPECT_EQ(w.Exit(), 2);
+    EXPECT_EQ(w.Stderr(), "testutil: no counters in " + file_ + "\n");
+  }
+  EndHolder();
+  EXPECT_EQ(daemon->Exit(), 0);
+}
+
+// A file rewritten in place is empty for a moment.
+TEST_F(WaitcountTest, AnEmptyFileIsWaitedForAlsoWhenTheCountIsZero) {
+  Write("");
   Waiter w({file_, "lookup_nodes==0"});
   w.AwaitWaitingLine();
   EXPECT_TRUE(w.Running());
@@ -400,7 +419,8 @@ TEST_F(WaitcountTest, NoFileYetIsWaitedForAlsoWhenTheCountIsZero) {
   EXPECT_EQ(w.Exit(), 0);
 }
 
-TEST_F(WaitcountTest, AWatchedPidEndingWithNoFileNamesTheFile) {
+TEST_F(WaitcountTest, AWatchedPidEndingWithAnEmptyFileNamesTheFile) {
+  Write("");
   auto holder = StartHolder();
   Waiter w({file_, "lookup_nodes==0", "--", holder->Pid()});
   w.AwaitWaitingLine();
@@ -453,15 +473,8 @@ TEST_F(WaitcountTest, DifferenceForm) {
   EXPECT_EQ(v.Exit(), 0);
 }
 
-TEST_F(WaitcountTest, FileCreatedAfterItStarted) {
-  Waiter w({file_, "request.OPEN==2"});
-  w.AwaitWaitingLine();
-  EXPECT_TRUE(w.Running());
-  Write("request.OPEN 00000000000000000002\n");
-  EXPECT_EQ(w.Exit(), 0);
-}
-
 TEST_F(WaitcountTest, FileReplacedByRename) {
+  Write("request.OPEN 00000000000000000001\n");
   Waiter w({file_, "request.OPEN==2"});
   w.AwaitWaitingLine();
   std::string tmp = dir_ + "/counters.tmp";

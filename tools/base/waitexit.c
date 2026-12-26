@@ -68,10 +68,11 @@ int cmd_waitexit(char *const pids[], int count) {
 
 /* waitcount: a predicate over a counters file of lines "<key> <decimal>".
  * KEY>=N and KEY==N compare one counter; A-a0==B-b0 compares two counters
- * each less its own starting value. No predicate holds of a file that is not
- * there yet or is empty; a key that a file with text lacks is an error: the
- * daemon writes a line for each counter from the start, 0 too, so an absent one
- * is a mistake or a broken counter (F4076). */
+ * each less its own starting value. No predicate holds of an empty file (one
+ * being rewritten). No file is an error: a daemon that counts has made it
+ * before it serves, so nothing would end the wait. So is a key that a file
+ * with text lacks: the daemon writes a line for each counter from the start, 0
+ * too, so an absent one is a mistake or a broken counter (F4076). */
 struct count_pred {
   const char *text;
   char left[256];
@@ -217,8 +218,9 @@ static int pred_holds(struct counters now, const struct count_pred *p) {
   return p->at_least ? v >= p->n : v == p->n;
 }
 
-/* The text of the file `path` into `text`, empty if it is not there. */
-static void read_text(const char *path, char *text, size_t size) {
+/* The text of the file `path` into `text`, empty if it is not there; returns
+ * whether it is. */
+static int read_text(const char *path, char *text, size_t size) {
   size_t used = 0;
   int fd = open(path, O_RDONLY | O_CLOEXEC);
   ssize_t n;
@@ -229,6 +231,7 @@ static void read_text(const char *path, char *text, size_t size) {
     close(fd);
   }
   text[used] = '\0';
+  return fd != -1;
 }
 
 /* The counters of the file `path`, read into `text`; ends testutil if there are
@@ -570,20 +573,10 @@ int cmd_waitcount(char *const args[], int count) {
   ended = k < npids ? k : -1;
   for (;;) {
     char ev[4096];
-    int fd = open(args[0], O_RDONLY | O_CLOEXEC);
-    size_t used = 0;
     int holds = 1;
 
-    contents[0] = '\0';
-    if (fd != -1) {
-      ssize_t n;
-
-      while (used < sizeof(contents) - 1 &&
-             (n = read(fd, contents + used, sizeof(contents) - 1 - used)) > 0)
-        used += (size_t)n;
-      contents[used] = '\0';
-      close(fd);
-    }
+    if (!read_text(args[0], contents, sizeof(contents)))
+      fail_absent((struct absent){.file = args[0]});
     for (k = 1; k < end && holds; k++)
       holds = pred_holds((struct counters){args[0], contents}, &preds[k]);
     if (holds) break;
