@@ -19,18 +19,20 @@
 // directory, which the harness keeps open and observes through, so that rows
 // are forgotten while the kernel refers to them too.
 //
-// Room for what comes later: a run is Prefix (steps to the point), Forget, and
-// Suffix (the steps after it, each observed); the power-loss end of a run
-// follows the Suffix.
+// A run is a prefix (the steps to the point), the forget, and a suffix: the
+// steps after it, each observed (RunAt), or a look at everything and a power
+// loss (RunPowerLossAt).
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/container/btree_map.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/testonly/forget_list.h"
@@ -98,6 +100,9 @@ struct RunReport {
   // Answers that differ from the source only in an excused field (the named
   // exception in forget_harness.cc, btime), counted by field.
   absl::btree_map<std::string, int> excused;
+  // Of a run that ends in a power loss: the names and descriptors whose stat of
+  // the source it changed. A run that loses nothing shows nothing.
+  std::vector<std::string> lost;
 };
 
 // How the real daemon is stopped for a restart.
@@ -108,10 +113,38 @@ enum class StopHow {
   kKilled,
 };
 
+// What is done to the cache between a stop of the daemon and its next start.
+enum class WhileStopped {
+  // Nothing: the control.
+  kNothing,
+  // The database is deleted, with its -wal and -shm.
+  kCacheDeleted,
+  // The mark of a stop in order is forgotten (ForgetCleanShutdown), as every
+  // cache row may be: the next start takes the stop for a crash.
+  kCleanShutdownForgotten,
+};
+
+// Runs `forget` (a function of dcfs/testonly/forget_list.h) for the row `key`
+// on the cache `cache_db` of a daemon that is stopped.
+absl::Status ForgetInAStoppedCache(const std::string &cache_db,
+                                   const ForgetFn &forget, const RowKey &key);
+
 struct HarnessOptions {
   bool drop_caches = true;
   std::span<const Forgettable> forgettable;
   std::span<const Kept> kept;
+  // Where the mount and the cache of a run are; empty, beside its source. A
+  // directory that outlives a power loss of the source's file system.
+  std::string aside = std::string();
+};
+
+// A power loss of the file system the sources are on.
+struct PowerLoss {
+  // From its return on, what is written is lost.
+  absl::AnyInvocable<absl::Status()> lose;
+  // The file system unmounted (nothing uses it) and mounted again, with what
+  // had reached the disk at `lose`.
+  absl::AnyInvocable<absl::Status()> boot;
 };
 
 class ForgetHarness {
@@ -131,16 +164,26 @@ class ForgetHarness {
   absl::StatusOr<RunReport> RunAt(int point, const Plan &plan,
                                   const Selection &selection);
 
-  // A run on a real daemon (not in this process, so no forget) that stops the
-  // daemon at `point` (`how`), deletes the cache (the database with its -wal
-  // and -shm) if `wipe`, starts it again on what is left, and compares every
-  // later answer with native's and the source's. Without `wipe` it is the
-  // control of the same restart: what it differs in is the restart's, and a
-  // finding all the same. The descriptors the scenario holds die with the
-  // restart, on every side, and are not looked at after it. After a wipe a
-  // directory or symlink may show only the access time the source has at the
-  // wipe, and relatime's rule from there: native is given those times.
-  absl::StatusOr<RunReport> RunWipeAt(int point, StopHow how, bool wipe);
+  // A run on a real daemon (not in this process, so no forget while it serves)
+  // that stops the daemon at `point` (`how`), does `meanwhile` to the cache,
+  // starts it again on what is left, and compares every later answer with
+  // native's and the source's. With kNothing it is the control of the same
+  // restart: what it differs in is the restart's, and a finding all the same.
+  // The descriptors the scenario holds die with the restart, on every side, and
+  // are not looked at after it. After a wipe a directory or symlink may show
+  // only the access time the source has at the wipe, and relatime's rule from
+  // there: native is given those times.
+  absl::StatusOr<RunReport> RunRestartAt(int point, StopHow how,
+                                         WhileStopped meanwhile);
+
+  // A run that ends in a power loss: the scenario to `point`, the forget as in
+  // RunAt, a look at everything (so that what was forgotten is read again,
+  // from a kernel that shows what the disk may not have), the power loss, and
+  // a real daemon started on the cache. Every answer is then compared with the
+  // source's, which is what the disk had; native says nothing here.
+  absl::StatusOr<RunReport> RunPowerLossAt(int point, const Plan &plan,
+                                           const Selection &selection,
+                                           PowerLoss &power);
 
   // The message for a failed run: the point, what was forgotten, and each
   // mismatch's step, label and both answers.
@@ -150,6 +193,9 @@ class ForgetHarness {
   std::string work_;
   HarnessOptions options_;
   int runs_ = 0;
+  // The directory of the next run's mount and cache, by HarnessOptions::aside;
+  // "" for the source's own.
+  std::string AsideOf(std::string_view run) const;
   absl::Status RecordNativeAt(int point, bool clean);
   // By point: the native answers of a run that warms and forgets there.
   absl::btree_map<

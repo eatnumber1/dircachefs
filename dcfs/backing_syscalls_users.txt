@@ -75,6 +75,7 @@
 //test/qemu:fds_never_paths_test_bin
 //test/qemu:shutdown_abort_test_bin
 # F3116: the forget harness compares the mount with the source and with a plain directory through the backing syscalls (statx, openat, getdents64, readlinkat, pread)
+//test/qemu:forget_cases_test_bin
 //test/qemu:forget_harness
 //test/qemu:forget_harness_test_bin
 //test/qemu:timestamps

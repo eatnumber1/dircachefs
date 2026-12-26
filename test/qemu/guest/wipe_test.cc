@@ -10,7 +10,6 @@
 // so that one whose loss no longer happens turns red.
 #include <asm-generic/errno.h>
 #include <fcntl.h>
-#include <linux/btrfs.h>
 #include <linux/magic.h>
 #include <linux/stat.h>
 // include-cleaner looks for SEEK_* in <stdio.h>, not <cstdio>.
@@ -43,16 +42,12 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/dirents.h"
 #include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/forget_list.h"
-#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/coarse_clock.h"
-#include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/forget_harness.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/wipe_world.h"
@@ -98,8 +93,15 @@ TEST_P(WipeAtEveryPoint, TheCacheDeletedAndTheControlGiveNativeAnswers) {
   ForgetHarness harness(
       work_,
       HarnessOptions{.drop_caches = true, .forgettable = {}, .kept = {}});
-  for (bool wipe : {false, true}) {
-    ASSERT_OK_AND_ASSIGN(RunReport report, harness.RunWipeAt(point, how, wipe));
+  std::vector<WhileStopped> all = {WhileStopped::kNothing,
+                                   WhileStopped::kCacheDeleted};
+  // A killed daemon has left no such mark.
+  if (how == StopHow::kInOrder) {
+    all.push_back(WhileStopped::kCleanShutdownForgotten);
+  }
+  for (WhileStopped meanwhile : all) {
+    ASSERT_OK_AND_ASSIGN(RunReport report,
+                         harness.RunRestartAt(point, how, meanwhile));
     EXPECT_THAT(report.mismatches, IsEmpty())
         << ForgetHarness::Describe(point, report);
   }
@@ -140,40 +142,6 @@ absl::StatusOr<std::vector<std::string>> NamesFrom(const FileDescriptor &dir,
   return names;
 }
 
-// A file handle of at most kMaxHandleBytes bytes.
-class Handle {
- public:
-  static absl::StatusOr<Handle> Of(const std::string &path) {
-    Handle handle;
-    handle.get().handle_bytes = kMaxHandleBytes;
-    int mount_id = 0;
-    RETURN_IF_ERROR(
-        BackingNameToHandleAt(DirFd::Cwd(), path, handle.get(), mount_id));
-    return handle;
-  }
-
-  // What an open by the handle on the mount at `mount` gives: 0 or an errno.
-  int OpenOn(const std::string &mount) const {
-    absl::StatusOr<FileDescriptor> root =
-        BackingOpenat(DirFd::Cwd(), mount, O_RDONLY | O_DIRECTORY);
-    if (!root.ok()) return StatusToErrno(root.status());
-    return StatusToErrno(
-        BackingOpenByHandleAt(*root, get(), O_RDONLY).status());
-  }
-
- private:
-  static constexpr size_t kMaxHandleBytes = 128;
-
-  Handle() = default;
-  file_handle &get() { return *reinterpret_cast<file_handle *>(&buf_.front()); }
-  const file_handle &get() const {
-    return *reinterpret_cast<const file_handle *>(&buf_.front());
-  }
-
-  alignas(file_handle) std::array<unsigned char, sizeof(file_handle) +
-                                                     kMaxHandleBytes> buf_ = {};
-};
-
 class WipePinTest : public WipeTest {
  protected:
   absl::StatusOr<std::unique_ptr<WipeWorld>> World(
@@ -209,26 +177,6 @@ TEST_F(WipePinTest, H1AFileHandleIsStaleAfterTheCacheIsDeleted) {
   EXPECT_EQ(opens[true], std::make_pair(0, ESTALE)) << "the cache deleted";
 }
 
-// A source that is a snapshot of a subvolume which held the subvolume s/n: in
-// it s/n is btrfs's placeholder, an empty directory (kernel_facts_btrfs_subvol_
-// test, ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume).
-absl::Status MakeSourceWithAPlaceholder(const std::string &dir) {
-  RETURN_IF_ERROR(MakeSubvolume(dir, "origin"));
-  std::string origin = absl::StrCat(dir, "/origin");
-  RETURN_IF_ERROR(MakeDirectory(absl::StrCat(origin, "/s")));
-  RETURN_IF_ERROR(MakeSubvolume(absl::StrCat(origin, "/s"), "n"));
-  btrfs_ioctl_vol_args_v2 args = {};
-  constexpr std::string_view kName = "src";
-  kName.copy(args.name, sizeof(args.name) - 1);
-  ASSIGN_OR_RETURN(FileDescriptor from,
-                   BackingOpenat(DirFd::Cwd(), origin, O_RDONLY | O_DIRECTORY));
-  ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
-  return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
-                                                {.args = args, .named = from})
-      .status();
-}
-
 // H1b (subvolumes.id, subvolumes.fuse_gen of a placeholder): a handle of a
 // snapshot's placeholder still finds it after a restart that keeps the cache
 // (the open of what it finds is refused, as of any stub), and is ESTALE after
@@ -243,8 +191,8 @@ TEST_F(WipePinTest, H1bAPlaceholdersHandleIsStaleAfterTheCacheIsDeleted) {
   absl::btree_map<bool, std::pair<int, int>> opens;  // by wipe: before, after
   for (bool wipe : {false, true}) {
     ASSERT_OK_AND_ASSIGN(std::unique_ptr<WipeWorld> world,
-                         World(wipe, MakeSourceWithAPlaceholder));
-    ASSERT_OK_AND_ASSIGN(Handle handle, Handle::Of(world->Mount("s/n")));
+                         World(wipe, MakeSourceWithPlaceholders));
+    ASSERT_OK_AND_ASSIGN(Handle handle, Handle::Of(world->Mount("s1/n")));
     int before = handle.OpenOn(world->Mount());
     ASSERT_THAT(world->Restart(StopHow::kInOrder, wipe), IsOk());
     opens[wipe] = {before, handle.OpenOn(world->Mount())};

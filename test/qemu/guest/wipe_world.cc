@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/wipe_world.h"
 
+#include <fcntl.h>
+#include <linux/btrfs.h>
 // include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdlib.h>
-#include <sys/types.h>
 
 #include <csignal>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -18,11 +20,14 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "dcfs/testonly/process.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/forget_harness.h"
 #include "test/qemu/guest/guest.h"
 
@@ -40,13 +45,53 @@ std::string Under(std::string_view root, std::string_view rel) {
 
 }  // namespace
 
-WipeWorld::WipeWorld(std::string dir, std::string source)
-    : dir_(std::move(dir)), source_(std::move(source)) {}
+absl::StatusOr<Handle> Handle::Of(const std::string &path) {
+  Handle handle;
+  handle.get().handle_bytes = kMaxHandleBytes;
+  int mount_id = 0;
+  RETURN_IF_ERROR(
+      BackingNameToHandleAt(DirFd::Cwd(), path, handle.get(), mount_id));
+  return handle;
+}
+
+int Handle::OpenOn(const std::string &mount) const {
+  absl::StatusOr<FileDescriptor> root =
+      BackingOpenat(DirFd::Cwd(), mount, O_RDONLY | O_DIRECTORY);
+  if (!root.ok()) return StatusToErrno(root.status());
+  return StatusToErrno(BackingOpenByHandleAt(*root, get(), O_RDONLY).status());
+}
+
+absl::Status MakeSourceWithPlaceholders(const std::string &dir) {
+  RETURN_IF_ERROR(MakeSubvolume(dir, "origin"));
+  std::string origin = absl::StrCat(dir, "/origin");
+  for (std::string_view parent : {"/s1", "/s2"}) {
+    RETURN_IF_ERROR(MakeDirectory(absl::StrCat(origin, parent)));
+    RETURN_IF_ERROR(MakeSubvolume(absl::StrCat(origin, parent), "n"));
+  }
+  btrfs_ioctl_vol_args_v2 args = {};
+  constexpr std::string_view kName = "src";
+  kName.copy(args.name, sizeof(args.name) - 1);
+  ASSIGN_OR_RETURN(FileDescriptor from,
+                   BackingOpenat(DirFd::Cwd(), origin, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
+                                                {.args = args, .named = from})
+      .status();
+}
+
+WipeWorld::WipeWorld(std::string dir, std::string source,
+                     std::vector<std::string> flags)
+    : dir_(std::move(dir)),
+      source_(std::move(source)),
+      flags_(std::move(flags)) {}
 
 absl::StatusOr<std::unique_ptr<WipeWorld>> WipeWorld::Create(
-    const std::string &dir, const std::string &source) {
+    const std::string &dir, const std::string &source,
+    std::vector<std::string> flags) {
   RETURN_IF_ERROR(MakeDirectory(absl::StrCat(dir, "/mnt")));
-  std::unique_ptr<WipeWorld> world(new WipeWorld(dir, source));
+  std::unique_ptr<WipeWorld> world(
+      new WipeWorld(dir, source, std::move(flags)));
   RETURN_IF_ERROR(world->StartDaemon());
   return world;
 }
@@ -56,6 +101,9 @@ std::string WipeWorld::Source(std::string_view rel) const {
 }
 std::string WipeWorld::Mount(std::string_view rel) const {
   return Under(absl::StrCat(dir_, "/mnt"), rel);
+}
+std::string WipeWorld::CacheDb() const {
+  return absl::StrCat(dir_, "/cache.db");
 }
 std::string WipeWorld::Counters() const {
   return absl::StrCat(dir_, "/counters");
@@ -75,9 +123,9 @@ absl::Status WipeWorld::Stop(StopHow how) {
   return RunCommand({"/bin/umount", "-l", Mount()});
 }
 
-absl::Status WipeWorld::WipeCache() {
+absl::Status WipeWorld::WipeCache() const {
   for (std::string_view suffix : {"", "-wal", "-shm"}) {
-    RETURN_IF_ERROR(RemoveIfThere(absl::StrCat(dir_, "/cache.db", suffix)));
+    RETURN_IF_ERROR(RemoveIfThere(absl::StrCat(CacheDb(), suffix)));
   }
   return absl::OkStatus();
 }
@@ -85,10 +133,10 @@ absl::Status WipeWorld::WipeCache() {
 absl::Status WipeWorld::StartDaemon() {
   RETURN_IF_ERROR(RemoveIfThere(Counters()));
   RETURN_IF_ERROR(CountInto(Counters()));
-  ASSIGN_OR_RETURN(
-      mount_, DcfsMount::Start({.source = Source(),
-                                .mountpoint = Mount(),
-                                .cache_db = absl::StrCat(dir_, "/cache.db")}));
+  ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = Source(),
+                                             .mountpoint = Mount(),
+                                             .cache_db = CacheDb(),
+                                             .flags = flags_}));
   return absl::OkStatus();
 }
 

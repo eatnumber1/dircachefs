@@ -73,6 +73,18 @@ absl::Status DeleteDentryKeepComplete(Context &ctx, const RowKey &key) {
   return st->ExecuteOnce();
 }
 
+// The name whose forgetting DeleteDentryLeavingOne gets wrong.
+constexpr std::string_view kLeftWrong = "l";
+
+// Planted: every dentry is deleted with its directory marked incomplete, which
+// is right, but one, whose directory it leaves complete. Forgotten with the
+// others, that one is mended by them; alone, it reads as absent.
+absl::Status DeleteDentryLeavingOne(Context &ctx, const RowKey &key) {
+  RETURN_IF_ERROR(DeleteDentryKeepComplete(ctx, key));
+  if (key.name == kLeftWrong) return absl::OkStatus();
+  return ForgetListing(ctx, key);
+}
+
 // Planted: an attribute dropped with attrs_valid left set.
 absl::Status DropSizeKeepValid(Context &ctx, const RowKey &key) {
   ASSIGN_OR_RETURN(
@@ -166,6 +178,37 @@ TEST_F(ForgetHarnessTest, ADentryDeletedUnderACompleteDirectoryIsCaught) {
                  kPlantedPoint));
   EXPECT_TRUE(HasLabelBefore(report, "stat:d/l", kScenarioSteps + 1))
       << ForgetHarness::Describe(kPlantedPoint, report);
+}
+
+// Two rows' harms that cancel: the run that forgets all the rows of the
+// function at once, as the default sweep's does, gives right answers, and the
+// run of the one row alone, as the night's row-by-row sweep's, does not. That
+// is what the row-by-row sweep is for.
+TEST_F(ForgetHarnessTest, ABreakThatTheOtherRowsMendIsCaughtByTheRowAlone) {
+  std::vector<Forgettable> planted =
+      Planted("dentries", DeleteDentryLeavingOne);
+  ForgetHarness harness = Harness(true, planted);
+  ASSERT_THAT(harness.RecordNative(), IsOk());
+  ASSERT_OK_AND_ASSIGN(Plan plan, harness.PlanAt(kPlantedPoint));
+  std::vector<size_t> all;
+  std::vector<size_t> wrong;
+  for (size_t i = 0; i < plan.rows.size(); ++i) {
+    all.push_back(i);
+    if (plan.rows[i].key.name == kLeftWrong) wrong.push_back(i);
+  }
+  ASSERT_EQ(wrong.size(), 1u);
+  ASSERT_OK_AND_ASSIGN(
+      RunReport together,
+      harness.RunAt(kPlantedPoint, plan,
+                    Selection{.kind = Selection::Kind::kRows, .rows = all}));
+  EXPECT_THAT(together.mismatches, IsEmpty())
+      << ForgetHarness::Describe(kPlantedPoint, together);
+  ASSERT_OK_AND_ASSIGN(RunReport alone,
+                       harness.RunAt(kPlantedPoint, plan,
+                                     Selection{.kind = Selection::Kind::kRow,
+                                               .row = wrong.front()}));
+  EXPECT_TRUE(HasLabelBefore(alone, "stat:d/l", kScenarioSteps + 1))
+      << ForgetHarness::Describe(kPlantedPoint, alone);
 }
 
 // The kernel's caches hide it: with them kept, the same forget is not seen at
@@ -407,28 +450,27 @@ const NoRunExpected kNoRunExpected[] = {
                  "btime_s,btime_ns,xattrs_complete,removing_only_link)",
      .reason = "the entry for the promised handles keeps every row whole "
                "(russ, 2026-12-25: a firm requirement); case A runs it with "
-               "that entry off"},
+               "that entry off, and forget_cases_test shows what the entries "
+               "for held inodes and for handles guard"},
     {.function = "cache_state(clean_shutdown)",
      .reason = "BY CONSTRUCTION: StartRun sets it 0 and only FinishRun sets "
                "1, so in a running daemon the forget changes nothing; its "
-               "harm is at the next start (second slice: stop in order, "
-               "forget, start)"},
+               "harm is at the next start: wipe_test forgets it at every "
+               "point between a stop in order and the start"},
     {.function = "cache_state(closed_mountpoints)",
-     .reason = "GAP of the scenario: it is written at the first start whose "
-               "dcfs.mountpoints names a mountpoint not yet closed, and the "
-               "scenario passes none; the second slice needs "
-               "dcfs.mountpoints and a restart"},
+     .reason = "it is written at the first start whose dcfs.mountpoints names "
+               "a mountpoint not yet closed, and the scenario passes none: "
+               "forget_cases_test does, and restarts"},
     {.function = "cache_state(last_placeholder_id)",
-     .reason = "GAP of the scenario: NULL until a subvolume placeholder is "
-               "made; the second slice needs a btrfs snapshot with a nested "
-               "subvolume"},
+     .reason = "NULL until a subvolume placeholder is made, which needs a "
+               "btrfs snapshot with a nested subvolume: forget_cases_test "
+               "has one"},
     {.function = "held_inodes(copied,mode,nlink,uid,gid,rdev,size,blocks,"
                  "blksize,atime_s,atime_ns,mtime_s,mtime_ns,ctime_s,ctime_ns,"
                  "btime_s,btime_ns)",
-     .reason = "GAP of the scenario: copied stays 0 because the scenario "
-               "never makes dcfs copy a held object's attributes; the second "
-               "slice needs what the writer of copied = 1 does (to be read "
-               "first, not guessed)"},
+     .reason = "copied stays 0 because the scenario holds only files it has "
+               "just written, whose hold has no copy: forget_cases_test opens "
+               "one that dcfs knows and never wrote"},
 };
 
 std::string FunctionOf(const Forgettable &entry) {

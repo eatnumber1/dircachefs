@@ -419,6 +419,33 @@
 //test/qemu:flight_recorder_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:flight_recorder_test | second_cpu | pins a writer to each CPU (sched_setaffinity) and reads each CPU's buffer
 //test/qemu:flight_recorder_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
+//test/qemu:forget_cases_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:forget_cases_test_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:forget_cases_test_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:forget_power_loss_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:forget_power_loss_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:forget_power_loss_test_btrfs | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:forget_power_loss_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:forget_power_loss_test_btrfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:forget_power_loss_test_btrfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:forget_power_loss_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:forget_power_loss_test_btrfs_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:forget_power_loss_test_btrfs_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:forget_power_loss_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:forget_power_loss_test_ext4 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:forget_power_loss_test_ext4_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:forget_power_loss_test_ext4_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:forget_power_loss_test_ext4_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:forget_power_loss_test_ext4_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:forget_power_loss_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:forget_power_loss_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:forget_power_loss_test_xfs | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:forget_power_loss_test_xfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:forget_power_loss_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:forget_power_loss_test_xfs_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:forget_power_loss_test_xfs_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:forget_power_loss_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:forget_power_loss_test_xfs_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:frozen_sync_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:frozen_sync_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:frozen_sync_test_btrfs_latest | module_btrfs | the modules bundle has btrfs

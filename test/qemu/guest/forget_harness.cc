@@ -32,6 +32,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/log/log.h"
+#include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -49,7 +50,9 @@
 #include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (kDcfsIocSync's)
+#include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/ret_check.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -58,6 +61,7 @@
 #include "dcfs/testonly/forget_list.h"
 #include "dcfs/testonly/in_process_mount.h"
 #include "dcfs/testonly/process.h"
+#include "dcfs/testonly/seeded_bitgen.h"
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
@@ -904,7 +908,7 @@ std::string RowText(const PlannedRow &row, const Forgettable &entry) {
 }  // namespace
 
 ForgetHarness::ForgetHarness(std::string work, HarnessOptions options)
-    : work_(std::move(work)), options_(options) {}
+    : work_(std::move(work)), options_(std::move(options)) {}
 
 absl::Status ForgetHarness::RecordNative() {
   return RecordNativeAt(0, /*clean=*/false);
@@ -1037,18 +1041,21 @@ namespace {
 // A mount, the source it serves, and what the harness holds open on both.
 class Session {
  public:
+  // The source is in `world`; the mount and the cache too, or in `aside`.
   static absl::StatusOr<std::unique_ptr<Session>> Start(
-      const std::string &world) {
+      const std::string &world, const std::string &aside) {
     RETURN_IF_ERROR(MakeDirectory(world));
+    if (!aside.empty()) RETURN_IF_ERROR(MakeDirectory(aside));
+    std::string rest = aside.empty() ? world : aside;
     std::string source = absl::StrCat(world, "/src");
-    std::string mountpoint = absl::StrCat(world, "/mnt");
+    std::string mountpoint = absl::StrCat(rest, "/mnt");
     RETURN_IF_ERROR(MakeDirectory(source));
     RETURN_IF_ERROR(MakeDirectory(mountpoint));
     ASSIGN_OR_RETURN(std::unique_ptr<InProcessMount> mount,
                      InProcessMount::Start(source, mountpoint,
-                                           absl::StrCat(world, "/cache.db")));
+                                           absl::StrCat(rest, "/cache.db")));
     std::unique_ptr<Session> session(
-        new Session(world, source, mountpoint, std::move(mount)));
+        new Session(world, aside, source, mountpoint, std::move(mount)));
     Session &self = *session;
     session->mounted_.clean_moment = [&self] { return self.CleanMoment(); };
     return session;
@@ -1132,25 +1139,34 @@ class Session {
   const Side &source() const { return source_; }
 
   absl::Status Finish() {
+    absl::Status stopped = StopServing();
+    RemoveAll(world_);
+    if (!aside_.empty()) RemoveAll(aside_);
+    return stopped;
+  }
+
+  // Lets go of what the harness holds and ends the mount with no stop in order
+  // (FinishRun), as a crash does; the source and the cache stay.
+  absl::Status StopServing() {
     mounted_ = Side(mounted_.root, /*is_mount=*/true);
     source_ = Side(source_.root);
     mount_->progress().AwaitIdleHolding(0);
-    absl::Status stopped = mount_->Stop();
-    RemoveAll(world_);
-    return stopped;
+    return mount_->Stop();
   }
 
  private:
   // The mount is made before the session, which holds it from its first
   // moment to its last: Finish stops it and does not let go of it.
-  Session(std::string world, const std::string &source,
+  Session(std::string world, std::string aside, const std::string &source,
           const std::string &mountpoint,
           absl_nonnull std::unique_ptr<InProcessMount> mount)
       : world_(std::move(world)),
+        aside_(std::move(aside)),
         mounted_(mountpoint, /*is_mount=*/true),
         source_(source),
         mount_(std::move(mount)) {}
   std::string world_;
+  std::string aside_;
   Side mounted_;
   Side source_;
   absl_nonnull std::unique_ptr<InProcessMount> const mount_;
@@ -1178,9 +1194,16 @@ absl::StatusOr<absl::btree_map<std::string, Seen>> WarmUp(Session &session,
 
 }  // namespace
 
+std::string ForgetHarness::AsideOf(std::string_view run) const {
+  if (options_.aside.empty()) return "";
+  return absl::StrCat(options_.aside, "/", run);
+}
+
 absl::StatusOr<Plan> ForgetHarness::PlanAt(int point, bool clean) {
-  ASSIGN_OR_RETURN(std::unique_ptr<Session> session,
-                   Session::Start(absl::StrCat(work_, "/plan", runs_++)));
+  std::string name = absl::StrCat("plan", runs_++);
+  ASSIGN_OR_RETURN(
+      std::unique_ptr<Session> session,
+      Session::Start(absl::StrCat(work_, "/", name), AsideOf(name)));
   RETURN_IF_ERROR(
       WarmUp(*session, point, clean, options_.drop_caches).status());
   Plan plan;
@@ -1496,6 +1519,38 @@ class DaemonSession {
     return RunCommand({"/bin/umount", "-l", mounted_.root});
   }
 
+  absl::Status Meanwhile(WhileStopped what) {
+    switch (what) {
+      case WhileStopped::kNothing:
+        return absl::OkStatus();
+      case WhileStopped::kCacheDeleted:
+        return WipeCache();
+      case WhileStopped::kCleanShutdownForgotten:
+        return ForgetTheCleanShutdown();
+    }
+    return InternalErrorBuilder() << "no such thing to do to a cache";
+  }
+
+  // An error if the stop left no mark: there was then nothing to forget, and
+  // the run would show nothing.
+  absl::Status ForgetTheCleanShutdown() {
+    std::string cache_db = absl::StrCat(world_, "/cache.db");
+    {
+      ASSIGN_OR_RETURN(sqlite3::Connection db,
+                       sqlite3::ConnectionFactory{.path = cache_db}.Open());
+      ASSIGN_OR_RETURN(
+          sqlite3::Statement * mark,
+          db.Prepared("SELECT 1 FROM cache_state WHERE clean_shutdown = 1"));
+      ASSIGN_OR_RETURN(bool marked, mark->Step());
+      RETURN_IF_ERROR(mark->Reset());
+      if (!marked) {
+        return InternalErrorBuilder()
+               << "the stop left no mark of a clean shutdown to forget";
+      }
+    }
+    return ForgetInAStoppedCache(cache_db, ForgetCleanShutdown, RowKey{});
+  }
+
   // The cache directory emptied: the database with its -wal and -shm.
   absl::Status WipeCache() {
     for (std::string_view suffix : {"", "-wal", "-shm"}) {
@@ -1576,14 +1631,40 @@ AtimesByName AtimesOfTheSource(const Side &source) {
 
 }  // namespace
 
-absl::StatusOr<RunReport> ForgetHarness::RunWipeAt(int point, StopHow how,
-                                                   bool wipe) {
+absl::Status ForgetInAStoppedCache(const std::string &cache_db,
+                                   const ForgetFn &forget, const RowKey &key) {
+  ASSIGN_OR_RETURN(sqlite3::Connection db,
+                   sqlite3::ConnectionFactory{.path = cache_db}.Open());
+  MountFds mounts;
+  absl::BitGen rng = SeededBitGen();
+  Context ctx{.db = db, .mounts = mounts, .rng = rng};
+  return forget(ctx, key);
+}
+
+namespace {
+
+std::string_view TextOf(WhileStopped meanwhile) {
+  switch (meanwhile) {
+    case WhileStopped::kNothing:
+      return "the control";
+    case WhileStopped::kCacheDeleted:
+      return "the cache deleted";
+    case WhileStopped::kCleanShutdownForgotten:
+      return "cache_state(clean_shutdown) while stopped";
+  }
+  return "?";
+}
+
+}  // namespace
+
+absl::StatusOr<RunReport> ForgetHarness::RunRestartAt(int point, StopHow how,
+                                                      WhileStopped meanwhile) {
+  bool wipe = meanwhile == WhileStopped::kCacheDeleted;
   ASSIGN_OR_RETURN(std::unique_ptr<DaemonSession> session,
                    DaemonSession::Start(absl::StrCat(work_, "/run", runs_++)));
   RunReport report;
-  report.forgot =
-      absl::StrCat(wipe ? "the cache deleted" : "the control",
-                   how == StopHow::kKilled ? ", killed" : ", in order");
+  report.forgot = absl::StrCat(
+      TextOf(meanwhile), how == StopHow::kKilled ? ", killed" : ", in order");
   for (int n = 1; n <= point; ++n) {
     RETURN_IF_ERROR(session->Apply(n).status());
   }
@@ -1600,7 +1681,7 @@ absl::StatusOr<RunReport> ForgetHarness::RunWipeAt(int point, StopHow how,
   RETURN_IF_ERROR(RecordNativeIn(absl::StrCat(work_, "/native", runs_++), point,
                                  /*clean=*/false, /*restart=*/true,
                                  wipe ? &at_the_wipe : nullptr, native));
-  if (wipe) RETURN_IF_ERROR(session->WipeCache());
+  RETURN_IF_ERROR(session->Meanwhile(meanwhile));
   RETURN_IF_ERROR(session->StartDaemon());
   RETURN_IF_ERROR(session->Settle(options_.drop_caches));
   StepObserver observer(native, session->mounted(), session->source(), judge,
@@ -1625,8 +1706,10 @@ absl::StatusOr<RunReport> ForgetHarness::RunAt(int point, const Plan &plan,
   LOG(INFO) << "FORGETLOG t=" << Seconds() << " run " << runs_ << " point "
             << point << " selection " << static_cast<int>(selection.kind)
             << " row " << selection.row << " " << selection.table;
-  ASSIGN_OR_RETURN(std::unique_ptr<Session> session,
-                   Session::Start(absl::StrCat(work_, "/run", runs_++)));
+  std::string name = absl::StrCat("run", runs_++);
+  ASSIGN_OR_RETURN(
+      std::unique_ptr<Session> session,
+      Session::Start(absl::StrCat(work_, "/", name), AsideOf(name)));
   RunReport report;
   report.clean = selection.clean;
   ASSIGN_OR_RETURN(
@@ -1663,6 +1746,103 @@ absl::StatusOr<RunReport> ForgetHarness::RunAt(int point, const Plan &plan,
   RETURN_IF_ERROR(session->Finish());
   LOG(INFO) << "FORGETLOG t=" << Seconds() << " run done, mismatches "
             << report.mismatches.size();
+  return report;
+}
+
+namespace {
+
+// What the mount and the source answer after a power loss: the stats first,
+// which move no access time, then the reads.
+void CompareWithSource(int point, const Side &mounted, const Side &source,
+                       RunReport &report) {
+  auto differ = [&](std::string label, std::string want, std::string got) {
+    report.mismatches.push_back(
+        Mismatch{.step = point,
+                 .label = std::move(label),
+                 .against = "the source after the power loss",
+                 .expected = std::move(want),
+                 .got = std::move(got)});
+  };
+  absl::btree_map<std::string, Seen> stats = StatPhase(mounted);
+  absl::btree_map<std::string, Seen> want = StatPhase(source);
+  for (const auto &[label, seen] : stats) {
+    if (!Differs(want[label].full, seen.full, report.excused)) continue;
+    differ(absl::StrCat("stat:", label), want[label].full, seen.full);
+  }
+  Answers reads = ReadPhase(mounted);
+  Answers from_source = ReadPhase(source);
+  for (const auto &[label, text] : reads) {
+    if (text == from_source[label]) continue;
+    differ(absl::StrCat("read:", label), from_source[label], text);
+  }
+}
+
+}  // namespace
+
+absl::StatusOr<RunReport> ForgetHarness::RunPowerLossAt(
+    int point, const Plan &plan, const Selection &selection, PowerLoss &power) {
+  std::string name = absl::StrCat("run", runs_++);
+  std::string world = absl::StrCat(work_, "/", name);
+  std::string aside = AsideOf(name);
+  RET_CHECK(!aside.empty()) << "the cache has to outlive the power loss";
+  RunReport report;
+  report.clean = selection.clean;
+  std::string source;
+  std::string mountpoint;
+  absl::btree_map<std::string, Seen> before;
+  {
+    ASSIGN_OR_RETURN(std::unique_ptr<Session> session,
+                     Session::Start(world, aside));
+    source = session->source().root;
+    mountpoint = session->mounted().root;
+    RETURN_IF_ERROR(
+        WarmUp(*session, point, selection.clean, options_.drop_caches)
+            .status());
+    std::vector<size_t> chosen = ChosenRows(plan, selection);
+    if (!chosen.empty()) {
+      bool several = selection.kind != Selection::Kind::kRow;
+      RETURN_IF_ERROR(
+          session->mount().Between([&](Context &ctx, const Bookkeeping &) {
+            return ForgetChosen(ctx, options_.forgettable, plan, chosen,
+                                several, report);
+          }));
+      RETURN_IF_ERROR(session->Settle(point, options_.drop_caches));
+    }
+    session->Warm();
+    RETURN_IF_ERROR(session->Settle(point, /*drop=*/false));
+    RETURN_IF_ERROR(power.lose());
+    before = StatPhase(Side(source));
+    RETURN_IF_ERROR(session->StopServing());
+  }
+  // The daemon wants a cache that no one else may read, as its own is; the one
+  // of a mount in this process is as the umask made it.
+  constexpr mode_t kOwnerOnly = 0600;
+  for (std::string_view suffix : {"", "-wal", "-shm"}) {
+    absl::Status owned = BackingFchmodat(
+        DirFd::Cwd(), absl::StrCat(aside, "/cache.db", suffix), kOwnerOnly, 0);
+    if (!owned.ok() && !absl::IsNotFound(owned)) return owned;
+  }
+  RETURN_IF_ERROR(power.boot());
+  ASSIGN_OR_RETURN(
+      std::unique_ptr<DcfsMount> daemon,
+      DcfsMount::Start({.source = source,
+                        .mountpoint = mountpoint,
+                        .cache_db = absl::StrCat(aside, "/cache.db")}));
+  for (const auto &[label, seen] : StatPhase(Side(source))) {
+    if (seen.full != before[label].full) report.lost.push_back(label);
+  }
+  LOG(INFO) << "FORGETLOG the power loss changed "
+            << absl::StrJoin(report.lost, ",");
+  RETURN_IF_ERROR(DropCaches());
+  {
+    Side mounted(mountpoint, /*is_mount=*/true);
+    CompareWithSource(point, mounted, Side(source), report);
+  }
+  ASSIGN_OR_RETURN(std::string log, daemon->Log());
+  LOG(INFO) << "FORGETLOG the daemon after the power loss: " << log;
+  RETURN_IF_ERROR(daemon->Unmount());
+  RemoveAll(world);
+  RemoveAll(aside);
   return report;
 }
 
