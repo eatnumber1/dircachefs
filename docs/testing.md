@@ -16,8 +16,7 @@ Two rules govern how to read it.
   something that exists and runs. Planned work is named as planned, with its
   plan step (`docs/plan/phases/`), and appears in
   [Known gaps and open risks](#known-gaps-and-open-risks) against the gap it
-  would close. dcfs is pre-release (`README.md`, "Status"): nothing here
-  claims it has run in production.
+  would close. Nothing here is a result from production use.
 - **What "passes" means.** A passing test is evidence, not proof. The
   [formal model](#the-formal-model) is a proof only within its bounds and
   its abstractions, both of which are listed. The
@@ -965,13 +964,9 @@ Profiles are written in continuous mode so that a daemon killed mid-exit still
 leaves a complete profile, and counters are atomic.
 
 **The gate** (`//tools:coverage_gate_tool`, CI job `coverage`): line and branch
-coverage of `dcfs/*.cc` must not fall below the committed baseline
-`dcfs/coverage_baseline.txt`:
-
-| | Baseline |
-|---|---:|
-| lines | 97.69% |
-| branches | 85.16% |
+coverage of `dcfs/*.cc` must not fall below the committed baseline,
+`dcfs/coverage_baseline.txt` (98.90% of the lines and 93.81% of the branches on
+2026-12-24; the file has the current numbers).
 
 The baseline can only rise (russ, 2026-10-11: "You must not lower the coverage
 baseline. That's why it exists. Only ever increase it."). Any fall below the
@@ -1006,10 +1001,9 @@ by `//tools/diff_coverage:diff_coverage_test`.
 tiers only (`--config=presubmit`); the large and enormous tests and the
 trace-validation guest runs are not in it. Headers, `bench/` and `tools/`
 are reported but not gated. A line the suite reaches in a large test only
-counts as uncovered. Branch coverage of 85.16% means roughly one branch in seven
-is never taken by the covered tiers, which is the largest single number in this
-document that falls short of the rule that new code is fully covered
-(`docs/coverage.md`).
+counts as uncovered. At the baseline of 2026-12-24 the covered tiers never take
+about one branch in sixteen, which falls short of the rule that new code is
+fully covered (`docs/coverage.md`).
 
 **Gaps that cannot be covered** are listed with their reasons in
 `docs/coverage.md`: a `flock` interrupted by a signal while blocked (no event
@@ -1270,15 +1264,16 @@ or unmodelled and the planned step that would address it, if there is one.
   time-travel ones, have no variants.
 - Power loss is simulated (dm-flakey drops, QEMU kill), not real; the
   hardware trial (21.1) was a manual run on one server, and the final
-  hardware check (21.2) and the soak test (19) are not done. dcfs has not seen
-  production use (`README.md`, "Status").
+  hardware check (21.2) and the soak test (19) are not done. No result here
+  comes from production use.
 - Network behaviour is tested only by a loopback NFSv4 re-export (`nfs_test`,
   large tier); the 21.1 trial exercised a real NFS client once, by hand.
 
 **Coverage and mutation.**
 
-- Branch coverage is 85.16% and line coverage 97.69% over the small and medium
-  tiers, against a rule that new code is fully covered. Large-tier-only paths
+- Branch coverage was 93.81% and line coverage 98.90% over the small and medium
+  tiers on 2026-12-24 (`dcfs/coverage_baseline.txt`), against a rule that new
+  code is fully covered. Large-tier-only paths
   count as uncovered; documented unreachable gaps are few and listed. Closing
   this is phase 8 ("coverage to 100"), still in progress, and milestone M4
   names a coverage target.

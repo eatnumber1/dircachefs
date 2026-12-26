@@ -128,22 +128,20 @@ that is itself cut off (a power-cut test ending the VM) loses its processes'.
 The report covers the small and medium tiers only (`--config=presubmit`):
 the large and enormous tests, and the trace-validation tests, are not in it.
 CI publishes it as the `coverage-lcov` artifact (dcfs, bench and tools only);
-the gate below runs only there. The baseline (small and medium tiers) is
-`dcfs/coverage_baseline.txt`: today 97.69% of the lines and 85.16% of the
-branches of `dcfs/*.cc`.
+the gate below runs only there.
 
-The gate (`//tools:coverage_gate_tool`, run by `.github/ci/coverage.sh`
-in the CI coverage job only, not in the local tiers): `dcfs/*.cc` line and
-branch coverage of the published report must not fall below the committed
-baseline `dcfs/coverage_baseline.txt` (`lines 97.69` and `branches 85.16` today,
-two decimals). Below it on either, the job fails with the numbers. Above it by
-0.1 or more on either, the job passes and prints (and adds to the job summary) a
+The gate (`//tools:coverage_gate_tool`, run by `.github/ci/coverage.sh` in the
+CI coverage job only, not in the local tiers): `dcfs/*.cc` line and branch
+coverage of the published report must not fall below the committed baseline
+`dcfs/coverage_baseline.txt` (percentages of the small and medium tiers, two
+decimals). Below it on either, the job fails with the numbers. Above it by 0.1
+or more on either, the job passes and prints (and adds to the job summary) a
 note, `raise dcfs/coverage_baseline.txt to X / Y`: the baseline only moves up,
 in a later commit, and a rise never turns a push red (0.1 is the tolerance for
 noise). That commit cites the run in its message, as `Coverage-run:` with the
-two values and where the run is, and `gated_files_tool` (the
-coverage-baseline check) refuses a change of the baseline at merge that
-lowers a value or raises one to anything but a cited run.
+two values and where the run is, and `gated_files_tool` (the coverage-baseline
+check) refuses a change of the baseline at merge that lowers a value or raises
+one to anything but a cited run.
 `bench/` and `tools/` (`fhtest.c` and `testutil.c` are test helpers) are
 printed, not gated. Self-check:
 `//tools:coverage_gate_test` runs the gate over canned lcovs below,
