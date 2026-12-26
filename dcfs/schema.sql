@@ -70,7 +70,13 @@
 --                     wipe resets it and a power loss may roll it back:
 --                     the new row's random generation (fuse_gen) keeps an
 --                     old handle of the nodeid stale.
---   closed_mountpoints  not used (F3078).
+--   closed_mountpoints  the names of dcfs.mountpoints that the last start had
+--                     (not those of subvolumes), with a / before each and after
+--                     the last, a . first if one was taken out since the
+--                     machine booted; "/" if none. A start that has another
+--                     forgets what may be below it. (Up to v0.3.0: the ids of
+--                     their inodes, or nothing, which may have been one whose
+--                     row it did not know.)
 CREATE TABLE cache_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   schema_version INTEGER NOT NULL,
@@ -87,7 +93,9 @@ CREATE TABLE cache_state (
 -- One row per unique backing identity (backing_ino, backing_gen).
 -- `nlink` is never below the object's link count while a name of it is
 -- known, attributes current or not: a LINK's phase 1 raises it, and only a
--- removal that happened lowers it.
+-- removal that happened lowers it. NULL: the object is not known to be outside
+-- every name of dcfs.mountpoints, so none of its attributes, xattrs and names
+-- are here (formal/README.md, "The names below model").
 -- `removing_only_link` is not used (F3078).
 -- `id` is the FUSE nodeid, minted once and never reused. `fuse_gen` is the
 -- FUSE generation reported to the kernel for this nodeid -- the root row

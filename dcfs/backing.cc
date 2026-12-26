@@ -11,6 +11,9 @@
 #include <linux/limits.h>  // PATH_MAX, XATTR_*
 #include <linux/magic.h>
 #include <linux/stat.h>
+// include-cleaner looks for SEEK_SET in <stdio.h>, not <cstdio>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <stdio.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -40,6 +43,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
@@ -55,6 +59,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "absl/types/source_location.h"
@@ -2486,14 +2492,8 @@ absl::StatusOr<struct statvfs> StatFilesystem(Context &ctx) {
 
 namespace {
 
-// Phase B of PopulateDirectory (and ResolveName) for one probed child of
-// `dir`, inside the caller's transaction: upserts its row, recording its
-// attributes, symlink target and xattrs only if it may be filled (see
-// CanFill; otherwise its attributes are left unknown), and links it
-// into `dir` if `dir_ok`. Returns the child's row.
-//
 // Born dirty (step 23.11, the fill rule; docs/design.md, "Born-dirty
-// create"): a row this inserts while `dir` has a mutation's mark gets its
+// create"): a row a fill inserts while `dir` has a mutation's mark gets its
 // own mark, in the same transaction. The object may be a create's whose
 // phase 3 never recorded it (a daemon crash, or CreatedButNotCompleted),
 // not durable until a sync point covers it, which is also what clears
@@ -2501,6 +2501,21 @@ namespace {
 // power loss. `dir_marked` caches `dir`'s mark for the transaction (read at
 // the first insert; it cannot change inside it). A row already there keeps
 // whatever mark it has.
+absl::Status MarkBorn(Context &ctx, InodeId dir, InodeId id,
+                      std::optional<bool> &dir_marked) {
+  if (!dir_marked.has_value()) {
+    ASSIGN_OR_RETURN(dir_marked, HasMutationMark(ctx, dir));
+  }
+  if (!*dir_marked) return absl::OkStatus();
+  // Model: FillMarks (the fill's commit, FLCommit).
+  return MarkDirty(ctx, {{id}});
+}
+
+// Phase B of PopulateDirectory (and ResolveName) for one probed child of
+// `dir`, inside the caller's transaction: upserts its row, recording its
+// attributes, symlink target and xattrs only if it may be filled (see
+// CanFill; otherwise its attributes are left unknown), and links it
+// into `dir` if `dir_ok`. Returns the child's row.
 absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
                                     InodeId dir, const ChildRecord &child,
                                     bool dir_ok,
@@ -2537,24 +2552,17 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
   if (!filled) {
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
   }
-  if (row.created) {
-    if (!dir_marked.has_value()) {
-      ASSIGN_OR_RETURN(dir_marked, HasMutationMark(ctx, dir));
-    }
-    if (*dir_marked) {
-      // Model: FillMarks (the fill's commit, FLCommit).
-      const InodeId born[] = {row.id};
-      RETURN_IF_ERROR(MarkDirty(ctx, born));
-    }
-  }
+  if (row.created) RETURN_IF_ERROR(MarkBorn(ctx, dir, row.id, dir_marked));
   // Model: a whole getattr fill of the child (its line once the caller's
   // transaction committed).
   ctx.events->ChildRowRecorded(ctx, dir, row.id, filled, row.created);
   if (S_ISDIR(child.stx.stx_mode)) {
     RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
   }
+  if (dir == kRootInode) ctx.mountpoints.NoteInRoot(child.name, row.id);
   if (dir_ok) {
     RETURN_IF_ERROR(LinkDentry(ctx, dir, child.name, row.id));
+    if (filled) RETURN_IF_ERROR(RecordNamed(ctx, row.id, child.stx));
   }
   if (child_ok) {
     if (child.symlink_target.has_value()) {
@@ -2802,21 +2810,31 @@ absl::StatusOr<LookupResult> WithStub(LookupResult result, InodeId parent,
 
 }  // namespace
 
+namespace {
+
+// A name longer than the backing's limit skips the cache and is resolved
+// alone on the backing, which answers ENAMETOOLONG (ext4, xfs and btrfs
+// check the length before any I/O: Linux v7.3-rc7 fs/ext4/namei.c:1768,
+// fs/xfs/xfs_iops.c:322-323, fs/btrfs/inode.c:6094-6095). A complete listing
+// would answer ENOENT (pjdfstest chmod/02.t); the error is recorded nowhere
+// (docs/design.md, "Name limits are the backing's").
+//
+// Nor is anything recorded of a directory at or below a mountpoint name.
+bool IsUncached(const Context &ctx, InodeId parent, std::string_view name) {
+  return name.size() > ctx.name_max || ctx.mountpoints.Below(parent);
+}
+
+}  // namespace
+
 absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
                                               std::string_view name) {
-  // A name longer than the backing's limit skips the cache and is resolved
-  // alone on the backing, which answers ENAMETOOLONG (ext4, xfs and btrfs
-  // check the length before any I/O: Linux v7.3-rc7 fs/ext4/namei.c:1768,
-  // fs/xfs/xfs_iops.c:322-323, fs/btrfs/inode.c:6094-6095). A complete listing
-  // would answer ENOENT (pjdfstest chmod/02.t); the error is recorded nowhere
-  // (docs/design.md, "Name limits are the backing's").
-  bool long_name = name.size() > ctx.name_max;
+  bool uncached = IsUncached(ctx, parent, name);
   Scope scope(*ctx.events, ctx, &ProtocolEvents::LookupBegin,
               &ProtocolEvents::LookupEnd, parent, name);
   // The frame's result is its End's status.
   absl::StatusOr<LookupResult> answer = [&]() -> absl::StatusOr<LookupResult> {
     LookupResult result{.kind = LookupResult::Kind::kUnknown, .id = 0};
-    if (!long_name) {
+    if (!uncached) {
       ASSIGN_OR_RETURN(result, CachedLookup(ctx, parent, name));
     }
     // `name` is a persisted refusal (see ProbeChild/SetRefused): it
@@ -2842,8 +2860,7 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
     // 1, or an invalidation): everything else is known, so resolve just it
     // (audit F7) rather than relisting the directory.
     ASSIGN_OR_RETURN(bool complete, ChildrenComplete(ctx, parent));
-    // Whatever the listing, a name past the limit is resolved alone.
-    bool resolve_alone = complete || long_name;
+    bool resolve_alone = complete || uncached;
     // Model: LookupStep (or the request's Arrive) going to the backing
     // filesystem; no syscall since the cache read.
     ctx.events->LookupDecided(
@@ -2973,6 +2990,33 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
   return parent;
 }
 
+// Whether directory `id` is at or below a mountpoint name, by its way to the
+// root as far as nothing is known of it. The directories on the way are then
+// noted. EIO if the way leads back to itself: a damaged cache.
+absl::StatusOr<bool> FindSide(Context &ctx, InodeId id) {
+  MountpointNames &mountpoints = ctx.mountpoints;
+  absl::btree_set<InodeId> way;
+  std::optional<bool> below;
+  for (InodeId at = id; !below.has_value();) {
+    ASSIGN_OR_RETURN(bool outside, KnownOutside(ctx, at));
+    if (mountpoints.Covers(at) || mountpoints.below.contains(at)) {
+      below = true;
+    } else if (outside || at == kRootInode) {
+      below = false;
+    } else if (!way.insert(at).second) {
+      return ProducedErrnoToStatus(
+          EIO,
+          absl::StrCat("Corrupt cache: directory ", at, " is below itself"));
+    } else {
+      ASSIGN_OR_RETURN(
+          at, ParentOf(ctx, at, InterruptionPoint("a directory's parent")));
+    }
+  }
+  (*below ? mountpoints.below : mountpoints.outside)
+      .insert(way.begin(), way.end());
+  return *below;
+}
+
 bool SameDevice(const struct statx &a, const struct statx &b) {
   return a.stx_dev_major == b.stx_dev_major &&
          a.stx_dev_minor == b.stx_dev_minor;
@@ -3066,6 +3110,62 @@ absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
 
 }  // namespace
 
+namespace {
+
+// LookAtSide of a directory of which nothing is known.
+absl::Status SettleSide(Context &ctx, InodeId id) {
+  if (ctx.mountpoints.Guarded()) {
+    ASSIGN_OR_RETURN(bool below, FindSide(ctx, id));
+    if (below) return absl::OkStatus();
+  }
+  // Its attributes, which now show it to be outside, with rule C's mark: before
+  // any name in it is recorded.
+  RETURN_IF_ERROR(RefreshAttrs(ctx, id));
+  ASSIGN_OR_RETURN(bool known, KnownOutside(ctx, id));
+  if (known) return absl::OkStatus();
+  return FailedPreconditionErrorBuilder()
+         << "the attributes of directory " << id << " could not be recorded";
+}
+
+}  // namespace
+
+absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(Context &ctx,
+                                                             InodeId id,
+                                                             off_t off,
+                                                             size_t size) {
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   OpenNode(ctx, id, O_RDONLY | O_DIRECTORY));
+  BackingCall(ctx, "lseek, getdents64");
+  RETURN_IF_ERROR(BackingLseek(dir, off, SEEK_SET).status());
+  absl::FixedArray<uint64_t> buf(size / sizeof(uint64_t));
+  ASSIGN_OR_RETURN(ssize_t got, BackingGetdents64(dir, buf.data(),
+                                                  buf.size() * sizeof(buf[0])));
+  std::vector<BackingDirent> names;
+  RETURN_IF_ERROR(
+      ForEveryDirent(SpanOf(reinterpret_cast<const char *>(buf.data()),
+                            static_cast<size_t>(got)),
+                     [&](const Dirent &dirent) {
+                       names.push_back({.name = std::string(dirent.name),
+                                        .ino = dirent.ino,
+                                        .type = ModeOfDirentType(dirent.type),
+                                        .next = dirent.next});
+                     }));
+  return names;
+}
+
+absl::Status LookAtSide(Context &ctx, InodeId id) {
+  MountpointNames &mountpoints = ctx.mountpoints;
+  if (!mountpoints.MarksFirstRecords() || mountpoints.Below(id)) {
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(std::optional<mode_t> mode, ModeIfNotKnownOutside(ctx, id));
+  if (!mode.has_value() || !S_ISDIR(*mode)) return absl::OkStatus();
+  absl::Status settled = SettleSide(ctx, id);
+  if (settled.ok()) return settled;
+  mountpoints.unsettled.insert(id);
+  return settled;
+}
+
 absl::StatusOr<FoundSubvolume> FindSubvolume(
     Context &ctx, InodeId id, InterruptionPoint interruption_point) {
   RETURN_IF_ERROR(CheckInterrupted(ctx, interruption_point));
@@ -3132,7 +3232,8 @@ absl::StatusOr<LookupResult> RecordResolved(Context &ctx, FillSnapshot snapshot,
   }
   if (probed.refused.has_value()) {
     InodeId stub = 0;  // None unless recorded (see LookupOrPopulate).
-    if (dir_ok) {
+    // (Below a mountpoint name too: the stub is served from its row.)
+    if (dir_ok || ctx.mountpoints.Below(parent)) {
       ASSIGN_OR_RETURN(
           stub, SetRefused(ctx, parent, probed.name, probed.refused->root,
                            *probed.refused->identity));
@@ -3365,9 +3466,11 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
   NewChild result;
   bool created = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    bool below = ctx.mountpoints.Below(parent);
     ASSIGN_OR_RETURN(
         UpsertResult row,
-        UpsertInode(ctx, record.handle, record.stx, record.backing_gen));
+        UpsertInode(ctx, record.handle, record.stx, record.backing_gen,
+                    below ? Born::kAnywhere : Born::kHere));
     created = row.created;
     // The new object is a fill (another request may already have reached
     // it, e.g. by listing `parent`); its dentry in `parent` is this
@@ -3376,7 +3479,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
     if (S_ISDIR(record.stx.stx_mode)) {
       RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
     }
-    if (S_ISDIR(record.stx.stx_mode) && child_ok) {
+    if (S_ISDIR(record.stx.stx_mode) && child_ok && !below) {
       // Unlike EnsureDirectory's usual caller (PopulateDirectory,
       // discovering a pre-existing, not-yet-listed subdirectory), a
       // directory RecordNewChild is recording was *just* created by this
@@ -3387,6 +3490,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
     }
     if (mutation.Owns(parent)) {
       RETURN_IF_ERROR(LinkDentry(ctx, parent, name, row.id));
+      RETURN_IF_ERROR(RecordNamed(ctx, row.id, record.stx));
     }
     if (child_ok) {
       if (record.symlink_target.has_value()) {
@@ -4683,9 +4787,116 @@ int64_t SweepUnnamedRows(Context &ctx) {
   return 0;
 }
 
+// The names that cache_state.closed_mountpoints has, and whether another was
+// taken out on the boot of the last start.
+struct ClosedMountpoints {
+  absl::btree_set<std::string> names;
+  bool taken_out = false;
+  // Of v0.3.0, which recorded what is below a name as anything else. If `names`
+  // is empty, it may still have had one, whose row it did not find.
+  bool unguarded = false;
+};
+
+// The record's form: a '.' if a name was taken out; then a '/', and one after
+// each name. Or v0.3.0's: the names' rows, with a ',' between; empty for none.
+constexpr char kTakenOut = '.';
+
+std::string FormatClosedMountpoints(const ClosedMountpoints &closed) {
+  std::string record = closed.taken_out ? std::string(1, kTakenOut) : "";
+  record += '/';
+  for (const std::string &name : closed.names) {
+    absl::StrAppend(&record, name, "/");
+  }
+  return record;
+}
+
+// `ids`, v0.3.0's record. A row that has no name any more leads nowhere, so its
+// name is not missed.
+absl::StatusOr<ClosedMountpoints> ClosedByIds(Context &ctx,
+                                              std::string_view ids) {
+  ClosedMountpoints closed;
+  closed.unguarded = true;
+  for (std::string_view text : absl::StrSplit(ids, ',')) {
+    InodeId id = 0;
+    if (!absl::SimpleAtoi(text, &id)) {
+      return InvalidArgumentErrorBuilder()
+             << "Corrupt cache: cache_state.closed_mountpoints is "
+             << EscapeBytes(ids);
+    }
+    ASSIGN_OR_RETURN(std::optional<NamedIn> named, PresentName(ctx, id));
+    if (named.has_value() && named->parent == kRootInode) {
+      closed.names.insert(std::move(named->name));
+    }
+  }
+  return closed;
+}
+
+absl::StatusOr<ClosedMountpoints> ReadClosedMountpoints(Context &ctx) {
+  ASSIGN_OR_RETURN(std::string record, GetClosedMountpoints(ctx.db));
+  std::string_view rest = record;
+  ClosedMountpoints closed;
+  closed.taken_out =
+      absl::ConsumePrefix(&rest, std::string_view(&kTakenOut, 1));
+  closed.unguarded = record.empty();
+  if (closed.unguarded) return closed;
+  if (!rest.starts_with('/')) return ClosedByIds(ctx, record);
+  for (std::string_view name : absl::StrSplit(rest, '/', absl::SkipEmpty())) {
+    closed.names.emplace(name);
+  }
+  return closed;
+}
+
+// What a start does for dcfs.mountpoints before it reads anything (formal/
+// names_below.tla, rule B, and `since`): forgets what may be below one of the
+// last start's names or of its own, if it has one that is new, or doubts where
+// an object is, having to recover it. Returns the record for the next start,
+// for the transaction that ends this one's: until then it is all done again.
+absl::StatusOr<std::string> ForgetForMountpoints(Context &ctx, bool rebooted) {
+  MountpointNames &mountpoints = ctx.mountpoints;
+  ASSIGN_OR_RETURN(ClosedMountpoints last, ReadClosedMountpoints(ctx));
+  ClosedMountpoints now;
+  absl::c_set_difference(mountpoints.names, mountpoints.subvolumes,
+                         std::inserter(now.names, now.names.end()));
+  now.taken_out =
+      (last.taken_out && !rebooted) || !absl::c_includes(now.names, last.names);
+  bool added = last.unguarded || !absl::c_includes(last.names, now.names);
+  absl::btree_set<std::string> either = now.names;
+  either.insert(last.names.begin(), last.names.end());
+  if (last.unguarded) {
+    // Once in a cache's life: no power loss undoes any more what was changed
+    // below a name of v0.3.0's, which is read again without a mark.
+    ASSIGN_OR_RETURN(bool has_rows, HasRowBelowRoot(ctx));
+    if (has_rows) {
+      RETURN_IF_ERROR(SyncEveryBacking(ctx)) << "the sync an update owes";
+    }
+  }
+  bool forget = added;
+  if (!forget && !either.empty()) {
+    ASSIGN_OR_RETURN(forget, HasDoubtedRow(ctx));
+  }
+  if (forget) {
+    ASSIGN_OR_RETURN(std::vector<InodeId> rows,
+                     ListNotShownOutside(ctx, either));
+    RETURN_IF_ERROR(ForgetSides(ctx, rows));
+    LOG(INFO) << "dcfs.mountpoints: " << rows.size()
+              << " cached rows may be below a name, or may have been; they are "
+                 "read again when used";
+  }
+  mountpoints.taken_out = now.taken_out;
+  return FormatClosedMountpoints(now);
+}
+
 LastRun HowItEnded(bool unclean, bool rebooted) {
   if (rebooted) return LastRun::kAnotherBoot;
   return unclean ? LastRun::kDied : LastRun::kStopped;
+}
+
+// Another instance of the backing filesystem than the last run's, if there was
+// one, may have brought back what that run saw removed.
+absl::Status DoubtUnlinkedAfter(Context &ctx, bool had_last_run,
+                                bool same_instance) {
+  if (!had_last_run || same_instance) return absl::OkStatus();
+  return DoubtUnlinkedRows(ctx);
 }
 
 }  // namespace
@@ -4740,8 +4951,16 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   if (!trusted) {
     ASSIGN_OR_RETURN(rows, ListRowsToRecover(ctx));
   }
-  ASSIGN_OR_RETURN(int64_t recovered,
-                   trusted ? CarryDirty(ctx) : RecoverDirty(ctx, dead_open));
+  int64_t recovered = 0;
+  if (trusted) {
+    ASSIGN_OR_RETURN(recovered, CarryDirty(ctx));
+  }
+  // Before the recovery forgets the names that this goes by.
+  ASSIGN_OR_RETURN(std::string mountpoints,
+                   ForgetForMountpoints(ctx, rebooted));
+  if (!trusted) {
+    ASSIGN_OR_RETURN(recovered, RecoverDirty(ctx, dead_open));
+  }
   ASSIGN_OR_RETURN(std::vector<HeldRow> held, ListHeld(ctx));
   // A start that trusts reads the files held for reading at their late
   // closes below, and of a written file nothing: its first access does.
@@ -4765,9 +4984,8 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   RETURN_IF_ERROR(ReviseNeeds(ctx, last, same_instance));
   // Model: Recover (with its LateClose).
   ctx.events->Recovered(ctx);
-  if (last_boot_id.has_value() && !same_instance) {
-    RETURN_IF_ERROR(DoubtUnlinkedRows(ctx));
-  }
+  RETURN_IF_ERROR(
+      DoubtUnlinkedAfter(ctx, last_boot_id.has_value(), same_instance));
   int64_t forgotten = SweepUnnamedRows(ctx);
   LOG(INFO) << "recovery: the last run ended "
             << (unclean ? "uncleanly" : "cleanly") << "; " << recovered
@@ -4802,7 +5020,8 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
           }
         }
         RETURN_IF_ERROR(SetBootId(ctx.db, boot_id));
-        return SetMountId(ctx.db, mount_id);
+        RETURN_IF_ERROR(SetMountId(ctx.db, mount_id));
+        return SetClosedMountpoints(ctx.db, mountpoints);
       },
       sqlite3::Durability::kSync));
   // No row an earlier run left drives a sync point, so that a start wakes no
@@ -4917,6 +5136,8 @@ void RereadRecovered(Context &ctx, const RowsToRecover &rows,
   int64_t failed = RereadNames(ctx);
   for (InodeId id : alive) {
     if (!absl::c_binary_search(rows.listed, id)) continue;
+    failed += RereadFailed(id, "side", LookAtSide(ctx, id));
+    if (ctx.mountpoints.Below(id)) continue;
     failed += RereadFailed(id, "listing", RereadEveryName(ctx, id));
   }
   for (InodeId id : alive) {
@@ -4931,6 +5152,44 @@ void RereadRecovered(Context &ctx, const RowsToRecover &rows,
             << alive.size() + rows.accessed.size()
             << " entries while the disk is up, " << failed
             << " parts could not be read";
+}
+
+}  // namespace
+
+namespace {
+
+// Notes the row of each of dcfs.mountpoints' names, which it gets here if it
+// has none: a directory's way to the root ends there (FindSide). A name that
+// the cache has as absent was made on the backing since: that is forgotten, and
+// its first look-up finds it.
+absl::Status NoteMountpoints(Context &ctx,
+                             const MountpointsOnBacking &mountpoints) {
+  for (const auto &[name, on_backing] : mountpoints) {
+    ASSIGN_OR_RETURN(LookupResult found, CachedLookup(ctx, kRootInode, name));
+    if (found.kind == LookupResult::Kind::kNegative) {
+      LOG(INFO) << "dcfs.mountpoints: " << EscapeBytes(name)
+                << " is a directory of SOURCE's root, which the cache had as "
+                   "absent (made there while dcfs served the root): "
+                   "forgetting that";
+      RETURN_IF_ERROR(ForgetName(ctx, kRootInode, name));
+    }
+    // (0: no row, or a refused name with no stub.)
+    if (found.id != 0) ctx.mountpoints.NoteInRoot(name, found.id);
+    if (!on_backing.has_value()) continue;
+    ASSIGN_OR_RETURN(
+        std::optional<InodeId> id,
+        RowOfBackingObject(ctx, on_backing->handle, on_backing->backing_gen,
+                           on_backing->stx));
+    if (!id.has_value()) {
+      ASSIGN_OR_RETURN(UpsertResult row,
+                       UpsertInode(ctx, on_backing->handle, on_backing->stx,
+                                   on_backing->backing_gen));
+      RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
+      id = row.id;
+    }
+    ctx.mountpoints.NoteInRoot(name, *id);
+  }
+  return absl::OkStatus();
 }
 
 }  // namespace
@@ -4955,7 +5214,8 @@ absl::Status ListUntilComplete(Context &ctx, InodeId dir) {
 
 absl::Status Startup(Context &ctx, FileDescriptor source_fd,
                      std::string_view boot_id, uint64_t mount_id,
-                     bool dead_connection_lives) {
+                     bool dead_connection_lives,
+                     const MountpointsOnBacking &mountpoints) {
   // The source's mount fd, for StartRun's late closes (by handle), before
   // InitRoot, which keeps this one and closes its own. The caller checked
   // that the cache is of the source's filesystem (main.cc, before Startup),
@@ -4968,6 +5228,8 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   if (rows.last_run_died && FsyncTellsOnce(ctx, S_IFDIR)) {
     RETURN_IF_ERROR(MarkDirectoriesFailed(ctx));
   }
+  // Before anything is read: what is below a name is told by its row.
+  RETURN_IF_ERROR(NoteMountpoints(ctx, mountpoints));
   // Only at a start that recovered a row: a trusting one did not (the
   // spin-up ratchet's w38 to w41), though it may carry some.
   bool recovered = !rows.mutated.empty() || !rows.accessed.empty();

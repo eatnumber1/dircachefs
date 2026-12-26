@@ -330,7 +330,8 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
 bool SyncPoint::Committed(const Context &ctx, const DirtyRow &row) const {
   // (A walk of one commit meets no failed row: DirtyKind.)
   return row.seq <= began_.seq && !IsKept(ctx, row.id) &&
-         !failed_.contains(row.id) && CanFill(ctx, began_.fills, row.id);
+         !failed_.contains(row.id) &&
+         NoMutationSince(ctx, began_.fills, row.id);
 }
 
 absl::Status SyncPoint::ClearNewObjects(Context &ctx,
@@ -366,9 +367,9 @@ bool SyncPoint::NameDurable(const Context &ctx, InodeId id,
                             uint64_t dirty_since) const {
   if (dirty_since == 0) return true;
   if (dirty_since == kFailedDirectory) return false;
-  // (formal/writeback.tla, Tag.) CanFill: no change of `id` has begun or ended
-  // since the point began, a rename or a link among them.
-  return dirty_since > began_.seq && CanFill(ctx, began_.fills, id);
+  // (formal/writeback.tla, Tag.) NoMutationSince: no change of `id` has begun
+  // or ended since the point began, a rename or a link among them.
+  return dirty_since > began_.seq && NoMutationSince(ctx, began_.fills, id);
 }
 
 absl::StatusOr<bool> SyncPoint::FileNameDurable(Context &ctx,
@@ -377,7 +378,7 @@ absl::StatusOr<bool> SyncPoint::FileNameDurable(Context &ctx,
   if (holders.known) return NameDurable(ctx, id, holders.dirty_since);
   // One that dcfs knows no name of may be in any directory (KnownToHold): the
   // names all of them had as the point began, no later one of the file's.
-  return !directory_left_ && CanFill(ctx, began_.fills, id);
+  return !directory_left_ && NoMutationSince(ctx, began_.fills, id);
 }
 
 absl::StatusOr<InodeId> SyncPoint::Above(Context &ctx, InodeId directory) {

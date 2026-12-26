@@ -115,7 +115,7 @@ STAYING_FAMILIES = {
         "xfstests_shutdown_1_test",
         "xfstests_shutdown_2_test",
         "xfstests_generic_705_test",
-        "enospc_backing_test", "fault_ace_fs_test", "fault_ace_mixed_test",
+        "enospc_backing_test", "names_below_test", "fault_ace_fs_test", "fault_ace_mixed_test",
         "fault_backing_test", "fault_cache_test", "fault_freeze_test",
         "fault_lookup_test", "fault_power_kill_test", "fault_power_test",
         "fault_recover_test", "fault_shutdown_test",

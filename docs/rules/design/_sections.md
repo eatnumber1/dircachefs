@@ -289,7 +289,49 @@ inode cache:
   `..` relative to it, identifies the result (handle, inode number,
   generation) and finds or creates its row (`ParentOf`).
 
-After a cache wipe the node id in a client's handle means nothing. The
+#### Handles below a mountpoint name
+
+After the `LOOKUP` of `..` the kernel opens the parent, reads it for an entry
+with the child's inode number, closes it, and looks that name up in it
+(`fs/exportfs/expfs.c:reconnect_one`). A name of `dcfs.mountpoints` is an empty
+directory to every program, and a handle from below it must open all the same,
+as natively below a bind. So the kernel's own requests are answered with what
+is there (`dcfs/handle_walks.h`, `formal/handle_walks.tla`):
+
+- The listing is told by its `OPENDIR`, whose flags are 0: the kernel opens the
+  parent with `O_RDONLY` alone, and an open of a 64-bit program has
+  `O_LARGEFILE`. It gives only the names of children that the kernel holds,
+  which the opened one is. This is no promise of the kernel's, so
+  `kernel_facts_fuse_handles_test` pins it on each kernel tested; on one that
+  adds a flag the listing is empty, and the handle gets `ESTALE`. A 32-bit
+  program that opens the directory with no flag sees those names too.
+- The lookup comes after the `RELEASEDIR`, and carries nothing that tells it
+  from a program's. So the names that such a listing gave are found by whoever
+  asks for them, until the kernel's last `FORGET` of the child: the kernel keeps
+  the name in its own memory for as long, and would answer from there. A name
+  that leads to another object by then, or to none, is not found: the mount over
+  the directory changes it with no request.
+- Any other name in it is `ENOENT` from memory, with no disk access.
+
+So a program that knows the name of what an NFS client has in use below can open
+it by its path, if the directories on the way let it, as it could on the
+backing. The kernel checks that (`default_permissions`), for a program as for an
+NFS client whose export has `subtree_check`. So such a directory shows the
+owner, group, mode and extended attributes (its ACL among them) of the one on
+the backing, read each time the kernel asks: what is mounted over the name
+changes them with no request. What is empty about it is its listing, its number
+of links and its times. A listing of the root gives the name alone, as reading
+those attributes would wake the disk for a directory that a mount hides.
+
+A name made up for the child, which no program could guess, was not taken: the
+kernel keeps the name it found, so `getcwd` and `/proc/PID/fd` would show that
+one where the native mount shows the real one. Nor was a permission for the
+thread that read the listing alone: a lookup by another took the name from the
+kernel's memory, and from whoever had the directory open.
+
+#### After a cache wipe
+
+The node id in a client's handle then means nothing. The
 kernel sends only the node id when reconnecting, so the daemon has no
 backing identity to go on. Encoding `(device, ino, gen)` in the node id
 would not fit in general, and some filesystems (xfs) need the exact
@@ -906,10 +948,11 @@ would break the promise that `st_ino` is the backing inode number.
   costs dcfs no request and keeps dcfs's own mount busy
   (`test/qemu/guest/deployment_test.cc`). A name of SOURCE's root that a
   bind is expected over can be named in `dcfs.mountpoints`: dcfs then
-  serves it as an empty directory of its own, refuses changes at or below
-  it with `EROFS`, never caches what is below it, and forgets what it had
-  cached there at each start (`dcfs/mountpoints.h`; README, "Binding a raw
-  directory over its name").
+  serves it as an empty directory of its own, refuses changes in it with
+  `EROFS`, and records nothing of what is below it, which an NFS client may
+  still have handles of (`dcfs/mountpoints.h`, `formal/names_below.tla`;
+  README, "Binding a raw directory over its name"; and
+  [Handles below a mountpoint name](#handles-below-a-mountpoint-name)).
 
 ### Boundary stubs
 

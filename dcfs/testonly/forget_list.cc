@@ -214,7 +214,7 @@ ForgetList MakeForgetList() {
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"sync_owed"},
                               .forget = ForgetSynced});
-  // Nothing reads it (schema.sql).
+  // The next start syncs once, and forgets what no name leads to.
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"closed_mountpoints"},
                               .forget = ForgetClosedMountpoints});

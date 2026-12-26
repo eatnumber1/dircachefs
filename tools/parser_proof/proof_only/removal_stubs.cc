@@ -250,7 +250,8 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &, InodeId parent,
 // Phase 1: durable before it returns, or nothing of it.
 absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
-                                       Statements body, DirtyNeeds) {
+                                       Statements body, DirtyNeeds,
+                                       std::span<const InodeId>) {
   if (Fails("phase-1")) return AnyErrno();
   RETURN_IF_ERROR(body());
   g_removal.db.dirty = true;

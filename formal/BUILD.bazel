@@ -3104,8 +3104,6 @@ NAMES_BELOW_KNOWN_BUGS = {
     "names_below_count_ignored": "ServedIsTrue",
     "names_below_forgets_by_name": "ServedIsTrue",
     "names_below_not_at_recovery": "ServedIsTrue",
-    "names_below_names_alone": "ServedIsTrue",
-    "names_below_link_counted": "OnlyOutsideRecorded",
     "names_below_move_kept": "OnlyOutsideRecorded",
     "names_below_move_first": "OnlyOutsideRecorded",
     "names_below_names_served": "ServedNamesTrue",
@@ -3131,6 +3129,41 @@ NAMES_BELOW_KNOWN_BUGS = {
         srcs = ["names_below.tla"],
     )
     for bug, invariant in NAMES_BELOW_KNOWN_BUGS.items()
+]
+
+# The handle walks model (handle_walks.tla; README.md, "The handle walks
+# model"): the kernel's own walk to what a handle below a dcfs.mountpoints name
+# leads to.
+tlc_test(
+    name = "handle_walks_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_handle_walks.cfg",
+    spec = "handle_walks.tla",
+)
+
+# Its known bugs: each rule left out.
+HANDLE_WALKS_KNOWN_BUGS = {
+    "handle_walks_until_release": "HandlesOpen",
+    "handle_walks_until_found": "HandlesOpen",
+    "handle_walks_not_forgotten": "OnlyHeld",
+    "handle_walks_by_name": "OnlyHeld",
+    "handle_walks_by_note": "TrueNames",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        resources = "small",
+        size = "small",
+        timeout = "moderate",
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "known_bugs/%s.tla" % bug,
+        srcs = ["handle_walks.tla"],
+    )
+    for bug, invariant in HANDLE_WALKS_KNOWN_BUGS.items()
 ]
 
 # The pinned subvolume roots model (subvol_pins.tla; README.md, "The pinned

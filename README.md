@@ -311,7 +311,7 @@ A remount changes only the dcfs mount's read-only state and ignores them.
 | `dcfs.cache_db` | (required) | The SQLite cache database. Created if missing, mode 0600 (its `-wal`/`-shm` files inherit that mode too), since it holds metadata as sensitive as the source's: every cached name, attribute, xattr and symlink target, including those of directories a reader cannot list. Its directory is created mode 0700 if missing; an existing one that is group- or world-accessible logs a warning but does not stop dcfs from starting. dcfs refuses to start if the database is a symlink or not a regular file, or if it (or an existing `-wal`/`-shm`) grants more access than the source's root directory does (owner not root or that directory's owner; group or other read/write that directory does not grant); the error names both sets of permissions. A database that passes but is looser than 0600 is tightened to 0600 with a warning. Put it on an SSD, not on the backing disks, on a local filesystem: dcfs refuses to start if SQLite cannot use WAL mode there. |
 | `dcfs.ro` | off | Mount dcfs read-only. `mount -o remount,dcfs.ro` toggles it, and `-o remount` alone makes it read-write again, without touching the underlying mount. |
 | `dcfs.foreground` | off | Stay in the foreground (debugging, tests). |
-| `dcfs.mountpoints` | (none) | A name of SOURCE's root (no `/`) where a mount, such as a bind of the raw directory, is expected; give the option once per name. dcfs serves it as an empty directory of its own, refuses changes at or below it with `EROFS`, never caches what is below it, and forgets what it had cached there at each start. Each must be a directory on the backing at the start. See "Binding a raw directory over its name". |
+| `dcfs.mountpoints` | (none) | A name of SOURCE's root (no `/`) where a mount, such as a bind of the raw directory, is expected; give the option once per name. dcfs serves it as an empty directory, refuses changes at or in it with `EROFS`, and never caches what may be below it. Each must be a directory on the backing at the start. See "Binding a raw directory over its name". |
 | `dcfs.context` | (none) | The SELinux label of the dcfs mount, the kernel's `context=` (russ, 2026-12-21: "Ok to context= as the one approved setting, and refusing the other three."); dcfs quotes it for the kernel, so a label with the commas of an MLS range works if its value is in double quotes right after the `=` (`dcfs.context="system_u:object_r:t:s0:c1,c2"`; mount(8) hands such an option to the helper whole), and a quote that opens a value and is never closed is refused when the helper is run directly; mount(8) itself drops that option and the rest of the line before dcfs runs, without a word, and dcfs cannot see it. Accepted only where SELinux is an active security module: where `/sys/kernel/security/lsm` is readable and does not list it, the mount is refused with that reason; where it cannot be read, the mount is tried, and a failure says SELinux could not be confirmed. A label cannot be changed by a remount (the kernel refuses a different one), so a remount ignores `dcfs.context` with the warning below, and it takes effect only at a first mount. |
 
 **`allow_other` is always on** (step 15.8). dcfs passes `allow_other` and
@@ -783,8 +783,11 @@ bind) and, booted under systemd from fstab lines like those above,
   something reaches it through dcfs: before its bind is mounted (systemd
   lists it, to check it is empty, before mounting over it at every boot),
   while the bind is missing, or through a descriptor opened on the name
-  before the bind was made. A `stat` shows a directory of root's, mode
-  0755, two links, its times the epoch; a listing shows only `.` and `..`.
+  before the bind was made. A `stat` shows the raw directory's owner, group
+  and mode, read from the disk each time, but two links and its times the
+  epoch; its extended attributes are the raw directory's too (a
+  subvolume's are not shown); a listing shows only `.` and `..`, and needs
+  no disk.
   **That emptiness is not the backing's truth**: it is what an unmounted
   mount point looks like, and it does not change while the tool fills the
   raw directory. Every change at or below the name is refused with
@@ -808,18 +811,43 @@ bind) and, booted under systemd from fstab lines like those above,
 - **A missing bind is not detected by dcfs**: watch for it with the bind's
   own mount unit, which fails: `systemctl --failed`, the unit's status, an
   `OnFailure=` drop-in, or `findmnt` of the mount point.
-- **At each start dcfs forgets what it cached below each name**: the rows of a
-  cache built before the option, or while a bind was missing, whether a name
-  still leads to them or not (it finds the directory's own row by its backing
-  inode too). Logged at INFO,
-  `dcfs.mountpoints: forgot N cached rows below .snapraid`. NFS handles of
-  those objects then get `ESTALE`. Only a file with a change that may not be on
-  the disk yet keeps its row, with nothing known of it but that: it may have
-  another name outside, and a power loss could take back the change; an NFS
-  handle of it is still served. So nothing is ever served from before, also
-  once the name is taken out of `dcfs.mountpoints` again. A writer that a dead
-  dcfs mount still holds open below the name (see "Shutdown, crashes and
+- **What may be below a name is never served from the cache**: not by an NFS
+  handle that a client got before the option was set, which stays valid, nor by
+  another hard link of a file. dcfs reads such an object from the backing at
+  each request and records nothing of it (`NamesBelowTest`). For that, a start
+  with a name that the last start had not forgets what its cached names do not
+  show to be outside: a file with more links than cached names, and whatever no
+  cached directory leads to. A start after a crash does the same. Logged at
+  INFO, `dcfs.mountpoints: N cached rows may be below a name ...`. Those that
+  are outside after all wake the disk once more, each when it is next used:
+  **after setting a name, list the tree once** (`find MOUNTPOINT -ls`), while
+  the disk is spinning anyway.
+- **What an NFS client has in use below the name can be opened by its path**
+  (`.snapraid/x`), as it could in the raw directory, by whoever the raw
+  directory lets search it, though a listing of the name does not show it. A
+  name that is not in use is not found (`dcfs/handle_walks.h`).
+- **When native changes below a name may begin and must end**: from the first
+  start with the name until the start without it. Before the one and after the
+  other the directory is like any other of SOURCE, and dcfs must see every
+  change. A program that still has a file open or mapped from below then, or
+  that has a file from below which has kept only links outside, must not write
+  to it any more, nor link it below again through `/proc/self/fd`. A writer that
+  a dead dcfs mount still holds open below the name (see "Shutdown, crashes and
   restarts") writes to the raw directory, outside dcfs's view.
+- **Only what is below a name may change natively**: not an outer file by a new
+  link below (`ln OUTER .snapraid/x` by the raw paths changes the outer file's
+  link count), nor the place of an outer directory (`mv` by the raw path).
+- **While a name is set, the kernel asks dcfs for each file name again**, as one
+  may be moved below by a client: a `stat` by path of a file then makes a
+  `LOOKUP` request of dcfs each time, which it answers from its cache, with no
+  disk access. Attributes, and the names of directories, stay in the kernel.
+- **The first time that dcfs records an object with a name set, it marks it as
+  if it had been changed**: it may have come out from below a moment ago, by a
+  change that a power loss undoes. So after a first `find` a sync point has
+  every object to look at once, and a power loss before that makes dcfs read
+  them all again at its start, while the disk is awake. On a filesystem dcfs
+  has no choices for, and on ext4 without a journal, no sync point clears such
+  a mark: the first start after the next reboot reads them all again, once.
 - **Make the directory before the first mount with the option**: through
   dcfs (`mkdir /srv/disk1/.snapraid`), or natively. Made natively while
   dcfs serves the root from its cache without it, which is what the tool's

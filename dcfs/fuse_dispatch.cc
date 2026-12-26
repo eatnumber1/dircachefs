@@ -86,6 +86,9 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
     // A name dcfs.mountpoints names, whose mount is missing if this
     // reaches dcfs, is its empty directory (DirCacheFS::ServeMountpoint).
     std::optional<std::string> mountpoint = fs.MountpointOf(request);
+    if (!mountpoint.has_value() && ctx.mountpoints.MarksFirstRecords()) {
+      fs.LookAtSides(request);
+    }
     absl::Status status =
         scope.Finish(mountpoint.has_value()
                          ? fs.ServeMountpoint(fr, request, *mountpoint,
@@ -276,12 +279,10 @@ void Fsync(const Incoming &in, const FsyncRequest &r) {
         });
 }
 
-// OPENDIR, READDIR, READDIRPLUS and RELEASEDIR read none of the kernel's
-// open.
-void Opendir(const Incoming &in, const OpendirRequest & /*r*/) {
+void Opendir(const Incoming &in, const OpendirRequest &r) {
   Serve(in, {.op = Op::kOpendir, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Opendir(fr, in.node());
+          return fs.Opendir(fr, in.node(), r);
         });
 }
 
@@ -289,7 +290,7 @@ void Readdir(const Incoming &in, const ReaddirRequest &r) {
   auto off = static_cast<off_t>(r.offset);
   Serve(in, {.op = Op::kReaddir, .ino = in.ino(), .offset = off},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Readdir(fr, in.node(), r.size, off);
+          return fs.Readdir(fr, in.node(), r.fh, r.size, off);
         });
 }
 
@@ -297,7 +298,7 @@ void Readdirplus(const Incoming &in, const ReaddirplusRequest &r) {
   auto off = static_cast<off_t>(r.offset);
   Serve(in, {.op = Op::kReaddirplus, .ino = in.ino(), .offset = off},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Readdirplus(fr, in.node(), r.size, off);
+          return fs.Readdirplus(fr, in.node(), r.fh, r.size, off);
         });
 }
 

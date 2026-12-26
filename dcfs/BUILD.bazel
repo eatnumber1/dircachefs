@@ -142,6 +142,29 @@ cc_library(
     visibility = ["//dcfs/testonly:__pkg__"],
 )
 
+cc_library(
+    name = "handle_walks",
+    hdrs = ["handle_walks.h"],
+    deps = [
+      ":protocol_events",
+      "@absl//absl/container:btree",
+      "@absl//absl/container:flat_hash_set",
+    ],
+)
+
+cc_test(
+    name = "handle_walks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["handle_walks_test.cc"],
+    deps = [
+      ":handle_walks",
+      ":protocol_events",
+      "@googletest//:gtest",
+      "@googletest//:gtest_main",
+    ],
+)
+
 # The lifetime table: those steps decided with no I/O (lifetime_table.h).
 # Checked by lifetime_table_test and by the walk against the model
 # (//dcfs/testonly:lifetime_walk_test, //formal:life_walk_*_test).
@@ -1844,6 +1867,7 @@ cc_library(
       ":backing_filesystem",
       "//fusewire:fuse_init_policy",
       "//fusewire:linux_uapi_fuse",
+      ":handle_walks",
       ":lifetime_table",
       ":written_files",
       ":file_handle",
@@ -2492,7 +2516,8 @@ BEGIN_REMOVE = "_ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_viewIc
 
 BEGIN_RENAME = (
     "_ZN4dcfs11BeginRenameERNS_7ContextElNSt3__117basic_string_viewIc" +
-    "NS2_11char_traitsIcEEEElS6_RKNS_10RenamePlanE"
+    "NS2_11char_traitsIcEEEElS6_RKNS_10RenamePlanE" +
+    "NS2_4spanIKlLm18446744073709551615EEE"
 )
 
 BEGIN_SYNC = "_ZN4dcfs9BeginSyncERNS_7ContextE"
@@ -3337,17 +3362,11 @@ cc_library(
       ":backing_filesystem",
       "//bedrock:backing_syscalls",
       ":context",
-      "//bedrock:escape",
       ":file_handle",
-      ":metadata_cache",
       ":mount_dcfs",
       "//bedrock:status",
-      "//bedrock:syscalls",
-      "@absl//absl/algorithm:container",
       "@absl//absl/container:btree",
-      "@absl//absl/log",
       "@absl//absl/status",
-      "@absl//absl/status:status_builder",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
     ],
@@ -3509,6 +3528,7 @@ cc_library(
       "@absl//absl/algorithm:container",
       "@absl//absl/base:nullability",
       "@absl//absl/cleanup",
+      "@absl//absl/container:btree",
       "@absl//absl/container:fixed_array",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/container:flat_hash_set",

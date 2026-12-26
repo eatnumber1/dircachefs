@@ -63,13 +63,14 @@ template <typename T, typename Read>
 absl::StatusOr<T> ReadCacheState(sqlite3::Connection &db, std::string_view sql,
                                  Read read_row) {
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(sql));
-  ASSIGN_OR_RETURN(bool has_row, stmt->Step());
-  if (!has_row) {
-    RETURN_IF_ERROR(stmt->Reset());
+  absl::StatusOr<T> value = [&]() -> absl::StatusOr<T> {
+    ASSIGN_OR_RETURN(bool has_row, stmt->Step());
+    if (has_row) return read_row(*stmt);
     return FailedPreconditionErrorBuilder()
            << "Corrupt cache: the cache_state row is missing";
-  }
-  absl::StatusOr<T> value = read_row(*stmt);
+  }();
+  // After a Step that failed too (with its error then): a SELECT that is not
+  // reset holds its read open.
   absl::Status reset = stmt->Reset();
   if (!reset.ok()) value = std::move(reset);
   return value;
@@ -517,6 +518,22 @@ absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db) {
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed) {
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlSetSyncOwed));
   RETURN_IF_ERROR(stmt->Bind(1, owed));
+  RETURN_IF_ERROR(stmt->ExecuteOnce());
+  RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::string> GetClosedMountpoints(sqlite3::Connection &db) {
+  return ReadCacheState<std::string>(
+      db, kSqlGetClosedMountpoints,
+      [](sqlite3::Statement &row) { return row.Column<std::string>(0); });
+}
+
+absl::Status SetClosedMountpoints(sqlite3::Connection &db,
+                                  std::string_view names) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                   db.Prepared(kSqlSetClosedMountpoints));
+  RETURN_IF_ERROR(stmt->Bind(1, names));
   RETURN_IF_ERROR(stmt->ExecuteOnce());
   RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
   return absl::OkStatus();

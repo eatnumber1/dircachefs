@@ -57,6 +57,10 @@ goes though the file could not be read: see
 below which programs change things natively, with no request to dcfs: see
 [The names below model](#the-names-below-model).
 
+`handle_walks.tla` covers how a handle that leads below such a name is opened,
+though the name lists as an empty directory to every program: see
+[The handle walks model](#the-handle-walks-model).
+
 `nfs_removal.tla` covers the removal and the replacement of a file on an
 NFS backing, where the server forgets a file with its last name and the
 kernel's client changes the directory with no request of dcfs's: see
@@ -110,8 +114,9 @@ Contents:
 28. [The listing model](#the-listing-model)
 29. [The gone rows model](#the-gone-rows-model)
 30. [The names below model](#the-names-below-model)
-31. [The kernel cache model](#the-kernel-cache-model)
-32. [The flight-recorder model](README-flight-recorder.md)
+31. [The handle walks model](#the-handle-walks-model)
+32. [The kernel cache model](#the-kernel-cache-model)
+33. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 
@@ -6826,9 +6831,10 @@ Later records need no mark, because nobody but dcfs brings what is outside
 below a name. A native `link` or `rename` cannot where the name is a mount of
 its own or a btrfs subvolume: the kernel answers `EXDEV`, through
 `/proc/self/fd` and with `AT_EMPTY_PATH` too, as it compares the mounts of the
-two paths. Where it is a plain directory, or by the source's own path, it can,
-but it changes the file's number of links and the outer directory, which are
-outside: a change of the backing behind dcfs, which its contract rules out.
+two paths, and a descriptor's is the one that it was opened through. Where it is
+a plain directory, or by the source's own path, it can, but it changes the
+file's number of links and the outer directory, which are outside: a change of
+the backing behind dcfs, which its contract rules out.
 A client with a handle may also move things across a set name through dcfs:
 
 - A `LINK` of a file, and its `RENAME`, go through, both ways. Native programs
@@ -6903,8 +6909,13 @@ directory can be lost with nobody told (`Untold`).
 | `OnlyOutsideRecorded` | with names set, nothing is recorded, known to be outside, or kept by the kernel with no timeout, that can change unseen |
 | `SidesTrue` | the cached way from a directory to the root is on the same side of the set names as the directory |
 
-**Not covered**: a program that keeps a file open or mapped for writing once
-the file's last link below is gone, or once the name is taken out.
+**Not covered**: a program that has a file open by its name below, or mapped,
+once the file's last link below is gone or the name is taken out. It may write
+to the file. It may also link it below again through `/proc/self/fd`, for which
+a read-only descriptor is enough: the kernel answers no `EXDEV`, as the
+descriptor came through the same mount. (One that was opened by a path outside
+did not.) Both change a file that is outside by then, behind dcfs, which its
+contract rules out.
 
 | Configuration | Test (tier) | Checks | States |
 |---|---|---|---|
@@ -6928,8 +6939,6 @@ cache the new one.
 | `known_bugs/names_below_count_ignored` | rule A does not ask for the number of links (`BugCountIgnored`) | `ServedIsTrue` | f is known by its name outside; the name is set; a native change by the link below |
 | `known_bugs/names_below_forgets_by_name` | rule B only for what the known names lead to, as until F3078 (`BugForgetsByName`) | `ServedIsTrue` | an object is recorded by handle, with no name; the name is set; a native change |
 | `known_bugs/names_below_not_at_recovery` | rule B not at a recovering start (`BugNotAtRecovery`) | `ServedIsTrue` | f is recorded in a directory; the directory is moved away through dcfs and its old name set; a power loss undoes the move; a native change of f |
-| `known_bugs/names_below_names_alone` | a file's number of links stays the one last read, whether others may link it or not (`BugNamesAlone`) | `ServedIsTrue` | f is read below; a client renames it to a place outside, just after a native change of it; the next record of f comes with no mark; a power loss undoes the change |
-| `known_bugs/names_below_link_counted` | after a LINK below that could not read f, its number of links is one more (`BugLinkCounted`) | `OnlyOutsideRecorded` | a client links f below, and only its name is recorded; a native link beside it; dcfs removes the client's, and f's number is that of its names outside |
 | `known_bugs/names_below_move_kept` | a `LINK` or `RENAME` that goes below leaves the kernel the file's attributes (`BugMoveKept`) | `OnlyOutsideRecorded` | the kernel has f's attributes with no timeout; a client renames f below |
 | `known_bugs/names_below_move_first` | the row and the kernel lose what they have only after the call (`BugMoveFirst`) | `OnlyOutsideRecorded` | a client renames f below, and dcfs has not recorded it yet |
 | `known_bugs/names_below_name_lasts` | the kernel gets the name of a file outside with no timeout (`BugNameLasts`) | `KeptNamesTrue` | a client looks f up outside and renames it below, where f is replaced natively |
@@ -6941,6 +6950,40 @@ cache the new one.
 | `known_bugs/names_below_release_ignored` | rule C only while names are set (`BugReleaseIgnored`) | `ServedIsTrue` | the name is taken out; f is first recorded, with a native change; a power loss undoes the change |
 | `known_bugs/names_below_release_forgotten` | rule C only until the next start (`BugReleaseForgotten`) | `ServedIsTrue` | the same with another start before the look-up |
 | `known_bugs/names_below_level_changed` | level 1 | `ServedIsTrue` | a sync point's commit leaves f's data unwritten; a power loss |
+
+## The handle walks model
+
+`handle_walks.tla` (`dcfs/handle_walks.h`) covers one name M of
+`dcfs.mountpoints` and what is in it. Clients open some of that by handles they
+got before the name was set. The kernel then connects the object to the root: it
+asks it for `..`, opens M, reads its names until the object's comes, closes it,
+and looks that name up in M (`fs/exportfs/expfs.c:reconnect_one`). To every
+program M is empty. So dcfs tells the walk's listing by its open, which has no
+flags, and gives it the names of what the kernel holds: the object is among
+them, as the kernel asked for it first. The lookup that follows tells nothing of
+who sends it, so each name that such a listing gave is noted, and is found by
+whoever asks for it, until the kernel's last `FORGET` of the object. Whom M's
+own mode lets search it, the kernel checks for each lookup, as on the backing.
+
+All the while native programs change what is in M through the mount over it,
+with no request.
+
+| Property | Claim |
+|---|---|
+| `HandlesOpen` | every walk finds its object, whatever others do meanwhile, unless a native program takes the object from that very name under it (as natively) |
+| `TrueNames` | what a program finds in M is at that name |
+| `OnlyHeld` | it is held by the kernel, so it was opened by its handle |
+
+`MC_handle_walks.cfg` has two walkers, two names (of one object, or of two), two
+objects with a handle and one without: 786,028 states, a few seconds.
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/handle_walks_until_release` | the listing's close ends what it noted | `HandlesOpen` | the close comes before the lookup |
+| `known_bugs/handle_walks_until_found` | the first lookup ends it | `HandlesOpen` | the kernel has a dentry of the name, asks for it again, and then looks it up |
+| `known_bugs/handle_walks_not_forgotten` | the last `FORGET` does not end it | `OnlyHeld` | an object is closed and forgotten; a program looks its name up |
+| `known_bugs/handle_walks_by_name` | a noted name finds whatever is there | `OnlyHeld` | an object is opened by handle, and another natively put at its name; a program finds that one |
+| `known_bugs/handle_walks_by_note` | a noted name finds what the listing had there | `TrueNames` | an object is opened by handle and natively renamed; a program finds it by its old name |
 
 ## The kernel cache model
 

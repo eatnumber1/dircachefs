@@ -84,7 +84,6 @@ bedrock/credentials.h|fs/attr.c:setattr_should_drop_sgid fs/posix_acl.c:posix_ac
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c|identity|1
 dcfs/dir_cache_fs.cc|fs/btrfs/inode.c:new_simple_dir|identity|1
 dcfs/dir_cache_fs.cc|fs/inode.c:inode_init_always_gfp|identity|1
-dcfs/dir_cache_fs.cc|fs/exportfs/expfs.c:get_name|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c:create_new_entry|identity|2
 dcfs/dir_cache_fs.cc|fs/attr.c:setattr_should_drop_sgid|identity|1
 dcfs/dir_cache_fs.cc|fs/posix_acl.c:posix_acl_update_mode|identity|1

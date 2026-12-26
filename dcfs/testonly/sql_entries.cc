@@ -60,8 +60,16 @@ namespace {
 // other order: what shows the ORDER BY on the directory.
 constexpr int kRowsToShowAnOrder = 6;
 constexpr int kRowsForTwoStubs = 6;
-// A directory, a name's inode below it, and one below that.
-constexpr int kIdsForADepthOfTwo = 3;
+// Of the attribute tuples (SqlScopeShape).
+constexpr size_t kNoneAndADirectorys = 2;
+// An inode, its directory record and an xattr.
+constexpr int kRowsForAListingAndAnXattr = 3;
+// The root, a directory in it, its name, record and dirty mark.
+constexpr int kRowsForAMarkedDirectory = 5;
+// The root, a directory in it with its record, an inode in that, both names.
+constexpr int kRowsForADepthOfTwo = 6;
+constexpr int64_t kDirectoryBelowRoot = 2;
+constexpr int64_t kObjectInIt = 3;
 
 int64_t Number(const SqlCell &cell) { return std::get<int64_t>(cell); }
 
@@ -191,48 +199,174 @@ SqlOutcome WithoutInode(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
-// The inodes below a directory: the least set, without the directory, that
-// holds every inode a present name of the directory or of a member leads to.
-// Found as a fixpoint: add what a present name of the set leads to, until
-// nothing is added.
-absl::btree_set<int64_t> InodesBelow(SqlDb &db, int64_t dir) {
-  absl::btree_set<int64_t> set = {dir};
+// The directories that present names lead to from the root, past the names of
+// the root that `past` has the letters of; nothing leads to one of `doubted`.
+absl::btree_set<int64_t> DirectoriesReached(
+    SqlDb &db, const std::string &past,
+    const absl::btree_set<int64_t> &doubted) {
+  absl::btree_set<int64_t> listed;
+  for (const SqlRow &row : SqlRowsOf(db, "directories")) {
+    listed.insert(row.Int("inode"));
+  }
+  absl::btree_set<int64_t> reached = {kRootInode};
   for (bool grew = true; grew;) {
     grew = false;
     for (const SqlRow &row : SqlRowsOf(db, "dentries")) {
-      const int64_t *inode = std::get_if<int64_t>(&row["inode"]);
-      bool from_set = set.contains(row.Int("parent"));
-      if (from_set && Is(row["state"], "present") && inode != nullptr) {
-        grew = set.insert(*inode).second || grew;
-      }
+      int64_t parent = row.Int("parent");
+      if (!Is(row["state"], "present") || !reached.contains(parent)) continue;
+      int64_t id = row.Int("inode");
+      bool skipped = parent == kRootInode &&
+                     past.find(Text(row["name"])) != std::string::npos;
+      if (skipped || doubted.contains(id) || !listed.contains(id)) continue;
+      grew = reached.insert(id).second || grew;
     }
   }
-  set.erase(dir);
-  return set;
+  return reached;
 }
 
-// ForgetBelow: every inode below the directory goes as DeleteInode has it, then
-// the directory's own names (a stub with each refused or unknown one, counted)
-// and its listing is incomplete, a generation on. It returns how many inodes
-// went and how many names of the directory there were.
-SqlOutcome WithoutWhatIsBelow(const SqlDb &db, std::span<const SqlCell> args) {
-  SqlOutcome out{.after = db};
-  int64_t dir = Number(args[0]);
-  absl::btree_set<int64_t> below = InodesBelow(out.after, dir);
-  auto own = [&](const SqlRow &row) { return row.Int("parent") == dir; };
-  int64_t names = SqlCount(out.after, "dentries", own);
-  for (int64_t id : below) {
-    RemoveInode(out.after, id);
+// The inodes with a mutation's row that is not carried.
+absl::btree_set<int64_t> Doubted(SqlDb &db) {
+  absl::btree_set<int64_t> doubted;
+  for (const SqlRow &row : SqlRowsOf(db, "dirty")) {
+    if (Is(row["reason"], "mutation") &&
+        row["carried"] == SqlCell(int64_t{0})) {
+      doubted.insert(row.Int("inode"));
+    }
   }
+  return doubted;
+}
+
+// ListNotShownOutside: each directory that is not reached, and anything else
+// with more links than names in those that are. A mutation's row that is not
+// carried has no name that shows it.
+SqlOutcome NotShownOutside(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  absl::btree_set<int64_t> doubted = Doubted(out.after);
+  absl::btree_set<int64_t> reached =
+      DirectoriesReached(out.after, Text(args[0]), doubted);
+  absl::btree_map<int64_t, int64_t> names;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    if (Is(row["state"], "present") && reached.contains(row.Int("parent")) &&
+        !doubted.contains(row.Int("inode"))) {
+      ++names[row.Int("inode")];
+    }
+  }
+  absl::btree_set<int64_t> ids;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    int64_t id = row.Int("id");
+    bool directory = row["mode"] != SqlCell() &&
+                     S_ISDIR(static_cast<mode_t>(row.Int("mode")));
+    bool shown =
+        directory ? reached.contains(id)
+                  : row["nlink"] != SqlCell() && names[id] >= row.Int("nlink");
+    if (id != kRootInode && !shown) ids.insert(id);
+  }
+  for (int64_t id : ids) {
+    out.rows.push_back({id});
+  }
+  return out;
+}
+
+// ListNotShownOutside with a name for each letter of the argument.
+absl::StatusOr<std::vector<SqlCells>> RunListNotShownOutside(
+    Context &ctx, std::span<const SqlCell> args) {
+  absl::btree_set<std::string> names;
+  for (char c : Text(args[0])) {
+    names.emplace(1, c);
+  }
+  ASSIGN_OR_RETURN(std::vector<InodeId> ids, ListNotShownOutside(ctx, names));
+  std::vector<SqlCells> rows;
+  rows.reserve(ids.size());
+  for (InodeId id : ids) {
+    rows.push_back({id});
+  }
+  return rows;
+}
+
+// ForgetSides, of one inode: its count and attributes are unknown, its xattrs
+// too; its own names go, with a stub for each that had one, counted, and its
+// listing is incomplete, a generation on.
+SqlOutcome WithoutItsSide(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t id = Number(args[0]);
+  bool found = false;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") != id) continue;
+    found = true;
+    row["nlink"] = SqlCell{};
+    row["attrs_valid"] = int64_t{0};
+    row["xattrs_complete"] = int64_t{0};
+  }
+  if (!found) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  SqlEraseIf(out.after, "xattrs",
+             [&](const SqlRow &row) { return row.Int("inode") == id; });
+  auto own = [&](const SqlRow &row) { return row.Int("parent") == id; };
   SqlEraseIf(out.after, "dentries", own);
   CountDropped(out.after, SqlEraseIf(out.after, "subvolumes", own));
   for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
-    if (row.Int("inode") == dir) {
+    if (row.Int("inode") == id) {
       row["children_complete"] = int64_t{0};
       row["epoch"] = row.Int("epoch") + 1;
     }
   }
-  out.rows = {{static_cast<int64_t>(below.size()) + names}};
+  return out;
+}
+
+// KnownOutside: the inode has a count of links.
+SqlOutcome WhetherKnownOutside(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  bool known = SqlCount(out.after, "inodes", [&](const SqlRow &row) {
+                 return row["id"] == args[0] && row["nlink"] != SqlCell();
+               }) > 0;
+  out.rows = {{int64_t{known}}};
+  return out;
+}
+
+// ModeIfNotKnownOutside: that of an inode with none.
+SqlOutcome ModeNotKnownOutside(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row["id"] == args[0] && row["nlink"] == SqlCell()) {
+      out.rows = {{row["mode"] == SqlCell() ? SqlCell(int64_t{0})
+                                            : SqlCell(row.Int("mode"))}};
+    }
+  }
+  return out;
+}
+
+// The attributes of a directory but for its count.
+SqlTuple DirectoryNotKnownOutside() {
+  SqlTuple tuple = SqlAttributeTuples()[1];
+  tuple["nlink"] = SqlCell{};
+  return tuple;
+}
+
+SqlOutcome NamesCounted(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  out.rows = {{SqlCount(out.after, "dentries", [&](const SqlRow &row) {
+    return row["inode"] == args[0];
+  })}};
+  return out;
+}
+
+// HasDoubtedRow and HasRowBelowRoot.
+SqlOutcome AnyDoubtedRow(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  bool any = SqlCount(out.after, "dirty", [](const SqlRow &row) {
+               return Is(row["reason"], "mutation") &&
+                      row["carried"] == SqlCell(int64_t{0});
+             }) > 0;
+  out.rows = {{int64_t{any}}};
+  return out;
+}
+SqlOutcome AnyRowBelowRoot(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  bool any = SqlCount(out.after, "inodes", [](const SqlRow &row) {
+               return row.Int("id") != kRootInode;
+             }) > 0;
+  out.rows = {{int64_t{any}}};
   return out;
 }
 
@@ -382,12 +516,12 @@ SqlOutcome NoneCarried(const SqlDb &db, std::span<const SqlCell>) {
   return out;
 }
 
-// DoubtUnlinkedRows: a count of 0 is 1 from now on, and nothing else is known.
+// DoubtUnlinkedRows: of a count of 0 nothing is known from now on.
 SqlOutcome UnlinkedDoubted(const SqlDb &db, std::span<const SqlCell>) {
   SqlOutcome out{.after = db};
   for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
     if (row["nlink"] == SqlCell(int64_t{0})) {
-      row["nlink"] = int64_t{1};
+      row["nlink"] = SqlCell{};
       row["attrs_valid"] = int64_t{0};
     }
   }
@@ -1156,46 +1290,131 @@ std::vector<SqlEntry> MakeEntries() {
       // A present name joins its inode by a CHECK.
       .vary = {"dentries.inode"}});
   entries.push_back(SqlEntry{
-      .name = "ForgetBelow",
-      .tables = {"dentries", "subvolumes", "directories", "inodes",
+      .name = "ListNotShownOutside",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries", "directories", "dirty"},
+      .statements = {kSqlDirectoriesIn, kSqlListNamesOfInodes},
+      .arguments = "k",
+      .function = RunListNotShownOutside,
+      .spec = NotShownOutside,
+      // (backing_ino: a number that is no id.)
+      .values = {{"inodes.backing_ino", {kSqlDerivedKey}},
+                 {"dentries.state",
+                  {std::string("present"), std::string("unknown")}},
+                 {"dirty.reason",
+                  {std::string("mutation"), std::string("atime")}}},
+      // Only a present name has an inode, by a CHECK.
+      .vary = {"dentries.state", "inodes.backing_ino"},
+      .second = SqlScopeShape{.id_values = {kRootInode, kDirectoryBelowRoot},
+                              .rows_max = kRowsForAMarkedDirectory,
+                              .attribute_tuples = kNoneAndADirectorys},
+      .more_scopes = {SqlScopeShape{
+          .id_values = {kRootInode, kDirectoryBelowRoot, kObjectInIt},
+          .row_tables = {"inodes", "dentries", "directories"},
+          .rows_max = kRowsForADepthOfTwo,
+          .attribute_tuples = kNoneAndADirectorys}},
+      .equivalent =
+          {{.mutant = "SELECT d.inode, d.name FROM dentries AS : drop conjunct "
+                      "after AND (d.state ...)",
+            .reason = "a name with an inode is present (the CHECK of dentries "
+                      "joins the two)"},
+           {.mutant = "SELECT i.id, i.mode, i.nlink, d.parent F: drop ORDER BY "
+                      "term i.id",
+            .reason = "table inodes is read in the order of its key"}},
+      .names = {"a"},
+      .ids = {kRootInode, kDirectoryBelowRoot}});
+  entries.push_back(SqlEntry{
+      .name = "ForgetSides",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries", "subvolumes", "directories", "xattrs",
                  "cache_state"},
-      .statements = {kSqlSelectDentriesInParent, kSqlRequireInode,
-                     kSqlDeleteInode, kSqlDeleteDentriesOfParent,
+      .statements = {kSqlForgetSide, kSqlRequireInode, kSqlDeleteAllXattrs,
+                     kSqlSetXattrsComplete, kSqlDeleteDentriesOfParent,
                      kSqlMarkIncomplete},
       .arguments = "i",
       .function = [](Context &ctx, std::span<const SqlCell> args)
           -> absl::StatusOr<std::vector<SqlCells>> {
-        ASSIGN_OR_RETURN(int64_t forgotten, ForgetBelow(ctx, Number(args[0])));
-        return std::vector<SqlCells>{{forgotten}};
+        RETURN_IF_ERROR(ForgetSides(ctx, {{Number(args[0])}}));
+        return std::vector<SqlCells>{};
       },
-      .spec = WithoutWhatIsBelow,
-      // Six rows: two inodes, each with a refused name and its stub, which
-      // is what shows the trigger's delete of a stub is of its own name's.
-      .rows_max = kRowsForTwoStubs,
-      .large_scope =
-          "two inodes with a refused name and its stub each (six rows) is "
-          "the least that shows the trigger's delete of a stub is of its "
-          "own name's, and the second scope's depth of two needs three "
-          "inodes; 105,002 databases, about two minutes",
-      // A present xattr (which the delete of an inode takes with it) has a
-      // value, by a CHECK.
+      .spec = WithoutItsSide,
+      .rows_max = kRowsForAListingAndAnXattr,
+      .row_tables = {"inodes", "directories", "xattrs"},
+      // A present xattr has a value, by a CHECK.
       .vary = {"xattrs.value"},
-      // Three inodes, and rows in them and their names only: a walk of depth
-      // two, and a name from another directory to an inode below.
-      .second = SqlScopeShape{.ids = kIdsForADepthOfTwo,
-                              .row_tables = {"inodes", "dentries"},
-                              .rows_max = kRowsForTwoStubs},
-      .equivalent = {
-          {.mutant = "drop trigger dentries_unrefused",
-           .reason = "its WHEN wants a name going to present or absent; "
-                     "nothing here does"},
-          {.mutant = "drop ON DELETE CASCADE of subvolumes",
-           .reason = "the trigger dentries_refused_deleted removes the stubs "
-                     "of the names that go with the inode, and no stub is "
-                     "left without a name (the invariant rules)"},
-          {.mutant = "SELECT 1 FROM inodes WHERE id = ?: = -> != after id",
-           .reason = "an inode below the directory has the directory's own "
-                     "row beside it, so some row is other than its own"}}});
+      // Two inodes with a refused name and its stub each: the trigger deletes
+      // the stub of its own name alone.
+      .second =
+          SqlScopeShape{.row_tables = {"inodes", "dentries", "subvolumes"},
+                        .rows_max = kRowsForTwoStubs,
+                        .attribute_tuples = kNoneAndADirectorys,
+                        .names = 1}});
+  entries.push_back(SqlEntry{
+      .name = "KnownOutside",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes"},
+      .statements = {kSqlKnownOutside},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(bool known, KnownOutside(ctx, Number(args[0])));
+        return std::vector<SqlCells>{{int64_t{known}}};
+      },
+      .spec = WhetherKnownOutside});
+  entries.push_back(
+      SqlEntry{.name = "ModeIfNotKnownOutside",
+               .group = SqlGroup::kNames,
+               .tables = {"inodes"},
+               .statements = {kSqlModeIfNotKnownOutside},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(std::optional<mode_t> mode,
+                                  ModeIfNotKnownOutside(ctx, Number(args[0])));
+                 if (!mode.has_value()) return std::vector<SqlCells>{};
+                 return std::vector<SqlCells>{{int64_t{*mode}}};
+               },
+               .spec = ModeNotKnownOutside,
+               .tuples = {DirectoryNotKnownOutside()}});
+  entries.push_back(SqlEntry{
+      .name = "CountNamesOf",
+      .group = SqlGroup::kNames,
+      .tables = {"dentries"},
+      .statements = {kSqlCountNamesOf},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(int64_t names, CountNamesOf(ctx, Number(args[0])));
+        return std::vector<SqlCells>{{names}};
+      },
+      .spec = NamesCounted,
+      // Only a present name has an inode, by a CHECK.
+      .vary = {"dentries.state"}});
+  entries.push_back(
+      SqlEntry{.name = "HasRowBelowRoot",
+               .group = SqlGroup::kNames,
+               .tables = {"inodes"},
+               .statements = {kSqlHasRowBelowRoot},
+               .arguments = "",
+               .function = [](Context &ctx, std::span<const SqlCell>)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(bool any, HasRowBelowRoot(ctx));
+                 return std::vector<SqlCells>{{int64_t{any}}};
+               },
+               .spec = AnyRowBelowRoot,
+               .ids = {kRootInode, kDirectoryBelowRoot}});
+  entries.push_back(
+      SqlEntry{.name = "HasDoubtedRow",
+               .group = SqlGroup::kNames,
+               .tables = {"dirty"},
+               .statements = {kSqlHasDoubtedRow},
+               .arguments = "",
+               .function = [](Context &ctx, std::span<const SqlCell>)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(bool any, HasDoubtedRow(ctx));
+                 return std::vector<SqlCells>{{int64_t{any}}};
+               },
+               .spec = AnyDoubtedRow});
   entries.push_back(SqlEntry{
       .name = "PresentName",
       .tables = {"dentries"},
@@ -3602,9 +3821,11 @@ bool IsStampType(int64_t mode) {
 }
 
 // Whether the row's access time is kept over the reply's: a directory's or
-// symlink's, of the type the reply's mode has, and after the reply's.
+// symlink's, of the type the reply's mode has, and after the reply's, if the
+// object is known to be outside every mountpoint name (it has a link count).
 bool StampKept(const SqlRow &row, int64_t mode, const TimePair &reply) {
   if (std::holds_alternative<std::monostate>(row["mode"]) ||
+      std::holds_alternative<std::monostate>(row["nlink"]) ||
       std::holds_alternative<std::monostate>(row["atime_s"])) {
     return false;
   }

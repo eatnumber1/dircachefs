@@ -27,8 +27,21 @@ UPDATE dirty SET carried = 1 WHERE carried = 0
 UPDATE dirty SET carried = 0 WHERE carried = 1
 | A start that trusts none (a reboot, a remount) carries none any more.
 
-UPDATE inodes SET nlink = 1, attrs_valid = 0 WHERE nlink = 0
+UPDATE inodes SET nlink = NULL, attrs_valid = 0 WHERE nlink = 0
 | Partial index inodes_unlinked, at a start after a reboot (F3078).
+
+SELECT i.id, i.mode, i.nlink, d.parent FROM inodes AS i LEFT JOIN dentries AS d
+ON d.inode = i.id AND i.id NOT IN (SELECT inode FROM dirty WHERE reason =
+'mutation' AND carried = 0) ORDER BY i.id
+| A start with a new name of dcfs.mountpoints, or that recovers with one.
+
+SELECT d.inode, d.name FROM dentries AS d JOIN directories AS r ON r.inode =
+d.inode WHERE d.parent = ? AND d.state = 'present' AND d.inode NOT IN (SELECT
+inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
+| The same start, once for each cached directory; table dirty is small.
+
+SELECT EXISTS (SELECT 1 FROM dirty WHERE reason = 'mutation' AND carried = 0)
+| Once a start with names set, which reads table dirty anyway.
 
 UPDATE dirty SET untold = 0 WHERE untold != 0
 | A start over another mount of the source alone (F3061).

@@ -157,7 +157,7 @@ uml-tt.ext4.lazytime.w30-start-recovery.reads 4
 uml-tt.ext4.lazytime.w33-start-new-cache.flushes 1
 uml-tt.ext4.lazytime.w33-start-new-cache.writes 1
 uml-tt.ext4.lazytime.w54-start-after-synced.flushes 4
-uml-tt.ext4.lazytime.w54-start-after-synced.reads 6
+uml-tt.ext4.lazytime.w54-start-after-synced.reads 5
 uml-tt.ext4.lazytime.w54-start-after-synced.writes 6
 uml-tt.ext4.noatime.w01-mount-fresh.flushes 1
 uml-tt.ext4.noatime.w01-mount-fresh.writes 1
@@ -171,7 +171,7 @@ uml-tt.ext4.noatime.w30-start-recovery.reads 4
 uml-tt.ext4.noatime.w33-start-new-cache.flushes 1
 uml-tt.ext4.noatime.w33-start-new-cache.writes 1
 uml-tt.ext4.noatime.w54-start-after-synced.flushes 4
-uml-tt.ext4.noatime.w54-start-after-synced.reads 6
+uml-tt.ext4.noatime.w54-start-after-synced.reads 5
 uml-tt.ext4.noatime.w54-start-after-synced.writes 6
 uml-tt.ext4.relatime.w01-mount-fresh.flushes 1
 uml-tt.ext4.relatime.w01-mount-fresh.writes 1
@@ -185,7 +185,7 @@ uml-tt.ext4.relatime.w30-start-recovery.reads 4
 uml-tt.ext4.relatime.w33-start-new-cache.flushes 1
 uml-tt.ext4.relatime.w33-start-new-cache.writes 1
 uml-tt.ext4.relatime.w54-start-after-synced.flushes 4
-uml-tt.ext4.relatime.w54-start-after-synced.reads 6
+uml-tt.ext4.relatime.w54-start-after-synced.reads 5
 uml-tt.ext4.relatime.w54-start-after-synced.writes 6
 uml-tt.xfs.lazytime.w14-forget-after-day-2.flushes 1
 uml-tt.xfs.lazytime.w14-forget-after-day-2.writes 1

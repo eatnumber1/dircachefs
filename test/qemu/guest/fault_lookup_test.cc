@@ -11,6 +11,7 @@
 // One target per backing filesystem; DCFS_BACKING_FSTYPE (BUILD.bazel) names
 // it.
 
+#include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
 #include <linux/stat.h>
@@ -51,6 +52,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fault_disk.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/kernel_release.h"
 
 namespace dcfs {
 namespace {
@@ -437,12 +439,12 @@ class MountOverANameTest : public FaultLookupTest {
                 IsOk());
   }
 
-  void StartDcfs(std::string_view source) {
+  void StartDcfs(std::string_view source, std::vector<std::string> flags) {
     ASSERT_OK_AND_ASSIGN(
         mount_, DcfsMount::Start({.source = std::string(source),
                                   .mountpoint = std::string(kMnt),
                                   .cache_db = absl::StrCat(cache_dir_, "/db"),
-                                  .flags = {"mountpoints=pad2"}}));
+                                  .flags = std::move(flags)}));
   }
 
   // Serves `source` with something mounted on each of `names_`, and natively on
@@ -452,12 +454,14 @@ class MountOverANameTest : public FaultLookupTest {
   // That kFar cannot be read rests on no cache being dropped, which not every
   // filesystem does (btrfs before Linux v6.16: kPaddingFilesPerSide): dcfs
   // learns the names in a run before this one, and the backing is then mounted
-  // afresh, so that nothing has read kFar since.
+  // afresh, so that nothing has read kFar since. (That run has no name of
+  // dcfs.mountpoints: with one set each first find is marked, and a start over
+  // another mount reads what is marked.)
   void ServeWithFarUnknown(std::string_view source) {
     ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
     quiet_.emplace(std::move(quiet));
     std::string served_far = absl::StrCat(kMnt, kFar);
-    ASSERT_NO_FATAL_FAILURE(StartDcfs(source));
+    ASSERT_NO_FATAL_FAILURE(StartDcfs(source, {}));
     ASSERT_THAT(ListDirectory(served_far), IsOk());
     ASSERT_EQ(StatErrno(served_far), 0);
     for (const std::string &name : names_) {
@@ -475,7 +479,7 @@ class MountOverANameTest : public FaultLookupTest {
     ASSERT_THAT(MountBacking(*disk_), IsOk());
     backing_mounted_ = true;
 
-    ASSERT_NO_FATAL_FAILURE(StartDcfs(source));
+    ASSERT_NO_FATAL_FAILURE(StartDcfs(source, {"mountpoints=pad2"}));
     // What is below a mount on it, for the create and the stats.
     ASSERT_OK_AND_ASSIGN(far_, BackingOpenat(DirFd::Cwd(), served_far, O_PATH));
     std::vector<std::string> paths = {native_};
@@ -549,6 +553,31 @@ TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheBackingsReadsFailing) {
   ASSERT_NO_FATAL_FAILURE(ServeWithFarUnknown(kSrc));
   // The mkdir's LOOKUP met the failure, and what it answered serves nobody.
   ExpectEachMountOutlivesAMkdir("EIO");
+}
+
+// A subvolume at a name of dcfs.mountpoints, which dcfs holds nothing of: its
+// LOOKUP reads nothing, so what is mounted on it stays.
+TEST_F(MountOverANameTest, OutlivesAMkdirOfASetNameThatIsASubvolume) {
+  if (!OnBtrfs()) GTEST_SKIP() << "needs a btrfs subvolume";
+  std::string served = absl::StrCat(kMnt, "/sub");
+  std::string raw = absl::StrCat(kSrc, "/sub");
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  ASSERT_NO_FATAL_FAILURE(StartDcfs(kSrc, {"mountpoints=sub"}));
+  ASSERT_THAT(MountOnTop(served), IsOk());
+  on_top_.push_back(served);
+  ASSERT_THAT(DropCachesQuiesced(kSrc), IsOk());
+  ASSERT_THAT(disk_->ErrorReads(), IsOk());
+  ASSERT_THAT(DropCaches(kSrc), IsOk());
+  int natively = StatErrno(raw);
+  // Before Linux v6.16 a drop frees no btrfs metadata (kPaddingFilesPerSide),
+  // and what the start of dcfs read stays readable.
+  ASSERT_OK_AND_ASSIGN(bool drop_frees_it, KernelIsAtLeast(6, 16));
+  if (drop_frees_it) ASSERT_EQ(natively, EIO) << "it was in memory";
+  EXPECT_EQ(MkdirOverAMount(served), "EEXIST, mounted");
+  UnmountWhatIsOnTop();
+  EXPECT_EQ(StatErrno(served), natively);
+  ASSERT_THAT(disk_->Heal(), IsOk());
+  EXPECT_EQ(StatErrno(served), 0);
 }
 
 // A snapshot's placeholder is looked up at each walk, and made from its
