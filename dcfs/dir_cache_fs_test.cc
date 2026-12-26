@@ -36503,6 +36503,9 @@ TEST_F(SyncTimerTest, AnOpenForWritingThatStoresNothingSetsNone) {
   auto [open_x, fh_x] = Open(f, O_RDWR);
   ASSERT_EQ(open_x.error, 0);
   uint8_t v[] = {'v'};
+  // Only the change time tells of it, and before Linux 6.13 that stays as it
+  // was in the tick of the last change (coarse_clock.h).
+  ASSERT_THAT(WaitOutEveryStamp(), IsOk());
   ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", v, 0), IsOk());
   ASSERT_EQ(Release(f, fh_x).error, 0);
   EXPECT_THAT(TakeSet(), ElementsAre(kAfterAChange));
