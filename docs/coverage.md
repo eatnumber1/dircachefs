@@ -532,6 +532,7 @@ add its row here.
 | `tools/toolchain_hermetic_filter.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(std::string here, dcfs::syscalls::getcwd());` | getcwd(2) fails only in a directory that has been removed; the launcher starts in the repository or in its runfiles |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun` | the error side of starting /usr/bin/env, which fails only for a full process or descriptor table or a host without env(1); a program that env does not find is an exit status, which act_launcher_test covers |
+| `tools/approved_macros_main.cc` | `ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());` | the glue of approved_macros: /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/sbom/sbom_main.cc` | `ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());` | the glue of sbom: /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/sbom/sbom_main.cc` | `ASSIGN_OR_RETURN(struct timespec now,` | clock_gettime(2) of CLOCK_REALTIME fails only for a bad pointer or an unknown clock |
 | `tools/sbom/fake_git.cc` | `ASSIGN_OR_RETURN(` | the fake git of sbom_tool_test: its own setup failing (its environment, or the pins it is given) fails the test that runs it; nothing injects that |

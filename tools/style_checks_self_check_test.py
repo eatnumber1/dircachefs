@@ -12,6 +12,7 @@ import re
 import tempfile
 import unittest
 
+import approved_macros
 import style_checks
 
 TIDY = """\
@@ -478,6 +479,23 @@ DOOR_QUERY = (
     diagnostic("bedrock/backing_syscalls.h", 30, 10, "door-twin-call",
                "door_twin_call",
                "  return syscalls::name_to_handle_at(dirfd,"))
+
+
+class StaleAllowanceTest(unittest.TestCase):
+
+    def test_an_allowance_the_check_never_reports_is_stale(self):
+        # `reported` is what macro-usage says with no allowance at all.
+        entries = approved_macros.parse(
+            "NEEDED|exempt|2026-10-19|returns from its caller|russ\n"
+            "STALE|exempt|2026-10-19|a reason|russ\n"
+            "NONE|exempt|2026-10-19||russ\n")
+        problems = approved_macros.stale_allowances(entries, {"NEEDED"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("STALE", problems[0])
+        self.assertIn("rule-macros-discouraged", problems[0])
+        self.assertIn("--write", problems[0])
+        self.assertEqual(
+            [], approved_macros.stale_allowances(entries, {"NEEDED", "STALE"}))
 
 
 class TwinListTest(unittest.TestCase):
