@@ -4564,11 +4564,16 @@ qemu_cc_test(
 
 # The objects no fsync of their own can make durable, and what a power cut
 # leaves of them after their directory's fsync alone
-# (guest/kernel_facts_special_fsync_test.cc), on each filesystem.
+# (guest/kernel_facts_special_fsync_test.cc), on each filesystem; and that a
+# file can be removed so from a full one
+# (guest/kernel_facts_full_disk_unlink_test.cc).
 [kernel_facts_test(
     name = "kernel_facts_special_fsync_test_" + fstype,
     size = "small",
-    srcs = ["guest/kernel_facts_special_fsync_test.cc"],
+    srcs = [
+        "guest/kernel_facts_full_disk_unlink_test.cc",
+        "guest/kernel_facts_special_fsync_test.cc",
+    ],
     disks = [
         ("vdb", fstype, "320M"),
         ("vdc", fstype, "320M"),
@@ -4579,6 +4584,7 @@ qemu_cc_test(
         ":guest",
         ":special_objects",
         "//dcfs:backing_syscalls",
+        "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status",
