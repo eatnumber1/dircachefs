@@ -17,14 +17,11 @@ namespace dcfs {
 class BenchDcfsProcess {
  public:
   // Forks and execs `mount.dcfs -o dcfs.fstype=bind,dcfs.cache_db=db,... src
-  // mnt` (each flag a dcfs.<flag> option). Does not
-  // wait for the mount: see WaitMounted.
-  bool Start(const std::string &dcfs, const std::string &src,
-             const std::string &db, const std::string &mnt,
-             const std::vector<std::string> &flags);
-  // Waits until `mnt` is in /proc/self/mountinfo; an error if the daemon exits
-  // first.
-  absl::Status WaitMounted();
+  // mnt` (each flag a dcfs.<flag> option), and waits until `mnt` is mounted;
+  // an error if the daemon exits first.
+  absl::Status Start(const std::string &dcfs, const std::string &src,
+                     const std::string &db, const std::string &mnt,
+                     const std::vector<std::string> &flags);
   // SIGTERM and wait: dcfs unmounts itself and shuts down cleanly.
   void Stop();
   // SIGKILL, wait, and lazily unmount the dead mount: an unclean shutdown.
@@ -34,6 +31,10 @@ class BenchDcfsProcess {
   const std::string &mnt() const { return mnt_; }
 
  private:
+  // Waits until `mnt_` is in /proc/self/mountinfo; an error if the daemon
+  // exits first.
+  absl::Status WaitMounted();
+
   pid_t pid_ = -1;
   std::string mnt_;
 };

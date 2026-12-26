@@ -163,6 +163,17 @@ TEST(CoverageGateTest, TestsOwnSourcesDoNotCount) {
   EXPECT_THAT(verdict.report, HasSubstr("ok: lines 80.00"));
 }
 
+// The libraries dcfs is built on count with it.
+TEST(CoverageGateTest, BedrockCountsAsDcfs) {
+  constexpr std::string_view kRecord =
+      "\nBRF:2\nBRH:1\nLF:10\nLH:8\nend_of_record\n";
+  ASSERT_OK_AND_ASSIGN(
+      CoverageVerdict verdict,
+      JudgeCoverage(absl::StrCat("SF:bedrock/a.cc", kRecord), kBaseline));
+  EXPECT_TRUE(verdict.passed) << verdict.failure;
+  EXPECT_THAT(verdict.report, HasSubstr("ok: lines 80.00"));
+}
+
 TEST(CoverageGateTest, AReportWithoutDcfsFails) {
   ASSERT_OK_AND_ASSIGN(
       CoverageVerdict verdict,

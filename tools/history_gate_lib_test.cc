@@ -1171,6 +1171,7 @@ TEST(IsDiffCoverageFile, IsASourceOrHeaderOfDcfs) {
   EXPECT_FALSE(IsDiffCoverageFile("dcfs/schema.sql"));
   EXPECT_FALSE(IsDiffCoverageFile("dcfsx/main.cc"));
   EXPECT_TRUE(IsProductFile("dcfs/main.cc"));
+  EXPECT_TRUE(IsProductFile("bedrock/syscalls.cc"));
   EXPECT_FALSE(IsProductFile("tools/dcfs/main.cc"));
 }
 

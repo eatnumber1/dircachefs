@@ -64,7 +64,6 @@ bench/flags.cc|TakeFlag|pointer_without_nullability|1
 bench/flags.cc|TakeNumberFlag|pointer_without_nullability|1
 bench/flags.h|ReadNumber|pointer_without_nullability|1
 bench/process.cc|<file scope>|modernize-deprecated-headers|1
-bench/process.cc|BenchDcfsProcess::Start|status_dropped|1
 bench/process.cc|BenchDropCaches|status_dropped|1
 bench/process.cc|BenchIsMounted|const_local_value|1
 bench/process.cc|BenchIsMounted|readability-use-anyofallof|1

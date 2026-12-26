@@ -58,9 +58,11 @@ bool BenchIsMounted(const std::string &mnt) {
   return false;
 }
 
-bool BenchDcfsProcess::Start(const std::string &dcfs, const std::string &src,
-                             const std::string &db, const std::string &mnt,
-                             const std::vector<std::string> &flags) {
+absl::Status BenchDcfsProcess::Start(const std::string &dcfs,
+                                     const std::string &src,
+                                     const std::string &db,
+                                     const std::string &mnt,
+                                     const std::vector<std::string> &flags) {
   mnt_ = mnt;
   // dcfs dispatches on argv[0] (phase 15): it runs as mount.dcfs, in the
   // foreground, with each flag as a dcfs.<flag> mount option.
@@ -69,9 +71,7 @@ bool BenchDcfsProcess::Start(const std::string &dcfs, const std::string &src,
     options += ",dcfs." + (flag.starts_with("--") ? flag.substr(2) : flag);
   }
   std::vector<std::string> args = {"mount.dcfs", "-o", options, src, mnt};
-  absl::StatusOr<pid_t> forked = syscalls::fork();
-  if (!forked.ok()) return false;
-  pid_ = *forked;
+  ASSIGN_OR_RETURN(pid_, syscalls::fork());
   if (pid_ == 0) {
     absl::StatusOr<FileDescriptor> log =
         BackingOpenat(DirFd::kCwd, "/tmp/dcfs-bench.log",
@@ -83,7 +83,7 @@ bool BenchDcfsProcess::Start(const std::string &dcfs, const std::string &src,
     syscalls::execv(dcfs, args).IgnoreError();
     syscalls::_exit(kExecFailedStatus);
   }
-  return true;
+  return WaitMounted();
 }
 
 // poll(2) on /proc/self/mountinfo reports POLLPRI|POLLERR when the mount table

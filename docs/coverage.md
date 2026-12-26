@@ -328,12 +328,8 @@ add its row here.
 | `tools/history_gate_fixture.cc` | `if (name == "history_gate_serve")` | the fixture as a "server" (a stand-in for a Bazel server) waits in pause(2) until its wrapper kills it with SIGKILL, so the process that takes this arm never writes its coverage profile; LaneServers is tested through it |
 | `tools/history_gate_fixture.cc` | `while (true) syscalls::pause()` | the fixture as a "server" (a stand-in for a Bazel server) waits in pause(2) until its wrapper kills it with SIGKILL, so the process that takes this arm never writes its coverage profile; LaneServers is tested through it |
 | `tools/style_checks.bzl` | `(no coverage record)` | Starlark, run by Bazel's analysis; the change renames `_flags` to `compile_flags`, used by style_checks and by tools/dedup/ir.bzl (F427) |
-| `bench/dcfs_bench.cc` | `if (!d->Start(Cfg().dcfs, src, db, mnt, flags)) {`, `if (absl::Status mounted = d->WaitMounted(); !mounted.ok()) {` | StartDcfs fails when the daemon binary does not start or the daemon exits before its mount appears; the guests start dcfs from the image their boot test passed, and a guest run that made it fail would fail the benchmark test that is meant to pass, so no test provokes it; the failure is one message and `return false` |
-| `bench/dcfs_bench.cc` | `if (!StartDcfs(name, b.src, Cfg().dcfs_flags)) return false;` | StartDcfs returned false: the same failure of the daemon's start in a guest, which only a run that failed its own setup reaches |
 | `bench/dcfs_bench.cc` | `if (!Cfg().slow_src.empty()) {` | every guest script that runs the benchmarks passes --slow_src (test/qemu/guest/bench.sh makes the delay device before it starts dcfs_bench); without it SetupBench builds only the two plain targets, and running it needs a mounted dcfs, which no host test has |
-| `bench/dcfs_bench.cc` | `bool ok = p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&` | BM_Startup and BM_Recovery start a daemon in the guest; a start that fails is a failed benchmark run that the test reports, which no guest run provokes |
 | `bench/dcfs_bench.cc` | `for (uint64_t i = 0; ok && i < Cfg().dirty; ++i) {` | the loop leaves early only when the daemon's start or the mkdir failed, the failure above |
-| `bench/dcfs_bench.cc` | `ok = ok && q.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&` | the restart after the SIGKILL fails only if the recovery itself fails, which is the finding the benchmark exists to report and no guest provokes |
 | `bench/dcfs_bench.cc` | `if (!StartDcfs("memory", Cfg().src, {})) {` | StartDcfs failing for BM_Memory's own instance: the failure of the daemon's start, as above |
 | `bench/dcfs_bench.cc` | `if (BenchSkipWithoutRss(state, rss0)) return;` | the daemon has just mounted, so its status file has a VmRSS line; the skip itself is tested in bench_error_reporter_test (NoResidentSetSkipsWithAnErrorThatSaysSo) and the parse in bench_process_test |
 | `bench/dcfs_bench.cc` | `ASSIGN_OR_RETURN(ssize_t n,` | getdents64 of a directory the benchmark has just opened fails only on an I/O error, which no guest of the benchmark provokes |
@@ -516,6 +512,17 @@ add its row here.
 | `tools/style_matchers/status_uninitialized_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/absent_value_default_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/absent_value_default_good.cc` | `(no coverage record)` | the fixture is input of clang-tidy in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `bench/dcfs_bench.cc` | `if (!BackingFstatat(DirFd::kCwd, p).ok()) {` | a stat that fails under a benchmark is a broken dcfs, which fails the guest test that runs the benchmark |
+| `bench/dcfs_bench.cc` | `Start(Cfg().dcfs, Cfg().src, db, mnt, {}).ok()` | a dcfs that does not mount again under BM_Startup or BM_Recovery fails the guest test that runs them; a first start that fails is covered by dcfs_bench_args_test |
+| `bench/dcfs_bench.cc` | `BackingFstatat(DirFd::kCwd, mnt` | a stat that fails through the mount just made is a broken dcfs, which fails the guest test that runs the benchmark |
+| `bench/dm_delay.cc` | `BackingMkdirat(DirFd::kCwd, "/dev/mapper", kDirMode).IgnoreError();` | the fallback for a guest whose devtmpfs does not make /dev/mapper/control; ours all do |
+| `bench/dm_delay.cc` | `BackingMknodat(DirFd::kCwd, "/dev/mapper/control",` | the same fallback |
+| `bench/dm_delay.cc` | `return BackingOpenat(DirFd::kCwd, "/dev/mapper/control", O_RDWR);` | the same fallback |
+| `bench/process.cc` | `ASSIGN_OR_RETURN(` | the error sides of fork(2), of the open of /proc/self/mountinfo and of pidfd_open(2) of a child not yet waited for: each fails only for a full process or descriptor table or kernel memory, and no test lowers either |
+| `bench/process.cc` | `absl::FPrintF(stderr, "drop_caches: wrote %zu of 1 byte: %s\n",` | a write of one digit from 1 to 3 to a drop_caches that root has opened is taken whole (fs/drop_caches.c) |
+| `bench/process.cc` | `n.ok() ? *n : size_t{0}, n.status().ToString());` | the arguments of that message |
+| `tools/base/progress.cc` | `return printed >= 0 && std::fflush(stdout) == 0 ? 0 : 1;` | the never-taken branch is a standard output that refuses the line; the C programs of the guests that call this have the console, and none is given a full one |
+| `tools/toolchain_hermetic_filter.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
 
 ## Known coverage artifacts
 

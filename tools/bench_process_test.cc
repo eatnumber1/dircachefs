@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // BenchRssBytes (bench/process.h) reads the VmRSS line of /proc/PID/status
 // (proc(5): "VmRSS:", then blanks, a number, " kB"): a running process, this
-// one, has a resident set above 0. And BenchDcfsProcess::WaitMounted ends when
+// one, has a resident set above 0. And BenchDcfsProcess::Start ends when
 // the daemon does.
 #include <string_view>
 
@@ -53,9 +53,8 @@ TEST(BenchRssFromStatusTest, NoVmRssLineIsNone) {
 // no limit of time, and it is reaped.
 TEST(WaitMountedTest, ADaemonThatExitsFirstIsAnError) {
   BenchDcfsProcess daemon;
-  ASSERT_TRUE(daemon.Start("/nonexistent/dcfs", "/nonexistent/src",
-                           "/nonexistent/db", "/nonexistent/mnt", {}));
-  EXPECT_THAT(daemon.WaitMounted(),
+  EXPECT_THAT(daemon.Start("/nonexistent/dcfs", "/nonexistent/src",
+                           "/nonexistent/db", "/nonexistent/mnt", {}),
               absl_testing::StatusIs(
                   absl::StatusCode::kInternal,
                   testing::HasSubstr("dcfs exited before /nonexistent/mnt")));

@@ -179,11 +179,8 @@ bool StartDcfs(const std::string &name, const std::string &src,
     }
   }
   BackingMkdirat(DirFd::kCwd, mnt, kDirMode).IgnoreError();
-  if (!d->Start(Cfg().dcfs, src, db, mnt, flags)) {
-    absl::FPrintF(stderr, "dcfs %s did not start\n", name);
-    return false;
-  }
-  if (absl::Status mounted = d->WaitMounted(); !mounted.ok()) {
+  if (absl::Status mounted = d->Start(Cfg().dcfs, src, db, mnt, flags);
+      !mounted.ok()) {
     absl::FPrintF(stderr,
                   "dcfs %s did not mount (see /tmp/dcfs-bench.log): %s\n", name,
                   mounted.ToString());
@@ -377,8 +374,7 @@ void BM_Startup(benchmark::State &state) {
   d->Stop();
   for (auto _ : state) {
     BenchDcfsProcess p;
-    bool ok = p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&
-              p.WaitMounted().ok() &&
+    bool ok = p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}).ok() &&
               BackingFstatat(DirFd::kCwd, mnt + "/" + BenchDeepPath()).ok();
     state.PauseTiming();
     p.Stop();
@@ -401,8 +397,7 @@ void BM_Recovery(benchmark::State &state) {
   for (auto _ : state) {
     state.PauseTiming();
     BenchDcfsProcess p;
-    bool ok =
-        p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) && p.WaitMounted().ok();
+    bool ok = p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}).ok();
     if (ok) {
       std::string dir = mnt + "/recovery" + absl::StrCat(round++);
       ok = BackingMkdirat(DirFd::kCwd, dir, kDirMode).ok();
@@ -415,8 +410,8 @@ void BM_Recovery(benchmark::State &state) {
     p.Crash();
     state.ResumeTiming();
     BenchDcfsProcess q;
-    ok = ok && q.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&
-         q.WaitMounted().ok() && BackingFstatat(DirFd::kCwd, mnt).ok();
+    ok = ok && q.Start(Cfg().dcfs, Cfg().src, db, mnt, {}).ok() &&
+         BackingFstatat(DirFd::kCwd, mnt).ok();
     state.PauseTiming();
     q.Stop();
     state.ResumeTiming();
