@@ -4263,6 +4263,19 @@ absl::StatusOr<std::vector<std::pair<std::string, uint64_t>>> InodesListed(
   }
 }
 
+// Whether this kernel's client asks for delegations of directories, which the
+// parameter turns off.
+constexpr std::string_view kDirectoryDelegations =
+    "/sys/module/nfsv4/parameters/directory_delegations";
+
+absl::StatusOr<bool> HasDirectoryDelegations() {
+  absl::Status there =
+      BackingStatx(DirFd::Cwd(), kDirectoryDelegations, 0, STATX_TYPE).status();
+  if (absl::IsNotFound(there)) return false;
+  RETURN_IF_ERROR(there);
+  return true;
+}
+
 // After a statx of a directory that asks the server the client's names in it
 // are the server's, though the client had others from before and is within the
 // time for which it trusts them (a directory that changed has another
@@ -4271,8 +4284,13 @@ absl::StatusOr<std::vector<std::pair<std::string, uint64_t>>> InodesListed(
 // fs/nfs/inode.c:nfs_fhget both take the server's fileid), and a lookup finds
 // the file that was put in another's place, also where the other one lives on.
 // (Of a directory with a file system mounted on it at the server a listing
-// gives the number of what is below.)
+// gives the number of what is below.) So it is without delegations of
+// directories, which dcfs asks for: NamesUnderADelegationOfTheDirectory.
 TEST_F(NfsFactsTest, NamesAfterAStatxOfTheDirectoryAreTheServers) {
+  ASSERT_OK_AND_ASSIGN(bool delegates, HasDirectoryDelegations());
+  if (delegates) {
+    ASSERT_THAT(WriteStringToFile(kDirectoryDelegations, "N"), IsOk());
+  }
   for (const auto &[version, protocol] :
        {std::pair<std::string_view, NfsClientVersion>("v4_1",
                                                       NfsClientVersion::kV41),
@@ -4318,6 +4336,247 @@ TEST_F(NfsFactsTest, NamesAfterAStatxOfTheDirectoryAreTheServers) {
       EXPECT_EQ(there.stx_ino, ino) << file;
     }
     EXPECT_THAT(names, testing::UnorderedElementsAre("a", "c", "d", "kept"));
+  }
+  if (delegates) {
+    ASSERT_THAT(WriteStringToFile(kDirectoryDelegations, "Y"), IsOk());
+  }
+}
+
+// An empty file `name` in `dir`, new.
+absl::Status MakeFile(std::string_view dir, std::string_view name) {
+  return BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/", name),
+                       O_WRONLY | O_CREAT | O_EXCL, kFileMode)
+      .status();
+}
+
+absl::Status MoveFile(std::string_view from, std::string_view to) {
+  return BackingRenameat2(DirFd::Cwd(), from, DirFd::Cwd(), to, 0);
+}
+
+// Gives the name `name` in `dir` to a new file. The one that had it lives on as
+// `kept`, so that the new one's number is another.
+absl::Status ReplaceFile(std::string_view dir, std::string_view name,
+                         std::string_view kept) {
+  RETURN_IF_ERROR(
+      MoveFile(absl::StrCat(dir, "/", name), absl::StrCat(dir, "/", kept)));
+  return MakeFile(dir, name);
+}
+
+// The number of the file `name` in `dir` as a lookup has it, "ENOENT" for none.
+std::string FileOf(std::string_view dir, std::string_view name) {
+  absl::StatusOr<struct statx> seen =
+      BackingStatx(DirFd::Cwd(), absl::StrCat(dir, "/", name),
+                   AT_STATX_DONT_SYNC, STATX_INO);
+  return seen.ok() ? absl::StrCat(seen->stx_ino) : Describe(seen);
+}
+
+enum class NameStep {
+  kList,           // the client lists the directory and looks the names up
+  kStatDirectory,  // a statx of it asks the server
+  kChange,         // the server gives "a" to another file, removes "gone" and
+                   // makes "new"
+  kChangeAgain,    // the server gives "a" to a third file
+  kCreate,         // the client makes a file in the directory
+};
+
+absl::Status TakeStep(NameStep step, std::string_view at_server,
+                      std::string_view dir) {
+  switch (step) {
+    case NameStep::kList:
+      RETURN_IF_ERROR(InodesListed(dir).status());
+      for (std::string_view name : {"a", "gone", "new"}) FileOf(dir, name);
+      return absl::OkStatus();
+    case NameStep::kStatDirectory:
+      return Fresh(dir).status();
+    case NameStep::kChange:
+      RETURN_IF_ERROR(ReplaceFile(at_server, "a", "first"));
+      RETURN_IF_ERROR(
+          BackingUnlinkat(DirFd::Cwd(), absl::StrCat(at_server, "/gone"), 0));
+      return MakeFile(at_server, "new");
+    case NameStep::kChangeAgain:
+      return ReplaceFile(at_server, "a", "second");
+    case NameStep::kCreate:
+      return MakeFile(dir, "mine");
+  }
+  return InternalErrorBuilder() << "no such step";
+}
+
+// What the client's names in `dir` are, next to the server's.
+std::string NamesHad(std::string_view at_server, std::string_view dir) {
+  return absl::StrCat(
+      "a ", FileOf(dir, "a") == FileOf(at_server, "a") ? "new" : "old",
+      ", gone ", FileOf(dir, "gone") == "ENOENT" ? "none" : "there", ", new ",
+      FileOf(dir, "new") == "ENOENT" ? "none" : "there");
+}
+
+struct NamesCase {
+  std::string_view tag;
+  std::string_view options = "nosharecache";
+  std::string_view delegations = "Y";  // the parameter, where there is one
+  std::vector<NameStep> steps;
+  // What a client that takes delegations of directories has; each other one
+  // has the server's names.
+  std::string_view want;
+};
+
+std::vector<NamesCase> NamesCases() {
+  using enum NameStep;
+  constexpr std::string_view kServers = "a new, gone none, new there";
+  constexpr std::string_view kOld = "a old, gone there, new none";
+  return {
+      {.tag = "statx", .steps = {kList, kChange, kStatDirectory}, .want = kOld},
+      {.tag = "statx_twice",
+       .steps = {kList, kChange, kStatDirectory, kStatDirectory},
+       .want = kOld},
+      {.tag = "own_create",
+       .steps = {kList, kChange, kStatDirectory, kCreate},
+       .want = kOld},
+      // "gone" is not in the listing, so nothing mends it.
+      {.tag = "listed",
+       .steps = {kList, kChange, kStatDirectory, kList},
+       .want = "a new, gone there, new there"},
+      {.tag = "another_change",
+       .steps = {kList, kChange, kStatDirectory, kChangeAgain, kStatDirectory},
+       .want = kServers},
+      {.tag = "delegated_before",
+       .steps = {kList, kStatDirectory, kChange, kStatDirectory},
+       .want = kServers},
+      {.tag = "without_delegations",
+       .delegations = "N",
+       .steps = {kList, kChange, kStatDirectory},
+       .want = kServers},
+      {.tag = "no_lookup_cache",
+       .options = "nosharecache,lookupcache=none",
+       .steps = {kList, kChange, kStatDirectory},
+       .want = kServers},
+  };
+}
+
+// The client's names in a directory after a statx that asked the server, where
+// the directory changed there. The statx gives the directory another verifier,
+// and the client asks for each name again (fs/nfs/dir.c:nfs_check_verifier).
+//
+// But Linux v7.3.9 may take a delegation of the directory with that GETATTR
+// (nfs4proc.c:_nfs4_proc_getattr), and then it takes the new change attribute
+// and leaves the verifier (inode.c:nfs_update_inode): it has the old names
+// until it sees another change of the directory. One that it had before is
+// recalled before the change is made, and does no harm. With lookupcache=none
+// it asks for each name, but for one it was told under the delegation.
+TEST_F(NfsFactsTest, NamesUnderADelegationOfTheDirectory) {
+  ASSERT_OK_AND_ASSIGN(bool delegates, HasDirectoryDelegations());
+  for (const auto &[version, protocol] :
+       {std::pair<std::string_view, NfsClientVersion>("v4_1",
+                                                      NfsClientVersion::kV41),
+        std::pair<std::string_view, NfsClientVersion>(
+            "v4_2", NfsClientVersion::kV42)}) {
+    for (const NamesCase &c : NamesCases()) {
+      SCOPED_TRACE(absl::StrCat(version, " ", c.tag));
+      if (delegates) {
+        ASSERT_THAT(WriteStringToFile(kDirectoryDelegations, c.delegations),
+                    IsOk());
+      }
+      ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(protocol, c.options));
+      std::string name = absl::StrCat(version, "_", c.tag);
+      std::string at_server = absl::StrCat(ServerDir(), "/", name);
+      std::string dir = absl::StrCat(nfs, "/", name);
+      ASSERT_THAT(MakeFiles(at_server, {"a", "gone"}), IsOk());
+      for (NameStep step : c.steps) {
+        ASSERT_THAT(TakeStep(step, at_server, dir), IsOk());
+      }
+      Pin(absl::StrCat("names.", version, ".", c.tag), NamesHad(at_server, dir),
+          delegates ? c.want : "a new, gone none, new there");
+    }
+  }
+  if (delegates) {
+    ASSERT_THAT(WriteStringToFile(kDirectoryDelegations, "Y"), IsOk());
+  }
+}
+
+struct LongListing {
+  int old = 0;  // how many of the names are of another file than was listed
+  std::string requests;
+};
+
+// Lists `dir` of the mount `nfs`, whole, and opens each name, as a population
+// of dcfs's does.
+absl::StatusOr<LongListing> ListAndOpen(std::string_view nfs,
+                                        std::string_view dir) {
+  ASSIGN_OR_RETURN(OpCounts before, MountOps(nfs));
+  ASSIGN_OR_RETURN(auto listed, InodesListed(dir));
+  LongListing result;
+  for (const auto &[name, ino] : listed) {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/", name),
+                                   O_PATH | O_NOFOLLOW));
+    ASSIGN_OR_RETURN(struct statx seen,
+                     BackingStatx(fd, "", AT_EMPTY_PATH, kMask));
+    if (seen.stx_ino != ino) ++result.old;
+  }
+  ASSIGN_OR_RETURN(OpCounts after, MountOps(nfs));
+  result.requests = Describe(Delta(before, after));
+  return result;
+}
+
+struct LongListingCase {
+  std::string_view tag;
+  std::string_view options = "nosharecache";
+  std::string_view want = "none";
+};
+
+std::vector<LongListingCase> LongListingCases(bool delegates) {
+  std::vector<LongListingCase> cases = {
+      {.tag = "default", .want = delegates ? "some" : "none"},
+      {.tag = "no_lookup_cache", .options = "nosharecache,lookupcache=none"}};
+  // Each READDIR brings the handles then; Linux v6.12's client has no such
+  // option.
+  if (delegates) {
+    cases.push_back(
+        {.tag = "handles", .options = "nosharecache,rdirplus=force"});
+  }
+  return cases;
+}
+
+// A listing is the server's in spite of such a delegation, as the client's
+// pages of it have the directory's change attribute
+// (fs/nfs/dir.c:nfs_readdir_folio_validate), but it mends only the names whose
+// handles come with it (nfs_prime_dcache). Those are the first READDIR's
+// (nfs_use_readdirplus): in a long directory the other names are of the files
+// that had them before. The requests are the price of each option, of a client
+// that has nothing cached and of one whose names are all old.
+TEST_F(NfsFactsTest, ALongListingLeavesTheOldNames) {
+  constexpr int kFiles = 600;
+  ASSERT_OK_AND_ASSIGN(bool delegates, HasDirectoryDelegations());
+  for (const auto &[tag, options, want] : LongListingCases(delegates)) {
+    SCOPED_TRACE(tag);
+    std::string at_server = absl::StrCat(ServerDir(), "/", tag);
+    std::string other = absl::StrCat(at_server, ".new");
+    std::string kept = absl::StrCat(at_server, ".kept");
+    for (const std::string &dir : {at_server, other}) {
+      ASSERT_THAT(Mkdir(dir), IsOk());
+      for (int i = 0; i < kFiles; ++i) {
+        ASSERT_THAT(MakeFile(dir, absl::StrCat("f", i)), IsOk());
+      }
+    }
+    ASSERT_OK_AND_ASSIGN(std::string nfs,
+                         MountExport(NfsClientVersion::kV42, options));
+    std::string dir = absl::StrCat(nfs, "/", tag);
+    ASSERT_OK_AND_ASSIGN(LongListing cold, ListAndOpen(nfs, dir));
+    EXPECT_EQ(cold.old, 0);
+    Fact(absl::StrCat("names.long.", tag, ".cold"), cold.requests);
+
+    // The files that had the names live on, elsewhere.
+    ASSERT_THAT(Mkdir(kept), IsOk());
+    for (int i = 0; i < kFiles; ++i) {
+      std::string name = absl::StrCat("/f", i);
+      ASSERT_THAT(MoveFile(at_server + name, kept + name), IsOk());
+      ASSERT_THAT(MoveFile(other + name, at_server + name), IsOk());
+    }
+    ASSERT_THAT(Fresh(dir), IsOk());
+    ASSERT_OK_AND_ASSIGN(LongListing changed, ListAndOpen(nfs, dir));
+    Fact(absl::StrCat("names.long.", tag, ".changed"),
+         absl::StrCat(changed.requests, ", old ", changed.old));
+    Pin(absl::StrCat("names.long.", tag), changed.old == 0 ? "none" : "some",
+        want);
   }
 }
 
