@@ -11,13 +11,13 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/mountinfo.h"
 #include "bedrock/status.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/mounts_below.h"
@@ -88,23 +88,13 @@ absl::StatusOr<std::string> MountedType(std::string_view mountinfo,
 
 std::optional<std::string> DcfsMountPoint(std::string_view mountinfo,
                                           std::string_view source) {
-  // A line's fields up to the optional ones: mount ID, parent ID,
-  // major:minor, root, mount point and mount options (proc_pid_mountinfo(5)
-  // fields 1 to 6); after the optional ones, "-", the type and the source.
-  constexpr size_t kFixedFields = 6;
-  constexpr size_t kMountPoint = 4;
   std::optional<std::string> mount_point;
   for (std::string_view line :
        absl::StrSplit(mountinfo, '\n', absl::SkipEmpty())) {
-    std::vector<std::string_view> fields =
-        absl::StrSplit(line, ' ', absl::SkipEmpty());
-    for (size_t i = kFixedFields; i + 2 < fields.size(); ++i) {
-      if (fields[i] != "-") continue;
-      if (fields[i + 1] == "fuse.dcfs" &&
-          UnescapeMountinfoPath(fields[i + 2]) == source) {
-        mount_point = UnescapeMountinfoPath(fields[kMountPoint]);
-      }
-      break;
+    std::optional<MountinfoLine> mount = ParseMountinfoLine(line);
+    if (mount.has_value() && mount->type == "fuse.dcfs" &&
+        UnescapeMountinfoPath(mount->source) == source) {
+      mount_point = UnescapeMountinfoPath(mount->mount_point);
     }
   }
   return mount_point;

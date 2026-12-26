@@ -222,6 +222,15 @@ cc_library(
     ],
 )
 
+# A line of the mount table, taken apart.
+cc_library(
+    name = "mountinfo",
+    visibility = ["//visibility:public"],
+    hdrs = ["mountinfo.h"],
+    srcs = ["mountinfo.cc"],
+    deps = ["@absl//absl/strings"],
+)
+
 # A procfs file's whole text (mountinfo, a task's status).
 cc_library(
     name = "proc_file",
@@ -382,6 +391,7 @@ cc_library(
     deps = [
         "@absl//absl/algorithm:container",
       ":capability_set",
+      ":mountinfo",
       ":status",
       ":syscalls",
       "@absl//absl/status",
