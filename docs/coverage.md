@@ -546,6 +546,12 @@ add its row here.
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun` | the error side of starting /usr/bin/env, which fails only for a full process or descriptor table or a host without env(1); a program that env does not find is an exit status, which act_launcher_test covers |
 | `fusewire/proc_dir.cc` | `while (true) {` | ReadFileBeneath's loop, whose false side `true` has not; it is left only by its returns |
 | `fusewire/proc_dir.cc` | `return theirs.st_dev == user_namespace_dev_ &&` | the never-taken branch is another device: every namespace's inode is of the kernel's one nsfs, whose device number is one; the inode numbers, compared next, are tested both ways |
+| `tools/sbom/sbom_main.cc` | `ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());` | the glue of sbom: /proc/self/environ unreadable does not happen on a Linux that has /proc |
+| `tools/sbom/sbom_main.cc` | `ASSIGN_OR_RETURN(struct timespec now,` | clock_gettime(2) of CLOCK_REALTIME fails only for a bad pointer or an unknown clock |
+| `tools/sbom/fake_git.cc` | `ASSIGN_OR_RETURN(` | the fake git of sbom_tool_test: its own setup failing (its environment, or the pins it is given) fails the test that runs it; nothing injects that |
+| `tools/sbom/sbom.cc` | `builder.view().get(quoted) != simdjson::SUCCESS) {` | a string_builder that holds valid UTF-8 has no view only when it could not allocate; text that is not UTF-8 is tested |
+| `tools/sbom/sbom.h` | `const DebianPackage &) = default;` | the report counts no false result of this defaulted comparison, though sbom_test compares packages that differ in each of the four fields |
+| `tools/module_file.cc` | `while (true) {` | the false branch of an infinite loop does not exist (each reads tokens until it returns at the end of the call or of the text) |
 
 ## Known coverage artifacts
 

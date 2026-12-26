@@ -2912,7 +2912,6 @@ REPO_KEY = re.compile(
 # its reason: they build in output bases of their own, or need no toolchain.
 NO_LLVM_RESTORE = {
     "reproducible": "two builds in output bases of their own",
-    "osv": "scans the lock files; builds nothing",
 }
 
 

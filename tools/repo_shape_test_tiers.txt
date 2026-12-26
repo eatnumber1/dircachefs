@@ -13,4 +13,3 @@ third_party/sqlite_src/BUILD.bazel 3
 third_party/tcl/BUILD.bazel 2
 third_party/tlaplus/testonly/tlc_classes_test.bzl 4
 tools/BUILD.bazel 12
-tools/sbom/BUILD.bazel 1

@@ -45,8 +45,6 @@ fi
 # found (Phase 5.2). Packages named here and not in a fresh runner are
 # non-hermetic dependencies: make one hermetic, then drop it from this list.
 #   cpio             test/qemu/scripts/mkinitramfs.sh packs every initramfs
-#   python3          .github/ci/osv.sh (the SBOM generator; Bazel's own
-#                    Python is hermetic)
 #   coreutils (truncate), curl, xz-utils, git: tests' scratch disks, Bazelisk,
 #                    Bazel's archive extraction, repository rules
 # Not here any more (step 7.1b): build-essential (the glibc headers and static

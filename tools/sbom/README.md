@@ -1,7 +1,7 @@
 # tools/sbom: SBOMs of the pins, for OSV-Scanner
 
 Plan steps 5.3 and 5.3c. OSV-Scanner does not read `MODULE.bazel.lock`, so
-`sbom.py generate` writes the pins as two CycloneDX 1.5 SBOMs in `osv/` (not
+`//tools/sbom:sbom` writes the pins as two CycloneDX 1.5 SBOMs in `osv/` (not
 checked in), and the `osv` CI job scans them differently:
 
 - `shipped.cdx.json`: what the dcfs binaries link. **Gates.**
@@ -19,8 +19,8 @@ dependency graph of `//dcfs:main` (`//dcfs:linked_deps`;
 `bazel test //tools/sbom:sbom_test` fails when a linked repository has no entry
 in `tools/sbom/pins.json` or a test-only one is linked): abseil-cpp, gloop (a
 dependency of abseil-cpp) and SQLite, each pinned with the upstream git commit
-of its release tag (`sbom.py verify-commits`, run by the job, checks the tag
-still points at that commit). The binaries also contain the pinned toolchain's
+of its release tag (the job checks that the tag still points at that
+commit). The binaries also contain the pinned toolchain's
 static C++ runtime (libc++, libc++abi, libunwind, compiler-rt's builtins from
 llvm-project 22.1.8), listed under `toolchain_runtime` in `pins.json`, and the
 glibc startfiles (`Scrt1.o`, `crti.o`, `crtn.o`) that every dynamic link takes
@@ -104,14 +104,14 @@ git ls-remote <repo> 'refs/tags/<tag>' 'refs/tags/<tag>^{}'   # the ^{} line, if
 then put `version` (the resolved BCR module version), `repo`, `tag`,
 `commit` and `osv` (`records` if `https://api.osv.dev/v1/query` with
 `{"commit": ...}` for some older commit of that repository reports advisories,
-else `no-records`) under `shipped`. `python3 tools/sbom/sbom.py verify-commits`
-(network; the `osv` job runs it) checks every pinned tag against upstream.
+else `no-records`) under `shipped`. `sbom osv` (below; the
+`osv` job runs it) checks every pinned tag against upstream.
 
 Why commits: OSV holds C/C++ advisories as `GIT` ranges over a repository's
 commits, and has no package ecosystem to match a purl against (a
 `pkg:github/...@<commit>` entry in an SBOM reports nothing; measured with
 osv-scanner v2.6.0). The CLI takes a commit only from a git root, so
-`sbom.py git-roots` writes `osv/shipped-git/<name>/.git/{HEAD,config,objects,refs}`
+`sbom osv` writes `osv/shipped-git/<name>/.git/{HEAD,config,objects,refs}`
 (a detached HEAD naming the commit; no objects) per shipped component, and the
 job runs `osv-scanner scan source --include-git-root --no-ignore -r
 osv/shipped-git` (`--no-ignore` because `/osv/` is in `.gitignore`).
@@ -130,7 +130,7 @@ What goes in (a pin missing from this list fails `//tools/sbom:sbom_test`):
 | `bazel_dep` in `MODULE.bazel` that is not shipped | the version named there | `pkg:github/...` or `pkg:generic/...` per `pins.json` |
 | `http_archive`, `http_file` in `MODULE.bazel` | version from `strip_prefix` or the URL | per `pins.json` |
 | `third_party/debian/debs.lock` and `trixie_host.lock`, `trixie_guest.lock`, `trixie_python.lock`, `trixie_xfstests.lock`, `trixie_xfstests_build.lock` (the `.deb`s Bazel fetches for each trixie dependency set of F1338, kernel build tools included; `//third_party/debian:version_check_trixie_*_test` check them against `MODULE.bazel.lock`; the SBOM reads their union, `//third_party/debian:sbom_debs`) | every `.deb`, under its **source package** name | `pkg:deb/debian/<source>@<version>?distro=trixie` |
-| the `llvm_distribution` call in `MODULE.bazel` (`sysroot_debs`, `runtime_debs`; `third_party/llvm`) | every `.deb` of the toolchain's sysroot and runtime libraries, by the same table (`debian_sources.tsv`'s optional fifth column names a release other than bookworm: the rootfs's packages and the toolchain's trixie ones, `linux-libc-dev`, `libc6` and `libc6-dev`). The sysroot's glibc (`libc6-dev`, listed under `shipped_debs` in `pins.json`) is in the shipped SBOM too, scoped (property `dcfs:scope-note`) to the startfiles `Scrt1.o`, `crti.o` and `crtn.o` that every dynamic link takes (F1627; `tools/sysroot_objects.txt`, checked by `//tools:sysroot_objects_test`): glibc's libraries are linked dynamically and are the installing host's (and alone in `shipped-debs.cdx.json`, which the `osv` job scans by package: `git-roots` skips it); the rest are test-only | `pkg:deb/debian/<source>@<version>?distro=<release>` |
+| the `llvm_distribution` call in `MODULE.bazel` (`sysroot_debs`, `runtime_debs`; `third_party/llvm`) | every `.deb` of the toolchain's sysroot and runtime libraries, by the same table (`debian_sources.tsv`'s optional fifth column names a release other than bookworm: the rootfs's packages and the toolchain's trixie ones, `linux-libc-dev`, `libc6` and `libc6-dev`). The sysroot's glibc (`libc6-dev`, listed under `shipped_debs` in `pins.json`) is in the shipped SBOM too, scoped (property `dcfs:scope-note`) to the startfiles `Scrt1.o`, `crti.o` and `crtn.o` that every dynamic link takes (F1627; `tools/sysroot_objects.txt`, checked by `//tools:sysroot_objects_test`): glibc's libraries are linked dynamically and are the installing host's (and alone in `shipped-debs.cdx.json`, which the `osv` job scans by package: it gets no git root); the rest are test-only | `pkg:deb/debian/<source>@<version>?distro=<release>` |
 | `tools/agents/bazel_gate.py` | Bazelisk | `pkg:github/bazelbuild/bazelisk` |
 
 Build-only .debs (the kernel build tools of `trixie_host`: bc, binutils,
@@ -159,14 +159,11 @@ curl -fsSL https://snapshot.debian.org/archive/debian/<timestamp>/dists/trixie/m
 # else the binary Version without a "+bN" binNMU suffix
 ```
 
-Run it locally (`.github/ci/osv.sh` does all of this and checks the ignores
-and pinned commits; add `--graph bazel-bin/dcfs/linked_deps` after
-`bazel build //dcfs:linked_deps` to check the pins against the graph, which
-the test does):
+Run it locally, as the job does (it also checks the ignores and, over the
+network, the pinned commits; the directory must not be there):
 
 ```
-python3 tools/sbom/sbom.py generate --out-dir osv
-python3 tools/sbom/sbom.py git-roots --sbom osv/shipped.cdx.json --out-dir osv/shipped-git
+bazel run //tools/sbom:sbom -- osv --root=$PWD --out-dir=$PWD/osv
 ```
 
 ## One copy of each library
@@ -183,8 +180,8 @@ copy today, each with the row or plan step that removes it.
 
 ## Ignores
 
-`osv-scanner.toml` lists accepted findings; `sbom.py check-ignores` (run by
-`.github/ci/osv.sh` and by the test) fails on an entry without a `reason`,
+`osv-scanner.toml` lists accepted findings; `sbom osv` and
+`//tools/sbom:osv_inputs_test` fail on an entry without a `reason`,
 without `ignoreUntil`, or with a date in the past.
 
 ## Pins

@@ -68,7 +68,6 @@ tools/repo_shape_test.py
 tools/rules_gen.py
 tools/rules_gen_test.py
 tools/sbom/sbom.py
-tools/sbom/sbom_test.py
 tools/shipped_deps.py
 tools/shipped_deps_self_check_test.py
 tools/shipped_deps_test.py
@@ -97,7 +96,6 @@ tools/testonly/pinned_guides_fixture.py
 //tools/diff_coverage:diff_coverage_lib
 //tools/mutation:mutate
 //tools/mutation:mutate_lib
-//tools/sbom:sbom
 //tools/sbom:sbom_lib
 //tools:approved_macros
 //tools:approved_macros_lib

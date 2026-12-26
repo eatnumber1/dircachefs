@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_python//python:py_binary.bzl", "py_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_library.bzl", "py_library")
-load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -15,8 +15,8 @@ exports_files([
     "pins.json",
 ])
 
-# SBOMs of the pins, for OSV-Scanner (plan step 5.3; README.md here): the
-# shipped one gates, the test-only one is informational.
+# What tools/repo_shape.py and tools/shipped_deps.py read the pins with, until
+# they are C++ too.
 py_library(
     name = "sbom_lib",
     srcs = ["sbom.py"],
@@ -26,48 +26,250 @@ py_library(
     visibility = ["//tools:__pkg__"],
 )
 
-py_binary(
+# What pins.json says of each pin.
+cc_library(
+    name = "pins",
+    srcs = ["pins.cc"],
+    hdrs = ["pins.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@simdjson",
+    ],
+)
+
+# The two SBOMs, made of the pins.
+cc_library(
+    name = "sboms",
+    srcs = ["sbom.cc"],
+    hdrs = ["sbom.h"],
+    deps = [
+        ":pins",
+        "//bedrock:status",
+        "//tools:module_file",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+        "@simdjson",
+    ],
+)
+
+# The rest of what the CI job `osv` scans or checks first.
+cc_library(
+    name = "osv_inputs",
+    testonly = True,
+    srcs = ["osv_inputs.cc"],
+    hdrs = ["osv_inputs.h"],
+    deps = [
+        ":pins",
+        ":sboms",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "//tools:command_runner",
+        "//tools:osv_ignores",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@re2",
+    ],
+)
+
+# bazel run //tools/sbom:sbom -- osv --root=$PWD --out-dir=$PWD/osv
+cc_binary(
     name = "sbom",
-    srcs = ["sbom.py"],
-    main = "sbom.py",
+    testonly = True,
+    srcs = ["sbom_main.cc"],
     visibility = ["//tools/release:__pkg__"],  # the release bundle's SBOMs
+    deps = [
+        ":osv_inputs",
+        ":pins",
+        ":sboms",
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "//tools:process_runner",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+    ],
 )
 
 # Fails when a pin (bazel_dep, http_archive/http_file in
 # MODULE.bazel, a .deb in third_party/debian/debs.lock, Bazelisk) has no
-# SBOM entry, when an external repository of the dependency graph of the
+# SBOM entry, and when an external repository of the dependency graph of the
 # binaries (//dcfs:linked_deps) has no shipped entry (or a test-only one is
-# linked), and checks the ignore-expiry rule and the pinned commits' format.
-# Host-side like //third_party/debian:version_check_test: it needs neither
-# root nor a kernel.
-py_test(
+# linked).
+cc_test(
     name = "sbom_test",
     size = "small",
-    srcs = ["sbom_test.py"],
-    args = [
-        "module=$(location //:MODULE.bazel)",
-        "lock=$(location //:MODULE.bazel.lock)",
-        "graph=$(location //dcfs:linked_deps)",
-        "debs=$(location //third_party/debian:sbom_debs.lock)",
-        "sources=$(location debian_sources.tsv)",
-        "prepare=$(location //tools/agents:bazel_gate.py)",
-        "pins=$(location pins.json)",
-        "fixture=$(location testdata/seeded_vulnerable.cdx.json)",
-        "config=$(location //:osv-scanner.toml)",
+    timeout = "short",
+    srcs = ["sbom_test.cc"],
+    data = [
+        "debian_sources.tsv",
+        "pins.json",
+        "//:MODULE.bazel",
+        "//:MODULE.bazel.lock",
+        "//dcfs:linked_deps",
+        "//third_party/debian:sbom_debs.lock",
+        "//tools/agents:bazel_gate.py",
     ],
+    env = {
+        "BAZEL_GATE": "$(rootpath //tools/agents:bazel_gate.py)",
+        "DEBS": "$(rootpath //third_party/debian:sbom_debs.lock)",
+        "GRAPH": "$(rootpath //dcfs:linked_deps)",
+        "LOCK": "$(rootpath //:MODULE.bazel.lock)",
+        "MODULE": "$(rootpath //:MODULE.bazel)",
+        "PINS": "$(rootpath pins.json)",
+        "SOURCES": "$(rootpath debian_sources.tsv)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":pins",
+        ":sboms",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:module_file",
+        "//tools:test_environment",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+# The expiry rule of the ignores, the pinned tags' check and the git roots.
+cc_test(
+    name = "osv_inputs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["osv_inputs_test.cc"],
+    data = [
+        "testdata/seeded_vulnerable.cdx.json",
+        "//:osv-scanner.toml",
+    ],
+    env = {
+        "CONFIG": "$(rootpath //:osv-scanner.toml)",
+        "FIXTURE": "$(rootpath testdata/seeded_vulnerable.cdx.json)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":osv_inputs",
+        ":pins",
+        ":sboms",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:command_runner",
+        "//tools:script_test",
+        "//tools:test_environment",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The git of sbom_tool_test: `ls-remote` answered from pins.json.
+cc_binary(
+    name = "fake_git",
+    testonly = True,
+    srcs = ["fake_git.cc"],
+    deps = [
+        ":pins",
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "sbom_tool_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["sbom_tool_test.cc"],
     data = [
         "debian_sources.tsv",
         "pins.json",
         "testdata/seeded_vulnerable.cdx.json",
-        "//tools/agents:bazel_gate.py",
+        ":fake_git",
+        ":sbom",
         "//:MODULE.bazel",
         "//:MODULE.bazel.lock",
         "//:osv-scanner.toml",
         "//dcfs:linked_deps",
-        "//third_party/debian:sbom_debs.lock",
+        "//third_party/debian:debs.lock",
+        "//third_party/debian:trixie_guest.lock",
+        "//third_party/debian:trixie_host.lock",
+        "//third_party/debian:trixie_python.lock",
+        "//third_party/debian:trixie_xfstests.lock",
+        "//third_party/debian:trixie_xfstests_build.lock",
+        "//tools/agents:bazel_gate.py",
     ],
-    deps = [":sbom_lib"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "FAKE_GIT": "$(rootpath :fake_git)",
+        "GRAPH": "$(rootpath //dcfs:linked_deps)",
+        "PINS": "$(rootpath pins.json)",
+        "SBOM": "$(rootpath :sbom)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":sboms",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Every C++ source of this package, for //tools:approved_macros_test (the
+# scan of macro definitions); tools/repo_shape.py checks that no package
+# with C++ lacks this group.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
@@ -83,3 +285,5 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+style_findings_here()
