@@ -2649,10 +2649,11 @@ branch (most don't: see the "Step 5.2" paragraph above).
 `guest/init` runs the script named by the `dcfs_test=` kernel command-line
 parameter (the macro fills this in from `guest_script`'s basename) via
 `sh`, then reports `ALL-TESTS-PASSED` or `TEST-FAILED` based on its exit
-status. A systemd test may give `guest_binary = "/abs/path"` in place of
-`guest_script`: a program its `systemd_image` holds (a derived image lays it
-in); the path is the `dcfs_test=` word, `guest/init` does not look for it in
-`/tests`, and `guest/systemd_run.sh` runs it in place of `sh /tests/<name>`.
+status. A test with an image may give `guest_binary = "/abs/path"` in place
+of `guest_script`: a program its `systemd_image` or `rootfs` holds (a derived
+image lays it in); the path is the `dcfs_test=` word, `guest/init` does not
+look for it in `/tests`, and `guest/systemd_run.sh`, or `guest/init` in the
+`rootfs`, runs it in place of `sh /tests/<name>`.
 That test has no guest script, so no script closure.
 
 ## The systemd guest (step 15.6)

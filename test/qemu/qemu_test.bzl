@@ -174,8 +174,8 @@ def scripts_cpio(script, ram_disks, systemd, helpers):
 
     Args:
         script: the guest script's file name, e.g. "cancel.sh"; "" for a
-            test whose program is a binary in its systemd image (the
-            archive then holds the systemd image's scripts alone).
+            test whose program is a binary in its image (the archive then
+            holds the systemd image's scripts alone, if it boots one).
         ram_disks: whether the test's disks are the guest's RAM.
         systemd: whether the test boots a systemd image.
         helpers: the rare helpers of the guest (guest_helpers.bzl); the
@@ -527,7 +527,8 @@ def uml_test_target(
         tags: the QEMU target's tags.
         scripts: the label of the archive of a shell-driven test's guest
             scripts.
-        e2e_script: the guest script's basename, for a shell-driven test.
+        e2e_script: the guest script's basename, for a shell-driven test, or
+            the path of a program in its rootfs (qemu_test's guest_binary).
         rootfs: the label of the rootfs image, for a shell-driven test.
         cmdline: extra kernel command-line words, a shell-driven test's.
         target_compatible_with: more constraints of the target.
@@ -716,12 +717,13 @@ def qemu_test(
             guest. The guest gets it, and the scripts it needs, as an archive
             appended to the image (scripts_cpio).
         guest_binary: instead of guest_script (exactly one is given), the
-            absolute path of a program that the systemd_image holds
-            (e.g. "/usr/local/bin/deployment_systemd", laid in by a derived
-            image). The path is the dcfs_test= word: guest/init does not look
-            for it in /tests, and guest/systemd_run.sh runs it, not a script.
-            The test has no guest script, so no script closure; its archive
-            holds the scripts of the systemd image alone.
+            absolute path of a program that the systemd_image or the rootfs
+            holds (e.g. "/usr/local/bin/deployment_systemd", laid in by a
+            derived image). The path is the dcfs_test= word: guest/init does
+            not look for it in /tests, and guest/systemd_run.sh, or guest/init
+            in the rootfs, runs it, not a script. The test has no guest
+            script, so no script closure; its archive holds the scripts of
+            the systemd image alone, or none.
         disks: list of (device, fstype, size) tuples, e.g.
             ("vdb", "ext4", "256M"). device is a /dev/vd<letter> name
             (a virtio-blk disk) or a /dev/sd<letter> one (a SCSI disk
@@ -736,7 +738,7 @@ def qemu_test(
             after `disks`) and passes dcfs_rootfs=/dev/vd<letter> on the
             kernel command line; guest/init then mounts it, bind-mounts
             /proc, /sys and /dev over it, copies dcfs/fhtest/testutil and
-            /tests in, and chroots into it to run guest_script with GNU
+            /tests in, and chroots into it to run the test with GNU
             userspace and nfs-utils available. See guest/init's
             dcfs_rootfs= branch and third_party/debian/README.md.
         target_compatible_with: sh_test's, for a test that cannot run in some
@@ -1104,7 +1106,7 @@ def qemu_test(
             disks,
             uml_tags,
             scripts = scripts_archive,
-            e2e_script = guest_script_basename,
+            e2e_script = test_word,
             rootfs = rootfs,
             cmdline = cmdline,
             target_compatible_with = target_compatible_with,

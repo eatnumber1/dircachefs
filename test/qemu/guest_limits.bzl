@@ -650,6 +650,8 @@ GUEST_LIMITS = {
     "//test/qemu:frozen_sync_test_ext4": ("short", 1, 5, 10, "2026-12-24", "plain"),
     "//test/qemu:frozen_sync_test_xfs": ("short", 1, 5, 10, "2026-12-24", "plain"),
     "//test/qemu:frozen_sync_nojournal_test": ("short", 2, 6.3, 7.6, "2026-12-24", "plain"),
+    "//test/qemu:rootfs_program_test": ("short", 5, 4.0, 6.0, "2026-12-26", "plain"),
+    "//test/qemu:rootfs_program_test_uml": ("short", 5, 1.0, 2.0, "2026-12-26", "plain"),
     "//test/qemu:remount_ro_durable_nojournal_test": ("short", 2, 6.9, 8.4, "2026-12-24", "plain"),
     "//test/qemu:write_error_nojournal_test": ("short", 1, 5.2, 5.2, "2026-12-24", "plain"),
     "//test/qemu:clock_fails_test_uml": ("short", 1, 5, 10, "2026-12-25", "plain"),

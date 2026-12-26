@@ -29,6 +29,7 @@
 //test/qemu:pjdfstest_rest_native_test_*
 //test/qemu:pjdfstest_rest2_native_test_*
 //test/qemu:removed_test_traced
+//test/qemu:rootfs_program_test
 //test/qemu:sibylfs_full_*
 //test/qemu:sibylfs_native_test_*
 //test/qemu:sibylfs_sample_native_test
