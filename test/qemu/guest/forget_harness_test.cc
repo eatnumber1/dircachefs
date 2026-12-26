@@ -686,8 +686,9 @@ INSTANTIATE_TEST_SUITE_P(Points, EveryRowAtEveryPoint,
 // then all, in both states. It exists because the default sweep forgets all
 // the rows of a function at once, and two rows' harms may cancel when they go
 // together: only a run of each row alone cannot be fooled that way.
-class RowByRowAtEveryPoint : public ForgetHarnessTest,
-                             public testing::WithParamInterface<int> {};
+class RowByRowAtEveryPoint
+    : public ForgetHarnessTest,
+      public testing::WithParamInterface<std::tuple<int, bool>> {};
 
 // Each row of `plan` alone, then each table's rows, then all.
 absl::Status RunAllAlone(ForgetHarness &harness, int point, const Plan &plan,
@@ -716,21 +717,21 @@ absl::Status RunAllAlone(ForgetHarness &harness, int point, const Plan &plan,
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(RowByRowAtEveryPoint, EachRowAloneThenEachTableThenAll) {
-  int point = GetParam();
+  auto [point, clean] = GetParam();
   ForgetHarness harness = Harness(true, product_.forgettable);
   ASSERT_THAT(harness.RecordNative(), IsOk());
   Counts counts;
-  for (bool clean : {false, true}) {
-    ASSERT_OK_AND_ASSIGN(Plan plan, harness.PlanAt(point, clean));
-    ASSERT_THAT(RunAllAlone(harness, point, plan, clean, counts), IsOk());
-  }
-  LOG(INFO) << "FORGET row by row, point " << point << ": runs " << counts.ran;
+  ASSERT_OK_AND_ASSIGN(Plan plan, harness.PlanAt(point, clean));
+  ASSERT_THAT(RunAllAlone(harness, point, plan, clean, counts), IsOk());
+  LOG(INFO) << "FORGET row by row, point " << point << (clean ? ", clean" : "")
+            << ": runs " << counts.ran;
   EXPECT_EQ(counts.failed, 0u) << "runs with a difference, logged as FINDING";
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(Points, RowByRowAtEveryPoint,
-                         testing::Range(0, kScenarioSteps + 1));
+                         testing::Combine(testing::Range(0, kScenarioSteps + 1),
+                                          testing::Bool()));
 
 }  // namespace
 }  // namespace dcfs

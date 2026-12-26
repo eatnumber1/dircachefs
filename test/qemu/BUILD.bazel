@@ -6931,7 +6931,8 @@ qemu_cc_test(
     tags = ["manual"],
     srcs = ["guest/forget_harness_test.cc"],
     disks = [("vda", "ext4", "256M")],
-    shard_count = 12,
+    # A point in one state each: a shard is as long as its slowest.
+    shard_count = 50,
     deps = [
         ":forget_harness",
         ":guest",
