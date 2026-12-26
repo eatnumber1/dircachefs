@@ -12,3 +12,5 @@
 @dircachefs//third_party/ltp:lock_cases_build_test
 # The memory sanitizer's libc++, whose BUILD file names a build setting.
 @dircachefs//third_party/libcxx_msan/...
+# The example of a file system that the harness tests, in a guest.
+@dircachefs//examples/loopback:loopback_test
