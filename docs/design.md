@@ -369,6 +369,11 @@ the slope at zero.
   holds it too. SQLite
   would serialize two daemons' transactions but not their three-phase
   protocols or their in-memory state.
+- **A cache filesystem that keeps the cache database's crash contract.**
+  `docs/manual.md`, "Requirements", says which do. dcfs warns of a cache
+  outside it at each start and serves (row F1564; russ, 2026-12-16: "Warn
+  and start"; 2026-12-17: "Warn, except tmpfs", as a tmpfs cache does not
+  outlive the crash).
 - **Test against the minimum supported kernel.** The minimum supported kernel
   is Linux 6.12 LTS (russ, 2026-10-18). Under the idea that the kernel is
   backwards compatible, testing against the minimum should make it safe to
@@ -1636,10 +1641,13 @@ attribute timeout of 0 (`DirCacheFS::StubEntry`, `PinnedRootStat`; russ,
 Before each reply its handle is reopened through the clone
 (`CheckPinLive`), which reads no disk; a subvolume deleted or
 replaced at its name is `ESTALE` and the name unknown (russ: "Check on each
-stat, accept residue"). A pin goes at the last FORGET, at DESTROY, when a
-reply did not reach the kernel, when the check finds it dead, and when its row
-is gone. The accepted residue: a pin of a deleted subvolume that no request
-touches stays until the kernel's last FORGET or a listing that drops its row.
+stat, accept residue"). A pin outlives the kernel's nodeid and stays until dcfs
+stops (russ, 2026-12-16: "Pin for dcfs's lifetime"), so that a stat after the
+host evicted the root's inode reads nothing. It goes earlier when the check
+finds it dead, when a request finds that its row is gone, and at a sync point
+if it has no row and its subvolume is deleted (`DirCacheFS::SweepPins`). The
+accepted residue: a pin of a deleted subvolume that no request touches stays
+until one of these.
 Calls on a pinned root are left out of the cost counter.
 
 **The handle** of a stub at nodeid 2^63 + T decodes from T alone
@@ -5844,24 +5852,24 @@ to remember it. So dcfs always passes it, and a `dcfs.allow_other` or bare
 a stale line is noticed rather than silently meaning something different from
 what it says.
 
-**Why dcfs passes no libfuse option and no `max_read`** (russ, 2026-12-21:
-"Per the "no knobs" rule, we should determine what the correct max_read
-setting is ourselves."; then "We should get rid of the pass-through and just
-have a dcfs.context=. That removes all the explicit refusals too."). The
-kernel's `max_read` (`fs/fuse/inode.c`, `fuse_fill_super_common`, default
-unbounded, at least 4096) only caps the bytes of one `READ` (a direct-I/O
-request, `fuse_direct_io`; from v7.3 a readahead request,
-`fuse_folios_need_send`); it does not touch the readahead window, which is
-the `max_readahead` dcfs echoes from the kernel's offer, nor `READDIR`.
-Left unset, a `READ` is bounded by the `max_pages` dcfs grants at `INIT` (256
-pages), and a regular file's reads go through passthrough and never reach the
-daemon. A smaller value only splits reads and no larger one has an effect, so
-nothing dcfs observes selects a value: dcfs passes none. So no option of
-libfuse or of the kernel (`blksize`, `fsname`, `subtype`, the SELinux
-options but `context=`) reaches the mount from a user: dcfs names its own
-mount (`fsname=` the source, `subtype=dcfs`), mounts type `fuse` (the kernel
-takes `blksize` only for `fuseblk`), and the block size applications see is
-each backing file's.
+**Why dcfs passes no libfuse option and no `max_read`** (russ, 2026-12-21: "Per
+the "no knobs" rule, we should determine what the correct max_read setting is
+ourselves."; then "We should get rid of the pass-through and just have a
+dcfs.context=. That removes all the explicit refusals too."). The kernel's
+`max_read` (`fs/fuse/inode.c`, `fuse_fill_super_common`, default unbounded, at
+least 4096) only caps the bytes of one `READ` (a direct-I/O request,
+`fuse_direct_io`; from v7.3 a readahead request, `fuse_folios_need_send`); it
+does not touch the readahead window, which is the `max_readahead` dcfs echoes
+from the kernel's offer, nor `READDIR`. Left unset, a `READ` is bounded by the
+`max_pages` dcfs grants at `INIT` (256 pages), and a regular file's reads go
+through passthrough and never reach the daemon. A smaller value only splits
+reads and no larger one has an effect, so nothing dcfs observes selects a value:
+dcfs passes none. So no option of libfuse or of the kernel (`blksize`, `fsname`,
+`subtype`, the SELinux options but `context=`: russ, 2026-12-21, "Ok to context=
+as the one approved setting, and refusing the other three.") reaches the mount
+from a user: dcfs names its own mount (`fsname=` the source, `subtype=dcfs`),
+mounts type `fuse` (the kernel takes `blksize` only for `fuseblk`), and the
+block size applications see is each backing file's.
 
 **Why the dcfs mount has the backing's `nosuid`, `nodev` and `noexec`**
 (russ, 2026-12-21: "yes we should mirror the backing's no-suid no-dev and

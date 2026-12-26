@@ -42,9 +42,8 @@ not do. The [manual](manual.md) says how to run it.
     `MOUNT_ATTR_IDMAP`), made after dcfs opened SOURCE and before it made
     the clone, is not noticed: dcfs then serves the mapped owners that the
     mount it holds does not show. A bind with other mount flags is noticed and
-    refuses the start. russ accepted the race (2026-12-15: "Just let the race
-    exist, but add a test to show that the race is present"); the test is
-    `dcfs/backing_test.cc`: `ACloneOfAnIdmappedBindOverTheSourceIsAccepted`.
+    refuses the start. The race is known and accepted
+    (`dcfs/backing_test.cc`: `ACloneOfAnIdmappedBindOverTheSourceIsAccepted`).
   - On Linux before 6.15 an idmapped mount does not show how it maps ids. So if
     SOURCE is on one there, the first start after each reboot, and after each
     new mount of SOURCE, makes dcfs read the owner, mode, size and xattrs of
@@ -78,24 +77,22 @@ not do. The [manual](manual.md) says how to run it.
     with the old subvolume's attributes, as a plain directory renamed behind
     dcfs is not noticed either (only subvolumes may be modified behind
     dcfs; `formal/subvol_pins.tla`'s assumptions).
-  - **The descriptor is held until dcfs stops** (russ, 2026-12-16: "Pin for
-    dcfs's lifetime"), not only while the kernel holds the stub, so that a
-    scan that stats the subvolumes does not spin the disks up once the host
-    has evicted their inodes (`unbound_subvolume_idle_test`). Cost: one
-    descriptor and one inode in memory for each subvolume dcfs has handed
-    out; dcfs raises its open-file limit at the start (to `fs.nr_open`, or
-    the hard limit), and the held written files leave at least 16384
-    descriptors of it for these. **A snapshot deleted behind dcfs's back
-    keeps its space allocated until dcfs next stats that name, or until its
-    next sync point finds its descriptor unlisted and dead**
-    (`DirCacheFS::SweepPins`, which reads no disk, run by the first request
-    after each `vm.dirty_writeback_centisecs`; with the kernel's periodic
-    writeback off, only at a sync point a dirty entry drives): btrfs frees
-    a deleted
+  - **The descriptor is held until dcfs stops**, not only while the kernel holds
+    the stub, so that a scan that stats the subvolumes does not spin the disks
+    up once the host has evicted their inodes (`unbound_subvolume_idle_test`).
+    Cost: one descriptor and one inode in memory for each subvolume dcfs has
+    handed out; dcfs raises its open-file limit at the start (to `fs.nr_open`,
+    or the hard limit), and the held written files leave at least 16384
+    descriptors of it for these. **A snapshot deleted behind dcfs's back keeps
+    its space allocated until dcfs next stats that name, or until its next sync
+    point finds its descriptor unlisted and dead** (`DirCacheFS::SweepPins`,
+    which reads no disk, run by the first request after each
+    `vm.dirty_writeback_centisecs`; with the kernel's periodic writeback off,
+    only at a sync point a dirty entry drives): btrfs frees a deleted
     subvolume's tree only when its last inode is gone
-    (`fs/btrfs/inode.c:btrfs_del_inode_from_root` adds it to the dead
-    roots then, Linux v6.18). Until then, an unlisted subvolume's
-    descriptor is held; a live one's is kept.
+    (`fs/btrfs/inode.c:btrfs_del_inode_from_root` adds it to the dead roots
+    then, Linux v6.18). Until then, an unlisted subvolume's descriptor is held;
+    a live one's is kept.
   - **Inside.** Listing it, looking up, creating, opening, `chmod` and so on
     fail with `ENOTSUP`, logged once per stub; `rmdir` of the stub fails with
     `EBUSY` (as for a mount point; the native filesystem deletes an empty
@@ -110,8 +107,7 @@ not do. The [manual](manual.md) says how to run it.
     subvolume, or SOURCE itself (`subvolume_test`). A subvolume whose root
     item an older kernel wrote has no uuid of its own: btrfs draws one at each
     mount until it writes the item back, so its handles are `ESTALE` after a
-    remount, never another object's (russ, 2026-12-04: "Yes", accepting it;
-    `formal/README.md`, "The identity model").
+    remount, never another object's (`formal/README.md`, "The identity model").
   - **A snapshot's placeholder.** A snapshot of a subvolume that holds a
     nested subvolume shows an empty directory where it was (inode 2). dcfs
     serves it as a stub too, with a nodeid of its own from 2^63 + 2^62 up
@@ -129,8 +125,7 @@ not do. The [manual](manual.md) says how to run it.
   - **Creating and deleting a subvolume through dcfs is not forwarded.**
     `btrfs subvolume create` and `delete` on a directory of the dcfs mount
     fail with `ENOTTY`: dcfs forwards only the ioctls named in the
-    "Ioctls" item of `docs/design.md` (russ, 2026-12-16: "Let's defer
-    creating and deleting subvolumes to later"; row F1545). A subvolume made
+    "Ioctls" item of `docs/design.md`. A subvolume made
     on the backing in a directory dcfs has not listed is seen at the next
     lookup or listing; in a directory it has already listed (complete in the
     cache) it is an out-of-band change, unseen until the cache is wiped
@@ -196,9 +191,7 @@ not do. The [manual](manual.md) says how to run it.
   file in `/run/dcfs` is free (when the helper returns) its cache database
   may still be locked, and a `mount` of the same instance in that instant
   fails with `Cache database ... is in use by another dcfs process`; run it
-  again. The daemon will not touch the database again (russ, 2026-12-12: "I
-  still think flock is safe ... it's guaranteed to not do anything with the
-  database, which is the real thing it's protecting"). A daemon that stops in
+  again. The daemon will not touch the database again. A daemon that stops in
   order lets go of its database before it exits, and a start after the
   helper's return finds it free.
   Without `fusectl`, then, a mount of the same cache database started right
@@ -246,7 +239,7 @@ not do. The [manual](manual.md) says how to run it.
   mount's FUSE connection, and of the earlier ones it was still watching,
   goes aside with the database, so the next start does not know the
   files open through them: their writes (size, times,
-  `security.capability`) can leave the new cache stale (row F1607).
+  `security.capability`) can leave the new cache stale.
   Restart the programs that held files open through the dead mount.
 
 ## Serving requests
@@ -292,7 +285,7 @@ not do. The [manual](manual.md) says how to run it.
   waiting; on ext4 what it synced leaves the dirty set with the first change
   after the thaw (`//test/qemu:frozen_sync_test_ext4`).
 - **Filesystem coverage.** ext4, xfs and btrfs are all exercised by the
-  test suite (step 5.2). ZFS is refused until it supports
+  test suite. ZFS is refused until it supports
   `FS_IOC_GETFSUUID`.
 
 ## Durability and failing disks
@@ -335,7 +328,7 @@ not do. The [manual](manual.md) says how to run it.
   made by `mount(2)` itself (a program's own call, or `mount -i`, which
   runs no helper), return having written back only what the kernel holds
   dirty for dcfs's own inodes (with passthrough none: file data is the
-  backing file's page cache), with nothing below dcfs synced (row F1643).
+  backing file's page cache), with nothing below dcfs synced.
   `mount -o remount,ro` through mount(8) runs `mount.fuse.dcfs`, which
   syncs (see "Remounting"); `fsync`, `sync(2)` and `DCFS_IOC_SYNC`
   reach the backing too (see "Making a dcfs mount
@@ -393,11 +386,10 @@ not do. The [manual](manual.md) says how to run it.
   (`//test/qemu:fault_recover_test`, `test/qemu/README.md`, "Fault
   injection"). This differs from the backing filesystem: once that has failed,
   btrfs lists nothing, while dcfs still lists the directories it has cached
-  in full and still gives the file details it has cached (russ, 2026-12-25:
-  "Yes that's fine"). On xfs and
+  in full and still gives the file details it has cached. On xfs and
   btrfs an inode the device cannot read makes the backing filesystem answer
   "stale handle"; dcfs then looks the name up in its directory and replies EIO
-  while the name is still there, keeping what it cached (step 11.3b). One
+  while the name is still there, keeping what it cached. One
   limit: a write through passthrough whose write-back later fails loses its
   pages in the backing filesystem, which then reports its old size once it
   re-reads the inode, while dcfs keeps serving the size it read earlier. Once
@@ -675,7 +667,7 @@ not do. The [manual](manual.md) says how to run it.
   alone is stamped all the same. So is one made through dcfs in a directory
   with the flag, which it inherits on ext4 and xfs, until it is listed on the
   backing filesystem; and a symlink that inherited it always. Neither is
-  mended yet (rows F3164 and F3165). After a power loss while a
+  mended yet. After a power loss while a
   file was open, the next start leaves its attributes unknown and reads
   nothing; the first stat then shows what the backing filesystem kept,
   which may be the access time from before the last reads (the backing

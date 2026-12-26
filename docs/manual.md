@@ -20,7 +20,7 @@ For whoever runs dcfs. The man page dcfs(8) is made from this page, from
   makes for a caller carries the caller's own capabilities, which only a
   daemon holding them can give it (`docs/design.md`, "Caller
   credentials").
-- **Linux 6.12 or later** (russ, 2026-10-18: the minimum is 6.12 LTS). The
+- **Linux 6.12 or later.** The
   kernel facts dcfs needs, `FS_IOC_GETFSUUID` (filesystem identity) and FUSE
   passthrough (`CONFIG_FUSE_PASSTHROUGH`), came in v6.9 and in no earlier
   release (`include/uapi/linux/fs.h` and `fs/fuse/passthrough.c` at the Linux
@@ -55,14 +55,14 @@ For whoever runs dcfs. The man page dcfs(8) is made from this page, from
   FUSE control filesystem detached (`fsopen`, `fsconfig`, `fsmount`: no
   mount point, in no mount table) and holds it for its whole run; through
   it the start tells whether the dead mount of an earlier run still has
-  its FUSE connection (row F1630). Whether `/sys/fs/fuse/connections` is
+  its FUSE connection. Whether `/sys/fs/fuse/connections` is
   mounted does not matter. fusectl comes with `CONFIG_FUSE_FS` (the fuse
   module registers it) and needs `CAP_SYS_ADMIN`; if the mount fails, dcfs
   does not start, and says which call failed and why
   (`bedrock/fusectl.h`; `kernel_facts_fusectl_test`).
 - **A backing filesystem that supports file handles
   (`name_to_handle_at`) and a stable filesystem identity.** ext4, xfs and
-  btrfs are all tested (step 5.2: every e2e test runs on all three). ext4
+  btrfs are all tested. ext4
   and xfs report that identity through `FS_IOC_GETFSUUID` directly; btrfs
   does not answer `FS_IOC_GETFSUUID` (it sets `sb->s_uuid`,
   `fs/btrfs/disk-io.c:open_ctree`, but never `sb->s_uuid_len`, and the
@@ -94,8 +94,7 @@ For whoever runs dcfs. The man page dcfs(8) is made from this page, from
   the backing pool. It does not refuse to start outside the contract: it
   logs one WARNING (see "What the log messages mean") and serves, and a
   power loss can then leave a torn or stale cache database that dcfs
-  serves wrongly (`cache_fs_regime_test`; russ, 2026-12-16, row F1564: "Warn
-  and start", and 2026-12-17: "Warn, except tmpfs"). A cache on another
+  serves wrongly (`cache_fs_regime_test`). A cache on another
   dcfs mount, which is FUSE, warns and runs (`ACacheOnAnotherDcfsWarnsAndRuns`).
 
 ## Installing
@@ -119,22 +118,20 @@ sudo ln -s /usr/local/bin/dcfs /sbin/fsck.dcfs     # fsck on a dcfs line runs th
 sudo ln -s /usr/local/bin/dcfs /sbin/umount.fuse    # optional: a plain `umount PATH` waits too (below)
 ```
 
-The kernel does not wait for the daemon of a plain FUSE mount, so `umount`
-would return while the daemon is still closing its cache database. The unmount
-helper makes "unmounted" mean "stopped", which `systemctl restart`,
-`umount X && mount X` and a reboot depend on: dcfs's binary installed under
-the helper's name runs `umount -i` (same flags, same messages, same exit
-status) and, for a
-dcfs mount whose last mount that unmount removed, then waits, with no timeout,
-until the daemon has exited: it waits for the lock the daemon holds on its lock
-file in `/run/dcfs` until the kernel tears it down (russ, 2026-12-12: "Change
-the main path to the simpler flock version"). A daemon that stops in order lets
-go of its cache database before that, so the next start finds it free; for a
-killed daemon the database may still be locked for an instant after (see
-[Limitations](limitations.md)). For a mount that is not dcfs's it does nothing
-more. Like `umount(8)`, it writes nothing on success; `umount -v` makes it say,
-with the prefix `umount.fuse.dcfs:`, which mount it unmounts and that it waits
-for its daemon to exit.
+The kernel does not wait for the daemon of a plain FUSE mount, so `umount` would
+return while the daemon is still closing its cache database. The unmount helper
+makes "unmounted" mean "stopped", which `systemctl restart`,
+`umount X && mount X` and a reboot depend on: dcfs's binary installed under the
+helper's name runs `umount -i` (same flags, same messages, same exit status)
+and, for a dcfs mount whose last mount that unmount removed, then waits, with no
+timeout, until the daemon has exited: it waits for the lock the daemon holds on
+its lock file in `/run/dcfs` until the kernel tears it down. A daemon that stops
+in order lets go of its cache database before that, so the next start finds it
+free; for a killed daemon the database may still be locked for an instant after
+(see [Limitations](limitations.md)). For a mount that is not dcfs's it does
+nothing more. Like `umount(8)`, it writes nothing on success; `umount -v` makes
+it say, with the prefix `umount.fuse.dcfs:`, which mount it unmounts and that it
+waits for its daemon to exit.
 
 `umount(8)` looks for `umount.<type>`, and which type it uses depends on how
 it found the mount. When the mount is looked up in `/proc/self/mountinfo`
@@ -194,8 +191,7 @@ Options prefixed `dcfs.` configure dcfs (`dcfs.ro` makes the dcfs mount
 read-only). An unknown `dcfs.` option is an error. Native options are
 refused: dcfs makes no underlying mount to give them to. The exceptions are
 mount(8)'s generic flags, which make the dcfs mount stricter than the backing
-mount (russ, 2026-12-21: "the mount helper may apply mount's generic flags to
-make our mount stricter, yes."): `nosuid`, `nodev` and `noexec` are set on
+mount: `nosuid`, `nodev` and `noexec` are set on
 the dcfs mount if the backing mount has them or the line asks for them, and
 `ro` is `dcfs.ro`. A `suid`, `dev` or `exec` where the backing mount has the
 opposite is refused by name: the dcfs mount is never looser than the backing.
@@ -207,9 +203,9 @@ A remount changes only the dcfs mount's read-only state and ignores them.
 | `dcfs.ro` | off | Mount dcfs read-only. `mount -o remount,dcfs.ro` toggles it, and `-o remount` alone makes it read-write again, without touching the underlying mount. |
 | `dcfs.foreground` | off | Stay in the foreground (debugging, tests). |
 | `dcfs.mountpoints` | (none) | A name of SOURCE's root (no `/`) where a mount, such as a bind of the raw directory, is expected; give the option once per name. dcfs serves it as an empty directory, refuses changes at or in it with `EROFS`, and never caches what may be below it. Each must be a directory on the backing at the start. See "Binding a raw directory over its name". |
-| `dcfs.context` | (none) | The SELinux label of the dcfs mount, the kernel's `context=` (russ, 2026-12-21: "Ok to context= as the one approved setting, and refusing the other three."); dcfs quotes it for the kernel, so a label with the commas of an MLS range works if its value is in double quotes right after the `=` (`dcfs.context="system_u:object_r:t:s0:c1,c2"`; mount(8) hands such an option to the helper whole), and a quote that opens a value and is never closed is refused when the helper is run directly; mount(8) itself drops that option and the rest of the line before dcfs runs, without a word, and dcfs cannot see it. Accepted only where SELinux is an active security module: where `/sys/kernel/security/lsm` is readable and does not list it, the mount is refused with that reason; where it cannot be read, the mount is tried, and a failure says SELinux could not be confirmed. A label cannot be changed by a remount (the kernel refuses a different one), so a remount ignores `dcfs.context` with the warning below, and it takes effect only at a first mount. |
+| `dcfs.context` | (none) | The SELinux label of the dcfs mount, the kernel's `context=`; dcfs quotes it for the kernel, so a label with the commas of an MLS range works if its value is in double quotes right after the `=` (`dcfs.context="system_u:object_r:t:s0:c1,c2"`; mount(8) hands such an option to the helper whole), and a quote that opens a value and is never closed is refused when the helper is run directly; mount(8) itself drops that option and the rest of the line before dcfs runs, without a word, and dcfs cannot see it. Accepted only where SELinux is an active security module: where `/sys/kernel/security/lsm` is readable and does not list it, the mount is refused with that reason; where it cannot be read, the mount is tried, and a failure says SELinux could not be confirmed. A label cannot be changed by a remount (the kernel refuses a different one), so a remount ignores `dcfs.context` with the warning below, and it takes effect only at a first mount. |
 
-**`allow_other` is always on** (step 15.8). dcfs passes `allow_other` and
+**`allow_other` is always on.** dcfs passes `allow_other` and
 `default_permissions` to the kernel itself. FUSE's default, that only the
 mounter reaches the mount, guards against an unprivileged daemon serving
 fabricated data to other users; dcfs runs as root and the kernel enforces the
@@ -305,8 +301,7 @@ refused start, a failed recovery probe; an errno answer such as `ENOENT`,
 
 The dcfs mount has the backing mount's `nosuid`, `nodev` and `noexec`, as
 they are when dcfs starts: set when the backing mount has them, absent when it
-has not (russ, 2026-12-21: "yes we should mirror the backing's no-suid
-no-dev and no-exec"). A backing mounted without `nosuid` and `nodev` gives a
+has not. A backing mounted without `nosuid` and `nodev` gives a
 dcfs mount on which setuid binaries and device nodes work, as they do on the
 backing; before, dcfs always mounted `nosuid,nodev`. `nosuid` also disables
 file capabilities (the kernel does not honour a `security.capability` at
@@ -349,7 +344,7 @@ rest.
 
 A remount that makes a read-write dcfs mount read-only also makes
 everything written through it durable on the backing filesystems, as a
-read-only remount of ext4, xfs or btrfs does for itself (row F1643): once the
+read-only remount of ext4, xfs or btrfs does for itself: once the
 kernel has made the mount read-only, so that no file of it can be opened
 for writing, the helper asks the daemon for a sync point (`DCFS_IOC_SYNC`,
 below), which runs `syncfs` on every backing filesystem
@@ -461,7 +456,7 @@ argument: `ioctl(fd, _IO(0xDC, 1))` in C (`<sys/ioctl.h>`), or
   ioctls dcfs forwards.
 - dcfs serves one request at a time, so while it runs the sync point every
   other request through the mount waits for it: a program that makes the
-  ioctl again and again stalls the mount for everyone (row F1643). A failed
+  ioctl again and again stalls the mount for everyone. A failed
   sync point is logged as a periodic one is, at most once a minute while it
   fails the same way.
 
@@ -853,7 +848,7 @@ nas:/export       /srv/raw/nas   nfs   vers=4.2,_netdev,nofail                  
   the line's options. Write absolute paths in the line.
 
 **Network backings are not supported yet.** dcfs refuses to start on an NFS (or
-other network) backing; support for NFS is planned (row F1628). The example and
+other network) backing; support for NFS is planned. The example and
 this paragraph are kept for that. Network backings need `_netdev`: systemd does
 not know that a `dcfs` mount of an NFS export is a network mount: `_netdev`
 makes it wait for the network and keeps it out of local-fs.target. Add `nofail`
