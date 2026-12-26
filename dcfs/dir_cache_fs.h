@@ -1073,6 +1073,12 @@ class DirCacheFS : private Bookkeeping {
   absl::Status DropAfterChange(InodeId id, std::string_view op,
                                absl::Status status) const;
 
+  // Whether a call that was to make `name` in `parent`, and returned `failed`,
+  // made it, where a server does such calls (Context::hidden_files): then the
+  // kernel must drop its negative entry of the name.
+  bool MadeAllTheSame(InodeId parent, std::string_view name,
+                      const absl::Status &failed);
+
   // A link of `src` as `newname` in `newparent` that happened but whose
   // entry cannot be replied, for `why`: EEXIST, after a drop of src's
   // attributes.
@@ -1211,7 +1217,9 @@ class DirCacheFS : private Bookkeeping {
   // again the attributes that phase 1 made unknown: `parent`'s and, of a link,
   // those of `linked`, if it has a row. An interrupt of the resolve takes the
   // place of `failed`, and leaves the name unknown. If the name is not found
-  // absent, and `asked_again` is given, what AskedAgain says.
+  // absent, and `asked_again` is given, what AskedAgain says. Where a server
+  // made it (MadeAllTheSame) and nobody makes the call again, EEXIST
+  // (CreatedButNotCompleted).
   absl::Status AnswerToFailedMake(const FuseRequest *absl_nullable asked_again,
                                   InodeId parent, std::string_view name,
                                   absl::Status failed,

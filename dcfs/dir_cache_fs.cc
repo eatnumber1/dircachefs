@@ -1032,23 +1032,25 @@ absl::Status DirCacheFS::RemoveName(
     const Credentials &caller, InodeId parent, std::string_view name,
     InodeId child, bool is_dir, absl::optional_ref<const FileLosingName> file,
     std::optional<FileDescriptor> &held) {
+  auto unlink = [&](int flags) {
+    return UnlessDone(ctx_, parent, name,
+                      UnlinkAt(ctx_, caller, parent, name, flags));
+  };
   if (is_dir) {
-    return RemoveDirectory(parent, file, [&] {
-      return UnlinkAt(ctx_, caller, parent, name, AT_REMOVEDIR);
-    });
+    return RemoveDirectory(parent, file, [&] { return unlink(AT_REMOVEDIR); });
   }
   if (!ctx_.hidden_files.has_value() || !file.has_value()) {
-    return UnlinkAt(ctx_, caller, parent, name, 0);
+    return unlink(0);
   }
   HiddenFiles &hidden_files = *ctx_.hidden_files;
   if (MayUnlinkPlainly(hidden_files, parent, name, file->before, child)) {
-    return UnlinkAt(ctx_, caller, parent, name, 0);
+    return unlink(0);
   }
   hidden_files.BeginChange();
   absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
   ASSIGN_OR_RETURN(bool hidden,
                    HideAt(ctx_, hidden_files, caller, parent, name, *file));
-  if (!hidden) return UnlinkAt(ctx_, caller, parent, name, 0);
+  if (!hidden) return unlink(0);
   HoldByHiddenName(*file, held);
   return absl::OkStatus();
 }
@@ -1118,8 +1120,9 @@ absl::Status DirCacheFS::RenameName(
     const RenamePlan &plan, absl::optional_ref<const FileLosingName> dst,
     std::optional<FileDescriptor> &held_dst) {
   auto rename = [&] {
-    return RenameAt(ctx_, caller, names.parent, names.name, names.newparent,
-                    names.newname, flags);
+    return UnlessDone(ctx_, names.parent, names.name,
+                      RenameAt(ctx_, caller, names.parent, names.name,
+                               names.newparent, names.newname, flags));
   };
   // NFS refuses each flag.
   if (!ctx_.hidden_files.has_value() || !dst.has_value() || flags != 0 ||
@@ -2710,6 +2713,8 @@ void DirCacheFS::NoteBackingAccess(std::string_view what, absl::Time at) {
 absl::Status DirCacheFS::AnswerToFailedMake(
     const FuseRequest *absl_nullable asked_again, InodeId parent,
     std::string_view name, absl::Status failed, std::optional<InodeId> linked) {
+  // First, for it makes an NFS client forget that the name was absent.
+  bool made = MadeAllTheSame(parent, name, failed);
   absl::StatusOr<LookupResult> now = ReresolveName(parent, name);
   if (StatusToErrno(now.status()) == EINTR) {
     failed = now.status();
@@ -2722,8 +2727,15 @@ absl::Status DirCacheFS::AnswerToFailedMake(
   }
   // One that could not be looked at may be there.
   bool absent = now.ok() && now->kind == LookupResult::Kind::kNegative;
-  if (asked_again == nullptr || absent) return failed;
-  return AskedAgain(*asked_again, parent, name, std::move(failed));
+  if (absent) return failed;
+  absl::Status answer = asked_again == nullptr
+                            ? failed
+                            : AskedAgain(*asked_again, parent, name, failed);
+  if (made && StatusToErrno(answer) != ESTALE) {
+    // Nobody makes the call again.
+    return CreatedButNotCompleted(parent, name, failed);
+  }
+  return answer;
 }
 
 absl::Status DirCacheFS::AskedAgain(const FuseRequest &req, InodeId parent,
@@ -4047,6 +4059,16 @@ absl::StatusOr<LookupResult> DirCacheFS::ReresolveName(InodeId parent,
     NoteBestEffort("resolving a name after a failure", resolved.status());
   }
   return resolved;
+}
+
+bool DirCacheFS::MadeAllTheSame(InodeId parent, std::string_view name,
+                                const absl::Status &failed) {
+  if (!ctx_.hidden_files.has_value() || CarriedErrno(failed) == EEXIST) {
+    return false;
+  }
+  absl::StatusOr<bool> there = ServerHasName(ctx_, parent, name);
+  LogIfFailed(there, "whether a name was made by a call that failed");
+  return there.value_or(false);
 }
 
 void DirCacheFS::RefreshAfterFailure(std::span<const InodeId> parents) {
