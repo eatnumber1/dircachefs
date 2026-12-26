@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <iostream>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,6 +25,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
@@ -198,9 +199,9 @@ TEST(ObservedCheckTest, EveryObservedKeyOfADerivedOpcodeIsExplainedByARow) {
       compared +=
           CompareOpcode(opcode, rows, observed->at(std::string(kernel)));
     }
-    std::cout << kernel << ": " << comparable.rows.size()
-              << " opcodes checked (" << compared << " observed keys); "
-              << "skipped: " << absl::StrJoin(comparable.skipped, ", ") << "\n";
+    absl::PrintF("%s: %d opcodes checked (%d observed keys); skipped: %s\n",
+                 kernel, comparable.rows.size(), compared,
+                 absl::StrJoin(comparable.skipped, ", "));
     EXPECT_GT(compared, 0) << "a cross-check that compared nothing";
   }
 }

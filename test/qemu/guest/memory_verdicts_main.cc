@@ -8,11 +8,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/strings/numbers.h"
+#include "absl/strings/str_format.h"
 #include "dcfs/span_of.h"
 #include "test/qemu/guest/memory_verdicts.h"
 
@@ -45,10 +45,9 @@ int main(int argc, char *argv[]) {
   }
   if (args.size() != kArgc || numbers.size() != kArgc - 1 ||
       numbers[kEntries] <= 0) {
-    static_cast<void>(std::fprintf(
-        stderr,
-        "usage: memory_verdicts ASAN ENTRIES GREW_KIB LIMIT FRESH FIRST "
-        "DROPPED SECOND\n"));
+    absl::FPrintF(stderr,
+                  "usage: memory_verdicts ASAN ENTRIES GREW_KIB LIMIT FRESH "
+                  "FIRST DROPPED SECOND\n");
     return kUsage;
   }
   dcfs::MemoryMeasures measures;
@@ -60,15 +59,13 @@ int main(int argc, char *argv[]) {
   measures.rss_first_half = numbers[kFirst];
   measures.rss_first_dropped = numbers[kDropped];
   measures.rss_second_dropped = numbers[kSecond];
-  std::printf(
-      "memory.sh: bytes per referenced inode: %lld (find added %lld KiB for "
-      "%lld entries)\n",
-      static_cast<long long>(dcfs::BytesPerInode(measures)),
-      static_cast<long long>(measures.grew_kib),
-      static_cast<long long>(measures.entries));
+  absl::PrintF(
+      "memory.sh: bytes per referenced inode: %d (find added %d KiB for %d "
+      "entries)\n",
+      dcfs::BytesPerInode(measures), measures.grew_kib, measures.entries);
   int status = 0;
   for (const dcfs::MemoryVerdict &verdict : dcfs::MemoryVerdicts(measures)) {
-    std::printf("%s", dcfs::FormatVerdict(verdict).c_str());
+    absl::PrintF("%s", dcfs::FormatVerdict(verdict));
     if (verdict.kind == dcfs::MemoryVerdict::Kind::kFail) {
       status = kFailed;
     }

@@ -29,8 +29,7 @@ int main(int argc, char **argv) {
   }
   absl::StatusOr<dcfs::TreeReport> report = dcfs::NormaliseTree(args[1]);
   if (!report.ok()) {
-    static_cast<void>(std::fprintf(stderr, "tree_links: %s\n",
-                                   report.status().ToString().c_str()));
+    absl::FPrintF(stderr, "tree_links: %v\n", report.status());
     return 1;
   }
   std::ofstream(args[2]) << dcfs::FormatReport(*report);

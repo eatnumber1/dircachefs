@@ -15,6 +15,8 @@
 #include <string>
 #include <system_error>
 
+#include "absl/strings/str_format.h"
+
 namespace {
 
 // The text of errno `error` (strerror(3) is not thread-safe).
@@ -25,47 +27,47 @@ std::string ErrorText(int error) {
 // Writes the file at `path` to standard output between marker lines, or the
 // reason it could not, so that the test's failure names it.
 void Dump(const std::string &path) {
-  std::printf("UML-SMOKE-BEGIN %s\n", path.c_str());
+  absl::PrintF("UML-SMOKE-BEGIN %s\n", path);
   std::FILE *file = std::fopen(path.c_str(), "r");
   if (file == nullptr) {
-    std::perror(path.c_str());
+    absl::FPrintF(stderr, "%s: %s\n", path, ErrorText(errno));
   } else {
     for (int byte = std::fgetc(file); byte != EOF; byte = std::fgetc(file)) {
-      (void)std::fputc(byte, stdout);
+      absl::PrintF("%c", static_cast<char>(byte));
     }
     (void)std::fclose(file);
   }
-  std::printf("UML-SMOKE-END %s\n", path.c_str());
+  absl::PrintF("UML-SMOKE-END %s\n", path);
 }
 
 // Whether a child may unshare a user and a PID namespace, as the guest
 // tests do (unshare(2)): "ok", or what unshare(2) said. In a child, so that
 // pid 1 keeps its own namespaces.
 void ProbeNamespaces() {
-  std::printf("UML-SMOKE-BEGIN unshare\n");
+  absl::PrintF("UML-SMOKE-BEGIN unshare\n");
   (void)std::fflush(stdout);
   pid_t child = fork();
   if (child == 0) {
     if (unshare(CLONE_NEWUSER | CLONE_NEWPID) != 0) {
-      std::printf("%s\n", ErrorText(errno).c_str());
+      absl::PrintF("%s\n", ErrorText(errno));
     } else {
-      std::printf("ok\n");
+      absl::PrintF("ok\n");
     }
     (void)std::fflush(stdout);
     _exit(0);
   }
   int status = 0;
   if (child < 0 || waitpid(child, &status, 0) != child) {
-    std::printf("fork or wait failed: %s\n", ErrorText(errno).c_str());
+    absl::PrintF("fork or wait failed: %s\n", ErrorText(errno));
   }
-  std::printf("UML-SMOKE-END unshare\n");
+  absl::PrintF("UML-SMOKE-END unshare\n");
 }
 
 // Mounts the pseudo file system `type` on `target`, saying why on standard
 // error when it cannot.
 void MountFileSystem(const std::string &type, const std::string &target) {
   if (mount(type.c_str(), target.c_str(), type.c_str(), 0, nullptr) != 0) {
-    std::perror(target.c_str());
+    absl::FPrintF(stderr, "%s: %s\n", target, ErrorText(errno));
   }
 }
 
@@ -88,6 +90,6 @@ int main() {
   // reboot(2) with POWER_OFF ends the UML process with status 0; pid 1
   // returning would panic the guest instead.
   reboot(RB_POWER_OFF);
-  std::perror("reboot");
+  absl::FPrintF(stderr, "reboot: %s\n", ErrorText(errno));
   return 1;
 }

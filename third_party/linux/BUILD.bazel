@@ -410,6 +410,9 @@ cc_binary(
     features = ["fully_static_link"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     linkstatic = True,
+    deps = [
+        "@absl//absl/strings:str_format",
+    ],
 )
 
 # Boots the kernel and checks what its guest reports (uml_smoke_test.cc). It

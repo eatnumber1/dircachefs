@@ -17,6 +17,7 @@
 #include <string_view>
 
 #include "absl/status/status_matchers.h"
+#include "absl/strings/str_format.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -39,9 +40,7 @@ constexpr std::string_view kMarker = "DCFS-FLIGHT-CUT-NOW";
 TEST(FlightChannelKillTest, TheFileSurvivesAKillAfterTheDrain) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor port, OpenFlightPort());
   ASSERT_THAT(SendPatternAndDrain(port), IsOk());
-  ASSERT_GT(
-      std::printf("%.*s\n", static_cast<int>(kMarker.size()), kMarker.data()),
-      0);
+  ASSERT_GT(absl::PrintF("%s\n", kMarker), 0);
   ASSERT_EQ(std::fflush(stdout), 0);
   // The host kills QEMU now. The wait has a timeout: the host is a waker the
   // guest's deadlock detector (guest/deadlock.h) cannot see, so a wait with

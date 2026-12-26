@@ -342,12 +342,10 @@ absl::Status Scenario::CheckColdReads() {
   ASSIGN_OR_RETURN(Seen before_walk, backing_.Read());
   RETURN_IF_ERROR(Walk("/src/d2"));
   ASSIGN_OR_RETURN(Seen after_walk, backing_.Read());
-  std::printf(
-      "SPINUP-COLDREAD file data reads %llu, inode stat reads %llu, walk of "
-      "a directory reads %llu\n",
-      static_cast<unsigned long long>(data_reads),
-      static_cast<unsigned long long>(inode_reads),
-      static_cast<unsigned long long>(Minus(after_walk, before_walk).reads));
+  absl::PrintF(
+      "SPINUP-COLDREAD file data reads %d, inode stat reads %d, walk of a "
+      "directory reads %d\n",
+      data_reads, inode_reads, Minus(after_walk, before_walk).reads);
   if (data_reads == 0 || inode_reads == 0) {
     return absl::InternalError(absl::StrCat(
         "this platform's counters did not see a cold read (data ", data_reads,

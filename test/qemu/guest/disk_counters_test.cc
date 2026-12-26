@@ -22,6 +22,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
@@ -139,11 +140,11 @@ TEST(DiskCountersTest, KnownDirectReadsAreCounted) {
     ASSERT_EQ(got, kReadBytes);
   }
   ASSERT_OK_AND_ASSIGN(Counters after, Snapshot(name, path, node));
-  std::printf(
+  absl::PrintF(
       "IO-COUNTERS disk=%s stat_reads=%lu stat_sectors=%lu "
       "diskstats_reads=%lu diskstats_sectors=%lu cgroup_rios=%lu "
       "cgroup_rbytes=%lu (workload: %zu reads, %lu sectors, %lu bytes)\n",
-      name.c_str(), after.stat_reads - before.stat_reads,
+      name, after.stat_reads - before.stat_reads,
       after.stat_sectors - before.stat_sectors,
       after.diskstats_reads - before.diskstats_reads,
       after.diskstats_sectors - before.diskstats_sectors,

@@ -13,8 +13,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
-#include <iostream>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -26,6 +26,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
@@ -122,9 +123,8 @@ TEST(TimeTravelScheduleTest, TheCompletionOrderFollowsTheSchedule) {
   ASSERT_OK_AND_ASSIGN(std::uint64_t after, RequestsCompleted());
   EXPECT_EQ(after, before + kRequests);
 
-  std::cout << "SCHEDULE-ORDER "
-            << (events[0].tag == kWriteTag ? "write" : "read")
-            << " completed first\n";
+  absl::PrintF("SCHEDULE-ORDER %s completed first\n",
+               events[0].tag == kWriteTag ? "write" : "read");
   EXPECT_EQ(events[0].tag, kWriteTag);
 }
 

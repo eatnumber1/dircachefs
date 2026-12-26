@@ -41,6 +41,6 @@ int main(int argc, char **argv) {
   }
   std::ofstream(record) << args[1] << ' ' << args[2] << '\n';
   execvp(args[kCommandIndex], &args[kCommandIndex]);
-  std::perror(args[kCommandIndex]);
+  absl::FPrintF(stderr, "fake_taskset: cannot run %s\n", args[kCommandIndex]);
   return kNotRunExit;
 }

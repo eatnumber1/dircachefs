@@ -77,8 +77,8 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
-#include <iostream>
 #include <limits>
 #include <optional>
 #include <span>
@@ -98,6 +98,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
@@ -1034,10 +1035,9 @@ TEST(DecoderCheckTest, EveryOpTheDecoderServesIsCheckedOrListed) {
         << "line of decoder_unchecked.txt";
     ExpectReasonMatchesTable(name, reason, table);
   }
-  std::cout << "served: " << served.size()
-            << " ops; checked fully: " << checked_fully.size() << " ("
-            << absl::StrJoin(checked_fully, " ")
-            << "); listed: " << listed.size() << "\n";
+  absl::PrintF("served: %d ops; checked fully: %d (%s); listed: %d\n",
+               served.size(), checked_fully.size(),
+               absl::StrJoin(checked_fully, " "), listed.size());
 }
 
 // The shape dcfs asks of each op it serves is one, on every pinned kernel:
@@ -1491,7 +1491,7 @@ TEST(DecoderCheckTest, TheRepliesAreTheSizeTheTableGives) {
       ++compared;
     }
   }
-  std::cout << compared << " reply sizes compared\n";
+  absl::PrintF("%d reply sizes compared\n", compared);
   EXPECT_GT(compared, 0u);
 }
 

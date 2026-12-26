@@ -998,6 +998,7 @@ qemu_cc_test(
             "@absl//absl/status:status_matchers",
             "@absl//absl/status:statusor",
             "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
             "@googletest//:gtest",
         ],
     )
@@ -1068,6 +1069,7 @@ qemu_cc_test(
             "@absl//absl/status:status_matchers",
             "@absl//absl/status:statusor",
             "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
             "@googletest//:gtest",
         ],
     )
@@ -1295,6 +1297,7 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
 )
@@ -1396,6 +1399,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
 )
@@ -1415,6 +1419,7 @@ cc_binary(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -1751,6 +1756,7 @@ qemu_cc_test(
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/strings:str_format",
         "//dcfs:syscalls",
         ":flight_channel_pattern",
         ":flight_channel_sender",
@@ -1808,6 +1814,7 @@ qemu_cc_test(
         "//dcfs:syscalls_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
 )
@@ -2310,6 +2317,7 @@ cc_binary(
         ":sibylfs_report_lib",
         "//dcfs:span_of",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -2481,6 +2489,7 @@ cc_binary(
         ":memory_verdicts_lib",
         "//dcfs:span_of",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -11910,6 +11919,7 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -12047,6 +12057,7 @@ cc_binary(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -13896,6 +13907,7 @@ cc_binary(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@absl//absl/time",
     ],
 )

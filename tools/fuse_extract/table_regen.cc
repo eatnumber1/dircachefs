@@ -6,7 +6,7 @@
 // is kept. The arguments are the rows files of the kernels. table_check_test
 // says when the files are stale.
 #include <cstddef>
-#include <iostream>
+#include <cstdio>
 #include <span>
 #include <string>
 #include <utility>
@@ -15,6 +15,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "dcfs/span_of.h"
 #include "dcfs/testonly/files.h"
 #include "tools/base/environment.h"
@@ -28,7 +29,7 @@ absl::Status Rewrite(const std::string &path,
                      const std::vector<std::string> &texts, RowKind kind) {
   ASSIGN_OR_RETURN(std::string old, ReadFileToString(path));
   Rebuilt rebuilt = Rebuild(old, texts, kind);
-  std::cout << rebuilt.report;
+  absl::PrintF("%s", rebuilt.report);
   return WriteStringToFile(path, rebuilt.file);
 }
 
@@ -62,7 +63,7 @@ int main(int argc, char **argv) {
   absl::Status status =
       dcfs::Regenerate(std::vector<std::string>(rest.begin(), rest.end()));
   if (!status.ok()) {
-    std::cerr << status << "\n";
+    absl::FPrintF(stderr, "%v\n", status);
     return 1;
   }
   return 0;

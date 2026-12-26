@@ -464,7 +464,7 @@ int main() {
   if (!console.ok()) return 1;
   absl::StatusOr<utsname> name = dcfs::syscalls::uname();
   if (!name.ok()) {
-    std::printf("uname: %s\n", name.status().ToString().c_str());
+    absl::PrintF("uname: %v\n", name.status());
     return 1;
   }
   absl::PrintF("QEMU-BOOT-RELEASE [%s]\n", name->release);
@@ -487,10 +487,10 @@ int main() {
     absl::PrintF("QEMU-BOOT-NEED-%s [%s]\n", need.name,
                  status.ok() ? "works" : status.ToString());
   }
-  std::printf("QEMU-BOOT-USERSPACE\n");
+  absl::PrintF("QEMU-BOOT-USERSPACE\n");
   (void)std::fflush(stdout);
   dcfs::syscalls::sync();
   absl::Status rebooted = dcfs::Reboot(RB_AUTOBOOT);
-  std::printf("reboot: %s\n", rebooted.ToString().c_str());
+  absl::PrintF("reboot: %v\n", rebooted);
   return 1;
 }

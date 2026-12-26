@@ -132,7 +132,7 @@ int main(int argc, char **argv) {
   std::span<char *> rest = argv_span.subspan(1);
   std::vector<std::string_view> args(rest.begin(), rest.end());
   if (!args.empty() && args[0] == "--version") {
-    std::puts("fake qemu 0");
+    absl::PrintF("fake qemu 0\n");
     return 0;
   }
   absl::StatusOr<dcfs::Environment> environment =

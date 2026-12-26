@@ -495,6 +495,7 @@ cc_binary(
         "//dcfs:span_of",
         "//test/qemu:null_terminated_span",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 

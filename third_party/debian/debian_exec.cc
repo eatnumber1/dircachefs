@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
@@ -24,6 +25,7 @@
 
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
@@ -103,8 +105,7 @@ std::string WrapperPath(const std::string &argv0) {
 }
 
 int Fail(const std::string &wrapper, const std::string &what) {
-  static_cast<void>(
-      std::fprintf(stderr, "%s: %s\n", wrapper.c_str(), what.c_str()));
+  absl::FPrintF(stderr, "%s: %s\n", wrapper, what);
   return kNotFound;
 }
 
@@ -194,6 +195,7 @@ int main(int argc, char **argv) {
   std::vector<char *> environment_pointers = Pointers(environment);
   execve(command[0].c_str(), command_pointers.data(),
          environment_pointers.data());
-  std::perror(command[0].c_str());
+  absl::FPrintF(stderr, "%s: %s\n", command[0],
+                std::generic_category().message(errno));
   return kNotFound;
 }

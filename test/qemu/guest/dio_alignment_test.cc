@@ -32,6 +32,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -299,7 +300,7 @@ TEST(DioAlignmentTest, DcfsDoesTheSameDirectIoAsTheBackingOnBtrfs) {
   ASSERT_OK_AND_ASSIGN(
       Sectors served,
       Measured(served_source, absl::StrCat(mnt, "/job"), served_alignment));
-  std::printf(
+  absl::PrintF(
       "DIO-ALIGNMENT native: read=%lu written=%lu sectors; dcfs: "
       "read=%lu written=%lu sectors\n",
       natively.read, natively.written, served.read, served.written);

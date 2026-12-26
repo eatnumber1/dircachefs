@@ -19,6 +19,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "dcfs/span_of.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -36,7 +37,7 @@ constexpr int kNotRunExit = 127;
 constexpr std::string_view kLinkParent = "/tmp/dcfs-host-tools-";
 
 int Fail(const std::string &message, int code) {
-  (void)std::fprintf(stderr, "host_sh_launcher: %s\n", message.c_str());
+  absl::FPrintF(stderr, "host_sh_launcher: %s\n", message);
   return code;
 }
 

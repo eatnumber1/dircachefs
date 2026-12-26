@@ -9,16 +9,18 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "absl/strings/str_format.h"
 #include "dcfs/syscalls.h"
 #include "tools/toolchain_hermetic.h"
 
 int main() {
   std::string text{std::istreambuf_iterator<char>(std::cin),
                    std::istreambuf_iterator<char>()};
-  std::cout << dcfs::AddRealPaths(
+  std::string filtered = dcfs::AddRealPaths(
       dcfs::FilterToolchainProcesses(text), [](std::string_view path) {
         absl::StatusOr<std::string> real = dcfs::syscalls::realpath(path);
         return real.ok() ? *real : std::string();
       });
+  absl::PrintF("%s", filtered);
   return 0;
 }
