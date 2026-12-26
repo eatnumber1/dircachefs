@@ -139,20 +139,39 @@ handles that die with the cache, for as long as the rows live.
 - **Not SQL alone.** `SchemaStep` has only SQL, and SQL cannot tell ext4 from
   f2fs, whose handles look the same. The step needs `derives_node_ids` and the
   decoder, so `SchemaStep` gets a function beside its SQL.
-- **Order.** `defer_foreign_keys`; then `dentries`, `subvolumes`,
+- **Order.** `dentries`, `subvolumes`,
   `directories`, `symlinks`, `xattrs`, `held_inodes` and `dirty`, each through
   the old id; `inodes` last. Dirty rows without an inode stay as they are.
 - **The version goes up** though no table changes: an older dcfs must refuse
   the converted cache. It comes after F3203's step.
 - **Tried** on lane 107's schema with 20,000 made-up files (Python's SQLite
   3.45, a SQL function for the generation): names, listing order, generations,
-  foreign keys and `integrity_check` all came out right. It took 1.3 s of CPU,
-  and the write-ahead log grew to 1.3 times the database. Two larger runs did
-  not finish on the loaded machine, so the time for a real cache is not known.
-  It is to be measured on a few
-  million rows before 14.3 is reviewed, as a very long start would change the
-  choice, and the free space it needs goes into
-  the README.
+  foreign keys and `integrity_check` all came out right.
+- **Measured** (2026-12-26, made-up files in directories of 20, the same
+  SQLite, a machine with a load of 50 to 130 on 8 CPUs, so the CPU time is what
+  to compare):
+
+  | Files | SQLite's cache | Foreign keys | CPU | Elapsed | Written |
+  |---|---|---|---|---|---|
+  | 1,000,000 | 2 MB, the default | on | 71 s | 469 s | 3.7 GB |
+  | 3,000,000 | 2 MB, the default | on | 253 s | 1776 s | 12.5 GB |
+  | 1,000,000 | 256 MB | on | 58 s | 115 s | 1.1 GB |
+  | 1,000,000 | 256 MB | off | 33 s | 43 s | 1.1 GB |
+
+  So the step runs with a larger cache and with foreign keys off, which has to
+  be set before its transaction, and ends with `foreign_key_check` (its own
+  time is not measured, nor are three million files this way). It happens once,
+  so if it stays near the million's rate, a start of a minute or two for some
+  millions of files does not change the choice. The write-ahead log grows to the
+  size of the new database, 1.3 times the old one: the free space it needs goes
+  into the README.
+- **What the step keeps to** (Product, 2026-12-26). `PRAGMA foreign_keys` does
+  nothing inside a transaction: it is set before the BEGIN, put back on every
+  way out, a failure included, and read back. `foreign_key_check` runs before
+  the commit; if it finds a row, the step rolls back and dcfs refuses to start,
+  with the reason. A full disk leaves the old cache whole, and the message
+  names the space needed; a test shows it. One line with the number of files is
+  logged before the step, as the start waits for it.
 
 ### 7. xfs behind an idmapped mount (new)
 
@@ -164,10 +183,10 @@ of the same filesystem without the mapping. By reading, two ways:
   superblock that exists, on every kernel dcfs supports, if the read-only state
   is the same.
 
-Neither is tested. The second gets a kernel-fact test first (F1 below), which
-also shows that no other namespace sees the mount and that it does not keep the
-filesystem busy once dcfs has stopped. If it
-fails, this case goes to russ, as his rule says.
+The second is what dcfs does. A kernel-fact test (F1 below) shows that such a
+mount answers beside an idmapped one, as a detached copy that no namespace
+shows, and that nothing holds the device once it is closed. The test mounts
+with mount(2), at a path; 14.4 makes the mount detached from the start.
 
 ### 8. Steps
 
