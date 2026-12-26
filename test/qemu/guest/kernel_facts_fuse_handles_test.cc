@@ -50,6 +50,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -336,6 +337,36 @@ TEST_F(PlainFuseHandlesTest, AForgottenDirectoryIsReconnectedToTheRoot) {
   EXPECT_THAT(std::vector<std::string>(seen.begin() + kInOrder, seen.end()),
               testing::UnorderedElementsAre(Request(FUSE_RELEASEDIR, kRoot),
                                             Request(FUSE_LOOKUP, kRoot, "d")));
+}
+
+// The kernel answers a getxattr of an ACL from the inode, with no look at the
+// attributes' timeout (fs/posix_acl.c:__get_acl). An invalidation of the
+// attributes while the GETXATTR is served, which forgets the inode's ACLs
+// (fs/fuse/inode.c:fuse_reverse_inval_inode), keeps the answer from being kept:
+// what may change on the backing unseen is then asked for again (Linux
+// 6.12.122, 6.18.68 and 7.3.9).
+TEST(FuseAclTest, AnAclIsKeptUnlessInvalidatedWhileItIsRead) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("acl_kept", {.posix_acl = true}));
+  auto requests_of_two_reads = [&](std::string_view name) {
+    size_t mark = fuse->LogSize();
+    for (int i = 0; i < 2; ++i) {
+      absl::Status got = fuse->Serve([&] {
+        char buffer[1];
+        return BackingGetxattr(fuse->In(name), "system.posix_acl_access",
+                               buffer, sizeof(buffer))
+            .status();
+      });
+      EXPECT_EQ(StatusToErrno(got), ENODATA) << got;
+    }
+    std::vector<DecodedRequest> all = fuse->Decoded(mark);
+    return absl::c_count_if(all, [](const DecodedRequest &request) {
+      return std::holds_alternative<GetxattrRequest>(request.body);
+    });
+  };
+  EXPECT_EQ(requests_of_two_reads("f"), 1);
+  fuse->InvalidateDuringGetxattr();
+  EXPECT_EQ(requests_of_two_reads("g"), 2);
 }
 
 }  // namespace

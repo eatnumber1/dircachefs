@@ -11673,6 +11673,7 @@ kernel_facts_test(
         "//bedrock/testonly:files",
         "//dcfs/testonly:fuse_init_offers",
         "//bedrock/testonly:process",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",

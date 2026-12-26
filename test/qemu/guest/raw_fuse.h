@@ -273,6 +273,10 @@ class RawFuse {
   void AnswerDotWith(uint64_t node, DotAnswer how) { dot_[node] = how; }
   void AnswerDotNormally(uint64_t node) { dot_.erase(node); }
 
+  // From now on the kernel is told that a node's attributes are invalid while
+  // it waits for the reply of a GETXATTR of the node. For between two Serves.
+  void InvalidateDuringGetxattr() { invalidate_during_getxattr_ = true; }
+
   // Makes the next request COPY_FILE_RANGE_64 answered ENOSYS, as a server
   // that does not know it (the kernel then asks with COPY_FILE_RANGE).
   void RefuseWideCopyOnce() { refuse_wide_copy_ = true; }
@@ -741,6 +745,12 @@ class RawFuse {
     void operator()(const FsyncdirRequest &) { s.Send(h.unique, ""); }
     void operator()(const SetxattrRequest &) { s.Send(h.unique, ""); }
     void operator()(const GetxattrRequest &r) {
+      if (s.invalidate_during_getxattr_) {
+        // (A negative offset: no page is dropped.)
+        WireBytes<kFuseInvalInodeSize> inval =
+            EncodeInvalInode(h.nodeid, /*offset=*/-1, /*length=*/0);
+        s.Write(std::string(inval.data(), inval.size()));
+      }
       // The kernel asks for a file's capability before a change of it.
       if (r.name != "user.k") {
         s.Fail(h.unique, ReplyError::Of<ENODATA>());
@@ -844,6 +854,7 @@ class RawFuse {
   bool refuse_wide_copy_ = false;
   Intercept on_next_;
   bool decline_copies_ = false;
+  bool invalidate_during_getxattr_ = false;
   pid_t caller_thread_ = 0;
   SessionState state_ = SessionState::kAwaitingInit;
   absl::btree_map<uint64_t, Node> nodes_;
