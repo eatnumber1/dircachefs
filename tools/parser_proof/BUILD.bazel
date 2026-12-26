@@ -1260,8 +1260,8 @@ cc_library(
     ],
 )
 
-# The symbols that log_stubs.cc and removal_stubs.cc define.
-REMOVAL_STUBS = [
+# The symbols that log_stubs.cc defines.
+LOG_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
     "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferI" +
     "LNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIc" +
@@ -1277,6 +1277,12 @@ REMOVAL_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
     "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcE" +
+    "EEE",
+]
+
+# ... and removal_stubs.cc.
+REMOVAL_STUBS = LOG_STUBS + [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8iterato" +
     "rERKl",
@@ -1288,8 +1294,6 @@ REMOVAL_STUBS = [
     "char_traitsIcEEEEl",
     "_ZN4dcfs11DeleteInodeERNS_7ContextElN4absl12lts_2026081711FunctionRefI" +
     "FvvEEE",
-    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcE" +
-    "EEE",
     "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
     "_ZN4dcfs11SetNegativeERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
     "char_traitsIcEEEE",
@@ -3180,6 +3184,203 @@ call_proof(
             "  absl::StatusOr<Holders> answer = HoldersOf(ctx, id);\n" +
             "  if (!answer.ok()) return true;\n" +
             "  Holders holders = *answer;",
+        ),
+    ],
+)
+
+# What a sync point does with a file (sync_object_stubs.cc).
+cc_library(
+    name = "sync_object_ghost",
+    hdrs = ["sync_object_ghost.h"],
+)
+
+cc_library(
+    name = "sync_object_stubs",
+    srcs = ["proof_only/sync_object_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":sync_object_ghost",
+        ":sync_point_ghost",
+        "//bedrock:syscalls",
+        "//bedrock:status",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbols that sync_object_stubs.cc defines.
+SYNC_OBJECT_STUBS = [
+    "_ZN4dcfs11ClearSyncedERNS_7ContextERKNS_14ObjectSnapshotEl",
+    "_ZN4dcfs14FsyncTellsOnceERKNS_7ContextEj",
+    "_ZN4dcfs14MarkSyncFailedERNS_7ContextEli",
+    "_ZN4dcfs15BeginObjectSyncERKNS_7ContextE",
+    "_ZN4dcfs17CheckStillRunningERNS_7ContextE",
+    "_ZN4dcfs7FsyncFdERKNS_14FileDescriptorEb",
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
+]
+
+call_proof(
+    name = "sync_file",
+    source = "proof_only/harness_sync_file.cc",
+    src = "sync_point.cc",
+    stubs = [
+        ":log_stubs",
+        ":sync_object_stubs",
+        ":sync_point_stubs",
+    ],
+    replaced = LOG_STUBS + SYNC_OBJECT_STUBS + SYNC_POINT_STUBS,
+    deps = [
+        ":sync_object_ghost",
+        ":sync_point_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "//dcfs:sync_point",
+        "@absl//absl/random",
+    ],
+    plants = [
+        (
+            "a_snapshot_from_after_the_fsync",
+            "cleared-changed-since-its-fsync",
+            "ClearSynced(ctx, before, object.id)",
+            "ClearSynced(ctx, synced ? BeginObjectSync(ctx) : before, " +
+            "object.id)",
+        ),
+        (
+            "a_failed_fsync_clears",
+            "cleared-not-synced",
+            "  if (!synced) return false;\n" +
+            "  ctx.events->ObjectSynced",
+            "  if (!synced && cleared_ != 0) return false;\n" +
+            "  ctx.events->ObjectSynced",
+        ),
+        (
+            "nobody_asks_whether_it_stopped",
+            "cleared-though-it-may-have-stopped",
+            "  // After the call, not before: the filesystem may stop " +
+            "between the two.\n" +
+            "  RETURN_IF_ERROR(CheckStillRunning(ctx));\n",
+            "",
+        ),
+        (
+            "a_failed_file_not_marked",
+            "failed-not-marked",
+            "    RETURN_IF_ERROR(MarkSyncFailed(ctx, object.id, " +
+            "StatusToErrno(synced)));\n",
+            "",
+        ),
+        (
+            "marked_with_another_error",
+            "another-error",
+            "MarkSyncFailed(ctx, object.id, StatusToErrno(synced))",
+            "MarkSyncFailed(ctx, object.id, StatusToErrno(synced) + 1)",
+        ),
+        (
+            "a_failed_fsync_not_told",
+            "failure-not-told",
+            "  NoteFailure(object.id, std::move(synced));\n",
+            "",
+        ),
+        (
+            "one_that_is_gone_told",
+            "failure-not-told",
+            "== ESTALE && !MayBeGone(fd.status())) {",
+            "== ESTALE && MayBeGone(fd.status())) {",
+        ),
+        (
+            "one_that_may_be_gone_told_as_a_failure",
+            "may-be-gone",
+            "  if (MayBeGone(failed)) {\n" +
+            "    may_be_gone_.push_back(id);\n" +
+            "    return;\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "a_file_before_its_names",
+            "fsynced-before-its-names",
+            "  if (!named) return Looked::kPassedOne;\n",
+            "  if (!named && row.id == 0) return Looked::kPassedOne;\n",
+        ),
+        (
+            "a_file_being_written_to",
+            "touched-though-undue",
+            "  if (!Due(row) || IsKept(ctx, row.id)) return Pass(row);\n" +
+            "  if (row.mode == 0) {",
+            "  if (!Due(row)) return Pass(row);\n" +
+            "  if (row.mode == 0 && !IsKept(ctx, row.id)) {",
+        ),
+        (
+            "one_that_is_not_due",
+            "touched-though-undue",
+            "  if (!Due(row) || IsKept(ctx, row.id)) return Pass(row);\n" +
+            "  if (row.mode == 0) {",
+            "  if (IsKept(ctx, row.id)) return Pass(row);\n" +
+            "  if (row.mode == 0 && Due(row)) {",
+        ),
+        (
+            "a_file_passed_over",
+            "due-but-passed",
+            "  if (!S_ISREG(row.mode)) return Pass(row);\n",
+            "  if (!S_ISREG(row.mode) || row.needs == " +
+            "DirtyNeeds::kWritten) {\n" +
+            "    return Pass(row);\n" +
+            "  }\n",
+        ),
+        (
+            "one_that_is_no_file",
+            "fsynced-though-no-file",
+            "  if (!S_ISREG(row.mode)) return Pass(row);\n",
+            "  if (S_ISLNK(row.mode)) return Pass(row);\n",
+        ),
+        (
+            "an_outlived_row_left",
+            "outlived-row",
+            "    covered_.push_back(row.id);\n" +
+            "    Pass(row);\n",
+            "    Pass(row);\n",
+        ),
+        (
+            "the_walk_stays_at_a_file",
+            "walk-stays",
+            "  Pass(row);\n" +
+            "  if (!named)",
+            "  if (!named)",
+        ),
+        (
+            "the_data_alone",
+            "data-alone",
+            "return FsyncFd(fd, /*datasync=*/false);\n" +
+            "                   }));\n" +
+            "  if (!synced) return false;",
+            "return FsyncFd(fd, /*datasync=*/true);\n" +
+            "                   }));\n" +
+            "  if (!synced) return false;",
+        ),
+        (
+            "a_kept_row_counted",
+            "count",
+            "  if (cleared) ++cleared_;\n",
+            "  ++cleared_;\n",
+        ),
+        (
+            "a_statements_failure_passed_over",
+            "stops",
+            "  RETURN_IF_ERROR(Sync(ctx, row).status());\n",
+            "  Sync(ctx, row).status().IgnoreError();\n",
+        ),
+        (
+            "a_file_synced_and_not_told",
+            "looked",
+            "  RETURN_IF_ERROR(Sync(ctx, row).status());\n" +
+            "  return Looked::kSynced;",
+            "  RETURN_IF_ERROR(Sync(ctx, row).status());\n" +
+            "  return Looked::kPassedOne;",
         ),
     ],
 )
