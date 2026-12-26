@@ -67,14 +67,12 @@ Refusal BadListEntry(std::string_view path, std::string_view what) {
           Rule("tools/rule_check.h")};
 }
 
-// Reads the sentences of `body` into `rule`; the refusals are for those that
+// Reads the sentences of `file` into `rule`; the refusals are for those that
 // cannot be read.
-std::vector<Refusal> ParseSentences(std::string_view body,
-                                    const WordList &words,
+std::vector<Refusal> ParseSentences(const RuleFile &file, const WordList &words,
                                     ConvertedRule &rule) {
   std::vector<Refusal> refusals;
-  for (const std::string &sentence :
-       SplitSentences(body.substr(0, body.find(kBackground)))) {
+  for (const std::string &sentence : RuleSentences(file)) {
     absl::StatusOr<RuleSentence> parsed = ParseRuleSentence(sentence, words);
     if (parsed.ok()) {
       rule.sentences.push_back(*std::move(parsed));
@@ -151,6 +149,11 @@ std::vector<std::string> SplitSentences(std::string_view text) {
   return sentences;
 }
 
+std::vector<std::string> RuleSentences(const RuleFile &file) {
+  std::string_view body = file.body;
+  return SplitSentences(body.substr(0, body.find(kBackground)));
+}
+
 absl::btree_set<std::string> PathList(std::string_view list) {
   absl::btree_set<std::string> paths;
   for (std::string_view line : absl::StrSplit(list, '\n')) {
@@ -186,7 +189,7 @@ std::vector<Refusal> CheckRules(
                        .id = parsed->values["id"],
                        .exception_to = parsed->lists["exception_to"],
                        .sentences = {}};
-    std::vector<Refusal> unreadable = ParseSentences(parsed->body, words, rule);
+    std::vector<Refusal> unreadable = ParseSentences(*parsed, words, rule);
     if (!listed) {
       absl::c_move(unreadable, std::back_inserter(refusals));
       rules.push_back(std::move(rule));

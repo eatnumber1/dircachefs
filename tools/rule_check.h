@@ -17,6 +17,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/types/span.h"
 #include "tools/refusal.h"
+#include "tools/rule_file.h"
 #include "tools/rule_language.h"
 
 namespace dcfs {
@@ -31,6 +32,9 @@ struct RuleSource {
 // spaces become one space, and the mark of a list item (`- `) does too. Words
 // after the last full stop are a sentence too, for the parser to refuse.
 std::vector<std::string> SplitSentences(std::string_view text);
+
+// The sentences of a rule file: those above its background.
+std::vector<std::string> RuleSentences(const RuleFile &file);
 
 // The paths of `list`, one to a line; a line that starts with `#` is a comment.
 absl::btree_set<std::string> PathList(std::string_view list);

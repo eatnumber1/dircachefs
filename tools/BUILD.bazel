@@ -1445,6 +1445,57 @@ cc_test(
     ],
 )
 
+# AGENTS.md from its template and the rule files (agents_md.h).
+cc_library(
+    name = "agents_md_lib",
+    srcs = ["agents_md.cc"],
+    hdrs = ["agents_md.h"],
+    deps = [
+        ":rule_check_lib",
+        ":rule_file",
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "agents_md_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["agents_md_test.cc"],
+    deps = [
+        ":agents_md_lib",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# testonly: it is for the tree alone, and ships in nothing.
+cc_binary(
+    name = "agents_md",
+    testonly = True,
+    srcs = ["agents_md_main.cc"],
+    deps = [
+        ":agents_md_lib",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # Prints a file of a remote test from a BuildBuddy invocation, with the API key
 # of ~/.bazelrc (buildbuddy_log.h).
 cc_library(
