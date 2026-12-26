@@ -61,6 +61,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/acl_naming.h"
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/trim_label_probes.h"
@@ -1381,10 +1382,12 @@ absl::StatusOr<std::unique_ptr<DiskUnderDcfs>> StartBtrfs(
 // with each). Each test that uses it is one of docs/plan/notes/F1374.md's
 // check 2.
 absl::StatusOr<std::unique_ptr<DiskUnderDcfs>> StartReserveDisk(
-    std::string_view name) {
-  ASSIGN_OR_RETURN(
-      std::unique_ptr<DiskUnderDcfs> reserve,
-      DiskUnderDcfs::Start("/dev/dcfs-scsi/sda", "ext4", "nodelalloc", name));
+    std::string_view name,
+    absl::FunctionRef<absl::Status(const std::string &)> prepare =
+        [](const std::string &) { return absl::OkStatus(); }) {
+  ASSIGN_OR_RETURN(std::unique_ptr<DiskUnderDcfs> reserve,
+                   DiskUnderDcfs::Start("/dev/dcfs-scsi/sda", "ext4",
+                                        "nodelalloc", name, prepare));
   ASSIGN_OR_RETURN(std::string filled,
                    FillToTheReserve(Path(reserve->disk(), "fill")));
   if (filled != "available blocks 0, free blocks N") {
@@ -2426,40 +2429,11 @@ class CallerCapabilitiesEnvironment : public ::testing::Environment {
 // bytes, then 8 for each (include/uapi/linux/posix_acl_xattr.h).
 constexpr size_t kEntriesOfAPage = 511;
 
-// An access ACL of `entries` entries in its xattr form: the owner may read and
-// write, so may each user it names (bob, and uids nobody has), and nobody else
-// anything.
-std::vector<uint8_t> AclNaming(size_t entries) {
-  constexpr uint16_t kReadWrite = ACL_READ | ACL_WRITE;
-  constexpr auto kNoId = static_cast<uint32_t>(ACL_UNDEFINED_ID);
-  constexpr size_t kNotNamed = 5;  // the owner, bob, the group, mask, others
-  constexpr uint32_t kFirstUid = 100'000;  // chosen: past every user here
-  posix_acl_xattr_header header = {.a_version = POSIX_ACL_XATTR_VERSION};
-  std::vector<posix_acl_xattr_entry> list = {
-      {.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
-      {.e_tag = ACL_USER, .e_perm = kReadWrite, .e_id = kBobUid}};
-  for (size_t i = 0; i < entries - kNotNamed; ++i) {
-    list.push_back({.e_tag = ACL_USER,
-                    .e_perm = kReadWrite,
-                    .e_id = static_cast<uint32_t>(kFirstUid + i)});
-  }
-  list.push_back({.e_tag = ACL_GROUP_OBJ, .e_perm = 0, .e_id = kNoId});
-  list.push_back({.e_tag = ACL_MASK, .e_perm = kReadWrite, .e_id = kNoId});
-  list.push_back({.e_tag = ACL_OTHER, .e_perm = 0, .e_id = kNoId});
-  auto start = std::bit_cast<std::array<uint8_t, sizeof(header)>>(header);
-  std::vector<uint8_t> bytes(start.begin(), start.end());
-  for (const posix_acl_xattr_entry &entry : list) {
-    auto one = std::bit_cast<std::array<uint8_t, sizeof(entry)>>(entry);
-    bytes.insert(bytes.end(), one.begin(), one.end());
-  }
-  return bytes;
-}
-
 absl::Status MakeAlicesFileWithAcl(const std::string &path, size_t entries) {
   RETURN_IF_ERROR(WriteFile(path, "data"));
   RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, kAliceUid, kAliceGid, 0));
-  return BackingSetxattr(path, "system.posix_acl_access", AclNaming(entries),
-                         0);
+  return BackingSetxattr(path, "system.posix_acl_access",
+                         AclNaming(kBobUid, entries), 0);
 }
 
 // What an open(2) of alice's file at `path` for reading comes to for her, for
@@ -2520,6 +2494,53 @@ TEST(CallerCapabilitiesTest, AnAclLongerThanAPageIsE2bigOnlyThroughDcfs) {
   EXPECT_EQ(Outcome(MakeAlicesFileWithAcl(Path(Native(), "long_acl"),
                                           kEntriesOfAPage + 1)),
             "ENOSPC");
+}
+
+// What an open of `path` for reading says to bob.
+std::string BobOpens(const std::string &path) {
+  absl::StatusOr<std::string> opened =
+      InChildHolding(Bob(), {}, [&]() -> absl::StatusOr<std::string> {
+        return Outcome(BackingOpenat(DirFd::Cwd(), path, O_RDONLY).status());
+      });
+  return opened.ok() ? *opened : opened.status().ToString();
+}
+
+// alice's chmod 0600 of her file at `path`: the file and bob's open of it
+// before, what the chmod says, and both again.
+std::string ChmodToOwnerOnly(const std::string &path) {
+  std::string before = absl::StrCat(Owner(path), " bob ", BobOpens(path));
+  absl::StatusOr<std::string> changed =
+      InChildHolding(Alice(), {}, [&]() -> absl::StatusOr<std::string> {
+        return Outcome(syscalls::chmod(path, kOwnerOnly));
+      });
+  return absl::StrCat(before, "; ",
+                      changed.ok() ? *changed : changed.status().ToString(),
+                      "; ", Owner(path), " bob ", BobOpens(path));
+}
+
+// A chmod that returns an error can have changed the mode: a file system puts
+// the mode into the inode, then changes the ACL, and returns the error of that
+// (fs/ext4/inode.c:ext4_setattr's posix_acl_chmod, Linux v6.18; btrfs and xfs
+// too). So dcfs has the kernel forget the attributes after one that failed.
+//
+// Here the disk is full, and the ACL, which is too long for the inode, is in
+// one block for both files that have it (fs/ext4/xattr.c:ext4_xattr_block_set):
+// a change of one's takes a new block.
+TEST(CallerCapabilitiesTest, AChmodThatFailsCanHaveChangedTheMode) {
+  auto prepare = [](const std::string &dir) -> absl::Status {
+    constexpr size_t kEntries = 64;  // chosen: 516 bytes, of a block's 4096
+    RETURN_IF_ERROR(MakeAlicesFileWithAcl(Path(dir, "changed"), kEntries));
+    return MakeAlicesFileWithAcl(Path(dir, "other"), kEntries);
+  };
+  // Made before dcfs starts: the kernel keeps no attributes of a file that
+  // was written through dcfs.
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> disk,
+                       StartReserveDisk("failed_chmod", prepare));
+  ASSERT_THAT(prepare(disk->native()), IsOk());
+  constexpr std::string_view kWant =
+      "1000:1000 660 bob ok; ENOSPC; 1000:1000 600 bob EACCES";
+  EXPECT_EQ(ChmodToOwnerOnly(Path(disk->native(), "changed")), kWant);
+  EXPECT_EQ(ChmodToOwnerOnly(Path(disk->mountpoint(), "changed")), kWant);
 }
 
 }  // namespace

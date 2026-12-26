@@ -372,10 +372,14 @@ class DirCacheFS : private Bookkeeping {
   void SetSyncTimer(absl::Time now);
   // What is left to sync after it.
   absl::Status CountLeft(const SyncPoint &point, bool ended);
-  // The syscall of `mutation` has returned `status`. `journaled`: it must have
-  // started a journal handle on any filesystem that has one, and so succeeded
-  // only over a working journal (NoteProof). Not a setattr: ext4 ignores the
-  // refused handle of some (fs/ext4/inode.c:ext4_dirty_inode, Linux v6.18).
+  // The syscall of `mutation` has returned `status`; `journaled` as NoteProof
+  // wants it: one that succeeds did so over a working journal, if there is one.
+  // Not a setattr (Linux v6.18's ext4_dirty_inode ignores a refused handle).
+  //
+  // After every error the kernel's attributes of all it names are dropped: an
+  // error cannot say that nothing changed, the kernel keeps them on most errors
+  // and judges access by them (formal/kcache.tla's error_paths).
+  // Pinned: KernelFactsFailedChangesTest.AChmodThatFailsCanHaveChangedTheMode
   void MutationReturned(const Mutation &mutation, const absl::Status &status,
                         bool journaled);
   // RunDueSyncPoint's WARNING for a sync point that failed at `now` with
@@ -876,8 +880,10 @@ class DirCacheFS : private Bookkeeping {
   // (row F1552). A failed drop is logged at ERROR with `op`, never replied.
   void DropKernelAttrs(std::span<const InodeId> ids, std::string_view op) const;
 
-  // `status`, an error replied after the backing changed `id`, once the
-  // kernel's cached attributes of `id` are dropped (DropKernelAttrs, `op`).
+  // `status`, an error replied after the backing may have changed `id`, once
+  // the kernel's cached attributes of `id` are dropped (DropKernelAttrs, `op`):
+  // MutationReturned's, for a removed object, whose changes are no mutation,
+  // and for a reply that cannot be made.
   absl::Status DropAfterChange(InodeId id, std::string_view op,
                                absl::Status status) const;
 
@@ -893,10 +899,14 @@ class DirCacheFS : private Bookkeeping {
   absl::Status ReplyAfterSet(FuseRequest &req, InodeId id,
                              const struct statx &stx);
 
+  // Ioctl's end after its backing call failed with `status`, which it returns;
+  // `mutation` is none for a removed object.
+  absl::Status AfterFailedIoctl(InodeId id, const FileDescriptor &fd,
+                                std::optional<Mutation> &mutation,
+                                absl::Status status);
   // Setattr's end after its backing call failed with `set_status`, which it
-  // returns, `changed` saying whether a step changed the object first.
-  absl::Status AfterFailedSet(InodeId id, absl::Status set_status,
-                              bool changed);
+  // returns.
+  absl::Status AfterFailedSet(InodeId id, absl::Status set_status);
 
   // See design.md "mmap after close" (held-fd workaround).
   //
@@ -1000,13 +1010,18 @@ class DirCacheFS : private Bookkeeping {
   absl::Status RemoveChild(FuseRequest &req, InodeId parent,
                            std::string_view name, bool is_dir);
 
-  // After a failed phase 2 (the backing syscall) of Unlink/Rmdir/Rename:
+  // After a failed phase 2 (the backing syscall) of a change of names:
   // re-resolves `names` in `parent` (LookupOrPopulate) so that the state
   // phase 1 made unknown is known again. Errors are ignored, except an
   // interrupt (EINTR, dcfs/interruption_point.h), which stops it and is
   // returned: the request replies it.
   absl::Status ReresolveAfterFailure(InodeId parent,
                                      std::span<const std::string> names);
+
+  // After that, for every name: reads the attributes of `parents` again, which
+  // phase 1 made unknown too. The kernel has dropped its own of them, so that
+  // the next stat would otherwise come here, and wake the disk. Best effort.
+  void RefreshAfterFailure(std::span<const InodeId> parents);
 
   // DeleteInode(id), treating an already-missing row as success.
   // For an object known to be gone from the backing filesystem.

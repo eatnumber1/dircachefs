@@ -56,7 +56,6 @@ dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c:fuse_do_ioctl|write|1
 dcfs/dir_cache_fs.cc|fs/overlayfs/inode.c:ovl_fileattr_set|write|1
 dcfs/dir_cache_fs.cc|fs/open.c:build_open_flags|write|1
-dcfs/dir_cache_fs.h|fs/ext4/inode.c:ext4_dirty_inode|write|1
 dcfs/dir_cache_fs.h|fs/btrfs/inode.c:btrfs_del_inode_from_root|write|1
 dcfs/dir_cache_fs.h|fs/fcntl.c:setfl|write|1
 dcfs/dir_cache_fs.h|fs/fuse/file.c:fuse_cache_write_iter|write|1
@@ -129,7 +128,6 @@ dcfs/dir_cache_fs.cc|fs/exportfs/expfs.c:get_name|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c:create_new_entry|identity|2
 dcfs/dir_cache_fs.cc|fs/attr.c:setattr_should_drop_sgid|identity|1
 dcfs/dir_cache_fs.cc|fs/posix_acl.c:posix_acl_update_mode|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_do_setattr|identity|1
 dcfs/dir_cache_fs.cc|fs/exportfs/expfs.c:reconnect_path|identity|1
 dcfs/dir_cache_fs.cc|fs/namei.c|identity|3
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_unlink|identity|1
@@ -203,7 +201,6 @@ dcfs/dir_cache_fs.cc|include/uapi/linux/fuse.h|other|1
 dcfs/dir_cache_fs.cc|fs/overlayfs/file.c:ovl_mmap|other|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c|other|2
 dcfs/dir_cache_fs.cc|fs/stat.c:generic_fillattr|other|1
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_do_setattr|other|1
 dcfs/dir_cache_fs.cc|include/uapi/linux/xattr.h|other|1
 dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
 dcfs/dir_cache_fs.h|fs/fuse/passthrough.c:fuse_passthrough_open|other|1

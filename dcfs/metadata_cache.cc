@@ -1852,6 +1852,13 @@ bool Mutation::Owns(InodeId id) const {
   return false;
 }
 
+std::vector<InodeId> Mutation::Ids() const {
+  std::vector<InodeId> ids;
+  ids.reserve(ids_.size());
+  for (const auto &[id, seq] : ids_) ids.push_back(id);
+  return ids;
+}
+
 void Mutation::End() {
   if (ids_.empty()) return;
   auto each_id = [&](absl::FunctionRef<void(InodeId)> each) {

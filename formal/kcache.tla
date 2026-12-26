@@ -110,7 +110,8 @@ GapKinds == {"map_store",              \* stores through a live mapping
              "create_error",           \* a create that fails after the
                                        \* backing made the object (3a)
              "create_eexist",          \* CreatedButNotCompleted's EEXIST
-             "setattr_error",          \* a setattr that fails part way
+             "setattr_error",          \* a setattr that fails with the
+                                       \* object changed
              "unread_lookup"}          \* a LOOKUP of a directory whose
                                        \* attributes dcfs does not know
                                        \* and cannot read (F3103)
@@ -584,9 +585,11 @@ Setattr(o) ==
                 [dA EXCEPT ![o] = Recorded(o, Changed(o, S))], kE, kEV,
                 KInstall(KNow, o, Changed(o, S), Zero(o)))
 
-\* "setattr_error": a SETATTR whose first backing call (the size) succeeds
-\* and a later one fails (backing.cc:SetAttr); dcfs replies the error and
-\* the kernel keeps what it had. With "error_paths" dcfs drops it.
+\* "setattr_error": a SETATTR that fails with the object changed, by an
+\* earlier backing call (the size, backing.cc:SetAttr) or by the one that
+\* failed (ext4's chmod on a full disk); dcfs replies the error and the
+\* kernel keeps what it had. With "error_paths" dcfs drops it, on every
+\* error: which case it is, the error does not say.
 SetattrFails(o) ==
     /\ CanChange /\ HeldNow(o) /\ Gap("setattr_error")
     /\ Change(bN, [b EXCEPT ![o] = Changed(o, {"T"})], used,

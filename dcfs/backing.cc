@@ -5302,11 +5302,10 @@ mode_t SuidgidClearedByWrite(const Credentials &caller, mode_t mode,
 // (fs/nfsd/vfs.c:nfsd_sanitize_attrs) and brings that back (fs/nfs/nfs4proc.c:
 // nfs4_do_setattr, Linux v6.18); setgid without the group's execute bit is left
 // to a chmod of the mode by then. An id that would not reach the server as it
-// came is not named: EPERM if neither would. `changed` is called then.
+// came is not named: EPERM if neither would.
 // Pinned: NfsFactsTest.AChownToTheIdItHasTakesSetuidFromTheServersMode
 absl::Status ClearSuidgidOnServer(const FileDescriptor &fd,
-                                  const struct statx &stx, mode_t cleared,
-                                  absl::FunctionRef<void()> changed) {
+                                  const struct statx &stx, mode_t cleared) {
   uid_t owner = static_cast<uid_t>(-1);
   gid_t group = static_cast<gid_t>(-1);
   if (!IsUnmappedId(stx.stx_gid)) {
@@ -5318,7 +5317,6 @@ absl::Status ClearSuidgidOnServer(const FileDescriptor &fd,
         EPERM, "setuid or setgid of a file of nobody's and nogroup's");
   }
   RETURN_IF_ERROR(BackingFchownat(fd, "", owner, group, AT_EMPTY_PATH));
-  changed();
   ASSIGN_OR_RETURN(struct statx now,
                    BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE));
   mode_t mode = now.stx_mode & ALLPERMS;
@@ -5330,30 +5328,25 @@ absl::Status ClearSuidgidOnServer(const FileDescriptor &fd,
 // `stx`: a chmod that the caller asked for, or the removal of setuid and setgid
 // (AttrUpdate::kill_priv) where a write by the caller, without CAP_FSETID,
 // clears them; no chmod where none is set, the mode every truncate by such a
-// caller asks this for. Calls `changed` once the object is.
+// caller asks this for.
 absl::Status ChangeMode(const Credentials &caller, const FileDescriptor &fd,
                         const struct statx &stx, const AttrUpdate &update,
-                        NamespacedCapabilitiesOver in_own_namespace,
-                        absl::FunctionRef<void()> changed) {
+                        NamespacedCapabilitiesOver in_own_namespace) {
   if (update.request.changes.mode) {
     mode_t asked = static_cast<mode_t>(update.request.mode);
     // (A server of NFS hears of the caller's uid alone: what more it is given
     // here makes no difference there.)
-    RETURN_IF_ERROR(ChmodAsCaller(caller, fd, stx, asked, in_own_namespace));
-    changed();
-    return absl::OkStatus();
+    return ChmodAsCaller(caller, fd, stx, asked, in_own_namespace);
   }
   mode_t mode = stx.stx_mode & ALLPERMS;
   mode_t cleared = mode & SuidgidClearedByWrite(caller, mode, stx.stx_gid);
   if (!update.kill_priv || cleared == 0) return absl::OkStatus();
   if (update.filesystem_checks_caller) {
-    return ClearSuidgidOnServer(fd, stx, cleared, changed);
+    return ClearSuidgidOnServer(fd, stx, cleared);
   }
   // As root: a mode change that the caller, who need not own the file, could
   // not make.
-  RETURN_IF_ERROR(FchmodOPath(fd, mode & ~cleared));
-  changed();
-  return absl::OkStatus();
+  return FchmodOPath(fd, mode & ~cleared);
 }
 
 // A SETATTR's size: only ever valid for a regular file, same as the
@@ -5404,24 +5397,17 @@ bool RunsAChown(const AttrUpdate &update) {
 
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
                      const AttrUpdate &update,
-                     NamespacedCapabilitiesOver in_own_namespace,
-                     bool *changed) {
+                     NamespacedCapabilitiesOver in_own_namespace) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
   BackingCall(ctx, "SetAttrFd");
-  return SetAttrFd(caller, fd, update, in_own_namespace, changed);
+  return SetAttrFd(caller, fd, update, in_own_namespace);
 }
 
 absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
                        const AttrUpdate &update,
-                       NamespacedCapabilitiesOver in_own_namespace,
-                       bool *changed) {
+                       NamespacedCapabilitiesOver in_own_namespace) {
   const SetattrRequest &attr = update.request;
   const AttrChanges &set = attr.changes;
-  // Each step below begins with one backing call that changes the object or
-  // fails having changed nothing; a failure after it comes after a change.
-  auto step_changed = [changed] {
-    if (changed != nullptr) *changed = true;
-  };
   // Every call below works on any descriptor, O_PATH or not: the reopens go
   // through /proc/self/fd, fchownat and the *OPath helpers take an empty
   // path.
@@ -5435,7 +5421,6 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
     bool by_path = update.filesystem_checks_caller && !attr.fh.has_value();
     RETURN_IF_ERROR(
         ApplySize(caller, fd, type, static_cast<off_t>(attr.size), by_path));
-    step_changed();
   }
 
   // A SETATTR that sets nothing is a chown(path, -1, -1) (see SetAttr's
@@ -5447,11 +5432,9 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
     RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, [&] {
       return BackingFchownat(fd, "", uid, gid, AT_EMPTY_PATH);
     }));
-    step_changed();
   }
 
-  RETURN_IF_ERROR(
-      ChangeMode(caller, fd, stx, update, in_own_namespace, step_changed));
+  RETURN_IF_ERROR(ChangeMode(caller, fd, stx, update, in_own_namespace));
 
   if (set.atime || set.mtime || set.atime_now || set.mtime_now) {
     struct timespec times[2] = {

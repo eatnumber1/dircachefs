@@ -602,10 +602,11 @@ absl::Status UpdateAttr(Context &ctx, InodeId id, const struct statx &stx);
 // row, and for a row that holds no times (CachedAttr::times nullopt).
 absl::Status DropAtimeStamp(Context &ctx, InodeId id);
 
-// After that SETATTR's syscall failed (nothing changed on the backing):
-// puts the stamp phase 1 dropped back, `stamp` being the row's access time
-// read before phase 1, on a row still unknown that holds the drop's marker
-// (nothing recorded since). The same rows as DropAtimeStamp.
+// After that SETATTR's syscall failed (which seldom changed the backing's
+// time; if it did, the later of the two is served): puts the stamp phase 1
+// dropped back, `stamp` being the row's access time read before phase 1, on a
+// row still unknown that holds the drop's marker (nothing recorded since). The
+// same rows as DropAtimeStamp.
 absl::Status RestoreAtimeStamp(Context &ctx, InodeId id, absl::Time stamp);
 
 // What a TouchAtime did.
@@ -792,6 +793,9 @@ class Mutation {
   // Whether this mutation's phase 3 may write `id`'s records itself (see
   // above). False after End(), and for an id it does not name.
   bool Owns(InodeId id) const;
+
+  // Every object it may change. None after End().
+  std::vector<InodeId> Ids() const;
 
   // The end of the mutation (after its phase-3 writes, before its phase-3
   // refreshes): it is no longer in flight. Idempotent.

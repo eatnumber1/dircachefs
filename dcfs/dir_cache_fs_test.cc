@@ -7784,9 +7784,9 @@ class FakeKernelCache final : public KernelCache {
 
 // A file attribute set that succeeds drops the kernel's cached attributes of
 // its inode before the reply, since the kernel keeps them after a fileattr
-// set (fs/fuse/ioctl.c:fuse_fileattr_set (Linux v7.3-rc7)); a get, a refused
-// set and one the backing filesystem fails drop nothing. A drop that fails
-// leaves the set's success alone: the backing change happened.
+// set (fs/fuse/ioctl.c:fuse_fileattr_set (Linux v7.3-rc7)), and so does one the
+// backing filesystem fails; a get and a refused set drop nothing. A drop that
+// fails leaves the set's success alone: the backing change happened.
 TEST_F(DirCacheFSTest, AFileAttributeSetDropsTheKernelsCachedAttributes) {
   WriteFile(Path("f"));
   Start();
@@ -7818,8 +7818,13 @@ TEST_F(DirCacheFSTest, AFileAttributeSetDropsTheKernelsCachedAttributes) {
   EXPECT_EQ(
       Ioctl(f, FS_IOC_SETFLAGS, as_bytes(flags | FS_CASEFOLD_FL), 0).error,
       -EOPNOTSUPP);
+  EXPECT_THAT(kernel.dropped, ElementsAre(f, f));
   EXPECT_NE(Ioctl(f, FS_IOC_SETFLAGS, as_bytes(-1), 0).error, 0);
   EXPECT_THAT(kernel.dropped, ElementsAre(f, f));
+  // A flag that no filesystem has set (fs/ext4/ioctl.c:ext4_fileattr_set).
+  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, as_bytes(flags | FS_IMAGIC_FL), 0).error,
+            -EOPNOTSUPP);
+  EXPECT_THAT(kernel.dropped, ElementsAre(f, f, f));
 
   // A failed drop (EINVAL: the connection was aborted, the one cause a set's
   // handler can meet) is one ERROR saying what is known, and the reply is
@@ -7843,7 +7848,9 @@ TEST_F(DirCacheFSTest, AFileAttributeSetDropsTheKernelsCachedAttributes) {
 // dcfs drops the kernel's cached attributes of every inode a change through
 // it touched, after the change (the backing call, its record, its writer
 // state) and before the reply: formal/README.md, "The gaps, and the proposed
-// fixes" (drop_at_open, drop_after_change, error_paths). ExpectDrops checks
+// fixes" (drop_at_open, drop_after_change, error_paths). So too after a change
+// whose backing call failed: the error does not say that nothing changed
+// (DirCacheFS::MutationReturned). ExpectDrops checks
 // both ends of that order for each drop. The kernel's own side (what a stat
 // through the mount shows after each) is test/qemu/guest/
 // kernel_cache_test.cc's.
@@ -7872,8 +7879,8 @@ TEST_F(DirCacheFSTest, AWritableOpenDropsTheFilesCachedAttributes) {
 
 // A create drops its parent's (formal/kcache.tla's getattr_race: the
 // kernel marks the parent's modify fields without moving its attr_version,
-// so a GETATTR answered before the create would be installed after it). A
-// create whose backing syscall failed changed nothing and drops nothing.
+// so a GETATTR answered before the create would be installed after it), and
+// so does one whose backing syscall failed.
 TEST_F(DirCacheFSTest, ACreateDropsItsParentsCachedAttributes) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   MakeOld("d");
@@ -7892,11 +7899,11 @@ TEST_F(DirCacheFSTest, ACreateDropsItsParentsCachedAttributes) {
   ExpectDrops({d});
   EXPECT_EQ(Release(created.id, created.fh).error, 0);
   EXPECT_EQ(Mkdir(d, "sub").first.error, -EEXIST);
-  ExpectDrops({});
+  ExpectDrops({d});
 }
 
-// An unlink or an rmdir drops the parent's and the removed object's; one
-// that finds nothing drops nothing.
+// An unlink or an rmdir drops the parent's and the removed object's, and so
+// does one that the backing refuses; one that finds nothing drops nothing.
 TEST_F(DirCacheFSTest, ARemovalDropsTheParentsAndTheObjectsCachedAttributes) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
@@ -7913,10 +7920,46 @@ TEST_F(DirCacheFSTest, ARemovalDropsTheParentsAndTheObjectsCachedAttributes) {
   ExpectDrops({d, e});
   EXPECT_EQ(Unlink(d, "f").error, -ENOENT);
   ExpectDrops({});
+  ASSERT_EQ(Mkdir(d, "full").first.error, 0);
+  ASSERT_OK_AND_ASSIGN(InodeId full, Id("full", d));
+  ASSERT_EQ(Mkdir(full, "sub").first.error, 0);
+  ExpectDrops({d, full});
+  EXPECT_EQ(Send(FUSE_RMDIR, static_cast<uint64_t>(d), NameBody("full")).error,
+            -ENOTEMPTY);
+  ExpectDrops({d, full});
 }
 
 // A rename drops both parents' and the moved, replaced or exchanged
-// objects'; one that fails drops nothing.
+// objects', and so does one that the backing refuses; one that finds nothing
+// drops nothing.
+// A change of names that fails reads the attributes it made unknown again while
+// the disk is awake: the kernel has dropped its own, and the next stat would
+// have to wake the disk for them.
+TEST_F(DirCacheFSTest, AFailedChangeOfNamesLeavesTheAttributesKnown) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/full"), 0755), IsOk());
+  WriteFile(Path("d/full/f"));
+  WriteFile(Path("d/x"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId full, Id("full", d));
+  ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
+  auto known = [&](InodeId id) {
+    absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+    return row.ok() && row->valid;
+  };
+  EXPECT_EQ(Mkdir(d, "x").first.error, -EEXIST);
+  EXPECT_TRUE(known(d));
+  EXPECT_EQ(Send(FUSE_RMDIR, static_cast<uint64_t>(d), NameBody("full")).error,
+            -ENOTEMPTY);
+  EXPECT_TRUE(known(d));
+  EXPECT_TRUE(known(full));
+  EXPECT_EQ(Rename2(d, "x", d, "full", RENAME_NOREPLACE).error, -EEXIST);
+  EXPECT_TRUE(known(d));
+  EXPECT_TRUE(known(full));
+  EXPECT_TRUE(known(x));
+}
+
 TEST_F(DirCacheFSTest, ARenameDropsEveryInodeItChanged) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
@@ -7944,11 +7987,13 @@ TEST_F(DirCacheFSTest, ARenameDropsEveryInodeItChanged) {
   ExpectDrops({d, x, y});
   EXPECT_EQ(Rename(d, "gone", d, "z").error, -ENOENT);
   ExpectDrops({});
+  EXPECT_EQ(Rename2(d, "x", d, "y", RENAME_NOREPLACE).error, -EEXIST);
+  ExpectDrops({d, x, y});
 }
 
 // A link drops the new parent's, a link of a closed O_TMPFILE file
 // (LinkRemoved) too. (The linked object's attributes come in the reply,
-// whose install moves its attr_version.)
+// whose install moves its attr_version; one that fails drops them as well.)
 TEST_F(DirCacheFSTest, ALinkDropsTheNewParentsCachedAttributes) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
   WriteFile(Path("f"));
@@ -7961,18 +8006,20 @@ TEST_F(DirCacheFSTest, ALinkDropsTheNewParentsCachedAttributes) {
   ASSERT_EQ(Link(f, e, "g").error, 0);
   ExpectDrops({e});
   EXPECT_EQ(Link(f, e, "g").error, -EEXIST);
-  ExpectDrops({});
+  ExpectDrops({e, f});
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Closed, no name: retired.
   ExpectDrops({});
+  EXPECT_EQ(Link(tmp.id, e, "g").error, -EEXIST);
+  ExpectDrops({e, tmp.id});
   ASSERT_EQ(Link(tmp.id, kRootInode, "t").error, 0);
   ExpectDrops({kRootInode});
 }
 
 // A set or a removal of an extended attribute drops its object's (the
 // kernel marks its ctime without moving its attr_version), a removed
-// object's too; one that fails drops nothing.
+// object's too, and so does one that fails.
 TEST_F(DirCacheFSTest, AnXattrChangeDropsItsObjectsCachedAttributes) {
   WriteFile(Path("f"));
   MakeOld("f");
@@ -7985,7 +8032,7 @@ TEST_F(DirCacheFSTest, AnXattrChangeDropsItsObjectsCachedAttributes) {
   ASSERT_EQ(Removexattr(f, "user.k").error, 0);
   ExpectDrops({f});
   EXPECT_EQ(Removexattr(f, "user.k").error, -ENODATA);
-  ExpectDrops({});
+  ExpectDrops({f});
   // Removed while the kernel holds it: answered through its descriptor.
   // The kernel's lookup: what it holds is a removed object after the
   // unlink (HoldForRemoval).
@@ -7996,13 +8043,17 @@ TEST_F(DirCacheFSTest, AnXattrChangeDropsItsObjectsCachedAttributes) {
   ExpectDrops({f});
   ASSERT_EQ(Removexattr(f, "user.k").error, 0);
   ExpectDrops({f});
+  EXPECT_EQ(Removexattr(f, "user.k").error, -ENODATA);
+  ExpectDrops({f});
+  EXPECT_EQ(Setxattr(f, "nosuch.k", "v").error, -EOPNOTSUPP);
+  ExpectDrops({f});
 }
 
-// A SETATTR whose size change succeeded and whose next step failed drops
-// the file's (formal/kcache.tla's setattr_error: the kernel keeps what it
-// had on an error reply), a removed file's too (SetattrRemoved); one that
-// changed nothing drops nothing. The failure is a real one: a caller
-// without CAP_CHOWN giving the file away.
+// A SETATTR that fails drops the file's (formal/kcache.tla's setattr_error:
+// the kernel keeps what it had on an error reply), a removed file's too
+// (SetattrRemoved), whether an earlier step, here the size, changed it or none
+// did. The failure is a real one: a caller without CAP_CHOWN giving the file
+// away.
 TEST_F(DirCacheFSTest, ASetattrThatFailsAfterAChangeDropsTheFile) {
   WriteFile(Path("f"), "data");
   ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 0666, 0), IsOk());
@@ -8027,7 +8078,7 @@ TEST_F(DirCacheFSTest, ASetattrThatFailsAfterAChangeDropsTheFile) {
     return reply;
   };
   EXPECT_EQ(give_away(FATTR_UID).error, -EPERM);
-  ExpectDrops({});
+  ExpectDrops({f});
   EXPECT_EQ(give_away(FATTR_SIZE | FATTR_UID).error, -EPERM);
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), Path("f")));
   ASSERT_EQ(st.st_size, 1) << "the size changed before the chown failed";
@@ -8045,7 +8096,7 @@ TEST_F(DirCacheFSTest, ASetattrThatFailsAfterAChangeDropsTheFile) {
   ASSERT_THAT(BackingFtruncate(held, 4), IsOk());
   OutOfBand(f);
   EXPECT_EQ(give_away(FATTR_UID).error, -EPERM);
-  ExpectDrops({});
+  ExpectDrops({f});
   EXPECT_EQ(give_away(FATTR_SIZE | FATTR_UID).error, -EPERM);
   ASSERT_OK_AND_ASSIGN(st, BackingFstat(held));
   ASSERT_EQ(st.st_size, 1) << "the size changed before the chown failed";
@@ -15542,6 +15593,30 @@ TEST_F(DirCacheFSTest, RemovedFileCopyAndIoctl) {
   EXPECT_EQ(Release(src, in_fh).error, 0);
 }
 
+// A set of a removed file's flags that the backing fails drops the kernel's
+// attributes as a live file's does.
+TEST_F(DirCacheFSTest, AFailedFlagSetOfARemovedFileDropsItsAttributes) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  int flags = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(held, &flags), IsOk());
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  WatchDrops();
+  flags |= FS_IMAGIC_FL;  // that no filesystem has set
+  EXPECT_EQ(
+      Ioctl(f, FS_IOC_SETFLAGS,
+            std::string(reinterpret_cast<const char *>(&flags), sizeof(flags)),
+            0)
+          .error,
+      -EOPNOTSUPP);
+  ExpectDrops({f});
+}
+
 // A writable open that shares a backing fd opened read-only (the file was
 // immutable then) and passes the writability check gets a descriptor that
 // can write: fallocate and copy_file_range into it work, as on the backing
@@ -19965,9 +20040,15 @@ TEST_F(DirCacheFSTest, AFailedLinksFailedRefreshesAreSaidAtV1) {
     AllLogCapture capture;
     EXPECT_EQ(Link(linked, kRootInode, "taken").error, -EEXIST);
     ASSERT_THAT(db_.Exec("DROP TRIGGER no_known"), IsOk());
-    EXPECT_GE(capture.Count(absl::LogSeverity::kInfo,
+    // Of the directory, and of the file that has a name.
+    EXPECT_EQ(
+        capture.Count(absl::LogSeverity::kInfo,
+                      "refresh after a failed change of names failed too"),
+        1)
+        << capture.Dump();
+    EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
                             "refresh after a failed link failed too"),
-              1)
+              linked == f ? 1 : 0)
         << capture.Dump();
     EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
                             "resolving a name after a failure failed too"),

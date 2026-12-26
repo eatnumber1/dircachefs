@@ -1137,8 +1137,7 @@ absl::Status StampOnSource(Context &ctx, InodeId id);
 // directory, which the kernel sends as OPEN or OPENDIR of the nodeid).
 absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
                        const AttrUpdate &update,
-                       NamespacedCapabilitiesOver in_own_namespace,
-                       bool *changed = nullptr);
+                       NamespacedCapabilitiesOver in_own_namespace);
 absl::Status SetXattrFd(const Credentials &caller, const FileDescriptor &fd,
                         std::string_view name, std::string_view value,
                         int flags);
@@ -1334,15 +1333,12 @@ absl::Status FinishRun(Context &ctx,
 // removal of the kernel's own.
 // Pinned: FuseSetattrFactsTest.OnlyAChmodSendsAMode
 //
-// The steps run in that order: size, owner, mode, times, each beginning with
-// one backing call that changes the object or fails having changed nothing.
-// `changed` (if given) is set once a step has changed it: a failure with it set
-// came after the backing changed (DirCacheFS::Setattr drops the
-// kernel's attributes then: formal/kcache.tla's setattr_error).
+// The steps run in that order: size, owner, mode, times. A failure says nothing
+// of what changed: an earlier step may have, and so may the one that failed
+// (DirCacheFS::MutationReturned).
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
                      const AttrUpdate &update,
-                     NamespacedCapabilitiesOver in_own_namespace,
-                     bool *changed = nullptr);
+                     NamespacedCapabilitiesOver in_own_namespace);
 
 // Whether a SETATTR asks for nothing but (perhaps) the ctime, which cannot
 // be set: what a chown(path, -1, -1) sends.

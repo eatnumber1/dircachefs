@@ -2113,9 +2113,13 @@ void DirCacheFS::OnSyncTimer() {
 void DirCacheFS::MutationReturned(const Mutation &mutation,
                                   const absl::Status &status, bool journaled) {
   ctx_.events->MutationSyscall(ctx_, status);
+  if (!status.ok()) {
+    DropKernelAttrs(mutation.Ids(), absl::StrCat("a change (", status, ")"));
+    return;
+  }
   // One that took a change since is not read-only from the start on.
-  if (status.ok()) ctx_.source_read_only_at_start = false;
-  if (status.ok() && journaled) NoteProof(ctx_, mutation);
+  ctx_.source_read_only_at_start = false;
+  if (journaled) NoteProof(ctx_, mutation);
 }
 
 absl::Status DirCacheFS::SyncNow() {
@@ -2244,6 +2248,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   if (!created.ok()) {
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
+    RefreshAfterFailure(std::to_array({parent}));
     return created;
   }
 
@@ -2474,7 +2479,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   ASSIGN_OR_RETURN(Mutation mutation,
                    sets_atime ? BeginAtimeSet(ctx_, id, side_effects)
                               : BeginAttrChange(ctx_, id, side_effects));
-  // The stamp put back after a set that changed nothing (`current`: the
+  // The stamp put back after a set that failed (`current`: the
   // row before phase 1). Best effort, as the refresh it comes with: if it
   // fails, the row records the backing's earlier access time, an advance
   // dcfs had recorded lost, never a later time than the backing's. A crash
@@ -2498,16 +2503,14 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
 
   // Phase 2: the syscall(s) themselves.
   ctx_.events->MutationSyscallStarting(ctx_);
-  bool changed = false;
   absl::Status set_status =
-      SetAttr(ctx_, caller, id, update, InItsOwnNamespace(req, opts_.proc_dir),
-              &changed);
+      SetAttr(ctx_, caller, id, update, InItsOwnNamespace(req, opts_.proc_dir));
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, set_status, /*journaled=*/false);
   if (!set_status.ok()) {
     mutation.End();
     restore_stamp();
-    return AfterFailedSet(id, std::move(set_status), changed);
+    return AfterFailedSet(id, std::move(set_status));
   }
 
   // Phase 3, at most one transaction (row F1513; AttrChangePhase3), then
@@ -2526,27 +2529,30 @@ absl::Status DirCacheFS::ReplyAfterSet(FuseRequest &req, InodeId id,
 
 absl::Status DirCacheFS::DropAfterChange(InodeId id, std::string_view op,
                                          absl::Status status) const {
-  // The kernel keeps what it cached on an error reply but EINTR
-  // (fs/fuse/dir.c: fuse_do_setattr, fuse_link, Linux v7.3-rc7), so an
-  // error replied after the backing changed `id` drops it first
-  // (formal/kcache.tla's error_paths).
   DropKernelAttrs(std::to_array({id}), op);
   return status;
 }
 
-absl::Status DirCacheFS::AfterFailedSet(InodeId id, absl::Status set_status,
-                                        bool changed) {
+absl::Status DirCacheFS::AfterFailedSet(InodeId id, absl::Status set_status) {
   // Best effort: refresh right away rather than leaving the row "unknown"
   // until whatever the next access happens to be, but a failure here must
   // never shadow `set_status`, which is what actually gets reported.
   // (A side-effect xattr stays unknown, for its next reader.)
   NoteBestEffort("refresh after a failed set", RefreshAttrs(ctx_, id));
-  // A step changed the object before a later one failed: the kernel keeps
-  // what it cached on an error reply (fs/fuse/dir.c:fuse_do_setattr, Linux
-  // v7.3-rc7), so it is dropped, after the refresh (formal/kcache.tla's
-  // error_paths).
-  if (changed) DropKernelAttrs(std::to_array({id}), "Setattr");
   return set_status;
+}
+
+absl::Status DirCacheFS::AfterFailedIoctl(InodeId id, const FileDescriptor &fd,
+                                          std::optional<Mutation> &mutation,
+                                          absl::Status status) {
+  if (!mutation.has_value()) {
+    return DropAfterChange(id, "Ioctl", std::move(status));
+  }
+  // Best effort: a refresh, as a fill, after End().
+  mutation->End();
+  NoteBestEffort("refresh after a failed ioctl",
+                 RefreshAttrsFromFd(ctx_, id, fd));
+  return status;
 }
 
 absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
@@ -2564,15 +2570,9 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
   RETURN_IF_ERROR(SetCapFsetidForChown(req, opts_.proc_dir, update,
                                        before.attr.st, caller));
   BackingCall("SetAttrFd");
-  bool changed = false;
-  absl::Status set =
-      SetAttrFd(caller, removed.fd, update,
-                InItsOwnNamespace(req, opts_.proc_dir), &changed);
-  if (!set.ok()) {
-    // As AfterFailedSet's.
-    if (changed) DropKernelAttrs(std::to_array({id}), "Setattr");
-    return set;
-  }
+  absl::Status set = SetAttrFd(caller, removed.fd, update,
+                               InItsOwnNamespace(req, opts_.proc_dir));
+  if (!set.ok()) return DropAfterChange(id, "Setattr", std::move(set));
   // The program's own time, or now: the source's is it.
   if (SetsAtime(update)) removed.row.times = std::nullopt;
   absl::StatusOr<ReplyAttr> fresh = RequireAttrOrRemoved(id);
@@ -3028,6 +3028,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   if (!unlinked.ok()) {
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
+    RefreshAfterFailure(std::to_array({parent}));
     return absl::StatusBuilder(std::move(unlinked));
   }
 
@@ -3199,6 +3200,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
     RETURN_IF_ERROR(ReresolveAfterFailure(newparent, newnames));
+    RefreshAfterFailure(std::to_array({parent, newparent}));
     return absl::StatusBuilder(std::move(renamed));
   }
 
@@ -3282,6 +3284,13 @@ absl::Status DirCacheFS::ReresolveAfterFailure(
     NoteBestEffort("resolving a name after a failure", resolved.status());
   }
   return absl::OkStatus();
+}
+
+void DirCacheFS::RefreshAfterFailure(std::span<const InodeId> parents) {
+  for (InodeId parent : parents) {
+    NoteBestEffort("refresh after a failed change of names",
+                   RefreshAttrsOf(parent));
+  }
 }
 
 void DirCacheFS::RemovedRecords::Keep(InodeId id, Removed removed) {
@@ -3463,11 +3472,12 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();
-    // Nothing changed: the name is resolved again (the error is the reply,
-    // or EINTR if a re-resolve is interrupted).
+    // The linked object's too, which the mutation does not name (no row).
+    DropKernelAttrs(std::to_array({src}), "Link");
+    // The name is resolved again (the error is the reply, or EINTR if a
+    // re-resolve is interrupted).
     RETURN_IF_ERROR(ReresolveAfterFailure(newparent, names));
-    NoteBestEffort("refresh after a failed link",
-                   RefreshAttrs(ctx_, newparent));
+    RefreshAfterFailure(std::to_array({newparent}));
     return absl::StatusBuilder(std::move(linked));
   }
   // Phase 3, one transaction (row F1513): the object's row back under its
@@ -3577,10 +3587,9 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   if (!linked.ok()) {
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(newparent, names));
+    RefreshAfterFailure(std::to_array({newparent}));
     // Best effort, as Setattr: the op's own error is what gets replied.
     NoteBestEffort("refresh after a failed link", RefreshAttrsOf(src));
-    NoteBestEffort("refresh after a failed link",
-                   RefreshAttrs(ctx_, newparent));
     return absl::StatusBuilder(std::move(linked));
   }
 
@@ -4994,7 +5003,8 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
                                          before.attr.st, caller));
     }
     BackingCall("SetXattrFd");
-    RETURN_IF_ERROR(SetXattrFd(caller, it->second.fd, name, value, flags));
+    absl::Status set = SetXattrFd(caller, it->second.fd, name, value, flags);
+    if (!set.ok()) return DropAfterChange(id, "Setxattr", std::move(set));
     // As below.
     DropKernelAttrs(std::to_array({id}), "Setxattr");
     return req.ReplyErrno(0);
@@ -5308,7 +5318,8 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
     // A removed object (step 23.2; see Setattr): through its descriptor.
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     BackingCall("RemoveXattrFd");
-    RETURN_IF_ERROR(RemoveXattrFd(caller, it->second.fd, name));
+    absl::Status gone = RemoveXattrFd(caller, it->second.fd, name);
+    if (!gone.ok()) return DropAfterChange(id, "Removexattr", std::move(gone));
     NoteXattrRemoved(id, name);
     // As Setxattr's.
     DropKernelAttrs(std::to_array({id}), "Removexattr");
@@ -5514,7 +5525,8 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
                                     static_cast<off_t>(request.length));
   if (!status.ok()) {
     // A failure's refresh runs as an ordinary fill, after End() (hence
-    // status is carried across it).
+    // status is carried across it). The kernel holds no attributes that could
+    // be stale: the file is open for writing (KernelMayWrite).
     if (mutation.has_value()) {
       mutation->End();
       NoteBestEffort("refresh after a failed fallocate",
@@ -5843,18 +5855,13 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
     MutationReturned(*mutation, out.status(), /*journaled=*/false);
   }
   LearnFlagsSet(ctx_, id, fd, flags);
-  if (mutation.has_value() && out.ok()) {
+  if (!out.ok()) return AfterFailedIoctl(id, fd, mutation, out.status());
+  if (mutation.has_value()) {
     // Phase 3, one transaction (row F1513; AttrChangePhase3): the
     // attributes, read through `fd`. Failures are logged, never replied.
     AttrChangePhase3(*mutation, id, fd, {}, "Ioctl",
                      [] { return absl::OkStatus(); });
-  } else if (mutation.has_value()) {
-    // After a failure, best effort: a refresh, as a fill, after End().
-    mutation->End();
-    NoteBestEffort("refresh after a failed ioctl",
-                   RefreshAttrsFromFd(ctx_, id, fd));
   }
-  RETURN_IF_ERROR(out.status());
   // The kernel keeps the attributes it cached of `id` after a fileattr set
   // (fs/fuse/ioctl.c:fuse_fileattr_set (Linux v7.3-rc7)), so a stat(2) right
   // after would show the ctime, and on xfs the setuid and setgid bits, from

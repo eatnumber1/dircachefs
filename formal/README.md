@@ -878,9 +878,9 @@ readdirplus that replied only D's attributes is rejected. In words:
   `RN_probe` or `PD_read`). An interrupt after a syscall that succeeded
   (`BugInterruptAfterSyscall`) breaks this too. The first version of the
   property allowed them only with no syscall at all; `MC_interrupt.cfg`
-  found the interrupted re-resolve, which is the code's intended reply (a
-  failed syscall changes nothing, and a failed syscall has no effect point
-  under `EffectAtSyscall` either).
+  found the interrupted re-resolve, which is the code's intended reply (in
+  this model a failed syscall changes nothing, and a failed syscall has no
+  effect point under `EffectAtSyscall` either).
 
 What the reply leaves out: the create's entry (its object and attributes;
 the model's reply to a create is its errno class). Trace validation
@@ -6443,7 +6443,7 @@ fields without moving it: `fuse_dir_changed`, `fuse_update_ctime`,
 | `CreateFails(n, o)` | with `create_error` or `create_eexist`: the backing made the object, the reply is an error; the kernel drops its negative dentry on EEXIST only, and marks nothing of D's | `dir.c`: `create_new_entry`, `fuse_atomic_open` | `RecordNewChild`, `CreatedButNotCompleted` |
 | `Unlink(n, o)` | the kernel marks D's modify fields and o's ctime (moving `attr_version`), and leaves an expired negative dentry | `dir.c`: `fuse_unlink`, `fuse_entry_unlinked` | `RemoveChild` |
 | `Rename(n, m, o)`, `Exchange(n, m, o, p)` | the kernel marks the ctimes and D's, moves the dentries | `dir.c:fuse_rename_common` | `Rename` |
-| `Setattr(o)`; with `setattr_error`, `SetattrFails(o)` | the kernel installs the reply; on an error (the size changed, a later step failed) it keeps what it had | `dir.c:fuse_do_setattr` | `Setattr`, `backing.cc:SetAttr` |
+| `Setattr(o)`; with `setattr_error`, `SetattrFails(o)` | the kernel installs the reply; on an error (the object changed, by an earlier step or by the one that failed) it keeps what it had | `dir.c:fuse_do_setattr` | `Setattr`, `backing.cc:SetAttr` |
 | `Setxattr(o)` | the kernel marks the ctime | `xattr.c:fuse_setxattr` | `Setxattr`, `Removexattr` |
 | `SetFlags(o)` | the ctime, maybe the mode (xfs); the kernel does nothing, dcfs drops its attributes before it replies | `ioctl.c:fuse_fileattr_set` | `Ioctl`, `KernelCache::DropAttributes` |
 | `OpenW(n, o)`, `ReleaseW(o)` | a writable open (the kernel keeps its attributes) and its release (dcfs records the fields it reads, unknown with `unknown_until_forget`) | `file.c:fuse_open` | `Open`, `BeginWriting`; `Release`, `ReadAttrsFromFd` |
@@ -6563,12 +6563,15 @@ concurrent, and no configuration can show it.
    leaves the kernel's negative dentry: ENOENT served for a name the
    backing has. (b) `create_eexist`: `CreatedButNotCompleted`'s EEXIST drops
    the negative dentry, but no `fuse_dir_changed` runs, so D's mtime stays.
-   (c) `setattr_error`: `SetAttr` changed the size, a later step failed,
-   and `fuse_do_setattr` marks nothing on an error but EINTR. Fix:
+   (c) `setattr_error`: `SetAttr` changed the size and a later step failed,
+   or a filesystem put the change into the inode and failed after it (ext4's
+   chmod on a full disk), and `fuse_do_setattr` marks nothing on an error
+   but EINTR. Fix:
    `error_paths`: a create that made the object replies EEXIST (the
    kernel then drops the dentry itself: no entry invalidation, which would
-   take D's lock the kernel holds) and drops D's attributes; a setattr
-   that changed something drops the file's.
+   take D's lock the kernel holds) and drops D's attributes; a change whose
+   backing call failed drops those of every object it names, since the error
+   does not say whether something changed (`DirCacheFS::MutationReturned`).
 4. **A mapping that outlives its open** (`map_store_after_close`, 26.40b).
    A passthrough mapping holds the backing file, not dcfs's
    (`fs/backing-file.c:backing_file_mmap`'s `vma_set_file`, v7.3-rc7 and

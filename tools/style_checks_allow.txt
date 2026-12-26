@@ -142,13 +142,10 @@ dcfs/backing.cc|RefreshXattr|pointer_without_nullability|1
 dcfs/backing.cc|RefreshXattrs|const_local_value|2
 dcfs/backing.cc|RefreshXattrs|pointer_without_nullability|1
 dcfs/backing.cc|ResolveName|pointer_without_nullability|1
-dcfs/backing.cc|SetAttr|pointer_without_nullability|1
-dcfs/backing.cc|SetAttrFd|pointer_without_nullability|1
-dcfs/backing.cc|SetAttrFd|readability-function-cognitive-complexity|17
 dcfs/backing.cc|StartRun|const_local_value|2
 dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
 dcfs/backing.cc|FindsTheCopy|optional_ref_argument|1
-dcfs/backing.h|<file scope>|pointer_without_nullability|10
+dcfs/backing.h|<file scope>|pointer_without_nullability|8
 dcfs/backing.h|<file scope>|optional_ref_argument|1
 dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|17
 dcfs/backing_fault_test.cc|FailThisSqliteCall|pointer_without_nullability|1
@@ -252,7 +249,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Forget|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::FreshAttr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Init|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|34
+dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|33
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|1
 dcfs/dir_cache_fs.cc|DirCacheFS::NoteBackingAccess|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Open|const_local_value|1

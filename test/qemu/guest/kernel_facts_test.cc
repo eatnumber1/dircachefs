@@ -2715,6 +2715,20 @@ class RecordingFuseServer {
     return Path(mountpoint_, name);
   }
 
+  // The notification dcfs drops the served file's attributes with
+  // (SessionLoop::DropAttributes): a negative offset, so no page goes.
+  absl::Status DropAttributes() const {
+    struct {
+      fuse_out_header header;
+      fuse_notify_inval_inode_out out;
+    } message = {};
+    message.header.len = sizeof(message);
+    message.header.error = FUSE_NOTIFY_INVAL_INODE;
+    message.out.ino = kRecordedFileNode;
+    message.out.off = -1;
+    return BackingWrite(device_, &message, sizeof(message)).status();
+  }
+
   // The records made since the last call, in order.
   std::vector<std::string> Take() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
@@ -3744,6 +3758,28 @@ TEST(FuseAclFactsTest, TheAclKillSgidFlagReachesOnlyAServerWithSetxattrExt) {
     EXPECT_THAT(server->TakeChecked("SETXATTR"),
                 ElementsAre(without_fsetid, with_fsetid));
   }
+}
+
+// The kernel keeps a file's ACL, and that it has none, until the server drops
+// the file's attributes (fs/fuse/inode.c:fuse_reverse_inval_inode's
+// forget_all_cached_acls, Linux v6.18): dcfs drops both by the one
+// notification.
+TEST(FuseAclFactsTest, ADropOfTheAttributesDropsTheAcl) {
+  constexpr std::string_view kAcl = "system.posix_acl_access";
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "acl_dropped"), kAsDcfsMounts,
+                                 {.posix_acl = true}));
+  std::string file = server->File();
+  auto asked = [&] {
+    EXPECT_EQ(Result(BackingGetxattr(file, kAcl, nullptr, 0).status()),
+              "ENODATA");
+    return server->TakeChecked(kAcl).size();
+  };
+  EXPECT_EQ(asked(), 1u);
+  EXPECT_EQ(asked(), 0u) << "the kernel answers";
+  ASSERT_THAT(server->DropAttributes(), IsOk());
+  EXPECT_EQ(asked(), 1u);
 }
 
 // ---------------------------------------------------------------------------

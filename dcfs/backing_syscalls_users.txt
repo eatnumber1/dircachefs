@@ -122,6 +122,7 @@
 //test/qemu:kernel_facts_clock_test_xfs_bin
 //test/qemu:kernel_facts_clone_lib
 //test/qemu:kernel_facts_ext4_append_test_bin
+//test/qemu:kernel_facts_failed_changes_test_bin
 //test/qemu:kernel_facts_fuse_requests_test_bin
 //test/qemu:kernel_facts_fuse_handles_test_bin
 //test/qemu:kernel_facts_handle_bytes_test_btrfs_bin

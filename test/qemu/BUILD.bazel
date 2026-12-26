@@ -10473,6 +10473,7 @@ qemu_cc_test(
         ("sdc", "btrfs", "320M"),
     ],
     deps = [
+        ":acl_naming",
         ":coarse_clock",
         ":trim_label_probes",
         ":guest",
@@ -10998,6 +10999,40 @@ kernel_facts_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "acl_naming",
+    testonly = 1,
+    srcs = ["guest/acl_naming.cc"],
+    hdrs = ["guest/acl_naming.h"],
+    visibility = ["//visibility:private"],
+)
+
+# What a change that fails can have changed (F3202,
+# guest/kernel_facts_failed_changes_test.cc): the mode, the ctime. The test
+# fills vdb, so it is small.
+kernel_facts_test(
+    name = "kernel_facts_failed_changes_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_failed_changes_test.cc"],
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":acl_naming",
+        ":coarse_clock",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
 )
