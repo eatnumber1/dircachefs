@@ -40,6 +40,7 @@
 #include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/fuse.h>
+#include <sys/types.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -66,6 +67,8 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/exported_handle.h"
+#include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/posix_acl.h"
 #include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
@@ -210,6 +213,20 @@ class ExpiringFuseHandlesTest : public FuseHandlesTestBase {
   RawFuse::Options MountOptions() const override {
     return {
         .export_support = true, .dcfs_policy = true, .entries_expire = true};
+  }
+};
+
+// The same, of directories whose access the kernel checks, as dcfs has it do.
+class SearchedFuseHandlesTest : public FuseHandlesTestBase {
+ protected:
+  static constexpr uid_t kOwner = 1000;
+  static constexpr gid_t kGroup = 2000;
+  RawFuse::Options MountOptions() const override {
+    return {.export_support = true,
+            .dcfs_policy = true,
+            .entries_expire = true,
+            .posix_acl = true,
+            .default_permissions = true};
   }
 };
 
@@ -403,6 +420,57 @@ TEST_F(ExpiringFuseHandlesTest, TheWalksThreadLooksTheNameUpAfterItsListing) {
           << request.header.opcode;
     }
   }
+}
+
+// Before it looks the name up the walk asks whether its thread may search the
+// parent, and so for the parent's ACL, of one that the thread does not own and
+// whose ACL the kernel does not have (fs/namei.c:lookup_one_common,
+// fs/namei.c:acl_permission_check). In 6.12.122, 6.18.68 and 7.3.9.
+TEST_F(SearchedFuseHandlesTest, AWalkAsksForItsParentsAclBeforeTheName) {
+  fuse_->SetAccess(kRoot, kOwner, kOwner, kDirMode);
+  fuse_->InvalidateDuringGetxattr();  // Which keeps no ACL.
+  ASSERT_OK_AND_ASSIGN(Held held, HandleOf("d"));
+  Forget();
+  size_t mark = fuse_->LogSize();
+  ASSERT_EQ(OpenErrno(held.handle), 0);
+  EXPECT_THAT(
+      NodeRequests(fuse_->Decoded(mark)),
+      testing::ContainerEq(std::vector<std::string>{
+          Request(FUSE_LOOKUP, kDir, "."), Request(FUSE_LOOKUP, kDir, ".."),
+          Request(FUSE_OPENDIR, kRoot), Request(FUSE_READDIRPLUS, kRoot),
+          Request(FUSE_RELEASEDIR, kRoot), Request(FUSE_GETXATTR, kRoot),
+          Request(FUSE_LOOKUP, kRoot, "d")}));
+}
+
+// With default_permissions the kernel decides who may search a directory by
+// the owner, group, mode and ACL that the server gives, with all the groups of
+// who asks: a name in it is not even asked for by one who may not.
+TEST_F(SearchedFuseHandlesTest, TheServersModeAndAclDecideWhoSearches) {
+  constexpr mode_t kGroupSearches = 0750;
+  Identity stranger = {.uid = kOwner, .gid = kOwner, .groups = {}};
+  Identity member = {.uid = kOwner, .gid = kOwner, .groups = {kGroup}};
+  fuse_->AddFiles(kDir, 1, "x");
+  auto look = [&](const Identity &as) {
+    return StatusToErrno(fuse_->Serve([&] {
+      return InChild(
+                 [&]() -> absl::StatusOr<std::string> {
+                   RETURN_IF_ERROR(
+                       BackingFstatat(DirFd::Cwd(), fuse_->In("d/x000"))
+                           .status());
+                   return "";
+                 },
+                 as)
+          .status();
+    }));
+  };
+  fuse_->SetAccess(kDir, 0, kGroup, kGroupSearches);
+  EXPECT_EQ(look(stranger), EACCES);
+  EXPECT_EQ(look(member), 0);
+  // The kernel keeps an ACL with the inode, "none" too.
+  ASSERT_THAT(fuse_->Serve(DropDentriesAndInodes), IsOk());
+  fuse_->SetAccess(kDir, 0, 0, kGroupSearches, SearchedBy(kOwner));
+  EXPECT_EQ(look(stranger), 0);
+  EXPECT_EQ(look({.uid = kGroup, .gid = kGroup, .groups = {}}), EACCES);
 }
 
 // The walk leaves its name in the dentries; with an entry timeout of 0 each

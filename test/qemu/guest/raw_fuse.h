@@ -261,6 +261,17 @@ class RawFuse {
     names_[{kRoot, std::move(name)}] = id;
   }
 
+  // Whom `node` lets in: its owner, group and mode, and its ACL, or none if
+  // empty. For between two Serves.
+  void SetAccess(uint64_t node, uid_t uid, gid_t gid, mode_t mode,
+                 std::vector<uint8_t> acl = {}) {
+    struct stat &st = nodes_[node].st;
+    st.st_uid = uid;
+    st.st_gid = gid;
+    st.st_mode = (st.st_mode & S_IFMT) | mode;
+    acls_[node] = std::string(acl.begin(), acl.end());
+  }
+
   // Adds `count` files named `prefix` and a number to directory `parent`, so
   // that a listing of it takes more than one reply. For between two Serves.
   void AddFiles(uint64_t parent, int count, std::string_view prefix) {
@@ -756,13 +767,20 @@ class RawFuse {
             EncodeInvalInode(h.nodeid, /*offset=*/-1, /*length=*/0);
         s.Write(std::string(inval.data(), inval.size()));
       }
-      // The kernel asks for a file's capability before a change of it.
-      if (r.name != "user.k") {
+      std::string_view value = kXattrValue;
+      auto acl = s.acls_.find(h.nodeid);
+      if (r.name == "system.posix_acl_access" && acl != s.acls_.end() &&
+          !acl->second.empty()) {
+        value = acl->second;
+      } else if (r.name != "user.k") {
+        // The kernel asks for a file's capability before a change of it.
         s.Fail(h.unique, ReplyError::Of<ENODATA>());
-      } else if (r.size == 0) {
-        s.Send(h.unique, EncodeXattrSize(kXattrValue.size()));
+        return;
+      }
+      if (r.size == 0) {
+        s.Send(h.unique, EncodeXattrSize(static_cast<uint32_t>(value.size())));
       } else {
-        s.Send(h.unique, kXattrValue);
+        s.Send(h.unique, value);
       }
     }
     void operator()(const ListxattrRequest &r) {
@@ -866,6 +884,7 @@ class RawFuse {
   absl::btree_map<std::pair<uint64_t, std::string>, uint64_t> names_;
   absl::btree_map<uint64_t, DotAnswer> dot_;
   absl::btree_map<uint64_t, Mirrored> mirrored_;
+  absl::btree_map<uint64_t, std::string> acls_;
   uint64_t next_node_ = kFirstMade;
   // Every message read; a deque, so that a decoded request's names stay put.
   std::deque<std::string> log_;

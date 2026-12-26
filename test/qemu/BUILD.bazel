@@ -6800,6 +6800,7 @@ cc_library(
         ":cthon04_fixture",
         ":failing_commit",
         ":fuse_read_buffer",
+        ":posix_acl",
         ":source_clone",
         ":timestamps",
         ":tracefs",
@@ -11556,6 +11557,13 @@ cc_library(
     ],
 )
 
+# guest/posix_acl.h: a POSIX ACL in the form its xattrs have.
+cc_library(
+    name = "posix_acl",
+    testonly = 1,
+    hdrs = ["guest/posix_acl.h"],
+)
+
 # guest/kernel_facts_handle_bytes_test.cc (docs/plan/handles-design.md, T1):
 # what the handle of ext4, xfs and btrfs holds, and what open_by_handle_at
 # does with a generation of 0 and a wrong one.
@@ -11670,6 +11678,7 @@ kernel_facts_test(
         ":fuse_read_buffer",
         ":guest",
         ":observed",
+        ":posix_acl",
         "//bedrock:backing_syscalls",
         "//fusewire:fuse_wire",
         "//fusewire:linux_uapi_fuse",
