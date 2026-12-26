@@ -967,29 +967,30 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
                                         std::string_view name, int flags,
                                         mode_t mode);
 
-// linkat(2) of `src` as `newname` inside `newparent`: opens `src` O_PATH and
-// `newparent` real/O_RDONLY|O_DIRECTORY internally (both via OpenNode) and
-// calls linkat(src_fd, "", newparent_fd, newname, AT_EMPTY_PATH) -- dcfs
-// runs as root (CAP_DAC_READ_SEARCH), which is what permits the
-// AT_EMPTY_PATH/oldpath="" form on an O_PATH fd. Whatever linkat(2) itself
-// returns is returned unchanged, including EXDEV for a cross-filesystem
-// link.
+// linkat(2) of `src` as `newname` inside `newparent`, as `caller`: the new name
+// can take a block, which ext4 gives out of root's reserve to root alone and a
+// quota charges.
 //
-// Runs as root, not as the caller: the AT_EMPTY_PATH form needs
-// CAP_DAC_READ_SEARCH, which a caller's fsuid would drop. Nothing about a
-// new link depends on who made it (no new inode, owner or group), and the
-// permission rules (write/search on `newparent`, protected_hardlinks) have
-// already been applied to the real caller by the kernel on the FUSE side
-// (default_permissions; may_linkat) before the request was sent.
-absl::Status LinkAt(Context &ctx, InodeId src, InodeId newparent,
-                    std::string_view newname);
+// It runs with three capabilities, whoever the caller is. CAP_DAC_OVERRIDE and
+// CAP_FOWNER are for the checks that the kernel has made on the FUSE side, by
+// groups and by capabilities of a user namespace that dcfs may not know: of the
+// right to change `newparent`, and of what protected_hardlinks lets the caller
+// link (fs/namei.c:may_linkat, Linux v6.12, v6.18 and v7.3), which it does not
+// ask of nfsd's client. CAP_DAC_READ_SEARCH is for AT_EMPTY_PATH, by which
+// `src` is named: without it the call takes a descriptor only from the
+// credentials that opened it. None lets the caller into the reserve or past a
+// quota. An error of linkat(2) is returned unchanged.
+// Pinned: RelinkFactsTest.AUserLinksWhatRootOpenedByItsProcLinkAlone
+// Pinned: PassthroughRightsFactsTest.ALinkMadePastTheChecksKeepsToTheQuota
+absl::Status LinkAt(Context &ctx, const Credentials &caller, InodeId src,
+                    InodeId newparent, std::string_view newname);
 
 // Step 23.9: as LinkAt, for an object that has no row (a removed object:
-// DirCacheFS::removed_), through the descriptor `fd` its record holds:
-// linkat(fd, "", newparent, newname, AT_EMPTY_PATH), whose answer is the
-// backing filesystem's own (ENOENT for a file with no link left, EPERM for
-// a directory).
-absl::Status LinkFd(Context &ctx, const FileDescriptor &fd, InodeId newparent,
+// DirCacheFS::removed_), through the descriptor `fd` its record holds. The
+// answer is the backing filesystem's own (ENOENT for a file with no link left,
+// EPERM for a directory).
+absl::Status LinkFd(Context &ctx, const Credentials &caller,
+                    const FileDescriptor &fd, InodeId newparent,
                     std::string_view newname);
 
 // Step 23.9, phase 3 of a LinkFd that succeeded: the removed object (its

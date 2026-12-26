@@ -7,6 +7,7 @@
 // link a file that root's descriptor names. Natively on ext4, xfs and btrfs, no
 // dcfs.
 #include <fcntl.h>
+#include <linux/capability.h>
 #include <sys/stat.h>
 
 #include <cerrno>
@@ -177,7 +178,7 @@ TEST_P(RelinkFactsTest, AUserLinksWhatRootOpenedByItsProcLinkAlone) {
   auto errno_name = [](const absl::Status &status) {
     return status.ok() ? "ok" : ErrnoToErrorName(StatusToErrno(status));
   };
-  auto link_both_ways =
+  auto link_each_way =
       [&](const FileDescriptor &fd,
           std::string_view name) -> absl::StatusOr<std::string> {
     return InChild([&]() -> absl::StatusOr<std::string> {
@@ -186,16 +187,19 @@ TEST_P(RelinkFactsTest, AUserLinksWhatRootOpenedByItsProcLinkAlone) {
       RETURN_IF_ERROR(syscalls::setfsuid(kAliceUid));
       std::string in_alices = absl::StrCat("alices/", name);
       std::string by_descriptor = errno_name(LinkByDescriptor(fd, in_alices));
-      return absl::StrCat("descriptor ", by_descriptor, ", proc ",
-                          errno_name(LinkByProc(fd, in_alices)));
+      std::string by_proc = errno_name(LinkByProc(fd, in_alices));
+      ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+      sets.effective.Add(CAP_DAC_READ_SEARCH);
+      RETURN_IF_ERROR(syscalls::capset(sets));
+      return absl::StrCat(
+          "descriptor ", by_descriptor, ", proc ", by_proc, ", capable ",
+          errno_name(LinkByDescriptor(fd, absl::StrCat(in_alices, "-again"))));
     });
   };
-  EXPECT_THAT(link_both_ways(file, "f"),
-              IsOkAndHolds("descriptor ENOENT, proc ok"));
-  EXPECT_THAT(link_both_ways(symlink, "s"),
-              IsOkAndHolds("descriptor ENOENT, proc ok"));
-  EXPECT_THAT(link_both_ways(tmpfile, "tmpfile"),
-              IsOkAndHolds("descriptor ENOENT, proc ok"));
+  constexpr std::string_view kWant = "descriptor ENOENT, proc ok, capable ok";
+  EXPECT_THAT(link_each_way(file, "f"), IsOkAndHolds(kWant));
+  EXPECT_THAT(link_each_way(symlink, "s"), IsOkAndHolds(kWant));
+  EXPECT_THAT(link_each_way(tmpfile, "tmpfile"), IsOkAndHolds(kWant));
   // The link is of the symlink itself, not of what it names.
   ASSERT_OK_AND_ASSIGN(
       struct stat linked,

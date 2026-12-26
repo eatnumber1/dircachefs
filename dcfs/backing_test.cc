@@ -899,7 +899,8 @@ TEST_F(BackingTest, ListingReconcilesARowWithAnUnknownBirthTime) {
 TEST_F(BackingTest, RecordNewLinkLeavesASourceAnotherMutationOwns) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(Mutation link, BeginLink(ctx_, file, kRootInode, "lnk"));
-  ASSERT_THAT(LinkAt(ctx_, file, kRootInode, "lnk"), IsOk());
+  Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
+  ASSERT_THAT(LinkAt(ctx_, root, file, kRootInode, "lnk"), IsOk());
   ASSERT_OK_AND_ASSIGN(Mutation other, BeginAttrChange(ctx_, file));
   ASSERT_FALSE(link.Owns(file));
   ASSERT_TRUE(link.Owns(kRootInode));

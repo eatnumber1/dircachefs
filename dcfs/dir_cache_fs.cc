@@ -3700,6 +3700,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   RETURN_IF_ERROR(RequireAttr(newparent).status());
   auto removed = removed_.Find(src);
   RET_CHECK(removed != removed_.end()) << "LinkRemoved of inode " << src;
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   const FileDescriptor &fd = removed->second.fd;
   // Phase 1 as for a create of `newname` (BeginCreate: the name and
   // newparent's attributes unknown, newparent dirty): if the link happens,
@@ -3718,7 +3719,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   // kernel still held it, which RetireRemoved made a removed object: that
   // link succeeds), and refuses a directory (EPERM).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status linked = LinkFd(ctx_, fd, newparent, newname);
+  absl::Status linked = LinkFd(ctx_, caller, fd, newparent, newname);
   MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();
@@ -3803,8 +3804,8 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   if (IsStub(newparent)) {
     return RefuseStub(req, newparent, "link", EXDEV);
   }
-  // The linkat itself runs as root (docs/design.md, "Stay root").
   RETURN_IF_ERROR(RequireAttr(newparent).status());
+  // The linkat has CAP_DAC_OVERRIDE (LinkFd), which a server knows nothing of.
   RETURN_IF_ERROR(AskAsCaller(req, newparent, W_OK | X_OK));
   if (auto removed = removed_.Find(src); removed != removed_.end()) {
     return LinkRemoved(req, src, newparent, newname);
@@ -3812,6 +3813,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
 
   // Missing row -> ESTALE, as above; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(src).status());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
 
   // Phase 1: mark (newparent, newname) unknown, and the attributes the
   // link changes (src's nlink/ctime, newparent's mtime/ctime/size).
@@ -3837,7 +3839,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   // CreateChild's identical handling) before the error (errno payload
   // intact) is returned.
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status linked = LinkAt(ctx_, src, newparent, newname);
+  absl::Status linked = LinkAt(ctx_, caller, src, newparent, newname);
   MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();

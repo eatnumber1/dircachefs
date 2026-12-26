@@ -3332,7 +3332,8 @@ option turns it on: dcfs answers the `INIT` itself and never asks for
 `dcfs.fuse_opt`).
 
 **Run as the caller:** `mkdirat`, `mknodat`, `symlinkat`,
-`openat(O_CREAT)`, `unlinkat`, `renameat2`, the chown (including the
+`openat(O_CREAT)`, `linkat` (below), `unlinkat`, `renameat2`, the chown
+(including the
 otherwise empty `chown(path, -1, -1)` the kernel forwards, which still
 updates ctime), a chmod the caller asked for (below), utimes, the truncate,
 `setxattr`, `removexattr`,
@@ -3395,6 +3396,24 @@ The tests: `dir_cache_fs_test`'s `ChmodAfterAnUnrecordedChownTest` and
 `ACallerOfUnknownGroupsSetsSetgid`, `caller_capabilities_test`'s
 `ANamespacedCapFownerHolderChangesTheModeOfItsIds`.
 
+A `linkat` creates no new owner or group, but its name can take a block, which
+ext4 gives out of root's reserve to root alone, and a quota charges. The call
+has three capabilities, whoever the caller is. Two are for checks that the
+kernel has made on the FUSE side with the caller's true credentials:
+`CAP_DAC_OVERRIDE` for the right to change the directory, and `CAP_FOWNER` for
+`protected_hardlinks` (fs/namei.c's `may_linkat`, Linux v6.18), to which an
+nfsd's `LINK` is not subject. The backing filesystem could not repeat them: not
+by a capability of the caller's user namespace, nor by groups that dcfs does not
+know. The third, `CAP_DAC_READ_SEARCH`, is for `AT_EMPTY_PATH`, which else takes
+a descriptor only from the credentials that opened it (`RelinkFactsTest`'s
+`AUserLinksWhatRootOpenedByItsProcLinkAlone`). None lets the caller into the
+reserve or past a quota, which ask for `CAP_SYS_RESOURCE`
+(`PassthroughRightsFactsTest`'s `ALinkMadePastTheChecksKeepsToTheQuota`). The
+tests: `caller_capabilities_test`'s `ALinkUsesRootsReserveAsNatively`,
+`ANamespacedCapFownerHolderLinksTheFilesOfItsIds` and
+`AUserLinksEachKindOfObjectAsNatively`, and `dir_cache_fs_test`'s
+`ACallerOfUnknownGroupsLinksByTheRightOfAGroup`.
+
 **Stay root:**
 
 - reaching objects: `open_by_handle_at` needs `CAP_DAC_READ_SEARCH`, which
@@ -3404,9 +3423,6 @@ The tests: `dir_cache_fs_test`'s `ChmodAfterAnUnrecordedChownTest` and
   permission beyond the one the kernel checked on the FUSE side, and an
   `ftruncate` of a descriptor the caller opened for writing must work
   even where the file's mode no longer grants it);
-- `linkat` with `AT_EMPTY_PATH` (also needs `CAP_DAC_READ_SEARCH`; a new
-  link creates no new owner or group, and the kernel already checked the
-  caller's permissions on the FUSE side);
 - the setuid and setgid removal for a write (below): a mode change that a
   non-owner's own chmod would be refused;
 - opening an existing file, and every probe, read and refresh.
