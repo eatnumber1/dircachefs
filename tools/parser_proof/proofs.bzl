@@ -306,3 +306,28 @@ def call_proof(
             deps = deps,
         )
         verdict_test(run + "_canary_test", run, ["found", what])
+
+def heap_canaries(name, config = None):
+    """That crux with `config` (crux_run's) finds a read after an allocation.
+
+    Every file that is a `config` of a proof has these, and the flags without
+    one. (proof_only/harness_heap.cc)
+    """
+    for length, define in [("", []), ("_any_length", ["ANY_LENGTH"])]:
+        inside = name + "_read_inside" + length
+        call_run(
+            inside,
+            "proof_only/harness_heap.cc",
+            define,
+            config = config,
+        )
+        verdict_test(inside + "_proof_test", inside, ["merged"])
+        outside = name + "_read_outside" + length
+        call_run(
+            outside,
+            "proof_only/harness_heap.cc",
+            define + ["OUTSIDE"],
+            keep = "memory",
+            config = config,
+        )
+        verdict_test(outside + "_canary_test", outside, ["found", "memory"])

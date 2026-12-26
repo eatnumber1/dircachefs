@@ -19,6 +19,7 @@ load(
     "call_proof",
     "call_run",
     "canary",
+    "heap_canaries",
     "proof_shape",
     "verdict_test",
 )
@@ -1945,6 +1946,9 @@ call_proof(
         ),
     ],
 )
+
+# The flags of every proof that has no `config`.
+heap_canaries(name = "heap")
 
 # Making things durable (durable_stubs.cc): a program's sync, and what a sync
 # point asks of the backing filesystem.
