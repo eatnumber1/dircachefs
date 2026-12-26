@@ -2,9 +2,9 @@
 
 Why: SibylFS is an executable specification of POSIX file systems (Ridge,
 Sheets, Tuerk, Giugliano, Madhavapeddy and Sewell, SOSP 2015). The guest
-test `test/qemu/guest/sibylfs.sh` (plan step 12.18b) runs its test suite on a
-dcfs mount and on the backing file system under it, asks the SibylFS model
-whether each trace is allowed, and fails only where the model rejects dcfs
+library `test/qemu/guest/sibylfs.h` runs its test suite on any file system and
+asks the SibylFS model whether each trace is allowed. The tests of dcfs
+(`test/qemu/guest/sibylfs_dcfs_test.cc`) fail only where the model rejects dcfs
 and accepts the backing file system. It is a second oracle beside
 `pjdfstest`: it checks sequences of system calls against a model, where
 pjdfstest checks single calls against expected results. Plan step 12.16
@@ -101,10 +101,10 @@ not in the binaries' symbols.
 
 - All three are fetched by Bazel, from the URLs above, with the sha256
   checked; none is checked in.
-- The checker and the suite are used by `testonly` targets only: the guest
-  initramfs of the QEMU tests (`//test/qemu:initramfs`, `testonly = 1`)
-  carries the two binaries, their glibc and the suite tarball (`/sibylfs`),
-  and the guest runs them. The source is only read: its one target,
+- The checker and the suite are used by `testonly` targets only: the images of
+  the guest tests that name them (`test/qemu/sibylfs_data.bzl`) carry the two
+  binaries, their glibc and the suite tarball, and the guest runs them. The
+  source is only read: its one target,
   `spec_source`, is `testonly` and nothing depends on it. Nothing from any
   pin is linked into dcfs, installed by it, or part of a release artifact or
   package.

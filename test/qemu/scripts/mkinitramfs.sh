@@ -23,10 +23,7 @@
 #       fsx and replay-log, //test/qemu:crash_states and
 #       //test/qemu:flight_recorder (guest/init runs its start and stop),
 #       //test/qemu:kernel_oops (guest/init and lib.sh print its report) go
-#       to /bin, as is //test/qemu:sibylfs_report.
-#       Step 12.18b: SibylFS's fs_test_posix and fs_test_check (with their
-#       glibc) go to /sibylfs/bin and its test suite tarball to
-#       /sibylfs/test-suite.tar.gz.
+#       to /bin.
 #
 #   mkinitramfs.sh --unit <out.cpio.gz> <busybox> <init> <cost-lib> \
 #       <test-binary> <disk0-device:fstype-or-'-'> <args> [name:path...]
@@ -290,21 +287,6 @@ else
       copy_deps "$dest"
       chmod +x "$dest"
       ;;
-    *sibylfs_checker/bin/*)
-      # step 12.18b: SibylFS's prebuilt fs_test_posix and fs_test_check
-      # (//third_party/sibylfs), dynamic: copy_deps installs the
-      # toolchain's glibc for them.
-      mkdir -p "$ROOT/sibylfs/bin"
-      cp "$f" "$ROOT/sibylfs/bin/$(basename "$f")"
-      chmod +x "$ROOT/sibylfs/bin/$(basename "$f")"
-      copy_deps "$ROOT/sibylfs/bin/$(basename "$f")"
-      ;;
-    *sibylfs_test_suite/file/*)
-      # step 12.18b: the suite's scripts, as the tarball the pin
-      # fetches (88 MB unpacked; guest/sibylfs.sh unpacks what it runs).
-      mkdir -p "$ROOT/sibylfs"
-      cp "$f" "$ROOT/sibylfs/test-suite.tar.gz"
-      ;;
     */tests/*)
       dest="$ROOT/pjdfstest/tests/${f#*/tests/}"
       mkdir -p "$(dirname "$dest")"
@@ -318,11 +300,6 @@ else
       ;;
     */pjdfstest.*_failures | */pjdfstest.checks | */pjdfstest.shards)
       cp "$f" "$ROOT/pjdfstest/$(basename "$f")"
-      ;;
-    */sibylfs.*_divergences)
-      # step 12.18b: the baselines of guest/sibylfs.sh, one per file system.
-      mkdir -p "$ROOT/sibylfs"
-      cp "$f" "$ROOT/sibylfs/$(basename "$f")"
       ;;
     *.sh) cp "$f" "$ROOT/tests/$(basename "$f")" ;;
     */syscall_budgets.txt | */request_budgets.txt | */*.golden | */fault_ace_mixed.expected_failures)

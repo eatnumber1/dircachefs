@@ -701,7 +701,7 @@ http_file(
 
 # SibylFS (step 12.18b): the 2015 executable POSIX file-system specification
 # (github.com/sibylfs), used as a differential second oracle by
-# test/qemu/guest/sibylfs.sh. The prebuilt x86_64 checker and trace runner
+# test/qemu/guest/sibylfs.h. The prebuilt x86_64 checker and trace runner
 # (release 2015-10-05 of sibylfs_binaries) and the generated test suite
 # (sibylfs_test_suite at 14f8150), both pinned by hash and fetched by Bazel,
 # not vendored: neither repository has a licence file (the source is ISC).

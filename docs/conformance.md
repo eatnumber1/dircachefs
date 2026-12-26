@@ -397,14 +397,16 @@ Serial logs:
 pjdfstest checks single calls against expected results. SibylFS
 (`third_party/sibylfs/README.md`, the 2015 executable specification of POSIX
 file systems) checks whole sequences of calls against a model of the file
-system's state, with several processes and users, so it is a second view of
-the same behaviour. dcfs runs it as a *differential* oracle
-(`test/qemu/guest/sibylfs.sh`): each script of the suite runs in a new
-directory of the dcfs mount and in a new directory of the backing file system,
-`fs_test_check -arch linux --root` judges both traces, and the test fails only
-for a script the model allows on the backing file system and rejects through
-dcfs and that `test/qemu/guest/sibylfs.<fstype>.expected_divergences` does not
-list. Where the model rejects the backing file system too, the 2015 model and
+system's state, with several processes and users, so it is a second view of the
+same behaviour. dcfs runs it as a *differential* oracle
+(`test/qemu/guest/sibylfs_dcfs_test.cc`): each script of the suite runs in a new
+directory of the dcfs mount, `fs_test_check -arch linux --root` judges its
+trace, and the test fails only for a script that the model rejects and that
+neither `test/qemu/guest/sibylfs.<fstype>.backing_divergences` lists, the
+scripts it rejects on the backing file system itself, nor
+`.expected_divergences`. A guest with no dcfs runs the same scripts on the
+backing file system and fails unless the first list is exactly what the model
+rejects. Where the model rejects the backing file system too, the 2015 model and
 today's kernel disagree (the suite's own "wontfix" cases among them) and dcfs is
 not blamed.
 
@@ -415,8 +417,8 @@ bazel test //test/qemu:sibylfs_test_ext4
 bazel test //test/qemu:sibylfs_sample_test
 # Every generated script, 16 guests (manual):
 bazel test //test/qemu:sibylfs_full_test
-# The test's own logic (host) and the wrapper, a real run and the account
-# commands (guest, no dcfs):
+# The library's own logic (host), and the real tools and the account commands
+# (guest, no dcfs):
 bazel test //test/qemu:sibylfs_lib_test //test/qemu:sibylfs_selftest_test
 ```
 
@@ -433,17 +435,17 @@ same verdict as on the backing file system, bar the one listed below:
 | hand-written, ext4 | 51 | 42 | 41 | 1 (listed below) |
 | hand-written, xfs | 51 | 41 | 41 | 0 |
 | hand-written, btrfs | 51 | 33 | 33 | 0 |
-| `dcfs_sibylfs=adhoc,0/20`, ext4 (run once by hand, the figure the sane-run gate's 50% rests on) | 1,102 | 901 | 900 | 1 (the same) |
+| `adhoc,0/20`, ext4 (run once by hand, the figure the sane-run gate's 50% rests on) | 1,102 | 901 | 900 | 1 (the same) |
 | 1/40 of the generated, ext4 | 526 | 430 | 430 | 0 |
 | every generated script, ext4 (`sibylfs_full_test`, 16 guests of 11 to 28 minutes each) | 21,018 | 17,178 | 17,178 | 0 |
 
 The checker's tooling needs a few things the busybox guest lacks, which
-`guest/sibylfs_lib.sh` supplies: `useradd`, `userdel`, `groupadd` and `groupdel`
-(`fs_test_posix` runs them for the users and groups a script's `User_id` and
-`Group_id` name; the guest has busybox's `adduser` and relatives), and a
-directory that does not exist yet for every run (`-r`; it refuses one that
+`guest/sibylfs_accounts.h` supplies: `useradd`, `userdel`, `groupadd` and
+`groupdel` (`fs_test_posix` runs them for the users and groups a script's
+`User_id` and `Group_id` name; the guest has busybox's `adduser` and relatives),
+and a directory that does not exist yet for every run (`-r`; it refuses one that
 does, with the message "does not exist"). A script that dies halfway leaves its
-users, which `sibylfs_forget_accounts` removes.
+users, which `ForgetSibylfsAccounts` removes.
 
 ### What it found
 

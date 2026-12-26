@@ -9,6 +9,7 @@ load(
     "manual_guest_tests_suite",
 )
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load("//test/qemu:sibylfs_data.bzl", "SIBYLFS_DATA")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load(":filesystem.bzl", "LOOPBACK")
@@ -128,6 +129,34 @@ qemu_cc_test(
         "//test/qemu:guest",
         "//test/qemu:ltp",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# SibylFS's scripts that were written by hand.
+qemu_cc_test(
+    name = "sibylfs_test",
+    size = "medium",
+    srcs = ["sibylfs_test.cc"],
+    asan_mem = 1152,
+    data = SIBYLFS_DATA + [
+        "sibylfs.rejected",
+        "//test/qemu:guest/sibylfs.ext4.backing_divergences",
+    ],
+    dcfs = True,
+    disks = [("vdb", "ext4", "512M")],
+    fs = LOOPBACK,
+    mem = 320,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//test/qemu:guest",
+        "//test/qemu:sibylfs",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

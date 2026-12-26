@@ -1,2 +1,2 @@
-# SibylFS scripts the model allows on btrfs and rejects through dcfs (guest/sibylfs.sh), one per line,
+# SibylFS scripts the model allows on btrfs and rejects through dcfs (guest/sibylfs.h), one per line,
 # each with the reason above it. None yet.

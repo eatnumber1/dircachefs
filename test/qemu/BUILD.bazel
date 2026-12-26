@@ -62,6 +62,7 @@ load(":kernel_variants_test.bzl", "kernel_variants_test_suite")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":sanitized.bzl", "sanitized")
 load(":ltp_lock_tests.bzl", "LTP_LOCK_TESTS")
+load(":sibylfs_data.bzl", "SIBYLFS_DATA")
 load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
 load(":xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
 load(
@@ -187,7 +188,6 @@ GUEST_BIN = {
     "quiet_kernel": ":quiet_kernel",
     "mem_sampler": ":mem_sampler",
     "memory_verdicts": ":memory_verdicts",
-    "sibylfs_report": ":sibylfs_report",
     "drop_caches": ":drop_caches",
     "dcfs_bench": "//bench:dcfs_bench",
     "fsstress": "@xfstests//:fsstress",
@@ -263,14 +263,11 @@ stripped(
         "//test/env:fstools_root",
         "//test/env:flock_root",  # busybox has no flock: usr/bin/flock
         ":guest_bin/drop_caches",  # guest/lib.sh's drop_caches
-        "//third_party/sibylfs:fs_test_check",  # step 12.18b
-        "//third_party/sibylfs:fs_test_posix",
-        "//third_party/sibylfs:test_suite",
         "//tools/kernel_bugs:guest_files",  # step 26.15: /kernel_bugs/
     ] +
            GUEST_IMAGE_SCRIPTS + glob(["guest/pjdfstest.*_failures"]) +
            ["guest/pjdfstest.checks", "guest/pjdfstest.shards"] +
-           glob(["guest/sibylfs.*_divergences"]) + [
+           [
         "guest/fault_ace_mixed.expected_failures",  # step 26.14e
         "guest/request_budgets.txt",
         "guest/syscall_budgets.txt",
@@ -686,6 +683,7 @@ exports_files(
     [
         "guest/pjdfstest.checks",
         "guest/pjdfstest.shards",
+        "guest/sibylfs.ext4.backing_divergences",
     ],
     visibility = ["//examples/loopback:__pkg__"],
 )
@@ -2264,85 +2262,80 @@ cc_test(
     ],
 )
 
-# What guest/sibylfs.sh says of a run once every script is checked
-# (guest/sibylfs_report.h): a pure function of the verdicts and the lists.
+# SibylFS on any file system (guest/sibylfs.h), and the account commands that
+# its scripts need.
 cc_library(
-    name = "sibylfs_report_lib",
+    name = "sibylfs_accounts_lib",
     testonly = 1,
-    srcs = ["guest/sibylfs_report.cc"],
-    hdrs = ["guest/sibylfs_report.h"],
+    srcs = ["guest/sibylfs_accounts.cc"],
+    hdrs = ["guest/sibylfs_accounts.h"],
     deps = [
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "sibylfs",
+    testonly = 1,
+    srcs = ["guest/sibylfs.cc"],
+    hdrs = ["guest/sibylfs.h"],
+    visibility = ["//examples/loopback:__pkg__"],
+    deps = [
+        ":sibylfs_accounts_lib",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
-# Its files, read through the syscalls:: wrappers.
-cc_library(
-    name = "sibylfs_report_files",
-    testonly = 1,
-    srcs = ["guest/sibylfs_report_files.cc"],
-    hdrs = ["guest/sibylfs_report_files.h"],
-    deps = [
-        ":sibylfs_report_lib",
-        "//bedrock/testonly:files",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-    ],
-)
-
-qemu_cc_test(
-    name = "sibylfs_report_files_test",
-    size = "small",
-    srcs = ["guest/sibylfs_report_files_test.cc"],
-    deps = [
-        ":sibylfs_report_files",
-        ":sibylfs_report_lib",
-        "@absl//absl/status:status_matchers",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "sibylfs_report_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["guest/sibylfs_report_test.cc"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":sibylfs_report_lib",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The program guest/sibylfs.sh runs after its loop (/bin/sibylfs_report),
-# statically linked as :mem_sampler is. It is in the shared images, as the
-# SibylFS tools are.
+# Statically linked, as :cost_report is.
 cc_binary(
-    name = "sibylfs_report",
+    name = "sibylfs_accounts",
     testonly = 1,
-    visibility = ["//visibility:public"],
-    srcs = ["guest/sibylfs_report_main.cc"],
+    srcs = ["guest/sibylfs_accounts_main.cc"],
     features = select({
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
-    linkopts = ["-Wl,--strip-all"],
+    visibility = ["//examples/loopback:__pkg__"],
     deps = [
-        ":sibylfs_report_files",
-        ":sibylfs_report_lib",
+        ":sibylfs_accounts_lib",
         "//bedrock:span_of",
-        "@absl//absl/status:statusor",
+        "@absl//absl/status",
         "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "sibylfs_lib_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/sibylfs_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":sibylfs",
+        ":sibylfs_accounts_lib",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -2497,7 +2490,7 @@ cc_test(
 )
 
 # The program guest/memory.sh runs after its measurements
-# (/bin/memory_verdicts), statically linked as :sibylfs_report is.
+# (/bin/memory_verdicts), statically linked as :cost_report is.
 cc_binary(
     name = "memory_verdicts",
     testonly = 1,
@@ -7122,27 +7115,67 @@ test_suite(
     tests = [":pjdfstest_test_ext4"],
 )
 
-# Step 12.18b: SibylFS (third_party/sibylfs) as a differential second oracle
-# (guest/sibylfs.sh): its test suite's scripts run on a dcfs mount and on the
-# backing file system, and a script the model allows on the backing file system
-# and rejects through dcfs fails the test. dcfs_sibylfs= names the scripts
-# (sibylfs_scripts in guest/sibylfs_lib.sh). The 51 hand-written scripts are
-# 12 s on a quiet host; the whole suite, 21,069 scripts, is about 0.3 s of host
-# CPU each (2026-10-17), so the generated scripts are in 16 manual shards.
-# Memory (README.md, "Guest memory"; KVM, 2026-10-17): peak_used 98-139 MiB
-# plain and 629-690 ASan (dcfs holds 360-380 MiB of it; the sample the most),
-# reclaim_scans=0 in both; mem and asan_mem are the allowance rule's 320 and
-# 1152. At 512 under ASan the guest ran out of memory (peak_used 477 of 468,
-# fs_test_posix killed, traces missing).
-qemu_test_matrix(
-    name = "sibylfs_test",
-    cmdline = "dcfs_sibylfs=adhoc",
-    disks = [("vdb", "ext4", "512M")],
-    guest_script = "guest/sibylfs.sh",
-    mem = 320,
-    asan_mem = 1152,
+# SibylFS (third_party/sibylfs) as a second oracle (guest/sibylfs_dcfs_test.cc):
+# a script of its suite that the model allows on the backing file system and
+# rejects through dcfs fails the test. The arguments name the scripts. The 51
+# hand-written ones are 12 s on a quiet host; the whole suite, 21,069 scripts,
+# is about 0.3 s of host CPU each (2026-10-17), so the generated scripts are in
+# 16 manual shards. A library, so that one source builds every test.
+cc_library(
+    name = "sibylfs_dcfs_lib",
+    testonly = 1,
+    srcs = ["guest/sibylfs_dcfs_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":guest",
+        ":sibylfs",
+        "//bedrock:span_of",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+_SIBYLFS_DEPS = [":sibylfs_dcfs_lib"]
+
+_SIBYLFS_MEM = 320
+
+_SIBYLFS_ASAN_MEM = 1152
+
+# A test's data: the suite and what is known of the file system.
+_SIBYLFS_DATA = {
+    fstype: SIBYLFS_DATA + [
+        "guest/sibylfs.%s.backing_divergences" % fstype,
+        "guest/sibylfs.%s.expected_divergences" % fstype,
+    ]
+    for fstype in SUPPORTED_FILESYSTEMS
+}
+
+[qemu_cc_test(
+    name = "sibylfs_test_" + suffix,
     size = "medium",
-    other_size = "medium",  # 13 to 22 s four at a time (f304-sizing-2026-10-31.md)
+    srcs = [],
+    args = ["adhoc"],
+    asan_mem = _SIBYLFS_ASAN_MEM,
+    data = _SIBYLFS_DATA[fstype],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "512M"), journal)],
+    mem = _SIBYLFS_MEM,
+    tags = fs_tags,
+    deps = _SIBYLFS_DEPS,
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "sibylfs_test",
+    SUPPORTED_FILESYSTEMS,
+)]
+
+alias(
+    name = "sibylfs_test",
+    actual = ":sibylfs_test_ext4",
 )
 
 # A 1/40 sample of the generated scripts, every directory of the suite in it,
@@ -7150,15 +7183,18 @@ qemu_test_matrix(
 # a guest, are every 40th script, the same 526 one guest ran in 730 s under
 # emulation (2026-12-12; dcfs's own CPU is half of that). The 96 the model
 # rejects on ext4 are all at 40 of 160, so 40 and 200 of 320 go to different
-# guests: each must have the model accept half its scripts (suite-sane).
-[qemu_test(
+# guests: each must have the model accept half its scripts.
+[qemu_cc_test(
     name = "sibylfs_sample_%d_test" % part,
-    cmdline = "dcfs_sibylfs=" + spec,
-    disks = [("vdb", "ext4", "512M")],
-    guest_script = "guest/sibylfs.sh",
-    mem = 320,
-    asan_mem = 1152,
     size = "medium",
+    srcs = [],
+    args = [spec],
+    asan_mem = _SIBYLFS_ASAN_MEM,
+    data = _SIBYLFS_DATA["ext4"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "512M")],
+    mem = _SIBYLFS_MEM,
+    deps = _SIBYLFS_DEPS,
 ) for part, spec in enumerate([
     "0/320,40/320",
     "80/320,200/320",
@@ -7175,55 +7211,81 @@ test_suite(
 # name, `bazel test //test/qemu:sibylfs_full_test`; CI's weekly sibylfs-weekly
 # job runs them by their tag), for a change to dcfs that the sample may not
 # reach.
-[qemu_test(
+[qemu_cc_test(
     name = "sibylfs_full_%d_test" % shard,
-    cmdline = "dcfs_sibylfs=%d/16" % shard,
-    disks = [("vdb", "ext4", "512M")],
-    guest_script = "guest/sibylfs.sh",
-    kernel_series = "sibylfs_full: expensive, which the owner of CI sizes",
-    mem = 320,
-    asan_mem = 1152,
     size = "enormous",
-    tags = ["manual", "sibylfs_full"],
+    srcs = [],
+    args = ["%d/16" % shard],
+    asan_mem = _SIBYLFS_ASAN_MEM,
+    data = _SIBYLFS_DATA["ext4"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "512M")],
+    kernel_series = "sibylfs_full: expensive, which the owner of CI sizes",
+    mem = _SIBYLFS_MEM,
+    tags = [
+        "manual",
+        "sibylfs_full",
+    ],
+    deps = _SIBYLFS_DEPS,
 ) for shard in range(16)]
 
-# What the model says of the backing with no dcfs (guest/sibylfs.sh,
-# dcfs_sibylfs_native=1): it rejects exactly the scripts that
-# guest/sibylfs.<fstype>.backing_divergences lists. The image holds no dcfs,
-# so these run again when the kernel or the suite changes, not when dcfs does.
-[qemu_test(
+# The same scripts on the backing file system with no dcfs in the guest: the
+# model rejects exactly those that guest/sibylfs.<fstype>.backing_divergences
+# lists. They run again when the kernel or the suite changes, not when dcfs
+# does.
+_SIBYLFS_NATIVE = "a native oracle run: the guest holds no dcfs"
+
+[qemu_cc_test(
     name = "sibylfs_native_test_" + suffix,
-    cmdline = "dcfs_sibylfs=adhoc dcfs_sibylfs_native=1",
-    disks = [fs_disk(("vdb", fstype, "512M"), journal)],
-    guest_script = "guest/sibylfs.sh",
-    mem = 320,
-    no_dcfs = True,
     size = "medium",
+    srcs = [],
+    args = [
+        "adhoc",
+        "native",
+    ],
+    data = _SIBYLFS_DATA[fstype],
+    disks = [fs_disk(("vdb", fstype, "512M"), journal)],
+    kernel_series = _SIBYLFS_NATIVE,
+    mem = _SIBYLFS_MEM,
     tags = fs_tags,
+    deps = _SIBYLFS_DEPS,
 ) for suffix, fstype, journal, fs_tags in fs_variants(
     "sibylfs_native_test",
     SUPPORTED_FILESYSTEMS,
 )]
 
-qemu_test(
+qemu_cc_test(
     name = "sibylfs_sample_native_test",
-    cmdline = "dcfs_sibylfs=0/40 dcfs_sibylfs_native=1",
-    disks = [("vdb", "ext4", "512M")],
-    guest_script = "guest/sibylfs.sh",
-    mem = 320,
-    no_dcfs = True,
     size = "medium",
+    srcs = [],
+    args = [
+        "0/40",
+        "native",
+    ],
+    data = _SIBYLFS_DATA["ext4"],
+    disks = [("vdb", "ext4", "512M")],
+    kernel_series = _SIBYLFS_NATIVE,
+    mem = _SIBYLFS_MEM,
+    deps = _SIBYLFS_DEPS,
 )
 
-[qemu_test(
+[qemu_cc_test(
     name = "sibylfs_full_%d_native_test" % shard,
-    cmdline = "dcfs_sibylfs=%d/16 dcfs_sibylfs_native=1" % shard,
-    disks = [("vdb", "ext4", "512M")],
-    guest_script = "guest/sibylfs.sh",
-    mem = 320,
-    no_dcfs = True,
     size = "enormous",
-    tags = ["manual", "sibylfs_full"],
+    srcs = [],
+    args = [
+        "%d/16" % shard,
+        "native",
+    ],
+    data = _SIBYLFS_DATA["ext4"],
+    disks = [("vdb", "ext4", "512M")],
+    kernel_series = _SIBYLFS_NATIVE,
+    mem = _SIBYLFS_MEM,
+    tags = [
+        "manual",
+        "sibylfs_full",
+    ],
+    deps = _SIBYLFS_DEPS,
 ) for shard in range(16)]
 
 test_suite(
@@ -7233,29 +7295,21 @@ test_suite(
             [":sibylfs_full_%d_native_test" % shard for shard in range(16)],
 )
 
-# The differential test's own logic over canned input, under the guest's
-# busybox: the script selection, the regressions and the gates.
-cc_test(
-    name = "sibylfs_lib_test",
+# The real tools and account commands (what needs root and a guest), with no
+# dcfs.
+qemu_cc_test(
+    name = "sibylfs_selftest_test",
     size = "small",
-    srcs = ["sibylfs_lib_test.cc"],
-    data = [
-        "guest/lib.sh",
-        "guest/sibylfs_lib.sh",
-        "//test/env:busybox",
-    ],
-    env = {
-        "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "LIB_SH": "$(rootpath guest/lib.sh)",
-        "SIBYLFS_LIB": "$(rootpath guest/sibylfs_lib.sh)",
-    },
-    timeout = "short",
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    srcs = ["guest/sibylfs_run_test.cc"],
+    data = SIBYLFS_DATA,
+    disks = [("vdb", "ext4", "64M")],
+    mem = _SIBYLFS_MEM,
     deps = [
-        "//bedrock/testonly:assert_ok_and_assign",
-        ":busybox_shell",
-        ":environment",
-        ":test_environment_value",
+        ":guest",
+        ":sibylfs",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -7263,12 +7317,29 @@ cc_test(
     ],
 )
 
-# The wrapper, a real run and the account commands, with the real SibylFS
-# tools and no dcfs (what needs root and a guest).
-qemu_test(
-    name = "sibylfs_selftest_test",
-    guest_script = "guest/sibylfs_selftest.sh",
+cc_test(
+    name = "no_out_of_band_test",
     size = "small",
+    timeout = "short",
+    srcs = ["no_out_of_band_test.cc"],
+    data = [
+        "guest/lib.sh",
+        "//test/env:busybox",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "LIB_SH": "$(rootpath guest/lib.sh)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        ":test_environment_value",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 11.2b: fsstress and fsx (xfstests' ltp/, built by
@@ -9621,7 +9692,7 @@ host_sh_test(
     ),
     (
         "no_dcfs",
-        ":sibylfs_sample_native_test",
+        ":pjdfstest_rename_native_test_ext4",
         [
             "//tools/base:fhtest",
             "//tools/base:testutil",

@@ -866,7 +866,7 @@ and line.
 
 The helpers that few guests run (`RARE_GUEST_HELPERS` in `guest_helpers.bzl`:
 `dcfs_bench`, `crash_states`, `fsstress`, `fsx`, `replay-log`,
-`sibylfs_report`, `memory_verdicts`) are not in the image but in the archive of
+`memory_verdicts`) are not in the image but in the archive of
 the guests that name them, which is appended after the image as the guest's
 scripts are (the scripts archive: `/bin/<name>` beside `/tests/`), so that a
 guest that needs none leaves 30 MB of the stripped ASan image (20 of the plain
@@ -1222,9 +1222,9 @@ gate is disabled.
 | the xfstests tag (a target of the shards that lacks it would run in the full and sanitizer jobs too) and the test selection that leaves it out | `//test/qemu:xfstests_tags_test`, `//tools:ci_test_driver_test` |
 | the xfstests runtime has every library its programs need and every program `common/config` makes fatal | `//test/qemu:xfstests_runtime_test` (it also checks a bash without its readline and a missing program) |
 | pjdfstest tooling health (the tail -1 lesson) | `//test/qemu:pjdfstest_<shard>_native_test_<fstype>`: a run on the backing must give exactly the listed failures and the check counts of `guest/pjdfstest.checks` |
-| sibylfs-suite-sane (the checker allows at least half of the backing file system's traces and gave every trace a verdict) and the regressions of the differential test (12.18b), with the exit statuses of `sibylfs_report` that `guest/sibylfs.sh` reads | `//test/qemu:sibylfs_report_test` (made-up verdicts and files on the host; exactly half passes, one less fails, a trace without a verdict fails on either side, and a failed check, an insane run and a malformed input map to 1, 2 and 3) |
-| the script selection (a misspelled, empty or out-of-range one is refused; the shards cover the suite) and `no_out_of_band` (the shared out-of-band check of `guest/lib.sh`) | `//test/qemu:sibylfs_lib_test` (the real `guest/sibylfs_lib.sh` and `guest/lib.sh` under the guest's busybox over canned input) |
-| the SibylFS wrapper's verdicts (accepted, rejected, no verdict), the tools end to end (a real run accepted, the same trace doctored rejected) and the account commands `fs_test_posix` runs (12.18b) | `//test/qemu:sibylfs_selftest_test` (a guest: the real tools need root) |
+| at least half of SibylFS's scripts are allowed and each has a verdict, a rejection that no list names, a listed script that is allowed (12.18b); the script selection (a misspelled, empty or out-of-range one is refused; the shards cover the suite); the account commands' effect on the two files | `//test/qemu:sibylfs_lib_test` (made-up verdicts and texts on the host) |
+| `no_out_of_band` (the shared out-of-band check of `guest/lib.sh`) | `//test/qemu:no_out_of_band_test` (the real `guest/lib.sh` under the guest's busybox) |
+| the verdicts of the real SibylFS checker (accepted, rejected, no verdict), a real script run to its end, and one with users and groups (12.18b) | `//test/qemu:sibylfs_selftest_test` (a guest: the real tools need root) |
 | required kernel options | `//third_party/linux:qemu_6_18_config_test` |
 | man_page_test (man page sections/flags) | its own cases over canned pages |
 | flags_consistency_test (README/main.cc match) | its own cases over canned files |

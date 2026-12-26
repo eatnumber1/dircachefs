@@ -1094,9 +1094,6 @@ test/qemu/guest/rename_observer_test.cc|Probe|status_without_builder|3
 test/qemu/guest/setid_diff_guest.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/setid_diff_guest.cc|Judge|pointer_without_nullability|1
 test/qemu/guest/shutdown_through_dcfs_test.cc|<file scope>|pointer_without_nullability|1
-test/qemu/guest/sibylfs_report.cc|SibylfsExitStatus|status_dropped|1
-test/qemu/guest/sibylfs_report.cc|ParseVerdicts|status_without_builder|1
-test/qemu/guest/sibylfs_report.cc|ReportFromTexts|status_without_builder|1
 test/qemu/guest/snapraid_layout_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/snapraid_layout_test.cc|RunRaw|status_without_builder|3
 test/qemu/guest/snapraid_layout_test.cc|RunSnapraid|status_without_builder|1
@@ -1215,7 +1212,6 @@ test/qemu/run_qemu_accel_test.cc|Boot|pointer_without_nullability|1
 test/qemu/run_qemu_fake.h|Run|pointer_without_nullability|1
 test/qemu/run_qemu_skips_test.cc|RunWith|pointer_without_nullability|1
 test/qemu/run_qemu_verdict_cc_test.cc|RunQemu|status_dropped|1
-test/qemu/sibylfs_lib_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/skip_check.cc|AddMayPass|pointer_without_nullability|1
 test/qemu/skip_check.cc|AddMissing|pointer_without_nullability|1
 test/qemu/skip_check.cc|AddUnlisted|pointer_without_nullability|1

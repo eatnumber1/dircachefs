@@ -9,7 +9,6 @@ dcfs/fsck_test.cc 1
 test/qemu/guest/init 3
 test/qemu/guest/mount_dcfs.sh 1
 test/qemu/guest/mount_dcfs_systemd.sh 1
-test/qemu/guest/sibylfs_lib.sh 1
 test/qemu/run_qemu_verdict_cc_test.cc 3
 third_party/linux/required_options.txt 1
 tools/mutation/mutate_test.py 2

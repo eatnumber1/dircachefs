@@ -24,7 +24,7 @@ dcfs/metadata_cache.h 11
 dcfs/mount_dcfs.h 1
 dcfs/sqlite.cc 1
 dcfs/sqlite.h 1
-test/qemu/BUILD.bazel 6
+test/qemu/BUILD.bazel 5
 test/qemu/crash_states.c 1
 test/qemu/guest/atime.sh 1
 test/qemu/guest/cache_permissions.sh 1
@@ -69,7 +69,6 @@ test/qemu/guest/release_leak.sh 1
 test/qemu/guest/removed_test.cc 1
 test/qemu/guest/rename.sh 1
 test/qemu/guest/setattr.sh 1
-test/qemu/guest/sibylfs.sh 1
 test/qemu/guest/sqlite_durability.sh 3
 test/qemu/guest/stress.sh 1
 test/qemu/guest/stress_lib.sh 1
