@@ -227,6 +227,8 @@ Each function takes the root of a source tree and returns a list of problems
   repository names a file that exists;
 - rule_waits: every row a rule file's `waits_for:` names is an open row of
   docs/plan/followups/. It does not see a promise the prose alone makes;
+- followup_defects: every row file of docs/plan/followups/ has the form its
+  README gives, and an open row one owner who exists;
 - agents_md_rules_say_when: every rule file AGENTS.md links has
   `applies_when` in its front matter, so docs/rules/when.md lists it;
 - agents_md_links: every relative link in AGENTS.md names a file in the
@@ -5566,13 +5568,32 @@ def waiting_loops(root, tracked=None):
 
 
 FOLLOWUPS_DIR = followups.FOLLOWUPS_DIR_PATH
+FOLLOWUPS_README = FOLLOWUPS_DIR + "/README.md"
+FOLLOWUPS_NO_ROWS = ("README.md", "BUILD.bazel")
 
 
 def followup_rows(root):
     """(rows, problems) of docs/plan/followups/, one file per row; none of
     either for a tree without the directory."""
     files = followups.read_dir(os.path.join(root, FOLLOWUPS_DIR))
-    return followups.parse_files(files) if files is not None else ([], [])
+    if files is None:
+        return [], []
+    return followups.parse_files(
+        {name: text for name, text in files.items()
+         if name not in FOLLOWUPS_NO_ROWS})
+
+
+def followup_defects(root):
+    """Each file of docs/plan/followups/ but its README and BUILD file is a
+    row tools/agents/followups.py can read, and an open row has one owner who
+    exists (F4086)."""
+    problems = []
+    for found in followup_rows(root)[1]:
+        name, what = found.split(": ", 1)
+        problems.append(problem(
+            "%s/%s" % (FOLLOWUPS_DIR, name), what,
+            "write the row as %s says" % FOLLOWUPS_README, MECHANIZE_RULE))
+    return problems
 
 
 def xfstests_slow_shards(root):
@@ -7510,6 +7531,7 @@ CHECKS = (
     xfstests_slow_shards, guest_limit_table, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
     python_frozen, agents_md_links, rule_links, rule_waits,
+    followup_defects,
     agents_md_rules_say_when,
     no_alpine_labels, waiting_loops,
     rule_indexes_stale, refusal_clause,

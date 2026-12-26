@@ -4,7 +4,7 @@
 One file per row (F12.tsv for F12) holds that row's one line. read_dir reads
 the directory, parse_files turns the files into rows and the defects of the
 set, and is_open says whether a row is open. tools/repo_shape.py is the user:
-the exceptions' `closes` check.
+followup_defects reports the defects, and other checks ask for open rows.
 
 A trigger is one of three forms, each optionally followed by a parenthesised
 note, or free text:
@@ -13,7 +13,8 @@ note, or free text:
     closed:ID          the row ID is done
     date:YYYY-MM-DD    that day has come
 
-A row is open when its status is empty or starts with the word `open`.
+A row is open when its status is empty or starts with the word `open`. An open
+row has one owner, of OWNERS; a closed one keeps the owner it had.
 """
 
 import datetime
@@ -21,6 +22,9 @@ import os
 import re
 
 COLUMNS = ("id", "date", "owner", "trigger", "what", "status")
+# Who can own an open row: a session of docs/plan/followups/README.md, or russ
+# (row F4086: 184 open rows named foremen who were gone).
+OWNERS = ("Integration", "Product", "Mechanization", "russ")
 # One file per row, named by its id: F12 is docs/plan/followups/F12.tsv and
 # holds that row's one line (russ, 2026-11-11: "The followups.tsv is a major
 # problem. It keeps causing issues. Break it up into multiple files right
@@ -178,6 +182,9 @@ def row_problems(number, row, seen):
                      % (number, row["date"]))
     if not row["owner"]:
         found.append("line %d: the owner is empty" % number)
+    elif is_open(row) and row["owner"] not in OWNERS:
+        found.append("line %d: owner %r of an open row is not one of %s"
+                     % (number, row["owner"], ", ".join(OWNERS)))
     try:
         parse_trigger(row["trigger"])
     except ValueError as e:

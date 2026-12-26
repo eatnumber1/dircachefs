@@ -137,7 +137,7 @@ ONE_COPY_FILES = {
         "# library | providers | closes | reason\n"
         "zlib | module:zlib repository:tcl | F1 | Tcl compiles its own\n"),
     "docs/plan/followups/F1.tsv": (
-        "F1\t2026-11-01\torchestrator\tfree text\twhat\topen\n"),
+        "F1\t2026-11-01\tProduct\tfree text\twhat\topen\n"),
     "docs/plan/followups/F2.tsv": (
         "F2\t2026-11-01\torchestrator\tfree text\twhat\tdone: gone\n"),
     "docs/plan/phases/25-x.md": "## 25.160b Pinned source (Q, open)\n",
@@ -5560,6 +5560,9 @@ MUTATIONS = {
     "rule_waits": lambda root: write(
         root, "docs/rules/style/mutant.md",
         "---\nid: rule-mutant\nmechanized: none\nwaits_for: F99\n---\n\nx\n"),
+    "followup_defects": lambda root: write(
+        root, "docs/plan/followups/F3.tsv",
+        "F3\t2026-11-01\tnobody\tfree text\twhat\topen\n"),
     "agents_md_links": lambda root: write(
         root, "AGENTS.md", "1. Gone ([gone](docs/rules/style/gone.md)).\n"),
     "no_alpine_labels": lambda root: write(
@@ -6329,6 +6332,40 @@ class RuleFileLinksTest(unittest.TestCase):
                 found = repo_shape.rule_waits(self.root)
                 self.assertEqual(1, len(found), found)
                 self.assertIn(expected, found[0])
+
+
+class FollowupDefectsTest(unittest.TestCase):
+    """repo_shape.followup_defects: what tools/agents/followups.py finds
+    wrong with a row file is a problem of the tree (F4086)."""
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.root = self._dir.name
+
+    def row(self, owner, status):
+        write(self.root, "docs/plan/followups/F1.tsv",
+              "F1\t2026-12-26\t%s\tnow\ttext%s\n" % (owner, status))
+
+    def test_a_tree_without_the_directory_passes(self):
+        self.assertEqual([], repo_shape.followup_defects(self.root))
+
+    def test_the_readme_and_the_build_file_are_no_rows(self):
+        self.row("Product", "\topen")
+        for name in ("README.md", "BUILD.bazel"):
+            write(self.root, "docs/plan/followups/" + name, "x\ny\n")
+        self.assertEqual([], repo_shape.followup_defects(self.root))
+
+    def test_a_defect_is_refused_with_its_file(self):
+        for owner, status, expected in (
+                ("Main", "\topen", "owner 'Main' of an open row"),
+                ("Product", "", "5 fields, want 6")):
+            with self.subTest(owner=owner):
+                self.row(owner, status)
+                found = repo_shape.followup_defects(self.root)
+                self.assertEqual(1, len(found), found)
+                self.assertTrue(found[0].startswith(
+                    "docs/plan/followups/F1.tsv: " + expected), found)
 
 
 class MechanizedLabelsTest(unittest.TestCase):

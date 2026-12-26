@@ -10,7 +10,7 @@ import followups
 HEADER = "id\tdate\towner\ttrigger\twhat\tstatus\n"
 
 
-def row(id_, trigger, owner="orchestrator", status="open", what="do it"):
+def row(id_, trigger, owner="Product", status="open", what="do it"):
     return "\t".join([id_, "2026-10-23", owner, trigger, what, status]) + "\n"
 
 
@@ -30,7 +30,7 @@ class ParseTest(unittest.TestCase):
             HEADER + row("F1", "merged:25.71", what="triage"))
         self.assertEqual([], problems)
         self.assertEqual(
-            [dict(id="F1", date="2026-10-23", owner="orchestrator",
+            [dict(id="F1", date="2026-10-23", owner="Product",
                   trigger="merged:25.71", what="triage", status="open")],
             found)
 
@@ -88,6 +88,27 @@ class ParseTest(unittest.TestCase):
 
     def test_an_owner_is_not_empty(self):
         self.assertEqual(1, len(self.problems(row("F1", "now", owner=""))))
+
+    def test_an_open_row_has_one_owner_who_exists(self):
+        for owner in ("Integration", "Product", "Mechanization", "russ"):
+            for status in ("", "open", "open; half done"):
+                with self.subTest(owner=owner, status=status):
+                    self.assertEqual([], self.problems(
+                        row("F1", "now", owner=owner, status=status)))
+        for owner in ("Main", "Hopper (tooling)", "Product, Mechanization",
+                      "product", "Product "):
+            for status in ("", "open"):
+                with self.subTest(owner=owner, status=status):
+                    problems = self.problems(
+                        row("F1", "now", owner=owner, status=status))
+                    self.assertEqual(1, len(problems), problems)
+                    self.assertIn(
+                        "owner %r of an open row is not one of Integration, "
+                        "Product, Mechanization, russ" % owner, problems[0])
+
+    def test_a_closed_row_keeps_the_owner_it_had(self):
+        self.assertEqual([], self.problems(
+            row("F1", "now", owner="Hopper (tooling)", status="done")))
 
     def test_a_blank_line_is_reported(self):
         problems = self.problems(row("F1", "now"), "\n", row("F2", "now"))
