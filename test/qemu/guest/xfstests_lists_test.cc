@@ -226,6 +226,14 @@ TEST(XfstestsUnexpectedTest, AReasonForEachGuestCountsInItsOwn) {
                           Pass("generic/003")},
                          "uml: no a", "qemu"),
               ElementsAre(HasSubstr("not-run reason changed: generic/002")));
+  auto ran = [](std::string_view guest) {
+    return Unexpected(
+        {Fail("generic/001"), Pass("generic/002"), Pass("generic/003")},
+        "uml: no a", guest);
+  };
+  EXPECT_THAT(ran("qemu"), IsEmpty());
+  EXPECT_THAT(ran("uml"),
+              ElementsAre("listed as not run but ran: generic/002"));
   EXPECT_THAT(differences("no a || no b", "qemu"),
               ElementsAre(HasSubstr("not-run reason changed: generic/002")));
 }

@@ -142,7 +142,9 @@ std::string Difference(
     return absl::StrCat("not-run reason changed: ", id, " (was \"",
                         listed->second, "\", now \"", detail, "\")");
   }
-  if (listed != not_run.end()) {
+  // An entry for the other kind of guest alone says nothing of this one.
+  if (listed != not_run.end() &&
+      XfstestsReasonIn(listed->second, guest).has_value()) {
     return absl::StrCat("listed as not run but ran: ", id);
   }
   if (outcome == XfstestsOutcome::kPass) {
