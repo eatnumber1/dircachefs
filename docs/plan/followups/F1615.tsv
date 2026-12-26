@@ -1,1 +1,1 @@
-F1615	2026-12-18	Integration	open (limit raised; signal forwarding and speed next)	open (the disk-cache budget, after russ's next push)
+F1615	2026-12-18	Integration	done	CI saved no disk cache once a job timed out, so every later run started as cold. What was owed has landed: the limits end a hang only (51ec2bc1e), the test driver passes a stop signal on (db7042c84), a cancelled job saves what it built (5effc1c01), and the disk caches are artifacts, outside the 10 GB cache quota (0f927543a).	closed 2026-12-26: all of it is on main

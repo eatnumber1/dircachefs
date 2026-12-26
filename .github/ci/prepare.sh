@@ -104,18 +104,6 @@ chmod +x "$HOME/.local/bin/bazel"
 echo "$HOME/.local/bin" >>"$GITHUB_PATH"
 
 # --- 3. CI-only Bazel settings ----------------------------------------------
-# GitHub's cache quota is 10 GB for every cache of the repository together
-# (compressed sizes, `gh api repos/OWNER/REPO/actions/caches`, 2026-12-19):
-#   repository cache      3.37 GB
-#   extracted LLVM        0.57 GB
-#   kernel caches         2 keys x 0.3 GB = 0.6 GB: the plain key (asan and
-#                         ubsan have the same: their action keys for the
-#                         kernels are equal, measured) and coverage's. 0.3 GB
-#                         is measured: the UML kernel's build alone wrote
-#                         552 MB to a disk cache (264 MB with zstd -3), the
-#                         five QEMU kernels add 41 MB of outputs
-#   fixed                 about 4.5 GB, leaving about 5.5 GB for the disk caches
-
 # Which jobs save a disk cache, and how big, is in the budget table at the top
 # of tools/ci_disk_cache_test.py (a test fails if one push's artifacts can
 # exceed the declared bound). The disk caches are workflow artifacts, not part

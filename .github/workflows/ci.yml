@@ -68,8 +68,8 @@
 # of that day: the coverage job built its six kernels cold, over 35 minutes,
 # and was the last job of every run) and the extracted LLVM before that (run
 # 50861432183's day). The disk caches are artifacts now, so what stays in the
-# quota is the fixed caches only (repository 1.80, LLVM 0.58, two kernels
-# 0.96, the Clang libraries 0.50, the static analyzer's 0.45: 4.29 GB), which
+# quota is the fixed caches only (repository 0.95, LLVM 0.58, two kernels
+# 0.70, the Clang libraries 0.81, the static analyzer's 1.30: 4.34 GB), which
 # tools/ci_disk_cache_test.py holds at least 1 GB below the quota. The premise
 # that keeps them alive: keys carry the commit or the pins, so every push adds
 # entries and GitHub evicts the least recently accessed across all of them; the
@@ -190,11 +190,9 @@
 # Budget: measured in a scratch output base with zstd -3, the target
 # configuration's outputs are 2.50 GB of files, 0.341 GB compressed; those of
 # an exec-configuration tool with --host_compilation_mode=fastbuild 2.35 GB,
-# 0.307 GB; both together 3.19 GB, 0.408 GB (most actions are shared). The
-# extractor's LLVM assertions are not reproduced on main, so the line is 0.45
-# GB (tools/ci_disk_cache_test.py, QuotaTest; if the sets prove disjoint, 0.69
-# GB, and presubmit's trim goes back to 1 GiB). The removed `fast`'s trim
-# went from 4 to 3 GiB (1.41 to 1.06 GB at most) to make room for the cache.
+# 0.307 GB; both together 3.19 GB, 0.408 GB (most actions are shared). What
+# the job saves is more: 6.89 GB of files in 5,988 actions, 1.30 GB (run
+# 51916027541), the figure of tools/ci_disk_cache_test.py's budget.
 #
 # The extracted toolchain (step 26.16b): unpacking @dcfs_llvm took 3 to 8
 # minutes in every Bazel job of run 37973594236 (fast 199 s, presubmit 456 s,
@@ -231,7 +229,7 @@
 # --test_tag_filters=llvm_static_analyzer`: --build_tag_filters does not narrow
 # tests, so with --build_tests_only it built every small and medium test (24 GB).
 # Measured with zstd -3 in a scratch output base: 3,271 actions, 2.98 GB of
-# files, 0.458 GB compressed. `history` has no such step: its gate runs
+# files, 0.458 GB compressed; the job saved 0.81 GB on 2026-12-25. `history` has no such step: its gate runs
 # `bazel coverage` with --nobuild, and builds only for a range that changes a
 # tools/ source, so a cache has no place before it (see tools/history_gate_main.cc).
 #

@@ -2070,29 +2070,23 @@ class RotationTest(unittest.TestCase):
 # GB of disk caches a push still evicted the coverage job's kernels within 90
 # minutes. The budget, in GB of the compressed archives that actions/cache
 # reports: the fixed caches here, which are all that remain in the quota, since
-# the disk caches are artifacts now (below); the 4.29 GB leaves 5.7, 1 GB of
+# the disk caches are artifacts now (below); the 4.34 GB leaves 5.6, 1 GB of
 # it the margin, for a new kernel set or a changed lock file.
 QUOTA_BYTES = 10 * 1000**3
 FIXED_GB = (
-    ("repository cache (1.74: the 3.68 of 2026-12-22 less the 1.94 GB LLVM "
-     "archive that the push drops before the save; 3.99 for the older lock "
-     "before it, run 50696102686)", 1.80, 1),
+    ("repository cache (945384818 B, without the 1.94 GB LLVM archive that "
+     "the push drops before the save)", 0.95, 1),
     ("extracted LLVM (573855290 B)", 0.58, 1),
-    ("kernel caches, fast's key and coverage's (317208425 B each with six "
-     "kernels; nine since the three shrinker ones, by proportion)", 0.48, 2),
+    ("kernel caches, the plain key and coverage's (342227910 B each with "
+     "nine kernels)", 0.35, 2),
     ("Clang libraries in the coverage configuration (the outputs of the six "
      "tests tagged llvm_static_analyzer, small and medium, under "
      "--config=coverage_build, built by coverage's own step with "
-     "--build_tests_only --test_tag_filters: 3,271 actions, 2,982,837,646 B "
-     "of files, 457,720,126 B by zstd -3 (tar of the disk cache, scratch "
-     "output base, 2026-12-23); rounded up)", 0.50, 1),
+     "--build_tests_only --test_tag_filters: 809 MB in the entries of "
+     "2026-12-25, 408 MB in the one of 2026-12-26)", 0.81, 1),
     ("static analyzer (the outputs of //third_party/llvm:static_analyzer_test "
-     "in the target configuration, 2503434115 B of files, 340755092 B by "
-     "zstd -3, and of a genrule's exec-configuration tool on "
-     "//third_party/llvm:static_analyzer with --host_compilation_mode="
-     "fastbuild, 2350385996 B, 306916747 B; the two together 3191191680 B, "
-     "407804225 B: most actions are shared. Rounded up for the extractor's "
-     "LLVM assertions, which main cannot reproduce)", 0.45, 1),
+     "and of the extractor's targets, 5,988 actions, 6889570304 B of files, "
+     "1299959958 B compressed, run 51916027541)", 1.30, 1),
 )
 FIXED_BYTES = int(sum(gb * n for _, gb, n in FIXED_GB) * 1000**3)
 # The disk caches of xfstests, asan, ubsan and msan are gone: in runs
