@@ -104,6 +104,21 @@ TEST_F(StyleCheckTest, AFileIsNamedFromTheCurrentDirectoryOrInFull) {
   EXPECT_THAT(in_full, Passes(kCount));
 }
 
+TEST_F(StyleCheckTest, APathMayHaveDotsAndRepeatedSlashes) {
+  for (std::string_view path :
+       {"./a.cc", "../dcfs/a.cc", "x/../a.cc", ".//./a.cc"}) {
+    ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Check({std::string(path)}));
+    EXPECT_THAT(run, Passes("1 translation unit(s), 1 file(s) judged")) << path;
+  }
+}
+
+TEST_F(StyleCheckTest, APathThatLeavesTheWorkspaceIsRefused) {
+  for (std::string_view path : {"../../a.cc", "../../../../../../../../a.cc"}) {
+    ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Check({std::string(path)}));
+    EXPECT_THAT(run, Fails(absl::StrCat(path, ": not below"))) << path;
+  }
+}
+
 TEST_F(StyleCheckTest, ATargetIsJudgedWithItsHeaders) {
   ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Check({"//dcfs:a"}));
   EXPECT_THAT(run, Passes("1 translation unit(s), 3 file(s) judged"));

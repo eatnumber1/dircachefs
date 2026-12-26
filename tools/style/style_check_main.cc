@@ -23,6 +23,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/environment.h"
 #include "bedrock/span_of.h"
@@ -40,20 +41,35 @@ using dcfs::Sources;
 using Environment = absl::flat_hash_map<std::string, std::string>;
 using dcfs::StyleLists;
 
+// The absolute `path` without `.`, `..` and repeated slashes. By the text
+// alone: a symlink is not followed.
+std::string Normalized(std::string_view path) {
+  std::vector<std::string_view> parts;
+  for (std::string_view part : absl::StrSplit(path, '/', absl::SkipEmpty())) {
+    if (part == ".") continue;
+    if (part != "..") {
+      parts.push_back(part);
+    } else if (!parts.empty()) {
+      parts.pop_back();
+    }
+  }
+  return absl::StrCat("/", absl::StrJoin(parts, "/"));
+}
+
 // `args` as labels and paths below `workspace`; a path is one from
 // `directory`, itself below the workspace.
 absl::StatusOr<std::vector<std::string>> BelowWorkspace(
     std::span<const std::string> args, std::string_view workspace,
     std::string_view directory) {
-  std::string root = absl::StrCat(workspace, "/");
+  std::string root = absl::StrCat(Normalized(workspace), "/");
   std::vector<std::string> below;
   for (const std::string &arg : args) {
     if (arg.starts_with("//")) {
       below.push_back(arg);
       continue;
     }
-    std::string path =
-        arg.starts_with('/') ? arg : absl::StrCat(directory, "/", arg);
+    std::string path = Normalized(
+        arg.starts_with('/') ? arg : absl::StrCat(directory, "/", arg));
     if (!path.starts_with(root)) {
       return dcfs::InvalidArgumentErrorBuilder()
              << arg << ": not below " << workspace;
