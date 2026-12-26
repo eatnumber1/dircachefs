@@ -7,48 +7,86 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
-#include "absl/container/flat_hash_set.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/sqlite.h"
 
 namespace dcfs {
 
-// One hidden name.
-struct HiddenFile {
-  FileHandle directory;
+// A name in a directory, by the directory's nodeid (metadata_cache.h).
+struct NameInDirectory {
+  int64_t directory = 0;
   std::string name;
-  uint64_t ino = 0;  // the file's
 
-  friend bool operator==(const HiddenFile &, const HiddenFile &) = default;
-  template <typename H>
-  friend H AbslHashValue(H h, const HiddenFile &file) {
-    return H::combine(std::move(h), file.directory, file.name, file.ino);
-  }
+  friend auto operator<=>(const NameInDirectory &,
+                          const NameInDirectory &) = default;
 };
 
 class HiddenFiles {
  public:
-  explicit HiddenFiles(const HiddenNameKey &key) : key_(key) {}
+  // Of a run on `boot_id` whose FUSE connection is `connection`.
+  HiddenFiles(HiddenNameNotes notes, std::string_view boot_id,
+              uint32_t connection)
+      : notes_(std::move(notes)), boot_id_(boot_id), connection_(connection) {}
 
   // Never logged.
-  const HiddenNameKey &key() const { return key_; }
+  const HiddenNameKey &key() const { return notes_.key(); }
+
+  // Notes `directory` for a later run (HiddenNameNotes::Note), before a hidden
+  // name is made in it.
+  absl::Status Note(const FileHandle &directory,
+                    sqlite3::Durability durability);
+
+  // Those noted, by every run.
+  absl::StatusOr<std::vector<NotedDirectory>> Directories() {
+    return notes_.Directories();
+  }
+
+  // A hidden name for `file` in the directory whose nodeid is `directory`,
+  // known from here on: before the server is asked for it.
+  std::string Make(const HiddenNameFile &file, int64_t directory,
+                   uint64_t random);
 
   // Neither does anything if it is so already.
-  void Add(HiddenFile file);
-  void Remove(const HiddenFile &file);
+  void Add(uint64_t ino, NameInDirectory name);
+  void Remove(uint64_t ino, const NameInDirectory &name);
 
-  // How many hidden names the file `ino` has: links that the server counts, and
-  // that no program is told of.
+  // The hidden names of the file `ino`: links that the server counts, and that
+  // no program is told of.
+  std::vector<NameInDirectory> NamesOf(uint64_t ino) const;
   uint64_t LinksOf(uint64_t ino) const;
 
+  // The names by which dcfs has opened a file since the kernel last forgot it:
+  // a program may have it open or mapped on what the client knows by that name
+  // (rule 3, `used`). Files are given by nodeid.
+  void Opened(int64_t id, NameInDirectory name);
+  // It was opened, but by which name is not known: as if by each.
+  void OpenedByAny(int64_t id);
+  bool MayBeOpenBy(int64_t id, const NameInDirectory &name) const;
+  void Renamed(int64_t id, const NameInDirectory &from, NameInDirectory to);
+  void Forgotten(int64_t id);
+
  private:
-  HiddenNameKey key_;
-  absl::flat_hash_set<HiddenFile> files_;
-  // Of `files_`, by inode number: none is 0.
-  absl::flat_hash_map<uint64_t, uint64_t> links_;
+  struct Opens {
+    absl::btree_set<NameInDirectory> names;
+    bool any = false;
+  };
+
+  HiddenNameNotes notes_;
+  std::string boot_id_;
+  uint32_t connection_ = 0;
+  // By inode number: no set is empty.
+  absl::flat_hash_map<uint64_t, absl::btree_set<NameInDirectory>> files_;
+  absl::flat_hash_map<int64_t, Opens> opens_;
 };
 
 }  // namespace dcfs

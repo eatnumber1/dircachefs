@@ -588,6 +588,18 @@ class DirCacheFS : private Bookkeeping {
   // its one until the last FORGET, whatever the removal then answers.
   std::optional<FileDescriptor> HoldForRemoval(InodeId id);
 
+  // The unlinkat of `name`, `child`'s; or where the server forgets a file with
+  // its last name, the rename to a hidden name that keeps it, with a descriptor
+  // on that in `held` (`before`: its row from before phase 1).
+  absl::Status RemoveName(const Credentials &caller, InodeId parent,
+                          std::string_view name, InodeId child, bool is_dir,
+                          const absl::StatusOr<CachedAttr> &before,
+                          std::optional<FileDescriptor> &held);
+  // The hidden names of the file `ino`, which no program has any more, go. No
+  // program changed their directories, whose times move (formal/nfs_removal.
+  // tla, rules 5 and 7).
+  void RemoveHiddenNames(uint64_t ino);
+
   // The EntryReply for `id`: current cached attributes (refreshed
   // first if not valid), nodeid = id, generation = the row's fuse_gen, and
   // timeouts from opts_. See RequireAttr() for the NotFound -> ESTALE
@@ -1142,6 +1154,9 @@ class DirCacheFS : private Bookkeeping {
   // the object, which has a name. `hold` is the row's (kNone at a last
   // FORGET: ReinstatedHold).
   void ForgetRecord(InodeId id, ReinstatedHold hold);
+  // The same at a last FORGET, where the hidden names that kept the file go
+  // with its record.
+  void ForgetRemovedFile(InodeId id);
   // DESTROY's: the kernel lets go of every nodeid with no FORGET, so each
   // removed record goes as at its last one (ForgetRecord), in nodeid order
   // (EraseInOrder's), before FinishRun; the row it gives back stays dirty

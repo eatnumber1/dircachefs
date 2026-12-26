@@ -163,6 +163,7 @@
 #include "dcfs/file_handle.h"
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/hidden_files.h"
+#include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -2833,6 +2834,24 @@ class DirCacheFSTest : public ::testing::Test {
     }
     return part;
   }
+
+  // As on NFS, whose server forgets a file with its last name: dcfs keeps a
+  // removed one by a hidden name.
+  void HideRemovedFiles() {
+    ctx_.filesystem.removal_renames_held_files = true;
+    ASSERT_OK_AND_ASSIGN(
+        sqlite3::Connection db,
+        sqlite3::ConnectionFactory{.path = absl::StrCat(DbPath(), ".names")}
+            .Open());
+    ASSERT_OK_AND_ASSIGN(
+        HiddenNameNotes notes,
+        HiddenNameNotes::Open(
+            std::move(db),
+            []() -> absl::StatusOr<HiddenNameKey> { return HiddenNameKey(); }));
+    hidden_ =
+        &ctx_.hidden_files.emplace(std::move(notes), "boot", /*connection=*/1);
+  }
+  HiddenFiles *absl_nullable hidden_ = nullptr;  // HideRemovedFiles's
 
   // The names ListPart returns.
   absl::StatusOr<std::vector<std::string>> List(InodeId dir, bool plus,
@@ -18607,27 +18626,95 @@ TEST_F(DirCacheFSTest, AListingKeepsTheOrderOfItsBoundaries) {
   EXPECT_THAT(refused.names, testing::ContainerEq(backing));
 }
 
-// Where the backing renames a removed file that something holds
-// (BackingFilesystem::removal_renames_held_files), dcfs holds none over the
-// removal: a name that is left still leads to the file, with its count, and
-// what the kernel keeps of one that is gone is ESTALE.
-TEST_F(DirCacheFSTest, ARemovalHoldsNothingWhereThatWouldRenameTheFile) {
-  WriteFile(Path("a"));
+// The names in `dir` on the backing that dcfs gave removed files.
+absl::StatusOr<std::vector<std::string>> HiddenIn(const std::string &dir) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names, InDirectoryOrder(dir));
+  std::erase_if(names,
+                [](const std::string &name) { return !MayBeHiddenName(name); });
+  return names;
+}
+
+// Where the server forgets a file with its last name, dcfs keeps a removed one
+// by a hidden name for as long as the kernel has it: it is there for a program
+// that has its O_PATH descriptor, as natively, with no link. One that has
+// another name, and that nothing has opened by this one, needs none.
+TEST_F(DirCacheFSTest, ARemovedFileStaysByAHiddenNameUntilItsForget) {
+  WriteFile(Path("a"), "text");
   ASSERT_THAT(
       BackingLinkat(DirFd::Cwd(), Path("a"), DirFd::Cwd(), Path("b"), 0),
       IsOk());
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
-  auto [found, a] = Lookup(kRootInode, "a");
-  ASSERT_EQ(found.error, 0);
+  HideRemovedFiles();
+  InodeId file = static_cast<InodeId>(Lookup(kRootInode, "a").second.nodeid);
   ASSERT_EQ(Lookup(kRootInode, "b").first.error, 0);
-  InodeId file = static_cast<InodeId>(a.nodeid);
   EXPECT_EQ(Unlink(kRootInode, "b").error, 0);
-  auto [left, attr] = Getattr(file);
-  EXPECT_EQ(left.error, 0);
-  EXPECT_EQ(attr.nlink, 1u);
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(Getattr(file).second.nlink, 1u);
+
   EXPECT_EQ(Unlink(kRootInode, "a").error, 0);
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(List(kRootInode, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  auto [kept, attr] = Getattr(file);
+  EXPECT_EQ(kept.error, 0);
+  EXPECT_EQ(attr.nlink, 0u);
+  EXPECT_EQ(attr.size, 4u);
+
+  Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
   EXPECT_EQ(Getattr(file).first.error, -ESTALE);
+}
+
+// The same of a file that is open as its last name goes, and that the kernel
+// forgets with others, in a batch.
+TEST_F(DirCacheFSTest, AnOpenFileThatIsRemovedStaysUntilItsForget) {
+  WriteFile(Path("f"), "text");
+  Start();
+  HideRemovedFiles();
+  InodeId f = static_cast<InodeId>(Lookup(kRootInode, "f").second.nodeid);
+  auto [opened, fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(opened.error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  EXPECT_EQ(Getattr(f).second.nlink, 0u);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(1)));
+  EXPECT_EQ(Getattr(f).second.nlink, 0u);
+  std::vector<std::pair<InodeId, uint64_t>> forgets = {
+      {f, LookupsHeld(fs_->bookkeeping(), f)}};
+  BatchForget(forgets);
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+}
+
+// A file of two names that dcfs has opened by the one that goes, whose
+// descriptor a program may have yet, is hidden too: and also after a rename of
+// that name.
+TEST_F(DirCacheFSTest, ANameThatAFileWasOpenedByIsHidden) {
+  for (std::string_view name : {"by", "moved"}) {
+    WriteFile(Path(name));
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                              Path(absl::StrCat("spare_", name)), 0),
+                IsOk());
+  }
+  Start();
+  HideRemovedFiles();
+  size_t hidden = 0;
+  for (std::string_view name : {"by", "moved"}) {
+    SCOPED_TRACE(name);
+    InodeId id = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+    auto [opened, fh] = Open(id, O_RDONLY);
+    ASSERT_EQ(opened.error, 0);
+    ASSERT_EQ(Release(id, fh).error, 0);
+    std::string now(name);
+    if (name == "moved") {
+      now = "elsewhere";
+      ASSERT_EQ(Rename(kRootInode, name, kRootInode, now).error, 0);
+      ASSERT_EQ(Getattr(id).first.error, 0);
+    }
+    ASSERT_EQ(Unlink(kRootInode, now).error, 0);
+    EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(++hidden)));
+    EXPECT_EQ(Getattr(id).second.nlink, 1u);
+  }
 }
 
 // There a file is opened by the name that the cache has, so that what is open
@@ -18687,7 +18774,7 @@ TEST_F(DirCacheFSTest, AFileIsOpenedByNameWhereARemovalRenamesIt) {
     return {read, absl::c_linear_search(calls.calls, "ReopenFd")};
   };
   EXPECT_THAT(opened("top"), testing::Pair("top", false)) << "on a disk";
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   for (const std::string &name : names) {
     EXPECT_THAT(opened(name),
                 testing::Pair(name, name == "top" || name == "d/below"))
@@ -18711,16 +18798,17 @@ TEST_F(DirCacheFSTest, AFileIsOpenedByNameWhereARemovalRenamesIt) {
 }
 
 // Between a program's LOOKUP there and its OPEN another takes the name away. A
-// file that has a name still is opened by that. One that has none is stale: the
-// kernel then looks the name up again, once (fs/namei.c:do_filp_open, Linux
-// v6.18), and finds what is there now, as if the other had come first.
+// file that has a name still, if a hidden one, is opened by that. One that has
+// none is stale: the kernel then looks the name up again, once
+// (fs/namei.c:do_filp_open, Linux v6.18), and finds what is there now, as if
+// the other had come first.
 TEST_F(DirCacheFSTest, AnOpenAfterItsNameWentIsByAnotherNameOrStale) {
   std::vector<std::string> names = {"unlinked", "replaced", "renamed",
                                     "linked"};
   for (const std::string &name : names) WriteFile(Path(name), name);
   WriteFile(Path("new"), "new");
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   absl::flat_hash_map<std::string, InodeId> ids;
   for (const std::string &name : names) {
     ids[name] = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
@@ -18740,9 +18828,8 @@ TEST_F(DirCacheFSTest, AnOpenAfterItsNameWentIsByAnotherNameOrStale) {
     EXPECT_THAT(calls.calls, Contains("ReopenFd")) << name;
     EXPECT_EQ(Release(ids[name], fh).error, 0);
   }
-  for (std::string_view name : {"unlinked", "replaced"}) {
-    EXPECT_EQ(Open(ids[name], O_RDONLY).first.error, -ESTALE) << name;
-  }
+  EXPECT_EQ(Open(ids["unlinked"], O_RDONLY).first.error, 0);
+  EXPECT_EQ(Open(ids["replaced"], O_RDONLY).first.error, -ESTALE);
   EXPECT_EQ(Lookup(kRootInode, "unlinked").second.nodeid, 0u);
   InodeId there =
       static_cast<InodeId>(Lookup(kRootInode, "replaced").second.nodeid);
@@ -18755,9 +18842,13 @@ TEST_F(DirCacheFSTest, AnOpenAfterItsNameWentIsByAnotherNameOrStale) {
 // them, as a copy's in another directory is, is a file's as any other.
 TEST_F(DirCacheFSTest, NoProgramIsToldOfAHiddenName) {
   constexpr HiddenNameKey kKey = {};
+  struct Hidden {
+    std::string name;
+    uint64_t ino = 0;
+  };
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  // The hidden name of `file` in the root, and what this run knows of it.
-  auto hidden = [&](std::string_view file) -> absl::StatusOr<HiddenFile> {
+  // The hidden name of `file` in the root.
+  auto hidden = [&](std::string_view file) -> absl::StatusOr<Hidden> {
     HiddenNameFile of;
     ASSIGN_OR_RETURN(struct statx stx,
                      BackingStatx(DirFd::Cwd(), Path(file), 0, STATX_INO));
@@ -18766,17 +18857,16 @@ TEST_F(DirCacheFSTest, NoProgramIsToldOfAHiddenName) {
                      BackingOpenat(DirFd::Cwd(), source_, O_RDONLY));
     ASSIGN_OR_RETURN(of.handle, FileHandle::FromDirEntry(root, file));
     ASSIGN_OR_RETURN(of.directory, FileHandle::FromFd(root));
-    std::string name = MakeHiddenName(kKey, of, /*random=*/1);
-    return HiddenFile{
-        .directory = of.directory, .name = std::move(name), .ino = of.ino};
+    return Hidden{.name = MakeHiddenName(kKey, of, /*random=*/1),
+                  .ino = of.ino};
   };
   auto link = [&](std::string_view from, const std::string &to) {
     return BackingLinkat(DirFd::Cwd(), Path(from), DirFd::Cwd(), Path(to), 0);
   };
   WriteFile(Path("kept"));
   WriteFile(Path("gone"));
-  ASSERT_OK_AND_ASSIGN(HiddenFile kept, hidden("kept"));
-  ASSERT_OK_AND_ASSIGN(HiddenFile gone, hidden("gone"));
+  ASSERT_OK_AND_ASSIGN(Hidden kept, hidden("kept"));
+  ASSERT_OK_AND_ASSIGN(Hidden gone, hidden("gone"));
   std::string copy = absl::StrCat("d/", kept.name);
   ASSERT_THAT(link("kept", kept.name), IsOk());
   ASSERT_THAT(link("kept", copy), IsOk());
@@ -18784,14 +18874,13 @@ TEST_F(DirCacheFSTest, NoProgramIsToldOfAHiddenName) {
                                Path(gone.name), 0),
               IsOk());
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
-  ctx_.hidden_files.emplace(kKey);
-  ctx_.hidden_files->Add(kept);
+  HideRemovedFiles();
+  hidden_->Add(kept.ino, {.directory = kRootInode, .name = kept.name});
 
   EXPECT_THAT(List(kRootInode, /*plus=*/false),
               IsOkAndHolds(UnorderedElementsAre(".", "..", "d", "kept")));
   // The run knows now of the one that an earlier run had left.
-  EXPECT_EQ(ctx_.hidden_files->LinksOf(gone.ino), 1u);
+  EXPECT_EQ(hidden_->LinksOf(gone.ino), 1u);
   for (const std::string &name : {kept.name, gone.name}) {
     ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector{name}), IsOk());
     EXPECT_EQ(Lookup(kRootInode, name).second.nodeid, 0u) << name;
@@ -18813,20 +18902,21 @@ TEST_F(DirCacheFSTest, NoProgramIsToldOfAHiddenName) {
   EXPECT_THAT(BackingNlink(ctx_, id), IsOkAndHolds(testing::Eq(2u)));
 }
 
-// A file that a program has open there loses its only name: the backing keeps
+// A file that a program has open there is replaced: the backing keeps
 // it under another until the close, so its row is left, with that link. Once it
 // is gone the kernel's handle of it says so, as natively.
 TEST_F(DirCacheFSTest, AFileRenamedForItsOpenIsStaleOnceItIsGone) {
   WriteFile(Path("f"));
+  WriteFile(Path("new"));
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   InodeId f = static_cast<InodeId>(Lookup(kRootInode, "f").second.nodeid);
   auto [opened, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(opened.error, 0);
   ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(),
                             Path(".nfs000000000000000c00000001"), 0),
               IsOk());
-  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_EQ(Rename(kRootInode, "new", kRootInode, "f").error, 0);
   EXPECT_EQ(Getattr(f).second.nlink, 1u);
   ASSERT_EQ(Release(f, fh).error, 0);
   ASSERT_THAT(
@@ -18857,7 +18947,7 @@ TEST_F(DirCacheFSTest, AWrittenFileIsLetGoOfBeforeItsRemovalWouldRenameIt) {
                             Path("other"), 0),
               IsOk());
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   absl::flat_hash_map<std::string_view, InodeId> ids;
   for (std::string_view name : kNames) {
     ids[name] = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
@@ -18911,7 +19001,7 @@ TEST_F(DirCacheFSTest, AFileThatLostANameIsNotHeldUntilItsForget) {
                 IsOk());
   }
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   auto held = [&] { return fs_->bookkeeping().HeldFdCount(); };
   auto write = [&](InodeId id) {
     auto [opened, fh] = Open(id, O_WRONLY);
@@ -20867,8 +20957,8 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow) {
 
 // The same where a removal holds nothing (BackingFilesystem::
 // removal_renames_held_files) and the kernel has the nodeid: ESTALE of a file
-// that had two links, or whose count was unknown, keeps its row, and the name
-// that is left leads to it.
+// that had two links keeps its row, and the name that is left leads to it. One
+// whose count was unknown may lose its last name, so it is hidden, and is held.
 TEST_F(DirCacheFSTest, EstaleOfAnUnheldFileKeepsTheRowUnlessItHadOneLink) {
   WriteFile(Path("two"));
   WriteFile(Path("unknown"));
@@ -20878,22 +20968,25 @@ TEST_F(DirCacheFSTest, EstaleOfAnUnheldFileKeepsTheRowUnlessItHadOneLink) {
                 IsOk());
   }
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   for (std::string_view name : {"two", "unknown"}) {
     SCOPED_TRACE(name);
     auto [found, entry] = Lookup(kRootInode, name);
     ASSERT_EQ(found.error, 0);
     InodeId file = static_cast<InodeId>(entry.nodeid);
-    if (name == "unknown") {
+    bool unknown = name == "unknown";
+    if (unknown) {
       // As a LINK whose phase 3 failed leaves it.
       ASSERT_OK_AND_ASSIGN(Mutation link, BeginAttrChange(ctx_, file));
       link.End();
+    } else {
+      OpenByHandleFailures().push_back(ESTALE);
     }
-    OpenByHandleFailures().push_back(ESTALE);
     EXPECT_EQ(Unlink(kRootInode, name).error, 0);
     EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
+    EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(unknown ? 1 : 0)));
     ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, file));
-    EXPECT_FALSE(row.valid);
+    EXPECT_EQ(row.valid, unknown);
     auto [left, attr] = Getattr(file);
     EXPECT_EQ(left.error, 0);
     EXPECT_EQ(attr.nlink, 1u);

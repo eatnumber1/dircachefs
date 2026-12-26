@@ -1024,6 +1024,29 @@ absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
 absl::Status UnlinkAt(Context &ctx, const Credentials &caller, InodeId parent,
                       std::string_view name, int flags);
 
+// Whether `name` in `parent` can go by an unlinkat where the server forgets a
+// file with its last name (Context::hidden_files): its file, `id` with the row
+// `child` from before the removal, has another name, and nothing has it by this
+// one (formal/nfs_removal.tla, rule 3).
+bool MayUnlinkPlainly(const HiddenFiles &hidden_files, InodeId parent,
+                      std::string_view name, const CachedAttr &child,
+                      InodeId id);
+// Else it is renamed to a hidden name, as `caller`. False if that cannot be
+// done and `name` is there still: the unlinkat then does what it may. An error
+// if it is not known what has become of the name.
+absl::StatusOr<bool> HideAt(Context &ctx, HiddenFiles &hidden_files,
+                            const Credentials &caller, InodeId parent,
+                            std::string_view name, InodeId child);
+// The file with the inode number `ino` on the dentry of a hidden name of it
+// (rule 1), O_PATH.
+absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx,
+                                          const HiddenFiles &hidden_files,
+                                          uint64_t ino);
+// Removes the hidden name `name` of the file `ino`, as dcfs itself. After an
+// error the name is still known.
+absl::Status RemoveHiddenAt(Context &ctx, HiddenFiles &hidden_files,
+                            uint64_t ino, const NameInDirectory &name);
+
 // renameat2(2) of `parent`/`name` to `newparent`/`newname`, with both
 // parents opened O_RDONLY|O_DIRECTORY via OpenNode, as `caller` (as
 // UnlinkAt, for both directories). `flags` is passed

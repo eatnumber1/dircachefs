@@ -62,6 +62,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
+#include "dcfs/hidden_files.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -943,6 +944,66 @@ std::optional<FileDescriptor> DirCacheFS::HoldForRemoval(InodeId id) {
   return *std::move(fd);
 }
 
+absl::Status DirCacheFS::RemoveName(const Credentials &caller, InodeId parent,
+                                    std::string_view name, InodeId child,
+                                    bool is_dir,
+                                    const absl::StatusOr<CachedAttr> &before,
+                                    std::optional<FileDescriptor> &held) {
+  if (is_dir) return UnlinkAt(ctx_, caller, parent, name, AT_REMOVEDIR);
+  if (!ctx_.hidden_files.has_value()) {
+    return UnlinkAt(ctx_, caller, parent, name, 0);
+  }
+  HiddenFiles &hidden_files = *ctx_.hidden_files;
+  if (before.ok() &&
+      MayUnlinkPlainly(hidden_files, parent, name, *before, child)) {
+    return UnlinkAt(ctx_, caller, parent, name, 0);
+  }
+  ASSIGN_OR_RETURN(bool hidden,
+                   HideAt(ctx_, hidden_files, caller, parent, name, child));
+  if (!hidden) return UnlinkAt(ctx_, caller, parent, name, 0);
+  if (!before.ok() || !lookups_.Counted(child).has_value()) {
+    return absl::OkStatus();
+  }
+  absl::StatusOr<FileDescriptor> fd =
+      OpenHidden(ctx_, hidden_files, before->backing_ino);
+  if (fd.ok()) {
+    held = *std::move(fd);
+  } else {
+    LOG(WARNING) << "removed inode " << child
+                 << " cannot be held for the kernel's remaining references to "
+                    "it, which will get ESTALE: "
+                 << fd.status();
+  }
+  return absl::OkStatus();
+}
+
+void DirCacheFS::RemoveHiddenNames(uint64_t ino) {
+  if (!ctx_.hidden_files.has_value()) return;
+  HiddenFiles &hidden_files = *ctx_.hidden_files;
+  for (const NameInDirectory &name : hidden_files.NamesOf(ino)) {
+    absl::Status removed = [&]() -> absl::Status {
+      ASSIGN_OR_RETURN(Mutation mutation,
+                       BeginAttrChange(ctx_, name.directory));
+      absl::Cleanup end = [&] { mutation.End(); };
+      // Before the server is asked: a program of a dead mount hears of no later
+      // change.
+      DropKernelAttrs(mutation.Ids(), "the removal of a hidden name");
+      ctx_.events->MutationSyscallStarting(ctx_);
+      absl::Status unlinked = RemoveHiddenAt(ctx_, hidden_files, ino, name);
+      MutationReturned(mutation, unlinked, /*journaled=*/true);
+      return unlinked;
+    }();
+    if (!removed.ok()) {
+      LOG(WARNING) << "could not remove " << EscapeBytes(name.name)
+                   << " in directory " << name.directory
+                   << ", which keeps the space of a removed file: " << removed;
+      continue;
+    }
+    NoteBestEffort("refresh after the removal of a hidden name",
+                   RefreshAttrsOf(name.directory));
+  }
+}
+
 absl::Status DirCacheFS::RetireRemoved(InodeId id,
                                        std::optional<FileDescriptor> held) {
   RET_CHECK(!HasOpenFiles(id))
@@ -995,6 +1056,8 @@ void DirCacheFS::RetiredInMemory(InodeId id,
   // answer from.
   if (held.has_value() && row.has_value() && lookups_.Counted(id).has_value()) {
     removed_.Keep(id, Removed{.row = *row, .fd = *std::move(held)});
+  } else if (row.has_value()) {
+    RemoveHiddenNames(row->backing_ino);
   }
 }
 
@@ -2886,7 +2949,7 @@ void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
   // reconciles its attributes (see ReconcileWritten).
   // See design.md "mmap after close" (held-fd workaround).
   if (DropLookups(lookups_, id, nlookup)) {
-    ForgetRecord(id, ReinstatedHold::kNone);
+    ForgetRemovedFile(id);
     placeholders_.erase(id);
     const InodeId ids[] = {id};
     ReconcileWritten(ids);
@@ -2908,7 +2971,7 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
   for (const ForgetOne &forget : forgets) {
     InodeId id = static_cast<InodeId>(forget.nodeid);
     if (DropLookups(lookups_, id, forget.nlookup)) {
-      ForgetRecord(id, ReinstatedHold::kNone);
+      ForgetRemovedFile(id);
       placeholders_.erase(id);
       dropped.push_back(id);
     }
@@ -3045,6 +3108,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   }
   RET_CHECK_EQ(child.kind, LookupResult::Kind::kFound);
   std::vector<std::string> names = {std::string(name)};
+  absl::StatusOr<CachedAttr> before = GetAttr(ctx_, child.id);
 
   // Phase 1: mark (parent, name) unknown and mark the attributes that are
   // about to change (the parent's mtime/ctime/nlink, the child's
@@ -3065,12 +3129,12 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   // reachable only through a descriptor taken now.
   std::optional<FileDescriptor> held = HoldForRemoval(child.id);
 
-  // Phase 2: the backing unlinkat. On failure (ENOTEMPTY, EBUSY, ...) the
-  // error is returned as is, after a best-effort re-resolve (see
+  // Phase 2: the backing unlinkat (RemoveName). On failure (ENOTEMPTY, EBUSY,
+  // ...) the error is returned as is, after a best-effort re-resolve (see
   // ReresolveAfterFailure).
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status unlinked =
-      UnlinkAt(ctx_, caller, parent, name, is_dir ? AT_REMOVEDIR : 0);
+      RemoveName(caller, parent, name, child.id, is_dir, before, held);
   // Model: UnlinkSyscall.
   MutationReturned(mutation, unlinked, /*journaled=*/true);
   if (!unlinked.ok()) {
@@ -3150,6 +3214,17 @@ absl::Status RecordOldName(Context &ctx, std::string_view op, InodeId parent,
   }
   // It stays unknown, as phase 1 left it (the model's WhiteoutEntry).
   return absl::OkStatus();
+}
+
+// The names that `src` and an exchanged `dst` were opened by moved with them.
+void NoteRenamed(Context &ctx, InodeId src, InodeId dst,
+                 RenamePlan::OldName old_name, const NameInDirectory &from,
+                 const NameInDirectory &to) {
+  if (!ctx.hidden_files.has_value()) return;
+  ctx.hidden_files->Renamed(src, from, to);
+  if (old_name == RenamePlan::OldName::kDestination) {
+    ctx.hidden_files->Renamed(dst, to, from);
+  }
 }
 
 }  // namespace
@@ -3298,6 +3373,9 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
     // The lifetime model's Remove and Settle (formal/lifetime.tla).
     NoteLifetime(dst.id, LifetimeStep::kRemoved, dst_was_held ? 1 : 0);
   }
+  NoteRenamed(ctx_, src.id, dst.id, plan->old_name,
+              {.directory = parent, .name = names.front()},
+              {.directory = newparent, .name = newnames.front()});
   // The kernel marks the parents' and the moved objects' fields stale
   // without moving their attr_version (fs/fuse/dir.c: fuse_rename_common,
   // fuse_dir_changed, fuse_update_ctime, Linux v7.3-rc7): every inode the
@@ -3434,6 +3512,18 @@ void DirCacheFS::ForgetEveryRecord() {
   for (InodeId id : removed_.Ids()) {
     ForgetRecord(id, ReinstatedHold::kWritten);
   }
+}
+
+void DirCacheFS::ForgetRemovedFile(InodeId id) {
+  if (ctx_.hidden_files.has_value()) ctx_.hidden_files->Forgotten(id);
+  auto it = removed_.Find(id);
+  if (it == removed_.end()) return;
+  // A file that a link gave a name again is hidden from nobody by its hidden
+  // one.
+  std::optional<uint64_t> hidden;
+  if (!it->second.named) hidden = it->second.row.backing_ino;
+  ForgetRecord(id, ReinstatedHold::kNone);
+  if (hidden.has_value()) RemoveHiddenNames(*hidden);
 }
 
 void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {

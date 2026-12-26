@@ -293,9 +293,13 @@ cc_library(
     hdrs = ["hidden_files.h"],
     deps = [
       ":file_handle",
+      ":hidden_name_notes",
       ":hidden_names",
+      ":sqlite",
+      "@absl//absl/container:btree",
       "@absl//absl/container:flat_hash_map",
-      "@absl//absl/container:flat_hash_set",
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
     ],
 )
 
@@ -306,7 +310,13 @@ cc_test(
     srcs = ["hidden_files_test.cc"],
     deps = [
       ":hidden_files",
+      ":hidden_name_notes",
       ":hidden_names",
+      ":sqlite",
+      "//bedrock/testonly:assert_ok_and_assign",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
       "@googletest//:gtest_main",
     ],
 )
@@ -1922,6 +1932,7 @@ cc_library(
       ":sync_point",
       "//bedrock:credentials",
       "//bedrock:fusectl",
+      ":hidden_files",
       ":migrate",
       ":mounts_below",
       "//fusewire:fuse_request",
@@ -1980,6 +1991,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//bedrock:fusectl",
     ":file_handle",
     ":hidden_files",
+    ":hidden_name_notes",
     ":hidden_names",
     "//fusewire:linux_uapi_fuse",
     ":mounts_below",
@@ -3589,6 +3601,7 @@ cc_library(
       "@absl//absl/log",
       "@absl//absl/log:check",
       "@absl//absl/log:vlog_is_on",
+      "@absl//absl/random:distributions",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
