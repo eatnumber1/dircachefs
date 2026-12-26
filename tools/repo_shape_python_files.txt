@@ -44,8 +44,6 @@ tools/agents/gate_adversary.py
 tools/agents/gate_adversary_test.py
 tools/approved_macros.py
 tools/approved_macros_test.py
-tools/backing_syscalls_users.py
-tools/backing_syscalls_users_test.py
 tools/banned_symbols.py
 tools/banned_symbols_self_check_test.py
 tools/banned_symbols_test.py
@@ -72,7 +70,6 @@ tools/diff_coverage/diff_coverage_run.py
 tools/diff_coverage/diff_coverage_run_test.py
 tools/diff_coverage/diff_coverage_test.py
 tools/diff_coverage/no_input_dir_test.py
-tools/downloader_config_test.py
 tools/embeddings/analysis_test.py
 tools/embeddings/baselines.py
 tools/embeddings/baselines_test.py
@@ -80,12 +77,9 @@ tools/embeddings/common.py
 tools/embeddings/cpp_funcs.py
 tools/embeddings/cpp_funcs_test.py
 tools/embeddings/rules.py
-tools/fd_raw_users_test.py
-tools/flock_users_test.py
 tools/format.py
 tools/format_test.py
 tools/githooks_test.py
-tools/gitignore_test.py
 tools/google_section.py
 tools/google_stubs.py
 tools/google_stubs_current_test.py
@@ -122,8 +116,6 @@ tools/style_fix.py
 tools/style_fix_test.py
 tools/style_matchers_test.py
 tools/testonly/pinned_guides_fixture.py
-tools/totw_citations.py
-tools/totw_citations_test.py
 //formal/spec_check:spec_check_lib
 //test/qemu:mkfstools
 //test/qemu:mkfstools_bin
@@ -155,7 +147,6 @@ tools/totw_citations_test.py
 //tools/sbom:sbom_lib
 //tools:approved_macros
 //tools:approved_macros_lib
-//tools:backing_syscalls_users_lib
 //tools:banned_symbols_lib
 //tools:clang_tidy_inventory_lib
 //tools:coverage_diff
@@ -178,4 +169,3 @@ tools/totw_citations_test.py
 //tools:style_checks_lib
 //tools:style_fix
 //tools:style_fix_lib
-//tools:totw_citations_lib

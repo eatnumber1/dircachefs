@@ -1,4 +1,4 @@
-# The direct dependents of //dcfs:syscalls_flock (tools/flock_users_test.py).
+# The direct dependents of //dcfs:syscalls_flock (//tools:flock_users_test).
 # A new line is a deliberate, reviewed edit: a cache database is locked only
 # through //dcfs:instance_lock (dcfs/instance_lock.h, step 26.46), and the
 # umount helper waits only for the daemon's lock file in /run/dcfs.

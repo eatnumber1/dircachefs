@@ -1,4 +1,4 @@
-# The direct dependents of //bedrock:fd_raw (tools/fd_raw_users_test.py).
+# The direct dependents of //bedrock:fd_raw (//tools:fd_raw_users_test).
 # A new line is a deliberate, reviewed edit: bedrock/fd_raw.h is the passkey of
 # FileDescriptor's number (docs/style.md 1.2, ownership), so a dependent is a
 # holder, and tools/style_matchers/raw_fd_access.query lists the same files.
