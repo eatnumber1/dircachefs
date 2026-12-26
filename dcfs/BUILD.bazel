@@ -983,7 +983,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["proc_status_test.cc"],
     deps = [
-      ":backing",
+      "//fusewire:proc_dir",
       "//bedrock:proc_status",
       "//bedrock:syscalls",
       "//bedrock/testonly:assert_ok_and_assign",
@@ -1864,6 +1864,7 @@ cc_library(
     srcs = ["dir_cache_fs.cc"],
     hdrs = ["dir_cache_fs.h"],
     deps = [
+        "//fusewire:proc_dir",
       ":backing_filesystem",
       "//fusewire:fuse_init_policy",
       "//fusewire:linux_uapi_fuse",
@@ -3493,7 +3494,6 @@ cc_library(
     name = "backing",
     visibility = [
         "//dcfs/testonly:__pkg__",
-        "//fusewire:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
@@ -3513,11 +3513,10 @@ cc_library(
       ":device_id",
       ":file_handle",
       "//fusewire:fuse_wire",
+      "//fusewire:proc_dir",
       ":metadata_cache",
       ":migrate",
       ":mount_flags",
-      ":mounts_below",
-      "//bedrock:proc_status",
       "//bedrock:ret_check",
       "//bedrock:span_of",
       "//bedrock:termination_signals",
@@ -3728,6 +3727,7 @@ wrapped_qemu_cc_test(
         ("vdc", "ext4", "32M"),
     ],
     deps = [
+        "//fusewire:proc_dir",
       ":as_caller",
       "//bedrock:span_of",
       "//bedrock/testonly:wrapper_calls",

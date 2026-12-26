@@ -205,6 +205,7 @@
 #include "callgrind.h"
 #include "dcfs/testonly/instruction_pins.h"
 #include "dcfs/testonly/synthetic_cpu.h"
+#include "fusewire/proc_dir.h"
 #endif  // DCFS_INSTRUCTION_COUNTS
 
 namespace dcfs {

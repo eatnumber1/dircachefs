@@ -72,6 +72,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/cache_rows.h"
+#include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

@@ -477,6 +477,7 @@ cc_library(
     hdrs = ["proc_status.h"],
     srcs = ["proc_status.cc"],
     deps = [
+        "@absl//absl/algorithm:container",
       ":capability_set",
       ":status",
       ":syscalls",

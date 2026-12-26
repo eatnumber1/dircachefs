@@ -6,10 +6,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -122,6 +124,28 @@ absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id) {
     uint64_t first = fields[kOutsideColumn];
     uint64_t end = first + fields[kCountColumn];
     if (outer_id >= first && outer_id < end) return true;
+  }
+  return false;
+}
+
+absl::StatusOr<bool> ListsIdmappedOverlay(std::string_view mountinfo) {
+  // A line's fields: the sixth is the mount's options, then come optional ones,
+  // "-", and the type.
+  constexpr size_t kMountOptions = 5;
+  for (std::string_view line :
+       absl::StrSplit(mountinfo, '\n', absl::SkipWhitespace())) {
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    auto separator = absl::c_find(fields, "-");
+    if (separator - fields.begin() <= ptrdiff_t{kMountOptions} ||
+        fields.end() - separator < 2) {
+      return InvalidArgumentErrorBuilder() << "Not a mountinfo line: " << line;
+    }
+    std::vector<std::string_view> options =
+        absl::StrSplit(fields[kMountOptions], ',');
+    if (*std::next(separator) == "overlay" &&
+        absl::c_linear_search(options, "idmapped")) {
+      return true;
+    }
   }
   return false;
 }

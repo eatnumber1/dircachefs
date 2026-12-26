@@ -2373,7 +2373,8 @@ FS_CHOICES_EXEMPT = ("bedrock/ioctl_requests.h", "dcfs/cache_fs_regime.cc",
                      "dcfs/backing_filesystem.h")
 # Names that are no backing's: the mounts whose options name a layer below,
 # and the mount dcfs makes for itself.
-FS_NAMES_ALLOWED = {"dcfs/mounts_below.cc": ("overlay", "ecryptfs", "fuseblk"),
+FS_NAMES_ALLOWED = {"bedrock/proc_status.cc": ("overlay",),
+                    "dcfs/mounts_below.cc": ("overlay", "ecryptfs", "fuseblk"),
                     "dcfs/superblock_probe.cc": ("tmpfs",)}
 
 

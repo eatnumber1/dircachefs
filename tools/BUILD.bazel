@@ -589,6 +589,39 @@ cc_test(
     ],
 )
 
+# Every C++ target of this repository outside //fusewire and //bedrock that a
+# library of //fusewire depends on; :fusewire_deps_test wants none. A test of
+# //fusewire may use the helpers of other packages' tests.
+genquery(
+    name = "fusewire_deps",
+    expression = "filter('^//(?!bedrock:|fusewire:)', " +
+                 "kind('cc_.* rule|system_header rule', " +
+                 "deps(filter('^//fusewire:', kind('cc_library rule', " +
+                 "deps(//fusewire:style_findings))))))",
+    opts = [
+        "--output=label",
+        "--noimplicit_deps",
+    ],
+    scope = ["//fusewire:style_findings"],
+)
+
+cc_test(
+    name = "fusewire_deps_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fusewire_deps_test.cc"],
+    data = [":fusewire_deps"],
+    env = {"FUSEWIRE_DEPS": "$(rootpath :fusewire_deps)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # //dcfs:lifetime_table_deps (the rules the lifetime table depends on,
 # Abseil's left out) against dcfs/lifetime_table_deps.txt: the table makes no
 # system call, opens no database and reads no clock.
@@ -5573,6 +5606,7 @@ TREE_CHECKS = [
     "//tools:banned_symbols_self_check_test",
     "//tools:banned_symbols_test",
     "//tools:bedrock_deps_test",
+    "//tools:fusewire_deps_test",
     "//tools:cache_trust_test",
     "//tools:fd_raw_users_test",
     "//tools:flock_users_test",
