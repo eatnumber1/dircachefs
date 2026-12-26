@@ -9,6 +9,8 @@
 #ifndef DCFS_TESTONLY_SYSCALLS_EXTRA_H_
 #define DCFS_TESTONLY_SYSCALLS_EXTRA_H_
 
+#include <sys/types.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -59,6 +61,13 @@ absl::Status MadviseDontFork(void *address, size_t length);
 // Linux 6.18 fs/aio.c:SYSCALL_DEFINE2(io_setup).
 absl::StatusOr<uint64_t> IoSetup(unsigned events);
 absl::Status IoDestroy(uint64_t context);
+
+// sendfile(2): copies up to `count` bytes of `in` from `offset` to the file
+// position of `out`, which moves past them; the bytes copied. The position of
+// `in` stays.
+absl::StatusOr<size_t> Sendfile(const FileDescriptor &out,
+                                const FileDescriptor &in, off_t offset,
+                                size_t count);
 
 // One finished asynchronous request: the `tag` it was submitted with, and
 // its result (the bytes transferred, or a negative errno).

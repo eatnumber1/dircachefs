@@ -197,6 +197,7 @@
 //test/qemu:nfs_source_test_btrfs_bin
 //test/qemu:nfs_source_test_ext4_bin
 //test/qemu:nfs_sync_test_bin
+//test/qemu:kernel_facts_passthrough_rights_test_bin
 //dcfs/testonly:files_test_bin
 //dcfs/testonly:cost_counter_test_bin
 //dcfs/testonly:trace_recorder_test_bin

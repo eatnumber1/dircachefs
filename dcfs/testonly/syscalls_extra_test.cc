@@ -59,6 +59,30 @@ TEST(SyscallsExtraTest, PersonalityReadsAndSetsTheFlags) {
   EXPECT_EQ(restored, before);
 }
 
+// sendfile(2) reads at the offset given, writes at the output's own position,
+// which moves, and says how much there was; an output opened for reading is
+// EBADF.
+TEST(SyscallsExtraTest, SendfileCopiesFromTheOffsetToThePosition) {
+  ASSERT_OK_AND_ASSIGN(std::string directory, MakeTempDirectory("/tmp", "x"));
+  std::string from = absl::StrCat(directory, "/from");
+  std::string to = absl::StrCat(directory, "/to");
+  constexpr mode_t kMode = 0600;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor made,
+                       syscalls::open(from, O_WRONLY | O_CREAT, kMode));
+  constexpr std::string_view kText = "abcdef";
+  ASSERT_THAT(BackingPwrite(made, kText.data(), kText.size(), 0),
+              ::absl_testing::IsOkAndHolds(kText.size()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor in, syscalls::open(from, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor out,
+                       syscalls::open(to, O_WRONLY | O_CREAT, kMode));
+  constexpr size_t kMoreThanThereIs = 100;
+  EXPECT_THAT(Sendfile(out, in, 1, 2), ::absl_testing::IsOkAndHolds(2u));
+  EXPECT_THAT(Sendfile(out, in, 4, kMoreThanThereIs),
+              ::absl_testing::IsOkAndHolds(2u));
+  EXPECT_THAT(ReadFileToString(to), ::absl_testing::IsOkAndHolds("bcef"));
+  EXPECT_EQ(StatusToErrno(Sendfile(in, in, 0, 1).status()), EBADF);
+}
+
 // The address one past the start of a mapping, which is no page's.
 void *SecondByteOf(void *mapping) {
   return &SpanOf(static_cast<std::byte *>(mapping), 2)[1];
