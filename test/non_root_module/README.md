@@ -12,7 +12,18 @@ cd test/non_root_module
 bazel build --target_pattern_file=targets.txt
 ```
 
+CI analyzes the targets on every push (the job `static-analyzer`), which takes
+about a minute and finds a refused extension, a wrong label
+and a package that does not resolve. It builds nothing, so a patch that is
+lost or a wrong path in a command shows only in the build above, which is run
+by hand.
+
 `MODULE.bazel` is the example of what such a module has to write. The three
 lines that register the toolchain are part of it: a dependency's toolchains
 come after those of the modules before it, so without them Bazel takes the
 machine's compiler. `:toolchain` compiles with the pinned one only.
+
+This repository's `--config=asan` and the like do not exist here either, as
+they are lines of its `.bazelrc`. A module copies the lines it needs, with
+`--@dircachefs//tools/build_settings:sanitizer=asan` for the setting.
+`@dircachefs//dcfs:main` builds that way.
