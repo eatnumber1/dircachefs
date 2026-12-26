@@ -215,12 +215,28 @@ TEST_F(RunQemuCostTest, AHostWithoutPressureInformationSaysSo) {
 }
 
 // DCFS_PIN_NON_SMT=1 pins QEMU to one logical CPU of each core. A stand-in for
-// taskset(1) notes what is asked for, whatever CPUs the host would allow.
+// taskset(1) notes what is asked for, and the CPUs are two pairs of threads,
+// whatever the host has.
 class RunQemuPinningTest : public RunQemuCostTest {
  protected:
   void SetUp() override {
     RunQemuCostTest::SetUp();
+    RemoveAll(Path("cpus"));
+    ASSERT_TRUE(MakeDirectory(Path("cpus")).ok());
+    for (const auto &[cpu, siblings] :
+         {std::pair<std::string_view, std::string_view>{"cpu0", "0-1\n"},
+          {"cpu1", "0-1\n"},
+          {"cpu2", "2-3\n"},
+          {"cpu3", "2-3\n"}}) {
+      std::string directory = absl::StrCat("cpus/", cpu);
+      ASSERT_TRUE(MakeDirectory(Path(directory)).ok());
+      ASSERT_TRUE(
+          MakeDirectory(Path(absl::StrCat(directory, "/topology"))).ok());
+      Write(absl::StrCat(directory, "/topology/thread_siblings_list"),
+            siblings);
+    }
     environment_ = environment_.With("DCFS_TASKSET", Path("bin/taskset"))
+                       .With("DCFS_CPU_SYSFS", Path("cpus"))
                        .With("TASKSET_ARGS", Path("taskset.args"));
   }
   bool AskedForTaskset() const { return FileSize(Path("taskset.args")).ok(); }
@@ -249,19 +265,6 @@ TEST_F(RunQemuPinningTest, TheLogNamesTheCpusAskedFor) {
 }
 
 TEST_F(RunQemuPinningTest, ItTakesOneCpuOfEachPairOfThreads) {
-  RemoveAll(Path("cpus"));
-  EXPECT_TRUE(MakeDirectory(Path("cpus")).ok());
-  for (const auto &[cpu, siblings] :
-       {std::pair<std::string_view, std::string_view>{"cpu0", "0-1\n"},
-        {"cpu1", "0-1\n"},
-        {"cpu2", "2-3\n"},
-        {"cpu3", "2-3\n"}}) {
-    std::string directory = absl::StrCat("cpus/", cpu);
-    EXPECT_TRUE(MakeDirectory(Path(directory)).ok());
-    EXPECT_TRUE(MakeDirectory(Path(absl::StrCat(directory, "/topology"))).ok());
-    Write(absl::StrCat(directory, "/topology/thread_siblings_list"), siblings);
-  }
-  environment_ = environment_.With("DCFS_CPU_SYSFS", Path("cpus"));
   Pin("1");
   Reported("COST cpu_us=400000\n");
   EXPECT_EQ(Contents("taskset.args"), "-c 0,2\n");

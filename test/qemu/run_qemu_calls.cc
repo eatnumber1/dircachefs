@@ -78,6 +78,7 @@ void RunQemuCalls::SetUp() {
                      .Without("DCFS_FORCE_CPUS")
                      .Without("DCFS_FORCE_TCG")
                      .Without("DCFS_PIN_NON_SMT")
+                     .With("FAKE_RUN_QEMU_DIRECTORY", directory_)
                      .With("TEST_TMPDIR", Path("tmp"))
                      .With("TEST_UNDECLARED_OUTPUTS_DIR", Path("out"));
 }

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The stand-in for every program scripts/run-qemu.sh starts by a path it is
 // given, chosen by the name it is linked under in <dir>/bin
-// (run_qemu_calls.h). It notes its name and arguments, tab-separated, as a
-// line of <dir>/calls (mke2fs: its MKE2FS_CONFIG before them) and succeeds.
-// The guest of `qemu` prints <dir>/console, and runs on until it is killed if
-// there is a <dir>/stays, or is gone before <dir>/last-words are printed; the
-// host's pressure is <dir>/pressure.after from its start. mkfs-xfs uses the CPU
-// time that <dir>/mkfs-cpu-ms says.
+// (run_qemu_calls.h; <dir> is $FAKE_RUN_QEMU_DIRECTORY, as a program found
+// through PATH has no directory in its name). It notes its name and arguments,
+// tab-separated, as a line of <dir>/calls (mke2fs: its MKE2FS_CONFIG before
+// them) and succeeds. The guest of `qemu` prints <dir>/console, and runs on
+// until it is killed if there is a <dir>/stays, or is gone before
+// <dir>/last-words are printed; the host's pressure is <dir>/pressure.after
+// from its start. mkfs-xfs uses the CPU time that <dir>/mkfs-cpu-ms says.
 #include <sys/types.h>
 
 #include <cstddef>
@@ -108,8 +109,8 @@ absl::Status UseCpu(const std::string &dir) {
 absl::Status Run(std::span<const std::string> argv) {
   std::string_view path = argv[0];
   std::string_view name = path.substr(path.rfind('/') + 1);
-  std::string dir =
-      absl::StrCat(path.substr(0, path.size() - name.size()), "..");
+  ASSIGN_OR_RETURN(std::string dir,
+                   EnvironmentValueOfThisProcess("FAKE_RUN_QEMU_DIRECTORY"));
   std::span<const std::string> args = argv.subspan(1);
   std::vector<std::string> call = {std::string(name)};
   if (name == "mke2fs") {
