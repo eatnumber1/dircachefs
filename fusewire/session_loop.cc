@@ -197,6 +197,7 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
   if (!queued_.empty()) {
     std::string next = std::move(queued_.front());
     queued_.pop_front();
+    ServeForgetsBefore(next);
     ServeMessage(next);
     return true;
   }
@@ -229,6 +230,7 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
   RETURN_IF_ERROR(CheckWhole(*read));
   std::span<const char> message = std::span(buffer_).first(*read);
   absl::StatusOr<RequestHeader> header = DecodeRequestHeader(message);
+  ServeForgetsBefore(message);
   ServeMessage(message);
   if (!header.ok() || header->opcode != FUSE_INIT) return true;
   // An INIT that left the session awaiting one ends it with EPROTO, as
@@ -528,22 +530,47 @@ void SessionLoop::Drain() {
     if ((*ready & POLLIN) == 0) return;
     std::optional<std::span<const char>> message = ReadToDrain();
     if (!message.has_value()) return;
-    absl::StatusOr<DecodedRequest> decoded = Decode(*message);
-    if (decoded.ok()) {
-      if (const auto *interrupt =
-              std::get_if<InterruptRequest>(&decoded->body)) {
-        MarkInterrupted(interrupt->target);
-        continue;
-      }
-      // In the table from now: an INTERRUPT of it, read by a later drain,
-      // marks it before it is served.
-      unanswered_.try_emplace(decoded->header.unique, false);
-    }
+    if (TakeInterrupt(*message)) continue;
     // Served after the current request (Run), refused there if it is
     // malformed: a copy of its bytes, since the next drain reuses
     // drain_buffer_.
     queued_.emplace_back(message->begin(), message->end());
     return;
+  }
+}
+
+bool SessionLoop::TakeInterrupt(std::span<const char> message) {
+  absl::StatusOr<DecodedRequest> decoded = Decode(message);
+  // Its serving refuses one that is malformed.
+  if (decoded.ok()) {
+    if (const auto *interrupt = std::get_if<InterruptRequest>(&decoded->body)) {
+      MarkInterrupted(interrupt->target);
+      return true;
+    }
+    // In the table from now: an INTERRUPT of it, read by a later drain, marks
+    // it before it is served.
+    unanswered_.try_emplace(decoded->header.unique, false);
+  }
+  return false;
+}
+
+void SessionLoop::ServeForgetsBefore(std::span<const char> message) {
+  // An INTERRUPT of `message` itself may be there too.
+  if (state_ != SessionState::kInitialized || !handler_.ForgetsFirst() ||
+      TakeInterrupt(message)) {
+    return;
+  }
+  while (std::optional<std::span<const char>> next = ReadToDrain()) {
+    if (TakeInterrupt(*next)) continue;
+    // A copy, as in Drain: the serving of a FORGET may drain too.
+    std::string copy(next->begin(), next->end());
+    absl::StatusOr<RequestHeader> header = DecodeRequestHeader(copy);
+    if (header.ok() && (header->opcode == FUSE_FORGET ||
+                        header->opcode == FUSE_BATCH_FORGET)) {
+      ServeMessage(copy);
+    } else {
+      queued_.push_back(std::move(copy));
+    }
   }
 }
 

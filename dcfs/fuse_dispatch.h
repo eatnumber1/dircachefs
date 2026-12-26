@@ -23,6 +23,7 @@ class FuseDispatch final : public RequestHandler {
   void Serve(const DecodedRequest &request, ReplySink &sink) override;
   // The periodic sync point's next step, if one is under way or due.
   bool AfterRequest() override { return fs_.RunDueSyncPoint(); }
+  bool ForgetsFirst() const override { return fs_.AwaitsForgets(); }
   // DirCacheFS::Init's choice.
   absl::StatusOr<InitChoice> Init(const InitOffer &offer) override {
     return fs_.Init(offer);

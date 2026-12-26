@@ -231,6 +231,13 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // (DecodeRequestHeader: fixed offsets).
   absl::StatusOr<DecodedRequest> Decode(std::span<const char> message) const;
   void Drain();
+  // If the handler asks for it (RequestHandler::ForgetsFirst), reads the device
+  // until it is empty before `message` is served, and serves each FORGET that
+  // is there; the requests are served after `message`, in their order.
+  void ServeForgetsBefore(std::span<const char> message);
+  // Takes in `message`, read ahead: an INTERRUPT marks its request, and that is
+  // all; any other awaits its serving from here on. Whether it was one.
+  bool TakeInterrupt(std::span<const char> message);
   // One read of the device into drain_buffer_ for Drain: the message, or
   // none when the read fails or is short (the drain then ends; ENODEV and
   // ECONNABORTED also mark the device gone).

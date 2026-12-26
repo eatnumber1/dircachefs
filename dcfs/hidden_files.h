@@ -150,8 +150,9 @@ class HiddenFiles {
   }
   std::vector<std::string> ClientsNamesIn(int64_t directory) const;
 
-  // Every hidden name.
+  // Every hidden name, and whether there is one.
   std::vector<HiddenName> Names() const;
+  bool HasNames() const { return !files_.empty(); }
   // The nodeids of the directories that have one, of the files that this run
   // gave one, and of what is suspect: a crash would leave what is recorded of
   // them wrong, so their rows stay dirty (rule 8).

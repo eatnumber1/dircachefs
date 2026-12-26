@@ -68,6 +68,11 @@ class RequestHandler {
   // waits is not kept long; whether more is left, which the loop then calls it
   // for again as soon as no request waits.
   virtual bool AfterRequest() = 0;
+  // Whether a request is to be served after every FORGET that the kernel had
+  // queued before it. The kernel hands out both by turns
+  // (fs/fuse/dev.c:fuse_dev_do_read).
+  // Read, not pinned: if it handed out the FORGETs first, nothing would change.
+  virtual bool ForgetsFirst() const = 0;
   // The reply to the kernel's INIT `offer` (of protocol 7.41 or later), or
   // why the INIT is refused, which SessionLoop answers EPROTO.
   virtual absl::StatusOr<InitChoice> Init(const InitOffer &offer) = 0;

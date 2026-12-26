@@ -323,6 +323,13 @@ class DirCacheFS : private Bookkeeping {
   // One step of it at a time, requests served between two (SyncPoint):
   // whether there is more to do.
   bool RunDueSyncPoint();
+  // Whether a removed file has a hidden name, which goes with the kernel's
+  // FORGET of the file: that moves the directory's change time, so no request
+  // that began after the FORGET may be served before it (formal/
+  // nfs_removal.tla, rule 6).
+  bool AwaitsForgets() const {
+    return ctx_.hidden_files.has_value() && ctx_.hidden_files->HasNames();
+  }
   // The sync timer (docs/rules/style/no-timers.md; russ, 2026-12-23: "Yes, I
   // approve that one timer."): `set` makes OnSyncTimer be called once, that
   // long from then, in place of any time set before, and RunDueSyncPoint after

@@ -261,6 +261,7 @@ class Loopback final : public dcfs::RequestHandler {
   }
 
   bool AfterRequest() override { return false; }
+  bool ForgetsFirst() const override { return false; }
 
   absl::StatusOr<dcfs::InitChoice> Init(const dcfs::InitOffer &offer) override {
     using enum dcfs::InitFlag;
