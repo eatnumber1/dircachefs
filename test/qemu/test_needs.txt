@@ -1273,6 +1273,18 @@
 //test/qemu:unbound_subvolume_idle_test | drop_caches_evicts_btrfs_metadata | guest/unbound_subvolume_idle_test.cc expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:unbound_subvolume_idle_test | io_counters | guest/unbound_subvolume_idle_test.cc compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:unbound_subvolume_idle_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:wipe_fault_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:wipe_fault_test | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:wipe_fault_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:wipe_fault_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:wipe_fault_test_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:wipe_fault_test_latest | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:wipe_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:wipe_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:wipe_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:wipe_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:wipe_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:wipe_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:write_error_nojournal_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:write_error_nojournal_test | virtio_disk_names | guest/fsync_facts.cc:87 reads a disk's kernel name in sysfs
 //test/qemu:write_error_nojournal_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey

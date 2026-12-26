@@ -10,15 +10,16 @@
 // so that one whose loss no longer happens turns red.
 #include <asm-generic/errno.h>
 #include <fcntl.h>
+#include <linux/btrfs.h>
+#include <linux/magic.h>
 #include <linux/stat.h>
 // include-cleaner looks for SEEK_* in <stdio.h>, not <cstdio>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdio.h>
-#include <sys/wait.h>
+#include <sys/statfs.h>
 
 #include <array>
 #include <cerrno>
-#include <csignal>
 #include <cstddef>
 #include <memory>
 #include <span>
@@ -29,10 +30,9 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
-#include "absl/container/fixed_array.h"
+#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -43,18 +43,19 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/dirents.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
-#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/forget_list.h"
-#include "dcfs/testonly/process.h"
+#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/coarse_clock.h"
-#include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/forget_harness.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/wipe_world.h"
 
 namespace dcfs {
 namespace {
@@ -63,8 +64,9 @@ using ::absl_testing::IsOk;
 using ::testing::IsEmpty;
 
 // The bytes a first read of a directory takes, in the cases of a listing's
-// position: one record or two, a few, and most of it.
-constexpr std::array<size_t, 4> kFirstReadBytes = {48, 96, 200, 400};
+// position: ".", ".." and one name (24 bytes each), two names, a few, and most
+// of it. Not less: before the first name no position can be lost.
+constexpr std::array<size_t, 4> kFirstReadBytes = {72, 96, 200, 400};
 constexpr size_t kListBufferBytes = 8192;
 // The stat flag that makes a network file system ask: harmless here, and what
 // the harness uses.
@@ -116,76 +118,6 @@ INSTANTIATE_TEST_SUITE_P(
 
 // ---- What a deleted cache loses, case by case ----
 
-// A real daemon on a source, which can be stopped, have its cache deleted, and
-// be started again.
-class PinWorld {
- public:
-  static absl::StatusOr<std::unique_ptr<PinWorld>> Create(
-      const std::string &dir) {
-    RETURN_IF_ERROR(MakeDirectory(dir));
-    RETURN_IF_ERROR(MakeDirectory(absl::StrCat(dir, "/src")));
-    RETURN_IF_ERROR(MakeDirectory(absl::StrCat(dir, "/mnt")));
-    std::unique_ptr<PinWorld> world(new PinWorld(dir));
-    RETURN_IF_ERROR(world->StartDaemon());
-    return world;
-  }
-
-  std::string Source(std::string_view rel = "") const {
-    return absl::StrCat(dir_, "/src", rel.empty() ? "" : "/", rel);
-  }
-  std::string Mount(std::string_view rel = "") const {
-    return absl::StrCat(dir_, "/mnt", rel.empty() ? "" : "/", rel);
-  }
-
-  // Stops the daemon, deletes the cache if `wipe`, starts it again. In order
-  // (SIGTERM) the daemon has ended every release first, so the test holds
-  // nothing open; killed (SIGKILL) it may hold files open.
-  absl::Status Restart(StopHow how, bool wipe) {
-    if (how == StopHow::kKilled) {
-      RETURN_IF_ERROR(mount_->Crash());
-    } else {
-      ASSIGN_OR_RETURN(pid_t pid, mount_->Running());
-      RETURN_IF_ERROR(WaitForReleases(
-          {.counters = Counters(), .mount = Mount(), .pid = pid}));
-      RETURN_IF_ERROR(syscalls::kill(pid, SIGTERM));
-      ASSIGN_OR_RETURN(int wait_status, mount_->Reap());
-      if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0) {
-        return InternalErrorBuilder()
-               << "the daemon ended with wait status " << wait_status;
-      }
-      RETURN_IF_ERROR(RunCommand({"/bin/umount", "-l", Mount()}));
-    }
-    if (wipe) {
-      for (std::string_view suffix : {"", "-wal", "-shm"}) {
-        absl::Status removed = BackingUnlinkat(
-            DirFd::Cwd(), absl::StrCat(dir_, "/cache.db", suffix), 0);
-        if (!removed.ok() && !absl::IsNotFound(removed)) return removed;
-      }
-    }
-    return StartDaemon();
-  }
-
- private:
-  explicit PinWorld(std::string dir) : dir_(std::move(dir)) {}
-
-  std::string Counters() const { return absl::StrCat(dir_, "/counters"); }
-
-  absl::Status StartDaemon() {
-    absl::Status removed = BackingUnlinkat(DirFd::Cwd(), Counters(), 0);
-    if (!removed.ok() && !absl::IsNotFound(removed)) return removed;
-    RETURN_IF_ERROR(CountInto(Counters()));
-    ASSIGN_OR_RETURN(
-        mount_,
-        DcfsMount::Start({.source = Source(),
-                          .mountpoint = Mount(),
-                          .cache_db = absl::StrCat(dir_, "/cache.db")}));
-    return absl::OkStatus();
-  }
-
-  std::string dir_;
-  absl_nullable std::unique_ptr<DcfsMount> mount_;
-};
-
 std::string AtimeOf(const std::string &path) {
   absl::StatusOr<struct statx> x = BackingStatx(
       DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW | kStatForceSync, STATX_ATIME);
@@ -208,10 +140,55 @@ absl::StatusOr<std::vector<std::string>> NamesFrom(const FileDescriptor &dir,
   return names;
 }
 
+// A file handle of at most kMaxHandleBytes bytes.
+class Handle {
+ public:
+  static absl::StatusOr<Handle> Of(const std::string &path) {
+    Handle handle;
+    handle.get().handle_bytes = kMaxHandleBytes;
+    int mount_id = 0;
+    RETURN_IF_ERROR(
+        BackingNameToHandleAt(DirFd::Cwd(), path, handle.get(), mount_id));
+    return handle;
+  }
+
+  // What an open by the handle on the mount at `mount` gives: 0 or an errno.
+  int OpenOn(const std::string &mount) const {
+    absl::StatusOr<FileDescriptor> root =
+        BackingOpenat(DirFd::Cwd(), mount, O_RDONLY | O_DIRECTORY);
+    if (!root.ok()) return StatusToErrno(root.status());
+    return StatusToErrno(
+        BackingOpenByHandleAt(*root, get(), O_RDONLY).status());
+  }
+
+ private:
+  static constexpr size_t kMaxHandleBytes = 128;
+
+  Handle() = default;
+  file_handle &get() { return *reinterpret_cast<file_handle *>(&buf_.front()); }
+  const file_handle &get() const {
+    return *reinterpret_cast<const file_handle *>(&buf_.front());
+  }
+
+  alignas(file_handle) std::array<unsigned char, sizeof(file_handle) +
+                                                     kMaxHandleBytes> buf_ = {};
+};
+
 class WipePinTest : public WipeTest {
  protected:
-  absl::StatusOr<std::unique_ptr<PinWorld>> World(bool wipe) {
-    return PinWorld::Create(absl::StrCat(work_, "/pin", wipe ? "w" : "c"));
+  absl::StatusOr<std::unique_ptr<WipeWorld>> World(
+      bool wipe,
+      absl::FunctionRef<absl::Status(const std::string &dir)> make_source =
+          MakePlainSource) {
+    std::string dir = absl::StrCat(work_, "/pin", wipe ? "w" : "c");
+    RETURN_IF_ERROR(MakeDirectory(dir));
+    RETURN_IF_ERROR(make_source(dir));
+    return WipeWorld::Create(dir, absl::StrCat(dir, "/src"));
+  }
+
+ private:
+  static absl::Status MakePlainSource(const std::string &dir) {
+    return MakeDirectory(absl::StrCat(dir, "/src"));
   }
 };
 
@@ -219,33 +196,63 @@ class WipePinTest : public WipeTest {
 // after a restart that keeps the cache, and is ESTALE after one that deleted
 // it.
 TEST_F(WipePinTest, H1AFileHandleIsStaleAfterTheCacheIsDeleted) {
-  constexpr size_t kMaxHandleBytes = 128;
   absl::btree_map<bool, std::pair<int, int>> opens;  // by wipe: before, after
   for (bool wipe : {false, true}) {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<PinWorld> world, World(wipe));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<WipeWorld> world, World(wipe));
     ASSERT_THAT(WriteStringToFile(world->Mount("f"), "data"), IsOk());
-    absl::FixedArray<unsigned char> storage(sizeof(file_handle) +
-                                            kMaxHandleBytes);
-    auto *absl_nonnull handle = reinterpret_cast<file_handle *>(storage.data());
-    handle->handle_bytes = kMaxHandleBytes;
-    int mount_id = 0;
-    ASSERT_THAT(BackingNameToHandleAt(DirFd::Cwd(), world->Mount("f"), *handle,
-                                      mount_id),
-                IsOk());
-    auto open_it = [&]() -> int {
-      absl::StatusOr<FileDescriptor> root =
-          BackingOpenat(DirFd::Cwd(), world->Mount(), O_RDONLY | O_DIRECTORY);
-      if (!root.ok()) return StatusToErrno(root.status());
-      absl::StatusOr<FileDescriptor> opened =
-          BackingOpenByHandleAt(*root, *handle, O_RDONLY);
-      return opened.ok() ? 0 : StatusToErrno(opened.status());
-    };
-    int before = open_it();
+    ASSERT_OK_AND_ASSIGN(Handle handle, Handle::Of(world->Mount("f")));
+    int before = handle.OpenOn(world->Mount());
     ASSERT_THAT(world->Restart(StopHow::kInOrder, wipe), IsOk());
-    opens[wipe] = {before, open_it()};
+    opens[wipe] = {before, handle.OpenOn(world->Mount())};
   }
   EXPECT_EQ(opens[false], std::make_pair(0, 0)) << "the control";
   EXPECT_EQ(opens[true], std::make_pair(0, ESTALE)) << "the cache deleted";
+}
+
+// A source that is a snapshot of a subvolume which held the subvolume s/n: in
+// it s/n is btrfs's placeholder, an empty directory (kernel_facts_btrfs_subvol_
+// test, ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume).
+absl::Status MakeSourceWithAPlaceholder(const std::string &dir) {
+  RETURN_IF_ERROR(MakeSubvolume(dir, "origin"));
+  std::string origin = absl::StrCat(dir, "/origin");
+  RETURN_IF_ERROR(MakeDirectory(absl::StrCat(origin, "/s")));
+  RETURN_IF_ERROR(MakeSubvolume(absl::StrCat(origin, "/s"), "n"));
+  btrfs_ioctl_vol_args_v2 args = {};
+  constexpr std::string_view kName = "src";
+  kName.copy(args.name, sizeof(args.name) - 1);
+  ASSIGN_OR_RETURN(FileDescriptor from,
+                   BackingOpenat(DirFd::Cwd(), origin, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
+                                                {.args = args, .named = from})
+      .status();
+}
+
+// H1b (subvolumes.id, subvolumes.fuse_gen of a placeholder): a handle of a
+// snapshot's placeholder still finds it after a restart that keeps the cache
+// (the open of what it finds is refused, as of any stub), and is ESTALE after
+// one that deleted it. btrfs alone has placeholders.
+TEST_F(WipePinTest, H1bAPlaceholdersHandleIsStaleAfterTheCacheIsDeleted) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor disk,
+                       BackingOpenat(DirFd::Cwd(), work_, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, BackingFstatfs(disk));
+  if (!std::cmp_equal(fs.f_type, BTRFS_SUPER_MAGIC)) {
+    GTEST_SKIP() << "needs btrfs subvolumes";
+  }
+  absl::btree_map<bool, std::pair<int, int>> opens;  // by wipe: before, after
+  for (bool wipe : {false, true}) {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<WipeWorld> world,
+                         World(wipe, MakeSourceWithAPlaceholder));
+    ASSERT_OK_AND_ASSIGN(Handle handle, Handle::Of(world->Mount("s/n")));
+    int before = handle.OpenOn(world->Mount());
+    ASSERT_THAT(world->Restart(StopHow::kInOrder, wipe), IsOk());
+    opens[wipe] = {before, handle.OpenOn(world->Mount())};
+  }
+  EXPECT_EQ(opens[false], std::make_pair(EOPNOTSUPP, EOPNOTSUPP))
+      << "the control";
+  EXPECT_EQ(opens[true], std::make_pair(EOPNOTSUPP, ESTALE))
+      << "the cache deleted";
 }
 
 // H2 (inodes.atime of directories and symlinks, allowed): the access time that
@@ -262,7 +269,7 @@ TEST_F(WipePinTest, H2TheStampedAccessTimeOfADirectoryGoesWithTheCache) {
   };
   absl::btree_map<bool, Looks> seen;
   for (bool wipe : {false, true}) {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<PinWorld> world, World(wipe));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<WipeWorld> world, World(wipe));
     ASSERT_THAT(MakeDirectory(world->Mount("d")), IsOk());
     ASSERT_THAT(WriteStringToFile(world->Mount("d/a"), "a"), IsOk());
     auto list = [&]() -> absl::Status {
@@ -309,18 +316,24 @@ TEST_F(WipePinTest, H2TheStampedAccessTimeOfADirectoryGoesWithTheCache) {
 // several sizes of a first read so that no one offset decides: the control
 // goes on with the names that were left; with the cache deleted the same
 // position does not go on with them. What is certain is that, and that the
-// names it gives are names of the directory.
+// names it gives are names of the directory. Every other name made is removed
+// again, so that the old cache's numbers have gaps and a fresh one's have none:
+// then the two differ in whatever order the file system lists (xfs and btrfs
+// list a small directory in the order it was made, as dcfs numbered it).
 TEST_F(WipePinTest, H3APositionInAListingIsNotKeptByTheCache) {
   constexpr int kNames = 20;
   constexpr int kFirstName = 100;
   absl::btree_map<bool, std::vector<std::vector<std::string>>> rests;
   for (bool wipe : {false, true}) {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<PinWorld> world, World(wipe));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<WipeWorld> world, World(wipe));
     ASSERT_THAT(MakeDirectory(world->Mount("d")), IsOk());
     for (int i = 0; i < kNames; ++i) {
+      std::string gap = world->Mount(absl::StrCat("d/g", kFirstName - i));
+      ASSERT_THAT(WriteStringToFile(gap, "x"), IsOk());
       ASSERT_THAT(WriteStringToFile(
                       world->Mount(absl::StrCat("d/n", kFirstName - i)), "x"),
                   IsOk());
+      ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), gap, 0), IsOk());
     }
     std::vector<off_t> cookies;
     std::vector<std::vector<std::string>> before;
@@ -378,7 +391,7 @@ TEST_F(WipePinTest, H6AFileHeldThroughAKilledDaemonIsUnknownToANewCache) {
   constexpr off_t kHeldSize = kHeld.size();
   absl::btree_map<bool, std::vector<off_t>> sizes;
   for (bool wipe : {false, true}) {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<PinWorld> world, World(wipe));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<WipeWorld> world, World(wipe));
     ASSERT_THAT(WriteStringToFile(world->Mount("f"), kHeld), IsOk());
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor held,
@@ -405,24 +418,18 @@ TEST_F(WipePinTest, H6AFileHeldThroughAKilledDaemonIsUnknownToANewCache) {
       << "the cache deleted";
 }
 
-// Each fact of cache_facts.txt has a pinned case or is named here with its
-// reason and the slice that brings it.
+// Each fact of cache_facts.txt has a pinned case here or is named with the
+// test that has it: a failed fsync needs a disk that fails a write.
 struct NoPin {
   std::string_view fact;
   std::string_view reason;
 };
-constexpr std::array<NoPin, 3> kNoPin = {{
-    {.fact = "H1b",
-     .reason = "a snapshot's placeholder needs a btrfs snapshot with a nested "
-               "subvolume: the btrfs slice"},
-    {.fact = "H4",
-     .reason = "a failed fsync needs a disk that fails a write, and an ext4 "
-               "without a journal: the slice with a fault disk"},
-    {.fact = "H5",
-     .reason = "the error an fsync owes needs a failed write too: the slice "
-               "with a fault disk"},
+constexpr std::array<NoPin, 2> kNoPin = {{
+    {.fact = "H4", .reason = "pinned by //test/qemu:wipe_fault_test"},
+    {.fact = "H5", .reason = "pinned by //test/qemu:wipe_fault_test"},
 }};
-constexpr std::array<std::string_view, 4> kPinned = {"H1", "H2", "H3", "H6"};
+constexpr std::array<std::string_view, 5> kPinned = {"H1", "H1b", "H2", "H3",
+                                                     "H6"};
 
 TEST_F(WipePinTest, EveryFactIsPinnedOrNamedWithItsReason) {
   std::vector<std::string> problems;
