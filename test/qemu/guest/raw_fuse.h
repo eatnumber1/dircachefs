@@ -19,6 +19,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <deque>
 #include <future>
 #include <memory>
@@ -33,6 +34,7 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -78,6 +80,10 @@ inline constexpr uint32_t kMaxWrite = uint32_t{128} * 1024;
 inline constexpr size_t kReadBuffer = size_t{256} * 1024;
 inline constexpr uint32_t kFusePage = 4096;
 inline constexpr std::string_view kXattrValue = "v";
+inline constexpr std::string_view kCapabilityName = "security.capability";
+// A vfs_cap_data of VFS_CAP_REVISION_2 that grants CAP_CHOWN (bit 0).
+inline constexpr std::string_view kCapabilityValue =
+    std::string_view("\0\0\0\2\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 20);
 inline constexpr std::string_view kXattrList = std::string_view("user.k\0", 7);
 // The permission bits (S_IRWXUGO | S_ISUID | S_ISGID | S_ISVTX) and the modes
 // the server's nodes have.
@@ -273,6 +279,11 @@ class RawFuse {
     st.st_mode = (st.st_mode & S_IFMT) | mode;
     acls_[node] = std::string(acl.begin(), acl.end());
   }
+
+  // Whether `node` has a security.capability: from the SETXATTR of one until
+  // its next SETATTR. A REMOVEXATTR of it is answered EOPNOTSUPP and removes
+  // nothing. For between two Serves.
+  bool HasCapability(uint64_t node) const { return capable_.contains(node); }
 
   // Adds `count` files named `prefix` and a number to directory `parent`, so
   // that a listing of it takes more than one reply. For between two Serves.
@@ -695,6 +706,7 @@ class RawFuse {
       if (r.changes.uid) st.st_uid = r.uid;
       if (r.changes.gid) st.st_gid = r.gid;
       if (r.changes.size) st.st_size = static_cast<off_t>(r.size);
+      s.capable_.erase(h.nodeid);
       s.Send(h.unique, EncodeAttr(st, absl::ZeroDuration()));
     }
     void operator()(const ReadlinkRequest &) {
@@ -740,6 +752,12 @@ class RawFuse {
         s.names_.erase(it);
       }
       s.names_[{r.newdir, std::string(r.newname)}] = id;
+      if ((r.flags & RENAME_WHITEOUT) != 0) {
+        // A character device of number 0 is a whiteout. An overlayfs mounts
+        // with a FUSE upper only if it can make one so
+        // (fs/overlayfs/super.c:ovl_make_workdir).
+        s.names_[{h.nodeid, std::string(r.oldname)}] = s.MakeNode(S_IFCHR);
+      }
       s.Send(h.unique, "");
     }
     void operator()(const LinkRequest &r) {
@@ -775,7 +793,10 @@ class RawFuse {
     void operator()(const ReleasedirRequest &) { s.Send(h.unique, ""); }
     void operator()(const FsyncRequest &) { s.Send(h.unique, ""); }
     void operator()(const FsyncdirRequest &) { s.Send(h.unique, ""); }
-    void operator()(const SetxattrRequest &) { s.Send(h.unique, ""); }
+    void operator()(const SetxattrRequest &r) {
+      if (r.name == kCapabilityName) s.capable_.insert(h.nodeid);
+      s.Send(h.unique, "");
+    }
     void operator()(const GetxattrRequest &r) {
       if (s.invalidate_during_getxattr_) {
         // (A negative offset: no page is dropped.)
@@ -788,6 +809,8 @@ class RawFuse {
       if (r.name == "system.posix_acl_access" && acl != s.acls_.end() &&
           !acl->second.empty()) {
         value = acl->second;
+      } else if (r.name == kCapabilityName && s.HasCapability(h.nodeid)) {
+        value = kCapabilityValue;
       } else if (r.name != "user.k") {
         // The kernel asks for a file's capability before a change of it.
         s.Fail(h.unique, ReplyError::Of<ENODATA>());
@@ -806,7 +829,13 @@ class RawFuse {
         s.Send(h.unique, kXattrList);
       }
     }
-    void operator()(const RemovexattrRequest &) { s.Send(h.unique, ""); }
+    void operator()(const RemovexattrRequest &r) {
+      if (r.name == kCapabilityName && s.HasCapability(h.nodeid)) {
+        s.Fail(h.unique, ReplyError::Of<EOPNOTSUPP>());
+        return;
+      }
+      s.Send(h.unique, "");
+    }
     void operator()(const FlushRequest &) { s.Send(h.unique, ""); }
     void operator()(const AccessRequest &) { s.Send(h.unique, ""); }
     void operator()(const CreateRequest &r) {
@@ -909,6 +938,7 @@ class RawFuse {
   absl::btree_map<uint64_t, DotAnswer> dot_;
   absl::btree_map<uint64_t, Mirrored> mirrored_;
   absl::btree_map<uint64_t, std::string> acls_;
+  absl::btree_set<uint64_t> capable_;
   uint64_t next_node_ = kFirstMade;
   // Every message read; a deque, so that a decoded request's names stay put.
   std::deque<std::string> log_;
@@ -961,6 +991,25 @@ inline absl::Status Barrier(const RawFuse &fuse) {
       FileDescriptor root,
       BackingOpenat(DirFd::Cwd(), fuse.mountpoint(), O_PATH | O_DIRECTORY));
   return BackingFstatfs(root).status();
+}
+
+// An overlayfs at `merged`, which this makes, with its upper on `fuse`: the
+// file "f" is in the upper and not in the lower. The caller unmounts it, in a
+// Serve.
+inline absl::Status MountOverlayOn(RawFuse &fuse, const std::string &merged) {
+  std::string lower = absl::StrCat(merged, "-lower");
+  RETURN_IF_ERROR(Mkdir(lower));
+  RETURN_IF_ERROR(Mkdir(merged));
+  return fuse.Serve([&]() -> absl::Status {
+    RETURN_IF_ERROR(Mkdir(fuse.In("upper")));
+    RETURN_IF_ERROR(Mkdir(fuse.In("work")));
+    RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), fuse.In("f"), DirFd::Cwd(),
+                                  fuse.In("upper/f"), 0));
+    std::string options =
+        absl::StrCat("lowerdir=", lower, ",upperdir=", fuse.In("upper"),
+                     ",workdir=", fuse.In("work"));
+    return BackingMount("overlay", merged, "overlay", 0, options.c_str());
+  });
 }
 
 // A mount of the directory `source` at TEST_TMPDIR's `name`, served by the test

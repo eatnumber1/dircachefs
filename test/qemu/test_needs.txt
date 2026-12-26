@@ -578,6 +578,12 @@
 //test/qemu:kernel_facts_btrfs_subvol_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_subvol_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_subvol_test_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_caller_syscall_test | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_caller_syscall_test_6_12 | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_caller_syscall_test_latest | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_capability_removal_test | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_capability_removal_test_6_12 | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_capability_removal_test_latest | module_overlay | the modules bundle has overlay
 //test/qemu:kernel_facts_clock_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clock_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clock_test_btrfs_latest | module_btrfs | the modules bundle has btrfs

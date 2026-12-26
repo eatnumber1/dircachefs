@@ -841,6 +841,30 @@ std::string NeedFor(int flags) {
   return absl::StrCat(kNeedForHiddenNames, " ", kNeedForAnOpenFile);
 }
 
+// nfsd's threads are the kernel's own (PF_KTHREAD, include/linux/sched.h; the
+// ninth field of /proc/PID/stat), so a server that reads whose request it
+// answers finds no system call there, and knows not to look (F1045).
+TEST_F(NfsFactsTest, ItsThreadsAreTheKernels) {
+  constexpr uint64_t kPfKthread = 0x00200000;
+  constexpr size_t kFlagsAfterName = 6;
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, ListDirectory("/proc"));
+  int threads = 0;
+  for (const std::string &name : names) {
+    absl::StatusOr<std::string> stat =
+        ReadFileToString(absl::StrCat("/proc/", name, "/stat"));
+    // No process's, or of one that went.
+    if (!stat.ok() || !absl::StrContains(*stat, "(nfsd) ")) continue;
+    ++threads;
+    std::vector<std::string_view> fields = absl::StrSplit(
+        std::string_view(*stat).substr(stat->rfind(')') + 2), ' ');
+    ASSERT_GT(fields.size(), kFlagsAfterName);
+    uint64_t flags = 0;
+    ASSERT_TRUE(absl::SimpleAtoi(fields[kFlagsAfterName], &flags)) << *stat;
+    EXPECT_NE(flags & kPfKthread, 0u) << *stat;
+  }
+  EXPECT_GT(threads, 0);
+}
+
 TEST_F(NfsFactsTest, AnUnlinkBesideANamelessDentryRemovesTheFile) {
   std::vector<Held> held;
   held.push_back({.name = "path", .flags = O_PATH, .fd = {}});

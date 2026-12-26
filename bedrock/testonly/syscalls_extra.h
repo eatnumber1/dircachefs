@@ -11,10 +11,13 @@
 
 #include <sys/types.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -107,6 +110,29 @@ absl::Status Rseq(void *area, uint32_t length, int flags, uint32_t signature);
 // UNIMPLEMENTED (ENOSYS). A result that is a descriptor (BPF_MAP_CREATE and
 // the like succeeding) is returned as a number the caller must close.
 absl::StatusOr<int> Bpf(int command, void *attr, unsigned size);
+
+// How many registers a system call takes its arguments from, on every machine.
+inline constexpr size_t kSyscallArguments = 6;
+// What one of them holds: a value, or the number of a descriptor.
+using SyscallArgument =
+    std::variant<uint64_t, std::reference_wrapper<const FileDescriptor>>;
+
+// The system call `number` (SYS_*) with `args` as they are: for a test whose
+// subject is the number or the registers. Its result; what `args` point to is
+// the caller's to keep valid.
+absl::StatusOr<int64_t> MakeSyscall(
+    int64_t number, const std::array<SyscallArgument, kSyscallArguments> &args);
+
+// Writes `data` at the start of `fd`'s file with an IORING_OP_WRITE of an
+// io_uring of its own that a worker thread of the kernel does (IOSQE_ASYNC),
+// waits for it, and returns the bytes written or the write's error.
+absl::StatusOr<size_t> WriteByIoUringWorker(const FileDescriptor &fd,
+                                            std::span<const std::byte> data);
+
+// perf_event_open(2) of thread `tid`: an event at each switch of it off its
+// CPU, any CPU, sampled each time into the buffer that is mapped from the
+// descriptor. The event counts from this call on.
+absl::StatusOr<FileDescriptor> PerfEventOpenContextSwitches(pid_t tid);
 
 // seccomp(2): from now on the kernel refuses this thread, and what it starts,
 // the system call `number` (SYS_*) whose first argument is `argument` with

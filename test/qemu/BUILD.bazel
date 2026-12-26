@@ -5657,6 +5657,86 @@ kernel_facts_test(
     ],
 )
 
+# What /proc/TID/syscall shows a FUSE server of the thread whose request it is
+# answering, and how to wait for a thread that is not blocked yet
+# (guest/kernel_facts_caller_syscall_test.cc, F1045), without dcfs: on 6.12,
+# 6.18 and the latest kernel.
+kernel_facts_test(
+    name = "kernel_facts_caller_syscall_test",
+    size = "small",
+    srcs = [
+        "guest/kernel_facts_caller_syscall_test.cc",
+        "guest/raw_fuse.h",
+    ],
+    modules = ["overlay"],
+    deps = [
+        ":fuse_read_buffer",
+        ":guest",
+        ":observed",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//fusewire:fuse_wire",
+        "//fusewire:linux_uapi_fuse",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:syscalls_extra",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# How a FUSE server can put off a removal of security.capability to the change
+# it is for (guest/kernel_facts_capability_removal_test.cc, F1046), also under
+# an overlayfs whose upper is on it, without dcfs: on 6.12, 6.18 and the latest
+# kernel.
+kernel_facts_test(
+    name = "kernel_facts_capability_removal_test",
+    size = "small",
+    srcs = [
+        "guest/kernel_facts_capability_removal_test.cc",
+        "guest/raw_fuse.h",
+    ],
+    modules = ["overlay"],
+    deps = [
+        ":fuse_read_buffer",
+        ":guest",
+        ":observed",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//fusewire:fuse_wire",
+        "//fusewire:linux_uapi_fuse",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What the kernel does with a file still open on a passthrough mount whose
 # server is gone (guest/kernel_facts_dead_mount_test.cc, F1555), without dcfs:
 # writes go on; the writer can be found (fdinfo's mount id, flags and inode,

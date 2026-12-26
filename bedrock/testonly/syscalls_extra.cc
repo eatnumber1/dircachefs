@@ -6,7 +6,9 @@
 #include <linux/aio_abi.h>
 #include <linux/bpf_common.h>
 #include <linux/filter.h>
+#include <linux/io_uring.h>
 #include <linux/mman.h>
+#include <linux/perf_event.h>
 #include <linux/seccomp.h>
 #include <sys/epoll.h>
 #include <sys/klog.h>
@@ -20,16 +22,21 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -39,6 +46,7 @@
 #include "bedrock/fd_raw.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 
 namespace dcfs {
@@ -189,6 +197,99 @@ absl::StatusOr<int> Bpf(int command, void *attr, unsigned size) {
   auto result = ::syscall(SYS_bpf, command, attr, size);
   if (result == -1) return ErrnoToStatus(errno, "bpf");
   return static_cast<int>(result);
+}
+
+absl::StatusOr<int64_t> MakeSyscall(
+    int64_t number,
+    const std::array<SyscallArgument, kSyscallArguments> &args) {
+  std::array<uint64_t, kSyscallArguments> values = {};
+  std::ranges::transform(
+      args, values.begin(), [](const SyscallArgument &argument) {
+        if (const uint64_t *value = std::get_if<uint64_t>(&argument)) {
+          return *value;
+        }
+        const FileDescriptor &fd =
+            std::get<std::reference_wrapper<const FileDescriptor>>(argument);
+        return static_cast<uint64_t>(FdAccess::Get(fd));
+      });
+  const auto &[first, second, third, fourth, fifth, sixth] = values;
+  int64_t result =
+      ::syscall(number, first, second, third, fourth, fifth, sixth);
+  if (result == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("system call ", number));
+  }
+  return result;
+}
+
+absl::StatusOr<size_t> WriteByIoUringWorker(const FileDescriptor &fd,
+                                            std::span<const std::byte> data) {
+  io_uring_params params = {};
+  int raw = static_cast<int>(::syscall(SYS_io_uring_setup, 1, &params));
+  if (raw == -1) return ErrnoToStatus(errno, "io_uring_setup");
+  FileDescriptor ring = FdAccess::Wrap(raw);
+  // Both rings are in one mapping (IORING_FEAT_SINGLE_MMAP, Linux 5.4).
+  size_t rings_size =
+      std::max(params.sq_off.array + (params.sq_entries * sizeof(uint32_t)),
+               params.cq_off.cqes + (params.cq_entries * sizeof(io_uring_cqe)));
+  ASSIGN_OR_RETURN(void *rings,
+                   syscalls::mmap(nullptr, rings_size, PROT_READ | PROT_WRITE,
+                                  MAP_SHARED, ring, IORING_OFF_SQ_RING));
+  absl::Cleanup unmap_rings = [&] {
+    LogIfFailed(syscalls::munmap(rings, rings_size), "an io_uring's rings");
+  };
+  size_t entries_size = params.sq_entries * sizeof(io_uring_sqe);
+  ASSIGN_OR_RETURN(void *entries,
+                   syscalls::mmap(nullptr, entries_size, PROT_READ | PROT_WRITE,
+                                  MAP_SHARED, ring, IORING_OFF_SQES));
+  absl::Cleanup unmap_entries = [&] {
+    LogIfFailed(syscalls::munmap(entries, entries_size),
+                "an io_uring's entries");
+  };
+  io_uring_sqe write = {};
+  write.opcode = IORING_OP_WRITE;
+  write.flags = IOSQE_ASYNC;
+  write.fd = FdAccess::Get(fd);
+  write.addr = reinterpret_cast<uintptr_t>(data.data());
+  write.len = static_cast<uint32_t>(data.size());
+  *static_cast<io_uring_sqe *>(entries) = write;
+  std::span<std::byte> bytes =
+      SpanOf(static_cast<std::byte *>(rings), rings_size);
+  auto word = [bytes](uint32_t offset) {
+    return reinterpret_cast<uint32_t *>(&bytes[offset]);
+  };
+  // The first entry of the array is entry 0; the tail says there is one.
+  *word(params.sq_off.array) = 0;
+  std::atomic_ref<uint32_t>(*word(params.sq_off.tail))
+      .store(1, std::memory_order_release);
+  if (::syscall(SYS_io_uring_enter, raw, 1, 1, IORING_ENTER_GETEVENTS, nullptr,
+                0) == -1) {
+    return ErrnoToStatus(errno, "io_uring_enter");
+  }
+  if (std::atomic_ref<uint32_t>(*word(params.cq_off.tail))
+          .load(std::memory_order_acquire) == 0) {
+    return InternalErrorBuilder() << "io_uring_enter returned before the write";
+  }
+  int32_t result =
+      reinterpret_cast<io_uring_cqe *>(&bytes[params.cq_off.cqes])->res;
+  if (result < 0) return ErrnoToStatus(-result, "the write of an io_uring");
+  return static_cast<size_t>(result);
+}
+
+absl::StatusOr<FileDescriptor> PerfEventOpenContextSwitches(pid_t tid) {
+  perf_event_attr attr = {};
+  attr.size = sizeof(attr);
+  attr.type = PERF_TYPE_SOFTWARE;
+  attr.config = PERF_COUNT_SW_CONTEXT_SWITCHES;
+  attr.sample_period = 1;
+  attr.wakeup_events = 1;
+  constexpr int kAnyCpu = -1;
+  constexpr int kNoGroup = -1;
+  int fd = static_cast<int>(::syscall(SYS_perf_event_open, &attr, tid, kAnyCpu,
+                                      kNoGroup, PERF_FLAG_FD_CLOEXEC));
+  if (fd == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("perf_event_open(", tid, ")"));
+  }
+  return FdAccess::Wrap(fd);
 }
 
 absl::Status RefuseSyscall(uint32_t number, uint32_t argument, int error,
