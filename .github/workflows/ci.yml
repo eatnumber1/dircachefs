@@ -925,8 +925,9 @@ jobs:
     # 0 when nothing changed. It needs no kernel, so it starts at once.
     if: ${{ github.event_name != 'schedule' }}
     runs-on: ubuntu-24.04
-    # Twice the 75 minutes that those 17,776 s take on four processors.
-    timeout-minutes: 150
+    # Twice a lint of nearly every file: over 139 minutes, not yet at its end,
+    # when run 51971046650 stopped presubmit's shard 0 at its limit.
+    timeout-minutes: 300
     env:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/clang-tidy.json.gz
     permissions:
