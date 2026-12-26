@@ -1211,8 +1211,10 @@ absl::Status CommitAll(Context &ctx);
 // layer's many among them (lib/errseq.c, block/blk-core.c:blk_errors, Linux
 // v6.18). Of a directory on the generic scheme alone: a filesystem with no
 // journal (ext2, an ext4 without one) writes its blocks like a file's
-// (fs/buffer.c:generic_buffers_fsync_noflush); the others' fsync of one is a
-// commit, whose failure is the whole filesystem's.
+// (fs/buffer.c:generic_buffers_fsync_noflush; at v7.3
+// fs/libfs.c:simple_fsync_noflush); the others' fsync of one is a commit, whose
+// failure is the whole filesystem's.
+// Pinned: Ext4NoJournalFactsTest.AFailedWriteIsReportedOncePerDescription
 bool FsyncTellsOnce(const Context &ctx, mode_t mode);
 // The error of an earlier write of the file's data that `fd` was not told of
 // yet, once (BackingUnheardError).

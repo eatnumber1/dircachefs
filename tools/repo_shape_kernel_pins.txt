@@ -24,7 +24,6 @@ dcfs/backing.h|fs/fhandle.c|write|1
 dcfs/backing.h|fs/fuse/dev.c:fuse_dev_do_write|write|1
 dcfs/backing.h|fs/ext4/ioctl.c:ext4_ioctl_setflags|write|1
 dcfs/backing.h|fs/btrfs/ioctl.c:btrfs_ioctl_shutdown fs/ext4/ioctl.c:ext4_ioctl_shutdown fs/xfs/xfs_ioctl.c:xfs_file_ioctl|write|1
-dcfs/backing.h|block/blk-core.c:blk_errors fs/buffer.c:generic_buffers_fsync_noflush|write|1
 dcfs/backing_filesystem.cc|fs/ext4/ioctl.c:ext4_ioctl_checkpoint|write|1
 dcfs/backing_filesystem.h|fs/xfs/xfs_file.c:xfs_dir_fsync|write|1
 dcfs/backing_filesystem.h|fs/btrfs/transaction.c|write|1
@@ -134,7 +133,6 @@ dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_unlink|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c fs/namei.c|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_rename_common|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_link|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c:create_new_link|identity|1
 dcfs/dir_cache_fs.cc|fs/readdir.c|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/readdir.c:fuse_direntplus_link|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/xattr.c:fuse_setxattr|identity|1

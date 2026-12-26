@@ -3648,10 +3648,11 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
       "Link", RecordNewLink(ctx_, mutation, src, newparent, newname).status());
   mutation.End();
   // The kernel marks newparent's modify fields stale without moving its
-  // attr_version (fs/fuse/dir.c: create_new_link, fuse_dir_changed, Linux
+  // attr_version (fs/fuse/dir.c: create_new_entry, fuse_dir_changed, Linux
   // v7.3-rc7): dropped, after phase 3 (formal/kcache.tla's
   // drop_after_change). src's come in the reply, whose install moves its
   // attr_version.
+  // Pinned: FuseInvalInodeFactsTest.AnOlderReplyIsNotKept
   DropKernelAttrs(std::to_array({newparent}), "Link");
 
   absl::StatusOr<EntryReply> entry = EntryAfterPhase2(src);
