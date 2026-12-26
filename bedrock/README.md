@@ -51,11 +51,15 @@ a check here names each of their users.
 ## Using it
 
 A package of this repository names the target in its `deps`, such as
-`//bedrock:status`. Everything is in the C++ namespace
-`bedrock` (`bedrock::ErrnoToStatus`, `bedrock::syscalls::openat`). Each
-header also has a using-directive for `namespace dcfs`, whose code writes
-the names unqualified. No other project needs it, and it goes once that code
-is converted.
+`//bedrock:status`. A package of another Bazel module names
+`@dircachefs//bedrock:status`; `test/non_root_module` is an example, and its
+`MODULE.bazel` shows the lines that such a module needs, the C++ toolchain's
+among them. This repository's `.bazelrc` does not reach it.
+
+Everything is in the C++ namespace `bedrock` (`bedrock::ErrnoToStatus`,
+`bedrock::syscalls::openat`). Each header also has a using-directive for
+`namespace dcfs`, whose code writes the names unqualified. No other project
+needs it, and it goes once that code is converted.
 
 `//bedrock:status` also defines `ABSL_DEFINE_UNQUALIFIED_STATUS_MACROS` for
 whatever depends on it, which gives Abseil's `RETURN_IF_ERROR` and
