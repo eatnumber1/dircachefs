@@ -247,6 +247,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     srcs = ["sqlite.cc"],
     hdrs = ["sqlite.h"],
@@ -946,6 +947,14 @@ exports_files(
     visibility = ["//tools/parser_proof:__pkg__"],
 )
 
+exports_files(
+    [
+      "metadata_cache.cc",
+      "sqlite.cc",
+    ],
+    visibility = ["//tools/sqlite_proof:__pkg__"],
+)
+
 
 qemu_cc_test(
     name = "proc_file_test",
@@ -1211,6 +1220,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     srcs = ["mount_fds.cc"],
     hdrs = ["mount_fds.h"],
@@ -3313,6 +3323,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     srcs = ["migrate.cc"],
     hdrs = ["migrate.h"],
@@ -3436,6 +3447,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     hdrs = ["context.h"],
     deps = [
@@ -3467,6 +3479,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     srcs = ["metadata_cache.cc"],
     hdrs = ["metadata_cache.h"],

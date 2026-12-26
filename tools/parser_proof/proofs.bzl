@@ -156,6 +156,18 @@ def canary(
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
+# What the harness of a function that makes system calls needs.
+_DCFS_DEPS = [
+    "//dcfs:as_caller",
+    "//dcfs:backing",
+    "//bedrock:capability_set",
+    "//bedrock:credentials",
+    "//fusewire:init_choice",
+    "//bedrock:syscalls",
+    "@absl//absl/status",
+    "@absl//absl/status:statusor",
+]
+
 def call_run(
         name,
         source,
@@ -167,6 +179,7 @@ def call_run(
         not_inlined = [],
         config = None,
         rewrite = "",
+        base_deps = _DCFS_DEPS,
         deps = [],
         asserts = True,
         strategy = "always-merge",
@@ -177,23 +190,15 @@ def call_run(
         srcs = [source],
         local_defines = defines,
         deps = [
-            ":io_ghost",
-            "//dcfs:as_caller",
-            "//dcfs:backing",
-            "//bedrock:capability_set",
-            "//bedrock:credentials",
-            "//fusewire:init_choice",
-            "//bedrock:syscalls",
-            "@absl//absl/status",
-            "@absl//absl/status:statusor",
+            Label(":io_ghost"),
             "@llvm-raw//:c++_proof",
-        ] + deps,
+        ] + base_deps + deps,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
         name = name + "_bc",
         dep = ":" + name + "_lib",
-        overrides = ["//bedrock/proof:stubs", ":io_stubs"] + stubs,
+        overrides = ["//bedrock/proof:stubs", Label(":io_stubs")] + stubs,
         only_needed = True,
         last = last,
         not_inlined = not_inlined,
@@ -396,25 +401,30 @@ def heap_canaries(config = None):
     """That crux with `config` (crux_run's) finds an access after an allocation.
 
     A proof whose `config` has none does not load (crux_run); config = None is
-    for the flags of the proofs without one. (proof_only/harness_heap.cc)
+    for the flags of the proofs without one. (proof_only/harness_heap.cc) They
+    are the package's whose proof has the file, and what they are made of is
+    this one's.
     """
     name = heap_name(config)
+    harness = Label(":proof_only/harness_heap.cc")
     for length, define in [("", []), ("_any_length", ["ANY_LENGTH"])]:
         inside = name + "_read_inside" + length
         call_run(
             inside,
-            "proof_only/harness_heap.cc",
+            harness,
             define,
             config = config,
+            base_deps = [],
         )
         verdict_test(inside + "_proof_test", inside, ["merged"])
         for access, what in [("read", "memory"), ("write", "memory-store")]:
             outside = name + "_" + access + "_outside" + length
             call_run(
                 outside,
-                "proof_only/harness_heap.cc",
+                harness,
                 define + [access.upper() + "_OUTSIDE"],
                 keep = what,
                 config = config,
+                base_deps = [],
             )
             verdict_test(outside + "_canary_test", outside, ["found", what])

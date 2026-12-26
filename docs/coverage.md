@@ -230,12 +230,12 @@ under `dcfs/`) is listed by the text `(no coverage record)`. A changed file
 with no record is also listed when rows match every one of its changed lines,
 as a line row lists a changed line of a file that has a record; one changed
 line no row matches leaves the file unlisted. A changed `.cc` under
-`bedrock/proof/proof_only/` or `tools/parser_proof/proof_only/` (the harnesses
-and stubs that only crux-llvm runs on bitcode) with no record needs no row: it
-is listed by its directory, and one that has a record is judged by it. A row
-without a reason is an error, and so is a table that is missing. The rows of
-"Gaps that cannot be covered" above are prose: when a change touches one of
-those lines, add its row here.
+`bedrock/proof/proof_only/`, `tools/parser_proof/proof_only/` or
+`tools/sqlite_proof/proof_only/` (the harnesses and stubs that only crux-llvm
+runs on bitcode) with no record needs no row: it is listed by its directory, and
+one that has a record is judged by it. A row without a reason is an error, and
+so is a table that is missing. The rows of "Gaps that cannot be covered" above
+are prose: when a change touches one of those lines, add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
@@ -585,6 +585,7 @@ those lines, add its row here.
 | `tools/diff_coverage/check_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun run,` | RunProgram fails only when socketpair(2), fork(2), poll(2), read(2), send(2) or waitpid(2) does, which no test of this tool injects; the failing exit status of the same calls and a missing program are tested (check_test) |
 | `tools/diff_coverage/check_main.cc` | `ASSIGN_OR_RETURN(Environment environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/style/style_check_main.cc` | `ASSIGN_OR_RETURN(Environment environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
+| `tools/sqlite_proof/module_text.cc` | `ASSIGN_OR_RETURN(std::vector<std::string> arguments,` | SplitAtCommas fails only on an open bracket, and the line before has found the closing one of this list, so what is between them has none; an open bracket in the types and one in the list are tested (module_text_test) |
 
 ## Known coverage artifacts
 

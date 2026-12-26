@@ -141,7 +141,8 @@ def crux_run(
         strategy = "split-dfs",
         config = None,
         stop_at_first = False,
-        entry = None):
+        entry = None,
+        tags = []):
     """The output of crux-llvm on `module`, then "exit N" and the clock.
 
     With `keep` (what a canary's verdict names: "memory" for the error of a read
@@ -162,7 +163,7 @@ def crux_run(
 
     `stop_at_first` ends the run at the first goal that is disproved: a run
     that is to find something need not find it on every path, which costs
-    seconds for each.
+    seconds for each. `tags` are the genrule's.
 
     `entry` is the symbol of the function that crux runs, for main.
     """
@@ -210,6 +211,7 @@ def crux_run(
             "@dcfs_llvm//:bin/llvm-link",
         ] + ([config] if config else []),
         outs = [name + ".txt", name + ".measure"],
+        tags = tags,
         cmd = cmd,
         target_compatible_with = TARGETS,
     )

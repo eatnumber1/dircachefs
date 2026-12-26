@@ -44,6 +44,7 @@ TEST_ROOT_PACKAGES = [
     "tools/mutation",
     "tools/release",
     "tools/sbom",
+    "tools/sqlite_proof",
     "tools/style",
     "tools/warnings",
 ]

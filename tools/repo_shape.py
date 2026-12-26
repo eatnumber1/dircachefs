@@ -2249,6 +2249,9 @@ SUPPRESSION_ENTRIES = (
      '#pragma clang diagnostic ignored "-Wint-conversion"',
      "the source text of one test case (a few lines)",
      "the case parses C that converts an integer to a pointer"),
+    ("tools/sqlite_proof/snapshot_proof.bzl", "-w",
+     "SQLite's amalgamation, compiled for the proofs",
+     "the code is SQLite's, unchanged but for a planted break"),
 ) + tuple(
     (path, "#pragma clang diagnostic " + action, "one declaration", reason)
     for path, reason in (
