@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The switch to the caller and back (dcfs/as_caller.cc:RunAsCaller, as it is),
-// for crux-llvm, over the stubs of its system calls (io_stubs.cc).
+// The switch to the caller and back (dcfs/as_caller.cc:RunAsCaller) and the
+// wrappers of the calls that it makes (bedrock/syscalls.cc), as they are, for
+// crux-llvm, over stand-ins for the kernel's calls (credential_stubs.cc) that
+// //tools/kernel_proof proves against the kernel's own code.
 //
 // Proved, for every uid, gid, group, umask, capability set, `required` set and
 // RootCapabilities, a caller shown to lack CAP_FOWNER, CAP_SYS_RESOURCE, both
-// or none, and every answer
-// of each call:
+// or none, and every call that the kernel refuses:
 // - the body runs once with exactly the caller's credentials and capabilities,
-//   or, a step having been refused, not at all, and an error is returned;
+//   or not at all, and an error is returned, which is so only if a call was
+//   refused or the caller has an id that is none;
 // - after a return the thread has root's ids and its own group, umask and
-//   capabilities again;
-// - after a refused step back there is no return.
+//   capabilities again, so after a refused step back there is none;
+// - the process ends only if the call before was refused.
 //
 // Not covered: more than one supplementary group on either side; an inheritable
 // capability; a daemon that starts with other capabilities than exactly those
-// of <linux/capability.h>; the kernel, whose rules are io_stubs.cc's; what is
-// logged before the process ends; that the templates of as_caller.h give the
-// body's answer on (as_caller_test).
+// of <linux/capability.h>, with other securebits than the default, without a
+// full bounding set, or in another user namespace than the first (the stand-ins
+// assume all of these); what is logged before the process ends; that the
+// templates of as_caller.h give the body's answer on (as_caller_test).
 
 #include <linux/capability.h>
 #include <sys/types.h>
@@ -32,6 +35,8 @@
 
 namespace dcfs {
 namespace {
+
+constexpr uint32_t kNoId = UINT32_MAX;
 
 // The effective set of a call as `caller` (dcfs/as_caller.h: RootCapabilities).
 CapabilitySet Expected(const Credentials &caller, CapabilitySet required,
@@ -74,9 +79,13 @@ void Prove() {
   constexpr uint64_t kAll = kEveryCapability.ToKernel();
   gid_t group = Any32("daemons-group");
   mode_t umask = AnyUmask("daemons-umask");
-  g_io.group = group;
-  g_io.umask = umask;
-  g_io.effective = g_io.permitted = kAll;
+  Assume(group != kNoId);
+  g_io.thread = {.fsuid = 0,
+                 .fsgid = 0,
+                 .group = group,
+                 .umask = umask,
+                 .effective = kAll,
+                 .permitted = kAll};
 
   gid_t callers_group = Any32("group");
   Credentials caller = {
@@ -92,25 +101,27 @@ void Prove() {
 
   absl::Status answer = RunAsCaller(caller, required, root, [&] {
     ++g_io.bodies;
-    g_io.back = true;
-    Check(!g_io.refused, "body-after-a-refused-step");
-    Check(g_io.fsuid == caller.uid, "body-uid");
-    Check(g_io.fsgid == caller.gid, "body-gid");
-    Check(g_io.group == callers_group, "body-group");
-    Check(g_io.umask == caller.umask, "body-umask");
-    Check(
-        g_io.effective == (Expected(caller, required, root).ToKernel() & kAll),
-        "body-capabilities");
-    Check(g_io.permitted == kAll, "body-permitted");
+    Check(g_io.thread.fsuid == caller.uid, "body-uid");
+    Check(g_io.thread.fsgid == caller.gid, "body-gid");
+    Check(g_io.thread.group == callers_group, "body-group");
+    Check(g_io.thread.umask == caller.umask, "body-umask");
+    Check(g_io.thread.effective ==
+              (Expected(caller, required, root).ToKernel() & kAll),
+          "body-capabilities");
+    Check(g_io.thread.permitted == kAll, "body-permitted");
   });
 
-  Check(!g_io.ending, "return-after-a-refused-step-back");
-  Check(answer.ok() == !g_io.refused, "answer");
+  // No thread has the id -1, and dcfs may answer so without a call.
+  bool valid =
+      caller.uid != kNoId && caller.gid != kNoId && callers_group != kNoId;
+  Check(!answer.ok() || valid, "answer-of-no-id");
+  Check(answer.ok() || !valid || g_io.refused, "error-without-a-refusal");
   Check(g_io.bodies == (answer.ok() ? 1 : 0), "bodies");
-  Check(g_io.fsuid == 0 && g_io.fsgid == 0, "after-ids");
-  Check(g_io.group == group, "after-group");
-  Check(g_io.umask == umask, "after-umask");
-  Check(g_io.effective == kAll && g_io.permitted == kAll, "after-capabilities");
+  Check(g_io.thread.fsuid == 0 && g_io.thread.fsgid == 0, "after-ids");
+  Check(g_io.thread.group == group, "after-group");
+  Check(g_io.thread.umask == umask, "after-umask");
+  Check(g_io.thread.effective == kAll && g_io.thread.permitted == kAll,
+        "after-capabilities");
 #ifdef VACUITY_ACCEPT
   if (answer.ok()) Check(false, "vacuity-accept");
 #endif
