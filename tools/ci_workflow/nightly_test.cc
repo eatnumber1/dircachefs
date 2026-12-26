@@ -107,10 +107,26 @@ TEST(JobOrderTest, TheWeeklyScheduleSkipsTheJobsOfAPush) {
   }
 }
 
+// landing.yml judges a pull request from a branch of this repository. One
+// from a fork gets no BuildBuddy key, so it is tested here.
+TEST(JobOrderTest, APullRequestRunsTheJobsOfAPushOnlyFromAFork) {
+  Workflow ci = WorkflowOf(kCi);
+  for (std::string_view job : {"kernels", "coverage", "reproducible",
+                               "static-analyzer", "history", "clang-tidy"}) {
+    std::string condition = FindJob(ci, job)->condition;
+    EXPECT_THAT(JobRuns(condition, "skipped", kForkPullRequest),
+                IsOkAndHolds(true))
+        << job;
+    EXPECT_THAT(JobRuns(condition, "skipped", "pull_request"),
+                IsOkAndHolds(false))
+        << job;
+  }
+}
+
 TEST(JobOrderTest, HistoryRunsForAPushAndAPullRequestOnly) {
   Workflow ci = WorkflowOf(kCi);
   std::string condition = FindJob(ci, "history")->condition;
-  EXPECT_THAT(JobRuns(condition, "skipped", "pull_request"),
+  EXPECT_THAT(JobRuns(condition, "skipped", kForkPullRequest),
               IsOkAndHolds(true));
   EXPECT_THAT(JobRuns(condition, "skipped", "workflow_dispatch"),
               IsOkAndHolds(false));

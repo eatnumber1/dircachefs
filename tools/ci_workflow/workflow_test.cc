@@ -2,11 +2,13 @@
 #include "tools/ci_workflow/workflow.h"
 
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -111,6 +113,14 @@ TEST(JobRunsTest, DecidesByTheEventAndTheKernels) {
               IsOkAndHolds(true));
   EXPECT_THAT(JobRuns("github.event_name != 'schedule'", "", "schedule"),
               IsOkAndHolds(false));
+}
+
+TEST(JobRunsTest, TellsAPullRequestOfAForkApart) {
+  std::string condition =
+      absl::StrCat("github.event_name == 'pull_request' && ", kFromAFork);
+  EXPECT_THAT(JobRuns(condition, "", kForkPullRequest), IsOkAndHolds(true));
+  EXPECT_THAT(JobRuns(condition, "", "pull_request"), IsOkAndHolds(false));
+  EXPECT_THAT(JobRuns(condition, "", "push"), IsOkAndHolds(false));
 }
 
 TEST(JobRunsTest, BindsAndTighterThanOr) {

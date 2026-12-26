@@ -31,6 +31,10 @@ constexpr std::string_view kDriver = "ci_test_driver";
 constexpr std::string_view kShardFlag = "--shard=${{ matrix.shard }}/";
 constexpr std::string_view kPushKernelTag = "dcfs-kernel-push";
 constexpr std::string_view kNotOnASchedule = "github.event_name != 'schedule'";
+// A push and a pull request from a fork; landing.yml judges the others.
+constexpr std::string_view kOnAChange =
+    "github.event_name != 'schedule' && (github.event_name != 'pull_request' "
+    "|| github.event.pull_request.head.repo.full_name != github.repository)";
 // GitHub ends a job after this many minutes.
 constexpr int kGithubMinutes = 360;
 // Of the 20 jobs the account runs at once, the mutation shards take up to 12.
@@ -48,14 +52,16 @@ struct JobRule {
 };
 // Jobs that need no kernel cache and wait for nothing.
 constexpr auto kIndependentJobs = std::to_array<JobRule>({
-    {.job = "kernels", .condition = kNotOnASchedule},
-    {.job = "coverage", .condition = kNotOnASchedule},
-    {.job = "reproducible", .condition = kNotOnASchedule},
-    {.job = "static-analyzer", .condition = kNotOnASchedule},
+    {.job = "kernels", .condition = kOnAChange},
+    {.job = "coverage", .condition = kOnAChange},
+    {.job = "reproducible", .condition = kOnAChange},
+    {.job = "static-analyzer", .condition = kOnAChange},
     {.job = "history",
      .condition = "!cancelled() && (github.event_name == 'push' || "
-                  "github.event_name == 'pull_request')"},
-    {.job = "clang-tidy", .condition = kNotOnASchedule},
+                  "github.event_name == 'pull_request' && "
+                  "github.event.pull_request.head.repo.full_name != "
+                  "github.repository)"},
+    {.job = "clang-tidy", .condition = kOnAChange},
 });
 
 constexpr auto kNightlyJobs = std::to_array<std::string_view>(

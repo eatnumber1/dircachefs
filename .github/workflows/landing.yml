@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The one check that decides whether a pull request may land: the history gate
+# (tools/history_gate_main.cc), whole, over the commits that the pull request
+# adds to main, with its builds and tests on BuildBuddy (docs/ci.md, "Landing").
+#
+# It runs on a pull request and on what a merge queue makes of several to test
+# them together: a merge group of GitHub's queue, or a pull request of another
+# queue's from a branch here. A queue may join them with merge commits and then
+# land their own commits by a rebase. The gate takes no merge commit, so the
+# job makes that rebase first and judges the commits that will be on main.
+#
+# A pull request from a fork gets no secret, so it fails here at once, and
+# ci.yml runs its whole suite on the runners for it. It must fail, not be
+# skipped: GitHub counts a job that its own `if:` skips as passed, also where a
+# ruleset requires it. Never `pull_request_target`, which would hand the key to
+# a stranger's code.
+name: Landing
+
+on:
+  pull_request:
+  merge_group:
+
+concurrency:
+  group: landing-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  landing:
+    runs-on: ubuntu-24.04
+    # Only to end a hang.
+    timeout-minutes: 180
+    env:
+      HEAD_SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
+    steps:
+      - name: Refuse a fork's pull request (to land it, push its commits to a branch of this repository)
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # the gate reads the range's history
+          ref: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
+      - name: Give Bazel the BuildBuddy key
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      # Leaves commits that already stand in one line as they are.
+      - name: Put the commits in one line, as they will land
+        run: git -c user.name=landing -c user.email=landing@localhost rebase --keep-base --no-fork-point origin/main
+      - name: Check that this changed no file
+        run: git diff --exit-code --stat "$HEAD_SHA" HEAD
+      - name: Name the range
+        id: range
+        run: printf '%s\n' "base=$(git merge-base origin/main HEAD)" "tip=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+      # The gate that judges is the base's own: a change may not loosen what
+      # judges it. --script_path builds it without holding Bazel's lock, which
+      # the gate's own Bazel commands need. The range is given here, since the
+      # script drops its own arguments (.bazelrc's --run_under puts the command
+      # into a `bash -c`).
+      - name: Check out the base
+        run: git checkout -q --detach "$BASE"
+        env:
+          BASE: ${{ steps.range.outputs.base }}
+      - name: Build the base's gate
+        run: python3 -I tools/agents/bazel_gate.py bazel run --config=remote --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate -- "$BASE" "$TIP"
+        env:
+          BASE: ${{ steps.range.outputs.base }}
+          TIP: ${{ steps.range.outputs.tip }}
+      - name: Check out the tip
+        run: git checkout -q --detach "$TIP"
+        env:
+          TIP: ${{ steps.range.outputs.tip }}
+      - name: History gate, with every test
+        run: exec "$RUNNER_TEMP/history_gate"

@@ -98,7 +98,7 @@ TEST(JudgedBaseTest, CoverageJudgesEveryPushAndPullRequest) {
   EXPECT_THAT(EventsWithoutCoverage(
                   CiEditedFrom("coverage", {"github.event_name != 'schedule'",
                                             "github.event_name == 'push'"})),
-              ElementsAre("pull_request"));
+              ElementsAre(kForkPullRequest));
   EXPECT_THAT(EventsWithoutCoverage(ParseWorkflow("jobs:\n")), SizeIs(2));
 }
 

@@ -229,11 +229,14 @@ absl::StatusOr<bool> JobRuns(std::string_view condition,
   static const absl::NoDestructor<RE2> kGroup(R"((\(([TF](?: \|\| [TF])*)\)))");
   static const absl::NoDestructor<RE2> kAllChain(R"((([TF](?: && [TF])+)))");
   static const absl::NoDestructor<RE2> kAnyChain(R"([TF](?: \|\| [TF])*)");
+  bool from_a_fork = event == kForkPullRequest;
   std::string expression = absl::StrReplaceAll(
       condition,
       {{"!cancelled()", "T"},
        {"needs.kernels.result", absl::StrCat("'", kernels_result, "'")},
-       {"github.event_name", absl::StrCat("'", event, "'")}});
+       {kFromAFork, from_a_fork ? "T" : "F"},
+       {"github.event_name",
+        from_a_fork ? "'pull_request'" : absl::StrCat("'", event, "'")}});
   DecideComparisons(expression);
   // `&&` binds tighter, so its chains go first, then what stands alone in
   // parentheses; each step makes the text shorter.

@@ -22,6 +22,39 @@ and the two sanitizer suites:
 | `reports` | a table of each job's Bazel profile in the summary, and the badges' JSON | every job that uploads a profile or a badge's input |
 | `badges` | main only: commits the README's badge JSON to the `badges` branch (`.github/ci/badges.sh`) | `reports` |
 
+These jobs run for a push to main, by the schedules, and for a pull request
+from a fork. For a pull request from a branch of this repository only `osv` and
+`reports` do: the check below judges it.
+
+## Landing
+
+`.github/workflows/landing.yml` has one job, `landing`, which decides whether a
+pull request may land. It is the gate that a landing by hand runs
+(`tools/history_gate_main.cc`), whole: the checks of the range, the coverage of
+the changed lines and every test, over the commits that the pull request adds to
+main. Its builds and tests run on BuildBuddy (`--config=remote`), so what an
+earlier gate, lane or pull request built is served from the cache. The tests
+tagged `no-remote-exec` run on the runner, which has KVM.
+
+A merge queue tests pull requests together before it lands them. It may join
+them with merge commits, which the gate refuses, and then land the commits by a
+rebase: the job makes that rebase first, checks that it changed no file, and
+judges its commits. Main stays one line.
+
+The job needs the secret `BUILDBUDDY_API_KEY` of the repository
+(Settings, Secrets and variables, Actions), a BuildBuddy key that may write the
+cache and run actions. Only `.github/actions/buildbuddy-key` gets it, which
+writes it to `~/.bazelrc`. GitHub gives no secret to a pull request from a fork:
+`landing` fails there at its first step. (GitHub counts a skipped job as passed,
+so the job has no condition.) To land one, push its commits to a branch of this
+repository. `//tools/ci_workflow:ci_workflow_test` holds the workflow and the
+key's use to this.
+
+A pull request runs its own version of `landing.yml`, so whoever queues one
+reads what it changes under `.github` first.
+
+## The jobs of ci.yml
+
 `full`, `asan` and `ubsan` run in parallel, nine runners in all (and the three
 of `xfstests`, whose 23 shards per file system (`XFSTESTS_SHARDS`,
 `test/qemu/BUILD.bazel`) would roughly double them: `ci_test_driver` leaves the
