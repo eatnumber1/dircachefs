@@ -88,8 +88,13 @@ absl::StatusOr<Bulkstat> BulkstatOf(const FileDescriptor &fd, uint64_t ino) {
   struct xfs_bstat record = {};
   __u64 last = ino;
   __s32 count = 0;
-  struct xfs_fsop_bulkreq request = {
-      .lastip = &last, .icount = 1, .ubuffer = &record, .ocount = &count};
+  // Zeroed whole and then filled: naming the members here would leave the
+  // hole after icount unwritten, which MemorySanitizer reports.
+  struct xfs_fsop_bulkreq request = xfs_fsop_bulkreq();
+  request.lastip = &last;
+  request.icount = 1;
+  request.ubuffer = &record;
+  request.ocount = &count;
   RETURN_IF_ERROR(
       BackingIoctl(fd, XFS_IOC_FSBULKSTAT_SINGLE, &request).status());
   return Bulkstat{.ino = record.bs_ino,
