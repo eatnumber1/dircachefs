@@ -10,6 +10,6 @@
 filegroup(
     name = "all",
     srcs = glob(["**/*"]),
-    # @@// names the main repository from this overlay's context.
-    visibility = ["@@//third_party/debian:__pkg__"],
+    # Not @@//, which is the root module's repository, maybe another's.
+    visibility = ["@dircachefs//third_party/debian:__pkg__"],
 )

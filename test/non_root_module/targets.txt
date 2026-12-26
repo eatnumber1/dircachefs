@@ -5,3 +5,10 @@
 @dircachefs//third_party/llvm:support
 # A program of the guests that links liburing, which needs our patch.
 @dircachefs//test/qemu:guest_bin_fsstress
+# The daemon: tools/style_checks.bzl reads the selects of its package.
+@dircachefs//dcfs:main
+# Two archives whose files are laid out by their paths under external/.
+@dircachefs//third_party/debian:rootfs_pynfs
+@dircachefs//third_party/ltp:lock_cases_build_test
+# The memory sanitizer's libc++, whose BUILD file names a build setting.
+@dircachefs//third_party/libcxx_msan/...

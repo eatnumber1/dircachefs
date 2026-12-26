@@ -95,10 +95,11 @@ genrule(
           "--source-date-epoch 1796908391 " +
           # The whole pinned tree at /opt/pynfs: every $(location) of the
           # @pynfs filegroup carries the external-repository prefix
-          # external/+http_archive+pynfs/, which --tree strips (the file
+          # external/+http_archive+pynfs/ (another name where another module
+          # is the root), which --tree strips (the file
           # external/+http_archive+pynfs/nfs4.0/xdrdef/nfs4.x lands at
           # /opt/pynfs/nfs4.0/xdrdef/nfs4.x).
-          "--tree /opt/pynfs=external/+http_archive+pynfs/ " +
+          "--tree /opt/pynfs=%s/ " % package_relative_label("@pynfs//:all").workspace_root +
           "$(locations @pynfs//:all) " +
           # This repository's files: an empty prefix names each by its
           # basename, so all three land directly under /opt/pynfs.
