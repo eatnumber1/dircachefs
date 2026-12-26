@@ -774,8 +774,11 @@ cc_library(
     hdrs = ["guest/tracefs.h"],
     deps = [
         "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
 )
@@ -6358,7 +6361,7 @@ cc_library(
         ":fuse_read_buffer",
         ":source_clone",
         ":timestamps",
-        
+        ":tracefs",
         ":kernel_facts_nfs_stack",
         ":nfsd_delegations",
         "//dcfs:dirents",

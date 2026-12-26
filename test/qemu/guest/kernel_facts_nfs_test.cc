@@ -96,6 +96,7 @@
 #include "test/qemu/guest/nfsd_delegations.h"
 #include "test/qemu/guest/source_clone.h"
 #include "test/qemu/guest/timestamps.h"
+#include "test/qemu/guest/tracefs.h"
 
 namespace dcfs {
 namespace {
@@ -1099,6 +1100,67 @@ TEST_F(NfsFactsTest, TheLookupOfADotNfsNameDoesNotWaitForTheRemove) {
   EXPECT_EQ(StatusToErrno(Fresh(silly).status()), ENOENT);
 }
 
+// A program killed in its unlink of a file it has open leaves no .nfs name.
+// The client queues the REMOVE of that name before it renames the file to it
+// (fs/nfs/unlink.c:nfs_sillyrename), and only the program's wait for the RENAME
+// ends with the signal: the RENAME is done, and the REMOVE follows it. The
+// server's disk is frozen meanwhile, so the RENAME cannot have ended.
+TEST_F(NfsFactsTest, AProgramKilledInItsUnlinkLeavesNoDotNfsName) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  // The server's own files, held by an O_PATH: no delegation to give back.
+  std::string at_server = absl::StrCat(ServerDir(), "/killed");
+  ASSERT_THAT(MakeFiles(at_server, {"f", "keep"}), IsOk());
+  std::string dir = absl::StrCat(nfs, "/killed");
+  std::string path = absl::StrCat(dir, "/f");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::Cwd(), path, O_PATH));
+
+  static constexpr std::string_view kOperations = "nfsd_operations";
+  ASSERT_THAT(NewInstance(kOperations), IsOk());
+  TraceLines done;
+  absl::Cleanup untrace = [&done] {
+    done.Close();
+    RemoveInstance(kOperations);
+  };
+  ASSERT_THAT(done.Open(kOperations), IsOk());
+  // An event for each operation of a COMPOUND that nfsd has done.
+  ASSERT_THAT(
+      Write(TracefsPath(kOperations, "events/nfsd/nfsd_compound_status/enable"),
+            "1"),
+      IsOk());
+
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor server_disk,
+      BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingIoctl<FIFREEZE>(server_disk, 0), IsOk());
+  bool frozen = true;
+  absl::Cleanup thaw = [&] {
+    if (frozen) EXPECT_THAT(BackingIoctl<FITHAW>(server_disk, 0), IsOk());
+  };
+  {
+    // Killed and waited for at the end of the block.
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<Background> program,
+                         Background::Fork(
+                             [&path] {
+                               LogIfFailed(
+                                   BackingUnlinkat(DirFd::Cwd(), path, 0),
+                                   "the case: no RENAME will be sent");
+                             },
+                             "the unlinking program", SIGKILL));
+    ASSERT_THAT(held.Close(), IsOk());
+    // An operation before the RENAME, in one COMPOUND with it.
+    ASSERT_THAT(done.NextWith({"OP_SAVEFH"}), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::string before, Listing(at_server));
+  Pin("killed_in_unlink.at_the_kill", before, "f,keep");
+  ASSERT_THAT(BackingIoctl<FITHAW>(server_disk, 0), IsOk());
+  frozen = false;
+  ASSERT_THAT(done.NextWith({"OP_REMOVE"}), IsOk());
+  ASSERT_THAT(Settle(dir), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string after, Listing(at_server));
+  Pin("killed_in_unlink.in_the_end", after, "keep");
+}
+
 // A shared read-only mapping of the start of a file, unmapped when it goes (a
 // failed ASSERT leaves no mapping to keep a mount busy).
 class Mapping {
@@ -1449,6 +1511,113 @@ TEST_F(NfsFactsTest, ARenameOverAFileNobodyHolds) {
   ASSERT_THAT(Settle(d), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string final_names, Listing(d));
   Pin("model.e.names_in_d_at_the_end", final_names, "f,keep,w");
+}
+
+// What a program that has a file with the names d/b and e/c open sees of the
+// two directories in the end, on `root`, whose directories are those at
+// `server`.
+struct TwoNames {
+  std::string_view tag;
+  std::string root;
+  std::string server;
+  bool opened_by_b = false;
+  // Whether d/b's removal leaves a name there, until the close.
+  bool keeps = false;
+};
+
+absl::StatusOr<bool> TimesMove(const TwoNames &c, std::string_view name,
+                               absl::FunctionRef<absl::Status()> action) {
+  std::string dir = absl::StrCat(c.root, "/", name);
+  RETURN_IF_ERROR(AgeTheDirectory(absl::StrCat(c.server, "/", name)));
+  ASSIGN_OR_RETURN(struct statx before, Fresh(dir));
+  RETURN_IF_ERROR(action());
+  ASSIGN_OR_RETURN(struct statx after, Fresh(dir));
+  return Times(before) != Times(after);
+}
+
+absl::Status SeeTwoNames(const TwoNames &c) {
+  auto at = [&c](std::string_view name) {
+    return absl::StrCat(c.root, "/", c.tag, "_", name);
+  };
+  std::string d = absl::StrCat(c.tag, "_d");
+  std::string gone = at("gone");
+  RETURN_IF_ERROR(MakeFiles(at("d"), {"keep", "b"}));
+  RETURN_IF_ERROR(MakeFiles(gone, {"b"}));
+  RETURN_IF_ERROR(MakeFiles(at("e"), {"keep"}));
+  std::string c_name = absl::StrCat(at("e"), "/c");
+  std::string other = absl::StrCat(at("e"), "/other");
+  std::string b_name = absl::StrCat(at("d"), "/b");
+  std::string b_gone = absl::StrCat(gone, "/b");
+  RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), b_name, DirFd::Cwd(), c_name, 0));
+  RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), b_gone, DirFd::Cwd(), other, 0));
+  ASSIGN_OR_RETURN(
+      FileDescriptor in_d,
+      BackingOpenat(DirFd::Cwd(), c.opened_by_b ? b_name : c_name, O_RDONLY));
+  ASSIGN_OR_RETURN(
+      FileDescriptor in_gone,
+      BackingOpenat(DirFd::Cwd(), c.opened_by_b ? b_gone : other, O_RDONLY));
+  auto pin = [&c](std::string_view what, std::string_view got,
+                  std::string_view want) {
+    Pin(absl::StrCat("two_names.", c.tag, ".", what), got, want);
+  };
+  auto yes_no = [](bool yes) -> std::string_view { return yes ? "yes" : "no"; };
+
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), b_name, 0));
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), b_gone, 0));
+  ASSIGN_OR_RETURN(std::string left, Listing(at("d")));
+  pin("listing_while_open", left, c.keeps ? ".nfs*,keep" : "keep");
+  ASSIGN_OR_RETURN(struct statx open, Fresh(c_name));
+  pin("links_while_open", absl::StrCat(open.stx_nlink), c.keeps ? "2" : "1");
+  pin("rmdir_while_open",
+      Describe(BackingUnlinkat(DirFd::Cwd(), gone, AT_REMOVEDIR)),
+      c.keeps ? "ENOTEMPTY" : "OK");
+  ASSIGN_OR_RETURN(bool by_close, TimesMove(c, d, [&]() -> absl::Status {
+                     RETURN_IF_ERROR(in_d.Close());
+                     return Settle(at("d"));
+                   }));
+  RETURN_IF_ERROR(in_gone.Close());
+  pin("d_moved_by_the_close", yes_no(by_close), yes_no(c.keeps));
+  if (c.keeps) {
+    pin("rmdir_after_the_close",
+        Describe(BackingUnlinkat(DirFd::Cwd(), gone, AT_REMOVEDIR)), "OK");
+  }
+  // The last name goes, in the other directory; a program has the file open by
+  // that one only.
+  ASSIGN_OR_RETURN(FileDescriptor again,
+                   BackingOpenat(DirFd::Cwd(), c_name, O_RDONLY));
+  ASSIGN_OR_RETURN(bool by_last, TimesMove(c, d, [&]() -> absl::Status {
+                     RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), c_name, 0));
+                     RETURN_IF_ERROR(again.Close());
+                     return Settle(at("e"));
+                   }));
+  pin("d_moved_by_the_last_name", yes_no(by_last), "no");
+  return absl::OkStatus();
+}
+
+// A file with a name in each of two directories, one of them removed while a
+// program has the file open: what the directory shows, whether an rmdir takes
+// it, and which of the later steps move its times. The client keeps the name
+// only for who opened the file by it (fs/nfs/dir.c:nfs_unlink), the server's
+// own file system never. Once that program has closed the file, the removal of
+// the other name moves no times of the first one's directory on either.
+TEST_F(NfsFactsTest, ANameIsKeptInItsDirectoryForWhoOpenedItAlone) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  for (const TwoNames &c :
+       {TwoNames{.tag = "nfs_by_b",
+                 .root = nfs,
+                 .server = ServerDir(),
+                 .opened_by_b = true,
+                 .keeps = true},
+        TwoNames{.tag = "nfs_by_c", .root = nfs, .server = ServerDir()},
+        TwoNames{.tag = "local_by_b",
+                 .root = ServerDir(),
+                 .server = ServerDir(),
+                 .opened_by_b = true},
+        TwoNames{
+            .tag = "local_by_c", .root = ServerDir(), .server = ServerDir()}}) {
+    SCOPED_TRACE(c.tag);
+    ASSERT_THAT(SeeTwoNames(c), IsOk());
+  }
 }
 
 // What a removal did, by the client's own count: the silly renames the mount

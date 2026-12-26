@@ -3,17 +3,29 @@
 
 #include <fcntl.h>
 
+#include <array>
+#include <cstddef>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 
 namespace dcfs {
 namespace {
+
+// chosen: one page, within the cap that a read of trace_pipe puts on its
+// count (TRACE_SEQ_BUFFER_SIZE in kernel/trace/trace.c:tracing_read_pipe,
+// Linux v6.18).
+constexpr size_t kPipeRead = 4096;
 
 std::string InstanceDir(std::string_view instance) {
   return absl::StrCat(kTracing, "/instances/", instance);
@@ -61,6 +73,34 @@ absl::Status NewInstance(std::string_view instance) {
   RETURN_IF_ERROR(EnsureTracefs());
   RemoveInstance(instance);
   return BackingMkdirat(DirFd::Cwd(), InstanceDir(instance), kDirMode);
+}
+
+absl::Status TraceLines::Open(std::string_view instance) {
+  ASSIGN_OR_RETURN(
+      pipe_, BackingOpenat(DirFd::Cwd(), TracefsPath(instance, "trace_pipe"),
+                           O_RDONLY));
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::string> TraceLines::NextWith(
+    std::initializer_list<std::string_view> parts) {
+  while (true) {
+    size_t end = pending_.find('\n');
+    if (end == std::string::npos) {
+      std::array<char, kPipeRead> buf = {};
+      ASSIGN_OR_RETURN(size_t n, BackingRead(pipe_, buf.data(), buf.size()));
+      if (n == 0) return InternalErrorBuilder() << "trace_pipe ended";
+      pending_.append(buf.data(), n);
+      continue;
+    }
+    std::string line = pending_.substr(0, end);
+    pending_.erase(0, end + 1);
+    if (absl::c_all_of(parts, [&line](std::string_view part) {
+          return absl::StrContains(line, part);
+        })) {
+      return line;
+    }
+  }
 }
 
 }  // namespace dcfs

@@ -1066,7 +1066,6 @@ test/qemu/guest/kernel_facts_btrfs_commit_test.cc|EventGeneration|status_without
 test/qemu/guest/kernel_facts_btrfs_commit_test.cc|FsInfo|status_without_builder|1
 test/qemu/guest/kernel_facts_btrfs_commit_test.cc|Next|status_without_builder|1
 test/qemu/guest/kernel_facts_btrfs_dio_test.cc|EventFlags|status_without_builder|2
-test/qemu/guest/kernel_facts_btrfs_dio_test.cc|NextAdd|status_without_builder|1
 test/qemu/guest/kernel_facts_btrfs_subvol_test.cc|AddInos|status_without_builder|1
 test/qemu/guest/kernel_facts_btrfs_subvol_test.cc|MountinfoDevice|status_without_builder|1
 test/qemu/guest/kernel_facts_btrfs_subvol_test.cc|SubvolOf|status_without_builder|1

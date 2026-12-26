@@ -39,7 +39,6 @@
 #include <sys/statfs.h>
 #include <sys/utsname.h>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -50,7 +49,6 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -76,53 +74,14 @@ constexpr std::string_view kInstance = "dcfs_btrfs_dio";
 // The event of an ordered extent's creation
 // (include/trace/events/btrfs.h:btrfs_ordered_extent_add).
 constexpr std::string_view kAddEvent = "btrfs_ordered_extent_add: ";
-// chosen: one page, within the cap that a read of trace_pipe puts on its
-// count (TRACE_SEQ_BUFFER_SIZE in kernel/trace/trace.c:tracing_read_pipe,
-// Linux v6.18).
-constexpr size_t kPipeRead = 4096;
 
-// The lines of the instance's trace_pipe that add an ordered extent. read(2)
-// blocks until the ring buffer has an event
-// (Documentation/trace/ftrace.rst, "trace_pipe").
-class OrderedExtentEvents {
- public:
-  absl::Status Open() {
-    ASSIGN_OR_RETURN(
-        pipe_, BackingOpenat(DirFd::Cwd(), TracefsPath(kInstance, "trace_pipe"),
-                             O_RDONLY));
-    return absl::OkStatus();
-  }
-
-  void Close() { pipe_ = FileDescriptor(); }
-
-  // The next line that adds an ordered extent of `ino` at `file_offset`.
-  // Events of other files, such as those of the test's own setup, come first
-  // and are skipped.
-  absl::StatusOr<std::string> NextAdd(uint64_t ino, uint64_t file_offset) {
-    std::string want =
-        absl::StrCat(" ino=", ino, " file_offset=", file_offset, " ");
-    while (true) {
-      size_t end = pending_.find('\n');
-      if (end != std::string::npos) {
-        std::string line = pending_.substr(0, end);
-        pending_.erase(0, end + 1);
-        if (absl::StrContains(line, kAddEvent) &&
-            absl::StrContains(line, want)) {
-          return line;
-        }
-        continue;
-      }
-      std::array<char, kPipeRead> buf = {};
-      ASSIGN_OR_RETURN(size_t n, BackingRead(pipe_, buf.data(), buf.size()));
-      if (n == 0) return absl::InternalError("trace_pipe ended");
-      pending_.append(buf.data(), n);
-    }
-  }
-
- private:
-  FileDescriptor pipe_;
-  std::string pending_;
-};
+// The next line that adds an ordered extent of `ino` at `file_offset`. Events
+// of other files, such as those of the test's own setup, are skipped.
+absl::StatusOr<std::string> NextAdd(TraceLines &events, uint64_t ino,
+                                    uint64_t file_offset) {
+  return events.NextWith({kAddEvent, absl::StrCat(" ino=", ino, " file_offset=",
+                                                  file_offset, " ")});
+}
 
 // The ordered extent's flags as the event prints them, "REGULAR" or
 // "REGULAR|DIRECT" (include/trace/events/btrfs.h:show_ordered_flags).
@@ -182,7 +141,7 @@ class BtrfsDioFactsTest : public ::testing::Test {
   // Call it as ASSERT_NO_FATAL_FAILURE(RecordOrderedExtents()): a failed
   // enable must end the test, not leave it blocked in read(2) on trace_pipe.
   void RecordOrderedExtents() {
-    ASSERT_THAT(events_.Open(), IsOk());
+    ASSERT_THAT(events_.Open(kInstance), IsOk());
     ASSERT_THAT(
         Write(TracefsPath(kInstance,
                           "events/btrfs/btrfs_ordered_extent_add/enable"),
@@ -190,7 +149,7 @@ class BtrfsDioFactsTest : public ::testing::Test {
         IsOk());
   }
 
-  OrderedExtentEvents events_;
+  TraceLines events_;
 };
 
 // An O_DIRECT write to a checksummed file (the default) is done buffered
@@ -213,7 +172,7 @@ TEST_F(BtrfsDioFactsTest, AChecksummedFilesDirectWriteAddsWhatItsKernelDoes) {
 
   ASSERT_THAT(BackingPwrite(fd, buf.get(), kPage, 0), IsOkAndHolds(kPage));
 
-  ASSERT_OK_AND_ASSIGN(std::string line, events_.NextAdd(ino, 0));
+  ASSERT_OK_AND_ASSIGN(std::string line, NextAdd(events_, ino, 0));
   ASSERT_OK_AND_ASSIGN(std::string flags, EventFlags(line));
   EXPECT_THAT(flags, HasSubstr("REGULAR"));
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
@@ -253,7 +212,7 @@ TEST_F(BtrfsDioFactsTest, ADirectWriteToANocowFileAddsADirectOrderedExtent) {
 
   ASSERT_THAT(BackingPwrite(fd, buf.get(), kPage, 0), IsOkAndHolds(kPage));
 
-  ASSERT_OK_AND_ASSIGN(std::string line, events_.NextAdd(ino, 0));
+  ASSERT_OK_AND_ASSIGN(std::string line, NextAdd(events_, ino, 0));
   ASSERT_OK_AND_ASSIGN(std::string flags, EventFlags(line));
   EXPECT_THAT(flags, HasSubstr("DIRECT")) << line;
 }

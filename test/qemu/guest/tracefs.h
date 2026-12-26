@@ -7,10 +7,13 @@
 
 #include <sys/types.h>
 
+#include <initializer_list>
 #include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 
 namespace dcfs {
 
@@ -57,6 +60,23 @@ void RemoveInstance(std::string_view instance = kDefaultInstance);
 // Ensures tracefs is mounted, cleans up any existing instance, and creates a
 // fresh instance directory.
 absl::Status NewInstance(std::string_view instance = kDefaultInstance);
+
+// The lines of an instance's trace_pipe, each given once. read(2) blocks until
+// the ring buffer has an event (Documentation/trace/ftrace.rst, "trace_pipe").
+// An open one keeps the instance: Close before RemoveInstance.
+class TraceLines {
+ public:
+  absl::Status Open(std::string_view instance = kDefaultInstance);
+  void Close() { pipe_ = FileDescriptor(); }
+
+  // The next line that has all of `parts`; those before it are skipped.
+  absl::StatusOr<std::string> NextWith(
+      std::initializer_list<std::string_view> parts);
+
+ private:
+  FileDescriptor pipe_;
+  std::string pending_;
+};
 
 }  // namespace dcfs
 
