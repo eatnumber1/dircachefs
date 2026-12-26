@@ -1467,6 +1467,401 @@ call_proof(
     ],
 )
 
+# Making things durable (durable_stubs.cc): a program's sync, and what a sync
+# point asks of the backing filesystem.
+cc_library(
+    name = "durable_ghost",
+    hdrs = ["durable_ghost.h"],
+    deps = [
+        "//bedrock:syscalls",
+        "//dcfs:backing_filesystem",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+cc_library(
+    name = "durable_stubs",
+    srcs = ["proof_only/durable_stubs.cc"],
+    deps = [
+        ":durable_ghost",
+        ":io_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//dcfs:backing_filesystem",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:mount_fds",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+# The symbols that log_stubs.cc and durable_stubs.cc define.
+DURABLE_STUBS = [
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferILNS2" +
+    "_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10WarningTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_string_v" +
+    "iewIcNS3_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basic_string" +
+    "IcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN4absl12lts_2026081714FormatDurationENS0_8DurationE",
+    "_ZN4dcfs10ClearDirtyERNS_7ContextERKNS_12SyncSnapshotENSt3__14spanIKlLm184" +
+    "46744073709551615EEEPl",
+    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE",
+    "_ZN4dcfs12BackingFsyncERKNS_14FileDescriptorE",
+    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11char_tr" +
+    "aitsIcEEEEij",
+    "_ZN4dcfs13BackingSyncfsERKNS_14FileDescriptorE",
+    "_ZN4dcfs15BackingFstatvfsERKNS_14FileDescriptorE",
+    "_ZN4dcfs17MarkWrittenFailedERNS_7ContextE",
+    "_ZN4dcfs19BackingUnheardErrorERKNS_14FileDescriptorE",
+    "_ZN4dcfs20WaitFilesystemCommitERKNS_14FileDescriptorEm",
+    "_ZN4dcfs21StartFilesystemCommitERKNS_14FileDescriptorE",
+    "_ZN4dcfs9BeginSyncERNS_7ContextE",
+    "_ZNK4dcfs8MountFds3GetEv",
+]
+
+DURABLE_DEPS = [
+    ":durable_ghost",
+    "//bedrock:clock_reading",
+    "//dcfs:backing_filesystem",
+    "//dcfs:context",
+    "//dcfs:metadata_cache",
+    "//dcfs:protocol_events",
+    "//dcfs:sqlite",
+    "@absl//absl/container:flat_hash_set",
+    "@absl//absl/random",
+    "@absl//absl/time",
+]
+
+call_proof(
+    name = "sync_backing",
+    source = "proof_only/harness_sync_backing.cc",
+    src = "backing.cc",
+    stubs = [
+        ":durable_stubs",
+        ":log_stubs",
+    ],
+    replaced = DURABLE_STUBS,
+    deps = DURABLE_DEPS,
+    plants = [
+        (
+            "commit_not_asked_after",
+            "cleared-not-durable",
+            "    return StartCommit(ctx, fd).status();\n" +
+            "  }\n" +
+            "  // The fsync only",
+            "    return absl::OkStatus();\n" +
+            "  }\n" +
+            "  // The fsync only",
+        ),
+        (
+            "rows_looked_at_after",
+            "cleared-not-durable",
+            "    ctx.events->SyncSnapshotTaken(ctx);\n" +
+            "    ctx.events->SyncfsStarting(ctx);\n" +
+            "    RETURN_IF_ERROR(SyncOrMarkWritten(ctx));\n",
+            "    ctx.events->SyncSnapshotTaken(ctx);\n" +
+            "    ctx.events->SyncfsStarting(ctx);\n" +
+            "    RETURN_IF_ERROR(SyncOrMarkWritten(ctx));\n" +
+            "    synced = BeginSync(ctx);\n",
+        ),
+        (
+            "read_only_since_the_start",
+            "cleared-not-durable",
+            "    // The program has the source's own answer; the rows s" +
+            "tay (CanMakeDurable).\n" +
+            "    if (ctx.source_read_only_at_start) return absl::OkStat" +
+            "us();\n",
+            "",
+        ),
+        (
+            "generic_rows_go",
+            "cleared-not-durable",
+            "  if (ctx.filesystem.sync_scheme == SyncScheme::kEachObjec" +
+            "t) {\n" +
+            "    return SyncOrMarkWritten(ctx);\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "unproved_rows_go",
+            "cleared-not-durable",
+            "  if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommit" +
+            "ProvedLater) {\n" +
+            "    return SyncOrMarkWritten(ctx);\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "another_snapshot",
+            "clear-another-snapshot",
+            "ClearDirty(ctx, synced, keep, &cleared)",
+            "ClearDirty(ctx, SyncSnapshot{}, keep, &cleared)",
+        ),
+        (
+            "open_for_writing",
+            "cleared-while-written",
+            "    if (ctx.open_for_write != nullptr) {\n" +
+            "      keep.insert(keep.end(), ctx.open_for_write->begin()," +
+            "\n" +
+            "                  ctx.open_for_write->end());\n" +
+            "    }\n",
+            "",
+        ),
+        (
+            "held_unmarked",
+            "cleared-while-written",
+            "    if (ctx.unmarked_holds != nullptr) {\n" +
+            "      keep.insert(keep.end(), ctx.unmarked_holds->begin()," +
+            "\n" +
+            "                  ctx.unmarked_holds->end());\n" +
+            "    }\n",
+            "",
+        ),
+        (
+            "held_by_a_dead_mount",
+            "cleared-while-written",
+            "    keep.insert(keep.end(), ctx.dead_held.begin(), ctx.dea" +
+            "d_held.end());\n",
+            "",
+        ),
+        (
+            "one_syncfs_on_nfs",
+            "answer-not-durable",
+            "  if (ctx.filesystem.syncfs_leaves_commits) {\n",
+            "  if (ctx.filesystem.syncfs_leaves_commits && ctx.backing_" +
+            "calls == 0) {\n",
+        ),
+        (
+            "a_failed_syncfs_passed_over",
+            "data-error-unheard",
+            "  RETURN_IF_ERROR(BackingSyncfs(*fd));\n" +
+            "  if (ctx.filesystem.syncfs_leaves_commits) {\n",
+            "  BackingSyncfs(*fd).IgnoreError();\n" +
+            "  if (ctx.filesystem.syncfs_leaves_commits) {\n",
+        ),
+        (
+            "a_stop_not_looked_for",
+            "answer-not-durable",
+            "  if (ctx.syncfs_fails_if_stopped) return absl::OkStatus()" +
+            ";\n" +
+            "  BackingCall(ctx, \"fsync\");\n",
+            "  if (ctx.backing_calls != 0) return absl::OkStatus();\n" +
+            "  BackingCall(ctx, \"fsync\");\n",
+        ),
+        (
+            "read_only_taken_for_durable",
+            "answer-not-durable",
+            "  if ((vfs.f_flag & ST_RDONLY) != 0) {\n" +
+            "    if (ctx",
+            "  if ((vfs.f_flag & ST_RDONLY) != 0 && ctx.backing_calls =" +
+            "= 0) {\n" +
+            "    if (ctx",
+        ),
+        (
+            "a_failed_clear_told_done",
+            "answer-though-refused",
+            "    RETURN_IF_ERROR(ClearDirty(ctx, synced, keep, &cleared" +
+            "));\n",
+            "    ClearDirty(ctx, synced, keep, &cleared).IgnoreError();" +
+            "\n",
+        ),
+        (
+            "the_marks_error_told",
+            "answer-errno",
+            "  if (absl::Status marked = MarkWrittenFailed(ctx); !marke" +
+            "d.ok()) {\n" +
+            "    LOG(WARNING) << \"marking the",
+            "  RETURN_IF_ERROR(MarkWrittenFailed(ctx));\n" +
+            "  if (absl::Status marked; !marked.ok()) {\n" +
+            "    LOG(WARNING) << \"marking the",
+        ),
+        (
+            "failure_not_marked",
+            "failed-syncfs-not-marked",
+            "  if (absl::Status marked = MarkWrittenFailed(ctx); !marke" +
+            "d.ok()) {\n" +
+            "    LOG(WARNING) << \"marking the",
+            "  if (absl::Status marked; !marked.ok()) {\n" +
+            "    LOG(WARNING) << \"marking the",
+        ),
+        (
+            "marked_after_success",
+            "marked-though-synced",
+            "  if (synced.ok()) return synced;\n" +
+            "  if (absl::Status marked",
+            "  if (absl::Status marked",
+        ),
+        (
+            "rows_left",
+            "answer-rows",
+            "    int64_t cleared = 0;\n" +
+            "    RETURN_IF_ERROR(ClearDirty(",
+            "    int64_t cleared = 0;\n" +
+            "    if (keep.size() > 1) return absl::OkStatus();\n" +
+            "    RETURN_IF_ERROR(ClearDirty(",
+        ),
+        (
+            "an_error_after_the_clear",
+            "error-but-cleared",
+            "    // Model: SyncClearDirty.\n" +
+            "    ctx.events->SyncCleared(ctx);\n" +
+            "    // A VLOG",
+            "    RETURN_IF_ERROR(ctx.mounts.Get().status());\n" +
+            "    ctx.events->SyncCleared(ctx);\n" +
+            "    // A VLOG",
+        ),
+        (
+            "found_read_only_since_the_start",
+            "read-only-since-when",
+            "  ctx.source_read_only_at_start = false;\n" +
+            "  return absl::OkStatus();",
+            "  ctx.source_read_only_at_start = true;\n" +
+            "  return absl::OkStatus();",
+        ),
+        (
+            "a_frame_with_no_answer",
+            "frame-answer",
+            "  return scope.Finish([&]() -> absl::Status {\n" +
+            "    // A failed sync point",
+            "  return ([&]() -> absl::Status {\n" +
+            "    // A failed sync point",
+        ),
+    ],
+)
+
+call_proof(
+    name = "still_running",
+    source = "proof_only/harness_commit.cc",
+    src = "backing.cc",
+    defines = ["ASK"],
+    stubs = [
+        ":durable_stubs",
+        ":log_stubs",
+    ],
+    replaced = DURABLE_STUBS,
+    deps = DURABLE_DEPS,
+    plants = [
+        (
+            "read_only_since_the_start",
+            "running-though-read-only",
+            "  RETURN_IF_ERROR(CanMakeDurable(ctx, *fd));\n",
+            "  RETURN_IF_ERROR(NotGoneReadOnly(ctx, *fd));\n",
+        ),
+        (
+            "xfs_not_asked",
+            "running-not-durable",
+            "  return RootAnswers(ctx, *fd);\n",
+            "  return fd == nullptr ? RootAnswers(ctx, *fd) : " +
+            "absl::OkStatus();\n",
+        ),
+        (
+            "the_wrong_filesystem_asked",
+            "running-not-durable",
+            "  if (ctx.filesystem.sync_scheme != SyncScheme::kEachObjec" +
+            "tAndAsk) {",
+            "  if (ctx.filesystem.sync_scheme == SyncScheme::kEachObjec" +
+            "tAndAsk) {",
+        ),
+        (
+            "an_unknown_answer_passed_over",
+            "answer-though-refused",
+            "  if (asked.ok() || ErrnoOf(asked) != EIO) return asked;\n",
+            "  if (asked.ok() || ErrnoOf(asked) != EIO) return absl::Ok" +
+            "Status();\n",
+        ),
+        (
+            "a_running_one_refused",
+            "refused-though-running",
+            "  if (!ctx.source_read_only_at_start) return absl::OkStatu" +
+            "s();\n",
+            "",
+        ),
+    ],
+)
+
+call_proof(
+    name = "commit_all",
+    source = "proof_only/harness_commit.cc",
+    src = "backing.cc",
+    defines = ["COMMIT"],
+    stubs = [
+        ":durable_stubs",
+        ":log_stubs",
+    ],
+    replaced = DURABLE_STUBS,
+    deps = DURABLE_DEPS,
+    plants = [
+        (
+            "not_waited_for",
+            "commit-not-durable",
+            "  return WaitFilesystemCommit(*fd, transaction);",
+            "  return transaction != 0 ? absl::OkStatus()\n" +
+            "                          : WaitFilesystemCommit(*fd, tran" +
+            "saction);",
+        ),
+        (
+            "another_transaction",
+            "another-transaction",
+            "  return WaitFilesystemCommit(*fd, transaction);",
+            "  return WaitFilesystemCommit(*fd, transaction + 1);",
+        ),
+        (
+            "a_failed_fsync_passed_over",
+            "answer-though-refused",
+            "    RETURN_IF_ERROR(BackingFsync(*fd));\n",
+            "    BackingFsync(*fd).IgnoreError();\n",
+        ),
+        (
+            "read_only_not_looked_for",
+            "commit-not-durable",
+            "    return CanMakeDurable(ctx, *fd);\n",
+            "    return absl::OkStatus();\n",
+        ),
+        (
+            "the_verdict_not_asked",
+            "commit-not-durable",
+            "  return StartCommit(ctx, *fd).status();\n",
+            "  return fd == nullptr ? StartCommit(ctx, *fd).status() : " +
+            "absl::OkStatus();\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "unheard_error",
+    source = "proof_only/harness_commit.cc",
+    src = "backing.cc",
+    defines = ["UNHEARD"],
+    stubs = [
+        ":durable_stubs",
+        ":log_stubs",
+    ],
+    replaced = DURABLE_STUBS,
+    deps = DURABLE_DEPS,
+    plants = [
+        (
+            "kept_quiet",
+            "unheard-kept-quiet",
+            "  return BackingUnheardError(fd);\n",
+            "  BackingUnheardError(fd).IgnoreError();\n" +
+            "  return absl::OkStatus();\n",
+        ),
+    ],
+)
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,
