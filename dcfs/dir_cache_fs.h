@@ -123,8 +123,10 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<InitChoice> Init(const InitOffer &offer);
   void Destroy();
   // The failure of the cache's storage its connection holds
-  // (sqlite3::Connection::StorageFailure): OK while there is none.
-  absl::Status CacheFailure() const { return ctx_.db.StorageFailure(); }
+  // (sqlite3::Connection::StorageFailure), or that of the hidden names' notes
+  // beside it, without which no removal can be done as it should: OK while
+  // there is none.
+  absl::Status CacheFailure() const;
 
   // Row F1630, option 1: the FUSE connections of earlier runs of this cache
   // that the start found alive (main.cc's LiveDeadConnections), each a
@@ -140,7 +142,7 @@ class DirCacheFS : private Bookkeeping {
   // This run's own connection's number, once mounted (main.cc): a tracked
   // dead connection that shows it has gone (ConnectionLives), and its
   // held_mounts row is this run's own.
-  void NoteOwnConnection(uint32_t number) { own_connection_ = number; }
+  void NoteOwnConnection(uint32_t number);
   // Before Destroy, once this mount's superblock is proven gone
   // (dcfs/superblock_probe.h): no file is open and nothing is mapped through
   // it, whatever RELEASE never came (EndOpensNoProgramHas).

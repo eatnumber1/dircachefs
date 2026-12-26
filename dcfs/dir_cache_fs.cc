@@ -1212,6 +1212,19 @@ absl::Status DirCacheFS::ChangeHiddenName(
   return changed;
 }
 
+absl::Status DirCacheFS::CacheFailure() const {
+  absl::Status failure = ctx_.db.StorageFailure();
+  if (ctx_.hidden_files.has_value()) {
+    failure.Update(ctx_.hidden_files->StorageFailure());
+  }
+  return failure;
+}
+
+void DirCacheFS::NoteOwnConnection(uint32_t number) {
+  own_connection_ = number;
+  if (ctx_.hidden_files.has_value()) ctx_.hidden_files->SetConnection(number);
+}
+
 bool DirCacheFS::HasPriorHiddenNames() const {
   return ctx_.hidden_files.has_value() && ctx_.hidden_files->HasPrior();
 }
@@ -1980,6 +1993,12 @@ absl::Duration DirCacheFS::AttrTimeoutFor(InodeId id) const {
   // The NFS client changes what is suspect as unseen.
   if (KernelMayWrite(id) || removed_.Contains(id) || IsSuspect(ctx_, id)) {
     return absl::ZeroDuration();
+  }
+  // And, if the cache missed removals, whatever it has no attributes of.
+  if (ctx_.hidden_files.has_value() &&
+      ctx_.hidden_files->before().cache_missed_removals) {
+    absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+    if (!row.ok() || !row->valid) return absl::ZeroDuration();
   }
   return kKernelCacheTimeout;
 }

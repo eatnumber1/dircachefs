@@ -1096,14 +1096,15 @@ absl::Status MoveHiddenTo(Context &ctx, HiddenFiles &hidden_files,
 absl::Status KeepTimeOf(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
                         const CachedAttr &before);
 
-// A start's, after Startup: gives back the name that a run before this one took
-// from its file (rule 4), and takes in the hidden names that such runs left in
-// the directories that they noted (rules 5 and 8). One of this boot may be of a
-// file that a program has (HiddenFiles::KeepPrior). After an error a program
-// could be told a wrong link count, so the start fails.
-absl::Status FindHiddenNamesOfEarlierRuns(Context &ctx,
-                                          HiddenFiles &hidden_files,
-                                          std::string_view boot_id);
+// Startup's: gives back the name that a run before this one took from its file
+// (rule 4), and takes in the hidden names that such runs left in the
+// directories that they noted (rules 5 and 8). One of this boot may be of a
+// file that a program has (HiddenFiles::KeepPrior). Then, after a run on this
+// boot, lists the directories that may have names of the NFS client's (rules 8
+// and 10): the dirty ones. After an error a program could be told a wrong link
+// count, so the start fails.
+absl::Status FindNamesOfEarlierRuns(Context &ctx, HiddenFiles &hidden_files,
+                                    std::string_view boot_id);
 // Whether the file of `hidden` has a name that programs are told of.
 absl::StatusOr<bool> HasShownName(Context &ctx,
                                   const HiddenFiles::HiddenName &hidden);

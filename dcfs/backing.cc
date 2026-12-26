@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -365,6 +366,30 @@ bool MayStoreUnseen(const Context &ctx, InodeId id) {
 
 namespace {
 
+// Where the cache missed removals (HiddenNameNotes::Before): whether the client
+// may have a name of its own in directory `dir`, as no listing has shown yet
+// that it has none.
+absl::StatusOr<bool> MissedRemovalsIn(Context &ctx, InodeId dir) {
+  if (!ctx.hidden_files.has_value() ||
+      !ctx.hidden_files->before().cache_missed_removals) {
+    return false;
+  }
+  ASSIGN_OR_RETURN(bool listed, IsDirComplete(ctx, dir));
+  return !listed;
+}
+
+// Whether `stx`, read of `id`, may be out of date at any moment: by what the
+// kernel stores (MayStoreUnseen), or where the cache missed removals by a
+// client that removes a name of its own, which a file with several names may
+// have anywhere.
+absl::StatusOr<bool> MayChangeUnseen(Context &ctx, InodeId id,
+                                     const struct statx &stx) {
+  if (MayStoreUnseen(ctx, id)) return true;
+  if (S_ISDIR(stx.stx_mode)) return MissedRemovalsIn(ctx, id);
+  return stx.stx_nlink > 1 && ctx.hidden_files.has_value() &&
+         ctx.hidden_files->before().cache_missed_removals;
+}
+
 // Records `stx` as `id`'s attributes -- current, unless the kernel may
 // store to `id` unseen (MayStoreUnseen: then stored but still marked
 // unknown, in the same transaction: the kernel may write through the
@@ -382,7 +407,8 @@ namespace {
 absl::Status WriteAttrs(Context &ctx, InodeId id, const struct statx &stx) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));
-    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {
+    ASSIGN_OR_RETURN(bool may_change, MayChangeUnseen(ctx, id, stx));
+    if (may_change || stx.stx_nlink == 0) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     }
     return absl::OkStatus();
@@ -1799,8 +1825,11 @@ ReleaseRecord DecideReleaseRecord(Context &ctx, InodeId id,
               << ": not caching attributes read at its last release "
                  "concurrently with a mutation of it";
   }
+  absl::StatusOr<bool> may_change = MayChangeUnseen(ctx, id, *stx);
+  LogIfFailed(may_change.status(),
+              "recording a file's attributes at its last release");
   record.recorded = record.fill && StatxTimesAreTimes(*stx) &&
-                    !MayStoreUnseen(ctx, id) && stx->stx_nlink > 0;
+                    !may_change.value_or(true) && stx->stx_nlink > 0;
   if (!record.recorded) return record;
   // Clean if the statx is what the cold open found current (ReleaseClean,
   // CloseClean): nothing changed while the file was held, so the row is
@@ -2569,12 +2598,20 @@ absl::Status MarkFoundChild(Context &ctx, InodeId dir, std::string_view name,
     // Model: FillMarks (the fill's commit, FLCommit).
     if (*dir_marked) RETURN_IF_ERROR(MarkDirty(ctx, child));
   }
-  if (!ctx.hidden_files.has_value() || !MayHaveNameOfClient(ctx, name) ||
-      !ctx.hidden_files->MayHaveClientsName(dir)) {
+  if (!ctx.hidden_files.has_value() || !MayHaveNameOfClient(ctx, name)) {
     return absl::OkStatus();
   }
-  ctx.hidden_files->Suspect(dir, child);
-  ctx.hidden_files->FoundClientsName(dir, name);
+  HiddenFiles &hidden_files = *ctx.hidden_files;
+  ASSIGN_OR_RETURN(bool missed_removals, MissedRemovalsIn(ctx, dir));
+  if (missed_removals) {
+    // A later start finds it by the mark (FindNamesOfEarlierRuns).
+    InodeId directory[] = {dir};
+    RETURN_IF_ERROR(MarkDirty(ctx, directory));
+  } else if (!hidden_files.MayHaveClientsName(dir)) {
+    return absl::OkStatus();
+  }
+  hidden_files.Suspect(dir, child);
+  hidden_files.FoundClientsName(dir, name);
   return MarkDirty(ctx, child);
 }
 
@@ -2625,8 +2662,8 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
   // times (UpsertInode updates no attribute of a matching row from it, and
   // gives a row it inserts the statx's other attributes and no times, its
   // time columns NULL, which it marks unknown).
-  const bool filled =
-      child_ok && !MayStoreUnseen(ctx, row.id) && StatxTimesAreTimes(child.stx);
+  ASSIGN_OR_RETURN(bool may_change, MayChangeUnseen(ctx, row.id, child.stx));
+  const bool filled = child_ok && !may_change && StatxTimesAreTimes(child.stx);
   if (!filled) {
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
   }
@@ -2767,6 +2804,20 @@ absl::StatusOr<ListedChildren> ReadChildren(
   return listed;
 }
 
+// Before a listing of `dir`, open as `dir_fd`: whether it is to show if the NFS
+// client has a name of its own there (rules 10 and 13). The client then asks
+// the server.
+absl::StatusOr<bool> LooksForNamesOfClient(Context &ctx, InodeId dir,
+                                           const FileDescriptor &dir_fd) {
+  if (!ctx.hidden_files.has_value()) return false;
+  HiddenFiles &hidden_files = *ctx.hidden_files;
+  ASSIGN_OR_RETURN(bool missed_removals, MissedRemovalsIn(ctx, dir));
+  if (missed_removals) hidden_files.Suspect(dir, {});
+  if (!hidden_files.MayHaveClientsName(dir)) return false;
+  RETURN_IF_ERROR(AskForNamesAgain(ctx, dir_fd));
+  return true;
+}
+
 // Reads `file` again, whose name of the client's is gone. If that was the last
 // one, the file is gone, and its row goes.
 absl::Status AfterClientsName(Context &ctx, InodeId file) {
@@ -2800,9 +2851,7 @@ absl::StatusOr<Populated> PopulateDirectory(
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
                    BackingStatx(opened.fd(), "", AT_EMPTY_PATH, kDeviceMask));
-  bool suspect =
-      ctx.hidden_files.has_value() && ctx.hidden_files->MayHaveClientsName(dir);
-  if (suspect) RETURN_IF_ERROR(AskForNamesAgain(ctx, opened.fd()));
+  ASSIGN_OR_RETURN(bool suspect, LooksForNamesOfClient(ctx, dir, opened.fd()));
 
   ASSIGN_OR_RETURN(ListedChildren listed,
                    ReadChildren(ctx, opened, dir_stx, dir, names_left));
@@ -2895,7 +2944,7 @@ absl::StatusOr<Populated> PopulateDirectory(
     result.cached = true;
     return absl::OkStatus();
   }));
-  if (suspect && result.cached &&
+  if (ctx.hidden_files.has_value() && suspect && result.cached &&
       absl::c_none_of(children, [&ctx](const ChildRecord &child) {
         return MayHaveNameOfClient(ctx, child.name);
       })) {
@@ -3124,8 +3173,9 @@ absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx,
   FoundDirectory found;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, handle, stx, gen));
-    found.filled = CanFill(ctx, snapshot, row.id) &&
-                   !MayStoreUnseen(ctx, row.id) && StatxTimesAreTimes(stx);
+    ASSIGN_OR_RETURN(bool may_change, MayChangeUnseen(ctx, row.id, stx));
+    found.filled = CanFill(ctx, snapshot, row.id) && !may_change &&
+                   StatxTimesAreTimes(stx);
     if (!found.filled) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
     }
@@ -4293,11 +4343,33 @@ absl::StatusOr<std::vector<HiddenFiles::HiddenName>> HiddenNamesIn(
   return HiddenAmong(ctx, opened, dir, *names);
 }
 
+// Lists the dirty directories, one of which may have a name of the NFS client's
+// that an earlier run left (rules 8 and 10): so those names are known, and the
+// files' link counts are not recorded, before a program is told of any.
+absl::Status ListForNamesOfClient(Context &ctx, HiddenFiles &hidden_files) {
+  constexpr DirtyStretch kAll = {.last = std::numeric_limits<InodeId>::max()};
+  ASSIGN_OR_RETURN(std::vector<DirtyRow> dirty,
+                   NextDirty(ctx, kAll, DirtyKind::kDirectories));
+  for (const DirtyRow &row : dirty) {
+    // An access time marks none that has such a name.
+    if (row.reason != DirtyReason::kMutation) continue;
+    hidden_files.Suspect(row.id, {});
+    absl::Status listed = PopulateDirectory(ctx, row.id).status();
+    if (SaysRemoved(listed)) {
+      hidden_files.EndSuspicion(row.id);
+      continue;
+    }
+    RETURN_IF_ERROR(listed)
+        << "looking for the NFS client's names of removed files in directory "
+        << row.id;
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
-absl::Status FindHiddenNamesOfEarlierRuns(Context &ctx,
-                                          HiddenFiles &hidden_files,
-                                          std::string_view boot_id) {
+absl::Status FindNamesOfEarlierRuns(Context &ctx, HiddenFiles &hidden_files,
+                                    std::string_view boot_id) {
   RETURN_IF_ERROR(ReturnNameTakenBefore(ctx, hidden_files))
       << "giving a file the name back that dcfs took from it";
   ASSIGN_OR_RETURN(std::vector<NotedDirectory> noted,
@@ -4332,7 +4404,9 @@ absl::Status FindHiddenNamesOfEarlierRuns(Context &ctx,
       hidden_files.KeepPrior(name);
     }
   }
-  return absl::OkStatus();
+  return hidden_files.before().on_this_boot
+             ? ListForNamesOfClient(ctx, hidden_files)
+             : absl::OkStatus();
 }
 
 absl::StatusOr<std::optional<std::vector<HiddenFiles::HiddenName>>>
@@ -5954,6 +6028,12 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   // so the rows' handles are this one's.
   ASSIGN_OR_RETURN(FileDescriptor mount, syscalls::dup(source_fd));
   ctx.mounts.Set(std::move(mount));
+  if (ctx.hidden_files.has_value()) {
+    // Before StartRun has the cache say that its last run was on this boot.
+    ASSIGN_OR_RETURN(std::optional<std::string> cache_boot_id,
+                     GetBootId(ctx.db));
+    RETURN_IF_ERROR(ctx.hidden_files->BeginRun(std::move(cache_boot_id)));
+  }
   ASSIGN_OR_RETURN(RowsToRecover rows,
                    StartRun(ctx, boot_id, mount_id, dead_connection_lives));
   RETURN_IF_ERROR(InitRoot(ctx, std::move(source_fd)));
@@ -5964,6 +6044,11 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   // spin-up ratchet's w38 to w41), though it may carry some.
   bool recovered = !rows.mutated.empty() || !rows.accessed.empty();
   ctx.rereading = rows.unclean || recovered;
+  // Before anything is read again: a link count is less the hidden names, and
+  // not recorded of a file that the NFS client may have a name for.
+  if (ctx.hidden_files.has_value()) {
+    RETURN_IF_ERROR(FindNamesOfEarlierRuns(ctx, *ctx.hidden_files, boot_id));
+  }
   // The rows an earlier start kept are probed with the dirty ones: one whose
   // object answers now is kept no more.
   std::vector<InodeId> kept;
