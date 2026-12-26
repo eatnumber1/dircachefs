@@ -3161,6 +3161,8 @@ py_test(
         ":style_findings",
     ],
     main = "style_checks_test.py",
+    # The CI job of the same name runs it (tools/ci_test_driver.cc).
+    tags = ["clang_tidy"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":style_checks_lib"],
 )
