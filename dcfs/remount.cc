@@ -72,12 +72,13 @@ absl::Status RemountDcfs(std::string_view mountpoint, bool read_only) {
       _ << "Cannot remount " << EscapeBytes(canonical)
         << " read-only: cannot open its root");
   // The flip first, as natively (formal/app_sync.tla, RemountFlip then
-  // RemountSync): it refuses a file of the mount open for writing (EBUSY)
-  // and blocks new writers (sb_prepare_remount_readonly, fs/namespace.c),
-  // so the sync covers everything written before it. A writable shared
-  // mapping of a passthrough file holds the backing file, not dcfs's, and
-  // can still write after it (README.md, "Limitations": mmap).
+  // RemountSync): it refuses a file of the mount open for writing (EBUSY),
+  // or mapped so after its close, by passthrough too (file_get_write_access,
+  // fs/open.c), and blocks new writers (sb_prepare_remount_readonly,
+  // fs/namespace.c), so the sync covers everything written but what Linux
+  // before 6.16 may still have queued without passthrough (README.md).
   // Pinned: FuseReplyFactsTest.AReadOnlyRemountIsRefusedToAWriterAndSendsNoSync
+  // Pinned: FusePassthroughFactsTest.AMappingRefusesAReadOnlyRemount
   RETURN_IF_ERROR(BackingMount(nullptr, canonical, nullptr, *flags, nullptr));
   absl::Status synced = BackingIoctl<kDcfsIocSync>(root).status();
   if (synced.ok()) return absl::OkStatus();

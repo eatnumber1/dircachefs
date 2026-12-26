@@ -4248,12 +4248,12 @@ blocks every new writer of the mount (`sb_prepare_remount_readonly`), and
 dcfs grants no writeback caching, so everything written through the mount
 before it returned has reached the backing's page cache, and the sync
 after it covers it (`known_bugs/app_sync_remount_syncs_before_flip` is the
-other order, where a write between the sync and the flip is lost). What it
-does not stop is a writable shared mapping of a passthrough file whose
-descriptor was closed: it holds the backing file (`backing_file_mmap`,
-`fs/backing-file.c`), not the mount, and can store after the remount, as
-after an unmount ("mmap after close"; `app_sync.tla`'s `MappedWrite`, which
-`RemountKept` survives: the promise is for what was written before). On
+other order, where a write between the sync and the flip is lost). A
+writable shared mapping of a passthrough file whose descriptor was closed
+holds the backing file (`backing_file_mmap`, `fs/backing-file.c`), which
+counts as a writer of the mount too (`file_get_write_access`, `fs/open.c`),
+so while it lasts the remount is refused with `EBUSY`, as natively
+(`FusePassthroughFactsTest.AMappingRefusesAReadOnlyRemount`). On
 Linux before 6.16 without passthrough, a mapping's WRITEs can still be in
 FUSE's background queue after their page writeback ended
 (`fuse_writepage_locked`'s temporary folio, `fs/fuse/file.c`, v6.12;

@@ -45,9 +45,10 @@
 (* backing's page cache (`pending`), which the kernel's own writeback may  *)
 (* write at any moment (Writeback) and a power loss drops. A writable      *)
 (* shared mapping of a passthrough file holds the backing file             *)
-(* (backing_file_mmap, fs/backing-file.c), not the mount, so it writes on  *)
-(* after a read-only remount (MappedWrite): what a call covered is what    *)
-(* was written before it returned.                                         *)
+(* (backing_file_mmap, fs/backing-file.c), not a file of the mount, so it  *)
+(* writes on through a dead mount; but it counts as a writer of the mount  *)
+(* (file_get_write_access, fs/open.c), so while it lasts a read-only       *)
+(* remount of that mount is refused (EBUSY), as natively (MappedWrite).    *)
 (*                                                                         *)
 (* On Linux before 6.16, without passthrough, a shared mapping's pages go  *)
 (* to the daemon as background WRITEs whose page writeback ended when they *)
@@ -137,8 +138,11 @@ Write(o) ==
     /\ UNCHANGED <<mounted, ro, remount, cacheFailed, broken>>
 
 \* A store through a writable shared mapping of a passthrough file: it
-\* holds the backing file, so neither a dead mount nor a read-only one
-\* stops it.
+\* holds the backing file, so a dead mount does not stop it. A mapping made
+\* through this mount refuses its read-only remount, with passthrough or
+\* without (kernel_facts_fuse_cache_test, AMappingRefusesAReadOnlyRemount);
+\* one made through an earlier mount, dead or unmounted lazily, does not, and
+\* stores on after it. So `ro` is no guard here.
 MappedWrite(o) ==
     /\ pending' = pending \cup {o}
     /\ promised' = [k \in Kinds |-> promised[k] \ {o}]
@@ -210,10 +214,10 @@ Mount ==
 -----------------------------------------------------------------------------
 (* The read-only remount through mount.fuse.dcfs.                          *)
 
-\* The kernel's remount: no new writer from here on, and none left
-\* (sb_prepare_remount_readonly refuses with EBUSY otherwise: a step that
-\* changes nothing). In the bug's order it comes after the sync, and the
-\* remount returns OK then.
+\* The kernel's remount: no new writer from here on, and none left, no
+\* writable mapping of this mount either (sb_prepare_remount_readonly refuses
+\* with EBUSY otherwise: a step that changes nothing). In the bug's order it
+\* comes after the sync, and the remount returns OK then.
 RemountFlip ==
     /\ Serving /\ ~ro
     /\ \/ /\ remount = "none" /\ ~BugRemountSyncsBeforeFlip

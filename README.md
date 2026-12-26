@@ -446,9 +446,9 @@ kernel has made the mount read-only, so that no file of it can be opened
 for writing, the helper asks the daemon for a sync point (`DCFS_IOC_SYNC`,
 below), which runs `syncfs` on every backing filesystem
 and makes the cache durable. What was written before the remount
-returned is then durable; a writable shared mapping whose descriptor was
-closed can still write afterwards, as it can after an unmount (see the
-shared writable `mmap` limitation). It costs what a sync point costs: it
+returned is then durable. As natively, the remount is refused (`EBUSY`) while
+a program has a file of the mount open for writing, or mapped shared and
+writable, its descriptor closed or not. It costs what a sync point costs: it
 spins the backing disks up if anything is unwritten. If the sync point
 fails, the remount fails, exits non-zero with the reason, and nothing is
 known durable: over a read-only backing (`EROFS`: the administrator's
@@ -2195,9 +2195,7 @@ recovery protocol, concurrency, and the test strategy.
   descriptor on the file (above), or the backing is an overlayfs, an
   eCryptfs or a FUSE filesystem, that start
   reads the file at its first access once the mapping is gone. Fixing this
-  fully needs a kernel change (docs/design.md, "mmap after close"). Such a
-  mapping can also write after a read-only remount of dcfs (see
-  "Remounting").
+  fully needs a kernel change (docs/design.md, "mmap after close").
 - **Without passthrough, `sync(2)` and `DCFS_IOC_SYNC` may miss what a
   program wrote through a shared `mmap` it still holds, on every kernel.**
   They can return before those pages reach the backing filesystem, so a

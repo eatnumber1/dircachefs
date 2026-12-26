@@ -5200,11 +5200,11 @@ cache as the set of objects with a change not yet durable (`pending`: a
 write through dcfs reaches the backing before it returns, as dcfs never
 grants `FUSE_WRITEBACK_CACHE`), the kernel's own writeback, and a power
 loss, which records every kind whose promise covered a change it dropped
-(`broken`). A promise covers what was written before the call returned: a
-store through a writable shared mapping of a passthrough file, which holds
-the backing file and not the mount (`backing_file_mmap`,
-`fs/backing-file.c`), can still come after a read-only remount
-(`MappedWrite`), and leaves the object covered by no promise. Each property
+(`broken`). A promise covers what was written before the call returned. A
+writable shared mapping of a passthrough file stores with no request to
+dcfs (`MappedWrite`) until it ends, through a dead mount too, and leaves the
+object covered by no promise. While it lasts the kernel refuses a read-only
+remount of its own mount, not of a later one. Each property
 says that a kind's promise was never broken:
 
 | Kind | Property | How dcfs keeps it |

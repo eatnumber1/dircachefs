@@ -10,6 +10,7 @@
 #include <linux/stat.h>
 #include <sched.h>
 #include <sys/mman.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/poll.h>
 #include <sys/stat.h>
 
@@ -948,6 +949,35 @@ TEST_F(FusePassthroughFactsTest, AnOpenGoesOnAfterItsRegistrationEnds) {
   EXPECT_THAT(FirstByte(file), IsOkAndHolds('w'));
   EXPECT_THAT(Asked(*fuse_, from), IsEmpty());
   EXPECT_EQ(OpenErrno(id), EIO);
+}
+
+// A shared mapping made for writing refuses a read-only remount for as long as
+// it lasts, its descriptor closed or not, as natively. It holds the open file,
+// or by passthrough the backing file alone, which counts as a writer of the
+// FUSE mount too (fs/open.c:file_get_write_access, FMODE_BACKING).
+TEST_F(FusePassthroughFactsTest, AMappingRefusesAReadOnlyRemount) {
+  auto remount = [&](uint64_t flags) {
+    return StatusToErrno(fuse_->Serve([&] {
+      return BackingMount(nullptr, fuse_->mountpoint(), nullptr,
+                          MS_REMOUNT | flags, nullptr);
+    }));
+  };
+  ASSERT_OK_AND_ASSIGN(int id, Register());
+  for (std::optional<int32_t> passthrough :
+       {std::optional<int32_t>(id), std::optional<int32_t>()}) {
+    SCOPED_TRACE(passthrough.has_value() ? "passthrough" : "served");
+    ASSERT_OK_AND_ASSIGN(FileDescriptor file, Open(passthrough));
+    absl::StatusOr<void *> mapping = syscalls::mmap(
+        nullptr, kReadSize, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0);
+    Close(*fuse_, file);
+    ASSERT_THAT(mapping, IsOk());
+    EXPECT_EQ(remount(MS_RDONLY), EBUSY);
+    EXPECT_THAT(
+        fuse_->Serve([&] { return syscalls::munmap(*mapping, kReadSize); }),
+        IsOk());
+    EXPECT_EQ(remount(MS_RDONLY), 0);
+    EXPECT_EQ(remount(0), 0);
+  }
 }
 
 // A registration opened O_RDONLY carries a writer's writes: the open has a
