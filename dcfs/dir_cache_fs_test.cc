@@ -7930,9 +7930,6 @@ TEST_F(DirCacheFSTest, ARemovalDropsTheParentsAndTheObjectsCachedAttributes) {
   ExpectDrops({d, full});
 }
 
-// A rename drops both parents' and the moved, replaced or exchanged
-// objects', and so does one that the backing refuses; one that finds nothing
-// drops nothing.
 // A change of names that fails reads the attributes it made unknown again while
 // the disk is awake: the kernel has dropped its own, and the next stat would
 // have to wake the disk for them.
@@ -7961,6 +7958,9 @@ TEST_F(DirCacheFSTest, AFailedChangeOfNamesLeavesTheAttributesKnown) {
   EXPECT_TRUE(known(x));
 }
 
+// A rename drops both parents' and the moved, replaced or exchanged
+// objects', and so does one that the backing refuses; one that finds nothing
+// drops nothing.
 TEST_F(DirCacheFSTest, ARenameDropsEveryInodeItChanged) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
