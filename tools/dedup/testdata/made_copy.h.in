@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The function of copied_one.cc once more, in a header that the build makes:
+// the report leaves it out.
+#ifndef DCFS_TOOLS_DEDUP_TESTDATA_MADE_COPY_H_
+#define DCFS_TOOLS_DEDUP_TESTDATA_MADE_COPY_H_
+
+inline int MadeCopy(int count) {
+  int total = 0;
+  for (int i = 0; i < count; ++i) {
+    if (i % 2 == 0) total += i * i;
+  }
+  return total;
+}
+
+#endif  // DCFS_TOOLS_DEDUP_TESTDATA_MADE_COPY_H_

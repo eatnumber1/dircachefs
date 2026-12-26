@@ -10,7 +10,7 @@ load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//third_party/linux_uapi:system_header.bzl", "system_header")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
-load("//tools/dedup:ir.bzl", "ir_modules_here")
+load("//tools/dedup:functions.bzl", "defined_functions_here")
 
 tree_files()
 
@@ -482,8 +482,9 @@ filegroup(
     ],
 )
 
-# The IR of the production libraries, for //tools/dedup:ir_dups_all.
-ir_modules_here()
+# The functions of the production libraries, for
+# //tools/dedup:similar_functions_all.
+defined_functions_here()
 
 # Every test of this package, for the scope of //tools:test_graph.
 test_suite(

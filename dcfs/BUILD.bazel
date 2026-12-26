@@ -4,7 +4,7 @@ load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//tools:shipped_sources.bzl", "shipped_sources")
 load("//tools:style_checks.bzl", "style_findings_here")
-load("//tools/dedup:ir.bzl", "ir_modules", "ir_modules_here")
+load("//tools/dedup:functions.bzl", "defined_functions_here")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools/warnings:flags_test.bzl", "flags_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
@@ -4258,18 +4258,9 @@ flags_test(
     target_under_test = ":status_test",
 )
 
-# The IR of the production sources, for //tools/dedup:ir_dups (docs/plan/notes/ir-dups-2026-11-02.md).
-ir_modules_here()
-
-# A subset small enough for //tools/dedup:ir_subset_test.
-ir_modules(
-    name = "ir_modules_subset",
-    targets = [
-        "//bedrock:syscalls",
-        "//bedrock:syscalls_process",
-    ],
-    visibility = ["//tools/dedup:__pkg__"],
-)
+# The functions of the production sources, for
+# //tools/dedup:similar_functions_all.
+defined_functions_here()
 
 # Every C++ source of this package, for //tools:approved_macros_test (the
 # scan of macro definitions); tools/repo_shape.py checks that no package
