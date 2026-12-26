@@ -4685,8 +4685,7 @@ TEST_F(AnalyzerDependentsTest, AnUntaggedDependentRefusesTheRangeBeforeAnyRun) {
         "cc_test rule //x:lib_test"}});
   // Three rounds: the chain is followed to its end, and each layer is named.
   EXPECT_EQ(Count(Log(".analyzer"), "\n"), 3u);
-  // Group 2 goes on after a refusal: the tree checks and the analysis run.
-  EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"));
+  // Group 2 goes on after a refusal: the tree checks run.
   EXPECT_THAT(Log(), HasSubstr("//tools:repo_shape_test"));
   EXPECT_EQ(AfterLog(), "") << "AFTER ran after the refusal";
   EXPECT_THAT(run.out, HasSubstr("history gate: time: analyzer dependents "));
@@ -4708,13 +4707,15 @@ TEST_F(AnalyzerDependentsTest, ARefusalOfGroupTwoIsSaidAtOnceAndAgainAtTheEnd) {
             run.out.find("time: tree checks "));
 }
 
-// A tree check that fails is a refusal like the others, said at once; the
-// group goes on to the analysis of the tree.
-TEST_F(AnalyzerDependentsTest, AFailingTreeCheckIsRefusedAndTheGroupGoesOn) {
-  Result run = Refuses(
-      "history gate: REFUSED so far: AFTER: //tools:repo_shape_test "
-      "fails at",
-      {{"TREE_FAIL", "//tools:repo_shape_test"}, {"TREE_STATUS", "3"}});
+// A tree check that fails is a refusal like the others, said at once and again
+// at the end, which it is of a landing; --before-tests goes on to the analysis.
+TEST_F(AnalyzerDependentsTest, AFailingTreeCheckIsRefusedAtOnce) {
+  constexpr std::string_view kSoFar =
+      "history gate: REFUSED so far: AFTER: //tools:repo_shape_test fails at";
+  Vars red = {{"TREE_FAIL", "//tools:repo_shape_test"}, {"TREE_STATUS", "3"}};
+  Refuses(kSoFar, red);
+  EXPECT_EQ(Log(".analysis"), "") << "a refused landing went on";
+  Result run = Expect(1, kSoFar, {"--before-tests", base_, "HEAD"}, red);
   EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"))
       << "the analysis did not run after a failing tree check";
   EXPECT_LT(run.out.find("REFUSED so far: AFTER"),
@@ -5538,6 +5539,42 @@ TEST_F(BeforeTestsRunSetTest, ADiffCoverageRefusalComesWithIt) {
   EXPECT_THAT(run.out, HasSubstr("branch 0.1 was never taken"));
   EXPECT_THAT(run.out, HasSubstr("diff_coverage/check refused"));
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test"));
+}
+
+// A landing that a cheap check has refused ends there: all of the cheap checks
+// say theirs, and no coverage is measured. It says that coverage was not
+// judged, and with what command it is.
+TEST_F(BeforeTestsRunSetTest, ALandingEndsAtTheRefusalOfACheapCheck) {
+  DropU("");
+  Vars both = Widget({{"TREE_FAIL", "//tools:repo_shape_test"},
+                      {"TREE_STATUS", "3"},
+                      {"DIFF_COVERAGE_EXIT", "1"}});
+  Result run = Refuses(
+      absl::StrCat("history gate: NOT judged, since the checks above refuse "
+                   "the range: its build, its coverage and its tests; for the "
+                   "build and the coverage run `bazel run //tools:history_gate "
+                   "-- --before-tests ",
+                   base_, " ", Rev("HEAD"), "`\n"),
+      both);
+  EXPECT_THAT(run.out, HasSubstr(Refusal(kLostU)));
+  EXPECT_THAT(run.out,
+              HasSubstr("REFUSED: AFTER: //tools:repo_shape_test fails at"));
+  EXPECT_THAT(run.out, Not(HasSubstr("diff_coverage/check refused")));
+  EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
+  EXPECT_EQ(Log(".build"), "") << "the tree was built";
+  EXPECT_EQ(Log(".analysis"), "") << "the tree was analysed for coverage";
+  EXPECT_EQ(Log(".coverage"), "") << "coverage was measured";
+  EXPECT_EQ(AfterLog(), "") << "the tests ran";
+  EXPECT_FALSE(Recorded(repo_, base_)) << "a refused range was recorded";
+}
+
+// With no refusal the same range reaches coverage, and is refused by it.
+TEST_F(BeforeTestsRunSetTest, ALandingTheCheapChecksPassReachesTheCoverage) {
+  DropU("Weakens: //a:u: moved to //a:t\n");
+  Result run = Refuses("diff_coverage/check refused",
+                       Widget({{"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_THAT(run.out, Not(HasSubstr("NOT judged")));
+  EXPECT_THAT(AfterLog(), HasSubstr("//..."));
 }
 
 TEST_F(BeforeTestsRunSetTest, AWeakensLineForItIsAcceptedAndSaysSo) {

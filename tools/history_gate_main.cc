@@ -41,7 +41,10 @@
 // Group 2, at TIP, in the order that brings the verdicts soonest. A refusal,
 // here and in the groups after, is said whole, text and fix, the moment it is
 // known (`REFUSED so far:`: a session starts mending at the first it sees), the
-// stages go on, and the gate ends with all the refusals once more. A stage with
+// stages of the group go on, and the gate ends after the group with all its
+// refusals once more, and a line that says the range's build, coverage and
+// tests were not judged: they take minutes, and one landing runs at a time.
+// Only --before-tests goes on to the coverage stages. A stage with
 // no verdict (exit 2) ends the gate at once, as does a tree that the tree
 // checks cannot build:
 //   - the run set: a test that AFTER would run at BASE and does not at TIP is
@@ -59,8 +62,8 @@
 // The coverage stages and group 3 then run side by side, since each has a Bazel
 // server of its own (BothHalves): the first in a process forked for them, whose
 // refusals join the gate's when it ends. The range passes only if both do, and
-// a refusal of one does not stop the other. A range that group 2 refused, CI's
-// modes and --before-tests have the coverage stages alone (CoverageAlone),
+// a refusal of one does not stop the other. CI's modes and --before-tests have
+// the coverage stages alone (CoverageAlone),
 // after a build of every target of the tree (not in CI's modes), which
 // otherwise is AFTER's to do.
 //
@@ -912,6 +915,7 @@ class Gate {
   bool BeforeCoverage();
   bool CoverageStages();
   bool CoverageAlone();
+  bool EndAtGroup2();
   bool TestStages();
   // The process that runs the coverage stages beside the tests.
   struct CoverageChild {
@@ -3523,11 +3527,10 @@ bool Gate::CoverageStages() {
   return true;
 }
 
-// The coverage stages with no AFTER beside them: in CI's modes, with
-// --before-tests, and for a range that group 2 has refused, which gets its
-// other refusals and no test run. A tree that does not build has no coverage to
-// read, and nothing else would say so here: the build goes first. The refusals
-// so far end the gate.
+// The coverage stages with no AFTER beside them: in CI's modes and with
+// --before-tests, which say the refusals of group 2 and these together. A tree
+// that does not build has no coverage to read, and nothing else would say so
+// here: the build goes first. The refusals so far end the gate.
 bool Gate::CoverageAlone() {
   size_t before = refusals_.size();
   if (!TreeBuild()) return false;
@@ -4179,10 +4182,23 @@ bool Gate::BeforeCoverage() {
          BuildCoverageTools();
 }
 
+// Ends a landing that group 2 has refused: its refusals once more, and what
+// was not judged, so that nobody takes them for all there is.
+bool Gate::EndAtGroup2() {
+  Warn(absl::StrCat(
+      "history gate: NOT judged, since the checks above refuse the range: its "
+      "build, its coverage and its tests; for the build and the coverage run "
+      "`bazel run //tools:history_gate -- ",
+      kBeforeTestsFlag, " ", base_, " ", tip_, "`"));
+  FlushRefusals();
+  return false;
+}
+
 // Judges BASE..TIP: this process is BASE's own gate.
 bool Gate::Judge() {
   if (!BeforeCoverage()) return false;
-  bool alone = !mode_.empty() || !refusals_.empty();
+  bool alone = !mode_.empty();
+  if (!alone && !refusals_.empty()) return EndAtGroup2();
   if (alone && !CoverageAlone()) return false;
   if (alone ? !TestStages() : !BothHalves()) return false;
   StageTime("total", SinceStart());
