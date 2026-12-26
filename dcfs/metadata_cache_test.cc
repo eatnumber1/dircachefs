@@ -4531,6 +4531,27 @@ TEST_F(MetadataCacheTest, AWriteThatCannotMakeTheAttributesUnknownFails) {
   EXPECT_TRUE(attr.valid);
 }
 
+// Which rows a hidden name's file has is read before anything is marked.
+TEST_F(MetadataCacheTest, AHiddenNameWhoseRowsCannotBeReadChangesNothing) {
+  // The statement can be refused as well as any step of it.
+  ASSERT_THAT(db_.Exec("ALTER TABLE inodes RENAME COLUMN backing_ino TO moved"),
+              IsOk());
+  EXPECT_THAT(BeginHiddenNameChange(ctx_, {}, 30), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("ALTER TABLE inodes RENAME COLUMN moved TO backing_ino"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
+  ASSERT_THAT(SyncClear(), IsOk());
+  ASSERT_THAT(db_.Exec("ALTER TABLE inodes RENAME COLUMN backing_ino TO moved"),
+              IsOk());
+  EXPECT_THAT(MarkHiddenNameFound(ctx_, kRootInode, 30), Not(IsOk()));
+  EXPECT_THAT(BeginHiddenNameChange(ctx_, {}, 30), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("ALTER TABLE inodes RENAME COLUMN moved TO backing_ino"),
+              IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(MarkHiddenNameFound(ctx_, kRootInode, 30), IsOk());
+  EXPECT_THAT(IsDirty(ctx_, f.id), IsOkAndHolds(true));
+}
+
 // A start that finds dead mounts alive makes the dead-open rows first, and
 // when the rows cannot be made the recovery fails whole: the holds it took
 // in the same transaction are not kept.

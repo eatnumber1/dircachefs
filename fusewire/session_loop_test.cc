@@ -282,7 +282,8 @@ class FakeStatfs final : public RequestHandler {
   explicit FakeStatfs(Script &script) : script_(script) {}
   void Serve(const DecodedRequest &request, ReplySink &sink) override {
     FuseRequest fr(sink, request);
-    if (std::holds_alternative<ForgetRequest>(request.body)) {
+    if (std::holds_alternative<ForgetRequest>(request.body) ||
+        std::holds_alternative<BatchForgetRequest>(request.body)) {
       script_.events.emplace_back("forget");
       fr.ReplyNone();
       return;
@@ -1264,6 +1265,31 @@ TEST(SessionLoopDrainTest, TheForgetsComeBeforeARequestIfTheHandlerAsks) {
                           "write", "write"));
   EXPECT_THAT(run(false, true), ElementsAre("init", "write", "on_init", "write",
                                             "forget", "write", "write"));
+}
+
+// A batch of them too. What was read with them and cannot be decoded is refused
+// in its turn, and an INTERRUPT is no request that they come before.
+TEST(SessionLoopDrainTest, OnlyForgetsComeBeforeARequest) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
+  std::string args;
+  struct fuse_batch_forget_in batch = {};
+  batch.count = 1;
+  Append(args, batch);
+  Append(args, fuse_forget_one{.nodeid = FUSE_ROOT_ID, .nlookup = 1});
+  Script script;
+  script.forgets_first = true;
+  script.requests = {InitRequest(), InterruptMessage(kFirst),
+                     StatfsRequest(kFirst),
+                     // No request: its header is of a longer message.
+                     WithLen(StatfsRequest(kFirst), sizeof(fuse_in_header) + 1),
+                     WithAnExtension(StatfsRequest(kSecond)),
+                     RawMessage(FUSE_BATCH_FORGET, /*unique=*/0, args), ""};
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst));
+  EXPECT_THAT(script.events,
+              ElementsAre("init", "write", "on_init", "forget", "write",
+                          absl::StrCat("EIO to ", kSecond)));
 }
 
 // One that the interruption points of an earlier request read ahead, behind the

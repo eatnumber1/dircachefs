@@ -559,10 +559,8 @@ inline constexpr size_t kMostRandomBytes = 256;
 template <size_t kSize>
   requires(kSize <= kMostRandomBytes)
 absl::Status getrandom(std::array<uint8_t, kSize> &bytes) {
-  if (::getrandom(bytes.data(), bytes.size(), 0) == -1) {
-    return ErrnoToStatus(errno, "getrandom");
-  }
-  return absl::OkStatus();
+  if (::getrandom(bytes.data(), bytes.size(), 0) != -1) return absl::OkStatus();
+  return ErrnoToStatus(errno, "getrandom");
 }
 
 // The record getdents64(2) writes into the caller's buffer. The kernel

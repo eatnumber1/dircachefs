@@ -78,5 +78,13 @@ TEST(SillyRenamesTest, TellsOfEachChangeOnce) {
   EXPECT_FALSE(renames.MayHaveMadeOne());
 }
 
+TEST(SillyRenamesTest, AFileThatCannotBeReadIsNoCount) {
+  std::string path = absl::StrCat(testing::TempDir(), "/not_read");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor written,
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT, 0600));
+  EXPECT_FALSE(SillyRenames::Make(std::move(written)).ok());
+}
+
 }  // namespace
 }  // namespace dcfs

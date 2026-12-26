@@ -39,9 +39,11 @@ using ::testing::Optional;
 
 constexpr uint32_t kConnection = 7;
 
-absl::StatusOr<HiddenFiles> NewFiles() {
+// With the notes in the database `notes_path`.
+absl::StatusOr<HiddenFiles> NewFiles(
+    const std::string &notes_path = ":memory:") {
   ASSIGN_OR_RETURN(sqlite3::Connection db,
-                   sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+                   sqlite3::ConnectionFactory{.path = notes_path}.Open());
   ASSIGN_OR_RETURN(HiddenNameNotes notes,
                    HiddenNameNotes::Open(std::move(db),
                                          []() -> absl::StatusOr<HiddenNameKey> {
@@ -181,6 +183,40 @@ TEST(HiddenFilesTest, DoubtsANameUntilItIsSettledOrGone) {
   files.Remove(1, In(1, "b"));
   EXPECT_THAT(files.DoubtedOf(1), IsEmpty());
   EXPECT_EQ(files.LinksOf(1), 1u);
+}
+
+// Another name that waits in the directory does not make this one wait.
+TEST(HiddenFilesTest, EachNameWaitsByItself) {
+  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
+  HiddenFiles::HiddenName prior = {.ino = 1, .name = In(1, "a")};
+  files.Add(1, prior.name);
+  files.KeepPrior(prior);
+  files.Add(1, In(1, "b"));
+  files.Add(2, In(1, "c"));
+  files.Wait(2, In(1, "c"));
+  EXPECT_THAT(files.EndPrior(), IsEmpty());
+  files.KeepPrior(prior);
+  files.Wait(1, In(1, "b"));
+  EXPECT_THAT(files.EndPrior(), ElementsAre(prior));
+}
+
+TEST(HiddenFilesTest, ANameIsThatOfItsFileInItsDirectory) {
+  HiddenFiles::HiddenName name = {.ino = 1, .name = In(1, "a")};
+  EXPECT_EQ(name, (HiddenFiles::HiddenName{.ino = 1, .name = In(1, "a")}));
+  EXPECT_FALSE(name == (HiddenFiles::HiddenName{.ino = 2, .name = name.name}));
+  EXPECT_FALSE(name == (HiddenFiles::HiddenName{.ino = 1, .name = In(2, "a")}));
+  EXPECT_FALSE(name == (HiddenFiles::HiddenName{.ino = 1, .name = In(1, "b")}));
+}
+
+TEST(HiddenFilesTest, WithoutItsNotesItForgetsNone) {
+  std::string path = absl::StrCat(testing::TempDir(), "/unread_notes");
+  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles(path));
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db,
+                       sqlite3::ConnectionFactory{.path = path}.Open());
+  ASSERT_THAT(db.Exec("INSERT INTO noted (handle_type, handle, boot_id, "
+                      "connection) VALUES (1 << 40, x'00', 'boot', 1)"),
+              IsOk());
+  EXPECT_THAT(files.ForgetDirectories(), Not(IsOk()));
 }
 
 // The first time that is kept is that of the program's last change.

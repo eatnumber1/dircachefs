@@ -229,11 +229,9 @@ std::vector<int64_t> HiddenFiles::DirectoriesWithTimes() const {
   return directories;
 }
 
-bool HiddenFiles::KeepTime(uint64_t ino, int64_t directory,
+void HiddenFiles::KeepTime(uint64_t ino, int64_t directory,
                            absl::Time modified) {
-  return times_
-      .try_emplace(ino, Time{.directory = directory, .modified = modified})
-      .second;
+  times_.try_emplace(ino, Time{.directory = directory, .modified = modified});
 }
 
 std::optional<absl::Time> HiddenFiles::KeptTime(uint64_t ino) const {

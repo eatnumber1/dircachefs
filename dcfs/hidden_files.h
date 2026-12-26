@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -32,8 +33,12 @@ struct NameInDirectory {
   int64_t directory = 0;
   std::string name;
 
-  friend auto operator<=>(const NameInDirectory &,
-                          const NameInDirectory &) = default;
+  friend bool operator==(const NameInDirectory &,
+                         const NameInDirectory &) = default;
+  // Not a defaulted <=>: llvm-cov derives negative branch counts for one.
+  friend bool operator<(const NameInDirectory &a, const NameInDirectory &b) {
+    return std::tie(a.directory, a.name) < std::tie(b.directory, b.name);
+  }
 };
 
 class HiddenFiles {
@@ -128,7 +133,10 @@ class HiddenFiles {
     uint64_t ino = 0;
     NameInDirectory name;
 
-    friend auto operator<=>(const HiddenName &, const HiddenName &) = default;
+    friend bool operator==(const HiddenName &, const HiddenName &) = default;
+    friend bool operator<(const HiddenName &a, const HiddenName &b) {
+      return std::tie(a.ino, a.name) < std::tie(b.ino, b.name);
+    }
   };
   std::vector<HiddenName> WaitingIn(int64_t directory) const;
 
@@ -179,7 +187,7 @@ class HiddenFiles {
   // which it is to get back (rule 7), and is given only if none is kept: the
   // directory's number is `ino`, its nodeid `directory`. None is kept once a
   // program has made a change, whose time is the right one. Whether none was.
-  bool KeepTime(uint64_t ino, int64_t directory, absl::Time modified);
+  void KeepTime(uint64_t ino, int64_t directory, absl::Time modified);
   std::optional<absl::Time> KeptTime(uint64_t ino) const;
   void DropTime(int64_t directory);
   void DropTimeOf(uint64_t ino) { times_.erase(ino); }

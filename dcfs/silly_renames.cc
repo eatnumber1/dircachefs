@@ -23,15 +23,14 @@
 namespace dcfs {
 namespace {
 
-// Whether `line` begins the block of an NFS mount whose numbers are in the
-// order below: "device D mounted on P with fstype nfs4 statvers=1.1"
+// Whether `line`, of a device, begins the block of an NFS mount whose numbers
+// are in the order below: "device D mounted on P with fstype nfs4 statvers=1.1"
 // (fs/proc_namespace.c:show_vfsstat, fs/nfs/super.c:nfs_show_stats; a space in
 // a name is escaped).
 // Pinned: NfsFactsTest.TheSillyRenameCountSaysWhetherARemovalMadeANfsName
 bool BeginsAnNfsMount(std::string_view line) {
-  return absl::StartsWith(line, "device ") &&
-         (absl::StrContains(line, " with fstype nfs4 statvers=1.1") ||
-          absl::StrContains(line, " with fstype nfs statvers=1.1"));
+  return absl::StrContains(line, " with fstype nfs4 statvers=1.1") ||
+         absl::StrContains(line, " with fstype nfs statvers=1.1");
 }
 
 }  // namespace
@@ -59,17 +58,22 @@ absl::StatusOr<uint64_t> SillyRenamesIn(std::string_view mountstats) {
   return NotFoundErrorBuilder() << "no counts of an NFS mount";
 }
 
-absl::StatusOr<SillyRenames> SillyRenames::Make(FileDescriptor mountstats) {
+namespace {
+
+absl::StatusOr<uint64_t> CountNow(const FileDescriptor &mountstats) {
   ASSIGN_OR_RETURN(std::string text, ReadProcFile(mountstats));
-  ASSIGN_OR_RETURN(uint64_t count, SillyRenamesIn(text));
+  return SillyRenamesIn(text);
+}
+
+}  // namespace
+
+absl::StatusOr<SillyRenames> SillyRenames::Make(FileDescriptor mountstats) {
+  ASSIGN_OR_RETURN(uint64_t count, CountNow(mountstats));
   return SillyRenames(std::move(mountstats), count);
 }
 
 bool SillyRenames::MayHaveMadeOne() {
-  absl::StatusOr<uint64_t> count = [&]() -> absl::StatusOr<uint64_t> {
-    ASSIGN_OR_RETURN(std::string text, ReadProcFile(mountstats_));
-    return SillyRenamesIn(text);
-  }();
+  absl::StatusOr<uint64_t> count = CountNow(mountstats_);
   if (!count.ok()) {
     LOG(WARNING) << "could not ask the NFS client whether it kept a removed "
                     "file by a name of its own: "

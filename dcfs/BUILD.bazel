@@ -390,6 +390,7 @@ cc_test(
     timeout = "short",
     srcs = ["hidden_name_notes_test.cc"],
     deps = [
+      "@sqlite//:sqlite3",
       ":file_handle",
       ":hidden_name_notes",
       ":hidden_names",
@@ -397,6 +398,8 @@ cc_test(
       "//bedrock:status",
       "//bedrock/testonly:assert_ok_and_assign",
       "//bedrock/testonly:files",
+      "@absl//absl/base:nullability",
+      "@absl//absl/functional:any_invocable",
       "@absl//absl/log:globals",
       "@absl//absl/log:scoped_mock_log",
       "@absl//absl/status",
@@ -2315,6 +2318,8 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@absl//absl/types:span",
     "@googletest//:gtest_main",
     "@sqlite//:sqlite3",
+    "@absl//absl/debugging:stacktrace",
+    "@absl//absl/hash",
 ]
 
 # bedrock::syscalls::setgroups(std::span<const gid_t>), mangled with libc++.
@@ -2395,6 +2400,7 @@ DIR_CACHE_FS_TEST_WRAPS = [
 # The tests of dir_cache_fs_test.cc that have targets of their own.
 DIR_CACHE_FS_OWN_TARGETS = [
     "FaultSitesTest.*",
+    "NfsFaultSitesTest.*",
     "CrashSitesTest.*",
     "InterruptSweepTest.*",
     "SlopeTest.*",
@@ -2597,6 +2603,25 @@ wrapped_qemu_cc_test(
     args = ["--gtest_filter=FaultSitesTest.*"],
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
+    deps = DIR_CACHE_FS_TEST_DEPS,
+)
+
+# The same of a source on NFS, whose removed files dcfs hides
+# (NfsFaultSitesTest): each step of a statement is failed too, at the end of
+# each path of calls to it, which makes well over 2000 sites. Seven tests, in a
+# shard each.
+wrapped_qemu_cc_test(
+    name = "dir_cache_fs_fault_sites_nfs_test",
+    # Off: sharded. A sweep fails if a fault that it asks for does not happen.
+    wrappers = "off",
+    size = "small",
+    asan_mem = 896,  # as dir_cache_fs_fault_sites_test
+    srcs = ["dir_cache_fs_test.cc"],
+    args = ["--gtest_filter=NfsFaultSitesTest.*"],
+    disks = [("vdb", "ext4", "32M")],
+    linkopts = DIR_CACHE_FS_TEST_WRAPS + ["-Wl,--wrap=sqlite3_step"],
+    local_defines = ["DCFS_NFS_FAULT_SITES"],
+    shard_count = 7,
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
