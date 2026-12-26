@@ -56,9 +56,9 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/process.h"
 #include "bedrock/testonly/thread_at_fsuid.h"
-#include "dcfs/backing.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

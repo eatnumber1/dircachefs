@@ -3007,7 +3007,7 @@ ended.
 Caller identity comes from the FUSE request (`fuse_req_ctx`), and the
 supplementary groups from `<pid>/task/<pid>/status` for the
 request's pid, read through the descriptor on `/proc` that the daemon
-opens at startup (`ProcDir::ReadCredentials`, `dcfs/backing.h`;
+opens at startup (`ProcDir::ReadCredentials`, `fusewire/proc_dir.h`;
 never a `/proc/...` path after startup, and `mount.dcfs` refuses to start
 unless `/proc` is procfs of its own pid namespace, its `self/status`
 showing one pid, the daemon's: FUSE sends a caller's pid in that

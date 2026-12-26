@@ -32,8 +32,8 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "dcfs/backing.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/proc_dir.h"
 
 namespace dcfs {
 

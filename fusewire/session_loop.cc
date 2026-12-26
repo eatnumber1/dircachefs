@@ -39,7 +39,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/termination_signals.h"
-#include "dcfs/backing.h"
+#include "fusewire/fuse_device.h"
 #include "fusewire/fuse_init_policy.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"

@@ -72,6 +72,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/cache_rows.h"
+#include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -87,6 +88,11 @@ std::optional<int64_t> g_fake_f_type;
 // setting WritebackWatch cannot read again, or its watch's events.
 bool g_fail_pread = false;
 bool g_fail_read = false;
+// While set, every fstatfs(2) fails with EBADF, and what every file holds that
+// is read(2) to its end: of ProcDir::Open's, what no /proc says of this
+// process.
+bool g_fail_fstatfs = false;
+std::optional<std::string_view> g_fake_contents;
 }  // namespace
 
 extern "C" {
@@ -94,8 +100,9 @@ int __real_fstatfs64(int fd, struct statfs64 *buf);
 // The prototype of each function the linker's --wrap calls instead.
 decltype(__real_fstatfs64) __wrap_fstatfs64;
 int __wrap_fstatfs64(int fd, struct statfs64 *buf) {
-  int rc = __real_fstatfs64(fd, buf);
-  if (rc == 0 && (g_fake_namelen.has_value() || g_fake_f_type.has_value())) {
+  int rc = __real_fstatfs64(g_fail_fstatfs ? -1 : fd, buf);
+  if (g_fail_fstatfs ||
+      (rc == 0 && (g_fake_namelen.has_value() || g_fake_f_type.has_value()))) {
     [[gnu::section("dcfs_wrappers"),
       gnu::used]] static constinit dcfs::WrapperCalls
         calls asm(
@@ -125,15 +132,20 @@ ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
 ssize_t __real_read(int fd, void *buf, size_t count);
 decltype(__real_read) __wrap_read;
 ssize_t __wrap_read(int fd, void *buf, size_t count) {
-  if (g_fail_read) {
+  if (g_fail_read || g_fake_contents.has_value()) {
     [[gnu::section("dcfs_wrappers"),
       gnu::used]] static constinit dcfs::WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
             "read"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = EIO;
-    return -1;
+    if (g_fail_read) {
+      errno = EIO;
+      return -1;
+    }
+    size_t n = g_fake_contents->copy(static_cast<char *>(buf), count);
+    g_fake_contents->remove_prefix(n);
+    return static_cast<ssize_t>(n);
   }
   return __real_read(fd, buf, count);
 }
@@ -1881,6 +1893,42 @@ TEST(ProcDirTest, OpenRefusesAProcThatIsNotProcfs) {
                                HasSubstr("/proc is not procfs")));
 }
 
+// Nor where the kernel does not say what it is, or self/status opens and
+// cannot be read: the errno is kept.
+TEST(ProcDirTest, OpenRefusesAProcItCannotAskAbout) {
+  g_fail_fstatfs = true;
+  absl::StatusOr<ProcDir> unasked = ProcDir::Open();
+  g_fail_fstatfs = false;
+  EXPECT_EQ(ErrnoOf(unasked.status()), EBADF) << unasked.status();
+  g_fail_read = true;
+  absl::StatusOr<ProcDir> unread = ProcDir::Open();
+  g_fail_read = false;
+  EXPECT_THAT(unread, StatusIs(absl::StatusCode::kFailedPrecondition,
+                               AllOf(HasSubstr("/proc/self/status"),
+                                     HasSubstr("EIO"))));
+}
+
+// What ProcDir::Open makes of a self/status that says `contents`.
+absl::StatusOr<ProcDir> OpenWithStatus(std::string_view contents) {
+  g_fake_contents = contents;
+  absl::StatusOr<ProcDir> opened = ProcDir::Open();
+  g_fake_contents.reset();
+  return opened;
+}
+
+// The NSpid line decides: one that is no pids, or that shows another process
+// alone, refuses the start; none, of a kernel without pid namespaces, does not.
+TEST(ProcDirTest, OpenGoesByThePidsOfItsOwnStatus) {
+  EXPECT_THAT(OpenWithStatus("NSpid:\tthree\n"),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("an NSpid line that is not pids")));
+  EXPECT_THAT(
+      OpenWithStatus(absl::StrCat("NSpid:\t", syscalls::getpid() + 1, "\n")),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               HasSubstr("not this pid namespace's")));
+  EXPECT_THAT(OpenWithStatus("Name:\tdcfs\n"), IsOk());
+}
+
 // How a child that ran ProcDir::Open exits (RefusalExit): 0 for the refusal
 // Open owes, or what else it got.
 constexpr int kRefused = 0;
@@ -2088,6 +2136,19 @@ TEST(ProcDirTest, ReadsThisProcess) {
   EXPECT_THAT(proc.SharesMyUserNamespace(me), IsOkAndHolds(true));
   EXPECT_THAT(proc.MapsUid(me, 0), IsOkAndHolds(true));
   EXPECT_THAT(proc.MapsGid(me, 2000), IsOkAndHolds(true));
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, BackingFstatfs(proc.fd()));
+  EXPECT_EQ(fs.f_type, PROC_SUPER_MAGIC);
+}
+
+// The kernel's two settings, which it starts with at 65534
+// (include/linux/highuid.h:DEFAULT_OVERFLOWUID (Linux v7.3-rc7)): either id
+// alone looks unmapped.
+TEST(ProcDirTest, AnIdLooksUnmappedByTheKernelsSettings) {
+  constexpr uid_t kOverflow = 65534;
+  ASSERT_OK_AND_ASSIGN(ProcDir proc, ProcDir::Open());
+  EXPECT_THAT(proc.LooksUnmapped(kOverflow, 0), IsOkAndHolds(true));
+  EXPECT_THAT(proc.LooksUnmapped(0, kOverflow), IsOkAndHolds(true));
+  EXPECT_THAT(proc.LooksUnmapped(0, 0), IsOkAndHolds(false));
 }
 
 // A ProcDir nothing opened reads nothing, as an unreadable /proc would.

@@ -526,6 +526,8 @@ add its row here.
 | `bench/process.cc` | `n.ok() ? *n : size_t{0}, n.status().ToString());` | the arguments of that message |
 | `tools/base/progress.cc` | `return printed >= 0 && std::fflush(stdout) == 0 ? 0 : 1;` | the never-taken branch is a standard output that refuses the line; the C programs of the guests that call this have the console, and none is given a full one |
 | `tools/toolchain_hermetic_filter.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
+| `fusewire/proc_dir.cc` | `while (true) {` | ReadFileBeneath's loop, whose false side `true` has not; it is left only by its returns |
+| `fusewire/proc_dir.cc` | `return theirs.st_dev == user_namespace_dev_ &&` | the never-taken branch is another device: every namespace's inode is of the kernel's one nsfs, whose device number is one; the inode numbers, compared next, are tested both ways |
 
 ## Known coverage artifacts
 

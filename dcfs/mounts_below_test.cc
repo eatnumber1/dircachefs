@@ -459,28 +459,5 @@ TEST_F(MountsBelowTest, BackingStackDepthOfLayersGoneFromView) {
   EXPECT_THAT(BackingUmount2(Path("plain"), MNT_DETACH), IsOk());
 }
 
-// The line of an overlayfs with "idmapped" among its mount's own options: not
-// among its superblock's, which may name a directory so, nor of another type.
-TEST(MountTableTest, FindsAnIdmappedOverlayInAMountTable) {
-  constexpr char kPlain[] =
-      "22 1 0:5 / / rw,relatime - ext4 /dev/vda rw\n"
-      "31 22 0:40 / /m rw,relatime shared:7 - overlay o rw,lowerdir=idmapped\n"
-      "32 22 0:5 /d /idmapped rw,idmapped - ext4 /dev/vda rw\n";
-  EXPECT_THAT(ListsIdmappedOverlay(kPlain), IsOkAndHolds(false));
-  EXPECT_THAT(ListsIdmappedOverlay(absl::StrCat(
-                  kPlain,
-                  "33 22 0:40 / /n rw,relatime,idmapped shared:7 master:2 - "
-                  "overlay o rw,lowerdir=/l\n")),
-              IsOkAndHolds(true));
-  EXPECT_THAT(ListsIdmappedOverlay(""), IsOkAndHolds(false));
-  for (std::string_view cut :
-       {"33 22 0:40 / /n - overlay o rw\n", "33 22 0:40 / /n rw overlay\n",
-        "33 22 0:40 / /n rw -\n"}) {
-    EXPECT_THAT(ListsIdmappedOverlay(cut),
-                StatusIs(absl::StatusCode::kInvalidArgument))
-        << cut;
-  }
-}
-
 }  // namespace
 }  // namespace dcfs

@@ -9,6 +9,7 @@
 #include <future>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -19,7 +20,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/process.h"
 #include "bedrock/testonly/thread_at_fsuid.h"
-#include "dcfs/backing.h"
+#include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -181,6 +182,29 @@ TEST(ProcStatusTest, AnIdMapMapsTheOutsideIdsOfItsRanges) {
   EXPECT_THAT(IdMapMaps("", 0), IsOkAndHolds(false));
   EXPECT_THAT(IdMapMaps("0 zero 1\n", 0), Not(IsOk()));
   EXPECT_THAT(IdMapMaps("0 0\n", 0), Not(IsOk()));
+}
+
+// The line of an overlayfs with "idmapped" among its mount's own options: not
+// among its superblock's, which may name a directory so, nor of another type.
+TEST(ProcStatusTest, FindsAnIdmappedOverlayInAMountTable) {
+  constexpr char kPlain[] =
+      "22 1 0:5 / / rw,relatime - ext4 /dev/vda rw\n"
+      "31 22 0:40 / /m rw,relatime shared:7 - overlay o rw,lowerdir=idmapped\n"
+      "32 22 0:5 /d /idmapped rw,idmapped - ext4 /dev/vda rw\n";
+  EXPECT_THAT(ListsIdmappedOverlay(kPlain), IsOkAndHolds(false));
+  EXPECT_THAT(ListsIdmappedOverlay(absl::StrCat(
+                  kPlain,
+                  "33 22 0:40 / /n rw,relatime,idmapped shared:7 master:2 - "
+                  "overlay o rw,lowerdir=/l\n")),
+              IsOkAndHolds(true));
+  EXPECT_THAT(ListsIdmappedOverlay(""), IsOkAndHolds(false));
+  for (std::string_view cut :
+       {"33 22 0:40 / /n - overlay o rw\n", "33 22 0:40 / /n rw overlay\n",
+        "33 22 0:40 / /n rw -\n"}) {
+    EXPECT_THAT(ListsIdmappedOverlay(cut),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << cut;
+  }
 }
 
 // This process's user namespace is the init one: it maps every id. A thread
