@@ -1951,6 +1951,384 @@ call_proof(
     ],
 )
 
+# The reads of xattrs (xattr_stubs.cc).
+cc_library(
+    name = "xattr_ghost",
+    hdrs = ["xattr_ghost.h"],
+    deps = [
+        "//bedrock:capability_set",
+        "//dcfs:as_caller",
+    ],
+)
+
+cc_library(
+    name = "xattr_stubs",
+    srcs = ["proof_only/xattr_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":xattr_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:capability_set",
+        "//bedrock:credentials",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//dcfs:as_caller",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "exact_memory_stubs",
+    srcs = ["proof_only/exact_memory_stubs.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# The symbols that xattr_stubs.cc and exact_memory_stubs.cc define.
+XATTR_STUBS = [
+    "_ZN4dcfs10ProcFdPathERKNS_14FileDescriptorE",
+    ("_ZN4dcfs11RunAsCallerERKNS_11CredentialsENS_13CapabilitySetENS_16R" +
+     "ootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"),
+    ("_ZN4dcfs15BackingGetxattrENSt3__117basic_string_viewIcNS0_11char_t" +
+     "raitsIcEEEES4_Pvm"),
+    ("_ZN4dcfs16BackingListxattrENSt3__117basic_string_viewIcNS0_11char_" +
+     "traitsIcEEEEPcm"),
+    ("_ZNSt3__111__introsortINS_17_ClassicAlgPolicyERNS_6__lessIvvEEPNS_" +
+     "12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1_S" +
+     "C_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
+]
+
+call_proof(
+    name = "xattr_sized",
+    source = "proof_only/harness_xattr_sized.cc",
+    src = "backing.cc",
+    last = [":exact_memory_stubs"],
+    replaced = XATTR_STUBS,
+    stubs = [":xattr_stubs"],
+    deps = [":xattr_ghost"],
+    plants = [
+        (
+            "a_byte_too_much_room",
+            "too-long-for-the-room",
+            "  absl::FixedArray<char> buf(size);\n" +
+            "  ASSIGN_OR_RETURN(size_t length,\n" +
+            "                   BackingGetxattr(",
+            "  absl::FixedArray<char> buf(size + 1);\n" +
+            "  ASSIGN_OR_RETURN(size_t length,\n" +
+            "                   BackingGetxattr(",
+        ),
+        (
+            "a_byte_short_of_the_value",
+            "bytes",
+            "                   BackingGetxattr(path, name, buf.data(), " +
+            "buf.size()));\n" +
+            "  return XattrBytes{.length = length, .bytes = " +
+            "std::string(buf.data(), length)};",
+            "                   BackingGetxattr(path, name, buf.data(), " +
+            "buf.size()));\n" +
+            "  return XattrBytes{.length = length, .bytes = " +
+            "std::string(buf.data(), length == 0 ? 0 : length - 1)};",
+        ),
+        (
+            "the_room_for_the_length",
+            "length",
+            "                   BackingListxattr(path, buf.data(), " +
+            "buf.size()));\n" +
+            "  return XattrBytes{.length = length,",
+            "                   BackingListxattr(path, buf.data(), " +
+            "buf.size()));\n" +
+            "  return XattrBytes{.length = size,",
+        ),
+        (
+            "refused_for_the_length_alone",
+            "fits",
+            "    ASSIGN_OR_RETURN(size_t length, BackingGetxattr(path, " +
+            "name, nullptr, 0));\n" +
+            "    return XattrBytes{.length = length};",
+            "    ASSIGN_OR_RETURN(size_t length, BackingGetxattr(path, " +
+            "name, nullptr, 0));\n" +
+            "    if (length > 2) return ErrnoToStatus(ERANGE, \"\");\n" +
+            "    return XattrBytes{.length = length};",
+        ),
+        (
+            "a_read_past_the_room",
+            "memory",
+            "  absl::FixedArray<char> buf(size);\n" +
+            "  ASSIGN_OR_RETURN(size_t length,\n" +
+            "                   BackingGetxattr(path, name, buf.data(), " +
+            "buf.size()));\n",
+            "  absl::FixedArray<char, 0> buf(size);\n" +
+            "  ASSIGN_OR_RETURN(size_t length,\n" +
+            "                   BackingGetxattr(path, name, buf.data(), " +
+            "buf.size()));\n" +
+            "  [[maybe_unused]] volatile char past =\n" +
+            "      *std::next(buf.data(), static_cast<ptrdiff_t>(size));\n",
+        ),
+        (
+            "a_write_past_the_room",
+            "memory-store",
+            "  absl::FixedArray<char> buf(size);\n" +
+            "  ASSIGN_OR_RETURN(size_t length,\n" +
+            "                   BackingGetxattr(path, name, buf.data(), " +
+            "buf.size()));\n",
+            "  absl::FixedArray<char, 0> buf(size - 1);\n" +
+            "  ASSIGN_OR_RETURN(size_t length,\n" +
+            "                   BackingGetxattr(path, name, buf.data(), " +
+            "size));\n",
+        ),
+        (
+            "a_list_after_the_switch",
+            "list-as-another",
+            "  return AsCaller(caller, [&] { return ListXattrsFdSized(fd, " +
+            "size); });",
+            "  RETURN_IF_ERROR(AsCaller(caller, " +
+            "[] { return absl::OkStatus(); }));\n" +
+            "  return ListXattrsFdSized(fd, size);",
+        ),
+        (
+            "every_error_absent",
+            "absent",
+            "    if (IsNoSuchXattr(read.status())) return std::nullopt;\n" +
+            "    return read.status();\n" +
+            "  }\n" +
+            "  return *std::move(read);",
+            "    return std::nullopt;\n" +
+            "  }\n" +
+            "  return *std::move(read);",
+        ),
+        (
+            "read_twice",
+            "one-call",
+            "  absl::StatusOr<XattrBytes> read = GetXattrOPath(fd, name, " +
+            "size);\n",
+            "  (void)GetXattrOPath(fd, name, 0);\n" +
+            "  absl::StatusOr<XattrBytes> read = GetXattrOPath(fd, name, " +
+            "size);\n",
+        ),
+        (
+            "another_object",
+            "call-object",
+            "  const std::string path = ProcFdPath(fd);\n" +
+            "  if (size == 0) {\n" +
+            "    ASSIGN_OR_RETURN(size_t length, BackingGetxattr(",
+            "  (void)fd;\n" +
+            "  const std::string path = \"/x\";\n" +
+            "  if (size == 0) {\n" +
+            "    ASSIGN_OR_RETURN(size_t length, BackingGetxattr(",
+        ),
+        (
+            "another_error",
+            "errno",
+            "    if (IsNoSuchXattr(read.status())) return std::nullopt;\n" +
+            "    return read.status();\n",
+            "    if (IsNoSuchXattr(read.status())) return std::nullopt;\n" +
+            "    if (ErrnoOf(read.status()) == ERANGE) return read.status();\n" +
+            "    return ErrnoToStatus(EIO, \"\");\n",
+        ),
+        (
+            "too_little_room_is_no_length",
+            "erange",
+            "    if (IsNoSuchXattr(read.status())) return std::nullopt;\n" +
+            "    return read.status();\n",
+            "    if (IsNoSuchXattr(read.status())) return std::nullopt;\n" +
+            "    if (ErrnoOf(read.status()) != ERANGE) return read.status();\n" +
+            "    return ErrnoToStatus(EIO, \"\");\n",
+        ),
+        (
+            "an_empty_value_is_absent",
+            "present",
+            "  return *std::move(read);\n}\n\n" +
+            "absl::StatusOr<XattrBytes> ListXattrsFdSized(const " +
+            "FileDescriptor &fd,",
+            "  if (read->length == 0) return std::nullopt;\n" +
+            "  return *std::move(read);\n}\n\n" +
+            "absl::StatusOr<XattrBytes> ListXattrsFdSized(const " +
+            "FileDescriptor &fd,",
+        ),
+        (
+            "without_xattrs_a_length",
+            "no-xattrs",
+            "    if (IsXattrUnsupported(read.status())) return XattrBytes();",
+            "    if (IsXattrUnsupported(read.status())) {\n" +
+            "      return XattrBytes{.length = 1};\n" +
+            "    }",
+        ),
+        (
+            "a_list_as_the_daemon",
+            "not-as-the-caller",
+            "  return AsCaller(caller, [&] { return ListXattrsFdSized(fd, " +
+            "size); });",
+            "  if (caller.uid != 0) return ListXattrsFdSized(fd, size);\n" +
+            "  return AsCaller(caller, [&] { return ListXattrsFdSized(fd, " +
+            "size); });",
+        ),
+        (
+            "a_list_with_more_capabilities",
+            "capabilities",
+            "  return AsCaller(caller, [&] { return ListXattrsFdSized(fd, " +
+            "size); });",
+            "  return AsCallerKeepingCapFsetid(caller, " +
+            "[&] { return ListXattrsFdSized(fd, size); });",
+        ),
+    ],
+)
+
+XATTR_DEPS = [
+    ":xattr_ghost",
+    "//dcfs:context",
+    "//dcfs:protocol_events",
+    "//dcfs:sqlite",
+    "@absl//absl/random",
+]
+
+# The reads of the objects of harness_xattr_whole.cc beside the two below.
+[
+    (
+        call_run(
+            name = "xattr_whole_%d" % object,
+            source = "proof_only/harness_xattr_whole.cc",
+            defines = ["OBJECT=%d" % object],
+            last = [":exact_memory_stubs"],
+            stubs = [":xattr_stubs"],
+            deps = XATTR_DEPS,
+        ),
+        verdict_test(
+            "xattr_whole_%d_proof_test" % object,
+            "xattr_whole_%d" % object,
+            ["merged"],
+        ),
+    )
+    for object in [0, 1, 2, 5, 6, 7]
+]
+
+call_proof(
+    name = "xattr_whole",
+    source = "proof_only/harness_xattr_whole.cc",
+    src = "backing.cc",
+    defines = ["OBJECT=3"],
+    last = [":exact_memory_stubs"],
+    replaced = XATTR_STUBS,
+    stubs = [":xattr_stubs"],
+    deps = XATTR_DEPS,
+    plants = [
+        (
+            "without_xattrs_an_error",
+            "error-of-no-call",
+            "    if (IsXattrUnsupported(names.status())) return xattrs;\n" +
+            "    return names.status();",
+            "    return ErrnoToStatus(EIO, \"\");",
+        ),
+        (
+            "without_xattrs_a_name",
+            "none-supported",
+            "    if (IsXattrUnsupported(names.status())) return xattrs;",
+            "    if (IsXattrUnsupported(names.status())) {\n" +
+            "      xattrs.emplace_back(\"a\", \"\");\n" +
+            "      return xattrs;\n" +
+            "    }",
+        ),
+        (
+            "an_unread_list_is_empty",
+            "answer-though-unlisted",
+            "    if (IsXattrUnsupported(names.status())) return xattrs;\n" +
+            "    return names.status();",
+            "    return xattrs;",
+        ),
+        (
+            "an_unread_value_is_left_out",
+            "answer-though-unread",
+            "      if (ErrnoOf(value.status()) == ENODATA) continue;",
+            "      if (ErrnoOf(value.status()) != EIO) continue;",
+        ),
+        (
+            "an_empty_value_is_left_out",
+            "name",
+            "    xattrs.emplace_back(std::move(name), *std::move(value));",
+            "    if (value->empty()) continue;\n" +
+            "    xattrs.emplace_back(std::move(name), *std::move(value));",
+        ),
+        (
+            "the_last_name_is_left_out",
+            "name-left-out",
+            "    pos = end + 1;\n  }\n  return result;",
+            "    pos = end + 1;\n    if (pos > 3) break;\n  }\n" +
+            "  if (result.size() > 1) result.pop_back();\n  return result;",
+        ),
+        (
+            "a_name_with_its_end",
+            "value-of-no-name",
+            "buf.substr(pos, end - pos)",
+            "buf.substr(pos, end - pos + 1)",
+        ),
+        (
+            "a_name_twice",
+            "name-made-up",
+            "    if (IsDerivedXattr(filesystem, name)) continue;\n" +
+            "    absl::StatusOr<std::string> value = GetXattrWhole(fd, name);",
+            "    if (IsDerivedXattr(filesystem, name)) continue;\n" +
+            "    if (&name == &names->back()) " +
+            "xattrs.emplace_back(name, std::string());\n" +
+            "    absl::StatusOr<std::string> value = GetXattrWhole(fd, name);",
+        ),
+        (
+            "the_value_of_a_sizing",
+            "value",
+            "  return std::move(value.bytes);\n}\n\n" +
+            "absl::Status SetXattrOPath(",
+            "  return std::string(sized.length, '\\0');\n}\n\n" +
+            "absl::Status SetXattrOPath(",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_whole_derived",
+    source = "proof_only/harness_xattr_whole.cc",
+    src = "backing.cc",
+    defines = ["OBJECT=4"],
+    last = [":exact_memory_stubs"],
+    replaced = XATTR_STUBS,
+    stubs = [":xattr_stubs"],
+    deps = XATTR_DEPS,
+    plants = [
+        (
+            "derived_ones_too",
+            "name",
+            "    if (IsDerivedXattr(filesystem, name)) continue;",
+            "",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_list",
+    source = "proof_only/harness_xattr_list.cc",
+    src = "backing.cc",
+    last = [":exact_memory_stubs"],
+    replaced = XATTR_STUBS,
+    stubs = [":xattr_stubs"],
+    deps = [":xattr_ghost"],
+    plants = [
+        (
+            "unsorted",
+            "list-sorted",
+            "  absl::c_sort(names);\n  std::string bytes;",
+            "  std::string bytes;",
+        ),
+        (
+            "without_the_ends",
+            "list-length",
+            "    bytes.append(name);\n    bytes.push_back('\\0');",
+            "    bytes.append(name);",
+        ),
+    ],
+)
+
 # The flags of every proof that has no `config`.
 heap_canaries()
 

@@ -14,7 +14,8 @@ With `only_needed` the module holds `dep`'s own objects, the overrides, and of
 the rest only what those refer to, one reference after another (llvm-link
 --only-needed): for a `dep` that reaches libraries crux-llvm cannot read
 (SQLite's tables of relative addresses), which its functions do not call. The
-objects of `plants` replace, there, what is defined in the rest. The output
+objects of `plants` replace, there, what is defined in the rest, and those of
+`last` what the overrides define. The output
 groups `roots` and `all` are the two, for replaced_names below.
 """
 
@@ -73,10 +74,12 @@ def _own_objects(targets):
 def _link_only_needed(ctx, objects, overrides, out):
     roots = ctx.actions.declare_file(ctx.label.name + "_roots.bc")
     of_roots = _objects(ctx.attr.dep[0], ctx.attr.dep[0].label) + overrides
+    last = _own_objects(ctx.attr.last)
     args = ctx.actions.args()
     args.add("-o", roots)
     args.add_all(of_roots)
-    _link(ctx, roots, args, of_roots)
+    args.add_all(last, before_each = "--override")
+    _link(ctx, roots, args, of_roots + last)
 
     all = ctx.actions.declare_file(ctx.label.name + "_all.bc")
     args = ctx.actions.args()
@@ -120,6 +123,10 @@ bitcode = rule(
             cfg = _bitcode_transition,
         ),
         "only_needed": attr.bool(),
+        "last": attr.label_list(
+            providers = [CcInfo],
+            cfg = _bitcode_transition,
+        ),
         "plants": attr.label_list(
             providers = [CcInfo],
             cfg = _bitcode_transition,

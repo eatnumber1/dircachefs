@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the stubs of the xattr calls (xattr_stubs.cc) keep for the harnesses of
+// the functions that make them: the object's xattrs, which call fails and how,
+// and what was asked for.
+#ifndef TOOLS_PARSER_PROOF_XATTR_GHOST_H_
+#define TOOLS_PARSER_PROOF_XATTR_GHOST_H_
+
+#include <sys/types.h>
+
+#include <array>
+#include <cstddef>
+#include <string_view>
+
+#include "bedrock/capability_set.h"
+#include "dcfs/as_caller.h"
+
+namespace dcfs {
+
+inline constexpr size_t kMostXattrs = 2;
+inline constexpr size_t kMostXattrBytes = 3;
+
+// Room for a name or a value. (A multiple of eight, so that ShortBytes has no
+// padding, which crux refuses to copy.)
+inline constexpr size_t kXattrRoom = 32;
+
+struct ShortBytes {
+  std::array<char, kXattrRoom> bytes = {};
+  size_t length = 0;
+  std::string_view view() const { return {bytes.data(), length}; }
+};
+
+struct StoredXattr {
+  ShortBytes name;
+  ShortBytes value;
+};
+
+// A call that asks for a length (size 0) and the one that then reads: what the
+// first says beside the length that the second meets.
+enum class Sizing { kExact, kOneLess, kOneMore };
+
+// Which call failed.
+enum class FailedCall { kNone, kList, kValue, kSwitch };
+
+struct XattrGhost {
+  // The object, by the number of a descriptor on it.
+  int fd = 0;
+  std::array<StoredXattr, kMostXattrs> xattrs = {};
+  size_t count = 0;
+
+  // The call that fails, counted from 0 (none: -1), and its errno; and how a
+  // sizing of the list and of the xattr `raced` differs from its read.
+  int calls = 0;
+  int failing = -1;
+  int error = 0;
+  Sizing list_sizing = Sizing::kExact;
+  Sizing value_sizing = Sizing::kExact;
+  size_t raced = 0;
+  // Whether a call failed so, for a value of which xattr; and whether a read
+  // met more than its sizing had said.
+  FailedCall failed = FailedCall::kNone;
+  size_t failed_xattr = 0;
+  bool grew = false;
+
+  // The switch to the caller (as_caller.h), 0 where there is none to be: how
+  // often its body ran, and whether it runs.
+  uid_t caller = 0;
+  int bodies = 0;
+  bool as_caller = false;
+  CapabilitySet required;
+  RootCapabilities root = RootCapabilities::kTheDaemons;
+};
+// The stubs' own state is named proof_, which the module keeps (crux.bzl).
+extern XattrGhost g_xattr __asm__("proof_xattr_ghost");
+
+// Any bytes, `length` of them: a value's, or a name's, which has no NUL.
+ShortBytes AnyValue(size_t length);
+ShortBytes AnyName(size_t length);
+// Any errno the kernel has.
+int AnyError();
+
+}  // namespace dcfs
+
+#endif  // TOOLS_PARSER_PROOF_XATTR_GHOST_H_

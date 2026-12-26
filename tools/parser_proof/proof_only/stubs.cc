@@ -2,8 +2,8 @@
 //
 // What crux-llvm is told in place of code it cannot run, each linked over the
 // original in the bitcode only (llvm-link --override, bitcode.bzl): the
-// product's code is not touched. With the bitcode step's own changes (crux.bzl)
-// and crux's three flags or a `config` of its own (crux_run), this is all that
+// product's code is not touched. With the bitcode step's changes, crux's three
+// flags or a `config` (crux.bzl) and `last`'s stubs (bitcode.bzl), this is all
 // the proofs trust but the tool. Each stub says why it cannot make the decoder
 // accept what it should refuse, or the reverse. A stub of Abseil's or libc's
 // function has the original's symbol (`__asm__`, the mangled name of the pinned

@@ -193,6 +193,7 @@ def call_run(
         stubs = [],
         plants = [],
         keep = None,
+        last = [],
         config = None,
         deps = []):
     cc_library(
@@ -218,6 +219,7 @@ def call_run(
         dep = ":" + name + "_lib",
         overrides = [":stubs", ":io_stubs"] + stubs,
         only_needed = True,
+        last = last,
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -238,6 +240,7 @@ def call_proof(
         defines = [],
         stubs = [],
         replaced = [],
+        last = [],
         config = None,
         deps = []):
     """A function that makes system calls, proved as it is (`source` says what).
@@ -250,14 +253,16 @@ def call_proof(
     code what replaced_names.txt says, and nothing else.
 
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
-    the symbols that those define. `config` is crux_run's. `deps` are what
-    `source` needs beside what every one does.
+    the symbols that those define. `last` are the ones that replace a stub of
+    stubs.cc or io_stubs.cc. `config` is crux_run's. `deps` are what `source`
+    needs beside what every one does.
     """
     call_run(
         name,
         source,
         defines,
         stubs,
+        last = last,
         config = config,
         deps = deps,
     )
@@ -283,6 +288,7 @@ def call_proof(
             source,
             defines + ["VACUITY_" + side.upper()],
             stubs,
+            last = last,
             config = config,
             deps = deps,
         )
@@ -308,6 +314,7 @@ def call_proof(
             [":" + run + "_plant_lib"],
             # As in canary.
             keep = _kept(what),
+            last = last,
             config = config,
             deps = deps,
         )
