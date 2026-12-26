@@ -1032,7 +1032,8 @@ the clone there lands in the covered directory (`kernel_facts_clone_test`, C8).
 `EBUSY`, because dcfs is back in the host's namespace when it makes them
 (C6). The clone takes SOURCE's per-mount flags as they are when it is made
 (C7): a later bind remount of that mount does not reach it, a remount of the
-filesystem itself does (russ, 2026-12-15: "Accept and document"), and the
+filesystem itself does, but for its access-time rule, which is the one mount's
+(russ, 2026-12-15: "Accept and document"), and the
 access-time policy (`Context::atime`) is read from the clone once, at the
 start. The clone is another mount and does not keep SOURCE's own mount busy.
 dcfs also holds a descriptor on SOURCE as opened in the caller's mount

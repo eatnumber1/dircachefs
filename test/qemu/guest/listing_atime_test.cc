@@ -23,6 +23,7 @@
 #include <string_view>
 
 #include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -291,25 +292,83 @@ class MountRuleTest : public ::testing::Test {
                  .readlink = link_after.atime > link_before.atime};
   }
 
-  // Whether the first read of the symlink of `dir`, through a descriptor once
-  // its name is gone, moves its access time.
-  static absl::StatusOr<bool> ReadOfARemovedLinkMoves(const std::string &dir) {
-    std::string link = absl::StrCat(dir, kLink);
-    ASSIGN_OR_RETURN(FileDescriptor held,
-                     BackingOpenat(DirFd::kCwd, link, O_PATH | O_NOFOLLOW));
-    RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, link, 0));
-    ASSIGN_OR_RETURN(struct statx before,
-                     BackingStatx(held, "", AT_EMPTY_PATH, STATX_ATIME));
-    RETURN_IF_ERROR(NextTick().status());
+  // How a program reads a symlink.
+  enum class LinkRead {
+    kReadlink,  // readlink(2) of its name
+    kWalk,      // a path that leads through it
+    kRemoved,   // readlink(2) through a descriptor; the change removes its name
+  };
+
+  static absl::Status ReadLink(DirFd dir, std::string_view path) {
     std::array<char, PATH_MAX> target{};
-    RETURN_IF_ERROR(
-        BackingReadlinkat(held, "", target.data(), target.size()).status());
-    ASSIGN_OR_RETURN(struct statx after,
-                     BackingStatx(held, "", AT_EMPTY_PATH, STATX_ATIME));
-    return after.stx_atime.tv_sec != before.stx_atime.tv_sec ||
-           after.stx_atime.tv_nsec != before.stx_atime.tv_nsec;
+    return BackingReadlinkat(dir, path, target.data(), target.size()).status();
   }
 
+  // Reads the symlink `link`, which `held` leads to, and says whether that
+  // moves its access time ('+') or not ('-').
+  static absl::StatusOr<char> ReadMoves(const std::string &link, LinkRead how,
+                                        const FileDescriptor &held) {
+    auto access_time = [&]() -> absl::StatusOr<absl::Time> {
+      ASSIGN_OR_RETURN(struct statx stx,
+                       BackingStatx(held, "", AT_EMPTY_PATH, STATX_ATIME));
+      return absl::FromUnixSeconds(stx.stx_atime.tv_sec) +
+             absl::Nanoseconds(stx.stx_atime.tv_nsec);
+    };
+    ASSIGN_OR_RETURN(absl::Time before, access_time());
+    RETURN_IF_ERROR(NextTick().status());
+    switch (how) {
+      case LinkRead::kReadlink:
+        RETURN_IF_ERROR(ReadLink(DirFd::kCwd, link));
+        break;
+      case LinkRead::kWalk: {
+        // Its target isn't there.
+        absl::Status walked =
+            BackingFstatat(DirFd::kCwd, link, /*flags=*/0).status();
+        if (!absl::IsNotFound(walked)) RETURN_IF_ERROR(walked);
+        break;
+      }
+      case LinkRead::kRemoved:
+        RETURN_IF_ERROR(ReadLink(held, ""));
+        break;
+    }
+    ASSIGN_OR_RETURN(absl::Time after, access_time());
+    return after == before ? '-' : '+';
+  }
+
+  // Which reads of the symlink of `dir` move its access time: two, a third
+  // after `restart`, and two after a change of it.
+  static absl::StatusOr<std::string> ReadsThatMove(
+      const std::string &dir, LinkRead how,
+      absl::FunctionRef<absl::Status()> restart) {
+    std::string link = absl::StrCat(dir, kLink);
+    std::string moved;
+    {
+      ASSIGN_OR_RETURN(FileDescriptor held,
+                       BackingOpenat(DirFd::kCwd, link, O_PATH | O_NOFOLLOW));
+      for (int i = 0; i < 2; ++i) {
+        ASSIGN_OR_RETURN(char one, ReadMoves(link, how, held));
+        moved += one;
+      }
+    }
+    RETURN_IF_ERROR(restart());
+    ASSIGN_OR_RETURN(FileDescriptor held,
+                     BackingOpenat(DirFd::kCwd, link, O_PATH | O_NOFOLLOW));
+    ASSIGN_OR_RETURN(char restarted, ReadMoves(link, how, held));
+    moved += restarted;
+    // As in PartsThatMove: the change is to be later than the access time.
+    RETURN_IF_ERROR(WaitOutEveryStamp());
+    RETURN_IF_ERROR(how == LinkRead::kRemoved
+                        ? BackingUnlinkat(DirFd::kCwd, link, 0)
+                        : BackingFchownat(DirFd::kCwd, link, kNewOwner, 0,
+                                          AT_SYMLINK_NOFOLLOW));
+    for (int i = 0; i < 2; ++i) {
+      ASSIGN_OR_RETURN(char one, ReadMoves(link, how, held));
+      moved += one;
+    }
+    return moved;
+  }
+
+  static constexpr uid_t kNewOwner = 7;  // chosen: not root
   static constexpr std::string_view kLink = "/link";
   std::string disk_ = absl::StrCat(TestTmp(), "/disk");
   std::string source_ = absl::StrCat(TestTmp(), "/source");
@@ -439,22 +498,34 @@ TEST_F(MountRuleTest, EachPartOfAListingStampsAsNatively) {
   }
 }
 
-// A symlink that a descriptor alone still leads to is read through the mount
-// that stamps: dcfs has no row left to stamp in.
-TEST_F(MountRuleTest, AReadOfARemovedSymlinkMovesItsAccessTime) {
-  for (uint64_t flags :
-       {uint64_t{MOUNT_ATTR_RELATIME}, uint64_t{MOUNT_ATTR_STRICTATIME}}) {
-    SCOPED_TRACE(flags);
-    ASSERT_THAT(Begin(), IsOk());
-    ASSERT_THAT(MakeDirectory({}, "/native"), IsOk());
-    ASSERT_THAT(MakeDirectory({}, "/dcfs"), IsOk());
-    ASSERT_THAT(MountDisk(flags), IsOk());
-    ASSERT_THAT(StartDcfs(), IsOk());
-    for (const std::string &dir :
-         {absl::StrCat(source_, "/native"), absl::StrCat(mnt_, "/dcfs")}) {
-      EXPECT_THAT(ReadOfARemovedLinkMoves(dir), IsOkAndHolds(true)) << dir;
+// Under strictatime each read of a symlink moves its access time; under
+// relatime the first, and one after a change. A walk through it is a read, and
+// one that a descriptor alone still leads to is read as well.
+TEST_F(MountRuleTest, EachReadOfASymlinkStampsAsNatively) {
+  for (bool strict : {false, true}) {
+    for (LinkRead how :
+         {LinkRead::kReadlink, LinkRead::kWalk, LinkRead::kRemoved}) {
+      SCOPED_TRACE(
+          absl::StrCat("strict ", strict, ", way ", static_cast<int>(how)));
+      ASSERT_THAT(Begin(), IsOk());
+      ASSERT_THAT(MakeDirectory({}, "/native"), IsOk());
+      ASSERT_THAT(MakeDirectory({}, "/dcfs"), IsOk());
+      ASSERT_THAT(
+          MountDisk(strict ? MOUNT_ATTR_STRICTATIME : MOUNT_ATTR_RELATIME),
+          IsOk());
+      ASSERT_THAT(StartDcfs(), IsOk());
+      std::string_view want = strict ? "+++++" : "+--+-";
+      EXPECT_THAT(ReadsThatMove(absl::StrCat(source_, "/native"), how,
+                                [] { return absl::OkStatus(); }),
+                  IsOkAndHolds(want));
+      EXPECT_THAT(ReadsThatMove(absl::StrCat(mnt_, "/dcfs"), how,
+                                [&]() -> absl::Status {
+                                  RETURN_IF_ERROR(StopDcfs());
+                                  return StartDcfs();
+                                }),
+                  IsOkAndHolds(want));
+      ASSERT_THAT(End(), IsOk());
     }
-    ASSERT_THAT(End(), IsOk());
   }
 }
 

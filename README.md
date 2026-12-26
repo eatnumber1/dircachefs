@@ -2046,8 +2046,11 @@ recovery protocol, concurrency, and the test strategy.
   SOURCE's mount is then, which has two limits.
   - Its per-mount flags are SOURCE's as they are at the start. A later bind
     remount of SOURCE's mount (`mount -o remount,bind,ro`, `noatime`) is not
-    seen, and neither is the access-time policy it sets (a remount of the
-    filesystem itself is).
+    seen. A remount of the filesystem itself is seen where it makes it
+    read-only, and where it makes it writable again; but if SOURCE was mounted
+    read-only when dcfs started, dcfs stays read-only until it is started
+    again. The access-time policy that such a remount sets
+    (`mount -o remount,noatime`) is not seen: it is of SOURCE's mount alone.
   - A bind of SOURCE over itself with an idmapped mount (`mount_setattr` with
     `MOUNT_ATTR_IDMAP`), made after dcfs opened SOURCE and before it made
     the clone, is not noticed: dcfs then serves the mapped owners that the
@@ -2414,7 +2417,10 @@ recovery protocol, concurrency, and the test strategy.
   never read on the backing filesystem, so dcfs stamps the access time the
   backing mount's rule gives in its own database, never on the backing
   filesystem: it survives a restart of dcfs and is lost when the cache is
-  wiped (the backing filesystem's older one comes back). It stamps none where
+  wiped (the backing filesystem's older one comes back). So under relatime and
+  strictatime the kernel asks dcfs for a symlink's target at each `readlink`
+  and at each walk through it, one request each time, which dcfs answers from
+  its cache. Under `noatime` the kernel keeps the target. dcfs stamps none where
   the backing filesystem takes none: read-only, `nodiratime`, an owner that
   an idmapped mount does not map, and a directory with `chattr +A`. That last
   flag dcfs knows of a directory that it has listed on the backing filesystem,

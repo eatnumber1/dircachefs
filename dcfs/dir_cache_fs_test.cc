@@ -21386,6 +21386,29 @@ TEST_F(RereadTest, AModifiedFileCostsItsOwnProbe) {
   ExpectNamedAndStattedFromTheCache("f0", files_[0]);
 }
 
+// The kernel asks dcfs at each read of a symlink, and at each walk through one
+// (SymlinkRereads::kDcfs). Where no access time is due, a target that an
+// earlier run cached is answered without a call that could wake the disk.
+TEST_F(RereadTest, AReadlinkWithNoTimeDueAsksTheBackingNothing) {
+  auto readlink = [&] {
+    Reply reply = Send(FUSE_READLINK, static_cast<uint64_t>(link_), "");
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_EQ(reply.payload, "f0");
+  };
+  // Later than the symlink's change time, so that this read moves the access
+  // time past it, and none is due after.
+  ASSERT_THAT(WaitOutEveryStamp(), IsOk());
+  readlink();
+  StartAgainOverAnotherInstance();
+  ASSERT_EQ(ctx_.atime, AtimePolicy::kRelative);
+  BackingCalls request;
+  observers_->Add(&request);
+  readlink();
+  readlink();
+  observers_->Remove(&request);
+  EXPECT_THAT(request.calls, IsEmpty());
+}
+
 // The probe of a name fills the object's attributes, xattrs and target too:
 // it is not read a second time by its handle, whichever of it and its
 // directory has the smaller inode id (here the object, moved into a newer
@@ -28414,7 +28437,16 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
     StackDepth backing;
     uint32_t declared = 0;
   };
-  for (const InitCase &c : InitCases()) {
+  // The kernel may keep a symlink's target only where no read of it moves an
+  // access time.
+  struct Rule {
+    AtimePolicy atime = AtimePolicy::kRelative;
+    SymlinkRereads rereads = SymlinkRereads::kDcfs;
+  };
+  constexpr std::array kRules = {
+      Rule{}, Rule{.atime = AtimePolicy::kStrict},
+      Rule{.atime = AtimePolicy::kNever, .rereads = SymlinkRereads::kKernel}};
+  auto check = [&](const InitCase &c, const Rule &rule) {
     for (const Depth &depth :
          {Depth{.backing = {.at_least =
                                 static_cast<int>(c.max_backing_stack_depth),
@@ -28426,6 +28458,7 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
       SCOPED_TRACE(absl::StrCat(c.name, " ", depth.backing));
       MountFds mounts;
       Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+      ctx.atime = rule.atime;
       DirCacheFS::Options options = options_;
       options.backing_stack_depth = depth.backing;
       DirCacheFS other(ctx, options, absl::InfinitePast());
@@ -28438,7 +28471,8 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
       ASSERT_OK_AND_ASSIGN(
           InitChoice choice,
           ChooseInit(offer, depth.declared,
-                     static_cast<uint32_t>(syscalls::page_size())));
+                     static_cast<uint32_t>(syscalls::page_size()),
+                     rule.rereads));
       WireBytes<kFuseInitOutSize> expected =
           EncodeInit(choice.grants, choice.limits);
       struct fuse_init_in in = {};
@@ -28457,6 +28491,11 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
                 absl::BytesToHexString(
                     std::string_view(expected.data(), expected.size())));
       EndSession(se);
+    }
+  };
+  for (const InitCase &c : InitCases()) {
+    for (const Rule &rule : kRules) {
+      ASSERT_NO_FATAL_FAILURE(check(c, rule));
     }
   }
 }
@@ -32600,9 +32639,9 @@ TEST_F(DirCacheFSTest, ADirectReadOrWriteWhoseReopenTheBackingRefusesFails) {
 // the counts of one binary are the same in every run.
 
 // The operations, in the order of the pins file.
-constexpr std::array<std::string_view, 9> kCountedOperations = {
+constexpr std::array<std::string_view, 10> kCountedOperations = {
     "lookup",     "getattr", "create", "write4k", "fsync",
-    "readdir100", "rename",  "unlink", "release"};
+    "readdir100", "rename",  "unlink", "release", "readlink"};
 
 constexpr std::string_view kPinsPath = "/test/data/instruction_counts.txt";
 
@@ -32663,7 +32702,7 @@ CountedCode CountedTestCode() {
 // What an operation needs done, uncounted, before its 100 are counted: the
 // operations that make the state it works on, in order.
 std::vector<std::string_view> Prerequisites(std::string_view operation) {
-  if (operation == "getattr") return {"lookup"};
+  if (operation == "getattr" || operation == "readlink") return {"lookup"};
   if (operation == "write4k") return {"create"};
   if (operation == "fsync") return {"create", "write4k"};
   if (operation == "unlink") return {"rename"};
@@ -32741,6 +32780,11 @@ class InstructionCountsChildTest
       for (size_t i = 0; i < kN; ++i) {
         ASSERT_EQ(Release(created_[i].id, created_[i].fh).error, 0);
       }
+    } else if (operation == "readlink") {
+      for (size_t i = 0; i < kN; ++i) {
+        ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(ids_[i]), "").error,
+                  0);
+      }
     } else {
       ADD_FAILURE() << "no operation " << operation;
     }
@@ -32763,7 +32807,11 @@ class InstructionCountsChildTest
       if (operation == "readdir100") {
         WriteFile(Path(absl::StrFormat("many/m%03d", i)));
       }
-      if (needs("lookup") || needs("rename")) {
+      if (operation == "readlink") {
+        ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(),
+                                     Path(absl::StrFormat("src%03d", i))),
+                    IsOk());
+      } else if (needs("lookup") || needs("rename")) {
         WriteFile(Path(absl::StrFormat("src%03d", i)));
       }
     }
@@ -32787,6 +32835,10 @@ class InstructionCountsChildTest
       Do(step);
       ASSERT_FALSE(HasFatalFailure()) << step;
     }
+    // The first read of each symlink moves its access time; by relatime no
+    // later one does, and those are what is counted.
+    if (operation == "readlink") Do(operation);
+    ASSERT_FALSE(HasFatalFailure());
     Begin();
     Do(operation);
     End(operation);

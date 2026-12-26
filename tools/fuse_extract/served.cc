@@ -38,7 +38,8 @@ uint64_t GrantedFlags() {
   InitChoice choice = ChooseInit({.major = kFuseProtocolMajor,
                                   .minor = kFuseProtocolMinor,
                                   .flags = ~uint64_t{0}},
-                                 /*max_backing_stack_depth=*/0, kPageSize)
+                                 /*max_backing_stack_depth=*/0, kPageSize,
+                                 SymlinkRereads::kKernel)
                           .value();
   return choice.grants.flags();
 }

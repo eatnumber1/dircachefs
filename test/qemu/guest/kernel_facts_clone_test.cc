@@ -696,6 +696,32 @@ TEST_F(CloneFactsTest, ABindRemountOfTheSourceDoesNotReachTheClone) {
       IsOk());
 }
 
+// C7, Q2. Nor does its rule for access times, also where the remount is of the
+// filesystem itself: that sets the flags of the one mount it names, and of the
+// superblock none of them (fs/namespace.c:do_remount, set_mount_attributes).
+TEST_F(CloneFactsTest, ARemountsAccessTimeRuleDoesNotReachTheClone) {
+  for (uint64_t bind : {uint64_t{0}, uint64_t{MS_BIND}}) {
+    SCOPED_TRACE(bind);
+    ASSERT_THAT(BackingMount(nullptr, Source(), nullptr,
+                             MS_REMOUNT | MS_BIND | MS_STRICTATIME, nullptr),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+
+    ASSERT_THAT(BackingMount(nullptr, Source(), nullptr,
+                             MS_REMOUNT | bind | MS_NOATIME, nullptr),
+                IsOk());
+
+    ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                         BackingOpenat(DirFd::kCwd, Source(), O_PATH));
+    ASSERT_OK_AND_ASSIGN(absl::Time old, MakeAccessTimeOld(source, "covered"));
+    ASSERT_THAT(ReadLinkOrList(source, "covered"), IsOk());
+    EXPECT_THAT(AccessTime(source, "covered"), IsOkAndHolds(old));
+    ASSERT_THAT(ReadLinkOrList(root, "covered"), IsOk());
+    EXPECT_THAT(AccessTime(source, "covered"), IsOkAndHolds(Not(old)));
+  }
+}
+
 // C7, Q2. A remount of the filesystem itself read-only reaches the clone: a
 // write checks the superblock's read-only flag as well as the mount's
 // (fs/namespace.c:__mnt_is_readonly, sb_rdonly). The superblock is vdb's, so

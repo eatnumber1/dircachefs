@@ -145,6 +145,8 @@ class RawFuse {
     // FUSE_ASYNC_READ, which dcfs grants: a readahead does not wait for its
     // reply.
     bool async_read = false;
+    // FUSE_CACHE_SYMLINKS: the kernel keeps the target of a symlink.
+    bool cache_symlinks = false;
   };
   // How a LOOKUP of "." answers in place of the node itself (see
   // AnswerDotWith).
@@ -488,6 +490,7 @@ class RawFuse {
         grants.Grant(InitFlag::kPassthrough);
       }
       if (s.options_.async_read) grants.Grant(InitFlag::kAsyncRead);
+      if (s.options_.cache_symlinks) grants.Grant(InitFlag::kCacheSymlinks);
       InitRepliesSent &sent = ObservedInitReplies();
       sent.lowest_minor = std::min(sent.lowest_minor, kFuseProtocolMinor);
       sent.granted_flags |= grants.flags();

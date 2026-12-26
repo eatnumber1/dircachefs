@@ -46,13 +46,20 @@ struct InitChoice {
   InitLimits limits;
 };
 
+// Who answers a program's second read of a symlink.
+enum class SymlinkRereads {
+  kKernel,  // the kernel, with the target it kept (FUSE_CACHE_SYMLINKS)
+  kDcfs,    // dcfs: a read may move the symlink's access time
+};
+
 // The reply to `offer`, for a backing whose stack depth dcfs declares as
 // `max_backing_stack_depth`, on pages of `page_size` bytes.
 // FailedPrecondition, naming it, when the offer lacks a flag dcfs requires
 // (POSIX_ACL, DONT_MASK, HANDLE_KILLPRIV_V2: DirCacheFS::Init says why).
 absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
                                       uint32_t max_backing_stack_depth,
-                                      uint32_t page_size);
+                                      uint32_t page_size,
+                                      SymlinkRereads symlink_rereads);
 
 }  // namespace dcfs
 

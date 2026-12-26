@@ -408,7 +408,13 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
                     : std::max(backing.at_least, kBackingStackedOver));
   // A page is a few KiB, so 32 bits hold its size.
   auto page_size = static_cast<uint32_t>(syscalls::page_size());
-  ASSIGN_OR_RETURN(InitChoice choice, ChooseInit(offer, declared, page_size));
+  // The clone keeps the rule for access times that it had at the start.
+  // Pinned: CloneFactsTest.ARemountsAccessTimeRuleDoesNotReachTheClone
+  ASSIGN_OR_RETURN(
+      InitChoice choice,
+      ChooseInit(offer, declared, page_size,
+                 ctx_.atime == AtimePolicy::kNever ? SymlinkRereads::kKernel
+                                                   : SymlinkRereads::kDcfs));
   // ChooseInit names a stack depth exactly when it grants passthrough.
   bool passthrough = choice.limits.max_stack_depth != 0;
 

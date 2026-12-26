@@ -7446,6 +7446,7 @@ qemu_cc_test(
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
         "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",

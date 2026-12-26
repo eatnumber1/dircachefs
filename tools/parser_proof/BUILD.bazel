@@ -748,8 +748,22 @@ canary(
     what = "passthrough",
     shape_source = "proof_only/harness_init.cc",
     plant = {
-        "InitFlag::kCacheSymlinks, InitFlag::kInitExt}) {": (
-            "InitFlag::kCacheSymlinks}) {"
+        "InitFlag::kAsyncDio, InitFlag::kInitExt}) {": (
+            "InitFlag::kAsyncDio}) {"
+        ),
+    },
+    src = "//dcfs:fuse_init_policy.cc",
+    deps = ["//dcfs:fuse_init_policy"],
+)
+
+# The kernel would keep a target whose every read dcfs must stamp.
+canary(
+    name = "plant_a_kept_target_that_dcfs_answers",
+    what = "symlinks",
+    shape_source = "proof_only/harness_init.cc",
+    plant = {
+        "if (symlink_rereads == SymlinkRereads::kKernel) {": (
+            "if (symlink_rereads != SymlinkRereads::kKernel) {"
         ),
     },
     src = "//dcfs:fuse_init_policy.cc",

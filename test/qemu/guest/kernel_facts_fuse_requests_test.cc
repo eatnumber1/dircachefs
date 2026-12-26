@@ -347,6 +347,64 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOfAFileAreDecodedAsSent) {
 // The requests that make or change names
 // ---------------------------------------------------------------------------
 
+// A server that grants FUSE_CACHE_SYMLINKS is asked for a symlink's target
+// once, and then the kernel answers from its page cache; one that doesn't is
+// asked by each readlink(2), and once for each symlink that a walk follows
+// (fs/fuse/dir.c:fuse_get_link). What only looks at a symlink asks for no
+// target.
+TEST(KernelFactsFuseRequestsTest, ATargetIsAskedForAgainUnlessKept) {
+  for (bool keeps : {false, true}) {
+    SCOPED_TRACE(keeps);
+    ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<RawFuse> fuse,
+        RawFuse::Mount(absl::StrCat("symlinks_", keeps),
+                       {.dcfs_policy = true, .cache_symlinks = keeps}));
+    // How many targets the kernel asks for while `action` runs.
+    auto asked = [&](auto action) -> absl::StatusOr<size_t> {
+      size_t before = fuse->LogSize();
+      RETURN_IF_ERROR(fuse->Serve([&]() -> absl::Status {
+        RETURN_IF_ERROR(action());
+        return Barrier(*fuse);
+      }));
+      return FindAll<ReadlinkRequest>(fuse->Decoded(before)).size();
+    };
+    auto look = [&]() -> absl::Status {
+      RETURN_IF_ERROR(
+          BackingFstatat(DirFd::kCwd, fuse->In("l"), AT_SYMLINK_NOFOLLOW)
+              .status());
+      return BackingOpenat(DirFd::kCwd, fuse->In("l"), O_PATH | O_NOFOLLOW)
+          .status();
+    };
+    auto read = [&]() -> absl::Status {
+      std::array<char, kLinkBuffer> target = {};
+      return BackingReadlinkat(DirFd::kCwd, fuse->In("l"), target.data(),
+                               target.size())
+          .status();
+    };
+    // Through two symlinks: one to the directory, and one in it to a name that
+    // isn't there.
+    auto walk = [&]() -> absl::Status {
+      EXPECT_EQ(
+          StatusToErrno(BackingFstatat(DirFd::kCwd, fuse->In("to_d/to_none"), 0)
+                            .status()),
+          ENOENT);
+      return absl::OkStatus();
+    };
+    ASSERT_THAT(
+        asked([&]() -> absl::Status {
+          RETURN_IF_ERROR(BackingSymlinkat("d", DirFd::kCwd, fuse->In("to_d")));
+          return BackingSymlinkat("none", DirFd::kCwd, fuse->In("d/to_none"));
+        }),
+        IsOkAndHolds(0));
+    EXPECT_THAT(asked(look), IsOkAndHolds(0));
+    EXPECT_THAT(asked(read), IsOkAndHolds(1));
+    EXPECT_THAT(asked(read), IsOkAndHolds(keeps ? 0 : 1));
+    EXPECT_THAT(asked(look), IsOkAndHolds(0));
+    EXPECT_THAT(asked(walk), IsOkAndHolds(2));
+    EXPECT_THAT(asked(walk), IsOkAndHolds(keeps ? 0 : 2));
+  }
+}
+
 // The OPEN of an execve(2) carries the kernel's own flag for it
 // (include/linux/fs.h:__FMODE_EXEC), which an open(2) that asks for it does not
 // (fs/open.c:build_open_how).

@@ -21,7 +21,8 @@ constexpr uint32_t kPagesWithoutMaxPages = 32;
 
 absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
                                       uint32_t max_backing_stack_depth,
-                                      uint32_t page_size) {
+                                      uint32_t page_size,
+                                      SymlinkRereads symlink_rereads) {
   InitChoice choice = {.grants = InitGrants(offer), .limits = {}};
   // Required: DirCacheFS::Init's comment says why each is.
   for (auto [flag, name] :
@@ -42,9 +43,14 @@ absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
   for (InitFlag flag :
        {InitFlag::kAsyncRead, InitFlag::kExportSupport, InitFlag::kBigWrites,
         InitFlag::kAutoInvalData, InitFlag::kDoReaddirplus,
-        InitFlag::kReaddirplusAuto, InitFlag::kAsyncDio,
-        InitFlag::kCacheSymlinks, InitFlag::kInitExt}) {
+        InitFlag::kReaddirplusAuto, InitFlag::kAsyncDio, InitFlag::kInitExt}) {
     choice.grants.Grant(flag);
+  }
+  // With the flag the kernel asks for a target once (fs/fuse/dir.c:
+  // fuse_get_link), and dcfs could stamp no later read or walk.
+  // Pinned: KernelFactsFuseRequestsTest.ATargetIsAskedForAgainUnlessKept
+  if (symlink_rereads == SymlinkRereads::kKernel) {
+    choice.grants.Grant(InitFlag::kCacheSymlinks);
   }
   bool max_pages = choice.grants.Grant(InitFlag::kMaxPages);
   bool passthrough = choice.grants.Grant(InitFlag::kPassthrough);

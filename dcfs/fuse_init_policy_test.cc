@@ -59,7 +59,8 @@ InitOffer Offer(uint64_t flags) {
 
 TEST(FuseInitPolicyTest, EveryOfferedFlagDcfsWantsIsGrantedAndNoOther) {
   absl::StatusOr<InitChoice> choice =
-      ChooseInit(Offer(kGranted | kNotGranted), kDepth, kPageSize);
+      ChooseInit(Offer(kGranted | kNotGranted), kDepth, kPageSize,
+                 SymlinkRereads::kKernel);
   ASSERT_THAT(choice, IsOk());
   EXPECT_EQ(choice->grants.flags(), kGranted);
   EXPECT_EQ(choice->limits.max_readahead, kReadahead);
@@ -72,15 +73,16 @@ TEST(FuseInitPolicyTest, EveryOfferedFlagDcfsWantsIsGrantedAndNoOther) {
 // Every bit, those no kernel names yet among them
 // (docs/rules/design/older-build-newer-kernel.md).
 TEST(FuseInitPolicyTest, AFlagDcfsDoesNotKnowIsNotGranted) {
-  absl::StatusOr<InitChoice> choice =
-      ChooseInit(Offer(~uint64_t{0}), kDepth, kPageSize);
+  absl::StatusOr<InitChoice> choice = ChooseInit(
+      Offer(~uint64_t{0}), kDepth, kPageSize, SymlinkRereads::kKernel);
   ASSERT_THAT(choice, IsOk());
   EXPECT_EQ(choice->grants.flags(), kGranted);
 }
 
 TEST(FuseInitPolicyTest, WithoutPassthroughNoStackDepthIsNamed) {
   absl::StatusOr<InitChoice> choice =
-      ChooseInit(Offer(GrantedWithout(FUSE_PASSTHROUGH)), kDepth, kPageSize);
+      ChooseInit(Offer(GrantedWithout(FUSE_PASSTHROUGH)), kDepth, kPageSize,
+                 SymlinkRereads::kKernel);
   ASSERT_THAT(choice, IsOk());
   EXPECT_EQ(choice->grants.flags(), GrantedWithout(FUSE_PASSTHROUGH));
   EXPECT_EQ(choice->limits.max_stack_depth, 0u);
@@ -90,11 +92,19 @@ TEST(FuseInitPolicyTest, WithoutMaxPagesAWriteIsTheKernelsDefault) {
   // libfuse's FUSE_DEFAULT_MAX_PAGES_PER_REQ.
   constexpr uint32_t kDefaultPages = 32;
   absl::StatusOr<InitChoice> choice =
-      ChooseInit(Offer(GrantedWithout(FUSE_MAX_PAGES)), kDepth, kPageSize);
+      ChooseInit(Offer(GrantedWithout(FUSE_MAX_PAGES)), kDepth, kPageSize,
+                 SymlinkRereads::kKernel);
   ASSERT_THAT(choice, IsOk());
   EXPECT_EQ(choice->grants.flags(), GrantedWithout(FUSE_MAX_PAGES));
   EXPECT_EQ(choice->limits.max_pages, 0);
   EXPECT_EQ(choice->limits.max_write, kDefaultPages * kPageSize);
+}
+
+TEST(FuseInitPolicyTest, TheKernelKeepsNoTargetWhoseReadsDcfsAnswers) {
+  absl::StatusOr<InitChoice> choice =
+      ChooseInit(Offer(kGranted), kDepth, kPageSize, SymlinkRereads::kDcfs);
+  ASSERT_THAT(choice, IsOk());
+  EXPECT_EQ(choice->grants.flags(), GrantedWithout(FUSE_CACHE_SYMLINKS));
 }
 
 // libfuse sets BIG_WRITES even when the kernel does not offer it; dcfs
@@ -103,7 +113,8 @@ TEST(FuseInitPolicyTest, WithoutMaxPagesAWriteIsTheKernelsDefault) {
 // differ on the wire; this pins what ChooseInit does if one did.
 TEST(FuseInitPolicyTest, BigWritesIsGrantedOnlyWhenOffered) {
   absl::StatusOr<InitChoice> choice =
-      ChooseInit(Offer(GrantedWithout(FUSE_BIG_WRITES)), kDepth, kPageSize);
+      ChooseInit(Offer(GrantedWithout(FUSE_BIG_WRITES)), kDepth, kPageSize,
+                 SymlinkRereads::kKernel);
   ASSERT_THAT(choice, IsOk());
   EXPECT_EQ(choice->grants.flags(), GrantedWithout(FUSE_BIG_WRITES));
 }
@@ -116,7 +127,8 @@ TEST(FuseInitPolicyTest, AnOfferWithoutARequiredFlagIsRefused) {
         Flag{FUSE_HANDLE_KILLPRIV_V2, "FUSE_HANDLE_KILLPRIV_V2"}}) {
     SCOPED_TRACE(name);
     EXPECT_THAT(
-        ChooseInit(Offer(GrantedWithout(flag)), kDepth, kPageSize),
+        ChooseInit(Offer(GrantedWithout(flag)), kDepth, kPageSize,
+                   SymlinkRereads::kKernel),
         StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr(name)));
   }
 }

@@ -17,6 +17,7 @@ op/readdir100 161493567
 op/rename 59413752
 op/unlink 44159286
 op/release 7492452
+op/readlink 1280266
 fn/lookup	402672	sqlite3VdbeExec
 fn/lookup	105000	sqlite3_column_int64
 fn/lookup	83573	free
@@ -197,3 +198,23 @@ fn/release	94976	sqlite3VdbeSerialGet
 fn/release	91200	releaseMemArray
 fn/release	90348	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, st...
 fn/release	85500	getPageNormal
+fn/readlink	188600	sqlite3VdbeExec
+fn/readlink	49149	sqlite3BtreeTableMoveto
+fn/readlink	48064	pthread_mutex_lock
+fn/readlink	44400	btreeBeginTrans
+fn/readlink	38400	free
+fn/readlink	37404	unixShmLock
+fn/readlink	35000	sqlite3_column_int64
+fn/readlink	33044	__pthread_mutex_unlock_usercnt
+fn/readlink	26800	vdbeCommit
+fn/readlink	25025	walTryBeginRead
+fn/readlink	23800	sqlite3VdbeHalt
+fn/readlink	22800	malloc
+fn/readlink	22500	getPageNormal
+fn/readlink	20600	sqlite3_reset
+fn/readlink	17400	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, st...
+fn/readlink	16600	sqlite3VdbeSerialGet
+fn/readlink	16600	sqlite3_step
+fn/readlink	15600	sqlite3Malloc
+fn/readlink	15400	releaseMemArray
+fn/readlink	15000	walIndexTryHdr
