@@ -13,8 +13,9 @@ index_order: 422
 index_text: Everything goes in the repository except what russ enumerated (Main's list: keys and credentials); dcfs's own host config is generated from the repository by reviewed installers, which write only what dcfs owns (russ, 2026-11-07: "I've enumerated what I don't want in the repo, and everything else should be.").
 ---
 
-An agent must keep the durable state of the project in the repository. The
-repository must not contain a cache, a machine file or a scratch file.
+An agent must keep the durable state of the project in the repository. An
+agent must record each ruling of russ in a rule file. The repository must not
+contain a cache, a machine file or a scratch file.
 
 <!-- background -->
 

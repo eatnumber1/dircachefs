@@ -16,7 +16,8 @@ index_text: Every branch names its reachable cause, and code nothing uses any mo
 
 Each conditional must handle a reachable case. When the reachable case is
 unclear, a comment must name the reachable case. An author must delete code for
-an impossible case.
+an impossible case. An author must delete an unused table entry or an unused
+text.
 
 <!-- background -->
 

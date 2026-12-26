@@ -1573,7 +1573,7 @@ crash of dcfs, the effect of each finished backing syscall must stay. [details](
 
 dcfs must commit a dirty row durably before the backing syscall. Only a sync
 point may remove a dirty row. After an unclean stop, recovery must forget each
-cached fact of a dirty inode. [details](/docs/rules/design/power-loss-recovery.md)
+cached attribute and each cached name of a dirty inode. [details](/docs/rules/design/power-loss-recovery.md)
 
 ### Recovery rebuilds state
 

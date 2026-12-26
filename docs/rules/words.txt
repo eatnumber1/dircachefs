@@ -89,7 +89,8 @@ term C++ test helper
 term cache
 term cache database
 term cache function
-term cached fact
+term cached attribute
+term cached name
 term call
 term call site
 term callable
@@ -243,6 +244,7 @@ term file handle
 term file name
 term file stream
 term filesystem
+term final trailer block
 term finding
 term finished backing syscall
 term first deployment
@@ -577,6 +579,7 @@ term root
 term row
 term row id
 term rule
+term rule file
 term ruling
 term run
 term run time
@@ -650,6 +653,7 @@ term string
 term style
 term style question
 term style rule
+term subject
 term suppression
 term surviving subject
 term suspension point
@@ -699,6 +703,7 @@ term tip
 term tool
 term trace test
 term tracked file : file
+term trailer
 term transaction
 term trusted lane
 term turn
@@ -727,6 +732,8 @@ term unsubsumed check : check
 term untraced part
 term untracked-file check
 term unused include
+term unused table entry
+term unused text
 term unusual flag
 term update procedure
 term upstream test

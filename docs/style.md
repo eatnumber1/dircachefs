@@ -324,7 +324,8 @@ obvious step. [details](/docs/rules/style/comments-explain-why.md)
 
 Each conditional must handle a reachable case. When the reachable case is
 unclear, a comment must name the reachable case. An author must delete code for
-an impossible case. [details](/docs/rules/style/reachable-cause.md)
+an impossible case. An author must delete an unused table entry or an unused
+text. [details](/docs/rules/style/reachable-cause.md)
 
 ### 1.11 No timers
 
@@ -399,7 +400,8 @@ the approval and the reason. [details](/docs/rules/style/no-retry-loops.md)
 - A kernel-facts test must check each kernel fact that dcfs needs. [details](/docs/rules/style/kernel-invariants-pinned.md)
 - The verdict of a test must not depend on the load or the speed of the host. A
   test must decide from a count of events or an event. A test may use a time
-  only as a hang guard. [details](/docs/rules/style/load-agnostic-tests.md)
+  only as a hang guard. When the subject of a test is time, the test may wait
+  for a time. [details](/docs/rules/style/load-agnostic-tests.md)
 - A deciding measure must be an exact count. A deciding measure must not depend
   on the load of the host. [details](/docs/rules/style/deciding-measures.md)
 - A commit must not lower the coverage baseline. When a commit raises the
@@ -514,7 +516,8 @@ the protocol step. When a model covers a fixed bug, the fixed bug must have a
   row or the kind of the work. A commit subject must fit 72 columns. A commit
   subject must not end with a period. [details](/docs/rules/style/commit-subject.md)
 - A commit body must state the reason of the change. Each unquoted line of a
-  commit body must fit 72 columns. [details](/docs/rules/style/commit-body.md)
+  commit body must fit 72 columns. Only the final trailer block may hold a
+  trailer. [details](/docs/rules/style/commit-body.md)
 
 ## 8. No test-only things in production code
 

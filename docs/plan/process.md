@@ -240,8 +240,9 @@ the pass. [details](/docs/rules/process/nonreproducible-failure-ratchet.md)
   send a credential. A tool may send a credential to the service of the
   credential. Only the tool of an installed credential may read the installed
   credential. [details](/docs/rules/process/keys-stay-on-this-machine.md)
-- An agent must keep the durable state of the project in the repository. The
-  repository must not contain a cache, a machine file or a scratch file. [details](/docs/rules/process/default-to-the-repo.md)
+- An agent must keep the durable state of the project in the repository. An
+  agent must record each ruling of russ in a rule file. The repository must not
+  contain a cache, a machine file or a scratch file. [details](/docs/rules/process/default-to-the-repo.md)
 - Before an agent reports a fix, the agent must observe the outcome of the fix. [details](/docs/rules/process/outcome-not-mechanism.md)
 - An agent must not skip a check for speed. Before an agent changes a state,
   the agent must check the state. [details](/docs/rules/process/no-hurry.md)

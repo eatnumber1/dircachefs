@@ -14,7 +14,8 @@ index_with: commit-subject
 ---
 
 A commit body must state the reason of the change. Each unquoted line of a
-commit body must fit 72 columns.
+commit body must fit 72 columns. Only the final trailer block may hold a
+trailer.
 
 <!-- background -->
 

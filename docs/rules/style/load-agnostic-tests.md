@@ -15,7 +15,8 @@ index_text: A test's verdict does not depend on host load or speed (russ, 2026-1
 
 The verdict of a test must not depend on the load or the speed of the host. A
 test must decide from a count of events or an event. A test may use a time
-only as a hang guard.
+only as a hang guard. When the subject of a test is time, the test may wait
+for a time.
 
 <!-- background -->
 
