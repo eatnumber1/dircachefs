@@ -19,11 +19,13 @@ TARGETS = select({
 # crux's flags: -x (no counterexample executables, which cannot be built in
 # the sandbox), --path-sat (drop paths no input takes), --path-strategy
 # (crux_run says which), --lax-pointers (allow an order comparison of two
-# pointers), and its own clocks set so far off that they never decide: a run
-# ends by its verdict or by the `timeout -s KILL` below, which makes the run
+# pointers), --skip-report (no HTML report: nobody reads it, what failed is in
+# the text, and with many goals under many assumptions it takes gigabytes and
+# most of the time), and its own clocks set so far off that they never decide: a
+# run ends by its verdict or by the `timeout -s KILL` below, which makes the run
 # red.
 _FLAGS = ("-x --path-sat --path-strategy=%s --lax-pointers " +
-          "--timeout=1000000 --goal-timeout=1000000")
+          "--skip-report --timeout=1000000 --goal-timeout=1000000")
 
 # What the module must keep of the linked bitcode: what `main` reaches, the
 # variant's dispatchers and the aliases of constructors and destructors that
