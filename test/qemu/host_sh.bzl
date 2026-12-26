@@ -52,7 +52,10 @@ def _host_sh_test_impl(ctx):
     )
     targets = ctx.attr.data + [ctx.attr._tools]
     environment = {
-        name: ctx.expand_location(value, targets, short_paths = True)
+        name: ctx.expand_location(
+            value.replace("$(location", "$(rootpath"),
+            targets,
+        )
         for name, value in ctx.attr.env.items()
     }
 
