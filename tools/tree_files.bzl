@@ -122,6 +122,7 @@ CONTENT_FILES = [
     ".bazelrc",
     ".clang-format",
     ".clang-tidy",
+    ".mergify.yml",
     "BUILD.ltp",
     "init",
     "mke2fs.conf",

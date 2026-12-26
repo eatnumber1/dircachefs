@@ -19,6 +19,7 @@ using ::testing::IsEmpty;
 
 constexpr std::string_view kLanding = "LANDING_WORKFLOW";
 constexpr std::string_view kKeyAction = "KEY_ACTION";
+constexpr std::string_view kMergify = "MERGIFY";
 constexpr std::string_view kRunsTheGate = R"(exec "$RUNNER_TEMP/history_gate")";
 constexpr std::string_view kGivesTheRange =
     R"(//tools:history_gate -- "$BASE" "$TIP")";
@@ -145,6 +146,22 @@ TEST(KeyTest, AnActionThatPrintsTheKeyIsRejected) {
       KeyActionProblems(
           Edited(action, {.old_text = R"(>"$HOME/.bazelrc")", .new_text = ""})),
       ElementsAre(HasSubstr("~/.bazelrc")));
+}
+
+TEST(QueueTest, TheQueueWaitsForTheGateAndKeepsEachCommit) {
+  EXPECT_THAT(QueueProblems(FileOf(kMergify)), IsEmpty());
+}
+
+TEST(QueueTest, ABrokenQueueIsRejected) {
+  std::string mergify = FileOf(kMergify);
+  EXPECT_THAT(QueueProblems(Edited(mergify, {.old_text = "method: rebase",
+                                             .new_text = "method: squash"})),
+              ElementsAre(HasSubstr("merge_method: rebase")));
+  EXPECT_THAT(
+      QueueProblems(Edited(mergify, {.old_text = "check-success = landing",
+                                     .new_text = "check-success = osv"})),
+      ElementsAre(HasSubstr("check-success = landing")));
+  EXPECT_THAT(QueueProblems("queue_rules:\n"), ElementsAre("no queue"));
 }
 
 }  // namespace

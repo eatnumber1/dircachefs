@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The rules of landing.yml, the one check that decides whether a pull request
-// may land, and of who may use the BuildBuddy key.
+// may land, of who may use the BuildBuddy key, and of Mergify's queue, which
+// waits for that check.
 #ifndef DCFS_TOOLS_CI_WORKFLOW_LANDING_H_
 #define DCFS_TOOLS_CI_WORKFLOW_LANDING_H_
 
@@ -26,6 +27,10 @@ Problems KeyProblems(const Workflow &workflow);
 
 // The same for the text of that action.
 Problems KeyActionProblems(std::string_view action);
+
+// What is wrong with the text of .mergify.yml: each queue must wait for the
+// job `landing`, and land each commit as it is, in one line.
+Problems QueueProblems(std::string_view mergify);
 
 }  // namespace dcfs
 

@@ -41,6 +41,12 @@ them with merge commits, which the gate refuses, and then land the commits by a
 rebase: the job makes that rebase first, checks that it changed no file, and
 judges its commits. Main stays one line.
 
+Mergify's queue (`.mergify.yml`) lands pull requests. Somebody with write access
+comments `@mergifyio queue` on one whose `landing` passed. If main has moved
+since, Mergify joins main, the pull requests ahead of it in the queue and this
+one in a draft pull request, and waits for `landing` there. It lands the commits
+by a rebase: each keeps its message, but its id changes.
+
 The job needs the secret `BUILDBUDDY_API_KEY` of the repository
 (Settings, Secrets and variables, Actions), a BuildBuddy key that may write the
 cache and run actions. Only `.github/actions/buildbuddy-key` gets it, which

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Mergify's merge queue (docs/ci.md, "Landing"). A pull request enters it when
+# somebody with write access comments `@mergifyio queue` on it, and lands once
+# the check `landing` (.github/workflows/landing.yml) passed on what main will
+# hold. Mergify reads this file from main, so a pull request can't change the
+# rules it lands by.
+#
+# No batch_size: Mergify's Open Source plan has no batches. With parallel
+# checks, the second pull request in the queue is tested on top of the first
+# while the first is still being tested, and BuildBuddy's cache serves what the
+# two have in common.
+merge_queue:
+  mode: serial
+  # Each check uses most of the executors for a while, so the check of a third
+  # pull request would wait for them.
+  max_parallel_checks: 2
+
+queue_rules:
+  - name: default
+    # Each commit of the pull request lands as a commit of its own, in one line.
+    merge_method: rebase
+    queue_conditions:
+      - base = main
+      - -draft
+      - check-success = landing
