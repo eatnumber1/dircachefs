@@ -53,7 +53,7 @@ constexpr mode_t kOpenDirectory = 0777;
 // target of a symbolic link, the numbers of a device node.
 std::string Described(const std::string &path) {
   absl::StatusOr<struct stat> st =
-      BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+      BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
   if (!st.ok()) return Result(st.status());
   switch (st->st_mode & S_IFMT) {
     case S_IFLNK: {
@@ -91,18 +91,18 @@ TEST_F(SpecialObjectFactsTest,
     ASSERT_THAT(Mkdir(dir), IsOk());
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     // The directory itself is durable: only its entries are in question.
     ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor held,
-        BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
     for (const Special &special : Specials()) {
       ASSERT_THAT(special.make(absl::StrCat(dir, "/", special.name)), IsOk());
     }
     ASSERT_EQ(Result(BackingFsync(held)), "ok");
     ASSERT_THAT(
-        BackingSymlinkat("later", DirFd::Cwd(), absl::StrCat(dir, "/after")),
+        BackingSymlinkat("later", DirFd::kCwd, absl::StrCat(dir, "/after")),
         IsOk());
     ASSERT_THAT(DropWrites(), IsOk());
   }
@@ -133,34 +133,34 @@ TEST_F(SpecialObjectFactsTest, ANewFileAndDirectoryKeepTheirMetadataOverACut) {
     ASSERT_THAT(Mkdir(dir), IsOk());
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor held,
-        BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
     std::string file = absl::StrCat(dir, "/file");
     std::string sub = absl::StrCat(dir, "/sub");
     std::string late = absl::StrCat(dir, "/late");
     // Made by a user, so that the owner is part of the creation.
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), dir, kOpenDirectory, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, dir, kOpenDirectory, 0), IsOk());
     Identity alice = {.uid = kAliceUid, .gid = kAliceGid, .groups = {}};
-    ASSERT_THAT(InChild(
-                    [&]() -> absl::StatusOr<std::string> {
-                      RETURN_IF_ERROR(BackingOpenat(DirFd::Cwd(), file,
-                                                    O_WRONLY | O_CREAT | O_EXCL,
-                                                    kFileMode)
-                                          .status());
-                      RETURN_IF_ERROR(
-                          BackingMkdirat(DirFd::Cwd(), sub, kDirectoryMode));
-                      return std::string();
-                    },
-                    alice),
-                IsOk());
+    ASSERT_THAT(
+        InChild(
+            [&]() -> absl::StatusOr<std::string> {
+              RETURN_IF_ERROR(BackingOpenat(DirFd::kCwd, file,
+                                            O_WRONLY | O_CREAT | O_EXCL,
+                                            kFileMode)
+                                  .status());
+              RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, sub, kDirectoryMode));
+              return std::string();
+            },
+            alice),
+        IsOk());
     // And one whose owner is changed after its creation.
-    ASSERT_THAT(BackingOpenat(DirFd::Cwd(), late, O_WRONLY | O_CREAT | O_EXCL,
+    ASSERT_THAT(BackingOpenat(DirFd::kCwd, late, O_WRONLY | O_CREAT | O_EXCL,
                               kFileMode),
                 IsOk());
-    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), late, kAliceUid, kAliceGid, 0),
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, late, kAliceUid, kAliceGid, 0),
                 IsOk());
     ASSERT_EQ(Result(BackingFsync(held)), "ok");
     ASSERT_THAT(WriteFile(absl::StrCat(dir, "/after")), IsOk());
@@ -211,14 +211,14 @@ class MovedObjectFactsTest : public SpecialObjectFactsTest {
       ASSERT_THAT(WriteFile(At("a/f")), IsOk());
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor root,
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
       ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
       ASSERT_THAT(change(), IsOk());
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor held,
-          BackingOpenat(DirFd::Cwd(), At(synced), O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, At(synced), O_RDONLY | O_DIRECTORY));
       ASSERT_EQ(Result(BackingFsync(held)), "ok");
-      ASSERT_THAT(BackingSymlinkat("later", DirFd::Cwd(), At("b/after")),
+      ASSERT_THAT(BackingSymlinkat("later", DirFd::kCwd, At("b/after")),
                   IsOk());
       ASSERT_THAT(DropWrites(), IsOk());
     }
@@ -226,7 +226,7 @@ class MovedObjectFactsTest : public SpecialObjectFactsTest {
     ASSERT_THAT(Works(), IsOk());
     ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
     for (const std::string &name : names) {
-      if (BackingFstatat(DirFd::Cwd(), At(name), AT_SYMLINK_NOFOLLOW).ok()) {
+      if (BackingFstatat(DirFd::kCwd, At(name), AT_SYMLINK_NOFOLLOW).ok()) {
         found.push_back(name);
       }
     }
@@ -235,7 +235,7 @@ class MovedObjectFactsTest : public SpecialObjectFactsTest {
     ++cuts_;
   }
   absl::Status Move(std::string_view from, std::string_view to) {
-    return BackingRenameat2(DirFd::Cwd(), At(from), DirFd::Cwd(), At(to), 0);
+    return BackingRenameat2(DirFd::kCwd, At(from), DirFd::kCwd, At(to), 0);
   }
 
  private:
@@ -246,8 +246,8 @@ TEST_F(MovedObjectFactsTest, ALinksOwnDirectorysFsyncKeepsIt) {
   std::vector<std::string> found;
   ASSERT_NO_FATAL_FAILURE(Cut(
       [&] {
-        return BackingLinkat(DirFd::Cwd(), At("a/f"), DirFd::Cwd(),
-                             At("b/link"), 0);
+        return BackingLinkat(DirFd::kCwd, At("a/f"), DirFd::kCwd, At("b/link"),
+                             0);
       },
       "b", {"a/f", "b/link"}, found));
   EXPECT_THAT(found, ElementsAre("a/f", "b/link"));

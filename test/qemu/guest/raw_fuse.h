@@ -179,7 +179,7 @@ class RawFuse {
     // message (a killed caller's request leaves it).
     ASSIGN_OR_RETURN(
         FileDescriptor device,
-        BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR | O_NONBLOCK));
+        BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR | O_NONBLOCK));
     std::string data = FuseMountData(device);
     if (options.default_permissions) {
       absl::StrAppend(&data, ",default_permissions,allow_other");
@@ -224,7 +224,7 @@ class RawFuse {
     for (std::string &name : names) {
       ASSIGN_OR_RETURN(
           FileDescriptor path,
-          BackingOpenat(DirFd::Cwd(), absl::StrCat(source, "/", name),
+          BackingOpenat(DirFd::kCwd, absl::StrCat(source, "/", name),
                         O_PATH | O_NOFOLLOW));
       uint64_t id = MakeNode(0);
       mirrored_[id] = {.path = std::move(path)};
@@ -959,7 +959,7 @@ std::vector<std::pair<RequestHeader, T>> FindAll(
 inline absl::Status Barrier(const RawFuse &fuse) {
   ASSIGN_OR_RETURN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), fuse.mountpoint(), O_PATH | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, fuse.mountpoint(), O_PATH | O_DIRECTORY));
   return BackingFstatfs(root).status();
 }
 

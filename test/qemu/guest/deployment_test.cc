@@ -160,9 +160,9 @@ absl::Status MakeReadOnlySnapshot(std::string_view source, std::string_view dir,
   args.flags = BTRFS_SUBVOL_RDONLY;
   SetName(args, name);
   ASSIGN_OR_RETURN(FileDescriptor from,
-                   BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, source, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
                                                 {.args = args, .named = from})
       .status();
@@ -228,7 +228,7 @@ absl::Status DeleteDirectoryLayout(const Layout &l) {
   for (const std::string &name : names) {
     ASSIGN_OR_RETURN(
         struct stat st,
-        BackingFstatat(DirFd::Cwd(), absl::StrCat(l.Below(), "/", name),
+        BackingFstatat(DirFd::kCwd, absl::StrCat(l.Below(), "/", name),
                        AT_SYMLINK_NOFOLLOW));
     if (st.st_ino == BTRFS_FIRST_FREE_OBJECTID) {
       RETURN_IF_ERROR(DeleteSubvolume(l.Below(), name));
@@ -284,7 +284,7 @@ absl::Status ExpectContents(std::string_view path, std::string_view want) {
 }
 
 absl::Status ExpectGone(std::string_view path) {
-  absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), path);
+  absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, path);
   if (st.ok()) return absl::AlreadyExistsError(absl::StrCat(path, " exists"));
   if (StatusToErrno(st.status()) != ENOENT) return st.status();
   return absl::OkStatus();
@@ -323,7 +323,7 @@ absl::Status OperateUnderBind(const Layout &l) {
 
 // Visits every directory below `root` on its own file system (find -xdev).
 absl::Status Walk(const std::string &root) {
-  ASSIGN_OR_RETURN(struct stat top, BackingFstatat(DirFd::Cwd(), root));
+  ASSIGN_OR_RETURN(struct stat top, BackingFstatat(DirFd::kCwd, root));
   std::vector<std::string> to_visit = {root};
   while (!to_visit.empty()) {
     std::string dir = std::move(to_visit.back());
@@ -331,8 +331,8 @@ absl::Status Walk(const std::string &root) {
     ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(dir));
     for (const std::string &name : names) {
       std::string child = absl::StrCat(dir, "/", name);
-      ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), child,
-                                                      AT_SYMLINK_NOFOLLOW));
+      ASSIGN_OR_RETURN(struct stat st,
+                       BackingFstatat(DirFd::kCwd, child, AT_SYMLINK_NOFOLLOW));
       if (S_ISDIR(st.st_mode) && st.st_dev == top.st_dev) {
         to_visit.push_back(std::move(child));
       }
@@ -355,10 +355,10 @@ void ExpectCoveredServed(const Layout &l) {
         << "the stub's first reply of the run opened nothing: the counter "
            "is blind";
     ASSERT_OK_AND_ASSIGN(struct stat stub,
-                         BackingFstatat(DirFd::Cwd(), l.BindTarget()));
+                         BackingFstatat(DirFd::kCwd, l.BindTarget()));
     EXPECT_TRUE(S_ISDIR(stub.st_mode));
     ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                         BackingOpenat(DirFd::Cwd(), l.Below(), O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, l.Below(), O_RDONLY));
     btrfs_ioctl_get_subvol_info_args info = {};
     ASSERT_THAT(BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(root, &info), IsOk());
     EXPECT_EQ(stub.st_ino, kSubvolumeNodeidBase + info.treeid);
@@ -380,7 +380,7 @@ void ExpectCoveredServed(const Layout &l) {
 // (formal/subvol_pins.tla, AttrsLive).
 void ExpectStubLive(const Layout &l, const FileDescriptor &stub) {
   ASSERT_OK_AND_ASSIGN(struct stat root,
-                       BackingFstatat(DirFd::Cwd(), l.Below()));
+                       BackingFstatat(DirFd::kCwd, l.Below()));
   ASSERT_OK_AND_ASSIGN(Costs made,
                        CostsOf(l, [&] { return BackingFstat(stub).status(); }));
   EXPECT_THAT(made, ElementsAre(Pair("request.GETATTR", 1)));
@@ -436,8 +436,8 @@ void RunPass(Layout &l, Submount submount) {
   // (a): a descriptor on the stub, which the bind is about to cover.
   std::optional<FileDescriptor> stub;
   if (l.below == UnderSource::kSubvolume) {
-    ASSERT_OK_AND_ASSIGN(stub, BackingOpenat(DirFd::Cwd(), l.BindTarget(),
-                                             O_PATH | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(
+        stub, BackingOpenat(DirFd::kCwd, l.BindTarget(), O_PATH | O_DIRECTORY));
   }
 
   // The bind. Its path walk costs no request: ExpectCoveredServed looked
@@ -512,8 +512,8 @@ TEST(DeploymentSubmountTest, MountedAfterStartOverACachedNameColdThenWarm) {
 }
 
 absl::StatusOr<int64_t> VdbMagic() {
-  ASSIGN_OR_RETURN(FileDescriptor disk, BackingOpenat(DirFd::Cwd(), TestTmp(),
-                                                      O_PATH | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor disk,
+                   BackingOpenat(DirFd::kCwd, TestTmp(), O_PATH | O_DIRECTORY));
   ASSIGN_OR_RETURN(struct statfs fs, BackingFstatfs(disk));
   return static_cast<int64_t>(fs.f_type);
 }
@@ -540,7 +540,7 @@ TEST(DeploymentSubvolumeTest, ColdThenWarm) {
 
 absl::StatusOr<bool> Exists(std::string_view path) {
   absl::StatusOr<struct stat> st =
-      BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+      BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
   if (st.ok()) return true;
   if (StatusToErrno(st.status()) == ENOENT) return false;
   return st.status();
@@ -597,9 +597,9 @@ struct SnapshotDirectoryView {
 absl::StatusOr<SnapshotDirectoryView> ViewOf(std::string_view dir) {
   SnapshotDirectoryView view;
   ASSIGN_OR_RETURN(view.names, ListDirectory(dir));
-  ASSIGN_OR_RETURN(view.dir, BackingFstatat(DirFd::Cwd(), dir));
+  ASSIGN_OR_RETURN(view.dir, BackingFstatat(DirFd::kCwd, dir));
   ASSIGN_OR_RETURN(view.stable,
-                   BackingFstatat(DirFd::Cwd(), absl::StrCat(dir, "/stable")));
+                   BackingFstatat(DirFd::kCwd, absl::StrCat(dir, "/stable")));
   ASSIGN_OR_RETURN(view.stable_file,
                    ReadFileToString(absl::StrCat(dir, "/stable/f")));
   return view;
@@ -661,10 +661,10 @@ void ExpectRestAsRaw(const Layout &l) {
   for (std::string_view rel : {"", "/f", "/d", "/d/x"}) {
     ASSERT_OK_AND_ASSIGN(
         struct stat served,
-        BackingFstatat(DirFd::Cwd(), absl::StrCat(l.cached, rel),
+        BackingFstatat(DirFd::kCwd, absl::StrCat(l.cached, rel),
                        AT_SYMLINK_NOFOLLOW));
     ASSERT_OK_AND_ASSIGN(struct stat raw,
-                         BackingFstatat(DirFd::Cwd(), absl::StrCat(l.src, rel),
+                         BackingFstatat(DirFd::kCwd, absl::StrCat(l.src, rel),
                                         AT_SYMLINK_NOFOLLOW));
     ExpectSameAttrs(served, raw, rel.empty() ? "SOURCE" : rel);
   }
@@ -752,9 +752,9 @@ void MadeThroughDcfsThenMissing(std::string_view name, bool snapshots) {
                 IsOkAndHolds(UnorderedElementsAre("pending", "stable")));
     EXPECT_THAT(ListDirectory(l.BindTarget()), IsOkAndHolds(IsEmpty()));
     EXPECT_EQ(
-        StatusToErrno(BackingFstatat(DirFd::Cwd(),
-                                     absl::StrCat(l.BindTarget(), "/stable"))
-                          .status()),
+        StatusToErrno(
+            BackingFstatat(DirFd::kCwd, absl::StrCat(l.BindTarget(), "/stable"))
+                .status()),
         ENOENT);
     absl::StatusOr<std::vector<std::string>> ignored =
         ListDirectory(absl::StrCat(l.cached, "/", kIgnoredSubvolume));
@@ -879,7 +879,7 @@ void HeldDescriptor(std::string_view name, SnapshotDirectoryMade made_by) {
   }
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), l.BindTarget(), O_PATH | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, l.BindTarget(), O_PATH | O_DIRECTORY));
   ASSERT_NO_FATAL_FAILURE(BindAndSync(l));
   std::string through = ProcFdPath(held);
   ASSERT_OK_AND_ASSIGN(
@@ -935,7 +935,7 @@ TEST(DeploymentDirectoryTest, MadeNativelyWhileServedIsNotSeen) {
                 IsOkAndHolds(Not(Contains(kSnapshotDirectory))));
     if (start == 0) ASSERT_THAT(Mkdir(l.Below()), IsOk());
     EXPECT_EQ(
-        StatusToErrno(BackingFstatat(DirFd::Cwd(), l.BindTarget()).status()),
+        StatusToErrno(BackingFstatat(DirFd::kCwd, l.BindTarget()).status()),
         ENOENT);
     EXPECT_EQ(StatusToErrno(Bind(l)), ENOENT);
     ASSERT_THAT(mount->Unmount(), IsOk());
@@ -1023,8 +1023,8 @@ void ExpectOneInfoLinePerMountpoint(std::string_view log) {
 // two links and its times the epoch.
 void ExpectMountpointAttrs(const std::string &at, const std::string &raw) {
   SCOPED_TRACE(at);
-  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), at));
-  ASSERT_OK_AND_ASSIGN(struct stat want, BackingFstatat(DirFd::Cwd(), raw));
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::kCwd, at));
+  ASSERT_OK_AND_ASSIGN(struct stat want, BackingFstatat(DirFd::kCwd, raw));
   EXPECT_EQ(st.st_mode, want.st_mode);
   EXPECT_EQ(st.st_nlink, 2);
   EXPECT_EQ(st.st_uid, want.st_uid);
@@ -1079,24 +1079,24 @@ void ExpectChangesRefused(const Layout &l, const std::string &at) {
   erofs(syscalls::chmod(at, kOwnerOnly), "a chmod of it");
   erofs(syscalls::symlink("target", absl::StrCat(at, "/link")),
         "a symlink inside");
-  erofs(BackingMknodat(DirFd::Cwd(), absl::StrCat(at, "/fifo"),
+  erofs(BackingMknodat(DirFd::kCwd, absl::StrCat(at, "/fifo"),
                        S_IFIFO | kOwnerOnly, 0),
         "a mknod inside");
-  erofs(BackingLinkat(DirFd::Cwd(), absl::StrCat(l.cached, "/f"), DirFd::Cwd(),
+  erofs(BackingLinkat(DirFd::kCwd, absl::StrCat(l.cached, "/f"), DirFd::kCwd,
                       absl::StrCat(at, "/f"), 0),
         "a link into it");
   // RENAME_EXCHANGE (include/uapi/linux/fs.h, Linux v6.18), which
   // include-cleaner attributes to <stdio.h>.
   constexpr unsigned int kRenameExchange = 1U << 1;
-  erofs(BackingRenameat2(DirFd::Cwd(), absl::StrCat(l.cached, "/f"),
-                         DirFd::Cwd(), at, kRenameExchange),
+  erofs(BackingRenameat2(DirFd::kCwd, absl::StrCat(l.cached, "/f"), DirFd::kCwd,
+                         at, kRenameExchange),
         "a rename exchanging it");
   constexpr std::array<uint8_t, 1> kValue = {'v'};
   erofs(BackingSetxattr(at, "user.dcfs", kValue, 0), "a setxattr of it");
   erofs(BackingRemovexattr(at, "user.dcfs"), "a removexattr of it");
-  erofs(BackingOpenat(DirFd::Cwd(), at, O_TMPFILE | O_WRONLY, kOwnerOnly)
-            .status(),
-        "an O_TMPFILE in it");
+  erofs(
+      BackingOpenat(DirFd::kCwd, at, O_TMPFILE | O_WRONLY, kOwnerOnly).status(),
+      "an O_TMPFILE in it");
   // An unlink inside finds nothing to remove: the kernel looks the name up
   // first, and the empty directory has none (ENOENT, as any empty
   // directory answers).
@@ -1117,11 +1117,11 @@ void ExpectEmptyReads(const Layout &l, const std::string &at) {
                         .status()),
       ENODATA);
   EXPECT_EQ(StatusToErrno(syscalls::readlink(at).status()), EINVAL);
-  ASSERT_OK_AND_ASSIGN(struct stat self, BackingFstatat(DirFd::Cwd(), at));
+  ASSERT_OK_AND_ASSIGN(struct stat self, BackingFstatat(DirFd::kCwd, at));
   ASSERT_OK_AND_ASSIGN(struct stat parent,
-                       BackingFstatat(DirFd::Cwd(), l.cached));
+                       BackingFstatat(DirFd::kCwd, l.cached));
   ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
-                       BackingOpenat(DirFd::Cwd(), at, O_RDONLY | O_DIRECTORY));
+                       BackingOpenat(DirFd::kCwd, at, O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(Dirent dot, NextDirent(dir));
   EXPECT_EQ(dot.name, ".");
   EXPECT_EQ(dot.ino, self.st_ino);
@@ -1151,7 +1151,7 @@ void MountpointsServeAMissingBindEmpty(std::string_view name, bool snapshots) {
   ASSERT_THAT(Mkdir(l.Below()), IsOk());
   for (std::string_view of : {kSnapshotDirectory, kIgnoredSubvolume}) {
     std::string raw = absl::StrCat(l.src, "/", of);
-    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), raw, 0, kAliceGid, 0), IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, raw, 0, kAliceGid, 0), IsOk());
     ASSERT_THAT(syscalls::chmod(raw, kGroupReads), IsOk());
   }
   l.flags = MountpointFlags();
@@ -1181,7 +1181,7 @@ void MountpointsServeAMissingBindEmpty(std::string_view name, bool snapshots) {
   // SnapRAID syncs on the raw path while the bind is missing, and the owner
   // changes there: dcfs shows the owner's change, and no other.
   ASSERT_THAT(ChangeNatively(l), IsOk());
-  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), l.Below(), kAliceUid, kAliceGid, 0),
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, l.Below(), kAliceUid, kAliceGid, 0),
               IsOk());
   ASSERT_THAT(syscalls::chmod(l.Below(), kOwnersAlone), IsOk());
   ASSERT_NO_FATAL_FAILURE(ExpectMountpointAttrs(l.BindTarget(), l.Below()));
@@ -1249,7 +1249,7 @@ void ANameAsksTheDiskNoMoreThanItsBind(std::string_view layout,
       l.BindTarget(), absl::StrCat(l.cached, "/", kIgnoredSubvolume)};
   auto as_systemd = [&]() -> absl::Status {
     for (const std::string &at : binds) {
-      RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), at).status());
+      RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd, at).status());
       RETURN_IF_ERROR(ListDirectory(at).status());
     }
     return absl::OkStatus();
@@ -1258,7 +1258,7 @@ void ANameAsksTheDiskNoMoreThanItsBind(std::string_view layout,
     ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(l.cached));
     for (const std::string &name : names) {
       RETURN_IF_ERROR(
-          BackingFstatat(DirFd::Cwd(), absl::StrCat(l.cached, "/", name))
+          BackingFstatat(DirFd::kCwd, absl::StrCat(l.cached, "/", name))
               .status());
     }
     return absl::OkStatus();
@@ -1403,7 +1403,7 @@ TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
     // stop makes none (russ, 2026-12-22).
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor g,
-        BackingOpenat(DirFd::Cwd(), absl::StrCat(l.cached, "/g"), O_RDONLY));
+        BackingOpenat(DirFd::kCwd, absl::StrCat(l.cached, "/g"), O_RDONLY));
     ASSERT_THAT(BackingIoctl<kDcfsIocSync>(g).status(), IsOk());
   }
   ASSERT_THAT(mount->Unmount(), IsOk());

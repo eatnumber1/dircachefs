@@ -81,7 +81,7 @@ class BackingCallsFactsTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(path_, MakeTempDirectory(TestTmp(), "facts"));
     ASSERT_OK_AND_ASSIGN(
-        dir_, BackingOpenat(DirFd::Cwd(), path_, O_RDONLY | O_DIRECTORY));
+        dir_, BackingOpenat(DirFd::kCwd, path_, O_RDONLY | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(file_,
                          BackingOpenat(dir_, "f", O_CREAT | O_RDWR, kFileMode));
   }
@@ -109,7 +109,7 @@ TEST_F(BackingCallsFactsTest, TheFCallsRefuseAnOPathDescriptorAndTheLinkWorks) {
   EXPECT_EQ(StatusToErrno(BackingFutimens(opath, times)), EBADF);
   EXPECT_EQ(StatusToErrno(BackingFtruncate(opath, 0)), EBADF);
 
-  EXPECT_THAT(BackingFchmodat(DirFd::Cwd(), link, kChangedMode, 0), IsOk());
+  EXPECT_THAT(BackingFchmodat(DirFd::kCwd, link, kChangedMode, 0), IsOk());
   EXPECT_THAT(BackingTruncate(link, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_));
   EXPECT_EQ(st.st_mode & 07777, kChangedMode);
@@ -167,7 +167,7 @@ TEST_F(BackingCallsFactsTest, MountinfoShowsAnIdMapToWhoeverReachesTheMount) {
   std::string at = absl::StrCat(path_, "/at");
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor proc,
-      BackingOpenat(DirFd::Cwd(), "/proc", O_PATH | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, "/proc", O_PATH | O_DIRECTORY));
   // Fields of a line of mountinfo (proc_pid_mountinfo(5)); the type is where it
   // is for a mount that has one optional field at most: none here has a peer.
   constexpr size_t kMountPoint = 4;
@@ -194,9 +194,9 @@ TEST_F(BackingCallsFactsTest, MountinfoShowsAnIdMapToWhoeverReachesTheMount) {
   auto idmap = [&](const std::string &from) -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor userns, UserNamespaceMappingRootTo(1));
     ASSIGN_OR_RETURN(FileDescriptor tree,
-                     syscalls::open_tree(DirFd::Cwd(), from, OPEN_TREE_CLONE));
+                     syscalls::open_tree(DirFd::kCwd, from, OPEN_TREE_CLONE));
     RETURN_IF_ERROR(IdmapDetachedMount(tree, userns));
-    return syscalls::move_mount(tree, "", DirFd::Cwd(), at,
+    return syscalls::move_mount(tree, "", DirFd::kCwd, at,
                                 MOVE_MOUNT_F_EMPTY_PATH);
   };
   ASSERT_THAT(idmap(absl::StrCat(path_, "/lower")), IsOk());
@@ -291,7 +291,7 @@ TEST_F(BackingCallsFactsTest, TheXattrAndTimeCallsSucceedThroughTheLink) {
       ENODATA);
   struct timespec times[2] = {{.tv_sec = kAccessTime, .tv_nsec = 0},
                               {.tv_sec = kModifyTime, .tv_nsec = 0}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), link, times, 0), IsOk());
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, link, times, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_));
   EXPECT_EQ(st.st_atim.tv_sec, kAccessTime);
   EXPECT_EQ(st.st_mtim.tv_sec, kModifyTime);
@@ -307,7 +307,7 @@ constexpr gid_t kFileGroup = 2000;
 // Reading a user.* xattr needs the right to read the object, and reading one of
 // another class needs none (fs/xattr.c:xattr_permission).
 TEST_F(BackingCallsFactsTest, OnlyAUsersXattrNeedsTheRightToReadTheObject) {
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), path_, kOpenDirMode, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, path_, kOpenDirMode, 0), IsOk());
   std::string file = absl::StrCat(path_, "/f");
   std::vector<uint8_t> value = {1, 2};
   auto read = [&](std::string_view name) {
@@ -347,12 +347,12 @@ TEST_F(BackingCallsFactsTest, AnAccessAclSetsTheModeAsAChmodDoes) {
                     .e_id = kNoId},
                    {.e_tag = ACL_GROUP_OBJ, .e_perm = ACL_READ, .e_id = kNoId},
                    {.e_tag = ACL_OTHER, .e_perm = 0, .e_id = kNoId}}}};
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), path_, kOpenDirMode, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, path_, kOpenDirMode, 0), IsOk());
   std::string file = absl::StrCat(path_, "/f");
-  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), file, kOwnerUid, kFileGroup, 0),
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, file, kOwnerUid, kFileGroup, 0),
               IsOk());
   for (gid_t group : {kOwnGroup, kFileGroup}) {
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), file, kSetgidMode, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, file, kSetgidMode, 0), IsOk());
     EXPECT_THAT(
         InChild(
             [&]() -> absl::StatusOr<std::string> {
@@ -417,8 +417,8 @@ absl::StatusOr<std::pair<int, int>> ChangeAs(uid_t uid,
     if (by_link) {
       std::string link = ProcFdPath(opath);
       return std::pair(
-          StatusToErrno(BackingFchmodat(DirFd::Cwd(), link, kChangedMode, 0)),
-          StatusToErrno(BackingUtimensat(DirFd::Cwd(), link, times, 0)));
+          StatusToErrno(BackingFchmodat(DirFd::kCwd, link, kChangedMode, 0)),
+          StatusToErrno(BackingUtimensat(DirFd::kCwd, link, times, 0)));
     }
     return std::pair(
         StatusToErrno(BackingFchmodat2(opath, "", kChangedMode, AT_EMPTY_PATH)),
@@ -438,10 +438,10 @@ TEST_F(BackingCallsFactsTest, AnEmptyPathAsksNothingOfTheRoot) {
   ASSERT_THAT(BackingMkdirat(dir_, "d", kDirMode), IsOk());
   ASSERT_THAT(BackingMknodat(dir_, "p", S_IFIFO | kFileMode, 0), IsOk());
   ASSERT_THAT(BackingSymlinkat("f", dir_, "s"), IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat root, BackingFstatat(DirFd::Cwd(), "/"));
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), "/", kDirMode, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat root, BackingFstatat(DirFd::kCwd, "/"));
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, "/", kDirMode, 0), IsOk());
   absl::Cleanup reopen = [&] {
-    EXPECT_THAT(BackingFchmodat(DirFd::Cwd(), "/", root.st_mode & ALLPERMS, 0),
+    EXPECT_THAT(BackingFchmodat(DirFd::kCwd, "/", root.st_mode & ALLPERMS, 0),
                 IsOk());
   };
   for (std::string_view name : {"f", "d", "p", "s"}) {
@@ -475,12 +475,12 @@ TEST_F(BackingCallsFactsTest, OpeningTheLinkGivesTheNewAccessMode) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor opath, BackingOpenat(dir_, "f", O_PATH));
   std::string link = ProcFdPath(opath);
   ASSERT_OK_AND_ASSIGN(FileDescriptor read_write,
-                       BackingOpenat(DirFd::Cwd(), link, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, link, O_RDWR));
   ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFL>(read_write));
   EXPECT_EQ(flags & O_ACCMODE, O_RDWR);
   EXPECT_THAT(BackingWrite(read_write, "x", 1), IsOkAndHolds(1u));
   ASSERT_OK_AND_ASSIGN(FileDescriptor read_only,
-                       BackingOpenat(DirFd::Cwd(), link, O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, link, O_RDONLY));
   ASSERT_OK_AND_ASSIGN(flags, syscalls::fcntl<F_GETFL>(read_only));
   EXPECT_EQ(flags & O_ACCMODE, O_RDONLY);
   EXPECT_EQ(StatusToErrno(BackingWrite(read_only, "x", 1).status()), EBADF);
@@ -498,16 +498,16 @@ TEST_F(BackingCallsFactsTest, ReadlinkOfTheLinkIsDPathAtMostPathMaxMinusOne) {
   std::array<char, PATH_MAX> buffer = {};
   ASSERT_OK_AND_ASSIGN(
       size_t length,
-      BackingReadlinkat(DirFd::Cwd(), link, buffer.data(), buffer.size()));
+      BackingReadlinkat(DirFd::kCwd, link, buffer.data(), buffer.size()));
   std::string dir_path(buffer.data(), length);
   EXPECT_LT(dir_path.size(), static_cast<size_t>(PATH_MAX));
 
   ASSERT_THAT(BackingSymlinkat("f", dir_, "ln"), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor symlink,
                        BackingOpenat(dir_, "ln", O_PATH | O_NOFOLLOW));
-  ASSERT_OK_AND_ASSIGN(length,
-                       BackingReadlinkat(DirFd::Cwd(), ProcFdPath(symlink),
-                                         buffer.data(), buffer.size()));
+  ASSERT_OK_AND_ASSIGN(
+      length, BackingReadlinkat(DirFd::kCwd, ProcFdPath(symlink), buffer.data(),
+                                buffer.size()));
   EXPECT_EQ(std::string(buffer.data(), length), dir_path + "/ln");
 
   // Directories under the test's, deep enough that the path of the last is
@@ -524,7 +524,7 @@ TEST_F(BackingCallsFactsTest, ReadlinkOfTheLinkIsDPathAtMostPathMaxMinusOne) {
     parent = std::move(deepest);
     depth_bytes += 1 + name.size();
   }
-  EXPECT_EQ(StatusToErrno(BackingReadlinkat(DirFd::Cwd(), ProcFdPath(parent),
+  EXPECT_EQ(StatusToErrno(BackingReadlinkat(DirFd::kCwd, ProcFdPath(parent),
                                             buffer.data(), buffer.size())
                               .status()),
             ENAMETOOLONG);
@@ -539,13 +539,13 @@ TEST_F(BackingCallsFactsTest, NoFollowOpensTheLinkItself) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor opath, BackingOpenat(dir_, "f", O_PATH));
   std::string link = ProcFdPath(opath);
   ASSERT_OK_AND_ASSIGN(FileDescriptor of_link,
-                       BackingOpenat(DirFd::Cwd(), link, O_PATH | O_NOFOLLOW));
+                       BackingOpenat(DirFd::kCwd, link, O_PATH | O_NOFOLLOW));
   ASSERT_OK_AND_ASSIGN(struct stat link_stat, BackingFstat(of_link));
   ASSERT_OK_AND_ASSIGN(struct stat object_stat, BackingFstat(file_));
   EXPECT_TRUE(S_ISLNK(link_stat.st_mode));
   EXPECT_NE(link_stat.st_ino, object_stat.st_ino);
   EXPECT_NE(link_stat.st_dev, object_stat.st_dev);
-  EXPECT_EQ(StatusToErrno(BackingOpenat(DirFd::Cwd(), link,
+  EXPECT_EQ(StatusToErrno(BackingOpenat(DirFd::kCwd, link,
                                         O_RDWR | O_CREAT | O_EXCL, kFileMode)
                               .status()),
             EEXIST);
@@ -560,7 +560,7 @@ TEST_F(BackingCallsFactsTest, NoFollowOpensTheLinkItself) {
 TEST_F(BackingCallsFactsTest, CreateAloneAndTmpfileFollowTheLink) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor opath, BackingOpenat(dir_, "f", O_PATH));
   ASSERT_OK_AND_ASSIGN(FileDescriptor created,
-                       BackingOpenat(DirFd::Cwd(), ProcFdPath(opath),
+                       BackingOpenat(DirFd::kCwd, ProcFdPath(opath),
                                      O_RDONLY | O_CREAT, kFileMode));
   ASSERT_OK_AND_ASSIGN(struct stat created_stat, BackingFstat(created));
   ASSERT_OK_AND_ASSIGN(struct stat object_stat, BackingFstat(file_));
@@ -570,7 +570,7 @@ TEST_F(BackingCallsFactsTest, CreateAloneAndTmpfileFollowTheLink) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
                        BackingOpenat(dir_, ".", O_PATH | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(FileDescriptor unnamed,
-                       BackingOpenat(DirFd::Cwd(), ProcFdPath(dir),
+                       BackingOpenat(DirFd::kCwd, ProcFdPath(dir),
                                      O_TMPFILE | O_RDWR, kFileMode));
   ASSERT_OK_AND_ASSIGN(struct stat unnamed_stat, BackingFstat(unnamed));
   EXPECT_EQ(unnamed_stat.st_nlink, 0u);
@@ -591,7 +591,7 @@ TEST_F(BackingCallsFactsTest, FusePassthroughRegistersRegularFilesOnly) {
   ASSERT_OK_AND_ASSIGN(std::string mountpoint,
                        MakeTempDirectory(TestTmp(), "fuse"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor device,
-                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                       BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   ASSERT_THAT(BackingMount("facts-fuse", mountpoint, "fuse", 0, data.c_str()),
               IsOk());

@@ -222,7 +222,7 @@ class Handle {
     file_handle *fh = handle.get();
     fh->handle_bytes = MAX_HANDLE_SZ;
     int mount_id = 0;
-    RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::Cwd(), path, *fh, mount_id));
+    RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::kCwd, path, *fh, mount_id));
     return handle;
   }
 
@@ -273,7 +273,7 @@ constexpr unsigned kMask = STATX_BASIC_STATS | STATX_BTIME;
 constexpr int kForce = AT_STATX_FORCE_SYNC;
 
 absl::StatusOr<struct statx> Fresh(std::string_view path) {
-  return BackingStatx(DirFd::Cwd(), path, kForce | AT_SYMLINK_NOFOLLOW, kMask);
+  return BackingStatx(DirFd::kCwd, path, kForce | AT_SYMLINK_NOFOLLOW, kMask);
 }
 
 absl::StatusOr<struct statx> Fresh(const FileDescriptor &fd) {
@@ -296,7 +296,7 @@ absl::Status ReadOneByte(const FileDescriptor &fd) {
 // reading a byte of it, gives.
 absl::Status ReopenAndRead(const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(FileDescriptor again,
-                   BackingOpenat(DirFd::Cwd(), ProcFdPath(fd), O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, ProcFdPath(fd), O_RDONLY));
   return ReadOneByte(again);
 }
 
@@ -374,8 +374,8 @@ class NfsFactsTest : public testing::Test {
     std::string dir = absl::StrCat(ServerDir(), "/b/searched");
     ASSERT_THAT(Mkdir(dir), IsOk());
     ASSERT_THAT(WriteFile(absl::StrCat(dir, "/f"), "text"), IsOk());
-    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), dir, 0, kSearchers, 0), IsOk());
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), dir, kGroupSearches, 0), IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, dir, 0, kSearchers, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, dir, kGroupSearches, 0), IsOk());
     ASSERT_THAT(BackingSetxattr(dir, "system.posix_acl_access",
                                 SearchedBy(kSearchListed), 0),
                 IsOk());
@@ -389,7 +389,7 @@ class NfsFactsTest : public testing::Test {
     RETURN_IF_ERROR(RestartServerWithTheBelowDiskRemounted(kSearchedDevice));
     ASSIGN_OR_RETURN(std::string cold, MountExport(NfsClientVersion::kV42));
     ASSIGN_OR_RETURN(FileDescriptor mount,
-                     BackingOpenat(DirFd::Cwd(), absl::StrCat(cold, "/b"),
+                     BackingOpenat(DirFd::kCwd, absl::StrCat(cold, "/b"),
                                    O_RDONLY | O_DIRECTORY));
     absl::StatusOr<FileDescriptor> f = handle.Open(mount, O_PATH);
     if (!f.ok()) return absl::StrCat("open ", Describe(f));
@@ -601,7 +601,7 @@ class NfsFactsTest : public testing::Test {
 // object is (d_path of its dentry).
 absl::StatusOr<std::string> WhereIs(const FileDescriptor &fd) {
   std::string buffer(PATH_MAX, '\0');
-  ASSIGN_OR_RETURN(size_t n, BackingReadlinkat(DirFd::Cwd(), ProcFdPath(fd),
+  ASSIGN_OR_RETURN(size_t n, BackingReadlinkat(DirFd::kCwd, ProcFdPath(fd),
                                                buffer.data(), buffer.size()));
   buffer.resize(n);
   return buffer;
@@ -647,7 +647,7 @@ absl::StatusOr<OpCounts> Measure(const std::string &nfs,
 // that is going: rmdir takes the rmdir_sem that they hold for read
 // (fs/nfs/unlink.c:nfs_call_unlink; fs/nfs/dir.c:nfs_rmdir), and then fails.
 absl::Status Settle(std::string_view dir) {
-  absl::Status result = BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR);
+  absl::Status result = BackingUnlinkat(DirFd::kCwd, dir, AT_REMOVEDIR);
   if (StatusToErrno(result) == ENOTEMPTY) return absl::OkStatus();
   return InternalErrorBuilder()
          << "rmdir of " << dir << " gave " << Describe(result);
@@ -698,7 +698,7 @@ void NfsFactsTest::PinTheOldHandles(OldHandleCase which,
   // The handles are of the child file system: its mount is the one to
   // open them on.
   ASSERT_OK_AND_ASSIGN(FileDescriptor mount_fd,
-                       BackingOpenat(DirFd::Cwd(), absl::StrCat(cold, "/b"),
+                       BackingOpenat(DirFd::kCwd, absl::StrCat(cold, "/b"),
                                      O_RDONLY | O_DIRECTORY));
   for (const auto &[name, handle] :
        {std::pair<std::string_view, const Handle &>{"moved", moved_before},
@@ -742,7 +742,7 @@ absl::StatusOr<std::string> NfsFactsTest::OpenByHandleWithNothingCached(
   }
   ASSIGN_OR_RETURN(std::string cold, Remount(version, options));
   ASSIGN_OR_RETURN(FileDescriptor mount_fd,
-                   BackingOpenat(DirFd::Cwd(), cold, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, cold, O_RDONLY | O_DIRECTORY));
   for (size_t i = 0; i < held.size(); ++i) {
     ASSIGN_OR_RETURN(OpCounts before, MountOps(cold));
     ASSIGN_OR_RETURN(held[i].fd, handles[i].Open(mount_fd, held[i].flags));
@@ -761,7 +761,7 @@ absl::Status UnlinkBesideNamelessDentry(const std::string &nfs,
   std::string path = absl::StrCat(nfs, "/", held.name);
   ASSIGN_OR_RETURN(uint64_t silly_before, SillyRenames(nfs));
   ASSIGN_OR_RETURN(OpCounts delta, Measure(nfs, [&] {
-                     return BackingUnlinkat(DirFd::Cwd(), path, 0);
+                     return BackingUnlinkat(DirFd::kCwd, path, 0);
                    }));
   ASSIGN_OR_RETURN(uint64_t silly_after, SillyRenames(nfs));
   // The client's own count says the same: no silly rename was made.
@@ -925,15 +925,15 @@ TEST_F(NfsFactsTest, ARemovedFileWithoutANameIsGone) {
       ASSERT_THAT(MakeFiles(at_server, {"f"}), IsOk());
       std::string file = absl::StrCat(dir, "/f");
       ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                           BackingOpenat(DirFd::Cwd(), file, flags));
-      ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), file, 0), IsOk());
+                           BackingOpenat(DirFd::kCwd, file, flags));
+      ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, file, 0), IsOk());
       ASSERT_OK_AND_ASSIGN(Names names, SplitNames(dir));
       Pin(absl::StrCat("need.", name, ".silly_names"),
           absl::StrCat(names.silly.size()), "1");
       for (const std::string &silly : names.silly) {
         PinRemovedFile(absl::StrCat("need.", name, ".named"), fd, "OK nlink=1",
                        "OK");
-        ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(),
+        ASSERT_THAT(BackingUnlinkat(DirFd::kCwd,
                                     absl::StrCat(at_server, "/", silly), 0),
                     IsOk());
       }
@@ -961,15 +961,15 @@ TEST_F(NfsFactsTest, ARemovedFifoWithoutANameIsGone) {
   ASSERT_THAT(Mkdir(dir), IsOk());
   std::string fifo = absl::StrCat(dir, "/fifo");
   constexpr mode_t kMode = 0600;
-  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), fifo, S_IFIFO | kMode, 0), IsOk());
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, fifo, S_IFIFO | kMode, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), fifo, O_RDWR | O_NONBLOCK));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), fifo, 0), IsOk());
+                       BackingOpenat(DirFd::kCwd, fifo, O_RDWR | O_NONBLOCK));
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, fifo, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(Names names, SplitNames(dir));
   Pin("need.fifo.silly_names", absl::StrCat(names.silly.size()), "1");
   for (const std::string &silly : names.silly) {
     Pin("need.fifo.named.fchmod", Describe(BackingFchmod(held, kMode)), "OK");
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(),
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd,
                                 absl::StrCat(ServerDir(), "/d/", silly), 0),
                 IsOk());
   }
@@ -1040,11 +1040,11 @@ TEST_F(NfsFactsTest,
   ASSERT_THAT(MakeFiles(dir, {"keep", "f"}), IsOk());
   std::string path = absl::StrCat(dir, "/f");
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), path, O_PATH));
+                       BackingOpenat(DirFd::kCwd, path, O_PATH));
   ASSERT_THAT(AgeTheDirectory(absl::StrCat(ServerDir(), "/d")), IsOk());
   ASSERT_OK_AND_ASSIGN(struct statx dir_before, Fresh(dir));
   ASSERT_OK_AND_ASSIGN(OpCounts ops_before, MountOps(nfs));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, path, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(OpCounts ops_unlinked, MountOps(nfs));
   OpCounts at_unlink = Delta(ops_before, ops_unlinked);
   Fact("m6.rename.unlink_ops", Describe(at_unlink));
@@ -1056,7 +1056,7 @@ TEST_F(NfsFactsTest,
   EXPECT_EQ(names.other, std::vector<std::string>{"keep"});
   std::string silly = absl::StrCat(dir, "/", names.silly[0]);
   Pin("m6.rename.rmdir_while_held",
-      Describe(BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR)), "ENOTEMPTY");
+      Describe(BackingUnlinkat(DirFd::kCwd, dir, AT_REMOVEDIR)), "ENOTEMPTY");
   absl::StatusOr<struct statx> held_stat = Fresh(held);
   Pin("m6.rename.held_statx",
       held_stat.ok() ? absl::StrCat("OK nlink=", held_stat->stx_nlink)
@@ -1079,7 +1079,7 @@ TEST_F(NfsFactsTest,
   // nfs_async_unlink_release; fs/nfs/dir.c:nfs_rmdir): it returns after the
   // REMOVE, and fails for "keep".
   Pin("m6.rename.rmdir_barrier",
-      Describe(BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR)), "ENOTEMPTY");
+      Describe(BackingUnlinkat(DirFd::kCwd, dir, AT_REMOVEDIR)), "ENOTEMPTY");
   ASSERT_OK_AND_ASSIGN(struct statx dir_after, Fresh(dir));
   Pin("m6.rename.dir_times_moved_by_close",
       Times(dir_after) != Times(dir_aged) ? "yes" : "no", "yes");
@@ -1111,15 +1111,15 @@ TEST_F(NfsFactsTest, TheLookupOfADotNfsNameDoesNotWaitForTheRemove) {
   }
   std::string path = absl::StrCat(dir, "/f");
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), path, O_PATH));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+                       BackingOpenat(DirFd::kCwd, path, O_PATH));
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, path, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(Names names, SplitNames(dir));
   ASSERT_EQ(names.silly.size(), 1u);
   std::string silly = absl::StrCat(dir, "/", names.silly[0]);
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor server_disk,
-      BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, TestTmp(), O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(BackingIoctl<FIFREEZE>(server_disk, 0), IsOk());
   bool frozen = true;
   absl::Cleanup thaw = [&] {
@@ -1137,7 +1137,7 @@ TEST_F(NfsFactsTest, TheLookupOfADotNfsNameDoesNotWaitForTheRemove) {
   // until it is done (fs/nfs/unlink.c:nfs_call_unlink,
   // nfs_async_unlink_release; fs/nfs/dir.c:nfs_rmdir), so it returns after the
   // REMOVE: the directory is not empty ("keep").
-  EXPECT_EQ(StatusToErrno(BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR)),
+  EXPECT_EQ(StatusToErrno(BackingUnlinkat(DirFd::kCwd, dir, AT_REMOVEDIR)),
             ENOTEMPTY);
   EXPECT_EQ(StatusToErrno(Fresh(silly).status()), ENOENT);
 }
@@ -1155,7 +1155,7 @@ TEST_F(NfsFactsTest, AProgramKilledInItsUnlinkLeavesNoDotNfsName) {
   std::string dir = absl::StrCat(nfs, "/killed");
   std::string path = absl::StrCat(dir, "/f");
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), path, O_PATH));
+                       BackingOpenat(DirFd::kCwd, path, O_PATH));
 
   static constexpr std::string_view kOperations = "nfsd_operations";
   ASSERT_THAT(NewInstance(kOperations), IsOk());
@@ -1173,7 +1173,7 @@ TEST_F(NfsFactsTest, AProgramKilledInItsUnlinkLeavesNoDotNfsName) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor server_disk,
-      BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, TestTmp(), O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(BackingIoctl<FIFREEZE>(server_disk, 0), IsOk());
   bool frozen = true;
   absl::Cleanup thaw = [&] {
@@ -1185,7 +1185,7 @@ TEST_F(NfsFactsTest, AProgramKilledInItsUnlinkLeavesNoDotNfsName) {
                          Background::Fork(
                              [&path] {
                                LogIfFailed(
-                                   BackingUnlinkat(DirFd::Cwd(), path, 0),
+                                   BackingUnlinkat(DirFd::kCwd, path, 0),
                                    "the case: no RENAME will be sent");
                              },
                              "the unlinking program", SIGKILL));
@@ -1250,11 +1250,11 @@ struct Holder {
 absl::StatusOr<Holder> HoldFile(std::string_view kind, std::string_view path) {
   Holder holder;
   if (kind == "path") {
-    ASSIGN_OR_RETURN(holder.fd, BackingOpenat(DirFd::Cwd(), path, O_PATH));
+    ASSIGN_OR_RETURN(holder.fd, BackingOpenat(DirFd::kCwd, path, O_PATH));
     return holder;
   }
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   if (kind == "open") {
     holder.fd = std::move(fd);
     return holder;
@@ -1285,7 +1285,7 @@ absl::Status MoveASillyName(const std::string &nfs, std::string_view server_dir,
   RETURN_IF_ERROR(MakeFiles(d, {"keep", "f"}));
   RETURN_IF_ERROR(MakeFiles(h, {"keep"}));
   ASSIGN_OR_RETURN(Holder holder, HoldFile(kind, absl::StrCat(d, "/f")));
-  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), 0));
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, absl::StrCat(d, "/f"), 0));
   ASSIGN_OR_RETURN(Names names, SplitNames(d));
   if (names.silly.size() != 1) {
     return InternalErrorBuilder() << "no .nfs name in " << d;
@@ -1293,8 +1293,8 @@ absl::Status MoveASillyName(const std::string &nfs, std::string_view server_dir,
   RETURN_IF_ERROR(AgeTheDirectory(absl::StrCat(server_dir, "/d_", kind)));
   ASSIGN_OR_RETURN(struct statx d_before, Fresh(d));
   absl::Status renamed =
-      BackingRenameat2(DirFd::Cwd(), absl::StrCat(d, "/", names.silly[0]),
-                       DirFd::Cwd(), absl::StrCat(h, "/x"), 0);
+      BackingRenameat2(DirFd::kCwd, absl::StrCat(d, "/", names.silly[0]),
+                       DirFd::kCwd, absl::StrCat(h, "/x"), 0);
   Pin(absl::StrCat(tag, ".rename_to_h"), Describe(renamed), "EBUSY");
   ASSIGN_OR_RETURN(std::string d_while, Listing(d));
   ASSIGN_OR_RETURN(std::string h_while, Listing(h));
@@ -1335,13 +1335,13 @@ TEST_F(NfsFactsTest, ARenameOfAHeldFileIntoAnotherDirectory) {
   ASSERT_THAT(MakeFiles(h, {"keep"}), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), absl::StrCat(d, "/f"), O_PATH));
+      BackingOpenat(DirFd::kCwd, absl::StrCat(d, "/f"), O_PATH));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor open_held,
-      BackingOpenat(DirFd::Cwd(), absl::StrCat(d, "/f"), O_RDONLY));
+      BackingOpenat(DirFd::kCwd, absl::StrCat(d, "/f"), O_RDONLY));
   ASSERT_OK_AND_ASSIGN(OpCounts delta, Measure(nfs, [&] {
                          return BackingRenameat2(
-                             DirFd::Cwd(), absl::StrCat(d, "/f"), DirFd::Cwd(),
+                             DirFd::kCwd, absl::StrCat(d, "/f"), DirFd::kCwd,
                              absl::StrCat(h, "/f"), 0);
                        }));
   // A DELEGRETURN may come first, or a directory delegation's recall.
@@ -1388,11 +1388,11 @@ TEST_F(NfsFactsTest, TheOldHandleOfAMovedFileOnAColdClient) {
                          Handle::Of(absl::StrCat(d, "/moved")));
     ASSERT_OK_AND_ASSIGN(Handle renamed_before,
                          Handle::Of(absl::StrCat(d, "/renamed")));
-    ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), absl::StrCat(d, "/moved"),
-                                 DirFd::Cwd(), absl::StrCat(h, "/moved"), 0),
+    ASSERT_THAT(BackingRenameat2(DirFd::kCwd, absl::StrCat(d, "/moved"),
+                                 DirFd::kCwd, absl::StrCat(h, "/moved"), 0),
                 IsOk());
-    ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), absl::StrCat(d, "/renamed"),
-                                 DirFd::Cwd(), absl::StrCat(d, "/again"), 0),
+    ASSERT_THAT(BackingRenameat2(DirFd::kCwd, absl::StrCat(d, "/renamed"),
+                                 DirFd::kCwd, absl::StrCat(d, "/again"), 0),
                 IsOk());
     ASSERT_OK_AND_ASSIGN(Handle moved_after,
                          Handle::Of(absl::StrCat(h, "/moved")));
@@ -1427,8 +1427,8 @@ TEST_F(NfsFactsTest, ARenameOverAFileThatIsHeld) {
     ASSERT_OK_AND_ASSIGN(Holder holder, HoldFile(kind, absl::StrCat(d, "/f")));
     ASSERT_OK_AND_ASSIGN(OpCounts delta, Measure(nfs, [&] {
                            return BackingRenameat2(
-                               DirFd::Cwd(), absl::StrCat(d, "/g"),
-                               DirFd::Cwd(), absl::StrCat(d, "/f"), 0);
+                               DirFd::kCwd, absl::StrCat(d, "/g"), DirFd::kCwd,
+                               absl::StrCat(d, "/f"), 0);
                          }));
     Pin(absl::StrCat("model.b3.", kind, ".renames"),
         absl::StrCat(CallsOf(delta, "RENAME"), " renames, ",
@@ -1459,13 +1459,13 @@ TEST_F(NfsFactsTest, ARenameOverAFileThatIsHeld) {
   ASSERT_OK_AND_ASSIGN(std::string cold, Remount(NfsClientVersion::kV42));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount_fd,
-      BackingOpenat(DirFd::Cwd(), cold, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, cold, O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(FileDescriptor nameless, handle.Open(mount_fd, O_PATH));
   std::string cold_d = absl::StrCat(cold, "/d_nameless");
   ASSERT_OK_AND_ASSIGN(OpCounts delta, Measure(cold, [&] {
                          return BackingRenameat2(
-                             DirFd::Cwd(), absl::StrCat(cold_d, "/g"),
-                             DirFd::Cwd(), absl::StrCat(cold_d, "/f"), 0);
+                             DirFd::kCwd, absl::StrCat(cold_d, "/g"),
+                             DirFd::kCwd, absl::StrCat(cold_d, "/f"), 0);
                        }));
   Pin("model.b3.nameless.renames",
       absl::StrCat(CallsOf(delta, "RENAME"), " renames, ",
@@ -1489,12 +1489,12 @@ TEST_F(NfsFactsTest, ARenameOverAFileNobodyHolds) {
   ASSERT_THAT(MakeFiles(h, {"keep"}), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(d, "/g"), "new"), IsOk());
   // (d) f also has a link in h; g replaces f.
-  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), DirFd::Cwd(),
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, absl::StrCat(d, "/f"), DirFd::kCwd,
                             absl::StrCat(h, "/x"), 0),
               IsOk());
   ASSERT_OK_AND_ASSIGN(OpCounts over_link, Measure(nfs, [&] {
                          return BackingRenameat2(
-                             DirFd::Cwd(), absl::StrCat(d, "/g"), DirFd::Cwd(),
+                             DirFd::kCwd, absl::StrCat(d, "/g"), DirFd::kCwd,
                              absl::StrCat(d, "/f"), 0);
                        }));
   // The replaced name is not held, so the client renames in place: one RENAME
@@ -1517,7 +1517,7 @@ TEST_F(NfsFactsTest, ARenameOverAFileNobodyHolds) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor mount_fd,
-        BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, nfs, O_RDONLY | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(FileDescriptor v_open,
                          v_handle.Open(mount_fd, O_PATH));
     ASSERT_OK_AND_ASSIGN(FileDescriptor w_open,
@@ -1530,7 +1530,7 @@ TEST_F(NfsFactsTest, ARenameOverAFileNobodyHolds) {
     ASSERT_OK_AND_ASSIGN(struct statx before, Fresh(d));
     ASSERT_OK_AND_ASSIGN(OpCounts removed, Measure(nfs, [&] {
                            return BackingUnlinkat(
-                               DirFd::Cwd(), absl::StrCat(d, "/", name), 0);
+                               DirFd::kCwd, absl::StrCat(d, "/", name), 0);
                          }));
     EXPECT_EQ(CallsOf(removed, "REMOVE"), 1u) << name << Describe(removed);
     EXPECT_EQ(CallsOf(removed, "RENAME"), 0u) << name;
@@ -1545,7 +1545,7 @@ TEST_F(NfsFactsTest, ARenameOverAFileNobodyHolds) {
   ASSERT_THAT(WriteFile(absl::StrCat(d, "/y"), "y"), IsOk());
   ASSERT_OK_AND_ASSIGN(OpCounts over_w, Measure(nfs, [&] {
                          return BackingRenameat2(
-                             DirFd::Cwd(), absl::StrCat(d, "/y"), DirFd::Cwd(),
+                             DirFd::kCwd, absl::StrCat(d, "/y"), DirFd::kCwd,
                              absl::StrCat(d, "/w"), 0);
                        }));
   EXPECT_EQ(CallsOf(over_w, "RENAME"), 1u) << Describe(over_w);
@@ -1590,28 +1590,28 @@ absl::Status SeeTwoNames(const TwoNames &c) {
   std::string other = absl::StrCat(at("e"), "/other");
   std::string b_name = absl::StrCat(at("d"), "/b");
   std::string b_gone = absl::StrCat(gone, "/b");
-  RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), b_name, DirFd::Cwd(), c_name, 0));
-  RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), b_gone, DirFd::Cwd(), other, 0));
+  RETURN_IF_ERROR(BackingLinkat(DirFd::kCwd, b_name, DirFd::kCwd, c_name, 0));
+  RETURN_IF_ERROR(BackingLinkat(DirFd::kCwd, b_gone, DirFd::kCwd, other, 0));
   ASSIGN_OR_RETURN(
       FileDescriptor in_d,
-      BackingOpenat(DirFd::Cwd(), c.opened_by_b ? b_name : c_name, O_RDONLY));
+      BackingOpenat(DirFd::kCwd, c.opened_by_b ? b_name : c_name, O_RDONLY));
   ASSIGN_OR_RETURN(
       FileDescriptor in_gone,
-      BackingOpenat(DirFd::Cwd(), c.opened_by_b ? b_gone : other, O_RDONLY));
+      BackingOpenat(DirFd::kCwd, c.opened_by_b ? b_gone : other, O_RDONLY));
   auto pin = [&c](std::string_view what, std::string_view got,
                   std::string_view want) {
     Pin(absl::StrCat("two_names.", c.tag, ".", what), got, want);
   };
   auto yes_no = [](bool yes) -> std::string_view { return yes ? "yes" : "no"; };
 
-  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), b_name, 0));
-  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), b_gone, 0));
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, b_name, 0));
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, b_gone, 0));
   ASSIGN_OR_RETURN(std::string left, Listing(at("d")));
   pin("listing_while_open", left, c.keeps ? ".nfs*,keep" : "keep");
   ASSIGN_OR_RETURN(struct statx open, Fresh(c_name));
   pin("links_while_open", absl::StrCat(open.stx_nlink), c.keeps ? "2" : "1");
   pin("rmdir_while_open",
-      Describe(BackingUnlinkat(DirFd::Cwd(), gone, AT_REMOVEDIR)),
+      Describe(BackingUnlinkat(DirFd::kCwd, gone, AT_REMOVEDIR)),
       c.keeps ? "ENOTEMPTY" : "OK");
   ASSIGN_OR_RETURN(bool by_close, TimesMove(c, d, [&]() -> absl::Status {
                      RETURN_IF_ERROR(in_d.Close());
@@ -1621,14 +1621,14 @@ absl::Status SeeTwoNames(const TwoNames &c) {
   pin("d_moved_by_the_close", yes_no(by_close), yes_no(c.keeps));
   if (c.keeps) {
     pin("rmdir_after_the_close",
-        Describe(BackingUnlinkat(DirFd::Cwd(), gone, AT_REMOVEDIR)), "OK");
+        Describe(BackingUnlinkat(DirFd::kCwd, gone, AT_REMOVEDIR)), "OK");
   }
   // The last name goes, in the other directory; a program has the file open by
   // that one only.
   ASSIGN_OR_RETURN(FileDescriptor again,
-                   BackingOpenat(DirFd::Cwd(), c_name, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, c_name, O_RDONLY));
   ASSIGN_OR_RETURN(bool by_last, TimesMove(c, d, [&]() -> absl::Status {
-                     RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), c_name, 0));
+                     RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, c_name, 0));
                      RETURN_IF_ERROR(again.Close());
                      return Settle(at("e"));
                    }));
@@ -1694,15 +1694,15 @@ absl::Status PinUnheldRemovals(const std::string &nfs,
   std::string d = absl::StrCat(nfs, "/unheld_", version);
   RETURN_IF_ERROR(MakeFiles(d, {"keep", "f", "g", "h"}));
   ASSIGN_OR_RETURN(std::string unlinked, RemovalOutcome(nfs, d, [&] {
-                     return BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"),
+                     return BackingUnlinkat(DirFd::kCwd, absl::StrCat(d, "/f"),
                                             0);
                    }));
   Pin(absl::StrCat("silly.", version, ".unlink_of_a_file_nobody_holds"),
       unlinked, "count+0 silly_name=no");
   ASSIGN_OR_RETURN(std::string renamed, RemovalOutcome(nfs, d, [&] {
-                     return BackingRenameat2(
-                         DirFd::Cwd(), absl::StrCat(d, "/h"), DirFd::Cwd(),
-                         absl::StrCat(d, "/g"), 0);
+                     return BackingRenameat2(DirFd::kCwd, absl::StrCat(d, "/h"),
+                                             DirFd::kCwd, absl::StrCat(d, "/g"),
+                                             0);
                    }));
   Pin(absl::StrCat("silly.", version, ".rename_over_a_file_nobody_holds"),
       renamed, "count+0 silly_name=no");
@@ -1718,7 +1718,7 @@ absl::Status PinHeldRemovals(const std::string &nfs, std::string_view version,
   RETURN_IF_ERROR(MakeFiles(d, {"keep", "f", "g"}));
   ASSIGN_OR_RETURN(Holder unlink_holder, HoldFile(kind, absl::StrCat(d, "/f")));
   ASSIGN_OR_RETURN(std::string unlinked, RemovalOutcome(nfs, d, [&] {
-                     return BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"),
+                     return BackingUnlinkat(DirFd::kCwd, absl::StrCat(d, "/f"),
                                             0);
                    }));
   Pin(absl::StrCat("silly.", version, ".unlink_of_a_file_held_by_", kind),
@@ -1731,9 +1731,9 @@ absl::Status PinHeldRemovals(const std::string &nfs, std::string_view version,
   RETURN_IF_ERROR(WriteFile(absl::StrCat(e, "/g"), "new"));
   ASSIGN_OR_RETURN(Holder rename_holder, HoldFile(kind, absl::StrCat(e, "/f")));
   ASSIGN_OR_RETURN(std::string renamed, RemovalOutcome(nfs, e, [&] {
-                     return BackingRenameat2(
-                         DirFd::Cwd(), absl::StrCat(e, "/g"), DirFd::Cwd(),
-                         absl::StrCat(e, "/f"), 0);
+                     return BackingRenameat2(DirFd::kCwd, absl::StrCat(e, "/g"),
+                                             DirFd::kCwd, absl::StrCat(e, "/f"),
+                                             0);
                    }));
   Pin(absl::StrCat("silly.", version, ".rename_over_a_file_held_by_", kind),
       renamed, "count+1 silly_name=new");
@@ -1751,13 +1751,13 @@ absl::Status PinWarmHandleRemoval(const std::string &nfs,
   RETURN_IF_ERROR(MakeFiles(d, {"keep", "f"}));
   ASSIGN_OR_RETURN(Handle handle, Handle::Of(absl::StrCat(d, "/f")));
   ASSIGN_OR_RETURN(FileDescriptor mount_fd,
-                   BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, nfs, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor held, handle.Open(mount_fd, O_RDONLY));
   ASSIGN_OR_RETURN(std::string where, WhereIs(held));
   Pin(absl::StrCat("silly.", version, ".warm_handle_descriptor_is_at"),
       absl::EndsWith(where, "/f") ? "the name" : where, "the name");
   ASSIGN_OR_RETURN(std::string unlinked, RemovalOutcome(nfs, d, [&] {
-                     return BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"),
+                     return BackingUnlinkat(DirFd::kCwd, absl::StrCat(d, "/f"),
                                             0);
                    }));
   Pin(absl::StrCat("silly.", version,
@@ -1803,7 +1803,7 @@ TEST_F(NfsFactsTest, TheSillyRenameCountThroughACloneOfTheMount) {
   ASSERT_THAT(MakeFiles(d, {"keep", "f", "g", "h", "k", "m"}), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), nfs, 1 /* OPEN_TREE_CLONE */));
+      syscalls::open_tree(DirFd::kCwd, nfs, 1 /* OPEN_TREE_CLONE */));
   ASSERT_OK_AND_ASSIGN(FileDescriptor root,
                        BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(clone.Close(), IsOk());
@@ -1978,7 +1978,7 @@ TEST_F(NfsFactsTest, AMountShowsWhatDcfsAsksOfItsOptions) {
 TEST_F(NfsFactsTest, ARemovalOfAnXattrTellsASquashedRoot) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor exported,
-      BackingOpenat(DirFd::Cwd(), ServerDir(), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, ServerDir(), O_RDONLY | O_DIRECTORY));
   auto set_flags = [&exported](int flags) {
     return BackingIoctl<FS_IOC_SETFLAGS>(exported, &flags).status();
   };
@@ -2010,7 +2010,7 @@ TEST_F(NfsFactsTest, ARemovalOfAnXattrTellsASquashedRoot) {
     ASSERT_THAT(set_flags(c.flags), IsOk());
     ASSERT_OK_AND_ASSIGN(std::string nfs, Remount(c.version));
     absl::StatusOr<FileDescriptor> root =
-        BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY);
+        BackingOpenat(DirFd::kCwd, nfs, O_RDONLY | O_DIRECTORY);
     absl::Status known = BackingRemovexattr(nfs, "user.nobody_has_this");
     absl::Status removed =
         root.ok() ? RemoveNobodysXattr(*root) : root.status();
@@ -2113,13 +2113,13 @@ absl::Status MakeTheNamespaceOfTheClone(const FileDescriptor &clone) {
   RETURN_IF_ERROR(BackingMount("tmpfs", base, "tmpfs", 0, nullptr));
   RETURN_IF_ERROR(Mkdir(absl::StrCat(base, "/nfs")));
   constexpr unsigned kMoveMountFromEmptyPath = 0x4;  // MOVE_MOUNT_F_EMPTY_PATH
-  RETURN_IF_ERROR(syscalls::move_mount(clone, "", DirFd::Cwd(),
+  RETURN_IF_ERROR(syscalls::move_mount(clone, "", DirFd::kCwd,
                                        absl::StrCat(base, "/nfs"),
                                        kMoveMountFromEmptyPath));
   // Opened now, read again after the detach (/proc goes with the rest).
   ASSIGN_OR_RETURN(
       FileDescriptor mountinfo_file,
-      BackingOpenat(DirFd::Cwd(), "/proc/self/mountinfo", O_RDONLY));
+      BackingOpenat(DirFd::kCwd, "/proc/self/mountinfo", O_RDONLY));
   ASSIGN_OR_RETURN(std::vector<std::string> points,
                    MountPointsToDetach(mountinfo_file, base));
   absl::btree_map<std::string, int> mounts_at;
@@ -2181,7 +2181,7 @@ absl::StatusOr<CloneAlone> HoldTheCloneAlone(const FileDescriptor &clone) {
   RET_CHECK_NE(said, "failed") << "the holder could not make its namespace";
   ASSIGN_OR_RETURN(
       FileDescriptor stats,
-      BackingOpenat(DirFd::Cwd(), absl::StrCat("/proc/", said, "/mountstats"),
+      BackingOpenat(DirFd::kCwd, absl::StrCat("/proc/", said, "/mountstats"),
                     O_RDONLY));
   return CloneAlone{.holder = std::move(holder), .stats = std::move(stats)};
 }
@@ -2292,7 +2292,7 @@ TEST_F(NfsFactsTest, TheSillyRenameCountInANamespaceThatHoldsTheCloneAlone) {
   ASSERT_THAT(BackingUmount2(usb, 0), IsOk());
   usb_mounted = false;
   Pin("silly.ns.a_disk_unmounted_after_is_not_held",
-      Describe(BackingOpenat(DirFd::Cwd(), kUsbDevice, O_RDONLY | O_EXCL)),
+      Describe(BackingOpenat(DirFd::kCwd, kUsbDevice, O_RDONLY | O_EXCL)),
       "OK");
 
   // A held removal through the working clone: the namespace's block counts
@@ -2359,13 +2359,13 @@ TEST_F(NfsFactsTest, ARenameThatFailsAtTheServerStillSillyRenamedTheTarget) {
   std::string d = absl::StrCat(nfs, "/d");
   ASSERT_THAT(MakeFiles(d, {"keep", "f", "g"}), IsOk());
   std::string other = absl::StrCat(ServerDir(), "/other");
-  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), absl::StrCat(ServerDir(), "/d/f"),
-                            DirFd::Cwd(), other, 0),
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, absl::StrCat(ServerDir(), "/d/f"),
+                            DirFd::kCwd, other, 0),
               IsOk());
   // The server's own flag on the source: its rename is refused there.
   std::string server_g = absl::StrCat(ServerDir(), "/d/g");
   ASSERT_OK_AND_ASSIGN(FileDescriptor flagged,
-                       BackingOpenat(DirFd::Cwd(), server_g, O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, server_g, O_RDONLY));
   int immutable = FS_IMMUTABLE_FL;
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(flagged, &immutable), IsOk());
   absl::Cleanup clear_the_flag = [&] {
@@ -2375,7 +2375,7 @@ TEST_F(NfsFactsTest, ARenameThatFailsAtTheServerStillSillyRenamedTheTarget) {
   ASSERT_OK_AND_ASSIGN(Holder holder, HoldFile("open", absl::StrCat(d, "/f")));
   ASSERT_OK_AND_ASSIGN(uint64_t before, SillyRenames(nfs));
   absl::Status renamed =
-      BackingRenameat2(DirFd::Cwd(), absl::StrCat(d, "/g"), DirFd::Cwd(),
+      BackingRenameat2(DirFd::kCwd, absl::StrCat(d, "/g"), DirFd::kCwd,
                        absl::StrCat(d, "/f"), 0);
   ASSERT_OK_AND_ASSIGN(uint64_t after, SillyRenames(nfs));
   Pin("silly.failing_rename.syscall", Describe(renamed), "EPERM");
@@ -2400,9 +2400,8 @@ TEST_F(NfsFactsTest, ARenameThatFailsAtTheServerStillSillyRenamedTheTarget) {
 // one of another name leaves none.
 TEST_F(NfsFactsTest, AnOpenByHandleIsOnTheNewestDentry) {
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor mount_fd,
-      BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mount_fd,
+                       BackingOpenat(DirFd::kCwd, nfs, O_RDONLY | O_DIRECTORY));
   struct Case {
     std::string_view name;
     // What happens in the directory after the lookups of "b", "c" and "a", in
@@ -2413,8 +2412,8 @@ TEST_F(NfsFactsTest, AnOpenByHandleIsOnTheNewestDentry) {
   };
   auto move = [](std::string_view from) {
     return [from](const std::string &dir) {
-      return BackingRenameat2(DirFd::Cwd(), absl::StrCat(dir, "/", from),
-                              DirFd::Cwd(), absl::StrCat(dir, "/renamed"), 0);
+      return BackingRenameat2(DirFd::kCwd, absl::StrCat(dir, "/", from),
+                              DirFd::kCwd, absl::StrCat(dir, "/renamed"), 0);
     };
   };
   Case cases[] = {
@@ -2440,8 +2439,8 @@ TEST_F(NfsFactsTest, AnOpenByHandleIsOnTheNewestDentry) {
       {.name = "linked",
        .then =
            [](const std::string &dir) {
-             return BackingLinkat(DirFd::Cwd(), absl::StrCat(dir, "/b"),
-                                  DirFd::Cwd(), absl::StrCat(dir, "/new"), 0);
+             return BackingLinkat(DirFd::kCwd, absl::StrCat(dir, "/b"),
+                                  DirFd::kCwd, absl::StrCat(dir, "/new"), 0);
            },
        .newest = "new",
        .other = "a"},
@@ -2453,8 +2452,8 @@ TEST_F(NfsFactsTest, AnOpenByHandleIsOnTheNewestDentry) {
     ASSERT_THAT(MakeFiles(at_server, {"a"}), IsOk());
     for (std::string_view link : {"b", "c"}) {
       ASSERT_THAT(
-          BackingLinkat(DirFd::Cwd(), absl::StrCat(at_server, "/a"),
-                        DirFd::Cwd(), absl::StrCat(at_server, "/", link), 0),
+          BackingLinkat(DirFd::kCwd, absl::StrCat(at_server, "/a"), DirFd::kCwd,
+                        absl::StrCat(at_server, "/", link), 0),
           IsOk());
     }
     std::string d = absl::StrCat(nfs, "/", dir);
@@ -2473,7 +2472,7 @@ TEST_F(NfsFactsTest, AnOpenByHandleIsOnTheNewestDentry) {
           Row("newest", c.newest, "count+1 silly_name=new")}) {
       ASSERT_OK_AND_ASSIGN(std::string unlinked, RemovalOutcome(nfs, d, [&] {
                              return BackingUnlinkat(
-                                 DirFd::Cwd(), absl::StrCat(d, "/", name), 0);
+                                 DirFd::kCwd, absl::StrCat(d, "/", name), 0);
                            }));
       Pin(absl::StrCat(dir, ".unlink_of_", which), unlinked, outcome);
     }
@@ -2489,14 +2488,14 @@ TEST_F(NfsFactsTest, AHardLinkHeldByItsOtherNameIsRemovedPlainly) {
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
   std::string d = absl::StrCat(nfs, "/d");
   ASSERT_THAT(MakeFiles(d, {"keep", "f"}), IsOk());
-  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), DirFd::Cwd(),
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, absl::StrCat(d, "/f"), DirFd::kCwd,
                             absl::StrCat(d, "/other"), 0),
               IsOk());
   ASSERT_OK_AND_ASSIGN(Holder holder,
                        HoldFile("open", absl::StrCat(d, "/other")));
   ASSERT_OK_AND_ASSIGN(uint64_t count_before, SillyRenames(nfs));
   ASSERT_OK_AND_ASSIGN(OpCounts calls, Measure(nfs, [&] {
-                         return BackingUnlinkat(DirFd::Cwd(),
+                         return BackingUnlinkat(DirFd::kCwd,
                                                 absl::StrCat(d, "/f"), 0);
                        }));
   ASSERT_OK_AND_ASSIGN(uint64_t count_after, SillyRenames(nfs));
@@ -2530,8 +2529,8 @@ TEST_F(NfsFactsTest, TheSillyRenameCountForOtherTargetsOfARemoval) {
                        HoldFile("open", absl::StrCat(dst, "/f")));
   ASSERT_OK_AND_ASSIGN(std::string across, RemovalOutcome(nfs, dst, [&] {
                          return BackingRenameat2(
-                             DirFd::Cwd(), absl::StrCat(src, "/g"),
-                             DirFd::Cwd(), absl::StrCat(dst, "/f"), 0);
+                             DirFd::kCwd, absl::StrCat(src, "/g"), DirFd::kCwd,
+                             absl::StrCat(dst, "/f"), 0);
                        }));
   Pin("silly.other.rename_across_directories_in_the_targets_directory", across,
       "count+1 silly_name=new");
@@ -2543,13 +2542,13 @@ TEST_F(NfsFactsTest, TheSillyRenameCountForOtherTargetsOfARemoval) {
 
   std::string links = absl::StrCat(nfs, "/links");
   ASSERT_THAT(MakeFiles(links, {"keep"}), IsOk());
-  ASSERT_THAT(BackingSymlinkat("keep", DirFd::Cwd(), absl::StrCat(links, "/l")),
+  ASSERT_THAT(BackingSymlinkat("keep", DirFd::kCwd, absl::StrCat(links, "/l")),
               IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor held_link,
-                       BackingOpenat(DirFd::Cwd(), absl::StrCat(links, "/l"),
+                       BackingOpenat(DirFd::kCwd, absl::StrCat(links, "/l"),
                                      O_PATH | O_NOFOLLOW));
   ASSERT_OK_AND_ASSIGN(std::string symlink, RemovalOutcome(nfs, links, [&] {
-                         return BackingUnlinkat(DirFd::Cwd(),
+                         return BackingUnlinkat(DirFd::kCwd,
                                                 absl::StrCat(links, "/l"), 0);
                        }));
   Pin("silly.other.unlink_of_a_held_symlink", symlink,
@@ -2560,10 +2559,10 @@ TEST_F(NfsFactsTest, TheSillyRenameCountForOtherTargetsOfARemoval) {
   ASSERT_THAT(MakeFiles(dirs, {"keep"}), IsOk());
   ASSERT_THAT(Mkdir(absl::StrCat(dirs, "/empty")), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor held_dir,
-                       BackingOpenat(DirFd::Cwd(), absl::StrCat(dirs, "/empty"),
+                       BackingOpenat(DirFd::kCwd, absl::StrCat(dirs, "/empty"),
                                      O_PATH | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(std::string rmdir, RemovalOutcome(nfs, dirs, [&] {
-                         return BackingUnlinkat(DirFd::Cwd(),
+                         return BackingUnlinkat(DirFd::kCwd,
                                                 absl::StrCat(dirs, "/empty"),
                                                 AT_REMOVEDIR);
                        }));
@@ -2573,12 +2572,12 @@ TEST_F(NfsFactsTest, TheSillyRenameCountForOtherTargetsOfARemoval) {
   ASSERT_THAT(Mkdir(absl::StrCat(dirs, "/over")), IsOk());
   ASSERT_THAT(Mkdir(absl::StrCat(dirs, "/mover")), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor held_over,
-                       BackingOpenat(DirFd::Cwd(), absl::StrCat(dirs, "/over"),
+                       BackingOpenat(DirFd::kCwd, absl::StrCat(dirs, "/over"),
                                      O_PATH | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(std::string moved_over, RemovalOutcome(nfs, dirs, [&] {
                          return BackingRenameat2(
-                             DirFd::Cwd(), absl::StrCat(dirs, "/mover"),
-                             DirFd::Cwd(), absl::StrCat(dirs, "/over"), 0);
+                             DirFd::kCwd, absl::StrCat(dirs, "/mover"),
+                             DirFd::kCwd, absl::StrCat(dirs, "/over"), 0);
                        }));
   Pin("silly.other.rename_over_a_held_directory", moved_over,
       "count+0 silly_name=no");
@@ -2595,9 +2594,9 @@ TEST_F(NfsFactsTest, AnUnlinkBesideANamedHolderOnNfsv3) {
   ASSERT_THAT(MakeFiles(dir, {"keep", "f"}), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor open_by_name,
-      BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/f"), O_RDONLY));
+      BackingOpenat(DirFd::kCwd, absl::StrCat(dir, "/f"), O_RDONLY));
   ASSERT_OK_AND_ASSIGN(OpCounts delta, Measure(nfs, [&] {
-                         return BackingUnlinkat(DirFd::Cwd(),
+                         return BackingUnlinkat(DirFd::kCwd,
                                                 absl::StrCat(dir, "/f"), 0);
                        }));
   EXPECT_EQ(CallsOf(delta, "RENAME"), 1u) << Describe(delta);
@@ -2628,7 +2627,7 @@ absl::Status NfsFactsTest::OpenByHandleOnEachFlag(NfsClientVersion version,
     if (flags == O_PATH && skip_o_path) continue;
     ASSIGN_OR_RETURN(std::string cold, Remount(version, options));
     ASSIGN_OR_RETURN(FileDescriptor mount_fd,
-                     BackingOpenat(DirFd::Cwd(), cold, O_RDONLY | O_DIRECTORY));
+                     BackingOpenat(DirFd::kCwd, cold, O_RDONLY | O_DIRECTORY));
     ASSIGN_OR_RETURN(OpCounts before, MountOps(cold));
     absl::StatusOr<FileDescriptor> fd = handle.Open(mount_fd, flags);
     ASSIGN_OR_RETURN(OpCounts after, MountOps(cold));
@@ -2703,8 +2702,8 @@ TEST_F(NfsFactsTest, AnAclBehindAModeOfTheGroupsMask) {
   std::string plain = absl::StrCat(ServerDir(), "/plain");
   for (const std::string &path : {with_list, plain}) {
     ASSERT_THAT(WriteFile(path, "secret"), IsOk());
-    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), path, kOwner, kGroup, 0), IsOk());
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), path, 0600, 0), IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, path, kOwner, kGroup, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, path, 0600, 0), IsOk());
   }
   // user::rw-, user:3000:r--, group::---, mask::r--, other::---.
   std::vector<uint8_t> acl =
@@ -2739,7 +2738,7 @@ TEST_F(NfsFactsTest, AnAclBehindAModeOfTheGroupsMask) {
     return InChild(
         [&]() -> absl::StatusOr<std::string> {
           ASSIGN_OR_RETURN(FileDescriptor fd,
-                           BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                           BackingOpenat(DirFd::kCwd, path, O_RDONLY));
           RETURN_IF_ERROR(ReadOneByte(fd));
           return std::string("read");
         },
@@ -2757,7 +2756,7 @@ TEST_F(NfsFactsTest, AnAclBehindAModeOfTheGroupsMask) {
       Describe(open_as(kMember, kOtherGroup, client_with)), "EACCES");
   // The control: the same mode and no list. The server lets the member in
   // too, so the one difference the list makes is the refusal.
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), plain, 0640, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, plain, 0640, 0), IsOk());
   Pin("m5.member_opens_plain_0640",
       Describe(open_as(kMember, kGroup, client_plain)), "OK");
 
@@ -2785,8 +2784,8 @@ constexpr gid_t kStrangerGid = 5000;
 // Makes `path` a file of kOwnerUid and kOwnerGid with `mode`.
 absl::Status MakeOwned(const std::string &path, mode_t mode) {
   RETURN_IF_ERROR(WriteFile(path, "text"));
-  RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, kOwnerUid, kOwnerGid, 0));
-  return BackingFchmodat(DirFd::Cwd(), path, mode, 0);
+  RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, path, kOwnerUid, kOwnerGid, 0));
+  return BackingFchmodat(DirFd::kCwd, path, mode, 0);
 }
 
 // What `fn` gives a program that is `uid` in `gid` and holds nothing more.
@@ -2824,7 +2823,7 @@ TEST_F(NfsFactsTest, AccessThroughADescriptorIsTheServersAnswerForTheCaller) {
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), absl::StrCat(nfs, "/f"), O_PATH));
+      BackingOpenat(DirFd::kCwd, absl::StrCat(nfs, "/f"), O_PATH));
   auto ask_twice = [&](uid_t uid, gid_t gid) {
     return InChild(
         [&]() -> absl::StatusOr<std::string> {
@@ -2856,7 +2855,7 @@ TEST_F(NfsFactsTest, AnFtruncateGoesAsWhoOpenedTheDescriptor) {
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
   std::string path = absl::StrCat(nfs, "/f");
   ASSERT_OK_AND_ASSIGN(FileDescriptor roots,
-                       BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, path, O_RDWR));
   Pin("truncate.stranger_by_path",
       ResultAs(kStrangerUid, kStrangerGid,
                [&] { return BackingTruncate(path, 1); }),
@@ -2916,14 +2915,14 @@ TEST_F(NfsFactsTest, AChownToTheIdItHasTakesSetuidFromTheServersMode) {
       ASSERT_THAT(MakeOwned(on_server, c.before), IsOk());
       auto known = [&] {
         return ModeOf(
-            BackingStatx(DirFd::Cwd(), path, AT_STATX_DONT_SYNC, STATX_MODE));
+            BackingStatx(DirFd::kCwd, path, AT_STATX_DONT_SYNC, STATX_MODE));
       };
       ASSERT_THAT(Fresh(path), IsOk());
-      ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), on_server, c.on_server, 0),
+      ASSERT_THAT(BackingFchmodat(DirFd::kCwd, on_server, c.on_server, 0),
                   IsOk());
       EXPECT_EQ(known(), "6755") << name;
       ASSERT_THAT(
-          BackingFchownat(DirFd::Cwd(), path,
+          BackingFchownat(DirFd::kCwd, path,
                           by_owner ? kOwnerUid : static_cast<uid_t>(-1),
                           by_owner ? static_cast<gid_t>(-1) : kOwnerGid, 0),
           IsOk());
@@ -2952,7 +2951,7 @@ TEST_F(NfsFactsTest, ListingXattrsNeedsTheRightToReadTheObject) {
         [&]() -> absl::StatusOr<std::string> {
           if (ask_first) {
             EXPECT_EQ(
-                Describe(BackingFaccessat(DirFd::Cwd(), of, R_OK, AT_EACCESS)),
+                Describe(BackingFaccessat(DirFd::kCwd, of, R_OK, AT_EACCESS)),
                 "EACCES");
           }
           std::string list(kXattrBuffer, 0);
@@ -3111,7 +3110,7 @@ TEST_F(NfsDelegationFactsTest, TheCallsOfAColdListingPerFile) {
   ASSERT_OK_AND_ASSIGN(nfs, Remount(NfsClientVersion::kV42));
   dir = absl::StrCat(nfs, "/d");
   ASSERT_OK_AND_ASSIGN(FileDescriptor dir_fd,
-                       BackingOpenat(DirFd::Cwd(), dir, O_PATH | O_DIRECTORY));
+                       BackingOpenat(DirFd::kCwd, dir, O_PATH | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(OpCounts start, MountOps(nfs));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, ListDirectory(dir));
   ASSERT_EQ(names.size(), static_cast<size_t>(kFiles));
@@ -3129,7 +3128,7 @@ TEST_F(NfsDelegationFactsTest, TheCallsOfAColdListingPerFile) {
     {
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor again,
-          BackingOpenat(DirFd::Cwd(), ProcFdPath(fd), O_RDONLY));
+          BackingOpenat(DirFd::kCwd, ProcFdPath(fd), O_RDONLY));
       ASSERT_THAT(counter.Note("4_reopen_for_generation"), IsOk());
     }
     ASSERT_THAT(counter.Note("6_close_of_the_reopen"), IsOk());
@@ -3172,7 +3171,7 @@ TEST_F(NfsFactsTest, ACloneOfAnNfsMountAndOfItsAutomountedChild) {
   };
   ASSERT_OK_AND_ASSIGN(
       struct statx root,
-      BackingStatx(DirFd::Cwd(), nfs, AT_NO_AUTOMOUNT, kMask | kMountIdUnique));
+      BackingStatx(DirFd::kCwd, nfs, AT_NO_AUTOMOUNT, kMask | kMountIdUnique));
   Fact("m1.original_root", describe(root));
 
   // As dcfs's CloneSource does: the clone (an O_PATH descriptor in an
@@ -3181,7 +3180,7 @@ TEST_F(NfsFactsTest, ACloneOfAnNfsMountAndOfItsAutomountedChild) {
   // dissolve_on_fput): nothing can be mounted on the clone after that.
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), nfs, 1 /* OPEN_TREE_CLONE */));
+      syscalls::open_tree(DirFd::kCwd, nfs, 1 /* OPEN_TREE_CLONE */));
   ASSERT_OK_AND_ASSIGN(FileDescriptor clone_root_fd,
                        BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(clone.Close(), IsOk());
@@ -3231,7 +3230,7 @@ TEST_F(NfsFactsTest, ACloneOfAnNfsMountAndOfItsAutomountedChild) {
   // the clone is of the new mount.
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor child_clone,
-      syscalls::open_tree(DirFd::Cwd(), absl::StrCat(nfs, "/child"),
+      syscalls::open_tree(DirFd::kCwd, absl::StrCat(nfs, "/child"),
                           1 /* OPEN_TREE_CLONE */));
   ASSERT_OK_AND_ASSIGN(FileDescriptor child_dir,
                        BackingOpenat(child_clone, ".", O_RDONLY | O_DIRECTORY));
@@ -3272,16 +3271,16 @@ TEST_F(NfsFactsTest, ACloneOfAnNfsMountAndOfItsAutomountedChild) {
 TEST_F(NfsFactsTest, EveryObjectButASymlinkListsTheAcl) {
   ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/file")), IsOk());
   ASSERT_THAT(Mkdir(absl::StrCat(ServerDir(), "/directory")), IsOk());
-  ASSERT_THAT(BackingSymlinkat("file", DirFd::Cwd(),
+  ASSERT_THAT(BackingSymlinkat("file", DirFd::kCwd,
                                absl::StrCat(ServerDir(), "/symlink")),
               IsOk());
-  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), absl::StrCat(ServerDir(), "/fifo"),
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, absl::StrCat(ServerDir(), "/fifo"),
                              S_IFIFO | 0600, 0),
               IsOk());
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
   auto lists = [&](const std::string &path) -> absl::StatusOr<std::string> {
     ASSIGN_OR_RETURN(FileDescriptor fd,
-                     BackingOpenat(DirFd::Cwd(), path, O_PATH | O_NOFOLLOW));
+                     BackingOpenat(DirFd::kCwd, path, O_PATH | O_NOFOLLOW));
     char buf[kXattrBuffer];
     ASSIGN_OR_RETURN(size_t size,
                      BackingListxattr(ProcFdPath(fd), buf, sizeof buf));
@@ -3353,7 +3352,7 @@ TEST_F(NfsFactsTest, TheCallsOfAColdListingOfManyNames) {
     ASSERT_OK_AND_ASSIGN(OpCounts before, MountOps(nfs));
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor dir,
-        BackingOpenat(DirFd::Cwd(), absl::StrCat(nfs, "/", name),
+        BackingOpenat(DirFd::kCwd, absl::StrCat(nfs, "/", name),
                       O_RDONLY | O_DIRECTORY));
     std::vector<std::string> all;
     while (true) {
@@ -3414,7 +3413,7 @@ class PassthroughServer {
       PassthroughOptions options = {}) {
     ASSIGN_OR_RETURN(
         FileDescriptor device,
-        BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR | O_NONBLOCK));
+        BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR | O_NONBLOCK));
     std::string data = FuseMountData(device);
     // The directory may exist already: a case that fills the disk makes it
     // first.
@@ -3687,7 +3686,7 @@ class PassthroughServer {
       path = backing_path_;
     }
     absl::StatusOr<FileDescriptor> backing =
-        BackingOpenat(DirFd::Cwd(), path, flags);
+        BackingOpenat(DirFd::kCwd, path, flags);
     absl::StatusOr<int> id =
         backing.ok()
             ? BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device_, *backing)
@@ -3746,7 +3745,7 @@ TEST_F(NfsFactsTest, PassthroughOnAnNfsFile) {
   std::string served = absl::StrCat(FuseDir(), "/f");
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), served, O_RDWR));
+                         BackingOpenat(DirFd::kCwd, served, O_RDWR));
     EXPECT_EQ(server->open_errors(), 0);
     EXPECT_TRUE(server->passthrough_offered());
     std::string read(content.size(), '\0');
@@ -3816,7 +3815,7 @@ TEST_F(NfsFactsTest, WhichOpensGetPassthroughOnAnNfsFile) {
         {"o_rdwr_o_direct_o_append", O_RDWR | O_DIRECT | O_APPEND}}) {
     int before = server->data_requests();
     absl::StatusOr<FileDescriptor> fd =
-        BackingOpenat(DirFd::Cwd(), served, flags);
+        BackingOpenat(DirFd::kCwd, served, flags);
     std::string result = Describe(fd);
     if (fd.ok()) {
       if ((flags & O_ACCMODE) != O_WRONLY) {
@@ -3858,7 +3857,7 @@ class NfsRemovalWatch {
     std::string path = absl::StrCat(dir_, "/", wanted);
     while (true) {
       absl::StatusOr<struct statx> present =
-          BackingStatx(DirFd::Cwd(), path,
+          BackingStatx(DirFd::kCwd, path,
                        AT_SYMLINK_NOFOLLOW | AT_STATX_FORCE_SYNC, STATX_TYPE);
       if (!present.ok()) {
         return StatusToErrno(present.status()) == ENOENT ? absl::OkStatus()
@@ -3889,10 +3888,8 @@ TEST_F(NfsFactsTest, TheWaitForARemovalFindsAnEarlierRemoval) {
     ASSERT_THAT(WriteFile(absl::StrCat(dir, "/", name), "x"), IsOk());
   }
   ASSERT_OK_AND_ASSIGN(NfsRemovalWatch early, NfsRemovalWatch::Of(dir));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(dir, "/a"), 0),
-              IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(dir, "/b"), 0),
-              IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(dir, "/a"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(dir, "/b"), 0), IsOk());
   // The watch of a was made before its removal, and the wait for b reads the
   // events of both: the wait for a must still return.
   ASSERT_THAT(early.WaitForRemoval("b"), IsOk());
@@ -3926,20 +3923,19 @@ TEST_F(NfsFactsTest, AWriteOfNobodysKeepsARemovedName) {
                        NfsRemovalWatch::Of(at_server));
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                         BackingOpenat(DirFd::kCwd, path, O_RDWR));
     ASSERT_OK_AND_ASSIGN(Mapping mapping,
                          Mapping::Of(fd, kPage, PROT_READ | PROT_WRITE));
     ASSERT_THAT(fd.Close(), IsOk());
     mapping.Data()[0] = 'x';
   }
   ASSERT_OK_AND_ASSIGN(uint64_t before, SillyRenames(nfs));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, path, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(uint64_t after, SillyRenames(nfs));
   Pin("silly.nobodys_write.count", absl::StrCat("+", after - before), "+1");
   // The request ends, and with it the reference.
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       BackingOpenat(DirFd::kCwd, nfs, O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(BackingSyncfs(root), IsOk());
   ASSERT_OK_AND_ASSIGN(Names left, SplitNames(at_server));
   for (const std::string &name : left.silly) {
@@ -3973,7 +3969,7 @@ TEST_F(NfsFactsTest, PassthroughHoldsTheNfsFileAfterTheServerLetsGo) {
       [&](std::string_view name,
           std::string_view known) -> absl::StatusOr<std::string> {
     ASSIGN_OR_RETURN(OpCounts delta, Measure(nfs, [&] {
-                       return BackingUnlinkat(DirFd::Cwd(),
+                       return BackingUnlinkat(DirFd::kCwd,
                                               absl::StrCat(dir, "/", name), 0);
                      }));
     EXPECT_EQ(CallsOf(delta, "RENAME"), 1u) << name << Describe(delta);
@@ -3987,7 +3983,7 @@ TEST_F(NfsFactsTest, PassthroughHoldsTheNfsFileAfterTheServerLetsGo) {
 
   // The descriptor, read only.
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), served, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, served, O_RDWR));
   ASSERT_THAT(server->CloseBackingIds(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string open_silly, unlink_held("p_open", ""));
   ASSERT_OK_AND_ASSIGN(std::string held, Listing(dir));
@@ -4006,7 +4002,7 @@ TEST_F(NfsFactsTest, PassthroughHoldsTheNfsFileAfterTheServerLetsGo) {
   // before nfs_sillyrename), so the dirty page does not keep the file.
   server->SetBackingPath(absl::StrCat(dir, "/p_dirty"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor dirty_fd,
-                       BackingOpenat(DirFd::Cwd(), served, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, served, O_RDWR));
   ASSERT_THAT(server->CloseBackingIds(), IsOk());
   std::string byte(1, 'z');
   Pin("m10.after.write_through_the_open",
@@ -4027,7 +4023,7 @@ TEST_F(NfsFactsTest, PassthroughHoldsTheNfsFileAfterTheServerLetsGo) {
   ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
   server->SetBackingPath(absl::StrCat(dir, "/p_late"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor late_fd,
-                       BackingOpenat(DirFd::Cwd(), served, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, served, O_RDWR));
   ASSERT_THAT(server->CloseBackingIds(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string late_silly, unlink_held("p_late", ""));
   Pin("m10.after.late_write_through_the_open",
@@ -4035,7 +4031,7 @@ TEST_F(NfsFactsTest, PassthroughHoldsTheNfsFileAfterTheServerLetsGo) {
   ASSERT_THAT(late_fd.Close(), IsOk());
   server->SetBackingPath(absl::StrCat(dir, "/p_ctl"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor ctl_fd,
-                       BackingOpenat(DirFd::Cwd(), served, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, served, O_RDWR));
   ASSERT_THAT(server->CloseBackingIds(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string ctl_silly, unlink_held("p_ctl", late_silly));
   ASSERT_THAT(ctl_fd.Close(), IsOk());
@@ -4044,9 +4040,8 @@ TEST_F(NfsFactsTest, PassthroughHoldsTheNfsFileAfterTheServerLetsGo) {
   ASSERT_OK_AND_ASSIGN(std::string late_listing, Listing(dir));
   Pin("m10.after.listing_after_the_close_of_a_late_write", late_listing,
       ".nfs*,keep,p_map");
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor dir_fd,
-      BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir_fd,
+                       BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(BackingSyncfs(dir_fd), IsOk());
   ASSERT_THAT(removals.WaitForRemoval(late_silly), IsOk());
   ASSERT_THAT(Settle(dir), IsOk());
@@ -4056,7 +4051,7 @@ TEST_F(NfsFactsTest, PassthroughHoldsTheNfsFileAfterTheServerLetsGo) {
   // The mapping, its descriptor closed.
   server->SetBackingPath(absl::StrCat(dir, "/p_map"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor mapped_fd,
-                       BackingOpenat(DirFd::Cwd(), served, O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, served, O_RDONLY));
   ASSERT_THAT(server->CloseBackingIds(), IsOk());
   ASSERT_OK_AND_ASSIGN(Mapping mapping, Mapping::Of(mapped_fd, kPage));
   ASSERT_THAT(mapped_fd.Close(), IsOk());
@@ -4098,7 +4093,7 @@ struct WriteOutcome {
 absl::Status FillTheServer(const FileDescriptor &filler, std::string_view dir,
                            std::string_view pages) {
   ASSIGN_OR_RETURN(FileDescriptor disk,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   off_t filled = 0;
   for (int pass = 0; pass < 2; ++pass) {
     for (off_t step : {kMegabyte, static_cast<off_t>(kPage)}) {
@@ -4106,9 +4101,8 @@ absl::Status FillTheServer(const FileDescriptor &filler, std::string_view dir,
     }
     RETURN_IF_ERROR(BackingSyncfs(disk));
   }
-  ASSIGN_OR_RETURN(
-      FileDescriptor pages_fd,
-      BackingOpenat(DirFd::Cwd(), pages, O_WRONLY | O_CREAT, 0644));
+  ASSIGN_OR_RETURN(FileDescriptor pages_fd,
+                   BackingOpenat(DirFd::kCwd, pages, O_WRONLY | O_CREAT, 0644));
   std::string page(kPage, 'p');
   off_t at = 0;
   while (BackingPwrite(pages_fd, page.data(), page.size(), at).ok()) {
@@ -4155,21 +4149,21 @@ TEST_F(NfsFactsTest, EachCloseOfTwoOpensTellsTheError) {
   std::string pages = absl::StrCat(ServerDir(), "/pages");
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor filler_fd,
-      BackingOpenat(DirFd::Cwd(), filler, O_WRONLY | O_CREAT, kMode));
+      BackingOpenat(DirFd::kCwd, filler, O_WRONLY | O_CREAT, kMode));
   absl::Cleanup remove = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), pages, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, filler, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, pages, 0), IsOk());
   };
   ASSERT_THAT(FillTheServer(filler_fd, ServerDir(), pages), IsOk());
   std::string data(kPage, 'w');
   for (std::string_view how : {"native", "dup_of_one"}) {
     std::string file = absl::StrCat(nfs, "/", how);
     ASSERT_OK_AND_ASSIGN(FileDescriptor first,
-                         BackingOpenat(DirFd::Cwd(), file, O_WRONLY));
+                         BackingOpenat(DirFd::kCwd, file, O_WRONLY));
     ASSERT_OK_AND_ASSIGN(FileDescriptor second,
-                         BackingOpenat(DirFd::Cwd(), file, O_WRONLY));
+                         BackingOpenat(DirFd::kCwd, file, O_WRONLY));
     ASSERT_OK_AND_ASSIGN(FileDescriptor own,
-                         BackingOpenat(DirFd::Cwd(), file, O_WRONLY));
+                         BackingOpenat(DirFd::kCwd, file, O_WRONLY));
     std::string writes = absl::StrCat(
         Describe(BackingPwrite(first, data.data(), data.size(), kFirstAt)), ",",
         Describe(BackingPwrite(second, data.data(), data.size(), kSecondAt)));
@@ -4205,7 +4199,7 @@ TEST_F(NfsFactsTest, ALateRemoveMovesTheTimeAProgramSet) {
   auto set_time = [](const std::string &dir) {
     struct timespec times[2] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
                                 {.tv_sec = kSet, .tv_nsec = 0}};
-    return BackingUtimensat(DirFd::Cwd(), dir, times, 0);
+    return BackingUtimensat(DirFd::kCwd, dir, times, 0);
   };
   auto time_kept = [this](std::string_view dir) -> std::string {
     absl::StatusOr<struct statx> stx =
@@ -4218,12 +4212,11 @@ TEST_F(NfsFactsTest, ALateRemoveMovesTheTimeAProgramSet) {
     std::string d = absl::StrCat(nfs, "/", name);
     ASSERT_THAT(MakeFiles(d, {"f"}), IsOk());
     ASSERT_OK_AND_ASSIGN(Holder holder, HoldFile(kind, absl::StrCat(d, "/f")));
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), 0),
-                IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(d, "/f"), 0), IsOk());
     ASSERT_THAT(set_time(d), IsOk());
     Pin(absl::StrCat("late.", kind, ".held"), time_kept(name), "kept");
     Pin(absl::StrCat("late.", kind, ".rmdir_while_held"),
-        Describe(BackingUnlinkat(DirFd::Cwd(), d, AT_REMOVEDIR)), "ENOTEMPTY");
+        Describe(BackingUnlinkat(DirFd::kCwd, d, AT_REMOVEDIR)), "ENOTEMPTY");
     ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/", name, "/keep"), "x"),
                 IsOk());
     ASSERT_THAT(set_time(d), IsOk());
@@ -4235,15 +4228,15 @@ TEST_F(NfsFactsTest, ALateRemoveMovesTheTimeAProgramSet) {
   }
   std::string d = absl::StrCat(nfs, "/d_nobody");
   ASSERT_THAT(MakeFiles(d, {"f", "g"}), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(d, "/f"), 0), IsOk());
   ASSERT_THAT(set_time(d), IsOk());
   Pin("late.nobody", time_kept("d_nobody"), "kept");
-  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), absl::StrCat(d, "/g"),
-                               DirFd::Cwd(), absl::StrCat(d, "/h"), 0),
+  ASSERT_THAT(BackingRenameat2(DirFd::kCwd, absl::StrCat(d, "/g"), DirFd::kCwd,
+                               absl::StrCat(d, "/h"), 0),
               IsOk());
   ASSERT_THAT(set_time(d), IsOk());
   Pin("late.own_rename.set_again", time_kept("d_nobody"), "kept");
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/h"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(d, "/h"), 0), IsOk());
   Pin("late.own_rename", time_kept("d_nobody"), "moved");
 }
 
@@ -4251,7 +4244,7 @@ TEST_F(NfsFactsTest, ALateRemoveMovesTheTimeAProgramSet) {
 // names, so that a name more makes it grow; the others are for finding out
 // how many names that takes.
 absl::Status FillTheLastBlock(const std::vector<std::string> &dirs) {
-  ASSIGN_OR_RETURN(struct stat empty, BackingFstatat(DirFd::Cwd(), dirs[0]));
+  ASSIGN_OR_RETURN(struct stat empty, BackingFstatat(DirFd::kCwd, dirs[0]));
   auto name_of = [](size_t size, int number) {
     return absl::StrFormat("%0*d", static_cast<int>(size), number);
   };
@@ -4267,7 +4260,7 @@ absl::Status FillTheLastBlock(const std::vector<std::string> &dirs) {
     for (int number = 0;; ++number) {
       std::string name = name_of(size, number);
       RETURN_IF_ERROR(WriteFile(absl::StrCat(dir, "/", name), ""));
-      ASSIGN_OR_RETURN(struct stat now, BackingFstatat(DirFd::Cwd(), dir));
+      ASSIGN_OR_RETURN(struct stat now, BackingFstatat(DirFd::kCwd, dir));
       if (now.st_size != empty.st_size) break;
       names.push_back(std::move(name));
     }
@@ -4307,21 +4300,21 @@ TEST_F(NfsFactsTest, ARemovalOnAFullDisk) {
   std::string pages = absl::StrCat(ServerDir(), "/pages");
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor filler_fd,
-      BackingOpenat(DirFd::Cwd(), filler, O_WRONLY | O_CREAT, kMode));
+      BackingOpenat(DirFd::kCwd, filler, O_WRONLY | O_CREAT, kMode));
   absl::Cleanup remove = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), pages, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, filler, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, pages, 0), IsOk());
   };
   ASSERT_THAT(FillTheServer(filler_fd, ServerDir(), pages), IsOk());
   auto rename = [](const std::string &from, const std::string &to) {
-    return Describe(BackingRenameat2(DirFd::Cwd(), from, DirFd::Cwd(), to, 0));
+    return Describe(BackingRenameat2(DirFd::kCwd, from, DirFd::kCwd, to, 0));
   };
   auto unlink = [](const std::string &path) {
-    return Describe(BackingUnlinkat(DirFd::Cwd(), path, 0));
+    return Describe(BackingUnlinkat(DirFd::kCwd, path, 0));
   };
   Pin("full.rename_to_a_longer_name", rename(file(0), longer), "ENOSPC");
   Pin("full.link",
-      Describe(BackingLinkat(DirFd::Cwd(), file(0), DirFd::Cwd(), longer, 0)),
+      Describe(BackingLinkat(DirFd::kCwd, file(0), DirFd::kCwd, longer, 0)),
       "ENOSPC");
   for (std::string_view kind : {"path", "open"}) {
     ASSERT_OK_AND_ASSIGN(Holder holder, HoldFile(kind, file(1)));
@@ -4342,20 +4335,19 @@ TEST_F(NfsFactsTest, ARenameOverAFileWithTheMostLinks) {
   std::string server = absl::StrCat(ServerDir(), "/d");
   ASSERT_THAT(MakeFiles(server, {"f", "g"}), IsOk());
   for (int links = 1; links < kMostLinks; ++links) {
-    ASSERT_THAT(
-        BackingLinkat(DirFd::Cwd(), absl::StrCat(server, "/f"), DirFd::Cwd(),
-                      absl::StrCat(server, "/", links), 0),
-        IsOk());
+    ASSERT_THAT(BackingLinkat(DirFd::kCwd, absl::StrCat(server, "/f"),
+                              DirFd::kCwd, absl::StrCat(server, "/", links), 0),
+                IsOk());
   }
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
   std::string f = absl::StrCat(nfs, "/d/f");
   Pin("most_links.link",
-      Describe(BackingLinkat(DirFd::Cwd(), f, DirFd::Cwd(),
+      Describe(BackingLinkat(DirFd::kCwd, f, DirFd::kCwd,
                              absl::StrCat(nfs, "/d/more"), 0)),
       absl::StrCat("errno ", EMLINK));
   Pin("most_links.rename_over",
-      Describe(BackingRenameat2(DirFd::Cwd(), absl::StrCat(nfs, "/d/g"),
-                                DirFd::Cwd(), f, 0)),
+      Describe(BackingRenameat2(DirFd::kCwd, absl::StrCat(nfs, "/d/g"),
+                                DirFd::kCwd, f, 0)),
       "OK");
   ASSERT_OK_AND_ASSIGN(struct statx other, Fresh(absl::StrCat(nfs, "/d/1")));
   EXPECT_EQ(other.stx_nlink, uint32_t{kMostLinks - 1});
@@ -4378,21 +4370,21 @@ TEST_F(NfsFactsTest, AnEvictedInodeTakesItsWriteErrorWithIt) {
   std::string pages = absl::StrCat(ServerDir(), "/pages");
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor filler_fd,
-      BackingOpenat(DirFd::Cwd(), filler, O_WRONLY | O_CREAT, kFileMode));
+      BackingOpenat(DirFd::kCwd, filler, O_WRONLY | O_CREAT, kFileMode));
   absl::Cleanup remove = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), pages, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, filler, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, pages, 0), IsOk());
   };
   ASSERT_THAT(FillTheServer(filler_fd, ServerDir(), pages), IsOk());
   for (std::string_view name : {"pinned", "evicted"}) {
     std::string file = absl::StrCat(nfs, "/", name);
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor from_before,
-        BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, nfs, O_RDONLY | O_DIRECTORY));
     std::optional<FileDescriptor> pin;
     {
       ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                           BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+                           BackingOpenat(DirFd::kCwd, file, O_RDWR));
       ASSERT_OK_AND_ASSIGN(Mapping mapping,
                            Mapping::Of(fd, kPage, PROT_READ | PROT_WRITE));
       ASSERT_THAT(fd.Close(), IsOk());
@@ -4400,12 +4392,12 @@ TEST_F(NfsFactsTest, AnEvictedInodeTakesItsWriteErrorWithIt) {
       ASSERT_THAT(mapping.Unmap(), IsOk());
     }
     if (name == "pinned") {
-      ASSERT_OK_AND_ASSIGN(pin, BackingOpenat(DirFd::Cwd(), file, O_PATH));
+      ASSERT_OK_AND_ASSIGN(pin, BackingOpenat(DirFd::kCwd, file, O_PATH));
     }
     {
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor root,
-          BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, nfs, O_RDONLY | O_DIRECTORY));
       Pin(absl::StrCat("late_error.", name, ".syncfs"),
           Describe(BackingSyncfs(root)), "ENOSPC");
     }
@@ -4416,7 +4408,7 @@ TEST_F(NfsFactsTest, AnEvictedInodeTakesItsWriteErrorWithIt) {
     Pin(absl::StrCat("late_error.", name, ".syncfs_after_the_drop"),
         Describe(BackingSyncfs(from_before)), "ENOSPC");
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+                         BackingOpenat(DirFd::kCwd, file, O_RDWR));
     char byte = '?';
     Pin(absl::StrCat("late_error.", name, ".fsync_of_a_new_open"),
         Describe(BackingFsync(fd)), name == "pinned" ? "ENOSPC" : "OK");
@@ -4445,19 +4437,19 @@ TEST_F(NfsFactsTest, AnEvictedInodeTakesItsCommitErrorWithIt) {
   std::string served = absl::StrCat(ServerDir(), "/b/f");
   std::string file = absl::StrCat(root, "/f");
   auto open_root = [&] {
-    return BackingOpenat(DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
+    return BackingOpenat(DirFd::kCwd, root, O_RDONLY | O_DIRECTORY);
   };
   // Until a new open hears nothing, so that the inode had gone: the client may
   // hold it a little longer, for the CLOSE that follows the COMMIT.
   for (bool evicted = false; !evicted;) {
     ASSERT_THAT(WriteFile(served, std::string(kPage, 'o')), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor on_server,
-                         BackingOpenat(DirFd::Cwd(), served, O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, served, O_RDONLY));
     ASSERT_THAT(BackingFsync(on_server), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor from_before, open_root());
     ASSERT_OK_AND_ASSIGN(FileDescriptor during, open_root());
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+                         BackingOpenat(DirFd::kCwd, file, O_RDWR));
     ASSERT_OK_AND_ASSIGN(OpCounts before, MountOps(root));
     ASSERT_OK_AND_ASSIGN(int synced,
                          FailTheCommitUnder(server, served, fd, fd, [&during] {
@@ -4487,7 +4479,7 @@ TEST_F(NfsFactsTest, AnEvictedInodeTakesItsCommitErrorWithIt) {
     Pin("late_commit.the_same_again", Describe(BackingSyncfs(from_before)),
         "OK");
     ASSERT_OK_AND_ASSIGN(FileDescriptor again,
-                         BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+                         BackingOpenat(DirFd::kCwd, file, O_RDWR));
     std::string new_open = Describe(BackingFsync(again));
     Fact("late_commit.fsync_of_a_new_open", new_open);
     evicted = new_open == "OK";
@@ -4587,13 +4579,13 @@ TEST_F(NfsDelegationFactsTest, AFullServerThroughPassthroughIsTheBackings) {
   std::string filler = absl::StrCat(ServerDir(), "/filler");
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor filler_fd,
-      BackingOpenat(DirFd::Cwd(), filler, O_WRONLY | O_CREAT, 0644));
+      BackingOpenat(DirFd::kCwd, filler, O_WRONLY | O_CREAT, 0644));
   absl::Cleanup remove_filler = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), filler, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, filler, 0), IsOk());
   };
   std::string pages = absl::StrCat(ServerDir(), "/pages");
   absl::Cleanup remove_pages = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), pages, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, pages, 0), IsOk());
   };
   ASSERT_THAT(FillTheServer(filler_fd, ServerDir(), pages), IsOk());
   // Mounted only now: the client may take a delegation of the export's root,
@@ -4614,8 +4606,8 @@ TEST_F(NfsDelegationFactsTest, AFullServerThroughPassthroughIsTheBackings) {
     std::unique_ptr<PassthroughServer> server;
     if (run.how == "native") {
       ASSERT_OK_AND_ASSIGN(
-          fd, BackingOpenat(DirFd::Cwd(), absl::StrCat(nfs, "/d/", name),
-                            O_WRONLY));
+          fd,
+          BackingOpenat(DirFd::kCwd, absl::StrCat(nfs, "/d/", name), O_WRONLY));
     } else {
       ASSERT_OK_AND_ASSIGN(
           server, PassthroughServer::Mount(
@@ -4627,7 +4619,7 @@ TEST_F(NfsDelegationFactsTest, AFullServerThroughPassthroughIsTheBackings) {
                                     : PassthroughOptions::Flush::kNothing}));
       ASSERT_OK_AND_ASSIGN(
           fd,
-          BackingOpenat(DirFd::Cwd(), absl::StrCat(FuseDir(), "_", name, "/f"),
+          BackingOpenat(DirFd::kCwd, absl::StrCat(FuseDir(), "_", name, "/f"),
                         O_WRONLY));
       ASSERT_THAT(server->CloseBackingIds(), IsOk());
     }
@@ -4650,7 +4642,7 @@ TEST_F(NfsDelegationFactsTest, AFullServerThroughPassthroughIsTheBackings) {
     // The server refused the data: its file did not grow to hold the page.
     ASSERT_OK_AND_ASSIGN(
         struct statx on_server,
-        BackingStatx(DirFd::Cwd(), absl::StrCat(ServerDir(), "/d/", name), 0,
+        BackingStatx(DirFd::kCwd, absl::StrCat(ServerDir(), "/d/", name), 0,
                      STATX_SIZE));
     Pin(absl::StrCat("m4.", name, ".server_holds_the_data"),
         on_server.stx_size > 2 * kPage ? "yes" : "no", "no");
@@ -4667,15 +4659,13 @@ TEST_F(NfsFactsTest, OpenByHandleOfADotNfsFile) {
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
   std::string dir = absl::StrCat(nfs, "/d");
   ASSERT_THAT(MakeFiles(dir, {"keep", "f"}), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor mount_fd,
-      BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mount_fd,
+                       BackingOpenat(DirFd::kCwd, nfs, O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(Handle before, Handle::Of(absl::StrCat(dir, "/f")));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/f"), O_PATH));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(dir, "/f"), 0),
-              IsOk());
+      BackingOpenat(DirFd::kCwd, absl::StrCat(dir, "/f"), O_PATH));
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(dir, "/f"), 0), IsOk());
   ASSERT_OK_AND_ASSIGN(Handle after, Handle::OfDescriptor(held));
   ASSERT_OK_AND_ASSIGN(struct statx held_stat, Fresh(held));
   for (const auto &[name, handle] :
@@ -4699,7 +4689,7 @@ TEST_F(NfsFactsTest, OpenByHandleOfADotNfsFile) {
 absl::StatusOr<std::vector<std::pair<std::string, uint64_t>>> InodesListed(
     std::string_view dir) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   std::vector<char> buf(size_t{kPage});
   std::vector<std::pair<std::string, uint64_t>> listed;
   while (true) {
@@ -4760,19 +4750,17 @@ TEST_F(NfsFactsTest, NamesAfterAStatxOfTheDirectoryAreTheServers) {
     std::string at_server = absl::StrCat(ServerDir(), "/", name);
     std::string dir = absl::StrCat(nfs, "/", name);
     ASSERT_THAT(MakeFiles(at_server, {"a", "b", "c"}), IsOk());
-    ASSERT_THAT(
-        BackingLinkat(DirFd::Cwd(), absl::StrCat(at_server, "/a"), DirFd::Cwd(),
-                      absl::StrCat(at_server, "/kept"), 0),
-        IsOk());
+    ASSERT_THAT(BackingLinkat(DirFd::kCwd, absl::StrCat(at_server, "/a"),
+                              DirFd::kCwd, absl::StrCat(at_server, "/kept"), 0),
+                IsOk());
     ASSERT_THAT(InodesListed(dir), IsOk());
     ASSERT_OK_AND_ASSIGN(Handle a, Handle::Of(absl::StrCat(dir, "/a")));
     ASSERT_OK_AND_ASSIGN(Handle b, Handle::Of(absl::StrCat(dir, "/b")));
 
-    ASSERT_THAT(
-        BackingRenameat2(DirFd::Cwd(), absl::StrCat(at_server, "/b"),
-                         DirFd::Cwd(), absl::StrCat(at_server, "/a"), 0),
-        IsOk());
-    ASSERT_THAT(BackingOpenat(DirFd::Cwd(), absl::StrCat(at_server, "/d"),
+    ASSERT_THAT(BackingRenameat2(DirFd::kCwd, absl::StrCat(at_server, "/b"),
+                                 DirFd::kCwd, absl::StrCat(at_server, "/a"), 0),
+                IsOk());
+    ASSERT_THAT(BackingOpenat(DirFd::kCwd, absl::StrCat(at_server, "/d"),
                               O_WRONLY | O_CREAT, 0600),
                 IsOk());
 
@@ -4799,13 +4787,13 @@ TEST_F(NfsFactsTest, NamesAfterAStatxOfTheDirectoryAreTheServers) {
 
 // An empty file `name` in `dir`, new.
 absl::Status MakeFile(std::string_view dir, std::string_view name) {
-  return BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/", name),
+  return BackingOpenat(DirFd::kCwd, absl::StrCat(dir, "/", name),
                        O_WRONLY | O_CREAT | O_EXCL, kFileMode)
       .status();
 }
 
 absl::Status MoveFile(std::string_view from, std::string_view to) {
-  return BackingRenameat2(DirFd::Cwd(), from, DirFd::Cwd(), to, 0);
+  return BackingRenameat2(DirFd::kCwd, from, DirFd::kCwd, to, 0);
 }
 
 // Gives the name `name` in `dir` to a new file. The one that had it lives on as
@@ -4819,9 +4807,8 @@ absl::Status ReplaceFile(std::string_view dir, std::string_view name,
 
 // The number of the file `name` in `dir` as a lookup has it, "ENOENT" for none.
 std::string FileOf(std::string_view dir, std::string_view name) {
-  absl::StatusOr<struct statx> seen =
-      BackingStatx(DirFd::Cwd(), absl::StrCat(dir, "/", name),
-                   AT_STATX_DONT_SYNC, STATX_INO);
+  absl::StatusOr<struct statx> seen = BackingStatx(
+      DirFd::kCwd, absl::StrCat(dir, "/", name), AT_STATX_DONT_SYNC, STATX_INO);
   return seen.ok() ? absl::StrCat(seen->stx_ino) : Describe(seen);
 }
 
@@ -4846,7 +4833,7 @@ absl::Status TakeStep(NameStep step, std::string_view at_server,
     case NameStep::kChange:
       RETURN_IF_ERROR(ReplaceFile(at_server, "a", "first"));
       RETURN_IF_ERROR(
-          BackingUnlinkat(DirFd::Cwd(), absl::StrCat(at_server, "/gone"), 0));
+          BackingUnlinkat(DirFd::kCwd, absl::StrCat(at_server, "/gone"), 0));
       return MakeFile(at_server, "new");
     case NameStep::kChangeAgain:
       return ReplaceFile(at_server, "a", "second");
@@ -4921,7 +4908,7 @@ absl::StatusOr<LongListing> ListAndOpen(std::string_view nfs,
   LongListing result;
   for (const auto &[name, ino] : listed) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
-                     BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/", name),
+                     BackingOpenat(DirFd::kCwd, absl::StrCat(dir, "/", name),
                                    O_PATH | O_NOFOLLOW));
     ASSIGN_OR_RETURN(struct statx seen,
                      BackingStatx(fd, "", AT_EMPTY_PATH, kMask));
@@ -5022,8 +5009,8 @@ TEST_F(NfsFactsTest, AReusedNumberHasAnotherHandle) {
   Pin("reused.handle_by_another_mount",
       by_other.SameBytes(handle) ? "same" : "another", "same");
 
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), at_server, 0), IsOk());
-  ASSERT_THAT(BackingOpenat(DirFd::Cwd(), at_server, O_WRONLY | O_CREAT, 0600),
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, at_server, 0), IsOk());
+  ASSERT_THAT(BackingOpenat(DirFd::kCwd, at_server, O_WRONLY | O_CREAT, 0600),
               IsOk());
   ASSERT_THAT(Fresh(absl::StrCat(nfs, "/d")), IsOk());
   ASSERT_OK_AND_ASSIGN(struct statx after, Fresh(path));
@@ -5088,7 +5075,7 @@ TEST_F(NfsDelegationFactsTest, TheReturnOfAWriteDelegationCarriesTheTimes) {
   for (int i = 0; i < kFiles; ++i) {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/f", i), O_RDWR));
+        BackingOpenat(DirFd::kCwd, absl::StrCat(dir, "/f", i), O_RDWR));
     ASSERT_THAT(BackingWrite(fd, "hello", 5).status(), IsOk());
     opened.push_back(std::move(fd));
   }

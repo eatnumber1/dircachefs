@@ -124,14 +124,14 @@ absl::Status MakePadding(std::string_view dir, int files) {
 
 // The errno of a stat of `path`, 0 if it answered.
 int StatErrno(std::string_view path) {
-  return StatusToErrno(BackingFstatat(DirFd::Cwd(), path, 0).status());
+  return StatusToErrno(BackingFstatat(DirFd::kCwd, path, 0).status());
 }
 
 // The errno of a stat of `path` that dcfs answers: the kernel is not to use the
 // attributes it holds, which it keeps when a change fails.
 int StatErrnoFromDcfs(std::string_view path) {
   return StatusToErrno(
-      BackingStatx(DirFd::Cwd(), path, AT_STATX_FORCE_SYNC, STATX_BASIC_STATS)
+      BackingStatx(DirFd::kCwd, path, AT_STATX_FORCE_SYNC, STATX_BASIC_STATS)
           .status());
 }
 
@@ -174,15 +174,15 @@ void MakeLayout() {
   ASSERT_THAT(MakePadding(d1_dir, kXfsInodesPerChunk), IsOk());
   ASSERT_THAT(WriteFile(backing_known, kKnownContents), IsOk());
   for (int i = 0; i < kXfsInodesPerChunk; ++i) {
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d1_dir, "/", i), 0),
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(d1_dir, "/", i), 0),
                 IsOk());
   }
   ASSERT_THAT(MakePadding(absl::StrCat(kSrc, "/pad2"), kPaddingFilesPerSide),
               IsOk());
   syscalls::sync();
-  ASSERT_OK_AND_ASSIGN(struct stat d1, BackingFstatat(DirFd::Cwd(), d1_dir, 0));
+  ASSERT_OK_AND_ASSIGN(struct stat d1, BackingFstatat(DirFd::kCwd, d1_dir, 0));
   ASSERT_OK_AND_ASSIGN(struct stat known,
-                       BackingFstatat(DirFd::Cwd(), backing_known, 0));
+                       BackingFstatat(DirFd::kCwd, backing_known, 0));
   ASSERT_GE(
       std::max(known.st_ino, d1.st_ino) - std::min(known.st_ino, d1.st_ino),
       static_cast<ino_t>(kXfsInodesPerChunk))
@@ -229,7 +229,7 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
   ASSERT_THAT(disk_->Heal(), IsOk());
   ASSERT_THAT(DropCaches(kSrc), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat healed,
-                       BackingFstatat(DirFd::Cwd(), served_known, 0));
+                       BackingFstatat(DirFd::kCwd, served_known, 0));
   EXPECT_EQ(healed.st_size, static_cast<off_t>(kKnownContents.size()))
       << "the lookup after the heal: the failed lookup was recorded";
   EXPECT_THAT(ListDirectory(absl::StrCat(kMnt, "/d1")),
@@ -242,7 +242,7 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
 absl::StatusOr<absl::btree_map<std::string, uint64_t>> Entries(
     std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor dir,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
   absl::btree_map<std::string, uint64_t> entries;
   constexpr size_t kBufferBytes = 4096;  // chosen: room for /d1's entries
   std::vector<char> buf(kBufferBytes);
@@ -288,7 +288,7 @@ TEST_F(FaultLookupTest, AListingNamesAFileWhoseInodeCannotBeRead) {
   ASSERT_THAT(disk_->ErrorReads(), IsOk());
   // The change fails, and leaves the attributes unknown to dcfs.
   EXPECT_EQ(
-      StatusToErrno(BackingFchmodat(DirFd::Cwd(), served_known, kFileMode, 0)),
+      StatusToErrno(BackingFchmodat(DirFd::kCwd, served_known, kFileMode, 0)),
       EIO);
 
   EXPECT_EQ(StatErrnoFromDcfs(served_known), EIO)
@@ -313,12 +313,12 @@ TEST_F(FaultLookupTest, AFileNotReadAtAStartKeepsItsHandle) {
   std::string served_known = absl::StrCat(kMnt, kKnown);
   auto handle_of = [](const std::string &path) -> absl::StatusOr<FileHandle> {
     ASSIGN_OR_RETURN(FileDescriptor fd,
-                     BackingOpenat(DirFd::Cwd(), path, O_PATH));
+                     BackingOpenat(DirFd::kCwd, path, O_PATH));
     return FileHandle::FromFd(fd);
   };
   auto open = [](std::string_view root, const FileHandle &handle) {
     absl::StatusOr<FileDescriptor> mount =
-        BackingOpenat(DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
+        BackingOpenat(DirFd::kCwd, root, O_RDONLY | O_DIRECTORY);
     if (!mount.ok()) return mount.status();
     return handle.OpenOn(*mount, O_RDONLY).status();
   };
@@ -380,7 +380,7 @@ absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
   struct btrfs_ioctl_vol_args args = {};
   name.copy(args.name, sizeof(args.name) - 1);
   ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY));
   return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status();
 }
 
@@ -402,9 +402,9 @@ absl::Status MakeSnapshotWithAPlaceholder() {
   btrfs_ioctl_vol_args_v2 args = {};
   kName.copy(args.name, sizeof(args.name) - 1);
   ASSIGN_OR_RETURN(FileDescriptor from,
-                   BackingOpenat(DirFd::Cwd(), kOrigin, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, kOrigin, O_RDONLY));
   ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), kSrc, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, kSrc, O_RDONLY));
   return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
                                                 {.args = args, .named = from})
       .status();
@@ -435,8 +435,7 @@ class MountOverANameTest : public FaultLookupTest {
     UnmountWhatIsOnTop();
     FaultLookupTest::TearDown();
     EXPECT_THAT(BackingUmount2(cache_dir_, 0), IsOk());
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), cache_dir_, AT_REMOVEDIR),
-                IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, cache_dir_, AT_REMOVEDIR), IsOk());
   }
 
   void StartDcfs(std::string_view source, std::vector<std::string> flags) {
@@ -471,7 +470,7 @@ class MountOverANameTest : public FaultLookupTest {
     mount_.reset();
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor pad,
-        BackingOpenat(DirFd::Cwd(), absl::StrCat(source, "/pad"), O_RDONLY));
+        BackingOpenat(DirFd::kCwd, absl::StrCat(source, "/pad"), O_RDONLY));
     ASSERT_OK_AND_ASSIGN(far_handle_, FileHandle::FromDirEntry(pad, "far"));
     pad = FileDescriptor();
     ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
@@ -481,7 +480,7 @@ class MountOverANameTest : public FaultLookupTest {
 
     ASSERT_NO_FATAL_FAILURE(StartDcfs(source, {"mountpoints=pad2"}));
     // What is below a mount on it, for the create and the stats.
-    ASSERT_OK_AND_ASSIGN(far_, BackingOpenat(DirFd::Cwd(), served_far, O_PATH));
+    ASSERT_OK_AND_ASSIGN(far_, BackingOpenat(DirFd::kCwd, served_far, O_PATH));
     std::vector<std::string> paths = {native_};
     for (const std::string &name : names_) {
       paths.push_back(absl::StrCat(kMnt, name));
@@ -490,7 +489,7 @@ class MountOverANameTest : public FaultLookupTest {
       ASSERT_THAT(MountOnTop(path), IsOk()) << path;
       on_top_.push_back(path);
     }
-    ASSERT_OK_AND_ASSIGN(backing_, BackingOpenat(DirFd::Cwd(), kSrc, O_RDONLY));
+    ASSERT_OK_AND_ASSIGN(backing_, BackingOpenat(DirFd::kCwd, kSrc, O_RDONLY));
     ASSERT_THAT(disk_->ErrorReads(), IsOk());
     // The open dcfs makes, natively: a failed read leaves nothing in memory.
     ASSERT_THAT(far_handle_.OpenOn(backing_, O_RDONLY), Not(IsOk()))
@@ -608,7 +607,7 @@ TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheCachesDiskFull) {
   std::string filler = absl::StrCat(cache_dir_, "/filler");
   ASSERT_THAT(WriteFile(filler), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor fill,
-                       BackingOpenat(DirFd::Cwd(), filler, O_WRONLY));
+                       BackingOpenat(DirFd::kCwd, filler, O_WRONLY));
   std::string chunk(kChunk, 'f');
   while (!chunk.empty()) {
     if (!BackingWrite(fill, chunk.data(), chunk.size()).ok()) {

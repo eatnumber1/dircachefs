@@ -3895,7 +3895,7 @@ absl::Status StampOnSource(Context &ctx, InodeId id) {
 absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags) {
   // Opens /proc/self/fd/<fd> with the given flags (| O_CLOEXEC). This is
   // needed because xattr/ioctl syscalls reject O_PATH fds.
-  return BackingOpenat(DirFd::Cwd(), ProcFdPath(fd), flags);
+  return BackingOpenat(DirFd::kCwd, ProcFdPath(fd), flags);
 }
 
 absl::StatusOr<bool> NoOpenFileLeft(const FileDescriptor &path_fd) {
@@ -4045,7 +4045,7 @@ ProcDir::ProcDir(std::shared_ptr<const FileDescriptor> fd,
 absl::StatusOr<ProcDir> ProcDir::Open() {
   // By path: at startup, the one time.
   absl::StatusOr<FileDescriptor> opened =
-      BackingOpenat(DirFd::Cwd(), "/proc", O_PATH | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, "/proc", O_PATH | O_DIRECTORY);
   if (!opened.ok()) {
     return FailedPreconditionErrorBuilder()
            << "cannot open /proc, where dcfs reads its callers' credentials: "
@@ -4171,7 +4171,7 @@ absl::StatusOr<WritebackWatch> WritebackWatch::Open(
   for (size_t which = 0; which < kSettings; ++which) {
     std::string path = absl::StrCat(kWritebackDir, kWritebackFiles[which].name);
     File &file = watch.files_[which];
-    ASSIGN_OR_RETURN(file.fd, BackingOpenat(DirFd::Cwd(), path, O_RDONLY),
+    ASSIGN_OR_RETURN(file.fd, BackingOpenat(DirFd::kCwd, path, O_RDONLY),
                      _ << path);
     ASSIGN_OR_RETURN(
         file.watch,

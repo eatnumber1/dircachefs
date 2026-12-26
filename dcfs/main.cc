@@ -108,7 +108,7 @@ absl::Status UsageError(std::string_view message) {
 // paths.
 absl::StatusOr<std::string> ReadProcValue(const char *path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   absl::FixedArray<char> buf(64);
   ASSIGN_OR_RETURN(size_t n, BackingPread(fd, buf.data(), buf.size(), 0));
   return std::string(
@@ -183,7 +183,7 @@ absl::StatusOr<FileDescriptor> OpenHardenedCacheFile(
   int flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW;
   if (create) flags |= O_CREAT;
   absl::StatusOr<FileDescriptor> opened =
-      BackingOpenat(DirFd::Cwd(), path, flags, 0600);
+      BackingOpenat(DirFd::kCwd, path, flags, 0600);
   if (!opened.ok()) {
     const int err = StatusToErrno(opened.status());
     if (!create && err == ENOENT) {
@@ -282,7 +282,7 @@ absl::StatusOr<DaemonDirs> OpenDaemonDirs() {
   ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
   ASSIGN_OR_RETURN(FileDescriptor lock_dir, OpenDaemonLockDir());
   ASSIGN_OR_RETURN(FileDescriptor dev_null,
-                   BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR));
+                   BackingOpenat(DirFd::kCwd, "/dev/null", O_RDWR));
   return DaemonDirs{.proc = std::move(proc),
                     .lock_dir = std::move(lock_dir),
                     .dev_null = std::move(dev_null)};
@@ -322,7 +322,7 @@ absl::StatusOr<FileDescriptor> MountFuse(
     const std::optional<ContextChoice> &context) {
   // O_CLOEXEC, as libfuse's.
   ASSIGN_OR_RETURN(FileDescriptor device,
-                   BackingOpenat(DirFd::Cwd(), kFuseDevice, O_RDWR | O_CLOEXEC),
+                   BackingOpenat(DirFd::kCwd, kFuseDevice, O_RDWR | O_CLOEXEC),
                    _ << "opening the FUSE device \"" << kFuseDevice << "\"");
   std::string data = FuseMountData(options, syscalls::FuseDeviceOption(device),
                                    syscalls::getuid(), syscalls::getgid());
@@ -471,7 +471,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   // back over SOURCE itself (a supported configuration) safe.
   ASSIGN_OR_RETURN(
       FileDescriptor opened,
-      BackingOpenat(DirFd::Cwd(), args.source, O_RDONLY | O_DIRECTORY),
+      BackingOpenat(DirFd::kCwd, args.source, O_RDONLY | O_DIRECTORY),
       _ << "SOURCE " << args.source);
   ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened),
                    _ << "SOURCE " << args.source);
@@ -498,7 +498,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
     size_t slash = cache_db.find_last_of('/');
     if (slash != std::string::npos) {
       std::string parent = slash == 0 ? "/" : cache_db.substr(0, slash);
-      absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), parent);
+      absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, parent);
       if (!st.ok()) {
         if (StatusToErrno(st.status()) != ENOENT) {
           return absl::StatusBuilder(st.status())
@@ -506,7 +506,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
         }
         // Only root may read or search it (see above).
         constexpr mode_t kCacheDirMode = 0700;
-        RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), parent, kCacheDirMode))
+        RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, parent, kCacheDirMode))
             << "creating cache database directory " << parent;
       } else if ((st->st_mode & (S_IRWXG | S_IRWXO)) != 0) {
         LOG(WARNING) << "cache database directory " << parent
@@ -568,7 +568,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   ASSIGN_OR_RETURN(
       FileDescriptor cache_dir_fd,
       BackingOpenat(
-          DirFd::Cwd(),
+          DirFd::kCwd,
           cache_db.substr(0, std::max<size_t>(cache_db.find_last_of('/'), 1)),
           O_RDONLY | O_DIRECTORY),
       _ << "dcfs.cache_db=" << cache_db);
@@ -684,7 +684,7 @@ absl::Status RefuseNfs(const HeldSourceMount &source,
   RETURN_IF_ERROR(RefuseMountOptions(options));
   RETURN_IF_ERROR(RefuseDirectoryDelegations(
       ReadProcFile(kDirectoryDelegationsFile),
-      BackingFstatat(DirFd::Cwd(), kModulesDirectory).status()));
+      BackingFstatat(DirFd::kCwd, kModulesDirectory).status()));
   RETURN_IF_ERROR(RefuseIdsByName(ReadProcFile(kNumericIdsFile)));
   RETURN_IF_ERROR(RefuseSquashedRoot(RemoveNobodysXattr(root)));
   return UnimplementedErrorBuilder()
@@ -1081,8 +1081,7 @@ absl::Status ApplyFlagOptions(const HelperOptions &options) {
 // A mount point that is not a directory (a file mount point is refused,
 // decision 9).
 absl::Status RequireDirectoryMountpoint(const HelperArgs &args) {
-  absl::StatusOr<struct stat> st =
-      BackingFstatat(DirFd::Cwd(), args.mountpoint);
+  absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, args.mountpoint);
   if (!st.ok()) {
     return absl::StatusBuilder(st.status()) << "MOUNTPOINT " << args.mountpoint;
   }

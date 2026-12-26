@@ -132,7 +132,7 @@ class FuseHandlesTestBase : public testing::Test {
                 "_", MountOptions().dcfs_policy),
             MountOptions()));
     ASSERT_OK_AND_ASSIGN(mount_, fuse_->Serve([&] {
-      return BackingOpenat(DirFd::Cwd(), fuse_->mountpoint(),
+      return BackingOpenat(DirFd::kCwd, fuse_->mountpoint(),
                            O_RDONLY | O_DIRECTORY);
     }));
   }
@@ -240,7 +240,7 @@ TEST_F(FuseHandlesTest, TheGenerationInTheHandleIsTheLow32BitsOfTheReply) {
   EXPECT_EQ(held.generation, kLowGeneration);
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor path, fuse_->Serve([&] {
-    return BackingOpenat(DirFd::Cwd(), fuse_->In("h"), O_PATH);
+    return BackingOpenat(DirFd::kCwd, fuse_->In("h"), O_PATH);
   }));
   // A name the kernel has not seen leads to the node again, now with 5: the
   // lookup (the stat of "h" would send none, its entry lives for ever) is
@@ -248,7 +248,7 @@ TEST_F(FuseHandlesTest, TheGenerationInTheHandleIsTheLow32BitsOfTheReply) {
   fuse_->ReuseNode(kFile, kLowGeneration, "i");
   size_t mark = fuse_->LogSize();
   ASSERT_THAT(
-      fuse_->Serve([&] { return BackingFstatat(DirFd::Cwd(), fuse_->In("i")); })
+      fuse_->Serve([&] { return BackingFstatat(DirFd::kCwd, fuse_->In("i")); })
           .status(),
       IsOk());
   EXPECT_THAT(NodeRequests(fuse_->Decoded(mark)),
@@ -371,7 +371,7 @@ TEST_F(FuseHandlesTest, OnlyTheExportCodesOpenOfADirectoryHasNoFlags) {
   absl::Status opened = fuse_->Serve([&]() -> absl::Status {
     std::string dir = fuse_->In("d");
     // As plainly as a program can.
-    RETURN_IF_ERROR(BackingOpenat(DirFd::Cwd(), dir, O_RDONLY).status());
+    RETURN_IF_ERROR(BackingOpenat(DirFd::kCwd, dir, O_RDONLY).status());
     RETURN_IF_ERROR(
         BackingOpenByHandleAt(mount_, held.handle.get(), O_RDONLY).status());
     return ListDirectory(dir).status();
@@ -387,9 +387,9 @@ TEST_F(FuseHandlesTest, OnlyTheExportCodesOpenOfADirectoryHasNoFlags) {
 TEST_F(FuseHandlesTest, APathWalkThroughDotDotAsksNoLookupOfIt) {
   size_t mark = fuse_->LogSize();
   absl::Status walked = fuse_->Serve([&]() -> absl::Status {
-    RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), fuse_->In("d/../f")).status());
+    RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd, fuse_->In("d/../f")).status());
     ASSIGN_OR_RETURN(FileDescriptor dir,
-                     BackingOpenat(DirFd::Cwd(), fuse_->In("d"), O_PATH));
+                     BackingOpenat(DirFd::kCwd, fuse_->In("d"), O_PATH));
     return BackingOpenat(dir, "..", O_RDONLY).status();
   });
   ASSERT_THAT(walked, IsOk());
@@ -455,7 +455,7 @@ TEST_F(SearchedFuseHandlesTest, TheServersModeAndAclDecideWhoSearches) {
       return InChild(
                  [&]() -> absl::StatusOr<std::string> {
                    RETURN_IF_ERROR(
-                       BackingFstatat(DirFd::Cwd(), fuse_->In("d/x000"))
+                       BackingFstatat(DirFd::kCwd, fuse_->In("d/x000"))
                            .status());
                    return "";
                  },
@@ -483,12 +483,11 @@ TEST_F(ExpiringFuseHandlesTest, ANameThatAWalkLeftIsAskedForAgain) {
   }));
   for (int i = 0; i < 2; ++i) {
     size_t mark = fuse_->LogSize();
-    ASSERT_THAT(fuse_
-                    ->Serve([&] {
-                      return BackingFstatat(DirFd::Cwd(), fuse_->In("d"));
-                    })
-                    .status(),
-                IsOk());
+    ASSERT_THAT(
+        fuse_
+            ->Serve([&] { return BackingFstatat(DirFd::kCwd, fuse_->In("d")); })
+            .status(),
+        IsOk());
     EXPECT_THAT(NodeRequests(fuse_->Decoded(mark)),
                 testing::ElementsAre(Request(FUSE_LOOKUP, kRoot, "d")));
   }
@@ -499,19 +498,18 @@ TEST_F(ExpiringFuseHandlesTest, ANameThatAWalkLeftIsAskedForAgain) {
 TEST_F(FuseHandlesTest, ARenamedNameKeepsItsTimeout) {
   size_t mark = 0;
   absl::Status moved = fuse_->Serve([&]() -> absl::Status {
-    RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), fuse_->In("f")).status());
-    RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), fuse_->In("d")).status());
-    return BackingRenameat2(DirFd::Cwd(), fuse_->In("f"), DirFd::Cwd(),
+    RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd, fuse_->In("f")).status());
+    RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd, fuse_->In("d")).status());
+    return BackingRenameat2(DirFd::kCwd, fuse_->In("f"), DirFd::kCwd,
                             fuse_->In("d/f"), 0);
   });
   ASSERT_THAT(moved, IsOk());
   mark = fuse_->LogSize();
-  ASSERT_THAT(fuse_
-                  ->Serve([&] {
-                    return BackingFstatat(DirFd::Cwd(), fuse_->In("d/f"));
-                  })
-                  .status(),
-              IsOk());
+  ASSERT_THAT(
+      fuse_
+          ->Serve([&] { return BackingFstatat(DirFd::kCwd, fuse_->In("d/f")); })
+          .status(),
+      IsOk());
   EXPECT_THAT(NodeRequests(fuse_->Decoded(mark)),
               testing::Each(testing::Not(testing::HasSubstr("name f"))));
 }

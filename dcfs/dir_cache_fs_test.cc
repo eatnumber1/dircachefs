@@ -1594,7 +1594,7 @@ void ReadBytes(std::string_view bytes, T &value, size_t at = 0) {
 void WriteFile(const std::string &path, std::string_view contents = "") {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0644));
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_TRUNC, 0644));
   if (!contents.empty()) {
     EXPECT_THAT(BackingWrite(fd, contents.data(), contents.size()),
                 IsOkAndHolds(contents.size()));
@@ -1611,7 +1611,7 @@ std::string ReadWholeFile(const std::string &path) {
 
 void AppendToFile(const std::string &path, std::string_view data) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_APPEND));
+                       BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_APPEND));
   EXPECT_THAT(BackingWrite(fd, data.data(), data.size()),
               IsOkAndHolds(data.size()));
 }
@@ -1627,7 +1627,7 @@ absl::StatusOr<size_t> UnappendedWrite(const std::string &path,
   constexpr size_t kAlignment = 4096;
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_APPEND | open_flags));
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_APPEND | open_flags));
   size_t room = (data.size() + kAlignment - 1) / kAlignment * kAlignment;
   std::unique_ptr<char[], decltype(&std::free)> buf(
       static_cast<char *>(std::aligned_alloc(kAlignment, room)), &std::free);
@@ -1693,7 +1693,7 @@ class OpenFileLimit {
 // chattr +a (`on`) or -a of the file at `path` on the backing filesystem.
 absl::Status SetAppendOnly(const std::string &path, bool on) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   int flags = 0;
   RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
   flags = on ? (flags | FS_APPEND_FL) : (flags & ~FS_APPEND_FL);
@@ -1702,7 +1702,7 @@ absl::Status SetAppendOnly(const std::string &path, bool on) {
 
 uint64_t InoOf(const std::string &path) {
   absl::StatusOr<struct stat> st =
-      BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+      BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
   EXPECT_THAT(st, IsOk()) << path;
   return st.ok() ? st->st_ino : 0;
 }
@@ -1898,7 +1898,7 @@ class DirCacheFSTest : public ::testing::Test {
     // namespace, and its flags cannot be read.
     ASSERT_OK_AND_ASSIGN(
         struct statx mount,
-        BackingStatx(DirFd::Cwd(), source_, 0, STATX_MNT_ID_UNIQUE));
+        BackingStatx(DirFd::kCwd, source_, 0, STATX_MNT_ID_UNIQUE));
     ctx_.source_mount_id = mount.stx_mnt_id;
     LookForHeldTimes(ctx_);
     if (!after_startup) {
@@ -2038,7 +2038,7 @@ class DirCacheFSTest : public ::testing::Test {
   absl::StatusOr<FileDescriptor> OpenSource() const {
     ASSIGN_OR_RETURN(
         FileDescriptor opened,
-        BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY));
     return CloneSource(opened);
   }
 
@@ -2048,7 +2048,7 @@ class DirCacheFSTest : public ::testing::Test {
                           bool source_is_idmapped = false) const {
     ASSIGN_OR_RETURN(
         FileDescriptor opened,
-        BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY));
     ASSIGN_OR_RETURN(FileDescriptor clone, CloneSourceNoAtime(opened));
     mounts.SetNoAtime(std::move(clone), source_is_idmapped);
     return absl::OkStatus();
@@ -2212,7 +2212,7 @@ class DirCacheFSTest : public ::testing::Test {
   // backing descriptor is read-only. Returns the handle (0 on failure).
   uint64_t OpenReadOnlySharedFd(const std::string &rel, InodeId id) {
     absl::StatusOr<FileDescriptor> raw_fd =
-        BackingOpenat(DirFd::Cwd(), Path(rel), O_RDONLY);
+        BackingOpenat(DirFd::kCwd, Path(rel), O_RDONLY);
     if (!raw_fd.ok()) return 0;
     const FileDescriptor &raw = *raw_fd;
     int flags = 0;
@@ -2708,8 +2708,8 @@ class DirCacheFSTest : public ::testing::Test {
   // id from 300. Undone at TearDown. The identity dcfs derives for it.
   SubvolumeIdentity FakeSubvolume(std::string_view rel) {
     std::string path = Path(rel);
-    EXPECT_THAT(BackingFchmodat(DirFd::Cwd(), path, 0751, 0), IsOk());
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), path);
+    EXPECT_THAT(BackingFchmodat(DirFd::kCwd, path, 0751, 0), IsOk());
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, path);
     EXPECT_THAT(st, IsOk());
     // chosen: a tree id of the range btrfs hands subvolumes, from 256.
     constexpr uint64_t kFirstTree = 300;
@@ -2724,7 +2724,7 @@ class DirCacheFSTest : public ::testing::Test {
   // placeholders (btrfs).
   void FakePlaceholder(std::string_view rel) {
     FakeSubvolume(rel);
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), Path(rel));
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, Path(rel));
     ASSERT_THAT(st, IsOk());
     FakeInodeNumbers()[st->st_ino] = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
     ctx_.filesystem = BackingFilesystemFor(BTRFS_SUPER_MAGIC, "");
@@ -2771,14 +2771,14 @@ class DirCacheFSTest : public ::testing::Test {
   // The inode of the cache database's WAL.
   ino_t WalInode() const {
     absl::StatusOr<struct stat> st =
-        BackingFstatat(DirFd::Cwd(), absl::StrCat(DbPath(), "-wal"));
+        BackingFstatat(DirFd::kCwd, absl::StrCat(DbPath(), "-wal"));
     EXPECT_THAT(st, IsOk());
     return st.ok() ? st->st_ino : 0;
   }
 
   // The inode of the cache database's main file.
   ino_t DbInode() const {
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), DbPath());
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, DbPath());
     EXPECT_THAT(st, IsOk());
     return st.ok() ? st->st_ino : 0;
   }
@@ -3068,7 +3068,7 @@ class DirCacheFSTest : public ::testing::Test {
   // cannot be opened.
   TestSession *AddSession(RequestHandler &handler) {
     absl::StatusOr<FileDescriptor> device =
-        BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR);
+        BackingOpenat(DirFd::kCwd, "/dev/null", O_RDWR);
     if (!device.ok()) {
       ADD_FAILURE() << "opening /dev/null: " << device.status();
       return nullptr;
@@ -3260,7 +3260,7 @@ class DirCacheFSTest : public ::testing::Test {
     constexpr struct timespec kOld = {.tv_sec = 1000000, .tv_nsec = 0};
     struct timespec times[2] = {kOld, kOld};
     EXPECT_THAT(
-        BackingUtimensat(DirFd::Cwd(), Path(rel), times, AT_SYMLINK_NOFOLLOW),
+        BackingUtimensat(DirFd::kCwd, Path(rel), times, AT_SYMLINK_NOFOLLOW),
         IsOk());
   }
 
@@ -3356,7 +3356,7 @@ class DirCacheFSTest : public ::testing::Test {
 // and is still in flight (its unlinkat has not run) when the old code built
 // the listing.
 TEST_F(DirCacheFSTest, ReaddirplusListsWhatWasCompleteWhenChecked) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/x"));
   WriteFile(Path("d/y"));
   Start();
@@ -3381,7 +3381,7 @@ TEST_F(DirCacheFSTest, ReaddirplusListsWhatWasCompleteWhenChecked) {
 // Readdir of a directory whose own dentry is unknown resolves ".." from the
 // backing filesystem (ParentOf): a suspension point too.
 TEST_F(DirCacheFSTest, ReaddirListsWhatWasCompleteWhenChecked) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/x"));
   WriteFile(Path("d/y"));
   Start();
@@ -3410,8 +3410,8 @@ TEST_F(DirCacheFSTest, ReaddirListsWhatWasCompleteWhenChecked) {
 // invalidation): the recorder's begin line of a's new row is a "parent"
 // one, which Trace.tla's OriginOK requires dirty.
 TEST_F(DirCacheFSTest, ARowParentOfInsertsIsBornDirty) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("a"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("a/b"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("a"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("a/b"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId a, Id("a"));
   ASSERT_OK_AND_ASSIGN(InodeId b, Id("b", a));
@@ -3640,7 +3640,7 @@ TEST_F(DirCacheFSTest, TheEndOfASessionWithNoAnsweredInitRunsNoDestroy) {
 class NoRefusalTest : public DirCacheFSTest {
  protected:
   void Build() {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
     WriteFile(Path("d/a"));
     ino_ = InoOf(Path("d/a"));
     Start();
@@ -3661,7 +3661,7 @@ class NoRefusalTest : public DirCacheFSTest {
         << "phase 1 refused what it resolved";
     EXPECT_EQ(counter.requests, 1 + nested) << "the hook did not run";
     EXPECT_FALSE(
-        BackingFstatat(DirFd::Cwd(), Path(absl::StrCat(dir, "/a"))).ok());
+        BackingFstatat(DirFd::kCwd, Path(absl::StrCat(dir, "/a"))).ok());
     if (rename) EXPECT_EQ(InoOf(Path(absl::StrCat(dir, "/b"))), ino_);
     EXPECT_NE(Cached(d_, "a").first, LookupResult::Kind::kFound);
   }
@@ -3713,7 +3713,7 @@ class NoRefusalTest : public DirCacheFSTest {
       EXPECT_EQ(Mkdir(e, "f").first.error, 0);
     });
     ExpectDone(rename, /*nested=*/2);
-    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("e/f")), IsOk());
+    EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("e/f")), IsOk());
   }
 
   // vfs_rename locks a directory it moves only between two parents.
@@ -3723,7 +3723,7 @@ class NoRefusalTest : public DirCacheFSTest {
       EXPECT_EQ(Rename(kRootInode, "d", kRootInode, "d2").error, 0);
     });
     ExpectDone(rename, /*nested=*/1, "d2");
-    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d2")), IsOk());
+    EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("d2")), IsOk());
   }
 
   void OpenForWriting() {
@@ -3831,10 +3831,9 @@ TEST_F(DirCacheFSTest, ReleaseEndsTheWritesForAFillThatBeganBefore) {
   // A fill begins and reads f's attributes; then a write, the RELEASE and
   // the last FORGET.
   const FillSnapshot snapshot = BeginFill(ctx_);
-  ASSERT_OK_AND_ASSIGN(
-      struct statx stale,
-      BackingStatx(DirFd::Cwd(), Path("f"), AT_SYMLINK_NOFOLLOW,
-                   STATX_BASIC_STATS | STATX_BTIME));
+  ASSERT_OK_AND_ASSIGN(struct statx stale,
+                       BackingStatx(DirFd::kCwd, Path("f"), AT_SYMLINK_NOFOLLOW,
+                                    STATX_BASIC_STATS | STATX_BTIME));
   AppendToFile(Path("f"), "late");
   ASSERT_EQ(Release(f, fh).error, 0);
   Forget(f, 1);
@@ -3948,7 +3947,7 @@ TEST_F(DirCacheFSTest, MkdirDuringASyncPointKeepsItsDirtyRows) {
 // runs during that population (after its fill snapshot), so the listing
 // cannot be recorded: EAGAIN, without populating it again.
 TEST_F(DirCacheFSTest, ReaddirGivesUpWhenItsListingCannotBeRecorded) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -3976,7 +3975,7 @@ TEST_F(DirCacheFSTest, ReaddirGivesUpWhenItsListingCannotBeRecorded) {
 // (EIO) and records nothing: a listing taken for the whole directory without
 // the names after that record would make them absent.
 TEST_F(DirCacheFSTest, AListingWhoseWalkFailsIsEioAndNotRecorded) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
   WriteFile(Path("d/b"));
   Start();
@@ -4000,7 +3999,7 @@ TEST_F(DirCacheFSTest, AListingWhoseWalkFailsIsEioAndNotRecorded) {
 // epoch. A child's guard event in it does not count: recording the row of
 // a file that is open touches the file's guard, not the directory's.
 TEST_F(DirCacheFSTest, ReaddirOfAnIncompleteDirectoryPopulatesItOnce) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -4026,7 +4025,7 @@ TEST_F(DirCacheFSTest, ReaddirOfAnIncompleteDirectoryPopulatesItOnce) {
 // and one that succeeds, a rename and an unlink (and both again, ENOENT),
 // and a sync point.
 TEST_F(DirCacheFSTest, CommonRequestsMatchTheModel) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
   WriteFile(Path("d/b"));
   Start();
@@ -4062,7 +4061,7 @@ TEST_F(DirCacheFSTest, CommonRequestsMatchTheModel) {
 // name that is not there (ENOENT, before phase 1), and a rename from a
 // caller who may not write the directory (EACCES).
 TEST_F(DirCacheFSTest, RenameFlagsAndRefusalsMatchTheModel) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
   WriteFile(Path("d/b"));
   WriteFile(Path("d/c"));
@@ -4089,7 +4088,7 @@ TEST_F(DirCacheFSTest, RenameFlagsAndRefusalsMatchTheModel) {
 // check).
 TEST_F(DirCacheFSTest,
        ARefusedRenameBeforeResolveLeavesBothNamesAsTheBackingHoldsThem) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
   WriteFile(Path("d/b"));
   Start();
@@ -4117,7 +4116,7 @@ TEST_F(DirCacheFSTest,
 // source name holds the backing's whiteout, not "missing", and the
 // destination holds the source object.
 TEST_F(DirCacheFSTest, AWhiteoutRenameLeavesTheWhiteoutAtTheOldName) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -4131,7 +4130,7 @@ TEST_F(DirCacheFSTest, AWhiteoutRenameLeavesTheWhiteoutAtTheOldName) {
   EXPECT_EQ(Cached(d, "a").first, LookupResult::Kind::kUnknown);
   ASSERT_OK_AND_ASSIGN(
       struct stat whiteout_stat,
-      BackingFstatat(DirFd::Cwd(), Path("d/a"), AT_SYMLINK_NOFOLLOW));
+      BackingFstatat(DirFd::kCwd, Path("d/a"), AT_SYMLINK_NOFOLLOW));
   EXPECT_EQ(whiteout_stat.st_mode & S_IFMT, static_cast<mode_t>(S_IFCHR));
   EXPECT_EQ(whiteout_stat.st_rdev, 0U);
 
@@ -4152,8 +4151,8 @@ TEST_F(DirCacheFSTest, AWhiteoutRenameLeavesTheWhiteoutAtTheOldName) {
 // a trace whose resolve meets a stub (the `boundary` cut), and this test
 // allows no cut.
 TEST_F(DirCacheFSTest, ARenameAcrossAStubIsRefused) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/mp"), 0755), IsOk());
   WriteFile(Path("d/a"));
   WriteFile(Path("d/f"));
   Start();
@@ -4190,8 +4189,8 @@ TEST_F(DirCacheFSTest, ARenameThatCannotBeRecordedIsNotMade) {
               IsOk());
   EXPECT_NE(Rename(kRootInode, "a", kRootInode, "b").error, 0);
   ASSERT_THAT(ctx_.db.Exec("DROP TRIGGER full"), IsOk());
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("a")), IsOk());
-  EXPECT_EQ(StatusToErrno(BackingFstatat(DirFd::Cwd(), Path("b")).status()),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("a")), IsOk());
+  EXPECT_EQ(StatusToErrno(BackingFstatat(DirFd::kCwd, Path("b")).status()),
             ENOENT);
   EXPECT_THAT(Id("a"), IsOkAndHolds(a));
 }
@@ -4202,7 +4201,7 @@ TEST_F(DirCacheFSTest, ARenameThatCannotBeRecordedIsNotMade) {
 // negative dentry is recorded, the destination's is untouched, and the
 // check reads nothing from the backing through the cache.
 TEST_F(DirCacheFSTest, ARenameOfAMissingSourceIsNoent) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/b"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -4225,7 +4224,7 @@ TEST_F(DirCacheFSTest, ARenameOfAMissingSourceIsNoent) {
 // dentry is untouched, the destination's negative dentry is recorded, and
 // the check reads nothing from the backing through the cache.
 TEST_F(DirCacheFSTest, AnExchangeWithAMissingDestinationIsNoent) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -4249,7 +4248,7 @@ TEST_F(DirCacheFSTest, AnExchangeWithAMissingDestinationIsNoent) {
 // entries for both equal the backing's, and the check reads nothing from the
 // backing through the cache.
 TEST_F(DirCacheFSTest, ARefusedRenameReresolvesBothNames) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/b"));
   WriteFile(Path("d/c"));
   Start();
@@ -4280,11 +4279,10 @@ class FailedBackingCallTest : public DirCacheFSTest {
   // "sub" with a directory in it, as the cache knows them.
   void SetUp() override {
     DirCacheFSTest::SetUp();
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), kDirectoryMode),
-                IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), kDirectoryMode), IsOk());
     WriteFile(Path("d/f"));
     for (std::string_view name : {"d/e", "d/full", "d/sub", "d/sub/in"}) {
-      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), kDirectoryMode),
+      ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path(name), kDirectoryMode),
                   IsOk());
     }
     WriteFile(Path("d/full/x"));
@@ -4318,7 +4316,7 @@ TEST_F(FailedBackingCallTest, ARemovalTheBackingRefusesRepliesItsErrno) {
             -EACCES);
   // Nothing went: the backing has all four, and the cache finds them.
   for (std::string_view name : {"f", "e", "full/x"}) {
-    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path(absl::StrCat("d/", name)),
+    EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path(absl::StrCat("d/", name)),
                                AT_SYMLINK_NOFOLLOW),
                 IsOk())
         << name;
@@ -4357,7 +4355,7 @@ TEST_F(FailedBackingCallTest, ACreationTheBackingRefusesRepliesItsErrno) {
             -EEXIST);
   ASSERT_OK_AND_ASSIGN(InodeId sub, Id("sub", d_));
   EXPECT_EQ(Link(sub, d_, "n").error, -EPERM);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d/n"), AT_SYMLINK_NOFOLLOW),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("d/n"), AT_SYMLINK_NOFOLLOW),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -4369,7 +4367,7 @@ TEST_F(FailedBackingCallTest, ARenameTheBackingRefusesRepliesItsErrno) {
   ASSERT_OK_AND_ASSIGN(InodeId in, Id("in", sub));
   EXPECT_EQ(Rename(d_, "sub", in, "x").error, -EINVAL);
   for (std::string_view name : {"e", "f", "full/x", "sub/in"}) {
-    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path(absl::StrCat("d/", name)),
+    EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path(absl::StrCat("d/", name)),
                                AT_SYMLINK_NOFOLLOW),
                 IsOk())
         << name;
@@ -4397,8 +4395,8 @@ TEST_F(FailedBackingCallTest, ASetattrTheBackingRefusesRepliesItsErrno) {
 // A getattr and a readdirplus of directories whose attributes are unknown
 // (left so by the setup): each refreshes them (its statx, then a fill).
 TEST_F(DirCacheFSTest, UnknownAttributesAreRefreshed) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d1"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d2"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d1"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d2"), 0755), IsOk());
   WriteFile(Path("d2/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d1, Id("d1"));
@@ -4463,7 +4461,7 @@ TEST_F(DirCacheFSTest, TraceScenarioMkdirDuringSync) {
 // A mkdir in d during a readdir's population of d (at its first probe,
 // after its fill snapshot): the recorder holds d's lines meanwhile.
 TEST_F(DirCacheFSTest, TraceScenarioMkdirDuringListing) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -4508,7 +4506,7 @@ TEST_F(DirCacheFSTest, WritableOpenOfAnImmutableFileIsRefused) {
   ASSERT_EQ(open.error, 0);
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   const int immutable = flags | FS_IMMUTABLE_FL;
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
@@ -4539,7 +4537,7 @@ TEST_F(DirCacheFSTest, WhatTheFlagsOfASharedFileSayOfAWritableOpen) {
   ASSERT_EQ(open.error, 0);
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   absl::Cleanup unflag = [&] {
     EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
@@ -4619,7 +4617,7 @@ TEST_F(DirCacheFSTest, WritableOpenOfAnAppendOnlyFileNeedsOAppend) {
   ASSERT_EQ(open.error, 0);
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   const int append_only = flags | FS_APPEND_FL;
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
@@ -4713,7 +4711,7 @@ TEST_F(DirCacheFSTest, RefusedAndFsxattrFlagChangesMatchTheRevalModel) {
 // name is, to the directory, a create (the model's "linkcreate", which
 // trace validation checks here: the second link is EEXIST).
 TEST_F(DirCacheFSTest, TmpfileLinkedIntoANameIsACreate) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/taken"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -4807,7 +4805,7 @@ TEST_F(DirCacheFSTest, CreateThatCannotBeRecordedRepliesEexist) {
       -EEXIST);
   ASSERT_THAT(db_.Exec("DROP TRIGGER no_insert"), IsOk());
   for (const char *name : {"new", "newdir", "fifo", "link"}) {
-    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path(name), AT_SYMLINK_NOFOLLOW),
+    EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path(name), AT_SYMLINK_NOFOLLOW),
                 IsOk())
         << name;
     EXPECT_THAT(CachedLookup(ctx_, kRootInode, name),
@@ -4829,7 +4827,7 @@ TEST_F(DirCacheFSTest, CreateThatCannotBeRecordedEndsItsTraceFailed) {
       absl::StrCat(std::getenv("TEST_TMPDIR"), "/create_not_recorded.trace");
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
   recorder_ = std::make_unique<TraceRecorder>(
       fd, "selfcheck", /*files=*/false, /*lifetimes=*/false,
       /*identities=*/false, /*directories=*/true);
@@ -4873,7 +4871,7 @@ TEST_F(DirCacheFSTest, CreateWhoseObjectWasSeenRepliesEexist) {
   Start();
   NameToHandleFailure() = EIO;
   EXPECT_EQ(Send(FUSE_MKNOD, kRootInode, MknodBody("fifo")).error, -EEXIST);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("fifo"), AT_SYMLINK_NOFOLLOW),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("fifo"), AT_SYMLINK_NOFOLLOW),
               IsOk());
   EXPECT_NE(Lookup(kRootInode, "fifo").second.nodeid, 0u);
 }
@@ -4885,7 +4883,7 @@ class UnlinkAfterSyscall : public ProtocolEvents {
   explicit UnlinkAfterSyscall(std::string path) : path_(std::move(path)) {}
   void MutationSyscall(Context &, const absl::Status &status) override {
     if (status.ok()) {
-      unlinked = BackingUnlinkat(DirFd::Cwd(), path_, 0).ok();
+      unlinked = BackingUnlinkat(DirFd::kCwd, path_, 0).ok();
     }
   }
   void NewChildProbed(Context &, Ino, std::string_view,
@@ -4928,7 +4926,7 @@ class ProbesSeen : public ProtocolEvents {
 // subvolume boundary), each as what it found.
 TEST_F(DirCacheFSTest, ALookupReportsWhatItsProbeFound) {
   WriteFile(Path("f"));
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   Start();
   FakeSubvolume("mp");
   // A complete listing, whose unknown names are resolved one by one.
@@ -4969,7 +4967,7 @@ class MutateWhilePopulating : public ProtocolEvents {
 // A lookup whose directory's listing cannot be recorded is answered from the
 // listing itself, caching nothing: the name is found.
 TEST_F(DirCacheFSTest, ALookupWhoseListingCannotBeRecordedIsAnsweredFromIt) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -4997,7 +4995,7 @@ class MutateAfterTheProbe : public ProtocolEvents {
 // A name resolved while its directory changed is not recorded: that it is not
 // there is answered all the same, but a boundary's stub needs its row.
 TEST_F(DirCacheFSTest, ANameResolvedDuringAChangeStaysUnknown) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   Start();
   FakeSubvolume("mp");
   ASSERT_THAT(List(kRootInode, false), IsOk());
@@ -5027,7 +5025,7 @@ class DropNewRowAfterPhase3 : public ProtocolEvents {
   // After phase 3 committed (Mutation::End).
   void MutationEnded(Context &, IdsFn) override {
     absl::StatusOr<struct stat> st =
-        BackingFstatat(DirFd::Cwd(), path_, AT_SYMLINK_NOFOLLOW);
+        BackingFstatat(DirFd::kCwd, path_, AT_SYMLINK_NOFOLLOW);
     if (!st.ok()) {
       dropped = st.status();
       return;
@@ -5083,7 +5081,7 @@ TEST_F(DirCacheFSTest, CreateWhoseWritesCannotBeginRepliesEexist) {
               IsOk());
   EXPECT_EQ(Create(kRootInode, "w", O_RDWR).reply.error, -EEXIST);
   ASSERT_THAT(db_.Exec("DROP TRIGGER no_unknown"), IsOk());
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("w")), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("w")), IsOk());
   EXPECT_NE(Lookup(kRootInode, "w").second.nodeid, 0u);
 }
 
@@ -5199,7 +5197,7 @@ TEST_F(DirCacheFSTest, EstaleWithTheNameGoneForgetsTheRow) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
   OpenByHandleFailures() = {ESTALE};
   EXPECT_EQ(Chmod(f, 0600).error, -ESTALE);
   EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
@@ -5210,7 +5208,7 @@ TEST_F(DirCacheFSTest, EstaleWithTheNameReplacedForgetsTheRow) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_THAT(
-      BackingRenameat2(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      BackingRenameat2(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
       IsOk());
   WriteFile(Path("f"));  // Another object under the name.
   OpenByHandleFailures() = {ESTALE};
@@ -5262,9 +5260,9 @@ struct EveryOpenIsStale {
 class EstaleParentTest : public DirCacheFSTest {
  protected:
   void SetUpTree() {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
     WriteFile(Path("d/f"));
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/e"), 0755), IsOk());
     WriteFile(Path("d/e/g"));
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
@@ -5296,7 +5294,7 @@ class EstaleParentTest : public DirCacheFSTest {
 TEST_F(EstaleParentTest, ParentGoneForgetsTheChild) {
   SetUpTree();
   ASSERT_THAT(
-      BackingRenameat2(DirFd::Cwd(), Path("d"), DirFd::Cwd(), Path("e"), 0),
+      BackingRenameat2(DirFd::kCwd, Path("d"), DirFd::kCwd, Path("e"), 0),
       IsOk());
   OpenByHandleFailures() = {ESTALE, ESTALE};
   EXPECT_EQ(Getattr(f_).first.error, -ESTALE);
@@ -5309,7 +5307,7 @@ TEST_F(EstaleParentTest, ParentGoneForgetsTheChild) {
 TEST_F(EstaleParentTest, ATopNameGoneForgetsThePathBelow) {
   SetUpTree();
   ASSERT_THAT(
-      BackingRenameat2(DirFd::Cwd(), Path("d"), DirFd::Cwd(), Path("other"), 0),
+      BackingRenameat2(DirFd::kCwd, Path("d"), DirFd::kCwd, Path("other"), 0),
       IsOk());
   OpenByHandleFailures() = {ESTALE, ESTALE, ESTALE};
   EXPECT_EQ(Getattr(g_).first.error, -ESTALE);
@@ -5335,7 +5333,7 @@ TEST_F(EstaleParentTest, ADirectoryAndAGoneFileWithNoNameAreStale) {
   EXPECT_EQ(Getattr(e_).first.error, -ESTALE);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
   EXPECT_THAT(OpenNode(ctx_, e_, O_RDONLY | O_DIRECTORY), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d/f"), 0), IsOk());
   for (int i = 0; i < 2; ++i) {
     EXPECT_EQ(Getattr(f_).first.error, -ESTALE);
     EXPECT_EQ(Open(f_, O_RDONLY).first.error, -ESTALE);
@@ -5410,9 +5408,8 @@ TEST_F(EstaleParentTest, DirectoriesThatNameEachOtherAreAskedAboutOnce) {
 // directory dcfs never listed: its row stays, and that name leads to it.
 TEST_F(EstaleParentTest, ARecoveredRowWithAnotherLinkStays) {
   WriteFile(Path("l"));
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("l"), DirFd::Cwd(), Path("m"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("l"), DirFd::kCwd, Path("m"), 0),
+              IsOk());
   SetUpTree();
   ASSERT_OK_AND_ASSIGN(InodeId l, Id("l"));
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
@@ -5456,7 +5453,7 @@ TEST_F(EstaleParentTest, ACacheThatFailsTheCheckKeepsTheRow) {
   OpenByHandleFailures() = {ESTALE};
   EXPECT_NE(Getattr(f_).first.error, 0) << "no names";
   ASSERT_THAT(db_.Exec("ALTER TABLE hidden RENAME TO dentries"), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d/f"), 0), IsOk());
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_delete BEFORE DELETE ON inodes "
                        "BEGIN SELECT RAISE(ABORT, 'no deletes'); END"),
               IsOk());
@@ -5558,12 +5555,12 @@ class GoneRowsTest : public EstaleParentTest {
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
     InodeId dirty[] = {f_};
     ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("d/f"), kChangedMode, 0),
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("d/f"), kChangedMode, 0),
                 IsOk());
   }
   void LinkOnBacking(std::string_view from, std::string_view to) {
     ASSERT_THAT(
-        BackingLinkat(DirFd::Cwd(), Path(from), DirFd::Cwd(), Path(to), 0),
+        BackingLinkat(DirFd::kCwd, Path(from), DirFd::kCwd, Path(to), 0),
         IsOk());
   }
 };
@@ -5659,7 +5656,7 @@ TEST_F(GoneRowsTest, AnOpenFileThatCannotBeReadKeepsItsRowUntilItsRelease) {
     std::string path;
     int left = 2;
     void operator()() {
-      bool there = BackingOpenat(DirFd::Cwd(), path, O_PATH | O_CLOEXEC).ok();
+      bool there = BackingOpenat(DirFd::kCwd, path, O_PATH | O_CLOEXEC).ok();
       if (!there && --left == 0) {
         StatxFailure() = EIO;
         return;
@@ -5682,8 +5679,8 @@ TEST_F(GoneRowsTest, TheProbeForgetsAnUnlinkedAndAReplacedObject) {
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), Path("d/f"), O_RDONLY | O_CLOEXEC));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+      BackingOpenat(DirFd::kCwd, Path("d/f"), O_RDONLY | O_CLOEXEC));
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d/f"), 0), IsOk());
   ASSERT_OK_AND_ASSIGN(CachedAttr g, GetAttr(ctx_, g_));
   FakeInodeNumbers()[g.backing_ino] = g.backing_ino + 1;
   InodeId dirty[] = {f_, g_};
@@ -5709,7 +5706,7 @@ TEST_F(GoneRowsTest, ACutRemovalLeavesARowThatServesNothing) {
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     if (boot == "boot") {
       ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
-      ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+      ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d/f"), 0), IsOk());
     }
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
     SyncfsHook() = [] {};
@@ -5760,7 +5757,7 @@ TEST_F(GoneRowsTest, AStartOpensEachRowOnceAndSyncsNothing) {
   for (int i = 0; i < kGone; ++i) {
     ASSERT_OK_AND_ASSIGN(InodeId id, Id(name(i)));
     dirty.push_back(id);
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(name(i)), 0), IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path(name(i)), 0), IsOk());
   }
   ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
   for (std::string_view boot : {"same", "next"}) {
@@ -5781,7 +5778,7 @@ TEST_F(GoneRowsTest, AStartOpensEachRowOnceAndSyncsNothing) {
 TEST_F(GoneRowsTest, ANewObjectWithTheNumberIsAnother) {
   SetUpTree();
   ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d/f"), 0), IsOk());
   WriteFile(Path("d/new"));
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET backing_ino = ",
                                     InoOf(Path("d/new")), " WHERE id = ", f_)),
@@ -5821,7 +5818,7 @@ TEST_F(GoneRowsTest, AListingWithANameLeftUnknownCountsAsNotRead) {
   SetUpTree();
   ASSERT_THAT(List(d_, false), IsOk());
   ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/mp"), 0755), IsOk());
   FakeSubvolume("d/mp");
   FsIoctl() = {.enabled = true,
                .cmd = static_cast<uint32_t>(BTRFS_IOC_GET_SUBVOL_INFO),
@@ -5910,9 +5907,9 @@ TEST_F(GoneRowsTest, ARowWhoseProbeFailedIsDecidedLater) {
   SetUpTree();
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), Path("d/f"), O_RDONLY | O_CLOEXEC));
+      BackingOpenat(DirFd::kCwd, Path("d/f"), O_RDONLY | O_CLOEXEC));
   ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d/f"), 0), IsOk());
   OpenByHandleFailures() = {0, EMFILE};  // d's probe, then f's.
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
@@ -5982,7 +5979,7 @@ TEST_F(GoneRowsTest, AStartThatReadsEveryObjectSyncsNothing) {
 TEST_F(GoneRowsTest, AStartThatCarriesDirtyRowsLooksForNoGoneRow) {
   SetUpTree();
   ASSERT_THAT(Restart("boot"), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d/f"), 0), IsOk());
   ASSERT_THAT(SetNegative(ctx_, d_, "f"), IsOk());
   InodeId dirty[] = {g_};
   ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
@@ -6026,7 +6023,7 @@ TEST_F(DirCacheFSTest, AStaleStatxWithTheNameGoneForgetsTheRow) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   ASSERT_THAT(
-      BackingRenameat2(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      BackingRenameat2(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
       IsOk());
   StatxFailure() = ESTALE;
   EXPECT_EQ(Getattr(f).first.error, -ESTALE);
@@ -6166,7 +6163,7 @@ TEST_F(DirCacheFSTest, TmpfileUndoGivesBackItsPassthroughId) {
 // A tmpfile in a directory whose backing open fails, and in a stub, and one
 // whose handle cannot be read.
 TEST_F(DirCacheFSTest, TmpfileFailuresAreReplied) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   Start();
   FakeSubvolume("mp");
   auto [lookup, entry] = Lookup(kRootInode, "mp");
@@ -6190,7 +6187,7 @@ TEST_F(DirCacheFSTest, ASourceWhoseHandlesAreTooLongIsRefusedSayingSo) {
   Start();
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor proc,
-      BackingOpenat(DirFd::Cwd(), "/proc", O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, "/proc", O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(ProbeRoot(ctx_, proc), StatusIs(absl::StatusCode::kUnimplemented))
       << "no UUID";
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
@@ -6245,7 +6242,7 @@ TEST_F(DirCacheFSTest, AnObjectIsUnchangedByItsNumberAndChangeTime) {
   EXPECT_EQ(
       StatusToErrno(LookAtObject(ctx_, FileDescriptor(), as_it_is).status()),
       EBADF);
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
   // The kernel's last inode of it goes with the lookup.
   Forget(static_cast<InodeId>(entry.nodeid), 1);
   EXPECT_THAT(LookAtObject(ctx_, source, as_it_is),
@@ -6289,7 +6286,7 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   // read-only (the file was immutable when it was opened).
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("dst"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("dst"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   const int immutable = flags | FS_IMMUTABLE_FL;
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
@@ -6308,14 +6305,14 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
 TEST_F(DirCacheFSTest, FsyncAndFsyncdirFlagsPickFdatasyncOrFsync) {
   constexpr uint32_t kDatasync = FUSE_FSYNC_FDATASYNC;
   WriteFile(Path("f"));
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_OK_AND_ASSIGN(struct stat file_st,
-                       BackingFstatat(DirFd::Cwd(), Path("f")));
+                       BackingFstatat(DirFd::kCwd, Path("f")));
   ASSERT_OK_AND_ASSIGN(struct stat dir_st,
-                       BackingFstatat(DirFd::Cwd(), Path("d")));
+                       BackingFstatat(DirFd::kCwd, Path("d")));
   auto [opened, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(opened.error, 0);
   auto count = [](const std::vector<ino_t> &calls, ino_t ino) {
@@ -6359,12 +6356,12 @@ TEST_F(DirCacheFSTest, FallocateCarriesItsModeOffsetAndLength) {
   ASSERT_EQ(punch_open.error, 0);
 
   ASSERT_OK_AND_ASSIGN(struct stat before,
-                       BackingFstatat(DirFd::Cwd(), Path("grow")));
+                       BackingFstatat(DirFd::kCwd, Path("grow")));
   EXPECT_EQ(
       Fallocate(grow, grow_fh, FALLOC_FL_KEEP_SIZE, kBeyond, kAllocated).error,
       0);
   ASSERT_OK_AND_ASSIGN(struct stat after,
-                       BackingFstatat(DirFd::Cwd(), Path("grow")));
+                       BackingFstatat(DirFd::kCwd, Path("grow")));
   EXPECT_EQ(after.st_size, before.st_size);
   EXPECT_GT(after.st_blocks, before.st_blocks);
 
@@ -6415,14 +6412,14 @@ TEST_F(DirCacheFSTest, CopyFileRangeCarriesItsOffsetsLengthAndFlags) {
 
 TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   WriteFile(Path("f"));
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   int flags = 0;
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                         BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
     ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   }
   auto output = [](const Reply &reply) {
@@ -6443,7 +6440,7 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   EXPECT_THAT(Dirty(), Contains(f));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
-  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), Path("f")));
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::kCwd, Path("f")));
   EXPECT_THAT(attr.times,
               Optional(Field(&StatxTimeSet::ctime,
                              absl::FromUnixSeconds(st.st_ctim.tv_sec) +
@@ -6670,9 +6667,9 @@ TEST_F(DirCacheFSTest, TrimAndLabelIoctlsGoToTheObjectAsTheCaller) {
   auto [opened, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(opened.error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat root_st,
-                       BackingFstatat(DirFd::Cwd(), source_));
+                       BackingFstatat(DirFd::kCwd, source_));
   ASSERT_OK_AND_ASSIGN(struct stat f_st,
-                       BackingFstatat(DirFd::Cwd(), Path("f")));
+                       BackingFstatat(DirFd::kCwd, Path("f")));
   struct fstrim_range range = kSentRange;
   struct Command {
     unsigned int cmd;
@@ -6753,7 +6750,7 @@ TEST_F(DirCacheFSTest, TrimAndLabelIoctlsAnswerAsTheBacking) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor native,
-      BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY));
   auto native_label = [&]() -> std::string {
     std::string buf(FSLABEL_MAX, '\0');
     CHECK_OK(BackingIoctl<FS_IOC_GETFSLABEL>(native, buf.data()));
@@ -6848,9 +6845,9 @@ TEST_F(DirCacheFSTest, AShutdownGoesToTheBackingWithTheCallersOwnFlag) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(struct stat root_st,
-                       BackingFstatat(DirFd::Cwd(), source_));
+                       BackingFstatat(DirFd::kCwd, source_));
   ASSERT_OK_AND_ASSIGN(struct stat f_st,
-                       BackingFstatat(DirFd::Cwd(), Path("f")));
+                       BackingFstatat(DirFd::kCwd, Path("f")));
   struct Target {
     std::string name;
     InodeId id;
@@ -7408,7 +7405,7 @@ TEST_F(DirCacheFSTest, AWritableOpenDropsTheFilesCachedAttributes) {
 // so a GETATTR answered before the create would be installed after it), and
 // so does one whose backing syscall failed.
 TEST_F(DirCacheFSTest, ACreateDropsItsParentsCachedAttributes) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   MakeOld("d");
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -7431,8 +7428,8 @@ TEST_F(DirCacheFSTest, ACreateDropsItsParentsCachedAttributes) {
 // An unlink or an rmdir drops the parent's and the removed object's, and so
 // does one that the backing refuses; one that finds nothing drops nothing.
 TEST_F(DirCacheFSTest, ARemovalDropsTheParentsAndTheObjectsCachedAttributes) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/e"), 0755), IsOk());
   WriteFile(Path("d/f"));
   for (std::string_view rel : {"d", "d/e", "d/f"}) MakeOld(rel);
   Start();
@@ -7459,8 +7456,8 @@ TEST_F(DirCacheFSTest, ARemovalDropsTheParentsAndTheObjectsCachedAttributes) {
 // the disk is awake: the kernel has dropped its own, and the next stat would
 // have to wake the disk for them.
 TEST_F(DirCacheFSTest, AFailedChangeOfNamesLeavesTheAttributesKnown) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/full"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/full"), 0755), IsOk());
   WriteFile(Path("d/full/f"));
   WriteFile(Path("d/x"));
   Start();
@@ -7487,8 +7484,8 @@ TEST_F(DirCacheFSTest, AFailedChangeOfNamesLeavesTheAttributesKnown) {
 // objects', and so does one that the backing refuses; one that finds nothing
 // drops nothing.
 TEST_F(DirCacheFSTest, ARenameDropsEveryInodeItChanged) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("e"), 0755), IsOk());
   for (std::string_view name : {"a", "b", "x", "y"}) {
     WriteFile(Path(absl::StrCat("d/", name)));
     MakeOld(absl::StrCat("d/", name));
@@ -7521,7 +7518,7 @@ TEST_F(DirCacheFSTest, ARenameDropsEveryInodeItChanged) {
 // (LinkRemoved) too. (The linked object's attributes come in the reply,
 // whose install moves its attr_version; one that fails drops them as well.)
 TEST_F(DirCacheFSTest, ALinkDropsTheNewParentsCachedAttributes) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("e"), 0755), IsOk());
   WriteFile(Path("f"));
   MakeOld("e");
   MakeOld("");
@@ -7582,7 +7579,7 @@ TEST_F(DirCacheFSTest, AnXattrChangeDropsItsObjectsCachedAttributes) {
 // away.
 TEST_F(DirCacheFSTest, ASetattrThatFailsAfterAChangeDropsTheFile) {
   WriteFile(Path("f"), "data");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 0666, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f"), 0666, 0), IsOk());
   MakeOld("f");
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -7606,14 +7603,14 @@ TEST_F(DirCacheFSTest, ASetattrThatFailsAfterAChangeDropsTheFile) {
   EXPECT_EQ(give_away(FATTR_UID).error, -EPERM);
   ExpectDrops({f});
   EXPECT_EQ(give_away(FATTR_SIZE | FATTR_UID).error, -EPERM);
-  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), Path("f")));
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::kCwd, Path("f")));
   ASSERT_EQ(st.st_size, 1) << "the size changed before the chown failed";
   ExpectDrops({f});
 
   // Removed while the kernel holds it: answered through its descriptor.
   // `held` is the test's own, to give the size back behind dcfs's back.
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDWR));
   // The kernel's lookup: what it holds is a removed object after the
   // unlink (HoldForRemoval).
   ASSERT_NE(Lookup(kRootInode, "f").second.nodeid, 0u);
@@ -7897,7 +7894,7 @@ void SetTimes(const std::string &path, int64_t atime_ago, int64_t mtime_ago) {
       {.tv_sec = now.tv_sec - atime_ago, .tv_nsec = 0},
       {.tv_sec = now.tv_sec - mtime_ago, .tv_nsec = 0},
   };
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), path, times, AT_SYMLINK_NOFOLLOW),
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, path, times, AT_SYMLINK_NOFOLLOW),
               IsOk())
       << path;
 }
@@ -7919,7 +7916,7 @@ void MakeOldFileAt(const std::string &path) {
 // The access time of `path` on the backing filesystem (a symlink's own).
 absl::Time BackingAtime(const std::string &path) {
   absl::StatusOr<struct statx> stx =
-      BackingStatx(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, STATX_ATIME);
+      BackingStatx(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW, STATX_ATIME);
   EXPECT_THAT(stx, IsOk()) << path;
   if (!stx.ok()) return absl::InfinitePast();
   return absl::FromUnixSeconds(stx->stx_atime.tv_sec) +
@@ -7930,7 +7927,7 @@ absl::Time BackingAtime(const std::string &path) {
 // `flags`: what a passthrough read does to the backing inode.
 void ReadBacking(const std::string &path, int flags = O_RDONLY) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), path, flags));
+                       BackingOpenat(DirFd::kCwd, path, flags));
   char c = 0;
   ASSERT_THAT(BackingRead(fd, &c, 1), IsOkAndHolds(1)) << path;
 }
@@ -8341,9 +8338,8 @@ TEST_F(AtimeTest, ALastWriterWhoseRowCannotBeWrittenStaysHeld) {
 // reader's open as it was.
 TEST_F(AtimeTest, AnOutOfBandLinksReadOnlyCreateJoinsTheHold) {
   MakeOldFile();
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
+              IsOk());
   Start();
   checker_->RecordViolations(true);
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -8400,7 +8396,7 @@ TEST_F(DirCacheFSTest, CreateCarriesItsFlagsModeAndUmask) {
     EXPECT_THAT(Book()->SharedFileOf(made.id),
                 SharedFileCounting(1, c.writable_refs));
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path(c.name)));
+                         BackingFstatat(DirFd::kCwd, Path(c.name)));
     EXPECT_EQ(st.st_mode & (kAllBits | kExtra), (kAllBits & ~kUmask) | kExtra);
     EXPECT_EQ(Release(made.id, made.fh).error, 0);
   }
@@ -8444,7 +8440,7 @@ TEST_F(DirCacheFSTest, MkdirAndMknodCarryTheirUmask) {
   for (std::string_view name : {"d", "p"}) {
     SCOPED_TRACE(name);
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path(name)));
+                         BackingFstatat(DirFd::kCwd, Path(name)));
     EXPECT_EQ(st.st_mode & kAllBits, kAllBits & ~kUmask);
   }
 }
@@ -8457,15 +8453,13 @@ TEST_F(DirCacheFSTest, MkdirAndMknodCarryTheirUmask) {
 TEST_F(DirCacheFSTest, CreateCarriesItsAppendFlag) {
   WriteFile(Path("f"));
   AppendToFile(Path("f"), "0123");
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("h"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
+              IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("h"), 0),
+              IsOk());
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   int append_only = flags | FS_APPEND_FL;
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
@@ -8853,7 +8847,7 @@ TEST_F(AtimeTest, ALastForgetWhoseDeleteOfAnUnlinkedRowFailsKeepsTheHold) {
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
   OpenAndRelease(f, O_RDWR);
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_delete BEFORE DELETE ON "
                        "inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
               IsOk());
@@ -8953,7 +8947,7 @@ TEST_F(AtimeTest, ACleanReleaseKeepsTheRowsOwnMark) {
   // The power loss: the backing's lazy write-back of the access time lost.
   struct timespec times[2] = {absl::ToTimespec(before),
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("f"), times, 0), IsOk());
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, Path("f"), times, 0), IsOk());
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_EQ(CachedAtime(f), before);
 }
@@ -9094,7 +9088,7 @@ TEST_F(AtimeTest, NoatimeFlagIsRespected) {
   MakeOldFile();
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
     int flags = 0;
     ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags), IsOk());
     flags |= FS_NOATIME_FL;
@@ -9240,7 +9234,7 @@ TEST_F(AtimeTest, PowerLossAfterAReadServesTheBackingsAtime) {
   ASSERT_GT(CachedAtime(f), before);
   const struct timespec times[2] = {absl::ToTimespec(before),
                                     {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("f"), times, 0), IsOk());
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, Path("f"), times, 0), IsOk());
 
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_EQ(CachedAtime(f), before);
@@ -9347,7 +9341,7 @@ TEST_F(AtimeTest, AHoldACrashEndedIsClosedDirtyAfterARead) {
   // The power loss: the backing's lazy write-back of the access time lost.
   struct timespec times[2] = {absl::ToTimespec(before),
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("f"), times, 0), IsOk());
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, Path("f"), times, 0), IsOk());
   ASSERT_THAT(Restart("boot2"), IsOk());
   EXPECT_EQ(CachedAtime(f), before);
 }
@@ -9462,7 +9456,7 @@ TEST_F(AtimeTest, ALateCloseOfAFileUnlinkedSinceEndsTheHold) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
@@ -9481,7 +9475,7 @@ TEST_F(AtimeTest, ALateCloseOfAFileGoneSinceMarksNothing) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
   OpenByHandleFailures().push_back(ESTALE);
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
@@ -9666,7 +9660,7 @@ TEST_F(AtimeTest, TheStartEndsTheHoldsAStopLeft) {
 // A listing that is never recorded for the mutations that overlap it fails
 // as a listing that keeps being invalidated does, naming the directory.
 TEST_F(DirCacheFSTest, AListingThatIsNeverRecordedNamesItsDirectory) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -9727,10 +9721,10 @@ class DeadConnectionTest : public AtimeTest {
     AtimeTest::SetUp();
     // Beside the source tree, outside it.
     connections_path_ = absl::StrCat(source_, "-connections");
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), connections_path_, 0700), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, connections_path_, 0700), IsOk());
     ASSERT_OK_AND_ASSIGN(
         connections_,
-        BackingOpenat(DirFd::Cwd(), connections_path_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, connections_path_, O_RDONLY | O_DIRECTORY));
   }
 
   void TearDown() override {
@@ -10351,7 +10345,7 @@ TEST_F(AtimeTest, ARemovedFileHeldForReadingThatIsLinkedGetsItsHold) {
               IsOk());
   struct timespec times[2] = {absl::ToTimespec(before),
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("named"), times, 0), IsOk());
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, Path("named"), times, 0), IsOk());
   ASSERT_THAT(Restart("boot2"), IsOk());
   EXPECT_EQ(CachedAtime(tmp.id), before);
 }
@@ -10850,7 +10844,7 @@ TEST_F(AtimeTest, AFailedOpenKeepsTheHoldOfAFailedRecord) {
   // (EPERM), before any phase 1.
   auto set_immutable = [&](bool on) {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
     int flags = 0;
     ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags), IsOk());
     flags = on ? (flags | FS_IMMUTABLE_FL) : (flags & ~FS_IMMUTABLE_FL);
@@ -10935,7 +10929,7 @@ TEST_F(AtimeTest, RecoveryOfAnAtimeOnlyRowForgetsOnlyItsAttributes) {
 
 // On a noatime mount a listing stamps nothing.
 TEST_F(AtimeTest, ReaddirOnANoatimeMountStampsNothing) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   RemountSource(MS_NOATIME);
   Start();
   ASSERT_EQ(ctx_.atime, AtimePolicy::kNever);
@@ -11004,7 +10998,7 @@ class ReaddirWorkTest : public DirCacheFSTest {
 
   // Steps of one warm full listing of a directory of `n` entries.
   void WarmListingSteps(int n, bool plus, int64_t *steps) {
-    EXPECT_THAT(BackingMkdirat(DirFd::Cwd(), Path("many"), 0755), IsOk());
+    EXPECT_THAT(BackingMkdirat(DirFd::kCwd, Path("many"), 0755), IsOk());
     for (int i = 0; i < n; ++i) {
       WriteFile(Path(absl::StrFormat("many/file-%05d", i)));
     }
@@ -11200,7 +11194,7 @@ TEST_F(ClockTest, AStepOfAFailingPointCostsTheSameWhateverTheDirtySetsSize) {
   constexpr int64_t kMany = 1500;  // Chosen: more than two steps read.
   ASSERT_THAT(MarkDirty(ctx_, std::vector<InodeId>{kRootInode}), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat source,
-                       BackingFstatat(DirFd::Cwd(), source_));
+                       BackingFstatat(DirFd::kCwd, source_));
   FsyncFailsFor() = source.st_ino;
   clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
   Tick();  // The first failure, logged.
@@ -11346,7 +11340,7 @@ TEST_F(DirCacheFSTest, TheDispatcherAnswersASessionsOwnMessageAsABug) {
 // reaches DirCacheFS::ServeMountpoint through the dispatcher: one its
 // handler answers (STATFS) runs that handler, and a change is refused.
 TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   ctx_.mountpoints.names.insert("mp");
   Start();
   auto [lookup, entry] = Lookup(kRootInode, "mp");
@@ -11412,7 +11406,7 @@ TEST_F(DirCacheFSTest, ASetflagsArgumentIsItsInputsIntOrNone) {
   observers_->Add(&recorded);
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   std::string whole(reinterpret_cast<const char *>(&flags), sizeof(flags));
   EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, whole, 0).error, 0);
@@ -11431,7 +11425,7 @@ TEST_F(DirCacheFSTest, ASetflagsArgumentIsItsInputsIntOrNone) {
 // syscall; with no commit since the last durable point, there is none. A
 // periodic sync point with nothing to do still restarts the interval.
 TEST_F(ClockTest, CommitsAloneDriveThePeriodicDurablePoint) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/x"));
   WriteFile(Path("f"));
   Start();
@@ -11550,7 +11544,7 @@ TEST_F(ClockTest, FsyncWithNothingCommittedLeavesTheCacheAlone) {
 // F1581): every later FSYNC and FSYNCDIR replies EIO too, though the WAL's
 // fsync would return 0.
 TEST_F(ClockTest, FailedDurablePointFailsTheFsync) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("gone"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("gone"), 0755), IsOk());
   WriteFile(Path("f"));
   Start();
   auto [lookup, entry] = Lookup(kRootInode, "f");
@@ -11596,7 +11590,7 @@ TEST_F(ClockTest, FailedDurablePointFailsTheFsync) {
 // SQLITE_CORRUPT. The invariant checks that could not read the database
 // find no violation.
 TEST_F(DirCacheFSTest, RefusedCacheReadIsEio) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   checker_->RecordViolations(true);
   PreadFailsFor() = {DbInode(), WalInode()};
@@ -11754,7 +11748,7 @@ TEST_F(ClockTest, AFailingSyncPointIsWarnedOnceAMinuteWithItsDirtyRows) {
   AllLogCapture log;
   constexpr std::string_view kFailed = "periodic sync of the backing";
   ASSERT_OK_AND_ASSIGN(struct stat source,
-                       BackingFstatat(DirFd::Cwd(), source_));
+                       BackingFstatat(DirFd::kCwd, source_));
   FsyncFailsFor() = source.st_ino;
 
   clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
@@ -11812,7 +11806,7 @@ TEST_F(ClockTest, AFailingSyncPointIsWarnedOnceAMinuteWithItsDirtyRows) {
 // the request gets ENOTSUP, and the log names the stub as unreadable, not
 // gone.
 TEST_F(DirCacheFSTest, AStubWhoseRowCannotBeReadIsStillRefused) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   Start();
   FakeSubvolume("mp");
   auto [lookup, entry] = Lookup(kRootInode, "mp");
@@ -11981,7 +11975,7 @@ TEST_F(DirCacheFSTest, TheAttrReplyCarriesTheCachedTimes) {
 // as a difference, and the cached negative entry for the new name is
 // forgotten.
 TEST_F(DirCacheFSTest, ADirectoryChangedBehindWithANotATimeIsRelisted) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), kDirMode), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_EQ(Lookup(d, "new").second.nodeid, 0u) << "a negative entry";
@@ -12004,7 +11998,7 @@ TEST_F(DirCacheFSTest, ADirectoryChangedBehindWithANotATimeIsRelisted) {
 // say its attributes were filled: the model's getattr of it then refreshes
 // them.
 TEST_F(DirCacheFSTest, AChildListedWithANotATimeIsUnknownInTheTrace) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), kDirMode), IsOk());
   Start();
   StartTrace();
   NotATime().mtime = true;
@@ -12452,7 +12446,7 @@ TEST_F(DirCacheFSTest, ARelinkWithAWriterOpenServesTheWritesAfterIt) {
   ASSERT_EQ(link.error, 0);
   AppendToFile(Path("named"), "written after the link");
   ASSERT_OK_AND_ASSIGN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), Path("named")));
+                       BackingFstatat(DirFd::kCwd, Path("named")));
   ASSERT_EQ(st.st_size, 22);
   auto [lookup, entry] = Lookup(kRootInode, "named");
   ASSERT_EQ(lookup.error, 0);
@@ -12592,7 +12586,7 @@ TEST_F(DirCacheFSTest, ALinkOfARetiredFileWithNoTimesRepliesEexist) {
   WatchDrops();
   StatxFailure() = EIO;
   auto [reply, entry] = LinkEntry(tmp.id, kRootInode, "t");
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), Path("t")), IsOk())
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, Path("t")), IsOk())
       << "the link reached the backing";
   EXPECT_EQ(reply.error, -EEXIST)
       << "replied mtime " << entry.attr.mtime << "." << entry.attr.mtimensec;
@@ -12601,7 +12595,7 @@ TEST_F(DirCacheFSTest, ALinkOfARetiredFileWithNoTimesRepliesEexist) {
 
 // Whether the backing has an entry at `path`, by fstatat, not statx.
 bool BackingHas(const std::string &path) {
-  return BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW).ok();
+  return BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW).ok();
 }
 
 // After that EEXIST the kernel's inode is still linkable (vfs_link clears
@@ -12700,7 +12694,7 @@ TEST_F(DirCacheFSTest, ASetattrOfARemovedFileWhoseReplyFailsDropsIt) {
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   // Removed while the kernel holds it (HoldForRemoval).
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
   WatchDrops();
@@ -12842,7 +12836,7 @@ TEST_F(DirCacheFSTest, ASetattrWithNoTimesToReplyRepliesTheRefreshError) {
   constexpr mode_t kAfter = 0600;
   constexpr mode_t kPermissions = 07777;
   WriteFile(Path("f"));
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), kBefore, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f"), kBefore, 0), IsOk());
   Start();
   NotATime().mtime = true;
   auto [lookup, entry] = Lookup(kRootInode, "f");
@@ -12852,12 +12846,12 @@ TEST_F(DirCacheFSTest, ASetattrWithNoTimesToReplyRepliesTheRefreshError) {
   WatchDrops();
   std::string path = Path("f");
   StatxHook() = FailEveryStatxFrom([path] {
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), path);
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, path);
     return st.ok() && (st->st_mode & kPermissions) == kAfter;
   });
   Reply reply = Chmod(f, S_IFREG | kAfter);
   StatxHook() = {};
-  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), path));
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::kCwd, path));
   ASSERT_EQ(st.st_mode & kPermissions, kAfter)
       << "the chmod reached the backing";
   struct fuse_attr_out out{};
@@ -12890,7 +12884,7 @@ TEST_F(DirCacheFSTest, ALinkWithNoTimesToReplyRepliesEexistAndDropsIt) {
   StatxHook() = FailEveryStatxFrom([path] { return BackingHas(path); });
   Reply reply = Link(f, kRootInode, "g");
   StatxHook() = {};
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), path), IsOk())
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, path), IsOk())
       << "the link reached the backing";
   struct fuse_entry_out out{};
   if (reply.error == 0 && reply.payload.size() >= sizeof(out)) {
@@ -12906,7 +12900,7 @@ TEST_F(DirCacheFSTest, ALinkWithNoTimesToReplyRepliesEexistAndDropsIt) {
 // warning names the stub and the raw values, and nothing writes the epoch
 // over them (russ, 2026-12-01, option (a) of row F1357).
 TEST_F(DirCacheFSTest, ABoundaryRootsNotATimeKeepsTheStubsTimes) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   Start();
   FakeSubvolume("mp");
   auto [first, first_entry] = Lookup(kRootInode, "mp");
@@ -13271,7 +13265,7 @@ TEST_F(DirCacheFSTest, RefusedWritableOpenNamesTheBackingFlag) {
   ASSERT_EQ(open.error, 0);
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   ScopedVerbosity v(2);
   for (const auto &[flag, said] : {std::pair{FS_IMMUTABLE_FL, "immutable"},
@@ -13388,7 +13382,7 @@ TEST_F(ClockTest, WithoutAClockThePeriodicSyncPointWaits) {
 // Nor does a listing, which records no access time, or a backing access, after
 // which no idle time is told.
 TEST_F(ClockTest, WithoutAClockNoTimeIsRecorded) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), kDirMode), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_THAT(List(d, false), IsOk());
@@ -13413,7 +13407,7 @@ TEST_F(ClockTest, WithoutAClockNoTimeIsRecorded) {
 // is answered the one it holds, whose lookup must not fail
 // (EntryOfKnownDirectory), and where it holds none, the error.
 TEST_F(ClockTest, WithoutAClockNoPlaceholderIsMade) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("p"), kDirMode), IsOk());
   Start();
   FakePlaceholder("p");
   auto [lookup, entry] = Lookup(kRootInode, "p");
@@ -13451,7 +13445,7 @@ TEST_F(ClockTest, WithoutAClockANotATimeIsWarnedAbout) {
 // a minute, by a line and a limit of their own: nothing changed on the backing,
 // and the cache did not fail, whose line must not be held back by them.
 TEST_F(ClockTest, AFailedReadIsWarnedAboutAsOne) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), kDirMode), IsOk());
   Start();
   auto [lookup, entry] = Lookup(kRootInode, "d");
   ASSERT_EQ(lookup.error, 0);
@@ -13482,7 +13476,7 @@ TEST_F(ClockTest, AFailedReadIsWarnedAboutAsOne) {
 // the parent's attributes, which a new one takes its times from, cannot be
 // read.
 TEST_F(ClockTest, AParentThatCannotBeReadIsWarnedAboutAsOne) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("p"), kDirMode), IsOk());
   Start();
   FakePlaceholder("p");
   auto [lookup, entry] = Lookup(kRootInode, "p");
@@ -13583,7 +13577,7 @@ TEST_F(DirCacheFSTest, AnErrorDcfsProducedIsLoggedOnceAtError) {
 // failure of dcfs: no ERROR line. (A mkdir of an existing name fails in
 // mkdirat with EEXIST, which CreateChild returns as a Status.)
 TEST_F(DirCacheFSTest, AnErrnoFromTheBackingIsNotLoggedAtError) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("e"), 0755), IsOk());
   Start();
   AllLogCapture capture;
   EXPECT_EQ(Mkdir(kRootInode, "e").first.error, -EEXIST);
@@ -13614,7 +13608,7 @@ TEST_F(DirCacheFSTest, ADcfsErrnoStatusIsLoggedOnceAtErrorByTheHandler) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(struct statx stx,
-                       BackingStatx(DirFd::Cwd(), Path("f"), 0, STATX_INO));
+                       BackingStatx(DirFd::kCwd, Path("f"), 0, STATX_INO));
   FakeInodeNumbers()[stx.stx_ino] = uint64_t{1} << 63;
   AllLogCapture capture;
   EXPECT_EQ(Lookup(kRootInode, "f").first.error, -ENOTSUP) << capture.Dump();
@@ -13675,15 +13669,15 @@ TEST_F(DirCacheFSTest, RecoveryLogsItsProbeSummary) {
   Start();
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY | O_CLOEXEC));
+      BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY | O_CLOEXEC));
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(InodeId stale, Id("stale"));
   ASSERT_OK_AND_ASSIGN(InodeId kept, Id("kept"));
   ASSERT_OK_AND_ASSIGN(Mutation phase1, BeginRemove(ctx_, kRootInode, "f", f));
   phase1.End();  // In memory only: the database keeps phase 1 alone.
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("stale"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("stale"), 0), IsOk());
   const InodeId dirty[] = {kept, stale};
   ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
   AllLogCapture capture;
@@ -13709,12 +13703,12 @@ TEST_F(DirCacheFSTest, RecoveryCountsARowWhoseObjectIsGone) {
   Start();
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY | O_CLOEXEC));
+      BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY | O_CLOEXEC));
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(Mutation phase1, BeginRemove(ctx_, kRootInode, "f", f));
   phase1.End();  // In memory only: the database keeps phase 1 alone.
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
   LifetimeSteps steps;
   observers_->Add(&steps);
   AllLogCapture capture;
@@ -13763,7 +13757,7 @@ TEST_F(DirCacheFSTest, RecoveryDoesNotProbeARowTheSweepTook) {
 // test/qemu/guest/fault_lookup_test.cc): it gets the entry, with attributes for
 // that reply alone. Whoever asks for the attributes gets the error.
 TEST_F(DirCacheFSTest, ALookupOfAKnownDirectoryAnswersWithoutItsAttributes) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0750), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0750), IsOk());
   Start();
   auto [first, known] = Lookup(kRootInode, "d");
   ASSERT_EQ(first.error, 0);
@@ -13795,7 +13789,7 @@ TEST_F(DirCacheFSTest, ALookupOfAKnownDirectoryAnswersWithoutItsAttributes) {
 // is gone, a request interrupted or short of memory (the kernel keeps the name
 // for these two), and a file, whose old size the kernel would append at.
 TEST_F(DirCacheFSTest, ALookupWithoutAttributesFailsForWhatIsNoKnownDirectory) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0750), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0750), IsOk());
   WriteFile(Path("f"), "data");
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -13820,7 +13814,7 @@ TEST_F(DirCacheFSTest, ALookupWithoutAttributesFailsForWhatIsNoKnownDirectory) {
   EXPECT_EQ(Lookup(kRootInode, "d").first.error, -EIO);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
   // Gone: the row goes too.
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d"), AT_REMOVEDIR), IsOk());
   EXPECT_EQ(Lookup(kRootInode, "d").first.error, -ESTALE);
 }
 
@@ -13878,7 +13872,7 @@ TEST_F(DirCacheFSTest, ARowGoneDuringPhase3IsNotLoggedAsAFailure) {
 // A later refresh from the backing filesystem keeps the later stamp, an
 // explicit SETATTR replaces it, and it survives a restart.
 TEST_F(ClockTest, ReaddirStampsTheAtimeInTheCacheOnly) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
@@ -13923,7 +13917,7 @@ TEST_F(ClockTest, ReaddirStampsTheAtimeInTheCacheOnly) {
 
 // Step 23.8: so does a READLINK of a symlink, whose target the cache serves.
 TEST_F(ClockTest, ReadlinkStampsTheAtimeInTheCacheOnly) {
-  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("s")), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
   ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);
@@ -13945,7 +13939,7 @@ class ListingAtimeTest : public ClockTest {
   // Starts dcfs, with a cold cache, over a directory d with a file f.
   void StartOverOldDirectory() {
     for (std::string_view name : {"d", "probe"}) {
-      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), kDirMode), IsOk());
+      ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path(name), kDirMode), IsOk());
       WriteFile(Path(absl::StrCat(name, "/f")));
       SetTimes(Path(name), kOldAtimeAgo, kOldMtimeAgo);
     }
@@ -14081,7 +14075,7 @@ TEST_F(ListingAtimeTest, NoneIsStampedThatTheSourceTakesNot) {
   ctx_.source_subvolume_read_only = false;
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), source_, OPEN_TREE_CLONE));
+      syscalls::open_tree(DirFd::kCwd, source_, OPEN_TREE_CLONE));
   ASSERT_THAT(syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
                                       {.attr_set = MOUNT_ATTR_RDONLY,
                                        .attr_clr = 0,
@@ -14102,7 +14096,7 @@ TEST_F(ListingAtimeTest, ADirectoryThatKeepsItsAccessTimeKeepsItInTheRow) {
     return std::string(reinterpret_cast<const char *>(&flags), sizeof(flags));
   };
   StartOverOldDirectory();
-  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::Cwd(), Path("d"),
+  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::kCwd, Path("d"),
                                                        O_RDONLY | O_DIRECTORY));
   int plain = 0;
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(d, &plain), IsOk());
@@ -14129,7 +14123,7 @@ TEST_F(ListingAtimeTest, ADirectoryThatKeepsItsAccessTimeKeepsItInTheRow) {
 // the tree: listed from the cache after that, the directory is stamped.
 TEST_F(ListingAtimeTest, TheFlagIsKnownWhileTheKernelHoldsTheDirectory) {
   StartOverOldDirectory();
-  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::Cwd(), Path("d"),
+  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::kCwd, Path("d"),
                                                        O_RDONLY | O_DIRECTORY));
   int flags = 0;
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(d, &flags), IsOk());
@@ -14197,7 +14191,7 @@ TEST_F(ListingAtimeTest, AReplyIsStampedOnce) {
   OpenByHandleFailures() = {EIO};
   EXPECT_EQ(stamps(), 1);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d/f"), 0), IsOk());
   EXPECT_EQ(stamps(), 1);
   EXPECT_THAT(GetAttr(ctx_, f), StatusIs(absl::StatusCode::kNotFound));
 }
@@ -14228,7 +14222,7 @@ class IdmappedSourceTest : public ListingAtimeTest {
                      UserNamespaceMappingRootTo(kOverflowId));
     ASSIGN_OR_RETURN(
         FileDescriptor clone,
-        syscalls::open_tree(DirFd::Cwd(), source_, OPEN_TREE_CLONE));
+        syscalls::open_tree(DirFd::kCwd, source_, OPEN_TREE_CLONE));
     RETURN_IF_ERROR(IdmapDetachedMount(clone, userns));
     RETURN_IF_ERROR(syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
                                             {.attr_set = flags,
@@ -14243,7 +14237,7 @@ class IdmappedSourceTest : public ListingAtimeTest {
   void StartOverDirectoryOf(uid_t owner) {
     StartOverOldDirectory();
     ASSERT_EQ(Lookup(d_, "f").first.error, 0);
-    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("d"), owner, 0, 0), IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path("d"), owner, 0, 0), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor served,
                          IdmappedClone(MOUNT_ATTR_RELATIME));
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime,
@@ -14311,7 +14305,7 @@ TEST_F(IdmappedSourceTest, AnUnmappedOwnersTimeDoesNot) {
     EXPECT_EQ(BackingAtime(Path("d")), old_);
     EXPECT_EQ(source_reads_.count(), 1);
   }
-  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::Cwd(), Path("d"),
+  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::kCwd, Path("d"),
                                                        O_RDONLY | O_DIRECTORY));
   LearnAtimeFlag(ctx_, d_, d);
   ASSERT_THAT(List(d_, false), IsOk());
@@ -14337,7 +14331,7 @@ TEST_F(IdmappedSourceTest, ATimeThatWasNotDueSaysNothingOfTheOwner) {
   absl::Time recent = clock_.TimeNow() - absl::Hours(1);  // chosen: under a day
   std::array<timespec, 2> times = {absl::ToTimespec(recent),
                                    absl::ToTimespec(old_)};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("d"), times.data(), 0),
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, Path("d"), times.data(), 0),
               IsOk());
   ASSERT_THAT(List(d_, false), IsOk());
   EXPECT_EQ(source_reads_.count(), 1);
@@ -14387,7 +14381,7 @@ TEST_F(IdmappedSourceTest, AFailureLeavesTheTimeToTheSource) {
   auto list = [&](absl::FunctionRef<void()> arm) {
     std::array<timespec, 2> old = {absl::ToTimespec(old_),
                                    absl::ToTimespec(old_)};
-    ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("d"), old.data(), 0),
+    ASSERT_THAT(BackingUtimensat(DirFd::kCwd, Path("d"), old.data(), 0),
                 IsOk());
     ASSERT_NO_FATAL_FAILURE(ReadAgain());
     WarningCapture capture;
@@ -14439,7 +14433,7 @@ class UnrecordableStampTest : public ListingAtimeTest {
  protected:
   // Starts dcfs over d and a symlink s, whose access times are due by relatime.
   void StartOverOldBoth() {
-    ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+    ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("s")), IsOk());
     SetTimes(Path("s"), kOldAtimeAgo, kOldMtimeAgo);
     old_link_ = BackingAtime(Path("s"));
     StartOverOldDirectory();
@@ -14605,7 +14599,7 @@ TEST_F(UnrecordableStampTest, AListingThatNothingCanStampIsServed) {
 
 // One served from the cache whose attributes are unknown, as a readlink so.
 TEST_F(ListingAtimeTest, ACachedReadWithUnknownAttributesIsStamped) {
-  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("s")), IsOk());
   StartOverOldDirectory();
   ASSERT_THAT(List(d_, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
@@ -14623,13 +14617,13 @@ TEST_F(ListingAtimeTest, ACachedReadWithUnknownAttributesIsStamped) {
 // more if it was forgotten. Neither moves the source's access time, which
 // natively only a program's readlink does.
 TEST_F(ClockTest, ReadingATargetForTheCacheMovesNoAccessTime) {
-  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
-  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("probe")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("s")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("probe")), IsOk());
   SetTimes(Path("s"), kOldAtimeAgo, kOldMtimeAgo);
   SetTimes(Path("probe"), kOldAtimeAgo, kOldMtimeAgo);
   absl::Time old = BackingAtime(Path("s"));
   std::array<char, PATH_MAX> target = {};
-  ASSERT_THAT(BackingReadlinkat(DirFd::Cwd(), Path("probe"), target.data(),
+  ASSERT_THAT(BackingReadlinkat(DirFd::kCwd, Path("probe"), target.data(),
                                 target.size()),
               IsOk());
   ASSERT_GT(BackingAtime(Path("probe")), old)
@@ -14645,7 +14639,7 @@ TEST_F(ClockTest, ReadingATargetForTheCacheMovesNoAccessTime) {
 
 // A step of the read of a forgotten target that fails is the readlink's answer.
 TEST_F(ClockTest, AReadOfAForgottenTargetThatFailsIsTheAnswer) {
-  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("s")), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
   ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
@@ -14668,7 +14662,7 @@ TEST_F(ClockTest, AReadOfAForgottenTargetThatFailsIsTheAnswer) {
 // The program's own readlink moves it, in the row, also where dcfs has to read
 // the target from the source for it.
 TEST_F(ClockTest, AReadlinkOfAForgottenTargetIsStamped) {
-  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("s")), IsOk());
   SetTimes(Path("s"), kOldAtimeAgo, kOldMtimeAgo);
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
@@ -14681,7 +14675,7 @@ TEST_F(ClockTest, AReadlinkOfAForgottenTargetIsStamped) {
 // One without a name has no row: its target is read through the descriptor that
 // holds it, which moves the source's time by the mount's own rule.
 TEST_F(ClockTest, AReadlinkOfARemovedLinkIsTheSources) {
-  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("s")), IsOk());
   Start();
   InodeId s = static_cast<InodeId>(Lookup(kRootInode, "s").second.nodeid);
   ASSERT_NE(s, 0);
@@ -14709,8 +14703,8 @@ class KeptAtimeTest : public ClockTest {
 
   // Starts dcfs over a directory d and a symlink s, listed and read.
   void StartWithBothRead() {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-    ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+    ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("s")), IsOk());
     Start();
     d_ = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
     s_ = static_cast<InodeId>(Lookup(kRootInode, "s").second.nodeid);
@@ -14766,28 +14760,27 @@ TEST_F(KeptAtimeTest, NativelyAChangeOrARemovalMovesNone) {
   std::array times = {
       timespec{.tv_sec = absl::ToUnixSeconds(kSet), .tv_nsec = 0},
       timespec{.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("s")), IsOk());
   ASSERT_THAT(ListDirectory(Path("d")), IsOk());
   std::array<char, PATH_MAX> target = {};
   ASSERT_THAT(
-      BackingReadlinkat(DirFd::Cwd(), Path("s"), target.data(), target.size()),
+      BackingReadlinkat(DirFd::kCwd, Path("s"), target.data(), target.size()),
       IsOk());
   absl::Time listed = BackingAtime(Path("d"));
   absl::Time read = BackingAtime(Path("s"));
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("d"), kOtherMode, 0), IsOk());
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("s"), DirFd::Cwd(), Path("s2"), 0),
-      IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("d"), kOtherMode, 0), IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("s"), DirFd::kCwd, Path("s2"), 0),
+              IsOk());
   EXPECT_EQ(BackingAtime(Path("d")), listed);
   EXPECT_EQ(BackingAtime(Path("s")), read);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::Cwd(), Path("d"),
+  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::kCwd, Path("d"),
                                                        O_PATH | O_NOFOLLOW));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor s, BackingOpenat(DirFd::Cwd(), Path("s"),
+  ASSERT_OK_AND_ASSIGN(FileDescriptor s, BackingOpenat(DirFd::kCwd, Path("s"),
                                                        O_PATH | O_NOFOLLOW));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("s"), 0), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("s2"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("s"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("s2"), 0), IsOk());
   EXPECT_THAT(HeldAtime(d), IsOkAndHolds(listed));
   EXPECT_THAT(HeldAtime(s), IsOkAndHolds(read));
   for (const FileDescriptor *held : {&d, &s}) {
@@ -14882,7 +14875,7 @@ TEST_F(KeptAtimeTest, AfterAFailedSetOfARemovedOneThatChangedNothing) {
   };
   StartWithBothRead();
   ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
-                       BackingOpenat(DirFd::Cwd(), Path("d"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("d"), O_RDONLY));
   RemoveBoth();
   EXPECT_EQ(set_as_stranger(), -EPERM);
   EXPECT_EQ(Served(d_), read_at_);
@@ -15138,7 +15131,7 @@ TEST_F(ClockTest, AFailedSyncPointWaitsForAChange) {
     observers.Remove(&syncs);
   };
   ASSERT_OK_AND_ASSIGN(struct stat source,
-                       BackingFstatat(DirFd::Cwd(), source_));
+                       BackingFstatat(DirFd::kCwd, source_));
   int want = 0;
   for (absl::Duration period :
        {absl::ZeroDuration(), WritebackSettings::kKernelPeriod}) {
@@ -15175,7 +15168,7 @@ TEST_F(ClockTest, AFailedSyncfsWithNoPeriodAndNoExpiryWaitsForANewRow) {
     observers.Remove(&syncs);
   };
   ASSERT_OK_AND_ASSIGN(struct stat source,
-                       BackingFstatat(DirFd::Cwd(), source_));
+                       BackingFstatat(DirFd::kCwd, source_));
   FsyncFailsFor() = source.st_ino;
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_EQ(syncs.count, 1);
@@ -15207,7 +15200,7 @@ TEST_F(ClockTest, ARowAddedDuringAFailedSyncfsCountsAsNew) {
   };
   ctx_.syncfs_fails_if_stopped = false;  // The source's fsync follows.
   ASSERT_OK_AND_ASSIGN(struct stat source,
-                       BackingFstatat(DirFd::Cwd(), source_));
+                       BackingFstatat(DirFd::kCwd, source_));
   FsyncFailsFor() = source.st_ino;
   DuringSyncOf hook(kRootInode, [&ctx = ctx_, f] {
     EXPECT_THAT(MarkAtimeDirty(ctx, f), IsOk());
@@ -15276,7 +15269,7 @@ TEST_F(ClockTest, ASyncPointKeepsARowAddedBetweenItsSteps) {
 
 absl::Status SetImmutable(const std::string &path, bool immutable) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   int flags = 0;
   RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
   flags = immutable ? flags | FS_IMMUTABLE_FL : flags & ~FS_IMMUTABLE_FL;
@@ -15286,7 +15279,7 @@ absl::Status SetImmutable(const std::string &path, bool immutable) {
 // Step 23.8 (review): an explicit access time that the backing filesystem
 // refuses (an immutable directory: EPERM) leaves the cached stamp.
 TEST_F(ClockTest, AFailedAtimeSetKeepsTheStamp) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   ASSERT_THAT(SetImmutable(Path("d"), true), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -15310,12 +15303,12 @@ TEST_F(ClockTest, AFailedAtimeSetThatTheBackingTookDropsTheStamp) {
       EXPECT_THAT(WaitOutEveryStamp(), IsOk());
       struct timespec times[] = {{.tv_sec = kSetSeconds, .tv_nsec = 0},
                                  {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-      EXPECT_THAT(BackingUtimensat(DirFd::Cwd(), path, times, 0), IsOk());
+      EXPECT_THAT(BackingUtimensat(DirFd::kCwd, path, times, 0), IsOk());
       EXPECT_THAT(SetImmutable(path, true), IsOk());
     }
     std::string path;
   };
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_THAT(List(d, false), IsOk());
@@ -15336,7 +15329,7 @@ TEST_F(ClockTest, AFailedAtimeSetThatTheBackingTookDropsTheStamp) {
 // does not have. The overlap begins and ends at the setattr's phase-3 statx,
 // the first statx after the backing took the new time.
 TEST_F(ClockTest, AnOverlappedAtimeSetStillDropsTheStamp) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_THAT(List(d, false), IsOk());
@@ -15411,7 +15404,7 @@ TEST_F(DirCacheFSTest, RemovedFileCopyAndIoctl) {
   ASSERT_EQ(lookup.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
   ASSERT_OK_AND_ASSIGN(FileDescriptor held_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_PATH));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_PATH));
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
 
   Reply get = Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int));
@@ -15445,7 +15438,7 @@ TEST_F(DirCacheFSTest, AFailedFlagSetOfARemovedFileDropsItsAttributes) {
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   int flags = 0;
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(held, &flags), IsOk());
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
@@ -15474,7 +15467,7 @@ TEST_F(DirCacheFSTest, WritableOpenAfterChattrMinusIWritesThroughItsFd) {
   StartTrace();  // and the files' (formal/reval.tla)
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   const int immutable = flags | FS_IMMUTABLE_FL;
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
@@ -15753,7 +15746,7 @@ TEST_F(DirCacheFSTest, AnAppendCutShortBySizeLimitKeepsAppending) {
   constexpr off_t kFits = 3;  // of kPiece: what is left below kLimit
   WriteFile(Path("f"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_WRONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_WRONLY));
   ASSERT_THAT(BackingFtruncate(raw, kLimit - kFits), IsOk());
   ASSERT_THAT(SetAppendOnly(Path("f"), true), IsOk());
   std::string f_path = Path("f");
@@ -15962,7 +15955,7 @@ TEST_F(DirCacheFSTest, AWrittenFilesAttributesAreAskedForUntilItsLastForget) {
 // directory, whose listing went incomplete): the listing's record of it
 // stays unknown too (Context::written), so a later store shows.
 TEST_F(DirCacheFSTest, AWrittenFileListedAfterItsCloseStaysUnknown) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -16020,7 +16013,7 @@ TEST_F(DirCacheFSTest, LastForgetOfARemovedWrittenFileForgetsItsRow) {
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
   ASSERT_EQ(Release(f, fh).error, 0);
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0),
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0),
               IsOk());  // Behind dcfs's back.
   Forget(f, 1);
   EXPECT_THAT(GetAttr(ctx_, f).status(),
@@ -16315,7 +16308,7 @@ TEST_F(DirCacheFSTest, DestroyReconcilesWrittenFiles) {
 // any object. A fifo cannot be reopened as a file, so the backing call goes
 // through its O_PATH descriptor (RemoveXattrOPath, by /proc/self/fd).
 TEST_F(DirCacheFSTest, RemovexattrOfAFifoReachesTheBackingThroughItsOPathFd) {
-  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Path("p"), S_IFIFO | 0644, 0),
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, Path("p"), S_IFIFO | 0644, 0),
               IsOk());
   uint8_t v[] = {'v'};
   ASSERT_THAT(BackingSetxattr(Path("p"), "trusted.k", v, 0), IsOk());
@@ -16356,7 +16349,7 @@ TEST_F(DirCacheFSTest, RemovedFileCanBeChanged) {
   // Keep the object alive as the kernel's reference would (the record
   // holds its own descriptor; this one lets the test look at the object).
   ASSERT_OK_AND_ASSIGN(FileDescriptor held_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_PATH));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_PATH));
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
   ASSERT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
@@ -16427,14 +16420,14 @@ TEST_F(DirCacheFSTest, RemovedFileCanBeChanged) {
 }
 
 TEST_F(DirCacheFSTest, RemovedDirectoryCanBeChanged) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   auto [lookup, entry] = Lookup(kRootInode, "d");
   ASSERT_EQ(lookup.error, 0);
   const InodeId d = static_cast<InodeId>(entry.nodeid);
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held_fd,
-      BackingOpenat(DirFd::Cwd(), Path("d"), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Path("d"), O_RDONLY | O_DIRECTORY));
   std::string body = "d";
   body.push_back('\0');
   ASSERT_EQ(Send(FUSE_RMDIR, kRootInode, body).error, 0);
@@ -16467,18 +16460,18 @@ TEST_F(DirCacheFSTest, RemovedDirectoryCanBeChanged) {
 // holds on the same object.
 TEST_F(DirCacheFSTest, LinkOfARemovedObjectAnswersAsTheBacking) {
   WriteFile(Path("f"));
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   auto [lookup_f, entry_f] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup_f.error, 0);
   auto [lookup_d, entry_d] = Lookup(kRootInode, "d");
   ASSERT_EQ(lookup_d.error, 0);
   ASSERT_OK_AND_ASSIGN(FileDescriptor f_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_PATH));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_PATH));
   ASSERT_OK_AND_ASSIGN(FileDescriptor d_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("d"), O_PATH));
+                       BackingOpenat(DirFd::kCwd, Path("d"), O_PATH));
   ASSERT_OK_AND_ASSIGN(FileDescriptor root_fd,
-                       BackingOpenat(DirFd::Cwd(), Path(""), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path(""), O_RDONLY));
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
   std::string rmdir_body = "d";
   rmdir_body.push_back('\0');
@@ -16503,7 +16496,7 @@ TEST_F(DirCacheFSTest, LinkOfARemovedObjectAnswersAsTheBacking) {
   // recorded the negative entry, and newparent's attributes (which phase 1
   // made unknown) were read again.
   EXPECT_EQ(
-      ErrnoOf(BackingFstatat(DirFd::Cwd(), Path("f-link"), AT_SYMLINK_NOFOLLOW)
+      ErrnoOf(BackingFstatat(DirFd::kCwd, Path("f-link"), AT_SYMLINK_NOFOLLOW)
                   .status()),
       ENOENT);
   EXPECT_EQ(Cached(kRootInode, "f-link").first, LookupResult::Kind::kNegative);
@@ -16528,12 +16521,12 @@ TEST_F(DirCacheFSTest, LinkOfAClosedTmpfileGivesItsNodeidAName) {
   // The backing filesystem's own answer, for the same sequence.
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor ref,
-      BackingOpenat(DirFd::Cwd(), Path(""), O_TMPFILE | O_RDWR, 0644));
+      BackingOpenat(DirFd::kCwd, Path(""), O_TMPFILE | O_RDWR, 0644));
   ASSERT_OK_AND_ASSIGN(FileDescriptor ref_path,
-                       BackingOpenat(DirFd::Cwd(), ProcFdPath(ref), O_PATH));
+                       BackingOpenat(DirFd::kCwd, ProcFdPath(ref), O_PATH));
   ref = FileDescriptor();
   EXPECT_THAT(
-      BackingLinkat(ref_path, "", DirFd::Cwd(), Path("ref"), AT_EMPTY_PATH),
+      BackingLinkat(ref_path, "", DirFd::kCwd, Path("ref"), AT_EMPTY_PATH),
       IsOk())
       << "the backing filesystem links it";
 
@@ -16565,7 +16558,7 @@ TEST_F(DirCacheFSTest, LinkOfAClosedTmpfileGivesItsNodeidAName) {
 // so the directory the mount covers is served as itself, and writable
 // (CloneSource).
 TEST_F(DirCacheFSTest, AMountBelowTheSourceServesTheDirectoryItCovers) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   WriteFile(Path("mp/covered"));
   ino_t covered = InoOf(Path("mp"));
   Start();
@@ -16583,7 +16576,7 @@ TEST_F(DirCacheFSTest, AMountBelowTheSourceServesTheDirectoryItCovers) {
               IsOkAndHolds(UnorderedElementsAre(".", "..", "covered")));
   EXPECT_EQ(Mkdir(mp, "made").first.error, 0);
   std::move(unmount).Invoke();
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("mp/made")), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("mp/made")), IsOk());
 }
 
 // --- Boundary stubs (step 23.5) -------------------------------------------
@@ -16595,8 +16588,8 @@ TEST_F(DirCacheFSTest, AMountBelowTheSourceServesTheDirectoryItCovers) {
 // rename or link into it, EXDEV.
 
 TEST_F(DirCacheFSTest, BoundaryIsAStubDirectory) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/mp"), 0755), IsOk());
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -16648,11 +16641,11 @@ TEST_F(DirCacheFSTest, BoundaryIsAStubDirectory) {
   EXPECT_EQ(Link(f, stub, "f").error, -EXDEV);
 
   // Nothing reached either side of the boundary.
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d/mp/inside")), IsOk());
-  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), Path("d/mp/x")).ok());
-  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), Path("d/mp/f")).ok());
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d/f")), IsOk());
-  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), Path("d/mp2")).ok());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("d/mp/inside")), IsOk());
+  EXPECT_FALSE(BackingFstatat(DirFd::kCwd, Path("d/mp/x")).ok());
+  EXPECT_FALSE(BackingFstatat(DirFd::kCwd, Path("d/mp/f")).ok());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("d/f")), IsOk());
+  EXPECT_FALSE(BackingFstatat(DirFd::kCwd, Path("d/mp2")).ok());
 }
 
 // For coverage only: the branches of Lookup's "." and ".." on a stub with
@@ -16677,7 +16670,7 @@ TEST_F(DirCacheFSTest, StubsWithNoRowAreStaleOffBtrfs) {
 // on the root, with no attribute timeout, so that the kernel asks again at
 // each stat (formal/subvol_pins.tla, AttrsLive).
 TEST_F(DirCacheFSTest, AStubAnswersItsRootsAttributesNow) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   Start();
   FakeSubvolume("mp");
   auto [lookup, entry] = Lookup(kRootInode, "mp");
@@ -16689,9 +16682,9 @@ TEST_F(DirCacheFSTest, AStubAnswersItsRootsAttributesNow) {
   // Behind dcfs's back: a file written inside, and the root's mode (which,
   // unlike its times, always differs afterwards).
   WriteFile(Path("mp/written"));
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("mp"), 0700, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("mp"), 0700, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat root,
-                       BackingFstatat(DirFd::Cwd(), Path("mp")));
+                       BackingFstatat(DirFd::kCwd, Path("mp")));
   auto [getattr, attr] = Getattr(stub);
   ASSERT_EQ(getattr.error, 0);
   EXPECT_EQ(attr.ino, entry.nodeid);
@@ -16712,7 +16705,7 @@ TEST_F(DirCacheFSTest, AStubAnswersItsRootsAttributesNow) {
 // nothing: F1549, formal/subvol_pins.tla, PinsKept); a reply that did not
 // reach the kernel keeps the pin it took, and no stub has more than one.
 TEST_F(DirCacheFSTest, AStubIsPinnedUntilDcfsStops) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   Start();
   FakeSubvolume("mp");
   ASSERT_THAT(List(kRootInode, false), IsOk());
@@ -16750,7 +16743,7 @@ TEST_F(DirCacheFSTest, AStubIsPinnedUntilDcfsStops) {
 // dcfs never lists a boundary, so it keeps no access time of its own for one:
 // the reply has the source's, an earlier one too.
 TEST_F(DirCacheFSTest, AStubsAccessTimeIsTheSourcesAlways) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   Start();
   FakeSubvolume("mp");
   auto [lookup, entry] = Lookup(kRootInode, "mp");
@@ -16769,8 +16762,8 @@ TEST_F(DirCacheFSTest, AStubsAccessTimeIsTheSourcesAlways) {
 // (formal/subvol_pins.tla, Sweep; DeadUnlistedPinDropped). A live
 // subvolume's pin stays: its row, made again, has the same nodeid.
 TEST_F(ClockTest, ASweepDropsTheUnlistedPinOfADeletedSubvolume) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/mp"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeSubvolume("d/mp");
@@ -16801,8 +16794,8 @@ class SweepTest : public ClockTest {
   // A pinned stub the kernel forgot, whose row went; `base_` is the fd count
   // without its pin.
   void PinAStubAndLoseItsRow(bool count_the_drop = true) {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/mp"), 0755), IsOk());
     Start();
     ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
     FakeSubvolume("d/mp");
@@ -16846,8 +16839,8 @@ TEST_F(SweepTest, ASweepWithNoRowDroppedLooksAtNoPin) {
 // afterwards without moving it (the trigger is dropped here) is not looked
 // for, so the pin of the second stub is not reopened and stays.
 TEST_F(SweepTest, ASettledSweepRecordsTheCounter) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d2"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d2/mp2"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d2"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d2/mp2"), 0755), IsOk());
   FakeSubvolume("d2/mp2");
   ASSERT_NO_FATAL_FAILURE(PinAStubAndLoseItsRow());
   ASSERT_OK_AND_ASSIGN(InodeId d2, Id("d2"));
@@ -16879,7 +16872,7 @@ TEST_F(SweepTest, ASettledSweepRecordsTheCounter) {
 // one whose row is gone is checked (deleted: dropped), the one whose row is
 // listed stays unchecked and held.
 TEST_F(SweepTest, ADroppedRowOfAnotherSubvolumeMakesTheSweepLook) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("live"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("live"), 0755), IsOk());
   FakeSubvolume("live");
   ASSERT_NO_FATAL_FAILURE(PinAStubAndLoseItsRow());
   // The pin of "live", whose row stays.
@@ -16901,11 +16894,11 @@ TEST_F(SweepTest, ADroppedRowOfAnotherSubvolumeMakesTheSweepLook) {
 // to the inode order by chance is one in 12!.
 TEST_F(SweepTest, ASweepChecksThePinsInInodeOrder) {
   constexpr int kStubs = 12;
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   for (int i = 0; i < kStubs; ++i) {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(),
-                               Path(absl::StrFormat("d/mp%02d", i)), 0755),
-                IsOk());
+    ASSERT_THAT(
+        BackingMkdirat(DirFd::kCwd, Path(absl::StrFormat("d/mp%02d", i)), 0755),
+        IsOk());
   }
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -16944,11 +16937,11 @@ TEST_F(SweepTest, ASweepChecksThePinsInInodeOrder) {
 // subvolumes' roots; the last close of a deleted subvolume's frees it).
 TEST_F(SweepTest, DestroyClosesThePinsInInodeOrder) {
   constexpr int kStubs = 12;  // As ASweepChecksThePinsInInodeOrder.
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   for (int i = 0; i < kStubs; ++i) {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(),
-                               Path(absl::StrFormat("d/mp%02d", i)), 0755),
-                IsOk());
+    ASSERT_THAT(
+        BackingMkdirat(DirFd::kCwd, Path(absl::StrFormat("d/mp%02d", i)), 0755),
+        IsOk());
   }
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -16961,7 +16954,7 @@ TEST_F(SweepTest, DestroyClosesThePinsInInodeOrder) {
     auto [lookup, entry] = Lookup(d, name);
     ASSERT_EQ(lookup.error, 0);
     absl::StatusOr<struct stat> st =
-        BackingFstatat(DirFd::Cwd(), Path("d/" + name));
+        BackingFstatat(DirFd::kCwd, Path("d/" + name));
     ASSERT_THAT(st, IsOk());
     stubs.emplace_back(static_cast<InodeId>(entry.nodeid), st->st_ino);
   }
@@ -16996,7 +16989,7 @@ TEST_F(SweepTest, ASweepKeepsAPinItCannotCheck) {
 // own out-of-band change makes the next request relist it.
 TEST_F(DirCacheFSTest, AStubWhoseNameNoLongerHoldsItIsStale) {
   for (std::string_view name : {"gone", "other", "file"}) {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path(name), 0755), IsOk());
   }
   Start();
   for (std::string_view name : {"gone", "other", "file"}) {
@@ -17006,8 +16999,7 @@ TEST_F(DirCacheFSTest, AStubWhoseNameNoLongerHoldsItIsStale) {
   int base = OpenFdCount();
   AllLogCapture log;
 
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone"), AT_REMOVEDIR),
-              IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("gone"), AT_REMOVEDIR), IsOk());
   EXPECT_EQ(Lookup(kRootInode, "gone").first.error, -ESTALE);
   EXPECT_EQ(Cached(kRootInode, "gone").first, LookupResult::Kind::kUnknown);
   auto [absent, absent_entry] = Lookup(kRootInode, "gone");
@@ -17015,9 +17007,9 @@ TEST_F(DirCacheFSTest, AStubWhoseNameNoLongerHoldsItIsStale) {
   EXPECT_EQ(absent_entry.nodeid, 0u) << "a negative entry";
 
   ASSERT_THAT(List(kRootInode, false), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("other"), AT_REMOVEDIR),
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("other"), AT_REMOVEDIR),
               IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("other"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("other"), 0755), IsOk());
   SubvolumeIdentity other = FakeSubvolume("other");
   EXPECT_EQ(Lookup(kRootInode, "other").first.error, -ESTALE);
   auto [now, now_entry] = Lookup(kRootInode, "other");
@@ -17027,8 +17019,7 @@ TEST_F(DirCacheFSTest, AStubWhoseNameNoLongerHoldsItIsStale) {
   Forget(static_cast<InodeId>(now_entry.nodeid), 1);
 
   ASSERT_THAT(List(kRootInode, false), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("file"), AT_REMOVEDIR),
-              IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("file"), AT_REMOVEDIR), IsOk());
   WriteFile(Path("file"));
   EXPECT_EQ(Lookup(kRootInode, "file").first.error, -ESTALE);
   auto [file, file_entry] = Lookup(kRootInode, "file");
@@ -17048,13 +17039,13 @@ TEST_F(DirCacheFSTest, AStubWhoseNameNoLongerHoldsItIsStale) {
 // goes on with the rest: getdents is not retried, so failing it would lose
 // the listing. A lookup of the name then finds what it holds now.
 TEST_F(DirCacheFSTest, AReaddirplusMeetingAMovedStubListsItPlainly) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   WriteFile(Path("a"));
   WriteFile(Path("z"));
   Start();
   SubvolumeIdentity mp = FakeSubvolume("mp");
   ASSERT_THAT(List(kRootInode, false), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("mp"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("mp"), AT_REMOVEDIR), IsOk());
   WriteFile(Path("mp"));  // behind dcfs's back
 
   AllLogCapture log;
@@ -17079,7 +17070,7 @@ TEST_F(DirCacheFSTest, AReaddirplusMeetingAMovedStubListsItPlainly) {
 // Any other error (EMFILE here) says nothing of the subvolume: it comes
 // back as it is, and the pin stays.
 TEST_F(DirCacheFSTest, APinnedStubIsCheckedLiveBeforeEachReply) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   Start();
   FakeSubvolume("mp");
   ASSERT_THAT(List(kRootInode, false), IsOk());
@@ -17113,7 +17104,7 @@ TEST_F(DirCacheFSTest, APinnedStubIsCheckedLiveBeforeEachReply) {
 // (formal/subvol_pins.tla, UnlistedNotServed).
 TEST_F(DirCacheFSTest, AStubsPinGoesOnceAListingFindsItGone) {
   for (std::string_view name : {"a", "b"}) {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path(name), 0755), IsOk());
   }
   Start();
   FakeSubvolume("a");
@@ -17125,7 +17116,7 @@ TEST_F(DirCacheFSTest, AStubsPinGoesOnceAListingFindsItGone) {
     auto [lookup, entry] = Lookup(kRootInode, name);
     ASSERT_EQ(lookup.error, 0);
     stubs[std::string(name)] = static_cast<InodeId>(entry.nodeid);
-    ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+    ASSERT_THAT(BackingRenameat2(DirFd::kCwd, Path(name), DirFd::kCwd,
                                  absl::StrCat(source_, "-moved-", name), 0),
                 IsOk());
   }
@@ -17150,7 +17141,7 @@ TEST_F(DirCacheFSTest, AStubsPinGoesOnceAListingFindsItGone) {
 // EXT4_ROOT_INO). A boundary of inode 2 on another filesystem is a
 // subvolume like any other, its identity asked of it.
 TEST_F(DirCacheFSTest, InodeTwoIsAPlaceholderOnlyOnBtrfs) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("p"), 0755), IsOk());
   Start();
   SubvolumeIdentity p = FakeSubvolume("p");
   FakeInodeNumbers()[InoOf(Path("p"))] = 2;
@@ -17264,7 +17255,7 @@ TEST_F(DirCacheFSTest, AnOpenForWritingAsksWhereAClosesErrorCounts) {
   ctx_.filesystem.flushes_at_close = true;
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   absl::Cleanup unflag = [&] {
     EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
@@ -17398,7 +17389,7 @@ TEST_F(DirCacheFSTest, AnOpenForWritingWaitsForALeaseUnlessAskedNotTo) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor holder,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   // (The signal of the lease's break would end the test.)
   ASSERT_THAT(syscalls::fcntl<F_SETSIG>(holder, SignalIgnoredByDefault()),
               IsOk());
@@ -17454,7 +17445,7 @@ TEST_F(DirCacheFSTest, ADerivedXattrIsTheBackingsEachTime) {
   WriteFile(Path("f"));
   ASSERT_THAT(BackingSetxattr(Path("f"), kMade, BlobOf("1"), 0), IsOk());
   ASSERT_THAT(BackingSetxattr(Path("f"), "user.own", BlobOf("own"), 0), IsOk());
-  ASSERT_THAT(BackingSymlinkat("f", DirFd::Cwd(), Path("link")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("f", DirFd::kCwd, Path("link")), IsOk());
   // A list that needs more than the usual room.
   WriteFile(Path("long"));
   constexpr size_t kNames = 6;
@@ -17504,7 +17495,7 @@ TEST_F(DirCacheFSTest, ADerivedXattrIsTheBackingsEachTime) {
   EXPECT_EQ(listed.error, 0);
   EXPECT_EQ(listed.payload, "");
   // The cache does not answer for an object that is gone.
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
   Forget(f, 1);
   EXPECT_EQ(Getxattr(f, kMade, kRoom).error, -ESTALE);
 }
@@ -17565,7 +17556,7 @@ class Nfs4AclsTest : public DirCacheFSTest {
   }
   void MakeFile(std::string_view name, mode_t mode) {
     WriteFile(Path(name));
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path(name), mode & ALLPERMS, 0),
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path(name), mode & ALLPERMS, 0),
                 IsOk());
   }
 };
@@ -17648,7 +17639,7 @@ TEST_F(Nfs4AclsTest, AnotherXattrIsReadAsItIs) {
 // A directory's ACL is read with its name. One that cannot be read is an error
 // of the question for it, and of nothing beside it.
 TEST_F(Nfs4AclsTest, AnUnreadableAclIsAnErrorOfTheQuestionForIt) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   MakeFile("f", kGroupless);
   FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
   StartOnNfs();
@@ -17670,7 +17661,7 @@ TEST_F(Nfs4AclsTest, AnUnreadableAclIsAnErrorOfTheQuestionForIt) {
 
   // One that came with the names needs no question.
   FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("e"), 0755), IsOk());
   ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId e, Id("e"));
@@ -17727,14 +17718,14 @@ TEST_F(Nfs4AclsTest, AnOlderModeDoesNotHideTheAcl) {
 // xattrs.
 TEST_F(Nfs4AclsTest, TheAclOfADescriptor) {
   MakeFile("f", kAllRead);
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
   StartOnNfs();
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor dir,
-      BackingOpenat(DirFd::Cwd(), Path("d"), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Path("d"), O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(ReadAclFd(fd), IsOkAndHolds(testing::SizeIs(kOneUsersBytes)));
   EXPECT_THAT(ReadXattrs(ctx_, fd), IsOkAndHolds(IsEmpty())) << "of no file";
   EXPECT_THAT(ReadXattrs(ctx_, dir), IsOkAndHolds(testing::SizeIs(1)));
@@ -17780,7 +17771,7 @@ TEST_F(Nfs4AclsTest, AWriteTakesSetuidAndNothingElse) {
     return error;
   };
   auto mode = [&]() -> absl::StatusOr<mode_t> {
-    ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), Path("f")));
+    ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, Path("f")));
     return st.st_mode & ALLPERMS;
   };
   EXPECT_EQ(set(FATTR_SIZE | FATTR_FH | FATTR_KILL_SUIDGID), 0);
@@ -17814,16 +17805,16 @@ TEST_F(Nfs4AclsTest, AWriteTakesSetuidAndNothingElse) {
         Case{.owner = kId, .group = kMinusTwo, .error = 0},
         Case{.owner = kMinusTwo, .group = kNobody, .error = -EPERM}}) {
     SCOPED_TRACE(absl::StrCat(c.owner, ":", c.group));
-    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("f"), c.owner, c.group, 0),
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path("f"), c.owner, c.group, 0),
                 IsOk());
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 04640, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f"), 04640, 0), IsOk());
     ASSERT_THAT(
         BackingSetxattr(Path("f"), "security.capability", BlobOf(bytes), 0),
         IsOk());
     EXPECT_EQ(set(0), c.error);
     EXPECT_THAT(mode(), IsOkAndHolds(c.error == 0 ? 0640 : 04640));
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path("f")));
+                         BackingFstatat(DirFd::kCwd, Path("f")));
     EXPECT_EQ(st.st_uid, c.owner);
     EXPECT_EQ(st.st_gid, c.group);
     EXPECT_EQ(
@@ -17833,8 +17824,8 @@ TEST_F(Nfs4AclsTest, AWriteTakesSetuidAndNothingElse) {
 
   // A failure after the chown is one after a change: the kernel is not left
   // with the setuid that it had.
-  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("f"), 0, 0, 0), IsOk());
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 04640, 0), IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path("f"), 0, 0, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f"), 04640, 0), IsOk());
   WatchDrops();
   auto fail_next = std::make_shared<absl::AnyInvocable<void()>>();
   *fail_next = [&, fail_next] {
@@ -17895,16 +17886,16 @@ class AskedAsTheCallerTest : public DirCacheFSTest {
 // file is dcfs's to open, and in the cache.
 TEST_F(AskedAsTheCallerTest, WhatTheServerRefusesIsRefused) {
   WriteFile(Path("secret"), "data");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("secret"), 0600, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("secret"), 0600, 0), IsOk());
   ASSERT_THAT(BackingSetxattr(Path("secret"), "user.k", BlobOf("v"), 0),
               IsOk());
   WriteFile(Path("program"), "data");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("program"), 0711, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("program"), 0711, 0), IsOk());
   WriteFile(Path("log"), "data");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("log"), 0622, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("log"), 0622, 0), IsOk());
   WriteFile(Path("never"), "data");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("never"), 0711, 0), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("closed"), 0700), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("never"), 0711, 0), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("closed"), 0700), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId secret, Id("secret"));
   ASSERT_OK_AND_ASSIGN(InodeId program, Id("program"));
@@ -17970,7 +17961,7 @@ TEST_F(AskedAsTheCallerTest, WhatTheServerRefusesIsRefused) {
   ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId gone, Id("gone"));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("gone"), 0), IsOk());
   // Each time: the first takes its row.
   EXPECT_EQ(OpenAs(kStranger, gone, O_RDONLY), -ESTALE);
   EXPECT_EQ(OpenAs(kStranger, gone, O_RDONLY), -ESTALE);
@@ -17981,17 +17972,17 @@ TEST_F(AskedAsTheCallerTest, WhatTheServerRefusesIsRefused) {
 // Where the server's yes is sure nothing is asked, and the cache answers alone;
 // a mode that is older than the ACL makes nothing sure.
 TEST_F(AskedAsTheCallerTest, WhatIsSureIsNotAsked) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("open"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("group"), 0755), IsOk());
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("open"), 0444, 0), IsOk());
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("group"), 0440, 0), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("open"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("group"), 0755), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("open"), 0444, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("group"), 0440, 0), IsOk());
   WriteFile(Path("plain"));
   for (std::string_view name : {"user", "stale"}) {
     WriteFile(Path(name));
     ASSERT_THAT(BackingSetxattr(Path(name), "user.k", BlobOf("v"), 0), IsOk());
   }
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("user"), 0644, 0), IsOk());
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("stale"), 0664, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("user"), 0644, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("stale"), 0664, 0), IsOk());
   // Everybody may read, the owner write: as 0644 says, and 0444 of a directory.
   FakeNfs4Acl() = Nfs4AclRefusing({});
   Start();
@@ -18005,7 +17996,7 @@ TEST_F(AskedAsTheCallerTest, WhatIsSureIsNotAsked) {
   for (InodeId id : {plain, user, stale}) EXPECT_EQ(ListxattrAs(0, id), 0);
   // A server that refuses everybody: whoever is refused was asked about.
   for (std::string_view name : {"open", "group", "plain", "user", "stale"}) {
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path(name), 0, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path(name), 0, 0), IsOk());
   }
   EXPECT_EQ(As(kStranger, FUSE_OPENDIR, open, fuse_open_in{}), 0);
   EXPECT_EQ(As(kStranger, FUSE_OPENDIR, group, fuse_open_in{}), -EACCES);
@@ -18036,9 +18027,8 @@ TEST_F(AskedAsTheCallerTest, UnknownAttributesSettleNothing) {
   constexpr uid_t kOldOwner = 1000;
   WriteFile(Path("f"));
   ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", BlobOf("v"), 0), IsOk());
-  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("f"), kOldOwner, 0, 0),
-              IsOk());
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 0600, 0), IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path("f"), kOldOwner, 0, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f"), 0600, 0), IsOk());
   Start();
   ctx_.filesystem.checks_the_requester = true;
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -18046,7 +18036,7 @@ TEST_F(AskedAsTheCallerTest, UnknownAttributesSettleNothing) {
   // While a change is on its way nothing that is read is recorded, so the row
   // keeps the old owner.
   ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, f, {}));
-  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("f"), 0, 0, 0), IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path("f"), 0, 0, 0), IsOk());
   EXPECT_EQ(GetxattrAs(kOldOwner, f, "user.k"), -EACCES);
   EXPECT_EQ(ListxattrAs(kOldOwner, f), -EACCES);
   mutation.End();
@@ -18076,7 +18066,7 @@ TEST_F(DirCacheFSTest, TheDerivedXattrNamesOfAFilesystemWithoutXattrsAreNone) {
     ASSERT_THAT(BackingSetxattr(Path("f"), name, BlobOf("1"), 0), IsOk());
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor f,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   EXPECT_THAT(DerivedXattrNames(filesystem, f),
               IsOkAndHolds(ElementsAre("user.made.list")));
   ListxattrFailure() = EOPNOTSUPP;
@@ -18112,7 +18102,7 @@ TEST_F(DirCacheFSTest, TheStartAsksWhichXattrsTheMountDoesNotSupport) {
   EXPECT_THAT(UnsupportedXattrs(source), IsOkAndHolds(IsEmpty()));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor proc,
-      BackingOpenat(DirFd::Cwd(), "/proc", O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, "/proc", O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(
       UnsupportedXattrs(proc),
       IsOkAndHolds(ElementsAre("user.", "trusted.", "security.capability")));
@@ -18148,8 +18138,8 @@ TEST_F(DirCacheFSTest, AnXattrChangeThatCannotBeRecordedIsNotMade) {
 // A generation that cannot be read is an error, of the start and of the look
 // for a directory's parent, not one that is unknown.
 TEST_F(DirCacheFSTest, AGenerationThatCannotBeReadIsAnError) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/e"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_OK_AND_ASSIGN(InodeId e, Id("e", d));
@@ -18177,7 +18167,7 @@ TEST_F(DirCacheFSTest, AGenerationThatCannotBeReadIsAnError) {
 // (BackingFilesystem::attributes_come_with_names), and a mkdir between two
 // batches, neither of them empty, leaves the listing unrecorded there too.
 TEST_F(DirCacheFSTest, AListingInTurnProbesEachBatchBeforeTheNext) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   // More than 64 bytes of dirent each, so more than the 64 KiB of one
   // getdents64 and less than those of two.
   constexpr int kNames = 1200;
@@ -18218,7 +18208,7 @@ TEST_F(DirCacheFSTest, AListingInTurnProbesEachBatchBeforeTheNext) {
 absl::StatusOr<std::vector<std::string>> InDirectoryOrder(
     std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor dir,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
   std::vector<std::string> names;
   constexpr size_t kBufferBytes = 32768;
   std::vector<char> buf(kBufferBytes);
@@ -18235,7 +18225,7 @@ absl::StatusOr<std::vector<std::string>> InDirectoryOrder(
 // that of the directory's hash.
 TEST_F(DirCacheFSTest, AListingProbesInTheOrderOfTheInodes) {
   constexpr size_t kFiles = 100;
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   for (size_t i = 0; i < kFiles; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
                        InDirectoryOrder(Path("d")));
@@ -18258,7 +18248,7 @@ TEST_F(DirCacheFSTest, AListingProbesInTheOrderOfTheInodes) {
 // A directory of more names than one getdents64 holds is listed in the order in
 // which the backing lists it, cold and from the cache.
 TEST_F(DirCacheFSTest, AListingKeepsTheBackingsOrder) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   // As AListingInTurnProbesEachBatchBeforeTheNext.
   constexpr int kNames = 1200;
   constexpr size_t kPadding = 40;
@@ -18307,10 +18297,10 @@ class RefusedNames final : public ProtocolEvents {
 // them in that of their inodes.
 TEST_F(DirCacheFSTest, AListingKeepsTheOrderOfItsBoundaries) {
   constexpr int kBoundaries = 30;
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   for (int i = 0; i < kBoundaries; ++i) {
     std::string rel = absl::StrCat("d/v", i);
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(rel), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path(rel), 0755), IsOk());
   }
   Start();
   for (int i = 0; i < kBoundaries; ++i) FakeSubvolume(absl::StrCat("d/v", i));
@@ -18330,9 +18320,8 @@ TEST_F(DirCacheFSTest, AListingKeepsTheOrderOfItsBoundaries) {
 // what the kernel keeps of one that is gone is ESTALE.
 TEST_F(DirCacheFSTest, ARemovalHoldsNothingWhereThatWouldRenameTheFile) {
   WriteFile(Path("a"));
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("a"), DirFd::Cwd(), Path("b"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("a"), DirFd::kCwd, Path("b"), 0),
+              IsOk());
   Start();
   ctx_.filesystem.removal_renames_held_files = true;
   auto [found, a] = Lookup(kRootInode, "a");
@@ -18352,7 +18341,7 @@ TEST_F(DirCacheFSTest, ARemovalHoldsNothingWhereThatWouldRenameTheFile) {
 // it. Either way the program reads its own file.
 TEST_F(DirCacheFSTest, AFileIsOpenedByNameWhereARemovalRenamesIt) {
   for (std::string_view dir : {"d", "gone", "spare"}) {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path(dir), 0755), IsOk());
   }
   absl::flat_hash_map<std::string, InodeId> ids;
   std::vector<std::string> names = {"top",       "d/below",     "d/replaced",
@@ -18360,7 +18349,7 @@ TEST_F(DirCacheFSTest, AFileIsOpenedByNameWhereARemovalRenamesIt) {
   for (const std::string &name : names) {
     WriteFile(Path(name), name);
     // Its other name, which the cache does not have: nobody lists `spare`.
-    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+    ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path(name), DirFd::kCwd,
                               Path(absl::StrCat("spare/", ids.size())), 0),
                 IsOk());
     ids[name] = 0;
@@ -18375,13 +18364,12 @@ TEST_F(DirCacheFSTest, AFileIsOpenedByNameWhereARemovalRenamesIt) {
     ASSERT_OK_AND_ASSIGN(ids[name], Id(name.substr(slash + 1), dir));
   }
   WriteFile(Path("d/other"), "other");
-  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("d/other"), DirFd::Cwd(),
+  ASSERT_THAT(BackingRenameat2(DirFd::kCwd, Path("d/other"), DirFd::kCwd,
                                Path("d/replaced"), 0),
               IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/missing"), 0), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone/parent"), 0), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone"), AT_REMOVEDIR),
-              IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d/missing"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("gone/parent"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("gone"), AT_REMOVEDIR), IsOk());
   ASSERT_THAT(ctx_.db.Exec("DELETE FROM dentries WHERE name = "
                            "CAST('forgotten' AS BLOB)"),
               IsOk());
@@ -18477,14 +18465,14 @@ TEST_F(DirCacheFSTest, AFileRenamedForItsOpenIsStaleOnceItIsGone) {
   InodeId f = static_cast<InodeId>(Lookup(kRootInode, "f").second.nodeid);
   auto [opened, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(opened.error, 0);
-  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(),
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd,
                             Path(".nfs000000000000000c00000001"), 0),
               IsOk());
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
   EXPECT_EQ(Getattr(f).second.nlink, 1u);
   ASSERT_EQ(Release(f, fh).error, 0);
   ASSERT_THAT(
-      BackingUnlinkat(DirFd::Cwd(), Path(".nfs000000000000000c00000001"), 0),
+      BackingUnlinkat(DirFd::kCwd, Path(".nfs000000000000000c00000001"), 0),
       IsOk());
   EXPECT_EQ(Open(f, O_RDONLY).first.error, -ESTALE);
   EXPECT_EQ(Getattr(f).first.error, -ESTALE);
@@ -18507,7 +18495,7 @@ TEST_F(DirCacheFSTest, AWrittenFileIsLetGoOfBeforeItsRemovalWouldRenameIt) {
                                          "stays", "source"};
   constexpr uid_t kStranger = 1000;
   for (std::string_view name : kNames) WriteFile(Path(name));
-  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("one_of_two"), DirFd::Cwd(),
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("one_of_two"), DirFd::kCwd,
                             Path("other"), 0),
               IsOk());
   Start();
@@ -18560,7 +18548,7 @@ TEST_F(DirCacheFSTest, AFileThatLostANameIsNotHeldUntilItsForget) {
   auto other = [](std::string_view name) { return absl::StrCat(name, "2"); };
   for (std::string_view name : kNames) {
     WriteFile(Path(name));
-    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+    ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path(name), DirFd::kCwd,
                               Path(other(name)), 0),
                 IsOk());
   }
@@ -18612,9 +18600,8 @@ TEST_F(DirCacheFSTest, AFileThatLostANameIsNotHeldUntilItsForget) {
 // asks no disk.
 TEST_F(DirCacheFSTest, AFileThatLostANameStaysHeldElsewhere) {
   WriteFile(Path("a"));
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("a"), DirFd::Cwd(), Path("b"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("a"), DirFd::kCwd, Path("b"), 0),
+              IsOk());
   Start();
   InodeId file = static_cast<InodeId>(Lookup(kRootInode, "a").second.nodeid);
   auto write = [&] {
@@ -18635,13 +18622,13 @@ TEST_F(DirCacheFSTest, AFileThatLostANameStaysHeldElsewhere) {
 // A directory that goes while it is listed: the listing is an error, and what
 // it had read is not recorded.
 TEST_F(DirCacheFSTest, AListingOfADirectoryThatGoesFails) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   // Before PopulateDirectory's statx of the directory it has opened.
   StatxHook() = [&] {
     StatxHook() = [&] {
-      EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR),
+      EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d"), AT_REMOVEDIR),
                   IsOk());
     };
   };
@@ -18654,7 +18641,7 @@ TEST_F(DirCacheFSTest, AListingOfADirectoryThatGoesFails) {
 // read, and every later request for it is answered without the server.
 TEST_F(DirCacheFSTest, AnAutomountPointIsAStubAnsweredFromTheCache) {
   constexpr mode_t kMode = 0751;
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("share"), kMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("share"), kMode), IsOk());
   WriteFile(Path("f"));
   FakeAutomounts().insert(InoOf(Path("share")));
   Start();
@@ -18684,7 +18671,7 @@ TEST_F(DirCacheFSTest, AnAutomountPointIsAStubAnsweredFromTheCache) {
 // its handle, another filesystem's is only that, and nothing else will do.
 TEST_F(DirCacheFSTest, AMountpointsNameIsADirectory) {
   for (std::string_view name : {"plain", "share", "sub"}) {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path(name), 0755), IsOk());
   }
   WriteFile(Path("file"));
   Start();
@@ -18716,7 +18703,7 @@ TEST_F(DirCacheFSTest, AMountpointsNameIsADirectory) {
 // backings"): a point that is a directory again stays a stub until the
 // directory above is listed again.
 TEST_F(DirCacheFSTest, AnAutomountPointStaysAStubUntilTheNextListing) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("share"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("share"), 0755), IsOk());
   WriteFile(Path("share/inside"));
   FakeAutomounts().insert(InoOf(Path("share")));
   Start();
@@ -18746,7 +18733,7 @@ TEST_F(DirCacheFSTest, AnAutomountPointStaysAStubUntilTheNextListing) {
 // the instance the lookup made, as btrfs answers a held one
 // (kernel_facts_btrfs_subvol_test's AHeldPlaceholderIsNotMadeAnew).
 TEST_F(DirCacheFSTest, APlaceholderIsMadeAtEachLookupAndKeptBetween) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("p"), 0755), IsOk());
   Start();
   FakePlaceholder("p");
   // chosen: atimes no clock gives now.
@@ -18802,7 +18789,7 @@ class UnheldPlaceholderTest : public DirCacheFSTest {
   // The placeholder `p`, its nodeid known and no lookup of it held, and the
   // root's atime the first one.
   InodeId StartWithAnUnheldPlaceholder() {
-    EXPECT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+    EXPECT_THAT(BackingMkdirat(DirFd::kCwd, Path("p"), 0755), IsOk());
     Start();
     FakePlaceholder("p");
     EXPECT_EQ(SetAtime(kRootInode, absl::FromUnixSeconds(kFirstAtime)).error,
@@ -18863,7 +18850,7 @@ TEST_F(UnheldPlaceholderTest, AGetattrOfAnUnheldNodeidKeepsNoInstance) {
 // refresh) leaves the instance the kernel holds, as btrfs keeps a held one:
 // only a lookup whose reply reaches the kernel makes a new one.
 TEST_F(DirCacheFSTest, AFailedLookupKeepsAPlaceholdersInstance) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("p"), 0755), IsOk());
   Start();
   FakePlaceholder("p");
   // chosen: an atime no clock gives now.
@@ -18891,7 +18878,7 @@ TEST_F(DirCacheFSTest, AFailedLookupKeepsAPlaceholdersInstance) {
 // same, as btrfs copies the field (fs/btrfs/inode.c:new_simple_dir), and
 // its ctime and mtime are now.
 TEST_F(DirCacheFSTest, APlaceholderTakesItsParentsAtimeAsReplied) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("p"), 0755), IsOk());
   Start();
   FakePlaceholder("p");
   ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
@@ -18909,7 +18896,7 @@ TEST_F(DirCacheFSTest, APlaceholderTakesItsParentsAtimeAsReplied) {
 // leaves the instance that the kernel holds, since an error would have it
 // detach what is mounted there; with none held it fails the reply.
 TEST_F(DirCacheFSTest, APlaceholderWhoseParentCannotBeReadIsTheHeldOne) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("p"), 0755), IsOk());
   Start();
   FakePlaceholder("p");
   auto [first, entry] = Lookup(kRootInode, "p");
@@ -18933,8 +18920,8 @@ TEST_F(DirCacheFSTest, APlaceholderWhoseParentCannotBeReadIsTheHeldOne) {
 // The same of a parent that was renamed, which the cache could not record: it
 // has no known name, so its handle's ESTALE does not say that it is gone.
 TEST_F(DirCacheFSTest, APlaceholderWhoseParentHasNoNameIsTheHeldOne) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/p"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/p"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakePlaceholder("d/p");
@@ -18957,7 +18944,7 @@ TEST_F(DirCacheFSTest, APlaceholderWhoseParentHasNoNameIsTheHeldOne) {
 // the rest of the listing is served: the most useful answer. The listing is
 // not complete (its one name is unknown), so a readdir is EAGAIN.
 TEST_F(DirCacheFSTest, ABoundaryWhoseSubvolumeCannotBeReadIsLeftUnknown) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   WriteFile(Path("f"));
   Start();
   FakeSubvolume("mp");
@@ -18991,13 +18978,12 @@ TEST_F(DirCacheFSTest, ABoundaryWhoseSubvolumeCannotBeReadIsLeftUnknown) {
 // listing found gone: a reader past that one would miss it. (Rule 3 of
 // formal/listing.tla.)
 TEST_F(DirCacheFSTest, AReaderMissesNoNameThatCouldNotBeRead) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("gone"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("gone"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(ListingPart read, ListPart(kRootInode, false, 0));
   // Changed behind dcfs: "gone" goes and "mp", a subvolume, comes.
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone"), AT_REMOVEDIR),
-              IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("gone"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
   FakeSubvolume("mp");
   FsIoctl() = {.enabled = true,
@@ -19137,7 +19123,7 @@ TEST_F(ClockTest, FsyncAfterAFailedNormalCommitRepliesTheHeldFailure) {
 // cleared during the probes) still names it: a lookup of it is the ioctl's
 // error, never ENOENT for a name that exists.
 TEST_F(DirCacheFSTest, AnUnidentifiedNameOfAListingNotRecordedIsNotAbsent) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   WriteFile(Path("f"));
   Start();
   FakeSubvolume("mp");
@@ -19264,8 +19250,8 @@ TEST_F(DirCacheFSTest, AFailedCheckpointAtStartFailsTheStart) {
 // it is EBUSY (as for a mount point), linking it EXDEV, and anything
 // inside it ENOTSUP.
 TEST_F(DirCacheFSTest, EveryOperationOnAStubIsRefused) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/mp"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeSubvolume("d/mp");
@@ -19312,14 +19298,14 @@ TEST_F(DirCacheFSTest, EveryOperationOnAStubIsRefused) {
   AppendBytes(list_body, list);
   EXPECT_EQ(Send(FUSE_LISTXATTR, static_cast<uint64_t>(stub), list_body).error,
             0);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d/mp")), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("d/mp")), IsOk());
 }
 
 // A stub whose row is gone (its dentry relisted or recovered) is a stale
 // nodeid: ESTALE, so the kernel's path walk retries with LOOKUP_REVAL and
 // finds what the name is now, rather than ENOTSUP (review L3).
 TEST_F(DirCacheFSTest, AGoneStubIsStale) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   Start();
   FakeSubvolume("mp");
   auto [lookup, entry] = Lookup(kRootInode, "mp");
@@ -19337,7 +19323,7 @@ TEST_F(DirCacheFSTest, AGoneStubIsStale) {
 // single probe (an unknown name in a complete listing) gets a stub, and a
 // name that is no longer a boundary drops it (the old nodeid is stale).
 TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   WriteFile(Path("a"));
   Start();
   FakeSubvolume("mp");
@@ -19376,13 +19362,13 @@ TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
 // generations; no nodeid passes to the other boundary
 // (formal/findings/lifetime_stub_nodeid_reused, fixed).
 TEST_F(DirCacheFSTest, ForgottenStubsKeepTheirNodeids) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp1"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp2"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp1"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp2"), 0755), IsOk());
   Start();
   FakeSubvolume("mp1");
   FakeSubvolume("mp2");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("mp1"), 0700, 0), IsOk());
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("mp2"), 0755, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("mp1"), 0700, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("mp2"), 0755, 0), IsOk());
   auto [l1, e1] = Lookup(kRootInode, "mp1");
   auto [l2, e2] = Lookup(kRootInode, "mp2");
   ASSERT_EQ(l1.error, 0);
@@ -19416,7 +19402,7 @@ TEST_F(DirCacheFSTest, ForgottenStubsKeepTheirNodeids) {
 // 14, nodeids are backing inode numbers): an object with one is refused,
 // ENOTSUP, not served under a nodeid a stub may hold.
 TEST_F(DirCacheFSTest, BackingInodeNumbersInTheStubRangeAreRefused) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/big"));
   WriteFile(Path("d/small"));
   Start();
@@ -19574,7 +19560,7 @@ class OutOfBandRecorder final : public ProtocolEvents {
 // be seen: ReconcileAttrs would notice the size and report an out-of-band
 // change of the row.
 TEST_F(DirCacheFSTest, ListingDoesNotReuseARowWithAnotherBirthTime) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/x"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -19643,7 +19629,7 @@ TEST_F(DirCacheFSTest, OutOfBandReplacementGetsEstaleFromItsHandle) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
   WriteFile(Path("f"));
 
   EXPECT_EQ(Open(f, O_RDONLY).first.error, -ESTALE);
@@ -19700,7 +19686,7 @@ TEST_F(DirCacheFSTest, AReusedInodeNumberNeverGetsTheHeldNodeidAgain) {
 // directory under the name (which on ext4 takes the removed one's inode
 // number) is handed a new nodeid and generation.
 TEST_F(DirCacheFSTest, ARetirementWithNoRecordNeverHandsTheNodeidOutAgain) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   auto [lookup, entry] = Lookup(kRootInode, "d");
   ASSERT_EQ(lookup.error, 0);
@@ -19873,7 +19859,7 @@ absl::StatusOr<int64_t> InodeRows(sqlite3::Connection &db) {
 TEST_F(DirCacheFSTest, CrashBetweenUnlinkAndPhase3LeavesNoRow) {
   WriteFile(Path("f"));
   WriteFile(Path("kept"));
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -19890,11 +19876,11 @@ TEST_F(DirCacheFSTest, CrashBetweenUnlinkAndPhase3LeavesNoRow) {
     phase1.End();  // In memory only: the database keeps phase 1 alone.
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor open_f,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_OK_AND_ASSIGN(FileDescriptor open_d,
-                       BackingOpenat(DirFd::Cwd(), Path("d"), O_RDONLY));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
+                       BackingOpenat(DirFd::kCwd, Path("d"), O_RDONLY));
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d"), AT_REMOVEDIR), IsOk());
   const InodeId touched[] = {kept};
   ASSERT_THAT(MarkDirty(ctx_, touched), IsOk());
   StartTrace();
@@ -19933,7 +19919,7 @@ TEST_F(DirCacheFSTest, ARowAFillInsertsAfterAFailedPhase3IsBornDirty) {
   const InodeId id = static_cast<InodeId>(entry.nodeid);
   EXPECT_THAT(HasMutationMark(ctx_, id), IsOkAndHolds(true));
 
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), AT_REMOVEDIR), IsOk());
   ASSERT_THAT(Restart("another boot"), IsOk());
   EXPECT_THAT(GetAttr(ctx_, id),
               IsOkAndHolds(Field(&CachedAttr::valid, false)));
@@ -19962,7 +19948,7 @@ TEST_F(DirCacheFSTest, ARowAFillInsertsAfterACrashBeforePhase3IsBornDirty) {
   const InodeId id = static_cast<InodeId>(entry.nodeid);
   EXPECT_THAT(HasMutationMark(ctx_, id), IsOkAndHolds(true));
 
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
   ASSERT_THAT(Restart("another boot"), IsOk());
   EXPECT_THAT(GetAttr(ctx_, id),
               IsOkAndHolds(Field(&CachedAttr::valid, false)));
@@ -20054,7 +20040,7 @@ TEST_F(DirCacheFSTest, ACreateWhosePhase3RollsBackRepliesEexist) {
   ASSERT_THAT(db_.Exec(RefuseRootAttrs("ROLLBACK")), IsOk());
   EXPECT_EQ(Create(kRootInode, "new", O_WRONLY).reply.error, -EEXIST);
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_root_attrs"), IsOk());
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("new"), AT_SYMLINK_NOFOLLOW),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("new"), AT_SYMLINK_NOFOLLOW),
               IsOk());
   EXPECT_EQ(Cached(kRootInode, "new").first, LookupResult::Kind::kUnknown);
   EXPECT_NE(Lookup(kRootInode, "new").second.nodeid, 0u);
@@ -20250,9 +20236,9 @@ class ChmodAfterAnUnrecordedChownTest : public DirCacheFSTest {
   // f, of kThreadFsuid's user and group, given to `uid`:`gid` by root.
   void GiveAway(uid_t uid, gid_t gid) {
     WriteFile(Path("f"));
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), kBefore, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f"), kBefore, 0), IsOk());
     ASSERT_THAT(
-        BackingFchownat(DirFd::Cwd(), Path("f"), kThreadFsuid, kThreadFsuid, 0),
+        BackingFchownat(DirFd::kCwd, Path("f"), kThreadFsuid, kThreadFsuid, 0),
         IsOk());
     Start();
     ASSERT_OK_AND_ASSIGN(f_, Id("f"));
@@ -20275,7 +20261,7 @@ class ChmodAfterAnUnrecordedChownTest : public DirCacheFSTest {
     request_pid_ = thread.tid();
     Reply reply = Chmod(f_, mode, uid);
     request_pid_.reset();
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), Path("f"));
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, Path("f"));
     EXPECT_THAT(st, IsOk());
     return {reply.error, st.ok() ? st->st_mode & ALLPERMS : 0};
   }
@@ -20313,21 +20299,21 @@ TEST_F(DirCacheFSTest, ACallerOfUnknownGroupsSetsSetgid) {
   constexpr gid_t kSupplementary = kThreadFsuid + 1;
   WriteFile(Path("f"));
   ASSERT_THAT(
-      BackingFchownat(DirFd::Cwd(), Path("f"), kThreadFsuid, kSupplementary, 0),
+      BackingFchownat(DirFd::kCwd, Path("f"), kThreadFsuid, kSupplementary, 0),
       IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   // This process's thread, at fsuid 0; a caller of another pid namespace.
   for (pid_t pid : {syscalls::getpid(), pid_t{0}}) {
     SCOPED_TRACE(pid);
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 0644, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f"), 0644, 0), IsOk());
     request_pid_ = pid;
     EXPECT_EQ(Chmod(f, kSetgid, kThreadFsuid).error, 0);
     // The backing still judges by the owner.
     EXPECT_EQ(Chmod(f, kSetgid, kThreadFsuid + 1).error, -EPERM);
     request_pid_.reset();
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path("f")));
+                         BackingFstatat(DirFd::kCwd, Path("f")));
     EXPECT_EQ(st.st_mode & ALLPERMS, kSetgid);
   }
 }
@@ -20388,7 +20374,7 @@ TEST_F(DirCacheFSTest, ASetattrIsOfTheObjectWhateverItsNameIsByThen) {
     WriteFile(Path(c.name));
     WriteFile(Path(absl::StrCat("other_", c.name)));
     if (c.second_name) {
-      ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(c.name), DirFd::Cwd(),
+      ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path(c.name), DirFd::kCwd,
                                 Path(absl::StrCat("second_", c.name)), 0),
                   IsOk());
     }
@@ -20397,16 +20383,16 @@ TEST_F(DirCacheFSTest, ASetattrIsOfTheObjectWhateverItsNameIsByThen) {
   for (const Case &c : kCases) {
     SCOPED_TRACE(c.name);
     std::string other = Path(absl::StrCat("other_", c.name));
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), other, kBefore, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, other, kBefore, 0), IsOk());
     ASSERT_OK_AND_ASSIGN(InodeId id, Id(c.name));
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor object,
-        BackingOpenat(DirFd::Cwd(), Path(c.name), O_PATH | O_CLOEXEC));
+        BackingOpenat(DirFd::kCwd, Path(c.name), O_PATH | O_CLOEXEC));
     // The first statx of a SETATTR is of the descriptor that it changes.
     StatxHook() = [&] {
-      EXPECT_THAT(c.replaced ? BackingRenameat2(DirFd::Cwd(), other,
-                                                DirFd::Cwd(), Path(c.name), 0)
-                             : BackingUnlinkat(DirFd::Cwd(), Path(c.name), 0),
+      EXPECT_THAT(c.replaced ? BackingRenameat2(DirFd::kCwd, other, DirFd::kCwd,
+                                                Path(c.name), 0)
+                             : BackingUnlinkat(DirFd::kCwd, Path(c.name), 0),
                   IsOk());
     };
     EXPECT_EQ(Send(FUSE_SETATTR, static_cast<uint64_t>(id), body).error, 0);
@@ -20416,7 +20402,7 @@ TEST_F(DirCacheFSTest, ASetattrIsOfTheObjectWhateverItsNameIsByThen) {
     EXPECT_EQ(changed.st_mtim.tv_sec, kLongAgo);
     ASSERT_OK_AND_ASSIGN(
         struct stat bystander,
-        BackingFstatat(DirFd::Cwd(), c.replaced ? Path(c.name) : other));
+        BackingFstatat(DirFd::kCwd, c.replaced ? Path(c.name) : other));
     EXPECT_EQ(bystander.st_mode & ALLPERMS, kBefore);
     EXPECT_NE(bystander.st_mtim.tv_sec, kLongAgo);
   }
@@ -20425,17 +20411,17 @@ TEST_F(DirCacheFSTest, ASetattrIsOfTheObjectWhateverItsNameIsByThen) {
 // A fifo is not opened for it, which could wait for a writer.
 TEST_F(DirCacheFSTest, AFifosOwnerChangesItsMode) {
   constexpr mode_t kOwnerOnly = 0600;
-  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Path("fifo"), S_IFIFO | 0644, 0),
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, Path("fifo"), S_IFIFO | 0644, 0),
               IsOk());
-  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("fifo"), kThreadFsuid,
-                              kThreadFsuid, 0),
-              IsOk());
+  ASSERT_THAT(
+      BackingFchownat(DirFd::kCwd, Path("fifo"), kThreadFsuid, kThreadFsuid, 0),
+      IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId fifo, Id("fifo"));
   EXPECT_EQ(Chmod(fifo, kOwnerOnly, kThreadFsuid + 1).error, -EPERM);
   EXPECT_EQ(Chmod(fifo, kOwnerOnly, kThreadFsuid).error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), Path("fifo")));
+                       BackingFstatat(DirFd::kCwd, Path("fifo")));
   EXPECT_EQ(st.st_mode & ALLPERMS, kOwnerOnly);
 }
 
@@ -20468,7 +20454,7 @@ TEST_F(DirCacheFSTest, ARenameOverAFileWhosePhase3CommitFailsKeepsNoRecord) {
 // stamp a listing left (kKeepStamp would prefer it). The drop is phase 1's,
 // which committed before the syscall.
 TEST_F(ClockTest, AnAtimeSetWhosePhase3CommitFailsLeavesNoStamp) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_THAT(List(d, false), IsOk());
@@ -20507,9 +20493,8 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseHandleIsStaleIsForgotten) {
 // unknown.
 TEST_F(DirCacheFSTest, AnUnlinkedFileWithAnotherLinkKeepsItsRowOnEstale) {
   WriteFile(Path("f"));
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
+              IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   OpenByHandleFailures().push_back(ESTALE);
@@ -20527,9 +20512,8 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
+              IsOk());
   {
     ASSERT_OK_AND_ASSIGN(Mutation link, BeginLink(ctx_, f, kRootInode, "g"));
     link.End();
@@ -20550,7 +20534,7 @@ TEST_F(DirCacheFSTest, EstaleOfAnUnheldFileKeepsTheRowUnlessItHadOneLink) {
   WriteFile(Path("two"));
   WriteFile(Path("unknown"));
   for (std::string_view name : {"two", "unknown"}) {
-    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+    ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path(name), DirFd::kCwd,
                               Path(absl::StrCat(name, "_left")), 0),
                 IsOk());
   }
@@ -20601,9 +20585,8 @@ TEST_F(DirCacheFSTest, AnEstaleOfTheStatxIsAStaleHandle) {
 // Its identity trace runs through //dcfs:dir_cache_fs_trace_test.
 TEST_F(DirCacheFSTest, AStaleHandleOfAKeptRowLeavesItsIdentityTrace) {
   WriteFile(Path("f"));
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
+              IsOk());
   Start();
   StartTrace(/*identities_only=*/true);
   auto [lookup, entry] = Lookup(kRootInode, "f");
@@ -20716,7 +20699,7 @@ TEST_F(DirCacheFSTest, AListedRowIsBornDirtyOnlyUnderAMarkedDirectory) {
 // first start dies in RecoverDirty and the second's probe of the file's row
 // fails: the row stays dirty, unprobed, and the third start probes it.
 TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("f"));
   WriteFile(Path("g"));
   Start();
@@ -20729,8 +20712,8 @@ TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
     phase1.End();  // In memory only: the database keeps phase 1 alone.
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
   StartTrace();
 
 #ifdef DCFS_CRASH_DURING_RECOVERY
@@ -20811,7 +20794,7 @@ class StopStartTest : public DirCacheFSTest {
  protected:
   void SetUp() override {
     DirCacheFSTest::SetUp();
-    ASSERT_THAT(BackingSymlinkat("new", DirFd::Cwd(), Path("link")), IsOk());
+    ASSERT_THAT(BackingSymlinkat("new", DirFd::kCwd, Path("link")), IsOk());
     Start();
     // A running daemon, started on boot "boot" over SOURCE's mount
     // kMountId (what its StartRun recorded).
@@ -20879,7 +20862,7 @@ class StopStartTest : public DirCacheFSTest {
 TEST_F(StopStartTest, AStartKeepsNoDirectorysAccessTimeFlag) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), Path(""), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Path(""), O_RDONLY | O_DIRECTORY));
   int flags = 0;
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(root, &flags), IsOk());
   flags |= FS_NOATIME_FL;
@@ -21050,7 +21033,7 @@ class RereadTest : public DirCacheFSTest {
     for (size_t i = 0; i < kFiles; ++i) {
       WriteFile(Path(absl::StrCat("listed/f", i)));
     }
-    ASSERT_THAT(BackingSymlinkat("f0", DirFd::Cwd(), Path("listed/link")),
+    ASSERT_THAT(BackingSymlinkat("f0", DirFd::kCwd, Path("listed/link")),
                 IsOk());
     Start();
     // A running daemon, started on boot "boot" over SOURCE's mount
@@ -21498,7 +21481,7 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
   ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
   ASSERT_THAT(Dirty(), Contains(kRootInode));
   ASSERT_OK_AND_ASSIGN(struct stat source,
-                       BackingFstatat(DirFd::Cwd(), source_));
+                       BackingFstatat(DirFd::kCwd, source_));
   FsyncFailsFor() = source.st_ino;
   for (bool asked : {false, true}) {
     EXPECT_THAT(GetErrnoFromStatus(asked ? SyncBacking(ctx_) : SyncDirty(ctx_)),
@@ -21521,7 +21504,7 @@ TEST_F(DirCacheFSTest, ASyncOfASourceReadOnlyFromTheStartIsOkWithNoFsync) {
   ctx_.source_read_only_at_start = true;
   StatvfsReadOnly() = true;
   ASSERT_OK_AND_ASSIGN(struct stat source,
-                       BackingFstatat(DirFd::Cwd(), source_));
+                       BackingFstatat(DirFd::kCwd, source_));
   FsyncFailsFor() = source.st_ino;
   ASSERT_THAT(Dirty(), IsEmpty());
   EXPECT_THAT(SyncBacking(ctx_), IsOk());
@@ -21669,7 +21652,7 @@ class NoPhase1RefusalDeathTest : public DirCacheFSDeathTest {
  protected:
   // d with "a" and "c", "a"'s dentry gone, so that its resolve probes.
   void Build() {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
     WriteFile(Path("d/a"));
     WriteFile(Path("d/c"));
     Start();
@@ -22375,7 +22358,7 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
   std::string counters = Path("cost-counters");
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor dir,
-      BackingOpenat(DirFd::Cwd(), Path("."), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Path("."), O_RDONLY | O_DIRECTORY));
   CostCounter killed(dir, "cost-counters");
   ProtocolRequest request{.op = Op::kLookup};
   killed.CheckRequestBegin(ctx_, *Book(), request);
@@ -23135,7 +23118,7 @@ class IoOrderTest : public DirCacheFSTest {
 
   // The backing inode of the file `rel`.
   ino_t BackingIno(std::string_view rel) {
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), Path(rel));
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, Path(rel));
     EXPECT_THAT(st, IsOk());
     return st.ok() ? st->st_ino : 0;
   }
@@ -23845,11 +23828,11 @@ TEST_F(DirCacheFSTest, FallocateRemovesNoPrivilegesItself) {
   auto restore_groups = WithThreadGroups({1000});
 
   WriteFile(Path("f_root"), "data");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f_root"), 02666, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f_root"), 02666, 0), IsOk());
   WriteFile(Path("f_grp"), "data");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f_grp"), 02666, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f_grp"), 02666, 0), IsOk());
   WriteFile(Path("f_out"), "data");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f_out"), 02666, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("f_out"), 02666, 0), IsOk());
 
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f_root, Id("f_root"));
@@ -23862,7 +23845,7 @@ TEST_F(DirCacheFSTest, FallocateRemovesNoPrivilegesItself) {
     ASSERT_EQ(open.error, 0);
     EXPECT_EQ(Fallocate(f_root, fh, 0, 0, 4096, /*uid=*/0, /*gid=*/0).error, 0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path("f_root")));
+                         BackingFstatat(DirFd::kCwd, Path("f_root")));
     EXPECT_EQ(st.st_mode & 07777, 02666u);
     auto [ga, attr] = Getattr(f_root);
     ASSERT_EQ(ga.error, 0);
@@ -23878,7 +23861,7 @@ TEST_F(DirCacheFSTest, FallocateRemovesNoPrivilegesItself) {
     EXPECT_EQ(Fallocate(f_grp, fh, 0, 0, 4096, /*uid=*/1000, /*gid=*/0).error,
               0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path("f_grp")));
+                         BackingFstatat(DirFd::kCwd, Path("f_grp")));
     EXPECT_EQ(st.st_mode & 07777, 02666u);
     auto [ga, attr] = Getattr(f_grp);
     ASSERT_EQ(ga.error, 0);
@@ -23893,7 +23876,7 @@ TEST_F(DirCacheFSTest, FallocateRemovesNoPrivilegesItself) {
     EXPECT_EQ(
         Fallocate(f_out, fh, 0, 0, 4096, /*uid=*/1000, /*gid=*/1000).error, 0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path("f_out")));
+                         BackingFstatat(DirFd::kCwd, Path("f_out")));
     EXPECT_EQ(st.st_mode & 07777, 02666u);
     auto [ga, attr] = Getattr(f_out);
     ASSERT_EQ(ga.error, 0);
@@ -23909,12 +23892,11 @@ TEST_F(DirCacheFSTest, CopyFileRangeRemovesNoPrivilegesItself) {
 
   WriteFile(Path("src"), "source data");
   WriteFile(Path("dst_root"), "destination");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("dst_root"), 02666, 0),
-              IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("dst_root"), 02666, 0), IsOk());
   WriteFile(Path("dst_grp"), "destination");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("dst_grp"), 02666, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("dst_grp"), 02666, 0), IsOk());
   WriteFile(Path("dst_out"), "destination");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("dst_out"), 02666, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("dst_out"), 02666, 0), IsOk());
 
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId src, Id("src"));
@@ -23933,7 +23915,7 @@ TEST_F(DirCacheFSTest, CopyFileRangeRemovesNoPrivilegesItself) {
         CopyFileRange(src, in_fh, dst_root, out_fh, 1, /*uid=*/0, /*gid=*/0),
         0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path("dst_root")));
+                         BackingFstatat(DirFd::kCwd, Path("dst_root")));
     EXPECT_EQ(st.st_mode & 07777, 02666u);
     auto [ga, attr] = Getattr(dst_root);
     ASSERT_EQ(ga.error, 0);
@@ -23950,7 +23932,7 @@ TEST_F(DirCacheFSTest, CopyFileRangeRemovesNoPrivilegesItself) {
         CopyFileRange(src, in_fh, dst_grp, out_fh, 1, /*uid=*/1000, /*gid=*/0),
         0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path("dst_grp")));
+                         BackingFstatat(DirFd::kCwd, Path("dst_grp")));
     EXPECT_EQ(st.st_mode & 07777, 02666u);
     auto [ga, attr] = Getattr(dst_grp);
     ASSERT_EQ(ga.error, 0);
@@ -23966,7 +23948,7 @@ TEST_F(DirCacheFSTest, CopyFileRangeRemovesNoPrivilegesItself) {
                             /*gid=*/1000),
               0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path("dst_out")));
+                         BackingFstatat(DirFd::kCwd, Path("dst_out")));
     EXPECT_EQ(st.st_mode & 07777, 02666u);
     auto [ga, attr] = Getattr(dst_out);
     ASSERT_EQ(ga.error, 0);
@@ -24129,7 +24111,7 @@ TEST_F(DirCacheFSTest,
   };
   for (const Case &c : cases) {
     WriteFile(Path(c.name), "data");
-    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(c.name), c.mode, 0));
+    CHECK_OK(BackingFchmodat(DirFd::kCwd, Path(c.name), c.mode, 0));
     if (c.capability) {
       CHECK_OK(BackingSetxattr(Path(c.name), "security.capability",
                                kFileCapability, 0));
@@ -24155,7 +24137,7 @@ TEST_F(DirCacheFSTest,
       request_pid_.reset();
     }
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path(c.name)));
+                         BackingFstatat(DirFd::kCwd, Path(c.name)));
     EXPECT_EQ(st.st_mode & 07777, c.want);
     auto [ga, attr] = Getattr(f);
     ASSERT_EQ(ga.error, 0);
@@ -24172,10 +24154,10 @@ TEST_F(DirCacheFSTest,
 TEST_F(DirCacheFSTest, EmptySetattrOfAFileNotOpenForWritingIsTheCallersChown) {
   auto restore_groups = WithThreadGroups({1000});
   WriteFile(Path("others"), "data");
-  CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path("others"), 02666, 0));
+  CHECK_OK(BackingFchmodat(DirFd::kCwd, Path("others"), 02666, 0));
   WriteFile(Path("own"), "data");
-  CHECK_OK(BackingFchownat(DirFd::Cwd(), Path("own"), 1000, 0, 0));
-  CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path("own"), 02666, 0));
+  CHECK_OK(BackingFchownat(DirFd::kCwd, Path("own"), 1000, 0, 0));
+  CHECK_OK(BackingFchmodat(DirFd::kCwd, Path("own"), 02666, 0));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId others, Id("others"));
   ASSERT_OK_AND_ASSIGN(InodeId own, Id("own"));
@@ -24184,7 +24166,7 @@ TEST_F(DirCacheFSTest, EmptySetattrOfAFileNotOpenForWritingIsTheCallersChown) {
   ASSERT_EQ(open.error, 0);
   EXPECT_EQ(SetNothing(others, 1000, 1000).error, -EPERM);
   ASSERT_OK_AND_ASSIGN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), Path("others")));
+                       BackingFstatat(DirFd::kCwd, Path("others")));
   EXPECT_EQ(st.st_mode & 07777, 02666u);
   auto [ga, attr] = Getattr(others);
   ASSERT_EQ(ga.error, 0);
@@ -24192,7 +24174,7 @@ TEST_F(DirCacheFSTest, EmptySetattrOfAFileNotOpenForWritingIsTheCallersChown) {
   EXPECT_EQ(Release(others, fh).error, 0);
 
   EXPECT_EQ(SetNothing(own, 1000, 1000).error, 0);
-  ASSERT_OK_AND_ASSIGN(st, BackingFstatat(DirFd::Cwd(), Path("own")));
+  ASSERT_OK_AND_ASSIGN(st, BackingFstatat(DirFd::kCwd, Path("own")));
   EXPECT_EQ(st.st_mode & 07777, 0666u);
 }
 
@@ -24308,7 +24290,7 @@ TEST_F(DirCacheFSTest, AChownKeepsSetgidExactlyWhereTheCallerHoldsCapFsetid) {
   };
   for (const Case &c : cases) {
     WriteFile(Path(c.name), "data");
-    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(c.name), c.mode, 0));
+    CHECK_OK(BackingFchmodat(DirFd::kCwd, Path(c.name), c.mode, 0));
   }
   auto restore_groups = WithThreadGroups({kGroup});
   Start();
@@ -24335,7 +24317,7 @@ TEST_F(DirCacheFSTest, AChownKeepsSetgidExactlyWhereTheCallerHoldsCapFsetid) {
               c.error);
     request_pid_.reset();
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path(c.name)));
+                         BackingFstatat(DirFd::kCwd, Path(c.name)));
     EXPECT_EQ(st.st_mode & ALLPERMS, c.want);
     auto [ga, attr] = Getattr(f);
     ASSERT_EQ(ga.error, 0);
@@ -24372,7 +24354,7 @@ TEST_F(DirCacheFSTest, OnlyANoChangeSetattrRunsTheChown) {
   };
   for (const Case &c : cases) {
     WriteFile(Path(c.name), "data");
-    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(c.name), S_ISGID | kRw, 0));
+    CHECK_OK(BackingFchmodat(DirFd::kCwd, Path(c.name), S_ISGID | kRw, 0));
   }
   auto restore_groups = WithThreadGroups({kGroup});
   Start();
@@ -24389,7 +24371,7 @@ TEST_F(DirCacheFSTest, OnlyANoChangeSetattrRunsTheChown) {
         Send(FUSE_SETATTR, static_cast<uint64_t>(f), body, 0, kGroup).error, 0);
     request_pid_.reset();
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path(c.name)));
+                         BackingFstatat(DirFd::kCwd, Path(c.name)));
     EXPECT_EQ(st.st_mode & ALLPERMS, c.want);
   }
 }
@@ -24412,7 +24394,7 @@ TEST_F(DirCacheFSTest, ASetattrsTimesAndHandleReachTheBackingAsSent) {
     WriteFile(Path(name), "data");
     struct timespec long_ago[2] = {{.tv_sec = kLongAgo, .tv_nsec = 0},
                                    {.tv_sec = kLongAgo, .tv_nsec = 0}};
-    CHECK_OK(BackingUtimensat(DirFd::Cwd(), Path(name), long_ago, 0));
+    CHECK_OK(BackingUtimensat(DirFd::kCwd, Path(name), long_ago, 0));
   }
   Start();
   // The fields of a fuse_setattr_in these requests set.
@@ -24440,7 +24422,7 @@ TEST_F(DirCacheFSTest, ASetattrsTimesAndHandleReachTheBackingAsSent) {
     EXPECT_EQ(Send(FUSE_SETATTR, static_cast<uint64_t>(f), body).error, 0);
   };
   auto stat_of = [&](std::string_view name) {
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), Path(name));
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, Path(name));
     CHECK_OK(st.status());
     return *st;
   };
@@ -24483,7 +24465,7 @@ TEST_F(DirCacheFSTest, MknodSymlinkSetxattrAndStatfsCarryTheirArguments) {
   constexpr size_t kLongTarget = 200;
   constexpr unsigned kMinorBits = 8;  // The kernel's new_encode_dev.
   constexpr size_t kValueSize = 3;
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -24497,7 +24479,7 @@ TEST_F(DirCacheFSTest, MknodSymlinkSetxattrAndStatfsCarryTheirArguments) {
   node_body += NameBody("dev");
   ASSERT_EQ(Send(FUSE_MKNOD, static_cast<uint64_t>(d), node_body).error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat made,
-                       BackingFstatat(DirFd::Cwd(), Path("d/dev")));
+                       BackingFstatat(DirFd::kCwd, Path("d/dev")));
   EXPECT_TRUE(S_ISCHR(made.st_mode));
   EXPECT_EQ(made.st_rdev, makedev(kMajor, kMinor));
 
@@ -24509,7 +24491,7 @@ TEST_F(DirCacheFSTest, MknodSymlinkSetxattrAndStatfsCarryTheirArguments) {
             0);
   std::string read_back(kLongTarget + 1, '\0');
   ASSERT_OK_AND_ASSIGN(size_t length,
-                       BackingReadlinkat(DirFd::Cwd(), Path("d/" + name),
+                       BackingReadlinkat(DirFd::kCwd, Path("d/" + name),
                                          read_back.data(), read_back.size()));
   EXPECT_EQ(read_back.substr(0, length), target);
 
@@ -24522,7 +24504,7 @@ TEST_F(DirCacheFSTest, MknodSymlinkSetxattrAndStatfsCarryTheirArguments) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor root_fd,
-      BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(struct statfs backing, BackingFstatfs(root_fd));
   Reply stats = Send(FUSE_STATFS, static_cast<uint64_t>(d), "");
   ASSERT_EQ(stats.error, 0);
@@ -24547,7 +24529,7 @@ TEST_F(DirCacheFSTest, OnlyTheCapabilityRemovalRightBeforeTheSetattrCounts) {
                                     "consumed",     "earlier_open"};
   for (std::string_view name : names) {
     WriteFile(Path(name), "data");
-    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(name), 04666, 0));
+    CHECK_OK(BackingFchmodat(DirFd::kCwd, Path(name), 04666, 0));
     if (name == "failed") continue;
     CHECK_OK(
         BackingSetxattr(Path(name), "security.capability", kFileCapability, 0));
@@ -24566,7 +24548,7 @@ TEST_F(DirCacheFSTest, OnlyTheCapabilityRemovalRightBeforeTheSetattrCounts) {
     SCOPED_TRACE(name);
     EXPECT_EQ(SetNothing(id_of(name), 0, 0).error, 0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path(name)));
+                         BackingFstatat(DirFd::kCwd, Path(name)));
     EXPECT_EQ(st.st_mode & 07777, 0666u);
   };
 
@@ -24607,7 +24589,7 @@ TEST_F(DirCacheFSTest, OnlyTheCapabilityRemovalRightBeforeTheSetattrCounts) {
   AppendBytes(body, truncate);
   EXPECT_EQ(Send(FUSE_SETATTR, static_cast<uint64_t>(consumed), body).error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat truncated,
-                       BackingFstatat(DirFd::Cwd(), Path("consumed")));
+                       BackingFstatat(DirFd::kCwd, Path("consumed")));
   EXPECT_EQ(truncated.st_size, 2);
   EXPECT_EQ(truncated.st_mode & 07777, 04666u);
   expect_cleared("consumed");
@@ -24642,7 +24624,7 @@ TEST_F(DirCacheFSTest, OnlyTheCapabilityRemovalRightBeforeTheSetattrCounts) {
 TEST_F(DirCacheFSTest,
        AnUnlinkedFileKeepsTheBitsOnlyAfterTheCapabilityRemoval) {
   WriteFile(Path("f"), "data");
-  CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path("f"), 04666, 0));
+  CHECK_OK(BackingFchmodat(DirFd::kCwd, Path("f"), 04666, 0));
   CHECK_OK(
       BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0));
   Start();
@@ -24705,7 +24687,7 @@ TEST_F(DirCacheFSTest, TruncateRemovesPrivilegesByTheKernelsFlag) {
   };
   for (const Case &c : cases) {
     WriteFile(Path(c.name), "data");
-    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(c.name), 06666, 0));
+    CHECK_OK(BackingFchmodat(DirFd::kCwd, Path(c.name), 06666, 0));
   }
   auto restore_groups = WithThreadGroups({1000});
   Start();
@@ -24721,7 +24703,7 @@ TEST_F(DirCacheFSTest, TruncateRemovesPrivilegesByTheKernelsFlag) {
         Send(FUSE_SETATTR, static_cast<uint64_t>(f), body, c.uid, c.gid).error,
         0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path(c.name)));
+                         BackingFstatat(DirFd::kCwd, Path(c.name)));
     EXPECT_EQ(st.st_mode & 07777, c.want);
     EXPECT_EQ(st.st_size, 2);
     auto [ga, attr] = Getattr(f);
@@ -24733,7 +24715,7 @@ TEST_F(DirCacheFSTest, TruncateRemovesPrivilegesByTheKernelsFlag) {
   ASSERT_OK_AND_ASSIGN(InodeId outside, Id("outside"));
   EXPECT_EQ(Chmod(outside, S_IFREG | 02666).error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), Path("outside")));
+                       BackingFstatat(DirFd::kCwd, Path("outside")));
   EXPECT_EQ(st.st_mode & 07777, 02666u);
 }
 
@@ -24750,7 +24732,7 @@ TEST_F(DirCacheFSTest, TruncateKillCostsAFileWithoutSetidBitsNothing) {
     for (std::string_view flag : {"kill", "plain"}) {
       std::string name = absl::StrCat(flag, uid);
       WriteFile(Path(name), "data");
-      CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(name), 0666, 0));
+      CHECK_OK(BackingFchmodat(DirFd::kCwd, Path(name), 0666, 0));
     }
   }
   auto restore_groups = WithThreadGroups({1000});
@@ -24806,7 +24788,7 @@ TEST_F(DirCacheFSTest, ATruncateFailsWhereTheDaemonLacksCapFsetid) {
         Send(FUSE_SETATTR, static_cast<uint64_t>(f), body, 1000, 1000).error,
         -EPERM);
   }).join();
-  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), Path("f")));
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::kCwd, Path("f")));
   EXPECT_EQ(st.st_size, 4);
 }
 
@@ -24846,7 +24828,7 @@ TEST_F(DirCacheFSTest, FallbackWriteRemovesNoPrivilegesItself) {
   };
   for (const Case &c : cases) {
     WriteFile(Path(c.name), "data");
-    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(c.name), 06666, 0));
+    CHECK_OK(BackingFchmodat(DirFd::kCwd, Path(c.name), 06666, 0));
   }
   auto restore_groups = WithThreadGroups({1000});
   Start();
@@ -24858,7 +24840,7 @@ TEST_F(DirCacheFSTest, FallbackWriteRemovesNoPrivilegesItself) {
     EXPECT_EQ(Write(f, fh, "x", 0, c.uid, c.gid, c.kill).error, 0);
     EXPECT_EQ(Release(f, fh).error, 0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), Path(c.name)));
+                         BackingFstatat(DirFd::kCwd, Path(c.name)));
     EXPECT_EQ(st.st_mode & 07777, c.want);
     auto [ga, attr] = Getattr(f);
     ASSERT_EQ(ga.error, 0);
@@ -24884,7 +24866,7 @@ TEST_F(DirCacheFSTest, PassthroughForEveryMode) {
   };
   for (const Case &c : cases) {
     WriteFile(Path(c.name), "data");
-    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(c.name), c.mode, 0));
+    CHECK_OK(BackingFchmodat(DirFd::kCwd, Path(c.name), c.mode, 0));
   }
   Start();
   Passthrough().enabled = true;
@@ -24934,8 +24916,8 @@ std::string MkdirBody(std::string_view name) {
 // syscall as the caller, the thread is root again (fsgid, set before the
 // groups, too), and the process goes on: the next switch works.
 TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("pub"), 0777), IsOk());
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("pub"), 0777, 0), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("pub"), 0777), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("pub"), 0777, 0), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId pub, Id("pub"));
   std::vector<gid_t> groups = ThreadGroups();
@@ -24945,7 +24927,7 @@ TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
   Reply refused = Send(FUSE_MKDIR, in, MkdirBody("d"), 1000, 1000);
   Setgroups() = {};
   EXPECT_EQ(refused.error, -EPERM);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("pub/d")).status(),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("pub/d")).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(syscalls::fsuid(), 0u);
   EXPECT_EQ(syscalls::fsgid(), 0u);
@@ -24953,7 +24935,7 @@ TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
 
   EXPECT_EQ(Send(FUSE_MKDIR, in, MkdirBody("d"), 1000, 1000).error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), Path("pub/d")));
+                       BackingFstatat(DirFd::kCwd, Path("pub/d")));
   EXPECT_EQ(st.st_uid, 1000u);
 }
 
@@ -24992,8 +24974,8 @@ class FailedRestoreTest : public DirCacheFSTest {
   // kMountExitFailure inside it. Then this process plays the next start over
   // the same cache.
   void RunUntilItExitsThenRestart(absl::FunctionRef<void()> fail_restore) {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("pub"), 0777), IsOk());
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("pub"), 0777, 0), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("pub"), 0777), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("pub"), 0777, 0), IsOk());
     ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
     if (child == 0) {
       Serve(fail_restore);
@@ -25395,9 +25377,8 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateJoinsTheOpenFile) {
   Passthrough().enabled = true;
   auto [reader, reader_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(reader.error, 0);
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
+              IsOk());
   ASSERT_EQ(Passthrough().asked, 1);
   int registered = Passthrough().next_id - 1;
 
@@ -25441,12 +25422,11 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateWritesAnAppendOnlyOpenFile) {
   WriteFile(Path("f"));
   // Before the flag: the kernel refuses a link of an append-only file
   // (fs/namei.c:vfs_link, Linux v7.3-rc7).
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
+              IsOk());
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   int append_only = flags | FS_APPEND_FL;
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
@@ -25487,9 +25467,8 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksFailedCreateLeavesTheOpenFile) {
   auto [reader, reader_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(reader.error, 0);
   ASSERT_THAT(HeldRow(f), IsOkAndHolds(Ne(std::nullopt)));
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
+              IsOk());
   int registered = Passthrough().next_id - 1;
   // BeginWriting is the only writer of an unknown xattr row here.
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_unknown BEFORE INSERT ON "
@@ -25736,7 +25715,7 @@ TEST_F(DirCacheFSTest, FailedOpensGiveBackThePassthroughIdOnlyWhenTheyOwnIt) {
   Passthrough().enabled = true;
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   const int immutable = flags | FS_IMMUTABLE_FL;
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
@@ -25766,7 +25745,7 @@ TEST_F(DirCacheFSTest, FailedOpensGiveBackThePassthroughIdOnlyWhenTheyOwnIt) {
 // start.
 absl::StatusOr<bool> HasAWriter(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor reader,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   absl::Status leased = syscalls::fcntl<F_SETLEASE>(reader, F_RDLCK);
   if (StatusToErrno(leased) == EAGAIN) return true;
   RETURN_IF_ERROR(leased);
@@ -25847,7 +25826,7 @@ TEST_F(DirCacheFSTest, AnOpensUndoThatCannotCloseItsIdLogsAndKeepsTheError) {
   Passthrough().close_fails = true;
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   int immutable = flags | FS_IMMUTABLE_FL;
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
@@ -26227,8 +26206,8 @@ class UnrecordableReadTest : public DirCacheFSTest {
     WriteFile(Path("f"));
     uint8_t value[] = {'v', 'a'};
     ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", value, 0), IsOk());
-    ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("s")), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
     WriteFile(Path("d/a"));
     Start();
     ASSERT_OK_AND_ASSIGN(f_, Id("f"));
@@ -26367,9 +26346,8 @@ TEST_F(UnrecordableReadTest, AFileOpenForWritingHasNoTimeout) {
 // one a stat sends then: SeenDrop.)
 TEST_F(UnrecordableReadTest, AChangeAfterwardsIsSeenByTheNextStat) {
   WriteFile(Path("f"));
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
+              IsOk());
   MakeListed();
   ForgetAll();
   // Phase 1, which makes the attributes unknown, goes through.
@@ -26398,7 +26376,7 @@ TEST_F(UnrecordableReadTest, IsAnsweredWithTheDatabaseFull) {
   constexpr size_t kTargetBytes = 3000;
   std::string target(kTargetBytes, 't');
   for (std::string_view name : {"long1", "long2"}) {
-    ASSERT_THAT(BackingSymlinkat(target, DirFd::Cwd(), Path(name)), IsOk());
+    ASSERT_THAT(BackingSymlinkat(target, DirFd::kCwd, Path(name)), IsOk());
   }
   MakeListed();
   ASSERT_OK_AND_ASSIGN(InodeId link, Id("long1"));
@@ -26464,9 +26442,9 @@ TEST_F(UnrecordableReadTest, AnOpendirIsAnswered) {
 // A reply that carries a node id, or a listing's offsets, needs the row the
 // cache cannot write; and an open its hold's.
 TEST_F(UnrecordableReadTest, AReplyThatNeedsANewRowFails) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("cold"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("cold"), 0755), IsOk());
   WriteFile(Path("cold/a"));
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   MakeListed();
   ASSERT_OK_AND_ASSIGN(InodeId cold, Id("cold"));
   FakeSubvolume("mp");
@@ -26531,7 +26509,7 @@ TEST_F(UnrecordableReadTest, EndsTheDirectorysTraceFailed) {
         absl::StrCat(::testing::TempDir(), "/", c.name, ".trace");
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
+        BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
     {
       TraceRecorder recorder(fd, "selfcheck", /*files=*/false,
                              /*lifetimes=*/false, /*identities=*/false,
@@ -26670,7 +26648,7 @@ TEST_F(DirCacheFSTest, ALinkWhoseValueGrowsWhileItIsReadLeavesXattrsUnknown) {
   for (const std::string &fd : *fds) {
     char link[PATH_MAX];
     absl::StatusOr<size_t> length = BackingReadlinkat(
-        DirFd::Cwd(), absl::StrCat("/proc/self/fd/", fd), link, sizeof(link));
+        DirFd::kCwd, absl::StrCat("/proc/self/fd/", fd), link, sizeof(link));
     if (!length.ok()) continue;  // The listing's own descriptor is gone.
     std::string_view target(link, *length);
     if (absl::StartsWith(target, "/#") &&
@@ -26704,7 +26682,7 @@ TEST_F(DirCacheFSTest, ALinkWhoseValueGrowsWhileItIsReadLeavesXattrsUnknown) {
 // create does not answer on the backing: the create succeeds and the new
 // file's xattrs stay unknown (RecordNewChild).
 TEST_F(DirCacheFSTest, ACreateWhoseInheritedXattrsGrowLeavesThemUnknown) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   // POSIX ACL xattr, version 2: (tag, perm, id) entries of u16, u16, u32.
   // ACL_USER_OBJ, ACL_USER (uid 0), ACL_GROUP_OBJ, ACL_MASK, ACL_OTHER: the
   // named user makes it more than the mode, so a file made here inherits it.
@@ -26769,7 +26747,7 @@ TEST_F(DirCacheFSTest, SetxattrWhoseReadBackGrowsLeavesTheNameUnknown) {
 TEST_F(DirCacheFSDeathTest, UnhookedBackingSyscallInATransaction) {
   Start();
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), source_, O_PATH));
+                       BackingOpenat(DirFd::kCwd, source_, O_PATH));
   EXPECT_DEATH(
       {
         ASSERT_THAT(ctx_.db.Transaction(
@@ -26846,7 +26824,7 @@ class ListingPartsTest : public DirCacheFSTest {
   static constexpr size_t kNames = 5;
 
   void Build() {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
     for (size_t i = 0; i < kNames; ++i) {
       WriteFile(Path(absl::StrCat("d/f", i)));
     }
@@ -26894,10 +26872,10 @@ class ListingPartsTest : public DirCacheFSTest {
   void RemoveDirectory() {
     for (const std::string &name : From(kDots)) {
       ASSERT_THAT(
-          BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", name)), 0),
+          BackingUnlinkat(DirFd::kCwd, Path(absl::StrCat("d/", name)), 0),
           IsOk());
     }
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d"), AT_REMOVEDIR), IsOk());
   }
 
   // The cache cannot record that a name is gone, as on a full disk.
@@ -27001,7 +26979,7 @@ TEST_F(ListingPartsTest, AnUnknownNameThatIsGoneIsNotListed) {
   Lose({Name(0), Name(1), Name(kNames - 1)});
   for (size_t gone : {size_t{0}, size_t{1}, kNames - 1}) {
     ASSERT_THAT(
-        BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(gone))), 0),
+        BackingUnlinkat(DirFd::kCwd, Path(absl::StrCat("d/", Name(gone))), 0),
         IsOk());
   }
   ASSERT_OK_AND_ASSIGN(ListingPart dots,
@@ -27049,7 +27027,7 @@ TEST_F(ListingPartsTest, AChangedDirectoryThatCannotBeRecordedHasNoEnd) {
   Build();
   Lose({Name(1)});
   ASSERT_THAT(
-      BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(1))), 0),
+      BackingUnlinkat(DirFd::kCwd, Path(absl::StrCat("d/", Name(1))), 0),
       IsOk());
   WriteFile(Path("d/new"));
   RefuseAbsences();
@@ -27142,7 +27120,7 @@ TEST_F(ListingPartsTest, OfUnrecordedNamesTheGoneAreLeftOut) {
   Build();
   Lose({Name(1), Name(2)});
   ASSERT_THAT(
-      BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(1))), 0),
+      BackingUnlinkat(DirFd::kCwd, Path(absl::StrCat("d/", Name(1))), 0),
       IsOk());
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_present BEFORE UPDATE ON "
                        "dentries WHEN NEW.state = 'present' "
@@ -27247,7 +27225,7 @@ TEST_F(ListingPartsTest, AFailedStatxIsNoEnd) {
 TEST_F(ListingPartsTest, ANameThatCannotBeRecordedKeepsNoneBeforeItBack) {
   Build();
   ASSERT_THAT(
-      BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(1))), 0),
+      BackingUnlinkat(DirFd::kCwd, Path(absl::StrCat("d/", Name(1))), 0),
       IsOk());
   ASSERT_THAT(RefreshAttrs(ctx_, d_), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d_, true), IsOk());
@@ -27435,7 +27413,7 @@ TEST_F(ListingPartsTest, AChangeCountsForTheNamesBeforeABadOne) {
 // population replies EINTR without touching the backing filesystem, and
 // the next one, not interrupted, is served.
 TEST_F(DirCacheFSTest, InterruptedLookupRepliesEintrWithoutTheBacking) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -27460,7 +27438,7 @@ TEST_F(DirCacheFSTest, InterruptedLookupRepliesEintrWithoutTheBacking) {
 // is recorded (the directory stays incomplete), no guard or transaction is
 // left, and the next listing populates it whole.
 TEST_F(DirCacheFSTest, InterruptedPopulationRecordsNothing) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   constexpr int kNames = 200;
   for (int i = 0; i < kNames; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
   Start();
@@ -27494,7 +27472,7 @@ TEST_F(DirCacheFSTest, InterruptedPopulationRecordsNothing) {
 // The same at the population's first probe batch, traced (three names:
 // the trace's "interrupt" line goes where the population started).
 TEST_F(DirCacheFSTest, InterruptedPopulationIsTraced) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   for (const char *name : {"a", "b", "c"}) {
     WriteFile(Path(absl::StrCat("d/", name)));
   }
@@ -27527,7 +27505,7 @@ TEST_F(DirCacheFSTest,
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
   ASSERT_OK_AND_ASSIGN(FileDescriptor held_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_PATH));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_PATH));
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat before, BackingFstat(held_fd));
 
@@ -27554,7 +27532,7 @@ TEST_F(DirCacheFSTest, SetxattrOfARemovedFileReadsItsIdsOnlyForTheAccessAcl) {
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
   ASSERT_OK_AND_ASSIGN(FileDescriptor held_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_PATH));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_PATH));
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
 
   CountBackingCalls stat_fd("StatFd");
@@ -27568,7 +27546,7 @@ TEST_F(DirCacheFSTest, SetxattrOfARemovedFileReadsItsIdsOnlyForTheAccessAcl) {
 // reads. Interrupted there, a readdir of an uncached empty directory (whose
 // population has no probe batch) replies EINTR without opening it.
 TEST_F(DirCacheFSTest, ReaddirOfAnUncachedEmptyDirectoryIsInterruptible) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
@@ -27592,7 +27570,7 @@ TEST_F(DirCacheFSTest, ReaddirOfAnUncachedEmptyDirectoryIsInterruptible) {
 // first, and the first getdents64's): EINTR after one getdents64, before
 // any probe, nothing recorded.
 TEST_F(DirCacheFSTest, ListingIsInterruptedBetweenItsReads) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   // Of about 45 bytes each, about 77 KiB of dirents, which ext4 hands out
   // in 64 KiB getdents64 buffers: two with names, then the end.
   constexpr int kNames = 1200;
@@ -27627,7 +27605,7 @@ TEST_F(DirCacheFSTest, ListingIsInterruptedBetweenItsReads) {
 // GA_stat): interrupted, it replies EINTR without opening the object, and
 // the attributes stay unknown.
 TEST_F(DirCacheFSTest, GetattrIsInterruptedBeforeItsRefresh) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
@@ -27654,7 +27632,7 @@ TEST_F(DirCacheFSTest, GetattrIsInterruptedBeforeItsRefresh) {
 // replies those, a short listing; here ParentOf's, before it asks the backing
 // filesystem for "..", after ".". (docs/style.md 1.12)
 TEST_F(DirCacheFSTest, ReaddirInterruptedAtItsParentRepliesTheEntriesBefore) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -27680,7 +27658,7 @@ TEST_F(DirCacheFSTest, ReaddirInterruptedAtItsParentRepliesTheEntriesBefore) {
 // refresh: interrupted there, it replies the entries before, a short
 // listing.
 TEST_F(DirCacheFSTest, ReaddirplusRefreshesItsFirstEntryAndStopsAtALaterOne) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -27711,7 +27689,7 @@ TEST_F(DirCacheFSTest, ReaddirplusRefreshesItsFirstEntryAndStopsAtALaterOne) {
 // though ParentOf must ask the backing filesystem for it; then a READDIR
 // has nothing more to read, and a READDIRPLUS stops before f's refresh.
 TEST_F(DirCacheFSTest, ListingFromDotDotBuildsItsFirstEntry) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -27738,7 +27716,7 @@ TEST_F(DirCacheFSTest, ListingFromDotDotBuildsItsFirstEntry) {
 // backing syscall's, not an interruption point's) replies the error, not
 // an empty listing, which would end the directory.
 TEST_F(DirCacheFSTest, ReaddirplusWhoseFirstRefreshFailsRepliesTheError) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_THAT(List(d, false), IsOk());
@@ -27757,7 +27735,7 @@ TEST_F(DirCacheFSTest, ReaddirplusWhoseFirstRefreshFailsRepliesTheError) {
 // 0): the backing's getdents64 reads no inode of what it names. "." is one of
 // them. The next listing, with the backing's answers again, has them whole.
 TEST_F(DirCacheFSTest, AReaddirplusListsANameWhoseAttributesCannotBeRead) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
   WriteFile(Path("d/g"));
   Start();
@@ -27768,9 +27746,9 @@ TEST_F(DirCacheFSTest, AReaddirplusListsANameWhoseAttributesCannotBeRead) {
     ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
   }
   ASSERT_OK_AND_ASSIGN(struct stat d_stat,
-                       BackingFstatat(DirFd::Cwd(), Path("d"), 0));
+                       BackingFstatat(DirFd::kCwd, Path("d"), 0));
   ASSERT_OK_AND_ASSIGN(struct stat f_stat,
-                       BackingFstatat(DirFd::Cwd(), Path("d/f"), 0));
+                       BackingFstatat(DirFd::kCwd, Path("d/f"), 0));
   OpenByHandleFailures() = {EIO, EIO};
   ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(d));
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
@@ -27799,7 +27777,7 @@ class ListingOfAGoneRowTest : public DirCacheFSTest {
 
   void SetUp() override {
     DirCacheFSTest::SetUp();
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
     for (std::string_view name : {"d/a", "d/b", "d/c"}) WriteFile(Path(name));
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
@@ -27844,13 +27822,13 @@ TEST_F(ListingOfAGoneRowTest, TheNewObjectOfTheNameIsListed) {
 }
 
 TEST_F(ListingOfAGoneRowTest, ANameThatIsGoneIsNotListed) {
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/b"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d/b"), 0), IsOk());
   EXPECT_THAT(ListWhole(kRoomyListingBuffer),
               IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "c")));
 }
 
 TEST_F(ListingOfAGoneRowTest, AFirstNameThatIsGoneIsNotTheEnd) {
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/b"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d/b"), 0), IsOk());
   EXPECT_THAT(ListWhole(kOneName),
               IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "c")));
 }
@@ -27878,7 +27856,7 @@ TEST_F(ListingOfAGoneRowTest, ANameThatCannotBeAskedAboutIsListed) {
               ElementsAre(Key("."), Key(".."), Key("a"), Key("b"), Key("c")));
   EXPECT_EQ(entries["b"].nodeid, 0u);
   ASSERT_OK_AND_ASSIGN(struct stat stat,
-                       BackingFstatat(DirFd::Cwd(), Path("d/b"), 0));
+                       BackingFstatat(DirFd::kCwd, Path("d/b"), 0));
   EXPECT_EQ(entries["b"].attr.ino, stat.st_ino);
 }
 
@@ -27911,9 +27889,9 @@ TEST_F(DirCacheFSTest, GetattrOfAnOpenFileIsInterruptedBeforeItsHeldFill) {
 // LOOKUP of "." (the model's getattr, GA_stat), and a LOOKUP of ".." (from
 // a directory, and from a boundary stub).
 TEST_F(DirCacheFSTest, RefreshesOfDotAndDotDotAreInterruptible) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/e"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d/mp"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeSubvolume("d/mp");
@@ -27962,13 +27940,13 @@ TEST_F(DirCacheFSTest, MutationInterruptedBeforeItsSyscallLeavesItUnknown) {
   StartTrace();
   interrupts.at = 1;
   EXPECT_EQ(Unlink(kRootInode, "f").error, -EINTR);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("f")), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("f")), IsOk());
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
   EXPECT_THAT(Dirty(), Contains(kRootInode));
   EXPECT_TRUE(ctx_.fills.inflight.empty());
   interrupts.checkpoints = 0;
   EXPECT_EQ(Mkdir(kRootInode, "d").first.error, -EINTR);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d")).status(),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("d")).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Cached(kRootInode, "d").first, LookupResult::Kind::kUnknown);
   EXPECT_TRUE(ctx_.fills.inflight.empty());
@@ -27992,7 +27970,7 @@ TEST_F(DirCacheFSTest, MutationInterruptedAfterItsSyscallCompletes) {
   OpenByHandleHook() = [&] { interrupts.at = 1; };
   EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
   EXPECT_NE(interrupts.at, 0) << "the hook did not run";
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("f")).status(),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("f")).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
   ctx_.interrupts = &NoInterrupts();
@@ -28011,7 +27989,7 @@ TEST_F(DirCacheFSTest, ALinkOfARemovedObjectInterruptedBeforeItsSyscall) {
   ctx_.interrupts = &interrupts;
   interrupts.at = 1;
   EXPECT_EQ(Link(tmp.id, kRootInode, "t").error, -EINTR);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("t")).status(),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("t")).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Cached(kRootInode, "t").first, LookupResult::Kind::kUnknown);
   EXPECT_THAT(Dirty(), Contains(kRootInode));
@@ -28019,7 +27997,7 @@ TEST_F(DirCacheFSTest, ALinkOfARemovedObjectInterruptedBeforeItsSyscall) {
   EXPECT_FALSE(ctx_.db.InTransaction());
   interrupts.at = 0;
   EXPECT_EQ(Link(tmp.id, kRootInode, "t").error, 0);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("t")), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("t")), IsOk());
   ctx_.interrupts = &NoInterrupts();
 }
 
@@ -28045,7 +28023,7 @@ TEST_F(DirCacheFSTest, TraceScenarioInterruptedUnlink) {
 // interruption point's EINTR, //dcfs:trace_fault_interruption_point_ignored_
 // population_test).
 TEST_F(DirCacheFSTest, TraceScenarioInterruptedListing) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -28061,7 +28039,7 @@ TEST_F(DirCacheFSTest, TraceScenarioInterruptedListing) {
 // read from the device by SessionLoop at an interruption point (as the
 // daemon's loop does), stops a population.
 TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   for (int i = 0; i < 200; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -28479,7 +28457,7 @@ class NamesBelowTest : public DirCacheFSTest {
   void SetUp() override {
     DirCacheFSTest::SetUp();
     for (std::string_view dir : {"mp", "mp/sub", "d", "d/e", "mp2"}) {
-      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+      ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path(dir), 0755), IsOk());
     }
     for (std::string_view file :
          {"mp/x", "mp/only", "mp/sub/old", "mp2/a", "z", "d/f", "d/e/g"}) {
@@ -28487,7 +28465,7 @@ class NamesBelowTest : public DirCacheFSTest {
       ASSERT_NO_FATAL_FAILURE(ChangeMode(file, kOldMode));
     }
     ASSERT_THAT(
-        BackingLinkat(DirFd::Cwd(), Path("mp/x"), DirFd::Cwd(), Path("y"), 0),
+        BackingLinkat(DirFd::kCwd, Path("mp/x"), DirFd::kCwd, Path("y"), 0),
         IsOk());
     Start();
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
@@ -28542,15 +28520,15 @@ class NamesBelowTest : public DirCacheFSTest {
   }
 
   void ChangeMode(std::string_view path, mode_t mode) {
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path(path), mode, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path(path), mode, 0), IsOk());
   }
   void Move(std::string_view from, std::string_view to) {
     ASSERT_THAT(
-        BackingRenameat2(DirFd::Cwd(), Path(from), DirFd::Cwd(), Path(to), 0),
+        BackingRenameat2(DirFd::kCwd, Path(from), DirFd::kCwd, Path(to), 0),
         IsOk());
   }
   void Remove(std::string_view path) {
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(path), 0), IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path(path), 0), IsOk());
   }
 
   mode_t ModeOf(InodeId id) {
@@ -28906,7 +28884,7 @@ TEST_F(NamesBelowTest, AnAccessTimeBelowIsTheBackings) {
 // A READLINK below stamps the source, which alone has the time, and says
 // nothing: the cache is not meant to have it.
 TEST_F(NamesBelowTest, AReadlinkBelowIsStampedOnTheSource) {
-  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("mp/sub/link")),
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, Path("mp/sub/link")),
               IsOk());
   SetTimes(Path("mp/sub/link"), kOldAtimeAgo, kOldMtimeAgo);
   absl::Time old = BackingAtime(Path("mp/sub/link"));
@@ -28995,7 +28973,7 @@ TEST_F(NamesBelowTest, WhatMayGoBelowIsNotKeptByTheKernel) {
     expect(listed.at(std::string(c.name)), c.keeps_name, c.keeps_attrs);
   }
   // A directory below.
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp/sub/dir"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp/sub/dir"), 0755), IsOk());
   expect(Lookup(sub_, "dir").second, false, false);
   // One made here, and a link.
   Created made = Create(d_, "made", O_RDWR);
@@ -29200,7 +29178,7 @@ TEST_F(NamesBelowTest, ANamesOwnerModeAndXattrsAreTheBackings) {
   absl::Cleanup restore = [this] { ctx_.kernel_cache = &NoKernelCache(); };
   uid_t uid = kUser;
   for (mode_t mode : kModes) {
-    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("mp"), uid, kGroup, 0),
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path("mp"), uid, kGroup, 0),
                 IsOk());
     ASSERT_NO_FATAL_FAILURE(ChangeMode("mp", mode));
     auto [got, attr] = Getattr(mp_);
@@ -29247,11 +29225,11 @@ TEST_F(NamesBelowTest, ANamesOwnerModeAndXattrsAreTheBackings) {
 // an error would unmount that. A stat reads it.
 TEST_F(NamesBelowTest, ALookupOfASubvolumesSetNameReadsNothing) {
   constexpr mode_t kMode = 0710;
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("snaps"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("snaps"), 0755), IsOk());
   FakeSubvolume("snaps");
   ASSERT_NO_FATAL_FAILURE(StartAgain({"snaps"}));
   InodeId snaps = Find(kRootInode, "snaps");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("snaps"), kMode, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("snaps"), kMode, 0), IsOk());
   StatxFailure() = EIO;
   EXPECT_THAT(CallsOf([&] {
                 auto [reply, entry] = Lookup(kRootInode, "snaps");
@@ -29465,14 +29443,14 @@ TEST_F(NamesBelowTest, AChangeBelowWhoseCacheFailsIsReadFromTheBacking) {
   FailEachStatement(
       [&] { Link(z_, sub_, "z too"); }, [] {},
       [&] {
-        bool there = BackingFstatat(DirFd::Cwd(), Path("mp/sub/z too")).ok();
+        bool there = BackingFstatat(DirFd::kCwd, Path("mp/sub/z too")).ok();
         EXPECT_EQ(Find(sub_, "z too"), there ? z_ : 0);
         if (there) Remove("mp/sub/z too");
       });
 }
 
 TEST_F(NamesBelowTest, ASubvolumesNameWhoseCacheFailsIsAnErrorOrItsDirectory) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("snaps"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("snaps"), 0755), IsOk());
   FakeSubvolume("snaps");
   ASSERT_NO_FATAL_FAILURE(StartAgain({"snaps"}));
   FailEachStatement([&] {
@@ -29484,7 +29462,7 @@ TEST_F(NamesBelowTest, ASubvolumesNameWhoseCacheFailsIsAnErrorOrItsDirectory) {
 // The kernel finds the name of a directory opened by handle by the inode number
 // in its parent's listing, so a subvolume's there is the one its look-up shows.
 TEST_F(NamesBelowTest, AListingBelowGivesASubvolumeTheNumberOfItsLookup) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp/sub/snaps"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp/sub/snaps"), 0755), IsOk());
   FakeSubvolume("mp/sub/snaps");
   ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
   ctx_.filesystem.empty_subvolume_dir_ino = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
@@ -29676,7 +29654,7 @@ TEST_F(NamesBelowTest, AWalkGoesOnAndTakesNoOtherObject) {
     if (n != 1) return;
     ASSERT_NO_FATAL_FAILURE(Move("mp/other", "mp/only"));
     ASSERT_NO_FATAL_FAILURE(Move("mp/sub", "mp/away"));
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp/sub"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp/sub"), 0755), IsOk());
   });
   observers_->Add(&swap);
   ASSERT_OK_AND_ASSIGN(ListingPart part,
@@ -29720,7 +29698,7 @@ class RenameAcrossTest : public DirCacheFSTest {
     DirCacheFSTest::SetUp();
     for (Side *side : {&below_, &outside_}) {
       for (std::string_view dir : {"", "/a", "/a/b", "/a/b/dir", "/a/b/dir2"}) {
-        ASSERT_THAT(BackingMkdirat(DirFd::Cwd(),
+        ASSERT_THAT(BackingMkdirat(DirFd::kCwd,
                                    Path(absl::StrCat(side->path, dir)), 0755),
                     IsOk());
       }
@@ -29750,7 +29728,7 @@ class RenameAcrossTest : public DirCacheFSTest {
   absl::StatusOr<ino_t> InoAt(const Side &side, std::string_view name) {
     ASSIGN_OR_RETURN(
         struct stat st,
-        BackingFstatat(DirFd::Cwd(),
+        BackingFstatat(DirFd::kCwd,
                        Path(absl::StrCat(side.path, "/a/b/", name)),
                        AT_SYMLINK_NOFOLLOW));
     return st.st_ino;
@@ -29874,10 +29852,9 @@ TEST_F(RenameAcrossTest, ANativeChangeBelowTheNewNameIsFound) {
   ExpectRenamed(outside_, "f", below_, "f");
   WriteFile(Path("mp/a/b/other"));
   for (int i = 0; i < 2; ++i) {
-    ASSERT_THAT(
-        BackingRenameat2(DirFd::Cwd(), Path("mp/a/b/other"), DirFd::Cwd(),
-                         Path("mp/a/b/f"), RENAME_EXCHANGE),
-        IsOk());
+    ASSERT_THAT(BackingRenameat2(DirFd::kCwd, Path("mp/a/b/other"), DirFd::kCwd,
+                                 Path("mp/a/b/f"), RENAME_EXCHANGE),
+                IsOk());
     ASSERT_OK_AND_ASSIGN(ino_t ino, InoAt(below_, "f"));
     auto [lookup, entry] = Lookup(below_.deep, "f");
     ASSERT_EQ(lookup.error, 0);
@@ -29892,7 +29869,7 @@ TEST_F(RenameAcrossTest, ANativeChangeBelowTheNewNameIsFound) {
 TEST_F(RenameAcrossTest, AFileWithALinkBelowIsReadEachTime) {
   auto changes_are_seen = [&](InodeId id, const std::string &path) {
     for (mode_t mode : {mode_t{0600}, mode_t{0640}}) {
-      ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path(path), mode, 0), IsOk());
+      ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path(path), mode, 0), IsOk());
       EXPECT_EQ(Getattr(id).second.mode & ALLPERMS, mode) << path;
     }
   };
@@ -29984,7 +29961,7 @@ TEST_F(RenameAcrossTest, WhatWasPutInItsPlaceComesOut) {
     ASSERT_OK_AND_ASSIGN(ino_t ino, InoAt(below_, other));
     AtBackingCall swap("renameat2", [&](int n) {
       if (n != 1) return;
-      ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path(at), DirFd::Cwd(),
+      ASSERT_THAT(BackingRenameat2(DirFd::kCwd, Path(at), DirFd::kCwd,
                                    Path("mp/a/b/f"), RENAME_EXCHANGE),
                   IsOk());
     });
@@ -29995,7 +29972,7 @@ TEST_F(RenameAcrossTest, WhatWasPutInItsPlaceComesOut) {
     auto [lookup, entry] = Lookup(outside_.deep, name);
     EXPECT_EQ(lookup.error, 0);
     EXPECT_EQ(entry.attr.ino, ino);
-    ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path(at), DirFd::Cwd(),
+    ASSERT_THAT(BackingRenameat2(DirFd::kCwd, Path(at), DirFd::kCwd,
                                  Path("mp/a/b/f"), 0),
                 IsOk());
   }
@@ -30003,13 +29980,13 @@ TEST_F(RenameAcrossTest, WhatWasPutInItsPlaceComesOut) {
 
 // Both below, though of two names: no more is known of what is there after.
 TEST_F(RenameAcrossTest, ADirectoryGoesFromBelowOneNameToBelowAnother) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp2"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp2/a"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp2"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp2/a"), 0755), IsOk());
   ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
   ctx_.mountpoints.names.insert("mp2");
   ASSERT_OK_AND_ASSIGN(InodeId a, Id("a", Find(kRootInode, "mp2")));
   EXPECT_EQ(Rename(below_.deep, "dir", a, "dir").error, 0);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("mp2/a/dir")), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("mp2/a/dir")), IsOk());
 }
 
 // As the kernel, which looks both names up only after it has seen two mounts
@@ -30055,7 +30032,7 @@ TEST_F(RenameAcrossTest, ADirectoryWhoseSideIsUnknownIsAskedForAgain) {
   ASSERT_NO_FATAL_FAILURE(forget());
   OpenByHandleFailures() = {EIO};
   EXPECT_EQ(rename(), 0);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("out/a/dir")), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("out/a/dir")), IsOk());
 }
 
 // Whatever fails in the cache, a rename is refused or made, and what the names
@@ -30120,8 +30097,8 @@ TEST_F(RenameAcrossTest, ARenameThatDidNothingKeepsTheFileOutside) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", outside_.deep));
   AtBackingCall link("renameat2", [&](int n) {
     if (n != 1) return;
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("mp/a/b/f"), 0), IsOk());
-    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("out/a/b/f"), DirFd::Cwd(),
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("mp/a/b/f"), 0), IsOk());
+    ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("out/a/b/f"), DirFd::kCwd,
                               Path("mp/a/b/f"), 0),
                 IsOk());
   });
@@ -30141,7 +30118,7 @@ TEST_F(RenameAcrossTest, ARenameThatDidNothingKeepsTheFileOutside) {
 // logged at most once a minute, whichever test's it is (TransactionCountTest,
 // which sends one, has a target of its own).
 TEST_F(DirCacheFSTest, AccessFailsClosed) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mp"), 0755), IsOk());
   ctx_.mountpoints.names.insert("mp");
   Start();
   auto [lookup, entry] = Lookup(kRootInode, "mp");
@@ -30163,8 +30140,8 @@ TEST_F(DirCacheFSTest, AccessFailsClosed) {
 // error it would reply): the request stops there with EINTR. A rename does
 // not re-resolve its second name then.
 TEST_F(DirCacheFSTest, InterruptedReresolveStopsAFailedRename) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("a"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("b"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("a"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("b"), 0755), IsOk());
   WriteFile(Path("b/x"));
   Start();
   ASSERT_THAT(List(kRootInode, false), IsOk());
@@ -30184,7 +30161,7 @@ TEST_F(DirCacheFSTest, InterruptedReresolveStopsAFailedRename) {
 // The same for a mkdir whose syscall fails (EEXIST, a step the model has),
 // traced: the re-resolve's interrupt is the model's Interrupt at its probe.
 TEST_F(DirCacheFSTest, InterruptedReresolveIsTraced) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("a"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("a"), 0755), IsOk());
   Start();
   ASSERT_THAT(List(kRootInode, false), IsOk());
   FakeInterrupts interrupts;
@@ -30201,7 +30178,7 @@ TEST_F(DirCacheFSTest, InterruptedReresolveIsTraced) {
 // message ends the drain (one read ahead, the rest left to the kernel) and is
 // served after the interrupted request (SessionLoop::Run).
 TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   for (int i = 0; i < 40; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -30394,7 +30371,7 @@ TEST_P(CheckpointTest, InterruptedAtItsFirstCheckpoint) {
   }
   ASSERT_THAT(SyncWhole(ctx_), IsOk());  // A sync point: all clean.
   ASSERT_OK_AND_ASSIGN(struct stat before,
-                       BackingFstatat(DirFd::Cwd(), Path("f")));
+                       BackingFstatat(DirFd::kCwd, Path("f")));
   FakeInterrupts interrupts;
   ctx_.interrupts = &interrupts;
   interrupts.at = 1;
@@ -30404,14 +30381,14 @@ TEST_P(CheckpointTest, InterruptedAtItsFirstCheckpoint) {
 
   // The backing file is as it was.
   ASSERT_OK_AND_ASSIGN(struct stat after,
-                       BackingFstatat(DirFd::Cwd(), Path("f")));
+                       BackingFstatat(DirFd::kCwd, Path("f")));
   EXPECT_EQ(after.st_size, before.st_size);
   EXPECT_EQ(after.st_mode, before.st_mode);
   EXPECT_EQ(after.st_nlink, before.st_nlink);
   EXPECT_EQ(ReadWholeFile(Path("f")), "hello");
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("h")).status(),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("h")).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("l")).status(),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("l")).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   // Nothing in flight, no transaction open.
   EXPECT_TRUE(ctx_.fills.inflight.empty());
@@ -30488,7 +30465,7 @@ class BackingCallSweep final : public ProtocolEvents {
 // next stat shows the backing's time.
 TEST_F(DirCacheFSTest, ASetThatDidNotHappenPutsBackNoStampOfARowWithoutTimes) {
   constexpr absl::Time kSet = absl::FromUnixSeconds(1'000'000'000);
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
   ASSERT_THAT(SetImmutable(Path("d"), true), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -30566,7 +30543,7 @@ class InterruptRun : public DirCacheFSTest {
   static constexpr int kLargeNames = 1200;
 
   void MakeTree(std::string_view scenario) {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), 0755), IsOk());
     if (scenario == "readdir_empty") return;
     if (scenario == "readdir_large") {
       for (int i = 0; i < kLargeNames; ++i) {
@@ -30832,14 +30809,14 @@ class FaultIteration : public DirCacheFSTest {
       AppendToFile(Path(f), "contents");
     }
     for (const char *d : {"d", "e1", "e2"}) {
-      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(d), 0755), IsOk());
+      ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path(d), 0755), IsOk());
     }
     WriteFile(Path("d/g1"));
     WriteFile(Path("d/g2"));
     const std::string value = "v";
     ASSERT_THAT(BackingSetxattr(Path("f1"), "user.k", BlobOf(value), 0),
                 IsOk());
-    ASSERT_THAT(BackingSymlinkat("f1", DirFd::Cwd(), Path("s")), IsOk());
+    ASSERT_THAT(BackingSymlinkat("f1", DirFd::kCwd, Path("s")), IsOk());
   }
 
   InodeId L(InodeId parent, std::string_view name) {
@@ -31211,9 +31188,9 @@ class CacheDisagreementsTest : public DirCacheFSTest {
   void Populate() {
     WriteFile(Path("f"), "contents");
     WriteFile(Path("g"));
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), kDirMode), IsOk());
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), kDirMode), IsOk());
-    ASSERT_THAT(BackingSymlinkat("f", DirFd::Cwd(), Path("s")), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), kDirMode), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("e"), kDirMode), IsOk());
+    ASSERT_THAT(BackingSymlinkat("f", DirFd::kCwd, Path("s")), IsOk());
     ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", Bytes("v"), 0), IsOk());
     Start();
     ASSERT_THAT(List(kRootInode, true), IsOk());
@@ -31265,7 +31242,7 @@ TEST_F(CacheDisagreementsTest, ACacheThatAgreesReportsNothing) {
 
 TEST_F(CacheDisagreementsTest, ValidAttributesOfAGoneObject) {
   Populate();
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("g"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("g"), 0), IsOk());
   EXPECT_THAT(Found(),
               Contains(HasSubstr(absl::StrCat("row ", g_,
                                               ": valid attributes of an object "
@@ -31344,7 +31321,7 @@ TEST_F(CacheDisagreementsTest, ValidAttributesWithNoTimes) {
 TEST_F(CacheDisagreementsTest, APresentNameTheDirectoryDoesNotHold) {
   Populate();
   ASSERT_THAT(
-      BackingRenameat2(DirFd::Cwd(), Path("g"), DirFd::Cwd(), Path("d/g"), 0),
+      BackingRenameat2(DirFd::kCwd, Path("g"), DirFd::kCwd, Path("d/g"), 0),
       IsOk());
   EXPECT_THAT(Found(), Contains(HasSubstr(absl::StrCat(
                            "dentry 1/\"g\": present (row ", g_,
@@ -31363,7 +31340,7 @@ TEST_F(CacheDisagreementsTest, AnAbsentNameTheDirectoryHolds) {
 // f and g swap names behind dcfs: each name holds the other's object.
 TEST_F(CacheDisagreementsTest, ANameThatHoldsAnotherObject) {
   Populate();
-  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"),
+  ASSERT_THAT(BackingRenameat2(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"),
                                RENAME_EXCHANGE),
               IsOk());
   EXPECT_THAT(Found(), Contains(HasSubstr(absl::StrCat(
@@ -31374,7 +31351,7 @@ TEST_F(CacheDisagreementsTest, ANameThatHoldsAnotherObject) {
 // whose object is gone, whatever inode number the new file got.
 TEST_F(CacheDisagreementsTest, ANameWhoseRowsObjectIsGone) {
   Populate();
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("g"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("g"), 0), IsOk());
   WriteFile(Path("g"));
   EXPECT_THAT(Found(),
               Contains(HasSubstr(absl::StrCat("dentry 1/\"g\": names row ", g_,
@@ -31383,8 +31360,8 @@ TEST_F(CacheDisagreementsTest, ANameWhoseRowsObjectIsGone) {
 
 TEST_F(CacheDisagreementsTest, NamesInADirectoryThatIsGone) {
   Populate();
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("e"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("d"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("e"), AT_REMOVEDIR), IsOk());
   EXPECT_THAT(Found(),
               Contains(HasSubstr(absl::StrCat("dentry ", e_,
                                               "/\"x\" (absent): its directory "
@@ -32469,7 +32446,7 @@ class SlopeRun : public DirCacheFSTest {
     if (in_sub) op.remove_suffix(kSub.size());
     std::string prefix = in_sub ? "sub/" : "";
     if (in_sub) {
-      EXPECT_THAT(BackingMkdirat(DirFd::Cwd(), Path("sub"), 0755), IsOk());
+      EXPECT_THAT(BackingMkdirat(DirFd::kCwd, Path("sub"), 0755), IsOk());
     }
     const bool existing = op != "create" && op != "mkdir" && op != "release" &&
                           op != "tmpfile" && op != "close-tmpfile";
@@ -33225,7 +33202,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
        .request = RequestIndex<ReadlinkRequest>(),
        .run =
            [](TransactionRun &r) {
-             ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), r.Path("s")),
+             ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, r.Path("s")),
                          IsOk());
              r.Start();
              InodeId s = r.Looked(kRootInode, "s");
@@ -33239,7 +33216,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
        .request = RequestIndex<ReadlinkRequest>(),
        .run =
            [](TransactionRun &r) {
-             ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), r.Path("s")),
+             ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd, r.Path("s")),
                          IsOk());
              r.Start();
              InodeId s = r.Looked(kRootInode, "s");
@@ -33302,7 +33279,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
-             ASSERT_THAT(BackingLinkat(DirFd::Cwd(), r.Path("f"), DirFd::Cwd(),
+             ASSERT_THAT(BackingLinkat(DirFd::kCwd, r.Path("f"), DirFd::kCwd,
                                        r.Path("g"), 0),
                          IsOk());
              r.Start();
@@ -33313,7 +33290,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
        .request = RequestIndex<RmdirRequest>(),
        .run =
            [](TransactionRun &r) {
-             ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+             ASSERT_THAT(BackingMkdirat(DirFd::kCwd, r.Path("d"), 0755),
                          IsOk());
              r.Start();
              r.Looked(kRootInode, "d");
@@ -33363,7 +33340,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
-             ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+             ASSERT_THAT(BackingMkdirat(DirFd::kCwd, r.Path("d"), 0755),
                          IsOk());
              r.Start();
              r.Looked(kRootInode, "f");
@@ -33555,7 +33532,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
        .request = RequestIndex<OpendirRequest>(),
        .run =
            [](TransactionRun &r) {
-             ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+             ASSERT_THAT(BackingMkdirat(DirFd::kCwd, r.Path("d"), 0755),
                          IsOk());
              r.Start();
              InodeId d = r.Looked(kRootInode, "d");
@@ -33565,7 +33542,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
        .request = RequestIndex<ReaddirRequest>(),
        .run =
            [](TransactionRun &r) {
-             ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+             ASSERT_THAT(BackingMkdirat(DirFd::kCwd, r.Path("d"), 0755),
                          IsOk());
              WriteFile(r.Path("d/f"));
              r.Start();
@@ -33577,7 +33554,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
        .request = RequestIndex<ReaddirRequest>(),
        .run =
            [](TransactionRun &r) {
-             ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+             ASSERT_THAT(BackingMkdirat(DirFd::kCwd, r.Path("d"), 0755),
                          IsOk());
              WriteFile(r.Path("d/f"));
              r.Start();
@@ -33590,7 +33567,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
        .request = RequestIndex<ReaddirplusRequest>(),
        .run =
            [](TransactionRun &r) {
-             ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+             ASSERT_THAT(BackingMkdirat(DirFd::kCwd, r.Path("d"), 0755),
                          IsOk());
              WriteFile(r.Path("d/f"));
              r.Start();
@@ -33601,7 +33578,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
        .request = RequestIndex<ReaddirplusRequest>(),
        .run =
            [](TransactionRun &r) {
-             ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+             ASSERT_THAT(BackingMkdirat(DirFd::kCwd, r.Path("d"), 0755),
                          IsOk());
              WriteFile(r.Path("d/f"));
              r.Start();
@@ -33613,7 +33590,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
        .request = RequestIndex<ReleasedirRequest>(),
        .run =
            [](TransactionRun &r) {
-             ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+             ASSERT_THAT(BackingMkdirat(DirFd::kCwd, r.Path("d"), 0755),
                          IsOk());
              r.Start();
              InodeId d = r.Looked(kRootInode, "d");
@@ -34048,7 +34025,7 @@ TEST_F(DirCacheFSTest, ADirectReadOrWriteWhoseReopenTheBackingRefusesFails) {
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
   ASSERT_OK_AND_ASSIGN(FileDescriptor native,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDWR));
   int flags = 0;
   ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(native, &flags), IsOk());
   int immutable = flags | FS_IMMUTABLE_FL;
@@ -34199,7 +34176,7 @@ class InstructionCountsChildTest
     std::string_view random_source = source_;
     source_ = absl::StrCat(random_source.substr(0, random_source.rfind('/')),
                            "/dcfs_counted");
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), source_, 0700), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, source_, 0700), IsOk());
   }
 
   // What follows Begin, up to End, is one operation's dump, named for it.
@@ -34275,14 +34252,14 @@ class InstructionCountsChildTest
              std::find(before.begin(), before.end(), other) != before.end();
     };
     if (operation == "readdir100") {
-      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("many"), 0755), IsOk());
+      ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("many"), 0755), IsOk());
     }
     for (size_t i = 0; i < kN; ++i) {
       if (operation == "readdir100") {
         WriteFile(Path(absl::StrFormat("many/m%03d", i)));
       }
       if (operation == "readlink") {
-        ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(),
+        ASSERT_THAT(BackingSymlinkat("target", DirFd::kCwd,
                                      Path(absl::StrFormat("src%03d", i))),
                     IsOk());
       } else if (needs("lookup") || needs("rename")) {
@@ -34343,7 +34320,7 @@ class InstructionCountsTest : public DirCacheFSTest {
       const std::string &directory) {
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), absl::StrCat(directory, kDumpName),
+        BackingOpenat(DirFd::kCwd, absl::StrCat(directory, kDumpName),
                       O_RDONLY));
     ASSIGN_OR_RETURN(std::string dump, ReadAllFromBacking(fd));
     return ParseCallgrindDump(dump, CountedTestCode());
@@ -34353,7 +34330,7 @@ class InstructionCountsTest : public DirCacheFSTest {
 TEST_F(InstructionCountsTest, EveryOperationIsWithinOnePercentOfItsPin) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor pins_fd,
-      BackingOpenat(DirFd::Cwd(), std::string(kPinsPath), O_RDONLY));
+      BackingOpenat(DirFd::kCwd, std::string(kPinsPath), O_RDONLY));
   ASSERT_OK_AND_ASSIGN(std::string pins_text, ReadAllFromBacking(pins_fd));
   ASSERT_OK_AND_ASSIGN(auto pins, ParsePins(pins_text));
 
@@ -34369,8 +34346,8 @@ TEST_F(InstructionCountsTest, EveryOperationIsWithinOnePercentOfItsPin) {
   for (std::string_view operation : kCountedOperations) {
     std::string child_tmp = Path(absl::StrCat("child_", operation));
     std::string dumps = Path(absl::StrCat("callgrind_", operation));
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), child_tmp, 0700), IsOk());
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dumps, 0700), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, child_tmp, 0700), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dumps, 0700), IsOk());
     std::vector<std::string> argv = {
         "/test/data/valgrind.bin",
         "--tool=callgrind",
@@ -34457,7 +34434,7 @@ TEST_F(DeadConnectionTest, AWrittenFileStaysHeldUntilItsLastForget) {
   EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
   // The mapping's open of the backing file.
   ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDWR));
   ASSERT_OK_AND_ASSIGN(DeadConnection conn, MakeConnection(kConnection));
   StopAndStart("boot", {conn});
   EXPECT_EQ(ctx_.dead_held.size(), 1u);
@@ -34538,7 +34515,7 @@ TEST_F(DeadConnectionTest, TheLastForgetOfAnUnchangedFileMarksNothing) {
   MakeOldFileAt(Path("punched"));
   constexpr mode_t kSetuidMode = 04755;
   constexpr mode_t kPlainMode = 0755;
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("punched"), kSetuidMode, 0),
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("punched"), kSetuidMode, 0),
               IsOk());
   Start();
   std::vector<InodeId> ids;
@@ -34552,7 +34529,7 @@ TEST_F(DeadConnectionTest, TheLastForgetOfAnUnchangedFileMarksNothing) {
   ASSERT_THAT(SyncWhole(ctx_), IsOk());
   ASSERT_THAT(Dirty(), IsEmpty());
   AppendToFile(Path("stored"), "stored");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("punched"), kPlainMode, 0),
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("punched"), kPlainMode, 0),
               IsOk());
   WarningCapture capture;
   BatchForget({{ids[0], 1}, {ids[1], 1}, {ids[2], 1}});
@@ -34655,7 +34632,7 @@ TEST_F(DeadConnectionTest, AWrittenHoldsLateCloseMarksAnUnseenStore) {
   ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
   // A mapping's open of the backing file at the stop.
   ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDWR));
   StopAndStart("boot", {});
   EXPECT_THAT(HeldWritten(f), IsOkAndHolds(std::nullopt));
   EXPECT_THAT(Dirty(), Contains(f));
@@ -34885,7 +34862,7 @@ TEST_F(DeadConnectionTest, AWrittenHoldsLateCloseAfterARebootOnlyEndsIt) {
   ASSERT_THAT(SyncWhole(ctx_), IsOk());
   // A mapping's open of the backing file at the stop.
   ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDWR));
   StartUntilRecovered start;
   observers_->Add(&start);
   StopAndStart("another boot", {});
@@ -35021,9 +34998,8 @@ TEST_F(DeadConnectionTest, AFailedCreateOfAKeptFileLeavesItsRow) {
   MakeOldFile();
   ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
   checker_->RecordViolations(true);  // The corrupt row, a finding.
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Path("f"), DirFd::kCwd, Path("g"), 0),
+              IsOk());
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER corrupt AFTER INSERT ON "
                        "held_inodes BEGIN UPDATE inodes SET atime_ns = "
                        "2000000000 WHERE id = NEW.inode; END"),
@@ -35538,7 +35514,7 @@ TEST_F(DeadConnectionTest, ATrustingStartDistrustsAWrittenFileAlone) {
   // A mapping's open of the backing file at the stop, gone by the start (the
   // harness's DeadConnection list is empty).
   ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDWR));
   StartUntilRecovered start;
   observers_->Add(&start);
   StopAndStart("boot", {});
@@ -35585,7 +35561,7 @@ class StopEndsHoldsTest : public DeadConnectionTest {
   void ExpectKnown(InodeId id, std::string_view name) {
     ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, id));
     ASSERT_OK_AND_ASSIGN(struct stat backing,
-                         BackingFstatat(DirFd::Cwd(), Path(name)));
+                         BackingFstatat(DirFd::kCwd, Path(name)));
     EXPECT_TRUE(attr.valid) << name;
     EXPECT_EQ(attr.st.st_size, backing.st_size) << name;
     EXPECT_THAT(attr.times,
@@ -35638,7 +35614,7 @@ TEST_F(StopEndsHoldsTest, AFileAProgramCanStillStoreToStaysHeld) {
   OpenAndRelease(f_, O_RDWR);
   OpenAndRelease(g_, O_RDWR);
   ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDWR));
   BackingCalls stop;
   WarningCapture capture;
   observers_->Add(&stop);
@@ -35798,9 +35774,9 @@ TEST_F(StopEndsHoldsTest, AnOpenAProgramHasStaysHeld) {
   ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
   ASSERT_EQ(Open(g_, O_RDWR).first.error, 0);
   ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
-                       BackingOpenat(DirFd::Cwd(), Path("g"), O_WRONLY));
+                       BackingOpenat(DirFd::kCwd, Path("g"), O_WRONLY));
   BackingCalls stop;
   observers_->Add(&stop);
   ASSERT_NO_FATAL_FAILURE(Destroy());
@@ -36602,7 +36578,7 @@ class SyncPointTest : public DirtyNeedsTest {
     return static_cast<InodeId>(entry.nodeid);
   }
   static ino_t InoOf(const std::string &path) {
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), path);
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, path);
     EXPECT_THAT(st, IsOk());
     return st.ok() ? st->st_ino : 0;
   }
@@ -36674,7 +36650,7 @@ TEST_F(SyncPointTest, AnObjectTheBackingNoLongerHasFailsNothing) {
   Start();
   InodeId f = Look("f");
   ASSERT_EQ(Chmod(f, 0700).error, 0);
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("f"), 0), IsOk());
   Watch();
   EXPECT_THAT(SyncDirty(ctx_), IsOk());
   EXPECT_THAT(TakeSynced(), IsEmpty());
@@ -37573,7 +37549,7 @@ TEST_F(SyncPointTest, AClockThatIsSetClearsNothingUnsynced) {
   absl::SimulatedClock clock(absl::FromUnixSeconds(kNow));
   ctx_.now = [&clock] { return clock.TimeNow(); };
   ctx_.writeback = {.period = kExpiry, .expiry = kExpiry};
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("f"), 0700), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("f"), 0700), IsOk());
   Start();
   InodeId f = Look("f");
   ASSERT_EQ(Chmod(f, 0750).error, 0);
@@ -37866,7 +37842,7 @@ TEST_F(SyncTimerTest, AnObjectThatMayBeGoneFailsNoPoint) {
   for (InodeId id : {f, d}) {
     SCOPED_TRACE(id == f ? "a file" : "a directory");
     ASSERT_EQ(Chmod(id, 0700).error, 0);
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(id == f ? "f" : "d"),
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path(id == f ? "f" : "d"),
                                 id == f ? 0 : AT_REMOVEDIR),
                 IsOk());
     ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE dentries SET state = 'unknown', "
@@ -38634,7 +38610,7 @@ class PointUnderFaultsTest : public Ext4SyncPointTest {
 };
 
 void PointUnderFaultsTest::MakeOldTree() {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("dir"), 0700), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("dir"), 0700), IsOk());
   for (std::string_view name : {"dir/moded", "dir/written", "read"}) {
     MakeOldFileAt(Path(name));
   }

@@ -1019,10 +1019,10 @@ TEST_F(MigrateTest, LiveDeadConnectionsForgetsTheGoneOnes) {
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
   ASSERT_THAT(db_.Exec("INSERT INTO held_mounts VALUES (7), (8)"), IsOk());
   std::string dir = absl::StrCat(::testing::TempDir(), "stand_in_fusectl");
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir, 0700), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir + "/8", 0700), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir, 0700), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir + "/8", 0700), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl,
-                       BackingOpenat(DirFd::Cwd(), dir, O_PATH | O_DIRECTORY));
+                       BackingOpenat(DirFd::kCwd, dir, O_PATH | O_DIRECTORY));
 
   ASSERT_THAT(db_.Exec("CREATE TRIGGER keep BEFORE DELETE ON held_mounts "
                        "BEGIN SELECT RAISE(FAIL, 'refused'); END"),

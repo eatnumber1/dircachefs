@@ -96,7 +96,7 @@ absl::Status RemountReadOnly(const FaultDisk &disk) {
 // The file's contents, or the error of its open.
 absl::StatusOr<std::string> Contents(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   return ReadAllFromBacking(fd);
 }
 
@@ -161,7 +161,7 @@ TEST_F(RemountFactsTest, AReadOnlyRemountMakesItDurable) {
   ASSERT_NO_FATAL_FAILURE(Write());
   ASSERT_THAT(RemountReadOnly(*disk_), IsOk());
   ASSERT_NO_FATAL_FAILURE(CutAndMountAgain());
-  ASSERT_OK_AND_ASSIGN(struct stat d, BackingFstatat(DirFd::Cwd(), Path(""),
+  ASSERT_OK_AND_ASSIGN(struct stat d, BackingFstatat(DirFd::kCwd, Path(""),
                                                      AT_SYMLINK_NOFOLLOW));
   EXPECT_TRUE(S_ISDIR(d.st_mode));
   EXPECT_THAT(Contents(Path("/f")), IsOkAndHolds(std::string(kData)));
@@ -174,7 +174,7 @@ TEST_F(RemountFactsTest, ASyncMakesItDurable) {
   ASSERT_NO_FATAL_FAILURE(Write());
   syscalls::sync();
   ASSERT_NO_FATAL_FAILURE(CutAndMountAgain());
-  ASSERT_OK_AND_ASSIGN(struct stat d, BackingFstatat(DirFd::Cwd(), Path(""),
+  ASSERT_OK_AND_ASSIGN(struct stat d, BackingFstatat(DirFd::kCwd, Path(""),
                                                      AT_SYMLINK_NOFOLLOW));
   EXPECT_TRUE(S_ISDIR(d.st_mode));
   EXPECT_THAT(Contents(Path("/f")), IsOkAndHolds(std::string(kData)));
@@ -185,7 +185,7 @@ TEST_F(RemountFactsTest, ASyncMakesItDurable) {
 absl::StatusOr<std::pair<std::string, std::string>> SrcOptions() {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), "/proc/self/mountinfo", O_RDONLY));
+      BackingOpenat(DirFd::kCwd, "/proc/self/mountinfo", O_RDONLY));
   ASSIGN_OR_RETURN(std::string mountinfo, ReadAllFromBacking(fd));
   constexpr size_t kMountPoint = 4;
   constexpr size_t kOptions = 5;
@@ -203,14 +203,14 @@ absl::StatusOr<std::pair<std::string, std::string>> SrcOptions() {
 TEST_F(RemountFactsTest, AReconfigureLeavesTheMountsFlagAndSetattrClearsIt) {
   ASSERT_THAT(RemountReadOnly(*disk_), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor context,
-                       syscalls::fspick(DirFd::Cwd(), kSrc, 0));
+                       syscalls::fspick(DirFd::kCwd, kSrc, 0));
   ASSERT_THAT(syscalls::fsconfig(context, FSCONFIG_SET_FLAG, "rw"), IsOk());
   ASSERT_THAT(syscalls::fsconfig(context, FSCONFIG_CMD_RECONFIGURE), IsOk());
   auto options = SrcOptions();
   ASSERT_THAT(options.status(), IsOk());
   EXPECT_THAT(options->first, StartsWith("ro")) << "the mount's own flag";
   EXPECT_THAT(options->second, StartsWith("rw")) << "the superblock";
-  ASSERT_THAT(syscalls::mount_setattr(DirFd::Cwd(), kSrc, 0,
+  ASSERT_THAT(syscalls::mount_setattr(DirFd::kCwd, kSrc, 0,
                                       {.attr_set = 0,
                                        .attr_clr = MOUNT_ATTR_RDONLY,
                                        .propagation = 0,
@@ -239,7 +239,7 @@ TEST_F(RemountFactsTest, AnUnreadableFilesHandleSaysEstale) {
     if (side == "/after") break;
     ASSERT_THAT(WriteFile(Path("/f"), kData), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor file,
-                         BackingOpenat(DirFd::Cwd(), Path("/f"), O_PATH));
+                         BackingOpenat(DirFd::kCwd, Path("/f"), O_PATH));
     ASSERT_OK_AND_ASSIGN(handle, FileHandle::FromFd(file));
   }
   ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
@@ -249,7 +249,7 @@ TEST_F(RemountFactsTest, AnUnreadableFilesHandleSaysEstale) {
   mounted_ = true;
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor mount,
-                         BackingOpenat(DirFd::Cwd(), kSrc, O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, kSrc, O_RDONLY));
     ASSERT_THAT(disk_->ErrorReads(), IsOk());
     EXPECT_EQ(StatusToErrno(handle.OpenOn(mount, O_RDONLY).status()), ESTALE);
     ASSERT_THAT(disk_->Heal(), IsOk());

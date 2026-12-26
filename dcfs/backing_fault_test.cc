@@ -568,7 +568,7 @@ class BackingFaultTest : public ::testing::Test {
     const char *tmpdir = std::getenv("TEST_TMPDIR");
     ASSERT_NE(tmpdir, nullptr);
     ASSERT_OK_AND_ASSIGN(
-        tmpdir_fd_, BackingOpenat(DirFd::Cwd(), tmpdir, O_PATH | O_DIRECTORY));
+        tmpdir_fd_, BackingOpenat(DirFd::kCwd, tmpdir, O_PATH | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(file_fd_, BackingOpenat(tmpdir_fd_, "test_file",
                                                  O_CREAT | O_RDWR, 0600));
   }
@@ -1120,7 +1120,7 @@ TEST_F(BackingFaultTest, AnIoctlAsACallerGoesWithItsOwnCapabilitiesAlone) {
 // fails.
 TEST_F(BackingFaultTest, NoLeaseWithoutItsSignal) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
-                       BackingOpenat(DirFd::Cwd(), ProcPath(), O_PATH));
+                       BackingOpenat(DirFd::kCwd, ProcPath(), O_PATH));
   ASSERT_THAT(file_fd_.Close(), IsOk());
   EXPECT_THAT(NoOpenFileLeft(path), IsOkAndHolds(true));
   EXPECT_EQ(GetFaultState().setlease_calls, 1);
@@ -1135,7 +1135,7 @@ TEST_F(BackingFaultTest, NoLeaseWithoutItsSignal) {
 // can make that for this one allocation.
 TEST_F(BackingFaultTest, ALeaseThatFailsIsNoAnswer) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor path,
-                       BackingOpenat(DirFd::Cwd(), ProcPath(), O_PATH));
+                       BackingOpenat(DirFd::kCwd, ProcPath(), O_PATH));
   ASSERT_THAT(file_fd_.Close(), IsOk());
   GetFaultState().setlease_errno = ENOMEM;
   EXPECT_EQ(StatusToErrno(NoOpenFileLeft(path).status()), ENOMEM);
@@ -1237,10 +1237,10 @@ class BackingBtimeFaultTest : public BackingFaultTest {
     // FileHandle::Open opens handles through (dcfs/file_handle.cc).
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor owned,
-        BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor no_atime,
-        BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY));
     mounts_.SetNoAtime(std::move(no_atime), /*source_is_idmapped=*/false);
     ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
     ASSERT_THAT(Migrate(db_, root), IsOk());
@@ -1263,7 +1263,7 @@ class BackingBtimeFaultTest : public BackingFaultTest {
 
   void WriteFile(std::string_view rel, std::string_view contents) {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), Path(rel),
+                         BackingOpenat(DirFd::kCwd, Path(rel),
                                        O_WRONLY | O_CREAT | O_TRUNC, 0644));
     ASSERT_THAT(BackingWrite(fd, contents.data(), contents.size()),
                 IsOkAndHolds(contents.size()));
@@ -1382,7 +1382,7 @@ TEST_F(BackingBtimeFaultTest, PoisonedRefreshDoesNotStaleALiveObject) {
 // A symlink whose target cannot be read fails its lookup, as its readlink
 // would; nothing of it is cached, and the next lookup reads it.
 TEST_F(BackingBtimeFaultTest, ASymlinkWhoseTargetCannotBeReadFailsItsLookup) {
-  ASSERT_THAT(BackingSymlinkat("file", DirFd::Cwd(), Path("link")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("file", DirFd::kCwd, Path("link")), IsOk());
   GetFaultState().readlink_errno = EIO;
   EXPECT_EQ(StatusToErrno(Id("link").status()), EIO);
   GetFaultState().readlink_errno = 0;
@@ -1451,7 +1451,7 @@ TEST_F(BackingBtimeFaultTest, RootRefreshKeepsOnlyAReportedBirthTime) {
 TEST_F(BackingBtimeFaultTest, IdentityResolvedTellsAnEpochZeroRowFromAnother) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   path_ = absl::StrCat(TmpDir(), "/ident_trace");
-  ASSERT_OK_AND_ASSIGN(fd_, BackingOpenat(DirFd::Cwd(), path_,
+  ASSERT_OK_AND_ASSIGN(fd_, BackingOpenat(DirFd::kCwd, path_,
                                           O_WRONLY | O_CREAT | O_TRUNC, 0600));
   recorder_ = std::make_unique<TraceRecorder>(
       fd_, "test", /*files=*/false, /*lifetimes=*/false, /*identities=*/true);
@@ -1568,17 +1568,17 @@ class StartFaultTest : public BackingFaultTest {
     ASSERT_OK_AND_ASSIGN(
         source_, syscalls::mkdtemp(
                      absl::StrCat(ProcFdPath(tmpdir_fd_), "/start_XXXXXX")));
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("dir"), kBefore), IsOk());
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("dir/inner"), kBefore),
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("dir"), kBefore), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("dir/inner"), kBefore),
                 IsOk());
-    ASSERT_THAT(BackingSymlinkat("inner", DirFd::Cwd(), Path("dir/link")),
+    ASSERT_THAT(BackingSymlinkat("inner", DirFd::kCwd, Path("dir/link")),
                 IsOk());
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("clean"), kBefore), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("clean"), kBefore), IsOk());
     // A symlink: its probe asks the cache for the target first, so that the
     // first SQLite calls of that question fail too (sqlite_repeats).
-    ASSERT_THAT(BackingSymlinkat("read", DirFd::Cwd(), Path("clean/changed")),
+    ASSERT_THAT(BackingSymlinkat("read", DirFd::kCwd, Path("clean/changed")),
                 IsOk());
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("clean/read"), kBefore),
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("clean/read"), kBefore),
                 IsOk());
     // The run before: a chmod of "dir" and a mkdir of "lost", recorded, and
     // dirty; and in "clean", which is listed and not dirty, a dirty row of
@@ -1592,8 +1592,8 @@ class StartFaultTest : public BackingFaultTest {
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, OpenSource());
     ctx.mounts.SetNoAtime(std::move(no_atime), /*source_is_idmapped=*/false);
     ASSERT_THAT(Startup(ctx, std::move(source), kBoot, kMount), IsOk());
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("dir"), kAfter, 0), IsOk());
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("lost"), kBefore), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("dir"), kAfter, 0), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("lost"), kBefore), IsOk());
     ASSERT_OK_AND_ASSIGN(LookupResult dir,
                          LookupOrPopulate(ctx, kRootInode, "dir"));
     ASSERT_OK_AND_ASSIGN(LookupResult lost,
@@ -1627,10 +1627,10 @@ class StartFaultTest : public BackingFaultTest {
   void LoseTheChanges(FileDescriptor *absl_nullable held = nullptr) {
     if (held != nullptr) {
       ASSERT_OK_AND_ASSIGN(*held,
-                           BackingOpenat(DirFd::Cwd(), Path("lost"), O_RDONLY));
+                           BackingOpenat(DirFd::kCwd, Path("lost"), O_RDONLY));
     }
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("dir"), kBefore, 0), IsOk());
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("lost"), AT_REMOVEDIR),
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("dir"), kBefore, 0), IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("lost"), AT_REMOVEDIR),
                 IsOk());
   }
 
@@ -1739,13 +1739,13 @@ class StartFaultTest : public BackingFaultTest {
   }
 
   absl::StatusOr<FileDescriptor> OpenSource() const {
-    return BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY);
+    return BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY);
   }
 
   static void RemoveDb() {
     for (std::string_view suffix : {"", "-wal", "-shm"}) {
       // Not there yet, or closed clean.
-      BackingUnlinkat(DirFd::Cwd(), absl::StrCat(kDb, suffix), 0).IgnoreError();
+      BackingUnlinkat(DirFd::kCwd, absl::StrCat(kDb, suffix), 0).IgnoreError();
     }
   }
 
