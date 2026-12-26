@@ -185,6 +185,13 @@
 //dcfs:dir_cache_fs_trace_c_test | cross_memory_attach | runs dir_cache_fs_test's AShutdown* tests and TraceScenarioBackingStop, in which dcfs reads the caller's flag with process_vm_readv(2)
 //dcfs:mounts_below_test | module_overlay | the modules bundle has overlay
 //dcfs:syscalls_test | cachestat | SyscallsTest.Cachestat calls cachestat(2), which answers ENOSYS without it
+//examples/loopback:cthon04_test_nfs3 | module_lockd | the modules bundle has lockd
+//examples/loopback:cthon04_test_nfs3 | module_nfsd | the modules bundle has nfsd
+//examples/loopback:cthon04_test_nfs3 | module_nfsv3 | the modules bundle has nfsv3
+//examples/loopback:cthon04_test_nfs3 | nfs_server | the modules bundle has nfsd
+//examples/loopback:cthon04_test_nfs4 | module_nfsd | the modules bundle has nfsd
+//examples/loopback:cthon04_test_nfs4 | module_nfsv4 | the modules bundle has nfsv4
+//examples/loopback:cthon04_test_nfs4 | nfs_server | the modules bundle has nfsd
 //examples/loopback:xfstests_test | module_loop | the modules bundle has loop
 //examples/loopback:xfstests_test | module_overlay | the modules bundle has overlay
 //examples/loopback:xfstests_test_6_12 | module_loop | the modules bundle has loop

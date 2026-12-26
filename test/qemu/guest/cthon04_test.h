@@ -593,10 +593,16 @@ class Cthon04Test : public testing::Test {
              << "dcfs would be mounted on the backing while " << threads
              << " nfsd threads are running";
     }
-    ASSIGN_OR_RETURN(dcfs_, DcfsMount::Start({.source = Outside(kSrc),
-                                              .mountpoint = Outside(kMnt),
-                                              .cache_db = "/cache/dcfs.db"}));
+    ASSIGN_OR_RETURN(dcfs_, StartFileSystem(Outside(kSrc), Outside(kMnt)));
     return absl::OkStatus();
+  }
+
+  // The file system under test on `source`, mounted at `mount`: dcfs, unless
+  // the tests of another one override this.
+  virtual absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull>
+  StartFileSystem(const std::string &source, const std::string &mount) const {
+    return DcfsMount::Start(
+        {.source = source, .mountpoint = mount, .cache_db = "/cache/dcfs.db"});
   }
 
   // Unexports everything and stops nfsd, if StartServer started it.

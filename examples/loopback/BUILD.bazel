@@ -182,6 +182,38 @@ qemu_cc_test(
     ],
 )
 
+# The Connectathon suite's lock test, a guest for each way to reach the file
+# system: the guest sets up its one NFS server once. The modules and the memory
+# are those of //test/qemu:cthon04_tlock1_ext4_*.
+[qemu_cc_test(
+    name = "cthon04_test_%s" % mount,
+    size = "small",
+    srcs = ["cthon04_test.cc"],
+    args = [
+        "--gtest_filter=LoopbackCthon04Test.Tlock1Passes" + cell,
+        "--gtest_fail_if_no_test_selected",
+    ],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    fs = LOOPBACK,
+    mem = 320,
+    modules = modules,
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = [
+        "//test/qemu:cthon04_fixture",
+        "//test/qemu:guest",
+        "//test/qemu:nfs_server",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for mount, cell, modules in [
+    ("local", "Locally", []),
+    ("nfs3", "OverNfs3", ["nfsd", "nfsv3", "lockd"]),
+    ("nfs4", "OverNfs4", ["nfsd", "nfsv4"]),
+]]
+
 # The generic tests of xfstests, a guest for each shard.
 qemu_cc_test(
     name = "xfstests_test",

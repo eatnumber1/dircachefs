@@ -149,7 +149,10 @@ genrule(
         "//test/env:host_tools_root",
         "//test/env:mke2fs",
     ],
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+        "//examples/loopback:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
 )
 
 # The NFS userland and btrfs-progs with what they need: what the cloud image
