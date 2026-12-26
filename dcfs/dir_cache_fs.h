@@ -38,6 +38,7 @@
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/rename_plan.h"
 #include "dcfs/sync_point.h"
 #include "dcfs/written_files.h"
 #include "fusewire/fuse_init_policy.h"
@@ -565,6 +566,34 @@ class DirCacheFS : private Bookkeeping {
   // ReplyErrno, which logs nothing more.
   absl::Status RefuseStub(FuseRequest &req, InodeId id, std::string_view op,
                           int err = ENOTSUP);
+
+  // Whether `dir` is at or below a mountpoint name (Context::mountpoints) whose
+  // directory is noted. By the cached way to the root, and by the backing's
+  // ".." where there is none: the answer never is that it is not known.
+  absl::StatusOr<bool> IsBelowMountpoint(InodeId dir);
+
+  // Whether a rename of `src` from `parent` to `newparent` takes a directory
+  // below a mountpoint name, or out from there: refused with EXDEV, as the
+  // kernel does between two mounts (formal/README.md, "The names below model").
+  // No path leads below through dcfs, but an NFS client's handles do. An
+  // answer, before the rename has marked anything: ENOENT for a name that is
+  // not there and ESTALE for a parent come first, as on the backing.
+  absl::StatusOr<bool> TakesDirectoryAcross(InodeId parent, InodeId newparent,
+                                            InodeId src,
+                                            const RenamePlan &plan);
+
+  // A rename's two names, with what they held.
+  struct RenameCall {
+    InodeId parent = 0;
+    std::string_view name;
+    InodeId newparent = 0;
+    std::string_view newname;
+    InodeId src = 0;
+    InodeId dst = 0;  // 0: nothing.
+  };
+  // The phase 3 of `rename`, which has happened, and the end of `mutation`.
+  void RecordRename(const RenameCall &rename, const RenamePlan &plan,
+                    std::optional<FileDescriptor> held_dst, Mutation &mutation);
 
   // Replies the positive entry `entry` and, once the kernel has accepted
   // it, counts the lookup it now holds (lookups_). Every reply that hands

@@ -799,6 +799,12 @@ bind) and, booted under systemd from fstab lines like those above,
   `reached mountpoint .snapraid before anything was mounted over it`;
   that line comes at every boot, from systemd's check, so it is not a
   sign that a bind is missing.
+- **An NFS client cannot move a directory across the name**: a handle that it
+  got before the option was set still leads below. Renaming a directory with
+  such handles into or out of a named directory fails with `EXDEV`, as between
+  two filesystems, and so does exchanging one (`RENAME_EXCHANGE`); `mv` then
+  copies it. A file may be renamed or linked across, and a directory within its
+  side (`RenameAcrossTest` in `dcfs/dir_cache_fs_test.cc`).
 - **A missing bind is not detected by dcfs**: watch for it with the bind's
   own mount unit, which fails: `systemctl --failed`, the unit's status, an
   `OnFailure=` drop-in, or `findmnt` of the mount point.
