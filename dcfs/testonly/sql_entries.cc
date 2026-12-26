@@ -4662,11 +4662,350 @@ std::vector<SqlEntry> MakeInodeRowEntries() {
   return entries;
 }
 
+// ---------------------------------------------------------------------------
+// What a sync point reads of the dirty table as it goes along it, and the
+// removal of the rows it has synced.
+
+constexpr int64_t kBlockDeviceMode = S_IFBLK | 0644;
+constexpr int64_t kFailedHolder = -1;  // kFailedDirectory, as the row says it
+
+// StretchPast: the inode of the `most`th row past `after`, and that there are
+// rows past it or may be; with fewer rows, every id there is, and that this is
+// the rest.
+SqlOutcome StretchOfRows(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  absl::btree_set<int64_t> past;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    if (row.Int("inode") > Number(args[0])) {
+      past.insert(row.Int("inode"));
+    }
+  }
+  int64_t left = Number(args[1]);
+  for (int64_t id : past) {
+    if (--left == 0) {
+      out.rows = {{id, int64_t{0}}};
+      return out;
+    }
+  }
+  out.rows = {{std::numeric_limits<int64_t>::max(), int64_t{1}}};
+  return out;
+}
+
+// Whether a row that needs `needs`, of a directory or not, is one of `kind`
+// (DirtyKind, metadata_cache.h).
+bool IsOfKind(DirtyKind kind, int64_t needs, bool directory) {
+  switch (kind) {
+    case DirtyKind::kChangedDirectories:
+      return directory && needs > 0;
+    case DirtyKind::kDirectories:
+      return directory;
+    case DirtyKind::kOthers:
+      return !directory && needs < kNeedsStays;
+    case DirtyKind::kWritten:
+      return needs == static_cast<int64_t>(DirtyNeeds::kWritten);
+    case DirtyKind::kAll:
+      return needs < kNeedsStays;
+  }
+}
+
+int64_t ReasonNumber(const SqlCell &reason) {
+  DirtyReason number = DirtyReason::kStore;
+  if (Is(reason, "mutation")) {
+    number = DirtyReason::kMutation;
+  } else if (Is(reason, "atime")) {
+    number = DirtyReason::kAtime;
+  }
+  return static_cast<int64_t>(number);
+}
+
+// NextDirty: the rows of the kind in the stretch (after, last], by inode, each
+// with its inode's mode: 0 if the inode is gone or its mode is not known.
+SqlOutcome RowsOfKind(DirtyKind kind, const SqlDb &db,
+                      std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  absl::btree_map<int64_t, int64_t> modes;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (std::holds_alternative<int64_t>(row["mode"])) {
+      modes[row.Int("id")] = row.Int("mode");
+    }
+  }
+  absl::btree_map<int64_t, SqlCells> found;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    int64_t id = row.Int("inode");
+    auto known = modes.find(id);
+    int64_t mode = known == modes.end() ? 0 : known->second;
+    if (id > Number(args[0]) && id <= Number(args[1]) &&
+        IsOfKind(kind, row.Int("needs"), (mode & S_IFMT) == S_IFDIR)) {
+      found[id] = {id, mode, row.Int("needs"), row.Int("seq"),
+                   ReasonNumber(row["reason"])};
+    }
+  }
+  for (auto &[id, cells] : found) {
+    out.rows.push_back(std::move(cells));
+  }
+  return out;
+}
+
+// HasNewObject: whether a row of the stretch needs nothing but its create.
+SqlOutcome WhetherANewObject(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t found = SqlCount(out.after, "dirty", [&](const SqlRow &row) {
+    return row.Int("inode") > Number(args[0]) &&
+           row.Int("inode") <= Number(args[1]) && row.Int("needs") == 0;
+  });
+  out.rows = {{int64_t{found > 0}}};
+  return out;
+}
+
+// The oldest seq of the mutation rows of the directories; one that failed is
+// before any; 0 if there is none.
+int64_t OldestMutationOf(SqlDb &db, const absl::btree_set<int64_t> &ids) {
+  std::optional<int64_t> oldest;
+  for (const SqlRow &row : SqlRowsOf(db, "dirty")) {
+    if (!ids.contains(row.Int("inode")) || !Is(row["reason"], "mutation")) {
+      continue;
+    }
+    int64_t seq =
+        row.Int("needs") == kNeedsStays ? kFailedHolder : row.Int("seq");
+    oldest = oldest.has_value() ? std::min(*oldest, seq) : seq;
+  }
+  return oldest.has_value() ? *oldest : 0;
+}
+
+// HoldersOf: whether a directory holds the object by a present name, and the
+// oldest mutation of those that do.
+SqlOutcome HoldersAndTheirOldest(const SqlDb &db,
+                                 std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  absl::btree_set<int64_t> holders;
+  for (const SqlRow &name : SqlRowsOf(out.after, "dentries")) {
+    if (Is(name["state"], "present") && name.Int("inode") == Number(args[0])) {
+      holders.insert(name.Int("parent"));
+    }
+  }
+  out.rows = {
+      {int64_t{!holders.empty()}, OldestMutationOf(out.after, holders)}};
+  return out;
+}
+
+SqlOutcome MutationOfDirectory(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  out.rows = {{OldestMutationOf(out.after, {Number(args[0])})}};
+  return out;
+}
+
+// ClearCovered: the rows of the objects go, but for the failed ones.
+SqlOutcome WithoutTheCovered(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::vector<int64_t> ids = IdsOf(args[0]);
+  SqlEraseIf(out.after, "dirty", [&](const SqlRow &row) {
+    return absl::c_linear_search(ids, row.Int("inode")) &&
+           row.Int("needs") < kNeedsStays;
+  });
+  return out;
+}
+
+// NextDirty for one kind of rows. All five statements begin alike, so the one
+// listed mutant has one name in each.
+SqlEntry MakeNextDirtyEntry(std::string_view name, DirtyKind kind,
+                            std::string_view statement) {
+  // The type is a field of the mode, not a bit: a block device's has the
+  // directory's bit too.
+  SqlTuple device = SqlAttributeTuples().back();
+  device["mode"] = kBlockDeviceMode;
+  constexpr size_t kNoneADirectoryAndAFile = 3;
+  std::vector<SqlEquivalent> equivalent = {
+      {.mutant = "SELECT d.inode, COALESCE(i.mode, 0), d.n: drop ORDER BY term "
+                 "d.inode",
+       .reason = "with today's plan: dirty's inode is its rowid, and the scan "
+                 "has its order; the ORDER BY stays in the statement"}};
+  bool of_directories =
+      kind == DirtyKind::kChangedDirectories || kind == DirtyKind::kDirectories;
+  if (of_directories) {
+    equivalent.push_back(
+        {.mutant = "SELECT d.inode, COALESCE(i.mode, 0), d.n: COALESCE default "
+                   "0 -> 1",
+         .reason = "a directory's row in the answer has a mode"});
+  }
+  if (of_directories || kind == DirtyKind::kOthers) {
+    equivalent.push_back(
+        {.mutant = "SELECT d.inode, COALESCE(i.mode, 0), d.n: COALESCE default "
+                   "0 -> 1 #2",
+         .reason = "a mode of 1 has no type, as 0 has none: no directory's"});
+  }
+  return SqlEntry{
+      .name = name,
+      .group = SqlGroup::kSweep,
+      .tables = {"dirty", "inodes"},
+      .statements = {statement},
+      .arguments = "pp",
+      .function = [kind](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(
+            std::vector<DirtyRow> found,
+            NextDirty(ctx, {.after = Number(args[0]), .last = Number(args[1])},
+                      kind));
+        std::vector<SqlCells> rows;
+        rows.reserve(found.size());
+        for (const DirtyRow &row : found) {
+          rows.push_back({row.id, int64_t{row.mode},
+                          static_cast<int64_t>(row.needs),
+                          static_cast<int64_t>(row.seq),
+                          static_cast<int64_t>(row.reason)});
+        }
+        return rows;
+      },
+      .spec =
+          [kind](const SqlDb &db, std::span<const SqlCell> args) {
+            return RowsOfKind(kind, db, args);
+          },
+      // The bounds in every place to the ids, with every needs and mode (the
+      // statement selects by these and no others) ...
+      .first = SqlScopeShape{.row_tables = {"dirty", "inodes"},
+                             .attribute_tuples = kNoneADirectoryAndAFile,
+                             .tuples = {device},
+                             .fixed = {"dirty.reason", "dirty.seq"}},
+      // ... and every row there is, in a stretch of every id.
+      .second = SqlScopeShape{.row_tables = {"dirty", "inodes"},
+                              .attribute_tuples = kNoneADirectoryAndAFile,
+                              .arguments = "fq"},
+      .equivalent = std::move(equivalent)};
+}
+
+// The entries of the sweep group.
+std::vector<SqlEntry> MakeSweepEntries() {
+  std::vector<SqlEntry> entries;
+  constexpr int kRowsOfAStretch = 3;
+  entries.push_back(SqlEntry{
+      .name = "StretchPast",
+      .group = SqlGroup::kSweep,
+      .tables = {"dirty"},
+      .statements = {kSqlStretchEnd},
+      .arguments = "pl",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(DirtyStretch stretch,
+                         StretchPast(ctx, Number(args[0]),
+                                     static_cast<int>(Number(args[1]))));
+        return std::vector<SqlCells>{
+            {stretch.last, int64_t{stretch.is_the_rest}}};
+      },
+      .spec = StretchOfRows,
+      // Fewer rows past the place than asked for, as many, and more.
+      .first = SqlScopeShape{.ids = kRowsOfAStretch,
+                             .rows_max = kRowsOfAStretch,
+                             .limits = {1, 2, kRowsOfAStretch}},
+      .equivalent = {{.mutant = "SELECT inode FROM dirty WHERE inode > ? : "
+                                "drop ORDER BY term inode",
+                      .reason = "with today's plan: dirty's inode is its "
+                                "rowid, and the scan has its order; the ORDER "
+                                "BY stays in the statement"}}});
+  entries.push_back(MakeNextDirtyEntry("NextDirtyChangedDirectories",
+                                       DirtyKind::kChangedDirectories,
+                                       kSqlDirtyChangedDirectories));
+  entries.push_back(MakeNextDirtyEntry(
+      "NextDirtyDirectories", DirtyKind::kDirectories, kSqlDirtyDirectories));
+  entries.push_back(MakeNextDirtyEntry("NextDirtyOthers", DirtyKind::kOthers,
+                                       kSqlDirtyOthers));
+  entries.push_back(MakeNextDirtyEntry("NextDirtyWritten", DirtyKind::kWritten,
+                                       kSqlDirtyWritten));
+  entries.push_back(
+      MakeNextDirtyEntry("NextDirtyAll", DirtyKind::kAll, kSqlDirtyAll));
+  entries.push_back(
+      SqlEntry{.name = "HasNewObject",
+               .group = SqlGroup::kSweep,
+               .tables = {"dirty"},
+               .statements = {kSqlHasNewObject},
+               .arguments = "pp",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(bool found,
+                                  HasNewObject(ctx, {.after = Number(args[0]),
+                                                     .last = Number(args[1])}));
+                 return std::vector<SqlCells>{{int64_t{found}}};
+               },
+               .spec = WhetherANewObject});
+  entries.push_back(SqlEntry{
+      .name = "HoldersOf",
+      .group = SqlGroup::kSweep,
+      .tables = {"inodes", "dentries", "dirty"},
+      .statements = {kSqlHolders},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(Holders holders, HoldersOf(ctx, Number(args[0])));
+        return std::vector<SqlCells>{
+            {int64_t{holders.known},
+             static_cast<int64_t>(holders.dirty_since)}};
+      },
+      .spec = HoldersAndTheirOldest,
+      // 'absent' stands for the states without an inode, as in CoveredNew.
+      .values = {{"dentries.state",
+                  {std::string("present"), std::string("absent")}}},
+      // One directory that may hold the object, with every row it may have.
+      .first = SqlScopeShape{.row_tables = {"inodes", "dirty", "dentries"},
+                             .rows_max = kRowsOfAHolder,
+                             .attribute_tuples = 1,
+                             .name_values = {"a"}},
+      // Two of them, for the oldest of two rows: one older than the other, as
+      // old, or failed, in either's place. The reason holds still: it is read
+      // of each row alone, which the scope above shows.
+      .second =
+          SqlScopeShape{.ids = kIdsForTwoHolders,
+                        .row_tables = {"inodes", "dirty", "dentries"},
+                        .rows_max = kRowsOfTwoHolders,
+                        .attribute_tuples = 1,
+                        .values = {{"dirty.seq", {int64_t{1}, int64_t{2}}},
+                                   {"dirty.needs", {int64_t{1}, kNeedsStays}}},
+                        .fixed = {"dirty.reason"},
+                        .name_values = {"a"}},
+      .equivalent = {
+          {.mutant = "SELECT EXISTS (SELECT 1 FROM dentries WH: drop conjunct "
+                     "after AND (state ...)",
+           .reason = "a CHECK: a name has an inode only if it is present"},
+          {.mutant = "SELECT EXISTS (SELECT 1 FROM dentries WH: drop conjunct "
+                     "after AND (n.state ...)",
+           .reason = "a CHECK: a name has an inode only if it is present"}}});
+  entries.push_back(SqlEntry{
+      .name = "DirtySince",
+      .group = SqlGroup::kSweep,
+      .tables = {"dirty"},
+      .statements = {kSqlDirtySince},
+      .arguments = "i",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(uint64_t seq, DirtySince(ctx, Number(args[0])));
+        return std::vector<SqlCells>{{static_cast<int64_t>(seq)}};
+      },
+      .spec = MutationOfDirectory,
+      .equivalent = {{.mutant = "SELECT COALESCE(MIN(CASE needs WHEN 3 TH: MIN "
+                                "-> MAX",
+                      .reason =
+                          "the inode is dirty's key: there is one row, "
+                          "and MIN is there for the answer without it"}}});
+  entries.push_back(
+      SqlEntry{.name = "ClearCovered",
+               .group = SqlGroup::kSweep,
+               .tables = {"dirty"},
+               .statements = {kSqlClearSynced},
+               .arguments = "m",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(ClearCovered(ctx, IdsOf(args[0])));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WithoutTheCovered});
+  return entries;
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
   std::vector<SqlEntry> entries = MakeEntries();
   for (SqlEntry &entry : MakeDirtyEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeSweepEntries()) {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeXattrEntries()) {

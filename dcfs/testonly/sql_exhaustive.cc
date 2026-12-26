@@ -2604,6 +2604,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "recover";
     case SqlGroup::kCoveredNew:
       return "covered_new";
+    case SqlGroup::kSweep:
+      return "sweep";
     case SqlGroup::kCount:
       break;
   }

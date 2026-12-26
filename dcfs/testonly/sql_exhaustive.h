@@ -251,6 +251,7 @@ enum class SqlGroup {
   kUpsert,
   kRecover,
   kCoveredNew,
+  kSweep,
   kCount
 };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);

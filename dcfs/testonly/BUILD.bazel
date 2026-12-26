@@ -1285,6 +1285,7 @@ SQL_GROUPS = {
     "inode_rows": "sql_exhaustive_inode_rows_test",
     "upsert": "sql_exhaustive_upsert_test",
     "covered_new": "sql_exhaustive_covered_new_test",
+    "sweep": "sql_exhaustive_sweep_test",
 }
 
 # The groups with a target for each of so many parts (SqlPart), each of which

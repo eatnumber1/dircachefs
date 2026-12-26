@@ -42,45 +42,6 @@ SELECT inode, untold FROM dirty WHERE untold != 0
 | todo
 UPDATE dirty SET untold = 0 WHERE untold != 0
 | todo
-SELECT inode FROM dirty WHERE inode > ? ORDER BY inode LIMIT 1 OFFSET ?
-| todo
-SELECT d.inode, COALESCE(i.mode, 0), d.needs, d.seq, CASE d.reason WHEN
-'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END FROM dirty AS d LEFT JOIN
-inodes AS i ON i.id = d.inode WHERE d.inode > ?1 AND d.inode <= ?2 AND d.needs >
-0 AND COALESCE(i.mode, 0) & 61440 = 16384 ORDER BY d.inode
-| todo
-SELECT d.inode, COALESCE(i.mode, 0), d.needs, d.seq, CASE d.reason WHEN
-'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END FROM dirty AS d LEFT JOIN
-inodes AS i ON i.id = d.inode WHERE d.inode > ?1 AND d.inode <= ?2 AND
-COALESCE(i.mode, 0) & 61440 = 16384 ORDER BY d.inode
-| todo
-SELECT d.inode, COALESCE(i.mode, 0), d.needs, d.seq, CASE d.reason WHEN
-'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END FROM dirty AS d LEFT JOIN
-inodes AS i ON i.id = d.inode WHERE d.inode > ?1 AND d.inode <= ?2 AND d.needs <
-3 AND NOT COALESCE(i.mode, 0) & 61440 = 16384 ORDER BY d.inode
-| todo
-SELECT d.inode, COALESCE(i.mode, 0), d.needs, d.seq, CASE d.reason WHEN
-'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END FROM dirty AS d LEFT JOIN
-inodes AS i ON i.id = d.inode WHERE d.inode > ?1 AND d.inode <= ?2 AND d.needs =
-2 ORDER BY d.inode
-| todo
-SELECT d.inode, COALESCE(i.mode, 0), d.needs, d.seq, CASE d.reason WHEN
-'mutation' THEN 0 WHEN 'atime' THEN 1 ELSE 2 END FROM dirty AS d LEFT JOIN
-inodes AS i ON i.id = d.inode WHERE d.inode > ?1 AND d.inode <= ?2 AND d.needs <
-3 ORDER BY d.inode
-| todo
-SELECT EXISTS (SELECT 1 FROM dirty WHERE inode > ? AND inode <= ? AND needs = 0)
-| todo
-SELECT EXISTS (SELECT 1 FROM dentries WHERE inode = ?1 AND state = 'present'),
-(SELECT COALESCE(MIN(CASE d.needs WHEN 3 THEN -1 ELSE d.seq END), 0) FROM
-dentries AS n JOIN dirty AS d ON d.inode = n.parent AND d.reason = 'mutation'
-WHERE n.inode = ?1 AND n.state = 'present')
-| todo
-SELECT COALESCE(MIN(CASE needs WHEN 3 THEN -1 ELSE seq END), 0) FROM dirty WHERE
-inode = ? AND reason = 'mutation'
-| todo
-DELETE FROM dirty WHERE inode = ? AND needs < 3
-| todo
 UPDATE dirty SET seq = ? WHERE inode = ? AND seq <= ?
 | todo
 DELETE FROM dirty WHERE seq <= ? AND needs < 2
