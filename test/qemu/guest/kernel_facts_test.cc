@@ -6,8 +6,8 @@
 // journal aborted answers them and refuses, which requests a
 // FUSE file without passthrough sends for a sync write and with which flags,
 // which capability checks the kernel makes before it sends a FUSE request,
-// how /proc marks a kernel thread, and when a mapping stamps the access
-// time, pinned.
+// how /proc marks a kernel thread, when a mapping stamps the access time, and
+// what an lseek(2) to a negative offset answers, pinned.
 //
 // Each test states a fact about the kernel that dcfs relies on, or that its
 // users meet, and fails when the fact stops being true, so that a kernel
@@ -3087,6 +3087,28 @@ TEST(UnixSocketFactsTest, ASendAfterPolloutOfMoreThanTheRoomSendsPartOfIt) {
                                       MSG_DONTWAIT | MSG_NOSIGNAL));
   EXPECT_GT(sent, 0u);
   EXPECT_LT(sent, big.size());
+}
+
+// DirCacheFS::Lseek asks the backing what a negative offset is: ext4 and xfs
+// refuse it (fs/iomap/seek.c:iomap_seek_hole and iomap_seek_data), btrfs takes
+// it as 0 (fs/btrfs/file.c:find_desired_extent; Linux v7.3-rc7). It asks for a
+// hole: for data btrfs answers ENXIO from there, though the file starts with
+// some, once that is on the disk (before, it was seen to answer 0).
+TEST(LseekFactsTest, ANegativeOffsetIsRefusedOrIsTheStart) {
+  std::string path = absl::StrCat(TestTmp(), "/negative_offset");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd, CreateSparse(path, 0, kPage));
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(TestTmp()));
+  bool btrfs = static_cast<uint32_t>(fs.f_type) == BTRFS_SUPER_MAGIC;
+  auto seek = [&](int whence) -> int64_t {
+    absl::StatusOr<off_t> at = BackingLseek(fd, -1, whence);
+    return at.ok() ? *at : -StatusToErrno(at.status());
+  };
+  EXPECT_EQ(seek(kSeekHole), btrfs ? 0 : -ENXIO);
+  EXPECT_EQ(seek(kSeekData), -ENXIO) << "of a file that is one hole";
+  ASSERT_THAT(BackingPwrite(fd, "x", 1, 0), IsOkAndHolds(1u));
+  ASSERT_THAT(BackingFsync(fd), IsOk());
+  EXPECT_EQ(seek(kSeekHole), btrfs ? static_cast<int64_t>(kPage) : -ENXIO);
+  EXPECT_EQ(seek(kSeekData), -ENXIO) << "of a file that starts with data";
 }
 
 // The other wakeup of RunProgram's send (bedrock/subprocess.cc, SendSome): poll

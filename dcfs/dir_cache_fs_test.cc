@@ -23749,8 +23749,9 @@ TEST_F(DirCacheFSTest, LseekOfAnOpenFileRemovedSeeksAsBefore) {
 // backing's holes are not the file's: lseek is answered as the kernel does
 // without the operation, from the size alone (fs/fuse/file.c: fuse_lseek's
 // fallback, generic_file_llseek): the offset itself for SEEK_DATA, the size
-// for SEEK_HOLE, ENXIO at and past the size. The harness grants no
-// passthrough, so every open of it is this case.
+// for SEEK_HOLE, ENXIO at and past the size. A negative offset is as the
+// backing takes it. The harness grants no passthrough, so every open of it is
+// this case.
 TEST_F(DirCacheFSTest,
        LseekOfAWritableFileWithoutPassthroughAnswersAsTheKernel) {
   MakeSparseFile(Path("f"));
@@ -23766,7 +23767,11 @@ TEST_F(DirCacheFSTest,
     EXPECT_EQ(Lseek(f, fh, offset, SEEK_DATA), -ENXIO) << offset;
     EXPECT_EQ(Lseek(f, fh, offset, SEEK_HOLE), -ENXIO) << offset;
   }
-  EXPECT_EQ(Lseek(f, fh, -1, SEEK_DATA), -EINVAL);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor native,
+                       syscalls::open(Path("f"), O_RDONLY));
+  int64_t refused = NativeLseek(native, -1, SEEK_HOLE);
+  EXPECT_EQ(Lseek(f, fh, -1, SEEK_DATA), refused < 0 ? refused : 0);
+  EXPECT_EQ(Lseek(f, fh, -1, SEEK_HOLE), refused < 0 ? refused : kLseekSize);
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 

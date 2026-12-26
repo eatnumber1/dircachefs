@@ -2558,8 +2558,9 @@ Step 23.4.
   (`fuse_vma_close`), so the backing may still show a hole where the file
   has data, and `lseek` is answered as the kernel does without the
   operation, from the size alone: `SEEK_DATA` gives the offset, `SEEK_HOLE`
-  the size, and both `ENXIO` at and past the size. A read-only open, or a
-  passthrough one, is forwarded.
+  the size, and both `ENXIO` at and past the size. A negative offset is
+  first asked of the backing: ext4 and xfs refuse it with `ENXIO`, btrfs
+  takes it as 0. A read-only open, or a passthrough one, is forwarded.
 - **Reflinks** (`FICLONE`, `FICLONERANGE`, `FIDEDUPERANGE`) never reach
   dcfs: `do_vfs_ioctl` handles them through `remap_file_range`, which FUSE
   does not have, so they fail with `EOPNOTSUPP` whatever the backing

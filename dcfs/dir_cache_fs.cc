@@ -6093,10 +6093,18 @@ absl::Status DirCacheFS::Lseek(FuseRequest &req, InodeId ino,
     // hold data the file has, and a copy by data ranges would lose it. Answer
     // as the kernel does for a daemon with no lseek operation (fuse_lseek's
     // fallback to generic_file_llseek): the file is all data, to its size.
+    if (offset < 0) {
+      // Refused or taken as 0, as the backing has it. Asked for a hole,
+      // whatever the program asks for: a filesystem that takes it as 0 may
+      // still find no data there.
+      // Pinned: LseekFactsTest.ANegativeOffsetIsRefusedOrIsTheStart
+      BackingCall("LseekFd");
+      RETURN_IF_ERROR(LseekFd(backing_file.fd, offset, SEEK_HOLE).status());
+      offset = 0;
+    }
     BackingCall("StatFd");
     ASSIGN_OR_RETURN(struct statx stx, StatFd(backing_file.fd));
     off_t size = static_cast<off_t>(stx.stx_size);
-    if (offset < 0) return ErrnoToStatus(EINVAL, "lseek");
     if (offset >= size) return ErrnoToStatus(ENXIO, "lseek");
     return req.ReplyLseek(whence == SEEK_DATA ? offset : size);
   }
