@@ -854,7 +854,8 @@ class DirCacheFS : private Bookkeeping {
   // Directory or symlink `id` was read by a program (READDIR, READDIRPLUS,
   // READLINK), from the cache or not: the access time that read natively gives
   // it, recorded in the cache only (TouchAtime). dcfs's own reads of the
-  // backing move none. A failure is logged.
+  // backing move none. If the cache cannot record it, which is logged, the
+  // object is read once more so that the source takes it (StampOnSource).
   void StampAtime(InodeId id);
 
   // Registers a writable open of `id` (phase 1 of the write-through rule

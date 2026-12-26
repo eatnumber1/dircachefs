@@ -14510,9 +14510,9 @@ TEST_F(IdmappedSourceTest, AnUnmappedOwnersTimeDoesNot) {
   EXPECT_THAT(capture.lines, IsEmpty());
 }
 
-// The source has a time that is not due: nothing is learnt of the owner, and the
-// row takes it. So with one due that is not before the clock's: it could not
-// have moved in that tick.
+// The source has a time that is not due: nothing is learnt of the owner, and
+// the row takes it. So with one due that is not before the clock's: it could
+// not have moved in that tick.
 TEST_F(IdmappedSourceTest, ATimeThatWasNotDueSaysNothingOfTheOwner) {
   StartOverDirectoryOf(kUnmapped);
   absl::Time recent = clock_.TimeNow() - absl::Hours(1);  // chosen: under a day
@@ -14537,23 +14537,248 @@ TEST_F(IdmappedSourceTest, ATimeThatWasNotDueSaysNothingOfTheOwner) {
   EXPECT_FALSE(learnt->second);
 }
 
-// A stamp that the cache refuses loses the time alone, and is said.
-TEST_F(ListingAtimeTest, AListingWhoseStampFailsIsServed) {
-  StartOverOldDirectory();
+// The row was stamped while the owner did not look unmapped (F3192), so its
+// time is later than the source's, which is due: the source is asked once then
+// too.
+TEST_F(IdmappedSourceTest, AnUnmappedOwnerIsLearntUnderARowsLaterTime) {
+  StartOverDirectoryOf(kUnmapped);
+  ctx_.owner_is_mapped[d_] = true;
   ASSERT_THAT(List(d_, false), IsOk());
-  absl::Time listed = clock_.TimeNow();
+  absl::Time stamped = clock_.TimeNow();
+  ASSERT_EQ(RowAtime(d_), stamped);
+  ctx_.owner_is_mapped.clear();
   clock_.AdvanceTime(kDue);
-  ASSERT_THAT(
-      db_.Exec("CREATE TEMP TRIGGER refuse_stamp BEFORE UPDATE OF "
-               "atime_s ON inodes BEGIN SELECT RAISE(ABORT, 'refused'); "
-               "END"),
-      IsOk());
+  for (int i = 0; i < 2; ++i) {
+    ASSERT_THAT(List(d_, false), IsOk());
+    EXPECT_EQ(source_reads_.count(), 1);
+    EXPECT_EQ(RowAtime(d_), stamped);
+  }
+}
+
+// Whether the owner looks unmapped cannot be read, or a step of asking the
+// source fails: the listing is answered, that is said, and the source takes the
+// time all the same (StampAtime).
+TEST_F(IdmappedSourceTest, AFailureLeavesTheTimeToTheSource) {
+  constexpr std::string_view kUid = "sys/kernel/overflowuid";
+  constexpr std::string_view kGid = "sys/kernel/overflowgid";
+  StartOverDirectoryOf(0);
+  auto list = [&](absl::FunctionRef<void()> arm) {
+    std::array<timespec, 2> old = {absl::ToTimespec(old_),
+                                   absl::ToTimespec(old_)};
+    ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("d"), old.data(), 0),
+                IsOk());
+    ASSERT_NO_FATAL_FAILURE(ReadAgain());
+    WarningCapture capture;
+    arm();
+    EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
+    EXPECT_THAT(capture.lines,
+                ElementsAre(HasSubstr("Could not record the access time")));
+    EXPECT_GT(BackingAtime(Path("d")), old_);
+    EXPECT_EQ(RowAtime(d_), old_);
+    EXPECT_TRUE(ctx_.owner_is_mapped.empty());
+  };
+  for (std::string_view setting : {kUid, kGid}) {
+    SCOPED_TRACE(setting);
+    list([&] { OpenatFailsOf() = setting; });
+    OpenatFailsOf() = {};
+  }
+  // The statx before the read, the read, the statx after it.
+  auto fail_next = [](int /*n*/) { StatxFailure() = EIO; };
+  auto fail_after_next = [](int n) {
+    if (n > 1) return;
+    StatxHook() = [] { StatxHook() = [] { StatxFailure() = EIO; }; };
+  };
+  AtBackingCall before("fstatvfs", fail_next);
+  AtBackingCall read("statx", fail_after_next);
+  AtBackingCall after("getdents64", [&](int n) {
+    if (n == 1) fail_next(n);
+  });
+  for (AtBackingCall *step : {&before, &read, &after}) {
+    SCOPED_TRACE(step->count());
+    list([&] { observers_->Add(step); });
+    observers_->Remove(step);
+    EXPECT_GT(step->count(), 0);
+  }
+  // The rule's second question of the fine clock, of the source's times.
+  constexpr absl::Duration kPastTheChange = absl::Hours(10'000);  // chosen
+  clock_.AdvanceTime(-kPastTheChange);
+  testing::MockFunction<ClockReading()> fine;
+  EXPECT_CALL(fine, Call())
+      .WillOnce(testing::Return(ClockReading(old_ + kDue)))
+      .WillOnce(testing::Return(ClockReading::Failed(EPERM)));
+  auto real = std::exchange(ctx_.fine_now, fine.AsStdFunction());
+  list([] {});
+  ctx_.fine_now = std::move(real);
+}
+
+// A program's read whose stamp the cache cannot record (its disk full, here a
+// trigger that refuses it) is answered, and the source takes the time instead.
+class UnrecordableStampTest : public ListingAtimeTest {
+ protected:
+  // Starts dcfs over d and a symlink s, whose access times are due by relatime.
+  void StartOverOldBoth() {
+    ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+    SetTimes(Path("s"), kOldAtimeAgo, kOldMtimeAgo);
+    old_link_ = BackingAtime(Path("s"));
+    StartOverOldDirectory();
+    ASSERT_OK_AND_ASSIGN(s_, Id("s"));
+  }
+
+  // A stamp is a write of the access time of a row that is known.
+  void RefuseStamps(bool refuse) {
+    ASSERT_THAT(
+        db_.Exec(refuse ? "CREATE TEMP TRIGGER refuse_stamp BEFORE UPDATE OF "
+                          "atime_s ON inodes WHEN OLD.attrs_valid BEGIN "
+                          "SELECT RAISE(ABORT, 'refused'); END"
+                        : "DROP TRIGGER refuse_stamp"),
+        IsOk());
+  }
+
+  int Readlink() {
+    return Send(FUSE_READLINK, static_cast<uint64_t>(s_), "").error;
+  }
+
+  InodeId s_ = 0;
+  absl::Time old_link_;
+};
+
+// A listing from the cache, and a readlink. The source's time is
+// the later one, so it shows once the attributes are read again.
+TEST_F(UnrecordableStampTest, AReadFromTheCacheIsStampedOnTheSource) {
+  StartOverOldBoth();
+  ASSERT_EQ(Lookup(d_, "f").first.error, 0);  // Lists d, and stamps nothing.
+  RefuseStamps(true);
   WarningCapture capture;
-  EXPECT_THAT(List(d_, false), IsOk());
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_stamp"), IsOk());
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
   EXPECT_THAT(capture.lines,
               ElementsAre(HasSubstr("Could not record the access time")));
-  EXPECT_EQ(RowAtime(d_), listed);
+  EXPECT_GT(BackingAtime(Path("d")), old_);
+  EXPECT_EQ(RowAtime(d_), old_);
+  EXPECT_EQ(Readlink(), 0);
+  EXPECT_GT(BackingAtime(Path("s")), old_link_);
+  RefuseStamps(false);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+  EXPECT_EQ(Served(), BackingAtime(Path("d")));
+}
+
+// A first listing whose names could still be recorded.
+TEST_F(UnrecordableStampTest, AFirstListingIsStampedOnTheSource) {
+  StartOverOldBoth();
+  RefuseStamps(true);
+  EXPECT_THAT(List(d_, true), IsOkAndHolds(Contains("f")));
+  EXPECT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true));
+  EXPECT_GT(BackingAtime(Path("d")), old_);
+  EXPECT_EQ(RowAtime(d_), old_);
+}
+
+// A readlink of a target that the cache does not have and cannot record.
+TEST_F(UnrecordableStampTest, AReadlinkOfAnUnknownTargetIsStampedOnTheSource) {
+  StartOverOldBoth();
+  ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
+  ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
+  EXPECT_EQ(Readlink(), 0);
+  ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
+  EXPECT_GT(BackingAtime(Path("s")), old_link_);
+  EXPECT_EQ(RowAtime(s_), old_link_);
+}
+
+// Reads whose rule needs attributes that are unknown, with a cache that can
+// record neither them nor the time.
+TEST_F(UnrecordableStampTest, AReadWithUnknownAttributesIsStampedOnTheSource) {
+  StartOverOldBoth();
+  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  for (InodeId id : {d_, s_}) ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
+  ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
+  WarningCapture capture;
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
+  EXPECT_EQ(Readlink(), 0);
+  ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
+  EXPECT_THAT(capture.lines,
+              Contains(HasSubstr("Could not record the access time")).Times(2));
+  EXPECT_GT(BackingAtime(Path("d")), old_);
+  EXPECT_GT(BackingAtime(Path("s")), old_link_);
+}
+
+// The attributes can be recorded, and then the time cannot.
+TEST_F(UnrecordableStampTest, AReadWhoseTimeAloneIsRefusedIsStampedToo) {
+  StartOverOldBoth();
+  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+  RefuseStamps(true);
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
+  EXPECT_GT(BackingAtime(Path("d")), old_);
+  EXPECT_EQ(RowAtime(d_), old_);
+}
+
+// The row that the rule needs can no longer be read (its access time is no
+// time): nothing says that the object is a directory either.
+TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
+  StartOverOldBoth();
+  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+  checker_->RecordViolations(true);  // The corrupt row is its finding.
+  // The listing reads the row before, and the stamp begins with the clock.
+  ctx_.now = [this]() -> ClockReading {
+    EXPECT_THAT(db_.Exec(absl::StrCat(
+                    "UPDATE inodes SET atime_ns = 2000000000 WHERE id = ", d_)),
+                IsOk());
+    return clock_.TimeNow();
+  };
+  WarningCapture capture;
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
+  EXPECT_THAT(capture.lines,
+              ElementsAre(HasSubstr("Could not record the access time"),
+                          HasSubstr("could not take the access time either")));
+  EXPECT_EQ(BackingAtime(Path("d")), old_);
+  RepairRows();
+}
+
+// Whether a time is due is not known: the source is left to say it.
+TEST_F(UnrecordableStampTest, AReadWithoutTheFineClockIsStampedOnTheSource) {
+  StartOverOldBoth();
+  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+  ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
+  constexpr absl::Duration kPastTheChange = absl::Hours(10'000);  // chosen
+  clock_.AdvanceTime(-kPastTheChange);
+  ctx_.fine_now = [] { return ClockReading::Failed(EPERM); };
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
+  ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
+  EXPECT_GT(BackingAtime(Path("d")), old_);
+}
+
+// Neither the attributes that the rule needs can be read, nor the target again;
+// and an object without a row is not looked for.
+TEST_F(UnrecordableStampTest, AReadlinkThatNothingCanStampIsServed) {
+  constexpr InodeId kNoRow = 12345;  // chosen
+  StartOverOldBoth();
+  EXPECT_THAT(StampOnSource(ctx_, kNoRow),
+              StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, s_), IsOk());
+  WarningCapture capture;
+  AtBackingCall refused("StampOnSource", [](int) { StatxFailure() = EIO; });
+  observers_->Add(&refused);
+  StatxFailure() = EIO;
+  EXPECT_EQ(Readlink(), 0);
+  EXPECT_THAT(capture.lines,
+              ElementsAre(HasSubstr("Could not record the access time"),
+                          HasSubstr("could not take the access time either")));
+  observers_->Remove(&refused);
+  EXPECT_EQ(BackingAtime(Path("s")), old_link_);
+}
+
+// The source cannot be read either: the listing is answered, both are said.
+TEST_F(UnrecordableStampTest, AListingThatNothingCanStampIsServed) {
+  StartOverOldBoth();
+  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  RefuseStamps(true);
+  WarningCapture capture;
+  StatxFailure() = EIO;
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
+  EXPECT_THAT(capture.lines,
+              ElementsAre(HasSubstr("Could not record the access time"),
+                          HasSubstr("could not take the access time either")));
+  EXPECT_EQ(BackingAtime(Path("d")), old_);
 }
 
 // One served from the cache whose attributes are unknown, as a readlink so.

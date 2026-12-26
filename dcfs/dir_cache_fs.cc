@@ -4106,17 +4106,36 @@ void DirCacheFS::StampAtime(InodeId id) {
                       std::bind_front(SourceStamps, std::ref(ctx_),
                                       std::cref(opts_.proc_dir), id, *now));
   };
+  auto read_attrs = [&]() -> absl::StatusOr<struct stat> {
+    ASSIGN_OR_RETURN(CachedAttr row, GetAttr(ctx_, id));
+    ASSIGN_OR_RETURN(ReplyAttr fresh, FreshAttr(id, ReplyAttr{.attr = row}));
+    return StatOf(fresh);
+  };
   absl::Status stamped = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(AtimeTouch touch, touch_atime());
     if (touch != AtimeTouch::kUnknownAttrs) return absl::OkStatus();
     // The mount's rule needs the source's times: read now.
-    ASSIGN_OR_RETURN(CachedAttr row, GetAttr(ctx_, id));
-    RETURN_IF_ERROR(FreshAttr(id, ReplyAttr{.attr = row}).status());
-    return touch_atime().status();
+    ASSIGN_OR_RETURN(struct stat st, read_attrs());
+    ASSIGN_OR_RETURN(touch, touch_atime());
+    if (touch != AtimeTouch::kUnknownAttrs) return absl::OkStatus();
+    // The cache could not record them either. The rule goes by those a program
+    // is shown: the row's access time may be later than the source's.
+    RawTimes shown = {
+        .atime = st.st_atim, .mtime = st.st_mtim, .ctime = st.st_ctim};
+    ASSIGN_OR_RETURN(std::optional<struct timespec> due,
+                     DueAtime(ctx_, shown, absl::ToTimespec(*now)));
+    if (!due.has_value()) return absl::OkStatus();
+    return FailedPreconditionErrorBuilder()
+           << "nor its attributes, read from the source for that";
   }();
   if (!stamped.ok()) {
     LOG(WARNING) << "Could not record the access time of inode " << id
                  << " in the cache: " << stamped;
+    // The source keeps it instead: read as the program did, once. The row goes
+    // on saying the old time until its attributes are read again (F3122).
+    BackingCall("StampOnSource");
+    LogIfFailed(StampOnSource(ctx_, id),
+                "the source could not take the access time either");
   }
 }
 

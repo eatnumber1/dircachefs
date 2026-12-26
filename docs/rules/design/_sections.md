@@ -2108,7 +2108,10 @@ access time (`SETATTR` with `ATIME` or `ATIME_NOW`) drops the stamp first
 (`DropAtimeStamp`), so the backing filesystem's value wins, earlier
 or not. The stamp survives restarts and is lost with the cache. It is never
 written to the backing filesystem: `utimensat` would bump the change time,
-which a real read never does (alternative 4 of the note). The fault tests'
+which a real read never does (alternative 4 of the note). A stamp that the cache
+cannot record is given by one more read of the object on the serving mount
+(`StampOnSource`), which the backing filesystem stamps by its own rule; the row
+says the old time until its attributes are read again. The fault tests'
 "served equals backing" comparisons therefore leave directories' and
 symlinks' access times out, and only those (`guest/lib.sh`'s `snapshot
 DIR atime`).
