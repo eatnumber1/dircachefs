@@ -11222,11 +11222,14 @@ qemu_cc_test(
         "guest/overlay_over_dcfs_test.cc",
         "guest/stacked_backing_test.cc",
     ],
+    # testutil: a barrier waits on the daemon's counters file.
+    data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [("vdb", "ext4", "320M")],
     modules = ["overlay"],
     deps = [
         ":backing_probes",
+        ":daemon_costs",
         ":guest",
         "//dcfs:span_of",
         "//dcfs:status",

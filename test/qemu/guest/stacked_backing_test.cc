@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -35,6 +36,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -213,6 +215,96 @@ TEST_F(StackedBackingTest, AnOverlayOverTheDiskGetsPassthrough) {
   EXPECT_THAT(log, Not(HasSubstr(kLibfuseRefusal)));
   EXPECT_THAT(log, Not(HasSubstr(kPassthroughOff)));
   EXPECT_THAT(log, Not(HasSubstr(kTooDeep)));
+}
+
+// Whether the daemon counts its calls: in the plain build only
+// (dcfs/testonly/io_counts.h).
+#if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) || \
+    __has_feature(undefined_behavior_sanitizer)
+constexpr bool kDaemonCounts = false;
+#else
+constexpr bool kDaemonCounts = true;
+#endif
+
+// What the daemon was asked and what it asked of the backing, so far.
+struct Transfers {
+  int64_t requests = 0;
+  int64_t calls = 0;
+  int64_t bytes = 0;
+};
+
+// The transfers of `op`, "READ" or "WRITE", and of the calls that serve it,
+// "read" or "write" (dcfs/testonly/io_counts.h).
+absl::StatusOr<Transfers> TransfersOf(const DaemonCounters &daemon,
+                                      std::string_view op,
+                                      std::string_view call) {
+  Transfers now;
+  ASSIGN_OR_RETURN(now.requests, Counter(daemon, absl::StrCat("request.", op)));
+  if (!kDaemonCounts) return now;
+  ASSIGN_OR_RETURN(
+      now.calls, Counter(daemon, absl::StrCat("io.backing.", call, "_calls")));
+  ASSIGN_OR_RETURN(
+      now.bytes, Counter(daemon, absl::StrCat("io.backing.", call, "_bytes")));
+  return now;
+}
+
+// A megabyte written and read again, by the page cache and past it: dcfs makes
+// one call on the backing for each request, and moves each byte once. How many
+// requests the kernel makes of a megabyte is its own affair. A sanitizer build
+// holds the bytes only.
+TEST_F(StackedBackingTest, EachReadAndWriteIsOneCallOnTheBacking) {
+  constexpr size_t kBytes = 1 << 20;
+  ASSERT_OK_AND_ASSIGN(std::string top, Stack("calls", 2));
+  std::string mnt = absl::StrCat(TestTmp(), "/mnt_calls");
+  std::string counters = absl::StrCat(TestTmp(), "/counters_calls");
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  ASSERT_THAT(CountInto(counters), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                       DcfsMount::Start({.source = top,
+                                         .mountpoint = mnt,
+                                         .cache_db = absl::StrCat(
+                                             TestTmp(), "/cache_calls.db")}));
+  ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
+  DaemonCounters daemon = {.counters = counters, .mount = mnt, .pid = pid};
+  AlignedBuffer buffer = MakeAlignedBuffer(kBytes);
+  std::string expected(buffer.get(), kBytes);
+
+  for (int flags : {0, O_DIRECT}) {
+    SCOPED_TRACE(flags);
+    std::string file = Path(mnt, absl::StrCat("file", flags));
+    {
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor fd,
+          syscalls::open(file, O_WRONLY | O_CREAT | flags, 0600));
+      ASSERT_OK_AND_ASSIGN(Transfers before,
+                           TransfersOf(daemon, "WRITE", "write"));
+      EXPECT_THAT(BackingPwrite(fd, buffer.get(), kBytes, 0),
+                  IsOkAndHolds(kBytes));
+      ASSERT_OK_AND_ASSIGN(Transfers after,
+                           TransfersOf(daemon, "WRITE", "write"));
+      EXPECT_GT(after.requests, before.requests) << "the kernel wrote itself";
+      if (kDaemonCounts) {
+        EXPECT_EQ(after.calls - before.calls, after.requests - before.requests);
+        EXPECT_EQ(after.bytes - before.bytes, kBytes);
+      }
+    }
+    // An open drops the pages that the write left in the page cache.
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         syscalls::open(file, O_RDONLY | flags, 0));
+    ASSERT_OK_AND_ASSIGN(Transfers before, TransfersOf(daemon, "READ", "read"));
+    std::ranges::fill(SpanOf(buffer.get(), kBytes), '\0');
+    EXPECT_THAT(BackingPread(fd, buffer.get(), kBytes, 0),
+                IsOkAndHolds(kBytes));
+    ASSERT_OK_AND_ASSIGN(Transfers after, TransfersOf(daemon, "READ", "read"));
+    EXPECT_GT(after.requests, before.requests) << "the kernel read itself";
+    if (kDaemonCounts) {
+      EXPECT_EQ(after.calls - before.calls, after.requests - before.requests);
+      EXPECT_EQ(after.bytes - before.bytes, kBytes);
+    }
+    EXPECT_TRUE(std::string_view(buffer.get(), kBytes) == expected)
+        << "the bytes read are not the ones written";
+  }
+  EXPECT_THAT(mount->Unmount(), IsOk());
 }
 
 // The backing directory is below the overlayfs's root: dcfs finds the
