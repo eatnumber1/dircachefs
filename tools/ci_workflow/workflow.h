@@ -75,6 +75,14 @@ std::string CodeLines(std::string_view text);
 // The `&&` terms of a `${{ }}` expression, sorted; none for no expression.
 std::vector<std::string> Conjuncts(std::string_view expression);
 
+// The term of a condition that holds for a pull request from a fork, which
+// gets no secret.
+inline constexpr std::string_view kFromAFork =
+    "github.event.pull_request.head.repo.full_name != github.repository";
+// What JobRuns calls such a pull request. "pull_request" is one from a branch
+// of this repository.
+inline constexpr std::string_view kForkPullRequest = "pull_request of a fork";
+
 // Whether a job with the condition `condition` runs in a workflow started by
 // `event` that nobody cancelled, after a job `kernels` that ended with
 // `kernels_result`. An error if the condition asks for anything else.

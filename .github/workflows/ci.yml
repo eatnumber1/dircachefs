@@ -243,7 +243,12 @@
 # archive, and a miss of bazel-llvm- downloads it once. Caches cannot be
 # overwritten, so the smaller cache has a key prefix of its own (`v2`), whose
 # restore-keys do not bring the old one back; the old one ages out by itself.
-
+#
+# Pull requests: one from a branch of this repository is judged by the job
+# `landing` of landing.yml, on BuildBuddy, and here only `osv` and `reports`
+# run for it. One from a fork gets no BuildBuddy key, so the jobs of a push run
+# for it here (the `if:` of `kernels`, which the other test jobs wait for, and
+# of the jobs that wait for nothing).
 name: CI
 
 on:
@@ -341,7 +346,7 @@ jobs:
     # `fast` job had saved at minute 50 or earlier. On a hit (the kernel key is unchanged
     # since an earlier push) this job ends in about ten minutes and nothing
     # is built. coverage, history and reproducible need none of it.
-    if: ${{ github.event_name != 'schedule' }}
+    if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     # The jobs that wait for this one take the key from here: computing it took
     # each of them 32 to 59 s (run 51916027541).
     outputs:
@@ -606,7 +611,7 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/coverage.json.gz
-    if: ${{ github.event_name != 'schedule' }}
+    if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     # actions: read lets the step that finds the base list the artifacts of
     # earlier runs (tools/last_judged.h); the token is gh's, never printed.
     permissions:
@@ -812,7 +817,7 @@ jobs:
     # miss only, as the kernel cache is: a miss is a cold build of hours on a
     # 4-vCPU runner (the remote ratio of formal/BUILD.bazel, 1.5 to 4.4 times,
     # on 42 minutes: 63 to 185 minutes). A hit builds it in seconds.
-    if: ${{ github.event_name != 'schedule' }}
+    if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     # Only to end a hung job: the cold build is estimated at 185 minutes.
     timeout-minutes: 300
@@ -923,7 +928,7 @@ jobs:
     # that includes it: 17,776 s of processor time in presubmit's shard 0 of run
     # 51950273377, which took 115 minutes and had waited 32 for a runner; about
     # 0 when nothing changed. It needs no kernel, so it starts at once.
-    if: ${{ github.event_name != 'schedule' }}
+    if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     # Twice a lint of nearly every file: over 139 minutes, not yet at its end,
     # when run 51971046650 stopped presubmit's shard 0 at its limit.
@@ -1002,7 +1007,7 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/reproducible.json.gz
-    if: ${{ github.event_name != 'schedule' }}
+    if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1072,7 +1077,7 @@ jobs:
     # AFTER; this job is the check of what got pushed. A pull request, a new branch (an all-zero `before`)
     # or a `before` this clone lacks is judged from where the tip left main;
     # a push that rewrote main is refused.
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request') }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     # Only to end a hang. The range starts at the last commit this job passed,
     # so a job cut off by its limit makes the next range longer: the limit

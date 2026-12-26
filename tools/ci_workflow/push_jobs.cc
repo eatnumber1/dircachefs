@@ -24,8 +24,10 @@
 namespace dcfs {
 namespace {
 
+// The changes that ci.yml tests. landing.yml judges a pull request from a
+// branch of this repository.
 constexpr auto kChangeEvents =
-    std::to_array<std::string_view>({"push", "pull_request"});
+    std::to_array<std::string_view>({"push", kForkPullRequest});
 
 // A tag that the driver leaves out, and the job that runs its tests; no job
 // for the tests that run by name only.

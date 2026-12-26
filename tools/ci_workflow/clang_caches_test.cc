@@ -25,11 +25,11 @@ TEST(AnalyzerTest, TheJobIsRight) {
 
 TEST(AnalyzerTest, BadJobsAreRejected) {
   constexpr std::string_view kCondition =
-      "    if: ${{ github.event_name != 'schedule' }}\n";
+      "    if: ${{ github.event_name != 'schedule' && (";
   for (const Edit &edit : std::to_array<Edit>({
            {.old_text = kCondition,
             .new_text = "    needs: kernels\n"
-                        "    if: ${{ github.event_name != 'schedule' }}\n"},
+                        "    if: ${{ github.event_name != 'schedule' && ("},
            {.old_text = "outputs.epoch }} $HOME/.cache/bazel-analyzer-cache",
             .new_text = "outputs.epoch }} $HOME/bazel-analyzer-cache"},
            {.old_text = "timeout-minutes: 300",
