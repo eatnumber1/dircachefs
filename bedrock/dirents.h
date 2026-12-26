@@ -7,6 +7,9 @@
 #ifndef BEDROCK_DIRENTS_H_
 #define BEDROCK_DIRENTS_H_
 
+#include <dirent.h>
+#include <sys/types.h>
+
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -21,16 +24,31 @@
 
 namespace dcfs {
 
-// Calls `visit(ino, name)` for the d_ino and the name of each record of
-// `records` (the bytes getdents64 returned) except "." and "..". EIO, dcfs's
-// own (as fuse_wire.cc's for a malformed FUSE message), at bytes no kernel
-// writes: too few for a record's head, a length that is shorter than the head
-// or past the end, a name with no NUL. The names visited before them are then
-// no whole listing, which the caller must not take for one.
+// A record of linux_dirent64.
+struct Dirent {
+  uint64_t ino = 0;
+  int64_t next = 0;  // d_off: where the listing goes on after it
+  uint8_t type = 0;  // d_type
+  std::string_view name;
+};
+
+// The S_IFMT bits of d_type `type`; 0 if the filesystem does not say.
+constexpr mode_t ModeOfDirentType(uint8_t type) {
+  return static_cast<mode_t>(DTTOIF(type));
+}
+
+// Calls `visit(dirent)` for each record of `records` (the bytes getdents64
+// returned), "." and ".." too. EIO, dcfs's own (as fuse_wire.cc's for a
+// malformed FUSE message), at bytes no kernel writes: too few for a record's
+// head, a length that is shorter than the head or past the end, a name with no
+// NUL. The names visited before them are then no whole listing, which the
+// caller must not take for one.
 template <typename Visit>
-absl::Status ForEachDirent(std::span<const char> records, Visit visit) {
+absl::Status ForEveryDirent(std::span<const char> records, Visit visit) {
   constexpr size_t kInoAt = offsetof(syscalls::linux_dirent64, d_ino);
   constexpr size_t kReclenAt = offsetof(syscalls::linux_dirent64, d_reclen);
+  constexpr size_t kOffAt = offsetof(syscalls::linux_dirent64, d_off);
+  constexpr size_t kTypeAt = offsetof(syscalls::linux_dirent64, d_type);
   constexpr size_t kNameAt = offsetof(syscalls::linux_dirent64, d_name);
   while (!records.empty()) {
     size_t reclen = records.size() > kNameAt
@@ -47,13 +65,23 @@ absl::Status ForEachDirent(std::span<const char> records, Visit visit) {
     if (length == std::string_view::npos) {
       return ProducedErrnoToStatus(EIO, "getdents64: a name without its NUL");
     }
-    std::string_view name = field.substr(0, length);
-    if (name != "." && name != "..") {
-      visit(Load<uint64_t>(records.subspan(kInoAt)), name);
-    }
+    visit(Dirent{.ino = Load<uint64_t>(records.subspan(kInoAt)),
+                 .next = Load<int64_t>(records.subspan(kOffAt)),
+                 .type = Load<uint8_t>(records.subspan(kTypeAt)),
+                 .name = field.substr(0, length)});
     records = records.subspan(reclen);
   }
   return absl::OkStatus();
+}
+
+// As ForEveryDirent, but `visit(ino, name)`, and not for "." and "..".
+template <typename Visit>
+absl::Status ForEachDirent(std::span<const char> records, Visit visit) {
+  return ForEveryDirent(records, [&](const Dirent &dirent) {
+    if (dirent.name != "." && dirent.name != "..") {
+      visit(dirent.ino, dirent.name);
+    }
+  });
 }
 
 // As ForEachDirent, for the names alone: `visit(name)`.

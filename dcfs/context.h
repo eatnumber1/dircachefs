@@ -207,21 +207,49 @@ enum class AtimePolicy {
 // dcfs.mountpoints (README "Binding a raw directory over its name"): names
 // of SOURCE's root that a mount (an administrator's bind) is expected to
 // cover, and the nodeids dcfs found at them in this run, each with its name.
-// dcfs serves such a name as an empty directory of its own, refuses every
-// change at or below it (EROFS), and never lists, relists or pins what is
-// there; the cached rows below it are forgotten when it is first found in a
-// run (ForgetBelow). With the mount in place no request reaches it.
+// dcfs serves such a name as an empty directory, refuses every
+// change at it (EROFS), and never lists, relists or pins what is there. With
+// the mount in place no request reaches it, but one may reach what is below, by
+// an NFS client's handle or another link of a file. That changes natively, so
+// only what is known to be outside is recorded (KnownOutside; the rules are
+// formal/names_below.tla's).
 struct MountpointNames {
   absl::btree_set<std::string> names;
+  // Those of them that are subvolumes: no link crosses one, and dcfs has no
+  // row below it, so they need none of the rules.
+  absl::btree_set<std::string> subvolumes;
   absl::flat_hash_map<int64_t, std::string> ids;
+  // One was taken out on this boot, by this start or one before it.
+  bool taken_out = false;
+  // Directories found to be below one, or outside, by asking the backing
+  // (LookAtSide). Neither changes while dcfs runs: it moves no directory across
+  // (EXDEV), and nobody else may move one that is outside. (One that a native
+  // program brings out by a race stays in `below`, and is not recorded.)
+  absl::flat_hash_set<int64_t> below;
+  absl::flat_hash_set<int64_t> outside;
+  // Those of this request for which that failed: not recorded, as if below.
+  absl::flat_hash_set<int64_t> unsettled;
 
   // Records that `id` is at `name` in SOURCE's root, if that name is a
-  // mountpoint (NoteMountpoint, once what is cached below it is
-  // forgotten). Callers pass only names of the root.
+  // mountpoint. Callers pass only names of the root. (0 is no object: a
+  // subvolume whose stub could not be recorded.)
   void NoteInRoot(std::string_view name, int64_t id) {
-    if (names.contains(name)) ids.insert_or_assign(id, std::string(name));
+    if (id != 0 && names.contains(name)) {
+      ids.insert_or_assign(id, std::string(name));
+    }
   }
   bool Covers(int64_t id) const { return ids.contains(id); }
+  // Whether anything may be below a name.
+  bool Guarded() const { return names.size() > subvolumes.size(); }
+  // Whether the first record that shows an object to be outside needs a dirty
+  // mark (rule C): it may be a native change of a moment ago.
+  bool MarksFirstRecords() const { return Guarded() || taken_out; }
+  // Whether directory `id` is at or below a name, or may be: nothing of it is
+  // recorded (CanFill, Mutation::Owns).
+  bool Below(int64_t id) const {
+    return unsettled.contains(id) ||
+           (Guarded() && (Covers(id) || below.contains(id)));
+  }
 };
 
 // The backing objects DirCacheFS's removed records hold, by inode

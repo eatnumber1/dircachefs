@@ -1903,32 +1903,27 @@ TEST_F(StartFaultTest, ATrustingStartThatCannotReadItsCacheLosesNoRow) {
       });
 }
 
-// A start with a name of dcfs.mountpoints that has a changed file below it.
-// Whatever call fails, the name is noted only if all below it is forgotten, and
-// the file's mark stays.
-TEST_F(StartFaultTest, AMountpointInACacheThatFailsIsNotNoted) {
-  auto note = [&](Context &ctx) -> absl::Status {
-    FaultState &st = GetFaultState();
-    st.sqlite_counting = false;
+// A start with a new name of dcfs.mountpoints that has a changed file below it.
+// Whatever call fails, the start has forgotten all below it, or it fails and
+// the next one does (its record is written last). The file's mark stays.
+TEST_F(StartFaultTest, AStartWithANewNameForgetsWhateverFails) {
+  auto start = [&](Context &ctx) -> absl::Status {
+    ctx.mountpoints.names = {"clean"};
     RETURN_IF_ERROR(StartOn(ctx, kBoot));
+    GetFaultState().sqlite_counting = false;
     ASSIGN_OR_RETURN(LookupResult clean,
                      CachedLookup(ctx, kRootInode, "clean"));
-    ASSIGN_OR_RETURN(LookupResult changed,
-                     CachedLookup(ctx, clean.id, "changed"));
-    ctx.mountpoints.names = {"clean"};
-    st.sqlite_counting = true;
-    absl::Status noted = NoteMountpoint(ctx, "clean", clean.id);
-    st.sqlite_counting = false;
-    EXPECT_EQ(ctx.mountpoints.Covers(clean.id), noted.ok());
-    EXPECT_THAT(HasMutationMark(ctx, changed.id), IsOkAndHolds(true));
-    if (noted.ok()) {
-      EXPECT_THAT(FindBelow(ctx, clean.id),
-                  IsOkAndHolds(testing::Field(&CachedBelow::names, 0)));
-    }
-    return noted;
+    EXPECT_THAT(KnownOutside(ctx, clean.id), IsOkAndHolds(false));
+    EXPECT_THAT(CachedLookup(ctx, clean.id, "changed"),
+                IsOkAndHolds(testing::Field(&LookupResult::kind,
+                                            LookupResult::Kind::kUnknown)));
+    EXPECT_THAT(GetClosedMountpoints(ctx.db), IsOkAndHolds("/clean/"));
+    return absl::OkStatus();
   };
-  ForEachSqliteCall(/*clean=*/true, note,
+  ForEachSqliteCall(/*clean=*/true, start,
                     [&](sqlite3::Connection &db, const absl::Status &) {
+                      EXPECT_THAT(ReadNumber(db, "SELECT COUNT(*) FROM dirty"),
+                                  IsOkAndHolds(testing::Gt(0)));
                       ExpectTheNextStartServesTheTruth(db, kBoot);
                     });
 }

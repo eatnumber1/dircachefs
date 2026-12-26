@@ -35,6 +35,7 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/migrate.h"
@@ -354,6 +355,10 @@ absl::Status DecodeIdentityAndTimes(Statement &row, int base,
   return absl::OkStatus();
 }
 
+// The links of a row whose nlink is NULL, of an object that is not known to be
+// outside every mountpoint name (KnownOutside): more than any has.
+constexpr nlink_t kLinksUnknown = UINT32_MAX;
+
 // Decodes the columns RowColumn names and the times after them, starting at
 // column `base` of `row`, into `attr`.
 absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
@@ -369,6 +374,9 @@ absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
   st.st_ino = attr.backing_ino;
   ASSIGN_OR_RETURN(st.st_mode, row.ColumnInRange<uint32_t>(base + kRowMode));
   ASSIGN_OR_RETURN(st.st_nlink, row.ColumnInRange<uint32_t>(base + kRowNlink));
+  if (st.st_nlink == 0 && row.ColumnIsNull(base + kRowNlink)) {
+    st.st_nlink = kLinksUnknown;
+  }
   ASSIGN_OR_RETURN(st.st_uid, row.ColumnInRange<uint32_t>(base + kRowUid));
   ASSIGN_OR_RETURN(st.st_gid, row.ColumnInRange<uint32_t>(base + kRowGid));
   st.st_rdev = row.Column<uint64_t>(base + kRowRdev);
@@ -505,7 +513,8 @@ namespace {
 absl::Time KeptAtime(const CachedAttr &row, mode_t mode, absl::Time atime) {
   mode_t type = mode & S_IFMT;
   bool stamped = type == S_IFDIR || type == S_IFLNK;
-  if (!stamped || (row.st.st_mode & S_IFMT) != type || !row.times.has_value()) {
+  if (!stamped || (row.st.st_mode & S_IFMT) != type || !row.times.has_value() ||
+      row.st.st_nlink == kLinksUnknown) {
     return atime;
   }
   return std::max(row.times->atime, atime);
@@ -880,7 +889,82 @@ absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &ctx,
 
 // --- Writes ---------------------------------------------------------------
 
+absl::StatusOr<std::optional<mode_t>> ModeIfNotKnownOutside(Context &ctx,
+                                                            InodeId id) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlModeIfNotKnownOutside, id));
+  std::optional<mode_t> mode;
+  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
+                    mode.emplace(static_cast<mode_t>(row.Column<int64_t>(0)));
+                    return absl::OkStatus();
+                  }).status());
+  return mode;
+}
+
+absl::StatusOr<bool> KnownOutside(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlKnownOutside, id));
+  return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
+}
+
+absl::StatusOr<int64_t> CountNamesOf(Context &ctx, InodeId id) {
+  return ReadNumber(ctx, kSqlCountNamesOf, id);
+}
+
 namespace {
+
+// What rule C's mark needs (formal/README.md, "The names below model"): where a
+// failed write of metadata stops the filesystem, an fsync that succeeds proves
+// the object as it is; a file's covers its data too. (Of anything but a file
+// that is all there is, and its fsync may have no answer: a symlink cannot be
+// opened, a FIFO has none.) Elsewhere nothing proves it before the next boot,
+// as a failed write is told to whoever asks first.
+DirtyNeeds FirstRecordNeeds(const Context &ctx, mode_t mode) {
+  switch (ctx.filesystem.sync_scheme) {
+    case SyncScheme::kEachObject:
+      return DirtyNeeds::kFailed;
+    case SyncScheme::kEachObjectAndAsk:
+    case SyncScheme::kOneCommit:
+    case SyncScheme::kOneCommitProvedLater:
+      break;
+  }
+  return S_ISREG(mode) ? DirtyNeeds::kWritten : DirtyNeeds::kChanged;
+}
+
+// Whether what was read of `id` just now, `stx`, shows it to be outside every
+// mountpoint name. Every present name that the cache has is in a directory that
+// is (CanFill, Mutation::Owns): of a directory one is enough, of anything else
+// there are as many as it has links.
+absl::StatusOr<bool> ShownOutside(Context &ctx, InodeId id,
+                                  const struct statx &stx) {
+  const MountpointNames &mountpoints = ctx.mountpoints;
+  if (!mountpoints.Guarded() || id == kRootInode) return true;
+  if (mountpoints.Below(id)) return false;
+  if (mountpoints.outside.contains(id)) return true;
+  ASSIGN_OR_RETURN(int64_t names, CountNamesOf(ctx, id));
+  return names >= (S_ISDIR(stx.stx_mode) ? 1 : int64_t{stx.stx_nlink});
+}
+
+// After a record of `stx` for `id`, which was not known to be outside.
+absl::Status JudgeRecord(Context &ctx, InodeId id, const struct statx &stx) {
+  if (!ctx.mountpoints.MarksFirstRecords() || stx.stx_nlink == 0) {
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(bool outside, ShownOutside(ctx, id, stx));
+  if (!outside) return Execute(ctx, kSqlForgetSide, id).status();
+  return MarkDirty(ctx, {{id}}, FirstRecordNeeds(ctx, stx.stx_mode));
+}
+
+// Runs `write`, which records `stx` as the attributes of `id`, in the caller's
+// transaction, by the rules for mountpoint names: attributes of what is not
+// known to be outside do not stay (A), and the first that show it to be so come
+// with a dirty mark (C). What has no link has none below: nobody reaches it but
+// dcfs, which keeps its attributes unknown.
+absl::Status RecordAttrs(Context &ctx, InodeId id, const struct statx &stx,
+                         absl::FunctionRef<absl::Status()> write) {
+  if (!ctx.mountpoints.MarksFirstRecords()) return write();
+  ASSIGN_OR_RETURN(bool known, KnownOutside(ctx, id));
+  RETURN_IF_ERROR(write());
+  return known ? absl::OkStatus() : JudgeRecord(ctx, id, stx);
+}
 
 // Every row UpsertInode already has for this backing inode number, split
 // into at most one match (`existing`) and the rest (`stale`, left over from
@@ -1011,6 +1095,7 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   RETURN_IF_ERROR(BindHandle(*insert, 5, handle));
   RETURN_IF_ERROR(BindAttrs(*insert, 7, stx));
   RETURN_IF_ERROR(insert->ExecuteOnce());
+  RETURN_IF_ERROR(JudgeRecord(ctx, id, stx));
   // A relinked object is a written file, always (only an O_TMPFILE file,
   // born with a writable open, can get a name back: fs/namei.c:vfs_link's
   // I_LINKABLE; formal/kcache.tla, RelinkWritten): a writer of it, or a
@@ -1043,7 +1128,7 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
 
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
                                          const struct statx &stx,
-                                         uint64_t backing_gen) {
+                                         uint64_t backing_gen, Born born) {
   const uint64_t ino = stx.stx_ino;
   UpsertResult result;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
@@ -1054,7 +1139,9 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
     if (rows.existing.has_value()) {
       InodeId id = rows.existing->id;
       ASSIGN_OR_RETURN(uint32_t fuse_gen, rows.existing->fuse_gen);
-      RETURN_IF_ERROR(UpdateMatchingRow(ctx, id, handle, stx));
+      RETURN_IF_ERROR(RecordAttrs(ctx, id, stx, [&] {
+        return UpdateMatchingRow(ctx, id, handle, stx);
+      }));
       result = UpsertResult{.id = id, .fuse_gen = fuse_gen, .created = false};
       return absl::OkStatus();
     }
@@ -1086,7 +1173,8 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
       }
     }
     ASSIGN_OR_RETURN(result, InsertNewRow(ctx, ino, backing_gen, handle, stx));
-    return absl::OkStatus();
+    if (born == Born::kHere) return absl::OkStatus();
+    return JudgeRecord(ctx, result.id, stx);
   }));
   return result;
 }
@@ -1149,6 +1237,12 @@ absl::Status LinkDentry(Context &ctx, InodeId parent, std::string_view name,
     RETURN_IF_ERROR(RequireInode(ctx, child));
     return PutDentry(ctx, parent, name, "present", child);
   });
+}
+
+absl::Status RecordNamed(Context &ctx, InodeId id, const struct statx &stx) {
+  if (!ctx.mountpoints.Guarded()) return absl::OkStatus();
+  ASSIGN_OR_RETURN(bool known, KnownOutside(ctx, id));
+  return known ? absl::OkStatus() : UpdateAttr(ctx, id, stx);
 }
 
 absl::Status SetNegative(Context &ctx, InodeId parent, std::string_view name) {
@@ -1329,12 +1423,14 @@ absl::Status UpdateAttr(Context &ctx, InodeId id, const struct statx &stx) {
       // Nothing of it is taken: the row keeps its attributes, unknown.
       return MarkAttrsUnknown(ctx, id);
     }
-    ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateAttr));
-    RETURN_IF_ERROR(BindAttrs(*update, 1, stx));
-    RETURN_IF_ERROR(update->Bind(1 + kNumAttrColumns, id));
-    RETURN_IF_ERROR(update->ExecuteOnce());
-    if (ctx.db.Changes() == 0) return NoInode(id);
-    return absl::OkStatus();
+    return RecordAttrs(ctx, id, stx, [&]() -> absl::Status {
+      ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateAttr));
+      RETURN_IF_ERROR(BindAttrs(*update, 1, stx));
+      RETURN_IF_ERROR(update->Bind(1 + kNumAttrColumns, id));
+      RETURN_IF_ERROR(update->ExecuteOnce());
+      if (ctx.db.Changes() == 0) return NoInode(id);
+      return absl::OkStatus();
+    });
   });
 }
 
@@ -1480,6 +1576,16 @@ absl::Status SetXattrsComplete(Context &ctx, InodeId id, bool complete) {
 
 }  // namespace
 
+namespace {
+
+// Whether xattrs of `id` may be recorded: rule A for mountpoint names.
+absl::StatusOr<bool> MayRecordXattrs(Context &ctx, InodeId id) {
+  if (!ctx.mountpoints.Guarded()) return true;
+  return KnownOutside(ctx, id);
+}
+
+}  // namespace
+
 absl::Status ReplaceXattrs(
     Context &ctx, InodeId id,
     std::span<const std::pair<std::string, std::string>> xattrs) {
@@ -1488,6 +1594,8 @@ absl::Status ReplaceXattrs(
   // mutation's result.
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, id));
+    ASSIGN_OR_RETURN(bool may_record, MayRecordXattrs(ctx, id));
+    if (!may_record) return MarkXattrsUnknown(ctx, id);
     RETURN_IF_ERROR(Execute(ctx, kSqlDeleteAllXattrs, id).status());
     for (const auto &[name, value] : xattrs) {
       RETURN_IF_ERROR(PutXattr(ctx, id, name, "present", value));
@@ -1525,6 +1633,8 @@ absl::Status CachedSetXattr(Context &ctx, InodeId id, std::string_view name,
                             std::string_view value) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, id));
+    ASSIGN_OR_RETURN(bool may_record, MayRecordXattrs(ctx, id));
+    if (!may_record) return absl::OkStatus();
     return PutXattr(ctx, id, name, "present", value);
   });
 }
@@ -1533,6 +1643,8 @@ absl::Status CachedRemoveXattr(Context &ctx, InodeId id,
                                std::string_view name) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, id));
+    ASSIGN_OR_RETURN(bool may_record, MayRecordXattrs(ctx, id));
+    if (!may_record) return absl::OkStatus();
     return PutXattr(ctx, id, name, "absent", std::nullopt);
   });
 }
@@ -1542,6 +1654,11 @@ absl::Status ForgetXattr(Context &ctx, InodeId id, std::string_view name) {
     RETURN_IF_ERROR(RequireInode(ctx, id));
     return PutXattr(ctx, id, name, "unknown", std::nullopt);
   });
+}
+
+absl::Status ForgetSide(Context &ctx, InodeId id) {
+  RETURN_IF_ERROR(Execute(ctx, kSqlForgetSide, id).status());
+  return MarkXattrsUnknown(ctx, id);
 }
 
 absl::Status MarkXattrsUnknown(Context &ctx, InodeId id) {
@@ -1587,112 +1704,105 @@ absl::Status DeleteInode(Context &ctx, InodeId id,
   return InvalidateInodeThen(ctx, id, deleted);
 }
 
-absl::StatusOr<CachedBelow> FindBelow(Context &ctx, InodeId dir) {
-  // Depth first; an inode reached twice (a hard link inside) is taken once.
-  std::vector<InodeId> to_visit = {dir};
-  CachedBelow below;
-  absl::flat_hash_set<InodeId> seen = {dir};
+namespace {
+
+// The directories that the cached names lead to from the root, past `names` of
+// the root.
+absl::StatusOr<absl::btree_set<InodeId>> DirectoriesOutside(
+    Context &ctx, const absl::btree_set<std::string> &names) {
+  absl::btree_set<InodeId> outside = {kRootInode};
+  std::vector<InodeId> to_visit = {kRootInode};
   while (!to_visit.empty()) {
     InodeId at = to_visit.back();
     to_visit.pop_back();
-    // A name leads to a row only if it is present (schema.sql's CHECK); a
-    // refused, unknown or absent one leads to none (what CachedLookup would
-    // say of it, as kFound or not, and no more is wanted here).
-    std::vector<std::optional<InodeId>> names;
-    ASSIGN_OR_RETURN(Statement * stmt,
-                     Query(ctx, kSqlSelectDentriesInParent, at));
+    ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlDirectoriesIn, at));
     RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
-      names.push_back(row.Column<std::optional<int64_t>>(0));
+      InodeId id = row.Column<int64_t>(0);
+      if (at == kRootInode && names.contains(row.Column<std::string>(1))) {
+        return absl::OkStatus();
+      }
+      if (outside.insert(id).second) to_visit.push_back(id);
       return absl::OkStatus();
     }));
-    for (std::optional<InodeId> inode : names) {
-      if (inode.has_value() && seen.insert(*inode).second) {
-        below.rows.push_back(*inode);
-        to_visit.push_back(*inode);
-      }
-    }
-    if (at == dir) below.names = names.size();
   }
-  return below;
+  return outside;
 }
 
-absl::StatusOr<int64_t> ForgetBelow(Context &ctx, InodeId dir) {
-  // Read before the transaction that forgets them: dcfs serves one request at a
-  // time, and this runs before serving or inside a request, so nothing changes
-  // them between.
-  ASSIGN_OR_RETURN(CachedBelow below, FindBelow(ctx, dir));
-  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    // Each row with what hangs from it (InvalidateInode); a name elsewhere
-    // that led to one (a hard link out) becomes unknown, never absent.
-    for (InodeId id : below.rows) {
-      RETURN_IF_ERROR(InvalidateInode(ctx, id));
-    }
-    // `dir`'s own names (a refused one's stub row with it: schema.sql's
-    // dentries_refused_deleted), and its listing incomplete: what is below
-    // is unknown, never absent.
-    RETURN_IF_ERROR(Execute(ctx, kSqlDeleteDentriesOfParent, dir).status());
-    return Execute(ctx, kSqlMarkIncomplete, dir).status();
-  }));
-  return static_cast<int64_t>(below.rows.size() + below.names);
-}
+// Takes kSqlListNamesOfInodes' rows, which are one for each name of an inode,
+// or one, and says of which inodes they do not show enough: of a directory that
+// it is one of `outside`, of anything else a name there for each of its links.
+class NotShownOutside {
+ public:
+  explicit NotShownOutside(absl::btree_set<InodeId> outside)
+      : outside_(std::move(outside)) {}
 
-namespace {
-
-// Before ForgetBelow: of a dirty file below `dir` all that is known is
-// forgotten, its names too, so that nothing leads to it from there; the row
-// stays, with its mark. It may have a name elsewhere, whose next lookup finds
-// the row, and a power loss may take back the change. A directory has no other
-// name, and its mark goes with its row: left, an NFS client could fill its
-// listing while the raw directory changes natively, and once the option is gone
-// that would be served.
-absl::Status KeepMarksOfFilesBelow(Context &ctx, InodeId dir) {
-  ASSIGN_OR_RETURN(CachedBelow below, FindBelow(ctx, dir));
-  for (InodeId id : below.rows) {
-    ASSIGN_OR_RETURN(bool dirty, IsDirty(ctx, id));
-    if (!dirty) continue;
-    ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlChildrenComplete, id));
-    ASSIGN_OR_RETURN(bool directory, ReadOne(*stmt, [](Statement & /*row*/) {
-                       return absl::OkStatus();
-                     }));
-    if (directory) continue;
-    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
-    RETURN_IF_ERROR(MarkXattrsUnknown(ctx, id));
-    ASSIGN_OR_RETURN(std::optional<NamedIn> name, PresentName(ctx, id));
-    while (name.has_value()) {
-      RETURN_IF_ERROR(MarkUnknown(ctx, name->parent, {{name->name}}));
-      ASSIGN_OR_RETURN(name, PresentName(ctx, id));
+  void Take(Statement &row) {
+    constexpr int kParentColumn = 3;
+    InodeId id = row.Column<int64_t>(0);
+    if (id != id_) {
+      EndInode();
+      id_ = id;
+      directory_ = S_ISDIR(static_cast<mode_t>(row.Column<int64_t>(1)));
+      links_ = row.Column<std::optional<int64_t>>(2).value_or(
+          std::numeric_limits<uint32_t>::max());
     }
+    std::optional<int64_t> parent =
+        row.Column<std::optional<int64_t>>(kParentColumn);
+    if (parent.has_value() && outside_.contains(*parent)) --links_;
   }
-  return absl::OkStatus();
-}
+  std::vector<InodeId> Finish() && {
+    EndInode();
+    return std::move(inodes_);
+  }
+
+ private:
+  void EndInode() {
+    bool shown = directory_ ? outside_.contains(id_) : links_ <= 0;
+    if (!shown) inodes_.push_back(id_);
+  }
+
+  absl::btree_set<InodeId> outside_;
+  std::vector<InodeId> inodes_;
+  // The inode whose rows come, and its links that no row has shown yet.
+  InodeId id_ = kRootInode;
+  int64_t links_ = 0;
+  bool directory_ = true;
+};
 
 }  // namespace
 
-absl::Status NoteMountpoint(Context &ctx, std::string_view name, InodeId id) {
-  // 0: a refused name whose listing could not record its stub
-  // (LookupResult::id), which no request can name. SOURCE's root is no
-  // name in it.
-  if (id == 0 || id == kRootInode || !ctx.mountpoints.names.contains(name) ||
-      ctx.mountpoints.Covers(id)) {
+absl::StatusOr<std::vector<InodeId>> ListNotShownOutside(
+    Context &ctx, const absl::btree_set<std::string> &names) {
+  ASSIGN_OR_RETURN(absl::btree_set<InodeId> outside,
+                   DirectoriesOutside(ctx, names));
+  NotShownOutside inodes(std::move(outside));
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlListNamesOfInodes));
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+    inodes.Take(row);
     return absl::OkStatus();
-  }
-  // A stub has nothing cached below it. Noted only once forgotten: a
-  // failed forgetting is tried again at the next note of the name.
-  if (!IsStub(id)) {
-    // Of its own transaction: if only this is done, what it made unknown is
-    // read again.
-    RETURN_IF_ERROR(ctx.db.Transaction(
-        [&]() -> absl::Status { return KeepMarksOfFilesBelow(ctx, id); }));
-    ASSIGN_OR_RETURN(int64_t forgotten, ForgetBelow(ctx, id));
-    if (forgotten > 0) {
-      LOG(INFO) << "dcfs.mountpoints: forgot " << forgotten
-                << " cached rows below " << EscapeBytes(name)
-                << " (NFS handles of them now get ESTALE, but of a file with "
-                   "a change that may not be on the disk yet)";
+  }));
+  return std::move(inodes).Finish();
+}
+
+absl::StatusOr<bool> HasRowBelowRoot(Context &ctx) {
+  ASSIGN_OR_RETURN(int64_t has, ReadNumber(ctx, kSqlHasRowBelowRoot));
+  return has != 0;
+}
+
+absl::StatusOr<bool> HasDoubtedRow(Context &ctx) {
+  ASSIGN_OR_RETURN(int64_t has, ReadNumber(ctx, kSqlHasDoubtedRow));
+  return has != 0;
+}
+
+absl::Status ForgetSides(Context &ctx, std::span<const InodeId> ids) {
+  return ctx.db.Transaction([&]() -> absl::Status {
+    for (InodeId id : ids) {
+      RETURN_IF_ERROR(ForgetSide(ctx, id));
+      RETURN_IF_ERROR(Execute(ctx, kSqlDeleteDentriesOfParent, id).status());
+      RETURN_IF_ERROR(Execute(ctx, kSqlMarkIncomplete, id).status());
     }
-  }
-  ctx.mountpoints.NoteInRoot(name, id);
-  return absl::OkStatus();
+    return absl::OkStatus();
+  });
 }
 
 absl::StatusOr<std::optional<InodeId>> RowOfBackingObject(
@@ -1870,6 +1980,10 @@ void EndWrites(Context &ctx, InodeId id) {
 }
 
 bool CanFill(const Context &ctx, FillSnapshot snapshot, InodeId id) {
+  return !ctx.mountpoints.Below(id) && NoMutationSince(ctx, snapshot, id);
+}
+
+bool NoMutationSince(const Context &ctx, FillSnapshot snapshot, InodeId id) {
   const FillGuards &fills = ctx.fills;
   if (snapshot.seq < fills.floor) return false;
   if (fills.inflight.contains(id)) return false;
@@ -1885,6 +1999,7 @@ Mutation::Mutation(Mutation &&other) noexcept
 Mutation::~Mutation() { End(); }
 
 bool Mutation::Owns(InodeId id) const {
+  if (ctx_->mountpoints.Below(id)) return false;
   const FillGuards &fills = ctx_->fills;
   for (const auto &[mine, seq] : ids_) {
     if (mine != id) continue;
@@ -2047,14 +2162,21 @@ absl::Status InsertDirty(Context &ctx, std::span<const InodeId> ids,
   return absl::OkStatus();
 }
 
+absl::Status ForgetEachSide(Context &ctx, std::span<const InodeId> ids) {
+  for (InodeId id : ids) RETURN_IF_ERROR(ForgetSide(ctx, id));
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
                                        absl::FunctionRef<absl::Status()> body,
-                                       DirtyNeeds needs) {
-  bool known = true;
-  for (InodeId id : ids) known = known && ctx.dirty.durable.contains(id);
+                                       DirtyNeeds needs,
+                                       std::span<const InodeId> crossing) {
+  bool known = crossing.empty() && absl::c_all_of(ids, [&ctx](InodeId id) {
+                 return ctx.dirty.durable.contains(id);
+               });
   // Of rows known to be there: the ones that need more from now on.
   auto raise = [&]() -> absl::Status {
     for (InodeId id : ids) {
@@ -2075,6 +2197,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
   absl::Status committed = ctx.db.Transaction(
       [&]() -> absl::Status {
         RETURN_IF_ERROR(body());
+        RETURN_IF_ERROR(ForgetEachSide(ctx, crossing));
         return known ? raise() : InsertDirty(ctx, ids, needs);
       },
       known ? sqlite3::Durability::kNormal : sqlite3::Durability::kSync);
@@ -2137,28 +2260,36 @@ absl::StatusOr<Mutation> BeginRemove(Context &ctx, InodeId parent,
 absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
                                      std::string_view name, InodeId newparent,
                                      std::string_view newname,
-                                     const RenamePlan &plan) {
+                                     const RenamePlan &plan,
+                                     std::span<const InodeId> crossing) {
   const std::string names[] = {std::string(name)};
   const std::string newnames[] = {std::string(newname)};
-  return BeginMutation(ctx, plan.changed.Span(), [&]() -> absl::Status {
-    RETURN_IF_ERROR(MarkUnknown(ctx, parent, names));
-    RETURN_IF_ERROR(MarkUnknown(ctx, newparent, newnames));
-    for (InodeId id : plan.changed.Span()) {
-      RETURN_IF_ERROR(MarkMutated(ctx, id));
-    }
-    return absl::OkStatus();
-  });
+  return BeginMutation(
+      ctx, plan.changed.Span(),
+      [&]() -> absl::Status {
+        RETURN_IF_ERROR(MarkUnknown(ctx, parent, names));
+        RETURN_IF_ERROR(MarkUnknown(ctx, newparent, newnames));
+        for (InodeId id : plan.changed.Span()) {
+          RETURN_IF_ERROR(MarkMutated(ctx, id));
+        }
+        return absl::OkStatus();
+      },
+      DirtyNeeds::kChanged, crossing);
 }
 
 absl::StatusOr<Mutation> BeginLink(Context &ctx, InodeId src, InodeId newparent,
-                                   std::string_view newname) {
+                                   std::string_view newname,
+                                   std::span<const InodeId> crossing) {
   const std::string names[] = {std::string(newname)};
   const InodeId ids[] = {newparent, src};
-  return BeginMutation(ctx, ids, [&]() -> absl::Status {
-    RETURN_IF_ERROR(MarkUnknown(ctx, newparent, names));
-    RETURN_IF_ERROR(MarkMutated(ctx, newparent));
-    return MarkMutated(ctx, src, kSqlInvalidateLinked);
-  });
+  return BeginMutation(
+      ctx, ids,
+      [&]() -> absl::Status {
+        RETURN_IF_ERROR(MarkUnknown(ctx, newparent, names));
+        RETURN_IF_ERROR(MarkMutated(ctx, newparent));
+        return MarkMutated(ctx, src, kSqlInvalidateLinked);
+      },
+      DirtyNeeds::kChanged, crossing);
 }
 
 namespace {
@@ -2238,7 +2369,12 @@ absl::Status MarkDirty(Context &ctx, std::span<const InodeId> ids,
                        DirtyNeeds needs) {
   RETURN_IF_ERROR(
       ctx.db.Transaction([&] { return InsertDirty(ctx, ids, needs); }));
-  NoteMutationRow(ctx);
+  if (needs != DirtyNeeds::kFailed) {
+    NoteMutationRow(ctx);
+  } else if (!ctx.dirty.any) {
+    // No sync point clears it, so it drives none.
+    ctx.dirty.some_left_out = true;
+  }
   return absl::OkStatus();
 }
 
@@ -2480,7 +2616,7 @@ ObjectSnapshot BeginObjectSync(const Context &ctx) {
 
 absl::StatusOr<bool> ClearSynced(Context &ctx, const ObjectSnapshot &before,
                                  InodeId id) {
-  if (!CanFill(ctx, before.fills, id)) return false;
+  if (!NoMutationSince(ctx, before.fills, id)) return false;
   RETURN_IF_ERROR(ClearCovered(ctx, std::span(&id, 1)));
   return true;
 }
@@ -2850,6 +2986,17 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
   // takes them out.
   RETURN_IF_ERROR(ResumeDirtyFlags(ctx));
   return count;
+}
+
+absl::StatusOr<std::vector<InodeId>> RowsOfBackingNumber(Context &ctx,
+                                                         uint64_t ino) {
+  ASSIGN_OR_RETURN(Statement * find, Query(ctx, kSqlFindMatchingInodes, ino));
+  std::vector<InodeId> rows;
+  RETURN_IF_ERROR(find->ForEachRow([&](Statement &row) {
+    rows.push_back(row.Column<int64_t>(0));
+    return absl::OkStatus();
+  }));
+  return rows;
 }
 
 }  // namespace dcfs

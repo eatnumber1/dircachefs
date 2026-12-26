@@ -117,12 +117,13 @@ TEST(SqlCheck, ThePreconditionLeavesOutTheDatabasesItIsFalseFor) {
 }
 
 TEST(SqlCheck, TheSecondScopeFindsWhatTheFirstCannot) {
-  // A name from another directory to an inode below needs a third inode;
-  // without the second scope the mutant of the trigger that makes it unknown
+  // The stub of another directory's name needs rows that the first scope has
+  // none of; without the second the mutant of the trigger that deletes it too
   // is reported as found by no database.
-  SqlEntry entry = EntryOf("ForgetBelow");
+  SqlEntry entry = EntryOf("ForgetSides");
   entry.second = std::nullopt;
-  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("inodes_delete_unknowns")));
+  EXPECT_THAT(ProblemsOf(entry),
+              Contains(HasSubstr("dentries_refused_deleted")));
 }
 
 TEST(SqlCheck, ReportsAReasonForAScopeThatIsSmall) {

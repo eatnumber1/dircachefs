@@ -400,9 +400,29 @@ absl::StatusOr<std::optional<NamedIn>> PresentName(Context &ctx, InodeId id);
 // nodeid gets its row back, with its fuse_gen (row F1632), and the record's
 // nodeid is noted there (RemovedIdentities::NoteReinstated). Not
 // for the root; see UpsertRoot().
+// `born`: where the object comes from. One that dcfs has just made outside
+// every mountpoint name is known to be there, and its create marks it.
+enum class Born { kAnywhere, kHere };
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
                                          const struct statx &stx,
-                                         uint64_t backing_gen);
+                                         uint64_t backing_gen,
+                                         Born born = Born::kAnywhere);
+
+// Whether `id` is known to be outside every name of dcfs.mountpoints
+// (Context::mountpoints; schema.sql, inodes.nlink). False without a row.
+absl::StatusOr<bool> KnownOutside(Context &ctx, InodeId id);
+
+// How many names of `id` the cache has.
+absl::StatusOr<int64_t> CountNamesOf(Context &ctx, InodeId id);
+// `stx`, recorded for `id` just now, once more: its first name was recorded
+// since, which may show it to be outside.
+absl::Status RecordNamed(Context &ctx, InodeId id, const struct statx &stx);
+// The mode of `id` if it has a row and is not known to be outside.
+absl::StatusOr<std::optional<mode_t>> ModeIfNotKnownOutside(Context &ctx,
+                                                            InodeId id);
+// `id` is not known to be outside any more: its attributes and xattrs go, in
+// the caller's transaction.
+absl::Status ForgetSide(Context &ctx, InodeId id);
 
 // Updates the root row (id 1) in place with the root's current backing
 // identity, attributes and handle. Never creates a row and never changes
@@ -684,32 +704,24 @@ absl::Status DeleteInode(Context &ctx, InodeId id);
 absl::Status DeleteInode(Context &ctx, InodeId id,
                          absl::FunctionRef<void()> deleted);
 
-// What the cache has below a directory (FindBelow).
-struct CachedBelow {
-  // The inode rows that its names lead to, recursively, each once.
-  std::vector<InodeId> rows;
-  // How many names it has itself, whatever the cache knows of them.
-  size_t names = 0;
-};
-absl::StatusOr<CachedBelow> FindBelow(Context &ctx, InodeId dir);
+// Whether there is any row but the root's.
+absl::StatusOr<bool> HasRowBelowRoot(Context &ctx);
 
-// dcfs.mountpoints (Context::mountpoints): forgets every cached row below
-// the directory `dir`: the inode rows its names lead to (FindBelow), with
-// what hangs from them (InvalidateInode), and `dir`'s own names, leaving its
-// listing incomplete; `dir`'s row and the name that leads to it stay. One
-// transaction. Precondition: no name below leads to a dirty file, whose mark
-// must stay (NoteMountpoint).
-// The number of inode rows and names forgotten.
-absl::StatusOr<int64_t> ForgetBelow(Context &ctx, InodeId dir);
+// Whether a mutation's mark is there that the start does not carry.
+absl::StatusOr<bool> HasDoubtedRow(Context &ctx);
 
-// dcfs.mountpoints: records that `id` is at the mountpoint name `name` of
-// SOURCE's root (Context::mountpoints), the first time in this run after
-// forgetting the cached rows below it (ForgetBelow), and says how many at
-// INFO: a cache built before the option, or while its mount was missing,
-// keeps no row or pin there, but the row of a file that is dirty, with
-// nothing known of it, not even a name. A name that is not a mountpoint, an id
-// already noted and 0 do nothing. A failed ForgetBelow leaves `id` unnoted.
-absl::Status NoteMountpoint(Context &ctx, std::string_view name, InodeId id);
+// dcfs.mountpoints, at a start (formal/names_below.tla, rule B): the rows that
+// the cached names do not show to be outside `names` of SOURCE's root: a
+// directory that no way by names leads to from the root past `names`, and
+// anything else with more links than names in the others. A row with a
+// mutation's mark that is not carried is shown by none of its own names: a
+// power loss may have undone what gave it one. Two scans of the cache.
+absl::StatusOr<std::vector<InodeId>> ListNotShownOutside(
+    Context &ctx, const absl::btree_set<std::string> &names);
+// Of each of `ids` all that can change goes: attributes, xattrs, names in it
+// and listing. (A symlink's target cannot.) The rows stay, with their marks and
+// handles, not known to be outside. One transaction.
+absl::Status ForgetSides(Context &ctx, std::span<const InodeId> ids);
 
 // The row of the backing object whose handle, generation and statx these
 // are, if the cache has one, whether or not a name leads to it: matched as
@@ -718,6 +730,11 @@ absl::Status NoteMountpoint(Context &ctx, std::string_view name, InodeId id);
 absl::StatusOr<std::optional<InodeId>> RowOfBackingObject(
     Context &ctx, const FileHandle &handle, uint64_t backing_gen,
     const struct statx &stx);
+
+// The rows of the backing inode number `ino`: that object's, and any left from
+// objects that had the number before it.
+absl::StatusOr<std::vector<InodeId>> RowsOfBackingNumber(Context &ctx,
+                                                         uint64_t ino);
 
 // Forgets the name `name` of `parent` and makes `parent`'s listing
 // incomplete: the name is unknown, never absent. One transaction.
@@ -776,8 +793,11 @@ struct FillSnapshot {
 // Snapshot for a fill, taken before its first backing syscall.
 FillSnapshot BeginFill(const Context &ctx);
 
-// Whether a fill that took `snapshot` may record something about `id` now.
+// Whether a fill that took `snapshot` may record something about `id` now: not
+// of a directory at or below a mountpoint name (MountpointNames::Below).
 bool CanFill(const Context &ctx, FillSnapshot snapshot, InodeId id);
+// Whether no mutation of `id` has begun or ended since `snapshot`.
+bool NoMutationSince(const Context &ctx, FillSnapshot snapshot, InodeId id);
 
 // A mutation between its phase 1 and its end (see above). Move-only; the
 // destructor calls End() if it has not been called.
@@ -806,7 +826,8 @@ class Mutation {
  private:
   friend absl::StatusOr<Mutation> BeginMutation(
       Context &ctx, std::span<const InodeId> ids,
-      absl::FunctionRef<absl::Status()> body, DirtyNeeds needs);
+      absl::FunctionRef<absl::Status()> body, DirtyNeeds needs,
+      std::span<const InodeId> crossing);
   explicit Mutation(Context *ctx) : ctx_(ctx) {}
 
   Context *ctx_;
@@ -871,7 +892,8 @@ absl::StatusOr<bool> FillSymlink(Context &ctx, FillSnapshot snapshot,
 absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
                                        absl::FunctionRef<absl::Status()> body,
-                                       DirtyNeeds needs = DirtyNeeds::kChanged);
+                                       DirtyNeeds needs = DirtyNeeds::kChanged,
+                                       std::span<const InodeId> crossing = {});
 
 // The phase 1 of each mutation kind, as DirCacheFS runs it: each is one
 // BeginMutation() naming exactly the inodes the mutation changes.
@@ -903,14 +925,17 @@ absl::StatusOr<Mutation> BeginRemove(Context &ctx, InodeId parent,
 // They are what the names hold, as for BeginRemove: the kernel holds both
 // parents' locks across the request. Phase 1 fails only if the database
 // does.
+// `crossing`: as BeginMutation's.
 absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
                                      std::string_view name, InodeId newparent,
                                      std::string_view newname,
-                                     const RenamePlan &plan);
+                                     const RenamePlan &plan,
+                                     std::span<const InodeId> crossing = {});
 // Link of src as (newparent, newname): marks `newname` unknown, and the
 // attributes of newparent and src unknown. Dirty: newparent, src.
 absl::StatusOr<Mutation> BeginLink(Context &ctx, InodeId src, InodeId newparent,
-                                   std::string_view newname);
+                                   std::string_view newname,
+                                   std::span<const InodeId> crossing = {});
 // The side-effect xattrs an attribute change's phase 1 makes unknown
 // (DirCacheFS's side-effect xattrs). `changed`, which the change may give
 // any value, are forgotten; `removed`, which it can only take away, unless
@@ -1324,10 +1349,11 @@ absl::StatusOr<int64_t> CountDirtyRows(Context &ctx);
 absl::StatusOr<int64_t> ForgetUnnamedRows(Context &ctx);
 
 // A start after a reboot, or over another instance of the backing: a power loss
-// may have undone the removal that a recorded link count of 0 stands for. So
-// each such row says one link from now on, its attributes unknown, and no start
-// deletes it by its count. The start's probe asks those that are dirty by their
-// handles; of the others the removal is on the disk.
+// may have undone the removal that a recorded link count of 0 stands for. So of
+// each such row the count is unknown from now on, and the attributes: no start
+// deletes it by its count, and it is not known to be outside (KnownOutside), as
+// its link may have been below a mountpoint name. The start's probe asks those
+// that are dirty by their handles; of the others the removal is on the disk.
 absl::Status DoubtUnlinkedRows(Context &ctx);
 
 // Phase 3 of a removal that happened, of an object that cannot be read: one

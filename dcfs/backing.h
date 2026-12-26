@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -798,6 +799,29 @@ absl::Status ListUntilComplete(Context &ctx, InodeId dir);
 absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
                                               std::string_view name);
 
+// A name as the backing lists it.
+struct BackingDirent {
+  std::string name;
+  uint64_t ino = 0;
+  mode_t type = 0;  // S_IFMT's bits; 0 if the listing does not say
+  off_t next = 0;   // the offset after it
+};
+// The names in directory `id` from offset `off` on, "." and ".." among them, as
+// many as one getdents64 into `size` bytes gives; none at the end.
+absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(Context &ctx,
+                                                             InodeId id,
+                                                             off_t off,
+                                                             size_t size);
+
+// Before anything of directory `id` is served or recorded for a request: if
+// nothing is known yet, finds out whether it is at or below a name of
+// dcfs.mountpoints (Context::mountpoints), asking the backing for its way to
+// the root where the cache has none. If not, it is known to be outside from
+// here on. No directory, or none of these names: nothing. If that fails, or its
+// attributes cannot be recorded, an error, and it is taken for one that is
+// below, so that nothing is recorded, until the next request.
+absl::Status LookAtSide(Context &ctx, InodeId id);
+
 // The directory containing directory `dir` (the root is its own parent).
 // From the cache when `dir`'s own dentry is cached present; otherwise
 // resolved from the backing filesystem: `dir`'s ".." is opened and
@@ -1257,6 +1281,22 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
 // cache's: the hold stays, for the caller to try again.
 absl::Status LateClose(Context &ctx, InodeId id, bool rebooted);
 
+// What CheckMountpointsOnBacking found of a mountpoint on the backing: its
+// identity as the cache records one (UpsertInode's), if it is on SOURCE's
+// own device. A subvolume or a mount there is a stub or a covered
+// directory, which has no inode row.
+struct MountpointOnBacking {
+  FileHandle handle;
+  uint64_t backing_gen = 0;
+  struct statx stx = {};
+};
+
+// What CheckMountpointsOnBacking found, by name: ordered, so that the start's
+// writes for them go in the order of the names, not of a hash seed (an absl
+// hash table is seeded with an address, and so follows ASLR).
+using MountpointsOnBacking =
+    absl::btree_map<std::string, std::optional<MountpointOnBacking>>;
+
 // The whole start, after Migrate(), in the one order main.cc and the tests
 // use: StartRun, InitRoot(source_fd) (with the sync a fresh database owes),
 // the probe of the rows StartRun recovered (by handle: the source's mount fd
@@ -1264,10 +1304,13 @@ absl::Status LateClose(Context &ctx, InodeId id, bool rebooted);
 // link left (a removal a crash cut before its phase 3), then the re-read of
 // what the recovery forgot (RereadRecovered in backing.cc), so that no later
 // request spins the disk up for it; what fails there is logged and stays
-// unknown.
+// unknown. `mountpoints` are the names in Context::mountpoints, as
+// CheckMountpointsOnBacking found them; their rows are noted before anything is
+// read. (What may be below them StartRun has forgotten: ForgetForMountpoints.)
 absl::Status Startup(Context &ctx, FileDescriptor source_fd,
                      std::string_view boot_id, uint64_t mount_id,
-                     bool dead_connection_lives = false);
+                     bool dead_connection_lives = false,
+                     const MountpointsOnBacking &mountpoints = {});
 
 // The orderly stop, once no more requests can arrive: no request to the
 // backing device (no sync: the dirty set stays), a WAL checkpoint, and,

@@ -32,6 +32,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_walks.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/lifetime_table.h"
 #include "dcfs/metadata_cache.h"
@@ -216,13 +217,13 @@ class DirCacheFS : private Bookkeeping {
   absl::Status Fsync(FuseRequest &req, InodeId ino,
                      const FsyncRequest &request);
 
-  // OPENDIR, READDIR and RELEASEDIR read none of the kernel's open: a
-  // directory has no handle of its own (Opendir replies an OpenReply with
-  // none).
-  absl::Status Opendir(FuseRequest &req, InodeId id);
-  absl::Status Readdir(FuseRequest &req, InodeId dir, size_t size, off_t off);
-  absl::Status Readdirplus(FuseRequest &req, InodeId dir, size_t size,
-                           off_t off);
+  absl::Status Opendir(FuseRequest &req, InodeId id,
+                       const OpendirRequest &request);
+  // (`fh`: the open directory's, as Opendir gave it.)
+  absl::Status Readdir(FuseRequest &req, InodeId dir, uint64_t fh, size_t size,
+                       off_t off);
+  absl::Status Readdirplus(FuseRequest &req, InodeId dir, uint64_t fh,
+                           size_t size, off_t off);
   absl::Status Releasedir(FuseRequest &req, InodeId id,
                           const ReleasedirRequest &request);
   absl::Status Fsyncdir(FuseRequest &req, InodeId id,
@@ -416,8 +417,11 @@ class DirCacheFS : private Bookkeeping {
   // itself in SOURCE's root (its LOOKUP is any name's, answered with its
   // empty directory by EntryFor).
   std::optional<std::string> MountpointOf(const ProtocolRequest &request) const;
+  // LookAtSide of the directories of `request`, before it is served; only
+  // where MountpointNames::MarksFirstRecords.
+  void LookAtSides(const ProtocolRequest &request);
   // Serves `request`, which reaches mountpoint `name` (MountpointOf), as an
-  // empty directory of dcfs's own (MountpointEntry; russ, 2026-12-18: "Empty
+  // empty directory (MountpointEntry; russ, 2026-12-18: "Empty
   // dir, refuse changes"): every change at or below it EROFS, reads answered
   // here, or by `handler` (the request's own) for the few whose handlers
   // answer a mountpoint themselves. The first request on each name in this
@@ -567,11 +571,6 @@ class DirCacheFS : private Bookkeeping {
   absl::Status RefuseStub(FuseRequest &req, InodeId id, std::string_view op,
                           int err = ENOTSUP);
 
-  // Whether `dir` is at or below a mountpoint name (Context::mountpoints) whose
-  // directory is noted. By the cached way to the root, and by the backing's
-  // ".." where there is none: the answer never is that it is not known.
-  absl::StatusOr<bool> IsBelowMountpoint(InodeId dir);
-
   // Whether a rename of `src` from `parent` to `newparent` takes a directory
   // below a mountpoint name, or out from there: refused with EXDEV, as the
   // kernel does between two mounts (formal/README.md, "The names below model").
@@ -594,12 +593,53 @@ class DirCacheFS : private Bookkeeping {
   // The phase 3 of `rename`, which has happened, and the end of `mutation`.
   void RecordRename(const RenameCall &rename, const RenamePlan &plan,
                     std::optional<FileDescriptor> held_dst, Mutation &mutation);
+  // The files that a rename (TakesDirectoryAcross has let it go on) takes
+  // below a mountpoint name, or out, or may: not known to be outside from its
+  // phase 1 on. None if both directories are outside.
+  std::vector<InodeId> MovedAcross(InodeId parent, InodeId newparent,
+                                   InodeId src, const RenamePlan &plan) const;
+  // RecordRename of one that moved some across. It records nothing of what the
+  // call was meant to do: native programs may have changed it already.
+  void RecordCrossing(const RenameCall &rename, const RenamePlan &plan,
+                      std::optional<FileDescriptor> held_dst,
+                      Mutation &mutation);
+  // Its record of `id`, which it replaced, after `ended`, its mutation. `held`
+  // is its descriptor (HoldForRemoval).
+  void RecordReplaced(InodeId id, std::optional<FileDescriptor> held,
+                      std::string_view op, const Mutation &ended);
 
   // Replies the positive entry `entry` and, once the kernel has accepted
   // it, counts the lookup it now holds (lookups_). Every reply that hands
   // the kernel a nodeid goes through this (or counts readdirplus entries
   // itself), or lookups_ undercounts.
-  absl::Status ReplyEntry(FuseRequest &req, const EntryReply &entry);
+  absl::Status ReplyEntry(FuseRequest &req, EntryReply entry);
+  // As ReplyEntry, for a READDIRPLUS's `entries`.
+  absl::Status ReplyListed(FuseRequest &req,
+                           std::vector<FuseDirEntryPlus> &entries, size_t size);
+  // READDIR and READDIRPLUS of a directory at or below a mountpoint name: from
+  // the backing each time, with its own offsets, as nothing of it is recorded.
+  absl::Status ReaddirBelow(FuseRequest &req, InodeId dir, size_t size,
+                            off_t off);
+  // The entry of `name` in such a directory; without a nodeid if it is gone.
+  absl::StatusOr<EntryReply> EntryBelow(InodeId dir, std::string_view name);
+  // The listing of a mountpoint for the kernel's own walk to a child it holds
+  // (HandleWalks): "." and "..", and of the names those of such children, each
+  // with the inode number that its attributes show, by which the kernel finds
+  // it. The child's name can then be looked up.
+  absl::Status ReaddirOfWalk(FuseRequest &req, InodeId mountpoint, size_t size,
+                             off_t off, bool plus);
+  // What a listing of `dir`, below a mountpoint name, has of `dirent`: with
+  // what it leads to, or the name alone.
+  EntryReply ListedBelow(InodeId dir, const BackingDirent &dirent);
+  // `dirent` as ReaddirOfWalk lists it, if it does.
+  std::optional<FuseDirEntryPlus> EntryOfWalk(InodeId mountpoint,
+                                              const BackingDirent &dirent);
+  // The nodeid and inode number shown of the child `dirent` of `mountpoint`, if
+  // the kernel holds it. Asks the backing of such a one only.
+  absl::StatusOr<std::optional<std::pair<InodeId, ino_t>>> HeldChild(
+      InodeId mountpoint, const BackingDirent &dirent);
+  absl::Status ReaddirplusBelow(FuseRequest &req, InodeId dir, size_t size,
+                                off_t off);
 
   // The row-lifetime rule's last step, for an object known to be gone from
   // the backing filesystem (nlink 0, or its directory removed) with no dcfs
@@ -621,9 +661,14 @@ class DirCacheFS : private Bookkeeping {
   // first if not valid), nodeid = id, generation = the row's fuse_gen, and
   // timeouts from opts_. See RequireAttr() for the NotFound -> ESTALE
   // conversion. `interruption_point`: as for FreshAttr.
-  // A mountpoint's entry (Context::mountpoints): an empty directory of
-  // dcfs's own, read from its row's identity alone, never the backing.
+  // A mountpoint's entry (Context::mountpoints): an empty directory with the
+  // owner, group and mode that its directory has now. They are read from the
+  // backing each time, and the kernel asks each time: the mount over the name
+  // changes them with no request. (A LOOKUP of a subvolume's name:
+  // EntryAtName.)
   absl::StatusOr<EntryReply> MountpointEntry(InodeId id);
+  // The inode number that a mountpoint shows. Reads no backing.
+  absl::StatusOr<ino_t> MountpointIno(InodeId id);
 
   absl::StatusOr<EntryReply> EntryFor(
       InodeId id,
@@ -707,6 +752,11 @@ class DirCacheFS : private Bookkeeping {
   // kernel keeps the name anyway (EINTR, ENOMEM).
   absl::StatusOr<EntryReply> EntryOfKnownDirectory(InodeId id,
                                                    const absl::Status &unread);
+  // The entry a LOOKUP of a name that leads to `id` gets.
+  absl::StatusOr<EntryReply> EntryAtName(InodeId id);
+  // The entry of `id`, a directory, by its `row`, for this reply alone.
+  absl::StatusOr<EntryReply> LastKnownEntry(InodeId id,
+                                            const CachedAttr &row) const;
 
   // Whether the kernel may write to `id` with no request: a writable open
   // of it is outstanding (open_for_write_), or one was during this run and
@@ -769,6 +819,15 @@ class DirCacheFS : private Bookkeeping {
   // The attribute timeout to reply for `id`: 0 while KernelMayWrite holds
   // or it is a removed object (removed_), else kKernelCacheTimeout.
   absl::Duration AttrTimeoutFor(InodeId id) const;
+  // Whether `id` is known to be outside every mountpoint name (KnownOutside),
+  // or there is none. False if the cache cannot say.
+  bool IsKnownOutside(InodeId id) const;
+  // How long the kernel may keep the name of `entry` in directory `dir`: its
+  // own timeout, but 0 for one that may be below a mountpoint name, or go
+  // there.
+  absl::Duration NameTimeoutIn(InodeId dir, const EntryReply &entry) const;
+  // The same for "there is no such name".
+  absl::Duration NegativeTimeoutIn(InodeId dir) const;
 
   // WithStatx of inode `id`'s row, logging a time that is no time
   // (LogBadTimes); the reply carries it as reported, uncached.
@@ -1634,6 +1693,8 @@ class DirCacheFS : private Bookkeeping {
   WrittenFiles written_;
   bool held_cap_logged_ = false;
 
+  // The kernel's walks to what is below a mountpoint name.
+  HandleWalks walks_;
   // The mountpoint names ServeMountpoint has logged in this run.
   absl::flat_hash_set<std::string> mountpoints_logged_;
   // The stubs whose refusal RefuseStub has logged in this run.

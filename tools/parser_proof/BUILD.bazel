@@ -1285,7 +1285,7 @@ REMOVAL_STUBS = [
     "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
     "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
-    "edsE",
+    "edsES5_",
     "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
     "_refIKNS_14FileDescriptorEEE",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
@@ -1363,9 +1363,11 @@ call_proof(
             "a_failed_record_told",
             "answer",
             "  LogPhase3Failure(kOp, recorded);\n  mutation.End();\n" +
-            "  SettleRemoval(",
+            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  // The lifetime model's",
             "  RETURN_IF_ERROR(recorded);\n  mutation.End();\n" +
-            "  SettleRemoval(",
+            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  // The lifetime model's",
         ),
         (
             "a_failure_told_done",

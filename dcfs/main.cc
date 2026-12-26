@@ -692,6 +692,12 @@ absl::Status RefuseNfs(const HeldSourceMount &source,
             "\"Network backings\")";
 }
 
+void NoteSubvolumes(const MountpointsOnBacking &found, MountpointNames &names) {
+  for (const auto &[name, on_backing] : found) {
+    if (!on_backing.has_value()) names.subvolumes.insert(name);
+  }
+}
+
 // The daemon: everything after the wrapper has parsed and forked. Returns
 // the exit status of a clean run, or why dcfs did not start or failed.
 absl::StatusOr<int> RunDaemon(const MountRequest &request) {
@@ -769,6 +775,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   ASSIGN_OR_RETURN(auto mountpoints_on_backing,
                    CheckMountpointsOnBacking(ctx.filesystem, source_fd,
                                              options.mountpoints));
+  NoteSubvolumes(mountpoints_on_backing, ctx.mountpoints);
   ASSIGN_OR_RETURN(std::string boot_id, ReadBootId());
   // Which instance of the backing filesystem this run serves: SOURCE's own
   // mount, held for the run.
@@ -789,8 +796,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   ASSIGN_OR_RETURN(std::vector<DeadConnection> dead_connections,
                    LiveDeadConnections(db, fusectl));
   RETURN_IF_ERROR(Startup(ctx, std::move(source_fd), boot_id, mount_id,
-                          /*dead_connection_lives=*/!dead_connections.empty()));
-  RETURN_IF_ERROR(NoteMountpointsInCache(ctx, mountpoints_on_backing));
+                          /*dead_connection_lives=*/!dead_connections.empty(),
+                          mountpoints_on_backing));
 
   DirCacheFS::Options opts{
       // default_permissions and allow_other; Init() checks the first is

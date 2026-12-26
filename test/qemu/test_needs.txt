@@ -299,8 +299,17 @@
 //test/qemu:deployment_systemd_test | nfs_server | the modules bundle has nfsd
 //test/qemu:deployment_systemd_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:deployment_systemd_test | systemd_image | runner flag --systemd-image (the cloud image with the NFS userland, three boots)
+//test/qemu:deployment_test_btrfs | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:deployment_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:deployment_test_btrfs_6_12 | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
+//test/qemu:deployment_test_btrfs_latest | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
+//test/qemu:deployment_test_ext4 | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
+//test/qemu:deployment_test_ext4_6_12 | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
+//test/qemu:deployment_test_ext4_latest | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
+//test/qemu:deployment_test_xfs | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:deployment_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:deployment_test_xfs_6_12 | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
+//test/qemu:deployment_test_xfs_latest | io_counters | guest/deployment_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:destroy_open_file_test | module_overlay | the modules bundle has overlay
 //test/qemu:destroy_open_file_test_6_12 | module_overlay | the modules bundle has overlay
 //test/qemu:destroy_open_file_test_latest | module_overlay | the modules bundle has overlay
@@ -935,6 +944,15 @@
 //test/qemu:mount_dcfs_systemd_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:mount_dcfs_systemd_test | systemd_image | runner flag --systemd-image (qcow2 overlay of a cloud image, two boots)
 //test/qemu:mount_libmount_options_test | systemd_image | runner flag --systemd-image (the cloud image of deployment_systemd_test, one boot)
+//test/qemu:names_below_nfs_test | module_lockd | the modules bundle has lockd
+//test/qemu:names_below_nfs_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:names_below_nfs_test | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:names_below_nfs_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:names_below_nfs_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:names_below_nfs_test | nfs_server | the modules bundle has nfsd
+//test/qemu:names_below_nfs_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:names_below_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:names_below_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:names_random_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:names_random_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:names_test_btrfs | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict

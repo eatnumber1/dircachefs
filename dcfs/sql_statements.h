@@ -21,8 +21,11 @@ inline constexpr auto kAttrExcluded = FixedString(
     "ctime_s = excluded.ctime_s, ctime_ns = excluded.ctime_ns, "
     "btime_s = excluded.btime_s, btime_ns = excluded.btime_ns");
 
+// Of an object that is not known to be outside every mountpoint name (nlink
+// NULL) no later time is kept: programs change it without dcfs.
 inline constexpr auto kKeepStamp = FixedString(
-    "(mode & 61440) IN (16384, 40960) AND (mode & 61440) = (:mode & 61440) "
+    "nlink IS NOT NULL AND (mode & 61440) IN (16384, 40960) AND (mode & 61440) "
+    "= (:mode & 61440) "
     "AND (atime_s > :atime_s OR (atime_s = :atime_s AND atime_ns > "
     ":atime_ns))");
 
@@ -269,12 +272,18 @@ inline constexpr std::string_view kSqlEnsureDirectory =
 inline constexpr std::string_view kSqlSelectDentryNamesInParent =
     "SELECT name FROM dentries WHERE parent = ?";
 
-// ForgetBelow's one read of a directory's names: the inode each leads to
-// (NULL but where the name is present), so that no lookup follows.
-inline constexpr std::string_view kSqlSelectDentriesInParent =
-    "SELECT inode FROM dentries WHERE parent = ?";
+// inodes.nlink says whether an object is known to be outside every mountpoint
+// name (KnownOutside).
+inline constexpr std::string_view kSqlKnownOutside =
+    "SELECT 1 FROM inodes WHERE id = ? AND nlink IS NOT NULL";
+inline constexpr std::string_view kSqlModeIfNotKnownOutside =
+    "SELECT mode FROM inodes WHERE id = ? AND nlink IS NULL";
+inline constexpr std::string_view kSqlForgetSide =
+    "UPDATE inodes SET nlink = NULL, attrs_valid = 0 WHERE id = ?";
+inline constexpr std::string_view kSqlCountNamesOf =
+    "SELECT COUNT(*) FROM dentries WHERE inode = ?";
 
-// ForgetBelow: all of a directory's names at once.
+// ForgetSides: all of a directory's names at once.
 inline constexpr std::string_view kSqlDeleteDentriesOfParent =
     "DELETE FROM dentries WHERE parent = ?";
 
@@ -508,7 +517,7 @@ inline constexpr std::string_view kSqlSweepUnlinkedInodes =
     "WHERE dentries.inode = inodes.id AND state = 'present')";
 
 inline constexpr std::string_view kSqlDoubtUnlinked =
-    "UPDATE inodes SET nlink = 1, attrs_valid = 0 WHERE nlink = 0";
+    "UPDATE inodes SET nlink = NULL, attrs_valid = 0 WHERE nlink = 0";
 
 inline constexpr std::string_view kSqlCountDirty = "SELECT COUNT(*) FROM dirty";
 
@@ -629,6 +638,31 @@ inline constexpr std::string_view kSqlOldestDirty =
 // carried: the one subquery that six statements of RecoverDirty share.
 inline constexpr auto kRecoveredMutationInodes = FixedString(
     "(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)");
+
+// ListNotShownOutside: the directories in one, by their names; and each inode
+// with the parents of its names, or none, an inode's together. Not the names of
+// what the recovery will make unknown.
+inline constexpr auto kSqlDirectoriesInText =
+    FixedString(
+        "SELECT d.inode, d.name FROM dentries AS d "
+        "JOIN directories AS r ON r.inode = d.inode "
+        "WHERE d.parent = ? AND d.state = 'present' "
+        "AND d.inode NOT IN ") +
+    kRecoveredMutationInodes;
+inline constexpr std::string_view kSqlDirectoriesIn = kSqlDirectoriesInText;
+inline constexpr auto kSqlListNamesOfInodesText =
+    FixedString(
+        "SELECT i.id, i.mode, i.nlink, d.parent FROM inodes AS i "
+        "LEFT JOIN dentries AS d ON d.inode = i.id "
+        "AND i.id NOT IN ") +
+    kRecoveredMutationInodes + FixedString(" ORDER BY i.id");
+inline constexpr std::string_view kSqlListNamesOfInodes =
+    kSqlListNamesOfInodesText;
+inline constexpr std::string_view kSqlHasRowBelowRoot =
+    "SELECT EXISTS (SELECT 1 FROM inodes WHERE id > 1)";
+inline constexpr std::string_view kSqlHasDoubtedRow =
+    "SELECT EXISTS (SELECT 1 FROM dirty "
+    "WHERE reason = 'mutation' AND carried = 0)";
 
 inline constexpr auto kSqlRecoverResetDirectoriesText =
     FixedString(
@@ -782,6 +816,11 @@ inline constexpr std::string_view kSqlGetSyncOwed =
 inline constexpr std::string_view kSqlSetSyncOwed =
     "UPDATE cache_state SET sync_owed = ? WHERE id = 1";
 
+inline constexpr std::string_view kSqlGetClosedMountpoints =
+    "SELECT closed_mountpoints FROM cache_state WHERE id = 1";
+inline constexpr std::string_view kSqlSetClosedMountpoints =
+    "UPDATE cache_state SET closed_mountpoints = ? WHERE id = 1";
+
 inline constexpr std::string_view kSqlListHeldMounts =
     "SELECT connection FROM held_mounts ORDER BY connection";
 
@@ -867,7 +906,14 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlDirEpoch,
     kSqlEnsureDirectory,
     kSqlSelectDentryNamesInParent,
-    kSqlSelectDentriesInParent,
+    kSqlDirectoriesIn,
+    kSqlListNamesOfInodes,
+    kSqlHasRowBelowRoot,
+    kSqlHasDoubtedRow,
+    kSqlKnownOutside,
+    kSqlModeIfNotKnownOutside,
+    kSqlForgetSide,
+    kSqlCountNamesOf,
     kSqlDeleteDentriesOfParent,
     kSqlDeleteDentry,
     kSqlNegativeDentriesToUnknown,
@@ -964,6 +1010,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlSetLastPlaceholderId,
     kSqlGetSyncOwed,
     kSqlSetSyncOwed,
+    kSqlGetClosedMountpoints,
+    kSqlSetClosedMountpoints,
     kSqlListHeldMounts,
     kSqlAddHeldMount,
     kSqlRemoveHeldMount,

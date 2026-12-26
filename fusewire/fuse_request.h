@@ -122,6 +122,9 @@ class FuseRequest {
   FuseRequest &operator=(FuseRequest &&) = delete;
   FuseRequest &operator=(const FuseRequest &) = delete;
 
+  // The node the request is for: the directory, of one that names something.
+  int64_t nodeid() const { return static_cast<int64_t>(header_.nodeid); }
+
   // The caller's filesystem identity: the uid/gid the kernel sent with the
   // request (its header), and the calling thread's supplementary groups
   // (ProcDir::ReadCredentials through `proc`, the daemon's /proc, from

@@ -101,8 +101,7 @@ dcfs/backing.cc|ProcDir::ProcDir|pointer_without_nullability|1
 dcfs/backing.cc|ReadGeneration|const_local_value|1
 dcfs/backing.cc|ReadGeneration|pointer_without_nullability|1
 dcfs/backing.cc|ReadInotifyEvents|pointer_without_nullability|1
-dcfs/backing.cc|RecordChild|const_local_value|3
-dcfs/backing.cc|RecordChild|readability-function-cognitive-complexity|16
+dcfs/backing.cc|RecordChild|const_local_value|2
 dcfs/backing.cc|RecordNewChild|capturing_mutating_lambda|1
 dcfs/backing.cc|RecordNewChild|const_local_value|3
 dcfs/backing.cc|RecordNewChild|pointer_without_nullability|1

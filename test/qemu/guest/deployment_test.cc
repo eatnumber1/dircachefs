@@ -57,6 +57,7 @@
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/kernel_release.h"
 
 namespace dcfs {
 namespace {
@@ -510,11 +511,16 @@ TEST(DeploymentSubmountTest, MountedAfterStartOverACachedNameColdThenWarm) {
   ASSERT_NO_FATAL_FAILURE(ExpectCleanStart(l));
 }
 
-absl::StatusOr<bool> VdbIsBtrfs() {
+absl::StatusOr<int64_t> VdbMagic() {
   ASSIGN_OR_RETURN(FileDescriptor disk, BackingOpenat(DirFd::Cwd(), TestTmp(),
                                                       O_PATH | O_DIRECTORY));
   ASSIGN_OR_RETURN(struct statfs fs, BackingFstatfs(disk));
-  return std::cmp_equal(fs.f_type, BTRFS_SUPER_MAGIC);
+  return static_cast<int64_t>(fs.f_type);
+}
+
+absl::StatusOr<bool> VdbIsBtrfs() {
+  ASSIGN_OR_RETURN(int64_t magic, VdbMagic());
+  return std::cmp_equal(magic, BTRFS_SUPER_MAGIC);
 }
 
 // Layout (a): dcfs over the whole btrfs, and the subvolume bound over its stub
@@ -1012,14 +1018,17 @@ void ExpectOneInfoLinePerMountpoint(std::string_view log) {
   }
 }
 
-// A mountpoint's own attributes (MountpointEntry): an empty directory of
-// root's, mode 0755, two links, its times the epoch.
-void ExpectMountpointAttrs(const struct stat &st, std::string_view what) {
-  SCOPED_TRACE(what);
-  EXPECT_EQ(st.st_mode, S_IFDIR | 0755);
+// The attributes of a mountpoint `at` whose directory on the backing is `raw`
+// (MountpointEntry): its owner, group and mode; the rest an empty directory's,
+// two links and its times the epoch.
+void ExpectMountpointAttrs(const std::string &at, const std::string &raw) {
+  SCOPED_TRACE(at);
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), at));
+  ASSERT_OK_AND_ASSIGN(struct stat want, BackingFstatat(DirFd::Cwd(), raw));
+  EXPECT_EQ(st.st_mode, want.st_mode);
   EXPECT_EQ(st.st_nlink, 2);
-  EXPECT_EQ(st.st_uid, 0);
-  EXPECT_EQ(st.st_gid, 0);
+  EXPECT_EQ(st.st_uid, want.st_uid);
+  EXPECT_EQ(st.st_gid, want.st_gid);
   EXPECT_EQ(st.st_size, 0);
   EXPECT_EQ(st.st_mtim.tv_sec, 0);
   EXPECT_EQ(st.st_ctim.tv_sec, 0);
@@ -1129,14 +1138,22 @@ void ExpectEmptyReads(const Layout &l, const std::string &at) {
 
 // With dcfs.mountpoints, cold then warm with the binds as in a pass; then the
 // binds are missing at a start: the root lists both names, each an empty
-// directory of dcfs's own whose attributes stay what they are while SnapRAID
-// syncs on the raw path, every change at or below it is refused with EROFS,
-// and the first request on each is logged once at INFO; nothing below them
-// is listed or pinned (formal/subvol_pins.tla, MountpointsNeverPinned). The
-// binds made again over the same daemon: as in a pass.
+// directory whose owner and mode are the backing's and whose rest stays what it
+// is while SnapRAID syncs on the raw path, every change at or below it is
+// refused with EROFS, and the first request on each is logged once at INFO;
+// nothing below them is listed or held (formal/subvol_pins.tla,
+// MountpointsNeverPinned). The binds made again over the same daemon: as in a
+// pass.
 void MountpointsServeAMissingBindEmpty(std::string_view name, bool snapshots) {
   ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout(name, snapshots));
+  constexpr mode_t kOwnersAlone = 0700;
+  constexpr mode_t kGroupReads = 0750;
   ASSERT_THAT(Mkdir(l.Below()), IsOk());
+  for (std::string_view of : {kSnapshotDirectory, kIgnoredSubvolume}) {
+    std::string raw = absl::StrCat(l.src, "/", of);
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), raw, 0, kAliceGid, 0), IsOk());
+    ASSERT_THAT(syscalls::chmod(raw, kGroupReads), IsOk());
+  }
   l.flags = MountpointFlags();
   ASSERT_NO_FATAL_FAILURE(
       RunDirectoryPass(l, SnapshotDirectoryMade::kNativelyBeforeTheFirstStart));
@@ -1156,18 +1173,18 @@ void MountpointsServeAMissingBindEmpty(std::string_view name, bool snapshots) {
   std::string ignored = absl::StrCat(l.cached, "/", kIgnoredSubvolume);
   for (const std::string &at : {l.BindTarget(), ignored}) {
     EXPECT_THAT(ListDirectory(at), IsOkAndHolds(IsEmpty())) << at;
-    ASSERT_OK_AND_ASSIGN(struct stat before, BackingFstatat(DirFd::Cwd(), at));
-    ExpectMountpointAttrs(before, at);
+    std::string raw = absl::StrCat(l.src, at.substr(l.cached.size()));
+    ASSERT_NO_FATAL_FAILURE(ExpectMountpointAttrs(at, raw));
     ASSERT_NO_FATAL_FAILURE(ExpectChangesRefused(l, at));
     ASSERT_NO_FATAL_FAILURE(ExpectEmptyReads(l, at));
   }
-  // SnapRAID syncs on the raw path while the bind is missing: what dcfs
-  // shows does not move.
+  // SnapRAID syncs on the raw path while the bind is missing, and the owner
+  // changes there: dcfs shows the owner's change, and no other.
   ASSERT_THAT(ChangeNatively(l), IsOk());
-  ASSERT_THAT(DropCaches(l.src), IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat after,
-                       BackingFstatat(DirFd::Cwd(), l.BindTarget()));
-  ExpectMountpointAttrs(after, "after the syncs");
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), l.Below(), kAliceUid, kAliceGid, 0),
+              IsOk());
+  ASSERT_THAT(syscalls::chmod(l.Below(), kOwnersAlone), IsOk());
+  ASSERT_NO_FATAL_FAILURE(ExpectMountpointAttrs(l.BindTarget(), l.Below()));
   EXPECT_THAT(ListDirectory(l.BindTarget()), IsOkAndHolds(IsEmpty()));
   if (snapshots) {
     ASSERT_OK_AND_ASSIGN(HeldRoots held, HeldRootsOf(l.pid));
@@ -1199,6 +1216,97 @@ TEST(DeploymentSnapshotTest, MountpointsServeAMissingBindEmpty) {
   ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
   if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
   MountpointsServeAMissingBindEmpty("mountpoints-snapshots",
+                                    /*snapshots=*/true);
+}
+
+// What the disk is read for at a name of dcfs.mountpoints, whose attributes are
+// the backing's: at a boot, before the bind, the directory that the bind reads
+// anyway (systemd asks whether the place is a directory, and whether it is
+// empty); with the bind there, nothing: a listing of the root gives the name
+// alone, `ls -l` asks the bind, and `mkdir -p` looks the name up again. With
+// `snapshots`, kIgnoredSubvolume is a subvolume.
+void ANameAsksTheDiskNoMoreThanItsBind(std::string_view layout,
+                                       bool snapshots) {
+  ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout(layout, snapshots));
+  ASSERT_THAT(Mkdir(l.Below()), IsOk());
+  l.flags = MountpointFlags();
+  ASSERT_OK_AND_ASSIGN(int64_t magic, VdbMagic());
+  ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
+  // Whether what dropped caches had is surely read again. btrfs keeps its
+  // metadata before Linux 6.16 (kernel_facts_btrfs_drop_caches_test), and on
+  // xfs the counts vary from run to run.
+  ASSERT_OK_AND_ASSIGN(bool drops_btrfs, KernelIsAtLeast(6, 16));
+  bool reads_again =
+      std::cmp_equal(magic, EXT4_SUPER_MAGIC) || (btrfs && drops_btrfs);
+  auto reads_of =
+      [](absl::FunctionRef<absl::Status()> fn) -> absl::StatusOr<uint64_t> {
+    ASSIGN_OR_RETURN(uint64_t before, CostCgroupReadRequests("vdb"));
+    RETURN_IF_ERROR(fn());
+    ASSIGN_OR_RETURN(uint64_t after, CostCgroupReadRequests("vdb"));
+    return after - before;
+  };
+  std::vector<std::string> binds = {
+      l.BindTarget(), absl::StrCat(l.cached, "/", kIgnoredSubvolume)};
+  auto as_systemd = [&]() -> absl::Status {
+    for (const std::string &at : binds) {
+      RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), at).status());
+      RETURN_IF_ERROR(ListDirectory(at).status());
+    }
+    return absl::OkStatus();
+  };
+  auto list_the_root = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(l.cached));
+    for (const std::string &name : names) {
+      RETURN_IF_ERROR(
+          BackingFstatat(DirFd::Cwd(), absl::StrCat(l.cached, "/", name))
+              .status());
+    }
+    return absl::OkStatus();
+  };
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_THAT(list_the_root(), IsOk());
+
+  ASSERT_THAT(DropCachesQuiesced(l.src), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t bind_alone, reads_of([&] { return Bind(l); }));
+  if (reads_again) EXPECT_GT(bind_alone, 0U) << "the counter sees no read";
+  ASSERT_THAT(Unbind(l), IsOk());
+  ASSERT_THAT(DropCachesQuiesced(l.src), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t with_look, reads_of([&]() -> absl::Status {
+                         RETURN_IF_ERROR(as_systemd());
+                         return Bind(l);
+                       }));
+  if (reads_again) EXPECT_EQ(with_look, bind_alone);
+
+  ASSERT_THAT(DropCachesQuiesced(l.src), IsOk());
+  EXPECT_THAT(reads_of(list_the_root), IsOkAndHolds(0U));
+  ASSERT_THAT(DropCachesQuiesced(l.src), IsOk());
+  EXPECT_THAT(reads_of([&]() -> absl::Status {
+                for (const std::string &at : binds) {
+                  EXPECT_EQ(StatusToErrno(Mkdir(at)), EEXIST) << at;
+                }
+                return absl::OkStatus();
+              }),
+              IsOkAndHolds(0U));
+  ASSERT_THAT(Unbind(l), IsOk());
+  // Without its bind the name's inode is read, and nothing else.
+  ASSERT_THAT(DropCachesQuiesced(l.src), IsOk());
+  EXPECT_THAT(reads_of([&] { return ListDirectory(l.cached).status(); }),
+              IsOkAndHolds(0U));
+  ASSERT_OK_AND_ASSIGN(uint64_t first_look, reads_of(as_systemd));
+  if (reads_again) EXPECT_GT(first_look, 0U);
+  EXPECT_THAT(reads_of(as_systemd), IsOkAndHolds(0U));
+  ASSERT_THAT(mount->Unmount(), IsOk());
+  if (snapshots) EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());
+}
+
+TEST(DeploymentDirectoryTest, ANameAsksTheDiskNoMoreThanItsBind) {
+  ANameAsksTheDiskNoMoreThanItsBind("mountpoint-reads", /*snapshots=*/false);
+}
+
+TEST(DeploymentSnapshotTest, ANameAsksTheDiskNoMoreThanItsBind) {
+  ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
+  if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
+  ANameAsksTheDiskNoMoreThanItsBind("mountpoint-reads-snapshots",
                                     /*snapshots=*/true);
 }
 
@@ -1238,14 +1346,14 @@ TEST(DeploymentDirectoryTest, MountpointsMustExistAndAreFoundAgain) {
 // a listing of it with its snapshots' stubs (pinned in that run), a
 // directory, and a file written into it through dcfs, its row and its
 // directory's dirty when the run is killed. The next start with
-// dcfs.mountpoints forgets them before serving (NoteMountpoint), logged once
-// at INFO with the count; serves the name empty; holds no snapshot, so one
+// dcfs.mountpoints forgets what they say before serving (ForgetSides), logged
+// once at INFO with the count; serves the name empty; holds no snapshot, so one
 // deleted on the raw path is let go at once; and keeps the dirty rows until
-// its sync point's syncfs, which clears them (ForgetBelow keeps them:
-// metadata_cache_test's ForgetBelowForgetsOnlyWhatIsBelow).
+// its sync point's syncfs, which clears them.
 TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
   ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
   if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
+  constexpr std::string_view kForgotten = "cached rows may be below a name";
   ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout("forget-below",
                                                     /*snapshots=*/true));
   ASSERT_THAT(Mkdir(l.Below()), IsOk());
@@ -1274,9 +1382,7 @@ TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
   ASSERT_OK_AND_ASSIGN(std::string started, mount->Log());
   EXPECT_THAT(started, HasSubstr("recovery: the last run ended uncleanly"));
-  EXPECT_EQ(Occurrences(started, "dcfs.mountpoints: forgot "), 1) << started;
-  EXPECT_THAT(started, HasSubstr(absl::StrCat("cached rows below ",
-                                              kSnapshotDirectory)));
+  EXPECT_EQ(Occurrences(started, kForgotten), 1) << started;
   EXPECT_THAT(ListDirectory(l.BindTarget()), IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(
       ExpectContents(absl::StrCat(l.Below(), "/sub/content"), "through dcfs"),
@@ -1302,20 +1408,22 @@ TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
   }
   ASSERT_THAT(mount->Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
-  EXPECT_EQ(Occurrences(log, "dcfs.mountpoints: forgot "), 1);
+  EXPECT_EQ(Occurrences(log, kForgotten), 1);
   ExpectNoOutOfBandChange(log);
   // Nothing is left below to forget at the next start, and of the crashed
   // run's dirty rows (the start recovered them: `started`), kept through
   // the forgetting, that sync cleared the two directories': the next start,
   // on the same boot over the same mount, carries the two files that run had
-  // written, which stay in doubt until a reboot (DirtyNeeds::kFailed).
+  // written, which stay in doubt until a reboot (DirtyNeeds::kFailed), and
+  // "d/x", which this run was the first to find with a name set: a file's mark
+  // of that kind waits for a timed sync point.
   EXPECT_THAT(started, HasSubstr("4 dirty entries made unknown"));
   {
     ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again, StartDaemon(l));
     ASSERT_THAT(again->Unmount(), IsOk());
     ASSERT_OK_AND_ASSIGN(std::string next, again->Log());
-    EXPECT_THAT(next, Not(HasSubstr("dcfs.mountpoints: forgot ")));
-    EXPECT_THAT(next, HasSubstr("the last run ended cleanly; 2 dirty entries "
+    EXPECT_THAT(next, Not(HasSubstr(kForgotten)));
+    EXPECT_THAT(next, HasSubstr("the last run ended cleanly; 3 dirty entries "
                                 "carried as they are"));
   }
   EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());

@@ -457,10 +457,6 @@ const NoRunExpected kNoRunExpected[] = {
                "1, so in a running daemon the forget changes nothing; its "
                "harm is at the next start: wipe_test forgets it at every "
                "point between a stop in order and the start"},
-    {.function = "cache_state(closed_mountpoints)",
-     .reason = "it is written at the first start whose dcfs.mountpoints names "
-               "a mountpoint not yet closed, and the scenario passes none: "
-               "forget_cases_test does, and restarts"},
     {.function = "cache_state(last_placeholder_id)",
      .reason = "NULL until a subvolume placeholder is made, which needs a "
                "btrfs snapshot with a nested subvolume: forget_cases_test "

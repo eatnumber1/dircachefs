@@ -1833,6 +1833,8 @@ class DirCacheFSTest : public ::testing::Test {
       ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
       ASSERT_THAT(Migrate(db_, root), IsOk());
       ASSERT_THAT(InitRoot(ctx_, std::move(owned)), IsOk());
+      // As StartRun does: no name of dcfs.mountpoints was set before.
+      ASSERT_THAT(SetClosedMountpoints(db_, "/"), IsOk());
     }
     // As the disk is served, unless a test means another way.
     if (scheme_.has_value()) ctx_.filesystem.sync_scheme = *scheme_;
@@ -2538,8 +2540,12 @@ class DirCacheFSTest : public ::testing::Test {
     return Send(FUSE_IOCTL, static_cast<uint64_t>(id), body, uid, uid);
   }
 
-  Reply Opendir(InodeId id) {
+  // The kernel's O_LARGEFILE, which it adds to each open of a 64-bit program
+  // (glibc's own is 0 there).
+  static constexpr uint32_t kProgramOpen = 0100000;
+  Reply Opendir(InodeId id, uint32_t flags = kProgramOpen) {
     struct fuse_open_in in = {};
+    in.flags = flags;
     std::string body;
     AppendBytes(body, in);
     return Send(FUSE_OPENDIR, static_cast<uint64_t>(id), body);
@@ -2814,8 +2820,10 @@ class DirCacheFSTest : public ::testing::Test {
   };
   static constexpr uint32_t kRoomyListingBuffer = 64 * 1024;
   absl::StatusOr<ListingPart> ListPart(InodeId dir, bool plus, off_t offset,
-                                       uint32_t size = kRoomyListingBuffer) {
+                                       uint32_t size = kRoomyListingBuffer,
+                                       uint64_t fh = 0) {
     struct fuse_read_in in = {};
+    in.fh = fh;
     in.size = size;
     in.offset = static_cast<uint64_t>(offset);
     std::string body;
@@ -5872,182 +5880,6 @@ TEST_F(GoneRowsTest, ALinkEndsTheRetryOfARefusedDelete) {
   EXPECT_TRUE(HasRow(unnamed.id));
 }
 
-// "mp/x" and "y" are links of one file, and "mp/sub" a directory with "old" in
-// it, all cached. An orderly stop comes after a change of the mode of both
-// through dcfs. Then "mp" is a new directory of dcfs.mountpoints.
-class NewMountpointTest : public GoneRowsTest {
- protected:
-  static constexpr mode_t kOldMode = 0644;
-
-  void SetUp() override {
-    GoneRowsTest::SetUp();
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
-    WriteFile(Path("mp/x"));
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("mp/x"), kOldMode, 0),
-                IsOk());
-    LinkOnBacking("mp/x", "y");
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp/sub"), 0755), IsOk());
-    WriteFile(Path("mp/sub/old"));
-    Start();
-    ASSERT_OK_AND_ASSIGN(mp_, Id("mp"));
-    ASSERT_OK_AND_ASSIGN(sub_, Id("sub", mp_));
-    ASSERT_THAT(List(mp_, true), IsOk());
-    ASSERT_THAT(List(sub_, true), IsOk());
-    ASSERT_OK_AND_ASSIGN(x_, Id("x", mp_));
-    ASSERT_THAT(Id("y"), IsOkAndHolds(x_));
-    ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
-    ASSERT_THAT(SetMountId(db_, mount_id_), IsOk());
-    ASSERT_THAT(SyncBacking(ctx_), IsOk());
-    ASSERT_EQ(Chmod(x_, kChangedMode).error, 0);
-    ASSERT_EQ(Chmod(sub_, 0700).error, 0);
-    ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
-    ctx_.mountpoints.names.insert("mp");
-  }
-
-  // As main.cc does with "mp" in dcfs.mountpoints.
-  static void Note(Context &ctx) {
-    EXPECT_THAT(NoteMountpointsInCache(ctx, {{"mp", std::nullopt}}), IsOk());
-  }
-
-  // What a lookup of `name` in `dir` is answered: from the cache, if it knows.
-  static LookupResult::Kind Served(Context &ctx, InodeId dir,
-                                   std::string_view name) {
-    absl::StatusOr<LookupResult> found = LookupOrPopulate(ctx, dir, name);
-    EXPECT_THAT(found, IsOk());
-    return found.ok() ? found->kind : LookupResult::Kind::kUnknown;
-  }
-  static void ExpectServedMode(Context &ctx, InodeId dir, std::string_view name,
-                               mode_t mode) {
-    ASSERT_OK_AND_ASSIGN(LookupResult found, LookupOrPopulate(ctx, dir, name));
-    ASSERT_EQ(found.kind, LookupResult::Kind::kFound);
-    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx, found.id));
-    if (!attr.valid) {
-      ASSERT_THAT(RefreshAttrs(ctx, found.id), IsOk());
-      ASSERT_OK_AND_ASSIGN(attr, GetAttr(ctx, found.id));
-    }
-    EXPECT_EQ(attr.st.st_mode & ALLPERMS, mode);
-  }
-
-  // A start, after `before`, that syncs nothing and forgets what is below the
-  // name, but keeps the row of "mp/x" and its mark, of which it knows nothing
-  // any more.
-  void ExpectOnlyTheMarkStays(absl::FunctionRef<void(Context &)> before) {
-    auto then = [&](Context &ctx) {
-      before(ctx);
-      SyncfsHook() = [] {};
-      Note(ctx);
-      EXPECT_TRUE(SyncfsHook()) << "the start synced";
-      SyncfsHook() = {};
-      EXPECT_TRUE(ctx.mountpoints.Covers(mp_));
-      EXPECT_FALSE(HasRow(sub_));
-      ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx, x_));
-      EXPECT_FALSE(attr.valid);
-      EXPECT_THAT(CachedLookup(ctx, mp_, "x"),
-                  IsOkAndHolds(Field(&LookupResult::kind,
-                                     LookupResult::Kind::kUnknown)));
-      // Its name outside leads to the same row, with its mark.
-      ExpectServedMode(ctx, kRootInode, "y", kChangedMode);
-      EXPECT_THAT(LookupOrPopulate(ctx, kRootInode, "y"),
-                  IsOkAndHolds(Field(&LookupResult::id, x_)));
-      EXPECT_THAT(IsDirty(ctx, x_), IsOkAndHolds(true));
-      EXPECT_THAT(LinkDentry(ctx, mp_, "x", x_), IsOk());  // For the next one.
-    };
-    ASSERT_THAT(Restart("boot", then), IsOk());
-    ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
-  }
-
-  InodeId mp_ = 0;
-  InodeId x_ = 0;
-  InodeId sub_ = 0;
-};
-
-// Whatever its mark waits for, and however the filesystem is synced: without
-// the mark "y" would get a clean row, and a power loss would leave the cache
-// with what the disk does not have.
-TEST_F(NewMountpointTest, AFileThatOwesSomethingKeepsItsMarkAlone) {
-  ExpectOnlyTheMarkStays([](Context &) {});  // That of the change of its mode.
-  auto mark_again = [&](Context &ctx, DirtyNeeds needs) {
-    ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
-    ASSERT_THAT(MarkDirty(ctx, {{x_}}, needs), IsOk());
-  };
-  for (SyncScheme scheme :
-       {SyncScheme::kEachObject, SyncScheme::kEachObjectAndAsk,
-        SyncScheme::kOneCommit, SyncScheme::kOneCommitProvedLater}) {
-    SCOPED_TRACE(static_cast<int>(scheme));
-    for (DirtyNeeds needs : {DirtyNeeds::kChanged, DirtyNeeds::kWritten}) {
-      SCOPED_TRACE(static_cast<int>(needs));
-      ExpectOnlyTheMarkStays([&](Context &ctx) {
-        ctx.filesystem.sync_scheme = scheme;
-        mark_again(ctx, needs);
-      });
-    }
-    // Its fsync has failed.
-    ExpectOnlyTheMarkStays([&](Context &ctx) {
-      ctx.filesystem.sync_scheme = scheme;
-      ASSERT_THAT(MarkFailed(ctx, x_), IsOk());
-    });
-    // An access time alone.
-    ExpectOnlyTheMarkStays([&](Context &ctx) {
-      ctx.filesystem.sync_scheme = scheme;
-      ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
-      ASSERT_THAT(MarkAtimeDirty(ctx, x_), IsOk());
-    });
-  }
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
-  // The power loss: the disk does not have the change.
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("y"), kOldMode, 0), IsOk());
-  auto then = [&](Context &ctx) {
-    ExpectServedMode(ctx, kRootInode, "y", kOldMode);
-  };
-  ASSERT_THAT(Restart("another boot", then), IsOk());
-}
-
-// Where the kernel tells of a failed write once, somebody may have been told
-// before the start: a sync that fails in the run before, and one that succeeds
-// after it, prove nothing of the change.
-TEST_F(NewMountpointTest, ASyncThatFailedBeforeTheStopLeavesTheMark) {
-  ctx_.filesystem.sync_scheme = SyncScheme::kEachObject;
-  StatvfsReadOnly() = true;
-  EXPECT_THAT(SyncBacking(ctx_), Not(IsOk()));
-  StatvfsReadOnly() = false;
-  EXPECT_THAT(SyncBacking(ctx_), IsOk());
-  ExpectOnlyTheMarkStays([](Context &ctx) {
-    ctx.filesystem.sync_scheme = SyncScheme::kEachObject;
-  });
-}
-
-// A file that a sync point has cleared goes with the rest.
-TEST_F(NewMountpointTest, ACleanFilesRowGoes) {
-  ctx_.filesystem.sync_scheme = SyncScheme::kEachObject;
-  ASSERT_THAT(SyncDirty(ctx_), IsOk());
-  ASSERT_THAT(IsDirty(ctx_, x_), IsOkAndHolds(false));
-  ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
-  ASSERT_THAT(Restart("boot", Note), IsOk());
-  EXPECT_FALSE(HasRow(x_));
-}
-
-// While "mp" is a mountpoint, the raw directory bound over it is changed
-// natively, within the contract. Once it is none, what is there is served, on
-// the same boot after an orderly stop too, when dcfs trusts what it has cached.
-TEST_F(NewMountpointTest, WhatIsThereIsServedOnceTheNameIsNoMountpoint) {
-  ASSERT_THAT(Restart("boot", Note), IsOk());
-  ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("mp/x"), kOldMode, 0), IsOk());
-  WriteFile(Path("mp/new"));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("mp/sub/old"), 0), IsOk());
-  WriteFile(Path("mp/sub/new"));
-  ctx_.mountpoints.names.clear();
-  auto then = [&](Context &ctx) {
-    ExpectServedMode(ctx, mp_, "x", kOldMode);
-    EXPECT_EQ(Served(ctx, mp_, "new"), LookupResult::Kind::kFound);
-    ASSERT_OK_AND_ASSIGN(LookupResult sub, LookupOrPopulate(ctx, mp_, "sub"));
-    ASSERT_EQ(sub.kind, LookupResult::Kind::kFound);
-    EXPECT_EQ(Served(ctx, sub.id, "old"), LookupResult::Kind::kNegative);
-    EXPECT_EQ(Served(ctx, sub.id, "new"), LookupResult::Kind::kFound);
-  };
-  ASSERT_THAT(Restart("boot", then), IsOk());
-}
-
 // With every recovered object read, the start syncs nothing.
 TEST_F(GoneRowsTest, AStartThatReadsEveryObjectSyncsNothing) {
   SetUpTree();
@@ -6075,9 +5907,10 @@ TEST_F(GoneRowsTest, AStartThatCarriesDirtyRowsLooksForNoGoneRow) {
   observers_->Remove(&counter);
   // The statement steps of such a start before row F3078, and six of row
   // F3061's (one for the failures no program was told of; two looks at the
-  // oldest rows, three steps each, for one at them all). A step more may read
-  // the cache's disk, which may sleep.
-  constexpr int64_t kSteps = 36;
+  // oldest rows, three steps each, for one at them all), and two for the names
+  // of dcfs.mountpoints that the last start had, and this one. A step more may
+  // read the cache's disk, which may sleep.
+  constexpr int64_t kSteps = 38;
   EXPECT_EQ(counter.counts().steps, kSteps);
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
                           "1 dirty entries carried as they are"),
@@ -28221,6 +28054,906 @@ TEST_F(FuseRequestLiveTest, ForgetOfASpentRequestLogsOnce) {
   EndSession(se);
 }
 
+// The rules for dcfs.mountpoints (formal/README.md, "The names below model"),
+// over SOURCE with "x", "only" and "sub/old" in "mp"; "y", another link of
+// "mp/x"; "z"; and "f" and "e/g" in "d". A run with no names has cached and
+// synced it all, and stopped. An NFS client's handles lead below.
+class NamesBelowTest : public DirCacheFSTest {
+ protected:
+  static constexpr mode_t kOldMode = 0644;
+  static constexpr mode_t kNewMode = 0604;
+  static constexpr int64_t kNoMark = -1;
+  using Names = absl::btree_set<std::string>;
+  enum class Stop { kOrderly, kCrash };
+
+  void SetUp() override {
+    DirCacheFSTest::SetUp();
+    for (std::string_view dir : {"mp", "mp/sub", "d", "d/e", "mp2"}) {
+      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+    }
+    for (std::string_view file :
+         {"mp/x", "mp/only", "mp/sub/old", "mp2/a", "z", "d/f", "d/e/g"}) {
+      WriteFile(Path(file));
+      ASSERT_NO_FATAL_FAILURE(ChangeMode(file, kOldMode));
+    }
+    ASSERT_THAT(
+        BackingLinkat(DirFd::Cwd(), Path("mp/x"), DirFd::Cwd(), Path("y"), 0),
+        IsOk());
+    Start();
+    ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+    ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+    ASSERT_OK_AND_ASSIGN(mp_, Id("mp"));
+    ASSERT_OK_AND_ASSIGN(sub_, Id("sub", mp_));
+    ASSERT_OK_AND_ASSIGN(mp2_, Id("mp2"));
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_OK_AND_ASSIGN(e_, Id("e", d_));
+    for (InodeId dir : {kRootInode, mp_, sub_, mp2_, d_, e_}) {
+      ASSERT_THAT(List(dir, true), IsOk());
+    }
+    ASSERT_OK_AND_ASSIGN(x_, Id("x", mp_));
+    ASSERT_OK_AND_ASSIGN(only_, Id("only", mp_));
+    ASSERT_OK_AND_ASSIGN(old_, Id("old", sub_));
+    ASSERT_OK_AND_ASSIGN(z_, Id("z"));
+    ASSERT_OK_AND_ASSIGN(f_, Id("f", d_));
+    ASSERT_THAT(SyncWhole(ctx_), IsOk());
+    ASSERT_THAT(Dirty(), IsEmpty());
+  }
+
+  // The daemon stops, or dies, and starts again with `names`, as main.cc
+  // starts it.
+  void StartAgain(const Names &names, Stop stop = Stop::kOrderly,
+                  std::string_view boot_id = "boot") {
+    ASSERT_THAT(TryStartAgain(names, stop, boot_id), IsOk());
+    ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+  }
+  absl::Status TryStartAgain(const Names &names, Stop stop,
+                             std::string_view boot_id) {
+    if (se_ != nullptr) EndSession(se_);
+    se_ = nullptr;
+    if (stop == Stop::kOrderly) {
+      RETURN_IF_ERROR(FinishRun(ctx_));
+    } else {
+      RETURN_IF_ERROR(SetCleanShutdown(db_, false));
+    }
+    fs_.reset();
+    ctx_.mounts = MountFds();  // A new process's is empty.
+    RETURN_IF_ERROR(SetNoAtime(ctx_.mounts));
+    ctx_.mountpoints = {};
+    ctx_.mountpoints.names = names;
+    ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
+    std::vector<std::string> list(names.begin(), names.end());
+    ASSIGN_OR_RETURN(MountpointsOnBacking found,
+                     CheckMountpointsOnBacking(ctx_.filesystem, source, list));
+    return Startup(ctx_, std::move(source), boot_id, mount_id_,
+                   /*dead_connection_lives=*/false, found);
+  }
+
+  void ChangeMode(std::string_view path, mode_t mode) {
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path(path), mode, 0), IsOk());
+  }
+  void Move(std::string_view from, std::string_view to) {
+    ASSERT_THAT(
+        BackingRenameat2(DirFd::Cwd(), Path(from), DirFd::Cwd(), Path(to), 0),
+        IsOk());
+  }
+  void Remove(std::string_view path) {
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(path), 0), IsOk());
+  }
+
+  mode_t ModeOf(InodeId id) {
+    auto [reply, attr] = Getattr(id);
+    EXPECT_EQ(reply.error, 0) << id;
+    return attr.mode & ALLPERMS;
+  }
+  // The node of `name` as a LOOKUP answers it: 0 if there is none.
+  InodeId Find(InodeId dir, std::string_view name) {
+    auto [reply, entry] = Lookup(dir, name);
+    EXPECT_EQ(reply.error, 0) << name;
+    return static_cast<InodeId>(entry.nodeid);
+  }
+  // An OPENDIR with `flags`: the open directory's handle.
+  absl::StatusOr<uint64_t> OpenAs(InodeId dir, uint32_t flags) {
+    Reply reply = Opendir(dir, flags);
+    struct fuse_open_out out{};
+    if (reply.error != 0 || reply.payload.size() != sizeof(out)) {
+      return ErrnoToStatus(-reply.error, "opendir reply");
+    }
+    ReadBytes(reply.payload, out);
+    return out.fh;
+  }
+  Reply CloseDirectory(InodeId dir, uint64_t fh) {
+    struct fuse_release_in in = {};
+    in.fh = fh;
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_RELEASEDIR, static_cast<uint64_t>(dir), body);
+  }
+  std::vector<std::string> CallsOf(absl::FunctionRef<void()> requests) {
+    BackingCalls calls;
+    observers_->Add(&calls);
+    requests();
+    observers_->Remove(&calls);
+    return std::move(calls.calls);
+  }
+  // What the mark of `id` needs, or kNoMark.
+  int64_t Needs(InodeId id) {
+    absl::StatusOr<sqlite3::Statement *> row =
+        db_.Prepared("SELECT needs FROM dirty WHERE inode = ?");
+    EXPECT_THAT(row, IsOk());
+    EXPECT_THAT((*row)->Bind(1, id), IsOk());
+    std::vector<int64_t> needs;
+    EXPECT_THAT((*row)->ForEachRow([&](sqlite3::Statement &r) {
+      needs.push_back(r.Column<int64_t>(0));
+      return absl::OkStatus();
+    }),
+                IsOk());
+    return needs.empty() ? kNoMark : needs.front();
+  }
+  bool Known(InodeId id) {
+    absl::StatusOr<bool> known = KnownOutside(ctx_, id);
+    EXPECT_THAT(known, IsOk());
+    return known.ok() && *known;
+  }
+
+  InodeId mp_ = 0, sub_ = 0, mp2_ = 0, d_ = 0, e_ = 0;
+  InodeId x_ = 0, only_ = 0, old_ = 0, z_ = 0, f_ = 0;
+};
+
+// What is outside for sure keeps its facts at a start with a new name: no mark,
+// and no request on it asks the backing. All below is unknown, and so is "y",
+// with its other link there; their rows and handles stay.
+TEST_F(NamesBelowTest, AStartWithANewNameForgetsWhatMayBeBelow) {
+  std::vector<std::string> calls =
+      CallsOf([&] { ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"})); });
+  EXPECT_THAT(calls, Not(Contains("syncfs")));
+  EXPECT_THAT(Dirty(), IsEmpty());
+  EXPECT_THAT(CallsOf([&] {
+                EXPECT_EQ(Find(kRootInode, "z"), z_);
+                EXPECT_EQ(ModeOf(z_), kOldMode);
+                EXPECT_EQ(Find(d_, "f"), f_);
+                EXPECT_EQ(ModeOf(f_), kOldMode);
+                EXPECT_THAT(List(d_, true), IsOk());
+              }),
+              IsEmpty());
+  for (InodeId id : {mp_, sub_, x_, only_, old_}) {
+    EXPECT_FALSE(Known(id)) << id;
+  }
+  // Changed natively, and read each time.
+  for (mode_t mode : {kNewMode, kOldMode}) {
+    for (std::string_view path : {"mp/x", "mp/only", "mp/sub/old"}) {
+      ASSERT_NO_FATAL_FAILURE(ChangeMode(path, mode));
+    }
+    for (InodeId id : {x_, only_, old_}) EXPECT_EQ(ModeOf(id), mode) << id;
+    EXPECT_EQ(Find(kRootInode, "y"), x_);
+    EXPECT_EQ(Find(sub_, "old"), old_);
+  }
+  // The next start with it forgets nothing more, and reads as little.
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  EXPECT_TRUE(Known(z_));
+  EXPECT_THAT(Dirty(), IsEmpty());
+}
+
+// v0.3.0 recorded what is below a name as anything else. Its record has the
+// rows of the names; an empty one may be of a name whose row it had lost.
+TEST_F(NamesBelowTest, AnUpdateFindsTheNamesOfTheOldRecord) {
+  ASSERT_THAT(SetClosedMountpoints(db_, absl::StrCat(mp_, ",", mp2_)), IsOk());
+  // (After the name was taken out, or with it: the same.)
+  ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/x", kNewMode));
+  ASSERT_NO_FATAL_FAILURE(ChangeMode("mp2/a", kNewMode));
+  WriteFile(Path("mp/sub/new"));
+  ASSERT_NO_FATAL_FAILURE(StartAgain({}));
+  EXPECT_THAT(CallsOf([&] { EXPECT_EQ(ModeOf(z_), kOldMode); }), IsEmpty());
+  EXPECT_EQ(ModeOf(Find(kRootInode, "y")), kNewMode);
+  EXPECT_EQ(ModeOf(Find(mp2_, "a")), kNewMode);
+  EXPECT_NE(Find(sub_, "new"), 0);
+}
+
+TEST_F(NamesBelowTest, AnUpdateWithTheNameStillSetForgetsWhatWasRecorded) {
+  for (const std::string &record : {std::string(), absl::StrCat(mp_)}) {
+    SCOPED_TRACE(record);
+    ASSERT_NO_FATAL_FAILURE(StartAgain({}));
+    ASSERT_OK_AND_ASSIGN(x_, Id("x", mp_));
+    ASSERT_THAT(RefreshAttrs(ctx_, x_), IsOk());
+    ASSERT_THAT(SetClosedMountpoints(db_, record), IsOk());
+    ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+    EXPECT_FALSE(Known(x_));
+    EXPECT_TRUE(Known(z_));
+    for (mode_t mode : {kNewMode, kOldMode}) {
+      ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/x", mode));
+      EXPECT_EQ(ModeOf(Find(kRootInode, "y")), mode);
+    }
+  }
+}
+
+// An empty record, once in a cache's life: one sync, then what no name leads to
+// is read again, as a file with a link that no name is known of. No mark, and
+// no read of anything else.
+TEST_F(NamesBelowTest, AnUpdateForgetsWhatALostNameMayHaveHad) {
+  ASSERT_THAT(SetClosedMountpoints(db_, ""), IsOk());
+  std::vector<std::string> calls =
+      CallsOf([&] { ASSERT_NO_FATAL_FAILURE(StartAgain({})); });
+  EXPECT_THAT(calls, Contains("syncfs").Times(1));
+  EXPECT_THAT(Dirty(), IsEmpty());
+  EXPECT_THAT(CallsOf([&] {
+                for (InodeId id : {x_, only_, old_, z_, f_}) ModeOf(id);
+                for (InodeId dir : {kRootInode, mp_, sub_, d_, e_}) {
+                  EXPECT_THAT(List(dir, true), IsOk());
+                }
+              }),
+              IsEmpty());
+  EXPECT_THAT(CallsOf([&] { ASSERT_NO_FATAL_FAILURE(StartAgain({})); }),
+              Not(Contains("syncfs")));
+
+  // Now a name was there, and its row is lost.
+  std::string name = "mp";
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {&name, 1}), IsOk());
+  ASSERT_THAT(SetClosedMountpoints(db_, ""), IsOk());
+  ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/x", kNewMode));
+  ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/only", kNewMode));
+  WriteFile(Path("mp/sub/new"));
+  ASSERT_NO_FATAL_FAILURE(StartAgain({}));
+  EXPECT_THAT(Dirty(), IsEmpty());
+  EXPECT_EQ(ModeOf(Find(kRootInode, "y")), kNewMode);
+  EXPECT_EQ(ModeOf(only_), kNewMode);
+  EXPECT_NE(Find(sub_, "new"), 0);
+}
+
+// A cache with nothing in it has nothing to read again.
+TEST_F(NamesBelowTest, AnUpdateOfAnEmptyCacheSyncsNothing) {
+  ASSERT_THAT(db_.Exec("DELETE FROM inodes WHERE id != 1"), IsOk());
+  ASSERT_THAT(SetClosedMountpoints(db_, ""), IsOk());
+  EXPECT_THAT(CallsOf([&] { ASSERT_NO_FATAL_FAILURE(StartAgain({})); }),
+              Not(Contains("syncfs")));
+  EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds("/"));
+}
+
+// If that sync fails, so does the start, and the record says so to the next.
+TEST_F(NamesBelowTest, AnUpdateThatCannotSyncLeavesItsRecord) {
+  ASSERT_THAT(SetClosedMountpoints(db_, ""), IsOk());
+  SyncfsFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(TryStartAgain({}, Stop::kOrderly, "boot")), EIO);
+  EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds(""));
+  EXPECT_THAT(
+      CallsOf([&] { ASSERT_NO_FATAL_FAILURE(StartAgain({}, Stop::kCrash)); }),
+      Contains("syncfs").Times(1));
+  EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds("/"));
+}
+
+TEST_F(NamesBelowTest, ARecordOfNoFormIsDamage) {
+  for (std::string_view damaged : {"mp", "2,", "2;5", ".mp/"}) {
+    ASSERT_THAT(SetClosedMountpoints(db_, damaged), IsOk());
+    EXPECT_THAT(TryStartAgain({}, Stop::kCrash, "boot"),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("closed_mountpoints")))
+        << damaged;
+  }
+}
+
+// A name taken out opens what is below it again, whatever became of its
+// directory, and whether another is set or stays set. What was changed natively
+// may not be on the disk: the first record of each object says so.
+TEST_F(NamesBelowTest, ANameTakenOutIsReadAgainAndMarked) {
+  for (const auto &[before, after] :
+       {std::pair(Names{"mp"}, Names{}), std::pair(Names{"mp"}, Names{"mp2"}),
+        std::pair(Names{"mp", "mp2"}, Names{"mp2"})}) {
+    SCOPED_TRACE(absl::StrCat(absl::StrJoin(before, ","), " to ",
+                              absl::StrJoin(after, ",")));
+    ASSERT_NO_FATAL_FAILURE(StartAgain(before));
+    ASSERT_THAT(SyncWhole(ctx_), IsOk());
+    ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/x", kNewMode));
+    ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/only", kNewMode));
+    WriteFile(Path("mp/sub/new"));
+    ASSERT_NO_FATAL_FAILURE(StartAgain(after));
+    EXPECT_NE(Find(sub_, "new"), 0);
+    EXPECT_NE(Needs(sub_), kNoMark);
+    EXPECT_EQ(Find(mp_, "only"), only_);
+    EXPECT_EQ(ModeOf(only_), kNewMode);
+    EXPECT_NE(Needs(only_), kNoMark);
+    EXPECT_NE(Needs(mp_), kNoMark);
+    EXPECT_EQ(ModeOf(Find(kRootInode, "y")), kNewMode);
+    EXPECT_TRUE(Known(only_));
+    EXPECT_THAT(CallsOf([&] { EXPECT_EQ(ModeOf(only_), kNewMode); }),
+                IsEmpty());
+    EXPECT_EQ(Needs(z_), kNoMark);
+    // The next start on this boot still marks; not one after it.
+    ASSERT_NO_FATAL_FAILURE(StartAgain(after));
+    EXPECT_TRUE(ctx_.mountpoints.taken_out);
+    ASSERT_NO_FATAL_FAILURE(
+        StartAgain(after, Stop::kOrderly, absl::StrCat("after ", mp_)));
+    EXPECT_FALSE(ctx_.mountpoints.taken_out);
+    ASSERT_NO_FATAL_FAILURE(StartAgain({}));
+    ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/x", kOldMode));
+    ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/only", kOldMode));
+    ASSERT_NO_FATAL_FAILURE(Remove("mp/sub/new"));
+  }
+}
+
+// With a name set, what is found for the first time is marked, as the native
+// change that brought it out may not be on the disk. A start over the same
+// mount opens none of it; one over another mount opens each once by its handle,
+// and the directory again to look the name up in it.
+TEST_F(NamesBelowTest, AStartOverAnotherMountOpensWhatWasFirstFound) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp", "mp2"}));
+  ASSERT_THAT(SyncWhole(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), IsEmpty());
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  InodeId a = Find(mp2_, "a");
+  EXPECT_EQ(ModeOf(a), kOldMode);
+  EXPECT_THAT(Dirty(), UnorderedElementsAre(mp2_, a));
+  auto opens = [&] {
+    return absl::c_count(
+        CallsOf([&] { ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"})); }),
+        "open_by_handle_at");
+  };
+  EXPECT_EQ(opens(), 0);
+  EXPECT_THAT(Dirty(), UnorderedElementsAre(mp2_, a));
+  ++mount_id_;
+  EXPECT_EQ(opens(), 3);
+}
+
+// The names are recorded, not their rows: one whose directory went with it is
+// seen by the next start all the same.
+TEST_F(NamesBelowTest, ANameWhoseDirectoryIsGoneIsTakenOut) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/x", kNewMode));
+  ASSERT_NO_FATAL_FAILURE(Move("mp", "moved"));
+  ASSERT_THAT(DeleteInode(ctx_, mp_), IsOk());
+  ASSERT_NO_FATAL_FAILURE(StartAgain({}));
+  EXPECT_TRUE(ctx_.mountpoints.taken_out);
+  EXPECT_EQ(ModeOf(Find(kRootInode, "y")), kNewMode);
+  EXPECT_NE(Needs(x_), kNoMark);
+}
+
+// A directory moved through dcfs while it was no name's, not synced; then a
+// name covers it and goes. Its mark stays all the while, so once a power loss
+// has undone the move, the cache does not have it.
+TEST_F(NamesBelowTest, ADirtyDirectoryBelowKeepsItsMark) {
+  EXPECT_EQ(Rename(sub_, "old", sub_, "new").error, 0);
+  ASSERT_NE(Needs(sub_), kNoMark);
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  EXPECT_NE(Needs(sub_), kNoMark);
+  ASSERT_NO_FATAL_FAILURE(StartAgain({}));
+  EXPECT_THAT(List(sub_, false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "new")));
+  EXPECT_NE(Needs(sub_), kNoMark);
+  ASSERT_NO_FATAL_FAILURE(Move("mp/sub/new", "mp/sub/old"));
+  ASSERT_NO_FATAL_FAILURE(StartAgain({}, Stop::kCrash, "another boot"));
+  EXPECT_THAT(List(sub_, false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "old")));
+}
+
+// Whatever a mark of a file below waits for.
+TEST_F(NamesBelowTest, EveryMarkBelowStays) {
+  ASSERT_THAT(MarkDirty(ctx_, {{x_}}, DirtyNeeds::kChanged), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, {{only_}}, DirtyNeeds::kWritten), IsOk());
+  ASSERT_THAT(MarkFailed(ctx_, old_), IsOk());
+  ASSERT_THAT(MarkAtimeDirty(ctx_, mp2_), IsOk());
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp", "mp2"}));
+  EXPECT_EQ(Needs(x_), static_cast<int64_t>(DirtyNeeds::kChanged));
+  EXPECT_EQ(Needs(only_), static_cast<int64_t>(DirtyNeeds::kWritten));
+  EXPECT_EQ(Needs(old_), static_cast<int64_t>(DirtyNeeds::kFailed));
+  EXPECT_THAT(Dirty(), UnorderedElementsAre(x_, only_, old_, mp2_));
+}
+
+// A recovery does not know where what it recovers is: "z" was moved out of "mp"
+// through dcfs, and the power loss undid that. The name it had when dcfs died
+// does not show it to be outside. A new mount of SOURCE on the same boot too.
+TEST_F(NamesBelowTest, ARecoveryDoubtsWhereItsObjectsAre) {
+  for (bool new_boot : {true, false}) {
+    SCOPED_TRACE(new_boot);
+    ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+    EXPECT_EQ(Rename(mp_, "only", d_, "only").error, -EROFS);  // "mp" itself.
+    ASSERT_NE(Find(sub_, "old"), 0);
+    EXPECT_EQ(Rename(sub_, "old", d_, "old").error, 0);
+    EXPECT_EQ(ModeOf(old_), kOldMode);
+    EXPECT_TRUE(Known(old_));
+    // The power loss, or the new mount after one, undid it.
+    ASSERT_NO_FATAL_FAILURE(Move("d/old", "mp/sub/old"));
+    if (!new_boot) ++mount_id_;
+    ASSERT_NO_FATAL_FAILURE(
+        StartAgain({"mp"}, Stop::kCrash, new_boot ? "second boot" : "boot"));
+    EXPECT_EQ(Find(d_, "old"), 0);
+    for (mode_t mode : {kNewMode, kOldMode}) {
+      ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/sub/old", mode));
+      EXPECT_EQ(ModeOf(old_), mode);
+    }
+    EXPECT_FALSE(Known(old_));
+    ASSERT_NO_FATAL_FAILURE(StartAgain({}));
+    ASSERT_NO_FATAL_FAILURE(StartAgain({}, Stop::kOrderly, "boot"));
+  }
+}
+
+// The access time that a program is shown of what is below is the backing's:
+// not a later one that dcfs stamped in its cache before the name was set, nor
+// one that a program turned back natively since.
+TEST_F(NamesBelowTest, AnAccessTimeBelowIsTheBackings) {
+  auto shown = [&](InodeId id) {
+    auto [reply, attr] = Getattr(id);
+    EXPECT_EQ(reply.error, 0);
+    return absl::FromUnixSeconds(static_cast<int64_t>(attr.atime)) +
+           absl::Nanoseconds(attr.atimensec);
+  };
+  SetTimes(Path("mp/sub"), kOldAtimeAgo, kOldMtimeAgo);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, sub_), IsOk());
+  ASSERT_THAT(DropAtimeStamp(ctx_, sub_), IsOk());
+  ASSERT_THAT(List(sub_, true), IsOk());
+  ASSERT_GT(shown(sub_), BackingAtime(Path("mp/sub")))
+      << "stamped in the cache";
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  EXPECT_EQ(shown(sub_), BackingAtime(Path("mp/sub")));
+  SetTimes(Path("mp/sub"), 2 * kOldAtimeAgo, kOldMtimeAgo);
+  EXPECT_EQ(shown(sub_), BackingAtime(Path("mp/sub")));
+}
+
+// A READLINK below stamps the source, which alone has the time, and says
+// nothing: the cache is not meant to have it.
+TEST_F(NamesBelowTest, AReadlinkBelowIsStampedOnTheSource) {
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("mp/sub/link")),
+              IsOk());
+  SetTimes(Path("mp/sub/link"), kOldAtimeAgo, kOldMtimeAgo);
+  absl::Time old = BackingAtime(Path("mp/sub/link"));
+  ASSERT_THAT(MarkDirComplete(ctx_, sub_, false), IsOk());
+  ASSERT_THAT(MarkUnknown(ctx_, sub_, {{"link"}}), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId link, Id("link", sub_));
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  ASSERT_FALSE(Known(link));
+  WarningCapture capture;
+  EXPECT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(link), "").payload,
+            "target");
+  EXPECT_THAT(capture.lines, IsEmpty());
+  EXPECT_GT(BackingAtime(Path("mp/sub/link")), old);
+}
+
+// A count of 0 of a file whose only link was below: the power loss undid its
+// removal, and it is not outside for that (DoubtUnlinkedRows).
+TEST_F(NamesBelowTest, AnUndoneRemovalBelowIsNotTakenForOneOutside) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  // As the removal left it while the file was open.
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE inodes SET nlink = 0 WHERE id = ", old_)),
+      IsOk());
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}, Stop::kCrash, "another boot"));
+  ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/sub/old", kNewMode));
+  EXPECT_FALSE(Known(old_));
+  EXPECT_EQ(ModeOf(old_), kNewMode);
+  ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/sub/old", kOldMode));
+  EXPECT_EQ(ModeOf(old_), kOldMode);
+}
+
+// How long the kernel may keep a reply: a rename or a link takes a file below
+// with the timeout of its name and attributes, which its reply cannot change.
+TEST_F(NamesBelowTest, WhatMayGoBelowIsNotKeptByTheKernel) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  auto expect = [&](const struct fuse_entry_out &entry, bool name, bool attrs) {
+    EXPECT_EQ(entry.entry_valid != 0 || entry.entry_valid_nsec != 0, name);
+    EXPECT_EQ(entry.attr_valid != 0 || entry.attr_valid_nsec != 0, attrs);
+  };
+  struct Case {
+    std::string_view what;
+    InodeId dir;
+    std::string_view name;
+    bool keeps_name;
+    bool keeps_attrs;
+  };
+  for (const Case &c : {
+           Case{.what = "a directory",
+                .dir = kRootInode,
+                .name = "d",
+                .keeps_name = true,
+                .keeps_attrs = true},
+           Case{.what = "a file",
+                .dir = kRootInode,
+                .name = "z",
+                .keeps_name = false,
+                .keeps_attrs = true},
+           Case{.what = "a file with a link below",
+                .dir = kRootInode,
+                .name = "y",
+                .keeps_name = false,
+                .keeps_attrs = false},
+           Case{.what = "no name",
+                .dir = d_,
+                .name = "none",
+                .keeps_name = true,
+                .keeps_attrs = false},
+           Case{.what = "a file below",
+                .dir = sub_,
+                .name = "old",
+                .keeps_name = false,
+                .keeps_attrs = false},
+           Case{.what = "no name below",
+                .dir = sub_,
+                .name = "none",
+                .keeps_name = false,
+                .keeps_attrs = false},
+       }) {
+    SCOPED_TRACE(c.what);
+    auto [reply, entry] = Lookup(c.dir, c.name);
+    ASSERT_EQ(reply.error, 0);
+    expect(entry, c.keeps_name, c.keeps_attrs);
+    if (entry.nodeid == 0) continue;
+    ASSERT_OK_AND_ASSIGN(auto listed, PlusEntries(c.dir));
+    ASSERT_TRUE(listed.contains(std::string(c.name)));
+    expect(listed.at(std::string(c.name)), c.keeps_name, c.keeps_attrs);
+  }
+  // A directory below.
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp/sub/dir"), 0755), IsOk());
+  expect(Lookup(sub_, "dir").second, false, false);
+  // One made here, and a link.
+  Created made = Create(d_, "made", O_RDWR);
+  ASSERT_EQ(made.reply.error, 0);
+  struct fuse_entry_out entry{};
+  ReadBytes(made.reply.payload, entry);
+  EXPECT_EQ(entry.entry_valid, 0U);
+  EXPECT_EQ(Release(made.id, made.fh).error, 0);
+  expect(LinkEntry(z_, d_, "z2").second, false, true);
+  expect(LinkEntry(z_, sub_, "z3").second, false, false);
+  // What dcfs makes outside needs no mark but its own.
+  auto [mkdir, dir] = Mkdir(d_, "made too");
+  ASSERT_EQ(mkdir.error, 0);
+  EXPECT_EQ(Needs(dir), static_cast<int64_t>(DirtyNeeds::kCreated));
+  EXPECT_TRUE(Known(dir));
+  EXPECT_TRUE(Known(made.id));
+}
+
+// The kernel keeps an ACL whatever the timeout, unless its attributes are
+// dropped while dcfs answers.
+TEST_F(NamesBelowTest, AnAclOfWhatMayBeBelowIsNotKeptByTheKernel) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  FakeKernelCache kernel;
+  ctx_.kernel_cache = &kernel;
+  absl::Cleanup restore = [this] { ctx_.kernel_cache = &NoKernelCache(); };
+  for (std::string_view name :
+       {"system.posix_acl_access", "system.posix_acl_default"}) {
+    kernel.dropped.clear();
+    Getxattr(z_, name);
+    EXPECT_THAT(kernel.dropped, IsEmpty());
+    Getxattr(old_, name);
+    EXPECT_THAT(kernel.dropped, ElementsAre(old_));
+  }
+  kernel.dropped.clear();
+  Getxattr(old_, "user.a");
+  EXPECT_THAT(kernel.dropped, IsEmpty());
+}
+
+// A listing below is the backing's, each time, in parts and with its names
+// changing between them; a name that is gone when its entry is asked for is
+// listed as readdir(2) has it.
+TEST_F(NamesBelowTest, AListingBelowIsTheBackings) {
+  constexpr int kNames = 100;
+  constexpr size_t kPadding = 200;
+  constexpr uint32_t kPartBytes = 8 * 1024;  // Less than all of them.
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  std::vector<std::string> names = {".", "..", "old"};
+  for (int i = 0; i < kNames; ++i) {
+    names.push_back(absl::StrCat("n", i, "_", std::string(kPadding, 'n')));
+    WriteFile(Path(absl::StrCat("mp/sub/", names.back())));
+  }
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    std::vector<std::string> listed;
+    int parts = 0;
+    for (off_t at = 0;; ++parts) {
+      ASSERT_OK_AND_ASSIGN(ListingPart part,
+                           ListPart(sub_, plus, at, kPartBytes));
+      if (part.names.empty()) break;
+      listed.insert(listed.end(), part.names.begin(), part.names.end());
+      at = part.next;
+    }
+    EXPECT_THAT(listed, testing::UnorderedElementsAreArray(names));
+    EXPECT_GT(parts, 1);
+    WriteFile(Path("mp/sub/later"));
+    EXPECT_NE(Find(sub_, "later"), 0);
+    EXPECT_EQ(Cached(sub_, "later").first, LookupResult::Kind::kUnknown);
+    ASSERT_NO_FATAL_FAILURE(Remove("mp/sub/later"));
+    EXPECT_EQ(Find(sub_, "later"), 0);
+  }
+  // (The first name asked for, whichever it is: "old" is gone by then, or was
+  // found.)
+  AtBackingCall gone("ProbeChild", [&](int n) {
+    if (n == 1) Remove("mp/sub/old");
+  });
+  observers_->Add(&gone);
+  EXPECT_THAT(List(sub_, true), IsOkAndHolds(Contains("old")));
+  observers_->Remove(&gone);
+  EXPECT_THAT(List(sub_, true), IsOkAndHolds(Not(Contains("old"))));
+  EXPECT_THAT(IsDirComplete(ctx_, sub_), IsOkAndHolds(false));
+}
+
+// A name's directory is known from the start on by what it is, though the cache
+// has lost the name that led to it: a handle of it may come before a look-up.
+TEST_F(NamesBelowTest, ANameIsNotedByItsBackingDirectory) {
+  ASSERT_THAT(ForgetName(ctx_, kRootInode, "mp"), IsOk());
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  EXPECT_THAT(List(mp_, true), IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  EXPECT_EQ(Mkdir(mp_, "x").first.error, -EROFS);
+  ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/sub/old", kNewMode));
+  EXPECT_EQ(ModeOf(old_), kNewMode);
+}
+
+// (A LINK of a file with no name yet has a reply of its own making.)
+TEST_F(NamesBelowTest, ANewNameOfAnUnnamedFileIsNotKeptByTheKernel) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  Created unnamed = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(unnamed.reply.error, 0);
+  auto [reply, entry] = LinkEntry(unnamed.id, d_, "named");
+  EXPECT_EQ(reply.error, 0);
+  EXPECT_EQ(static_cast<InodeId>(entry.nodeid), unnamed.id);
+  EXPECT_EQ(entry.entry_valid, 0U);
+  EXPECT_EQ(Release(unnamed.id, unnamed.fh).error, 0);
+}
+
+// To open a directory by its handle, the kernel reads its parent for its name
+// and looks that up (HandleWalks): below a set name too, whose listing shows
+// nobody else a name.
+TEST_F(NamesBelowTest, TheKernelsOwnWalkFindsAChildItHolds) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  // Not found, and the backing is not asked.
+  auto expect_none = [&](std::string_view name) {
+    EXPECT_THAT(
+        CallsOf([&] { EXPECT_EQ(Lookup(mp_, name).first.error, -ENOENT); }),
+        IsEmpty())
+        << name;
+  };
+  EXPECT_EQ(Find(sub_, "."), sub_);
+  expect_none("sub");
+  ASSERT_OK_AND_ASSIGN(uint64_t walk, OpenAs(mp_, 0));
+  ASSERT_OK_AND_ASSIGN(uint64_t program, OpenAs(mp_, kProgramOpen));
+  for (bool plus : {false, true}) {
+    // An empty directory's listing needs no disk.
+    EXPECT_THAT(CallsOf([&] {
+                  ASSERT_OK_AND_ASSIGN(
+                      ListingPart part,
+                      ListPart(mp_, plus, 0, kRoomyListingBuffer, program));
+                  EXPECT_THAT(part.names, UnorderedElementsAre(".", ".."));
+                }),
+                IsEmpty());
+    expect_none("sub");
+  }
+  for (bool plus : {false, true}) {
+    ASSERT_OK_AND_ASSIGN(ListingPart part,
+                         ListPart(mp_, plus, 0, kRoomyListingBuffer, walk));
+    EXPECT_THAT(part.names, UnorderedElementsAre(".", "..", "sub"));
+    ASSERT_OK_AND_ASSIGN(
+        part, ListPart(mp_, plus, part.next, kRoomyListingBuffer, walk));
+    EXPECT_THAT(part.names, IsEmpty());
+  }
+  EXPECT_EQ(CloseDirectory(mp_, walk).error, 0);
+  EXPECT_EQ(CloseDirectory(mp_, program).error, 0);
+  // (The kernel asks for the ACL of the directory before the name.)
+  Getxattr(mp_, "system.posix_acl_access");
+  for (bool again : {false, true}) {
+    SCOPED_TRACE(again);
+    auto [reply, entry] = Lookup(mp_, "sub");
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_EQ(static_cast<InodeId>(entry.nodeid), sub_);
+    EXPECT_EQ(entry.entry_valid, 0U);
+    EXPECT_EQ(entry.attr_valid, 0U);
+  }
+  expect_none("x");
+  Forget(sub_, 2);
+  EXPECT_EQ(Find(mp_, "sub"), sub_);
+  Forget(sub_, 2);
+  expect_none("sub");
+  // The last FORGET may come in a batch.
+  EXPECT_EQ(Find(sub_, "."), sub_);
+  ASSERT_OK_AND_ASSIGN(walk, OpenAs(mp_, 0));
+  ASSERT_THAT(ListPart(mp_, true, 0, kRoomyListingBuffer, walk), IsOk());
+  EXPECT_EQ(CloseDirectory(mp_, walk).error, 0);
+  EXPECT_EQ(Find(mp_, "sub"), sub_);
+  BatchForget({{sub_, 2}});
+  expect_none("sub");
+}
+
+// The mount over the name renames and removes with no request to dcfs: a noted
+// name leads to the child that was opened, or to nothing.
+TEST_F(NamesBelowTest, ANotedNameThatLeadsElsewhereIsNotFound) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  EXPECT_EQ(Find(only_, "."), only_);
+  auto walk_there = [&] {
+    ASSERT_OK_AND_ASSIGN(uint64_t walk, OpenAs(mp_, 0));
+    ASSERT_THAT(ListPart(mp_, true, 0, kRoomyListingBuffer, walk), IsOk());
+    EXPECT_EQ(CloseDirectory(mp_, walk).error, 0);
+  };
+  walk_there();
+  EXPECT_EQ(Find(mp_, "only"), only_);
+  ASSERT_NO_FATAL_FAILURE(Move("mp/only", "mp/moved"));
+  EXPECT_EQ(Lookup(mp_, "only").first.error, -ENOENT);
+  EXPECT_EQ(Lookup(mp_, "moved").first.error, -ENOENT);
+  WriteFile(Path("mp/only"));
+  EXPECT_EQ(Lookup(mp_, "only").first.error, -ENOENT);
+  walk_there();
+  EXPECT_EQ(Find(mp_, "moved"), only_);
+  EXPECT_EQ(Lookup(mp_, "only").first.error, -ENOENT);
+}
+
+// Whom a set name's directory lets in is for the kernel to check, by what the
+// backing has each time it asks: the mount over it changes that with no
+// request.
+TEST_F(NamesBelowTest, ANamesOwnerModeAndXattrsAreTheBackings) {
+  constexpr uid_t kUser = 1234;
+  constexpr gid_t kGroup = 2345;
+  constexpr mode_t kModes[] = {0750, 0711};
+  uint8_t v[] = {'v'};
+  ASSERT_THAT(BackingSetxattr(Path("mp"), "user.a", v, 0), IsOk());
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  FakeKernelCache kernel;
+  ctx_.kernel_cache = &kernel;
+  absl::Cleanup restore = [this] { ctx_.kernel_cache = &NoKernelCache(); };
+  uid_t uid = kUser;
+  for (mode_t mode : kModes) {
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("mp"), uid, kGroup, 0),
+                IsOk());
+    ASSERT_NO_FATAL_FAILURE(ChangeMode("mp", mode));
+    auto [got, attr] = Getattr(mp_);
+    auto [found, entry] = Lookup(kRootInode, "mp");
+    auto [self, dot] = Lookup(mp_, ".");
+    EXPECT_EQ(got.error, 0);
+    EXPECT_EQ(found.error, 0);
+    EXPECT_EQ(self.error, 0);
+    EXPECT_EQ(entry.attr_valid, 0U);
+    EXPECT_EQ(dot.attr_valid, 0U);
+    for (const struct fuse_attr &a : {attr, entry.attr, dot.attr}) {
+      EXPECT_EQ(a.mode, S_IFDIR | mode);
+      EXPECT_EQ(a.uid, uid);
+      EXPECT_EQ(a.gid, kGroup);
+      EXPECT_EQ(a.nlink, 2U);
+      EXPECT_EQ(a.size, 0U);
+      EXPECT_EQ(a.mtime, 0U);
+    }
+    ++uid;
+  }
+  EXPECT_EQ(Getxattr(mp_, "user.a", 1).payload, "v");
+  constexpr uint32_t kRoom = 1024;
+  EXPECT_THAT(Listxattr(mp_, kRoom).payload, HasSubstr("user.a"));
+  EXPECT_EQ(Chmod(mp_, kModes[0]).error, -EROFS);
+  // The kernel keeps no ACL of it.
+  kernel.dropped.clear();
+  Getxattr(mp_, "system.posix_acl_access");
+  EXPECT_THAT(kernel.dropped, ElementsAre(mp_));
+  // The disk's error is what the program gets, with nothing made up for it.
+  StatxFailure() = EIO;
+  EXPECT_EQ(Getattr(mp_).first.error, -EIO);
+  // A LOOKUP's error would unmount what is on the name (EntryOfKnownDirectory):
+  // it has what was read last, which the kernel asks for again.
+  StatxFailure() = EIO;
+  auto [reply, entry] = Lookup(kRootInode, "mp");
+  EXPECT_EQ(reply.error, 0);
+  EXPECT_EQ(entry.attr_valid, 0U);
+  EXPECT_EQ(entry.attr.nlink, 2U);
+  EXPECT_EQ(entry.attr.mtime, 0U);
+}
+
+// A LOOKUP of a set name that is a subvolume asks the backing nothing: to find
+// the subvolume can wake the disk though something is mounted on the name, and
+// an error would unmount that. A stat reads it.
+TEST_F(NamesBelowTest, ALookupOfASubvolumesSetNameReadsNothing) {
+  constexpr mode_t kMode = 0710;
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("snaps"), 0755), IsOk());
+  FakeSubvolume("snaps");
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"snaps"}));
+  InodeId snaps = Find(kRootInode, "snaps");
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("snaps"), kMode, 0), IsOk());
+  StatxFailure() = EIO;
+  EXPECT_THAT(CallsOf([&] {
+                auto [reply, entry] = Lookup(kRootInode, "snaps");
+                EXPECT_EQ(reply.error, 0);
+                EXPECT_EQ(static_cast<InodeId>(entry.nodeid), snaps);
+                EXPECT_EQ(entry.attr_valid, 0U);
+                EXPECT_EQ(entry.attr.mode & S_IFMT, S_IFDIR);
+                EXPECT_EQ(entry.attr.nlink, 2U);
+                EXPECT_EQ(entry.attr.mtime, 0U);
+              }),
+              IsEmpty());
+  EXPECT_EQ(Getattr(snaps).first.error, -EIO);
+  EXPECT_EQ(ModeOf(snaps), kMode);
+}
+
+// The root's listing gives a set name with no attributes: to read them is to
+// wake the disk for a directory that the mount over it hides.
+TEST_F(NamesBelowTest, AListingOfTheRootReadsNoSetName) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  EXPECT_EQ(Find(kRootInode, "mp"), mp_);
+  // Of "y", which has a link below, they are read each time.
+  std::vector<std::string> of_y =
+      CallsOf([&] { EXPECT_EQ(Getattr(x_).first.error, 0); });
+  EXPECT_THAT(CallsOf([&] {
+                EXPECT_THAT(List(kRootInode, true),
+                            IsOkAndHolds(Contains("mp")));
+              }),
+              ElementsAreArray(of_y));
+}
+
+// The row of a name's directory went: the start makes it again, and all that is
+// below stays below.
+TEST_F(NamesBelowTest, ANameWithoutARowGetsOneAtTheStart) {
+  ASSERT_THAT(DeleteInode(ctx_, mp_), IsOk());
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  for (mode_t mode : {kNewMode, kOldMode}) {
+    ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/sub/old", mode));
+    EXPECT_EQ(Find(sub_, "old"), old_);
+    EXPECT_EQ(ModeOf(old_), mode);
+  }
+  EXPECT_FALSE(Known(old_));
+}
+
+// A listing's reply holds some of the names, and an empty one ends it: the
+// kernel reads on until the child's comes, wherever it is.
+TEST_F(NamesBelowTest, AWalkReadsPastTheNamesOfOthers) {
+  constexpr int kNames = 200;
+  constexpr uint32_t kPartBytes = 1024;
+  for (int i = 0; i < kNames; ++i) {
+    WriteFile(Path(absl::StrCat("mp/n", i)));
+  }
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  EXPECT_EQ(Find(sub_, "."), sub_);
+  EXPECT_EQ(Find(only_, "."), only_);
+  for (bool plus : {false, true}) {
+    ASSERT_OK_AND_ASSIGN(uint64_t walk, OpenAs(mp_, 0));
+    std::vector<std::string> listed;
+    std::vector<std::string> calls = CallsOf([&] {
+      for (off_t at = 0;;) {
+        ASSERT_OK_AND_ASSIGN(ListingPart part,
+                             ListPart(mp_, plus, at, kPartBytes, walk));
+        if (part.names.empty()) break;
+        listed.insert(listed.end(), part.names.begin(), part.names.end());
+        at = part.next;
+      }
+    });
+    EXPECT_THAT(listed, UnorderedElementsAre(".", "..", "sub", "only"));
+    // Of all the names, only theirs were looked up.
+    EXPECT_THAT(calls, Contains("ProbeChild").Times(2));
+    EXPECT_EQ(CloseDirectory(mp_, walk).error, 0);
+  }
+}
+
+// Of a directory whose way to the root is not known nothing is recorded, and
+// its requests are served all the same.
+TEST_F(NamesBelowTest, ADirectoryWhoseSideCannotBeToldIsServedUnrecorded) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  ASSERT_THAT(ForgetSides(ctx_, {{e_}}), IsOk());
+  std::string name = "e";
+  ASSERT_THAT(MarkUnknown(ctx_, d_, {&name, 1}), IsOk());
+  // The first open is the look for its parent.
+  OpenByHandleFailures() = {EIO};
+  EXPECT_NE(Find(e_, "g"), 0);
+  EXPECT_FALSE(Known(e_));
+  EXPECT_EQ(Cached(e_, "g").first, LookupResult::Kind::kUnknown);
+  // The next request finds it.
+  EXPECT_NE(Find(e_, "g"), 0);
+  EXPECT_TRUE(Known(e_));
+  EXPECT_NE(Needs(e_), kNoMark);
+  EXPECT_EQ(Cached(e_, "g").first, LookupResult::Kind::kFound);
+}
+
+// A damaged cache whose names lead round in a ring is an error, not a request
+// without an end.
+TEST_F(NamesBelowTest, AWayThatLeadsBackIsAnError) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  ASSERT_THAT(ForgetSides(ctx_, {{d_, e_}}), IsOk());
+  std::string name = "d";
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {&name, 1}), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, d_, "e", e_), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, e_, "d", d_), IsOk());
+  absl::Status looked = LookAtSide(ctx_, e_);
+  EXPECT_EQ(StatusToErrno(looked), EIO);
+  EXPECT_THAT(looked, StatusIs(testing::_, HasSubstr("below itself")));
+}
+
+// Rule C's mark of a directory, which nothing proves before the next boot where
+// a filesystem tells of a failed write once: no timer comes back for it, and an
+// fsync reads the directory again.
+TEST_F(NamesBelowTest, AMarkThatNothingProvesDrivesNoSyncPoint) {
+  scheme_ = SyncScheme::kEachObject;
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  ASSERT_NO_FATAL_FAILURE(StartAgain({}));
+  EXPECT_THAT(List(sub_, true), IsOk());
+  EXPECT_EQ(Needs(sub_), static_cast<int64_t>(DirtyNeeds::kFailed));
+  EXPECT_FALSE(ctx_.dirty.any);
+  EXPECT_EQ(Fsyncdir(sub_).error, 0);
+  EXPECT_EQ(Needs(sub_), static_cast<int64_t>(DirtyNeeds::kFailed));
+}
+
 // "mp", a name of dcfs.mountpoints, and "out" each hold "a/b", with
 // directories "dir" and "dir2" and files "f" and "g" in it. An NFS client's
 // handles lead below "mp".
@@ -28245,13 +28978,21 @@ class RenameAcrossTest : public DirCacheFSTest {
     }
     ctx_.mountpoints.names.insert("mp");
     Start();
-    ASSERT_EQ(Lookup(kRootInode, "mp").first.error, 0);
     for (Side *side : {&below_, &outside_}) {
-      ASSERT_OK_AND_ASSIGN(InodeId name, Id(side->path));
+      InodeId name = Find(kRootInode, side->path);
+      // (The handle of what is in "mp", from before it was a name.)
       ASSERT_OK_AND_ASSIGN(side->top, Id("a", name));
-      ASSERT_OK_AND_ASSIGN(side->deep, Id("b", side->top));
-      ASSERT_THAT(PopulateDirectory(ctx_, side->deep), IsOk());
+      side->deep = Find(side->top, "b");
+      ASSERT_THAT(List(side->deep, true), IsOk());
     }
+    ASSERT_THAT(SyncWhole(ctx_), IsOk());  // The marks of the first records.
+  }
+
+  // The node of `name` as a LOOKUP answers it.
+  InodeId Find(InodeId dir, std::string_view name) {
+    auto [reply, entry] = Lookup(dir, name);
+    EXPECT_EQ(reply.error, 0) << name;
+    return static_cast<InodeId>(entry.nodeid);
   }
 
   // The inode number at `name` in `side`'s "a/b".
@@ -28275,11 +29016,11 @@ class RenameAcrossTest : public DirCacheFSTest {
     observers_->Add(&calls);
     EXPECT_EQ(Rename2(from.deep, name, to.deep, newname, flags).error, -EXDEV);
     observers_->Remove(&calls);
-    EXPECT_THAT(calls.calls, IsEmpty());
+    EXPECT_THAT(calls.calls, Not(Contains("renameat2")));
     EXPECT_THAT(InoAt(from, name), IsOkAndHolds(ino));
     for (InodeId dir : {from.deep, to.deep}) {
       EXPECT_THAT(IsDirty(ctx_, dir), IsOkAndHolds(false));
-      EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(true));
+      EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(dir == outside_.deep));
     }
   }
 
@@ -28347,6 +29088,201 @@ TEST_F(RenameAcrossTest, AWayThatIsNotCachedIsAskedOfTheBacking) {
     forget_ways();
     EXPECT_EQ(Rename(from->deep, "new", from->top, "up").error, 0);
   }
+}
+
+// What a file's rename or link across leaves (formal/names_below.tla): the name
+// outside is looked up in the same request, so that the next stat and listing
+// there ask nothing; and what a native program did in between is what is found.
+TEST_F(RenameAcrossTest, TheNameOutsideIsKnownAfterwards) {
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", outside_.deep));
+  ASSERT_THAT(List(outside_.deep, true), IsOk());
+  // Out: "g" takes the place of "f".
+  ExpectRenamed(below_, "g", outside_, "f");
+  EXPECT_THAT(GetAttr(ctx_, f), StatusIs(absl::StatusCode::kNotFound))
+      << "its last link was replaced";
+  BackingCalls calls;
+  observers_->Add(&calls);
+  auto [lookup, entry] = Lookup(outside_.deep, "f");
+  EXPECT_EQ(lookup.error, 0);
+  EXPECT_EQ(Getattr(static_cast<InodeId>(entry.nodeid)).first.error, 0);
+  EXPECT_THAT(List(outside_.deep, true), IsOk());
+  // In.
+  EXPECT_EQ(Rename(outside_.deep, "g", below_.deep, "g").error, 0);
+  calls.calls.clear();
+  EXPECT_EQ(Lookup(outside_.deep, "g").second.nodeid, 0U);
+  EXPECT_THAT(List(outside_.deep, true), IsOkAndHolds(UnorderedElementsAre(
+                                             ".", "..", "dir", "dir2", "f")));
+  observers_->Remove(&calls);
+  // (SourceStamps, of the listing's access time: no disk is read for it.)
+  EXPECT_THAT(calls.calls, ElementsAre("fstatvfs"));
+}
+
+// Below, the reply is the backing's each time: a native program changes what is
+// at the name that the rename gave it.
+TEST_F(RenameAcrossTest, ANativeChangeBelowTheNewNameIsFound) {
+  ExpectRenamed(outside_, "f", below_, "f");
+  WriteFile(Path("mp/a/b/other"));
+  for (int i = 0; i < 2; ++i) {
+    ASSERT_THAT(
+        BackingRenameat2(DirFd::Cwd(), Path("mp/a/b/other"), DirFd::Cwd(),
+                         Path("mp/a/b/f"), RENAME_EXCHANGE),
+        IsOk());
+    ASSERT_OK_AND_ASSIGN(ino_t ino, InoAt(below_, "f"));
+    auto [lookup, entry] = Lookup(below_.deep, "f");
+    ASSERT_EQ(lookup.error, 0);
+    EXPECT_EQ(entry.attr.ino, ino);
+    EXPECT_EQ(entry.entry_valid, 0U);
+    EXPECT_EQ(entry.attr_valid, 0U);
+  }
+}
+
+// A file that has a link below is not outside, whichever way it got there: by
+// a rename over it, an exchange, or a LINK.
+TEST_F(RenameAcrossTest, AFileWithALinkBelowIsReadEachTime) {
+  auto changes_are_seen = [&](InodeId id, const std::string &path) {
+    for (mode_t mode : {mode_t{0600}, mode_t{0640}}) {
+      ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path(path), mode, 0), IsOk());
+      EXPECT_EQ(Getattr(id).second.mode & ALLPERMS, mode) << path;
+    }
+  };
+  // "f" gets a link below, and is then replaced outside.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", outside_.deep));
+  EXPECT_EQ(LinkEntry(f, below_.deep, "linked").first.error, 0);
+  changes_are_seen(f, "mp/a/b/linked");
+  ExpectRenamed(outside_, "g", outside_, "f");
+  changes_are_seen(f, "mp/a/b/linked");
+  ExpectRenamed(below_, "g", outside_, "f");
+  // Replaced by one from below, with a link there: its row stays.
+  ASSERT_OK_AND_ASSIGN(InodeId g, Id("f", outside_.deep));
+  EXPECT_EQ(LinkEntry(g, below_.deep, "g too").first.error, 0);
+  ExpectRenamed(below_, "f", outside_, "f");
+  changes_are_seen(g, "mp/a/b/g too");
+  // Exchanged with one below.
+  ASSERT_OK_AND_ASSIGN(InodeId out, Id("f", outside_.deep));
+  ExpectRenamed(outside_, "f", below_, "linked", RENAME_EXCHANGE);
+  changes_are_seen(out, "mp/a/b/linked");
+  EXPECT_THAT(Id("f", outside_.deep), IsOkAndHolds(f));
+  EXPECT_THAT(KnownOutside(ctx_, f), IsOkAndHolds(true));
+}
+
+// A file outside that a crossing rename replaces while it is open: served by
+// its open until the last release, then its row goes.
+TEST_F(RenameAcrossTest, AReplacedOpenFileLastsUntilItsRelease) {
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", outside_.deep));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ExpectRenamed(below_, "f", outside_, "f");
+  auto [getattr, attr] = Getattr(f);
+  EXPECT_EQ(getattr.error, 0);
+  EXPECT_EQ(attr.nlink, 0U);
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
+  EXPECT_EQ(Release(f, fh).error, 0);
+  Forget(f, 1);
+  EXPECT_THAT(GetAttr(ctx_, f), StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A rename of one link of a file over another does nothing: both stay.
+TEST_F(RenameAcrossTest, ARenameOverAnotherLinkOfTheFileDoesNothing) {
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", outside_.deep));
+  EXPECT_EQ(LinkEntry(f, below_.deep, "same").first.error, 0);
+  for (auto [from, name, to, newname] :
+       {std::tuple(&below_, "same", &outside_, "f"),
+        std::tuple(&outside_, "f", &below_, "same")}) {
+    EXPECT_EQ(Rename(from->deep, name, to->deep, newname).error, 0);
+    EXPECT_THAT(Id("f", outside_.deep), IsOkAndHolds(f));
+    EXPECT_EQ(Getattr(f).second.nlink, 2U);
+  }
+}
+
+// A row of "f" is durable, with nothing known of it, before the backing has the
+// change: dcfs may die right after (formal/names_below.tla, Begin).
+TEST_F(RenameAcrossTest, WhatCrossesIsForgottenBeforeTheCall) {
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", outside_.deep));
+  ASSERT_OK_AND_ASSIGN(InodeId g, Id("g", outside_.deep));
+  FakeKernelCache kernel;
+  ctx_.kernel_cache = &kernel;
+  absl::Cleanup restore = [this] { ctx_.kernel_cache = &NoKernelCache(); };
+  std::vector<bool> known;
+  std::vector<int64_t> dropped;
+  auto look = [&](InodeId id) {
+    return [&, id](int /*n*/) {
+      absl::StatusOr<bool> outside = KnownOutside(ctx_, id);
+      EXPECT_THAT(outside, IsOk());
+      known.push_back(outside.ok() && *outside);
+      dropped.push_back(absl::c_count(kernel.dropped, id));
+    };
+  };
+  AtBackingCall rename("renameat2", look(f));
+  observers_->Add(&rename);
+  EXPECT_EQ(Rename(outside_.deep, "f", below_.deep, "new").error, 0);
+  observers_->Remove(&rename);
+  AtBackingCall link("linkat", look(g));
+  observers_->Add(&link);
+  EXPECT_EQ(LinkEntry(g, below_.deep, "g too").first.error, 0);
+  observers_->Remove(&link);
+  EXPECT_THAT(known, ElementsAre(false, false));
+  EXPECT_THAT(dropped, ElementsAre(1, 1));
+}
+
+// A native program may put another object in the file's place just before the
+// call: what is found outside afterwards is that one, a directory too.
+TEST_F(RenameAcrossTest, WhatWasPutInItsPlaceComesOut) {
+  for (std::string_view other : {"g", "dir"}) {
+    SCOPED_TRACE(other);
+    std::string at = absl::StrCat("mp/a/b/", other);
+    ASSERT_OK_AND_ASSIGN(ino_t ino, InoAt(below_, other));
+    AtBackingCall swap("renameat2", [&](int n) {
+      if (n != 1) return;
+      ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path(at), DirFd::Cwd(),
+                                   Path("mp/a/b/f"), RENAME_EXCHANGE),
+                  IsOk());
+    });
+    observers_->Add(&swap);
+    std::string name = absl::StrCat("from ", other);
+    EXPECT_EQ(Rename(below_.deep, "f", outside_.deep, name).error, 0);
+    observers_->Remove(&swap);
+    auto [lookup, entry] = Lookup(outside_.deep, name);
+    EXPECT_EQ(lookup.error, 0);
+    EXPECT_EQ(entry.attr.ino, ino);
+    ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path(at), DirFd::Cwd(),
+                                 Path("mp/a/b/f"), 0),
+                IsOk());
+  }
+}
+
+// Both below, though of two names: no more is known of what is there after.
+TEST_F(RenameAcrossTest, ADirectoryGoesFromBelowOneNameToBelowAnother) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp2"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp2/a"), 0755), IsOk());
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+  ctx_.mountpoints.names.insert("mp2");
+  ASSERT_OK_AND_ASSIGN(InodeId a, Id("a", Find(kRootInode, "mp2")));
+  EXPECT_EQ(Rename(below_.deep, "dir", a, "dir").error, 0);
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("mp2/a/dir")), IsOk());
+}
+
+// As the kernel, which looks both names up only after it has seen two mounts
+// (BackingCallsFactsTest); but a file crosses, so a name that is not
+// there is that first.
+TEST_F(RenameAcrossTest, AMissingNameComesBeforeTheMounts) {
+  EXPECT_EQ(Rename(outside_.deep, "none", below_.deep, "new").error, -ENOENT);
+  EXPECT_EQ(
+      Rename2(outside_.deep, "dir", below_.deep, "none", RENAME_EXCHANGE).error,
+      -ENOENT);
+}
+
+// A rename asks nothing of the names themselves, and one that cannot be read
+// stands in no other's way.
+TEST_F(RenameAcrossTest, AnotherNamesErrorFailsNoRename) {
+  ctx_.mountpoints.names.insert("unread");
+  std::string unread = "unread";
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {&unread, 1}), IsOk());
+  BackingCalls calls;
+  observers_->Add(&calls);
+  EXPECT_EQ(Rename(outside_.deep, "dir", outside_.top, "dir").error, 0);
+  observers_->Remove(&calls);
+  EXPECT_THAT(Cached(kRootInode, "unread").first, LookupResult::Kind::kUnknown);
+  EXPECT_THAT(calls.calls, Not(Contains("ProbeChild")));
 }
 
 // The kernel sends ACCESS only when default_permissions is not in effect

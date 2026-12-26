@@ -21,17 +21,17 @@ plain | write-32m | ms | 120
 plain | fsync-after-32m | ms | 80
 plain | write-fsync-32m | ms | 120
 plain | cold-read-32m | ms | 60
-plain | destroy-finishrun-500 | ms | 110
+plain | destroy-finishrun-500 | ms | 120
 plain | start-clean | ms | 50
 plain | start-after-crash-500-dirty | ms | 100
 plain | disk0-read | runs | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | runs | 1414
-plain | disk1-read | bytes | 27102208
+plain | disk1-read | runs | 1412
+plain | disk1-read | bytes | 27098112
 plain | disk2-read | runs | 461
 plain | disk2-read | bytes | 46934016
 plain | disk1-write | runs | 747
-plain | disk1-write | bytes | 98140160
+plain | disk1-write | bytes | 98144256
 plain | disk1-flush | runs | 225
 plain | disk1-flush | bytes | 0
 plain | disk2-write | runs | 797
@@ -40,7 +40,7 @@ plain | disk2-flush | runs | 70
 plain | disk2-flush | bytes | 0
 
 plain | clock-at-end | ns | 1700000012395166827
-plain | rng-at-end | hash | 5305238781625382748
+plain | rng-at-end | hash | 2949275870999572849
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 2, vdc)
 # may only fall. Each is plain's measurement (the sanitizer builds' were 3218
@@ -61,8 +61,8 @@ cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 3
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 25683164
-cost | daemon | io_cache_read_calls | 6276
+cost | daemon | io_cache_read_bytes | 25670876
+cost | daemon | io_cache_read_calls | 6273
 cost | daemon | io_cache_resize_calls | 15
 cost | daemon | io_cache_sync_calls | 51
 cost | daemon | io_cache_write_bytes | 52028708
@@ -81,5 +81,5 @@ cost | daemon | requests_RELEASE | 506
 cost | daemon | requests_RELEASEDIR | 3
 cost | daemon | requests_RENAME | 1
 cost | daemon | requests_UNLINK | 1
-cost | daemon | steps | 451428
+cost | daemon | steps | 450916
 cost | daemon | transactions | 2062

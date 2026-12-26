@@ -117,15 +117,14 @@ to know that the object is gone, or that the disk has its changes:
 - **Gone, for it had no link and no name when the last run recorded it**:
   `ForgetUnnamedRows`, at a start on the same boot and mount. On another a
   power loss may have undone the removal of a file that was open. There the
-  recorded 0 becomes 1 (`DoubtUnlinkedRows`), and the row is one like any other:
-  the start asks its handle if it is dirty.
-- **Maybe not gone**: what is cached below a name of `dcfs.mountpoints`
-  (`ForgetBelow`), all but the rows of files in the dirty set, which stay with
-  their mark and nothing else (`KeepMarksOfFilesBelow`). An NFS client loses
-  the handles of what goes: a defect (row F3135).
+  recorded 0 becomes unknown (`DoubtUnlinkedRows`), and the row is one like any
+  other: the start asks its handle if it is dirty.
 - **The whole cache, whatever is gone**: a start that replaces it, and a
   database that somebody deleted. A fresh one syncs the backing before it
   records anything (`SyncIfOwed`).
+
+None is deleted for being below a name of `dcfs.mountpoints`: it keeps its
+handle and its mark, and what can change about it is unknown (`ForgetSides`).
 
 The checks cost a few opens and a `name_to_handle_at` per name, on an error
 path only, with no interruption point before them: `OpenNode` also runs

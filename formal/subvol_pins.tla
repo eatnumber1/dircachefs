@@ -84,7 +84,7 @@
 (* empty, never from the backing (DirCacheFS::ServeMountpoint), so none   *)
 (* is pinned (NothingBelowPinned). A cache built before the option holds *)
 (* their rows (Init, with dcfs stopped); the start with the option        *)
-(* forgets them (Start; NoteMountpoint, ForgetBelow), so that an NFS      *)
+(* forgets them (Start; StartRun, ForgetSides), so that an NFS             *)
 (* handle of one (DecodeBelow) finds none.                                *)
 (*                                                                         *)
 (* The Bug* constants put back the code before slice S5d, or a change the *)
@@ -119,7 +119,7 @@ CONSTANTS
     BugListsBelow,         \* a mountpoint's listing and lookups are read
                            \* from the backing, as any directory's
     BugNoForgetBelow       \* the start keeps the rows cached below a
-                           \* mountpoint (no ForgetBelow)
+                           \* mountpoint (no ForgetSides)
 
 None == "none"
 
@@ -327,7 +327,7 @@ Stop ==
     /\ UNCHANGED <<at, life, attrs, row, stale, unlisted, dead>>
 
 \* The start forgets the rows below each mountpoint before it serves
-\* (NoteMountpoint, ForgetBelow); BugNoForgetBelow keeps them.
+\* (StartRun, ForgetSides); BugNoForgetBelow keeps them.
 Start ==
     /\ run = "down" /\ run' = "up"
     /\ row' = [m \in SubNames |->

@@ -4969,6 +4969,7 @@ cc_library(
         ("vdc", "ext4", "64M"),
     ],
     expected_skips = {} if fstype == "btrfs" else {
+        "DeploymentSnapshotTest.ANameAsksTheDiskNoMoreThanItsBind": "needs btrfs subvolumes",
         "DeploymentSnapshotTest.HeldDescriptorMadeBeforeTheFirstStart": "needs btrfs subvolumes",
         "DeploymentSnapshotTest.HeldDescriptorMadeThroughDcfs": "needs btrfs subvolumes",
         "DeploymentSnapshotTest.MadeBeforeTheFirstStartThenMissing": "needs btrfs subvolumes",
@@ -4982,6 +4983,7 @@ cc_library(
         ":daemon_costs",
         ":deployment_checks",
         ":guest",
+        ":kernel_release",
         "//bedrock:backing_syscalls",
         "//dcfs:dcfs_ioctl",
         "//dcfs:dcfs_ioctl_request",
@@ -5002,6 +5004,54 @@ cc_library(
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
+
+# What is below a name of dcfs.mountpoints, reached by handles that a run
+# without the name gave out, and changed natively (guest/names_below_test.cc).
+[qemu_cc_test(
+    name = "names_below_test_" + fstype,
+    size = "small",
+    srcs = ["guest/names_below_test.cc"],
+    # testutil: waitcount waits on the daemon's counters file.
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [("vdb", fstype, "320M")],
+    expected_skips = {
+        "NamesBelowMountedTest.ASyncClearsTheMarksOfTheFirstRecords": "ext4: a program's sync clears no mark (backing.cc, SyncBacking)",
+    } if fstype == "ext4" else {},
+    deps = [
+        ":daemon_costs",
+        ":deployment_checks",
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//dcfs:dcfs_ioctl",
+        "//dcfs:dcfs_ioctl_request",
+        "//dcfs:file_handle",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
+
+test_suite(
+    name = "names_below_test",
+    tests = [
+        ":names_below_test_btrfs",
+        ":names_below_test_ext4",
+        ":names_below_test_xfs",
+    ],
+)
 
 # SnapRAID v15.2 over two btrfs data disks that dcfs serves with
 # dcfs.mountpoints, and a parity disk, in the layout of russ's file server
@@ -6670,6 +6720,24 @@ cc_library(
     "cut_removal_test",
     SUPPORTED_FILESYSTEMS,
 )]
+
+# The handles that an NFS client got below a name before dcfs.mountpoints named
+# it, by nfsd's own threads, with and without subtree_check
+# (guest/names_below_nfs_test.cc). mem as nfs_source_test's.
+qemu_cc_test(
+    name = "names_below_nfs_test",
+    size = "small",
+    srcs = ["guest/names_below_nfs_test.cc"],
+    dcfs = True,
+    disks = [("sda", "ext4", "320M")],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs3"],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        "@absl//absl/container:btree",
+    ],
+)
 
 # What dcfs believes after a removal over NFS (guest/nfs_removal_test.cc).
 qemu_cc_test(
@@ -11394,11 +11462,13 @@ qemu_cc_test(
         local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
         modules = ["dm_flakey"],
         expected_skips = {} if fstype == "btrfs" else {
+            "MountOverANameTest.OutlivesAMkdirOfASetNameThatIsASubvolume": "needs a btrfs subvolume",
             "MountOverANameTest.OutlivesAWalkOfAPlaceholderWithItsParentUnreadable": "only btrfs has snapshots with a placeholder",
         },
         deps = [
             ":fault_disk",
             ":guest",
+            ":kernel_release",
             "//bedrock:backing_syscalls",
             "//bedrock:dirents",
             "//dcfs:file_handle",

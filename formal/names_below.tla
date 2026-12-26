@@ -97,9 +97,6 @@ BugForgetsByName == "forgets_by_name" \in Bugs
 BugNotAtRecovery == "not_at_recovery" \in Bugs
 \* A name is served whatever its directory.
 BugNamesServed == "names_served" \in Bugs
-\* The number of links is counted on, though others may link the file, from a
-\* LINK below; or from any read.
-BugLinkCounted == "link_counted" \in Bugs
 \* A LINK or RENAME that goes below leaves the kernel what it has of f; or the
 \* row and the kernel lose it only after the call.
 BugMoveKept == "move_kept" \in Bugs
@@ -111,7 +108,6 @@ BugMovedById == "moved_by_id" \in Bugs
 BugNameLasts == "name_lasts" \in Bugs
 BugNamesRecorded == "names_recorded" \in Bugs
 BugFilesAlone == "files_alone" \in Bugs
-BugNamesAlone == "names_alone" \in Bugs
 \* Rule C left out, or only while names are set, or until the next start.
 BugFileUnmarked == "file_unmarked" \in Bugs
 BugReleaseIgnored == "release_ignored" \in Bugs
@@ -212,7 +208,7 @@ RecordF(d, links, val) ==
                  IF (d.set # {} \/ Since(d)) /\ ~KnownF(d)
                  THEN Marked(d, @) ELSE @]
        ELSE [read EXCEPT !.f.known = BugRecordsBelow,
-                         !.f.links = IF BugNamesAlone THEN @ ELSE Many]
+                         !.f.links = Many]
 RecordS(d) ==
     LET outside == d.set = {} \/ KnownS(d) \/ ~Below(d.set, disk.out)
     IN [d EXCEPT
@@ -320,7 +316,7 @@ Begin(from, to) ==
              \* (a bound on what LINKs that fail add up to)
        /\ Commit([db EXCEPT
                     !.f.known = @ /\ BugMoveFirst,
-                    !.f.links = IF takes /\ ~BugLinkCounted THEN Many
+                    !.f.links = IF takes THEN Many
                                 ELSE Plus(@, IF from = "" /\ ~BugMoveFirst
                                              THEN 1 ELSE 0),
                     !.mark["f"] = Max(@, 1),
@@ -482,7 +478,7 @@ Forgotten(d, set) ==
              \/ BugForgetsByName /\ "s" \notin d.named
     IN [d EXCEPT
           !.f.known = @ /\ f,
-          !.f.links = IF f \/ BugNamesAlone THEN @ ELSE Many,
+          !.f.links = IF f THEN @ ELSE Many,
           !.s.known = @ /\ s,
           !.s.outside = @ /\ s,
           !.named = @ \ ((IF Below(set, d.out) THEN {"s"} ELSE {})
