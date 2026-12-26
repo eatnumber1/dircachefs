@@ -11833,6 +11833,7 @@ cc_library(
         "//bedrock:syscalls",
         "//bedrock/testonly:files",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",

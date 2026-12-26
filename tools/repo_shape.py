@@ -2368,8 +2368,9 @@ FS_NAME_RE = re.compile(
     r"erofs|squashfs|reiserfs|hfs|hfsplus|udf|iso9660)(?![a-z0-9])")
 # Files that choose nothing: the ioctls' definitions, and the cache's own disk;
 # and the one place that holds the choices (backing_filesystem).
-FS_CHOICES_EXEMPT = ("bedrock/ioctl_requests.h", "dcfs/cache_fs_regime.cc",
-                     "dcfs/cache_fs_regime.h", "dcfs/backing_filesystem.cc",
+FS_CHOICES_EXEMPT = ("bedrock/ioctl_requests.h", "dcfs/xfs_generation.cc",
+                     "dcfs/cache_fs_regime.cc", "dcfs/cache_fs_regime.h",
+                     "dcfs/backing_filesystem.cc",
                      "dcfs/backing_filesystem.h")
 # Names that are no backing's: the mounts whose options name a layer below,
 # and the mount dcfs makes for itself.

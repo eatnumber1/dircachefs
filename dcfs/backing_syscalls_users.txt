@@ -10,6 +10,7 @@
 //dcfs:clone_source_test_bin
 //dcfs:device_id
 //dcfs:file_handle
+//dcfs:xfs_generation
 
 # the FUSE layer: the calls on /dev/fuse, and the daemon's reads of a caller's /proc entries beneath the /proc it opened at startup (both were backing's)
 //fusewire:fuse_device
@@ -357,6 +358,7 @@
 //test/qemu:waitexit_test_bin
 //dcfs:fd_test_bin
 //dcfs:file_handle_test_bin
+//dcfs:handle_identity_test_bin
 //fusewire:fuse_request_channel_test_bin
 //dcfs:mount_fds_test_bin
 //dcfs:mounts_below_test_bin

@@ -436,6 +436,7 @@ cc_library(
     deps = [
         ":file_handle",
         "//bedrock:backing_syscalls",
+        ":handle_identity",
         "//bedrock:status",
         ":subvolume",
         "//bedrock:syscalls",
@@ -1817,6 +1818,64 @@ cc_library(
       "@absl//absl/container:fixed_array",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "handle_identity",
+    srcs = ["handle_identity.cc"],
+    hdrs = ["handle_identity.h"],
+    deps = [
+        ":file_handle",
+        "//bedrock:status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# testonly as long as xfsprogs' header, which is under the LGPL, is.
+cc_library(
+    name = "xfs_generation",
+    testonly = 1,
+    srcs = ["xfs_generation.cc"],
+    hdrs = ["xfs_generation.h"],
+    # The kernel's own annotation, which the header uses and does not define.
+    copts = ["-D__user="],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@xfsprogs//:xfs_fs_header",
+    ],
+)
+
+# One guest with a disk of each filesystem whose handles it reads.
+qemu_cc_test(
+    name = "handle_identity_test",
+    size = "small",
+    srcs = ["handle_identity_test.cc"],
+    disks = [
+        ("vdb", "ext4", "32M"),
+        ("sda", "ext4", "32M"),
+        ("sdb", "xfs", "320M"),
+        ("sdc", "btrfs", "320M"),
+    ],
+    deps = [
+        "//bedrock:backing_syscalls",
+        ":file_handle",
+        ":handle_identity",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        ":xfs_generation",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 

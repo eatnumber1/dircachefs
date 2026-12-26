@@ -48,6 +48,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -233,6 +234,62 @@ TEST_F(HandleBytesTest, AWrongGenerationIsStale) {
         StatusToErrno(BackingOpenByHandleAt(mount_, wrong.get()).status()),
         ESTALE)
         << path;
+  }
+}
+
+// A directory outside a mount of a directory inside the filesystem (as dcfs's
+// clone of such a SOURCE is) opens by handle on that mount, and its ".." is
+// ENOENT, at the first step and at any depth, the filesystem's own root
+// included: fs/namei.c:follow_dotdot refuses a parent that path_connected does
+// not find below the mount's root. Of a directory below it, ".." is the parent.
+// So one open of ".." tells on which side of SOURCE a directory is. A file
+// outside opens too, and has no such answer. All of it holds with the dentries
+// dropped, when the handle's own decoding connects the directory again.
+TEST_F(HandleBytesTest, ADirectoryOutsideABindMountHasNoParentOnIt) {
+  for (std::string_view name : {"source", "source/in", "out", "out/deep"}) {
+    ASSERT_THAT(Make(name, /*directory=*/true), IsOk());
+  }
+  ASSERT_THAT(Make("out/file", /*directory=*/false), IsOk());
+  auto handle_of = [&](std::string_view name) {
+    return ExportedHandle::Of(absl::StrCat(mount_point_, "/", name));
+  };
+  ASSERT_OK_AND_ASSIGN(ExportedHandle in, handle_of("source/in"));
+  ASSERT_OK_AND_ASSIGN(ExportedHandle out_file, handle_of("out/file"));
+  ASSERT_OK_AND_ASSIGN(uint64_t source_ino,
+                       Ino(absl::StrCat(mount_point_, "/source")));
+
+  std::string bound = absl::StrCat(mount_point_, "_bound");
+  ASSERT_THAT(Mkdir(bound), IsOk());
+  ASSERT_THAT(BackingMount(absl::StrCat(mount_point_, "/source").c_str(), bound,
+                           nullptr, MS_BIND, nullptr),
+              IsOk());
+  absl::Cleanup unbind = [&] { EXPECT_THAT(BackingUmount2(bound, 0), IsOk()); };
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor mount,
+      BackingOpenat(DirFd::kCwd, bound, O_RDONLY | O_DIRECTORY));
+
+  for (bool cold : {false, true}) {
+    SCOPED_TRACE(cold ? "dentries dropped" : "dentries cached");
+    auto open =
+        [&](const ExportedHandle &handle) -> absl::StatusOr<FileDescriptor> {
+      if (cold) RETURN_IF_ERROR(DropCaches(mount_point_));
+      return BackingOpenByHandleAt(mount, handle.get(), O_PATH);
+    };
+    {
+      ASSERT_OK_AND_ASSIGN(FileDescriptor opened, open(in));
+      ASSERT_OK_AND_ASSIGN(FileDescriptor parent,
+                           BackingOpenat(opened, "..", O_PATH | O_DIRECTORY));
+      EXPECT_THAT(InoOf(parent), ::absl_testing::IsOkAndHolds(source_ino));
+    }
+    for (std::string_view name : {"out", "out/deep", "."}) {
+      SCOPED_TRACE(name);
+      ASSERT_OK_AND_ASSIGN(ExportedHandle handle, handle_of(name));
+      ASSERT_OK_AND_ASSIGN(FileDescriptor opened, open(handle));
+      EXPECT_EQ(StatusToErrno(
+                    BackingOpenat(opened, "..", O_PATH | O_DIRECTORY).status()),
+                ENOENT);
+    }
+    EXPECT_THAT(open(out_file), IsOk());
   }
 }
 

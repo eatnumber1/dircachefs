@@ -75,6 +75,8 @@ constexpr size_t kGenerationAt32 = 4;
 constexpr size_t kWord = 4;
 constexpr int kFileidIno32Gen = 1;
 constexpr size_t kShortHandleBytes = 8;
+constexpr int kFileidXfs64 = 0x81;
+constexpr size_t kLongHandleBytes = 12;
 
 struct Bulkstat {
   uint64_t ino = 0;
@@ -201,8 +203,8 @@ TEST_F(XfsBulkstatTest, AFreedInodeIsAnErrorAndNotAnotherInode) {
 // handle_bytes_test holds); the short one (FILEID_INO32_GEN, 8 bytes: u32
 // inode number, u32 generation) is made only on a mount with the inode32
 // option (fs/xfs/xfs_export.c:xfs_fs_encode_fh, XFS_FEAT_SMALL_INUMS), and
-// has the generation bulkstat answers too. The codec takes either, or
-// refuses the mount; this is the second.
+// has the generation bulkstat answers too. The mount opens the long one all the
+// same: fs/xfs/xfs_export.c:xfs_fs_fh_to_dentry goes by the handle's own type.
 TEST_F(XfsBulkstatTest, AnInode32MountHasTheShortHandle) {
   Remount("inode32");
   ASSERT_THAT(WriteFile(In("short"), "x"), IsOk());
@@ -213,6 +215,16 @@ TEST_F(XfsBulkstatTest, AnInode32MountHasTheShortHandle) {
   EXPECT_EQ(handle.Field(0, kWord), named.ino);
   ASSERT_OK_AND_ASSIGN(Bulkstat got, BulkstatOf(root_, named.ino));
   EXPECT_EQ(got.generation, named.generation);
+
+  ExportedHandle long_one = handle;
+  long_one.get().handle_type = kFileidXfs64;
+  long_one.get().handle_bytes = kLongHandleBytes;
+  long_one.SetField(0, 2 * kWord, named.ino);
+  long_one.SetField(2 * kWord, kWord, named.generation);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor opened,
+                       BackingOpenByHandleAt(root_, long_one.get()));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened, BackingFstat(opened));
+  EXPECT_EQ(of_opened.st_ino, named.ino);
 }
 
 // Opened by root, called by a process that gave the capability up: the check
@@ -244,6 +256,49 @@ TEST_F(XfsBulkstatTest, AnIdmappedMountRefusesIt) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor in_clone,
                        BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY));
   EXPECT_EQ(StatusToErrno(BulkstatOf(in_clone, named.ino).status()), EINVAL);
+}
+
+// The way round it: the device mounted once more is the same superblock
+// (fs/super.c:get_tree_bdev_flags, Linux v6.18) on a mount with no mapping. A
+// detached copy of that mount, which no namespace shows, answers; and once it
+// is closed nothing holds the filesystem.
+TEST_F(XfsBulkstatTest, AnotherMountOfTheDeviceAnswersBesideAnIdmappedOne) {
+  ASSERT_THAT(WriteFile(In("beside"), "x"), IsOk());
+  ASSERT_OK_AND_ASSIGN(Named named, HandleOf(In("beside")));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor userns,
+                       UserNamespaceMappingRootTo(kRootOutside));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor mapped,
+      syscalls::open_tree(DirFd::kCwd, mount_point_, OPEN_TREE_CLONE));
+  ASSERT_THAT(IdmapDetachedMount(mapped, userns), IsOk());
+  // The mapped one alone is left, as an idmapped SOURCE is.
+  root_ = FileDescriptor();
+  ASSERT_THAT(BackingUmount2(mount_point_, 0), IsOk());
+  mounted_ = false;
+
+  ASSERT_THAT(BackingMount(kDisk, mount_point_, "xfs", 0, ""), IsOk());
+  mounted_ = true;
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor copy,
+      syscalls::open_tree(DirFd::kCwd, mount_point_, OPEN_TREE_CLONE));
+  ASSERT_THAT(BackingUmount2(mount_point_, 0), IsOk());
+  mounted_ = false;
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor unmapped,
+                         BackingOpenat(copy, ".", O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(Bulkstat got, BulkstatOf(unmapped, named.ino));
+    EXPECT_EQ(got.ino, named.ino);
+    EXPECT_EQ(got.generation, named.generation);
+  }
+
+  // A mounted device is EBUSY to an exclusive open.
+  mapped = FileDescriptor();
+  EXPECT_EQ(StatusToErrno(
+                BackingOpenat(DirFd::kCwd, kDisk, O_RDONLY | O_EXCL).status()),
+            EBUSY);
+  copy = FileDescriptor();
+  EXPECT_THAT(BackingOpenat(DirFd::kCwd, kDisk, O_RDONLY | O_EXCL).status(),
+              IsOk());
 }
 
 }  // namespace

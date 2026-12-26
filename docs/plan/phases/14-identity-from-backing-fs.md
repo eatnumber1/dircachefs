@@ -10,130 +10,220 @@ handles: after `LOOKUP(nodeid, ".")` it compares the reply's generation with
 the handle's (`fuse_get_dentry`, fs/fuse/inode.c) and returns ESTALE on a
 mismatch.
 
-**State of 14.1-14.5 (reconciled 2026-11-08, slice I1, row F297; evidence
-read on main `cec923432`).** None of 14.1-14.5 is built. Today `inodes.id`
-is `INTEGER PRIMARY KEY AUTOINCREMENT` and `fuse_gen` is random and nonzero
-(`dcfs/schema.sql`, `InsertNewRow` in `dcfs/metadata_cache.cc`, from 4.10
-`e973c208e`), and design.md's identity model and the README describe that
-scheme. The README's "planned" is right; this file's earlier sentence that
-called 14.3 "today" in 14.9 was wrong (fixed below).
+## 14.1 to 14.5: the design (2026-12-26, agreed with Product)
 
-| Step | State | Evidence |
-|---|---|---|
-| 14.1 tests first | not built | `test/qemu/guest/handles.sh` still has `db-wipe-estale` and `nfs.sh` still has `nfs-db-wipe-estale` (the cases that do not survive); no `dcfs/handle_identity*` and no decoder test exist |
-| 14.2 handle decoders | not built | no `dcfs/handle_identity.{h,cc}`; `dcfs/file_handle.{h,cc}` keeps the handle bytes, it does not decode ino or generation |
-| 14.3 schema and cache identity | not built | `schema.sql` `inodes.id ... AUTOINCREMENT`, random `fuse_gen` |
-| 14.4 request path | not built | follows 14.3; uncached nodeids still answer ESTALE |
-| 14.5 cleanup and docs | not built | follows 14.4 |
-| Decision 2's reserved range | built (as a guard) | `RefuseReservedIno` in `dcfs/backing.cc`, from 23.5 `1554bee1f`; stubs keep their counter |
-| 14.10 design half | merged | commits `b5046e0b5`..`a3df90e42`; 14.10b is M4 |
+Read against `0685ace61`. It replaces the design, the decisions and the steps
+of 2026-10-04, and settles what
+`docs/plan/notes/node-ids-from-backing-2026-12-25.md` left open; that note's
+recommendation stands. "New" marks what neither had.
 
-**Design.**
-- nodeid = backing inode number; the source root is nodeid 1; refuse a tree
-  that exposes backing inode 1 (as libfuse_passthrough does).
-- FUSE generation = backing generation, decoded from the backing file handle
-  (works for every file type, unlike FS_IOC_GETVERSION). Decoders for the
-  tested filesystems: ext4 and xfs `FILEID_INO32_GEN` (1) / `FILEID_INO64_GEN`
-  (0x81) (ino, gen); btrfs `FILEID_BTRFS_WITHOUT_PARENT` (0x4d) and
-  `_WITH_PARENT` (0x4e) (`struct btrfs_fid`: objectid, root_objectid, gen u32).
-- `LOOKUP(nodeid, ".")` / any request for a nodeid with no cached row
-  (restart, cache wipe, NFS reconnect): build a backing handle from the inode
-  number and open it: ext4 and btrfs accept generation 0 as "any"
-  (`ext4_nfs_get_inode`, `btrfs_get_dentry`); xfs needs the exact generation:
-  get it with `XFS_IOC_FSBULKSTAT_SINGLE` (CAP_SYS_ADMIN; dcfs is root). Reply
-  with the generation actually found; the kernel enforces the match.
-- The cache DB is keyed by backing (ino, gen); losing it costs only a cold
-  cache. Removed: random generations, `inodes.id AUTOINCREMENT` as identity,
-  the power-loss nodeid-reuse analysis (history.md amendment 14).
-- Recycling: with exclusive access a backing inode number cannot be reused
-  while dcfs still holds the object (the removed-object records added in the original
-  plan's step 6.3, audit crash F10, keep an fd until the kernel's last
-  FORGET), so the kernel never sees one nodeid for two live objects.
-  Out-of-band recycling stays unsupported.
+**Goal.** A handle that an NFS client holds stays valid after the cache is
+deleted, or after a power loss that rolls rows back, on ext4, xfs and btrfs.
 
-**Decisions (russ, 2026-10-04).**
-1. Backing filesystems without a known handle format are not supported:
-   refuse to start with a clear error naming the filesystem type.
-2. Boundaries (submounts and btrfs subvolumes): the entry is a visible stub
-   directory, anything inside returns ENOTSUP, rename/link across returns
-   EXDEV; access comes from mounting another dcfs instance over it
-   (Phase 15 (The `mount.dcfs` wrapper)). Backing inode numbers at or above 2^63 are refused like inode
-   1: that range is reserved for stub nodeids (ext4 is 32-bit, xfs < 2^56,
-   btrfs objectids grow up from 256).
-3. dcfs was never in production: change the schema freely, no migration.
-   Delete the migration code; a cache with another schema version is
-   rebuilt with a log line.
+### 1. Where it stands
 
-**14.1 Tests first (must fail on today's main; quote the output).**
-- Invert `handles.sh` `db-wipe-*`: take handles of a file, a directory, a
-  symlink and a file in a subdirectory; stop dcfs; delete the cache DB;
-  restart; every `fhtest open` must SUCCEED (today: ERR ESTALE) on
-  ext4/xfs/btrfs (handles_test matrix).
-- `nfs.sh`: hold a file open on the NFS client, wipe the DB, restart dcfs
-  (with `exportfs -f`), keep reading without ESTALE (today: ESTALE).
-- Recycled inode after a wipe: take a handle, stop dcfs, wipe the DB, recycle
-  the inode number on the backing fs (rm + create until reused, with dcfs
-  stopped), restart: the old handle gets ERR ESTALE (kernel generation
-  check); the new file's handle works. Per filesystem.
-- `stat -c %i` through the mount equals the nodeid seen in `fhtest handle`
-  (nodeid = backing ino) and the backing `st_ino`.
-- Guest test: handle decoders for each format, run at test time on the handles
-  `name_to_handle_at(2)` returns on ext4, xfs (inode32 and inode64 mounts) and
-  btrfs, never on stored bytes: each handle has the `handle_type` dcfs defines
-  and a `handle_bytes` equal to that type's size in bytes (`BTRFS_FID_SIZE_*`
-  count 32-bit words; a type without a parent ends before the parent fields, so
-  it is shorter than the packed struct), and the decoded ino and generation
-  equal the file's `statx` `stx_ino` and the generation the filesystem reports
-  for it (`FS_IOC_GETVERSION` or xfs's bulkstat); generation for symlinks and
-  devices non-zero where the filesystem provides one. This is the test
-  `docs/rules/style/no-uapi-copies.md` asks of the kernel-internal values and
-  layouts it admits (row F1092).
-- Unit: `LOOKUP(".")` resolution without a cache row returns the backing
-  generation; xfs path uses bulkstat; ext4/btrfs path uses generation 0.
+- The kernel facts (T1 to T4) are on main: `kernel_facts_handle_bytes_test`,
+  `kernel_facts_xfs_bulkstat_test`, `kernel_facts_fuse_handles_test`.
+- `<xfs/xfs_fs.h>` is in the build (`@xfsprogs//:xfs_fs_header`), so nothing
+  is needed in MODULE.bazel. It is LGPL-2.1, used as
+  `docs/rules/licenses/lgpl-header-layouts.md` says, which
+  `//tools/licence_use:tree_test` checks. `//dcfs:xfs_generation` is `testonly` until 14.4 needs it.
+- The codec (14.2) comes with this text. The ids, the rebuild and the cleanup
+  are not built.
 
-**14.2 Handle decoders** (`dcfs/handle_identity.{h,cc}`): parse ino and
-generation from backing handles; build an "any generation" handle from an inode
-number; xfs bulkstat helper. Unit tests. The xfs bulkstat definitions
-(`XFS_IOC_FSBULKSTAT_SINGLE`, `struct xfs_bstat`, `struct xfs_fsop_bulkreq`)
-come from `xfs/xfs_fs.h` of the pinned xfsprogs (`@xfsprogs//:xfs_fs_header`),
-used as `docs/rules/licenses/lgpl-header-layouts.md` says. The handle layouts
-are kernel-internal: `FILEID_*` and `struct fid`'s `i32`, `include/linux/exportfs.h:fid`, btrfs's
-`struct btrfs_fid` and `BTRFS_FID_SIZE_*`, and xfs's `struct xfs_fid64` and
-`XFS_FILEID_TYPE_64FLAG`, `fs/xfs/xfs_export.h:xfs_fid64` (not `xfs_fs.h`'s
-`xfs_fid_t`, which is the `XFS_IOC_PATH_TO_HANDLE` format), each read at Linux
-v6.18, the release tag of the test kernel's 6.18 series, whose patch release
-floats; the step defines them itself and follows
-`docs/rules/style/no-uapi-copies.md` (row F1092). Before it defines
-`FILEID_BTRFS_WITH_PARENT`, it checks in the guest which `name_to_handle_at(2)`
-flags make btrfs return that type.
+### 2. The identity
 
-**14.3 Schema and cache identity:** `inodes.id` = backing ino (no
-AUTOINCREMENT), `fuse_gen` = backing generation, identity check by (ino, gen,
-handle bytes, btime) unchanged; delete Migrate's upgrade paths (decision 3);
-update `UpsertInode`, population, recovery, removed-object records.
-With the schema change, set `Target = TRUE` in `formal/IdentTrace.cfg` and in
-every `formal/trace_tests/ident_*.cfg` variant (the traced code is then Phase
-14's identity: `T_IdReply` lets a nodeid come back once its row went and the
-kernel holds none); point `ident_nodeid_reused`,
-`ident_nodeid_reused_while_held`, `ident_nodeid_reused_twice` and
-`ident_generation_changed_after_forget` in `formal/BUILD.bazel` at the default
-cfg; then drop `ident_nodeid_reused_today` and `trace_tests/ident_target.cfg`.
+- Node id: `2^62 + inode number`. Generation: the one in the backing's handle,
+  for every file type. (`inodes.backing_gen` will not do: it is 0 for symlinks
+  and special files.) SOURCE's root stays node id 1, generation 0.
+- For ext4, xfs and btrfs only, by a new answer of `BackingFilesystem`
+  (`derives_node_ids`). NFS, tmpfs and every other type keep the row id and the
+  random generation, through the same `InsertNewRow`.
+- New: only those three refuse inode numbers from 2^62 up. The note moves
+  `RefuseReservedIno`'s limit for all; an NFS server's file ids may use all 64
+  bits, so for the others it stays at 2^63.
 
-**14.4 Request path:** entry/attr replies use the new nodeid/generation; any
-request for an uncached nodeid resolves through 14.2 (open by inode number,
-statx, upsert row) instead of ESTALE; `ParentOf` and `..` resolution use it
-too.
+### 3. Only `LOOKUP(id, ".")` rebuilds a row (new: narrower than the note)
 
-**14.5 Cleanup and docs:** remove random generations and their tests, update
-design.md identity model, README Limitations (remove "handles do not survive
-a cache wipe"), docs/conformance.md if pjdfstest changes.
+If the id is in the derived range and has no row: make the handle, open it,
+read the real handle back from the descriptor, statx, `UpsertInode`, reply.
+ext4 and btrfs take generation 0; xfs needs bulkstat first. The kernel
+compares the generation replied with the client's.
 
-**14.6 Review:** a read-only audit of the new identity code against the race,
-crash and tri-state rules before merge.
+- `LOOKUP(id, "..")` need not rebuild. The kernel sends it only for a directory
+  it has just been given, whose row the `"."` made; `ParentOf` does the rest.
+- `"."` rebuilds even if `lookups_` still counts the id: the kernel sends it
+  only when it has no such inode in its table. If `removed_` holds the id, it
+  is ESTALE, as now.
+- Every other request on an id with no row stays ESTALE. The kernel sends no
+  generation with those, so a rebuild could reach another object.
+- `lookups_` also keeps the generation last replied; a request on a held id
+  whose row has another is ESTALE.
+- A derived id equal to the number of SOURCE's root is ESTALE.
+- A row id from before the update is ESTALE without touching the disk.
 
-Owner: Opus (identity invariants), one step at a time; test-first per item.
-Order: Phase 13 (Connected backing fds) first (small, independent), then Phase 14 (Identity from the backing filesystem) (both touch
-`OpenNode`).
+### 4. SOURCE that is a directory inside its filesystem (new)
+
+Today dcfs reaches by handle only what it has seen below SOURCE. A rebuild
+reaches any inode number of the filesystem (of the subvolume, on btrfs).
+
+- **Cache.** What is outside SOURCE changes without dcfs. So a rebuilt row
+  of a file records no attributes until the cache has a name for it below
+  SOURCE. This is the state that F3078 made for mountpoint names (`nlink` NULL,
+  `JudgeRecord`). Where SOURCE is the filesystem's own root, rows are recorded
+  at once.
+- **Directory.** One open of `".."` tells which side of SOURCE it is on: the
+  kernel answers ENOENT for a directory outside the mount dcfs serves, at any
+  depth (F2 below). So the rebuild asks that first and answers ESTALE outside;
+  a directory inside is recorded at once.
+- **Access.** Nothing tells whether a *file* without a name is below SOURCE. A
+  client that guesses an inode number and its generation reaches a file outside
+  it. An export of a subdirectory straight from the disk has the same property
+  (exports(5), `subtree_check`), but for dcfs it is new. Section 10 has the
+  ruling.
+
+### 5. State that is kept by id, now that an id can come back (new)
+
+Row ids were never reused. A derived id returns when the filesystem reuses the
+inode number. Dirty rows outlive their inode on purpose, and some sets in
+memory are never cleaned. By reading, these go wrong:
+
+| What | What a new object at the number would get |
+|---|---|
+| `dirty.needs` = 3 (failed) | no sync point ever syncs it: `kSqlInsertDirty` only raises `needs` |
+| `dirty.untold`, `write_errors` | its first fsync reports the old file's error |
+| `refused_deletes_` | its row is deleted by the retry |
+| `mountpoints.outside` / `.below` | a directory is taken to be on the side its predecessor was on |
+
+The same id also comes back for the **same** object: its row was dropped
+(`ForgetStale`, `ForgetBelow`) and is read again, while its dirty row still
+holds an untold error or the failed mark. That must be kept (Product,
+2026-12-26). So the generation decides, and whatever is kept by id says which
+generation it is of:
+
+- `dirty` gets a column `fuse_gen`, filled by the schema step and by every
+  insert. `write_errors`, `refused_deletes_` and `mountpoints.outside` and
+  `.below` hold the generation beside the id.
+- `InsertNewRow` under a derived id keeps what has the new row's generation. It
+  drops the rest, and gives the dirty row the needs of a new object.
+
+Why not retire the state when the object is known to be gone: a daemon that
+dies between the backing's unlink and its record leaves the row and the mark
+behind on the same boot, so every way in which an object is found gone would
+have to retire them too. The generation is in the dirty row itself, so no crash
+parts the two.
+
+Two objects of one number with one generation: on ext4 by chance (2^-32), on
+btrfs after a power loss that rolled a transaction back. In the second case the
+start on another boot has already ended the failed mark and the untold error
+(`kSqlRebootedNeeds`). In the first a file is told of an error it did not have,
+and the failed mark keeps it out of the sync points; accepted, as ext4 itself
+cannot tell the two handles apart.
+
+Tests, failing first: the four lines of the table for another object, and "same
+object, row dropped and read again: the error is still told". The rule goes
+into the model with 14.3. Before 14.3, every other container keyed by
+`InodeId` is checked again on the final code.
+
+### 6. Caches that exist: renumber once, at the update (new)
+
+An update keeps the cache (russ, 2026-12-25), so its rows need new ids.
+
+**Recommended: one conversion in the schema step.** Every row of the three
+types gets its derived id and generation, in the step's one transaction. No
+kernel holds an id at a start, and v0.3.0's handles may end.
+
+Not recommended: leaving old rows as they are. They would go on giving out
+handles that die with the cache, for as long as the rows live.
+
+- **Not SQL alone.** `SchemaStep` has only SQL, and SQL cannot tell ext4 from
+  f2fs, whose handles look the same. The step needs `derives_node_ids` and the
+  decoder, so `SchemaStep` gets a function beside its SQL.
+- **Order.** `defer_foreign_keys`; then `dentries`, `subvolumes`,
+  `directories`, `symlinks`, `xattrs`, `held_inodes` and `dirty`, each through
+  the old id; `inodes` last. Dirty rows without an inode stay as they are.
+- **The version goes up** though no table changes: an older dcfs must refuse
+  the converted cache. It comes after F3203's step.
+- **Tried** on lane 107's schema with 20,000 made-up files (Python's SQLite
+  3.45, a SQL function for the generation): names, listing order, generations,
+  foreign keys and `integrity_check` all came out right. It took 1.3 s of CPU,
+  and the write-ahead log grew to 1.3 times the database. Two larger runs did
+  not finish on the loaded machine, so the time for a real cache is not known.
+  It is to be measured on a few
+  million rows before 14.3 is reviewed, as a very long start would change the
+  choice, and the free space it needs goes into
+  the README.
+
+### 7. xfs behind an idmapped mount (new)
+
+Bulkstat answers EINVAL through an idmapped mount, so dcfs needs a descriptor
+of the same filesystem without the mapping. By reading, two ways:
+
+- `open_tree_attr` that clears the mapping: in v6.18, not in v6.12;
+- `fsopen`, `fsconfig` with SOURCE's device, `fsmount`: gives a mount of the
+  superblock that exists, on every kernel dcfs supports, if the read-only state
+  is the same.
+
+Neither is tested. The second gets a kernel-fact test first (F1 below), which
+also shows that no other namespace sees the mount and that it does not keep the
+filesystem busy once dcfs has stopped. If it
+fails, this case goes to russ, as his rule says.
+
+### 8. Steps
+
+1. **Facts.** F1, the fresh mount of section 7:
+   `kernel_facts_xfs_bulkstat_test`,
+   `AnotherMountOfTheDeviceAnswersBesideAnIdmappedOne`. F2, the `".."` of a
+   directory outside SOURCE: `kernel_facts_handle_bytes_test`,
+   `ADirectoryOutsideABindMountHasNoParentOnIt`.
+2. **14.1, failing tests, on the branch.** In C++ guests, on all three types: a
+   file, a directory, a symlink, a FIFO and a file in a subdirectory opened by
+   handle after the cache is deleted; an NFS client's open file across it; an
+   inode number reused meanwhile is ESTALE; F3127's undone removal; SOURCE as a
+   subdirectory. `db-wipe-estale` and `nfs-db-wipe-estale` are inverted.
+3. **14.2, the codec.** `dcfs/handle_identity.{h,cc}`: handle to (inode number,
+   generation) and back; xfs bulkstat. It takes xfs's short handle too
+   (inode32). No behaviour changes, so it can land by itself.
+4. **14.3, ids and the cache.** Sections 2, 5 and 6, with the model: set
+   `Target = TRUE` in `formal/IdentTrace.cfg` and in every
+   `formal/trace_tests/ident_*.cfg` variant; point `ident_nodeid_reused`,
+   `ident_nodeid_reused_while_held`, `ident_nodeid_reused_twice` and
+   `ident_generation_changed_after_forget` in `formal/BUILD.bazel` at the
+   default cfg; drop `ident_nodeid_reused_today` and
+   `trace_tests/ident_target.cfg`.
+5. **14.4, requests.** Sections 3 and 4. `//dcfs:main` then depends on
+   `//dcfs:xfs_generation`, which needs its row in
+   `tools/release/components.txt`.
+6. **14.5, cleanup.** The model's "today" branch, design.md, the README.
+
+14.3 and 14.4 land together: a derived id without the rebuild gains nothing.
+T5 (the request log) stays the condition for dropping the id table, which is
+not part of this.
+
+### 9. What is dropped from the phase file
+
+Decision 1 (refuse unknown types), decision 3 (no migration), the bare inode
+number as node id, 14.9's epoch (the 2^62 tag replaces it: a change of meaning
+takes another tag), and the stub addendum (done).
+
+14.9's handle corpus stays, as a later step: a handle that a released version
+gave out reaches the same object in the current build, or is ESTALE. It starts
+with the first release that has derived ids.
+
+NFS as SOURCE: the README says its handles end with the cache.
+
+### 10. Rulings
+
+1. **SOURCE inside a filesystem**: a valid handle whose file has no known name
+   is served, with a README line (Product, 2026-12-26: "behave like the
+   backing" settles it; russ is told and may object).
+2. **Which backings derive**: those whose object opens by its inode number and
+   generation. For any other the cache may be the only place that holds the
+   handles (russ, 2026-12-26: "For a tmpfs source the cache can be the source of
+   truth for handles too. In general any backing that the handle cannot fit in
+   the inode + generation is acceptable."). The README says so once, for tmpfs,
+   NFS and the rest. A type whose format dcfs has no test for (f2fs, say) also
+   keeps the row id until it has one.
 
 ## Finding from the identity model (12.5, 2026-10-08)
 
@@ -181,14 +271,17 @@ hit when it tried a dcfs-over-dcfs test.
 
 ## 14.9 The NFS handle is a compatibility surface: a nodeid epoch and a handle corpus (russ, 2026-10-11)
 
+**Superseded in part (2026-12-26):** section 9 of the design above says what
+remains of this: the corpus, as a later step.
+
 russ, after the trial: "Node IDs already is something that requires
 backwards compatibility, or at least robust detection if the NFS server
 asks for a node ID generated in a dcfs version that's no longer
 compatible." The kernel's FUSE export operations put dcfs's nodeid and
 generation into every NFS file handle; those handles live on clients
 across server reboots and dcfs upgrades, and knfsd asks dcfs about them
-without a LOOKUP first. Once 14.3 is built (it is not yet: see "State of
-14.1-14.5" above), the nodeid is the backing inode
+without a LOOKUP first. Once 14.3 is built (it is not yet: see the design
+above), the nodeid is the backing inode
 number and the generation the backing inode's generation (0 where the
 filesystem has none; stubs take nodeids above a high-water mark), so a
 handle will survive a cache wipe and a reboot by construction, and

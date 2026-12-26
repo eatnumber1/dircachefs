@@ -29,8 +29,8 @@ spinups in the generic case."
 system's magic number or constant (any `..._SUPER_MAGIC` but procfs's and
 fusectl's, `BTRFS_...`) and a string that begins with its name. The places of 2026-12-23 are counted in
 `tools/repo_shape_filesystem_choices.txt`, which only shrinks. Not a choice,
-and allowed: `ioctl_requests.h` (the request numbers), `cache_fs_regime.*` (the
-cache's own disk), the layer options of `mounts_below.cc` and the tmpfs that
+and allowed: `ioctl_requests.h` (the request numbers), `xfs_generation.cc` (one
+more request, which it wraps), `cache_fs_regime.*` (the cache's own disk), the layer options of `mounts_below.cc` and the tmpfs that
 `superblock_probe.cc` mounts for itself. Not seen: a file system whose name is
 not in the check's list (`FS_NAME_RE`), a number computed at run time, and code
 that is one file system's by content but not by name.

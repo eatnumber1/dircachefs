@@ -6,8 +6,6 @@
 #include <linux/ext4.h>
 #include <linux/magic.h>
 
-#include <array>
-#include <bit>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -28,6 +26,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/ioctl_allowing_o_path.h"
 #include "dcfs/subvolume.h"
 
@@ -235,16 +234,8 @@ absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd) {
 }
 
 FileHandle SubvolumeRootHandle(uint64_t tree_id) {
-  // include/linux/exportfs.h:fid_type, which is not UAPI.
-  constexpr int kFileidBtrfsWithoutParent = 0x4d;
-  auto objectid = std::bit_cast<std::array<uint8_t, sizeof(uint64_t)>>(
-      uint64_t{BTRFS_FIRST_FREE_OBJECTID});
-  auto root = std::bit_cast<std::array<uint8_t, sizeof(uint64_t)>>(tree_id);
-  FileHandle handle{.handle_type = kFileidBtrfsWithoutParent, .bytes = {}};
-  handle.bytes.insert(handle.bytes.end(), objectid.begin(), objectid.end());
-  handle.bytes.insert(handle.bytes.end(), root.begin(), root.end());
-  handle.bytes.resize(handle.bytes.size() + sizeof(uint32_t));  // generation
-  return handle;
+  return MakeBtrfsHandle(
+      {.ino = BTRFS_FIRST_FREE_OBJECTID, .generation = 0, .tree_id = tree_id});
 }
 
 absl::StatusOr<uint64_t> StartFilesystemCommit(const FileDescriptor &fd) {

@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "dcfs/xfs_generation.h"
+
+#include <asm-generic/int-ll64.h>
+#include <sys/types.h>
+
+#include <cstdint>
+#include <string_view>
+
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+
+// What xfsprogs' <xfs/xfs.h> defines for <xfs/xfs_fs.h> (typedef uint32_t
+// prid_t, typedef off_t xfs_off_t); that one is not included, as it brings the
+// GPL's <xfs/xfs_types.h> along.
+// NOLINTBEGIN(readability-identifier-naming): xfsprogs' own type names.
+using prid_t = uint32_t;
+using xfs_off_t = off_t;
+// NOLINTEND(readability-identifier-naming)
+
+#include <xfs/xfs_fs.h>
+
+namespace dcfs {
+
+template <>
+struct IoctlRequest<XFS_IOC_FSBULKSTAT_SINGLE> {
+  static constexpr std::string_view kName = "XFS_IOC_FSBULKSTAT_SINGLE";
+  using Argument = struct xfs_fsop_bulkreq *;
+};
+
+absl::StatusOr<uint32_t> XfsGeneration(const FileDescriptor &fd, uint64_t ino) {
+  struct xfs_bstat record = {};
+  __u64 asked = ino;
+  __s32 count = 0;
+  // Zeroed whole and then filled: naming the members here would leave the hole
+  // after icount unwritten, which MemorySanitizer reports.
+  struct xfs_fsop_bulkreq request = xfs_fsop_bulkreq();
+  request.lastip = &asked;
+  request.icount = 1;
+  request.ubuffer = &record;
+  request.ocount = &count;
+  RETURN_IF_ERROR(
+      BackingIoctl<XFS_IOC_FSBULKSTAT_SINGLE>(fd, &request).status());
+  return record.bs_gen;
+}
+
+}  // namespace dcfs

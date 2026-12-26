@@ -130,7 +130,6 @@ dcfs/backing.h|fs/fuse/backing.c:fuse_backing_close|other|1
 dcfs/backing.h|fs/btrfs/ioctl.c:btrfs_ioctl_fitrim|other|1
 dcfs/backing.h|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
 fusewire/proc_dir.h|fs/proc/base.c:tid_base_stuff|other|1
-dcfs/backing_filesystem.cc|include/linux/exportfs.h:fid_type|other|1
 dcfs/backing_filesystem.h|fs/xattr.c:vfs_listxattr|other|1
 dcfs/backing_filesystem.h|fs/btrfs/xattr.c:btrfs_listxattr|other|1
 dcfs/backing_filesystem.h|fs/ext2/xattr_trusted.c:ext2_xattr_trusted_list fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list fs/xattr.c:simple_xattr_list fs/xfs/xfs_xattr.c:xfs_xattr_put_listent mm/shmem.c:shmem_listxattr|other|1
