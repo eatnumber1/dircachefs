@@ -323,7 +323,6 @@ the guide. A rule a check enforces is in
 - [Abseil time types](/docs/rules/style/absl-time.md)
 - [Reach for Abseil before writing a
   helper](/docs/rules/style/reach-for-abseil.md)
-- [Where gloop has a helper, use it](/docs/rules/style/reach-for-gloop.md)
 - [Composition over
   inheritance](/docs/rules/style/composition-over-inheritance.md)
 - [Where test-only code goes](/docs/rules/style/test-only-code-location.md)

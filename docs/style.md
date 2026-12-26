@@ -342,19 +342,6 @@ use it as design guidance rather than firm rules."
   one, and a ten-question reviewer checklist. Coders read the swaps table
   before writing string, container, function-object or status code;
   reviewers run the checklist on every diff.
-- **Where gloop has a helper, use it** rather than writing a helper: gloop
-  (https://github.com/abseil/gloop) is the project's standard helper library
-  (russ, 2026-11-03: "I'd like to adopt https://github.com/abseil/gloop into
-  our project ... as a Google developer myself, these tools are already
-  familiar to me"). It sits beside Abseil ([reach for
-  Abseil](/docs/rules/style/reach-for-abseil.md)): look in Abseil, then in
-  gloop, before writing a helper. The migration to gloop may touch dcfs code
-  under the product moratorium (F297; russ, 2026-11-03: "as long as the work
-  to lift the moratorium continues as top priority").
-
-  Why: one familiar set of helpers keeps the code in the idiom its reviewers
-  already know, and a helper written in the tree that gloop already has is a
-  second copy to keep correct.
 - Use Abseil's container algorithms on a range (`absl::c_copy(in, out)`), not a
   `std::` algorithm on an iterator pair
   (`std::copy(in.begin(), in.end(), out)`); applies to tests too. [details](/docs/rules/style/absl-container-algorithms.md)
