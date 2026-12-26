@@ -257,7 +257,7 @@ Step 26.2 (docs/design.md, "Runtime invariant checks"). Every `small` and
 `medium` `qemu_test` boots `:initramfs_checked`, whose dcfs is the testonly
 checking build (`//dcfs:main_static_checked`); `large` and `enormous` boot
 `:initramfs`, the plain build that ships (`qemu_test.bzl`,
-`initramfs_for`). So `--config=fast` and `--config=presubmit` run every
+`daemon_build`). So `--config=fast` and `--config=presubmit` run every
 guest against the checks, and so does CI for those tiers, while CI's large
 tier runs what ships. `plain_dcfs = True` boots the plain build whatever
 the tier, for a test that measures what ships: `memory_test` (its RSS

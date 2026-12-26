@@ -156,7 +156,7 @@ test/qemu/identity_oracle_test.sh 11
 test/qemu/kernel_mode_test.sh 1
 test/qemu/mkinitramfs_test.sh 13
 test/qemu/qemu_cc_test.bzl 2
-test/qemu/qemu_test.bzl 8
+test/qemu/qemu_test.bzl 7
 test/qemu/ram_disks_lib_test.sh 4
 test/qemu/README.md 22
 test/qemu/run_qemu_cost_test.sh 65

@@ -13,7 +13,6 @@ man/dcfs_8_test.py
 man/dcfs_8_test_self_check.py
 man/flags_consistency_test.py
 man/flags_consistency_test_self_check.py
-test/qemu/cov_objects_test.py
 test/qemu/scripts/mkfstools.py
 test/qemu/scripts/mkfstools_test.py
 test/qemu/scripts/mkxfstests_rootfs.py

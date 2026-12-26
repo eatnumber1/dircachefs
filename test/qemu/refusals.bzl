@@ -78,6 +78,43 @@ def initramfs_refusal(plain_dcfs, checked_dcfs, no_dcfs = False):
         )
     return None
 
+def guest_filesystem_refusal(name, daemons, images):
+    """Why guest_filesystem refuses this description, or None."""
+    if not name or "/" in name:
+        return refusal(
+            "guest_filesystem(): name \"%s\" is not a file name" % name,
+            "give the daemon's file name in the guest, with no slash",
+            "test/qemu/guest_filesystem.bzl, \"guest_filesystem: name\"",
+        )
+    if "plain" not in daemons:
+        return refusal(
+            "guest_filesystem(%s): daemons has no \"plain\"" % name,
+            "give the build that ships as daemons[\"plain\"]",
+            "test/qemu/guest_filesystem.bzl, \"guest_filesystem: daemons\"",
+        )
+    for build in daemons:
+        if build not in images:
+            return refusal(
+                "guest_filesystem(%s): images has no \"%s\"" % (name, build),
+                "give every build of daemons an image, or drop the daemon",
+                "test/qemu/guest_filesystem.bzl, \"guest_filesystem: images\"",
+            )
+    return None
+
+def fs_build_refusal(name, build, images):
+    """Why fs_image refuses the `build` of the file system `name`, or None."""
+    if build not in images:
+        return refusal(
+            "the file system %s has no %s image, only %s" % (
+                name,
+                build,
+                ", ".join(sorted(images)),
+            ),
+            "name a build it has, or give it that image in images",
+            "test/qemu/guest_filesystem.bzl, \"guest_filesystem: images\"",
+        )
+    return None
+
 def mem_refusal(mem, asan_mem):
     """Why resolve_mem refuses the resolved allowances, or None."""
     if asan_mem < mem:

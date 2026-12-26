@@ -2,9 +2,9 @@
 """qemu_test(name, guest_script, disks): a dcfs QEMU end-to-end test.
 
 Boots the shared dcfs QEMU initramfs (:initramfs_checked for the small and
-medium tiers, :initramfs for large and enormous; see initramfs_for) and test kernel
-(//test/env:kernel, our own build) under the pinned, Bazel-built
-//test/env:qemu_system (step 4.4), telling guest/init (via
+medium tiers, :initramfs for large and enormous; see daemon_build)
+and test kernel (//test/env:kernel, our own build) under the pinned,
+Bazel-built //test/env:qemu_system (step 4.4), telling guest/init (via
 the dcfs_test= kernel command-line parameter) to run the given guest_script,
 found at /tests/<basename of guest_script>, in the archive of that script and
 the scripts it needs that the guest gets after the initramfs (scripts_cpio). See
@@ -26,6 +26,7 @@ load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS", "XFS_MKFS_WORD")
 load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
+load("//test/qemu:guest_filesystem.bzl", "DCFS", "fs_build", "fs_image")
 load("//test/qemu:guest_helpers.bzl", "RARE_GUEST_HELPERS", "guest_helpers")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
@@ -134,22 +135,23 @@ QEMU_OVERHEAD_MB = 100
 # the large and enormous tiers the plain build that ships (:initramfs).
 # //test/qemu:invariant_checks_on_test checks that a small test gets the
 # checked one.
-def initramfs_for(
+def daemon_build(
+        fs,
         size,
         plain_dcfs = False,
         checked_dcfs = False,
         no_dcfs = False):
-    """The initramfs label a qemu_test of tier `size` boots."""
+    """The build of the daemon of `fs` that a qemu_test of tier `size` boots."""
     refusal = initramfs_refusal(plain_dcfs, checked_dcfs, no_dcfs)
     if refusal:
         fail(refusal)
     if no_dcfs:
-        return ":initramfs_no_dcfs"
+        return "none"
     if plain_dcfs:
-        return ":initramfs"
+        return "plain"
     if checked_dcfs:
-        return ":initramfs_checked"
-    return ":initramfs_checked" if size in ("small", "medium") else ":initramfs"
+        return "checked"
+    return fs_build(fs, size)
 
 # Row F1479: the image holds guest/init and the script every guest sources,
 # and no test script; the scripts a test runs are an archive of their own,
@@ -666,6 +668,7 @@ def qemu_test(
         asan_mem = None,
         modules = [],
         kernel_failure = None,
+        fs = DCFS,
         plain_dcfs = False,
         power_cut = [],
         cmdline = "",
@@ -772,6 +775,7 @@ def qemu_test(
             check (casefold_tune_oops_test). The oops is tolerated only
             if the guest reports it as "would FAIL (kernel: ...)"; the
             verdict follows its other checks. Never for a test of dcfs.
+        fs: the file system under test (guest_filesystem.bzl).
         plain_dcfs: boot the plain dcfs that ships (:initramfs) whatever
             the tier (step 26.2), for a test that measures the shipped
             binary's own costs: memory_test its RSS and
@@ -1072,20 +1076,14 @@ def qemu_test(
         if "no-remote-exec" not in tags:
             concurrency_tags.append("no-remote-exec")
 
-    initramfs = initramfs_for(size, plain_dcfs, checked_dcfs, no_dcfs)
-    if sanitized:
-        initramfs = ":initramfs_sanitized"
-    # Under `bazel coverage`, the dcfs that wrote the profiles: the one this
-    # guest boots.
-    cov_objects = [
-        ("//dcfs:main_static_checked"
-         if o == "//dcfs:main_static" and initramfs == ":initramfs_checked"
-         else o)
-        for o in E2E_COVERAGE_OBJECTS
-        # A guest with no dcfs writes no profile of it, and must not depend
-        # on it.
-        if not (no_dcfs and o == "//dcfs:main_static")
-    ]
+    build = daemon_build(fs, size, plain_dcfs, checked_dcfs, no_dcfs)
+    initramfs = fs_image(fs, "sanitized" if sanitized else build)
+
+    # Under `bazel coverage`, the daemon that wrote the profiles: the one this
+    # guest boots. A guest with none writes no profile of it, and must not
+    # depend on it.
+    cov_objects = [] if build == "none" else [fs.daemons[build]]
+    cov_objects += E2E_COVERAGE_OBJECTS
     block_size_env = {"DCFS_BLOCK_SIZE": str(block_size)} if block_size else {}
     targets = qemu_test_targets(uml, time_travel)
     if targets["uml"]:

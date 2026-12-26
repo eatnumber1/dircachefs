@@ -40,6 +40,7 @@ load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
+load("//test/qemu:guest_filesystem.bzl", "DCFS", "fs_build")
 load("//test/qemu:guest_daemon.bzl", "guest_daemon")
 load("//test/qemu:optimized.bzl", "optimized_binary")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
@@ -108,6 +109,7 @@ def qemu_cc_test(
         mem = None,
         asan_mem = None,
         modules = [],
+        fs = DCFS,
         dcfs = False,
         dmsetup = False,
         strace = False,
@@ -169,7 +171,8 @@ def qemu_cc_test(
         modules: kernel modules the test needs beyond the defaults (fuse,
             and virtio_blk plus the filesystem modules of `disks`, and
             virtio_scsi and sd_mod for an sd<letter> disk); see qemu_test.bzl.
-        dcfs: put the dcfs binary in the guest at /test/data/dcfs (the
+        fs: the file system under test (guest_filesystem.bzl).
+        dcfs: put the daemon of `fs` in the guest at /test/data/<its name> (the
             checking build for the small and medium tiers, the plain one
             for the others, as qemu_test does), for a test that mounts it
             (test/qemu/guest/guest.h). A label string names another daemon
@@ -464,10 +467,8 @@ def qemu_cc_test(
     if dcfs:
         if type(dcfs) == "string":
             dcfs_label = [dcfs]
-        elif size in ("small", "medium"):
-            dcfs_label = ["//dcfs:main_static_checked"]
         else:
-            dcfs_label = ["//dcfs:main_static"]
+            dcfs_label = [fs.daemons[fs_build(fs, size)]]
 
         # The guest's copy has no debug sections (guest_daemon.bzl).
         guest_daemon(
@@ -476,7 +477,7 @@ def qemu_cc_test(
             binary = dcfs_label[0],
         )
         dcfs_label = [":" + name + "_daemon"]
-        data_pairs.append("dcfs:$(location %s)" % dcfs_label[0])
+        data_pairs.append("%s:$(location %s)" % (fs.name, dcfs_label[0]))
 
     native.genrule(
         name = name + "_initramfs",

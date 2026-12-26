@@ -9,9 +9,9 @@ COVERAGE_DIR (scripts/cov-lcov.sh). In any other build these return nothing.
 
 COVERAGE_BUILD = "//tools/build_settings:coverage_build"
 
-# The binaries of the shared e2e initramfs that are our code.
+# The binaries of the shared e2e initramfs that are our code, beside the daemon
+# (guest_filesystem.bzl).
 E2E_COVERAGE_OBJECTS = [
-    "//dcfs:main_static",
     "//tools/base:fhtest",
     "//tools/base:testutil",
     "//bench:dcfs_bench",

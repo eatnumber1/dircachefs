@@ -16,6 +16,9 @@ load(
     "guest_daemon_untransitioned_test",
     "guest_image_daemon_test",
 )
+load(":coverage.bzl", "E2E_COVERAGE_OBJECTS")
+load(":coverage_test.bzl", "coverage_objects_test")
+load(":guest_filesystem_test.bzl", "guest_filesystem_test_suite")
 load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
@@ -238,7 +241,7 @@ stripped(
 # build (//dcfs:main_static_checked), which aborts naming the invariant when
 # one fails (docs/design.md, "Runtime invariant checks"). qemu_test boots
 # the checked one for the small and medium tiers (fast, presubmit) and the
-# plain one for large and enormous (qemu_test.bzl, initramfs_for).
+# plain one for large and enormous (qemu_test.bzl, daemon_build).
 [genrule(
     name = name,
     srcs = [
@@ -9156,22 +9159,46 @@ host_sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# F207.2: self-check that qemu_cc_test collects the binaries a test execs for
-# `bazel coverage` (cov_objects).
-py_test(
-    name = "cov_objects_test",
+# What a guest test gives `bazel coverage`: the daemon it boots (the checked
+# one in a small test, the shipped one in a large one, none in a guest with
+# none), and the programs it runs.
+[coverage_objects_test(
+    name = "coverage_objects_%s_test" % case,
     size = "small",
-    srcs = ["cov_objects_test.py"],
-    args = [
-        "macro=$(rootpath qemu_cc_test.bzl)",
-        "qemu_macro=$(rootpath qemu_test.bzl)",
-    ],
-    data = [
-        "qemu_cc_test.bzl",
-        "qemu_test.bzl",
-    ],
+    timeout = "short",
+    objects = objects,
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
+    target_under_test = target,
+) for case, target, objects in [
+    (
+        "checked",
+        ":invariant_checks_on_test",
+        ["//dcfs:main_static_checked"] + E2E_COVERAGE_OBJECTS,
+    ),
+    (
+        "plain",
+        ":stress_long_test_ext4",
+        ["//dcfs:main_static"] + E2E_COVERAGE_OBJECTS,
+    ),
+    (
+        "no_dcfs",
+        ":sibylfs_sample_native_test",
+        E2E_COVERAGE_OBJECTS,
+    ),
+    (
+        "cc_dcfs",
+        ":guest_test",
+        ["//test/qemu:guest_test_bin", "//test/qemu:guest_test_daemon"],
+    ),
+    (
+        "cc_program",
+        ":testutil_seedfile_test",
+        [
+            "//test/qemu:testutil_seedfile_test_bin",
+            "//tools/base:testutil",
+        ],
+    ),
+]]
 
 # Step 26.2: self-check of the runtime invariant checks' tier selection: a
 # small test (so it boots :initramfs_checked, as every fast- and
@@ -11956,6 +11983,12 @@ refusals_test_suite(
 # tables (kernel_variants.bzl).
 kernel_variants_test_suite(
     name = "kernel_variants_test",
+)
+
+# The file system under test: which daemon and image a test gets, and what a
+# description must hold (guest_filesystem.bzl).
+guest_filesystem_test_suite(
+    name = "guest_filesystem_test",
 )
 
 # NOT_ON, the variants that do not exist, and kernel_not_on.txt, the list of
