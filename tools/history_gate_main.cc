@@ -116,10 +116,11 @@
 //     changed (KernelVariants): every guest test has variants on two more
 //     kernels (test/qemu/kernel_variants.bzl), which only the night's run and
 //     the push set run, so a changed test could be green here and red on
-//     another kernel. The files the range adds or changes under test/ and
-//     dcfs/testonly/ that a target names (not BUILD files, .bzl and .md)
+//     another kernel. The files the range adds or changes under test/ and in
+//     the testonly/ directories of bedrock/, dcfs/ and fusewire/ that a target
+//     names (not BUILD files, .bzl and .md)
 //     bring the variants that depend on them, found by one query of the
-//     variants' dependencies (cut to //test and //dcfs) and a search in
+//     variants' dependencies (cut to the repository's own) and a search in
 //     process; they run as further labels of AFTER's first invocation, as the
 //     formal ones do. A file that more than kVariantLimit variants depend on
 //     runs none, and is printed with the command to run them by hand. A
@@ -3216,12 +3217,14 @@ std::string VariantSelector() {
 bool Gate::VariantFiles(std::vector<std::string> *absl_nonnull files) {
   GitResult names =
       Git({"-c", "core.quotePath=false", "diff", "--name-only", "--no-renames",
-           "--diff-filter=AM", base_, tip_, "--", "test/", "dcfs/testonly/"});
+           "--diff-filter=AM", base_, tip_, "--", "test/", "bedrock/testonly/",
+           "dcfs/testonly/", "fusewire/testonly/"});
   if (names.code != 0) {
     return Die(absl::StrCat("`git diff --name-only ", Short(base_), " ",
-                            Short(tip_), " -- test/ dcfs/testonly/` failed ",
-                            "(exit ", names.code,
-                            "); fix: run the gate again"));
+                            Short(tip_),
+                            " -- test/ bedrock/testonly/ dcfs/testonly/ "
+                            "fusewire/testonly/` failed (exit ",
+                            names.code, "); fix: run the gate again"));
   }
   for (std::string &file : SplitLines(names.out)) {
     if (dcfs::IsVariantSource(file)) files->push_back(std::move(file));
@@ -3248,8 +3251,8 @@ bool Gate::ListLabels(const std::string &expression, std::string_view what,
 }
 
 // The dependencies of the variants, and of the tests of `not_on`, in `graph`:
-// one query, cut to the labels of //test and //dcfs, which keeps its text
-// small (no external repository, no toolchain).
+// one query, cut to the labels of //test, //bedrock, //dcfs and //fusewire,
+// which keeps its text small (no external repository, no toolchain).
 bool Gate::ReadVariantGraph(const std::vector<dcfs::NotOnRow> &not_on,
                             dcfs::DependencyGraph *absl_nonnull graph) {
   absl::btree_set<std::string> bases;
@@ -3260,7 +3263,8 @@ bool Gate::ReadVariantGraph(const std::vector<dcfs::NotOnRow> &not_on,
   }
   absl::StatusOr<std::string> text = BazelOutput(
       {"query", "--output=graph", "--nograph:factored", "--noimplicit_deps",
-       absl::StrCat("filter(\"^//(test|dcfs)[:/]\", deps(", roots, "))")});
+       absl::StrCat("filter(\"^//(test|bedrock|dcfs|fusewire)[:/]\", deps(",
+                    roots, "))")});
   if (!text.ok()) {
     if (SignalPending()) return Interrupted();
     return Die(absl::StrCat(
@@ -3501,7 +3505,7 @@ bool Gate::KernelVariants() {
   if (!VariantFiles(&files)) return false;
   if (files.empty()) {
     Say("history gate: kernel variants: ran nothing: no test source or data "
-        "file under test/ or dcfs/testonly/ changed (BUILD files, .bzl and "
+        "file under test/ or a testonly/ changed (BUILD files, .bzl and "
         ".md files do not count)");
     return true;
   }

@@ -1229,10 +1229,13 @@ TEST(RoundsOf, DcfssOwnTestsComeFirstAndTheOthersSecond) {
   CoverageRounds rounds =
       RoundsOf({"//dcfs:status_test", "//test/qemu:boot_test",
                 "//dcfs/testonly:files_test", "//dcfsx:a_test",
-                "//fusewire:fuse_wire_test", "//tools:b_test"});
+                "//fusewire:fuse_wire_test",
+                "//fusewire/testonly:observed_test", "//tools:b_test"});
   EXPECT_THAT(rounds.own, ::testing::ElementsAre("//dcfs:status_test",
                                                  "//dcfs/testonly:files_test",
-                                                 "//fusewire:fuse_wire_test"));
+                                                 "//fusewire:fuse_wire_test",
+                                                 "//fusewire/testonly:"
+                                                 "observed_test"));
   EXPECT_THAT(rounds.others,
               ::testing::ElementsAre("//test/qemu:boot_test", "//dcfsx:a_test",
                                      "//tools:b_test"));
@@ -1603,7 +1606,8 @@ TEST(IsVariantSourceTest, TestSourcesAndDataCountAndBuildFilesDoNot) {
   for (std::string_view path :
        {"test/qemu/foo_test.cc", "test/env/x.h", "test/qemu/guest/a.sh",
         "test/qemu/spinup_ratchet.txt", "dcfs/testonly/files.cc",
-        "bedrock/testonly/files.h", "test/c/helper.c"}) {
+        "bedrock/testonly/files.h", "fusewire/testonly/raw_fuse.h",
+        "test/c/helper.c"}) {
     EXPECT_TRUE(IsVariantSource(path)) << path;
   }
   for (std::string_view path :

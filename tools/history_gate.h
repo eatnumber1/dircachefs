@@ -433,7 +433,7 @@ inline constexpr std::string_view kArchiveTool =
     "//test/qemu:make_scripts_archive";
 
 // Whether `path`, a file a range changed, is a test source or data a variant
-// can depend on: under test/ or dcfs/testonly/, and not a BUILD file, a .bzl or
+// can depend on: under test/ or a testonly/, and not a BUILD file, a .bzl or
 // a .md.
 bool IsVariantSource(std::string_view path);
 

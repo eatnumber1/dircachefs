@@ -123,7 +123,8 @@ CoverageRounds RoundsOf(const std::vector<std::string> &tests) {
   for (const std::string &test : tests) {
     bool own = absl::StartsWith(test, "//dcfs:") ||
                absl::StartsWith(test, "//dcfs/") ||
-               absl::StartsWith(test, "//fusewire:");
+               absl::StartsWith(test, "//fusewire:") ||
+               absl::StartsWith(test, "//fusewire/");
     (own ? rounds.own : rounds.others).push_back(test);
   }
   return rounds;
@@ -1485,7 +1486,8 @@ std::vector<std::string> ListsToPrune(
 bool IsVariantSource(std::string_view path) {
   if (!absl::StartsWith(path, "test/") &&
       !absl::StartsWith(path, "bedrock/testonly/") &&
-      !absl::StartsWith(path, "dcfs/testonly/")) {
+      !absl::StartsWith(path, "dcfs/testonly/") &&
+      !absl::StartsWith(path, "fusewire/testonly/")) {
     return false;
   }
   std::string_view name = path.substr(path.rfind('/') + 1);

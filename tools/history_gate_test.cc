@@ -6445,7 +6445,11 @@ class KernelVariantsTest : public HistoryGateTest {
       Put("test/qemu/kernel_not_on.txt", "# rows\n");
       Put("test/README.md", "docs\n");
       Put("dcfs/testonly/BUILD.bazel", "# helpers\n");
+      Put("bedrock/testonly/BUILD.bazel", "# helpers\n");
       Put("bedrock/testonly/files.h", "// files\n");
+      Put("bedrock/testonly/facts.txt", "1\n");
+      Put("fusewire/testonly/BUILD.bazel", "# helpers\n");
+      Put("fusewire/testonly/shapes.txt", "1\n");
     });
     variants_base_ = Rev("HEAD");
     Forget();
@@ -6513,8 +6517,8 @@ TEST_F(KernelVariantsTest, NoTestSourceChangedRunsNothingAndQueriesNothing) {
   Result run = RunRange(Fake(All(), Graph()));
   EXPECT_THAT(run.out, HasSubstr("history gate: kernel variants: ran nothing: "
                                  "no test source or data file under test/ or "
-                                 "dcfs/testonly/ changed (BUILD files, .bzl "
-                                 "and .md files do not count)\n"));
+                                 "a testonly/ changed (BUILD files, .bzl and "
+                                 ".md files do not count)\n"));
   EXPECT_EQ(Log(".variants"), "");
   EXPECT_EQ(Log(".variantrun"), "");
 }
@@ -6528,7 +6532,8 @@ TEST_F(KernelVariantsTest, AChangedSourceRunsItsVariantsInAftersFirstRun) {
                         "//test/...))\n"));
   EXPECT_THAT(Log(".variants"),
               HasSubstr("query --output=graph --nograph:factored "
-                        "--noimplicit_deps filter(\"^//(test|dcfs)[:/]\", "
+                        "--noimplicit_deps "
+                        "filter(\"^//(test|bedrock|dcfs|fusewire)[:/]\", "
                         "deps(attr(tags, 'dcfs-kernel-(6-12|7-3)', "
                         "kind(\".*_test rule\", //test/...))))\n"));
   EXPECT_THAT(Log(".variantrun"),
@@ -6547,6 +6552,16 @@ TEST_F(KernelVariantsTest, ADataFileRunsItsVariantsToo) {
   RunRange(Fake(All(), absl::StrCat(Graph(), " ", kB612,
                                     ">//test/qemu:spinup_ratchet.txt")));
   EXPECT_THAT(Log(".variantrun"), HasSubstr(TestRun(kB612)));
+}
+
+// The helpers of the packages' tests run in guests as those of test/ do.
+TEST_F(KernelVariantsTest, AFileInATestonlyDirectoryRunsItsVariantsToo) {
+  Touch({"bedrock/testonly/facts.txt", "fusewire/testonly/shapes.txt"});
+  RunRange(Fake(
+      All(), absl::StrCat(Graph(), " ", kB612, ">//bedrock/testonly:facts.txt ",
+                          kALatest, ">//fusewire/testonly:shapes.txt")));
+  EXPECT_THAT(Log(".variantrun"),
+              HasSubstr(TestRun(absl::StrCat(kALatest, " ", kB612))));
 }
 
 TEST_F(KernelVariantsTest, AFileNoTargetNamesRunsNothing) {
@@ -6764,8 +6779,9 @@ TEST_F(KernelVariantsTest, AGitThatFailsToListTheFilesIsNoVerdict) {
   Expects(2,
           absl::StrCat("history gate: `git diff --name-only ",
                        variants_base_.substr(0, kShortId), " ", Short(),
-                       " -- test/ dcfs/testonly/` failed (exit 128); fix: run "
-                       "the gate again"),
+                       " -- test/ bedrock/testonly/ dcfs/testonly/ "
+                       "fusewire/testonly/` failed (exit 128); fix: run the "
+                       "gate again"),
           GitFailingWhen("\"dcfs/testonly/\" in sys.argv"));
 }
 
