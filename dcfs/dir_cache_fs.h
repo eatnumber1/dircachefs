@@ -725,7 +725,8 @@ class DirCacheFS : private Bookkeeping {
   std::optional<FileLosingName> BeforeRemoval(InodeId directory, InodeId id);
   // A descriptor on a hidden name of `file`, in `held`, if it has one and the
   // kernel has the nodeid.
-  void HoldByHiddenName(const FileLosingName &file,
+  void HoldByHiddenName(const HiddenFiles &hidden_files,
+                        const FileLosingName &file,
                         std::optional<FileDescriptor> &held);
 
   // Before phase 1 of a change that a program makes to `names`: an error if a
@@ -738,7 +739,7 @@ class DirCacheFS : private Bookkeeping {
     std::string_view name;
   };
   absl::Status PrepareNames(std::initializer_list<NameToChange> names);
-  absl::Status GiveWay(const NameToChange &name);
+  absl::Status GiveWay(HiddenFiles &hidden_files, const NameToChange &name);
   // After it, or a set of a modification time: the directories' times are of
   // that change.
   void NamesChanged(std::initializer_list<InodeId> directories);
@@ -759,7 +760,8 @@ class DirCacheFS : private Bookkeeping {
   // times back.
   void LeaveHiddenNames();
   // One of them. If it cannot be removed, it waits.
-  void RemoveHiddenName(const HiddenFiles::HiddenName &hidden);
+  void RemoveHiddenName(HiddenFiles &hidden_files,
+                        const HiddenFiles::HiddenName &hidden);
   // `change`, a rename or a removal of `hidden` in its directory that no
   // program asked for: the directory gets its modification time back.
   absl::Status ChangeHiddenName(HiddenFiles &hidden_files,

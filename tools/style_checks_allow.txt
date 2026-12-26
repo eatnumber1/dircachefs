@@ -252,7 +252,6 @@ dcfs/dir_cache_fs_test.cc|CachedAtime|status_dropped|1
 dcfs/dir_cache_fs_test.cc|Cached|status_dropped|1
 dcfs/dir_cache_fs_test.cc|Calls|static_new_state|1
 dcfs/dir_cache_fs_test.cc|Capture|pointer_without_nullability|1
-dcfs/dir_cache_fs_test.cc|CheckAndRecover|readability-avoid-nested-conditional-operator|1
 dcfs/dir_cache_fs_test.cc|ClockNow|const_local_value|1
 dcfs/dir_cache_fs_test.cc|CorruptRowAtLookupEnd|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|CountProbes|pointer_without_nullability|1
@@ -269,8 +268,6 @@ dcfs/dir_cache_fs_test.cc|FakeSubvolumes|static_new_state|1
 dcfs/dir_cache_fs_test.cc|ForgetOn|const_local_value|1
 dcfs/dir_cache_fs_test.cc|ForgetOn|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|INSTANTIATE_TEST_SUITE_P|modernize-type-traits|1
-dcfs/dir_cache_fs_test.cc|InjectedFault|const_local_value|1
-dcfs/dir_cache_fs_test.cc|InjectedFault|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|InodeRows|const_local_value|1
 dcfs/dir_cache_fs_test.cc|InodeRows|status_without_builder|1
 dcfs/dir_cache_fs_test.cc|ListAll|const_local_value|1
@@ -321,7 +318,7 @@ dcfs/dir_cache_fs_test.cc|SweepWorkload|readability-function-cognitive-complexit
 dcfs/dir_cache_fs_test.cc|Syncs|static_new_state|1
 dcfs/dir_cache_fs_test.cc|TEST_F|pointer_without_nullability|2
 dcfs/dir_cache_fs_test.cc|TEST_F|status_dropped|1
-dcfs/dir_cache_fs_test.cc|TEST|const_local_value|3
+dcfs/dir_cache_fs_test.cc|TEST|const_local_value|1
 dcfs/dir_cache_fs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|4
 dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|9
@@ -1579,17 +1576,15 @@ dcfs/device_id_fault_test.cc|TEST_F|char_pointer_string|1
 dcfs/device_id_test.cc|TEST|char_pointer_string|2
 dcfs/dir_cache_fs.cc|ErrnoName|char_pointer_string|1
 dcfs/dir_cache_fs.cc|DirCacheFS::RetiredInMemory|optional_ref_argument|1
-dcfs/dir_cache_fs_test.cc|<file scope>|char_pointer_string|9
+dcfs/dir_cache_fs_test.cc|<file scope>|char_pointer_string|8
 dcfs/dir_cache_fs_test.cc|<file scope>|function_pointer|2
 dcfs/dir_cache_fs_test.cc|DCFS_BACKSTOP|char_pointer_string|20
 dcfs/dir_cache_fs_test.cc|FailInjected|char_pointer_string|1
-dcfs/dir_cache_fs_test.cc|InjectedFault|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|MakeTree|char_pointer_string|2
 dcfs/dir_cache_fs_test.cc|NoTransactionAt|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|RemountSource|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|Run|char_pointer_string|2
 dcfs/dir_cache_fs_test.cc|SetUp|char_pointer_string|1
-dcfs/dir_cache_fs_test.cc|TEST|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|TEST_F|char_pointer_string|6
 dcfs/dir_cache_fs_test.cc|TEST_F|status_without_builder|2
 dcfs/dir_cache_fs_test.cc|WithinBounds|char_pointer_string|1

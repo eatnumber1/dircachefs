@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/log/globals.h"
 #include "absl/log/scoped_mock_log.h"
 #include "absl/status/status.h"
@@ -16,6 +18,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -24,6 +27,7 @@
 #include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "sqlite3.h"
 
 namespace dcfs {
 namespace {
@@ -248,6 +252,126 @@ TEST_F(HiddenNameNotesTest, ALaterRunFindsTheNameThatDidNotComeBack) {
   EXPECT_THAT(later.Taken(), IsOkAndHolds(Eq(std::nullopt)));
   EXPECT_THAT(later.Take(Name()), IsOk());
   EXPECT_THAT(later.Close(), IsOk());
+}
+
+// What another program, or a disk, has made of the rows.
+TEST_F(HiddenNameNotesTest, RowsThatAreNotDcfssAreErrors) {
+  ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes, Open());
+  ASSERT_THAT(notes.Note(Noted(), Durability::kNormal), IsOk());
+  ASSERT_THAT(notes.Take(Name()), IsOk());
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
+  for (std::string_view table : {"noted", "taken"}) {
+    ASSERT_THAT(
+        db.Exec(absl::StrCat("UPDATE ", table, " SET handle_type = 1 << 40")),
+        IsOk());
+  }
+  EXPECT_THAT(notes.Directories(), Not(IsOk()));
+  EXPECT_THAT(notes.Taken(), Not(IsOk()));
+  ASSERT_THAT(db.Exec("DELETE FROM run"), IsOk());
+  EXPECT_THAT(notes.BeginRun(kBoot, std::nullopt),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("lost its row")));
+}
+
+TEST_F(HiddenNameNotesTest, WhatDiffersInOneThingIsAnother) {
+  NotedDirectory other_boot = Noted();
+  other_boot.boot_id = kNextBoot;
+  NotedDirectory other_connection = Noted();
+  other_connection.connection = 1;
+  NotedDirectory other_directory = Noted();
+  other_directory.directory.handle_type = 1;
+  EXPECT_THAT((std::array{other_boot, other_connection, other_directory}),
+              testing::Each(testing::Ne(Noted())));
+  TakenName other_name = Name();
+  other_name.name = "b";
+  TakenName other_hidden_name = Name();
+  other_hidden_name.hidden_name = "b";
+  TakenName elsewhere = Name();
+  elsewhere.directory.handle_type = 1;
+  EXPECT_THAT((std::array{other_name, other_hidden_name, elsewhere}),
+              testing::Each(testing::Ne(Name())));
+  using Before = HiddenNameNotes::Before;
+  EXPECT_NE(Before{}, Before{.on_this_boot = true});
+  EXPECT_NE(Before{}, Before{.cache_missed_removals = true});
+}
+
+// SQLite refuses what a statement does once it has let `left` others pass
+// (sqlite3_set_authorizer). What sets the safety level of a transaction is
+// Connection's own (sqlite_test).
+struct Refusal {
+  int left = 0;
+  bool refused = false;
+
+  void Set(::sqlite3 *absl_nullable db) {
+    sqlite3_set_authorizer(
+        db,
+        [](void *absl_nonnull refusal, int action, auto name, auto, auto,
+           auto) {
+          auto &r = *static_cast<Refusal *>(refusal);
+          bool sets_level = action == SQLITE_PRAGMA &&
+                            absl::NullSafeStringView(name) == "synchronous";
+          if (sets_level || r.left-- != 0) return SQLITE_OK;
+          r.refused = true;
+          return SQLITE_DENY;
+        },
+        this);
+  }
+};
+
+// Whichever statement of a call fails, the call does.
+TEST_F(HiddenNameNotesTest, EachStatementThatFailsIsSaid) {
+  struct Case {
+    std::string name;
+    absl::AnyInvocable<absl::Status(HiddenNameNotes &) const> call;
+  };
+  Case cases[] = {
+      {.name = "begin",
+       .call =
+           [](HiddenNameNotes &n) { return n.BeginRun(kBoot, "").status(); }},
+      {.name = "note",
+       .call =
+           [](HiddenNameNotes &n) {
+             return n.Note(Noted(), Durability::kNormal);
+           }},
+      {.name = "forget",
+       .call = [](HiddenNameNotes &n) { return n.Forget(Handle()); }},
+      {.name = "directories",
+       .call = [](HiddenNameNotes &n) { return n.Directories().status(); }},
+      {.name = "take",
+       .call = [](HiddenNameNotes &n) { return n.Take(Name()); }},
+      {.name = "taken",
+       .call = [](HiddenNameNotes &n) { return n.Taken().status(); }},
+      {.name = "give back",
+       .call = [](HiddenNameNotes &n) { return n.GiveBack(); }}};
+  std::string directory = path_;
+  auto new_key = []() -> absl::StatusOr<HiddenNameKey> { return kKey; };
+  for (const Case &c : cases) {
+    Refusal refusal;
+    for (int before = 0; before == 0 || refusal.refused; ++before) {
+      SCOPED_TRACE(absl::StrCat(c.name, " after ", before));
+      path_ = absl::StrCat(directory, ".", c.name, before);
+      ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
+      ::sqlite3 *raw = db.Get();
+      ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes,
+                           HiddenNameNotes::Open(std::move(db), new_key));
+      refusal = {.left = before};
+      refusal.Set(raw);
+      EXPECT_EQ(c.call(notes).ok(), !refusal.refused);
+    }
+  }
+  for (std::string_view kind : {"new", "made"}) {
+    Refusal refusal;
+    for (int before = 0; before == 0 || refusal.refused; ++before) {
+      SCOPED_TRACE(absl::StrCat(kind, " after ", before));
+      path_ = absl::StrCat(directory, ".", kind, before);
+      if (kind == "made") ASSERT_THAT(Open(), IsOk());
+      ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
+      refusal = {.left = before};
+      refusal.Set(db.Get());
+      EXPECT_EQ(HiddenNameNotes::Open(std::move(db), new_key).ok(),
+                !refusal.refused);
+    }
+  }
 }
 
 }  // namespace

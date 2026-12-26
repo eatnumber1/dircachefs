@@ -4005,8 +4005,9 @@ absl::StatusOr<bool> KeepTime(Context &ctx, HiddenFiles &hidden_files,
                      BackingStatx(dir_fd, "", AT_EMPTY_PATH, kAttrMask));
     times = StatxTimes(stx);
   }
-  return times.has_value() &&
-         hidden_files.KeepTime(before.backing_ino, dir, times->mtime);
+  if (!times.has_value()) return false;
+  hidden_files.KeepTime(before.backing_ino, dir, times->mtime);
+  return true;
 }
 
 // A hidden name for a file, from before the server is asked for it.
@@ -4349,14 +4350,11 @@ absl::Status KeepTimeOf(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
 }
 
 absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx,
-                                          const HiddenFiles &hidden_files,
-                                          uint64_t ino) {
-  std::vector<NameInDirectory> names = hidden_files.NamesOf(ino);
-  if (names.empty()) return NotFoundErrorBuilder() << "no hidden name";
-  ASSIGN_OR_RETURN(FileDescriptor dir, OpenNode(ctx, names.front().directory,
-                                                O_PATH | O_DIRECTORY));
+                                          const NameInDirectory &hidden) {
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   OpenNode(ctx, hidden.directory, O_PATH | O_DIRECTORY));
   BackingCall(ctx, "openat");
-  return BackingOpenat(dir, names.front().name, O_PATH | O_NOFOLLOW);
+  return BackingOpenat(dir, hidden.name, O_PATH | O_NOFOLLOW);
 }
 
 absl::Status RemoveHiddenAt(Context &ctx, HiddenFiles &hidden_files,

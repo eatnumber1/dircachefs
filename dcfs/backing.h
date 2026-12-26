@@ -1087,11 +1087,10 @@ struct FileLosingName {
 absl::StatusOr<bool> HideAt(Context &ctx, HiddenFiles &hidden_files,
                             const Credentials &caller, InodeId parent,
                             std::string_view name, const FileLosingName &file);
-// The file with the inode number `ino` on the dentry of a hidden name of it
-// (rule 1), O_PATH.
+// The file of the hidden name `hidden` on the dentry of that name (rule 1),
+// O_PATH.
 absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx,
-                                          const HiddenFiles &hidden_files,
-                                          uint64_t ino);
+                                          const NameInDirectory &hidden);
 // Gives back a name that a rename took from its file and could not return
 // (rule 4), whichever directory it is in, or the one in `dir`. An error if the
 // server does not answer: what needs the directory fails too, and is told of no

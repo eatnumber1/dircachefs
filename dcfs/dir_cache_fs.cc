@@ -989,16 +989,13 @@ std::optional<FileLosingName> DirCacheFS::BeforeRemoval(InodeId directory,
   return std::nullopt;
 }
 
-void DirCacheFS::HoldByHiddenName(const FileLosingName &file,
+void DirCacheFS::HoldByHiddenName(const HiddenFiles &hidden_files,
+                                  const FileLosingName &file,
                                   std::optional<FileDescriptor> &held) {
-  if (!ctx_.hidden_files.has_value()) return;
-  const HiddenFiles &hidden_files = *ctx_.hidden_files;
-  uint64_t ino = file.before.backing_ino;
-  if (!lookups_.Counted(file.id).has_value() ||
-      hidden_files.LinksOf(ino) == 0) {
-    return;
-  }
-  absl::StatusOr<FileDescriptor> fd = OpenHidden(ctx_, hidden_files, ino);
+  std::vector<NameInDirectory> names =
+      hidden_files.NamesOf(file.before.backing_ino);
+  if (names.empty() || !lookups_.Counted(file.id).has_value()) return;
+  absl::StatusOr<FileDescriptor> fd = OpenHidden(ctx_, names.front());
   if (fd.ok()) {
     held = *std::move(fd);
   } else {
@@ -1017,20 +1014,19 @@ absl::Status DirCacheFS::PrepareNames(
     RETURN_IF_ERROR(RequireAttr(directory).status());
     RETURN_IF_ERROR(SettleNamesIn(ctx_, directory));
     if (!ctx_.hidden_files.has_value()) continue;
+    HiddenFiles &hidden_files = *ctx_.hidden_files;
     for (const HiddenFiles::HiddenName &hidden :
-         ctx_.hidden_files->WaitingIn(directory)) {
-      RemoveHiddenName(hidden);
+         hidden_files.WaitingIn(directory)) {
+      RemoveHiddenName(hidden_files, hidden);
     }
-    RETURN_IF_ERROR(GiveWay(name));
+    RETURN_IF_ERROR(GiveWay(hidden_files, name));
   }
   return absl::OkStatus();
 }
 
-absl::Status DirCacheFS::GiveWay(const NameToChange &name) {
-  if (!ctx_.hidden_files.has_value() || !MayBeHiddenName(name.name)) {
-    return absl::OkStatus();
-  }
-  HiddenFiles &hidden_files = *ctx_.hidden_files;
+absl::Status DirCacheFS::GiveWay(HiddenFiles &hidden_files,
+                                 const NameToChange &name) {
+  if (!MayBeHiddenName(name.name)) return absl::OkStatus();
   NameInDirectory made = {.directory = name.directory,
                           .name = std::string(name.name)};
   for (const HiddenFiles::HiddenName &hidden : hidden_files.Names()) {
@@ -1071,7 +1067,7 @@ absl::Status DirCacheFS::RemoveName(
   ASSIGN_OR_RETURN(bool hidden,
                    HideAt(ctx_, hidden_files, caller, parent, name, *file));
   if (!hidden) return unlink(0);
-  HoldByHiddenName(*file, held);
+  HoldByHiddenName(hidden_files, *file, held);
   return absl::OkStatus();
 }
 
@@ -1159,7 +1155,7 @@ absl::Status DirCacheFS::RenameName(
   hidden_files.BeginChange();
   absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
   RETURN_IF_ERROR(ReplaceAt(ctx_, hidden_files, caller, names, *dst));
-  HoldByHiddenName(*dst, held_dst);
+  HoldByHiddenName(hidden_files, *dst, held_dst);
   return absl::OkStatus();
 }
 
@@ -1179,15 +1175,15 @@ void DirCacheFS::AskForNameOfClient(InodeId directory,
 
 void DirCacheFS::RemoveHiddenNames(uint64_t ino) {
   if (!ctx_.hidden_files.has_value()) return;
-  for (NameInDirectory &name : ctx_.hidden_files->NamesOf(ino)) {
+  HiddenFiles &hidden_files = *ctx_.hidden_files;
+  for (NameInDirectory &name : hidden_files.NamesOf(ino)) {
     HiddenFiles::HiddenName hidden = {.ino = ino, .name = std::move(name)};
-    if (!ctx_.hidden_files->IsPrior(hidden)) RemoveHiddenName(hidden);
+    if (!hidden_files.IsPrior(hidden)) RemoveHiddenName(hidden_files, hidden);
   }
 }
 
-void DirCacheFS::RemoveHiddenName(const HiddenFiles::HiddenName &hidden) {
-  if (!ctx_.hidden_files.has_value()) return;
-  HiddenFiles &hidden_files = *ctx_.hidden_files;
+void DirCacheFS::RemoveHiddenName(HiddenFiles &hidden_files,
+                                  const HiddenFiles::HiddenName &hidden) {
   absl::Status removed = TryRemoveHiddenName(hidden_files, hidden);
   if (removed.ok()) return;
   hidden_files.Wait(hidden.ino, hidden.name);
@@ -1256,7 +1252,7 @@ void DirCacheFS::EndPriorHiddenNames() {
     if (shown.value_or(true)) {
       hidden_files.Wait(hidden.ino, hidden.name);
     } else {
-      RemoveHiddenName(hidden);
+      RemoveHiddenName(hidden_files, hidden);
     }
   }
 }
@@ -1270,7 +1266,7 @@ void DirCacheFS::LeaveHiddenNames() {
     EraseInOrder(open_files_);
     EraseInOrder(backing_files_);
     for (const HiddenFiles::HiddenName &hidden : hidden_files.Names()) {
-      if (!hidden_files.IsPrior(hidden)) RemoveHiddenName(hidden);
+      if (!hidden_files.IsPrior(hidden)) RemoveHiddenName(hidden_files, hidden);
     }
   }
   for (InodeId directory : hidden_files.DirectoriesWithTimes()) {
@@ -1388,7 +1384,7 @@ uint32_t DirCacheFS::MostLinksAfterRemoval(InodeId id) const {
 bool DirCacheFS::HasNoName(InodeId id) const {
   if (!ctx_.hidden_files.has_value()) return false;
   absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
-  return row.ok() && !row->valid && row->st.st_nlink == 0;
+  return row.ok() && row->st.st_nlink == 0;
 }
 
 bool DirCacheFS::ReadRemoved(Removal &removal, InodeId parent, bool is_dir,
