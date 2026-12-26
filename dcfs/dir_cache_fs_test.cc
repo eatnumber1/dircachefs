@@ -38136,6 +38136,22 @@ TEST_F(SyncPointTest, ADirectoryIsInDoubtAfterADeath) {
   EXPECT_FALSE(FsyncTellsOnce(ctx_, S_IFLNK));
 }
 
+// Row F3222: so the root too, whose type is a fact even where its times are no
+// times at any start (UpsertRoot).
+TEST_F(SyncPointTest, ARootWhoseTimesAreNoTimesIsInDoubtAfterADeath) {
+  // One whose directories' failed fsync is told once.
+  FakeFilesystemType() = TMPFS_MAGIC;
+  NotATime().mtime = true;
+  Start();
+  // It changes the root; what the reply lacks is the new directory's times.
+  Mkdir(kRootInode, "d");
+  ASSERT_THAT(NeedsOf(kRootInode), Needs(DirtyNeeds::kChanged));
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(NeedsOf(kRootInode), Needs(DirtyNeeds::kFailed));
+}
+
 // Where a directory's blocks go through a journal, its failed fsync is the
 // program's to know, and says nothing of a later one's 0.
 TEST_F(SyncPointTest, AJournaledDirectorysFailedFsyncMarksNothing) {

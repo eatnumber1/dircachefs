@@ -1202,8 +1202,9 @@ absl::Status UpsertRoot(Context &ctx, const FileHandle &handle,
       RETURN_IF_ERROR(
           update->BindAll(static_cast<uint64_t>(stx.stx_ino), backing_gen));
       RETURN_IF_ERROR(BindHandle(*update, 3, handle));
-      RETURN_IF_ERROR(update->Bind(5, static_cast<int64_t>(stx.stx_nlink)));
-      RETURN_IF_ERROR(update->Bind(6, kRootInode));
+      RETURN_IF_ERROR(update->Bind(5, static_cast<int64_t>(stx.stx_mode)));
+      RETURN_IF_ERROR(update->Bind(6, static_cast<int64_t>(stx.stx_nlink)));
+      RETURN_IF_ERROR(update->Bind(7, kRootInode));
       return update->ExecuteOnce();
     }
     ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateRoot));

@@ -4582,7 +4582,8 @@ std::vector<SqlEntry> MakeUpsertEntries() {
 // UpsertRoot, of the backing inode number args[0] and the variant args[1]:
 // NotFound if the root has no row. Else every other row of the number goes (as
 // DeleteInode has it), and the root's row takes the identity, the handle and
-// the reply; of a reply whose times are no times, the link count alone.
+// the reply; of a reply whose times are no times, the mode and the link count
+// alone.
 SqlOutcome RootUpserted(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
   if (!HasInode(out.after, kRootInode)) {
@@ -4611,6 +4612,7 @@ SqlOutcome RootUpserted(const SqlDb &db, std::span<const SqlCell> args) {
     row["handle"] = std::string(handle.bytes.begin(), handle.bytes.end());
     if (stx.stx_atime.tv_nsec == kNoTimeNanos) {
       row["attrs_valid"] = int64_t{0};
+      row["mode"] = int64_t{stx.stx_mode};
       row["nlink"] = kNewNlink;
     } else {
       RecordReply(row, stx);

@@ -197,14 +197,16 @@ inline constexpr std::string_view kSqlUpdateMatchingRow =
 // UpdateMatchingRow and UpsertRoot for a statx whose times are not times
 // (StatxTimesAreTimes): the identity and the handle are written, the row's
 // attributes are left as they were and unknown, but for the link count, which
-// must not stay below the object's (schema.sql, inodes.nlink).
+// must not stay below the object's (schema.sql, inodes.nlink). The root's mode
+// too: its row starts with none, and it may have no other statx, while what is
+// done to directories asks for its type (kSqlMarkDirectoriesFailed).
 inline constexpr std::string_view kSqlUpdateMatchingHandle =
     "UPDATE inodes SET attrs_valid = 0, handle_type = ?, handle = ?, "
     "nlink = ? WHERE id = ?";
 
 inline constexpr std::string_view kSqlUpdateRootIdentity =
     "UPDATE inodes SET backing_ino = ?, backing_gen = ?, handle_type = ?, "
-    "handle = ?, attrs_valid = 0, nlink = ? WHERE id = ?";
+    "handle = ?, attrs_valid = 0, mode = ?, nlink = ? WHERE id = ?";
 
 inline constexpr auto kSqlInsertNewRowText =
     FixedString(
