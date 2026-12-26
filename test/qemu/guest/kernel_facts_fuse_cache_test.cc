@@ -319,16 +319,14 @@ TEST(FuseInvalInodeFactsTest, ItIsTakenWhileARequestOnTheInodeIsServed) {
   }
 }
 
-// It may be written too while a readahead of the inode is unanswered, though
-// the file is closed and its last name gone. The end of the inode would wait
-// for the pages the READ holds (fs/inode.c:evict, fuse_evict_inode's
-// truncate_inode_pages_final), and the notification for that end (ilookup5), so
-// a server of one thread would wait for itself. The READ keeps the inode: it
-// holds the open file, whose close holds the inode until the RELEASE that
-// follows the READ is answered (fs/fuse/file.c:fuse_send_readpages and
-// fuse_prepare_release's igrab), when the server answers OPEN: of one that says
-// ENOSYS to it, v6.12 and v6.18 keep no inode. If it did not, the unlink would
-// never return and the test would end at its limit.
+// Nor does it wait for a readahead, though the file is closed and removed. The
+// inode's end waits for the pages of a READ (fs/inode.c:evict), and the
+// notification for that end (ilookup5): a server of one thread would wait for
+// itself. But the READ holds the open file, whose close holds the inode till
+// its RELEASE is answered (fs/fuse/file.c:fuse_prepare_release). That rests on
+// dcfs never answering an OPEN with ENOSYS (dcfs/fuse_wire.h:ReplyError makes
+// it EOPNOTSUPP): v6.12 and v6.18 then hold no inode. If the READ did not hold
+// it here, the unlink would not return and the test would end at its limit.
 TEST(FuseInvalInodeFactsTest, AnUnansweredReadaheadKeepsTheInode) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("inval_reading", {.dcfs_policy = true,
