@@ -33,6 +33,7 @@ load(
     "fs_variants",
     "is_moved",
     "suite_tags",
+    "with_mkfs_options",
 )
 load(":stripped.bzl", "stripped")
 load(
@@ -6404,6 +6405,28 @@ kernel_facts_test(
     deps = [
         ":kernel_facts_nfs_lib",
         "@googletest//:gtest_main",
+    ],
+)
+
+# Whether an open file can go to the parent of its directory, by file system:
+# a guest of its own for their disks (guest/kernel_facts_nfs_parent_test.cc).
+# The project feature is for ext4's projects.
+kernel_facts_test(
+    name = "kernel_facts_nfs_parent_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_nfs_parent_test.cc"],
+    disks = [
+        with_mkfs_options(("sda", "ext4", "16M"), "-O project"),
+        ("sdb", "btrfs", "128M"),
+        ("sdc", "xfs", "320M"),
+    ],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":kernel_facts_nfs_stack",
+        "@absl//absl/base:no_destructor",
     ],
 )
 

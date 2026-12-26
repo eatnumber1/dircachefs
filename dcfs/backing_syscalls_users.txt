@@ -183,6 +183,7 @@
 //test/qemu:failing_commit
 //test/qemu:kernel_facts_nfs_cpus_lib
 //test/qemu:kernel_facts_nfs_lib
+//test/qemu:kernel_facts_nfs_parent_test_bin
 //test/qemu:kernel_facts_nfs_stack
 //test/qemu:nfs_acl_test_bin
 //test/qemu:nfs_automount_test_bin

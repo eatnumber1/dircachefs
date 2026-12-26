@@ -609,6 +609,36 @@
 //test/qemu:kernel_facts_nfs_cpus_test_latest | nfs_server | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_cpus_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_cpus_test_latest | second_cpu | the test reads the count on the other CPU than the unlink
+//test/qemu:kernel_facts_nfs_parent_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_nfs_parent_test | module_lockd | the modules bundle has lockd
+//test/qemu:kernel_facts_nfs_parent_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_parent_test | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:kernel_facts_nfs_parent_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:kernel_facts_nfs_parent_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_nfs_parent_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_parent_test | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_nfs_parent_test | nfs_server | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_parent_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_lockd | the modules bundle has lockd
+//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_parent_test_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_nfs_parent_test_6_12 | nfs_server | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_parent_test_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_parent_test_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_nfs_parent_test_latest | module_lockd | the modules bundle has lockd
+//test/qemu:kernel_facts_nfs_parent_test_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_parent_test_latest | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:kernel_facts_nfs_parent_test_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:kernel_facts_nfs_parent_test_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_nfs_parent_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_parent_test_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_nfs_parent_test_latest | nfs_server | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_parent_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_nfs_test | module_lockd | the modules bundle has lockd
 //test/qemu:kernel_facts_nfs_test | module_nfsd | the modules bundle has nfsd
