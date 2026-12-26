@@ -141,7 +141,6 @@ third_party/llvm/BUILD.bazel 1
 third_party/llvm/extract_test.py 1
 third_party/tlaplus/tlc.bzl 2
 tools/BUILD.bazel 21
-tools/badges/BUILD.bazel 1
 tools/banned_symbols_fixture.cc 2
 tools/base/testutil.c 11
 tools/gated_files.h 1

@@ -300,19 +300,20 @@ cc_library(
     visibility = [
         "//bedrock/testonly:__pkg__",
         "//bench:__pkg__",
-        "//dcfs:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
         "//examples/loopback:__pkg__",
         "//fusewire:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/debian:__pkg__",
         "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
-        "//tools:__pkg__",
+        "//tools/badges:__pkg__",
         "//tools/base:__pkg__",
         "//tools/fuse_extract:__pkg__",
         "//tools/licence_use:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools:__pkg__",
     ],
     # Abseil's unprefixed RETURN_IF_ERROR / ASSIGN_OR_RETURN for every
     # dependent (style 1.6, russ 2026-10-10); bedrock/status.h refuses to build

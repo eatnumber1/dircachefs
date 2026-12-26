@@ -46,8 +46,6 @@ tools/approved_macros.py
 tools/approved_macros_test.py
 tools/backing_syscalls_users.py
 tools/backing_syscalls_users_test.py
-tools/badges/badge_json.py
-tools/badges/badge_json_test.py
 tools/banned_symbols.py
 tools/banned_symbols_self_check_test.py
 tools/banned_symbols_test.py
@@ -144,8 +142,6 @@ tools/totw_citations_test.py
 //tools/agents:bazel_gate_lib
 //tools/agents:followups_lib
 //tools/agents:gate_adversary_lib
-//tools/badges:badge_json
-//tools/badges:badge_json_lib
 //tools/dedup:ir_dups
 //tools/dedup:ir_dups_lib
 //tools/dedup:ir_groups_lib

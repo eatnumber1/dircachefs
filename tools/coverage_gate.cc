@@ -23,7 +23,7 @@
 namespace dcfs {
 namespace {
 
-// Of each line printed: tools/badges/badge_json.py finds the totals by it.
+// Of each line printed: tools/badges/badge_json.cc finds the totals by it.
 constexpr std::string_view kPrefix = "coverage_gate.sh: ";
 
 // Real counts are under it: 2.45 * 10^9 at most on 2026-12-24.
