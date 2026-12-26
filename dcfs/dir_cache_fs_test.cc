@@ -20883,6 +20883,65 @@ TEST_F(RereadTest, AnAccessTimesRowCostsAStatx) {
   ExpectNamedAndStattedFromTheCache("f1", files_[1]);
 }
 
+// The inodes that a start reads by handle, in its order.
+class ReadsByHandle : public ProtocolEvents {
+ public:
+  void LifetimeChanged(Context &, Ino id, LifetimeStep step, uint64_t,
+                       LifetimeFn) override {
+    if (step == LifetimeStep::kProbed) probed.push_back(id);
+  }
+  void RefreshBegin(Context &, Ino id) override { refreshed.push_back(id); }
+  std::vector<Ino> probed;
+  std::vector<Ino> refreshed;
+};
+
+// A start reads what it recovers in the order of the backing's inode numbers,
+// which on a disk is mostly that of the inodes: in the order of the cache's
+// ids, which were given as the names were found, it would seek for each. The
+// ids of these files go against their inode numbers. Each has a directory of
+// its own, as a look-up lists the directory.
+TEST_F(RereadTest, AStartReadsInTheOrderOfTheInodeNumbers) {
+  constexpr size_t kOfAKind = 3;
+  std::vector<std::pair<uint64_t, std::string>> made;
+  for (size_t i = 0; i < 2 * kOfAKind; ++i) {
+    std::string dir = absl::StrCat("dir", i);
+    ASSERT_THAT(MakeDirectory(Path(dir)), IsOk());
+    std::string file = absl::StrCat(dir, "/f");
+    WriteFile(Path(file));
+    made.emplace_back(InoOf(Path(file)), dir);
+  }
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  absl::c_sort(made, std::greater<>());
+  std::vector<InodeId> mutated;
+  std::vector<InodeId> accessed;
+  for (const auto &[ino, dir] : made) {
+    ASSERT_OK_AND_ASSIGN(InodeId parent, Id(dir));
+    ASSERT_OK_AND_ASSIGN(InodeId id, Id("f", parent));
+    (mutated.size() < kOfAKind ? mutated : accessed).push_back(id);
+  }
+  ASSERT_TRUE(absl::c_is_sorted(mutated));
+  ASSERT_TRUE(absl::c_is_sorted(accessed));
+  ASSERT_THAT(SyncWhole(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), IsEmpty());
+  for (InodeId id : mutated) MarkMutated(id);
+  for (InodeId id : accessed) {
+    ASSERT_THAT(MarkAtimeDirty(ctx_, id), IsOk());
+  }
+  absl::c_reverse(mutated);
+  absl::c_reverse(accessed);
+
+  ReadsByHandle reads;
+  observers_->Add(&reads);
+  StartAgainOverAnotherInstance();
+  observers_->Remove(&reads);
+  EXPECT_THAT(reads.probed, ElementsAreArray(mutated));
+  // (The others were read again by their names.)
+  std::erase_if(reads.refreshed, [&](Ino id) {
+    return absl::c_linear_search(reads.probed, id);
+  });
+  EXPECT_THAT(reads.refreshed, ElementsAreArray(accessed));
+}
+
 // Rows of both kinds.
 TEST_F(RereadTest, AnAccessTimesRowBesideAMutationsIsReadToo) {
   ASSERT_THAT(MarkAtimeDirty(ctx_, files_[0]), IsOk());

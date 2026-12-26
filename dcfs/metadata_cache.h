@@ -1170,7 +1170,8 @@ absl::StatusOr<bool> IsDirty(Context &ctx, InodeId id);
 absl::StatusOr<bool> HasMutationMark(Context &ctx, InodeId id);
 
 // The rows RecoverDirty is about to forget (none is carried: CarryDirty),
-// read before it, each list in inode order.
+// read before it, each list in the order of the ids. (Startup puts the two it
+// reads the backing for in the order of the backing's inode numbers.)
 struct RowsToRecover {
   // A mutation's rows: all of each is forgotten, and the start probes them.
   std::vector<InodeId> mutated;

@@ -844,10 +844,11 @@ bind) and, booted under systemd from fstab lines like those above,
 - **The first time that dcfs records an object with a name set, it marks it as
   if it had been changed**: it may have come out from below a moment ago, by a
   change that a power loss undoes. So after a first `find` a sync point has
-  every object to look at once, and a power loss before that makes dcfs read
-  them all again at its start, while the disk is awake. On a filesystem dcfs
-  has no choices for, and on ext4 without a journal, no sync point clears such
-  a mark: the first start after the next reboot reads them all again, once.
+  every object to look at once, which on xfs sends the disk one flush for each
+  file found, and a reboot before that makes dcfs read them all again at its
+  start, while the disk is awake. That is so at each reboot, until something is
+  changed through dcfs and a sync point follows. On ext4 the `find`'s own sync
+  point clears no mark, nor does it on a filesystem dcfs has no choices for.
 - **Make the directory before the first mount with the option**: through
   dcfs (`mkdir /srv/disk1/.snapraid`), or natively. Made natively while
   dcfs serves the root from its cache without it, which is what the tool's

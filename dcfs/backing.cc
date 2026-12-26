@@ -4644,6 +4644,22 @@ std::vector<InodeId> ProbeRecoveredRows(Context &ctx,
   return alive;
 }
 
+// Puts `ids` in the order of their backing inode numbers, in which a start
+// reads them: on a disk that is mostly the order of the inodes. For the disk's
+// arm alone, so an id whose row went, or cannot be read, may stand anywhere:
+// what reads it next says so.
+void OrderByPlace(Context &ctx, std::vector<InodeId> &ids) {
+  std::vector<std::pair<uint64_t, InodeId>> placed;
+  placed.reserve(ids.size());
+  for (InodeId id : ids) {
+    absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
+    placed.emplace_back(row.ok() ? row->backing_ino : 0, id);
+  }
+  absl::c_sort(placed);
+  absl::c_transform(placed, ids.begin(),
+                    [](const auto &entry) { return entry.second; });
+}
+
 }  // namespace
 
 absl::Status LateClose(Context &ctx, InodeId id, bool rebooted) {
@@ -5233,6 +5249,8 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   // Only at a start that recovered a row: a trusting one did not (the
   // spin-up ratchet's w38 to w41), though it may carry some.
   bool recovered = !rows.mutated.empty() || !rows.accessed.empty();
+  OrderByPlace(ctx, rows.mutated);
+  OrderByPlace(ctx, rows.accessed);
   std::vector<InodeId> alive = ProbeRecoveredRows(ctx, rows.mutated);
   if (recovered) {
     ctx.rereading = true;
