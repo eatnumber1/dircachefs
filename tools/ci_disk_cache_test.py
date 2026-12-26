@@ -960,6 +960,38 @@ def key_flags(step):
     return None if m is None else m.group("flags")
 
 
+# The key that the job `kernels` computed, as a job that waits for it reads it.
+SHARED_KEY = "${{ needs.kernels.outputs.kernel_key }}"
+
+
+def waits_for_kernels(text, job):
+    return bool(re.search(r"^    needs: kernels$", job_texts(text).get(job, ""),
+                          re.M))
+
+
+def shared_key_problems(text, job, before):
+    """What is wrong with the key of a job that waits for `kernels`: it takes
+    the plain key that job computed. Computing it again took each of 17 jobs
+    of run 51916027541 32 to 59 s for the same answer: the action keys of the
+    kernels are equal under the sanitizers. A build whose keys differed would
+    rebuild its kernels, since a hit is checked by action key."""
+    out = []
+    where = f"job {job}"
+    if key_step(before) is not None:
+        out.append(f"{where}: computes the key that `kernels` has computed")
+    for restore in [s for s in kernel_restores(text) if s in before]:
+        if f"key: {KERNEL_PREFIX}plain-{SHARED_KEY}\n" not in restore["body"]:
+            out.append(f"{where}: the kernel cache key is not that of "
+                       "`kernels`")
+    source = key_step([s for s in steps(text) if s["job"] == "kernels"])
+    if source is None or (key_flags(source) or "").strip():
+        out.append(f"{where}: `kernels` computes no plain key to share")
+    elif (f"    outputs:\n      kernel_key: ${{{{ steps.{source['id']}"
+          ".outputs.hash }}\n") not in job_texts(text)["kernels"]:
+        out.append(f"{where}: `kernels` does not give its key as an output")
+    return out
+
+
 def configs(step):
     """The sanitizer configs a step passes, as a set of strings; `bazel
     coverage` and coverage.sh run with .bazelrc's coverage options, which
@@ -1101,7 +1133,9 @@ def kernel_problems(text, bazelrc, targets):
                 out.append(f"{where}: the kernel build's targets are not "
                            f"{' '.join(expected)}")
         key = key_step(before)
-        if key is None:
+        if waits_for_kernels(text, job):
+            out += shared_key_problems(text, job, before)
+        elif key is None:
             out.append(f"{where}: no step before the Test step computes the "
                        "key with //tools:ci_kernel_key")
         else:
@@ -1277,6 +1311,33 @@ def _job(name, flags, test, saver=False, prefix="plain"):
 """
 
 
+def _drop(text, name, count=1):
+    """The workflow without the first `count` steps named `name`."""
+    return re.sub(rf"      - name: {name}\n(?:        .*\n|          .*\n)*",
+                  "", text, count=count)
+
+
+def _sharing_job():
+    """A job that waits for `kernels` and takes its key."""
+    job = _drop(_job("ubsan", "--config=ubsan",
+                     "bazel run //tools:ci_test_driver -- --config=ubsan"),
+                "Compute the kernel cache key")
+    return job.replace("  ubsan:\n", "  ubsan:\n    needs: kernels\n").replace(
+        "${{ steps.kernelkey.outputs.hash }}", SHARED_KEY)
+
+
+KERNELS_JOB = """\
+  kernels:
+    outputs:
+      kernel_key: ${{ steps.kernelkey.outputs.hash }}
+    steps:
+      - name: Compute the plain key
+        id: kernelkey
+        run: python3 -I tools/agents/bazel_gate.py bazel run \
+//tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
+"""
+
+
 def _workflow(asan_saves=False):
     return ("""\
 env:
@@ -1289,8 +1350,8 @@ jobs:
                    saver=asan_saves)
             + _job("coverage", "--config=coverage_build",
                    "./.github/ci/coverage.sh --config=presubmit",
-                   saver=True, prefix="coverage"))
-
+                   saver=True, prefix="coverage")
+            + _sharing_job() + KERNELS_JOB)
 
 KERNEL_GOOD = _workflow()
 
@@ -1303,12 +1364,6 @@ build:coverage_build --collect_code_coverage
 """
 
 TARGETS_GOOD = ["//k:a", "//k:b"]
-
-
-def _drop(text, name, count=1):
-    """The workflow without the first `count` steps named `name`."""
-    return re.sub(rf"      - name: {name}\n(?:        .*\n|          .*\n)*",
-                  "", text, count=count)
 
 
 def _block(name):
@@ -1360,7 +1415,7 @@ KERNEL_FIXTURES = (
     ("a kernel build of the wrong targets",
      lambda t: t.replace("  DCFS_KERNEL_TARGETS: //k:a //k:b",
                          "  DCFS_KERNEL_TARGETS: //k:a"),
-     "the kernel build's targets are not", 3),
+     "the kernel build's targets are not", 4),
     ("a kernel cache restore with no restore-keys",
      lambda t: t.replace("          restore-keys: |\n"
                          "            bazel-kernels-v1-plain-\n", "", 1),
@@ -1399,6 +1454,23 @@ KERNEL_FIXTURES = (
     ("a key step that is not the tool's one line",
      lambda t: t.replace(' >>"$GITHUB_OUTPUT"', " >/dev/null", 1),
      "the key step is not the one line"),
+    ("a job that computes again the key it waited for",
+     lambda t: t.replace("  ubsan:\n    needs: kernels\n    steps:\n",
+                         "  ubsan:\n    needs: kernels\n    steps:\n"
+                         + re.search(_block("Compute the plain key"),
+                                     t).group(0), 1),
+     "job ubsan: computes the key that `kernels` has computed"),
+    ("a job that waits and takes another key",
+     lambda t: t.replace(SHARED_KEY, "${{ github.sha }}", 1),
+     "job ubsan: the kernel cache key is not that of `kernels`"),
+    ("a shared key of another build",
+     lambda t: t.replace(KERNELS_JOB, KERNELS_JOB.replace(
+         "ci_kernel_key --", "ci_kernel_key -- --config=asan")),
+     "job ubsan: `kernels` computes no plain key to share"),
+    ("a key that `kernels` keeps to itself",
+     lambda t: t.replace("    outputs:\n      kernel_key: "
+                         "${{ steps.kernelkey.outputs.hash }}\n", "", 1),
+     "job ubsan: `kernels` does not give its key as an output"),
     ("a key step after the restore",
      lambda t: _move_after(t, "Compute the kernel cache key",
                            "Restore the kernel cache"),

@@ -116,7 +116,8 @@
 # build them all and save it, right after the build and only if it succeeded:
 # `kernels` (the plain key, which asan and ubsan share: their action keys for
 # the kernels equal the plain ones, measured; the job does nothing else, so
-# the jobs that run tests wait for it, not for another job's tests) and `coverage` (its options change
+# the jobs that run tests wait for it, not for another job's tests, and take
+# the key from its output) and `coverage` (its options change
 # every action key, so `.bazelrc` names them one config, `coverage_build`).
 # Every other job, on a miss, skips the build and the save and lets its Test
 # step build just the kernels it needs, as before. `history` builds the
@@ -341,6 +342,10 @@ jobs:
     # since an earlier push) this job ends in about ten minutes and nothing
     # is built. coverage, history and reproducible need none of it.
     if: ${{ github.event_name != 'schedule' }}
+    # The jobs that wait for this one take the key from here: computing it took
+    # each of them 32 to 59 s (run 51916027541).
+    outputs:
+      kernel_key: ${{ steps.kernelkey.outputs.hash }}
     runs-on: ubuntu-24.04
     # Only to end a hung job: the build took 34 to 60 minutes cold.
     timeout-minutes: 180
@@ -496,17 +501,13 @@ jobs:
         run: |
           df -h /
           du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents" 2>&1 || true
-      - name: Compute the kernel cache key
-        id: kernelkey
-        if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v1-plain-
       - name: Build the kernels
@@ -1184,17 +1185,13 @@ jobs:
         with:
           artifacts: bazel-disk-v2-full-${{ matrix.shard }} bazel-disk-v2-presubmit-${{ matrix.shard }}
           save: ${{ github.event_name == 'push' }}
-      - name: Compute the kernel cache key
-        id: kernelkey
-        if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v1-plain-
       - name: Build the kernels
@@ -1325,17 +1322,13 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-0
-      - name: Compute the kernel cache key
-        id: kernelkey
-        if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v1-plain-
       - name: Build the kernels
@@ -1433,17 +1426,13 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-0
-      - name: Compute the kernel cache key
-        id: kernelkey
-        if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- --config=asan >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v1-plain-
       - name: Build the kernels
@@ -1549,17 +1538,13 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-0
-      - name: Compute the kernel cache key
-        id: kernelkey
-        if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- --config=ubsan >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v1-plain-
       - name: Build the kernels
@@ -1663,17 +1648,13 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-0
-      - name: Compute the kernel cache key
-        id: kernelkey
-        if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- --config=msan >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v1-plain-
       - name: Build the kernels
@@ -2209,17 +2190,13 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-0
-      - name: Compute the kernel cache key
-        id: kernelkey
-        if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v1-plain-
       - name: Build the kernels
