@@ -138,7 +138,6 @@ third_party/debian/BUILD.bazel 1
 third_party/debian_cloud/BUILD.bazel 1
 third_party/llvm/BUILD.bazel 1
 third_party/llvm/extract_test.py 1
-third_party/tlaplus/BUILD.bazel 1
 third_party/tlaplus/tlc.bzl 2
 tools/BUILD.bazel 21
 tools/badges/BUILD.bazel 1

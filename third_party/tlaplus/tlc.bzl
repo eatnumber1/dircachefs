@@ -110,43 +110,52 @@ def _tlc_test_impl(ctx):
     class_workers, xmx, _ = TLC_CLASSES[ctx.attr.resources]
     workers = ctx.attr.workers or class_workers
     runtime = ctx.attr._jdk[java_common.JavaRuntimeInfo]
-    script = ctx.actions.declare_file(ctx.label.name + ".sh")
-    srcs = ctx.files.srcs
-    output = []
-    if ctx.attr.expect_output:
-        expected = ctx.actions.declare_file(ctx.label.name + ".output")
-        ctx.actions.write(
-            expected,
-            "".join([line + "\n" for line in ctx.attr.expect_output]),
+    # The options file of tools/tlc_test_main.cc (`key=value` lines).
+    options = [
+        "java=" + runtime.java_executable_runfiles_path,
+        "jar=" + ctx.file._jar.short_path,
+        "spec=" + ctx.file.spec.short_path,
+        "config=" + ctx.file.config.short_path,
+        "workers=%d" % workers,
+        "xmx=" + xmx,
+    ]
+    options += ["srcs=" + f.short_path for f in ctx.files.srcs]
+    options += ["tlc_args=" + arg for arg in ctx.attr.tlc_args]
+    options += ["expect_output=" + line for line in ctx.attr.expect_output]
+    if ctx.attr.expect_violation:
+        options.append("expect_violation=" + ctx.attr.expect_violation)
+    if ctx.attr.expect_deadlock:
+        options.append("expect_deadlock=true")
+    if ctx.attr.expect_distinct_states:
+        options.append(
+            "expect_distinct_states=%d" % ctx.attr.expect_distinct_states,
         )
-        output = [expected]
-    ctx.actions.expand_template(
-        template = ctx.file._runner,
-        output = script,
+    if ctx.file.coverage:
+        options.append("coverage=" + ctx.file.coverage.short_path)
+    options_file = ctx.actions.declare_file(ctx.label.name + ".options")
+    ctx.actions.write(options_file, "\n".join(options) + "\n")
+    executable = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.symlink(
+        output = executable,
+        target_file = ctx.executable._runner,
         is_executable = True,
-        substitutions = {
-            "@@JAVA@@": runtime.java_executable_runfiles_path,
-            "@@JAR@@": ctx.file._jar.short_path,
-            "@@SPEC@@": ctx.file.spec.short_path,
-            "@@CONFIG@@": ctx.file.config.short_path,
-            "@@SRCS@@": " ".join([f.short_path for f in srcs]),
-            "@@EXPECT@@": ctx.attr.expect_violation,
-            "@@DEADLOCK@@": "1" if ctx.attr.expect_deadlock else "",
-            "@@TLC_ARGS@@": " ".join(ctx.attr.tlc_args),
-            "@@WORKERS@@": str(workers),
-            "@@XMX@@": xmx,
-            "@@COVERAGE@@": ctx.file.coverage.short_path if ctx.file.coverage else "",
-            "@@DISTINCT@@": str(ctx.attr.expect_distinct_states) if ctx.attr.expect_distinct_states else "",
-            "@@OUTPUT@@": output[0].short_path if output else "",
-        },
     )
     coverage = [ctx.file.coverage] if ctx.file.coverage else []
     runfiles = ctx.runfiles(
-        files = [ctx.file._jar, ctx.file.spec, ctx.file.config] + srcs +
-                coverage + output,
+        files = [
+            ctx.file._jar,
+            ctx.file.spec,
+            ctx.file.config,
+            options_file,
+        ] + ctx.files.srcs + coverage,
         transitive_files = runtime.files,
-    )
-    return [DefaultInfo(executable = script, runfiles = runfiles)]
+    ).merge(ctx.attr._runner[DefaultInfo].default_runfiles)
+    return [
+        DefaultInfo(executable = executable, runfiles = runfiles),
+        RunEnvironmentInfo(environment = {
+            "DCFS_TLC_TEST_OPTIONS": options_file.short_path,
+        }),
+    ]
 
 _tlc_test = rule(
     implementation = _tlc_test_impl,
@@ -225,8 +234,9 @@ _tlc_test = rule(
             providers = [java_common.JavaRuntimeInfo],
         ),
         "_runner": attr.label(
-            default = "//third_party/tlaplus:tlc_test_runner.sh.tpl",
-            allow_single_file = True,
+            default = "//tools:tlc_test_tool",
+            executable = True,
+            cfg = "target",
         ),
     },
 )
@@ -280,45 +290,51 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
         **kwargs
     )
 
-def _javac_and_jar(runtime, src, classpath, classes, out):
-    """The shell command that compiles `src` against `classpath` into the
-    directory `classes` and archives that as the jar `out`, with the pinned
-    JDK. Every lint is an error but two that
-    report the pinned jars, not the source: `path` (tla2tools.jar's manifest
-    Class-Path names a CommunityModules.jar beside it, which is not in the
-    sandbox) and `classfile` (CommunityModules-deps.jar's classes use
-    annotation methods its copy of TLC's Evaluation lacks)."""
-    return " && ".join([
-        "{javac} -Xlint:all,-path,-classfile -Werror -d {classes} -cp {cp} {src}",
-        "{jar} cf {out} -C {classes} .",
-    ]).format(
-        javac = runtime.java_home + "/bin/javac",
-        jar = runtime.java_home + "/bin/jar",
-        classes = classes.path,
-        cp = classpath,
-        src = src.path,
-        out = out.path,
+def _compile_jar(ctx, runtime, classpath, out, mnemonic):
+    """Compiles `ctx.file.src` against the jars `classpath`, with the pinned
+    JDK, into the jar `out`. Every lint is an error but two that report the
+    pinned jars, not the source: `path` (tla2tools.jar's manifest Class-Path
+    names a CommunityModules.jar beside it, which is not in the sandbox) and
+    `classfile` (CommunityModules-deps.jar's classes use annotation methods its
+    copy of TLC's Evaluation lacks)."""
+    classes = ctx.actions.declare_directory(ctx.label.name + "_classes")
+    ctx.actions.run(
+        executable = runtime.java_home + "/bin/javac",
+        arguments = [
+            "-Xlint:all,-path,-classfile",
+            "-Werror",
+            "-d",
+            classes.path,
+            "-cp",
+            ":".join([jar.path for jar in classpath]),
+            ctx.file.src.path,
+        ],
+        inputs = depset(
+            [ctx.file.src] + classpath,
+            transitive = [runtime.files],
+        ),
+        outputs = [classes],
+        mnemonic = mnemonic + "Classes",
+        progress_message = "Compiling %{label} against the pinned TLC",
+    )
+    ctx.actions.run(
+        executable = runtime.java_home + "/bin/jar",
+        arguments = ["cf", out.path, "-C", classes.path, "."],
+        inputs = depset([classes], transitive = [runtime.files]),
+        outputs = [out],
+        mnemonic = mnemonic,
+        progress_message = "Archiving %{label}",
     )
 
 def _tlc_overrides_jar_impl(ctx):
     runtime = ctx.attr._jdk[java_common.JavaRuntimeInfo]
     out = ctx.actions.declare_file(ctx.label.name + ".jar")
-    classes = ctx.actions.declare_directory(ctx.label.name + "_classes")
-    ctx.actions.run_shell(
-        inputs = depset(
-            [ctx.file.src, ctx.file._jar, ctx.file._community_modules],
-            transitive = [runtime.files],
-        ),
-        outputs = [out, classes],
-        command = _javac_and_jar(
-            runtime,
-            ctx.file.src,
-            ctx.file._jar.path + ":" + ctx.file._community_modules.path,
-            classes,
-            out,
-        ),
-        mnemonic = "TlcOverridesJar",
-        progress_message = "Compiling the TLC override registry %{label}",
+    _compile_jar(
+        ctx,
+        runtime,
+        [ctx.file._jar, ctx.file._community_modules],
+        out,
+        "TlcOverridesJar",
     )
     return [DefaultInfo(files = depset([out]))]
 
@@ -347,37 +363,27 @@ tlc_overrides_jar = rule(
 def _tla_java_tool_impl(ctx):
     runtime = ctx.attr._jdk[java_common.JavaRuntimeInfo]
     jar = ctx.actions.declare_file(ctx.label.name + ".jar")
-    classes = ctx.actions.declare_directory(ctx.label.name + "_classes")
-    ctx.actions.run_shell(
-        inputs = depset([ctx.file.src, ctx.file._jar], transitive = [runtime.files]),
-        outputs = [jar, classes],
-        command = _javac_and_jar(
-            runtime,
-            ctx.file.src,
-            ctx.file._jar.path,
-            classes,
-            jar,
-        ),
-        mnemonic = "TlaJavaToolJar",
-        progress_message = "Compiling %{label} against the pinned TLC",
-    )
-    script = ctx.actions.declare_file(ctx.label.name + ".sh")
-    ctx.actions.expand_template(
-        template = ctx.file._runner,
-        output = script,
+    _compile_jar(ctx, runtime, [ctx.file._jar], jar, "TlaJavaToolJar")
+
+    # What tools/java_tool_main.cc reads, beside the program and named after it.
+    options_file = ctx.actions.declare_file(ctx.label.name + ".options")
+    ctx.actions.write(options_file, "\n".join([
+        "java=" + runtime.java_executable_runfiles_path,
+        "tool_jar=" + jar.short_path,
+        "tla_jar=" + ctx.file._jar.short_path,
+        "main_class=" + ctx.attr.main_class,
+    ]) + "\n")
+    executable = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.symlink(
+        output = executable,
+        target_file = ctx.executable._runner,
         is_executable = True,
-        substitutions = {
-            "@@JAVA@@": runtime.java_executable_runfiles_path,
-            "@@TOOL_JAR@@": jar.short_path,
-            "@@TLA_JAR@@": ctx.file._jar.short_path,
-            "@@MAIN_CLASS@@": ctx.attr.main_class,
-        },
     )
     runfiles = ctx.runfiles(
-        files = [jar, ctx.file._jar],
+        files = [jar, ctx.file._jar, options_file],
         transitive_files = runtime.files,
-    )
-    return [DefaultInfo(executable = script, runfiles = runfiles)]
+    ).merge(ctx.attr._runner[DefaultInfo].default_runfiles)
+    return [DefaultInfo(executable = executable, runfiles = runfiles)]
 
 _tla_java_tool = rule(
     implementation = _tla_java_tool_impl,
@@ -398,8 +404,9 @@ _tla_java_tool = rule(
             providers = [java_common.JavaRuntimeInfo],
         ),
         "_runner": attr.label(
-            default = "//third_party/tlaplus:tla_java_tool.sh.tpl",
-            allow_single_file = True,
+            default = "//tools:java_tool_launcher",
+            executable = True,
+            cfg = "target",
         ),
     },
 )
@@ -411,6 +418,7 @@ def tla_java_tool(name, **kwargs):
     """
     _tla_java_tool(
         name = name,
+        testonly = True,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         **kwargs
     )

@@ -33,7 +33,7 @@ load(":tlc_classes.bzl", "tlc_class", "tlc_pin")
 
 # The workers of the longest checks. A machine with fewer CPUs runs such a
 # test alone (Bazel's `cpu:16` tag; tried with --local_resources=cpu=4), with
-# as many workers as it has CPUs (tlc_test_runner.sh.tpl). The
+# as many workers as it has CPUs (tools/tlc_test_runner.h). The
 # kcache configurations have no VIEW, so their states are the same for any
 # number; the others have one, under which TLC's distinct count can depend on
 # the workers (row F3018), so each has its count pinned (tlc_pin): 3 or 4

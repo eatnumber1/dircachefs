@@ -71,7 +71,7 @@ docs/plan/notes/routing-survey-2026-10-24.md 15
 docs/plan/notes/stress-test-coverage-2026-10-25.md 76
 docs/plan/notes/test-placement-2026-10-18.md 3
 docs/plan/notes/test-regime-2026-10-29.md 1
-docs/plan/notes/tlc-speedup-research-2026-10-30.md 50
+docs/plan/notes/tlc-speedup-research-2026-10-30.md 47
 docs/plan/notes/trust-threat-model-2026-11-07.md 1
 docs/plan/phases/05-ci.md 3
 docs/plan/phases/06-test-tiers-and-test-speed.md 1

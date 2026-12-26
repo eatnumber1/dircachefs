@@ -151,7 +151,7 @@ absl::StatusOr<dcfs::ProgramRun> RunTlc(const TraceValidateOptions &options,
       java, "-XX:+UseParallelGC", "-XX:TieredStopAtLevel=1", "-Xmx1g",
       "-Xss16m", absl::StrCat("-Djava.io.tmpdir=", own, "/tmp"), "-cp",
       absl::StrJoin(classpath, ":"), "tlc2.TLC", "-deadlock", "-workers", "1",
-      // Both random when unsaid (tlc_test_runner.sh.tpl says why not).
+      // Both random when unsaid (tlc_test_runner.cc says why not).
       "-fp", "0", "-seed", "0", "-coverage", "60", "-cleanup", "-metadir",
       absl::StrCat(own, "/states"), "-config",
       absl::StrCat(file.module, ".cfg"), file.module};

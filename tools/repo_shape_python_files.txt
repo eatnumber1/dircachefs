@@ -33,7 +33,6 @@ third_party/sqlite_src/lists_test.py
 third_party/sqlite_src/testfixture_test.py
 third_party/tcl/lists_test.py
 third_party/tcl/tclsh_test.py
-third_party/tlaplus/tlc_test_runner_test.py
 tools/agents/bash_guard.py
 tools/agents/bash_guard_adversary_test.py
 tools/agents/bash_guard_test.py

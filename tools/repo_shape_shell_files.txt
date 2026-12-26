@@ -13,8 +13,6 @@
 .github/ci/osv.sh
 .github/ci/prepare.sh
 third_party/act/act.sh.tpl
-third_party/tlaplus/tla_java_tool.sh.tpl
-third_party/tlaplus/tlc_test_runner.sh.tpl
 tools/githooks/commit-msg
 tools/githooks/reference-transaction
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh

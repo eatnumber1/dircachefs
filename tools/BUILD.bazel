@@ -3241,7 +3241,7 @@ py_test(
 # deliberately bad macros, are not scanned), for :approved_macros_test.
 filegroup(
     name = "all_cxx_sources",
-    srcs = glob(["*.cc", "*.h"]),
+    srcs = glob(["**/*.cc", "**/*.h"]),
 )
 
 py_library(
@@ -5212,6 +5212,180 @@ qemu_cc_test(
         "@absl//absl/synchronization",
         "@googletest//:gtest",
         "@re2//:re2",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# ---- TLC and the TLA+ tools' Java programs ---------------------------------
+
+# The link options of a program that hundreds of tests have in their cache key:
+# what it does not use of //bedrock:syscalls and the rest is left out, and so
+# are the symbols, whose order moves with them, so the program's bytes change
+# only when code it runs does. Not in the instrumented builds: a sanitizer's
+# report needs the symbols, and a coverage record its own sections.
+_ONLY_USED_CODE = select({
+    "//tools/build_settings:coverage_build": [],
+    "//tools/build_settings:asan_build": [],
+    "//tools/build_settings:ubsan_build": [],
+    "//tools/build_settings:msan_build": [],
+    "//conditions:default": [
+        "-Wl,--gc-sections",
+        "-Wl,--strip-all",
+    ],
+})
+
+# What a tlc_test runs (//third_party/tlaplus:tlc.bzl): the verdict on TLC's
+# output, and the program that runs TLC.
+cc_library(
+    name = "tlc_test_runner",
+    testonly = True,
+    srcs = ["tlc_test_runner.cc"],
+    hdrs = ["tlc_test_runner.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2//:re2",
+    ],
+)
+
+cc_binary(
+    name = "tlc_test_tool",
+    testonly = True,
+    srcs = ["tlc_test_main.cc"],
+    linkopts = _ONLY_USED_CODE,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":script_test",
+        ":tlc_test_runner",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The program a tla_java_tool is.
+cc_library(
+    name = "java_tool",
+    testonly = True,
+    srcs = ["java_tool.cc"],
+    hdrs = ["java_tool.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "java_tool_launcher",
+    testonly = True,
+    srcs = ["java_tool_main.cc"],
+    linkopts = _ONLY_USED_CODE,
+    visibility = ["//third_party/tlaplus:__pkg__"],
+    deps = [
+        ":java_tool",
+        ":script_test",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Stands in for java in the two tests below.
+cc_binary(
+    name = "fake_java",
+    testonly = True,
+    srcs = ["testonly/fake_java_main.cc"],
+    deps = [
+        ":script_test",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "tlc_test_runner_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tlc_test_runner_test.cc"],
+    data = [
+        ":fake_java",
+        ":tlc_test_tool",
+    ],
+    env = {
+        "FAKE_JAVA": "$(rootpath :fake_java)",
+        "TLC_TEST_TOOL": "$(rootpath :tlc_test_tool)",
+    },
+    deps = [
+        ":script_test",
+        ":tlc_test_runner",
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "java_tool_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["java_tool_test.cc"],
+    data = [
+        ":fake_java",
+        ":java_tool_launcher",
+    ],
+    env = {
+        "FAKE_JAVA": "$(rootpath :fake_java)",
+        "JAVA_TOOL": "$(rootpath :java_tool_launcher)",
+    },
+    deps = [
+        ":java_tool",
+        ":script_test",
+        "//bedrock:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )

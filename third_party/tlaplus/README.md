@@ -26,7 +26,8 @@ What is here:
   TLC's `-workers`, the JVM's `-XX:ParallelGCThreads` and `-Xmx`, and the
   `cpu:N` and `resources:memory:N` tags Bazel schedules by; a missing or
   unknown class fails the build (step 12.25).
-- `tlc_test_runner.sh.tpl`: the test script `tlc_test` fills in.
+- `tools/tlc_test_main.cc` is the program every `tlc_test` runs, with the
+  options file the rule writes; `tools/tlc_test_runner.h` is its verdict.
 - `overrides/tlc2/overrides/TLCOverrides.java` and the `tlc_overrides_jar`
   rule (in `tlc.bzl`; target `:tlc_overrides`): the registry of Java
   operator overrides TLC loads, compiled with the pinned JDK. Trace
@@ -94,7 +95,7 @@ All are declared in `MODULE.bazel`.
    `curl -sL <url> | sha256sum` (twice, to be sure the asset is stable).
 3. Update the `urls` and `sha256` of the `tla2tools` `http_file` in
    `MODULE.bazel`, and the version above.
-4. TLC's exit statuses are part of `tlc_test_runner.sh.tpl`'s contract:
+4. TLC's exit statuses are part of `tools/tlc_test_runner.cc`'s contract:
    check that a violation still exits with 12 (safety) or 13 (liveness),
    for example by running one known-bug test, and that a parse error exits
    with something else.
