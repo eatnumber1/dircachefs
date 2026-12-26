@@ -14571,7 +14571,10 @@ TEST_F(IdmappedSourceTest, ATimeThatWasNotDueSaysNothingOfTheOwner) {
   EXPECT_EQ(source_reads_.count(), 1);
   EXPECT_EQ(RowAtime(d_), recent);
   EXPECT_TRUE(ctx_.owner_is_mapped.empty());
-  SetTimes(Path("d"), 0, kOldMtimeAgo);
+  // One second, not zero: the change time is by the kernel's coarse clock, up
+  // to a tick behind the whole second that SetTimes takes, and a time after it
+  // is not due.
+  SetTimes(Path("d"), 1, kOldMtimeAgo);
   absl::Time later = BackingAtime(Path("d"));
   EXPECT_THAT(SourceStamps(ctx_, options_.proc_dir, d_, later),
               IsOkAndHolds(false));
