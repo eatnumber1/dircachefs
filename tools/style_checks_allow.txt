@@ -1181,8 +1181,6 @@ test/qemu/judge_summary_main.h|<file scope>|pointer_without_nullability|1
 test/qemu/kernel_failure_patterns_test.cc|<file scope>|pointer_without_nullability|2
 test/qemu/make_scripts_archive.cc|main|pointer_without_nullability|1
 test/qemu/missing_source_test.cc|RunScript|status_dropped|1
-test/qemu/mkinitramfs_tree_test.cc|MakeTree|status_dropped|2
-test/qemu/mkinitramfs_tree_test.cc|Unpack|status_dropped|1
 test/qemu/null_terminated_span.h|NullTerminatedSpan|pointer_without_nullability|1
 test/qemu/pressure_probe.cc|AddBootLine|pointer_without_nullability|1
 test/qemu/pressure_probe.cc|ExpectedSkipsOf|pointer_without_nullability|1

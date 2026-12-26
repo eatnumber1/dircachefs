@@ -8,7 +8,6 @@
 # shrink-only: lines approval=russ
 
 test/qemu/cost_report_test.sh
-test/qemu/coverage_pipeline_test.sh
 test/qemu/guest/atime.sh
 test/qemu/guest/bench.sh
 test/qemu/guest/bench_full.sh
@@ -82,9 +81,7 @@ test/qemu/guest/syscall_traces.sh
 test/qemu/guest/systemd_install.sh
 test/qemu/guest/systemd_run.sh
 test/qemu/guest/write.sh
-test/qemu/guest_syntax_test.sh
 test/qemu/identity_oracle_test.sh
-test/qemu/mkinitramfs_test.sh
 test/qemu/ram_disks_lib_test.sh
 test/qemu/scripts/check-lcov.sh
 test/qemu/scripts/cov-lcov.sh

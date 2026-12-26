@@ -13,7 +13,6 @@
 # shrink-only: count approval=russ
 
 test/qemu/cost_report_test.sh 70
-test/qemu/coverage_pipeline_test.sh 66
 test/qemu/guest/atime.sh 145
 test/qemu/guest/bench.sh 37
 test/qemu/guest/bench_full.sh 2
@@ -88,9 +87,7 @@ test/qemu/guest/syscall_traces.sh 188
 test/qemu/guest/systemd_install.sh 48
 test/qemu/guest/systemd_run.sh 30
 test/qemu/guest/write.sh 525
-test/qemu/guest_syntax_test.sh 16
 test/qemu/identity_oracle_test.sh 95
-test/qemu/mkinitramfs_test.sh 103
 test/qemu/ram_disks_lib_test.sh 46
 test/qemu/scripts/check-lcov.sh 37
 test/qemu/scripts/cov-lcov.sh 43

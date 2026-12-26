@@ -4269,15 +4269,13 @@ genquery(
 )
 
 # The same for the host_sh_tests that run no guest (not those whose script is
-# run-qemu.sh) and not guest_syntax_test.sh, which holds every guest script
-# only to check its syntax: a guest script in it is read on the host. Not seen:
-# a test that ships a guest script it does not read (a known exclusion is
-# only guest_syntax_test.sh).
+# run-qemu.sh): a guest script in it is read on the host. Not seen: a test
+# that ships a guest script it does not read.
 genquery(
     name = "host_only_closure",
     expression = ("filter('^//', filter('\\.sh$', kind('source file', " +
                   "deps((attr(tags, 'dcfs-host-sh', tests(set(%s))) except " +
-                  "attr(srcs, 'run-qemu\\.sh|guest_syntax_test\\.sh', " +
+                  "attr(srcs, 'run-qemu\\.sh', " +
                   "attr(tags, 'dcfs-host-sh', tests(set(%s))))))))) ") % (
         " ".join(TEST_ROOTS),
         " ".join(TEST_ROOTS),

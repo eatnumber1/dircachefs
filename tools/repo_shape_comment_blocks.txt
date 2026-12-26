@@ -74,7 +74,6 @@ test/qemu/guest/systemd_install.sh 1
 test/qemu/guest/systemd_run.sh 1
 test/qemu/guest/write.sh 1
 test/qemu/identity_oracle_test.sh 1
-test/qemu/mkinitramfs_test.sh 1
 test/qemu/qemu_test.bzl 2
 test/qemu/scripts/mkinitramfs.sh 1
 test/qemu/scripts/run-qemu.sh 3

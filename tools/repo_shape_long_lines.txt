@@ -90,7 +90,6 @@ formal/trace.bzl 4
 test/qemu/BUILD.bazel 11
 test/qemu/cost_report_test.sh 13
 test/qemu/coverage.bzl 1
-test/qemu/coverage_pipeline_test.sh 2
 test/qemu/guest/bench.sh 1
 test/qemu/guest/bench_smoke.sh 1
 test/qemu/guest/boot.sh 6
@@ -144,7 +143,6 @@ test/qemu/guest/stress_lib.sh 1
 test/qemu/guest/stress.sh 6
 test/qemu/guest/write.sh 4
 test/qemu/identity_oracle_test.sh 11
-test/qemu/mkinitramfs_test.sh 13
 test/qemu/qemu_cc_test.bzl 2
 test/qemu/qemu_test.bzl 7
 test/qemu/ram_disks_lib_test.sh 4

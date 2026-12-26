@@ -220,19 +220,9 @@ struct NotRead {
   std::vector<std::string_view> lines;
 };
 
-// 1 entry: mkinitramfs_test.sh writes a file of its own, $WORK/names.sh.
+// None now.
 const std::vector<NotRead> &KnownNotRead() {
-  static const absl::NoDestructor<std::vector<NotRead>> kEntries(std::vector<
-                                                                 NotRead>{
-      {.host = "test/qemu/mkinitramfs_test.sh",
-       .guest = "names.sh",
-       .lines =
-           {
-               R"sh("$WORK/testbin" "$WORK/init" "$WORK/names.sh" && mv rel.cpio.gz "$2"))sh",
-               R"sh(for n in init bin/busybox bin/dcfs bin/testutil tests/names.sh; do want "$WORK/e2e.cpio.gz" "$n"; done)sh",
-               R"sh(printf '#!%s/sh\n' "$PATH" >"$WORK/names.sh")sh",
-           }},
-  });
+  static const absl::NoDestructor<std::vector<NotRead>> kEntries;
   return *kEntries;
 }
 
@@ -460,8 +450,7 @@ TEST(HostShStructure, NoGuestScriptAHostScriptNamesIsOffTheHostLists) {
 
 // The guest scripts that the host tests which do not run a guest ship (as
 // data or in args or env: the path a script is given is not in its text) are
-// read on the host. //tools:host_only_closure leaves out guest_syntax_test.sh,
-// which holds every guest script only to check its syntax.
+// read on the host.
 TEST(HostShStructure, NoGuestScriptAHostOnlyTestShipsIsOffTheHostLists) {
   std::vector<std::string> closure = PathsOfLabels(
       Lines(ReadFile(RequiredVariable("HOST_SH_HOST_ONLY_CLOSURE"))));

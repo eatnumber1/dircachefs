@@ -2993,17 +2993,28 @@ qemu_cc_test(
     ],
 )
 
-# Step 26.33: every shell script the guests run (guest/*.sh, guest/init) parses
-# under the guest's own shell, busybox ash (`sh -n`).
-host_sh_test(
+# Every shell script the guests run parses under their own shell, busybox ash.
+cc_test(
     name = "guest_syntax_test",
     size = "small",
     timeout = "short",
-    srcs = ["guest_syntax_test.sh"],
-    args = ["$(location //test/env:busybox)"] +
-           ["$(location %s)" % f for f in GUEST_SHELL_SCRIPTS],
+    srcs = ["guest_syntax_test.cc"],
     data = ["//test/env:busybox"] + GUEST_SHELL_SCRIPTS,
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "GUEST_SCRIPTS": " ".join(
+            ["$(rootpath %s)" % f for f in GUEST_SHELL_SCRIPTS],
+        ),
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 26.17: the guest's cost accounting (guest/init: the CPU of the cgroup the
@@ -8111,28 +8122,6 @@ qemu_test_matrix(
     other_size = "medium",
 )
 
-# mkinitramfs.sh builds the archive with the pinned busybox's cpio (no host
-# cpio needed) and fails when cpio fails instead of leaving an empty
-# initramfs behind (host-side, fake tools).
-host_sh_test(
-    name = "mkinitramfs_test",
-    size = "small",
-    srcs = ["mkinitramfs_test.sh"],
-    args = [
-        "$(location scripts/mkinitramfs.sh)",
-        "$(location //test/env:busybox)",
-        "$(location @dcfs_llvm//:bin/llvm-readelf)",
-        "$(location @dcfs_llvm//sysroot)",
-        "$(location :dynamic_fixture)",
-    ],
-    data = [
-        ":dynamic_fixture",
-        "scripts/mkinitramfs.sh",
-        "//test/env:busybox",
-    ] + GUEST_LIBS_TOOLS,
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
 # A dynamically linked program (the toolchain links dynamically unless a
 # target asks for fully_static_link), for mkinitramfs_test.
 cc_binary(
@@ -8236,12 +8225,14 @@ cc_test(
 # is installed at its Debian path, its libraries come from the tree, and one
 # the tree lacks is an error that names the tree.
 cc_test(
-    name = "mkinitramfs_tree_test",
+    name = "mkinitramfs_test",
     size = "small",
     timeout = "short",
-    srcs = ["mkinitramfs_tree_test.cc"],
+    srcs = ["mkinitramfs_test.cc"],
     data = [
         ":dynamic_fixture",
+        ":host_sh_launcher",
+        ":host_tools",
         "scripts/mkinitramfs.sh",
         "//test/env:busybox",
         "@dcfs_llvm//:bin/llvm-readelf",
@@ -8249,18 +8240,22 @@ cc_test(
     ],
     env = {
         "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_READELF": "$(rootpath @dcfs_llvm//:bin/llvm-readelf)",
         "DCFS_SYSROOT": "$(rootpath @dcfs_llvm//sysroot)",
         "DYNAMIC": "$(rootpath :dynamic_fixture)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
         "MKINITRAMFS": "$(rootpath scripts/mkinitramfs.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//tools:script_test",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -8521,10 +8516,7 @@ filegroup(
     testonly = True,
     srcs = [
         "cost_report_test.sh",
-        "coverage_pipeline_test.sh",
-        "guest_syntax_test.sh",
         "identity_oracle_test.sh",
-        "mkinitramfs_test.sh",
         "ram_disks_lib_test.sh",
         "scripts/run-qemu.sh",
     ],
@@ -8549,7 +8541,6 @@ filegroup(
     name = "host_library_scripts",
     testonly = True,
     srcs = [
-        "scripts/check-lcov.sh",
         "scripts/cov-lcov.sh",
         "scripts/mkinitramfs.sh",
     ],
@@ -8587,6 +8578,7 @@ cc_test(
         "guest/fault_lib.sh",
         "guest/ram_disks_lib.sh",
         "guest/strace_lib.sh",
+        "scripts/check-lcov.sh",  # .github/ci/coverage.sh runs it
         "scripts/run-qemu.sh",
         "testdata/machine_shebang_cases.tsv",
     ],
@@ -8600,6 +8592,7 @@ cc_test(
         "HOST_SCRIPTS": " ".join([
             "$(rootpaths :host_entry_scripts)",
             "$(rootpaths :host_library_scripts)",
+            "$(rootpath scripts/check-lcov.sh)",
         ]),
         "HOST_SH_ENTRIES": "$(rootpaths :host_entry_scripts)",
     },
@@ -9846,29 +9839,44 @@ cc_binary(
     linkopts = ["-fprofile-instr-generate"],
 )
 
-host_sh_test(
+cc_test(
     name = "coverage_pipeline_test",
     size = "small",
     timeout = "short",
-    srcs = ["coverage_pipeline_test.sh"],
-    args = [
-        "$(rootpath scripts/cov-lcov.sh)",
-        "$(rootpath scripts/check-lcov.sh)",
-        "$(rootpath @dcfs_llvm//:bin/llvm-profdata)",
-        "$(rootpath @dcfs_llvm//:bin/llvm-cov)",
-        "$(rootpath :cov_fixture)",
-        "$(rootpath :cov_fork_fixture)",
-    ],
+    srcs = ["coverage_pipeline_test.cc"],
     data = [
         ":cov_fixture",
         ":cov_fork_fixture",
+        ":host_sh_launcher",
+        ":host_tools",
         "scripts/check-lcov.sh",
         "scripts/cov-lcov.sh",
+        "//test/env:busybox",
         "@dcfs_llvm//:bin/llvm-cov",
         "@dcfs_llvm//:bin/llvm-profdata",
         "@dcfs_llvm//:runtime_libs",
     ],
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "CHECK_LCOV": "$(rootpath scripts/check-lcov.sh)",
+        "COV_FIXTURE": "$(rootpath :cov_fixture)",
+        "COV_FORK_FIXTURE": "$(rootpath :cov_fork_fixture)",
+        "COV_LCOV": "$(rootpath scripts/cov-lcov.sh)",
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
+        "LLVM_COV": "$(rootpath @dcfs_llvm//:bin/llvm-cov)",
+        "LLVM_PROFDATA": "$(rootpath @dcfs_llvm//:bin/llvm-profdata)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # What a guest test gives `bazel coverage`: the daemon it boots (the checked
