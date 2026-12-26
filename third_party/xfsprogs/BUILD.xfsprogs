@@ -50,6 +50,20 @@ cc_library(
     deps = ["@dircachefs//third_party/xfstests:uuid_headers"],
 )
 
+# xfs_fs.h alone, which includes nothing: the bulkstat ioctls' structs and
+# numbers, for a test that asks the kernel what it answers (the include
+# directory of uuid_headers is not needed for it).
+cc_library(
+    name = "xfs_fs_header",
+    testonly = 1,
+    hdrs = [
+        "staged/xfs/xfs_fs.h",
+        "staged/xfs/xfs_fs_compat.h",
+    ],
+    includes = ["staged"],
+    visibility = ["//visibility:public"],
+)
+
 cc_library(
     name = "libhandle",
     testonly = 1,

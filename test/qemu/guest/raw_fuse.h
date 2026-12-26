@@ -37,6 +37,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
@@ -128,7 +129,19 @@ class RawFuse {
   struct Options {
     // FUSE_DO_READDIRPLUS: READDIRPLUS for every directory read.
     bool readdirplus = false;
+    // FUSE_EXPORT_SUPPORT: the server answers LOOKUP of "." and "..", and the
+    // kernel then makes file handles of its inodes (name_to_handle_at).
+    bool export_support = false;
+    // As dcfs's mount is made (fuse_init_policy.cc, dir_cache_fs.cc): the
+    // kernel is offered DO_READDIRPLUS and READDIRPLUS_AUTO, and the entries
+    // and the attributes of what a lookup or a listing replies have infinite
+    // timeouts (not those of GETATTR, SETATTR or a negative entry, which dcfs
+    // gives others), so what the kernel knows it does not ask again.
+    bool dcfs_policy = false;
   };
+  // How a LOOKUP of "." answers in place of the node itself (see
+  // AnswerDotWith).
+  enum class DotAnswer { kAnotherNode, kAnotherGeneration, kNotFound };
 
   static absl::StatusOr<std::unique_ptr<RawFuse>> Mount(std::string_view name,
                                                         Options options) {
@@ -180,6 +193,22 @@ class RawFuse {
     nodes_[id].generation = generation;
     names_[{kRoot, std::move(name)}] = id;
   }
+
+  // Adds `count` files named `prefix` and a number to directory `parent`, so
+  // that a listing of it takes more than one reply. For between two Serves.
+  void AddFiles(uint64_t parent, int count, std::string_view prefix) {
+    for (int i = 0; i < count; ++i) {
+      uint64_t id = MakeNode(S_IFREG | kFileMode);
+      names_[{parent, absl::StrCat(prefix, absl::Dec(i, absl::kZeroPad3))}] =
+          id;
+    }
+  }
+
+  // From now on the LOOKUPs of "." in directory or file `node` are answered
+  // as `how` says: with another node, with the node's own id and another
+  // generation, or not found (ENOENT). For between two Serves.
+  void AnswerDotWith(uint64_t node, DotAnswer how) { dot_[node] = how; }
+  void AnswerDotNormally(uint64_t node) { dot_.erase(node); }
 
   // Makes the next request COPY_FILE_RANGE_64 answered ENOSYS, as a server
   // that does not know it (the kernel then asks with COPY_FILE_RANGE).
@@ -363,7 +392,8 @@ class RawFuse {
             .generation = nodes_[id].generation,
             .attr = nodes_[id].st,
             .entry_timeout = absl::InfiniteDuration(),
-            .attr_timeout = absl::ZeroDuration()};
+            .attr_timeout = options_.dcfs_policy ? absl::InfiniteDuration()
+                                                 : absl::ZeroDuration()};
   }
 
   void Answer(const std::string &message) {
@@ -379,13 +409,53 @@ class RawFuse {
     std::visit(Answerer{.s = *this, .h = decoded->header}, decoded->body);
   }
 
+  // The node whose name leads to `id` (the root's own parent is the root).
+  uint64_t ParentOf(uint64_t id) const {
+    for (const auto &[key, node] : names_) {
+      if (node == id) return key.first;
+    }
+    return kRoot;
+  }
+
+  // A LOOKUP of "." or "..": the node itself or its parent, as an export
+  // server answers (FUSE_EXPORT_SUPPORT), unless AnswerDotWith says else.
+  void AnswerDot(const RequestHeader &h, std::string_view name) {
+    uint64_t id = name == "." ? h.nodeid : ParentOf(h.nodeid);
+    if (!nodes_.contains(id)) {
+      Fail(h.unique, ReplyError::Of<ENOENT>());
+      return;
+    }
+    auto how = dot_.find(h.nodeid);
+    if (name == "." && how != dot_.end()) {
+      if (how->second == DotAnswer::kNotFound) {
+        Fail(h.unique, ReplyError::Of<ENOENT>());
+        return;
+      }
+      // Another node has the generation the node has, so that the node id
+      // alone tells the reply from the one asked for.
+      EntryReply entry =
+          EntryOf(how->second == DotAnswer::kAnotherNode ? kOtherFile : id);
+      if (how->second == DotAnswer::kAnotherNode) {
+        entry.generation = nodes_[id].generation;
+      }
+      if (how->second == DotAnswer::kAnotherGeneration) ++entry.generation;
+      Send(h.unique, EncodeEntry(entry));
+      return;
+    }
+    Send(h.unique, EncodeEntry(EntryOf(id)));
+  }
+
   struct Answerer {
     RawFuse &s;
     const RequestHeader &h;
 
     void operator()(const InitRequest &r) {
       InitGrants grants(r.offer);
-      if (s.options_.readdirplus) grants.Grant(InitFlag::kDoReaddirplus);
+      if (s.options_.readdirplus || s.options_.dcfs_policy) {
+        grants.Grant(InitFlag::kDoReaddirplus);
+      }
+      if (s.options_.dcfs_policy) grants.Grant(InitFlag::kReaddirplusAuto);
+      if (s.options_.export_support) grants.Grant(InitFlag::kExportSupport);
       InitRepliesSent &sent = ObservedInitReplies();
       sent.lowest_minor = std::min(sent.lowest_minor, kFuseProtocolMinor);
       sent.granted_flags |= grants.flags();
@@ -396,6 +466,10 @@ class RawFuse {
     }
     void operator()(const DestroyRequest &) { s.Send(h.unique, ""); }
     void operator()(const LookupRequest &r) {
+      if (r.name == "." || r.name == "..") {
+        s.AnswerDot(h, r.name);
+        return;
+      }
       auto it = s.names_.find({h.nodeid, std::string(r.name)});
       // A name the server does not have is a negative entry, which the
       // kernel keeps.
@@ -549,10 +623,29 @@ class RawFuse {
       s.Fail(h.unique, ReplyError::Of<ENOSYS>());
     }
 
+    // An export server lists a directory's real names with their node ids as
+    // inode numbers, which is how the kernel finds the name of a directory it
+    // reconnects (fs/exportfs/expfs.c:get_name).
+    void ExportedNames(uint64_t offset, bool plus, DirentWriter &writer) {
+      uint64_t at = 0;
+      for (const auto &[key, id] : s.names_) {
+        if (key.first != h.nodeid || at++ < offset) continue;
+        bool fits =
+            plus ? writer.AddPlus(key.second, s.EntryOf(id), at)
+                 : writer.Add(key.second, id, s.nodes_[id].st.st_mode, at);
+        if (!fits) break;
+      }
+    }
+
     // The entries "a" and "b" of any directory, from `offset`.
     void Dirents(uint64_t offset, uint32_t size, bool plus) {
       std::string buffer(size, '\0');
       DirentWriter writer{std::span<char>(buffer)};
+      if (s.options_.export_support) {
+        ExportedNames(offset, plus, writer);
+        s.Send(h.unique, std::string_view(buffer.data(), writer.size()));
+        return;
+      }
       constexpr std::array<std::string_view, 2> kNames = {"a", "b"};
       for (uint64_t i = offset; i < kNames.size(); ++i) {
         uint64_t ino = kFirstEntryIno + i;
@@ -584,6 +677,7 @@ class RawFuse {
   SessionState state_ = SessionState::kAwaitingInit;
   absl::btree_map<uint64_t, Node> nodes_;
   absl::btree_map<std::pair<uint64_t, std::string>, uint64_t> names_;
+  absl::btree_map<uint64_t, DotAnswer> dot_;
   uint64_t next_node_ = kFirstMade;
   // Every message read; a deque, so that a decoded request's names stay put.
   std::deque<std::string> log_;

@@ -525,6 +525,12 @@
 //test/qemu:kernel_facts_fusectl_test_6_12 | virtio_disk_names | guest/kernel_facts_fusectl_test.cc DiskCounters reads /sys/block/vdb/stat
 //test/qemu:kernel_facts_fusectl_test_latest | io_counters | guest/kernel_facts_fusectl_test.cc DiskCounters compares the disk's request counters across the probe
 //test/qemu:kernel_facts_fusectl_test_latest | virtio_disk_names | guest/kernel_facts_fusectl_test.cc DiskCounters reads /sys/block/vdb/stat
+//test/qemu:kernel_facts_handle_bytes_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_handle_bytes_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_handle_bytes_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_handle_bytes_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_handle_bytes_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_handle_bytes_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_held_fd_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/kernel_facts_held_fd_test.cc:86 expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:kernel_facts_held_fd_test_btrfs | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_held_fd_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -771,6 +777,9 @@
 //test/qemu:kernel_facts_trim_label_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_trim_label_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_trim_label_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_xfs_bulkstat_test | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_xfs_bulkstat_test_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_xfs_bulkstat_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_fsync_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_xfs_fsync_test | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_fsync_test | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs

@@ -118,6 +118,12 @@
 //test/qemu:kernel_facts_clone_lib
 //test/qemu:kernel_facts_ext4_append_test_bin
 //test/qemu:kernel_facts_fuse_requests_test_bin
+//test/qemu:kernel_facts_fuse_handles_test_bin
+//test/qemu:kernel_facts_handle_bytes_test_btrfs_bin
+//test/qemu:kernel_facts_handle_bytes_test_ext4_bin
+//test/qemu:kernel_facts_handle_bytes_test_xfs_bin
+//test/qemu:kernel_facts_xfs_bulkstat_test_bin
+//test/qemu:exported_handle
 //dcfs:subprocess_test_bin
 //test/qemu:kernel_facts_lib
 //test/qemu:kernel_facts_lease_lib

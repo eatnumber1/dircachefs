@@ -10563,6 +10563,123 @@ qemu_cc_test(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
+# A file handle with its bytes readable and writable by offset (the tests of
+# what a handle holds and what a changed generation does).
+cc_library(
+    name = "exported_handle",
+    testonly = 1,
+    hdrs = ["guest/exported_handle.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# guest/kernel_facts_handle_bytes_test.cc (docs/plan/handles-design.md, T1):
+# what the handle of ext4, xfs and btrfs holds, and what open_by_handle_at
+# does with a generation of 0 and a wrong one.
+[kernel_facts_test(
+    name = "kernel_facts_handle_bytes_test_" + fstype,
+    size = "small",
+    srcs = ["guest/kernel_facts_handle_bytes_test.cc"],
+    disks = [
+        ("vdb", "ext4", "64M"),
+        ("vdc", fstype, "320M"),
+    ],
+    local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+    deps = [
+        ":exported_handle",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
+
+# guest/kernel_facts_xfs_bulkstat_test.cc (docs/plan/handles-design.md, T2):
+# what xfs's bulkstat of one inode answers for a live, an unlinked but open and
+# a freed inode, to a caller without the capability and on an idmapped mount.
+kernel_facts_test(
+    name = "kernel_facts_xfs_bulkstat_test",
+    size = "small",
+    srcs = [
+        "guest/kernel_facts_xfs_bulkstat_test.cc",
+        "guest/xfs_bulkstat_header.h",
+    ],
+    # xfs.h's empty __user, which <xfs/xfs_fs.h> needs and this does not
+    # include.
+    copts = ["-D__user="],
+    disks = [
+        ("vdb", "ext4", "64M"),
+        ("vdc", "xfs", "320M"),
+    ],
+    deps = [
+        ":exported_handle",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@xfsprogs//:xfs_fs_header",
+    ],
+)
+
+# guest/kernel_facts_fuse_handles_test.cc (docs/plan/handles-design.md, T3 and
+# T4): the generation in a FUSE handle, the errors LOOKUP "." can cause, and the
+# requests of a handle whose inode the kernel forgot.
+kernel_facts_test(
+    name = "kernel_facts_fuse_handles_test",
+    size = "small",
+    srcs = [
+        "guest/kernel_facts_fuse_handles_test.cc",
+        "guest/raw_fuse.h",
+    ],
+    deps = [
+        ":exported_handle",
+        ":fuse_read_buffer",
+        ":guest",
+        ":observed",
+        "//dcfs:backing_syscalls",
+        "//dcfs:fuse_wire",
+        "//dcfs:linux_uapi_fuse",
+        "//dcfs:span_of",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:fuse_init_offers",
+        "//dcfs/testonly:process",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/cleanup",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # guest/kernel_facts_sync_calls_test.cc: what syncfs, sync, fsync, msync and
 # DCFS_IOC_SYNC make durable of a mapping's store and of a write(2) on a dcfs
 # mount, with FUSE passthrough and without it, beside ext4 itself. sdb is
