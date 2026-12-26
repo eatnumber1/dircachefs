@@ -11070,6 +11070,7 @@ cc_library(
     srcs = ["guest/forget_harness.cc"],
     hdrs = ["guest/forget_harness.h"],
     deps = [
+        ":daemon_costs",
         "//dcfs:backing_syscalls",
         "//dcfs:context",
         "//dcfs:dcfs_ioctl",

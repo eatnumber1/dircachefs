@@ -53,6 +53,7 @@
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/forget_list.h"
 #include "dcfs/testonly/in_process_mount.h"
+#include "test/qemu/guest/daemon_costs.h"
 
 namespace dcfs {
 namespace {
@@ -330,7 +331,7 @@ absl::Status OpenHold(Side &side, const Hold &hold) {
   return absl::OkStatus();
 }
 
-// The inodes the kernel holds a lookup of once its caches are dropped: the
+// The most inodes the kernel holds a lookup of once its caches are dropped: the
 // root, and what the held descriptors pin.
 size_t ExpectedLookups(int step) {
   size_t held = 1;
@@ -1080,11 +1081,21 @@ class Session {
     mount_->progress().AwaitIdleHolding(held_);
     if (drop) {
       RETURN_IF_ERROR(DropCaches());
-      LOG(INFO) << "FORGETLOG t=" << Seconds()
-                << " dropped, want lookups <= " << ExpectedLookups(n) << ": "
-                << mount_->progress().Snapshot();
-      mount_->progress().AwaitLookupsAtMost(ExpectedLookups(n));
+      // Every FORGET that the drop queued is read (daemon_costs.h,
+      // kForgetBarriers): a count of what is left would not say so, a hold
+      // whose object is gone leaves one more to come.
+      for (int i = 0; i < kForgetBarriers; ++i) {
+        RETURN_IF_ERROR(syscalls::statfs(mounted_.root).status());
+      }
       mount_->progress().AwaitIdleHolding(held_);
+      LOG(INFO) << "FORGETLOG t=" << Seconds()
+                << " dropped: " << mount_->progress().Snapshot();
+      if (mount_->progress().Lookups() > ExpectedLookups(n)) {
+        return InternalErrorBuilder()
+               << "the kernel keeps more than " << ExpectedLookups(n)
+               << " inodes after its caches were dropped at step " << n << ": "
+               << mount_->progress().Snapshot();
+      }
     }
     LOG(INFO) << "FORGETLOG t=" << Seconds() << " settled " << n;
     return absl::OkStatus();

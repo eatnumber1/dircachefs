@@ -102,14 +102,10 @@ class ServedProgress {
     };
     mutex_.Await(absl::Condition(&done));
   }
-  // The kernel holds a lookup of at most `most` inodes, as the last request
-  // left it (before any request, none: the count is only set by one).
-  void AwaitLookupsAtMost(size_t most) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+  // The inodes the kernel holds a lookup of, as the last request left it.
+  size_t Lookups() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
-    auto done = [this, most]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
-      return state_.begun == 0 || state_.lookups <= most;
-    };
-    mutex_.Await(absl::Condition(&done));
+    return state_.lookups;
   }
   void AwaitIdle() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
