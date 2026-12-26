@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -799,7 +800,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // What only looks at the source does it through this one.
   const FileDescriptor &look_through = mounts.SetNoAtime(
       std::move(prepared.no_atime_fd), std::move(prepared.id_map));
-  absl::BitGen bitgen;
+  constexpr size_t kSeedBytes = 32;
+  std::array<uint8_t, kSeedBytes> seed = {};
+  RETURN_IF_ERROR(syscalls::getrandom(seed));
+  absl::BitGen bitgen(std::seed_seq(seed.begin(), seed.end()));
   Context ctx{.db = db, .mounts = mounts, .rng = bitgen};
   ASSIGN_OR_RETURN(ctx.overflow_ids,
                    OverflowIdsOver(mounts, request.dirs.proc));
