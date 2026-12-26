@@ -38,8 +38,10 @@ enum class DeviceIdentity {
 // To whom a backing file system's listxattr(2) lists trusted.* names. The VFS
 // filters nothing in a listing (fs/xattr.c:vfs_listxattr); each file system
 // decides (all Linux v7.3-rc7).
+// Pinned: FilesystemAnswersFactsTest.OnlyBtrfsListsTrustedNamesToAnyone
 enum class TrustedNamesListedTo {
   // btrfs: fs/btrfs/xattr.c:btrfs_listxattr lists every name it holds.
+  // Pinned: FilesystemAnswersFactsTest.OnlyBtrfsListsTrustedNamesToAnyone
   kAnyone,
   // capable(CAP_SYS_ADMIN): ext2, ext3 and ext4, which share one magic
   // (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list,
@@ -47,6 +49,8 @@ enum class TrustedNamesListedTo {
   // (fs/xfs/xfs_xattr.c:xfs_xattr_put_listent) and tmpfs
   // (mm/shmem.c:shmem_listxattr, fs/xattr.c:simple_xattr_list's
   // ns_capable_noaudit(&init_user_ns, CAP_SYS_ADMIN)).
+  // Read, not pinned: the ext2 driver, which no kernel we build has
+  // Pinned: FilesystemAnswersFactsTest.OnlyBtrfsListsTrustedNamesToAnyone
   kCapSysAdmin,
   // Any other: dcfs does not know, and asks the backing as the caller.
   kUnknown,

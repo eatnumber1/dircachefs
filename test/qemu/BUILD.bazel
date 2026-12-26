@@ -5417,6 +5417,39 @@ kernel_facts_test(
     ],
 )
 
+# What the kernel shows of an overlayfs's layers and an ext4's data mode and
+# journal (F3106, guest/kernel_facts_super_options_test.cc): on each kernel,
+# without dcfs.
+kernel_facts_test(
+    name = "kernel_facts_super_options_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_super_options_test.cc"],
+    # sdb has no journal, and sdc no checksum of the superblock, which the test
+    # writes.
+    disks = [
+        ("vdb", "ext4", "64M"),
+        ("sda", "ext4", "64M"),
+        fs_disk(("sdb", "ext4", "64M"), False),
+        ("sdc", "ext4", "64M", "-O ^metadata_csum"),
+    ],
+    modules = ["overlay"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What a signal does to a call that waits for a local disk (F3068,
 # guest/kernel_facts_blocked_disk_test.cc): sda's ext4, sdb's xfs or sdc's
 # btrfs under a device-mapper device the test holds. On each kernel.

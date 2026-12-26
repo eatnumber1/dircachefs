@@ -81,6 +81,7 @@ DeviceIdentity DeviceIdentityFor(int64_t f_type) {
       // (what `btrfs filesystem show`/blkid report), reached through a
       // btrfs-specific ioctl instead of the generic one, so it stands in for
       // FS_IOC_GETFSUUID rather than this filesystem going unsupported.
+      // Pinned: FilesystemAnswersFactsTest.OnlyBtrfsHasNoGenericUuid
       return DeviceIdentity::kBtrfsFsInfo;
     case NFS_SUPER_MAGIC:
       return DeviceIdentity::kNfsType;
@@ -154,6 +155,8 @@ void AskHowToSync(int64_t f_type, const FileDescriptor &fd,
   // A dry run does nothing but look: ENODEV without a journal
   // (fs/ext4/ioctl.c:ext4_ioctl_checkpoint, Linux v6.12, v6.18, v7.3-rc7), and
   // ENOTTY from the ext2 driver, which shares the magic.
+  // Pinned: Ext4OptionsFactsTest.ACheckpointsDryRunTellsWhetherThereIsAJournal
+  // Read, not pinned: the ext2 driver, which no kernel we build has
   uint32_t flags = EXT4_IOC_CHECKPOINT_FLAG_DRY_RUN;
   if (!BackingIoctl<EXT4_IOC_CHECKPOINT>(fd, &flags).ok()) return;
   filesystem.sync_scheme = SyncScheme::kOneCommitProvedLater;

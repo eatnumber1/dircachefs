@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the kernel shows of a mounted filesystem's own options and state, where
+// dcfs reads it: the layers of an overlayfs (dcfs/mounts_below.cc), and an
+// ext4's data mode and whether it has a journal (dcfs/cache_fs_regime.cc,
+// dcfs/backing_filesystem.cc). No dcfs. Read at Linux v6.12, v6.18 and
+// v7.3-rc7, and run on each.
+//
+// vdb, the test's directory, is an ext4 with a journal, sda another, sdb one
+// without, and sdc one with a journal and no checksum of its superblock.
+
+#include <fcntl.h>
+#include <linux/ext4.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
+
+// The super options of the mount at `mountpoint`, the last field of its
+// mountinfo line, that start with one of `names`.
+absl::StatusOr<std::vector<std::string>> SuperOptions(
+    std::string_view mountpoint, const std::vector<std::string_view> &names) {
+  constexpr size_t kMountPoint = 4;
+  ASSIGN_OR_RETURN(std::string mountinfo,
+                   ReadFileToString("/proc/self/mountinfo"));
+  for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    if (fields.size() <= kMountPoint || fields[kMountPoint] != mountpoint) {
+      continue;
+    }
+    std::vector<std::string> found;
+    for (std::string_view option : absl::StrSplit(fields.back(), ',')) {
+      if (absl::c_any_of(names, [&](std::string_view name) {
+            return absl::StartsWith(option, name);
+          })) {
+        found.emplace_back(option);
+      }
+    }
+    return found;
+  }
+  return NotFoundErrorBuilder() << mountpoint << " in " << mountinfo;
+}
+
+// The layers of an overlayfs mounted with `options`, as mountinfo shows them.
+absl::StatusOr<std::vector<std::string>> LayersShown(
+    std::string_view name, const std::string &options) {
+  std::string mountpoint = absl::StrCat(TestTmp(), "/", name);
+  RETURN_IF_ERROR(Mkdir(mountpoint));
+  RETURN_IF_ERROR(
+      BackingMount("overlay", mountpoint, "overlay", 0, options.c_str()));
+  absl::StatusOr<std::vector<std::string>> shown =
+      SuperOptions(mountpoint, {"lowerdir", "upperdir", "datadir"});
+  RETURN_IF_ERROR(BackingUmount2(mountpoint, 0));
+  return shown;
+}
+
+// lowerdir and upperdir are shown as their mounter wrote them, a backslash
+// before a colon of a path included (fs/overlayfs/params.c:ovl_show_options),
+// with the octal escapes of seq_show_option for a space and a backslash. Two
+// colons come before a data layer. A lowerdir+ or a datadir+ is one path, in
+// which a colon needs no backslash.
+TEST(OverlayOptionsFactsTest, TheLayersAreShownAsTheirMounterWroteThem) {
+  std::string in = absl::StrCat(TestTmp(), "/layers");
+  ASSERT_THAT(Mkdir(in), IsOk());
+  for (std::string_view name : {"/a:b", "/c d", "/up:per", "/work"}) {
+    ASSERT_THAT(Mkdir(absl::StrCat(in, name)), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> joined,
+      LayersShown("joined", absl::StrCat("lowerdir=", in, "/a\\:b:", in,
+                                         "/c d,upperdir=", in,
+                                         "/up\\:per,workdir=", in, "/work")));
+  EXPECT_THAT(
+      joined,
+      ElementsAre(absl::StrCat("lowerdir=", in, "/a\\134:b:", in, "/c\\040d"),
+                  absl::StrCat("upperdir=", in, "/up\\134:per")));
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> added,
+      LayersShown("added", absl::StrCat("lowerdir+=", in, "/a:b,lowerdir+=", in,
+                                        "/c d")));
+  EXPECT_THAT(added, ElementsAre(absl::StrCat("lowerdir+=", in, "/a:b"),
+                                 absl::StrCat("lowerdir+=", in, "/c\\040d")));
+  // A data layer needs metacopy (fs/overlayfs/params.c:ovl_fs_params_verify).
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> data,
+      LayersShown("data", absl::StrCat("metacopy=on,lowerdir=", in,
+                                       "/c d::", in, "/work")));
+  EXPECT_THAT(data, ElementsAre(absl::StrCat("lowerdir=", in, "/c\\040d::", in,
+                                             "/work")));
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> data_added,
+      LayersShown("data_added", absl::StrCat("metacopy=on,lowerdir+=", in,
+                                             "/c d,datadir+=", in, "/a:b")));
+  EXPECT_THAT(data_added,
+              ElementsAre(absl::StrCat("lowerdir+=", in, "/c\\040d"),
+                          absl::StrCat("datadir+=", in, "/a:b")));
+}
+
+// A workdir on another mount than upperdir's is EINVAL, on another mount of
+// the same filesystem too (fs/overlayfs/super.c:ovl_get_workdir).
+TEST(OverlayOptionsFactsTest, TheWorkdirIsOnTheUpperdirsMount) {
+  std::string in = absl::StrCat(TestTmp(), "/workdirs");
+  ASSERT_THAT(Mkdir(in), IsOk());
+  for (std::string_view name : {"/lower", "/upper", "/work", "/mnt"}) {
+    ASSERT_THAT(Mkdir(absl::StrCat(in, name)), IsOk());
+  }
+  std::string bound = absl::StrCat(in, "/work");
+  auto mount = [&] {
+    std::string options = absl::StrCat("lowerdir=", in, "/lower,upperdir=", in,
+                                       "/upper,workdir=", in, "/work");
+    return StatusToErrno(BackingMount("overlay", absl::StrCat(in, "/mnt"),
+                                      "overlay", 0, options.c_str()));
+  };
+  ASSERT_THAT(BackingMount(bound.c_str(), bound, nullptr, MS_BIND, nullptr),
+              IsOk());
+  EXPECT_EQ(mount(), EINVAL);
+  EXPECT_THAT(BackingUmount2(bound, 0), IsOk());
+  EXPECT_EQ(mount(), 0);
+  EXPECT_THAT(BackingUmount2(absl::StrCat(in, "/mnt"), 0), IsOk());
+}
+
+// What the kernel says of an ext4 mounted from `disk` with `options`: the
+// "data=" lines of /proc/fs/ext4/NAME/options, whose NAME is the DEVNAME of the
+// uevent of its device, the "data=" options of mountinfo, and the error of a
+// dry run of EXT4_IOC_CHECKPOINT.
+struct Ext4Says {
+  std::vector<std::string> proc;
+  std::vector<std::string> mountinfo;
+  int checkpoint = 0;
+};
+
+absl::StatusOr<std::string> DeviceName(dev_t device) {
+  ASSIGN_OR_RETURN(std::string uevent, ReadFileToString(absl::StrCat(
+                                           "/sys/dev/block/", major(device),
+                                           ":", minor(device), "/uevent")));
+  constexpr std::string_view kKey = "DEVNAME=";
+  for (std::string_view line : absl::StrSplit(uevent, '\n')) {
+    if (absl::StartsWith(line, kKey)) {
+      return std::string(line.substr(kKey.size()));
+    }
+  }
+  return NotFoundErrorBuilder() << kKey << " in " << uevent;
+}
+
+absl::StatusOr<Ext4Says> AskExt4(const std::string &mountpoint) {
+  ASSIGN_OR_RETURN(FileDescriptor root,
+                   BackingOpenat(DirFd::kCwd, mountpoint, O_RDONLY));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstat(root));
+  ASSIGN_OR_RETURN(std::string name, DeviceName(st.st_dev));
+  ASSIGN_OR_RETURN(
+      std::string options,
+      ReadFileToString(absl::StrCat("/proc/fs/ext4/", name, "/options")));
+  Ext4Says says;
+  for (std::string_view line : absl::StrSplit(options, '\n')) {
+    if (absl::StartsWith(line, "data=")) says.proc.emplace_back(line);
+  }
+  ASSIGN_OR_RETURN(says.mountinfo, SuperOptions(mountpoint, {"data="}));
+  uint32_t flags = EXT4_IOC_CHECKPOINT_FLAG_DRY_RUN;
+  says.checkpoint =
+      StatusToErrno(BackingIoctl<EXT4_IOC_CHECKPOINT>(root, &flags).status());
+  return says;
+}
+
+absl::StatusOr<Ext4Says> MountAndAskExt4(const std::string &disk,
+                                         const std::string &options) {
+  std::string mountpoint = absl::StrCat(TestTmp(), "/ext4");
+  if (absl::Status made = Mkdir(mountpoint);
+      !made.ok() && StatusToErrno(made) != EEXIST) {
+    return made;
+  }
+  RETURN_IF_ERROR(
+      BackingMount(disk.c_str(), mountpoint, "ext4", 0, options.c_str()));
+  absl::StatusOr<Ext4Says> says = AskExt4(mountpoint);
+  RETURN_IF_ERROR(BackingUmount2(mountpoint, 0));
+  return says;
+}
+
+// The options file shows the data mode of every ext4 with a journal
+// (fs/ext4/super.c:_ext4_show_options with nodefs), mountinfo only one that is
+// not the superblock's default; an ext4 without a journal shows none.
+TEST(Ext4OptionsFactsTest, TheOptionsFileShowsTheDataModeOfAJournal) {
+  ASSERT_OK_AND_ASSIGN(Ext4Says ordered,
+                       MountAndAskExt4("/dev/dcfs-scsi/sda", ""));
+  EXPECT_THAT(ordered.proc, ElementsAre("data=ordered"));
+  EXPECT_THAT(ordered.mountinfo, IsEmpty());
+  ASSERT_OK_AND_ASSIGN(Ext4Says writeback,
+                       MountAndAskExt4("/dev/dcfs-scsi/sda", "data=writeback"));
+  EXPECT_THAT(writeback.proc, ElementsAre("data=writeback"));
+  EXPECT_THAT(writeback.mountinfo, ElementsAre("data=writeback"));
+  ASSERT_OK_AND_ASSIGN(Ext4Says none,
+                       MountAndAskExt4("/dev/dcfs-scsi/sdb", ""));
+  EXPECT_THAT(none.proc, IsEmpty());
+  EXPECT_THAT(none.mountinfo, IsEmpty());
+}
+
+// An ext4 whose superblock makes data=writeback the default (tune2fs -o
+// journal_data_writeback; EXT4_DEFM_JMODE_WBACK, fs/ext4/ext4.h) shows it in
+// the options file and not in mountinfo.
+TEST(Ext4OptionsFactsTest, MountinfoHidesADefaultOfWriteback) {
+  // Of the superblock, which is at 1024 bytes, and its s_default_mount_opts.
+  constexpr off_t kDefaultMountOptions = 1024 + 0x100;
+  constexpr uint32_t kJournalModeWriteback = 0x60;
+  std::string disk = "/dev/dcfs-scsi/sdc";
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor device,
+                         BackingOpenat(DirFd::kCwd, disk, O_RDWR));
+    uint32_t options = 0;
+    ASSERT_THAT(
+        BackingPread(device, &options, sizeof(options), kDefaultMountOptions),
+        IsOkAndHolds(sizeof(options)));
+    options |= kJournalModeWriteback;
+    ASSERT_THAT(
+        BackingPwrite(device, &options, sizeof(options), kDefaultMountOptions),
+        IsOkAndHolds(sizeof(options)));
+  }
+  ASSERT_OK_AND_ASSIGN(Ext4Says says, MountAndAskExt4(disk, ""));
+  EXPECT_THAT(says.proc, ElementsAre("data=writeback"));
+  EXPECT_THAT(says.mountinfo, IsEmpty());
+}
+
+// A dry run of EXT4_IOC_CHECKPOINT is ENODEV on an ext4 without a journal
+// (fs/ext4/ioctl.c:ext4_ioctl_checkpoint), and answers 0 on one with.
+TEST(Ext4OptionsFactsTest, ACheckpointsDryRunTellsWhetherThereIsAJournal) {
+  ASSERT_OK_AND_ASSIGN(Ext4Says journal,
+                       MountAndAskExt4("/dev/dcfs-scsi/sda", ""));
+  EXPECT_EQ(journal.checkpoint, 0);
+  ASSERT_OK_AND_ASSIGN(Ext4Says none,
+                       MountAndAskExt4("/dev/dcfs-scsi/sdb", ""));
+  EXPECT_EQ(none.checkpoint, ENODEV);
+}
+
+}  // namespace
+}  // namespace dcfs

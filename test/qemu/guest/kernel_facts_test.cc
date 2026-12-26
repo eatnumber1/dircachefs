@@ -2819,6 +2819,70 @@ TEST(FuseCheckedCapabilityFactsTest,
 }
 
 // ---------------------------------------------------------------------------
+// What a file system says of itself (dcfs/backing_filesystem.h)
+// ---------------------------------------------------------------------------
+
+// Whether trusted.k is in the listing of `fd`'s names that a root without
+// CAP_SYS_ADMIN gets, and in the one that a root with it gets.
+absl::StatusOr<std::string> TrustedNameListedTo(const FileDescriptor &fd) {
+  auto listed = [&]() -> absl::StatusOr<std::string> {
+    constexpr size_t kEnough = 256;
+    std::array<char, kEnough> names = {};
+    ASSIGN_OR_RETURN(size_t size,
+                     BackingFlistxattr(fd, names.data(), names.size()));
+    std::vector<std::string_view> all =
+        absl::StrSplit(std::string_view(names.data(), size), '\0');
+    return absl::c_linear_search(all, "trusted.k") ? "yes" : "no";
+  };
+  ASSIGN_OR_RETURN(std::string with, InChild(listed));
+  ASSIGN_OR_RETURN(std::string without,
+                   InChild([&]() -> absl::StatusOr<std::string> {
+                     RETURN_IF_ERROR(DropMyCapability(CAP_SYS_ADMIN));
+                     return listed();
+                   }));
+  return absl::StrCat("with: ", with, ", without: ", without);
+}
+
+// listxattr(2) leaves out trusted.* names for a caller without CAP_SYS_ADMIN
+// on ext4, xfs and tmpfs, and on btrfs lists them to anyone
+// (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list,
+// fs/xfs/xfs_xattr.c:xfs_xattr_put_listent, mm/shmem.c:shmem_listxattr,
+// fs/btrfs/xattr.c:btrfs_listxattr, Linux v6.12, v6.18 and v7.3-rc7).
+TEST(FilesystemAnswersFactsTest, OnlyBtrfsListsTrustedNamesToAnyone) {
+  std::string tmpfs = Path(TestTmp(), "trusted_tmpfs");
+  ASSERT_THAT(Mkdir(tmpfs), IsOk());
+  ASSERT_THAT(BackingMount("trusted", tmpfs, "tmpfs", 0, nullptr), IsOk());
+  std::vector<std::string> found;
+  for (const std::string &directory : {Native(), tmpfs}) {
+    std::string path = Path(directory, "trusted-name");
+    ASSERT_THAT(WriteFile(path), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
+    ASSERT_THAT(BackingFsetxattr(fd, "trusted.k", BlobOf("v"), 0), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string listed, TrustedNameListedTo(fd));
+    found.push_back(listed);
+  }
+  EXPECT_THAT(BackingUmount2(tmpfs, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(Native()));
+  bool btrfs = static_cast<uint32_t>(fs.f_type) == BTRFS_SUPER_MAGIC;
+  EXPECT_THAT(found, ElementsAre(btrfs ? "with: yes, without: yes"
+                                       : "with: yes, without: no",
+                                 "with: yes, without: no"));
+}
+
+// FS_IOC_GETFSUUID (fs/ioctl.c:ioctl_getfsuuid) gives ext4's and xfs's uuid,
+// and is ENOTTY on btrfs, which calls no super_set_uuid.
+TEST(FilesystemAnswersFactsTest, OnlyBtrfsHasNoGenericUuid) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       syscalls::open(Native(), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(Native()));
+  bool btrfs = static_cast<uint32_t>(fs.f_type) == BTRFS_SUPER_MAGIC;
+  fsuuid2 uuid = {};
+  absl::Status got = BackingIoctl<FS_IOC_GETFSUUID>(fd, &uuid).status();
+  EXPECT_EQ(StatusToErrno(got), btrfs ? ENOTTY : 0) << got;
+  EXPECT_EQ(uuid.len, btrfs ? 0 : sizeof(uuid.uuid));
+}
+
+// ---------------------------------------------------------------------------
 // FS_IOC_SHUTDOWN through FUSE (row F1442)
 //
 // The ioctl's number says _IOR (include/uapi/linux/fs.h, Linux v7.3-rc7), but

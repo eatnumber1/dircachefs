@@ -41,6 +41,7 @@ std::vector<std::string> CacheFsRegimeWarnings(const CacheFsFacts &facts,
 // fs/super.c:setup_bdev_super), in which a disk like cciss/c0d0 is
 // "cciss!c0d0", while the uevent shows it with "/"
 // (drivers/base/core.c:device_get_devnode, Linux v6.18).
+// Read, not pinned: only some hardware's drivers name a disk with a slash
 std::string Ext4DeviceName(std::string_view devname);
 
 // The name of the filesystem type `f_type` where this file knows it

@@ -149,6 +149,7 @@ namespace {
 // (each piece) and upperdir, with ovl_unescape's rule undone: a backslash
 // stands for the character after it (fs/overlayfs/params.c:ovl_unescape,
 // Linux v7.3-rc7).
+// Pinned: OverlayOptionsFactsTest.TheLayersAreShownAsTheirMounterWroteThem
 std::string OverlayUnescape(std::string_view escaped) {
   std::string path;
   for (size_t i = 0; i < escaped.size(); ++i) {
@@ -179,14 +180,14 @@ void AppendLowerdirs(std::string_view value, std::vector<std::string> &layers) {
 }
 
 // The layer paths of an overlayfs, from its super options (mountinfo's last
-// field) as fs/overlayfs/params.c:ovl_show_options prints them (Linux
-// v7.3-rc7): each option's value has seq_escape's octal escapes
-// (include/linux/seq_file.h:seq_show_option), lowerdir is the string its
-// mounter gave, split at unescaped colons (one between layers, two before the
-// data layers; fs/overlayfs/params.c:ovl_parse_param_split_lowerdirs), and
-// each lowerdir+ and datadir+ is one path, taken as it is
-// (fs/overlayfs/params.c:ovl_kern_path). workdir is on upperdir's mount
+// field; ovl_show_options, fs/overlayfs/params.c, Linux v7.3-rc7): each value
+// has octal escapes (seq_show_option), lowerdir is its mounter's string, split
+// at unescaped colons (one between layers, two before the data layers;
+// ovl_parse_param_split_lowerdirs), and each lowerdir+ and datadir+ is one
+// path, taken as it is (ovl_kern_path). workdir is on upperdir's mount
 // (fs/overlayfs/super.c:ovl_get_workdir), so it adds no depth.
+// Pinned: OverlayOptionsFactsTest.TheLayersAreShownAsTheirMounterWroteThem
+// Pinned: OverlayOptionsFactsTest.TheWorkdirIsOnTheUpperdirsMount
 std::vector<std::string> OverlayLayers(std::string_view super_options) {
   std::vector<std::string> layers;
   for (std::string_view option : absl::StrSplit(super_options, ',')) {

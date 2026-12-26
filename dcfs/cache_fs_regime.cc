@@ -50,6 +50,7 @@ bool HasLine(std::string_view lines, std::string_view line) {
 // uevent has it (drivers/base/core.c:dev_uevent adds DEVNAME to any device
 // with a device number and a name, Linux v6.18), so a uevent without it is
 // reported with the read errors.
+// Pinned: Ext4OptionsFactsTest.TheOptionsFileShowsTheDataModeOfAJournal
 absl::StatusOr<std::string> BlockDeviceName(dev_t device) {
   ASSIGN_OR_RETURN(std::string uevent,
                    ReadProcFile(absl::StrCat("/sys/dev/block/", major(device),
@@ -100,6 +101,7 @@ std::vector<std::string> CacheFsRegimeWarnings(const CacheFsFacts &facts,
     // (fs/ext4/super.c:_ext4_show_options, nodefs); an ext4 without one
     // shows none (ext4_fill_super clears DATA_FLAGS), and a journal that
     // does not order data before metadata is writeback.
+    // Pinned: Ext4OptionsFactsTest.TheOptionsFileShowsTheDataModeOfAJournal
     if (HasLine(facts.ext4_options, "data=writeback")) {
       warnings.push_back(absl::StrCat(
           "the cache database ", cache_db,
@@ -138,6 +140,8 @@ absl::StatusOr<CacheFsFacts> ReadCacheFsFacts(const FileDescriptor &database) {
     // the mode only when it differs from the superblock's default, which may
     // itself be writeback (fs/ext4/super.c:_ext4_show_options), and the
     // options file shows all of them.
+    // Pinned: Ext4OptionsFactsTest.TheOptionsFileShowsTheDataModeOfAJournal
+    // Pinned: Ext4OptionsFactsTest.MountinfoHidesADefaultOfWriteback
     ASSIGN_OR_RETURN(struct stat st, BackingFstat(database));
     ASSIGN_OR_RETURN(std::string name, BlockDeviceName(st.st_dev));
     ASSIGN_OR_RETURN(
