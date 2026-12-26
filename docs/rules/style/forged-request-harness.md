@@ -13,6 +13,10 @@ index_order: 290
 index_with: test-against-minimum-kernel
 ---
 
+A test of the request layer must use the forged-request harness.
+
+<!-- background -->
+
 **The forged-request harness** (`dir_cache_fs_test.cc`,
 `fuse_request_channel_test.cc`): a real libfuse session with
 `fuse_session_custom_io()` fed hand-built requests through

@@ -36,11 +36,8 @@ When an agent starts a worker, the agent must name the lane of the worker. [deta
 3. **Test first.** The agent writes the step's tests, runs them, and
    records them failing on the unchanged code (quoted output), then makes
    them pass.
-   **Moved names are re-decided** (russ, 2026-10-19: "Agreed"): when code
-   moves to a new home or a wider audience, the review checks that each
-   moved name still fits there. `DCFS_TEST_CONCAT` was born file-local in 1.3,
-   was pasted into six more test files through 12.2b, moved verbatim into
-   `dcfs/testonly` in 25.1 and was approved as-is in 25.58.
+When a commit moves a name, the reviewer must check whether the name fits the
+new home. [details](/docs/rules/process/moved-names-redecided.md)
 - An author must not weaken a test for speed or a pass.
 - When a commit weakens a test, the commit must carry a `Weakens` line.
 - Integration must judge each `Weakens` line.
@@ -182,8 +179,8 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
 - Never `bazel run --config=fast` (it is defined only for `test`); hand the flag
   to a tool after `--`:
   `bazel run //tools:some_tool -- --bazel_flag=--config=fast`. [details](/docs/rules/process/no-bazel-run-fast.md)
-- Never `git reset --hard` on a tree with uncommitted changes to tracked files:
-  commit or `git stash` first; bash_guard refuses it. [details](/docs/rules/process/no-reset-hard-dirty.md)
+- An agent must not run `git reset --hard` in a checkout with an uncommitted
+  change. [details](/docs/rules/process/no-reset-hard-dirty.md)
 - Never `git commit --no-verify` (or `-n`) or `git merge --no-verify`: change
   the message to what the commit-msg hook asks for. Mechanization repairs a hook
   that is wrong or broken. [details](/docs/rules/process/no-commit-no-verify.md)
@@ -681,12 +678,7 @@ its observability merged.
   definition; a name carries its meaning wherever it appears. The same name is
   used in messages to russ, in notes and in briefs; code names it under Google's
   naming rules (`max_stale_age`).
-- **Propose formal-methods work unprompted** (russ, 2026-10-09: "The TLA+
-  validates itself many times over. I want to expand use of formal methods",
-  and "If you come up at any point with ideas for how to do even more with
-  formal methods, let me know."). (Orchestrator's reading:) when a design
-  question, a bug or a review turns up something a model could judge,
-  propose the model step first and tell russ without being asked.
+- When a model fits a question, an agent must propose a model step to russ. [details](/docs/rules/process/formal-methods-proposals.md)
 
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make

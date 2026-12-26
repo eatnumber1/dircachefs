@@ -13,6 +13,10 @@ index_order: 330
 index_text: No interim compromises toward the coroutine design (russ, 2026-09-27).
 ---
 
+Code must not contain complexity for the coroutine design.
+
+<!-- background -->
+
 **No interim compromises toward the coroutine design** (russ, 2026-09-27,
 when the project was planned): the code today is simple, synchronous and
 single-threaded, and reviewable in small chunks. It does not take on

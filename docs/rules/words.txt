@@ -19,6 +19,8 @@ term worker : agent
 
 # Things.
 term 80 columns
+term Abseil
+term Abseil checklist
 term another range : range
 term approval
 term argument
@@ -26,6 +28,7 @@ term argument name
 term awaited process : process
 term awaited work
 term backing filesystem
+term backing inode number
 term backing syscall
 term bash
 term Bazel
@@ -41,31 +44,46 @@ term build
 term BUILD file
 term build rule
 term build step
+term buildifier
 term bytes
 term C file : file
+term C struct
 term call
+term call site
 term caller
 term cancellation test
+term capability
 term change
 term check
 term checked-in code : code
 term checkout
+term choice
 term clang-format
+term class
+term clock
 term code
 term code change
 term command
 term command line
 term comment
 term commit
+term compile time
+term complexity
 term configuration
 term container
+term contract
+term coroutine design
 term correctness
+term cost
 term coverage baseline
 term coverage run
 term crash
 term credential
 term data file
+term database
+term date
 term dcfs test
+term decision
 term defect
 term deleted subject
 term dependency
@@ -79,16 +97,24 @@ term Docker prune
 term Docker volume
 term docstring
 term document
+term documentation
+term duplicate helper
 term duplicate test
 term durable text
+term duration
+term effect
 term efficiency
+term environment
+term errno
 term error
+term error branch
 term event
 term exit code
 term explicit size
 term fact
 term failing test
 term failure
+term fake
 term fallback
 term fast-forward
 term file
@@ -96,33 +122,54 @@ term file handle
 term file name
 term filesystem
 term finding
+term finished backing syscall
 term fix
+term flag
 term follow-up
 term follow-up row
 term force
 term foreign container
 term foreign Docker image
 term foreign process
+term forged-request harness
+term forward compatibility
+term full sentences
 term function
+term FUSE operation
+term generation
+term Google Python style guide
 term GPL header
 term guest
+term guest filesystem
+term guest script
+term header
 term header comment : comment
+term heading
 term history gate
 term host
 term host script
 term host test
+term host tool
 term hyphens
+term ignored field
 term image
 term include block
+term indirect dependency
+term injectable dependency
 term installed credential
+term interrupted syscall
 term interruption
+term invariant
 term kernel
 term kind
 term KVM
 term lane
 term last check
+term last committed state
 term layout
 term LGPL header
+term library
+term library default
 term lifecycle event
 term limits
 term line
@@ -131,26 +178,48 @@ term lower case
 term machine
 term main : branch
 term main checkout
+term maker
+term marketing
 term matrix test
+term measured number
 term message
 term missing privilege
+term mock
 term model
+term model step
+term module
+term most useful answer
+term mutable global
+term mutation
 term name
+term new home
 term new line
 term new tip
+term new tool
+term node id
 term number
 term object
+term obvious step
+term offset
 term old procedure
+term operation
+term operation selector
+term option
 term order
 term orphan process
 term output
 term output base
 term parallel tool
+term parameter
 term pass
 term path
 term PID
+term pin
 term pinned external source
+term poll
 term polling loop
+term ported test
+term POSIX shell
 term prefix
 term printed file name
 term privilege
@@ -159,31 +228,44 @@ term process
 term product behaviour
 term production code
 term production file
+term production struct
 term protocol
 term pull request
+term pure virtual interface
 term purpose
+term Python code
+term Python function
 term Python module
 term Python test
+term question
 term range
+term read
 term reason
+term record
+term reference
 term reformat commit
 term replacement
 term report
 term repository
 term request
+term request layer
 term review
 term review finding
 term reviewed tool
 term root
+term row id
 term rule
 term ruling
 term run
+term run time
 term scope
 term scratch script
 term script
 term script check
 term self-matching pattern
+term sentence case
 term service
+term shared list
 term shipped binary
 term short inline function
 term short macro
@@ -192,25 +274,37 @@ term signal
 term single commit
 term single dependency
 term single syscall
+term single test target
+term singleton
+term size
 term slow operation
 term snake case
 term source
+term source file
 term speed
 term SQL statement
+term standard library
 term startup
 term state
 term statement
 term statement cursor
+term step
 term string
+term style
 term suppression
 term surviving subject
 term symbol
+term syscall helper
 term tag
+term template argument
 term test
+term test helper
 term test hook
 term test-only code
 term test-only library
+term test-only syscall helper
 term text
+term tie
 term time
 term time bound
 term timeout
@@ -219,18 +313,28 @@ term tool
 term transaction
 term trusted lane
 term turn
+term uncommitted change
+term undo
+term unexcused retry loop
 term ungated range
+term unit
 term unobserved result
 term unsubsumed check : check
 term untracked-file check
+term unused include
+term unusual flag
 term upstream test
+term use
+term utility
 term warning
 term wording
 term work
+term wrapped object
 
 verb add adds
 verb announce announces
 verb approve approves
+verb break breaks
 verb build builds
 verb carry carries
 verb change changes
@@ -239,10 +343,12 @@ verb cite cites
 verb come comes
 verb commit commits
 verb contain contains
+verb convert converts
 verb coordinate coordinates
 verb copy copies
 verb cover covers
 verb create creates
+verb decide decides
 verb defeat defeats
 verb delete deletes
 verb depend depends
@@ -252,30 +358,41 @@ verb edit edits
 verb escape escapes
 verb exceed exceeds
 verb exist exists
+verb exit exits
+verb explain explains
 verb fail fails
 verb file files
 verb fit fits
 verb fix fixes
 verb follow follows
+verb format formats
 verb forward forwards
 verb grow grows
 verb guard guards
 verb have has
 verb hold holds
+verb include includes
+verb inherit inherits
 verb judge judges
+verb justify justifies
+verb keep keeps
+verb know knows
 verb lack lacks
 verb land lands
+verb leave leaves
 verb list lists
 verb load loads
 verb log logs
 verb loosen loosens
 verb lower lowers
+verb mark marks
 verb move moves
 verb name names
 verb narrate narrates
 verb need needs
 verb open opens
 verb patch patches
+verb poll polls
 verb print prints
 verb produce produces
 verb propose proposes
@@ -290,19 +407,25 @@ verb refuse refuses
 verb remove removes
 verb repeat repeats
 verb report reports
+verb restart restarts
+verb restate restates
 verb return returns
+verb rewrite rewrites
 verb run runs
 verb select selects
 verb send sends
 verb signal signals
+verb skip skips
 verb sort sorts
 verb start starts
 verb state states
+verb stay stays
 verb stop stops
 verb subsume subsumes
 verb take takes
 verb treat treats
 verb trust trusts
+verb undo undoes
 verb use uses
 verb wait waits
 verb weaken weakens
@@ -316,3 +439,4 @@ state first
 state irreproducible
 state once
 state twice
+state unknown

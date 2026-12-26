@@ -13,6 +13,11 @@ index_order: 240
 index_text: Host-side tools get no blanket exemption from the timer rule (orchestrator ruling, 2026-10-16).
 ---
 
+When an event sends a signal, a host tool must not poll. A poll of a host
+tool must carry a comment.
+
+<!-- background -->
+
 **No blanket exemption for host-side tools** (orchestrator's ruling,
 2026-10-16, from the first per-step style review): the rule applies to
 scripts and tools under `tools/` too; a poll there passes the same

@@ -76,11 +76,8 @@ use it as design guidance rather than firm rules."
   re-deriving the model: the tool carries its own parser of the language
   (header-guard detection, include parsing), or needs a meta-check to keep
   its input list complete.
-- **Include what you use, enforced**: a target includes only headers of its
-  direct deps (`layering_check`) and clang-tidy's `misc-include-cleaner`
-  finds missing and unused includes, both with phase 7's clang toolchain
-  (F6). Until then, state each direct dep in BUILD and add no include that
-  nothing uses.
+- A Bazel target must not include the header of an indirect dependency. Code
+  must not contain an unused include. [details](/docs/rules/style/include-what-you-use.md)
 - Include a POSIX macro (`WIFEXITED`, `SIGKILL`, `SEEK_SET`) from the C header
   include-cleaner names, with `NOLINTNEXTLINE(modernize-deprecated-headers)` and
   the reason in the comment above. [details](/docs/rules/style/posix-macro-includes.md)
@@ -163,10 +160,9 @@ use it as design guidance rather than firm rules."
 - A warning is suppressed at the narrowest scope that works: no
   `#pragma diagnostic`, `-w` or `-Wno-` in code of ours without an entry that
   names its scope and reason. [details](/docs/rules/style/suppress-narrowly.md)
-- **Move logic to compile time where you can** (russ, 2026-10-17): the
-  type system, `constexpr`, `consteval`. An operation selector known at the
-  call site (fcntl's `cmd`, an ioctl request) is a template argument; a
-  runtime overload exists only where the value must come from a variable.
+- Code should decide at compile time instead of run time. When a call site
+  knows an operation selector, the operation selector must be a template
+  argument. [details](/docs/rules/style/compile-time-logic.md)
 - **Prefer `consteval`, or `constexpr` where the function must also run at
   runtime, whenever feasible** (russ, 2026-10-19: "consteval (or constexpr)
   is preferred when feasible, as that moves bugs that must be tested for to
@@ -314,17 +310,10 @@ use it as design guidance rather than firm rules."
   Abseil replacement. [details](/docs/rules/style/banned-std-names.md)
 - No `atoi`, `strto*`, `sscanf`, `strcpy`, `strcat` or `strtok`, nor their kin;
   the finding names each Abseil replacement. [details](/docs/rules/style/banned-libc-strings.md)
-- **Times are `absl::Time` and durations `absl::Duration` throughout** (russ,
-  2026-10-17). A time arriving in a C struct (`statx`, `timespec`) is
-  converted where it is pulled out of the struct. Provisional until 25.38
-  confirms the conversion is lossless.
-- **Reach for Abseil before writing a helper**: `docs/abseil-utilities.md`
-  (25.19) catalogues the pinned Abseil (20260817.0) with a swaps table
-  (hand-written pattern -> utility, each marked with the rule that demands
-  it), a section per directory, the sites in our tree that still hand-roll
-  one, and a ten-question reviewer checklist. Coders read the swaps table
-  before writing string, container, function-object or status code;
-  reviewers run the checklist on every diff.
+- A time must be an `absl::Time`. A duration must be an `absl::Duration`. Code
+  must convert the time of a C struct at the read of the C struct. [details](/docs/rules/style/absl-time.md)
+- When Abseil has a utility, an author must not write a duplicate helper. A
+  reviewer must run the Abseil checklist on each code change. [details](/docs/rules/style/reach-for-abseil.md)
 - Use Abseil's container algorithms on a range (`absl::c_copy(in, out)`), not a
   `std::` algorithm on an iterator pair
   (`std::copy(in.begin(), in.end(), out)`); applies to tests too. [details](/docs/rules/style/absl-container-algorithms.md)
@@ -332,18 +321,12 @@ use it as design guidance rather than firm rules."
   `absl::FixedArray`, not `std::vector<T> v(n)` or `std::string(n, '\0')`. [details](/docs/rules/style/fixed-arrays.md)
 - ADL hooks (`AbslStringify`, `AbslHashValue`, `operator<<`, `swap`) are hidden
   friends: defined inside their class, in its namespace. [details](/docs/rules/style/adl-hooks-hidden-friends.md)
-- **Prefer composition over inheritance; inherit only from pure virtual
-  interfaces** (russ, 2026-10-18). A fake or decorator implements the
-  interface and holds what it wraps by reference, rather than deriving from
-  a concrete class.
+- A class may inherit only from a pure virtual interface. A fake must hold the
+  wrapped object by reference. [details](/docs/rules/style/composition-over-inheritance.md)
 - A production file must not contain test-only code. Production code must not
   contain a test hook. [details](/docs/rules/style/test-only-code-location.md)
-- **A module** is `foo.h` + `foo.cc` + `foo_test.cc` and BUILD targets
-  `foo` and `foo_test`; header-only modules have a test only if they have
-  logic. Unpaired by design: `main.cc`, `errno.cc` (the errno table behind
-  `status.h`), `protocol_events_main.cc`. A module's header comment says
-  what it is for and which layering rule it obeys (`dcfs/backing.h`, from "The
-  backing layer").
+- A module must have a header, a source file and a test. The header comment of
+  a module must state the purpose of the module. [details](/docs/rules/style/module-layout.md)
 - ASCII only in code and prose, in every tracked file but vendored
   `third_party/` code, with no exception; a comment's dash is ` -- `. [details](/docs/rules/style/ascii-only.md)
 - No exceptions: no `throw` or `catch`, `-fno-exceptions` throughout the build
@@ -353,10 +336,9 @@ use it as design guidance rather than firm rules."
   build flags. [details](/docs/rules/style/no-exceptions.md)
 - `[[nodiscard]]` goes on a function whose return type is not already
   must-use, and never on one that returns `Status` or `StatusOr`. [details](/docs/rules/style/nodiscard.md)
-- **Integers**: `int64_t` row ids (`using InodeId = int64_t;`,
-  `metadata_cache.h:56`), `uint64_t` node ids, generations and backing
-  inode numbers, `size_t` sizes, `off_t` offsets, `int` for flags and errnos
-  (a descriptor is a `FileDescriptor`, see Ownership).
+- A row id must be an `int64_t`. A node id, a generation or a backing inode
+  number must be a `uint64_t`. A size must be a `size_t`. An offset must be an
+  `off_t`. A flag or an errno must be an `int`. [details](/docs/rules/style/integer-types.md)
 - A pointer and a count from outside (argv, kernel, libc, SQLite) become a
   span only through `dcfs::SpanOf` (`bedrock/span_of.h`), the one home of the
   unsafe_buffer_usage pragma. [details](/docs/rules/style/span-of-factory.md)
@@ -592,8 +574,8 @@ No raw syscalls anywhere: call the `syscalls::` wrappers
 (`bedrock/syscalls.h`, `Backing*` for the backing filesystem), no
 `std::filesystem` or file stream; add a missing wrapper, never go around it. [details](/docs/rules/style/no-raw-syscalls.md)
 
-A helper that composes wrappers is CamelCase and lives in `dcfs/testonly/`
-when only tests use it, never in `dcfs::syscalls`. [details](/docs/rules/style/syscall-helpers-not-in-syscalls.md)
+`dcfs::syscalls` must not contain a syscall helper. A test-only syscall helper
+must be in `dcfs/testonly/`. [details](/docs/rules/style/syscall-helpers-not-in-syscalls.md)
 
 ### 1.6 Errors
 
@@ -849,12 +831,8 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
   name that could be written above it as a one-line comment is a sign the
   function's things are tangled, and a function whose blocks are many is
   a function to split along those blank lines.
-- **Undo is an `absl::Cleanup` declared right after the thing it undoes,
-  and success cancels it** (rule). Each early return then undoes exactly
-  what happened before it with no code of its own, and the commit point
-  is the one `std::move(x).Cancel()` line. Hand-written undo in an error
-  branch (`if (!status.ok()) { RestoreRoot(saved); return status; }`) is
-  the shape to refuse.
+- Code must undo a step with an `absl::Cleanup`. An error branch must not
+  contain an undo. [details](/docs/rules/style/undo-is-cleanup.md)
 - **A function releases what it acquired on its own error paths** (russ,
   2026-11-18: "Add the rule", answering "Should we add a rule making this a
   finding?" about one Python handler narrowed around a release; the scope below,
@@ -1006,13 +984,7 @@ each.
 - `Context &ctx` first in every function that touches the cache database,
   mount table, fill guards or dirty set; the protocol-event scopes take the
   recorder first. [details](/docs/rules/style/context-first.md)
-- **No globals, singletons or `thread_local`** (0 of each; the one global
-  the daemon had, the backing door's poisoned flag, went with the door: russ,
-  2026-12-17). Shared
-  state lives in `Context` (`context.h:84`) or in an object the caller
-  owns. An immutable, stateless function-local object (an
-  `absl::NoDestructor` of a null object) is no shared state and is allowed; a
-  mutable one is not (Main, 2026-12-23).
+- Code must not contain a mutable global, a singleton or a `thread_local`. [details](/docs/rules/style/no-globals.md)
 - After startup, dcfs must reach an object by a descriptor or a file handle.
   After startup, dcfs must not use a path. [details](/docs/rules/style/no-paths-after-startup.md)
 - **Syscalls that can reach the backing filesystem, i.e. anything given a
@@ -1066,9 +1038,8 @@ each.
   `dcfs/flock_users.txt`, and a new one is a reviewed edit. [details](/docs/rules/style/flock-gate.md)
 - Code must not hold a transaction or a statement cursor during a backing
   syscall. An `AsCaller` scope must contain a single syscall. [details](/docs/rules/style/no-txn-across-syscall.md)
-- **Tri-state records.** A record mirroring the backing filesystem is
-  present, absent or unknown; a mutation sets it unknown before the
-  backing syscall and present or absent after; a failure leaves it unknown.
+- Before a mutation runs a backing syscall, the mutation must mark the record
+  unknown. When a mutation fails, the record must stay unknown. [details](/docs/rules/style/tri-state-records.md)
 - When a commit changes the protocol, the commit must change the model. [details](/docs/rules/style/protocol-change-updates-model.md)
 - Code must treat a file name as bytes. Code must escape each printed file
   name. [details](/docs/rules/style/names-are-bytes.md)
@@ -1077,8 +1048,8 @@ each.
 
 ### 1.9 Comments and documentation standards
 
-russ, 2026-10-12: "Comments explain invariants and the non-obvious why, never
-the obvious what or how." Apply the core principles:
+A comment must explain an invariant or a reason. A comment must not explain an
+obvious step. [details](/docs/rules/style/comments-explain-why.md)
 
 - **Self-explanatory code first.** Express preconditions, valid states, and
   argument order through the type system (`SourceIdentity` in dcfs/device_id.h,
@@ -1320,11 +1291,8 @@ polling loops, and no hack that could escape the guest or the lane (a
 timer in a guest script is fine; a script that deletes host directories
 is not, submitted or not).
 
-- **No blanket exemption for host-side tools** (orchestrator's ruling,
-  2026-10-16, from the first per-step style review): the rule applies to
-  scripts and tools under `tools/` too; a poll there passes the same
-  "cannot signal" test, with the comment saying what cannot signal and what
-  the interval bounds.
+- When an event sends a signal, a host tool must not poll. A poll of a host
+  tool must carry a comment. [details](/docs/rules/style/timers-host-tools.md)
 
 ### 1.12 No retry loops
 
@@ -1386,27 +1354,17 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
   loop's comment names it. Without such an argument, use a mutex (wait on
   the other thread's completion) instead. A bounded retry is the worst of
   both: it fails under load exactly where it was meant to help.
-- **Each FUSE operation keeps the backing's contract, and a choice the
-  contract leaves open gets the most useful answer** (russ, 2026-10-10 and
-  2026-10-17): moved to `docs/design.md`, "Behave like the backing, only
-  faster".
-- **Not retry loops:** restarting a syscall the kernel asked to restart
-  (`EINTR` when the caller has not cancelled); the kernel's own revalidation
-  retry of a failed open; an application retrying a request dcfs answered
-  `EAGAIN` (that is the client's choice); a test that repeats an operation
-  because repetition is its subject.
-- The existing retry loops are counted per file in
-  `tools/repo_shape_waiting_loops.txt` and listed in
-  `docs/plan/notes/retry-loops-2026-10-10.md` for russ's ruling; the count only
-  shrinks. [details](/docs/rules/style/existing-retry-loops.md)
+- A FUSE operation must keep the contract of the backing filesystem. When the
+  contract leaves a choice, the FUSE operation must return the most useful
+  answer. [details](/docs/rules/style/fuse-keeps-backing-contract.md)
+- Code may restart an interrupted syscall. A test may repeat an operation. [details](/docs/rules/style/not-retry-loops.md)
+- `tools/repo_shape_waiting_loops.txt` must list each unexcused retry loop. A
+  commit must not add an unexcused retry loop. [details](/docs/rules/style/existing-retry-loops.md)
 
 ### 1.13 Rely on library defaults, and test the ones we rely on
 
-- **Rely on a library default rather than restating it in production
-  code.** A test asserts every default dcfs relies on, so a library change
-  that flips one fails a test (russ, 2026-10-18: "Rely on defaults, but
-  test that our relied-upon defaults are true. That way prod code is
-  minimized while still having protections.").
+- Production code must not restate a library default. A test must check each
+  library default that dcfs needs. [details](/docs/rules/style/rely-on-defaults.md)
 
 ## 2. Tests
 
@@ -1418,12 +1376,9 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
   must not need root or a kernel. [details](/docs/rules/style/tests-in-qemu.md)
 - Suite-wide state is a static `absl::NoDestructor<State>` reached through a
   function, or a `::testing::Environment`; never a raw `new` pointer. [details](/docs/rules/style/suite-wide-test-state.md)
-- **GoogleTest.** `TEST_F(<Subject>Test, ...)` with a fixture (220 of 299
-  tests; plain `TEST` 79); a `PascalCase` sentence for the behavior
-  (`RecycledInodeNumberGetsANewRow`). No `DISABLED_` (0 uses): fix or
-  delete. Check with matchers and `EXPECT_*` (the next three bullets).
-  `GTEST_SKIP() << reason` when the guest filesystem lacks a capability (23
-  uses).
+- The name of a test must state a behaviour. A test must not carry the
+  `DISABLED_` prefix. When a guest filesystem lacks a capability, a test may
+  skip with a reason. [details](/docs/rules/style/googletest.md)
 - **Extend an existing test or write a new one.** The cost model: a guest
   boot plus setup is the expensive unit, an assertion is free, a harness
   test without a fresh mount is cheap. So write a *new* test when the
@@ -1474,20 +1429,10 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
   that goes missing does (`FileHandleValueTest.ToStringHasEveryField`). A
   string that is a format other code parses (a wire or database key) is a
   different thing, and its exact bytes are tested.
-- **Fakes, not mocks**: no `MOCK_METHOD` (0 uses; matchers are fine). A
-  dependency is injected and a small fake stands in (`ProtocolEvents`,
-  `FakeChannel` in `fuse_request_channel_test.cc`). Syscall faults are
-  link-time `-Wl,--wrap=<symbol>` fakes in a test target of their own, so
-  the wrap affects no other test (`dcfs/BUILD.bazel:225-246`).
-- **A test helper does not reuse a production struct** whose extra fields it
-  would silently ignore (`guest.h`'s `Identity` is not `dcfs::Credentials`;
-  orchestrator ruling, 2026-10-18, from the 25.34 round-2 style review).
-- **The forged-request harness** (`dir_cache_fs_test.cc`,
-  `fuse_request_channel_test.cc`): a real libfuse session with
-  `fuse_session_custom_io()` fed hand-built requests through
-  `fuse_session_process_buf()`: a real `FuseRequest`, no kernel mount. Use
-  it for request-layer behavior and the interleavings coroutines will
-  produce.
+- A test must use a fake instead of a mock. A `--wrap` fake must have a single
+  test target. [details](/docs/rules/style/fakes-not-mocks.md)
+- A test helper must not use a production struct with an ignored field. [details](/docs/rules/style/test-helper-structs.md)
+- A test of the request layer must use the forged-request harness. [details](/docs/rules/style/forged-request-harness.md)
 - **Guest scripts** (`test/qemu/guest/*.sh`, section 4): one line per check,
   `TEST <name> PASS`, `TEST <name> FAIL (<why>)` or `TEST <name> SKIP
   (<why>)` (`lib.sh:17-19`; names lower case with hyphens: 768 vs 0
@@ -1606,9 +1551,8 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
 - A commit must not lower the coverage baseline. When a commit raises the
   coverage baseline, the commit must cite a coverage run. A test must cover
   each new line. [details](/docs/rules/style/never-lower-coverage.md)
-- **A test ported from a script takes a behavior sentence as its name**, like
-  any test (orchestrator ruling, 2026-10-18); the script's check name may
-  appear in a comment.
+- The name of a ported test must state a behaviour. A comment may name the
+  script check of a ported test. [details](/docs/rules/style/ported-test-names.md)
 - An author must not write a duplicate test. When an upstream test duplicates a
   dcfs test, the author must delete the dcfs test. When a dcfs test subsumes an
   upstream test, an author must not run the upstream test. [details](/docs/rules/style/test-each-behaviour-one-way.md)
@@ -1659,21 +1603,17 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
 
 ## 3. Bazel
 
-- Bazel's BUILD style guide, as buildifier enforces it (1.1). BUILD, .bzl and
-  .bazelrc lines are wrapped at 80 columns (repo_shape long_lines; buildifier
-  does not wrap them).
+- A BUILD file must follow the style of buildifier. A line of a BUILD file must
+  not exceed 80 columns. [details](/docs/rules/style/bazel-style.md)
 - Each build step, tool, image and test must be a Bazel target. A check must
   not contain a fallback outside Bazel. The untracked-file check may contain a
   fallback outside Bazel. [details](/docs/rules/style/everything-through-bazel.md)
 - The name of a Bazel target must use snake case. The name of a matrix test
   must name the filesystem. A BUILD file must load each build rule. A test-only
   library must carry `testonly`. [details](/docs/rules/style/bazel-target-names.md)
-- Comment a target when its name and attributes do not say why it exists
-  (about 64 of 149 targets have a comment). Always
-  comment a non-obvious flag (`copts = ["-O2"]`, `dcfs/BUILD.bazel:119-121`),
-  a `-Wl,--wrap`, and a list shared by several targets (`MAIN_DEPS`). An
-  obvious `cc_library` needs none; a comment names no plan step
-  ([1.9](/docs/rules/style/no-step-numbers-in-comments.md)).
+- When the name of a Bazel target does not explain the Bazel target, the Bazel
+  target must carry a comment. An unusual flag, a `--wrap` option or a shared
+  list must carry a comment. [details](/docs/rules/style/bazel-comments.md)
 - An author must sort each dependency list. A line of a dependency list must
   contain a single dependency. [details](/docs/rules/style/bazel-dependency-lists.md)
 - `third_party/<name>/` holds only what we write for a pin (BUILD overlay,
@@ -1693,10 +1633,8 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
 - Unmodified third-party code we carry is a row of `tools/carried_copies.txt`
   and exempt from our rules; to change a copy, mark its row `modified` in the
   same commit: it is then ours, test first. [details](/docs/rules/style/carried-third-party.md)
-- `MODULE.bazel`: a comment above a pin says what it is for and where its
-  README is (7 of 13 `http_archive`s, 4 of 14 `bazel_dep`s; the others are
-  self-evident). `MODULE.bazel.lock` is never rewritten silently
-  (`--lockfile_mode=error`). `.bazelrc` flags carry the reason.
+- A pin must carry a comment on the purpose of the pin. A build must not
+  rewrite `MODULE.bazel.lock`. [details](/docs/rules/style/module-bazel-pins.md)
 - The repository has at most one copy of any library it links or loads
   (repo_shape:one_copy_of_each_library refuses a second without a row in
   `tools/repo_shape_one_copy.txt`), and one ABI: each library in a linked binary
@@ -1734,16 +1672,10 @@ spaces."). A tab-indented file is converted, in one commit, by
 
 - A host script must use bash. A line of a host script must not exceed 80
   columns. A host script must start with `set -euo pipefail`. [details](/docs/rules/style/host-scripts-bash.md)
-- **One documented deviation: scripts that run inside the busybox guest**
-  (`test/qemu/guest/*`, `guest/init`) are POSIX `sh` (`#!/bin/sh`: no
-  `[[`, arrays, `local` or `function`; `[ ]`, `$(...)`), because the guest
-  has no bash. They still follow the guide's layout, naming and quoting, and
-  wrap lines at 80 columns. Revisit when the Debian guest can put bash in
-  every guest.
-- **Guest test scripts do not use `set -e`**: a failed check is a `TEST ...
-  FAIL` line and the script goes on. They set `FAILED=0`, source `lib.sh`,
-  `trap cleanup EXIT` (dumping the daemon log when something failed) and
-  `exit "$FAILED"`. The line protocol is in section 2.
+- A guest script must use POSIX shell. A line of a guest script must not exceed
+  80 columns. [details](/docs/rules/style/guest-scripts-busybox-sh.md)
+- A guest script must not use `set -e`. When a check fails, the guest script
+  must print a `FAIL` line. A guest script must exit with `$FAILED`. [details](/docs/rules/style/guest-scripts-no-set-e.md)
 - **C++ over shell, with two allowances** (russ, 2026-10-17: shell has little
   tooling and weak style enforcement, "we can do it in C++ with only a few
   helper functions just fine ... and harder-to-measure things like style are
@@ -1754,11 +1686,8 @@ spaces."). A tab-indented file is converted, in one commit, by
   orchestrator's choice.
 - The header comment of a script must state the purpose of the script. The name
   of a script check must use lower case and hyphens. [details](/docs/rules/style/script-header-comment.md)
-- **A guest script converts to `shfmt -i 2` in its own style** (orchestrator
-  ruling, 2026-10-18): the conversion is committed before new lines are added
-  to the script, and no new line is tab-indented. The conversion is a
-  mechanical reformat (1.1): its commit uses the `style:` prefix and is listed
-  in `.git-blame-ignore-revs`.
+- Before an author adds a line to a guest script, the author must format the
+  guest script with `shfmt -i 2`. [details](/docs/rules/style/guest-script-shfmt-conversion.md)
 - A new guest test is a `qemu_cc_test`; a new guest script needs russ's approval
   and is thin glue (sources `lib.sh`, defines no functions, ends in one C++
   binary); `test/qemu/` shell only shrinks. [details](/docs/rules/style/new-guest-script-thin-glue.md)
@@ -1770,21 +1699,17 @@ spaces."). A tab-indented file is converted, in one commit, by
 
 ## 5. Python
 
-- Google Python Style Guide, 80 columns; a formatter pinned through Bazel
-  joins `//tools:format_test` in phase 7. Python is host-side tooling and
-  tests, listed in `tools/repo_shape_python_files.txt` ([Python is
-  frozen](/docs/rules/style/freeze-python.md)). Python 3.12 from the hermetic
-  `rules_python` toolchain, standard library only.
+- Python code must follow the Google Python style guide. Python code must not
+  use a library outside the standard library. A line of Python code must not
+  exceed 80 columns. [details](/docs/rules/style/python-style.md)
 - The docstring of a Python module must state the purpose of the Python module.
   A Python module must read a command line with `argparse`. The `main` function
   of a Python module must return the exit code. [details](/docs/rules/style/python-modules.md)
 - A Python test must use `unittest`. A Python test must have an explicit size.
   A Python test must read the path of each data file from an argument. A Python
   test must run on the host. [details](/docs/rules/style/python-tests.md)
-- **Tests inject the environment and the clock as parameters**
-  (orchestrator's ruling, 2026-10-16): `def f(environ=os.environ)`, a
-  `now` argument; `mock.patch` only for what cannot be injected (the
-  injection rule of AGENTS.md).
+- A Python function must take the environment and the clock as a parameter. A
+  Python test must not patch an injectable dependency. [details](/docs/rules/style/python-tests-inject-environment.md)
 - **Python releases what it acquired in a `with`, a `finally` or a handler that
   catches everything** (Python's terms for
   [releasing on a function's own error paths](/docs/rules/style/release-on-own-error-paths.md);
@@ -1866,13 +1791,10 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   step's phase file; everything else in `docs/plan/` (status, log, other
   steps, ledger) is the orchestrator's, and an
   agent reports what else it needs.
-- **Prose.** Full sentences, plain and specific, no marketing; say what the
-  program does and does not do. Measured numbers carry units, date and
-  environment ("about 1 minute (KVM)", "released 2026-05-13; the latest
-  stable release as of 2026-10-05"). A decision names its maker and date
-  ("(russ, 2026-10-06)"). Headings are sentence case; a list item stating
-  a rule may open with it in bold (`docs/design.md`, "Architecture and
-  layering").
+- A document must use full sentences. A document must not contain marketing. A
+  measured number must carry a unit, a date and an environment. A decision must
+  name the maker and the date of the decision. A heading must use sentence
+  case. [details](/docs/rules/style/prose-style.md)
 - The style guide and the reference docs (the Markdown files directly under
   `docs/`) say what the code or tool does, never what "we" or "I" do; words in
   double quotes or code are exempt. [details](/docs/rules/style/no-first-person-in-reference-docs.md)

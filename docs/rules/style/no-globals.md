@@ -13,6 +13,10 @@ index_order: 140
 index_with: context-first
 ---
 
+Code must not contain a mutable global, a singleton or a `thread_local`.
+
+<!-- background -->
+
 **No globals, singletons or `thread_local`** (0 of each; the one global
 the daemon had, the backing door's poisoned flag, went with the door: russ,
 2026-12-17). Shared

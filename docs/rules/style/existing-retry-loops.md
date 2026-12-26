@@ -13,10 +13,8 @@ index_order: 460
 index_with: backing-syscalls-only-in-backing
 ---
 
-The existing retry loops are counted per file in
-`tools/repo_shape_waiting_loops.txt` and listed in
-`docs/plan/notes/retry-loops-2026-10-10.md` for russ's ruling; the count only
-shrinks.
+`tools/repo_shape_waiting_loops.txt` must list each unexcused retry loop. A
+commit must not add an unexcused retry loop.
 
 <!-- background -->
 

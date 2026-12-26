@@ -13,6 +13,13 @@ index_order: 660
 index_text: Prose and Markdown follow the style guide.
 ---
 
+A document must use full sentences. A document must not contain marketing. A
+measured number must carry a unit, a date and an environment. A decision must
+name the maker and the date of the decision. A heading must use sentence
+case.
+
+<!-- background -->
+
 **Prose.** Full sentences, plain and specific, no marketing; say what the
 program does and does not do. Measured numbers carry units, date and
 environment ("about 1 minute (KVM)", "released 2026-05-13; the latest

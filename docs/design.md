@@ -2323,11 +2323,8 @@ and btrfs by `RemovedTest.ChangingAnUnlinkedOpenFileAnswersAsTheBackingDoes`).
 
 ### A daemon crash
 
-After a daemon crash the database is exactly its last committed state
-(every commit reached the WAL with `write(2)`, which the page cache keeps),
-and every backing syscall that returned is kept. Each mutation is
-therefore safe at every commit boundary: between phase 1 and phase 3 the
-affected records read `unknown` and are re-read on demand.
+After a crash of dcfs, the database must hold the last committed state. After a
+crash of dcfs, the effect of each finished backing syscall must stay. [details](/docs/rules/design/daemon-crash-safe.md)
 
 ### A power loss or kernel crash
 
@@ -3120,12 +3117,7 @@ pinned: that request's caller waits for ever). Then the buffers that
 requests are read into have to be in a shared mapping, or left out of the
 fork with `MADV_DONTFORK` (row F3117).
 
-**No interim compromises toward the coroutine design** (russ, 2026-09-27,
-when the project was planned): the code today is simple, synchronous and
-single-threaded, and reviewable in small chunks. It does not take on
-complexity now for the sake of the planned coroutines and io_uring
-architecture; the rules that do hold now are the ones listed under "Rules
-that hold now so that coroutines need no redesign".
+Code must not contain complexity for the coroutine design. [details](/docs/rules/design/no-interim-compromises.md)
 
 ### A backing filesystem that is frozen or stalled
 
@@ -6935,13 +6927,8 @@ leaves passthrough off (fs/fuse/inode.c:1434-1441, Linux v6.18) and
 backing opens fail with EPERM (fs/fuse/backing.c:92-94), which the existing
 passthrough-rejected path handles like ELOOP.
 
-Forward compatibility is a tiebreaker, never a reason on its own: it
-never justifies extra code, an extra path or a meaningful cost.
-
-Why: russ, 2026-10-25: "forwards compatibility is a very low priority, but
-is nice-to-have." And, on the same change: "if Linux ever increases the max
-stacking depth, by doing it this way we'll automatically start supporting
-it."
+Forward compatibility must not justify a cost. Forward compatibility may break
+a tie. [details](/docs/rules/design/forward-compatibility-tiebreaker.md)
 
 **dcfs is as knobless as possible: a setting exists only with russ's approval,
 and otherwise dcfs decides from what it can observe.** russ, 2026-11-14 (US

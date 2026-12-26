@@ -13,6 +13,11 @@ index_order: 70
 index_text: Include what you use, and no copies of UAPI definitions.
 ---
 
+A Bazel target must not include the header of an indirect dependency. Code
+must not contain an unused include.
+
+<!-- background -->
+
 **Include what you use, enforced**: a target includes only headers of its
 direct deps (`layering_check`) and clang-tidy's `misc-include-cleaner`
 finds missing and unused includes, both with phase 7's clang toolchain

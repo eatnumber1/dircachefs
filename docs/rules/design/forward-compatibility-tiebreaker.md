@@ -13,6 +13,11 @@ index_order: 306
 index_text: Forward compatibility is a tiebreaker (russ, 2026-10-25).
 ---
 
+Forward compatibility must not justify a cost. Forward compatibility may break
+a tie.
+
+<!-- background -->
+
 Forward compatibility is a tiebreaker, never a reason on its own: it
 never justifies extra code, an extra path or a meaningful cost.
 

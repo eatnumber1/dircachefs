@@ -13,6 +13,10 @@ index_order: 450
 index_with: backing-syscalls-only-in-backing
 ---
 
+Code may restart an interrupted syscall. A test may repeat an operation.
+
+<!-- background -->
+
 **Not retry loops:** restarting a syscall the kernel asked to restart
 (`EINTR` when the caller has not cancelled); the kernel's own revalidation
 retry of a failed open; an application retrying a request dcfs answered

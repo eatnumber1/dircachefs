@@ -13,6 +13,11 @@ index_order: 620
 index_with: cpp-over-shell
 ---
 
+A guest script must use POSIX shell. A line of a guest script must not exceed
+80 columns.
+
+<!-- background -->
+
 **One documented deviation: scripts that run inside the busybox guest**
 (`test/qemu/guest/*`, `guest/init`) are POSIX `sh` (`#!/bin/sh`: no
 `[[`, arrays, `local` or `function`; `[ ]`, `$(...)`), because the guest

@@ -13,8 +13,8 @@ index_order: 230
 index_with: no-bazel-run-fast
 ---
 
-Never `git reset --hard` on a tree with uncommitted changes to tracked files:
-commit or `git stash` first; bash_guard refuses it.
+An agent must not run `git reset --hard` in a checkout with an uncommitted
+change.
 
 <!-- background -->
 

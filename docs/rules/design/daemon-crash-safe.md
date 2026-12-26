@@ -13,6 +13,11 @@ index_order: 120
 index_text: A daemon crash leaves the database at its last commit; a power loss leaves a prefix, and recovery re-probes what the dirty set names.
 ---
 
+After a crash of dcfs, the database must hold the last committed state. After a
+crash of dcfs, the effect of each finished backing syscall must stay.
+
+<!-- background -->
+
 After a daemon crash the database is exactly its last committed state
 (every commit reached the WAL with `write(2)`, which the page cache keeps),
 and every backing syscall that returned is kept. Each mutation is

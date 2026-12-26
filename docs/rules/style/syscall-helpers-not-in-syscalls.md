@@ -14,8 +14,8 @@ index_text: Syscall wrappers, crashes, branches and retries, split out of larger
 index_note: (orchestrator ruling, 2026-10-18)
 ---
 
-A helper that composes wrappers is CamelCase and lives in `dcfs/testonly/`
-when only tests use it, never in `dcfs::syscalls`.
+`dcfs::syscalls` must not contain a syscall helper. A test-only syscall helper
+must be in `dcfs/testonly/`.
 
 <!-- background -->
 
