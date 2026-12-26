@@ -88,6 +88,7 @@ cc_library(
         "//bedrock/testonly:__pkg__",
         "//dcfs/testonly:__pkg__",
         "//dcfs:__pkg__",
+        "//tools/parser_proof:__pkg__",
     ],
     deps = [
       ":status",
