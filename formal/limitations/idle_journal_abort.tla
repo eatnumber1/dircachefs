@@ -9,7 +9,7 @@
 (* Expected: CrashSafe is violated (create f, a sync point, a power loss   *)
 (* that keeps the database and loses the create). The reading behind the   *)
 (* model, and what a guest run must settle, are in                         *)
-(* docs/plan/efforts/durability/d3-audit.md; the mechanism is in           *)
+(* docs/plan/notes/idle-journal-abort-2026-11-16.md; the mechanism is in   *)
 (* formal/README.md, "The backing filesystem's crash consistency", the     *)
 (* row limitations/idle_journal_abort.                                     *)
 (***************************************************************************)

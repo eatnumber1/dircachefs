@@ -1,7 +1,7 @@
 # The first SQLite files of the guest test, by measurement
 
 F360.2b-ii, 2026-11-18, Claude Sonnet 5.5. The spec ("2b-ii" of
-`docs/plan/efforts/external-suites/2b-spec.md`) asks for `select1.test` plus
+`docs/plan/notes/sqlite-guest-test-spec-2026-11-07.md`) asks for `select1.test` plus
 one lock file and one journal file, "chosen by measuring that each reaches the
 file system". This note is that measurement and the choice that follows from
 it.

@@ -23,7 +23,8 @@ the backing (russ, 2026-10-31: "I want SQLite's tests running through dcfs as
 part of our testing regime"). A dcfs result that differs from native is a
 finding to explain, never a flake to retry. Split out of the tests effort
 (Hoare) on 2026-11-07; Hoare keeps the other test rows. The brief, the restart
-point: [brief.md](brief.md); slice 2b's spec: [2b-spec.md](2b-spec.md).
+point: [brief.md](brief.md); slice 2b's spec:
+[the note](/docs/plan/notes/sqlite-guest-test-spec-2026-11-07.md).
 
 ## Rules and rulings that bear on it
 
