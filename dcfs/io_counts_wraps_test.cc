@@ -9,17 +9,25 @@
 
 #include <array>
 #include <cstddef>
+#include <iterator>
 #include <span>
 #include <string>
+#include <string_view>
 
+#include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/io_counts.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -28,6 +36,8 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::ContainerEq;
 
 struct Call {
   std::string name;
@@ -52,6 +62,71 @@ IoClassCounts Less(const IoClassCounts &a, const IoClassCounts &b) {
           .resize_calls = a.resize_calls - b.resize_calls};
 }
 
+// The other calls on the backing filesystem, which the counts leave out.
+constexpr std::string_view kNotCounted[] = {
+    // They serve the FUSE device, procfs, and the inotify and signal
+    // descriptors; file data goes by pread and pwrite.
+    "BackingRead",
+    "BackingReadv",
+    "BackingWrite",
+    "BackingWritev",
+    // They move no file data: names, attributes, descriptors and mounts.
+    "BackingFaccessat",
+    "BackingFchmod",
+    "BackingFchmodat",
+    "BackingFchmodat2",
+    "BackingFchownat",
+    "BackingFgetxattr",
+    "BackingFlistxattr",
+    "BackingFremovexattr",
+    "BackingFsetxattr",
+    "BackingFstat",
+    "BackingFstatat",
+    "BackingFstatfs",
+    "BackingFstatvfs",
+    "BackingFutimens",
+    "BackingGetdents64",
+    "BackingGetxattr",
+    "BackingLinkat",
+    "BackingListxattr",
+    "BackingLseek",
+    "BackingMkdirat",
+    "BackingMknodat",
+    "BackingMount",
+    "BackingNameToHandleAt",
+    "BackingOpenByHandleAt",
+    "BackingOpenat",
+    "BackingReadlinkat",
+    "BackingRemovexattr",
+    "BackingRenameat2",
+    "BackingSetxattr",
+    "BackingStatx",
+    "BackingSymlinkat",
+    "BackingUmount2",
+    "BackingUnlinkat",
+    "BackingUtimensat",
+    // A caller's own request, forwarded (a clone, a trim, inode flags).
+    "BackingIoctl",
+};
+
+// The functions that dcfs/backing_syscalls.h declares.
+absl::StatusOr<absl::btree_set<std::string>> Declared() {
+  ASSIGN_OR_RETURN(std::string header,
+                   ReadFileToString("dcfs/backing_syscalls.h"));
+  absl::btree_set<std::string> names;
+  for (std::string_view line : absl::StrSplit(header, '\n')) {
+    if (absl::StrContains(line, "//")) continue;
+    for (std::string_view word :
+         absl::StrSplit(line, absl::ByAnyChar(" *&"), absl::SkipEmpty())) {
+      std::string_view name = word.substr(0, word.find('('));
+      if (name.size() < word.size() && name.starts_with("Backing")) {
+        names.emplace(name);
+      }
+    }
+  }
+  return names;
+}
+
 TEST(IoCountsWrapsTest, EveryCallOnABackingFileIsCounted) {
   constexpr mode_t kMode = 0600;
   constexpr off_t kLength = 4096;
@@ -65,31 +140,31 @@ TEST(IoCountsWrapsTest, EveryCallOnABackingFileIsCounted) {
   std::array<char, kBytes> bytes = {'d', 'a', 't', 'a'};
   struct iovec iov = {.iov_base = bytes.data(), .iov_len = bytes.size()};
   Call calls[] = {
-      {.name = "pwrite",
+      {.name = "BackingPwrite",
        .make =
            [&] {
              return BackingPwrite(file, bytes.data(), bytes.size(), 0).status();
            },
        .adds = {.write_calls = 1, .write_bytes = kBytes}},
-      {.name = "pwritev",
+      {.name = "BackingPwritev",
        .make = [&] { return BackingPwritev(file, &iov, 1, 0).status(); },
        .adds = {.write_calls = 1, .write_bytes = kBytes}},
-      {.name = "pwritev2",
+      {.name = "BackingPwritev2",
        .make =
            [&] {
              return BackingPwritev2(file, std::span(&iov, 1), 0, 0).status();
            },
        .adds = {.write_calls = 1, .write_bytes = kBytes}},
-      {.name = "pread",
+      {.name = "BackingPread",
        .make =
            [&] {
              return BackingPread(file, bytes.data(), bytes.size(), 0).status();
            },
        .adds = {.read_calls = 1, .read_bytes = kBytes}},
-      {.name = "preadv",
+      {.name = "BackingPreadv",
        .make = [&] { return BackingPreadv(file, &iov, 1, 0).status(); },
        .adds = {.read_calls = 1, .read_bytes = kBytes}},
-      {.name = "copy_file_range",
+      {.name = "BackingCopyFileRange",
        .make =
            [&] {
              return BackingCopyFileRange(file, 0, copy, 0, bytes.size(), 0)
@@ -99,25 +174,43 @@ TEST(IoCountsWrapsTest, EveryCallOnABackingFileIsCounted) {
                 .read_bytes = kBytes,
                 .write_calls = 1,
                 .write_bytes = kBytes}},
-      {.name = "fsync",
+      {.name = "BackingFsync",
        .make = [&] { return BackingFsync(file); },
        .adds = {.sync_calls = 1}},
-      {.name = "fdatasync",
+      {.name = "BackingFdatasync",
        .make = [&] { return BackingFdatasync(file); },
        .adds = {.sync_calls = 1}},
-      {.name = "syncfs",
+      {.name = "BackingSyncfs",
        .make = [&] { return BackingSyncfs(file); },
        .adds = {.sync_calls = 1}},
-      {.name = "ftruncate",
+      {.name = "BackingSyncFileRange",
+       .make =
+           [&] {
+             return BackingSyncFileRange(file, 0, 0, SYNC_FILE_RANGE_WRITE);
+           },
+       .adds = {.sync_calls = 1}},
+      {.name = "BackingWriteOut",
+       .make = [&] { return BackingWriteOut(file); },
+       .adds = {.sync_calls = 1}},
+      // It waits and starts no write.
+      {.name = "BackingUnheardError",
+       .make = [&] { return BackingUnheardError(file); },
+       .adds = {}},
+      {.name = "BackingFtruncate",
        .make = [&] { return BackingFtruncate(file, kLength); },
        .adds = {.resize_calls = 1}},
-      {.name = "truncate",
+      {.name = "BackingTruncate",
        .make = [&] { return BackingTruncate(path, kLength / 2); },
        .adds = {.resize_calls = 1}},
-      {.name = "fallocate",
+      {.name = "BackingFallocate",
        .make = [&] { return BackingFallocate(file, 0, 0, kLength); },
        .adds = {.resize_calls = 1}},
   };
+  // Each function is counted here or left out by name.
+  absl::btree_set<std::string> known(std::begin(kNotCounted),
+                                     std::end(kNotCounted));
+  for (const Call &call : calls) known.insert(call.name);
+  EXPECT_THAT(Declared(), IsOkAndHolds(ContainerEq(known)));
   for (Call &call : calls) {
     SCOPED_TRACE(call.name);
     IoClassCounts before = IoCountsNow().backing;

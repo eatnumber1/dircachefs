@@ -4,6 +4,7 @@
 // testonly checking daemon, with IO_COUNTS_WRAPS (dcfs/BUILD.bazel).
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
+#include <fcntl.h>
 #include <sys/types.h>
 
 #include <cstddef>
@@ -30,6 +31,7 @@ ssize_t __real_pwritev64v2(int fd, const struct iovec *absl_nonnull iov,
 int __real_fsync(int fd);
 int __real_fdatasync(int fd);
 int __real_syncfs(int fd);
+int __real_sync_file_range(int fd, off_t offset, off_t bytes, unsigned flags);
 int __real_ftruncate64(int fd, off_t length);
 int __real_truncate64(const char *absl_nonnull path, off_t length);
 int __real_fallocate64(int fd, int mode, off_t offset, off_t len);
@@ -44,6 +46,7 @@ decltype(__real_pwritev64v2) __wrap_pwritev64v2;
 decltype(__real_fsync) __wrap_fsync;
 decltype(__real_fdatasync) __wrap_fdatasync;
 decltype(__real_syncfs) __wrap_syncfs;
+decltype(__real_sync_file_range) __wrap_sync_file_range;
 decltype(__real_ftruncate64) __wrap_ftruncate64;
 decltype(__real_truncate64) __wrap_truncate64;
 decltype(__real_fallocate64) __wrap_fallocate64;
@@ -95,6 +98,12 @@ int __wrap_fdatasync(int fd) {
 int __wrap_syncfs(int fd) {
   int r = __real_syncfs(fd);
   dcfs::IoCountBackingSync(r);
+  return r;
+}
+int __wrap_sync_file_range(int fd, off_t offset, off_t bytes, unsigned flags) {
+  int r = __real_sync_file_range(fd, offset, bytes, flags);
+  // One that only waits sends the disk nothing.
+  if ((flags & SYNC_FILE_RANGE_WRITE) != 0) dcfs::IoCountBackingSync(r);
   return r;
 }
 int __wrap_ftruncate64(int fd, off_t length) {

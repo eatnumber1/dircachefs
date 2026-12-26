@@ -4515,7 +4515,7 @@ IO_COUNTS_WRAPS = select({
         "-Wl,--wrap=" + call
         for call in [
             "pread64", "preadv64", "pwrite64", "pwritev64", "pwritev64v2",
-            "fsync", "fdatasync", "syncfs",
+            "fsync", "fdatasync", "syncfs", "sync_file_range",
             "ftruncate64", "truncate64", "fallocate64", "copy_file_range",
         ]
     ],
@@ -4528,6 +4528,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["io_counts_wraps_test.cc"],
+    data = ["backing_syscalls.h"],
     linkopts = IO_COUNTS_WRAPS,
     # wrap_manifest reads the linked binary.
     visibility = ["//tools:__pkg__"],
@@ -4542,11 +4543,15 @@ cc_test(
         ":backing_syscalls",
         ":syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         "//dcfs/testonly:io_counts",
         "//dcfs/testonly:io_counts_wraps",
+        "@absl//absl/container:btree",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
