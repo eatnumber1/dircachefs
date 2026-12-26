@@ -170,7 +170,7 @@ def canary(
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
-def verdict_test(name, run, args):
+def verdict_test(name, run, args, tags = []):
     """Judges the output of the crux_run of `run` (verdict_main's arguments)."""
     cc_test(
         name = name,
@@ -178,6 +178,7 @@ def verdict_test(name, run, args):
         timeout = "short",
         args = [args[0], "$(rootpath :%s_crux.txt)" % run] + args[1:],
         data = [":" + run + "_crux.txt"],
+        tags = tags,
         deps = [":verdict_main_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -232,22 +233,24 @@ def call_proof(
         defines = [],
         stubs = [],
         replaced = [],
+        tags = [],
         deps = []):
     """A function that makes system calls, proved as it is (`source` says what).
 
     Tests: `NAME_proof_test`; `NAME_vacuity_accept_test` and `_refuse_test`,
     green only if crux finds an answer that is OK and one that is an error; and
     for each of `plants`, a break in `src` (a file of //dcfs) that crux must
-    find: its name, what the disproved check is named, the text and what is put
-    in its place; and `NAME_replaced_names_test`: the stubs replace of dcfs's
-    code what replaced_names.txt says, and nothing else.
+    find: its name, what the disproved check is named, the text, what is put
+    in its place and, if it is in another file than `src`, that file; and
+    `NAME_replaced_names_test`: the stubs replace of dcfs's code what
+    replaced_names.txt says, and nothing else.
 
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
     the symbols that those define. `deps` are what `source` needs beside what
-    every one does.
+    every one does. `tags` are those of all the tests.
     """
     call_run(name, source, defines, stubs, deps = deps)
-    verdict_test(name + "_proof_test", name, ["merged"])
+    verdict_test(name + "_proof_test", name, ["merged"], tags)
     replaced_names(name + "_replaced", ":" + name + "_bc")
     cc_test(
         name = name + "_replaced_names_test",
@@ -259,6 +262,7 @@ def call_proof(
             "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
             "WRITTEN": "$(rootpath replaced_names.txt)",
         },
+        tags = tags,
         deps = [":replaced_names_test_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -271,18 +275,20 @@ def call_proof(
             stubs,
             deps = deps,
         )
-        verdict_test(run + "_test", run, ["found", "vacuity-" + side])
-    for plant, what, old, new in plants:
+        verdict_test(run + "_test", run, ["found", "vacuity-" + side], tags)
+    for entry in plants:
+        plant, what, old, new = entry[:4]
+        planted = entry[4] if len(entry) > 4 else src
         run = "%s_plant_%s" % (name, plant)
         plant_source(
             name = run + "_plant",
-            src = "//dcfs:" + src,
+            src = "//dcfs:" + planted,
             substitutions = {old: new},
         )
         cc_library(
             name = run + "_plant_lib",
             srcs = [":" + run + "_plant"],
-            deps = ["//dcfs:" + src.removesuffix(".cc")],
+            deps = ["//dcfs:" + planted.removesuffix(".cc")],
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
         call_run(
@@ -293,4 +299,4 @@ def call_proof(
             [":" + run + "_plant_lib"],
             deps = deps,
         )
-        verdict_test(run + "_canary_test", run, ["found", what])
+        verdict_test(run + "_canary_test", run, ["found", what], tags)

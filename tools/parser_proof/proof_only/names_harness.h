@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What a harness of a request that changes names has beside the request
+// (harness_rename.cc): dcfs with the stubs under it (names_stubs.cc), and what
+// is to be true after any such request.
+#ifndef TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_
+#define TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_
+
+#include <cstddef>
+#include <type_traits>
+
+#include "absl/random/random.h"
+#include "absl/status/status.h"
+#include "absl/time/time.h"
+#include "dcfs/context.h"
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/metadata_cache.h"
+#include "dcfs/sqlite.h"
+#include "fusewire/fuse_request.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/names_ghost.h"
+
+namespace dcfs {
+
+template <typename T>
+union Storage {
+  Storage() : none() {}
+  Storage(const Storage &) = delete;
+  Storage &operator=(const Storage &) = delete;
+  Storage(Storage &&) = delete;
+  Storage &operator=(Storage &&) = delete;
+  ~Storage() {}
+  char none;
+  T value;
+};
+
+// How many links an object has, and as many or more by its row.
+inline void AnyLinks(size_t at) {
+  g_names.objects[at].links = Any32("links");
+  Assume(g_names.objects[at].links > 0);
+  g_names.db.rows[at].links = Any32("cached-links");
+  Assume(g_names.db.rows[at].links >= g_names.objects[at].links);
+}
+
+// What dcfs has in memory of the object that a request takes a name from. A
+// directory's open is not kept, and dcfs asks only after such an object's.
+inline void AnyUse(Object &object) {
+  object.open = !object.is_dir && Either("open-in-dcfs");
+  object.unseen = object.unseen || object.open;
+  object.counted = Either("held-by-the-kernel");
+  g_names.renames_held = Either("renames-held-files");
+}
+
+// Whether another change overlaps the object's, whether one of its times is no
+// time, and whether the database knows its attributes.
+inline void AnyKnowledge(size_t at) {
+  Object &object = g_names.objects[at];
+  object.owned = Either("owned");
+  object.no_times = Either("no-times");
+  g_names.db.rows[at].known = !object.unseen && Either("known");
+}
+
+// Whether the row of a directory is gone before the request.
+inline void MayBeForgotten(size_t at) {
+  if (!Either("directory-forgotten")) return;
+  g_names.db.rows[at].present = false;
+  g_names.objects[at].forgotten = true;
+}
+
+// What the database says of a name: what it holds, or nothing.
+inline void MayKnowTheName(size_t name) {
+  if (!Either("cached-name") ||
+      !g_names.db.rows[g_names.directory[name]].present) {
+    return;
+  }
+  InodeId holds = g_names.holds[name];
+  g_names.db.dentries[name] = {.kind = holds == 0
+                                           ? LookupResult::Kind::kNegative
+                                           : LookupResult::Kind::kFound,
+                               .id = holds};
+}
+
+// `call` of a DirCacheFS over the stubs, with a request.
+template <typename Call>
+absl::Status Serve(Call call) {
+  Storage<sqlite3::Connection> db;
+  Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
+  Storage<absl::BitGen> numbers;
+  Storage<Context> ctx;
+  NamesKernel kernel;
+  new (&ctx.value)
+      Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
+  ctx.value.kernel_cache = &kernel;
+  ctx.value.filesystem.removal_renames_held_files = g_names.renames_held;
+  Storage<DirCacheFS> fs;
+  Storage<DirCacheFS::Options> options;
+  new (&options.value) DirCacheFS::Options();
+  options.value.max_held_fds = 1;
+  new (&fs.value) DirCacheFS(ctx.value, options.value, absl::UnixEpoch());
+  Storage<FuseRequest> request;
+  return call(fs.value, request.value);
+}
+
+// What the cache may say after a request in which no statement failed, it says:
+// a name whose directory no other change overlapped...
+inline void CheckNameIsRecorded(size_t name) {
+  using Kind = LookupResult::Kind;
+  const NamesDatabase &db = g_names.db;
+  InodeId holds = g_names.holds[name];
+  size_t directory = g_names.directory[name];
+  if (holds == kUnseen || !g_names.objects[directory].owned ||
+      !db.rows[directory].present) {
+    return;
+  }
+  if (holds != 0 && !db.rows[PlaceOf(holds)].present) return;
+  Kind kind = holds == 0 ? Kind::kNegative : Kind::kFound;
+  Check(db.dentries[name].kind == kind, "name-not-recorded");
+}
+// ... an object that none overlapped and that could be read...
+inline void CheckObjectIsRecorded(const Object &object, const Row &row) {
+  // (Of a rename that does nothing, too, phase 1 made them unknown.)
+  if (!object.dirty || !row.present) return;
+  if (object.links != 0) {
+    Check((row.known && row.fresh) || !object.owned || object.unread ||
+              object.unseen,
+          "attributes-not-recorded");
+    return;
+  }
+  // Not read, a file is known to be gone only by its row's count.
+  bool unsure = object.unread && !object.is_dir && object.counted_links > 1;
+  Check(object.open || unsure, "row-left");
+}
+// ... and that a link is gone, of a file that could not be read too.
+inline void CheckLinkIsCountedOff(const Object &object, const Row &row) {
+  if (!object.dirty || object.is_dir || !object.unread || object.no_times ||
+      !row.present) {
+    return;
+  }
+  Check(row.links < object.counted_links, "link-not-counted-off");
+}
+
+// After any request, answered with `answer`. Whether it says that all is done.
+// `takes_a_name`: from the object at kDestination.
+inline bool CheckAfter(const absl::Status &answer, bool takes_a_name) {
+  Check(g_names.transactions == 0, "transaction-left-open");
+  Check(!g_names.in_flight, "mutation-left-open");
+  Check(g_names.replied || !answer.ok(), "no-reply");
+  CheckTheNamesAreTrue();
+  bool success = g_names.replied && g_names.errnum == 0;
+  Check(success == g_names.done, "answer");
+  for (size_t at = 0; at < kObjects; ++at) {
+    const Object &object = g_names.objects[at];
+    Check(!object.changed || object.dropped, "not-dropped");
+  }
+  const Object &taken = g_names.objects[kDestination];
+  bool row_gone = !g_names.db.rows[kDestination].present;
+  if (row_gone && taken.counted && !g_names.renames_held &&
+      !taken.hold_refused && !taken.forgotten) {
+    Check(taken.kept, "not-kept-for-the-kernel");
+  }
+  Check(!taken.kept || row_gone, "kept-with-a-row");
+  if (!success || g_names.failed) return success;
+  for (size_t name = 0; name < kNames; ++name) {
+    CheckNameIsRecorded(name);
+  }
+  for (size_t at = 0; at < kObjects; ++at) {
+    CheckObjectIsRecorded(g_names.objects[at], g_names.db.rows[at]);
+  }
+  if (takes_a_name) {
+    CheckLinkIsCountedOff(taken, g_names.db.rows[kDestination]);
+  }
+  return success;
+}
+
+}  // namespace dcfs
+
+#endif  // TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_

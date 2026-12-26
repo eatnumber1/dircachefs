@@ -900,6 +900,7 @@ exports_files(
       "as_caller.cc",
       "backing.cc",
       "dir_cache_fs.cc",
+      "rename_plan.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
 )
@@ -1154,7 +1155,10 @@ qemu_cc_test(
 # What a rename changes, decided with no I/O.
 cc_library(
     name = "rename_plan",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+      "//dcfs/testonly:__pkg__",
+      "//tools/parser_proof:__pkg__",
+    ],
     srcs = ["rename_plan.cc"],
     hdrs = ["rename_plan.h"],
 )

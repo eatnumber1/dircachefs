@@ -1465,6 +1465,520 @@ call_proof(
     ],
 )
 
+# A rename (names_stubs.cc).
+cc_library(
+    name = "names_ghost",
+    hdrs = ["names_ghost.h"],
+    deps = [
+        "//fusewire:kernel_cache",
+        "//dcfs:metadata_cache",
+        "@absl//absl/status",
+    ],
+)
+
+cc_library(
+    name = "names_harness",
+    hdrs = ["proof_only/names_harness.h"],
+    deps = [
+        ":io_ghost",
+        ":names_ghost",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//fusewire:fuse_request",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "names_stubs",
+    srcs = ["proof_only/names_stubs.cc"],
+    deps = [
+        ":crucible",
+        ":io_ghost",
+        ":names_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//bedrock:credentials",
+        "//fusewire:fuse_request",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "//dcfs:rename_plan",
+        "//dcfs:sqlite",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+    ],
+)
+
+# The symbols that log_stubs.cc and names_stubs.cc define.
+RENAME_STUBS = [
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferI" +
+    "LNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIc" +
+    "EEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10WarningTa" +
+    "gE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_stri" +
+    "ng_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basic_st" +
+    "ringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8iterato" +
+    "rERKl",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
+    "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE",
+    "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
+    "_ZN4dcfs10LinkDentryERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
+    "char_traitsIcEEEEl",
+    "_ZN4dcfs11BeginRenameERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
+    "char_traitsIcEEEElS6_RKNS_10RenamePlanE",
+    "_ZN4dcfs11DeleteInodeERNS_7ContextElN4absl12lts_2026081711FunctionRefI" +
+    "FvvEEE",
+    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcE" +
+    "EEE",
+    "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
+    "_ZN4dcfs11SetNegativeERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
+    "char_traitsIcEEEE",
+    "_ZN4dcfs12CountLinkOffERNS_7ContextEl",
+    "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
+    "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
+    "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
+    "edsE",
+    "_ZN4dcfs14MayStoreUnseenERKNS_7ContextEl",
+    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
+    "_refIKNS_14FileDescriptorEEE",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
+    "S2_11char_traitsIcEEEE",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl",
+    "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+    "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8Mutation3EndEv",
+    "_ZN4dcfs8MutationC1EOS0_",
+    "_ZN4dcfs8MutationC2EOS0_",
+    "_ZN4dcfs8MutationD1Ev",
+    "_ZN4dcfs8MutationD2Ev",
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8RenameAtERNS_7ContextERKNS_11CredentialsElNSt3__117basic_stri" +
+    "ng_viewIcNS5_11char_traitsIcEEEElS9_j",
+    "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
+    "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
+    "_ZNK4dcfs8Mutation4OwnsEl",
+]
+
+RENAME_DEPS = [
+    ":names_ghost",
+    ":names_harness",
+    "//dcfs:dir_cache_fs",
+    "//fusewire:fuse_request",
+    "//dcfs:metadata_cache",
+]
+
+# The mistakes that are planted in a rename, by the proof that finds them.
+RENAME_PLANTS = {
+    "rename_exchange_with_nothing": [
+        (
+            "an_exchange_with_nothing_told_done",
+            "answer",
+            "if (!plan.has_value()) return req.ReplyErrno(ENOENT);",
+            "if (!plan.has_value()) return req.ReplyErrno(0);",
+        ),
+    ],
+    "rename_exchange_with_itself_in_one_directory": [
+        (
+            "an_exchange_of_one_object",
+            "phase-1-names-one-twice",
+            "plan.does_nothing = names.dst == names.src;",
+            "plan.does_nothing = !exchange && names.dst == names.src;",
+            "rename_plan.cc",
+        ),
+    ],
+    "rename_onto_nothing": [
+        (
+            "the_new_directory_not_marked",
+            "syscall-not-dirty",
+            "  if (two_directories) plan.changed.Add(names.newparent);\n",
+            "",
+            "rename_plan.cc",
+        ),
+        (
+            "the_new_directory_not_read",
+            "attributes-not-recorded",
+            "  if (two_directories) plan.read_again.Add(names.newparent);\n",
+            "",
+            "rename_plan.cc",
+        ),
+    ],
+    "rename_onto_a_file": [
+        (
+            "a_link_not_counted_off",
+            "link-not-counted-off",
+            "[&] { return CountLinkOff(ctx_, removal.id); }",
+            "[&] { return absl::OkStatus(); }",
+        ),
+        (
+            "a_stale_objects_row_left",
+            "row-left",
+            "last && !open ? Removal",
+            "last && !open && !removal.stale ? Removal",
+        ),
+    ],
+    "rename_onto_a_directory": [
+        (
+            "the_new_name_holds_the_replaced",
+            "cached-name-is-another",
+            "return LinkDentry(ctx_, newparent, newname, src.id);",
+            "return LinkDentry(ctx_, newparent, newname, dst.id);",
+        ),
+        (
+            "the_replaced_not_marked",
+            "syscall-not-dirty",
+            "  if (plan.displaced.has_value()) " +
+            "plan.changed.Add(*plan.displaced);\n",
+            "",
+            "rename_plan.cc",
+        ),
+        (
+            "not_held_for_the_kernel",
+            "not-kept-for-the-kernel",
+            "  if (plan->replaced) held_dst = HoldForRemoval(dst.id);\n",
+            "",
+        ),
+        (
+            "row_left",
+            "row-left",
+            "  if (plan->replaced) {\n" +
+            "    // A replaced directory",
+            "  if (plan->replaced && dst.id == 0) {\n" +
+            "    // A replaced directory",
+        ),
+    ],
+    "rename_exchange": [
+        (
+            "the_old_name_not_recorded",
+            "name-not-recorded",
+            "[&] { return LinkDentry(ctx, parent, name, dst); }",
+            "[&] { return dst == 0 ? absl::OkStatus() : absl::OkStatus(); }",
+        ),
+        (
+            "an_exchange_is_a_replacement",
+            "cached-absent-exists",
+            "if (exchange || plan.does_nothing) {",
+            "if (plan.does_nothing) {",
+            "rename_plan.cc",
+        ),
+        (
+            "an_exchanged_object_not_read",
+            "attributes-not-recorded",
+            "    plan.read_again.Add(*plan.displaced);\n",
+            "",
+            "rename_plan.cc",
+        ),
+        (
+            "row_of_an_exchanged_directory",
+            "row-deleted-of-a-live-one",
+            "  if (plan->replaced) {\n" +
+            "    // A replaced directory",
+            "  if (plan->displaced.has_value()) {\n" +
+            "    // A replaced directory",
+        ),
+    ],
+    "rename_onto_itself": [
+        (
+            "itself_not_recorded",
+            "attributes-not-recorded",
+            "plan->old_name, dst.id));\n    }\n" +
+            "    RETURN_IF_ERROR(RecordAttrs(",
+            "plan->old_name, dst.id));\n    }\n" +
+            "    if (!plan->does_nothing) RETURN_IF_ERROR(RecordAttrs(",
+        ),
+        (
+            "itself_gone_from_its_old_name",
+            "cached-absent-exists",
+            "if (exchange || plan.does_nothing) {",
+            "if (exchange) {",
+            "rename_plan.cc",
+        ),
+    ],
+    "rename_onto_a_file_that_fails_but_changes": [
+        (
+            "failure_drops_nothing",
+            "not-dropped",
+            "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a change " +
+            "(\", status, \")\"));\n",
+            "",
+        ),
+        (
+            "a_failure_told_done",
+            "answer",
+            "    RefreshAfterFailure(std::to_array({parent, newparent}));\n" +
+            "    return absl::StatusBuilder(std::move(renamed));",
+            "    RefreshAfterFailure(std::to_array({parent, newparent}));\n" +
+            "    return req.ReplyErrno(0);",
+        ),
+        (
+            "the_mutation_ended_before_the_drops",
+            "not-dropped",
+            "  MutationReturned(mutation, renamed, " +
+            "/*journaled=*/!plan->does_nothing);\n",
+            "  if (!renamed.ok()) mutation.End();\n" +
+            "  MutationReturned(mutation, renamed, " +
+            "/*journaled=*/!plan->does_nothing);\n",
+        ),
+    ],
+    "rename_onto_nothing_in_one_directory": [
+        (
+            "a_new_name_not_owned",
+            "name-not-owned",
+            "    if (mutation.Owns(newparent)) {\n" +
+            "      RETURN_IF_ERROR(Phase3Step(ctx_, kOp, [&] {\n" +
+            "        return LinkDentry(",
+            "    if (true) {\n" +
+            "      RETURN_IF_ERROR(Phase3Step(ctx_, kOp, [&] {\n" +
+            "        return LinkDentry(",
+        ),
+        (
+            "an_old_name_not_owned",
+            "name-not-owned",
+            "    if (mutation.Owns(parent)) {\n" +
+            "      RETURN_IF_ERROR(\n" +
+            "          RecordOldName(",
+            "    if (true) {\n" +
+            "      RETURN_IF_ERROR(\n" +
+            "          RecordOldName(",
+        ),
+        (
+            "a_whiteout_is_an_absence",
+            "cached-absent-exists",
+            "(flags & RENAME_WHITEOUT) != 0",
+            "exchange && (flags & RENAME_WHITEOUT) != 0",
+            "rename_plan.cc",
+        ),
+        (
+            "other_flags",
+            "rename-flags",
+            "RenameAt(ctx_, caller, parent, name, newparent, newname, " +
+            "flags);",
+            "RenameAt(ctx_, caller, parent, name, newparent, newname, 0);",
+        ),
+        (
+            "objects_not_dropped",
+            "not-dropped",
+            "DropKernelAttrs(plan->changed.Span(), kOp);",
+            "DropKernelAttrs(std::to_array({parent, newparent}), kOp);",
+        ),
+        (
+            "the_new_name_not_recorded",
+            "name-not-recorded",
+            "return LinkDentry(ctx_, newparent, newname, src.id);",
+            "return absl::OkStatus();",
+        ),
+        (
+            "the_old_name_left",
+            "name-not-recorded",
+            "return SetNegative(ctx, parent, name);",
+            "return absl::OkStatus();",
+        ),
+        (
+            "nothing_recorded_after_a_failed_read",
+            "name-not-recorded",
+            "    if (mutation.Owns(newparent)) {\n" +
+            "      RETURN_IF_ERROR(Phase3Step(ctx_, kOp, [&] {\n" +
+            "        return LinkDentry(",
+            "    if (reads.size() != plan->read_again.count) return " +
+            "absl::OkStatus();\n" +
+            "    if (mutation.Owns(newparent)) {\n" +
+            "      RETURN_IF_ERROR(Phase3Step(ctx_, kOp, [&] {\n" +
+            "        return LinkDentry(",
+        ),
+        (
+            "a_failed_record_told",
+            "answer",
+            "  mutation.End();\n" +
+            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  if (plan->replaced) {",
+            "  mutation.End();\n" +
+            "  RETURN_IF_ERROR(recorded);\n" +
+            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  if (plan->replaced) {",
+        ),
+        (
+            "reply_with_the_mutation_in_flight",
+            "reply-too-early",
+            "  mutation.End();\n" +
+            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  if (plan->replaced) {",
+            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  if (plan->replaced) {",
+        ),
+        (
+            "a_file_that_may_be_written_unseen",
+            "known-though-written-unseen",
+            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
+            "if (stx.stx_nlink == 0) {",
+            "backing.cc",
+        ),
+        (
+            "one_directory_twice",
+            "phase-1-names-one-twice",
+            "bool two_directories = names.newparent != names.parent;",
+            "bool two_directories = names.newparent != 0;",
+            "rename_plan.cc",
+        ),
+    ],
+}
+
+# The kinds of rename (harness_rename.cc), and of each the sets of objects that
+# phase 3 cannot read (UNREADABLE), a run for each. Those of 2 or 3, 6 and 7
+# have the second directory.
+RENAME_KINDS = {
+    "rename_onto_nothing": (["NO_OBJECT"], range(4)),
+    "rename_onto_a_file": ([], range(4)),
+    "rename_onto_a_directory": (["A_DIRECTORY"], range(4)),
+    "rename_exchange": (["EXCHANGE"], range(8)),
+    "rename_onto_itself": (["SAME_OBJECT"], range(4)),
+    "rename_exchange_with_itself": (
+        [
+            "EXCHANGE",
+            "SAME_OBJECT",
+        ],
+        range(4),
+    ),
+}
+
+RENAME_ONE_DIRECTORY = "_in_one_directory"
+
+# The proofs that have plants or whose two sides are looked for. The others are
+# the same code with other answers.
+RENAME_PROOFS = {
+    kind: defines
+    for kind, (defines, _) in RENAME_KINDS.items()
+} | {
+    "rename_onto_a_file_that_fails_but_changes": [
+        "FAILS",
+        "BUT_CHANGES",
+    ],
+    "rename_onto_a_file_not_opened": ["NOT_OPENED"],
+    "rename_onto_nothing_in_one_directory": [
+        "NO_OBJECT",
+        "ONE_DIRECTORY",
+    ],
+    "rename_exchange_with_itself_in_one_directory": [
+        "EXCHANGE",
+        "SAME_OBJECT",
+        "ONE_DIRECTORY",
+    ],
+    "rename_exchange_with_nothing": [
+        "EXCHANGE",
+        "NO_OBJECT",
+    ],
+    "rename_ends_at_a_lookup": ["ENDS_AT_A_LOOKUP"],
+}
+
+RENAME_RUNS = {
+    "%s%s_unreadable_%d" % (kind, directories, unreadable): (
+        defines + more + ["UNREADABLE=%d" % unreadable]
+    )
+    for kind, (defines, sets) in RENAME_KINDS.items()
+    for directories, more in {
+        "": [],
+        RENAME_ONE_DIRECTORY: ["ONE_DIRECTORY"],
+    }.items()
+    for unreadable in sets
+    if not (more and unreadable & 2) and
+       not (unreadable == 0 and kind + directories in RENAME_PROOFS)
+} | {
+    "%s%s_%s" % (kind, directories, end): defines + more + end_defines
+    for kind, (defines, _) in RENAME_KINDS.items()
+    for directories, more in {
+        "": [],
+        RENAME_ONE_DIRECTORY: ["ONE_DIRECTORY"],
+    }.items()
+    for end, end_defines in {
+        "that_fails": ["FAILS"],
+        "that_fails_but_changes": [
+            "FAILS",
+            "BUT_CHANGES",
+        ],
+        "not_opened": ["NOT_OPENED"],
+    }.items()
+    if kind + directories + "_" + end not in RENAME_PROOFS
+} | {
+    "rename_exchange_with_nothing_in_one_directory": [
+        "EXCHANGE",
+        "NO_OBJECT",
+        "ONE_DIRECTORY",
+    ],
+    "rename_ends_at_a_lookup_in_one_directory": [
+        "ENDS_AT_A_LOOKUP",
+        "ONE_DIRECTORY",
+    ],
+}
+
+# Up to five minutes of crux each: the landing gate's first tests do not wait
+# for them.
+RENAME_TAGS = ["slow-build"]
+
+RENAME_OVER = [
+    ":log_stubs",
+    ":names_stubs",
+]
+
+[
+    call_proof(
+        name = name,
+        source = "proof_only/harness_rename.cc",
+        src = "dir_cache_fs.cc",
+        defines = defines,
+        stubs = RENAME_OVER,
+        replaced = RENAME_STUBS,
+        deps = RENAME_DEPS,
+        plants = RENAME_PLANTS.get(name, []),
+        tags = RENAME_TAGS,
+    )
+    for name, defines in RENAME_PROOFS.items()
+]
+
+[
+    call_run(
+        name = name,
+        source = "proof_only/harness_rename.cc",
+        defines = defines,
+        stubs = RENAME_OVER,
+        deps = RENAME_DEPS,
+    )
+    for name, defines in RENAME_RUNS.items()
+]
+
+[
+    verdict_test(
+        name = name + "_proof_test",
+        run = name,
+        args = ["merged"],
+        tags = RENAME_TAGS,
+    )
+    for name in RENAME_RUNS
+]
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,

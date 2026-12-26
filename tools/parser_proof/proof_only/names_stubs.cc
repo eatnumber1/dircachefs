@@ -1,0 +1,775 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The edge of dcfs for the proof of a rename (harness_rename.cc), as
+// removal_stubs.cc is for a removal, over two names (names_ghost.h). Each stub
+// is the contract of the function it is linked over: any answer that it may
+// give, failures included, and its change of the ghost.
+//
+// An NFS client may only rename a file that is open where its name is taken
+// (.nfsXXXX), and count its link still: here a name taken is a link less.
+#include <linux/stat.h>
+// RENAME_*: include-cleaner attributes them to this C header.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <stdio.h>
+#include <sys/stat.h>
+
+#include <array>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+
+#include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
+#include "bedrock/credentials.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/interruption_point.h"
+#include "dcfs/metadata_cache.h"
+#include "dcfs/rename_plan.h"
+#include "dcfs/sqlite.h"
+#include "fusewire/fuse_request.h"
+#include "tools/parser_proof/crucible.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/names_ghost.h"
+
+namespace dcfs {
+
+Names g_names;
+
+using Kind = LookupResult::Kind;
+using FdRef = absl::optional_ref<const FileDescriptor>;
+using Statements = absl::FunctionRef<absl::Status()>;
+
+void CheckTheNamesAreTrue() {
+  for (size_t name = 0; name < kNames; ++name) {
+    const Dentry &dentry = g_names.db.dentries[name];
+    if (dentry.kind == Kind::kFound) {
+      Check(g_names.holds[name] == dentry.id, "cached-name-is-another");
+    }
+    if (dentry.kind == Kind::kNegative) {
+      Check(g_names.holds[name] == 0, "cached-absent-exists");
+    }
+  }
+  for (size_t at = 0; at < kObjects; ++at) {
+    const Object &object = g_names.objects[at];
+    const Row &row = g_names.db.rows[at];
+    if (!row.present) {
+      Check(object.forgotten || !object.open, "row-deleted-of-an-open-file");
+      Check(object.forgotten || object.links == 0, "row-deleted-of-a-live-one");
+      continue;
+    }
+    if (row.known) {
+      Check(row.fresh || !object.changed, "attributes-old");
+      Check(object.links != 0, "known-though-removed");
+      Check(!object.unseen, "known-though-written-unseen");
+    }
+    if (!object.is_dir) Check(row.links >= object.links, "links-too-few");
+  }
+}
+
+namespace {
+
+// NotFound, with no text (io_stubs.cc, OfErrno).
+absl::Status NoRow() { return {absl::StatusCode::kNotFound, ""}; }
+
+// Whether a statement or a transaction fails.
+bool Fails(const void *absl_nonnull name) {
+  bool fails = Either(name);
+  g_names.failed = g_names.failed || fails;
+  return fails;
+}
+
+// A statement fails alone, or ends the transaction that it is in.
+absl::Status FailedStatement() {
+  if (Either("ends-the-transaction")) g_names.ended = true;
+  return AnyErrno();
+}
+
+// The place of an object that the harness has.
+size_t Place(InodeId id) {
+  size_t at = PlaceOf(id);
+  Check(at < kObjects, "other-inode");
+  return at;
+}
+
+// The answer of `body` for the object `id` and its row, at a place that crux
+// knows: phase 3's reads give an id that depends on which of them failed, and
+// of a write to a place that it does not know, crux stops.
+template <typename Body>
+bool ForObject(InodeId id, Body body) {
+  bool found = false;
+  bool answer = false;
+  for (size_t at = 0; at < kObjects; ++at) {
+    if (kIds[at] != id) continue;
+    found = true;
+    answer = body(g_names.objects[at], g_names.db.rows[at]);
+  }
+  Check(found, "other-inode");
+  return answer;
+}
+
+// A row goes, and what the database knows by it.
+void DropRow(size_t at) {
+  g_names.db.rows[at].present = false;
+  for (size_t name = 0; name < kNames; ++name) {
+    Dentry &dentry = g_names.db.dentries[name];
+    if (g_names.directory[name] == at ||
+        (dentry.kind == Kind::kFound && dentry.id == kIds[at])) {
+      dentry = {};
+    }
+  }
+}
+void Forget(size_t at) {
+  g_names.objects[at].forgotten = true;
+  DropRow(at);
+}
+
+// What a failure to open or to read `id` by its handle may do besides
+// (dcfs/backing.cc:ForgetIfGone): its attributes become unknown, or its row
+// goes, and so do those of directories that lead to it, which may be any that
+// there is, alone too.
+void MayForget(InodeId id) {
+  Check(g_names.transactions == 0, "forgotten-in-a-transaction");
+  size_t gone = Place(id);
+  if (Either("undecided")) g_names.db.rows[gone].known = false;
+  for (size_t at = 0; at < kObjects; ++at) {
+    if (at != gone && !g_names.objects[at].is_dir) continue;
+    if (Either("forgotten")) Forget(at);
+  }
+  CheckTheNamesAreTrue();
+}
+
+// Which name (`parent`, `text`) is: the old one is "a", the new one "b".
+size_t NameOf(InodeId parent, std::string_view text) {
+  Check(text.size() == 1 && (text[0] == 'a' || text[0] == 'b'), "other-name");
+  size_t name = text[0] == 'a' ? 0 : 1;
+  Check(parent == kIds[g_names.directory[name]], "other-directory");
+  return name;
+}
+
+// Before each read of the backing filesystem in phase 3.
+void CheckMayRead() {
+  Check(g_names.in_flight, "statx-after-the-mutation");
+  Check(g_names.transactions == 0, "statx-in-a-transaction");
+}
+
+// A status's code as it lies in memory (absl/status/status.h).
+constexpr uintptr_t Inlined(int code) {
+  return (static_cast<uintptr_t>(code) << 2) + 1;
+}
+
+// The replaced object's slots in dcfs's tables: its id, then the kernel's
+// lookups of it, or its BackingFile, which begins with its FileDescriptor, a
+// number (the rest zero: no registration, no writer). Enough: the find's caller
+// reads no field past the last of it.
+constexpr size_t kRestOfBackingFile = 124;
+struct {
+  InodeId id = kIds[kDestination];
+  uint64_t count = 1;
+} g_lookups;
+struct {
+  InodeId id = kIds[kDestination];
+  int fd = -1;
+  char rest[kRestOfBackingFile] = {};
+} g_open;
+constexpr signed char kFull = 1;
+
+// Before each statement.
+void CheckMayRun() { Check(!g_names.ended, "statement-after-the-end"); }
+
+}  // namespace
+
+absl::Status NamesKernel::DropAttributes(uint64_t ino) {
+  // Dropped before what follows is recorded, the kernel could be given the old
+  // attributes again; after a failure nothing is.
+  Check(g_names.asked && g_names.transactions == 0, "drop-early");
+  Check(!g_names.in_flight || !g_names.done, "drop-early");
+  g_names.objects[Place(static_cast<InodeId>(ino))].dropped = true;
+  if (Either("drop")) return AnyErrno();
+  return absl::OkStatus();
+}
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
+// are given by `__asm__`.
+
+using sqlite3::Durability;
+absl::Status
+AnyTransaction(sqlite3::Connection &, Statements, Durability) __asm__(
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
+    "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
+absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
+                            sqlite3::Durability) {
+  CheckMayRun();
+  if (Fails("begin")) return AnyErrno();
+  NamesDatabase before = g_names.db;
+  ++g_names.transactions;
+  absl::Status status = body();
+  --g_names.transactions;
+  bool outermost = g_names.transactions == 0;
+  if (g_names.ended) Check(!status.ok(), "ended-but-ok");
+  if (outermost) g_names.ended = false;
+  if (!status.ok()) {
+    g_names.db = before;
+    return status;
+  }
+  if (outermost) CheckTheNamesAreTrue();
+  if (Fails("commit")) {
+    g_names.db = before;
+    return AnyErrno();
+  }
+  return absl::OkStatus();
+}
+
+bool InATransaction(const sqlite3::Connection &) __asm__(
+    "_ZNK4dcfs7sqlite310Connection13InTransactionEv");
+bool InATransaction(const sqlite3::Connection &) {
+  return g_names.transactions > 0 && !g_names.ended;
+}
+
+int GuardAcquire(const uint8_t *absl_nonnull guard) __asm__(
+    "__cxa_guard_acquire");
+int GuardAcquire(const uint8_t *absl_nonnull guard) {
+  return *guard == 0 ? 1 : 0;
+}
+void GuardRelease(uint8_t *absl_nonnull guard) __asm__("__cxa_guard_release");
+void GuardRelease(uint8_t *absl_nonnull guard) { *guard = 1; }
+
+// absl::StatusOr<CachedAttr> as it lies in memory: an error has a value here
+// too (io_stubs.cc, RawStat).
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): AnyAttr sets it.
+struct RawAttr {
+  uintptr_t status;
+  CachedAttr value;
+};
+RawAttr AnyAttr(Context &,
+                InodeId id) __asm__("_ZN4dcfs7GetAttrERNS_7ContextEl");
+RawAttr AnyAttr(Context &, InodeId id) {
+  constexpr int kNoRow = static_cast<int>(absl::StatusCode::kNotFound);
+  CheckMayRun();
+  size_t at = Place(id);
+  const Row &row = g_names.db.rows[at];
+  RawAttr raw;
+  // Any value, the padding too: a load of the time's second half takes some.
+  CrucibleHavocMemory(&raw, sizeof(raw));
+  raw.status = Inlined(0);
+  std::construct_at(&raw.value.btime, absl::UnixEpoch());
+  std::construct_at(&raw.value.times, StatxTimeSet{});
+  raw.value.valid = row.known;
+  raw.value.st.st_nlink = row.links;
+  raw.value.st.st_mode = g_names.objects[at].is_dir ? S_IFDIR : S_IFREG;
+  if (!row.present) {
+    raw.status = Inlined(kNoRow);
+  }
+  // A read's failure too may end the transaction (SQLITE_IOERR, SQLITE_NOMEM:
+  // sqlite3VdbeHalt, SQLite 3.53.4).
+  if (Fails("getattr")) {
+    absl::Status failed =
+        g_names.transactions > 0 ? FailedStatement() : AnyErrno();
+    raw.status = Inlined(failed.raw_code());
+  }
+  return raw;
+}
+
+absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
+  if (Either("subvolume")) return AnyErrno();
+  if (Either("no-subvolume")) return NoRow();
+  return SubvolumeRow{};
+}
+
+namespace {
+
+// Whether the object of a name has a row, which it may have again.
+bool HasARow(InodeId id) {
+  size_t at = Place(id);
+  Row &row = g_names.db.rows[at];
+  if (!row.present && Either("a-row-again")) {
+    row = {.links = g_names.objects[at].links};
+    g_names.objects[at].forgotten = false;
+  }
+  return row.present;
+}
+
+// What a read of the directory `directory` may record: each of its names as it
+// is, or nothing, and of any object its links, and its attributes or that they
+// are unknown. A name's object whose row had gone may have one again.
+void MayRecordName(size_t name) {
+  InodeId holds = g_names.holds[name];
+  if (holds != 0 && holds != kUnseen && !HasARow(holds)) return;
+  if (!Either("recorded")) return;
+  g_names.db.dentries[name] = {
+      .kind = holds == 0 ? Kind::kNegative : Kind::kFound, .id = holds};
+}
+void MayRecordAttributes(size_t at) {
+  const Object &object = g_names.objects[at];
+  Row &row = g_names.db.rows[at];
+  if (!row.present || object.links == 0 || !Either("read")) return;
+  row.known = !object.unseen && Either("filled");
+  row.fresh = g_names.asked;
+  if (row.known || Either("links-alone")) row.links = object.links;
+}
+void MayRecord(size_t directory) {
+  // Before the syscall, nothing: the harness starts with all that may be
+  // recorded then, and dcfs reads none of it but whether there is a row.
+  if (!g_names.asked || !g_names.db.rows[directory].present) return;
+  for (size_t name = 0; name < kNames; ++name) {
+    if (g_names.directory[name] == directory) MayRecordName(name);
+  }
+  for (size_t at = 0; at < kObjects; ++at) MayRecordAttributes(at);
+}
+
+}  // namespace
+
+// The name is what the backing filesystem has, or an error. What it reads
+// besides (the whole directory, PopulateDirectory) it may record or not, before
+// an error too.
+absl::StatusOr<LookupResult> LookupOrPopulate(Context &, InodeId parent,
+                                              std::string_view name) {
+  size_t at = NameOf(parent, name);
+  Check(!g_names.in_flight && g_names.transactions == 0, "lookup-early");
+  MayRecord(g_names.directory[at]);
+  CheckTheNamesAreTrue();
+  if (Either("lookup")) {
+    MayForget(parent);
+    return AnyErrno();
+  }
+  InodeId holds = g_names.holds[at];
+  if (holds == 0) return LookupResult{.kind = Kind::kNegative};
+  // A refusal before the syscall, or none, is the run's (names_ghost.h).
+  bool refused = g_names.asked && Either("refused-again");
+  if (!g_names.asked && g_names.ends_at_a_lookup) {
+    refused = Either("refused");
+    Assume(refused || at == 0);
+  }
+  if (refused) {
+    return LookupResult{.kind = Kind::kRefused, .id = -1};
+  }
+  return LookupResult{.kind = Kind::kFound, .id = holds};
+}
+
+// Phase 1: durable before it returns, or nothing of it.
+absl::StatusOr<Mutation> BeginMutation(Context &ctx,
+                                       std::span<const InodeId> ids,
+                                       Statements body, DirtyNeeds) {
+  Check(g_names.transactions == 0, "phase-1-in-a-transaction");
+  if (Fails("phase-1")) return AnyErrno();
+  RETURN_IF_ERROR(body());
+  Mutation mutation(&ctx);
+  for (InodeId id : ids) {
+    // One that is named twice is never the mutation's own (Mutation::Owns).
+    bool twice = g_names.objects[Place(id)].dirty;
+    Check(!twice, "phase-1-names-one-twice");
+    // Of a fault found, what follows shows nothing more, and crux needs more
+    // memory for it than there is.
+    Assume(!twice);
+    g_names.objects[Place(id)].dirty = true;
+    mutation.ids_.emplace_back(id, 1);
+  }
+  g_names.in_flight = true;
+  return mutation;
+}
+
+namespace {
+
+// Phase 1 of a change of both names, or of the only one, and of the attributes
+// of `ids`.
+absl::StatusOr<Mutation> BeginChangeOfNames(Context &ctx,
+                                            std::span<const InodeId> ids) {
+  return BeginMutation(
+      ctx, ids,
+      [ids]() -> absl::Status {
+        // A row that is not there cannot be marked.
+        for (InodeId id : ids) {
+          if (g_names.db.rows[Place(id)].present) continue;
+          g_names.failed = true;
+          return NoRow();
+        }
+        g_names.db.dentries = {};
+        for (InodeId id : ids) g_names.db.rows[Place(id)].known = false;
+        return absl::OkStatus();
+      },
+      DirtyNeeds::kChanged);
+}
+
+}  // namespace
+
+absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
+                                     std::string_view name, InodeId newparent,
+                                     std::string_view newname,
+                                     const RenamePlan &plan) {
+  Check(NameOf(parent, name) == 0 && NameOf(newparent, newname) == 1,
+        "phase-1-names");
+  return BeginChangeOfNames(ctx, plan.changed.Span());
+}
+// NOLINTBEGIN(readability-convert-member-functions-to-static): the class is
+// dcfs's own, whose members these are.
+Mutation::Mutation(Mutation &&other) noexcept
+    : ctx_(other.ctx_), ids_(std::move(other.ids_)) {
+  other.ctx_ = nullptr;
+  other.ids_.clear();
+}
+Mutation::~Mutation() {
+  if (ctx_ != nullptr) End();
+}
+void Mutation::End() {
+  g_names.in_flight = false;
+  ids_.clear();
+}
+bool Mutation::Owns(InodeId id) const {
+  if (!g_names.in_flight) return false;
+  return ForObject(id, [](const Object &object, const Row &) {
+    return object.dirty && object.owned;
+  });
+}
+// NOLINTEND(readability-convert-member-functions-to-static)
+
+absl::Status CheckInterrupted(Context &, InterruptionPoint) {
+  if (Either("interrupted")) return ErrnoToStatus(EINTR, "");
+  return absl::OkStatus();
+}
+
+namespace {
+
+// The syscall changes this object: what the cache says of it was made unknown,
+// durably, before.
+void Changes(size_t at) {
+  Check(g_names.objects[at].dirty, "syscall-not-dirty");
+  Check(!g_names.db.rows[at].known, "syscall-attributes-cached");
+  Check(g_names.db.dentries[0].kind == Kind::kUnknown &&
+            g_names.db.dentries[1].kind == Kind::kUnknown,
+        "syscall-names-cached");
+  g_names.objects[at].changed = true;
+}
+
+// Whether a directory is opened for the syscall.
+absl::Status Opened(InodeId directory, bool fails) {
+  if (!g_names.db.rows[Place(directory)].present) return NoRow();
+  if (!fails) return absl::OkStatus();
+  MayForget(directory);
+  return AnyErrno();
+}
+
+// The object at kDestination has lost a name.
+void LoseALink() {
+  Object &object = g_names.objects[kDestination];
+  object.links = object.is_dir ? 0 : object.links - 1;
+}
+
+// What a rename does of two objects, or of one and nothing.
+void ExchangeOrMove(unsigned flags) {
+  InodeId source = g_names.holds[0];
+  InodeId destination = g_names.holds[1];
+  bool exchange = (flags & RENAME_EXCHANGE) != 0;
+  InodeId whiteout = (flags & RENAME_WHITEOUT) != 0 ? kUnseen : 0;
+  g_names.holds = {exchange ? destination : whiteout, source};
+  Changes(g_names.directory[0]);
+  Changes(g_names.directory[1]);
+  Changes(kSource);
+  if (destination == 0) return;
+  Changes(kDestination);
+  if (!exchange) LoseALink();
+}
+
+}  // namespace
+
+// Phase 2. What the database says now is what a power cut leaves beside
+// whatever the syscall did.
+absl::Status RenameAt(Context &, const Credentials &, InodeId parent,
+                      std::string_view name, InodeId newparent,
+                      std::string_view newname, unsigned flags) {
+  Check(NameOf(parent, name) == 0 && NameOf(newparent, newname) == 1,
+        "rename-names");
+  Check(flags == g_names.flags, "rename-flags");
+  Check(g_names.transactions == 0 && g_names.in_flight, "rename-early");
+  Check(!g_names.asked, "a-second-rename");
+  g_names.asked = true;
+  // The new directory is opened after the old one.
+  bool new_not_opened = g_names.not_opened && Either("new-directory");
+  RETURN_IF_ERROR(Opened(parent, g_names.not_opened && !new_not_opened));
+  RETURN_IF_ERROR(Opened(newparent, new_not_opened));
+  InodeId source = g_names.holds[0];
+  InodeId destination = g_names.holds[1];
+  // More than the kernel lets through: RENAME_NOREPLACE where there is an
+  // object, or one of another kind in its place. The code must do right by them
+  // too.
+  bool can =
+      source != 0 && ((flags & RENAME_EXCHANGE) == 0 || destination != 0);
+  g_names.done = can && !g_names.fails;
+  g_names.objects[kDestination].counted_links =
+      g_names.db.rows[kDestination].links;
+  if (can && source != destination &&
+      (g_names.done || g_names.changes_though_it_fails)) {
+    ExchangeOrMove(flags);
+  }
+  if (!g_names.done) return AnyErrno();
+  return absl::OkStatus();
+}
+
+namespace {
+
+// A statx of `id` now. The inode number says whose it is, and the device
+// whether it was read after the syscall.
+struct statx StatxOf(InodeId id) {
+  struct statx stx = {};
+  stx.stx_ino = static_cast<uint64_t>(id);
+  stx.stx_dev_minor = g_names.asked ? 1 : 0;
+  stx.stx_nlink = static_cast<uint32_t>(g_names.objects[Place(id)].links);
+  return stx;
+}
+
+}  // namespace
+
+struct RawStatx {
+  uintptr_t status;
+  struct statx value;
+};
+RawStatx Phase3Statx(Context &, InodeId id, FdRef) __asm__(
+    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional_"
+    "refIKNS_14FileDescriptorEEE");
+RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
+  CheckMayRead();
+  size_t at = Place(id);
+  Object &object = g_names.objects[at];
+  if (fd.has_value()) {
+    Check(object.open || object.held, "statx-descriptor");
+    Check((static_cast<const void *>(&*fd) == &g_open.fd) == object.open,
+          "statx-other-descriptor");
+  }
+  RawStatx raw = {.status = Inlined(0), .value = StatxOf(id)};
+  if (object.unreadable) {
+    object.unread = true;
+    if (!fd.has_value()) MayForget(id);
+    raw.status = Inlined(AnyErrno().raw_code());
+  } else {
+    // By its handle, one with no row fails: another run's, where it does.
+    Assume(fd.has_value() || g_names.db.rows[at].present);
+  }
+  return raw;
+}
+
+struct RawRemovedRead {
+  uintptr_t status;
+  RemovedRead value;
+};
+RawRemovedRead RemovedStatx(Context &, InodeId id) __asm__(
+    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl");
+RawRemovedRead RemovedStatx(Context &, InodeId id) {
+  CheckMayRead();
+  size_t at = Place(id);
+  Object &object = g_names.objects[at];
+  Check(!object.open && !object.held, "statx-by-handle");
+  RawRemovedRead raw = {.status = Inlined(0), .value = {.stx = StatxOf(id)}};
+  if (Either("stale")) {
+    raw.value.stx.reset();
+    raw.value.stale = true;
+    object.unread = true;
+  }
+  if (Either("read-removed")) {
+    raw.status = Inlined(AnyErrno().raw_code());
+    object.unread = true;
+  }
+  if (!g_names.db.rows[at].present) {
+    raw.status = Inlined(NoRow().raw_code());
+    object.unread = true;
+  }
+  return raw;
+}
+
+// What harness_refresh_attrs.cc proves of it.
+absl::Status RefreshAttrs(Context &, InodeId id,
+                          struct statx *absl_nullable fetched) {
+  Check(!g_names.in_flight && g_names.transactions == 0, "refresh-early");
+  size_t at = Place(id);
+  Check(g_names.objects[at].is_dir && fetched == nullptr, "refresh-inode");
+  if (Either("refresh")) {
+    MayForget(id);
+    return AnyErrno();
+  }
+  Row &row = g_names.db.rows[at];
+  if (row.present && Either("filled")) {
+    row.known = true;
+    row.fresh = g_names.asked;
+  }
+  return absl::OkStatus();
+}
+
+// The descriptor on the child, which only the time before the syscall can give.
+absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int) {
+  Object &object = g_names.objects[Place(id)];
+  Check(id == kIds[kDestination] && object.counted, "hold-inode");
+  Check(!g_names.renames_held && !object.held, "hold-not-allowed");
+  Check(!g_names.asked && g_names.in_flight, "hold-too-late");
+  if (Either("open")) {
+    object.hold_refused = true;
+    MayForget(id);
+    return AnyErrno();
+  }
+  object.held = true;
+  return FileDescriptor();
+}
+
+// The record of a removed object, once its row is gone for good. (`void *`: the
+// record's type is DirCacheFS's own.)
+void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) __asm__(
+    "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE");
+void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) {
+  Object &object = g_names.objects[Place(id)];
+  Check(object.held && object.counted, "kept-not-held");
+  Check(g_names.transactions == 0 && !g_names.db.rows[Place(id)].present,
+        "kept-early");
+  Check(!object.kept, "kept-twice");
+  object.kept = true;
+}
+
+// What dcfs has in memory of the child, in its two tables: the kernel's lookups
+// and the open files. Their hash is not run: a find answers from the ghost.
+// (Found is an iterator of absl's table as it lies in memory: the control
+// byte, whose sign says full, and the slot.)
+struct Found {
+  const signed char *absl_nullable control;
+  void *absl_nullable slot;
+};
+Found FindLookups(const void *absl_nonnull, const InodeId &id) __asm__(
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
+    "FlatHashMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl");
+Found FindLookups(const void *absl_nonnull, const InodeId &id) {
+  if (id != kIds[kDestination] || !g_names.objects[kDestination].counted) {
+    return {};
+  }
+  return {.control = &kFull, .slot = &g_lookups};
+}
+Found FindOpen(const void *absl_nonnull, const InodeId &id) __asm__(
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
+    "FlatHashMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8"
+    "iteratorERKl");
+Found FindOpen(const void *absl_nonnull, const InodeId &id) {
+  if (id != kIds[kDestination] || !g_names.objects[kDestination].open) {
+    return {};
+  }
+  return {.control = &kFull, .slot = &g_open};
+}
+
+// NOLINTEND(misc-use-internal-linkage)
+
+namespace {
+
+// What the database says of a name from now on.
+absl::Status Record(InodeId parent, std::string_view text, Dentry dentry) {
+  CheckMayRun();
+  size_t name = NameOf(parent, text);
+  size_t directory = g_names.directory[name];
+  Check(g_names.objects[directory].owned, "name-not-owned");
+  if (Fails("record-name")) return FailedStatement();
+  if (!g_names.db.rows[directory].present) return NoRow();
+  if (dentry.id != 0 && !g_names.db.rows[Place(dentry.id)].present) {
+    return NoRow();
+  }
+  g_names.db.dentries[name] = dentry;
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status SetNegative(Context &, InodeId parent, std::string_view name) {
+  return Record(parent, name, {.kind = Kind::kNegative});
+}
+absl::Status LinkDentry(Context &, InodeId parent, std::string_view name,
+                        InodeId child) {
+  return Record(parent, name, {.kind = Kind::kFound, .id = child});
+}
+
+// Asked again of the same times, it says the same.
+bool StatxTimesAreTimes(const struct statx &stx) {
+  return ForObject(static_cast<InodeId>(stx.stx_ino),
+                   [](Object &object, const Row &) {
+                     if (object.no_times) object.unread = true;
+                     return !object.no_times;
+                   });
+}
+bool MayStoreUnseen(const Context &, InodeId id) {
+  return ForObject(
+      id, [](const Object &object, const Row &) { return object.unseen; });
+}
+
+absl::Status UpdateAttr(Context &, InodeId id, const struct statx &stx) {
+  CheckMayRun();
+  Check(stx.stx_ino == static_cast<uint64_t>(id), "attributes-of-another");
+  if (Fails("update")) return FailedStatement();
+  bool times = StatxTimesAreTimes(stx);
+  bool present = ForObject(id, [times, &stx](const Object &object, Row &row) {
+    Check(object.owned, "attributes-not-owned");
+    if (!row.present) return false;
+    row.known = times;
+    row.fresh = stx.stx_dev_minor == 1;
+    if (times) row.links = stx.stx_nlink;
+    return true;
+  });
+  if (!present) return NoRow();
+  return absl::OkStatus();
+}
+
+absl::Status MarkAttrsUnknown(Context &, InodeId id) {
+  CheckMayRun();
+  if (Fails("mark")) return FailedStatement();
+  bool present = ForObject(id, [](const Object &, Row &row) {
+    if (row.present) row.known = false;
+    return row.present;
+  });
+  if (!present) return NoRow();
+  return absl::OkStatus();
+}
+
+absl::Status CountLinkOff(Context &, InodeId id) {
+  CheckMayRun();
+  Check(id == kIds[kDestination], "count-inode");
+  if (Fails("count-off")) return FailedStatement();
+  // No row: a statement that changes none, and no error.
+  Row &row = g_names.db.rows[kDestination];
+  if (row.present && row.links > 0) --row.links;
+  return absl::OkStatus();
+}
+
+absl::Status DeleteInode(Context &, InodeId id,
+                         absl::FunctionRef<void()> deleted) {
+  CheckMayRun();
+  Check(id == kIds[kDestination], "delete-inode");
+  if (Fails("delete")) return FailedStatement();
+  if (!g_names.db.rows[kDestination].present) return NoRow();
+  DropRow(kDestination);
+  deleted();
+  return absl::OkStatus();
+}
+
+// NOLINTBEGIN(readability-convert-member-functions-to-static): members of a
+// class of dcfs's own.
+absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
+  if (Either("caller")) return AnyErrno();
+  return Credentials{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
+}
+
+// What the reply says is so when it is sent.
+absl::Status FuseRequest::ReplyErrno(int errnum) {
+  Check(!g_names.replied, "a-second-reply");
+  Check(!g_names.in_flight && g_names.transactions == 0, "reply-too-early");
+  bool exchange = (g_names.flags & RENAME_EXCHANGE) != 0;
+  Check(errnum != ENOENT || g_names.holds[0] == 0 ||
+            (exchange && g_names.holds[1] == 0),
+        "absent-but-exists");
+  g_names.replied = true;
+  g_names.errnum = errnum;
+  if (Either("reply")) return AnyErrno();
+  return absl::OkStatus();
+}
+// NOLINTEND(readability-convert-member-functions-to-static)
+
+}  // namespace dcfs
