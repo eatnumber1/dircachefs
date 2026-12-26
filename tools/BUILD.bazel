@@ -1321,6 +1321,7 @@ cc_library(
 cc_test(
     name = "rule_file_test",
     size = "small",
+    timeout = "short",
     srcs = ["rule_file_test.cc"],
     deps = [
         ":rule_file",
@@ -1339,6 +1340,7 @@ cc_library(
     hdrs = ["rule_language.h"],
     deps = [
         "//bedrock:status",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/status:status",
@@ -1352,6 +1354,7 @@ cc_library(
 cc_test(
     name = "rule_language_test",
     size = "small",
+    timeout = "short",
     srcs = ["rule_language_test.cc"],
     deps = [
         ":rule_language",
@@ -1361,6 +1364,7 @@ cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -1406,6 +1410,7 @@ cc_binary(
 cc_test(
     name = "rule_check_test",
     size = "small",
+    timeout = "short",
     srcs = ["rule_check_test.cc"],
     # The files its refusals cite.
     data = [

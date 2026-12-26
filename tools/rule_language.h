@@ -19,7 +19,8 @@
 // A phrase belongs to the verb before it, or to the subject if no verb came
 // yet; `of` and `that` belong to the noun just before them. After `to`, a word
 // that is both a verb and a term is the verb. Nothing else is open to choice,
-// and any other sentence is refused.
+// and any other sentence is refused. A list has `and` or `or`, not both.
+
 #ifndef DCFS_TOOLS_RULE_LANGUAGE_H_
 #define DCFS_TOOLS_RULE_LANGUAGE_H_
 
@@ -97,6 +98,8 @@ struct RulePhrase {
   std::string preposition;
   // Empty where a clause follows the preposition; `text` then holds it.
   std::vector<RuleNoun> nouns;
+  // Whether `and` joins the nouns.
+  bool all = false;
   std::string text;
 
   friend bool operator==(const RulePhrase &, const RulePhrase &) = default;
@@ -115,10 +118,13 @@ enum class RuleModal {
 struct RuleSentence {
   std::string text;
   RuleModal modal = RuleModal::kIs;
-  // Each combination of a subject, a verb and an object is ruled on.
+  // Each combination of a subject, a verb and an object is ruled on, but a
+  // duty that `or` joins is kept by one of them.
   std::vector<RuleNoun> subjects;
-  std::vector<std::string> verbs;
+  std::vector<std::string> verbs;  // never joined by `and`
   std::vector<RuleNoun> objects;
+  bool either_subject = false;  // whether `or` joins the subjects
+  bool either_object = false;
   std::vector<RulePhrase> phrases;
   std::vector<std::string> states;
   // What stands before the first comma, or empty.
@@ -133,7 +139,7 @@ absl::StatusOr<RuleSentence> ParseRuleSentence(std::string_view text,
 enum class RuleRelation {
   kNone,
   kConflict,  // no act keeps both, or one allows what the other forbids
-  kRepeats,   // whoever keeps the second keeps the first too
+  kRepeats,   // whoever keeps the second keeps the first, or a part of it
 };
 
 // How `first` stands to `second`. Only sentences that share a verb and terms

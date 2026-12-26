@@ -7,10 +7,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -45,6 +48,11 @@ constexpr std::array<std::string_view, 5> kClauseEnds = {",", "is", "may",
 constexpr std::array<std::string_view, 15> kGrammarWords = {
     "and", "be",   "does", "is",     "may",  "must", "never",  "not",
     "of",  "only", "or",   "should", "that", "when", "whether"};
+
+// The prepositions that a narrower noun does not make narrower: whoever does a
+// thing without a large test may do it with another test.
+constexpr std::array<std::string_view, 4> kExcluding = {"before", "outside",
+                                                        "until", "without"};
 
 template <size_t kSize>
 bool Contains(const std::array<std::string_view, kSize> &words,
@@ -87,6 +95,13 @@ absl::StatusOr<std::vector<std::string>> Tokens(std::string_view text) {
   }
 }
 
+struct NounList {
+  std::vector<RuleNoun> nouns;
+  bool all = false;     // `and` joins them
+  bool either = false;  // `or` does
+  bool commas = false;  // a comma does, before the `and` or `or`
+};
+
 class Parser {
  public:
   Parser(std::vector<std::string> tokens, const WordList &words)
@@ -120,7 +135,9 @@ class Parser {
   absl::StatusOr<RuleNoun> Noun();
   // Nouns joined by `and` and `or`, and by commas where `commas` allows them:
   // in a condition the comma is its end.
-  absl::StatusOr<std::vector<RuleNoun>> Nouns(bool commas);
+  absl::StatusOr<NounList> Nouns(bool commas);
+  // Reads what joins a noun of `list` to the next: whether one follows.
+  absl::StatusOr<bool> Joint(NounList &list, bool commas);
   // A verb that agrees with the noun before it, and then what follows it.
   absl::Status FiniteVerb();
   absl::Status FiniteVerbPhrase();
@@ -187,16 +204,37 @@ absl::StatusOr<RuleNoun> Parser::Noun() {
   return noun;
 }
 
-absl::StatusOr<std::vector<RuleNoun>> Parser::Nouns(bool commas) {
-  std::vector<RuleNoun> nouns;
-  while (true) {
+absl::StatusOr<bool> Parser::Joint(NounList &list, bool commas) {
+  bool comma = commas && Consume(",");
+  list.commas = list.commas || comma;
+  if ((list.either && Peek() == "and") || (list.all && Peek() == "or")) {
+    return Unexpected("a list with one of 'and' and 'or'");
+  }
+  if (Consume("and")) {
+    list.all = true;
+    return true;
+  }
+  if (Consume("or")) {
+    list.either = true;
+    return true;
+  }
+  if (!comma && list.commas && !list.all && !list.either) {
+    return Unexpected("'and' or 'or'");
+  }
+  return comma;
+}
+
+absl::StatusOr<NounList> Parser::Nouns(bool commas) {
+  NounList list;
+  bool more = true;
+  while (more) {
     // `must contain no timer` would be a second way to say `must not`.
     if (Peek() == "no") return Unexpected("a noun that is not denied");
     ASSIGN_OR_RETURN(RuleNoun noun, Noun());
-    nouns.push_back(std::move(noun));
-    bool comma = commas && Consume(",");
-    if (!Consume("and") && !Consume("or") && !comma) return nouns;
+    list.nouns.push_back(std::move(noun));
+    ASSIGN_OR_RETURN(more, Joint(list, commas));
   }
+  return list;
 }
 
 absl::Status Parser::FiniteVerb() {
@@ -255,7 +293,9 @@ absl::StatusOr<RulePhrase> Parser::Phrase(bool commas) {
     RuleSentence rest;
     RETURN_IF_ERROR(Complement(rest));
   } else {
-    ASSIGN_OR_RETURN(phrase.nouns, Nouns(commas));
+    ASSIGN_OR_RETURN(NounList list, Nouns(commas));
+    phrase.nouns = std::move(list.nouns);
+    phrase.all = list.all;
     if (clause_too && AtFiniteVerb()) {
       RETURN_IF_ERROR(FiniteVerbPhrase());
       phrase.nouns.clear();
@@ -286,7 +326,9 @@ absl::Status Parser::Complement(RuleSentence &sentence) {
     } else if (words_.IsState(Peek())) {
       States(sentence);
     } else if (sentence.objects.empty()) {
-      ASSIGN_OR_RETURN(sentence.objects, Nouns(/*commas=*/true));
+      ASSIGN_OR_RETURN(NounList list, Nouns(/*commas=*/true));
+      sentence.objects = std::move(list.nouns);
+      sentence.either_object = list.either;
     } else {
       return Unexpected("a preposition, a state or the end");
     }
@@ -323,7 +365,9 @@ absl::Status Parser::Condition(RuleSentence &sentence) {
 }
 
 absl::Status Parser::Subjects(RuleSentence &sentence) {
-  ASSIGN_OR_RETURN(sentence.subjects, Nouns(/*commas=*/true));
+  ASSIGN_OR_RETURN(NounList list, Nouns(/*commas=*/true));
+  sentence.subjects = std::move(list.nouns);
+  sentence.either_subject = list.either;
   size_t begin = next_;
   while (AtPhrase()) {
     RETURN_IF_ERROR(Phrase(/*commas=*/true).status());
@@ -383,24 +427,47 @@ struct Act {
   const RuleNoun *absl_nullable object;  // null if the sentence names none
 };
 
-std::vector<Act> Acts(const RuleSentence &sentence) {
-  std::vector<Act> acts;
-  for (const RuleNoun &subject : sentence.subjects) {
-    for (const std::string &verb : sentence.verbs) {
-      if (sentence.objects.empty()) {
-        acts.push_back({.sentence = sentence,
-                        .subject = subject,
-                        .verb = verb,
-                        .object = nullptr});
-      }
-      for (const RuleNoun &object : sentence.objects) {
-        acts.push_back({.sentence = sentence,
-                        .subject = subject,
-                        .verb = verb,
-                        .object = &object});
+bool Forbids(RuleModal modal) {
+  return modal == RuleModal::kMustNot || modal == RuleModal::kShouldNot;
+}
+
+bool IsDuty(RuleModal modal) {
+  return modal == RuleModal::kMust || modal == RuleModal::kShould;
+}
+
+// What tells the acts of a sentence apart that are ruled on by themselves, for
+// one of its subjects, verbs and objects.
+std::tuple<size_t, size_t, size_t> GroupOf(const RuleSentence &sentence,
+                                           size_t subject, size_t verb,
+                                           size_t object) {
+  if (!IsDuty(sentence.modal)) return {subject, verb, object};
+  return {sentence.either_subject ? 0 : subject, 0,
+          sentence.either_object ? 0 : object};
+}
+
+// What a sentence rules on. A duty is kept by one act of each group; any other
+// sentence has each act in a group by itself.
+std::vector<std::vector<Act>> Acts(const RuleSentence &sentence) {
+  std::vector<const RuleNoun *absl_nullable> objects;
+  objects.reserve(sentence.objects.size() + 1);
+  for (const RuleNoun &object : sentence.objects) objects.push_back(&object);
+  if (objects.empty()) objects.push_back(nullptr);
+
+  absl::btree_map<std::tuple<size_t, size_t, size_t>, std::vector<Act>> groups;
+  for (size_t s = 0; s < sentence.subjects.size(); ++s) {
+    for (size_t v = 0; v < sentence.verbs.size(); ++v) {
+      for (size_t o = 0; o < objects.size(); ++o) {
+        groups[GroupOf(sentence, s, v, o)].push_back(
+            {.sentence = sentence,
+             .subject = sentence.subjects[s],
+             .verb = sentence.verbs[v],
+             .object = objects[o]});
       }
     }
   }
+  std::vector<std::vector<Act>> acts;
+  acts.reserve(groups.size());
+  for (auto &[key, group] : groups) acts.push_back(std::move(group));
   return acts;
 }
 
@@ -416,89 +483,141 @@ bool ObjectWithin(const Act &narrow, const Act &broad, const WordList &words) {
          Within(*narrow.object, *broad.object, words);
 }
 
+bool IsOnly(const RulePhrase &phrase) {
+  return absl::StartsWith(phrase.preposition, "only ");
+}
+
 bool PhraseWithin(const RulePhrase &narrow, const RulePhrase &broad,
                   const WordList &words) {
   if (narrow.text == broad.text) return true;
-  if (narrow.preposition != broad.preposition || narrow.nouns.empty()) {
+  if (narrow.preposition != broad.preposition || narrow.nouns.empty() ||
+      narrow.all || broad.all || IsOnly(narrow) ||
+      Contains(kExcluding, narrow.preposition)) {
     return false;
   }
-  return std::ranges::all_of(narrow.nouns, [&](const RuleNoun &noun) {
-    return std::ranges::any_of(broad.nouns, [&](const RuleNoun &other) {
+  return absl::c_all_of(narrow.nouns, [&](const RuleNoun &noun) {
+    return absl::c_any_of(broad.nouns, [&](const RuleNoun &other) {
       return Within(noun, other, words);
     });
   });
 }
 
-// Whether what narrows `broad`, apart from its subject and object, narrows
-// `narrow` too.
-bool RestWithin(const RuleSentence &narrow, const RuleSentence &broad,
-                const WordList &words) {
-  if (!broad.condition.empty() && broad.condition != narrow.condition) {
-    return false;
-  }
+// Whether the phrases and states that narrow `broad` narrow `narrow` too.
+bool MannerWithin(const RuleSentence &narrow, const RuleSentence &broad,
+                  const WordList &words) {
   if (!broad.states.empty() && broad.states != narrow.states) return false;
-  return std::ranges::all_of(broad.phrases, [&](const RulePhrase &phrase) {
-    return std::ranges::any_of(narrow.phrases, [&](const RulePhrase &other) {
+  return absl::c_all_of(broad.phrases, [&](const RulePhrase &phrase) {
+    return absl::c_any_of(narrow.phrases, [&](const RulePhrase &other) {
       return PhraseWithin(other, phrase, words);
     });
   });
 }
 
-bool Forbids(RuleModal modal) {
-  return modal == RuleModal::kMustNot || modal == RuleModal::kShouldNot;
+bool ConditionWithin(const RuleSentence &narrow, const RuleSentence &broad) {
+  return broad.condition.empty() || broad.condition == narrow.condition;
 }
 
-// Whether `allowed` is, or includes, what `banned` forbids.
-bool Conflicts(const Act &allowed, const Act &banned, const WordList &words) {
-  const RuleSentence &rule = allowed.sentence;
-  const RuleSentence &ban = banned.sentence;
-  if (Forbids(rule.modal)) return false;
-  bool act_within =
-      ObjectWithin(allowed, banned, words) && RestWithin(rule, ban, words);
-
-  if (ban.modal == RuleModal::kOnlyMay) {
-    // Two rules may leave an act to a group and to a member of it.
-    bool member = rule.modal == RuleModal::kOnlyMay &&
-                  Within(banned.subject, allowed.subject, words);
-    return act_within && !member &&
-           !Within(allowed.subject, banned.subject, words);
-  }
-  if (!Forbids(ban.modal)) return false;
-  if (act_within && Within(allowed.subject, banned.subject, words)) return true;
+// Whether no one can do `duty` and keep `ban`, in some case that both speak
+// of.
+bool DutyConflicts(const Act &duty, const Act &ban, const WordList &words) {
   // A duty towards each thing of a kind meets a ban on some of them.
-  return rule.modal == RuleModal::kMust && allowed.object != nullptr &&
-         allowed.object->every && banned.object != nullptr &&
-         Within(*banned.object, *allowed.object, words) &&
-         Within(banned.subject, allowed.subject, words) &&
-         RestWithin(ban, rule, words) && ban.phrases == rule.phrases;
+  bool some_banned = duty.object != nullptr && duty.object->every &&
+                     ban.object != nullptr &&
+                     Within(*ban.object, *duty.object, words);
+  if (!some_banned && !ObjectWithin(duty, ban, words)) return false;
+  if (!MannerWithin(duty.sentence, ban.sentence, words)) return false;
+  if (!ConditionWithin(duty.sentence, ban.sentence) &&
+      !ConditionWithin(ban.sentence, duty.sentence)) {
+    return false;
+  }
+  bool subject_within = Within(duty.subject, ban.subject, words);
+  if (ban.sentence.modal == RuleModal::kOnlyMay) return !subject_within;
+  return subject_within || Within(ban.subject, duty.subject, words);
+}
+
+// Whether `allowed` is, or includes, what `ban` forbids.
+bool Conflicts(const Act &allowed, const Act &ban, const WordList &words) {
+  RuleModal modal = allowed.sentence.modal;
+  bool only = ban.sentence.modal == RuleModal::kOnlyMay;
+  if (allowed.verb != ban.verb || Forbids(modal) ||
+      (!only && !Forbids(ban.sentence.modal))) {
+    return false;
+  }
+  if (IsDuty(modal)) return DutyConflicts(allowed, ban, words);
+
+  if (!ObjectWithin(allowed, ban, words) ||
+      !MannerWithin(allowed.sentence, ban.sentence, words) ||
+      !ConditionWithin(allowed.sentence, ban.sentence)) {
+    return false;
+  }
+  bool subject_within = Within(allowed.subject, ban.subject, words);
+  if (!only) return subject_within;
+  // Two rules may leave an act to a group and to a member of it.
+  bool member = modal == RuleModal::kOnlyMay &&
+                Within(ban.subject, allowed.subject, words);
+  return !member && !subject_within;
 }
 
 // Whether whoever keeps `whole` keeps `part`.
 bool Follows(const Act &part, const Act &whole, const WordList &words) {
-  if (part.sentence.modal != whole.sentence.modal) return false;
-  if (part.sentence.modal == RuleModal::kOnlyMay) {
-    return Within(whole.subject, part.subject, words) &&
-           ObjectWithin(part, whole, words) &&
-           RestWithin(part.sentence, whole.sentence, words);
+  if (part.verb != whole.verb || part.sentence.modal != whole.sentence.modal ||
+      !ConditionWithin(part.sentence, whole.sentence)) {
+    return false;
   }
-  if (!Within(part.subject, whole.subject, words)) return false;
-  // Who may not do a thing may not do a narrower one; who may do it may.
-  if (Forbids(part.sentence.modal) || part.sentence.modal == RuleModal::kMay) {
-    return ObjectWithin(part, whole, words) &&
-           RestWithin(part.sentence, whole.sentence, words);
+  if (IsDuty(part.sentence.modal)) {
+    // Who does a narrower thing does the broader one, unless the duty is
+    // towards each thing.
+    bool every = part.object != nullptr && part.object->every;
+    if (every && (whole.object == nullptr || !whole.object->every)) {
+      return false;
+    }
+    return Within(part.subject, whole.subject, words) &&
+           (every ? ObjectWithin(part, whole, words)
+                  : ObjectWithin(whole, part, words)) &&
+           MannerWithin(whole.sentence, part.sentence, words);
   }
-  // Who does a narrower thing does the broader one, unless the duty is
-  // towards each thing.
-  bool every = part.object != nullptr && part.object->every;
-  if (every && (whole.object == nullptr || !whole.object->every)) return false;
-  bool object = every ? ObjectWithin(part, whole, words)
-                      : ObjectWithin(whole, part, words);
-  bool condition = whole.sentence.condition.empty() ||
-                   whole.sentence.condition == part.sentence.condition;
-  RuleSentence unconditional = part.sentence;
-  unconditional.condition.clear();
-  return object && condition &&
-         RestWithin(whole.sentence, unconditional, words);
+  // Who may not do a thing may not do a narrower one; who may do it may. But
+  // `only in a test` says more than the rule without it.
+  bool subject = part.sentence.modal == RuleModal::kOnlyMay
+                     ? Within(whole.subject, part.subject, words)
+                     : Within(part.subject, whole.subject, words);
+  bool limits =
+      absl::c_any_of(part.sentence.phrases, [&](const RulePhrase &phrase) {
+        return IsOnly(phrase) &&
+               !absl::c_linear_search(whole.sentence.phrases, phrase);
+      });
+  return subject && !limits && ObjectWithin(part, whole, words) &&
+         MannerWithin(part.sentence, whole.sentence, words);
+}
+
+// Whether `ban` bans each way to keep some duty, or to use some permission,
+// of `rule`.
+bool SentenceConflicts(const RuleSentence &rule, const RuleSentence &ban,
+                       const WordList &words) {
+  std::vector<std::vector<Act>> bans = Acts(ban);
+  return absl::c_any_of(Acts(rule), [&](const std::vector<Act> &group) {
+    return absl::c_all_of(group, [&](const Act &act) {
+      return absl::c_any_of(bans, [&](const std::vector<Act> &banned) {
+        return absl::c_any_of(banned, [&](const Act &other) {
+          return Conflicts(act, other, words);
+        });
+      });
+    });
+  });
+}
+
+// Whether each way to keep some group of `whole` keeps one group of `part`.
+bool SentenceFollows(const RuleSentence &part, const RuleSentence &whole,
+                     const WordList &words) {
+  std::vector<std::vector<Act>> parts = Acts(part);
+  return absl::c_any_of(Acts(whole), [&](const std::vector<Act> &ways) {
+    return absl::c_any_of(parts, [&](const std::vector<Act> &group) {
+      return absl::c_all_of(ways, [&](const Act &way) {
+        return absl::c_any_of(
+            group, [&](const Act &act) { return Follows(act, way, words); });
+      });
+    });
+  });
 }
 
 }  // namespace
@@ -652,17 +771,12 @@ absl::StatusOr<RuleSentence> ParseRuleSentence(std::string_view text,
 RuleRelation CompareRules(const RuleSentence &first, const RuleSentence &second,
                           const WordList &words) {
   if (first.text == second.text) return RuleRelation::kRepeats;
-  RuleRelation relation = RuleRelation::kNone;
-  for (const Act &act : Acts(first)) {
-    for (const Act &other : Acts(second)) {
-      if (act.verb != other.verb) continue;
-      if (Conflicts(act, other, words) || Conflicts(other, act, words)) {
-        return RuleRelation::kConflict;
-      }
-      if (Follows(act, other, words)) relation = RuleRelation::kRepeats;
-    }
+  if (SentenceConflicts(first, second, words) ||
+      SentenceConflicts(second, first, words)) {
+    return RuleRelation::kConflict;
   }
-  return relation;
+  return SentenceFollows(first, second, words) ? RuleRelation::kRepeats
+                                               : RuleRelation::kNone;
 }
 
 }  // namespace dcfs
