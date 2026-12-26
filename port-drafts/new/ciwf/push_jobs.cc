@@ -1,0 +1,508 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "tools/ci_workflow/push_jobs.h"
+
+#include <array>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
+#include "absl/container/btree_set.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "re2/re2.h"
+#include "tools/ci_workflow/workflow.h"
+
+namespace dcfs {
+namespace {
+
+constexpr auto kChangeEvents =
+    std::to_array<std::string_view>({"push", "pull_request"});
+
+// A tag that the driver leaves out, and the job that runs its tests; no job
+// for the tests that run by name only.
+struct TagOwner {
+  std::string_view tag;
+  std::string_view job;
+};
+constexpr auto kTagOwners = std::to_array<TagOwner>({
+    {.tag = "manual", .job = ""},
+    {.tag = "xfstests", .job = "xfstests"},
+    {.tag = "clang_tidy", .job = "clang-tidy"},
+    {.tag = "llvm_static_analyzer", .job = "static-analyzer"},
+});
+
+// The step of a job that judges from the last judged commit.
+struct Judge {
+  std::string_view job;
+  std::string_view marker;
+  std::string_view verdict_step;
+  // The last commit the step passed at before it left a marker (the coverage
+  // job of run 51200366265, the history job of run 51236694270).
+  std::string_view fallback;
+};
+constexpr auto kJudges = std::to_array<Judge>({
+    {.job = "coverage",
+     .marker = "diff-coverage-judged",
+     .verdict_step = "diffcov",
+     .fallback = "30e22cf623153dab24d5d397299dc0339d27d235"},
+    {.job = "history",
+     .marker = "history-judged",
+     .verdict_step = "gate",
+     .fallback = "05d6d33c0c14520f6ef3b83e51ce41a3d5137937"},
+});
+
+std::vector<std::string> LabelsIn(std::string_view text) {
+  static const absl::NoDestructor<RE2> kLabel(R"re("(//[^"]+)")re");
+  return AllGroups(text, *kLabel);
+}
+
+// The lines of .bazelrc that filter the tests of every run.
+Problems FilterProblems(std::string_view bazelrc) {
+  static const absl::NoDestructor<RE2> kEveryRun(
+      R"(^(test|build|common)(:fast|:presubmit)?\s)");
+  static const absl::NoDestructor<RE2> kFilter(
+      R"(--test_(tag|size|timeout|lang)_filters\b)");
+  Problems problems;
+  for (std::string_view line : absl::StrSplit(bazelrc, '\n')) {
+    Require(!Matches(line, *kEveryRun) || !Matches(line, *kFilter) ||
+                line == "test:fast --test_size_filters=small" ||
+                line == "test:presubmit --test_size_filters=small,medium",
+            absl::StrCat(".bazelrc filters the tests of every run: ", line),
+            problems);
+  }
+  return problems;
+}
+
+// The text of the rule of the BUILD file `build` with the name `name`, or
+// nullopt.
+std::optional<std::string> RuleText(std::string_view build,
+                                    std::string_view name) {
+  std::string named = absl::StrCat("    name = \"", name, "\",");
+  std::string rule;
+  bool found = false;
+  for (std::string_view line : absl::StrSplit(build, '\n')) {
+    if (!line.empty() && line.front() != ' ' && absl::EndsWith(line, "(")) {
+      rule.clear();
+    }
+    absl::StrAppend(&rule, line, "\n");
+    found = found || line == named;
+    if (line == ")" && found) return rule;
+  }
+  return std::nullopt;
+}
+
+// Why `presubmit` would not run the rule of `label`.
+Problems LabelProblems(std::string_view build, std::string_view label) {
+  // The tags of the tests that the driver leaves out of `presubmit`.
+  constexpr auto kLeftOutTags = std::to_array<std::string_view>(
+      {"manual", "xfstests", "llvm_static_analyzer"});
+  static const absl::NoDestructor<RE2> kSize(
+      R"re((?m)^    size = "(small|medium)",$)re");
+  std::string_view name = label;
+  if (!absl::ConsumePrefix(&name, "//tools:")) {
+    return {absl::StrCat(label, " is not in //tools")};
+  }
+  std::optional<std::string> rule = RuleText(build, name);
+  if (!rule.has_value()) return {absl::StrCat("no rule for ", label)};
+  Problems problems;
+  Require(Matches(*rule, *kSize),
+          absl::StrCat(label,
+                       " is not small or medium, which presubmit needs"),
+          problems);
+  for (std::string_view tag : kLeftOutTags) {
+    Require(!absl::StrContains(*rule, absl::StrCat("\"", tag, "\"")),
+            absl::StrCat(label, " is tagged ", tag,
+                         ", which the driver leaves out"),
+            problems);
+  }
+  return problems;
+}
+
+Problems LeftOutProblems(const TreeCheckRun &run) {
+  Problems problems;
+  for (const auto &[list, left_out] : run.left_out) {
+    if (!left_out.has_value()) {
+      problems.push_back(
+          absl::StrCat(list, " was not read from the test driver"));
+      continue;
+    }
+    for (const std::string &label : run.labels) {
+      Require(!absl::c_linear_search(*left_out, label),
+              absl::StrCat(label, " is in ", list,
+                           ", which the driver leaves out of some runs"),
+              problems);
+    }
+  }
+  return problems;
+}
+
+// Whether the job `name` runs on `event` after `kernels` ended with
+// `result`. A condition that cannot be read does not run it.
+bool RunsOn(const Workflow &ci, std::string_view name, std::string_view result,
+            std::string_view event) {
+  const WorkflowJob *job = FindJob(ci, name);
+  if (job == nullptr) return false;
+  absl::StatusOr<bool> runs = JobRuns(job->condition, result, event);
+  return runs.ok() && *runs;
+}
+
+Problems PresubmitJobProblems(const Workflow &ci, std::string_view bazelrc) {
+  static const absl::NoDestructor<RE2> kFlags(
+      R"((?m)^test:presubmit (.*)$)");
+  constexpr std::string_view kCommand =
+      "\n        run: exec python3 -I tools/agents/bazel_gate.py bazel run "
+      "//tools:ci_test_driver -- --config=presubmit --sizes=small,medium "
+      "--shard=${{ matrix.shard }}/3\n";
+  Problems problems;
+  for (std::string_view event : kChangeEvents) {
+    for (std::string_view result : {"success", "failure"}) {
+      Require(RunsOn(ci, "kernels", "skipped", event) &&
+                  RunsOn(ci, "presubmit", result, event),
+              absl::StrCat("presubmit does not run on ", event, " (kernels ",
+                           result, ")"),
+              problems);
+    }
+  }
+  std::string_view block = JobBlock(ci, "presubmit");
+  Require(absl::StrContains(block, kCommand),
+          "presubmit has no unfiltered `ci_test_driver -- --config=presubmit "
+          "--sizes=small,medium --shard=I/3` step",
+          problems);
+  Require(absl::StrContains(block, "\n        shard: [0, 1, 2]\n"),
+          "presubmit's matrix is not the three shards 0, 1, 2", problems);
+  Require(AllGroups(bazelrc, *kFlags) ==
+              std::vector<std::string>{"--test_size_filters=small,medium"},
+          "--config=presubmit is not small and medium", problems);
+  return problems;
+}
+
+// The one step of `job` for which `predicate` holds, or null.
+template <typename Predicate>
+const WorkflowStep *OnlyStep(const Workflow &ci, std::string_view job,
+                             Predicate predicate) {
+  std::vector<const WorkflowStep *> steps = JobSteps(ci, job);
+  std::erase_if(steps, [&](const WorkflowStep *s) { return !predicate(*s); });
+  return steps.size() == 1 ? steps.front() : nullptr;
+}
+
+// What is wrong with the step that finds the last judged commit.
+Problems LookupProblems(const Judge &judge, const WorkflowStep &lookup) {
+  Problems problems;
+  for (const std::string &part :
+       {absl::StrCat("--marker=", judge.marker), std::string("--branch=main"),
+        absl::StrCat("--fallback=", judge.fallback),
+        std::string("--head=${{ github.sha }}"),
+        std::string(R"(>>"$GITHUB_OUTPUT")")}) {
+    Require(absl::StrContains(lookup.script, part),
+            absl::StrCat(judge.job, ": the lookup lacks ", part), problems);
+  }
+  Require(absl::StrContains(lookup.body, "GH_TOKEN: ${{ github.token }}"),
+          absl::StrCat(judge.job, ": the lookup has no GH_TOKEN of the job"),
+          problems);
+  Require(!absl::StrContains(lookup.script, "echo") ||
+              !absl::StrContains(lookup.script, "GH_TOKEN"),
+          absl::StrCat(judge.job, ": the lookup could print the token"),
+          problems);
+  Require(absl::StrContains(lookup.condition, "github.event_name == 'push'"),
+          absl::StrCat(judge.job,
+                       ": a pull request keeps its own base, so the lookup "
+                       "runs on a push only"),
+          problems);
+  return problems;
+}
+
+// What is wrong with the step that judges, and with the marker it leaves.
+Problems VerdictProblems(const Workflow &ci, const Judge &judge,
+                         const WorkflowStep &lookup) {
+  const WorkflowStep *verdict =
+      OnlyStep(ci, judge.job, [&judge](const WorkflowStep &step) {
+        return step.id == judge.verdict_step;
+      });
+  if (verdict == nullptr) {
+    return {absl::StrCat(judge.job, ": no step with id ", judge.verdict_step)};
+  }
+  Problems problems;
+  Require(absl::StrContains(
+              verdict->body,
+              absl::StrCat("steps.", lookup.id, ".outputs.base")),
+          absl::StrCat(judge.job, ": the base is not the lookup's"), problems);
+  Require(absl::StrContains(verdict->body, "pull_request.base.sha"),
+          absl::StrCat(judge.job, ": a pull request lost its own base"),
+          problems);
+  Require(judge.job != "coverage" ||
+              absl::StrContains(verdict->condition,
+                                absl::StrCat("steps.", lookup.id,
+                                             ".outcome == 'success'")),
+          "coverage: the diff check runs after a failed lookup", problems);
+  std::string name = absl::StrCat("name: ", judge.marker);
+  const WorkflowStep *marker =
+      OnlyStep(ci, judge.job, [&name](const WorkflowStep &step) {
+        return absl::StartsWith(step.uses, "actions/upload-artifact@") &&
+               absl::StrContains(step.body, name);
+      });
+  if (marker == nullptr) {
+    problems.push_back(
+        absl::StrCat(judge.job, ": not one upload of ", judge.marker));
+    return problems;
+  }
+  Require(absl::StrContains(marker->condition,
+                            absl::StrCat("steps.", judge.verdict_step,
+                                         ".outcome == 'success'")) &&
+              absl::StrContains(marker->condition,
+                                "github.event_name == 'push'"),
+          absl::StrCat(judge.job, ": ", judge.marker,
+                       " is uploaded without the verdict's success on a push"),
+          problems);
+  return problems;
+}
+
+}  // namespace
+
+std::vector<std::string> AfterExtraLabels(std::string_view gate_source) {
+  static const absl::NoDestructor<RE2> kList(
+      R"((?s)kAfterExtra\s*=\s*std::to_array<std::string_view>\(\s*\{)"
+      R"((.*?)\}\);)");
+  return LabelsIn(FirstGroup(gate_source, *kList).value_or(""));
+}
+
+LeftOut DriverLeftOut(std::string_view driver_source) {
+  LeftOut left_out;
+  for (std::string_view name : {"kWithoutKvmExcluded", "kSanitizerWeeklyTests"}) {
+    std::string start =
+        absl::StrCat("constexpr std::string_view ", name, "[] = {");
+    std::optional<std::vector<std::string>> &labels =
+        left_out[std::string(name)];
+    size_t at = driver_source.find(start);
+    if (at == std::string_view::npos) continue;
+    std::string_view list = driver_source.substr(at + start.size());
+    labels = LabelsIn(list.substr(0, list.find("};")));
+  }
+  return left_out;
+}
+
+std::vector<std::string> DriverLeftOutTags(std::string_view driver_source) {
+  // kStaticAnalyzerTag is llvm_static_analyzer (analyzer_dependents.h).
+  static const absl::NoDestructor<RE2> kQuery(
+      R"re(except attr\(tags, 'manual\|xfstests\|",\s*)re"
+      R"re(kClangTidyTag, "\|", kStaticAnalyzerTag)re");
+  static const absl::NoDestructor<RE2> kTidyTag(
+      R"re(kClangTidyTag = "(\w+)")re");
+  std::optional<std::string> tidy = FirstGroup(driver_source, *kTidyTag);
+  if (!tidy.has_value() || !Matches(driver_source, *kQuery)) return {};
+  return {"manual", "xfstests", *tidy, "llvm_static_analyzer"};
+}
+
+Problems TreeCheckProblems(const Workflow &ci, const TreeCheckRun &run) {
+  if (FindJob(ci, "presubmit") == nullptr || FindJob(ci, "kernels") == nullptr) {
+    return {"no presubmit or kernels job"};
+  }
+  Problems problems = FilterProblems(run.bazelrc);
+  Append(LeftOutProblems(run), problems);
+  Require(!run.labels.empty(), "no label of kAfterExtra was read", problems);
+  Append(PresubmitJobProblems(ci, run.bazelrc), problems);
+  for (const std::string &label : run.labels) {
+    Append(LabelProblems(run.build, label), problems);
+  }
+  return problems;
+}
+
+Problems TestSizeProblems(const Workflow &ci,
+                          const std::vector<std::string> &left_out_tags) {
+  static const absl::NoDestructor<RE2> kSizes(R"(--sizes=([a-z,]+))");
+  const absl::btree_set<std::string> every_size = {"small", "medium", "large",
+                                                   "enormous"};
+  Problems problems;
+  absl::btree_set<std::string> covered;
+  for (std::string_view job : {"presubmit", "full"}) {
+    std::vector<std::string> ran = AllGroups(JobBlock(ci, job), *kSizes);
+    Require(!ran.empty(), absl::StrCat("job ", job, " names no --sizes"),
+            problems);
+    for (const std::string &sizes : ran) {
+      std::vector<std::string> names = absl::StrSplit(sizes, ',');
+      covered.insert(names.begin(), names.end());
+    }
+    Require(RunsOn(ci, job, "success", "push"),
+            absl::StrCat("job ", job, " does not run on a push"), problems);
+  }
+  Require(covered == every_size,
+          absl::StrCat("the sizes the push jobs run are ",
+                       absl::StrJoin(covered, ", "), ", not all four"),
+          problems);
+  absl::btree_set<std::string> owned;
+  for (const TagOwner &owner : kTagOwners) {
+    owned.insert(std::string(owner.tag));
+    if (owner.job.empty()) continue;
+    std::string flag = absl::StrCat("--tag=", owner.tag);
+    // The flag ends there: a longer tag is another.
+    Require(Matches(JobBlock(ci, owner.job),
+                    absl::StrCat(RE2::QuoteMeta(flag), R"(([^\w-]|$))")),
+            absl::StrCat("no job ", owner.job, " runs every test tagged ",
+                         owner.tag),
+            problems);
+  }
+  absl::btree_set<std::string> left_out(left_out_tags.begin(),
+                                        left_out_tags.end());
+  Require(left_out == owned,
+          absl::StrCat("the driver leaves out ", absl::StrJoin(left_out, ", "),
+                       ", not the tags with a job of their own ",
+                       absl::StrJoin(owned, ", ")),
+          problems);
+  return problems;
+}
+
+Problems UntestedBuildProblems(const Workflow &ci) {
+  const WorkflowStep *build =
+      OnlyStep(ci, "presubmit", [](const WorkflowStep &step) {
+        return step.name == "Build what no test needs (shard 0)";
+      });
+  if (build == nullptr) {
+    return {"presubmit has no step that builds what no test needs"};
+  }
+  Problems problems;
+  Require(absl::StrContains(build->condition, "matrix.shard == 0"),
+          "the untested build runs on every shard", problems);
+  Require(absl::StrContains(build->condition, "!cancelled()"),
+          "a red test hides the untested build", problems);
+  for (std::string_view part :
+       {"bazel build --keep_going", "--skip_incompatible_explicit_targets",
+        "--target_pattern_file=",
+        "except deps(tests(//...) except attr(tags,'manual|xfstests|"
+        "llvm_static_analyzer', tests(//...)))",
+        "style_findings"}) {
+    Require(absl::StrContains(build->script, part),
+            absl::StrCat("the untested build lacks ", part), problems);
+  }
+  return problems;
+}
+
+Problems JudgedBaseProblems(const Workflow &ci) {
+  constexpr std::string_view kPermissions =
+      "    permissions:\n      contents: read\n      actions: read\n";
+  Problems problems;
+  Require(!absl::StrContains(ci.text, "github.event.before"),
+          "a job still takes github.event.before as its base", problems);
+  for (const Judge &judge : kJudges) {
+    Require(absl::StrContains(JobBlock(ci, judge.job), kPermissions),
+            absl::StrCat(judge.job, ": no `actions: read` for the lookup"),
+            problems);
+    const WorkflowStep *lookup =
+        OnlyStep(ci, judge.job, [](const WorkflowStep &step) {
+          return absl::StrContains(step.script, "//tools:last_judged");
+        });
+    if (lookup == nullptr) {
+      problems.push_back(absl::StrCat(
+          judge.job, ": not one step that finds the last judged commit"));
+      continue;
+    }
+    Append(LookupProblems(judge, *lookup), problems);
+    Append(VerdictProblems(ci, judge, *lookup), problems);
+  }
+  return problems;
+}
+
+std::vector<std::string> EventsWithoutCoverage(const Workflow &ci) {
+  std::vector<std::string> events;
+  for (std::string_view event : kChangeEvents) {
+    if (!RunsOn(ci, "coverage", "success", event)) events.emplace_back(event);
+  }
+  return events;
+}
+
+Problems ReportsProblems(const Workflow &ci) {
+  static const absl::NoDestructor<RE2> kNeeds(
+      R"((?m)^    needs:\n((?:      - .*\n)*))");
+  static const absl::NoDestructor<RE2> kNeed(R"(- ([\w-]+))");
+  static const absl::NoDestructor<RE2> kReportTool(
+      R"(run //tools(/badges:badge_json|:ci_profile))");
+  static const absl::NoDestructor<RE2> kInput(
+      R"(name: (badge-input|bazel-profile)-)");
+  const WorkflowJob *found = FindJob(ci, "reports");
+  if (found == nullptr) return {"no job reports"};
+  std::string reports = CodeLines(found->block);
+  std::vector<std::string> waits =
+      AllGroups(FirstGroup(reports, *kNeeds).value_or(""), *kNeed);
+  Problems problems;
+  for (const WorkflowJob &job : ci.jobs) {
+    if (job.name == "reports") continue;
+    std::string code = CodeLines(job.block);
+    Require(!Matches(code, *kReportTool),
+            absl::StrCat("job ", job.name, " builds a report tool"), problems);
+    Require(!Matches(code, *kInput) || absl::c_linear_search(waits, job.name),
+            absl::StrCat("reports does not wait for job ", job.name),
+            problems);
+  }
+  Require(!absl::StrContains(reports, "contents: write"),
+          "reports may write to the repository", problems);
+  Require(!absl::StrContains(CodeLines(JobBlock(ci, "badges")), "bazel"),
+          "job badges, which may write, runs Bazel", problems);
+  return problems;
+}
+
+Problems GateWithoutExec(const Workflow &workflow) {
+  Problems problems;
+  for (const WorkflowStep &step : workflow.steps) {
+    Require(!absl::StrContains(step.script, "bazel run //tools:ci_test_driver") ||
+                absl::StrContains(step.script,
+                                  "exec python3 -I tools/agents/bazel_gate.py"),
+            absl::StrCat("job ", step.job, ", step '", step.name,
+                         "': runs the gate without exec"),
+            problems);
+  }
+  return problems;
+}
+
+Problems GuardOrderProblems(const Workflow &ci) {
+  auto place = [&ci](std::string_view name) {
+    return OnlyStep(ci, "presubmit", [name](const WorkflowStep &step) {
+      return step.name == name;
+    });
+  };
+  const WorkflowStep *guard = place("Guard against a host Android SDK");
+  if (guard == nullptr) return {"no guard step in presubmit"};
+  Problems problems;
+  for (std::string_view name :
+       {"Restore the repository cache", "Restore the extracted LLVM toolchain",
+        "Restore the Bazel disk cache"}) {
+    const WorkflowStep *restore = place(name);
+    Require(restore != nullptr && restore->index < guard->index,
+            absl::StrCat("the guard runs before `", name, "`"), problems);
+  }
+  Require(absl::StrContains(guard->script, "ANDROID_HOME=") &&
+              absl::StrContains(guard->script, "bazel build --nobuild"),
+          "the guard no longer runs a bazel build --nobuild with ANDROID_HOME "
+          "set to an empty directory",
+          problems);
+  return problems;
+}
+
+Problems PartialTrees(std::string_view bazelrc) {
+  static const absl::NoDestructor<RE2> kFetched(
+      R"((?m)^common --remote_download_regex=(\S+)$)");
+  std::vector<std::string> fetched = AllGroups(bazelrc, *kFetched);
+  Problems problems;
+  for (std::string_view tree : {"host", "guest", "python", "xfstests", "flock"}) {
+    std::string path =
+        absl::StrCat("bazel-out/k8-fastbuild/bin/third_party/debian/trixie_",
+                     tree, "_tree");
+    for (const std::string &file :
+         {path, absl::StrCat(path, "/usr/share/perl/5.40/CPAN/LWP")}) {
+      Require(absl::c_any_of(fetched,
+                             [&file](const std::string &pattern) {
+                               return RE2::FullMatch(file, pattern);
+                             }),
+              absl::StrCat(file,
+                           " is not fetched whole in every configuration"),
+              problems);
+    }
+  }
+  return problems;
+}
+
+}  // namespace dcfs
