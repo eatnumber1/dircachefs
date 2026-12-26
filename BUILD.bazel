@@ -32,7 +32,6 @@ exports_files([
     "docs/rules/_agents.md",  # //tools:agents_md_current_test
     "docs/rules/style/commit-body.md",  # //tools:commit_subjects_rules_test (F1618)
     "docs/rules/style/commit-subject.md",  # //tools:commit_subjects_rules_test (F1618)
-    "docs/rules/unconverted.txt",  # //tools:rule_files_test
     "docs/rules/words.txt",  # //tools:rule_files_test
     "MODULE.bazel",
     "MODULE.bazel.lock",

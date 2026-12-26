@@ -5,7 +5,6 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/btree_set.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -36,10 +35,9 @@ RuleSource File(std::string_view name, std::string_view text,
 }
 
 absl::StatusOr<std::vector<std::string>> Refusals(
-    const std::vector<RuleSource> &files,
-    const absl::btree_set<std::string> &unconverted = {}) {
+    const std::vector<RuleSource> &files) {
   ASSIGN_OR_RETURN(WordList words, WordList::Parse(kWords));
-  return TextsOfRealRules(CheckRules(files, words, unconverted));
+  return TextsOfRealRules(CheckRules(files, words));
 }
 
 TEST(SplitSentencesTest, SplitsAtAFullStopOutsideCode) {
@@ -51,11 +49,6 @@ TEST(SplitSentencesTest, SplitsAtAFullStopOutsideCode) {
 TEST(SplitSentencesTest, AListItemIsASentenceWithoutItsMark) {
   EXPECT_THAT(SplitSentences("- Code must use\n  a.\n- Code - b.\n"),
               ElementsAre("Code must use a.", "Code - b."));
-}
-
-TEST(PathListTest, HoldsThePathsAndNotTheComments) {
-  EXPECT_THAT(PathList("# Not yet.\n\na.md\n b.md \n"),
-              ElementsAre("a.md", "b.md"));
 }
 
 TEST(CheckRulesTest, AcceptsRulesThatAgree) {
@@ -116,21 +109,9 @@ TEST(CheckRulesTest, RefusesARuleThatFollowsFromAnotherFilesInEitherOrder) {
       IsOkAndHolds(ElementsAre(HasSubstr("one follows from the other"))));
 }
 
-TEST(CheckRulesTest, SkipsAnUnconvertedFileAndAPointerToAnotherGuide) {
-  EXPECT_THAT(Refusals({File("a", "Timers are bad."),
-                        File("b", "A link.", "source: cpp#Naming\n")},
-                       {"a.md"}),
+TEST(CheckRulesTest, SkipsAPointerToAnotherGuide) {
+  EXPECT_THAT(Refusals({File("a", "A link.", "source: cpp#Naming\n")}),
               IsOkAndHolds(IsEmpty()));
-}
-
-TEST(CheckRulesTest, RefusesAListEntryThatIsNotAnUnconvertedFile) {
-  EXPECT_THAT(
-      Refusals({File("a", "Code must contain a test."),
-                File("b", "A link.", "source: cpp#Naming\n")},
-               {"a.md", "b.md", "c.md"}),
-      IsOkAndHolds(ElementsAre(HasSubstr("a.md is converted"),
-                               HasSubstr("b.md only points at another guide"),
-                               HasSubstr("c.md does not exist"))));
 }
 
 }  // namespace

@@ -58,10 +58,7 @@ process (its waves and file ownership table) is in `history.md`.
   `tools/agents/bazel_gate.py`: [broken
   main](/docs/rules/process/broken-main-blocks-merges.md) has what the
   merge requires.
-- From Phase 5, CI must be green on the merged commit (superseded for
-  large-tier failures by
-  [red CI until ship](/docs/rules/process/red-ci-until-ship.md), russ,
-  2026-10-17: "Until we ship, a red CI is not a problem.").
+- From Phase 5, CI must be green on the merged commit.
 <!-- rules: coverage-baseline -->
 
 ## Sanitizer runs do not block steps (russ, 2026-10-06)
@@ -143,7 +140,6 @@ What every agent that works a step does, wherever its brief is silent:
 ## What russ asked for in conversation
 
 Standing preferences russ gave in conversation, collected here from notes (2026-10-18) so that they are in the repository:
-<!-- rules: red-ci-until-ship -->
 <!-- rules: check-before-claiming -->
 <!-- rules: nonreproducible-failure-ratchet -->
 <!-- rules: review-is-bottleneck -->

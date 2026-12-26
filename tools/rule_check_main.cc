@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Checks the rule files (tools/rule_check.h):
 //
-//   rule_check WORDS UNCONVERTED FILE...
+//   rule_check WORDS FILE...
 //
-// WORDS is the word list, docs/rules/words.txt, and UNCONVERTED the list of the
-// rule files not yet converted, docs/rules/unconverted.txt. The exit code is 0
-// if nothing is refused, 3 if a rule is, and 2 if the check could not be made.
+// WORDS is the word list, docs/rules/words.txt. The exit code is 0 if nothing
+// is refused, 3 if a rule is, and 2 if the check could not be made.
 #include <fcntl.h>
 
 #include <span>
@@ -41,20 +40,19 @@ absl::StatusOr<std::string> ReadFile(std::string_view path) {
 
 absl::StatusOr<std::vector<dcfs::Refusal>> Check(
     std::span<const std::string> arguments) {
-  if (arguments.size() < 2) {
+  if (arguments.empty()) {
     return dcfs::InvalidArgumentErrorBuilder()
-           << "usage: rule_check WORDS UNCONVERTED FILE...";
+           << "usage: rule_check WORDS FILE...";
   }
   ASSIGN_OR_RETURN(std::string word_list, ReadFile(arguments[0]));
   ASSIGN_OR_RETURN(dcfs::WordList words, dcfs::WordList::Parse(word_list));
-  ASSIGN_OR_RETURN(std::string unconverted, ReadFile(arguments[1]));
 
   std::vector<dcfs::RuleSource> files;
-  for (const std::string &path : arguments.subspan(2)) {
+  for (const std::string &path : arguments.subspan(1)) {
     ASSIGN_OR_RETURN(std::string contents, ReadFile(path));
     files.push_back({.path = path, .contents = std::move(contents)});
   }
-  return dcfs::CheckRules(files, words, dcfs::PathList(unconverted));
+  return dcfs::CheckRules(files, words);
 }
 
 }  // namespace

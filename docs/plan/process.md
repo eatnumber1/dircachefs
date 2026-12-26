@@ -99,10 +99,7 @@ must have a file of the item. [details](/docs/rules/process/no-conflict-files.md
   `tools/agents/bazel_gate.py`: [broken
   main](/docs/rules/process/broken-main-blocks-merges.md) has what the
   merge requires.
-- From Phase 5, CI must be green on the merged commit (superseded for
-  large-tier failures by
-  [red CI until ship](/docs/rules/process/red-ci-until-ship.md), russ,
-  2026-10-17: "Until we ship, a red CI is not a problem.").
+- From Phase 5, CI must be green on the merged commit.
 - When a commit raises the coverage baseline, the commit must carry a
   `Coverage-run` line. The coverage baseline must match the coverage run of the
   `Coverage-run` line. [details](/docs/rules/process/coverage-baseline.md)
@@ -229,13 +226,6 @@ a check has no input, the check must fail. [details](/docs/rules/process/fail-no
 ## What russ asked for in conversation
 
 Standing preferences russ gave in conversation, collected here from notes (2026-10-18) so that they are in the repository:
-- **Until we ship, a red CI is not a problem** (russ, 2026-10-17, declining
-  a pre-push run of the large tests a change reaches: "No. Until we ship, a
-  red CI is not a problem."). (Orchestrator's reading: the large and
-  enormous tiers run in CI and failures there are fixed forward; do not
-  propose pre-push or pre-merge gates for them, do not hedge a "push or not"
-  answer on untested large tests: say push, watch CI and dispatch fixes for
-  any failure. Revisit when dcfs ships.)
 Before an agent states a claim, the agent must read the source of the claim. An
 agent must mark each unchecked claim. A note must not be the source of a claim.
 Before an agent proposes a change, the agent must search for the evidence

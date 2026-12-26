@@ -9,13 +9,11 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
 #include "absl/types/span.h"
 #include "tools/refusal.h"
 #include "tools/rule_file.h"
@@ -26,8 +24,8 @@ namespace {
 
 constexpr std::string_view kBackground = "<!-- background -->";
 
-// A rule file that is held to the language.
-struct ConvertedRule {
+// A rule of the project itself, not a pointer to another guide.
+struct LocalRule {
   std::string path;
   std::string id;
   std::vector<std::string> exception_to;
@@ -61,16 +59,10 @@ Refusal Unreadable(std::string_view path, std::string_view what) {
           Rule("tools/rule_language.h")};
 }
 
-Refusal BadListEntry(std::string_view path, std::string_view what) {
-  return {Phrase("unconverted rule file ", path, " ", what),
-          Phrase("drop it from the list, which only shrinks"),
-          Rule("tools/rule_check.h")};
-}
-
 // Reads the sentences of `file` into `rule`; the refusals are for those that
 // cannot be read.
 std::vector<Refusal> ParseSentences(const RuleFile &file, const WordList &words,
-                                    ConvertedRule &rule) {
+                                    LocalRule &rule) {
   std::vector<Refusal> refusals;
   for (const std::string &sentence : RuleSentences(file)) {
     absl::StatusOr<RuleSentence> parsed = ParseRuleSentence(sentence, words);
@@ -89,7 +81,7 @@ std::vector<Refusal> ParseSentences(const RuleFile &file, const WordList &words,
   return refusals;
 }
 
-void CompareFiles(const ConvertedRule &first, const ConvertedRule &second,
+void CompareFiles(const LocalRule &first, const LocalRule &second,
                   const WordList &words, std::vector<Refusal> &refusals) {
   bool exception = absl::c_linear_search(first.exception_to, second.id) ||
                    absl::c_linear_search(second.exception_to, first.id);
@@ -118,10 +110,10 @@ void CompareFiles(const ConvertedRule &first, const ConvertedRule &second,
   }
 }
 
-void CompareAll(absl::Span<const ConvertedRule> rules, const WordList &words,
+void CompareAll(absl::Span<const LocalRule> rules, const WordList &words,
                 std::vector<Refusal> &refusals) {
   for (size_t i = 0; i < rules.size(); ++i) {
-    for (const ConvertedRule &other : rules.subspan(i + 1)) {
+    for (const LocalRule &other : rules.subspan(i + 1)) {
       CompareFiles(rules[i], other, words, refusals);
     }
   }
@@ -154,51 +146,26 @@ std::vector<std::string> RuleSentences(const RuleFile &file) {
   return SplitSentences(body.substr(0, body.find(kBackground)));
 }
 
-absl::btree_set<std::string> PathList(std::string_view list) {
-  absl::btree_set<std::string> paths;
-  for (std::string_view line : absl::StrSplit(list, '\n')) {
-    line = absl::StripAsciiWhitespace(line);
-    if (!line.empty() && line[0] != '#') paths.emplace(line);
-  }
-  return paths;
-}
-
-std::vector<Refusal> CheckRules(
-    absl::Span<const RuleSource> files, const WordList &words,
-    const absl::btree_set<std::string> &unconverted) {
+std::vector<Refusal> CheckRules(absl::Span<const RuleSource> files,
+                                const WordList &words) {
   std::vector<Refusal> refusals;
-  std::vector<ConvertedRule> rules;
-  absl::btree_set<std::string> unseen = unconverted;
+  std::vector<LocalRule> rules;
   for (const RuleSource &file : files) {
-    bool listed = unseen.erase(file.path) > 0;
     absl::StatusOr<RuleFile> parsed = ParseRuleFile(file.contents);
     if (!parsed.ok()) {
       refusals.push_back(Unreadable(
           file.path, absl::StrCat("fails: ", What(parsed.status()))));
       continue;
     }
-    if (parsed->values.contains("source")) {
-      if (listed) {
-        refusals.push_back(
-            BadListEntry(file.path, "only points at another guide"));
-      }
-      continue;
-    }
+    if (parsed->values.contains("source")) continue;
 
-    ConvertedRule rule{.path = file.path,
-                       .id = parsed->values["id"],
-                       .exception_to = parsed->lists["exception_to"],
-                       .sentences = {}};
-    std::vector<Refusal> unreadable = ParseSentences(*parsed, words, rule);
-    if (!listed) {
-      absl::c_move(unreadable, std::back_inserter(refusals));
-      rules.push_back(std::move(rule));
-    } else if (unreadable.empty()) {
-      refusals.push_back(BadListEntry(file.path, "is converted"));
-    }
-  }
-  for (const std::string &path : unseen) {
-    refusals.push_back(BadListEntry(path, "does not exist"));
+    LocalRule rule{.path = file.path,
+                   .id = parsed->values["id"],
+                   .exception_to = parsed->lists["exception_to"],
+                   .sentences = {}};
+    absl::c_move(ParseSentences(*parsed, words, rule),
+                 std::back_inserter(refusals));
+    rules.push_back(std::move(rule));
   }
 
   CompareAll(rules, words, refusals);

@@ -1562,7 +1562,6 @@ cc_library(
         ":rule_file",
         ":rule_language",
         "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
         "@absl//absl/status:status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1585,7 +1584,6 @@ cc_test(
         ":rule_check_lib",
         ":rule_language",
         "//bedrock:status",
-        "@absl//absl/container:btree",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -1595,8 +1593,7 @@ cc_test(
     ],
 )
 
-# docs/rules/ passes the check: a rule file is written in the rule language, or
-# is on the list of those not yet converted.
+# docs/rules/ passes the check: each rule file is written in the rule language.
 cc_test(
     name = "rule_files_test",
     size = "small",
@@ -1604,11 +1601,9 @@ cc_test(
     srcs = ["rule_check_main.cc"],
     args = [
         "$(rootpath //:docs/rules/words.txt)",
-        "$(rootpath //:docs/rules/unconverted.txt)",
         "$(rootpaths //:rules)",
     ],
     data = [
-        "//:docs/rules/unconverted.txt",
         "//:docs/rules/words.txt",
         "//:rules",
     ],

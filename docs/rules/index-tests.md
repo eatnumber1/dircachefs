@@ -49,8 +49,6 @@ the date where there is one and a link to the section that holds its reasoning.
   [style 2](/docs/rules/style/matchers-over-booleans.md)
 - A test ported from a script is named by a behavior sentence (orchestrator
   ruling, 2026-10-18). [style 2](/docs/rules/style/ported-test-names.md)
-- Until we ship a red CI is not a problem; large-tier failures are fixed forward
-  (russ, 2026-10-17). [process](/docs/rules/process/red-ci-until-ship.md)
 - Review is the bottleneck, so tests are placed in CI waves by what they catch
   before review (russ, 2026-10-18).
   [process](/docs/rules/process/review-is-bottleneck.md)

@@ -1,4 +1,0 @@
-# The rule files not yet written in the rule language (tools/rule_check.h):
-# //tools:rule_files_test does not read their text. A new rule is written in it.
-# shrink-only: lines
-docs/rules/process/red-ci-until-ship.md
