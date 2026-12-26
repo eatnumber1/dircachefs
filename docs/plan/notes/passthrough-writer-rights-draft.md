@@ -1,8 +1,8 @@
 # A FUSE passthrough write judged by the writer's rights
 
-Row 14 of `kernel-patches.md`, and row 10 with it. A design and a sketch of
-the patch, from reading Linux v7.3-rc7. Nothing here was built, run or sent;
-russ sends it.
+Row 14 of `kernel-patches.md`, and row 10 with it. The design of the patch,
+with its first sketch, from reading Linux v7.3-rc7. The patch itself is made
+for v7.4, built and tested ("What was tested"); it is not sent. russ sends it.
 
 ## The problem
 
@@ -18,7 +18,8 @@ What the backing filesystem asks of the writer, it then asks of the daemon:
   (fs/btrfs/qgroup.c:`qgroup_reserve`). ext4's reserve also asks the fsuid
   and the groups.
 - `CAP_FSETID` and the groups: whether the write clears the setuid and
-  setgid bits (fs/attr.c:`setattr_should_drop_suidgid`). This is row 10.
+  setgid bits (fs/attr.c:`setattr_should_drop_suidgid`). This is row 10, and
+  minor: a daemon can clear them itself, as dcfs does.
 
 So any user goes past their own hard limit and into the reserve. Measured on
 6.12.122, 6.18.68 and 7.3.9 by `WhoMayExceedAQuotaThroughPassthrough` and
@@ -36,9 +37,17 @@ space" (fs/overlayfs/super.c). That is wrong for root the other way round.
 
 ## The change
 
-A flag in `fuse_backing_map.flags`. Today anything but 0 there is `EINVAL`,
-so a daemon learns whether the kernel has it by asking. Without the flag
-nothing changes.
+A flag of both registration calls. Without it nothing changes, and a kernel
+that does not know it answers `EINVAL`, so a daemon learns by asking.
+
+- `FUSE_DEV_IOC_BACKING_OPEN`: in `fuse_backing_map.flags`, where today
+  anything but 0 is `EINVAL`.
+- `FUSE_DEV_IOC_BACKING_CREATE`, new in Linux v7.4
+  (fs/fuse/backing.c:`fuse_backing_open_64`): in
+  `struct fuse_backing_create_in`, whose `padding`, which has to be 0, becomes
+  `flags`. The daemon chooses the id there. A daemon that negotiates
+  `FUSE_PASSTHROUGH_V2` in `INIT` can use only this call, one that does not
+  only the older.
 
 With it, a write or a splice to the file runs with a copy of the
 registration's credentials that has the writer's ids, groups, capabilities
@@ -55,6 +64,9 @@ and user namespace. The security module's label stays the registration's.
   do not change once in use, so the same pointer means the same rights. One
   writer costs one copy for each open file; writers that alternate on one
   open file cost a copy at each turn.
+
+The sketch is of v7.3-rc7, which has the older call only; the patch for v7.4
+puts the flag through `fuse_backing_new`, which both calls share.
 
 ```diff
 --- a/include/uapi/linux/fuse.h
@@ -162,16 +174,33 @@ proposed on purpose, in ["fuse: Use daemon creds in passthrough
 mode"](https://patchwork.kernel.org/project/linux-fsdevel/patch/20210118192748.584213-8-balsini@android.com/mbox)
 (2021), so expect the question.
 
+## What was tested
+
+On 2026-12-26, in QEMU guests on x86-64 with ext4, by a local version of
+`kernel_facts_passthrough_rights_test`:
+
+- v7.4 with the patch: with the flag, by either call, every write ends as
+  natively. The cases are the quota and the reserve for a user, root, and root
+  without `CAP_SYS_RESOURCE`; the quota for root of a user namespace, and for
+  an open file that root and a user write in turn, `sendfile` too; and the
+  mode left of a file with set-id bits. Without the flag nothing changed.
+- v7.4 without it: the flag is `EINVAL`, and the same cases differ.
+- With lockdep and KASAN the kernel reported nothing, and with lockdep alone
+  no credentials were left after 400 opens.
+
+Not tested: a security module, btrfs, DAX and extent map backing, other
+architectures, and the cost of writers that alternate.
+
 ## Before it is sent
 
-1. Build it and boot the two tables above with the flag set: every row must
-   match its "natively" row. Add row 10's mode, a writer in a user
-   namespace, and an open file handed from root to a user.
-2. Ask the reviewers whether `ucounts` should follow the user namespace in
-   the copy (nothing on the write path was found to use it), and whether they
-   prefer a helper in `kernel/cred.c`.
+1. russ reads it, corrects the mail's account of how AI was used, and signs
+   it off.
+2. The mail asks the reviewers whether `ucounts` should follow the user
+   namespace in the copy (nothing on the write path was found to use it),
+   whether they prefer a helper in `kernel/cred.c`, and whether the flag should
+   cover the inode operations of a later series.
 3. A writer's credentials stay referenced until the file is closed or
-   another writer comes, their keyrings with them. Say so in the message.
+   another writer comes, their keyrings with them. The mail says so.
 4. Search the linux-fsdevel and fuse-devel archives again. One web search on
    2026-12-26 found no such proposal for the writer's rights. The struct is
    moving, though: Joanne Koong's series "fuse: extend passthrough to inode
@@ -182,6 +211,5 @@ mode"](https://patchwork.kernel.org/project/linux-fsdevel/patch/20210118192748.5
 
 ## What dcfs does once a kernel has it
 
-It registers with the flag, and without it where the answer is `EINVAL`. With
-the flag it can pass through the mode of row 10, and the README's limitation
-holds only for older kernels.
+It registers with the flag, and without it where the answer is `EINVAL`. The
+README's limitation then holds only for older kernels.
