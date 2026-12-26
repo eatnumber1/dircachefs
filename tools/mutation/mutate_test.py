@@ -1303,8 +1303,8 @@ class ShardAndExitTest(unittest.TestCase):
 class ReachRunTest(unittest.TestCase):
     """`run --reach` over canned drop-branch mutants of one file, with a
     fake bazel (python) that fails a test label when the tree holds
-    `KILL:LABEL`, fails to build when it holds BUILDFAIL, and logs each
-    `test` with its labels."""
+    `KILL:LABEL` and no `HIDES`, fails to build when it holds BUILDFAIL, and
+    logs each `test` with its labels."""
 
     SOURCE = "".join("int v%d = V%d;\n" % (i, i) for i in range(8))
     FAKE = """#!/usr/bin/env python3
@@ -1323,7 +1323,7 @@ if "BUILDFAIL" in text:
 if "OTHERFAIL" in text and "--keep_going" in a:
     print("other/b.cc:3:1: error: boom")
     sys.exit(1)
-bad = [l for l in labels if "KILL:" + l in text]
+bad = [l for l in labels if "KILL:" + l in text and "HIDES" not in text]
 for l in bad:
     print("FAIL: " + l)
 sys.exit(3 if bad else 0)
@@ -1450,19 +1450,25 @@ sys.exit(3 if bad else 0)
         self.assertIn("never if: unconfirmed (", self.err)
         self.assertNotIn("survived (", self.err)
 
-    def test_survivors_are_confirmed_in_a_batch_and_say_how_large(self):
+    def test_a_mutant_that_another_hides_is_no_survivor(self):
+        for killer in ("//dcfs:other_test", "//test:g1"):
+            with self.subTest(killer=killer):
+                self.write([(0, "never", "HIDES"),
+                            (1, "never", "KILL:" + killer)], {})
+                _, got, _ = self.run_reach()
+                self.assertEqual(got[1]["status"], "survived")
+                self.assertEqual((got[2]["status"], got[2]["killer"]),
+                                 ("killed", killer))
+
+    def test_a_red_batch_is_split_until_the_red_has_its_mutant(self):
         specs = [(n, "never", "ok") for n in range(3)]
         specs.append((3, "never", "KILL://dcfs:other_test"))
         self.write(specs, {})
         rc, got, out = self.run_reach(batch=4)
         self.assertEqual([got[i]["status"] for i in sorted(got)],
                          ["survived"] * 3 + ["killed"])
-        # [0 1 2 3] red, [0 1] passes, [2 3] red, [2] passes, [3] is red.
-        self.assertEqual([got[i].get("confirmed_in") for i in (1, 2, 3)],
-                         [2, 2, 1])
         self.assertEqual(got[4]["killer"], "//dcfs:other_test")
         self.assertEqual(got[4]["killer_kind"], "inside")
-        self.assertIn("(confirmed in a batch of 2)", out)
 
     def test_a_batch_that_does_not_build_is_split(self):
         specs = [(0, "never", "ok"), (1, "never", "BUILDFAIL"),
@@ -1472,12 +1478,14 @@ sys.exit(3 if bad else 0)
         self.assertEqual([got[i]["status"] for i in (1, 2, 3)],
                          ["survived", "invalid", "survived"])
 
-    def test_all_pass_in_one_batch_costs_one_run_of_the_whole_set(self):
+    def test_after_a_batch_that_passes_each_mutant_runs_alone(self):
         self.write([(n, "always", "ok") for n in range(4)], {})
         rc, got, _ = self.run_reach()
-        self.assertEqual([r["confirmed_in"] for r in got.values()], [4] * 4)
+        self.assertEqual([r["status"] for r in got.values()],
+                         ["survived"] * 4)
         runs = [c for c in self.calls_after_baseline() if "keep_going" in c]
-        self.assertEqual(len(runs), 2)  # the outside tests, the usual set
+        # The outside tests and the usual set: once for all, once for each.
+        self.assertEqual(len(runs), 2 + 4 * 2)
         self.assertIn("//test:g1 //test:g2", runs[0])
         self.assertIn("//dcfs:unit_test", runs[1])
 
@@ -1500,7 +1508,8 @@ sys.exit(3 if bad else 0)
     def test_the_two_mutants_of_a_condition_are_judged_in_other_batches(self):
         self.write([(0, "never", "ok"), (0, "always", "ok")], {})
         rc, got, _ = self.run_reach()
-        self.assertEqual([r["confirmed_in"] for r in got.values()], [1, 1])
+        self.assertEqual([r["outside_confirmed_in"] for r in got.values()],
+                         [1, 1])
 
     def test_the_tree_is_whole_again_after_a_batch(self):
         self.write([(0, "never", "ok"), (2, "never", "ok")], {})
