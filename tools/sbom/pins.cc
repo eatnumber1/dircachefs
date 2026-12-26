@@ -68,8 +68,17 @@ absl::StatusOr<absl::btree_map<std::string, ShippedPin>> ReadShipped(
                    .commit = Text(entry.value, "commit"),
                    .osv = Text(entry.value, "osv")};
     if (pin.name.empty()) pin.name = entry.key;
-    if (pin.version.empty() || pin.repo.empty() || pin.tag.empty() ||
-        pin.commit.empty() || pin.osv.empty()) {
+    simdjson::dom::element http_archive;
+    if (entry.value.at_key("http_archive").get(http_archive) ==
+            simdjson::SUCCESS &&
+        http_archive.get(pin.http_archive) != simdjson::SUCCESS) {
+      return InvalidArgumentErrorBuilder()
+             << "pins.json: http_archive of " << entry.key << " in '" << name
+             << "' is not true or false";
+    }
+    if (pin.version.empty() || pin.repo.empty() ||
+        (pin.tag.empty() && !pin.http_archive) || pin.commit.empty() ||
+        pin.osv.empty()) {
       return InvalidArgumentErrorBuilder()
              << "pins.json: " << entry.key << " in '" << name
              << "' needs version, repo, tag, commit and osv";

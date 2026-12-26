@@ -302,7 +302,8 @@ TEST_F(PinsTest, BazeliskNeedsItsVersion) {
 // Guards the graph file: with an empty one the checks below would say nothing.
 TEST_F(PinsTest, TheGraphListsWhatIsLinkedAndNothingOfTheTests) {
   absl::btree_set<std::string> linked = ExternalRepositories(graph_);
-  EXPECT_THAT(linked, IsSupersetOf({"abseil-cpp+", "sqlite3+", "gloop+"}));
+  EXPECT_THAT(linked, IsSupersetOf({"abseil-cpp+", "sqlite3+", "gloop+",
+                                    "+http_archive+siphash"}));
   for (std::string_view test_only :
        {"googletest+", "google_benchmark+", "pjdfstest", "tla2tools", "act",
         "rules_python+"}) {
@@ -319,8 +320,9 @@ TEST_F(PinsTest, WhatIsLinkedIsShippedAndNothingElse) {
   }
   for (const std::string &repository : ExternalRepositories(graph_)) {
     if (pins_.build_only.contains(repository)) continue;
-    expected.push_back(
-        pins_.shipped.at(absl::StripSuffix(repository, "+")).name);
+    std::string_view name = absl::StripSuffix(repository, "+");
+    absl::ConsumePrefix(&name, "+http_archive+");
+    expected.push_back(pins_.shipped.at(name).name);
   }
   ASSERT_OK_AND_ASSIGN(SbomPair sboms, Make());
   std::vector<std::string> names;
@@ -346,8 +348,34 @@ TEST_F(PinsTest, AShippedEntryHasACommitAndAGithubPurl) {
     EXPECT_THAT(component.purl, MatchesRegex(absl::StrCat(
                                     "pkg:github/[^/@]+/[^/@]+@", commit)));
     EXPECT_THAT(component.repository, StartsWith("https://github.com/"));
-    EXPECT_NE(component.Property("dcfs:tag"), "");
+    // SipHash's archive is of a commit that no release is.
+    EXPECT_EQ(component.Property("dcfs:tag").empty(),
+              component.name == "siphash");
   }
+}
+
+TEST_F(PinsTest, ALinkedArchiveIsShippedAtItsOwnCommit) {
+  std::string commit = pins_.shipped.at("siphash").commit;
+  ASSERT_OK_AND_ASSIGN(SbomPair sboms, Make());
+  EXPECT_THAT(
+      sboms.shipped.components,
+      Contains(Purl(absl::StrCat("pkg:github/veorq/SipHash@", commit))));
+  EXPECT_THAT(CoveredPins(sboms.shipped), Contains("repository:siphash"));
+
+  std::string module = files_.module;
+  std::string other(commit.size(), '1');
+  files_.module = absl::StrReplaceAll(module, {{commit, other}});
+  EXPECT_THAT(Make(), RefusesWith(absl::StrCat("siphash: pins.json says "
+                                               "version ",
+                                               commit, " but MODULE.bazel has ",
+                                               other)));
+  files_.module = absl::StrReplaceAll(module, {{"\"SipHash-", "\"SipHash"}});
+  EXPECT_THAT(Make(), RefusesWith("siphash: no version in strip_prefix"));
+  files_.module = absl::StrReplaceAll(module, {{"\"siphash\"", "\"other\""}});
+  EXPECT_THAT(Make(),
+              Refuses("siphash: MODULE.bazel has no such http_archive; fix: "
+                      "remove its entry from tools/sbom/pins.json; see "
+                      "tools/sbom/README.md"));
 }
 
 // libc++, libc++abi, libunwind and compiler-rt's builtins are in every binary:
@@ -365,7 +393,8 @@ TEST_F(PinsTest, TheToolchainsStaticRuntimeIsShipped) {
       module, {{"\"LLVM-23.1.8-Linux-X64\"", "\"LLVM-23.1.9-Linux-X64\""}});
   EXPECT_THAT(Make(), RefusesWith("llvm-project: pins.json says version 23.1.8 "
                                   "but MODULE.bazel.lock resolved 23.1.9"));
-  files_.module = absl::StrReplaceAll(module, {{"strip_prefix", "strip"}});
+  files_.module = absl::StrReplaceAll(
+      module, {{"strip_prefix = \"LLVM-", "strip = \"LLVM-"}});
   EXPECT_THAT(Make(), RefusesWith("MODULE.bazel has no strip_prefix"));
 }
 
@@ -650,6 +679,19 @@ TEST(ParsePinsTest, AnEntryThatLacksAFieldIsRefused) {
                         "commit and osv"))
         << field;
   }
+  // Only an http_archive may have no tag.
+  constexpr std::string_view kNoTag =
+      R"("version": "1", "repo": "r", "commit": "c", "osv": "o")";
+  auto archive = [&](std::string_view value) {
+    return ParsePins(absl::StrCat(R"({"shipped": {"a": {)", kNoTag,
+                                  R"(, "http_archive": )", value, "}}, ",
+                                  kSections, "}"));
+  };
+  ASSERT_OK_AND_ASSIGN(Pins pins, archive("true"));
+  EXPECT_TRUE(pins.shipped.at("a").http_archive);
+  EXPECT_THAT(archive("false"), RefusesWith("a in 'shipped' needs version"));
+  EXPECT_THAT(archive("1"), Refuses("pins.json: http_archive of a in "
+                                    "'shipped' is not true or false"));
   std::string sections;
   for (std::string_view entry : {"", R"("purl": "p")", R"("kind": "k")"}) {
     sections = absl::StrReplaceAll(
