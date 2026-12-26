@@ -2338,7 +2338,8 @@ static struct dlist dlist_read(const char *path) {
     l.e[l.n++].n = n;
   }
   closedir(d);
-  qsort(l.e, l.n, sizeof(*l.e), cmp_bytes);
+  /* An empty directory has no array, and qsort's must not be NULL. */
+  if (l.n > 0) qsort(l.e, l.n, sizeof(*l.e), cmp_bytes);
   return l;
 }
 
