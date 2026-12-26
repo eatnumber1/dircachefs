@@ -21,7 +21,6 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
-#include "dcfs/dcfs_ioctl.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 
@@ -116,13 +115,6 @@ template <>
 struct IoctlRequest<kFsIocShutdown> {
   static constexpr std::string_view kName = "FS_IOC_SHUTDOWN";
   using Argument = const uint32_t *;
-};
-
-// dcfs's own (dcfs_ioctl.h): a sync point of the dcfs mount the file is on.
-template <>
-struct IoctlRequest<kDcfsIocSync> {
-  static constexpr std::string_view kName = "DCFS_IOC_SYNC";
-  using Argument = void;
 };
 
 // Block devices.

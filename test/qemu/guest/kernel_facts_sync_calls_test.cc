@@ -71,8 +71,8 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/dcfs_ioctl.h"
+#include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
 #include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (DCFS_IOC_SYNC's)
 #include "dcfs/span_of.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"

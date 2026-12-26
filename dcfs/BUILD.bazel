@@ -556,6 +556,17 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+# DCFS_IOC_SYNC as a request of syscalls::ioctl.
+cc_library(
+    name = "dcfs_ioctl_request",
+    hdrs = ["dcfs_ioctl_request.h"],
+    visibility = ["//test/qemu:__pkg__"],
+    deps = [
+        ":dcfs_ioctl",
+        ":syscalls",
+    ],
+)
+
 # The one place that tells MemorySanitizer what the kernel wrote.
 cc_library(
     name = "msan",
@@ -608,7 +619,6 @@ cc_library(
     deps = [
       ":capability_set",
       ":clock_reading",
-      ":dcfs_ioctl",
       ":escape",
       ":fd_raw",
       ":msan",
@@ -1937,6 +1947,7 @@ cc_library(
     hdrs = ["remount.h"],
     deps = [
       ":dcfs_ioctl",
+      ":dcfs_ioctl_request",
       ":escape",
       ":mount_dcfs",
       ":proc_file",

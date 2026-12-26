@@ -15,9 +15,9 @@
 #include "absl/status/status_macros.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/dcfs_ioctl.h"
+#include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (DCFS_IOC_SYNC's)
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/status.h"

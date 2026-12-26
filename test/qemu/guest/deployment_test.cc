@@ -42,6 +42,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/dcfs_ioctl.h"
+#include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/span_of.h"

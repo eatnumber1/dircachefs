@@ -47,9 +47,9 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
+#include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
 #include "dcfs/dirents.h"
 #include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (kDcfsIocSync's)
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"

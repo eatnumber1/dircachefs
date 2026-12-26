@@ -19,9 +19,9 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/dcfs_ioctl.h"
+#include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
 #include "dcfs/fd.h"
 #include "dcfs/file_clock.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (kDcfsIocSync's)
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"

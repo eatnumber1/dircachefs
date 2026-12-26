@@ -43,8 +43,8 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/dcfs_ioctl.h"
+#include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
 #include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (DCFS_IOC_SYNC's)
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
