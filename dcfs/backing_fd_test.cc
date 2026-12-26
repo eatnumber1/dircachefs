@@ -209,6 +209,7 @@ TEST(BackingFdTest, MoveAssignmentFromAnLvalueLeavesNothingBehind) {
 }
 
 TEST(BackingDirFdTest, CwdBorrowsNothingAndAFdIsBorrowed) {
+  static_assert(BackingDirFd::kCwd.descriptor() == nullptr);
   EXPECT_EQ(BackingDirFd::Cwd().descriptor(), nullptr);
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));

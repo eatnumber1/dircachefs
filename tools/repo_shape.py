@@ -4490,7 +4490,7 @@ DIRFD_PARAMETER_RE = re.compile(r"\bDirFd\b")
 # An absolute path held in a variable and passed with a real directory is
 # not seen.
 FROM_CWD_OR_ROOT_RE = re.compile(
-    r"\bDirFd::Cwd\s*\(\s*\)|\"/|\bProcFd(?:Info)?Path\s*\(")
+    r"\bDirFd::(?:kCwd\b|Cwd\s*\(\s*\))|\"/|\bProcFd(?:Info)?Path\s*\(")
 # The owners of a `finding` row: a path call after startup that the rule
 # does not allow and that is listed only until its owner fixes it (russ,
 # 2026-12-11: "Agreed. FDs only.").

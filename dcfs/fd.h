@@ -45,8 +45,8 @@ class FileDescriptor {
 // The descriptor argument of an `*at` call: a borrowed FileDescriptor, named
 // for the argument's role (the directory that a relative path resolves
 // against, or with AT_EMPTY_PATH the object itself), or the current
-// directory, which only Cwd() makes (AT_FDCWD as an int is not a DirFd). Not
-// for keeping: it refers to the descriptor it was made from.
+// directory, which is only kCwd (AT_FDCWD as an int is not a DirFd). Not for
+// keeping: it refers to the descriptor it was made from.
 class DirFd {
  public:
   // Implicit so that a call passes its descriptor as it is.
@@ -55,16 +55,22 @@ class DirFd {
       : fd_(&fd) {}
 
   // The current directory, AT_FDCWD.
-  static DirFd Cwd() { return {}; }
+  static const DirFd kCwd;
+  // The old spelling of kCwd, until its callers are converted (F79).
+  static DirFd Cwd() { return kCwd; }
 
   // The borrowed descriptor, or null for the current directory.
-  const FileDescriptor *absl_nullable descriptor() const { return fd_; }
+  constexpr const FileDescriptor *absl_nullable descriptor() const {
+    return fd_;
+  }
 
  private:
-  DirFd() = default;
+  constexpr DirFd() = default;
 
   const FileDescriptor *absl_nullable fd_ = nullptr;
 };
+
+inline constexpr DirFd DirFd::kCwd;
 
 // A descriptor that something else owns and closes, seen as a FileDescriptor
 // for the calls that take one: the number a libc hook is called with, or one a

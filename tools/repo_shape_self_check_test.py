@@ -7669,6 +7669,7 @@ class FdsNeverPathsTest(unittest.TestCase):
         # A header's bare calls are read (a_bare_call_in_a_header_is_a_call),
         # with or without the dcfs:: a caller outside namespace dcfs writes.
         for call in ("BackingOpenat(DirFd::Cwd(), name, O_RDONLY)",
+                     "BackingOpenat(DirFd::kCwd, name, O_RDONLY)",
                      "dcfs::BackingOpenat(DirFd::Cwd(), name, O_RDONLY)",
                      "syscalls::openat(DirFd::Cwd(), name)",
                      "syscalls::symlinkat(target, DirFd::Cwd(), name)"):

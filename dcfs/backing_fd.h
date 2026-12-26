@@ -43,26 +43,30 @@ class BackingFd {
 
 // The `*at` argument on the backing filesystem, as DirFd is for the thin
 // calls: a borrowed BackingFd, or AT_FDCWD for an absolute path that names a
-// backing object (Cwd()). Not for keeping: it refers to the descriptor it
+// backing object (kCwd). Not for keeping: it refers to the descriptor it
 // was made from.
 class BackingDirFd {
  public:
   // Explicit: a call borrows its descriptor in the open, `BackingDirFd(fd)`,
-  // as it names `BackingDirFd::Cwd()` for the current directory.
+  // as it names `BackingDirFd::kCwd` for the current directory.
   explicit BackingDirFd(const BackingFd &fd ABSL_ATTRIBUTE_LIFETIME_BOUND)
       : fd_(&fd) {}
 
   // The current directory, AT_FDCWD.
-  static BackingDirFd Cwd() { return {}; }
+  static const BackingDirFd kCwd;
+  // The old spelling of kCwd, until its callers are converted (F79).
+  static BackingDirFd Cwd() { return kCwd; }
 
   // The borrowed descriptor, or null for the current directory.
-  const BackingFd *absl_nullable descriptor() const { return fd_; }
+  constexpr const BackingFd *absl_nullable descriptor() const { return fd_; }
 
  private:
-  BackingDirFd() = default;
+  constexpr BackingDirFd() = default;
 
   const BackingFd *absl_nullable fd_ = nullptr;
 };
+
+inline constexpr BackingDirFd BackingDirFd::kCwd;
 
 // The only way into and out of a BackingFd. Its members are public because
 // the holders are free functions, which a friend declaration cannot name;

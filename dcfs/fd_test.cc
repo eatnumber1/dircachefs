@@ -64,6 +64,11 @@ TEST(FileDescriptorTest, ANumberDoesNotConvertToOne) {
   static_assert(!std::is_convertible_v<int, FileDescriptor>);
 }
 
+TEST(DirFdTest, TheCurrentDirectoryIsAConstant) {
+  static_assert(DirFd::kCwd.descriptor() == nullptr);
+  EXPECT_EQ(FdAccess::Get(DirFd::kCwd), AT_FDCWD);
+}
+
 TEST(FileDescriptorTest, ConstructedWithFdIsValid) {
   FileDescriptor fd = FdAccess::Wrap(STDOUT_FILENO);
   EXPECT_TRUE(fd.valid());
