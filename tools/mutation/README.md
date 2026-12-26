@@ -180,9 +180,10 @@ once, one that makes it always true only by a test in which it was false. So:
    what only a test linking the library killed while some outside tests have
    not run, goes to phase B: batches of mutants in one tree (no two of one
    condition or of overlapping text), the outside tests once with
-   `--keep_going`, then, for the survivors, the usual killers. A batch that
-   passes: none of its mutants is noticed ("survived", and the report says
-   `confirmed in a batch of N`). A red one is split in two until each red has
+   `--keep_going`, then, for the survivors, the usual killers. After a batch
+   that passes, each of its mutants runs alone, because one can hide another
+   in the same tree (an early return that is always taken): only a mutant that
+   passes alone has "survived". A red batch is split in two until each red has
    its mutant; a batch that does not build is split the same way. A is only an
    order: what it misses costs time and never a verdict.
 

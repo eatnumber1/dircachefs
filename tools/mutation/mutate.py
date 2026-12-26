@@ -1040,20 +1040,13 @@ def one_line(text, limit=70):
     return text if len(text) <= limit else text[:limit - 3] + "..."
 
 
-def confirmed_in(r):
-    """What `run --reach` says of a survivor: how many mutants its last
-    confirming run had in the tree."""
-    n = r.get("confirmed_in")
-    return "" if not n else " (confirmed in a batch of %d)" % n
-
-
 def survivor_line(r):
     """`SURVIVOR file:line in function: operator: old -> new`."""
     if r.get("operator") == "drop-branch":
         # The replacement is the condition kept and made constant.
-        return "SURVIVOR %s:%d in %s: %s: `%s`%s" % (
+        return "SURVIVOR %s:%d in %s: %s: `%s`" % (
             r["file"], r["line"], r["function"], r["op"],
-            one_line(r["before"], 100), confirmed_in(r))
+            one_line(r["before"], 100))
     diff = tla.token_diff if r.get("lang") == "tla" else operators.token_diff
     old, new = diff(r["before"], r["replacement"])
     return "SURVIVOR %s:%d in %s: %s: `%s` -> `%s`" % (
@@ -1465,7 +1458,7 @@ def format_who_noticed(results):
     lines = [] if nobody else ["== nobody notices (0)"]
     for tests, some in by_tests.items():
         lines.append("== nobody notices (%d) %s" % (len(some), tests))
-        lines += ["  " + where(r) + confirmed_in(r) for r in some]
+        lines += ["  " + where(r) for r in some]
     ran = any(r.get("outside_ran") for r in mine)
     lines.append("== only tests that link the library notice (%d)%s" % (
         len(inside), "" if ran else "; no outside test was run"))
@@ -1537,8 +1530,9 @@ def count_inside_killers(args, src, startup, tests, timeout):
 # mutant needs (reach.py), outside tests first, then the usual killers. A kill
 # there is a kill. What A does not kill goes to phase B, in batches: the
 # mutants of a batch in one tree and the whole set of tests once, with
-# --keep_going. All pass: no test notices any of them. Some fail: the batch is
-# split in two, and so on, until each red has its mutant. A is only an order:
+# --keep_going. Some fail: the batch is split in two, and so on, until each
+# red has its mutant. All pass: each runs once more alone, since one mutant can
+# hide another; only what passes alone is a survivor. A is only an order:
 # a mutant that survives it is judged by every test, so what A leaves out
 # (a line without data, a test whose file was refused) costs time, not a
 # verdict.
@@ -1731,7 +1725,10 @@ def confirm_deferred(args, src, startup, library_kinds, phases, deferred,
     of them (a survivor of A, or one that only a test linking the library
     killed in A), then the usual killers of the survivors: two runs of a
     batch instead of one, but a mutant that an outside test kills is out of
-    the second. A survivor says in how large a batch it was confirmed."""
+    the second. One mutant can hide another in the same tree (an early return
+    that is always taken hides all that follows it), so a batch that passes
+    proves nothing of its mutants: each then runs alone, and only that makes
+    it a survivor."""
     kinds = {t: k for known in library_kinds.values()
              for t, k in known["kinds"].items()}
 
@@ -1740,12 +1737,13 @@ def confirm_deferred(args, src, startup, library_kinds, phases, deferred,
         if name == "outside":
             r["outside_ran"] = True
         if outcome[0] == "pass":
-            r["confirmed_in" if name == "usual" else "outside_confirmed_in"
-              ] = outcome[1]
-            if name == "usual":
-                r["status"] = "survived"
-            else:
+            if name != "usual":
+                r["outside_confirmed_in"] = outcome[1]
                 r.pop("outside_unknown", None)
+            if name == "alone" or (
+                    name == "usual" and outcome[1] == 1 and
+                    r.get("outside_confirmed_in", 1) == 1):
+                r["status"] = "survived"
             return
         _, rc, tail, confirmed = outcome
         status, killer = judge(rc, tail, d["m"])
@@ -1774,12 +1772,16 @@ def confirm_deferred(args, src, startup, library_kinds, phases, deferred,
         ("outside", [d for d in deferred
                      if library_kinds[d["m"]["target"]]["outside"]],
          lambda items: [outside_phase(outside_of(items))]),
-        ("usual", None, lambda items: phases))
+        ("usual", None, lambda items: phases),
+        ("alone", None, lambda items: (
+            [outside_phase(outside_of(items))] if outside_of(items) else []
+        ) + phases))
     for name, items, phases_of in steps:
-        if items is None:  # the survivors that no outside test killed
+        if items is None:  # those that no test has killed yet
             items = [d for d in deferred
                      if d["usual"] and d["r"]["status"] == "unconfirmed"]
-        for batch in batches([d["m"] for d in items], args.batch):
+        for batch in batches([d["m"] for d in items],
+                             1 if name == "alone" else args.batch):
             ids = {m["id"] for m in batch}
             settle(args, src, startup,
                    [d for d in items if d["m"]["id"] in ids], phases_of,
