@@ -195,7 +195,7 @@ class BackingOverloadsTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(std::string path,
                          MakeTempDirectory(::testing::TempDir(), "overloads"));
-    ASSERT_OK_AND_ASSIGN(dir_, syscalls::openat(BackingDirFd::Cwd(), path,
+    ASSERT_OK_AND_ASSIGN(dir_, syscalls::openat(BackingDirFd::kCwd, path,
                                                 O_RDONLY | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(file_, syscalls::openat(BackingDirFd(dir_), "f",
                                                  O_CREAT | O_RDWR, kFileMode));
@@ -550,9 +550,9 @@ TEST_F(BackingNewCallsTest, FchmodatAndUtimensatChangeTheObject) {
 // /proc/thread-self/fd as a descriptor, through which the link of a descriptor
 // is read from the root the directory was opened under.
 TEST_F(BackingNewCallsTest, ReadlinkIsThePathOfTheObject) {
-  ASSERT_OK_AND_ASSIGN(FileDescriptor fds,
-                       BackingOpenat(DirFd::Cwd(), "/proc/thread-self/fd",
-                                     O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fds,
+      BackingOpenat(DirFd::kCwd, "/proc/thread-self/fd", O_PATH | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(std::string dir_path, syscalls::readlink(fds, dir_));
   ASSERT_OK_AND_ASSIGN(std::string file_path, syscalls::readlink(fds, opath_));
   EXPECT_EQ(file_path, dir_path + "/f");
@@ -696,7 +696,7 @@ TEST_F(BackingOverloadsTest, FuseBackingOpenRegistersTheDescriptorGiven) {
   ASSERT_OK_AND_ASSIGN(std::string mountpoint,
                        MakeTempDirectory(::testing::TempDir(), "fuse"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor device,
-                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                       BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   ASSERT_THAT(
       BackingMount("overloads-fuse", mountpoint, "fuse", 0, data.c_str()),
@@ -747,7 +747,7 @@ TEST_F(BackingOverloadsTest, FuseBackingOpenRegistersTheDescriptorGiven) {
 // exec.
 TEST_F(BackingOverloadsTest, OpenatMakesAValidCloseOnExecDescriptor) {
   absl::StatusOr<BackingFd> opened = syscalls::openat(
-      BackingDirFd::Cwd(), ::testing::TempDir(), O_RDONLY | O_DIRECTORY);
+      BackingDirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY);
   ASSERT_THAT(opened, IsOk());
   EXPECT_TRUE(opened->valid());
   ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFD>(*opened));

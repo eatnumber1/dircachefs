@@ -277,7 +277,7 @@ std::string Mnt(std::string_view name) { return absl::StrCat(kMnt, "/", name); }
 
 absl::StatusOr<FileDescriptor> Open(std::string_view path, int flags,
                                     mode_t mode = 0) {
-  return BackingOpenat(DirFd::Cwd(), path, flags, mode);
+  return BackingOpenat(DirFd::kCwd, path, flags, mode);
 }
 
 // Drives every request the daemon serves (FuseDispatch, dcfs/fuse_dispatch.h)
@@ -298,11 +298,11 @@ absl::Status Workload() {
   RETURN_IF_ERROR(WriteFile(Mnt("new/f"), "written"));
   RETURN_IF_ERROR(ReadFileToString(Mnt("new/f")).status());
   RETURN_IF_ERROR(syscalls::chmod(Mnt("new/f"), 0600));
-  RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), Mnt("new/f"), 1, 1, 0));
+  RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, Mnt("new/f"), 1, 1, 0));
   RETURN_IF_ERROR(BackingTruncate(Mnt("new/f"), 1));
   constexpr struct timespec kTimes[2] = {{.tv_sec = 1, .tv_nsec = 0},
                                          {.tv_sec = 2, .tv_nsec = 0}};
-  RETURN_IF_ERROR(BackingUtimensat(DirFd::Cwd(), Mnt("new/f"), kTimes, 0));
+  RETURN_IF_ERROR(BackingUtimensat(DirFd::kCwd, Mnt("new/f"), kTimes, 0));
   {
     // An open that truncates, then the operations on an open file.
     ASSIGN_OR_RETURN(FileDescriptor fd, Open(Mnt("new/f"), O_RDWR | O_TRUNC));
@@ -319,7 +319,7 @@ absl::Status Workload() {
   }
   RETURN_IF_ERROR(syscalls::statfs(kMnt).status());
   RETURN_IF_ERROR(
-      BackingMknodat(DirFd::Cwd(), Mnt("new/fifo"), S_IFIFO | 0644, 0));
+      BackingMknodat(DirFd::kCwd, Mnt("new/fifo"), S_IFIFO | 0644, 0));
   {
     // O_TMPFILE: the tmpfile operation.
     ASSIGN_OR_RETURN(FileDescriptor tmp,
@@ -344,13 +344,13 @@ absl::Status Workload() {
   // Links and renames, with each flag.
   RETURN_IF_ERROR(syscalls::symlink("f", Mnt("new/link")));
   RETURN_IF_ERROR(syscalls::readlink(Mnt("new/link")).status());
-  RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), Mnt("new/f"), DirFd::Cwd(),
+  RETURN_IF_ERROR(BackingLinkat(DirFd::kCwd, Mnt("new/f"), DirFd::kCwd,
                                 Mnt("new/hard"), 0));
   RETURN_IF_ERROR(syscalls::rename(Mnt("new/f"), Mnt("dir/moved")));
   RETURN_IF_ERROR(syscalls::rename(Mnt("dir/old"), Mnt("new/old")));
-  RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), Mnt("new/old"), DirFd::Cwd(),
+  RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, Mnt("new/old"), DirFd::kCwd,
                                    Mnt("new/copy"), RENAME_EXCHANGE));
-  RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), Mnt("new/copy"), DirFd::Cwd(),
+  RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, Mnt("new/copy"), DirFd::kCwd,
                                    Mnt("new/kept"), RENAME_NOREPLACE));
   // A directory large enough that a listing takes several READDIR (or
   // READDIRPLUS) requests, each a page of entries.

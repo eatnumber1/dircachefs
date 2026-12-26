@@ -31,7 +31,7 @@ constexpr mode_t kFileMode = 0644;
 
 absl::Status Write(const std::string &path, std::string_view text) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path,
+                   BackingOpenat(DirFd::kCwd, path,
                                  O_CREAT | O_TRUNC | O_WRONLY, kFileMode));
   return BackingWrite(fd, text.data(), text.size()).status();
 }

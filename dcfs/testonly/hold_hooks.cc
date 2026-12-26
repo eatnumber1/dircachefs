@@ -204,7 +204,7 @@ bool IsCountersDir(DirFd dir) {
   std::string counters = Env("DCFS_COUNTERS_DIR");
   if (fd == nullptr || counters.empty()) return false;
   absl::StatusOr<struct stat> held = BackingFstat(*fd);
-  absl::StatusOr<struct stat> named = BackingFstatat(DirFd::Cwd(), counters);
+  absl::StatusOr<struct stat> named = BackingFstatat(DirFd::kCwd, counters);
   return held.ok() && named.ok() && held->st_dev == named->st_dev &&
          held->st_ino == named->st_ino;
 }

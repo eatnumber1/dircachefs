@@ -52,7 +52,7 @@ TEST(ClockFailsTest, WhatNeedsNoTimeIsServedAndWhatDoesFails) {
       InProcessMount::Start(source, mnt, absl::StrCat(TestTmp(), "/cache.db")));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), mnt, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+      BackingOpenat(DirFd::kCwd, mnt, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   ASSERT_THAT(BackingIoctl<kDcfsIocSync>(root), IsOk());
 
   // chosen: an errno that nothing else here gives.

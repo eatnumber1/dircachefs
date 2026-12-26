@@ -51,7 +51,7 @@ struct Placeholder {
 
 Placeholder OpenPlaceholder() {
   absl::StatusOr<FileDescriptor> opened = BackingOpenat(
-      DirFd::Cwd(), "/tmp", O_TMPFILE | O_RDWR | O_CLOEXEC, kFileMode);
+      DirFd::kCwd, "/tmp", O_TMPFILE | O_RDWR | O_CLOEXEC, kFileMode);
   CHECK_OK(opened);
   absl::StatusOr<struct stat> st = BackingFstat(*opened);
   CHECK_OK(st);
@@ -68,7 +68,7 @@ ino_t InodeOf(const FileDescriptor &fd) {
 // one it reads them through included).
 size_t OpenDescriptors() {
   absl::StatusOr<FileDescriptor> dir = BackingOpenat(
-      DirFd::Cwd(), "/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+      DirFd::kCwd, "/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   CHECK_OK(dir);
   std::vector<std::string> names;
   char buffer[kDirentBytes];

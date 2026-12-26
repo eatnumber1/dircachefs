@@ -183,7 +183,7 @@ TEST(CacheFsRegimeTest, ACacheOnAnotherDcfsWarnsAndRuns) {
   EXPECT_THAT(CompareTrees(outer_src, kMnt), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(kMnt, "/dir/b"), "beta"), IsOk());
   EXPECT_THAT(CompareTrees(outer_src, kMnt), IsOk());
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), absl::StrCat(outer_src, "/dir/b")),
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, absl::StrCat(outer_src, "/dir/b")),
               IsOk());
   ASSERT_THAT(outer->Unmount(), IsOk());
 

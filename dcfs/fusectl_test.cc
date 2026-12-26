@@ -188,12 +188,12 @@ struct OwnConnection {
 absl::StatusOr<OwnConnection> MountOwnConnection(
     const std::string &mountpoint) {
   ASSIGN_OR_RETURN(FileDescriptor device,
-                   BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                   BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   RETURN_IF_ERROR(
       BackingMount("fusectl-test", mountpoint, "fuse", 0, data.c_str()));
   ASSIGN_OR_RETURN(struct statx root,
-                   BackingStatx(DirFd::Cwd(), mountpoint, AT_STATX_DONT_SYNC,
+                   BackingStatx(DirFd::kCwd, mountpoint, AT_STATX_DONT_SYNC,
                                 STATX_BASIC_STATS));
   return OwnConnection{.device = std::move(device),
                        .number = root.stx_dev_minor};

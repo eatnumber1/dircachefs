@@ -43,7 +43,7 @@ constexpr std::size_t kStartAfterName = 19;
 // by its one read, or it is too long to want.
 absl::StatusOr<std::string> ReadProcFile(std::string_view path) {
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), path, O_RDONLY);
+      BackingOpenat(DirFd::kCwd, path, O_RDONLY);
   if (!fd.ok()) return fd.status();
   std::string text(kHostProcReadBytes, '\0');
   absl::StatusOr<std::size_t> got = BackingRead(*fd, text.data(), text.size());

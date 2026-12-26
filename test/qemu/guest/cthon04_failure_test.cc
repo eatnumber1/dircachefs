@@ -156,7 +156,7 @@ void ResetDebianImage() {
   ASSERT_THAT(Mkdir(kDebian),
               AnyOf(IsOk(), StatusIs(absl::StatusCode::kAlreadyExists)));
   absl::Cleanup remove_mountpoint = [] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), kDebian, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, kDebian, AT_REMOVEDIR), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(std::string device, RootfsDevice());
   ASSERT_THAT(BackingMount(device.c_str(), kDebian, "ext4", 0, nullptr),
@@ -167,10 +167,10 @@ void ResetDebianImage() {
   // Early failures need not have created these paths. A passwd left by a
   // faulty rollback has already failed ExpectNoPasswd before this reset.
   for (std::string_view dir : {kSrc, kMnt, kNfs, kRpcPipefs}) {
-    BackingUnlinkat(DirFd::Cwd(), Outside(dir), AT_REMOVEDIR).IgnoreError();
+    BackingUnlinkat(DirFd::kCwd, Outside(dir), AT_REMOVEDIR).IgnoreError();
   }
-  BackingUnlinkat(DirFd::Cwd(), Outside("/etc/passwd"), 0).IgnoreError();
-  BackingUnlinkat(DirFd::Cwd(), absl::StrCat(TestTmp(), "/t"), AT_REMOVEDIR)
+  BackingUnlinkat(DirFd::kCwd, Outside("/etc/passwd"), 0).IgnoreError();
+  BackingUnlinkat(DirFd::kCwd, absl::StrCat(TestTmp(), "/t"), AT_REMOVEDIR)
       .IgnoreError();
 }
 
@@ -208,7 +208,7 @@ void ExpectNoMount(std::string_view path) {
 }
 
 void ExpectAbsent(std::string_view path) {
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), path),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, path),
               StatusIs(absl::StatusCode::kNotFound))
       << path;
 }
@@ -219,7 +219,7 @@ void ExpectNoImageDirectories() {
   constexpr std::string_view kInspect = "/cthon04-inspect";
   ASSERT_THAT(Mkdir(kInspect), IsOk());
   absl::Cleanup remove_mountpoint = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), kInspect, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, kInspect, AT_REMOVEDIR), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(std::string device, RootfsDevice());
   ASSERT_THAT(BackingMount(device.c_str(), kInspect, "ext4", 0, nullptr),
@@ -233,7 +233,7 @@ void ExpectNoImageDirectories() {
 }
 
 void ExpectNoPasswd() {
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Outside("/etc/passwd")),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Outside("/etc/passwd")),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -372,7 +372,7 @@ TEST(Cthon04RollbackTest, NotifySocketIsRemovedAndClosedAfterPostBindFailure) {
     EXPECT_THAT(StatusToErrno(StartRpcbind().status()), Eq(EAGAIN));
     faults = {};
     EXPECT_THAT(
-        BackingFstatat(DirFd::Cwd(), Outside("/run/cthon04-rpcbind-ready")),
+        BackingFstatat(DirFd::kCwd, Outside("/run/cthon04-rpcbind-ready")),
         StatusIs(absl::StatusCode::kNotFound));
     ASSERT_OK_AND_ASSIGN(auto after, ListDirectory("/proc/self/fd"));
     EXPECT_THAT(after, Eq(before));
@@ -393,7 +393,7 @@ TEST(Cthon04RollbackTest,
       faults = {};
       ExpectNoChildren();
       EXPECT_THAT(
-          BackingFstatat(DirFd::Cwd(), Outside("/run/cthon04-rpcbind-ready")),
+          BackingFstatat(DirFd::kCwd, Outside("/run/cthon04-rpcbind-ready")),
           StatusIs(absl::StatusCode::kNotFound));
       ASSERT_OK_AND_ASSIGN(auto after, ListDirectory("/proc/self/fd"));
       EXPECT_THAT(after, Eq(before));

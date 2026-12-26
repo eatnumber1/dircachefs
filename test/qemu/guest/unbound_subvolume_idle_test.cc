@@ -51,7 +51,7 @@ void SetName(Args &args, std::string_view name) {
 }
 
 absl::StatusOr<FileDescriptor> OpenDirectory(std::string_view path) {
-  return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+  return BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY);
 }
 
 // An empty subvolume `name` in the directory `dir`
@@ -201,7 +201,7 @@ class UnboundSubvolumeIdleTest : public ::testing::Test {
   absl::Status StatAll(const std::vector<std::string> &paths) const {
     for (const std::string &path : paths) {
       RETURN_IF_ERROR(
-          BackingFstatat(DirFd::Cwd(), Cached(path), AT_SYMLINK_NOFOLLOW)
+          BackingFstatat(DirFd::kCwd, Cached(path), AT_SYMLINK_NOFOLLOW)
               .status());
     }
     return absl::OkStatus();
@@ -251,7 +251,7 @@ class UnboundSubvolumeIdleTest : public ::testing::Test {
 // reads its inode.
 TEST_F(UnboundSubvolumeIdleTest, TheCounterSeesAReadOfTheDisk) {
   ASSERT_OK_AND_ASSIGN(uint64_t reads, ReadsAfterDrop([&]() -> absl::Status {
-                         return BackingFstatat(DirFd::Cwd(),
+                         return BackingFstatat(DirFd::kCwd,
                                                Src("plain/p0/file-39"),
                                                AT_SYMLINK_NOFOLLOW)
                              .status();

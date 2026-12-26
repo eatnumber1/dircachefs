@@ -165,13 +165,13 @@ struct Seen {
 absl::StatusOr<Seen> Look(std::string_view dir) {
   Seen seen;
   ASSIGN_OR_RETURN(seen.names, ListDirectory(dir));
-  ASSIGN_OR_RETURN(struct stat dir_st, BackingFstatat(DirFd::Cwd(), dir));
+  ASSIGN_OR_RETURN(struct stat dir_st, BackingFstatat(DirFd::kCwd, dir));
   seen.dir = absl::StrFormat("mode %o size %d mtime %d.%09d ctime %d.%09d",
                              dir_st.st_mode, dir_st.st_size,
                              dir_st.st_mtim.tv_sec, dir_st.st_mtim.tv_nsec,
                              dir_st.st_ctim.tv_sec, dir_st.st_ctim.tv_nsec);
   std::string file = Path(dir, "f");
-  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), file));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, file));
   seen.size = st.st_size;
   seen.mode = absl::StrFormat("%o", st.st_mode & kModeBits);
   std::string list(kXattrBuffer, '\0');

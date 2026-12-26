@@ -345,7 +345,7 @@ absl::StatusOr<FileDescriptor> OpenDaemonLockDir(std::string_view dir) {
   if (!made.ok() && StatusToErrno(made) != EEXIST) {
     return absl::StatusBuilder(made) << "creating " << dir;
   }
-  return BackingOpenat(DirFd::Cwd(), dir, O_PATH | O_DIRECTORY);
+  return BackingOpenat(DirFd::kCwd, dir, O_PATH | O_DIRECTORY);
 }
 
 absl::StatusOr<std::string> ReadMountinfoAt(const FileDescriptor &proc) {

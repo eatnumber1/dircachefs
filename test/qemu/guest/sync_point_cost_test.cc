@@ -291,7 +291,7 @@ absl::Status BaselineFiles(const SyncCase &spec, Workload &work) {
 
 absl::StatusOr<Workload> Baseline(const SyncCase &spec) {
   Workload work;
-  ASSIGN_OR_RETURN(work.root, BackingOpenat(DirFd::Cwd(), kMount, O_DIRECTORY));
+  ASSIGN_OR_RETURN(work.root, BackingOpenat(DirFd::kCwd, kMount, O_DIRECTORY));
   if (spec.shape != SyncShape::kDirectories) {
     RETURN_IF_ERROR(BaselineFiles(spec, work));
     RETURN_IF_ERROR(BackingSyncfs(work.root));
@@ -365,7 +365,7 @@ absl::Status Dirty(const SyncCase &spec, Workload &work) {
 absl::Status AppendProbe(std::string_view command) {
   ASSIGN_OR_RETURN(
       auto fd,
-      BackingOpenat(DirFd::Cwd(), absl::StrCat(kTracing, "/kprobe_events"),
+      BackingOpenat(DirFd::kCwd, absl::StrCat(kTracing, "/kprobe_events"),
                     O_WRONLY | O_APPEND, kFileMode));
   RETURN_IF_ERROR(BackingWrite(fd, command.data(), command.size()).status())
       << " to kprobe_events: " << command;
@@ -611,7 +611,7 @@ class Settle {
     RETURN_IF_ERROR(Write(tracefs.Path("tracing_on"), "1"));
     ASSIGN_OR_RETURN(
         pipe_,
-        BackingOpenat(DirFd::Cwd(), tracefs.Path("trace_pipe"), O_RDONLY));
+        BackingOpenat(DirFd::kCwd, tracefs.Path("trace_pipe"), O_RDONLY));
     return absl::OkStatus();
   }
 
@@ -1255,7 +1255,7 @@ absl::Status SetUpGuest() {
       RunCommand({"/bin/sh", "-c",
                   "cd / && gzip -dc /test/data/fstools_cpio | cpio -id"}));
   RETURN_IF_ERROR(BackingUmount2("/tmp/test_tmpdir", 0));
-  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), kMount, kDirMode));
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, kMount, kDirMode));
   ASSIGN_OR_RETURN(auto cache,
                    ReadFileToString("/sys/block/vdb/queue/write_cache"));
   if (cache != "write back\n") {
@@ -1495,7 +1495,7 @@ absl::StatusOr<bool> AFirstFileWakesTheFlusher(SyncFilesystem filesystem) {
       Write(tracefs.Path("events/workqueue/workqueue_queue_work/enable"), "1"));
   RETURN_IF_ERROR(Write(tracefs.Path("tracing_on"), "1"));
   ASSIGN_OR_RETURN(FileDescriptor root,
-                   BackingOpenat(DirFd::Cwd(), kMount, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, kMount, O_RDONLY | O_DIRECTORY));
   RETURN_IF_ERROR(Create(root, "first"));
   RETURN_IF_ERROR(Write(tracefs.Path("tracing_on"), "0"));
   ASSIGN_OR_RETURN(std::string trace, ReadFileToString(tracefs.Path("trace")));

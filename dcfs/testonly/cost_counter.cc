@@ -211,12 +211,12 @@ std::optional<int64_t> ProcessStartTicks(std::string_view stat) {
 std::string CountersDirectory(std::string_view directory,
                               std::string_view init_root) {
   if (directory.empty()) return std::string(directory);
-  if (BackingFstatat(DirFd::Cwd(), directory).ok()) {
+  if (BackingFstatat(DirFd::kCwd, directory).ok()) {
     return std::string(directory);
   }
   std::string under_init = absl::StrCat(init_root, directory);
-  return BackingFstatat(DirFd::Cwd(), under_init).ok() ? under_init
-                                                       : std::string(directory);
+  return BackingFstatat(DirFd::kCwd, under_init).ok() ? under_init
+                                                      : std::string(directory);
 }
 
 std::string CountersFileIn(std::string_view directory, int pid,
@@ -234,7 +234,7 @@ std::unique_ptr<CostCounter> MakeCostCounter(const std::string &path,
   std::string_view name =
       slash == std::string_view::npos ? full : full.substr(slash + 1);
   absl::StatusOr<FileDescriptor> opened =
-      BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY | O_NOCTTY);
+      BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY | O_NOCTTY);
   if (!opened.ok() && !named) {
     LOG(WARNING) << "no cost counters: " << opened.status();
     return std::make_unique<CostCounter>();

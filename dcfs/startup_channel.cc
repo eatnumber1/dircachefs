@@ -68,7 +68,7 @@ absl::Status DetachDaemon() {
   RETURN_IF_ERROR(syscalls::setsid().status());
   RETURN_IF_ERROR(syscalls::chdir("/"));
   ASSIGN_OR_RETURN(FileDescriptor null,
-                   BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR));
+                   BackingOpenat(DirFd::kCwd, "/dev/null", O_RDWR));
   for (int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
     RETURN_IF_ERROR(syscalls::dup2(null, fd));
   }

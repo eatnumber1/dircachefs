@@ -125,7 +125,7 @@ class TrimLabelTest : public ::testing::Test {
   }
 
   static absl::StatusOr<FileDescriptor> Open(std::string_view dir) {
-    return BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    return BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   }
 
   // `fn` run as alice (no capabilities) on a descriptor of `dir`.
@@ -190,7 +190,7 @@ TEST_F(TrimLabelTest, FstrimOnTheMountTrimsAsNatively) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor file,
-      BackingOpenat(DirFd::Cwd(), Path(kMnt, "f"), O_RDONLY | O_CLOEXEC));
+      BackingOpenat(DirFd::kCwd, Path(kMnt, "f"), O_RDONLY | O_CLOEXEC));
   EXPECT_THAT(Fitrim(file, kWholeRange), IsOk());
 }
 

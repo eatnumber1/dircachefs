@@ -319,7 +319,7 @@ namespace {
 // The thin `*at` argument of `dirfd`, which borrows the same descriptor.
 DirFd ThinDirFd(BackingDirFd dirfd) {
   const BackingFd *const fd = dirfd.descriptor();
-  return fd == nullptr ? DirFd::Cwd() : DirFd(BackingAccess::Get(*fd));
+  return fd == nullptr ? DirFd::kCwd : DirFd(BackingAccess::Get(*fd));
 }
 
 // The descriptor `opened` made, as a backing one.
@@ -605,13 +605,13 @@ absl::StatusOr<BackingFd> syscalls::open(const BackingFd &fd, int flags,
 }
 
 absl::Status syscalls::fchmodat(const BackingFd &fd, mode_t mode) {
-  return syscalls::fchmodat(DirFd::Cwd(), ProcFdPath(BackingAccess::Get(fd)),
+  return syscalls::fchmodat(DirFd::kCwd, ProcFdPath(BackingAccess::Get(fd)),
                             mode, 0);
 }
 
 absl::Status syscalls::utimensat(const BackingFd &fd,
                                  const struct timespec times[2]) {
-  return syscalls::utimensat(DirFd::Cwd(), ProcFdPath(BackingAccess::Get(fd)),
+  return syscalls::utimensat(DirFd::kCwd, ProcFdPath(BackingAccess::Get(fd)),
                              times, 0);
 }
 

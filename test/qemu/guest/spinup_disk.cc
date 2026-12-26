@@ -113,7 +113,7 @@ absl::Status BackingDisk::Remount() {
 // (FlushBuffersAtStart).
 absl::Status BackingDisk::FlushBuffers() {
   ASSIGN_OR_RETURN(FileDescriptor disk,
-                   BackingOpenat(DirFd::Cwd(), device_, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, device_, O_RDONLY));
   return BackingIoctl<BLKFLSBUF>(disk, 0).status();
 }
 
@@ -157,7 +157,7 @@ absl::StatusOr<Seen> BackingDisk::Read() {
 absl::Status BackingDisk::Quiesce() {
   if (mounted_) {
     ASSIGN_OR_RETURN(FileDescriptor dir,
-                     BackingOpenat(DirFd::Cwd(), dir_, O_RDONLY | O_DIRECTORY));
+                     BackingOpenat(DirFd::kCwd, dir_, O_RDONLY | O_DIRECTORY));
     RETURN_IF_ERROR(BackingSyncfs(dir));
     // ext4, xfs and btrfs all freeze, and this runs as root: a failed freeze
     // or thaw is an error, not a quiescence that skipped its second half.

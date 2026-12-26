@@ -104,7 +104,7 @@ class NfsRecallTest : public Cthon04Test {
   // The export's inode number of `name`, as nfsd lists it.
   static absl::StatusOr<uint64_t> InodeOf(std::string_view name) {
     ASSIGN_OR_RETURN(struct stat st,
-                     BackingFstatat(DirFd::Cwd(), OnServer(name), 0));
+                     BackingFstatat(DirFd::kCwd, OnServer(name), 0));
     return st.st_ino;
   }
 
@@ -154,7 +154,7 @@ class NfsRecallTest : public Cthon04Test {
   static absl::Status Write(std::string_view name, bool synced) {
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), Through(name), O_CREAT | O_RDWR, 0644));
+        BackingOpenat(DirFd::kCwd, Through(name), O_CREAT | O_RDWR, 0644));
     ASSIGN_OR_RETURN(
         size_t wrote,
         BackingWrite(fd, "written", std::string_view("written").size()));
@@ -167,7 +167,7 @@ class NfsRecallTest : public Cthon04Test {
   // What the client's own mount and dcfs say of `name`.
   static std::string Stat(const std::string &path) {
     absl::StatusOr<struct stat> st =
-        BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+        BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
     if (!st.ok()) return st.status().ToString();
     return absl::StrFormat("size=%d nlink=%d mode=%o", st->st_size,
                            st->st_nlink, st->st_mode);
@@ -186,12 +186,12 @@ class NfsRecallTest : public Cthon04Test {
 // says and writes is what the client's mount does.
 void NfsRecallTest::ExpectUseWithoutADelegation() {
   ASSERT_OK_AND_ASSIGN(uint64_t inode, InodeOf("r"));
-  ASSERT_THAT(BackingOpenat(DirFd::Cwd(), Through("r"), O_RDWR), IsOk());
+  ASSERT_THAT(BackingOpenat(DirFd::kCwd, Through("r"), O_RDWR), IsOk());
   ASSERT_THAT(NoRecallYet(), IsOk());
   ASSERT_THAT(AnyListed({inode}), IsOkAndHolds(true));
   // Waits for the return of the delegation.
   ASSERT_OK_AND_ASSIGN(FileDescriptor at_server,
-                       BackingOpenat(DirFd::Cwd(), OnServer("r"), O_WRONLY));
+                       BackingOpenat(DirFd::kCwd, OnServer("r"), O_WRONLY));
   EXPECT_THAT(NoRecallYet(), StatusIs(absl::StatusCode::kFailedPrecondition));
   // That open may go on before nfsd's list is without the delegation: its lease
   // ends first, then the entry (fs/nfsd/nfs4state.c:destroy_unhashed_deleg,
@@ -200,7 +200,7 @@ void NfsRecallTest::ExpectUseWithoutADelegation() {
 
   ASSERT_THAT(WriteFile(Through("r"), "written again"), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor open_file,
-                       BackingOpenat(DirFd::Cwd(), Through("r"), O_RDWR));
+                       BackingOpenat(DirFd::kCwd, Through("r"), O_RDWR));
   EXPECT_THAT(AnyListed({inode}), IsOkAndHolds(false));
   EXPECT_EQ(Stat(Through("r")), Stat(OnClient("r")));
   EXPECT_THAT(ReadFileToString(Through("r")), IsOkAndHolds("written again"));
@@ -221,12 +221,12 @@ TEST_F(NfsRecallTest, DcfsGivesAndTakesAsTheClientDoesAfterARecall) {
   // on the client that holds its delegation.
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor open_file,
-      BackingOpenat(DirFd::Cwd(), Through("o"), O_CREAT | O_RDWR, 0644));
+      BackingOpenat(DirFd::kCwd, Through("o"), O_CREAT | O_RDWR, 0644));
   ASSERT_THAT(BackingWrite(open_file, "still open", 10).status(), IsOk());
   opened_.push_back(std::move(open_file));
   // Opened for reading only.
   ASSERT_OK_AND_ASSIGN(FileDescriptor read_file,
-                       BackingOpenat(DirFd::Cwd(), Through("r"), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Through("r"), O_RDONLY));
   opened_.push_back(std::move(read_file));
 
   // The precondition: nfsd lists the written files. A test that finds none
@@ -276,7 +276,7 @@ TEST_F(NfsRecallTest, DcfsGivesAndTakesAsTheClientDoesAfterARecall) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor dir,
-        BackingOpenat(DirFd::Cwd(), Outside(kNfs), O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, Outside(kNfs), O_RDONLY | O_DIRECTORY));
     ASSERT_THAT(BackingSyncfs(dir), IsOk());
   }
   ASSERT_THAT(DropAllBut(kNfsdShrinkers, kNfsdClientShrinker), IsOk());

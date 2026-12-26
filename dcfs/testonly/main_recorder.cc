@@ -43,7 +43,7 @@ ProtocolEvents &MainProtocolEvents() {
     // nothing in the repository reads back.
     constexpr mode_t kTraceMode = 0600;
     absl::StatusOr<FileDescriptor> opened =
-        BackingOpenat(DirFd::Cwd(), path,
+        BackingOpenat(DirFd::kCwd, path,
                       O_WRONLY | O_APPEND | O_CREAT | O_NOCTTY, kTraceMode);
     CHECK_OK(opened) << "opening the trace file " << path;
     // Never closed: the recorder lives for the life of the process.

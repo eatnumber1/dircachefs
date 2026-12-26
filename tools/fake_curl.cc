@@ -50,7 +50,7 @@ absl::Status Run() {
   constexpr auto kMode = 0644;
   ASSIGN_OR_RETURN(
       dcfs::FileDescriptor record,
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), directory + "/curl.record",
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, directory + "/curl.record",
                           O_WRONLY | O_CREAT | O_APPEND, kMode));
   std::string entry = absl::StrCat(
       "ARGV\n", absl::StrReplaceAll(arguments, {{std::string(1, '\0'), "\n"}}),

@@ -90,7 +90,7 @@ std::string_view g_signal_fifo;
 void ReleaseTheChild() {
   // Opens when the child opens the fifo to read.
   absl::StatusOr<dcfs::FileDescriptor> fifo =
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), g_signal_fifo, O_WRONLY);
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, g_signal_fifo, O_WRONLY);
   constexpr std::string_view kLine = "go\n";
   if (fifo.ok()) {
     EXPECT_THAT(dcfs::BackingWrite(*fifo, kLine.data(), kLine.size()),
@@ -755,7 +755,7 @@ absl::StatusOr<ProgramRun> RunWithNoRoomForAPidfd(
   RETURN_IF_ERROR(syscalls::setrlimit(RLIMIT_NOFILE, limit));
   std::vector<FileDescriptor> filling;
   auto open_null = [] {
-    return BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
+    return BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY);
   };
   for (absl::StatusOr<FileDescriptor> opened = open_null(); opened.ok();
        opened = open_null()) {
@@ -853,8 +853,8 @@ absl::StatusOr<std::string> MakeFifo(const std::string &name) {
   constexpr mode_t kFifoMode = 0666;
   std::string path = "/tmp/" + name;
   UnlinkIfThere(path);
-  RETURN_IF_ERROR(BackingMknodat(DirFd::Cwd(), path, S_IFIFO | kFifoMode, 0));
-  RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), path, kFifoMode, 0));
+  RETURN_IF_ERROR(BackingMknodat(DirFd::kCwd, path, S_IFIFO | kFifoMode, 0));
+  RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, path, kFifoMode, 0));
   return path;
 }
 
@@ -1012,7 +1012,7 @@ TEST_F(DieWithCallerTest, TheChildIsKilledWhenTheCallerIsKilled) {
   UnlinkIfThere(survived_);
   // Read-write, so that opening it waits for no writer.
   ASSERT_OK_AND_ASSIGN(FileDescriptor reading,
-                       BackingOpenat(DirFd::Cwd(), pid_fifo_, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, pid_fifo_, O_RDWR));
   ASSERT_OK_AND_ASSIGN(pid_t caller, syscalls::fork());
   if (caller == 0) {
     bool ran = RunProgram("/bin/sh",
@@ -1044,7 +1044,7 @@ TEST_F(DieWithCallerTest, TheChildIsKilledWhenTheCallerIsKilled) {
   // Read-write, so that opening it waits for no reader, and kept open while
   // the program may read: what is written stays in the fifo.
   ASSERT_OK_AND_ASSIGN(FileDescriptor go,
-                       BackingOpenat(DirFd::Cwd(), go_fifo_, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, go_fifo_, O_RDWR));
   constexpr std::string_view kGo = "go\n";
   ASSERT_THAT(BackingWrite(go, kGo.data(), kGo.size()), IsOk());
   absl::StatusOr<FileDescriptor> pidfd = syscalls::pidfd_open(program);
@@ -1055,7 +1055,7 @@ TEST_F(DieWithCallerTest, TheChildIsKilledWhenTheCallerIsKilled) {
   } else {
     EXPECT_EQ(StatusToErrno(pidfd.status()), ESRCH);
   }
-  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), survived_).ok());
+  EXPECT_FALSE(BackingFstatat(DirFd::kCwd, survived_).ok());
 }
 
 TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {

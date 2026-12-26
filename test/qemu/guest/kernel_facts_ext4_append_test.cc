@@ -105,14 +105,14 @@ class AppendFactsTest : public FailingDiskTest {
     size_t expected_size = before + (with_root_fsync ? appended_bytes : 0);
     ASSERT_THAT(Mount("ext4", Options(journal)), IsOk());
     mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(
-        root_, BackingOpenat(DirFd::Cwd(), mount_point_, O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(root_,
+                         BackingOpenat(DirFd::kCwd, mount_point_, O_DIRECTORY));
     // The disk is the guest's, formatted once: each case has a file of its own.
     std::string path = absl::StrCat(mount_point_, "/file-", ++cases_);
     {
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor file,
-          BackingOpenat(DirFd::Cwd(), path, O_CREAT | O_WRONLY, 0600));
+          BackingOpenat(DirFd::kCwd, path, O_CREAT | O_WRONLY, 0600));
       std::string old(before, 'o');
       if (before != 0) {
         ASSERT_THAT(BackingPwrite(file, old.data(), old.size(), 0),
@@ -136,7 +136,7 @@ class AppendFactsTest : public FailingDiskTest {
     mounted_ = true;
     {
       ASSERT_OK_AND_ASSIGN(FileDescriptor again,
-                           BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                           BackingOpenat(DirFd::kCwd, path, O_RDONLY));
       ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(again));
       EXPECT_EQ(static_cast<size_t>(st.st_size), expected_size);
       // Every byte within the size is what was written there.

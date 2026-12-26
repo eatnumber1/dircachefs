@@ -39,7 +39,7 @@ Observers &CheckingObservers() {
   static Observers *observers = [] {
     // No console (outside a guest): the abort on stderr is all there is.
     absl::StatusOr<FileDescriptor> console =
-        BackingOpenat(DirFd::Cwd(), "/dev/console", O_WRONLY | O_NOCTTY);
+        BackingOpenat(DirFd::kCwd, "/dev/console", O_WRONLY | O_NOCTTY);
     // The marker //test/qemu:invariant_checks_on_test looks for in the log
     // of a daemon in the fast tier's guest (the gate's self-check).
     LOG(WARNING) << "invariant checks: on (the testonly checking build; "

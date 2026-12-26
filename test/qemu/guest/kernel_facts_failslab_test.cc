@@ -138,7 +138,7 @@ absl::Status WriteDurably(const std::string &path, int flags,
                           std::string_view data) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | flags, 0644));
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | flags, 0644));
   size_t done = 0;
   std::string_view rest = data.substr(0, kBytes);
   while (!rest.empty()) {
@@ -153,7 +153,7 @@ absl::Status WriteDurably(const std::string &path, int flags,
 // The file's bytes, read with O_DIRECT so that they come from the disk.
 absl::StatusOr<AlignedBuffer> ReadFromDisk(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECT));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECT));
   AlignedBuffer buf = MakeAlignedBuffer(kBytes);
   std::span<char> bytes = SpanOf(buf.get(), kBytes);
   size_t done = 0;

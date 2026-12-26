@@ -104,7 +104,7 @@ class MountIdFactsTest : public ::testing::Test {
     RETURN_IF_ERROR(BackingMount(
         "/dev/vdc", mount_point_, "ext4", 0,
         "commit=3600,noinit_itable,no_prefetch_block_bitmaps,nodiscard"));
-    return BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY);
+    return BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY);
   }
 
   std::string mount_point_;
@@ -143,7 +143,7 @@ TEST_F(MountIdFactsTest, ARemountKeepsTheIdAndABindMountHasAnother) {
       IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor bound,
-      BackingOpenat(DirFd::Cwd(), bind, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, bind, O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(MountId(bound), IsOkAndHolds(Ne(id)));
   EXPECT_THAT(MountId(root), IsOkAndHolds(id));
   bound = FileDescriptor();

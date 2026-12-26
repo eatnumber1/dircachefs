@@ -48,7 +48,7 @@ constexpr size_t kBlockBytes = 4096;
 
 // A new empty file at `path`.
 absl::Status MakeFile(const std::string &path) {
-  return BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_EXCL,
+  return BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_EXCL,
                        kFileMode)
       .status();
 }
@@ -105,7 +105,7 @@ absl::StatusOr<int> FillMetadata(const std::string &dir, int made) {
 // found no space.
 absl::StatusOr<int> Fill(const std::string &dir, const FileDescriptor &root) {
   ASSIGN_OR_RETURN(FileDescriptor big,
-                   BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/big"),
+                   BackingOpenat(DirFd::kCwd, absl::StrCat(dir, "/big"),
                                  O_WRONLY | O_CREAT | O_EXCL, kFileMode));
   int made = 0;
   while (true) {
@@ -119,9 +119,9 @@ absl::StatusOr<int> Fill(const std::string &dir, const FileDescriptor &root) {
 
 // Gives the space back to the tests after this one, which share the disk.
 absl::Status Empty(const std::string &dir, int files) {
-  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(dir, "/big"), 0));
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, absl::StrCat(dir, "/big"), 0));
   for (int i = 0; i < files; ++i) {
-    RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), Filler(dir, i), 0));
+    RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, Filler(dir, i), 0));
   }
   return absl::OkStatus();
 }
@@ -134,37 +134,35 @@ TEST_F(FullDiskUnlinkFactsTest, ARemovalWorksAndOutlivesAPowerCut) {
   std::string later = absl::StrCat(dir, "/later");
   int files = 0;
   {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir, kDirectoryMode), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir, kDirectoryMode), IsOk());
     ASSERT_THAT(MakeFile(mark), IsOk());
     ASSERT_THAT(MakeFile(later), IsOk());
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor held,
-        BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(files, Fill(dir, held));
     // Full for root: neither a block of data nor an empty file.
     {
-      ASSERT_OK_AND_ASSIGN(
-          FileDescriptor big,
-          BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/big"),
-                        O_WRONLY | O_APPEND));
+      ASSERT_OK_AND_ASSIGN(FileDescriptor big,
+                           BackingOpenat(DirFd::kCwd, absl::StrCat(dir, "/big"),
+                                         O_WRONLY | O_APPEND));
       std::string block(kBlockBytes, 'f');
       ASSERT_EQ(Result(BackingWrite(big, block.data(), block.size()).status()),
                 "ENOSPC");
     }
     ASSERT_EQ(Result(MakeFile(Filler(dir, files))), "ENOSPC");
 
-    EXPECT_EQ(Result(BackingUnlinkat(DirFd::Cwd(), mark, 0)), "ok");
+    EXPECT_EQ(Result(BackingUnlinkat(DirFd::kCwd, mark, 0)), "ok");
     EXPECT_EQ(Result(BackingFsync(held)), "ok");
     // The control: nothing made this one durable, so the cut takes it back.
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), later, 0), IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, later, 0), IsOk());
     ASSERT_THAT(DropWrites(), IsOk());
   }
   ASSERT_THAT(Unmount(), IsOk());
   ASSERT_THAT(Works(), IsOk());
   ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
-  std::string of_mark = Result(BackingFstatat(DirFd::Cwd(), mark, 0).status());
-  std::string of_later =
-      Result(BackingFstatat(DirFd::Cwd(), later, 0).status());
+  std::string of_mark = Result(BackingFstatat(DirFd::kCwd, mark, 0).status());
+  std::string of_later = Result(BackingFstatat(DirFd::kCwd, later, 0).status());
   EXPECT_THAT(Empty(dir, files), IsOk());
   ASSERT_THAT(Unmount(), IsOk());
   EXPECT_EQ(of_mark, "ENOENT");

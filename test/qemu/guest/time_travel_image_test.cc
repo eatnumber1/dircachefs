@@ -55,7 +55,7 @@ TEST(TimeTravelImageTest, ASeededExt4HasTheUuidOfItsSeed) {
   ASSERT_OK_AND_ASSIGN(std::string seed, SeedOfTheCommandLine());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), kRoot, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, kRoot, O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(IdentifiedSource source, IdentifySource(root));
   EXPECT_EQ(UuidDigits(source.identity),
             absl::StrReplaceAll(UmlSeededUuid(seed, kFirstDiskLetter, "uuid"),

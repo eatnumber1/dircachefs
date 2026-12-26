@@ -332,7 +332,7 @@ absl::Status Scenario::CheckColdReads() {
   RETURN_IF_ERROR(DropCaches(true));
   ASSIGN_OR_RETURN(Seen before_inode, backing_.Read());
   RETURN_IF_ERROR(
-      BackingFstatat(DirFd::Cwd(), kInode, AT_SYMLINK_NOFOLLOW).status());
+      BackingFstatat(DirFd::kCwd, kInode, AT_SYMLINK_NOFOLLOW).status());
   ASSIGN_OR_RETURN(Seen after_inode, backing_.Read());
   uint64_t data_reads = Minus(after_data, before_data).reads;
   uint64_t inode_reads = Minus(after_inode, before_inode).reads;
@@ -665,7 +665,7 @@ absl::Status Scenario::Run() {
         what, kind,
         []() -> absl::Status {
           RETURN_IF_ERROR(StepClock());
-          return BackingFstatat(DirFd::Cwd(), kMnt, 0).status();
+          return BackingFstatat(DirFd::kCwd, kMnt, 0).status();
         },
         true);
   };
@@ -680,7 +680,7 @@ absl::Status Scenario::Run() {
           std::string temporary = absl::StrCat(name, ".tmp");
           RETURN_IF_ERROR(WriteFile(temporary, content));
           RETURN_IF_ERROR(
-              BackingRenameat2(DirFd::Cwd(), temporary, DirFd::Cwd(), name, 0));
+              BackingRenameat2(DirFd::kCwd, temporary, DirFd::kCwd, name, 0));
         }
         return absl::OkStatus();
       },

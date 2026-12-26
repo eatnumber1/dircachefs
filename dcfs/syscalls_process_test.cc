@@ -261,7 +261,7 @@ TEST(SyscallsProcessTest, PosixSpawnDup2CopiesTheCallersDescriptor) {
   constexpr mode_t kOutputMode = 0600;
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor file,
-      BackingOpenat(DirFd::Cwd(), output, O_WRONLY | O_CREAT | O_TRUNC,
+      BackingOpenat(DirFd::kCwd, output, O_WRONLY | O_CREAT | O_TRUNC,
                     kOutputMode));
   EXPECT_EQ(SpawnShellExitStatus("echo copied",
                                  {syscalls::SpawnAction::Dup2(
@@ -297,9 +297,9 @@ TEST(SyscallsProcessTest, PosixSpawnDup2OfAnInvalidDescriptorIsEbadf) {
 
 TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {
   absl::StatusOr<FileDescriptor> a =
-      BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
+      BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY);
   absl::StatusOr<FileDescriptor> b =
-      BackingOpenat(DirFd::Cwd(), "/dev/zero", O_RDONLY);
+      BackingOpenat(DirFd::kCwd, "/dev/zero", O_RDONLY);
   ASSERT_THAT(a, IsOk());
   ASSERT_THAT(b, IsOk());
   ASSERT_THAT(syscalls::dup2(*a, DescriptorNumber(*b)), IsOk());
@@ -313,9 +313,9 @@ TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {
 // an empty target (no number) is EBADF.
 TEST(SyscallsProcessTest, Dup2OntoAHeldDescriptorReplacesWhatItRefersTo) {
   absl::StatusOr<FileDescriptor> a =
-      BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
+      BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY);
   absl::StatusOr<FileDescriptor> b =
-      BackingOpenat(DirFd::Cwd(), "/dev/zero", O_RDONLY);
+      BackingOpenat(DirFd::kCwd, "/dev/zero", O_RDONLY);
   ASSERT_THAT(a, IsOk());
   ASSERT_THAT(b, IsOk());
   ASSERT_THAT(syscalls::dup2(*a, *b), IsOk());

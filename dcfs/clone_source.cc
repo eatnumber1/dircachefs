@@ -40,7 +40,7 @@ absl::StatusOr<FileDescriptor> CloneInNewNamespace(
       std::string path,
       read_link(std::string_view(fd_path).substr(fd_path.rfind('/') + 1)));
   ASSIGN_OR_RETURN(FileDescriptor copy,
-                   BackingOpenat(DirFd::Cwd(), path, O_PATH | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, path, O_PATH | O_DIRECTORY));
   ASSIGN_OR_RETURN(struct stat held, BackingFstat(source));
   ASSIGN_OR_RETURN(struct stat found, BackingFstat(copy));
   if (found.st_dev != held.st_dev || found.st_ino != held.st_ino) {

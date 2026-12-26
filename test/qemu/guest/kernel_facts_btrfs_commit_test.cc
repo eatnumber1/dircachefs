@@ -124,7 +124,7 @@ class CommitEvents {
  public:
   absl::Status Open() {
     ASSIGN_OR_RETURN(
-        pipe_, BackingOpenat(DirFd::Cwd(), TracefsPath(kInstance, "trace_pipe"),
+        pipe_, BackingOpenat(DirFd::kCwd, TracefsPath(kInstance, "trace_pipe"),
                              O_RDONLY));
     return absl::OkStatus();
   }
@@ -177,7 +177,7 @@ class BtrfsCommitFactsTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(TestTmp()));
     ASSERT_EQ(static_cast<uint32_t>(fs.f_type), BTRFS_SUPER_MAGIC);
     ASSERT_OK_AND_ASSIGN(
-        root_, BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+        root_, BackingOpenat(DirFd::kCwd, TestTmp(), O_RDONLY | O_DIRECTORY));
   }
 
   void TearDown() override {

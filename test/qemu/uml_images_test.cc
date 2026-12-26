@@ -66,7 +66,7 @@ std::string PathOf(std::string_view name) {
 }
 
 absl::StatusOr<struct stat> StatOf(const std::string &path) {
-  return BackingFstatat(DirFd::Cwd(), path);
+  return BackingFstatat(DirFd::kCwd, path);
 }
 
 UmlDisk DiskOf(std::string_view fstype, std::uint64_t bytes,
@@ -189,7 +189,7 @@ TEST(UmlCopySparseImageTest, AMissingDestinationDirectoryFailsAndSays) {
 TEST(UmlCopySparseImageTest, ACopyOfAReadOnlySourceIsWritable) {
   std::string from = PathOf("readonly.img");
   ASSERT_THAT(WriteStringToFile(from, kReadOnlyFile), IsOk());
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), from, kOwnerReadOnly, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, from, kOwnerReadOnly, 0), IsOk());
   std::string to = PathOf("readonly_copy.img");
   ASSERT_THAT(UmlCopySparseImage(from, to), IsEmpty());
   ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(to));
@@ -202,7 +202,7 @@ TEST(UmlCopySparseImageTest, AFileWithDataAfterAHoleKeepsBoth) {
   std::string from = PathOf("holey.img");
   ASSERT_THAT(WriteStringToFile(from, "head"), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor file,
-                       BackingOpenat(DirFd::Cwd(), from, O_WRONLY));
+                       BackingOpenat(DirFd::kCwd, from, O_WRONLY));
   ASSERT_THAT(BackingPwrite(file, "tail", 4, 10 * kMiB), IsOk());
   std::string to = PathOf("holey_copy.img");
   ASSERT_THAT(UmlCopySparseImage(from, to), IsEmpty());

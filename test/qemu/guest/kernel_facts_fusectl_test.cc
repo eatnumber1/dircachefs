@@ -108,7 +108,7 @@ std::string Path(std::string_view dir, std::string_view name) {
 
 absl::StatusOr<bool> FusectlMountedAtSys() {
   absl::StatusOr<FileDescriptor> dir =
-      BackingOpenat(DirFd::Cwd(), kFusectl, O_PATH | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, kFusectl, O_PATH | O_DIRECTORY);
   if (!dir.ok() && StatusToErrno(dir.status()) == ENOENT) return false;
   RETURN_IF_ERROR(dir.status());
   ASSIGN_OR_RETURN(struct statfs fs, BackingFstatfs(*dir));
@@ -158,7 +158,7 @@ absl::StatusOr<std::vector<std::string>> Names(const FileDescriptor &mount) {
 // device (fs/fuse/control.c:fuse_ctl_add_conn names it by fc->dev, the
 // superblock's s_dev).
 absl::StatusOr<std::string> ConnectionOf(std::string_view mnt) {
-  ASSIGN_OR_RETURN(struct stat root, BackingFstatat(DirFd::Cwd(), mnt));
+  ASSIGN_OR_RETURN(struct stat root, BackingFstatat(DirFd::kCwd, mnt));
   // An anonymous device: major 0 (fs/super.c:get_anon_bdev). The probe's
   // special file has the number st_dev gives, which is what the daemon reads.
   if (major(root.st_dev) != 0) {
@@ -287,13 +287,13 @@ class BareMount {
  public:
   static absl::StatusOr<std::unique_ptr<BareMount>> Make(std::string mnt) {
     ASSIGN_OR_RETURN(FileDescriptor device,
-                     BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                     BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
     std::string data = FuseMountData(device);
     RETURN_IF_ERROR(BackingMount("bare", mnt, "fuse", 0, data.c_str()));
     // AT_STATX_DONT_SYNC: the root answers from its inode, with no request.
     ASSIGN_OR_RETURN(
         struct statx root,
-        BackingStatx(DirFd::Cwd(), mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
+        BackingStatx(DirFd::kCwd, mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
     if (root.stx_dev_major != 0) {
       return absl::InternalError(
           absl::StrCat("st_dev major ", root.stx_dev_major));
@@ -497,7 +497,7 @@ TEST(FusectlFactsTest, ADetachedMountListsTheSameConnections) {
                        ListDirectory(kFusectl));
   EXPECT_THAT(Names(fusectl), IsOkAndHolds(at_sys));
   ASSERT_OK_AND_ASSIGN(struct stat sys_root,
-                       BackingFstatat(DirFd::Cwd(), kFusectl));
+                       BackingFstatat(DirFd::kCwd, kFusectl));
   ASSERT_OK_AND_ASSIGN(struct stat own_root, BackingFstat(fusectl));
   EXPECT_EQ(own_root.st_dev, sys_root.st_dev);
 
@@ -578,14 +578,14 @@ TEST(FusectlFactsTest, ARemountedFusectlRenumbersALiveConnection) {
   std::string mnt = Path(TestTmp(), "renumber_mnt");
   ASSERT_THAT(Mkdir(mnt), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor device,
-                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                       BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   ASSERT_THAT(BackingMount("renumber", mnt, "fuse", 0, data.c_str()), IsOk());
   // AT_STATX_DONT_SYNC: the root answers from its inode, with no request
   // (fs/fuse/dir.c:fuse_update_get_attr), which nothing would serve.
   ASSERT_OK_AND_ASSIGN(
       struct statx root,
-      BackingStatx(DirFd::Cwd(), mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
+      BackingStatx(DirFd::kCwd, mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
   std::string conn = absl::StrCat(root.stx_dev_minor);
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor first, DetachedFusectl());
@@ -691,7 +691,7 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
       break;
     case Hold::kCwd: {
       absl::StatusOr<FileDescriptor> cwd =
-          BackingOpenat(DirFd::Cwd(), ".", O_PATH | O_DIRECTORY);
+          BackingOpenat(DirFd::kCwd, ".", O_PATH | O_DIRECTORY);
       ASSERT_THAT(cwd, IsOk());
       home = std::make_unique<FileDescriptor>(*std::move(cwd));
       ASSERT_THAT(syscalls::chdir(mnt), IsOk());
@@ -705,7 +705,7 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
     }
     case Hold::kOpenTree: {
       absl::StatusOr<FileDescriptor> clone =
-          syscalls::open_tree(DirFd::Cwd(), mnt, OPEN_TREE_CLONE);
+          syscalls::open_tree(DirFd::kCwd, mnt, OPEN_TREE_CLONE);
       ASSERT_THAT(clone, IsOk());
       tree = std::make_unique<FileDescriptor>(*std::move(clone));
       break;
@@ -846,24 +846,24 @@ TEST(FusectlFactsTest, APassthroughReadOnADeadMountMovesTheBackingAtime) {
   // so that relatime moves it at the read (fs/inode.c:relatime_need_update).
   struct timespec times[2] = {{.tv_sec = 1, .tv_nsec = 0},
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), f, times, 0), IsOk());
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, f, times, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> daemon,
       DcfsMount::Start(
           {.source = src, .mountpoint = mnt, .cache_db = "/cache/atime.db"}));
   ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
                        syscalls::open(Path(mnt, "f"), O_RDONLY));
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), Path(mnt, "f")), IsOk());
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, Path(mnt, "f")), IsOk());
   ASSERT_THAT(daemon->Kill(), IsOk());
   EXPECT_THAT(daemon->Reap(), IsOk());
 
-  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), Path(mnt, "f")).status()), "ok")
+  EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, Path(mnt, "f")).status()), "ok")
       << "before the read";
   char byte = 0;
   EXPECT_THAT(BackingPread(reader, &byte, 1, 0), IsOkAndHolds(1));
-  ASSERT_OK_AND_ASSIGN(struct stat backing, BackingFstatat(DirFd::Cwd(), f));
+  ASSERT_OK_AND_ASSIGN(struct stat backing, BackingFstatat(DirFd::kCwd, f));
   EXPECT_GT(backing.st_atim.tv_sec, 1);
-  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), Path(mnt, "f")).status()),
+  EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, Path(mnt, "f")).status()),
             "ENOTCONN")
       << "after the read";
   EXPECT_EQ(Result(reader.Close()), "ENOTCONN");
@@ -935,12 +935,12 @@ void ExpectAnAbortLeavesTheMount(AbortBy how) {
     ASSERT_THAT(MountFusectlAtSys(), IsOk());
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor abort_file,
-        BackingOpenat(DirFd::Cwd(), Path(Path(kFusectl, bare->conn()), "abort"),
+        BackingOpenat(DirFd::kCwd, Path(Path(kFusectl, bare->conn()), "abort"),
                       O_WRONLY));
     ASSERT_THAT(BackingWrite(abort_file, "1", 1), IsOkAndHolds(1));
   } else {
-    ASSERT_OK_AND_ASSIGN(
-        holder, BackingOpenat(DirFd::Cwd(), mnt, O_PATH | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(holder,
+                         BackingOpenat(DirFd::kCwd, mnt, O_PATH | O_DIRECTORY));
     EXPECT_EQ(Result(BackingUmount2(mnt, MNT_FORCE)), "EBUSY");
   }
   const StopSight &sight = bare->Join();
@@ -1028,9 +1028,9 @@ TEST(FusectlFactsTest, TheProbeDoesNoIoOnTheDisk) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<BareMount> bare, BareMount::Make(mnt));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor disk,
-      BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, TestTmp(), O_RDONLY | O_DIRECTORY));
   // The guest's disk (disks of the target) is among the devices compared.
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), "/sys/block/vdb"), IsOk());
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, "/sys/block/vdb"), IsOk());
   ASSERT_THAT(BackingSyncfs(disk), IsOk());
   ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> before, AllDiskCounters());
   for (int i = 0; i < kProbes; ++i) {

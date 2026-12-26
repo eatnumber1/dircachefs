@@ -38,7 +38,7 @@ constexpr uint64_t kSectorsPerPage = kPage / 512;
 // The disk's sector that the first block of the file `path` begins at.
 absl::StatusOr<uint64_t> SectorOf(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor file,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   int block = 0;  // In: the file's; out: the file system's, 0 for a hole.
   RETURN_IF_ERROR(BackingIoctl<FIBMAP>(file, &block).status());
   RET_CHECK_GT(block, 0) << path;

@@ -354,13 +354,13 @@ std::string TestFile(const std::string &name) {
   const char *tmp = std::getenv("TEST_TMPDIR");
   std::string path = absl::StrCat(tmp != nullptr ? tmp : "/tmp", "/", name);
   for (const char *suffix : {"", "-wal", "-shm"}) {
-    (void)BackingUnlinkat(DirFd::Cwd(), path + suffix, 0);
+    (void)BackingUnlinkat(DirFd::kCwd, path + suffix, 0);
   }
   return path;
 }
 
 bool Exists(const std::string &path) {
-  return BackingFstatat(DirFd::Cwd(), path).ok();
+  return BackingFstatat(DirFd::kCwd, path).ok();
 }
 
 RootIdentity TestRoot() {
@@ -426,7 +426,7 @@ TEST(CheckCacheDatabaseTest, NotADatabaseIsReportedThenRebuilt) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, 0600));
+        BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT, 0600));
     const std::string junk(8192, 'x');
     ASSERT_THAT(BackingWrite(fd, junk.data(), junk.size()), IsOk());
   }
@@ -448,7 +448,7 @@ TEST(CheckCacheDatabaseTest, AFailedIntegrityCheckIsReportedThenRebuilt) {
   const std::string path = MakeCache("fsck_corrupt.db");
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                         BackingOpenat(DirFd::kCwd, path, O_RDWR));
     const std::string junk(16384, '\xff');
     ASSERT_THAT(BackingPwrite(fd, junk.data(), junk.size(), 4096), IsOk());
   }
@@ -464,7 +464,7 @@ TEST(CheckCacheDatabaseTest, ADatabaseADaemonHoldsIsReportedNotWaitedFor) {
   const std::string path = MakeCache("fsck_held.db");
   // The daemon's instance lock (dcfs/instance_lock.h).
   ASSERT_OK_AND_ASSIGN(FileDescriptor opened,
-                       BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, path, O_RDWR));
   ASSERT_OK_AND_ASSIGN(std::optional<InstanceLock> holder,
                        InstanceLock::TryAcquire(std::move(opened)));
   ASSERT_TRUE(holder.has_value());
@@ -641,11 +641,11 @@ TEST(CheckCacheDatabaseTest, ARebuildRemovesTheWalAndSharedMemoryToo) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, 0600));
+        BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT, 0600));
     ASSERT_THAT(BackingWrite(fd, "not sqlite", 10), IsOk());
     for (const char *suffix : {"-wal", "-shm"}) {
       ASSERT_THAT(
-          BackingOpenat(DirFd::Cwd(), path + suffix, O_WRONLY | O_CREAT, 0600),
+          BackingOpenat(DirFd::kCwd, path + suffix, O_WRONLY | O_CREAT, 0600),
           IsOk());
     }
   }
@@ -873,11 +873,11 @@ TEST(CheckCacheDatabaseTest, AWalThatCannotBeOpenedKeepsTheCache) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, 0600));
+        BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT, 0600));
     std::string_view junk = "no database";
     ASSERT_THAT(BackingWrite(fd, junk.data(), junk.size()), IsOk());
   }
-  ASSERT_THAT(BackingSymlinkat("nowhere", DirFd::Cwd(), path + "-wal"), IsOk());
+  ASSERT_THAT(BackingSymlinkat("nowhere", DirFd::kCwd, path + "-wal"), IsOk());
   CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
   EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
   EXPECT_THAT(Joined(report), HasSubstr("could not be checked"));
@@ -903,7 +903,7 @@ TEST(CheckCacheDatabaseTest, APageThatCannotBeReadIsNoDamage) {
     free = count->Column<int64_t>(0);
   }
   ASSERT_GT(free, 1);
-  ASSERT_OK_AND_ASSIGN(struct stat file, BackingFstatat(DirFd::Cwd(), path));
+  ASSERT_OK_AND_ASSIGN(struct stat file, BackingFstatat(DirFd::kCwd, path));
   int clean = 0;
   for (off64_t at = 0; at < file.st_size; at += off64_t{kPageSize}) {
     SCOPED_TRACE(at);
@@ -935,7 +935,7 @@ TEST(CheckCacheDatabaseTest, APageOfTheWalThatCannotBeReadIsNoDamage) {
   // recovered, which reads it whole.
   ASSERT_OK_AND_ASSIGN(sqlite3::Connection holder,
                        sqlite3::ConnectionFactory{.path = path}.Open());
-  ASSERT_OK_AND_ASSIGN(struct stat file, BackingFstatat(DirFd::Cwd(), path));
+  ASSERT_OK_AND_ASSIGN(struct stat file, BackingFstatat(DirFd::kCwd, path));
   // Each commit writes one page to the log: more of them than the file has.
   for (int64_t at = 0; at <= file.st_size; at += int64_t{kPageSize}) {
     ASSERT_THAT(
@@ -943,7 +943,7 @@ TEST(CheckCacheDatabaseTest, APageOfTheWalThatCannotBeReadIsNoDamage) {
         IsOk());
   }
   ASSERT_OK_AND_ASSIGN(struct stat wal,
-                       BackingFstatat(DirFd::Cwd(), path + "-wal"));
+                       BackingFstatat(DirFd::kCwd, path + "-wal"));
   ASSERT_GT(wal.st_size, file.st_size);
   g_unread_offset = wal.st_size - 1;  // The newest page; the file has no such.
   for (int times : {1, std::numeric_limits<int>::max()}) {
@@ -988,7 +988,7 @@ TEST(CheckCacheDatabaseTest, ASchemaFormatThatSqliteDoesNotKnowIsCorrupt) {
   std::string path = MakeCache("fsck_format.db");
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+                         BackingOpenat(DirFd::kCwd, path, O_WRONLY));
     ASSERT_THAT(BackingPwrite(fd, "\x7f", 1, kLowByteOfTheFormat),
                 IsOkAndHolds(1));
   }
@@ -1000,7 +1000,7 @@ TEST(CheckCacheDatabaseTest, ASchemaFormatThatSqliteDoesNotKnowIsCorrupt) {
 TEST(CheckCacheDatabaseTest, ALinkIsNotFollowed) {
   const std::string target = MakeCache("fsck_link_target.db");
   const std::string link = TestFile("fsck_link.db");
-  ASSERT_THAT(BackingSymlinkat(target, DirFd::Cwd(), link), IsOk());
+  ASSERT_THAT(BackingSymlinkat(target, DirFd::kCwd, link), IsOk());
   for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
     CacheReport report = CheckCacheDatabase(link, mode);
     EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
@@ -1027,7 +1027,7 @@ class StandInPrograms {
   StandInPrograms &operator=(StandInPrograms &&) = delete;
   ~StandInPrograms() {
     for (const std::string &path : installed_) {
-      BackingUnlinkat(DirFd::Cwd(), path, 0).IgnoreError();
+      BackingUnlinkat(DirFd::kCwd, path, 0).IgnoreError();
     }
   }
 
@@ -1035,13 +1035,13 @@ class StandInPrograms {
   void Install(const std::string &path, std::string_view text,
                mode_t mode = 0755) {
     const std::string dir = path.substr(0, path.rfind('/'));
-    if (absl::Status made = BackingMkdirat(DirFd::Cwd(), dir, 0755);
+    if (absl::Status made = BackingMkdirat(DirFd::kCwd, dir, 0755);
         !made.ok()) {
       CHECK(StatusToErrno(made) == EEXIST) << made;
     }
     installed_.push_back(path);
     absl::StatusOr<FileDescriptor> fd =
-        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, mode);
+        BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_TRUNC, mode);
     CHECK_OK(fd.status());
     CHECK_OK(BackingFchmod(*fd, mode));
     CHECK_OK(BackingWrite(*fd, text.data(), text.size()).status());
@@ -1164,7 +1164,7 @@ class FsckFaultTest : public ::testing::Test {
 
   static void Create(const std::string &path, const std::string &text) {
     absl::StatusOr<FileDescriptor> fd =
-        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, 0600);
+        BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT, 0600);
     CHECK_OK(fd.status());
     CHECK_OK(BackingWrite(*fd, text.data(), text.size()).status());
   }
@@ -1188,7 +1188,7 @@ TEST_F(FsckFaultTest, ALockThatCannotBeTakenIsReported) {
   // The status code and the errno payload.
   EXPECT_THAT(report.lines[0], HasSubstr(": UNAVAILABLE: "));
   EXPECT_THAT(report.lines[0], HasSubstr(kErrnoTypeUrl));
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), path), absl_testing::IsOk())
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, path), absl_testing::IsOk())
       << "a database that could not be locked is never deleted";
 }
 
@@ -1225,7 +1225,7 @@ TEST_F(FsckFaultTest, ACorruptCacheThatCannotBeDeletedIsReported) {
   EXPECT_THAT(report.lines[0], HasSubstr("cannot delete the corrupt cache"));
   EXPECT_THAT(report.lines[0], HasSubstr(": FAILED_PRECONDITION: "));
   EXPECT_THAT(report.lines[0], HasSubstr(kErrnoTypeUrl));
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), path), absl_testing::IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, path), absl_testing::IsOk());
 }
 
 TEST_F(FsckFaultTest, NoProcessForFindmntIsOperational) {

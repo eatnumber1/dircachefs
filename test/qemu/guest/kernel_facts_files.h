@@ -180,13 +180,13 @@ inline absl::Status AgeAtime(const std::string &path) {
   constexpr time_t kLongAgo = 1000000;
   struct timespec times[2] = {{.tv_sec = kLongAgo, .tv_nsec = 0},
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  return BackingUtimensat(DirFd::Cwd(), path, times, 0);
+  return BackingUtimensat(DirFd::kCwd, path, times, 0);
 }
 
 // `path`'s access time, in nanoseconds since the epoch.
 inline absl::StatusOr<int64_t> AtimeNanos(const std::string &path) {
   ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(DirFd::Cwd(), path, 0, STATX_ATIME));
+                   BackingStatx(DirFd::kCwd, path, 0, STATX_ATIME));
   constexpr int64_t kNanos = 1000000000;
   return (stx.stx_atime.tv_sec * kNanos) + stx.stx_atime.tv_nsec;
 }
@@ -201,7 +201,7 @@ inline std::string Result(const absl::Status &status) {
 inline absl::Status MakeFile(std::string_view path, uid_t uid, gid_t gid,
                              mode_t mode) {
   RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
-  RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, uid, gid, 0));
+  RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, path, uid, gid, 0));
   return syscalls::chmod(path, mode);
 }
 

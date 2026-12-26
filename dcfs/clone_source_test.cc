@@ -368,8 +368,8 @@ struct Place {
 };
 absl::StatusOr<Place> Here() {
   ASSIGN_OR_RETURN(struct stat ns,
-                   BackingFstatat(DirFd::Cwd(), "/proc/thread-self/ns/mnt"));
-  ASSIGN_OR_RETURN(struct stat root, BackingFstatat(DirFd::Cwd(), "/"));
+                   BackingFstatat(DirFd::kCwd, "/proc/thread-self/ns/mnt"));
+  ASSIGN_OR_RETURN(struct stat root, BackingFstatat(DirFd::kCwd, "/"));
   ASSIGN_OR_RETURN(std::string cwd, syscalls::getcwd());
   return Place{.ns = ns.st_ino,
                .root_dev = root.st_dev,
@@ -437,7 +437,7 @@ int CloneFailingIn(const Case &c, const FileDescriptor &source,
 TEST(CloneSourceFaultTest, EachFailureComesBack) {
   std::string root = absl::StrCat(::testing::TempDir(), "/root");
   for (std::string_view dir : {"", "/proc", "/sub"}) {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), absl::StrCat(root, dir), 0755),
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, absl::StrCat(root, dir), 0755),
                 IsOk());
   }
   ASSERT_THAT(
@@ -446,9 +446,9 @@ TEST(CloneSourceFaultTest, EachFailureComesBack) {
   absl::Cleanup unmount = [&root] {
     EXPECT_THAT(BackingUmount2(absl::StrCat(root, "/proc"), 0), IsOk());
   };
-  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
-                       BackingOpenat(DirFd::Cwd(), ::testing::TempDir(),
-                                     O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor source,
+      BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY));
   for (const Case &c : kCases) {
     SCOPED_TRACE(absl::StrCat(c.call, " after ", c.skip));
     ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
@@ -465,9 +465,9 @@ TEST(CloneSourceFaultTest, EachFailureComesBack) {
 // own (docs/style.md 1.6b), which a trace of the backing, a budget of its
 // calls and a fault sweep of it must not see.
 TEST(CloneSourceTest, TheBackingSeesOnlySourceAndItsClone) {
-  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
-                       BackingOpenat(DirFd::Cwd(), ::testing::TempDir(),
-                                     O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor source,
+      BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(std::string source_path,
                        syscalls::readlink(ProcFdPath(source)));
   g_backing_opens->clear();
@@ -483,9 +483,9 @@ TEST(CloneSourceTest, TheBackingSeesOnlySourceAndItsClone) {
 // A SOURCE whose mount cannot be asked whether it is idmapped is refused, not
 // taken for one that is not: here a mount that is in no namespace.
 TEST(CloneSourceTest, AMountThatCannotBeAskedForItsMappingIsRefused) {
-  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
-                       BackingOpenat(DirFd::Cwd(), ::testing::TempDir(),
-                                     O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor source,
+      BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(SourceClones clones, CloneSourceToServe(source));
   EXPECT_FALSE(clones.source_is_idmapped);
   EXPECT_THAT(CloneSourceToServe(clones.serving),
@@ -496,9 +496,9 @@ TEST(CloneSourceTest, AMountThatCannotBeAskedForItsMappingIsRefused) {
 TEST(CloneSourceFaultTest, EachFailureOfTheClonesToServeComesBack) {
   EXPECT_EQ(StatusToErrno(CloneSourceToServe(FileDescriptor()).status()),
             EBADF);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
-                       BackingOpenat(DirFd::Cwd(), ::testing::TempDir(),
-                                     O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor source,
+      BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY));
   for (int clones_before : {0, 1}) {
     SCOPED_TRACE(clones_before);
     g_fault = {.call = "open_tree", .skip = clones_before};
@@ -509,9 +509,9 @@ TEST(CloneSourceFaultTest, EachFailureOfTheClonesToServeComesBack) {
 // The clone for dcfs's own reads differs from the other by noatime alone: it
 // refuses no less, and follows a noatime SOURCE.
 TEST(CloneSourceTest, TheNoAtimeCloneHasTheSourcesOtherFlags) {
-  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
-                       BackingOpenat(DirFd::Cwd(), ::testing::TempDir(),
-                                     O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor source,
+      BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneSource(source));
   ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, CloneSourceNoAtime(source));
   ASSERT_OK_AND_ASSIGN(struct statvfs of_source, BackingFstatvfs(source));

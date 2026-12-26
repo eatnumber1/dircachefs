@@ -3969,7 +3969,7 @@ absl::StatusOr<std::vector<std::string>> NamesIn(std::string_view path) {
   std::vector<std::string> names;
   ASSIGN_OR_RETURN(
       dcfs::FileDescriptor dir,
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
   // chosen: 32 KiB, room for many entries per call; the loop reads to the end.
   constexpr size_t kBufferBytes = 32768;
   absl::FixedArray<char> buffer(kBufferBytes);
@@ -3986,7 +3986,7 @@ absl::StatusOr<std::vector<std::string>> NamesIn(std::string_view path) {
 absl::StatusOr<std::string> ReadUnlinkedFile(const std::string &path) {
   ASSIGN_OR_RETURN(
       dcfs::FileDescriptor file,
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path, O_RDONLY | O_NOFOLLOW));
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, path, O_RDONLY | O_NOFOLLOW));
   return dcfs::ReadAll(file);
 }
 
@@ -4026,8 +4026,7 @@ void Gate::RemoveStaleScratch() const {
       continue;
     }
     absl::StatusOr<bool> stale = dcfs::ScratchIsStale(
-        dcfs::BackingFstatat(dcfs::DirFd::Cwd(), directory,
-                             AT_SYMLINK_NOFOLLOW),
+        dcfs::BackingFstatat(dcfs::DirFd::kCwd, directory, AT_SYMLINK_NOFOLLOW),
         syscalls::getuid(),
         [&] {
           return ReadUnlinkedFile(

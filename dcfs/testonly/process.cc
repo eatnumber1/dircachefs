@@ -65,7 +65,7 @@ absl::StatusOr<pid_t> RunCopiedProgram(const std::string &path) {
   ASSIGN_OR_RETURN(std::string program, ReadFileToString("/bin/busybox"));
   RETURN_IF_ERROR(WriteStringToFile(path, program));
   constexpr mode_t kExecutable = 0755;
-  RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), path, kExecutable, 0));
+  RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, path, kExecutable, 0));
   // It runs once posix_spawn returns (posix_spawn(3): an error of the exec is
   // the call's).
   std::vector<std::string> argv = {"sleep", "infinity"};

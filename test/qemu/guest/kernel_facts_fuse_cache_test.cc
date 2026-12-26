@@ -131,7 +131,7 @@ std::vector<uint64_t> UniquesOf(const RawFuse &fuse, size_t from,
 // field then asks for (fs/fuse/dir.c:fuse_invalidate_atime).
 absl::StatusOr<off_t> SizeOf(const std::string &path) {
   ASSIGN_OR_RETURN(struct statx st,
-                   BackingStatx(DirFd::Cwd(), path, 0, STATX_SIZE));
+                   BackingStatx(DirFd::kCwd, path, 0, STATX_SIZE));
   return static_cast<off_t>(st.stx_size);
 }
 
@@ -142,28 +142,28 @@ void Close(RawFuse &fuse, FileDescriptor &file) {
 }
 
 absl::Status CreateFile(const std::string &path) {
-  return BackingOpenat(DirFd::Cwd(), path, O_CREAT | O_WRONLY, kPrivateMode)
+  return BackingOpenat(DirFd::kCwd, path, O_CREAT | O_WRONLY, kPrivateMode)
       .status();
 }
 
 absl::Status MakeDir(const std::string &path) {
-  return BackingMkdirat(DirFd::Cwd(), path, kPrivateDirMode);
+  return BackingMkdirat(DirFd::kCwd, path, kPrivateDirMode);
 }
 
 absl::Status MakeLink(const std::string &from, const std::string &to) {
-  return BackingLinkat(DirFd::Cwd(), from, DirFd::Cwd(), to, 0);
+  return BackingLinkat(DirFd::kCwd, from, DirFd::kCwd, to, 0);
 }
 
 absl::Status MakeSymlink(const std::string &path) {
-  return BackingSymlinkat("t", DirFd::Cwd(), path);
+  return BackingSymlinkat("t", DirFd::kCwd, path);
 }
 
 absl::Status MakeNode(const std::string &path) {
-  return BackingMknodat(DirFd::Cwd(), path, S_IFREG | kPrivateMode, 0);
+  return BackingMknodat(DirFd::kCwd, path, S_IFREG | kPrivateMode, 0);
 }
 
 absl::Status Rename(const std::string &from, const std::string &to) {
-  return BackingRenameat2(DirFd::Cwd(), from, DirFd::Cwd(), to, 0);
+  return BackingRenameat2(DirFd::kCwd, from, DirFd::kCwd, to, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -181,7 +181,7 @@ TEST(FuseInvalInodeFactsTest, ANegativeOffsetDropsTheAttributesAlone) {
   auto size = [&] { return SizeOf(path); };
   ASSERT_THAT(fuse->Serve(size), IsOkAndHolds(kOldSize));
   ASSERT_OK_AND_ASSIGN(FileDescriptor file, fuse->Serve([&] {
-    return BackingOpenat(DirFd::Cwd(), path, O_RDONLY);
+    return BackingOpenat(DirFd::kCwd, path, O_RDONLY);
   }));
   absl::Cleanup close = [&] { Close(*fuse, file); };
   auto read = [&] {
@@ -259,7 +259,7 @@ TEST(FuseInvalInodeFactsTest, ItIsTakenWhileARequestOnTheInodeIsServed) {
   std::string path = fuse->In("f");
   ASSERT_THAT(fuse->Serve([&] { return SizeOf(path); }), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor file, fuse->Serve([&] {
-    return BackingOpenat(DirFd::Cwd(), path, O_RDWR);
+    return BackingOpenat(DirFd::kCwd, path, O_RDWR);
   }));
   absl::Cleanup close = [&] { Close(*fuse, file); };
   struct Case {
@@ -287,9 +287,7 @@ TEST(FuseInvalInodeFactsTest, ItIsTakenWhileARequestOnTheInodeIsServed) {
       {.name = "open",
        .opcode = FUSE_OPEN,
        .change =
-           [&] {
-             return BackingOpenat(DirFd::Cwd(), path, O_WRONLY).status();
-           }},
+           [&] { return BackingOpenat(DirFd::kCwd, path, O_WRONLY).status(); }},
       {.name = "mkdir",
        .opcode = FUSE_MKDIR,
        .change = [&] { return MakeDir(fuse->In("n")); }},
@@ -305,7 +303,7 @@ TEST(FuseInvalInodeFactsTest, ItIsTakenWhileARequestOnTheInodeIsServed) {
       {.name = "unlink",
        .opcode = FUSE_UNLINK,
        .change =
-           [&] { return BackingUnlinkat(DirFd::Cwd(), fuse->In("f3"), 0); }},
+           [&] { return BackingUnlinkat(DirFd::kCwd, fuse->In("f3"), 0); }},
   };
   for (Case &c : cases) {
     SCOPED_TRACE(c.name);
@@ -337,7 +335,7 @@ TEST(FuseInvalInodeFactsTest, AnUnansweredReadaheadKeepsTheInode) {
   size_t from = fuse->LogSize();
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor file,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                     BackingOpenat(DirFd::kCwd, path, O_RDONLY));
     ASSIGN_OR_RETURN(
         void *absl_nonnull pages,
         syscalls::mmap(nullptr, kFileSize, PROT_READ, MAP_SHARED, file, 0));
@@ -348,7 +346,7 @@ TEST(FuseInvalInodeFactsTest, AnUnansweredReadaheadKeepsTheInode) {
   }),
               IsOk());
   ASSERT_THAT(
-      fuse->Serve([&] { return BackingUnlinkat(DirFd::Cwd(), path, 0); }),
+      fuse->Serve([&] { return BackingUnlinkat(DirFd::kCwd, path, 0); }),
       IsOk());
   std::vector<uint64_t> reads = UniquesOf(*fuse, from, FUSE_READ);
   ASSERT_THAT(reads, SizeIs(1));
@@ -565,11 +563,11 @@ std::array<NameChange, kNameChanges> ChangesOf(const RawFuse &fuse,
   };
   return {{
       {.name = "unlink",
-       .make = [=] { return BackingUnlinkat(DirFd::Cwd(), at("x000"), 0); }},
+       .make = [=] { return BackingUnlinkat(DirFd::kCwd, at("x000"), 0); }},
       {.name = "rmdir",
        .make =
            [=] {
-             return BackingUnlinkat(DirFd::Cwd(), at("empty"), AT_REMOVEDIR);
+             return BackingUnlinkat(DirFd::kCwd, at("empty"), AT_REMOVEDIR);
            }},
       {.name = "rename",
        .make = [=] { return Rename(at("x001"), at("renamed")); }},
@@ -603,7 +601,7 @@ TEST(FuseDirectoryLockFactsTest, NoOtherChangeIsSentBeforeTheReply) {
        .other = "d/",
        .first =
            [](const RawFuse &fuse) {
-             return BackingUnlinkat(DirFd::Cwd(), fuse.In("f"), 0);
+             return BackingUnlinkat(DirFd::kCwd, fuse.In("f"), 0);
            }},
       {.name = "rename",
        .opcode = FUSE_RENAME,
@@ -715,7 +713,7 @@ class FusePassthroughFactsTest : public testing::Test {
   // Registers the backing file, each time anew: the id.
   absl::StatusOr<int> Register() {
     ASSIGN_OR_RETURN(FileDescriptor backing,
-                     BackingOpenat(DirFd::Cwd(), backing_path_, O_RDWR));
+                     BackingOpenat(DirFd::kCwd, backing_path_, O_RDWR));
     return BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(fuse_->device(), backing);
   }
   absl::Status EndRegistration(int id) {
@@ -733,7 +731,7 @@ class FusePassthroughFactsTest : public testing::Test {
       return true;
     });
     return fuse_->Serve(
-        [this] { return BackingOpenat(DirFd::Cwd(), fuse_->In("f"), O_RDWR); });
+        [this] { return BackingOpenat(DirFd::kCwd, fuse_->In("f"), O_RDWR); });
   }
   int OpenErrno(std::optional<int32_t> id) {
     absl::StatusOr<FileDescriptor> file = Open(id);
@@ -824,13 +822,13 @@ TEST(FuseSyncOpenFactsTest, NoFsyncFollowsACopyOrAnAllocation) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("sync_open", {.dcfs_policy = true}));
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, fuse->Serve([&] {
-    return BackingOpenat(DirFd::Cwd(), fuse->In("g"), O_RDONLY);
+    return BackingOpenat(DirFd::kCwd, fuse->In("g"), O_RDONLY);
   }));
   absl::Cleanup close_source = [&] { Close(*fuse, source); };
   for (int flags : {O_DSYNC, O_SYNC}) {
     SCOPED_TRACE(flags == O_SYNC ? "O_SYNC" : "O_DSYNC");
     ASSERT_OK_AND_ASSIGN(FileDescriptor file, fuse->Serve([&] {
-      return BackingOpenat(DirFd::Cwd(), fuse->In("f"), O_RDWR | flags);
+      return BackingOpenat(DirFd::kCwd, fuse->In("f"), O_RDWR | flags);
     }));
     absl::Cleanup close = [&] { Close(*fuse, file); };
     auto asked_by = [&](absl::FunctionRef<absl::Status()> change) {
@@ -860,7 +858,7 @@ TEST(FuseSyncOpenFactsTest, FSetflChangesNeitherSyncFlag) {
                        RawFuse::Mount("sync_setfl", {.dcfs_policy = true}));
   for (int opened : {0, O_DSYNC, O_SYNC}) {
     ASSERT_OK_AND_ASSIGN(FileDescriptor file, fuse->Serve([&] {
-      return BackingOpenat(DirFd::Cwd(), fuse->In("f"), O_RDWR | opened);
+      return BackingOpenat(DirFd::kCwd, fuse->In("f"), O_RDWR | opened);
     }));
     absl::Cleanup close = [&] { Close(*fuse, file); };
     for (int asked : {0, O_DSYNC, O_SYNC}) {

@@ -53,7 +53,7 @@ constexpr char kDeletedTest[] =
 absl::Status WriteExecutable(const std::string &path, std::string_view text) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_CREAT | O_TRUNC | O_WRONLY,
+      BackingOpenat(DirFd::kCwd, path, O_CREAT | O_TRUNC | O_WRONLY,
                     kExecutableMode));
   RETURN_IF_ERROR(BackingWrite(fd, text.data(), text.size()).status());
   return BackingFchmod(fd, kExecutableMode);
@@ -61,7 +61,7 @@ absl::Status WriteExecutable(const std::string &path, std::string_view text) {
 
 absl::StatusOr<std::string> ReadFile(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   return ReadAll(fd);
 }
 
@@ -73,7 +73,7 @@ absl::Status FakeGit(std::string_view command) {
   ASSIGN_OR_RETURN(std::string cwd, syscalls::getcwd());
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), kCalls, O_CREAT | O_APPEND | O_WRONLY,
+      BackingOpenat(DirFd::kCwd, kCalls, O_CREAT | O_APPEND | O_WRONLY,
                     kExecutableMode));
   std::string call = absl::StrCat("git ", command, " (in ", cwd, ")\n");
   RETURN_IF_ERROR(BackingWrite(fd, call.data(), call.size()).status());
@@ -92,10 +92,9 @@ class MainTest : public ::testing::Test {
  protected:
   void SetUp() override {
     // The directories may remain from an earlier case in this guest.
-    BackingMkdirat(DirFd::Cwd(), kFakeBin, kExecutableMode).IgnoreError();
-    BackingMkdirat(DirFd::Cwd(), kWorkspace, kExecutableMode).IgnoreError();
-    BackingMkdirat(DirFd::Cwd(), kOtherWorkspace, kExecutableMode)
-        .IgnoreError();
+    BackingMkdirat(DirFd::kCwd, kFakeBin, kExecutableMode).IgnoreError();
+    BackingMkdirat(DirFd::kCwd, kWorkspace, kExecutableMode).IgnoreError();
+    BackingMkdirat(DirFd::kCwd, kOtherWorkspace, kExecutableMode).IgnoreError();
     syscalls::unlink(kCalls).IgnoreError();
     syscalls::unlink(kGitFails).IgnoreError();
     std::string git = absl::StrCat(kFakeBin, "/git");

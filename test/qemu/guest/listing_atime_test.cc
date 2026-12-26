@@ -53,7 +53,7 @@ struct Times {
 };
 absl::StatusOr<Times> TimesOf(std::string_view path) {
   ASSIGN_OR_RETURN(struct stat st,
-                   BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+                   BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
   return Times{.atime = absl::TimeFromTimespec(st.st_atim),
                .ctime = absl::TimeFromTimespec(st.st_ctim)};
 }
@@ -63,7 +63,7 @@ absl::StatusOr<Times> TimesOf(std::string_view path) {
 absl::StatusOr<Times> AfterTwoChangesAndAListing(const std::string &dir) {
   RETURN_IF_ERROR(NextTick().status());
   for (mode_t mode : {0700U, 0755U}) {
-    RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), dir, mode, 0));
+    RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, dir, mode, 0));
     RETURN_IF_ERROR(TimesOf(dir).status());
   }
   RETURN_IF_ERROR(ListDirectory(dir).status());
@@ -107,14 +107,14 @@ absl::StatusOr<std::string> PartsThatMove(const std::string &dir) {
     RETURN_IF_ERROR(WriteFile(absl::StrCat(dir, "/", i), ""));
   }
   ASSIGN_OR_RETURN(FileDescriptor opened,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   std::string moved;
   for (ssize_t got = 1; got > 0;) {
     if (moved.size() == 1) {
       // The first part's access time may be a fine one, and a change in the
       // next tick be stamped before it: then no access time is due.
       RETURN_IF_ERROR(WaitOutEveryStamp());
-      RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), dir, 0700, 0));
+      RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, dir, 0700, 0));
     }
     RETURN_IF_ERROR(NextTick().status());
     ASSIGN_OR_RETURN(Times before, TimesOf(dir));
@@ -199,16 +199,15 @@ class MountRuleTest : public ::testing::Test {
   }
 
   absl::Status SetSubvolumeFlags(__u64 flags) {
-    ASSIGN_OR_RETURN(
-        FileDescriptor subvolume,
-        BackingOpenat(DirFd::Cwd(), disk_, O_RDONLY | O_DIRECTORY));
+    ASSIGN_OR_RETURN(FileDescriptor subvolume,
+                     BackingOpenat(DirFd::kCwd, disk_, O_RDONLY | O_DIRECTORY));
     return BackingIoctl<BTRFS_IOC_SUBVOL_SETFLAGS>(subvolume, &flags).status();
   }
 
   // Gives the directory `dir` the flags `flags` (FS_*_FL) alone.
   static absl::Status SetFlags(const std::string &dir, int flags) {
     ASSIGN_OR_RETURN(FileDescriptor opened,
-                     BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                     BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
     return BackingIoctl<FS_IOC_SETFLAGS>(opened, &flags).status();
   }
 
@@ -227,7 +226,7 @@ class MountRuleTest : public ::testing::Test {
   absl::Status MountDisk(uint64_t set,
                          std::optional<uid_t> maps_root_to = std::nullopt) {
     ASSIGN_OR_RETURN(FileDescriptor tree,
-                     syscalls::open_tree(DirFd::Cwd(), disk_, OPEN_TREE_CLONE));
+                     syscalls::open_tree(DirFd::kCwd, disk_, OPEN_TREE_CLONE));
     if (maps_root_to.has_value()) {
       ASSIGN_OR_RETURN(FileDescriptor userns,
                        UserNamespaceMappingRootTo(*maps_root_to));
@@ -238,7 +237,7 @@ class MountRuleTest : public ::testing::Test {
                                              .attr_clr = MOUNT_ATTR__ATIME,
                                              .propagation = 0,
                                              .userns_fd = 0}));
-    RETURN_IF_ERROR(syscalls::move_mount(tree, "", DirFd::Cwd(), source_,
+    RETURN_IF_ERROR(syscalls::move_mount(tree, "", DirFd::kCwd, source_,
                                          MOVE_MOUNT_F_EMPTY_PATH));
     mounted_ = true;
     return absl::OkStatus();
@@ -262,10 +261,10 @@ class MountRuleTest : public ::testing::Test {
     std::string dir = absl::StrCat(disk_, name);
     std::string link = absl::StrCat(dir, kLink);
     RETURN_IF_ERROR(Mkdir(dir));
-    RETURN_IF_ERROR(BackingSymlinkat("target", DirFd::Cwd(), link));
+    RETURN_IF_ERROR(BackingSymlinkat("target", DirFd::kCwd, link));
     for (const std::string &path : {dir, link}) {
-      RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, rule.owner,
-                                      rule.group, AT_SYMLINK_NOFOLLOW));
+      RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, path, rule.owner, rule.group,
+                                      AT_SYMLINK_NOFOLLOW));
     }
     if (!rule.directory_keeps_atime) return absl::OkStatus();
     return SetFlags(dir, FS_NOATIME_FL);
@@ -284,7 +283,7 @@ class MountRuleTest : public ::testing::Test {
     RETURN_IF_ERROR(ListDirectory(dir).status());
     std::array<char, PATH_MAX> target{};
     RETURN_IF_ERROR(
-        BackingReadlinkat(DirFd::Cwd(), link, target.data(), target.size())
+        BackingReadlinkat(DirFd::kCwd, link, target.data(), target.size())
             .status());
     ASSIGN_OR_RETURN(Times dir_after, TimesOf(dir));
     ASSIGN_OR_RETURN(Times link_after, TimesOf(link));
@@ -297,8 +296,8 @@ class MountRuleTest : public ::testing::Test {
   static absl::StatusOr<bool> ReadOfARemovedLinkMoves(const std::string &dir) {
     std::string link = absl::StrCat(dir, kLink);
     ASSIGN_OR_RETURN(FileDescriptor held,
-                     BackingOpenat(DirFd::Cwd(), link, O_PATH | O_NOFOLLOW));
-    RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), link, 0));
+                     BackingOpenat(DirFd::kCwd, link, O_PATH | O_NOFOLLOW));
+    RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, link, 0));
     ASSIGN_OR_RETURN(struct statx before,
                      BackingStatx(held, "", AT_EMPTY_PATH, STATX_ATIME));
     RETURN_IF_ERROR(NextTick().status());

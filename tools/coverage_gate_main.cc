@@ -44,7 +44,7 @@ absl::Status AppendText(const std::string &path, std::string_view text) {
   // 0644: a report for the steps after this one to read.
   constexpr auto kMode = 0644;
   ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
-                   dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path,
+                   dcfs::BackingOpenat(dcfs::DirFd::kCwd, path,
                                        O_WRONLY | O_CREAT | O_APPEND, kMode));
   while (!text.empty()) {
     ASSIGN_OR_RETURN(size_t written,

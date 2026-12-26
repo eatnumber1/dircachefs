@@ -34,7 +34,7 @@ namespace dcfs {
 inline constexpr std::string_view kFlightPort = "/dev/hvc0";
 
 inline absl::StatusOr<FileDescriptor> OpenFlightPort() {
-  ASSIGN_OR_RETURN(FileDescriptor port, BackingOpenat(DirFd::Cwd(), kFlightPort,
+  ASSIGN_OR_RETURN(FileDescriptor port, BackingOpenat(DirFd::kCwd, kFlightPort,
                                                       O_WRONLY | O_NOCTTY, 0));
   struct termios tio = {};
   RETURN_IF_ERROR(BackingIoctl<TCGETS>(port, &tio).status());

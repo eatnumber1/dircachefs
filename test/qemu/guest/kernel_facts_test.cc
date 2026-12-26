@@ -326,7 +326,7 @@ class ScratchMount {
   ~ScratchMount() {
     if (dir_.empty()) return;
     (void)BackingUmount2(dir_, 0);
-    (void)BackingUnlinkat(DirFd::Cwd(), dir_, AT_REMOVEDIR);
+    (void)BackingUnlinkat(DirFd::kCwd, dir_, AT_REMOVEDIR);
   }
 
   const std::string &dir() const { return dir_; }
@@ -338,14 +338,14 @@ class ScratchMount {
       const std::string &source, std::optional<std::string_view> fstype,
       bool bind, std::string_view tag) {
     std::string dir = absl::StrCat("/tmp/", tag, "_", syscalls::getpid());
-    RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), dir, 0755));
+    RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, dir, 0755));
     std::string type;  // Passed only when `fstype` is set.
     if (fstype.has_value()) type = *fstype;
     absl::Status mounted =
         BackingMount(source.c_str(), dir, fstype ? type.c_str() : nullptr,
                      bind ? MS_BIND : 0, nullptr);
     if (!mounted.ok()) {
-      (void)BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR);
+      (void)BackingUnlinkat(DirFd::kCwd, dir, AT_REMOVEDIR);
       return mounted;
     }
     return ScratchMount(std::move(dir));
@@ -656,7 +656,7 @@ TEST(SetidFactsTest, NoChangeGivesAFileACapability) {
              });
            }},
           {"chown", [](std::string_view p) {
-             return BackingFchownat(DirFd::Cwd(), p, kAliceUid, kAliceGid, 0);
+             return BackingFchownat(DirFd::kCwd, p, kAliceUid, kAliceGid, 0);
            }}};
   // btrfs has no collapse: btrfs_fallocate refuses every mode but
   // KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE with EOPNOTSUPP
@@ -682,7 +682,7 @@ TEST(SetidFactsTest, NoChangeGivesAFileACapability) {
 TEST(SetidFactsTest, ARootChownOfNothingClearsSetuidAndSetgidByTheGroupRule) {
   auto chown_nothing = [](const std::string &path) {
     return [path] {
-      return BackingFchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+      return BackingFchownat(DirFd::kCwd, path, static_cast<uid_t>(-1),
                              static_cast<gid_t>(-1), 0);
     };
   };
@@ -709,7 +709,7 @@ TEST(SetidFactsTest, ANonOwnersChownOfNothingOfASetidFileFails) {
     ASSERT_THAT(MakeFile(path, 0, 2000, mode), IsOk());
     EXPECT_EQ(ResultAs(
                   [&] {
-                    return BackingFchownat(DirFd::Cwd(), path,
+                    return BackingFchownat(DirFd::kCwd, path,
                                            static_cast<uid_t>(-1),
                                            static_cast<gid_t>(-1), 0);
                   },
@@ -742,7 +742,7 @@ TEST(SetidFactsTest, AChownOfNothingAtBobsFsuidWithCapFsetidKeepsSetgid) {
             ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
             sets.effective.Add(CAP_FSETID);
             RETURN_IF_ERROR(syscalls::capset(sets));
-            return BackingFchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+            return BackingFchownat(DirFd::kCwd, path, static_cast<uid_t>(-1),
                                    static_cast<gid_t>(-1), 0);
           },
           std::nullopt),
@@ -1071,7 +1071,7 @@ absl::StatusOr<bool> VariantIsXfs() {
 // Fails unless vdc is readable and has `magic` at `offset` of its superblock.
 void ExpectVdcMagic(off_t offset, std::string_view magic) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), "/dev/vdc", O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, "/dev/vdc", O_RDONLY));
   std::string buf(magic.size(), '\0');
   ASSERT_OK_AND_ASSIGN(size_t n,
                        BackingPread(fd, buf.data(), buf.size(), offset));
@@ -1097,7 +1097,7 @@ class StoppedExt4FactsTest : public ::testing::Test {
         BackingMount("/dev/vdc", mount_point_, "ext4", 0, "errors=remount-ro"),
         IsOk());
     mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::Cwd(), mount_point_,
+    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::kCwd, mount_point_,
                                               O_RDONLY | O_DIRECTORY));
   }
 
@@ -1178,7 +1178,7 @@ class ShutDownXfsFactsTest : public ::testing::Test {
     ASSERT_THAT(BackingMount("/dev/vdc", mount_point_, "xfs", 0, nullptr),
                 IsOk());
     mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::Cwd(), mount_point_,
+    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::kCwd, mount_point_,
                                               O_RDONLY | O_DIRECTORY));
   }
 
@@ -1314,7 +1314,7 @@ TEST_F(AbortedJournalFactsTest, AnIdleExt4ReportsSuccessOverALostChange) {
     // Declared after the cleanup, so closed before the unmount.
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     // Whatever the mount wrote is committed: the change is all the next
     // commit holds.
     ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
@@ -1442,7 +1442,7 @@ TEST_F(AbortedJournalFactsTest, WritesAfterTheAbortAreRefused) {
       // Declared after the cleanup, so closed before the unmount.
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor root,
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
       ASSERT_THAT(WriteFile(file, ""), IsOk());
       ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
       ASSERT_THAT(Mkdir(Path(mount_point_, absl::StrCat("lost", pass))),
@@ -1527,13 +1527,13 @@ TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
       // Declared after the cleanup, so closed before the unmount.
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor other,
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
       {
         // The first run's description, declared after the cleanup, so closed
         // before the unmount.
         ASSERT_OK_AND_ASSIGN(
             FileDescriptor root,
-            BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+            BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
         ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
         ASSERT_THAT(Mkdir(lost), IsOk());  // metadata only
         ASSERT_THAT(dm_->Switch("flakey", kFailsWrites), IsOk());
@@ -1550,7 +1550,7 @@ TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
       // The next run's description, opened after the error.
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor root,
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
       steps.push_back(absl::StrCat("the next run: ",
                                    RecordedSince(at_mount, SysfsDirectory())));
       steps.push_back(
@@ -1617,10 +1617,10 @@ TEST(FuseDeviceFactsTest, AReplyWithNoPendingRequestFailsWithEnoent) {
   std::string mnt = Path(TestTmp(), "device_mnt");
   ASSERT_THAT(Mkdir(mnt), IsOk());
   absl::Cleanup remove_mnt = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mnt, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, mnt, AT_REMOVEDIR), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor device,
-                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                       BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   ASSERT_THAT(BackingMount("device-fact", mnt, "fuse", 0, data.c_str()),
               IsOk());
@@ -1647,11 +1647,11 @@ TEST(FuseDeviceFactsTest, AKilledCallersUnreadRequestLeavesTheDevice) {
   std::string mnt = Path(TestTmp(), "withdrawn_mnt");
   ASSERT_THAT(Mkdir(mnt), IsOk());
   absl::Cleanup remove_mnt = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mnt, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, mnt, AT_REMOVEDIR), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor device,
-      BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR | O_NONBLOCK));
+      BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR | O_NONBLOCK));
   std::string data = FuseMountData(device);
   ASSERT_THAT(BackingMount("withdrawn-fact", mnt, "fuse", 0, data.c_str()),
               IsOk());
@@ -1849,7 +1849,7 @@ class RecordingFuseServer {
       RecordingGrants grants = {}) {
     RETURN_IF_ERROR(Mkdir(mountpoint));
     ASSIGN_OR_RETURN(FileDescriptor device,
-                     BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                     BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
     std::string data = absl::StrCat(FuseMountData(device), options);
     RETURN_IF_ERROR(
         BackingMount("recording-fact", mountpoint, "fuse", 0, data.c_str()));
@@ -1872,7 +1872,7 @@ class RecordingFuseServer {
     serving_.join();
     // What the server recorded after the test's last Take(): a failure.
     for (const std::string &record : Take()) ADD_FAILURE() << record;
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mountpoint_, AT_REMOVEDIR),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, mountpoint_, AT_REMOVEDIR),
                 IsOk());
   }
 
@@ -2654,8 +2654,8 @@ TEST(FuseCheckedCapabilityFactsTest, AChownWithoutCapChownStaysLocal) {
   std::string file = server->File();
   // The served file is root's (RecordingFuseServer::AttrOf).
   auto give_to_alice = [&] {
-    return BackingFchownat(DirFd::Cwd(), file, kAliceUid,
-                           static_cast<gid_t>(-1), 0);
+    return BackingFchownat(DirFd::kCwd, file, kAliceUid, static_cast<gid_t>(-1),
+                           0);
   };
   // Every checked record (an empty part matches all): the killpriv probe,
   // then, for root alone, the SETATTR.
@@ -2676,7 +2676,7 @@ TEST(FuseCheckedCapabilityFactsTest, ADeviceWithoutCapMknodStaysLocal) {
                            Path(TestTmp(), "checked_mknod"), kAsDcfsMounts));
   auto make = [&](std::string_view name, dev_t dev) {
     return [&server, name, dev] {
-      return BackingMknodat(DirFd::Cwd(), server->InRoot(name),
+      return BackingMknodat(DirFd::kCwd, server->InRoot(name),
                             S_IFCHR | S_IRUSR | S_IWUSR, dev);
     };
   };

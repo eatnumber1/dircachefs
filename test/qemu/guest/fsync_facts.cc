@@ -122,7 +122,7 @@ absl::Status FailingDiskTest::FailWrites() {
 absl::StatusOr<DiskRange> FailingDiskTest::BlockOf(const std::string &path) {
   constexpr uint64_t kSector = 512;
   ASSIGN_OR_RETURN(FileDescriptor file,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   ASSIGN_OR_RETURN(struct statfs fs, syscalls::statfs(path));
   // In: the file's first block; out: the filesystem's, 0 for a hole.
   int block = 0;

@@ -289,7 +289,7 @@ void SetName(Args &args, std::string_view name) {
 }
 
 absl::StatusOr<FileDescriptor> OpenDirectory(std::string_view path) {
-  return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+  return BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY);
 }
 
 // The subvolumes a test made in the host, which it deletes again in TearDown,
@@ -582,8 +582,8 @@ TEST_F(SubvolFactsTest, ASubvolumeOutsideTheCloneOpensByHandleButHasNoParent) {
   ASSERT_THAT(subvolumes_.Create(base_, "out"), IsOk());
   ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
   std::string out = absl::StrCat(base_, "/out");
-  ASSERT_OK_AND_ASSIGN(struct stat of_out, StatAt(DirFd::Cwd(), out));
-  ASSERT_OK_AND_ASSIGN(SubvolInfo out_info, InfoAt(DirFd::Cwd(), out));
+  ASSERT_OK_AND_ASSIGN(struct stat of_out, StatAt(DirFd::kCwd, out));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo out_info, InfoAt(DirFd::kCwd, out));
   ASSERT_OK_AND_ASSIGN(SubvolInfo sv_info, InfoAt(root_, "sv"));
   ASSERT_OK_AND_ASSIGN(struct stat of_root, BackingFstat(root_));
 
@@ -625,9 +625,9 @@ TEST_F(SubvolFactsTest, HandlesDecodeTheSameWithNoDentryCached) {
   ASSERT_OK_AND_ASSIGN(struct stat of_sv, StatAt(root_, "sv"));
   ASSERT_OK_AND_ASSIGN(struct stat of_file, StatAt(root_, "sv/file"));
   std::string out = absl::StrCat(base_, "/out");
-  ASSERT_OK_AND_ASSIGN(struct stat of_out, StatAt(DirFd::Cwd(), out));
+  ASSERT_OK_AND_ASSIGN(struct stat of_out, StatAt(DirFd::kCwd, out));
   ASSERT_OK_AND_ASSIGN(SubvolInfo sv_info, InfoAt(root_, "sv"));
-  ASSERT_OK_AND_ASSIGN(SubvolInfo out_info, InfoAt(DirFd::Cwd(), out));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo out_info, InfoAt(DirFd::kCwd, out));
   ASSERT_OK_AND_ASSIGN(Handle file_handle, HandleOf(root_, "sv/file"));
 
   ASSERT_THAT(DropCaches(Src()), IsOk());
@@ -779,7 +779,7 @@ TEST_F(SubvolFactsTest, DeletingAPinnedRootSignalsNothingOnIt) {
         IsOk());
 
     if (by_rmdir) {
-      ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), InSrc(name), AT_REMOVEDIR),
+      ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, InSrc(name), AT_REMOVEDIR),
                   IsOk());
       subvolumes_.Forget(Src(), name);
     } else {
@@ -902,8 +902,8 @@ TEST_F(SubvolFactsTest, RmdirOfAnEmptySubvolumeThroughTheCloneDeletesIt) {
   EXPECT_EQ(StatusToErrno(BackingUnlinkat(root_, "full", AT_REMOVEDIR)),
             ENOTEMPTY);
 
-  EXPECT_EQ(StatErrno(DirFd::Cwd(), InSrc("empty")), ENOENT);
-  EXPECT_EQ(StatErrno(DirFd::Cwd(), InSrc("full")), 0);
+  EXPECT_EQ(StatErrno(DirFd::kCwd, InSrc("empty")), ENOENT);
+  EXPECT_EQ(StatErrno(DirFd::kCwd, InSrc("full")), 0);
 }
 
 // B9. A subvolume inside a subvolume is one of its own as B1-B4 say, relative
@@ -1000,7 +1000,7 @@ TEST_F(SubvolFactsTest, ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume) {
   ASSERT_OK_AND_ASSIGN(struct stat of_root, BackingFstat(root_));
   ASSERT_OK_AND_ASSIGN(struct stat of_snap, StatAt(root_, "snap"));
   ASSERT_OK_AND_ASSIGN(SubvolInfo snap, InfoAt(root_, "snap"));
-  ASSERT_OK_AND_ASSIGN(uint64_t host_mount, MountId(DirFd::Cwd(), Src()));
+  ASSERT_OK_AND_ASSIGN(uint64_t host_mount, MountId(DirFd::kCwd, Src()));
 
   ASSERT_OK_AND_ASSIGN(struct stat of_b, StatAt(root_, "snap/b"));
   EXPECT_EQ(of_b.st_mode, static_cast<mode_t>(S_IFDIR | 0755));
@@ -1181,12 +1181,12 @@ class SubvolRemountFactsTest : public ::testing::Test {
 TEST_F(SubvolRemountFactsTest, TreeIdUuidAndOtransidSurviveAnUnmount) {
   ASSERT_THAT(subvolumes_.Create(mount_point_, "kept"), IsOk());
   std::string kept = absl::StrCat(mount_point_, "/kept");
-  ASSERT_OK_AND_ASSIGN(SubvolInfo before, InfoAt(DirFd::Cwd(), kept));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo before, InfoAt(DirFd::kCwd, kept));
 
   ASSERT_THAT(Unmount(), IsOk());
   ASSERT_THAT(Mount(), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(SubvolInfo after, InfoAt(DirFd::Cwd(), kept));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo after, InfoAt(DirFd::kCwd, kept));
   EXPECT_EQ(after.treeid, before.treeid);
   EXPECT_EQ(Uuid(after.uuid), Uuid(before.uuid));
   EXPECT_EQ(after.otransid, before.otransid);
@@ -1211,7 +1211,7 @@ TEST_F(SubvolRemountFactsTest, TreeIdUuidAndOtransidSurviveAnUnmount) {
 TEST_F(SubvolRemountFactsTest, AnAllZeroUuidIsReportedAndKeptAsItIs) {
   ASSERT_THAT(subvolumes_.Create(mount_point_, "converted"), IsOk());
   std::string converted = absl::StrCat(mount_point_, "/converted");
-  ASSERT_OK_AND_ASSIGN(SubvolInfo made, InfoAt(DirFd::Cwd(), converted));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo made, InfoAt(DirFd::kCwd, converted));
   constexpr std::array<uint8_t, BTRFS_UUID_SIZE> kZeros = {};
   ASSERT_NE(Uuid(made.uuid), kZeros);
   ASSERT_NE(made.otransid, 0U);
@@ -1224,7 +1224,7 @@ TEST_F(SubvolRemountFactsTest, AnAllZeroUuidIsReportedAndKeptAsItIs) {
               IsOk());
   ASSERT_THAT(Mount(), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(SubvolInfo read, InfoAt(DirFd::Cwd(), converted));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo read, InfoAt(DirFd::kCwd, converted));
   EXPECT_EQ(read.treeid, made.treeid);
   EXPECT_EQ(Uuid(read.uuid), kZeros);
   EXPECT_EQ(read.otransid, 0U);
@@ -1236,7 +1236,7 @@ TEST_F(SubvolRemountFactsTest, AnAllZeroUuidIsReportedAndKeptAsItIs) {
   ASSERT_THAT(Unmount(), IsOk());
   ASSERT_THAT(Mount(), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(SubvolInfo kept, InfoAt(DirFd::Cwd(), converted));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo kept, InfoAt(DirFd::kCwd, converted));
   EXPECT_EQ(kept.treeid, made.treeid);
   EXPECT_EQ(Uuid(kept.uuid), kZeros);
   EXPECT_EQ(kept.otransid, 0U);

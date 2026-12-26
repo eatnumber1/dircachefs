@@ -54,7 +54,7 @@ class WriteErrorTest : public FailingDiskTest {
   // mount the same file.
   absl::StatusOr<DiskRange> MakeFile(const std::string &path) const {
     ASSIGN_OR_RETURN(FileDescriptor file,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_CREAT, 0600));
+                     BackingOpenat(DirFd::kCwd, path, O_RDWR | O_CREAT, 0600));
     RETURN_IF_ERROR(Overwrite(file, 'a'));
     RETURN_IF_ERROR(BackingFsync(file));
     return BlockOf(absl::StrCat(mount_point_, path.substr(path.rfind('/'))));
@@ -72,16 +72,16 @@ class WriteErrorTest : public FailingDiskTest {
           Result(datasync ? BackingFdatasync(file) : BackingFsync(file))));
     };
     ASSIGN_OR_RETURN(FileDescriptor one,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                     BackingOpenat(DirFd::kCwd, path, O_RDWR));
     ASSIGN_OR_RETURN(FileDescriptor other,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                     BackingOpenat(DirFd::kCwd, path, O_RDWR));
     // First the failure: 6.12 may write the page out as the table changes.
     RETURN_IF_ERROR(FailRange(block));
     RETURN_IF_ERROR(Overwrite(one, 'b'));
     sync("one", one);
     RETURN_IF_ERROR(Works());
     ASSIGN_OR_RETURN(FileDescriptor late,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                     BackingOpenat(DirFd::kCwd, path, O_RDWR));
     sync("one again", one);
     sync("the other", other);
     sync("the other again", other);
@@ -96,14 +96,14 @@ class WriteErrorTest : public FailingDiskTest {
                                                      bool removed = false) {
     ASSIGN_OR_RETURN(DiskRange block, MakeFile(path));
     ASSIGN_OR_RETURN(FileDescriptor held,
-                     BackingOpenat(DirFd::Cwd(), path, O_PATH));
+                     BackingOpenat(DirFd::kCwd, path, O_PATH));
     if (removed) RETURN_IF_ERROR(syscalls::unlink(path));
     std::string again = ProcFdPath(held);
     ASSIGN_OR_RETURN(
         FileDescriptor other,
-        BackingOpenat(DirFd::Cwd(), again, removed ? O_RDONLY : O_RDWR));
+        BackingOpenat(DirFd::kCwd, again, removed ? O_RDONLY : O_RDWR));
     ASSIGN_OR_RETURN(FileDescriptor writer,
-                     BackingOpenat(DirFd::Cwd(), again, O_RDWR | O_SYNC));
+                     BackingOpenat(DirFd::kCwd, again, O_RDWR | O_SYNC));
     RETURN_IF_ERROR(FailRange(block));
     std::vector<std::string> steps;
     steps.push_back(
@@ -161,7 +161,7 @@ TEST_F(WriteErrorTest, EachOpenIsToldAsNatively) {
     std::string file = through("told_past_dcfs");
     ASSERT_OK_AND_ASSIGN(DiskRange block, MakeFile(file));
     ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
-                         BackingOpenat(DirFd::Cwd(), file, O_RDWR | O_SYNC));
+                         BackingOpenat(DirFd::kCwd, file, O_RDWR | O_SYNC));
     ASSERT_THAT(FailRange(block), IsOk());
     EXPECT_EQ(Result(Overwrite(writer, 'b')), "EIO");
   }
@@ -178,7 +178,7 @@ TEST_F(WriteErrorTest, EachOpenIsToldAsNatively) {
   ASSERT_OK_AND_ASSIGN(DiskRange block, MakeFile(path));
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
-                         BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                         BackingOpenat(DirFd::kCwd, path, O_RDWR));
     ASSERT_THAT(FailRange(block), IsOk());
     ASSERT_THAT(Overwrite(writer, 'b'), IsOk());
   }
@@ -189,11 +189,11 @@ TEST_F(WriteErrorTest, EachOpenIsToldAsNatively) {
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
   EXPECT_THAT(log, ::testing::HasSubstr("could not be written; its row"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor first,
-                       BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, path, O_RDWR));
   EXPECT_EQ(Result(BackingFsync(first)), "EIO");
   EXPECT_EQ(Result(BackingFsync(first)), "ok");
   ASSERT_OK_AND_ASSIGN(FileDescriptor second,
-                       BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, path, O_RDWR));
   EXPECT_EQ(Result(BackingFsync(second)), "ok");
   first = FileDescriptor();
   second = FileDescriptor();

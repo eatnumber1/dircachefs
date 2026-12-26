@@ -55,7 +55,7 @@ std::string Table(std::string_view device, uint64_t sectors,
 
 absl::StatusOr<uint64_t> Sectors(std::string_view device) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), device, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, device, O_RDONLY));
   uint64_t bytes = 0;
   RETURN_IF_ERROR(BackingIoctl<BLKGETSIZE64>(fd, &bytes).status());
   return bytes / kSectorBytes;

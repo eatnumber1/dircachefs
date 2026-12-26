@@ -96,7 +96,7 @@ absl::StatusOr<uint64_t> ReadsAfterDrop(absl::FunctionRef<absl::Status()> fn) {
 absl::Status MakeSyncedFile(std::string_view path, size_t bytes) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_CREAT | O_EXCL | O_WRONLY, 0600));
+      BackingOpenat(DirFd::kCwd, path, O_CREAT | O_EXCL | O_WRONLY, 0600));
   std::string data(bytes, 'h');
   ASSIGN_OR_RETURN(size_t written, BackingWrite(fd, data.data(), data.size()));
   if (written != data.size()) {
@@ -127,10 +127,9 @@ absl::Status StatRepeatedly(const FileDescriptor &fd, int rounds,
 TEST(HeldDescriptorFactsTest, AHeldDirectoryThatWasRemovedIsENOENT) {
   std::string dir = absl::StrCat(TestTmp(), "/removed");
   ASSERT_THAT(Mkdir(dir), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, dir, AT_REMOVEDIR), IsOk());
   // chosen: room for a record; the call fails before it writes any.
   constexpr size_t kRecordBytes = 1024;
   std::array<char, kRecordBytes> records = {};
@@ -167,9 +166,9 @@ TEST(HeldDescriptorFactsTest, FstatAndStatxOfAHeldFileReadNothing) {
   }
   // One descriptor of each kind on the same file, the others closed.
   ASSERT_OK_AND_ASSIGN(FileDescriptor path_fd,
-                       BackingOpenat(DirFd::Cwd(), held_path, O_PATH));
+                       BackingOpenat(DirFd::kCwd, held_path, O_PATH));
   ASSERT_OK_AND_ASSIGN(FileDescriptor read_fd,
-                       BackingOpenat(DirFd::Cwd(), held_path, O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, held_path, O_RDONLY));
 
   // chosen: 1000 rounds, many times what a single stat could hide in.
   constexpr int kRounds = 1000;
@@ -183,7 +182,7 @@ TEST(HeldDescriptorFactsTest, FstatAndStatxOfAHeldFileReadNothing) {
   EXPECT_THAT(ReadsAfterDrop([&]() -> absl::Status {
                 ASSIGN_OR_RETURN(
                     FileDescriptor fd,
-                    BackingOpenat(DirFd::Cwd(), data_path, O_RDONLY));
+                    BackingOpenat(DirFd::kCwd, data_path, O_RDONLY));
                 std::string buf(kBytes, '\0');
                 return BackingRead(fd, buf.data(), buf.size()).status();
               }),
@@ -197,7 +196,7 @@ TEST(HeldDescriptorFactsTest, FstatAndStatxOfAHeldFileReadNothing) {
   // kernel. A flake here starts with xfs's buffer cache (the buftarg LRU)
   // keeping the cluster across the drops.
   EXPECT_THAT(ReadsAfterDrop([&]() -> absl::Status {
-                return BackingFstatat(DirFd::Cwd(), stat_path).status();
+                return BackingFstatat(DirFd::kCwd, stat_path).status();
               }),
               IsOkAndHolds(Not(0u)));
 }

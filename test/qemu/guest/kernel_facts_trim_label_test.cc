@@ -145,7 +145,7 @@ class TrimLabelFactsTest : public ::testing::Test {
   }
 
   static absl::StatusOr<FileDescriptor> OpenRoot() {
-    return BackingOpenat(DirFd::Cwd(), TestTmp(),
+    return BackingOpenat(DirFd::kCwd, TestTmp(),
                          O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   }
 
@@ -185,7 +185,7 @@ class TrimLabelFactsTest : public ::testing::Test {
     return InChild(
         [&]() -> absl::StatusOr<std::string> {
           ASSIGN_OR_RETURN(FileDescriptor fd,
-                           BackingOpenat(DirFd::Cwd(), dir,
+                           BackingOpenat(DirFd::kCwd, dir,
                                          O_RDONLY | O_DIRECTORY | O_CLOEXEC));
           return fn(fd);
         },
@@ -273,7 +273,7 @@ TEST_F(TrimLabelFactsTest, AHugeMinimumLengthIsInvalidOnExt4AndXfsOnly) {
 TEST_F(TrimLabelFactsTest, ADiskWithoutDiscardIsNotSupported) {
   ASSERT_NO_FATAL_FAILURE(MountWithoutDiscard());
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), kNoDiscardDir,
+                       BackingOpenat(DirFd::kCwd, kNoDiscardDir,
                                      O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   EXPECT_EQ(StatusToErrno(Fitrim(fd, kWholeRange).status()), EOPNOTSUPP);
 }

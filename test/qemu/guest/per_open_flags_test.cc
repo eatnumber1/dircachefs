@@ -112,7 +112,7 @@ absl::StatusOr<std::vector<std::string>> DirectIoSteps(const Where &where,
     // wait is set, Linux v6.18), so no ordered extent of the write is still
     // live when the read runs.
     ASSIGN_OR_RETURN(FileDescriptor fs,
-                     BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY));
+                     BackingOpenat(DirFd::kCwd, TestTmp(), O_RDONLY));
     RETURN_IF_ERROR(BackingSyncfs(fs));
   }
   steps.push_back(absl::StrCat(
@@ -168,7 +168,7 @@ absl::StatusOr<std::vector<std::string>> NocowDirectIo(const Where &where) {
   {
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), Path(where.real, kName), O_RDONLY));
+        BackingOpenat(DirFd::kCwd, Path(where.real, kName), O_RDONLY));
     int flags = FS_NOCOW_FL;
     RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status());
   }
@@ -254,10 +254,10 @@ absl::StatusOr<std::vector<std::string>> Noatime(const Where &where) {
   // Linux v7.3-rc7), so times set on `real` behind it would leave a native
   // read on the declined path's overlay moving nothing.
   RETURN_IF_ERROR(
-      BackingUtimensat(DirFd::Cwd(), Path(where.dir, kName), times, 0));
+      BackingUtimensat(DirFd::kCwd, Path(where.dir, kName), times, 0));
   auto atime = [&]() -> absl::StatusOr<int64_t> {
     ASSIGN_OR_RETURN(struct stat st,
-                     BackingFstatat(DirFd::Cwd(), Path(where.real, kName)));
+                     BackingFstatat(DirFd::kCwd, Path(where.real, kName)));
     return st.st_atim.tv_sec;
   };
   std::vector<std::string> steps;

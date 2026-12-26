@@ -50,7 +50,7 @@ constexpr off_t kStoreAt = kFileSize / 2;
 // `offset` inside a data range, or the errno that stopped it.
 absl::StatusOr<bool> InADataRange(const std::string &path, off_t offset) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_CLOEXEC));
   off_t at = 0;
   for (;;) {
     absl::StatusOr<off_t> data = BackingLseek(fd, at, kSeekData);
@@ -77,7 +77,7 @@ TEST(SparseCopyDeclinedTest, AStoreThroughASharedMappingIsADataRange) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor made,
-        BackingOpenat(DirFd::Cwd(), absl::StrCat(top, "/sparse"),
+        BackingOpenat(DirFd::kCwd, absl::StrCat(top, "/sparse"),
                       O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644));
     ASSERT_THAT(BackingFtruncate(made, kFileSize), IsOk());
     std::string block(kBlock, 'x');
@@ -94,7 +94,7 @@ TEST(SparseCopyDeclinedTest, AStoreThroughASharedMappingIsADataRange) {
 
   std::string served = absl::StrCat(mnt, "/sparse");
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
-                       BackingOpenat(DirFd::Cwd(), served, O_RDWR | O_CLOEXEC));
+                       BackingOpenat(DirFd::kCwd, served, O_RDWR | O_CLOEXEC));
   ASSERT_OK_AND_ASSIGN(
       void *map, syscalls::mmap(nullptr, kFileSize, PROT_READ | PROT_WRITE,
                                 MAP_SHARED, writer, 0));

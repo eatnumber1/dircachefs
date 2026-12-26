@@ -386,7 +386,7 @@ use it as design guidance rather than firm rules."
   `absl::optional_ref<const FileDescriptor>` (russ, 2026-10-20: "dcfs/backing.cc
   uses ints for FDs. Use FileDescriptor."). A call that returns a new
   descriptor returns a `FileDescriptor`. The `*at` calls take a `DirFd` (a
-  borrowed descriptor, or `DirFd::Cwd()`; an int cannot be one). The `int` is
+  borrowed descriptor, or `DirFd::kCwd`; an int cannot be one). The `int` is
   for the syscall layer: the constructor from a number, `FileDescriptor::operator*`
   and `Release` take a passkey (`dcfs/fd_raw.h`) that only `FdAccess` makes (its
   members are public until `RealSyscalls` exists, and `fcntl` with `F_DUPFD` is

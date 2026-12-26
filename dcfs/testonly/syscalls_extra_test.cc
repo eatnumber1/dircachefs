@@ -96,7 +96,7 @@ void *SecondByteOf(void *mapping) {
 TEST(SyscallsExtraTest, MadviseMprotectMremapAndRemapFilePages) {
   size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
   ASSERT_OK_AND_ASSIGN(FileDescriptor zero,
-                       BackingOpenat(DirFd::Cwd(), "/dev/zero", O_RDWR));
+                       BackingOpenat(DirFd::kCwd, "/dev/zero", O_RDWR));
   ASSERT_OK_AND_ASSIGN(void *mapped,
                        syscalls::mmap(nullptr, 2 * page, PROT_READ | PROT_WRITE,
                                       MAP_PRIVATE, zero, 0));

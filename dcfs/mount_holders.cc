@@ -44,7 +44,7 @@ constexpr size_t kListingBytes = 16384;
 // The names in the directory `path`.
 absl::StatusOr<std::vector<std::string>> NamesIn(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor dir,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
   std::vector<std::string> names;
   std::array<char, kListingBytes> buffer = {};
   for (;;) {
@@ -75,9 +75,9 @@ bool Vanished(const absl::Status &status) {
 // AT_STATX_DONT_SYNC before it flushes or asks the server (Linux v6.12,
 // v6.18 and v7.3-rc7).
 absl::StatusOr<bool> LinkIsOn(std::string_view link, uint32_t connection) {
-  ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(DirFd::Cwd(), link,
-                                AT_STATX_DONT_SYNC | AT_NO_AUTOMOUNT, 0));
+  ASSIGN_OR_RETURN(
+      struct statx stx,
+      BackingStatx(DirFd::kCwd, link, AT_STATX_DONT_SYNC | AT_NO_AUTOMOUNT, 0));
   return stx.stx_dev_major == 0 && stx.stx_dev_minor == connection;
 }
 

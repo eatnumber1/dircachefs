@@ -205,7 +205,7 @@ TEST(SnapshotTest, OneLinePerEntryWithTheContentsOfFiles) {
   ASSERT_THAT(Mkdir(dir), IsOk());
   ASSERT_THAT(syscalls::mkdir(absl::StrCat(dir, "/d"), 0700), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(dir, "/d/f"), "abc"), IsOk());
-  ASSERT_THAT(BackingSymlinkat("d/f", DirFd::Cwd(), absl::StrCat(dir, "/l")),
+  ASSERT_THAT(BackingSymlinkat("d/f", DirFd::kCwd, absl::StrCat(dir, "/l")),
               IsOk());
   EXPECT_THAT(Snapshot(dir),
               IsOkAndHolds(ElementsAre("./d d 4096 700 2",
@@ -325,7 +325,7 @@ absl::Status StatTopmostRootAsksTheServer(std::string_view mountpoint,
   RETURN_IF_ERROR(
       BackingMount("none", "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
   ASSIGN_OR_RETURN(FileDescriptor device,
-                   BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                   BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   RETURN_IF_ERROR(
       BackingMount("stat-root", mountpoint, "fuse", 0, data.c_str()));

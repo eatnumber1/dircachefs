@@ -51,7 +51,7 @@ absl::Status WritePage(const FileDescriptor &file, char with) {
 
 std::string ModeOf(const std::string &path) {
   absl::StatusOr<struct stat> st =
-      BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+      BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
   if (!st.ok()) return Result(st.status());
   return absl::StrFormat("%o", st->st_mode & kPermissionBits);
 }
@@ -60,7 +60,7 @@ std::string ModeOf(const std::string &path) {
 // makes the file's row dirty, and a start then reads the file again.)
 absl::StatusOr<std::string> FsyncOfANewOpen(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor file,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   return Result(BackingFsync(file));
 }
 
@@ -86,7 +86,7 @@ class WipeFaultTest : public FailingDiskTest {
   // journal that loses its bitmaps alone is damaged.
   std::string SyncTheSource() const {
     absl::StatusOr<FileDescriptor> root =
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY);
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY);
     return Result(root.ok() ? BackingSyncfs(*root) : root.status());
   }
 
@@ -111,7 +111,7 @@ class WipeFaultTest : public FailingDiskTest {
   absl::Status WriteWhatWillFail(const std::string &path,
                                  std::string_view name) {
     ASSIGN_OR_RETURN(FileDescriptor file,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_CREAT, 0600));
+                     BackingOpenat(DirFd::kCwd, path, O_RDWR | O_CREAT, 0600));
     RETURN_IF_ERROR(WritePage(file, 'a'));
     RETURN_IF_ERROR(BackingFsync(file));
     ASSIGN_OR_RETURN(DiskRange block,
@@ -132,7 +132,7 @@ TEST_F(WipeFaultTest, H5AnErrorNobodyWasToldOfGoesWithTheCache) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     std::string path = absl::StrCat(mount_point_, "/native");
     ASSERT_THAT(WriteWhatWillFail(path, "native"), IsOk());
     EXPECT_EQ(Result(BackingSyncfs(root)), "EIO");
@@ -192,17 +192,17 @@ TEST_F(WipeFaultTest, H4AChangeThatNeverReachedTheDiskIsCurrentToANewCache) {
           WriteStringToFile(world->Mount(i == kBefore ? name : other), ""),
           IsOk());
     }
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), world->Mount(name), 0600, 0),
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, world->Mount(name), 0600, 0),
                 IsOk());
     ASSERT_THAT(SyncPointOf(*world), IsOk());
     {
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor file,
-          BackingOpenat(DirFd::Cwd(), world->Mount(name), O_RDWR));
+          BackingOpenat(DirFd::kCwd, world->Mount(name), O_RDWR));
       ASSERT_THAT(BackingFsync(file), IsOk());
       ASSERT_EQ(SyncTheSource(), "ok");
       ASSERT_THAT(FailWrites(), IsOk());
-      ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), world->Mount(name), 0640, 0),
+      ASSERT_THAT(BackingFchmodat(DirFd::kCwd, world->Mount(name), 0640, 0),
                   IsOk());
       EXPECT_EQ(Result(BackingFsync(file)), "EIO");
       ASSERT_THAT(Works(), IsOk());

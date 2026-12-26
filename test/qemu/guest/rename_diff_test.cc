@@ -389,14 +389,14 @@ absl::Status Build(std::string_view root, const std::vector<Item> &fixture) {
         RETURN_IF_ERROR(syscalls::symlink(item.arg, path));
         break;
       case Item::Kind::kHardlink:
-        RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), Path(root, item.arg),
-                                      DirFd::Cwd(), path, 0));
+        RETURN_IF_ERROR(BackingLinkat(DirFd::kCwd, Path(root, item.arg),
+                                      DirFd::kCwd, path, 0));
         break;
       case Item::Kind::kChmod:
         RETURN_IF_ERROR(syscalls::chmod(path, item.mode));
         break;
       case Item::Kind::kChown:
-        RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, item.uid, item.gid,
+        RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, path, item.uid, item.gid,
                                         AT_SYMLINK_NOFOLLOW));
         break;
     }
@@ -439,7 +439,7 @@ absl::StatusOr<Before> Remember(std::string_view root,
   Before before;
   for (size_t i = 0; i < names.size(); ++i) {
     auto st =
-        BackingFstatat(DirFd::Cwd(), Path(root, names[i]), AT_SYMLINK_NOFOLLOW);
+        BackingFstatat(DirFd::kCwd, Path(root, names[i]), AT_SYMLINK_NOFOLLOW);
     if (st.ok()) {
       before.emplace(ObjectKey(st->st_dev, st->st_ino),
                      BeforeObject{.name_index = i, .st = *st});
@@ -488,7 +488,7 @@ absl::StatusOr<std::vector<std::string>> Observe(
   for (size_t i = 0; i < names.size(); ++i) {
     std::string path = Path(root, names[i]);
     absl::StatusOr<struct stat> st =
-        BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+        BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
     if (!st.ok()) {
       lines.push_back(absl::StrFormat("#%d %s", i, Outcome(st.status())));
       continue;
@@ -527,8 +527,8 @@ absl::StatusOr<std::vector<std::string>> Observe(
 absl::StatusOr<std::string> Rename(std::string_view root, const Case &c) {
   return InChild(
       [&]() -> absl::StatusOr<std::string> {
-        return Outcome(BackingRenameat2(DirFd::Cwd(), Path(root, c.old_path),
-                                        DirFd::Cwd(), Path(root, c.new_path),
+        return Outcome(BackingRenameat2(DirFd::kCwd, Path(root, c.old_path),
+                                        DirFd::kCwd, Path(root, c.new_path),
                                         c.flags));
       },
       c.caller);
@@ -685,7 +685,7 @@ absl::StatusOr<uint64_t> ReadsAtTheLastForget(std::string_view name) {
   RETURN_IF_ERROR(WriteFile(Path(dir, "longer"), "longer"));
   ASSIGN_OR_RETURN(FileDescriptor held,
                    syscalls::open(Path(dir, "longer"), O_RDONLY));
-  RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), Path(dir, "a"), DirFd::Cwd(),
+  RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, Path(dir, "a"), DirFd::kCwd,
                                    Path(dir, "longer"), 0));
   RETURN_IF_ERROR(DropCachesQuiesced(Src()));
   ASSIGN_OR_RETURN(uint64_t before, CostCgroupReadRequests(kDevice));

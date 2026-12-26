@@ -41,7 +41,7 @@ absl::Status WriteMarkers(int cpu) {
   RETURN_IF_ERROR(PinToCpu(cpu));
   ASSIGN_OR_RETURN(
       FileDescriptor marker,
-      BackingOpenat(DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY));
+      BackingOpenat(DirFd::kCwd, TracefsPath("trace_marker"), O_WRONLY));
   for (int i = 0; i < kFlightMarkersPerCpu; ++i) {
     std::string text = absl::StrFormat("flight-cpu%d-%06d\n", cpu, i);
     RETURN_IF_ERROR(BackingWrite(marker, text.data(), text.size()).status());

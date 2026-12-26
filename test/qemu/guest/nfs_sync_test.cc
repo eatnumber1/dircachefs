@@ -63,7 +63,7 @@ TEST_F(NfsSyncTest, ASyncThatDcfsPromisesHearsOfARefusedCommit) {
   std::string served = Outside(absl::StrCat(kSrc, "/f"));
   ASSERT_THAT(WriteFile(served, "of one page"), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor on_server,
-                       BackingOpenat(DirFd::Cwd(), served, O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, served, O_RDONLY));
   ASSERT_THAT(BackingFsync(on_server), IsOk());
   ASSERT_THAT(StartServer(NfsVersion::kV4), IsOk());
   ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
@@ -79,13 +79,13 @@ TEST_F(NfsSyncTest, ASyncThatDcfsPromisesHearsOfARefusedCommit) {
       InProcessMount::Start(Outside(kNfs), Outside(kMnt), "/cache/dcfs.db"));
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor natively,
-                       BackingOpenat(DirFd::Cwd(), Outside(kNfs), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Outside(kNfs), O_RDONLY));
   std::string file = absl::StrCat(kMnt, "/f");
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), Outside(file), O_RDWR));
+                       BackingOpenat(DirFd::kCwd, Outside(file), O_RDWR));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor on_client,
-      BackingOpenat(DirFd::Cwd(), Outside(absl::StrCat(kNfs, "/f")), O_RDONLY));
+      BackingOpenat(DirFd::kCwd, Outside(absl::StrCat(kNfs, "/f")), O_RDONLY));
   EXPECT_THAT(FailTheCommitUnder(
                   server, served, fd, on_client,
                   [&fd] { return BackingIoctl<kDcfsIocSync>(fd).status(); }),

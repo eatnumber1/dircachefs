@@ -99,7 +99,7 @@ absl::StatusOr<Mode> ReadMode() {
 
 absl::Status WriteNewFile(std::string_view path, std::string_view text) {
   ASSIGN_OR_RETURN(FileDescriptor file,
-                   BackingOpenat(DirFd::Cwd(), path,
+                   BackingOpenat(DirFd::kCwd, path,
                                  O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
   return BackingWrite(file, text.data(), text.size()).status();
 }
@@ -158,7 +158,7 @@ absl::Status RecordUntilStopped(Mode mode, FileDescriptor &ready) {
   std::vector<FileDescriptor> pipes;
   for (int cpu : cpus) {
     ASSIGN_OR_RETURN(FileDescriptor pipe,
-                     BackingOpenat(DirFd::Cwd(),
+                     BackingOpenat(DirFd::kCwd,
                                    tracefs.Path(absl::StrCat(
                                        "per_cpu/cpu", cpu, "/trace_pipe_raw")),
                                    O_RDONLY | O_NONBLOCK));
@@ -229,7 +229,7 @@ int Start() {
     absl::FPrintF(stderr, "flight_recorder: %s\n", mode.status().ToString());
     return 1;
   }
-  absl::StatusOr<struct stat> port = BackingFstatat(DirFd::Cwd(), kFlightPort);
+  absl::StatusOr<struct stat> port = BackingFstatat(DirFd::kCwd, kFlightPort);
   if (*mode == Mode::kOff || absl::IsNotFound(port.status())) return 0;
   absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> pair =
       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);

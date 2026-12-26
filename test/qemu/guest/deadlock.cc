@@ -96,7 +96,7 @@ absl::StatusOr<std::string> ReadFileStatusAt(DirFd dirfd,
 }
 
 absl::StatusOr<std::string> ReadFileStatus(std::string_view path) {
-  return ReadFileStatusAt(DirFd::Cwd(), path);
+  return ReadFileStatusAt(DirFd::kCwd, path);
 }
 
 // The text of the file at `path`; "" for one that cannot be read (a fact not
@@ -124,7 +124,7 @@ absl::StatusOr<std::vector<std::string>> NameListAt(DirFd dirfd,
 }
 
 absl::StatusOr<std::vector<std::string>> NameList(std::string_view path) {
-  return NameListAt(DirFd::Cwd(), path);
+  return NameListAt(DirFd::kCwd, path);
 }
 
 // The names in the directory `path`, or nullopt if it cannot be listed.
@@ -797,7 +797,7 @@ std::string ReadTextFile(std::string_view path) { return ReadFileText(path); }
 
 bool WriteTextFile(std::string_view path, std::string_view text) {
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY);
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY);
   return fd.ok() && BackingWrite(*fd, text.data(), text.size()).ok();
 }
 
@@ -836,7 +836,7 @@ DeadlockWatch::Action DeadlockWatch::Observe(
 }
 
 absl::StatusOr<FileDescriptor> OpenDirectory(std::string_view path) {
-  return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+  return BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY);
 }
 
 int64_t FilesystemTypeOf(const FileDescriptor &fd) {

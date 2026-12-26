@@ -30,7 +30,7 @@ absl::StatusOr<FileDescriptor> InNewNamespace(const FileDescriptor &fds,
                                               InPrivateNamespace body) {
   ASSIGN_OR_RETURN(
       FileDescriptor own,
-      syscalls::openat(DirFd::Cwd(), "/proc/thread-self/ns/mnt", O_RDONLY));
+      syscalls::openat(DirFd::kCwd, "/proc/thread-self/ns/mnt", O_RDONLY));
   RETURN_IF_ERROR(syscalls::setns(own, CLONE_NEWNS));
   // A private mount has no peer group, and nor has a clone of it: no mount
   // made outside propagates to it (fs/pnode.c:change_mnt_propagation; pinned
@@ -70,15 +70,15 @@ absl::StatusOr<FileDescriptor> InPrivateMountNamespace(
     InPrivateNamespace body) {
   ASSIGN_OR_RETURN(
       FileDescriptor host,
-      syscalls::openat(DirFd::Cwd(), "/proc/thread-self/ns/mnt", O_RDONLY));
+      syscalls::openat(DirFd::kCwd, "/proc/thread-self/ns/mnt", O_RDONLY));
   ASSIGN_OR_RETURN(FileDescriptor root,
-                   syscalls::openat(DirFd::Cwd(), "/", O_PATH | O_DIRECTORY));
+                   syscalls::openat(DirFd::kCwd, "/", O_PATH | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor cwd,
-                   syscalls::openat(DirFd::Cwd(), ".", O_PATH | O_DIRECTORY));
+                   syscalls::openat(DirFd::kCwd, ".", O_PATH | O_DIRECTORY));
   // Its fd directory, through which a link is read: from the caller's root,
   // where /proc is (a chroot may have it and the real root not).
   ASSIGN_OR_RETURN(FileDescriptor fds,
-                   syscalls::openat(DirFd::Cwd(), "/proc/thread-self/fd",
+                   syscalls::openat(DirFd::kCwd, "/proc/thread-self/fd",
                                     O_PATH | O_DIRECTORY));
   RETURN_IF_ERROR(syscalls::unshare(CLONE_FS | CLONE_NEWNS));
   absl::StatusOr<FileDescriptor> result = InNewNamespace(fds, body);

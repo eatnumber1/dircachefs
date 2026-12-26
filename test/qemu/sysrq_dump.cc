@@ -526,7 +526,7 @@ absl::StatusOr<std::optional<size_t>> CutOffset(
 absl::Status Rewrite(const std::string &path, std::string_view text) {
   std::string beside = absl::StrCat(path, ".judged");
   absl::StatusOr<FileDescriptor> file = BackingOpenat(
-      DirFd::Cwd(), beside, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
+      DirFd::kCwd, beside, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
   if (!file.ok()) return file.status();
   while (!text.empty()) {
     absl::StatusOr<size_t> written =
@@ -537,7 +537,7 @@ absl::Status Rewrite(const std::string &path, std::string_view text) {
     }
     text.remove_prefix(*written);
   }
-  return BackingRenameat2(DirFd::Cwd(), beside, DirFd::Cwd(), path, 0);
+  return BackingRenameat2(DirFd::kCwd, beside, DirFd::kCwd, path, 0);
 }
 
 // CutLogAtLimit for a guest that ended by itself after `timed_out` was noted.

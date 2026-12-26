@@ -57,7 +57,7 @@ class CostCounterTest : public ::testing::Test {
         syscalls::mkdtemp(absl::StrCat(
             absl::StripSuffix(::testing::TempDir(), "/"), "/counters.XXXXXX")));
     ASSERT_OK_AND_ASSIGN(
-        dir_, BackingOpenat(DirFd::Cwd(), dir_path_, O_RDONLY | O_DIRECTORY));
+        dir_, BackingOpenat(DirFd::kCwd, dir_path_, O_RDONLY | O_DIRECTORY));
   }
 
   std::string CountersPath() const { return absl::StrCat(dir_path_, "/c"); }
@@ -107,7 +107,7 @@ TEST_F(CostCounterTest, AnOpenReaderKeepsOneCompleteEarlierText) {
   Request(counter, Op::kLookup);
   std::string before = counter.Text();
   ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
-                       BackingOpenat(DirFd::Cwd(), CountersPath(), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, CountersPath(), O_RDONLY));
   Request(counter, Op::kGetattr);
   Request(counter, Op::kLookup);
   ASSERT_NE(before, counter.Text());
@@ -127,7 +127,7 @@ TEST_F(CostCounterTest, NoTemporaryFileIsLeftBehind) {
 TEST_F(CostCounterTest, ConstructingAndPublishingReplacesAStaleFile) {
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor stale,
-                         BackingOpenat(DirFd::Cwd(), CountersPath(),
+                         BackingOpenat(DirFd::kCwd, CountersPath(),
                                        O_WRONLY | O_CREAT | O_TRUNC, 0644));
     std::string other = "request.LOOKUP 99\nsteps 12345\n";
     ASSERT_THAT(BackingPwrite(stale, other.data(), other.size(), 0), IsOk());
@@ -143,21 +143,21 @@ TEST_F(CostCounterTest, ConstructingAndPublishingReplacesAStaleFile) {
 // The file's name is a directory: the rename of the new file over it fails,
 // and the new file must not be left behind.
 TEST_F(CostCounterTest, ARenameThatFailsLeavesNoTemporaryFile) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), CountersPath(), 0700), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, CountersPath(), 0700), IsOk());
   CostCounter counter(dir_, "c");
   EXPECT_THAT(counter.Publish(), Not(IsOk()));
   Request(counter, Op::kLookup);
   EXPECT_THAT(ListDirectory(dir_path_),
               ::absl_testing::IsOkAndHolds(ElementsAre("c")));
   ASSERT_OK_AND_ASSIGN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), CountersPath()));
+                       BackingFstatat(DirFd::kCwd, CountersPath()));
   EXPECT_TRUE(S_ISDIR(st.st_mode));
 }
 
 // The temporary name is a directory: it cannot be opened for writing, and
 // nothing is published.
 TEST_F(CostCounterTest, ATemporaryNameThatCannotBeOpenedPublishesNothing) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), CountersPath() + ".tmp", 0700),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, CountersPath() + ".tmp", 0700),
               IsOk());
   CostCounter counter(dir_, "c");
   EXPECT_THAT(counter.Publish(), Not(IsOk()));
@@ -474,7 +474,7 @@ TEST_F(CostCounterTest, RootLookupsIsTheRootsCountAtEachWrite) {
 // A publish that fails leaves no file; the next end's write puts the step in
 // it.
 TEST_F(CostCounterTest, AFailedPublishLeavesNoFileAndTheNextEndWritesTheStep) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), CountersPath() + ".tmp", 0700),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, CountersPath() + ".tmp", 0700),
               IsOk());
   CostCounter counter(dir_, "c");
   FakeBookkeeping fs;
@@ -485,7 +485,7 @@ TEST_F(CostCounterTest, AFailedPublishLeavesNoFileAndTheNextEndWritesTheStep) {
   counter.CheckRequestEnd(ctx_, fs, request);
   EXPECT_THAT(ReadFileToString(CountersPath()), Not(::absl_testing::IsOk()));
   ASSERT_THAT(
-      BackingUnlinkat(DirFd::Cwd(), CountersPath() + ".tmp", AT_REMOVEDIR),
+      BackingUnlinkat(DirFd::kCwd, CountersPath() + ".tmp", AT_REMOVEDIR),
       IsOk());
   counter.CheckRequestEnd(ctx_, fs, request);
   EXPECT_THAT(ReadFileToString(CountersPath()),
@@ -550,7 +550,7 @@ TEST_F(CostCounterTest, AnUnnamedFileIsAReportWrittenAtDurablePoints) {
 // a directory; a full /tmp does the same) runs without counters, and the
 // directory it opened is closed again: nothing is written, nothing is held.
 TEST_F(CostCounterTest, AnUnnamedFileThatCannotBePublishedRunsWithoutCounters) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), CountersPath() + ".tmp", 0700),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, CountersPath() + ".tmp", 0700),
               IsOk());
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
                        ListDirectory("/proc/self/fd"));

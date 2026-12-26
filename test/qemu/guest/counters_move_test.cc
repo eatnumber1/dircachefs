@@ -121,8 +121,8 @@ absl::Status UseNames() {
   RETURN_IF_ERROR(syscalls::symlink("file", At("dir/symlink")));
   RETURN_IF_ERROR(syscalls::readlink(At("dir/symlink")).status());
   RETURN_IF_ERROR(
-      BackingMknodat(DirFd::Cwd(), At("dir/fifo"), S_IFIFO | kMode, 0));
-  RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), At("dir/file"), DirFd::Cwd(),
+      BackingMknodat(DirFd::kCwd, At("dir/fifo"), S_IFIFO | kMode, 0));
+  RETURN_IF_ERROR(BackingLinkat(DirFd::kCwd, At("dir/file"), DirFd::kCwd,
                                 At("dir/link"), 0));
   RETURN_IF_ERROR(syscalls::rename(At("dir/link"), At("dir/renamed")));
   RETURN_IF_ERROR(syscalls::unlink(At("dir/renamed")));
@@ -170,7 +170,7 @@ absl::Status UseHandles() {
   RETURN_IF_ERROR(BackingFsync(dir));
   ASSIGN_OR_RETURN(FileDescriptor unnamed,
                    syscalls::open(At("dir"), O_TMPFILE | O_RDWR, kMode));
-  return BackingLinkat(unnamed, "", DirFd::Cwd(), At("dir/named"),
+  return BackingLinkat(unnamed, "", DirFd::kCwd, At("dir/named"),
                        AT_EMPTY_PATH);
 }
 

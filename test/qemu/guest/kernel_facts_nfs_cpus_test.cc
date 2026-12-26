@@ -157,8 +157,8 @@ absl::StatusOr<bool> UnlinkOnCpu0(const std::string &nfs,
   RETURN_IF_ERROR(PinToCpu(0));
   ASSIGN_OR_RETURN(uint64_t before, SillyRenames(nfs));
   ASSIGN_OR_RETURN(FileDescriptor held,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
-  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), path, 0));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, path, 0));
   handoff.really_asked = true;
   RETURN_IF_ERROR(syscalls::eventfd_write(handoff.asked, 1));
   RETURN_IF_ERROR(WaitForEventfd(handoff.answered));

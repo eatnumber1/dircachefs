@@ -72,10 +72,10 @@ class FileHandleTest : public ::testing::Test {
     const ::testing::TestInfo *info =
         ::testing::UnitTest::GetInstance()->current_test_info();
     dir_path_ = absl::StrCat(tmpdir, "/", info->name());
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir_path_, 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir_path_, 0755), IsOk());
 
     ASSERT_OK_AND_ASSIGN(
-        dir_, BackingOpenat(DirFd::Cwd(), dir_path_, O_PATH | O_DIRECTORY));
+        dir_, BackingOpenat(DirFd::kCwd, dir_path_, O_PATH | O_DIRECTORY));
 
     ASSERT_OK_AND_ASSIGN(
         file_, BackingOpenat(dir_, "regular_file", O_CREAT | O_RDWR, 0600));
@@ -185,7 +185,7 @@ TEST_F(FileHandleTest, OpenReopensFileViaMountFds) {
   // class).
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount_fd,
-      BackingOpenat(DirFd::Cwd(), dir_path_, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, dir_path_, O_RDONLY | O_DIRECTORY));
   MountFds mounts;
   mounts.Set(std::move(mount_fd));
 
@@ -220,7 +220,7 @@ TEST_F(FileHandleTest, OpenWithCorruptedHandleFails) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount_fd,
-      BackingOpenat(DirFd::Cwd(), dir_path_, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, dir_path_, O_RDONLY | O_DIRECTORY));
   MountFds mounts;
   mounts.Set(std::move(mount_fd));
 

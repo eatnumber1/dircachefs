@@ -425,7 +425,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   CacheReport report;
   const std::string shown = EscapeBytes(path);
   absl::StatusOr<FileDescriptor> opened =
-      BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_NOFOLLOW);
+      BackingOpenat(DirFd::kCwd, path, O_RDWR | O_NOFOLLOW);
   if (!opened.ok()) {
     if (StatusToErrno(opened.status()) == ENOENT) {
       report.lines.push_back(absl::StrCat("no cache database at ", shown,
@@ -454,7 +454,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   }
 
   Finding found = Judge(path, (*instance_lock)->file(),
-                        BackingOpenat(DirFd::Cwd(), absl::StrCat(path, "-wal"),
+                        BackingOpenat(DirFd::kCwd, absl::StrCat(path, "-wal"),
                                       O_RDONLY | O_NOFOLLOW));
   switch (found.kind) {
     case Finding::Kind::kOk:
@@ -502,7 +502,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   // anything, but the record of its earlier mounts (WhyNotDeleted).
   for (const char *suffix : {"", "-wal", "-shm"}) {
     absl::Status removed =
-        BackingUnlinkat(DirFd::Cwd(), absl::StrCat(path, suffix), 0);
+        BackingUnlinkat(DirFd::kCwd, absl::StrCat(path, suffix), 0);
     if (!removed.ok() && StatusToErrno(removed) != ENOENT) {
       report.status = kFsckOperational;
       report.lines.push_back(absl::StrCat("cannot delete the corrupt cache ",

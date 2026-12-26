@@ -100,8 +100,7 @@ TEST(DeviceIdTest, Equality) {
 // Opens `path` O_PATH and returns the SourceIdentity IdentifySource() computes
 // for it, or the failing status (including from open() itself).
 absl::StatusOr<SourceIdentity> IdentifyPath(std::string_view path) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_PATH));
+  ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(DirFd::kCwd, path, O_PATH));
   ASSIGN_OR_RETURN(IdentifiedSource source, IdentifySource(fd));
   return source.identity;
 }
@@ -154,7 +153,7 @@ TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
   ASSERT_NE(tmpdir, nullptr)
       << "TEST_TMPDIR must be set when running under bazel test";
   std::string mnt = std::string(tmpdir) + "/btrfs_mnt";
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), mnt, 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, mnt, 0755), IsOk());
   ASSERT_THAT(BackingMount("/dev/vdc", mnt, "btrfs", 0, nullptr), IsOk());
 
   absl::StatusOr<SourceIdentity> id = IdentifyPath(mnt);
@@ -179,11 +178,10 @@ TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
 // (from 256, BTRFS_FIRST_FREE_OBJECTID) and a uuid btrfs drew for it.
 TEST(DeviceIdTest, GetSubvolumeInfoNamesTheTreeAndUuid) {
   std::string mnt = ::testing::TempDir() + "btrfs_subvol";
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), mnt, 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, mnt, 0755), IsOk());
   ASSERT_THAT(BackingMount("/dev/vdc", mnt, "btrfs", 0, nullptr), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor top,
-      BackingOpenat(DirFd::Cwd(), mnt, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor top,
+                       BackingOpenat(DirFd::kCwd, mnt, O_RDONLY | O_DIRECTORY));
   struct btrfs_ioctl_vol_args args = {};
   std::string_view("sv").copy(args.name, sizeof(args.name) - 1);
   ASSERT_THAT(BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(top, &args), IsOk());
@@ -210,7 +208,7 @@ TEST(DeviceIdTest, GetSubvolumeInfoNamesTheTreeAndUuid) {
 TEST(DeviceIdTest, GetSubvolumeInfoOffBtrfsIsEnotty) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), ::testing::TempDir(), O_PATH));
+      BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_PATH));
   EXPECT_EQ(StatusToErrno(GetSubvolumeInfo(fd).status()), ENOTTY);
 }
 

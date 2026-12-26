@@ -215,7 +215,7 @@ struct ExportTree {
 absl::StatusOr<ExportTree> ExportInodes() {
   ExportTree tree;
   ASSIGN_OR_RETURN(struct stat root,
-                   BackingFstatat(DirFd::Cwd(), Outside(kExport), 0));
+                   BackingFstatat(DirFd::kCwd, Outside(kExport), 0));
   tree.directories.insert(root.st_ino);
   std::vector<std::string> pending = {Outside(kExport)};
   while (!pending.empty()) {
@@ -225,7 +225,7 @@ absl::StatusOr<ExportTree> ExportInodes() {
     for (const std::string &name : names) {
       std::string path = absl::StrCat(dir, "/", name);
       ASSIGN_OR_RETURN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+                       BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
       tree.paths[st.st_ino] = path;
       if (S_ISDIR(st.st_mode)) {
         tree.directories.insert(st.st_ino);
@@ -375,9 +375,8 @@ class Scenario {
 // The client's dirty data and attributes sent to the server: the export's
 // quiescence only sees what the server has.
 absl::Status Scenario::SyncClient() {
-  ASSIGN_OR_RETURN(
-      FileDescriptor dir,
-      BackingOpenat(DirFd::Cwd(), Outside(kNfs), O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::kCwd, Outside(kNfs),
+                                                     O_RDONLY | O_DIRECTORY));
   return BackingSyncfs(dir);
 }
 
@@ -448,7 +447,7 @@ absl::Status Scenario::CheckColdReads() {
   RETURN_IF_ERROR(disk_.FlushBuffers());
   RETURN_IF_ERROR(DropEverythingButNfsd());
   ASSIGN_OR_RETURN(Seen before, disk_.Read());
-  RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(),
+  RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd,
                                  absl::StrCat(Outside(kNfs), "/d1/f5"),
                                  AT_SYMLINK_NOFOLLOW)
                       .status());
@@ -639,7 +638,7 @@ absl::StatusOr<std::vector<std::string>> Scenario::RegularFiles(
     for (const std::string &name : names) {
       std::string path = absl::StrCat(dir, "/", name);
       ASSIGN_OR_RETURN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+                       BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
       if (S_ISDIR(st.st_mode)) {
         directories.push_back(std::move(path));
       } else if (S_ISREG(st.st_mode)) {
@@ -660,7 +659,7 @@ absl::Status Scenario::PinFiles() {
   ASSIGN_OR_RETURN(std::vector<std::string> files, RegularFiles(Through("")));
   for (const std::string &path : files) {
     ASSIGN_OR_RETURN(FileDescriptor pin,
-                     BackingOpenat(DirFd::Cwd(), path, O_PATH | O_CLOEXEC));
+                     BackingOpenat(DirFd::kCwd, path, O_PATH | O_CLOEXEC));
     user_pins_.push_back(std::move(pin));
   }
   return absl::OkStatus();
@@ -675,7 +674,7 @@ absl::Status Scenario::WriteAndClose() {
     std::string temporary = absl::StrCat(name, ".tmp");
     RETURN_IF_ERROR(WriteFile(temporary, content));
     RETURN_IF_ERROR(
-        BackingRenameat2(DirFd::Cwd(), temporary, DirFd::Cwd(), name, 0));
+        BackingRenameat2(DirFd::kCwd, temporary, DirFd::kCwd, name, 0));
   }
   return absl::OkStatus();
 }
@@ -754,7 +753,7 @@ absl::Status Scenario::Run() {
       Window("write-and-close", kAwake, [] { return WriteAndClose(); }));
   RETURN_IF_ERROR(Window("sync-point", kAwake, []() -> absl::Status {
     RETURN_IF_ERROR(StepClock());
-    return BackingFstatat(DirFd::Cwd(), Through(""), 0).status();
+    return BackingFstatat(DirFd::kCwd, Through(""), 0).status();
   }));
   // A walk before the forget: what a walk costs after the sync point is its
   // own, not the forget's.

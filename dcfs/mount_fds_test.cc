@@ -25,7 +25,7 @@ using ::testing::SizeIs;
 
 // Any valid, harmless fd works: MountFds never dereferences it.
 absl::StatusOr<FileDescriptor> OpenPlaceholderFd() {
-  return BackingOpenat(DirFd::Cwd(), "/", O_PATH);
+  return BackingOpenat(DirFd::kCwd, "/", O_PATH);
 }
 
 // Before the start sets it there is none to open a handle through, and none

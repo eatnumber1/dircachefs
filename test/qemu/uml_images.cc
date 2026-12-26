@@ -86,7 +86,7 @@ std::string Run(const std::vector<std::string> &argv,
 // Makes `path` a sparse file of `bytes`; "" or why not.
 std::string MakeSparseFile(const std::string &path, std::uint64_t bytes) {
   absl::StatusOr<FileDescriptor> file = BackingOpenat(
-      DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
+      DirFd::kCwd, path, O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
   absl::Status sized = file.ok()
                            ? BackingFtruncate(*file, static_cast<off_t>(bytes))
                            : file.status();
@@ -186,10 +186,10 @@ std::string UmlCopySparseImage(const std::string &from, const std::string &to) {
                         ": ", status.ToString());
   };
   absl::StatusOr<FileDescriptor> in =
-      BackingOpenat(DirFd::Cwd(), from, O_RDONLY);
+      BackingOpenat(DirFd::kCwd, from, O_RDONLY);
   if (!in.ok()) return fail("open the source", in.status());
   absl::StatusOr<FileDescriptor> out =
-      BackingOpenat(DirFd::Cwd(), to, O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
+      BackingOpenat(DirFd::kCwd, to, O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
   if (!out.ok()) return fail("create the copy", out.status());
   absl::StatusOr<struct stat> info = BackingFstat(*in);
   if (!info.ok()) return fail("stat the source", info.status());

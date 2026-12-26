@@ -68,9 +68,8 @@ TEST(BtrfsDropCachesFacts, TheDropEvictsMetadataOnlyWithTheFix) {
   for (int i = 0; i < kNames; ++i) {
     ASSERT_THAT(WriteFile(absl::StrCat(dir, "/file-", i)), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
 
   ASSERT_THAT(DropCachesQuiesced(dir), IsOk());

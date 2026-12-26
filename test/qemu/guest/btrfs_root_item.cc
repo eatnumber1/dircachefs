@@ -263,7 +263,7 @@ class Disk {
 absl::Status EditRootItem(std::string_view device, uint64_t tree_id,
                           absl::FunctionRef<void(btrfs_root_item &)> edit) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), device, O_RDWR));
+                   BackingOpenat(DirFd::kCwd, device, O_RDWR));
   Disk disk(std::move(fd));
   RETURN_IF_ERROR(disk.ReadSuperblock());
   RETURN_IF_ERROR(disk.ReadChunkTree());

@@ -154,13 +154,13 @@ std::string Fares(const Identity &who, const std::string &path) {
       [&]() -> absl::StatusOr<std::string> {
         absl::Status read = [&]() -> absl::Status {
           ASSIGN_OR_RETURN(FileDescriptor fd,
-                           BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                           BackingOpenat(DirFd::kCwd, path, O_RDONLY));
           char byte = 0;
           return BackingPread(fd, &byte, 1, 0).status();
         }();
         absl::Status write =
-            BackingOpenat(DirFd::Cwd(), path, O_WRONLY).status();
-        ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), path));
+            BackingOpenat(DirFd::kCwd, path, O_WRONLY).status();
+        ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, path));
         absl::Status truncated = BackingTruncate(path, st.st_size);
         std::vector<std::string> argv = {"true"};
         ASSIGN_OR_RETURN(ProgramRun run,
@@ -187,7 +187,7 @@ bool IsNoMore(std::string_view through, std::string_view native) {
 
 std::string ModeOf(const std::string &path) {
   absl::StatusOr<struct statx> stx =
-      BackingStatx(DirFd::Cwd(), path, AT_STATX_FORCE_SYNC, STATX_MODE);
+      BackingStatx(DirFd::kCwd, path, AT_STATX_FORCE_SYNC, STATX_MODE);
   if (!stx.ok()) return Outcome(stx.status());
   return absl::StrFormat("%o", stx->stx_mode & kModeBits);
 }
@@ -289,8 +289,8 @@ class NfsAclTest : public Cthon04Test {
     std::string path = OnServer(name);
     RETURN_IF_ERROR(WriteFile(path, "secret"));
     RETURN_IF_ERROR(
-        BackingFchownat(DirFd::Cwd(), path, kOwner, kOwningGroup, 0));
-    RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), path, mode, 0));
+        BackingFchownat(DirFd::kCwd, path, kOwner, kOwningGroup, 0));
+    RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, path, mode, 0));
     if (list.empty()) return absl::OkStatus();
     return SetList(path, list);
   }
@@ -372,7 +372,7 @@ void NfsAclTest::WhoGetsInNativelyGetsInAndNobodyElse() {
   // Of which the server does not know the 17th group's member.
   ASSERT_THAT(MakeFile("late_group", 0660), IsOk());
   ASSERT_THAT(
-      BackingFchownat(DirFd::Cwd(), OnServer("late_group"), 0, kLateGroup, 0),
+      BackingFchownat(DirFd::kCwd, OnServer("late_group"), 0, kLateGroup, 0),
       IsOk());
   // One that everybody may run and only its owner read.
   ASSERT_THAT(MakeFile("program", 0711), IsOk());
@@ -466,15 +466,15 @@ void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
   EXPECT_EQ(ModeOf(Natively("widened")), "600");
   EXPECT_THAT(Fares(listed, Natively("widened")), StartsWith("read=ok"));
   EXPECT_THAT(Fares(listed, Through("widened")), StartsWith("read=EACCES"));
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Through("widened"), 0640, 0),
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Through("widened"), 0640, 0),
               IsOk());
   ExpectTheSame("widened", " after a chmod to 0640");
 
   // A chmod is one of the list's mask.
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Through("narrowed"), 0600, 0),
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Through("narrowed"), 0600, 0),
               IsOk());
   ExpectTheSame("narrowed", " after a chmod to 0600");
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Through("narrowed"), 0664, 0),
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Through("narrowed"), 0664, 0),
               IsOk());
   ExpectTheSame("narrowed", " after a chmod to 0664");
 
@@ -497,13 +497,13 @@ void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
   auto write_after_acl = [&](const std::string &path) {
     // The first open for writing gets the client a delegation, as the owner's
     // write below would, before the ACL is set.
-    EXPECT_THAT(BackingOpenat(DirFd::Cwd(), path, O_RDWR), IsOk());
+    EXPECT_THAT(BackingOpenat(DirFd::kCwd, path, O_RDWR), IsOk());
     EXPECT_THAT(NoRecallYet(), IsOk());
     EXPECT_THAT(BackingSetxattr(path, kList, BlobOf(list), 0), IsOk());
     return Told(InChild(
         [&]() -> absl::StatusOr<std::string> {
           ASSIGN_OR_RETURN(FileDescriptor fd,
-                           BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+                           BackingOpenat(DirFd::kCwd, path, O_WRONLY));
           RETURN_IF_ERROR(BackingPwrite(fd, "x", 1, 0).status());
           return Outcome(fd.Close());
         },
@@ -523,8 +523,7 @@ void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
   for (std::string_view name :
        {"write_native", "write_through", "cut_native", "cut_through"}) {
     ASSERT_THAT(MakeFile(name, 0666, listed_writes), IsOk());
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), OnServer(name), 04666, 0),
-                IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, OnServer(name), 04666, 0), IsOk());
   }
   MountDcfs();
   auto by_other = [](absl::FunctionRef<absl::Status()> change) {
@@ -535,7 +534,7 @@ void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
   auto write = [&](const std::string &path) {
     return by_other([&]() -> absl::Status {
       ASSIGN_OR_RETURN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+                       BackingOpenat(DirFd::kCwd, path, O_WRONLY));
       RETURN_IF_ERROR(BackingPwrite(fd, "x", 1, 0).status());
       return fd.Close();
     });
@@ -579,7 +578,7 @@ void NfsAclTest::TheServerDecidesForTheUser() {
   auto remove = [](uid_t uid, const std::string &path) {
     return Told(InChild(
         [&]() -> absl::StatusOr<std::string> {
-          return Outcome(BackingUnlinkat(DirFd::Cwd(), path, 0));
+          return Outcome(BackingUnlinkat(DirFd::kCwd, path, 0));
         },
         Identity{.uid = uid, .gid = kNoGroup, .groups = {}}));
   };
@@ -604,7 +603,7 @@ void NfsAclTest::TheServerDecidesForTheUser() {
   };
   auto chmod = [&](const std::string &path) {
     return as_fowner(
-        [&] { return BackingFchmodat(DirFd::Cwd(), path, kModeBits, 0); });
+        [&] { return BackingFchmodat(DirFd::kCwd, path, kModeBits, 0); });
   };
   EXPECT_EQ(chmod(Natively("chmod_native")), "EPERM");
   EXPECT_EQ(chmod(Through("chmod_through")), "EPERM");
@@ -614,7 +613,7 @@ void NfsAclTest::TheServerDecidesForTheUser() {
     struct timespec times[2] = {{.tv_sec = 1, .tv_nsec = 0},
                                 {.tv_sec = 1, .tv_nsec = 0}};
     return as_fowner(
-        [&] { return BackingUtimensat(DirFd::Cwd(), path, times, 0); });
+        [&] { return BackingUtimensat(DirFd::kCwd, path, times, 0); });
   };
   std::string native = set_times(Natively("times_native"));
   LOG(INFO) << "FACT times by CAP_FOWNER natively: " << native;
@@ -641,10 +640,10 @@ void NfsAclTest::ACachedListingIsTheServersAnswer() {
     std::string dir = OnServer(name);
     ASSERT_THAT(Mkdir(dir), IsOk());
     ASSERT_THAT(MakeFile(absl::StrCat(name, "/f"), 0644), IsOk());
-    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), dir, kOwner, kOwningGroup, 0),
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, dir, kOwner, kOwningGroup, 0),
                 IsOk());
     ASSERT_THAT(
-        BackingFchmodat(DirFd::Cwd(), dir, name == "dir_all" ? 0755 : 0750, 0),
+        BackingFchmodat(DirFd::kCwd, dir, name == "dir_all" ? 0755 : 0750, 0),
         IsOk());
   }
   ASSERT_THAT(BackingSetxattr(OnServer("dir_all/f"), "user.k", BlobOf("v"), 0),
@@ -714,9 +713,9 @@ void NfsAclTest::AFullServerIsToldAtTheClose() {
   ASSERT_THAT(MakeFile("full_through", 0644), IsOk());
   MountDcfs();
   // Pages until the disk has none left, for root too.
-  ASSERT_OK_AND_ASSIGN(FileDescriptor filler,
-                       BackingOpenat(DirFd::Cwd(), OnServer("filler"),
-                                     O_WRONLY | O_CREAT, 0600));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor filler,
+      BackingOpenat(DirFd::kCwd, OnServer("filler"), O_WRONLY | O_CREAT, 0600));
   std::string page(kPage, 'p');
   off_t at = 0;
   for (int pass = 0; pass < 2; ++pass) {
@@ -727,7 +726,7 @@ void NfsAclTest::AFullServerIsToldAtTheClose() {
   }
   auto write_and_close = [&](const std::string &path) {
     absl::StatusOr<FileDescriptor> fd =
-        BackingOpenat(DirFd::Cwd(), path, O_WRONLY);
+        BackingOpenat(DirFd::kCwd, path, O_WRONLY);
     if (!fd.ok()) return Outcome(fd.status());
     absl::Status written =
         BackingPwrite(*fd, page.data(), page.size(), 2 * kPage).status();

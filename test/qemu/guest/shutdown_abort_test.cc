@@ -76,13 +76,13 @@ absl::StatusOr<Holds> MakeHolds(std::string_view name) {
   RETURN_IF_ERROR(Mkdir(holds.dir));
   for (std::string_view leaf : {"event", "gate"}) {
     RETURN_IF_ERROR(
-        BackingMknodat(DirFd::Cwd(), holds.File(leaf), S_IFIFO | kFifoMode, 0));
+        BackingMknodat(DirFd::kCwd, holds.File(leaf), S_IFIFO | kFifoMode, 0));
   }
   // O_RDWR: neither open waits for the daemon.
   ASSIGN_OR_RETURN(holds.event,
-                   BackingOpenat(DirFd::Cwd(), holds.File("event"), O_RDWR));
+                   BackingOpenat(DirFd::kCwd, holds.File("event"), O_RDWR));
   ASSIGN_OR_RETURN(holds.gate,
-                   BackingOpenat(DirFd::Cwd(), holds.File("gate"), O_RDWR));
+                   BackingOpenat(DirFd::kCwd, holds.File("gate"), O_RDWR));
   // The daemon inherits these.
   // NOLINTBEGIN(concurrency-mt-unsafe): the test has no other thread
   if (::setenv("DCFS_HOLD_DIR", holds.dir.c_str(), 1) != 0 ||
@@ -113,7 +113,7 @@ TEST(ShutdownAbortTest, ARequestWhileTheDaemonFinishesGetsEnotconn) {
   // it stops at.
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), absl::StrCat(kMnt, "/f"), O_RDONLY));
+      BackingOpenat(DirFd::kCwd, absl::StrCat(kMnt, "/f"), O_RDONLY));
   char byte = 0;
   ASSERT_THAT(BackingRead(held, &byte, 1), IsOk());
 
@@ -130,7 +130,7 @@ TEST(ShutdownAbortTest, ARequestWhileTheDaemonFinishesGetsEnotconn) {
   EXPECT_EQ(StatusToErrno(synced), ENOTCONN) << synced;
 
   // Unarmed, then released: its later writes go through.
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), holds.File("armed"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, holds.File("armed"), 0), IsOk());
   char go = 'g';
   ASSERT_THAT(BackingWrite(gate, &go, 1), IsOk());
   ASSERT_OK_AND_ASSIGN(int wait_status, mount->Reap());
@@ -180,7 +180,7 @@ absl::Status SignalWhileFinishing(pid_t daemon, const Holds &holds) {
     return InternalErrorBuilder()
            << "the SIGTERM is not pending: ShdPnd " << absl::Hex(pending);
   }
-  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), holds.File("armed"), 0));
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, holds.File("armed"), 0));
   char go = 'g';
   return BackingWrite(holds.gate, &go, 1).status();
 }
@@ -253,7 +253,7 @@ TEST(ShutdownAbortTest, ALogWhoseReaderIsGoneDoesNotEndTheStop) {
   ASSERT_THAT(BackingRead(holds.event, &reported, 1), IsOk());
   ASSERT_EQ(reported, 'W');
   ASSERT_THAT(mount->CloseLog(), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), holds.File("armed"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, holds.File("armed"), 0), IsOk());
   char go = 'g';
   ASSERT_THAT(BackingWrite(holds.gate, &go, 1), IsOk());
   ASSERT_OK_AND_ASSIGN(int wait_status, mount->Reap());

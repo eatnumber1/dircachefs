@@ -149,7 +149,7 @@ TEST(SyscallsWrapperTest, SignalfdReadTakesOnePendingSignal) {
   EXPECT_THAT(syscalls::poll(fd, POLLIN, 0), IsOkAndHolds(0));
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor write_only,
-                       BackingOpenat(DirFd::Cwd(), "/dev/null", O_WRONLY));
+                       BackingOpenat(DirFd::kCwd, "/dev/null", O_WRONLY));
   EXPECT_EQ(StatusToErrno(syscalls::signalfd_read(write_only).status()), EBADF);
   ASSERT_OK_AND_ASSIGN(FileDescriptor counter, syscalls::eventfd(1));
   EXPECT_FALSE(syscalls::signalfd_read(counter).ok());

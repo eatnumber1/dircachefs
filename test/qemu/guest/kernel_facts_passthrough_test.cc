@@ -358,7 +358,7 @@ absl::StatusOr<std::vector<std::string>> NoAppendSession(
   std::string backing_path = Path(backing_dir, name);
   RETURN_IF_ERROR(WriteStringToFile(Path(dir, name), kBefore));
   ASSIGN_OR_RETURN(FileDescriptor raw,
-                   BackingOpenat(DirFd::Cwd(), backing_path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, backing_path, O_RDONLY));
   int flags = 0;
   RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(raw, &flags).status());
   // The flags as they were, so that the test's directory can be removed;
@@ -374,7 +374,7 @@ absl::StatusOr<std::vector<std::string>> NoAppendSession(
   }
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), Path(dir, name), O_WRONLY | O_APPEND));
+      BackingOpenat(DirFd::kCwd, Path(dir, name), O_WRONLY | O_APPEND));
   std::vector<std::string> steps;
   auto contents = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(std::string got, ReadFileToString(backing_path));

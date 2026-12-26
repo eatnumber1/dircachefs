@@ -86,7 +86,7 @@ TEST(ReclaimCheckFactsTest,
               absl_testing::IsOk());
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, path, O_RDONLY));
     std::vector<char> chunk(kChunkBytes);
     uint64_t read = 0;
     while (true) {

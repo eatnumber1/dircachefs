@@ -79,7 +79,7 @@ TEST(FlightRecorderKillTest, AHungTaskIsInTheFileOfAKilledRun) {
     // A name that did not take would leave the file without the event, as a
     // flake would: the child ends at once instead (the parent still holds the
     // pair's other end, so its read then waits for the test's time limit).
-    auto comm = BackingOpenat(DirFd::Cwd(), "/proc/self/comm", O_WRONLY);
+    auto comm = BackingOpenat(DirFd::kCwd, "/proc/self/comm", O_WRONLY);
     if (!comm.ok() ||
         !BackingWrite(*comm, kFlightHungComm.data(), kFlightHungComm.size())
              .ok()) {

@@ -82,7 +82,7 @@ class BtrfsAbortFactsTest : public FailingDiskTest {
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(FailingDiskTest::SetUp());
     ASSERT_OK_AND_ASSIGN(FileDescriptor vdc,
-                         BackingOpenat(DirFd::Cwd(), "/dev/vdc", O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, "/dev/vdc", O_RDONLY));
     std::string magic(kBtrfsMagic.size(), '\0');
     ASSERT_OK_AND_ASSIGN(size_t n, BackingPread(vdc, magic.data(), magic.size(),
                                                 kBtrfsMagicOffset));
@@ -125,11 +125,11 @@ TEST_F(BtrfsAbortFactsTest, StartSyncAndStatvfsSayStoppedWaitSyncDoesNot) {
     {
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor root,
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
       std::string path = absl::StrCat(mount_point_, "/file");
       ASSERT_THAT(WriteFile(path, "x"), IsOk());
       ASSERT_OK_AND_ASSIGN(FileDescriptor file,
-                           BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                           BackingOpenat(DirFd::kCwd, path, O_RDWR));
       ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
       ASSERT_OK_AND_ASSIGN(uint64_t committed, Generation(root));
       ASSERT_THAT(BackingFchmod(file, 0600), IsOk());
@@ -213,12 +213,12 @@ TEST_F(BtrfsAbortFactsTest, AShutDownBtrfsIsNotReadOnlyInStatvfs) {
     {
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor root,
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
       std::string path =
           absl::StrCat(mount_point_, "/file", change ? "_changed" : "_idle");
       ASSERT_THAT(WriteFile(path, "x"), IsOk());
       ASSERT_OK_AND_ASSIGN(FileDescriptor file,
-                           BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                           BackingOpenat(DirFd::kCwd, path, O_RDWR));
       ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
       constexpr mode_t kOwnerOnly = 0600;
       if (change) ASSERT_THAT(BackingFchmod(file, kOwnerOnly), IsOk());

@@ -78,7 +78,7 @@ absl::Status MakeDirectory(std::string_view path) {
 absl::StatusOr<dcfs::FileDescriptor> OpenConsole() {
   RETURN_IF_ERROR(MakeDirectory("/dev"));
   absl::Status made = dcfs::syscalls::mknodat(
-      dcfs::DirFd::Cwd(), "/dev/console", S_IFCHR | kConsoleMode,
+      dcfs::DirFd::kCwd, "/dev/console", S_IFCHR | kConsoleMode,
       makedev(kConsoleMajor, kConsoleMinor));
   if (!IsErrno(made, EEXIST)) RETURN_IF_ERROR(made);
   ASSIGN_OR_RETURN(dcfs::FileDescriptor console,

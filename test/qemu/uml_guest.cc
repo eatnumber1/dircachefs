@@ -60,7 +60,7 @@ absl::StatusOr<std::string> ReadCmdline() {
 std::string RandomBytes() {
   std::string bytes(kRandomBytes, '\0');
   absl::StatusOr<dcfs::FileDescriptor> fd =
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), "/dev/urandom", O_RDONLY);
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, "/dev/urandom", O_RDONLY);
   if (!fd.ok()) {
     absl::FPrintF(stderr, "uml_guest: /dev/urandom: %v\n", fd.status());
     return bytes;

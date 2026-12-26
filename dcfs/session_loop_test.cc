@@ -672,7 +672,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   absl::StatusOr<FileDescriptor> device =
       before.idle_device || before.pausing_device
           ? syscalls::eventfd(before.pausing_device ? 1 : 0)
-          : BackingOpenat(DirFd::Cwd(), "/dev/null", before.device_flags);
+          : BackingOpenat(DirFd::kCwd, "/dev/null", before.device_flags);
   EXPECT_THAT(device, absl_testing::IsOk());
   if (before.pausing_device) script.pausing = &*device;
   FakeSource source(script, *device);
@@ -690,7 +690,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   }
   // Outlives the loop, as AddOnReadable requires.
   absl::StatusOr<FileDescriptor> polled =
-      BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
+      BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY);
   absl::Status served;
   {
     ScriptSink sink(script);

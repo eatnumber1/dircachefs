@@ -82,7 +82,7 @@ bool WriteFile(const FileDescriptor &rootfd, const std::string &rel) {
 
 bool MakeBenchTree(const std::string &root, uint64_t entries, uint64_t big) {
   absl::StatusOr<FileDescriptor> root_fd =
-      BackingOpenat(DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, root, O_RDONLY | O_DIRECTORY);
   if (!root_fd.ok()) {
     absl::FPrintF(stderr, "open %s: %s\n", root, root_fd.status().ToString());
     return false;

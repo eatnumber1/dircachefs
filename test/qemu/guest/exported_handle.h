@@ -35,7 +35,7 @@ class ExportedHandle {
     ExportedHandle handle;
     handle.get().handle_bytes = kMaxHandleBytes;
     int mount_id = 0;
-    RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::Cwd(), path, handle.get(),
+    RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::kCwd, path, handle.get(),
                                           mount_id, flags));
     return handle;
   }

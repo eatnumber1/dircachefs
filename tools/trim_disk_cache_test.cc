@@ -102,7 +102,7 @@ class TrimDiskCacheTest : public ::testing::Test {
     ASSERT_THAT(ScriptWriteFile(probe, "x"), IsOk());
     ASSERT_OK_AND_ASSIGN(unit_, ScriptDiskBytes(probe));
     ASSERT_GE(unit_, kBlockBytes);
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), probe, 0), IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, probe, 0), IsOk());
   }
 
   std::string Path(std::string_view sub, std::string_view hash) {
@@ -140,7 +140,7 @@ class TrimDiskCacheTest : public ::testing::Test {
   }
 
   bool Has(std::string_view sub, char name) {
-    return BackingFstatat(DirFd::Cwd(), Path(sub, HashOf(name)), 0).ok();
+    return BackingFstatat(DirFd::kCwd, Path(sub, HashOf(name)), 0).ok();
   }
 
   // Root reads and deletes whatever the modes say: the tests that rest on a
@@ -148,7 +148,7 @@ class TrimDiskCacheTest : public ::testing::Test {
   static bool RunsAsRoot() { return syscalls::geteuid() == 0; }
 
   static void SetMode(const std::string &path, mode_t mode) {
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), path, mode, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, path, mode, 0), IsOk());
   }
 
   std::string cache_;
@@ -404,7 +404,7 @@ TEST_F(TrimDiskCacheTest, OtherDirectoriesAreLeftAlone) {
         std::string(static_cast<size_t>(kLarge * unit_), 'x'), kJan1);
   ASSERT_THAT(Trim(kTooLittle), IsOk());
   EXPECT_TRUE(
-      BackingFstatat(DirFd::Cwd(), absl::StrCat(cache_, "/gc/lock"), 0).ok());
+      BackingFstatat(DirFd::kCwd, absl::StrCat(cache_, "/gc/lock"), 0).ok());
 }
 
 // A missing cache and an empty one are fine (the first run of a key).
@@ -467,12 +467,12 @@ TEST_F(TrimDiskCacheTest, SymlinksAndFifosAreLeftAlone) {
   Blob('a', kSmall);
   std::string link = absl::StrCat(cache_, "/cas/aa/link");
   std::string fifo = absl::StrCat(cache_, "/cas/aa/fifo");
-  ASSERT_THAT(BackingSymlinkat("nowhere", DirFd::Cwd(), link), IsOk());
-  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), fifo, kFifoMode, 0), IsOk());
+  ASSERT_THAT(BackingSymlinkat("nowhere", DirFd::kCwd, link), IsOk());
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, fifo, kFifoMode, 0), IsOk());
   ASSERT_THAT(Trim(kLarge), IsOk());
   EXPECT_FALSE(Has("cas", 'a'));
-  EXPECT_TRUE(BackingFstatat(DirFd::Cwd(), link, AT_SYMLINK_NOFOLLOW).ok());
-  EXPECT_TRUE(BackingFstatat(DirFd::Cwd(), fifo, AT_SYMLINK_NOFOLLOW).ok());
+  EXPECT_TRUE(BackingFstatat(DirFd::kCwd, link, AT_SYMLINK_NOFOLLOW).ok());
+  EXPECT_TRUE(BackingFstatat(DirFd::kCwd, fifo, AT_SYMLINK_NOFOLLOW).ok());
 }
 
 // What it cannot read it fails on, and the caller does not save.

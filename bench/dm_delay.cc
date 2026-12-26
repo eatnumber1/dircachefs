@@ -57,7 +57,7 @@ constexpr size_t kParamsBytes = 256;
 
 absl::StatusOr<FileDescriptor> OpenControl() {
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
+      BackingOpenat(DirFd::kCwd, "/dev/mapper/control", O_RDWR);
   if (fd.ok()) return *std::move(fd);
   // devtmpfs makes the node for the misc device on its own; this is the
   // fallback for a guest where it did not.
@@ -71,12 +71,12 @@ absl::StatusOr<FileDescriptor> OpenControl() {
     unsigned minor = 0;
     if (fields.size() != 2 || !absl::SimpleAtoi(fields[0], &minor)) continue;
     if (fields[1] == "device-mapper") {
-      BackingMkdirat(DirFd::Cwd(), "/dev/mapper", kDirMode).IgnoreError();
+      BackingMkdirat(DirFd::kCwd, "/dev/mapper", kDirMode).IgnoreError();
       absl::Status made =
-          BackingMknodat(DirFd::Cwd(), "/dev/mapper/control",
+          BackingMknodat(DirFd::kCwd, "/dev/mapper/control",
                          S_IFCHR | kNodeMode, makedev(kMiscMajor, minor));
       if (!made.ok()) return made;
-      return BackingOpenat(DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
+      return BackingOpenat(DirFd::kCwd, "/dev/mapper/control", O_RDWR);
     }
   }
   return fd.status();
@@ -101,7 +101,7 @@ void Init(DmBuffer &buffer, const std::string &name) {
 }
 
 bool Exists(const std::string &path) {
-  return BackingFstatat(DirFd::Cwd(), path).ok();
+  return BackingFstatat(DirFd::kCwd, path).ok();
 }
 
 // Reports a failed step on stderr; true when `rc` is ok.
@@ -120,7 +120,7 @@ std::string CreateDelayDevice(const std::string &name,
   uint64_t bytes = 0;
   {
     absl::StatusOr<FileDescriptor> dev =
-        BackingOpenat(DirFd::Cwd(), device, O_RDONLY);
+        BackingOpenat(DirFd::kCwd, device, O_RDONLY);
     if (!Check(dev, ("open " + device).c_str())) return "";
     if (!Check(BackingIoctl<BLKGETSIZE64>(*dev, &bytes),
                ("BLKGETSIZE64 " + device).c_str())) {
@@ -174,7 +174,7 @@ std::string CreateDelayDevice(const std::string &name,
   // disk (drivers/md/dm.c:dm_setup_md_queue, Linux v7.3-rc7), which waits for
   // the node (drivers/base/devtmpfs.c:devtmpfs_submit_req, Linux v7.3-rc7).
   if (!Exists(node)) {
-    BackingMknodat(DirFd::Cwd(), node, S_IFBLK | kNodeMode, dev).IgnoreError();
+    BackingMknodat(DirFd::kCwd, node, S_IFBLK | kNodeMode, dev).IgnoreError();
   }
   return node;
 }

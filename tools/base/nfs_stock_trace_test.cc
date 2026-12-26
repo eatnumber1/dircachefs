@@ -296,7 +296,7 @@ TEST_F(NfsStockTraceTest, ArmEnablesTheClientEventsAndDisarmRemovesThem) {
   // A second arm replaces what a killed earlier run left.
   EXPECT_EQ(RunNfsStockTrace("arm"), 0);
   ASSERT_EQ(RunNfsStockTrace("disarm"), 0);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), kInstance),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, kInstance),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -336,7 +336,7 @@ TEST_F(NfsStockTraceTest, VerifyPrintsTheFrozenCaptureSummary) {
                        syscalls::mkdtemp("/tmp/nfs-trace.XXXXXX"));
   absl::Cleanup remove = [&] { RemoveAll(dir); };
   std::string trace_path = absl::StrCat(dir, "/trace");
-  ASSERT_OK_AND_ASSIGN(auto trace, BackingOpenat(DirFd::Cwd(), trace_path,
+  ASSERT_OK_AND_ASSIGN(auto trace, BackingOpenat(DirFd::kCwd, trace_path,
                                                  O_CREAT | O_WRONLY, 0600));
   std::string capture = absl::StrCat(kHeader, kLookupRoot, kGetattr);
   ASSERT_THAT(BackingWrite(trace, capture.data(), capture.size()),
@@ -344,10 +344,10 @@ TEST_F(NfsStockTraceTest, VerifyPrintsTheFrozenCaptureSummary) {
   GetTraceFaults().trace_path = trace_path;
   absl::Cleanup reset = [] { GetTraceFaults().trace_path.reset(); };
 
-  ASSERT_OK_AND_ASSIGN(
-      auto saved, BackingOpenat(DirFd::Cwd(), "/proc/self/fd/1", O_WRONLY));
+  ASSERT_OK_AND_ASSIGN(auto saved,
+                       BackingOpenat(DirFd::kCwd, "/proc/self/fd/1", O_WRONLY));
   std::string output_path = absl::StrCat(dir, "/output");
-  ASSERT_OK_AND_ASSIGN(auto output, BackingOpenat(DirFd::Cwd(), output_path,
+  ASSERT_OK_AND_ASSIGN(auto output, BackingOpenat(DirFd::kCwd, output_path,
                                                   O_CREAT | O_WRONLY, 0600));
   ASSERT_EQ(std::fflush(stdout), 0);
   ASSERT_THAT(syscalls::dup2(output, STDOUT_FILENO), absl_testing::IsOk());
@@ -375,7 +375,7 @@ TEST_F(NfsStockTraceTest, ControlWritesReturnTheFullCount) {
   for (const auto &[suffix, text] : kControls) {
     SCOPED_TRACE(suffix);
     ASSERT_OK_AND_ASSIGN(
-        auto fd, BackingOpenat(DirFd::Cwd(), absl::StrCat(kInstance, suffix),
+        auto fd, BackingOpenat(DirFd::kCwd, absl::StrCat(kInstance, suffix),
                                O_WRONLY | O_TRUNC));
     EXPECT_THAT(BackingWrite(fd, text.data(), text.size()),
                 absl_testing::IsOkAndHolds(text.size()));

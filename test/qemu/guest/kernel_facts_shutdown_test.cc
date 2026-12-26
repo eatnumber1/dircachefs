@@ -149,7 +149,7 @@ class StoppedFilesystemFactsTest : public ::testing::Test {
                              std::string(FsName(fs_)).c_str(), 0, nullptr),
                 IsOk());
     mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::Cwd(), mount_point_,
+    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::kCwd, mount_point_,
                                               O_RDONLY | O_DIRECTORY));
   }
 
@@ -216,7 +216,7 @@ TEST_F(StoppedFilesystemFactsTest, AStatAfterAStopFailsOnlyOnXfs) {
   std::string path = absl::StrCat(mount_point_, "/held");
   ASSERT_THAT(WriteFile(path, "x"), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   ASSERT_EQ(Result(BackingFstat(held).status()), "ok");
   ASSERT_EQ(Stop(kShutdownNologflush), Expected("ok")) << release_;
   EXPECT_EQ(Result(BackingFstat(held).status()),

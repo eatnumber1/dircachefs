@@ -101,7 +101,7 @@ class MakeDurableTest : public ::testing::Test {
   // The WAL's inode: what each recorded descriptor is compared against.
   ino_t WalInode() const {
     absl::StatusOr<struct stat> st =
-        BackingFstatat(DirFd::Cwd(), absl::StrCat(path_, "-wal"));
+        BackingFstatat(DirFd::kCwd, absl::StrCat(path_, "-wal"));
     EXPECT_THAT(st, IsOk());
     return st.ok() ? st->st_ino : 0;
   }
@@ -265,7 +265,7 @@ TEST_F(MakeDurableTest, APoisonedConnectionClosesWithoutACheckpoint) {
   ASSERT_THAT(conn_->Close(), IsOk());
 
   absl::StatusOr<struct stat> wal =
-      BackingFstatat(DirFd::Cwd(), absl::StrCat(path_, "-wal"));
+      BackingFstatat(DirFd::kCwd, absl::StrCat(path_, "-wal"));
   ASSERT_THAT(wal, IsOk());
   EXPECT_GT(wal->st_size, 0);
   EXPECT_THAT(Fsyncs(), IsEmpty());

@@ -24,16 +24,16 @@ constexpr unsigned kNullMinor = 3;
 constexpr mode_t kPermissions = 0644;
 
 absl::Status MakeSymlink(const std::string &path) {
-  return BackingSymlinkat("the-target", DirFd::Cwd(), path);
+  return BackingSymlinkat("the-target", DirFd::kCwd, path);
 }
 absl::Status MakeFifo(const std::string &path) {
-  return BackingMknodat(DirFd::Cwd(), path, S_IFIFO | kPermissions, 0);
+  return BackingMknodat(DirFd::kCwd, path, S_IFIFO | kPermissions, 0);
 }
 absl::Status MakeSocket(const std::string &path) {
-  return BackingMknodat(DirFd::Cwd(), path, S_IFSOCK | kPermissions, 0);
+  return BackingMknodat(DirFd::kCwd, path, S_IFSOCK | kPermissions, 0);
 }
 absl::Status MakeDeviceNode(const std::string &path) {
-  return BackingMknodat(DirFd::Cwd(), path, S_IFCHR | kPermissions,
+  return BackingMknodat(DirFd::kCwd, path, S_IFCHR | kPermissions,
                         makedev(kNullMajor, kNullMinor));
 }
 

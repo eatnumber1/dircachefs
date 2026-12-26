@@ -54,7 +54,7 @@ struct Times {
 // `path`'s times. Asking for them is what makes its next change's a fine one,
 // if that comes in the same tick (fs/stat.c:fill_mg_cmtime).
 absl::StatusOr<Times> TimesOf(const std::string &path) {
-  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), path));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, path));
   return Times{.atime = absl::TimeFromTimespec(st.st_atim),
                .mtime = absl::TimeFromTimespec(st.st_mtim),
                .ctime = absl::TimeFromTimespec(st.st_ctim)};
@@ -64,7 +64,7 @@ absl::StatusOr<Times> TimesOf(const std::string &path) {
 absl::Status AgeAtime(const std::string &path) {
   struct timespec times[2] = {{.tv_sec = 1, .tv_nsec = 0},
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  return BackingUtimensat(DirFd::Cwd(), path, times, 0);
+  return BackingUtimensat(DirFd::kCwd, path, times, 0);
 }
 
 // Calls `prepare`, and then `act` from the beginning of a tick on, again until
@@ -97,7 +97,7 @@ class FileClockFactsTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(dir_, MakeTempDirectory(TestTmp(), "listed_"));
     ASSERT_OK_AND_ASSIGN(
-        opened_, BackingOpenat(DirFd::Cwd(), dir_, O_RDONLY | O_DIRECTORY));
+        opened_, BackingOpenat(DirFd::kCwd, dir_, O_RDONLY | O_DIRECTORY));
   }
 
   // Makes the next listing move the directory's access time.
@@ -113,10 +113,10 @@ class FileClockFactsTest : public ::testing::Test {
   // Changes `file`, asks for its times, changes it again (between the fine
   // times before_ and after_), and lists the directory.
   absl::Status ChangeTwiceAndList(const std::string &file) {
-    RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), file, 0600, 0));
+    RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, file, 0600, 0));
     RETURN_IF_ERROR(TimesOf(file).status());
     ASSIGN_OR_RETURN(before_, FineNow());
-    RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), file, 0644, 0));
+    RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, file, 0644, 0));
     ASSIGN_OR_RETURN(after_, FineNow());
     return List();
   }
@@ -177,7 +177,7 @@ TEST_F(FileClockFactsTest, AnAccessTimeEqualToAChangesIsDue) {
   ASSERT_THAT(InOneTick([&] { return Age(); },
                         [&]() -> absl::Status {
                           RETURN_IF_ERROR(List());
-                          return BackingFchmodat(DirFd::Cwd(), dir_, 0755, 0);
+                          return BackingFchmodat(DirFd::kCwd, dir_, 0755, 0);
                         }),
               IsOk());
   ASSERT_OK_AND_ASSIGN(Times tied, TimesOf(dir_));
@@ -213,9 +213,8 @@ TEST_F(FileClockFactsTest, AnUnmappedOwnersAccessTimeDoesNotMove) {
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor userns,
                        UserNamespaceMappingRootTo(kOverflowId));
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), dir_, OPEN_TREE_CLONE));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone,
+                       syscalls::open_tree(DirFd::kCwd, dir_, OPEN_TREE_CLONE));
   ASSERT_THAT(IdmapDetachedMount(clone, userns), IsOk());
   ASSERT_OK_AND_ASSIGN(opened_,
                        BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY));
@@ -225,7 +224,7 @@ TEST_F(FileClockFactsTest, AnUnmappedOwnersAccessTimeDoesNotMove) {
   for (auto [uid, gid] :
        {std::pair<uid_t, gid_t>(0, 0), std::pair<uid_t, gid_t>(kUnmapped, 0),
         std::pair<uid_t, gid_t>(0, kUnmapped)}) {
-    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), dir_, uid, gid, 0), IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, dir_, uid, gid, 0), IsOk());
     for (auto [shown_uid, shown_gid] :
          {std::pair<uid_t, gid_t>(kOverflowId, kOverflowId),
           std::pair<uid_t, gid_t>(kOtherUid, kOtherGid)}) {

@@ -74,7 +74,7 @@ bool BenchDcfsProcess::Start(const std::string &dcfs, const std::string &src,
   pid_ = *forked;
   if (pid_ == 0) {
     absl::StatusOr<FileDescriptor> log =
-        BackingOpenat(DirFd::Cwd(), "/tmp/dcfs-bench.log",
+        BackingOpenat(DirFd::kCwd, "/tmp/dcfs-bench.log",
                       O_WRONLY | O_CREAT | O_APPEND, kLogMode);
     if (log.ok()) {
       syscalls::dup2(*log, 1).IgnoreError();
@@ -92,7 +92,7 @@ bool BenchDcfsProcess::Start(const std::string &dcfs, const std::string &src,
 absl::Status BenchDcfsProcess::WaitMounted() {
   ASSIGN_OR_RETURN(
       FileDescriptor mounts,
-      BackingOpenat(DirFd::Cwd(), "/proc/self/mountinfo", O_RDONLY));
+      BackingOpenat(DirFd::kCwd, "/proc/self/mountinfo", O_RDONLY));
   ASSIGN_OR_RETURN(FileDescriptor daemon, syscalls::pidfd_open(pid_));
   while (!BenchIsMounted(mnt_)) {
     syscalls::PollEntry fds[] = {{.fd = mounts, .events = POLLPRI | POLLERR},
@@ -158,7 +158,7 @@ uint64_t BenchRssFromStatus(std::string_view status, pid_t pid) {
 void BenchDropCaches(int what) {
   syscalls::sync();
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY);
+      BackingOpenat(DirFd::kCwd, "/proc/sys/vm/drop_caches", O_WRONLY);
   if (!fd.ok()) return;
   char c = static_cast<char>('0' + what);
   if (absl::StatusOr<size_t> n = BackingWrite(*fd, &c, 1); !n.ok() || *n != 1) {

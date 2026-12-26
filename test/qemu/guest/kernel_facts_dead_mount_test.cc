@@ -88,7 +88,7 @@ std::string Path(std::string_view dir, std::string_view name) {
 // fusectl at kFusectl, unless it is there already.
 absl::Status MountFusectl() {
   absl::StatusOr<FileDescriptor> dir =
-      BackingOpenat(DirFd::Cwd(), kFusectl, O_PATH | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, kFusectl, O_PATH | O_DIRECTORY);
   absl::StatusOr<struct statfs> fs =
       dir.ok() ? BackingFstatfs(*dir)
                : absl::StatusOr<struct statfs>(dir.status());
@@ -125,7 +125,7 @@ std::string Capability(std::string_view path) {
 
 // `path`'s mode in octal, setuid and setgid included ("4755").
 std::string Mode(std::string_view path) {
-  absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), path);
+  absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, path);
   if (!st.ok()) return Result(st.status());
   return absl::StrFormat("%o", st->st_mode & kModeBits);
 }
@@ -178,7 +178,7 @@ absl::StatusOr<std::string> HandleOf(std::string_view path) {
   auto *handle = reinterpret_cast<file_handle *>(&buffer.front());
   handle->handle_bytes = kMaxHandleBytes;
   int mount_id = 0;
-  RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::Cwd(), path, *handle, mount_id,
+  RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::kCwd, path, *handle, mount_id,
                                         AT_SYMLINK_FOLLOW));
   return absl::StrCat(
       handle->handle_type, ":",
@@ -199,14 +199,14 @@ absl::StatusOr<MountIds> MountIdsOf(std::string_view path) {
   MountIds ids;
   ASSIGN_OR_RETURN(
       struct statx old,
-      BackingStatx(DirFd::Cwd(), path, AT_STATX_DONT_SYNC, STATX_MNT_ID));
+      BackingStatx(DirFd::kCwd, path, AT_STATX_DONT_SYNC, STATX_MNT_ID));
   if ((old.stx_mask & STATX_MNT_ID) == 0) {
     return absl::InternalError("no STATX_MNT_ID");
   }
   ids.old_id = old.stx_mnt_id;
-  ASSIGN_OR_RETURN(struct statx unique,
-                   BackingStatx(DirFd::Cwd(), path, AT_STATX_DONT_SYNC,
-                                STATX_MNT_ID_UNIQUE));
+  ASSIGN_OR_RETURN(
+      struct statx unique,
+      BackingStatx(DirFd::kCwd, path, AT_STATX_DONT_SYNC, STATX_MNT_ID_UNIQUE));
   if ((unique.stx_mask & STATX_MNT_ID_UNIQUE) == 0) {
     return absl::InternalError("no STATX_MNT_ID_UNIQUE");
   }
@@ -319,33 +319,33 @@ TEST(DeadMountFactsTest, CachedNamesAndAttributesAnswerTheRestIsENOTCONN) {
       DcfsMount::Start(
           {.source = src, .mountpoint = mnt, .cache_db = "/cache/cached.db"}));
   ASSERT_OK_AND_ASSIGN(struct stat before,
-                       BackingFstatat(DirFd::Cwd(), Path(mnt, "seen")));
-  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), Path(mnt, "missing")).status()),
+                       BackingFstatat(DirFd::kCwd, Path(mnt, "seen")));
+  EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, Path(mnt, "missing")).status()),
             "ENOENT");
   ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
                        syscalls::open(Path(mnt, "seen"), O_RDONLY));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor dir,
-      BackingOpenat(DirFd::Cwd(), Path(mnt, "dir"), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Path(mnt, "dir"), O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                       BackingOpenat(DirFd::Cwd(), mnt, O_PATH | O_DIRECTORY));
+                       BackingOpenat(DirFd::kCwd, mnt, O_PATH | O_DIRECTORY));
   ASSERT_THAT(daemon->Kill(), IsOk());
   EXPECT_THAT(daemon->Reap(), IsOk());
 
   // Answered from the kernel's cache.
   ASSERT_OK_AND_ASSIGN(struct stat after,
-                       BackingFstatat(DirFd::Cwd(), Path(mnt, "seen")));
+                       BackingFstatat(DirFd::kCwd, Path(mnt, "seen")));
   EXPECT_EQ(after.st_ino, before.st_ino);
   EXPECT_EQ(after.st_size, before.st_size);
   EXPECT_EQ(after.st_mtim.tv_sec, before.st_mtim.tv_sec);
-  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), Path(mnt, "missing")).status()),
+  EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, Path(mnt, "missing")).status()),
             "ENOENT");
   std::array<char, kReadBytes> data{};
   EXPECT_THAT(BackingPread(reader, data.data(), data.size(), 0),
               IsOkAndHolds(before.st_size));
 
   // Needing the daemon.
-  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), Path(mnt, "unseen")).status()),
+  EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, Path(mnt, "unseen")).status()),
             "ENOTCONN");
   EXPECT_EQ(Result(syscalls::open(Path(mnt, "seen"), O_RDONLY).status()),
             "ENOTCONN");
@@ -389,7 +389,7 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
   // fc->dev, the superblock's s_dev, Linux v6.18).
   ASSERT_THAT(MountFusectl(), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat mount_root,
-                       BackingFstatat(DirFd::Cwd(), mnt));
+                       BackingFstatat(DirFd::kCwd, mnt));
   std::string connection =
       Path(kFusectl, absl::StrCat(minor(mount_root.st_dev)));
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
@@ -423,10 +423,10 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
   expect_found("dead mount");
   // The open files pin the superblock, and its connection's directory with
   // it (removed only by fuse_conn_destroy, when the superblock is killed).
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), connection), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, connection), IsOk());
   ASSERT_THAT(BackingUmount2(mnt, MNT_DETACH), IsOk());
   expect_found("after umount -l");
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), connection), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, connection), IsOk());
 
   // Another cache, so that this dcfs keeps no file for the dead
   // connection: the facts below are the kernel's alone.
@@ -440,7 +440,7 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
   EXPECT_NE(new_ids.old_id, dcfs_ids.old_id);
   EXPECT_NE(new_ids.unique, dcfs_ids.unique);
   // While the old superblock lives, its number is not handed out again.
-  ASSERT_OK_AND_ASSIGN(struct stat new_root, BackingFstatat(DirFd::Cwd(), mnt));
+  ASSERT_OK_AND_ASSIGN(struct stat new_root, BackingFstatat(DirFd::kCwd, mnt));
   EXPECT_NE(minor(new_root.st_dev), minor(mount_root.st_dev));
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor notify,
@@ -478,8 +478,7 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
   // That last reference gone, the superblock is killed in the close itself
   // (the detached mount's last mntput runs cleanup_mnt as task work before
   // the close returns), and the connection's directory with it.
-  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), connection).status()),
-            "ENOENT");
+  EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, connection).status()), "ENOENT");
   for (size_t i = 1; stop == Stop::kKill && i < at_reader.size(); ++i) {
     EXPECT_THAT(at_reader[i], AnyOf("close_write r", "close_write w"))
         << absl::StrJoin(at_reader, ", ");

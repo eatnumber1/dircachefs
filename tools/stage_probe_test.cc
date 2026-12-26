@@ -51,7 +51,7 @@ absl::Status Write(std::string_view path, std::string_view argv0, int argc) {
   constexpr mode_t kMode = 0644;
   ASSIGN_OR_RETURN(
       FileDescriptor out,
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, kMode));
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_TRUNC, kMode));
   std::string text =
       absl::StrCat("argv0=", argv0, "\nargc=", argc, "\ncwd=", directory,
                    "\nuid=", syscalls::getuid(), "\neuid=", syscalls::geteuid(),
@@ -65,10 +65,10 @@ absl::Status Write(std::string_view path, std::string_view argv0, int argc) {
 // opens for writing: it ends only by a signal.
 absl::Status Wait(std::string_view ready, std::string_view hold) {
   ASSIGN_OR_RETURN(FileDescriptor told,
-                   BackingOpenat(DirFd::Cwd(), ready, O_WRONLY));
+                   BackingOpenat(DirFd::kCwd, ready, O_WRONLY));
   constexpr std::string_view kText = "x";
   RETURN_IF_ERROR(BackingWrite(told, kText.data(), kText.size()).status());
-  return BackingOpenat(DirFd::Cwd(), hold, O_RDONLY).status();
+  return BackingOpenat(DirFd::kCwd, hold, O_RDONLY).status();
 }
 
 }  // namespace

@@ -157,13 +157,13 @@ TEST(IdmapDetachedMountTest, TheCloneShowsTheMappedOwners) {
   constexpr uid_t kRootOutside = 1000;
   ASSERT_OK_AND_ASSIGN(std::string dir, MakeTempDirectory("/tmp", "idmap"));
   absl::Cleanup remove = [&dir] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, dir, AT_REMOVEDIR), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor userns,
                        UserNamespaceMappingRootTo(kRootOutside));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
+      syscalls::open_tree(DirFd::kCwd, "/tmp", OPEN_TREE_CLONE));
 
   ASSERT_THAT(IdmapDetachedMount(clone, userns), IsOk());
   ASSERT_OK_AND_ASSIGN(

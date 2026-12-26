@@ -50,7 +50,7 @@ class XfsLogFailureFactsTest : public FailingDiskTest {
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(FailingDiskTest::SetUp());
     ASSERT_OK_AND_ASSIGN(FileDescriptor vdc,
-                         BackingOpenat(DirFd::Cwd(), "/dev/vdc", O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, "/dev/vdc", O_RDONLY));
     std::string magic(kXfsMagic.size(), '\0');
     ASSERT_OK_AND_ASSIGN(size_t n,
                          BackingPread(vdc, magic.data(), magic.size(), 0));
@@ -72,13 +72,13 @@ class XfsLogFailureFactsTest : public FailingDiskTest {
     EXPECT_THAT(Mount("xfs", ""), IsOk());
     {
       absl::StatusOr<FileDescriptor> root =
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY);
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY);
       EXPECT_THAT(root, IsOk());
       if (!root.ok()) return absl::StrCat("root: ", Result(root.status()));
       std::string path = absl::StrCat(mount_point_, "/", name);
       EXPECT_THAT(WriteFile(path, "x"), IsOk());
       absl::StatusOr<FileDescriptor> file =
-          BackingOpenat(DirFd::Cwd(), path, O_RDWR);
+          BackingOpenat(DirFd::kCwd, path, O_RDWR);
       EXPECT_THAT(file, IsOk());
       if (!file.ok()) return absl::StrCat("file: ", Result(file.status()));
       EXPECT_EQ(Result(BackingSyncfs(*root)), "ok");

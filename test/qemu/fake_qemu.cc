@@ -109,7 +109,7 @@ bool WriteCoverageTar(const std::string &tar,
           : std::string(image->substr(word.size()));
   absl::StatusOr<std::string> bytes = dcfs::ReadFileToString(tar);
   absl::StatusOr<dcfs::FileDescriptor> disk =
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path, O_WRONLY);
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, path, O_WRONLY);
   return bytes.ok() && disk.ok() &&
          dcfs::BackingPwrite(*disk, bytes->data(), bytes->size(), 0).ok();
 }

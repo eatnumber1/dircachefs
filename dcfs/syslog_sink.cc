@@ -98,7 +98,7 @@ absl::StatusOr<SyslogSink::Place> SyslogSink::PlaceOf(std::string_view path) {
   size_t name = at.rfind('/') + 1;
   ASSIGN_OR_RETURN(
       FileDescriptor directory,
-      syscalls::openat(DirFd::Cwd(), at.substr(0, name), O_PATH | O_DIRECTORY));
+      syscalls::openat(DirFd::kCwd, at.substr(0, name), O_PATH | O_DIRECTORY));
   ASSIGN_OR_RETURN(struct statfs fs, syscalls::fstatfs(directory));
   if (fs.f_type != TMPFS_MAGIC) {
     return FailedPreconditionErrorBuilder()

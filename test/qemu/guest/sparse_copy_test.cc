@@ -80,7 +80,7 @@ class SparseCopyTest : public ::testing::Test {
   static absl::Status MakeSparse(const std::string &path) {
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC,
+        BackingOpenat(DirFd::kCwd, path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC,
                       0644));
     RETURN_IF_ERROR(BackingFtruncate(fd, kFileSize));
     std::string block(kBlock, 'x');
@@ -92,7 +92,7 @@ class SparseCopyTest : public ::testing::Test {
   }
 
   static absl::StatusOr<FileDescriptor> OpenFile(const std::string &path) {
-    return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC);
+    return BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_CLOEXEC);
   }
 
   // The data ranges of the file at `path` as lseek(SEEK_DATA/SEEK_HOLE)
@@ -132,7 +132,7 @@ class SparseCopyTest : public ::testing::Test {
     ASSIGN_OR_RETURN(FileDescriptor in, OpenFile(from));
     ASSIGN_OR_RETURN(
         FileDescriptor out,
-        BackingOpenat(DirFd::Cwd(), to, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC,
+        BackingOpenat(DirFd::kCwd, to, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC,
                       0644));
     ASSIGN_OR_RETURN(struct stat st, BackingFstat(in));
     RETURN_IF_ERROR(BackingFtruncate(out, st.st_size));
@@ -200,7 +200,7 @@ TEST_F(SparseCopyTest, ABlockWrittenThroughTheMountIsADataRange) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), Path(kMnt, "sparse"), O_RDWR | O_CLOEXEC));
+        BackingOpenat(DirFd::kCwd, Path(kMnt, "sparse"), O_RDWR | O_CLOEXEC));
     std::string block(kBlock, 'y');
     ASSERT_OK_AND_ASSIGN(
         size_t put, BackingPwrite(fd, block.data(), block.size(), kMiddle));

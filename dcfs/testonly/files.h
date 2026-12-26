@@ -94,7 +94,7 @@ inline int ReleaseDescriptor(FileDescriptor fd) {
 // and fuse_session_destroy closes it).
 inline absl::StatusOr<int> ReleasedDevNull() {
   ASSIGN_OR_RETURN(FileDescriptor null,
-                   BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR));
+                   BackingOpenat(DirFd::kCwd, "/dev/null", O_RDWR));
   return ReleaseDescriptor(std::move(null));
 }
 
@@ -103,7 +103,7 @@ inline absl::StatusOr<int> ReleasedDevNull() {
 // before this returns.
 inline absl::StatusOr<int> LowestFreeDescriptor() {
   ASSIGN_OR_RETURN(FileDescriptor probe,
-                   BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY));
   return DescriptorNumber(probe);
 }
 
@@ -111,14 +111,14 @@ inline absl::StatusOr<int> LowestFreeDescriptor() {
 // wrappers (for /proc files and small test files).
 inline absl::StatusOr<std::string> ReadFileToString(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   return ReadAllFromBacking(fd);
 }
 
 // A new directory at `path` (mode 0700).
 inline absl::Status MakeDirectory(std::string_view path) {
   constexpr mode_t kMode = 0700;
-  return BackingMkdirat(DirFd::Cwd(), path, kMode);
+  return BackingMkdirat(DirFd::kCwd, path, kMode);
 }
 
 // The names in the directory at `path` (without "." and ".."), sorted, read
@@ -126,7 +126,7 @@ inline absl::Status MakeDirectory(std::string_view path) {
 inline absl::StatusOr<std::vector<std::string>> ListDirectory(
     std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor dir,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
   std::vector<std::string> names;
   // chosen: 32 KiB, room for many entries per getdents64 call; the loop reads
   // to the end, so any size lists the same names.
@@ -153,7 +153,7 @@ inline absl::StatusOr<std::vector<std::string>> ListTree(
     const std::string child = std::string(path) + "/" + name;
     all.push_back(child);
     ASSIGN_OR_RETURN(struct stat st,
-                     BackingFstatat(DirFd::Cwd(), child, AT_SYMLINK_NOFOLLOW));
+                     BackingFstatat(DirFd::kCwd, child, AT_SYMLINK_NOFOLLOW));
     if (S_ISDIR(st.st_mode)) {
       ASSIGN_OR_RETURN(std::vector<std::string> below, ListTree(child));
       all.insert(all.end(), below.begin(), below.end());
@@ -168,18 +168,18 @@ inline void RemoveAll(std::string_view path) {
   if (tree.ok()) {
     for (auto &it : std::views::reverse(*tree)) {
       absl::StatusOr<struct stat> st =
-          BackingFstatat(DirFd::Cwd(), it, AT_SYMLINK_NOFOLLOW);
+          BackingFstatat(DirFd::kCwd, it, AT_SYMLINK_NOFOLLOW);
       const int flags = st.ok() && S_ISDIR(st->st_mode) ? AT_REMOVEDIR : 0;
-      BackingUnlinkat(DirFd::Cwd(), it, flags).IgnoreError();
+      BackingUnlinkat(DirFd::kCwd, it, flags).IgnoreError();
     }
   }
-  BackingUnlinkat(DirFd::Cwd(), path, AT_REMOVEDIR).IgnoreError();
-  BackingUnlinkat(DirFd::Cwd(), path, 0).IgnoreError();
+  BackingUnlinkat(DirFd::kCwd, path, AT_REMOVEDIR).IgnoreError();
+  BackingUnlinkat(DirFd::kCwd, path, 0).IgnoreError();
 }
 
 // The size in bytes of the file at `path`.
 inline absl::StatusOr<off_t> FileSize(std::string_view path) {
-  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), path));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, path));
   return st.st_size;
 }
 
@@ -192,7 +192,7 @@ inline absl::Status WriteStringToFile(std::string_view path,
   constexpr mode_t kMode = 0644;
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, kMode));
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_TRUNC, kMode));
   while (!text.empty()) {
     ASSIGN_OR_RETURN(size_t n, BackingWrite(fd, text.data(), text.size()));
     text.remove_prefix(n);

@@ -52,10 +52,10 @@ TEST(FuseInitFactsTest, TheKernelsOfferIsTheRecordedOne) {
   std::string mnt = absl::StrCat(TestTmp(), "/init_offer_mnt");
   ASSERT_THAT(Mkdir(mnt), IsOk());
   absl::Cleanup remove_mnt = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mnt, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, mnt, AT_REMOVEDIR), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor device,
-                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                       BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   ASSERT_THAT(BackingMount("init-offer-fact", mnt, "fuse", 0, data.c_str()),
               IsOk());

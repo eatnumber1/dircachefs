@@ -48,7 +48,7 @@ class FullDisk {
   FullDisk &operator=(const FullDisk &) = delete;
   FullDisk(FullDisk &&) = delete;
   FullDisk &operator=(FullDisk &&) = delete;
-  ~FullDisk() { EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), path_, 0), IsOk()); }
+  ~FullDisk() { EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, path_, 0), IsOk()); }
 
   absl::Status Fill() const {
     ASSIGN_OR_RETURN(FileDescriptor fd,
@@ -76,7 +76,7 @@ absl::StatusOr<std::string> AsAlice(
 
 absl::Status MakeAlicesFile(const std::string &path) {
   RETURN_IF_ERROR(WriteFile(path, "data"));
-  return BackingFchownat(DirFd::Cwd(), path, kAliceUid, kAliceGid, 0);
+  return BackingFchownat(DirFd::kCwd, path, kAliceUid, kAliceGid, 0);
 }
 
 // ext4_setattr puts the mode into the inode, then changes the ACL
@@ -114,8 +114,8 @@ TEST(KernelFactsFailedChangesTest, ALinkThatFailsCanHaveChangedTheCtime) {
   std::string file = absl::StrCat(TestTmp(), "/linked");
   std::string links = absl::StrCat(TestTmp(), "/links");
   ASSERT_THAT(MakeAlicesFile(file), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), links, kDirMode), IsOk());
-  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), links, kAliceUid, kAliceGid, 0),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, links, kDirMode), IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, links, kAliceUid, kAliceGid, 0),
               IsOk());
   FullDisk full;
   ASSERT_THAT(full.Fill(), IsOk());
@@ -126,7 +126,7 @@ TEST(KernelFactsFailedChangesTest, ALinkThatFailsCanHaveChangedTheCtime) {
     auto link = [&](int i) {
       std::string name =
           absl::StrCat(links, "/", i, std::string(kLongName, 'n'));
-      return BackingLinkat(DirFd::Cwd(), file, DirFd::Cwd(), name, 0);
+      return BackingLinkat(DirFd::kCwd, file, DirFd::kCwd, name, 0);
     };
     int i = 0;
     while (i < kLinks && link(i).ok()) ++i;

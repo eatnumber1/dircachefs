@@ -105,8 +105,8 @@ absl::Status Serve(SourceClones clones, const std::string &mountpoint,
                  .backing_stack_depth = {},
                  .proc_dir = proc},
                 ctx.dirty.moved_at);
-  ASSIGN_OR_RETURN(
-      device, BackingOpenat(DirFd::Cwd(), kFuseDevice, O_RDWR | O_CLOEXEC));
+  ASSIGN_OR_RETURN(device,
+                   BackingOpenat(DirFd::kCwd, kFuseDevice, O_RDWR | O_CLOEXEC));
   std::string data = FuseMountData(options, syscalls::FuseDeviceOption(device),
                                    syscalls::getuid(), syscalls::getgid());
   std::string type(kFuseMountType);
@@ -141,7 +141,7 @@ absl::StatusOr<std::unique_ptr<InProcessMount>> InProcessMount::Start(
   // meanwhile (F3191).
   ASSIGN_OR_RETURN(
       FileDescriptor opened,
-      BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+      BackingOpenat(DirFd::kCwd, source, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened));
   std::unique_ptr<InProcessMount> mount(
       new InProcessMount(std::move(mountpoint)));

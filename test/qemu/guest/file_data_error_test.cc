@@ -107,13 +107,13 @@ TEST_F(FileDataErrorFactsTest,
     {
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor root,
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
       ASSERT_THAT(WriteFile(path, ""), IsOk());
       ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
       ASSERT_OK_AND_ASSIGN(FileDescriptor before,
-                           BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+                           BackingOpenat(DirFd::kCwd, path, O_WRONLY));
       ASSERT_OK_AND_ASSIGN(FileDescriptor pusher,
-                           BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+                           BackingOpenat(DirFd::kCwd, path, O_WRONLY));
       std::string data(kPage, 'x');
       // The disk fails first: see data_error_fsync_test.cc.
       ASSERT_THAT(FailWrites(), IsOk());
@@ -130,12 +130,12 @@ TEST_F(FileDataErrorFactsTest,
       }
       ASSERT_THAT(Works(), IsOk());
       absl::StatusOr<FileDescriptor> unseen =
-          BackingOpenat(DirFd::Cwd(), path, O_WRONLY);
+          BackingOpenat(DirFd::kCwd, path, O_WRONLY);
       step("open after the failure", unseen.status());
       step("fsync of the descriptor opened before", BackingFsync(before));
       step("fsync of it again", BackingFsync(before));
       absl::StatusOr<FileDescriptor> seen =
-          BackingOpenat(DirFd::Cwd(), path, O_WRONLY);
+          BackingOpenat(DirFd::kCwd, path, O_WRONLY);
       step("open after someone was told", seen.status());
       if (unseen.ok()) {
         step("fsync of one opened before anyone was told",
@@ -147,7 +147,7 @@ TEST_F(FileDataErrorFactsTest,
     }
     ASSERT_THAT(Unmount(), IsOk());
     ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), path);
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, path);
     steps.push_back(absl::StrCat(
         "size after a remount: ",
         st.ok() ? absl::StrCat(st->st_size) : Result(st.status())));
@@ -165,8 +165,7 @@ TEST_F(FileDataErrorFactsTest,
 // What a new open of `path` makes of a failed write of 'x' at `at`: an fsync of
 // it, the file's size, and whether the byte is the one that was written.
 absl::StatusOr<std::string> NewOpenSays(const std::string &path, off_t at) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+  ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(DirFd::kCwd, path, O_RDWR));
   std::string told = Result(BackingFsync(fd));
   ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));
   char byte = '?';
@@ -185,7 +184,7 @@ void FileDataErrorFactsTest::FailALateWrite(std::string_view fs,
   ASSERT_THAT(WriteFile(path, half), IsOk());
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+                         BackingOpenat(DirFd::kCwd, path, O_WRONLY));
     ASSERT_THAT(BackingFsync(fd), IsOk());
   }
   // The data alone fails, but on btrfs, which writes it elsewhere, and nothing
@@ -198,13 +197,13 @@ void FileDataErrorFactsTest::FailALateWrite(std::string_view fs,
   }
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+                         BackingOpenat(DirFd::kCwd, path, O_WRONLY));
     half.assign(kHalf, 'x');
     ASSERT_THAT(BackingPwrite(fd, half.data(), half.size(), kHalf),
                 absl_testing::IsOkAndHolds(half.size()));
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor direct,
-                       BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECT));
+                       BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECT));
   alignas(kPage) std::array<char, kPage> page = {};
   EXPECT_EQ(Result(BackingPread(direct, page.data(), page.size(), 0).status()),
             "EIO")
@@ -225,10 +224,10 @@ TEST_F(FileDataErrorFactsTest, AnEvictedInodeTakesItsErrorAndTheNewSizeWithIt) {
   ASSERT_NO_FATAL_FAILURE(FailALateWrite(fs, evicted));
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor pin,
-                         BackingOpenat(DirFd::Cwd(), pinned, O_PATH));
+                         BackingOpenat(DirFd::kCwd, pinned, O_PATH));
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     // The inodes are dirty until this, and stay.
     EXPECT_EQ(Result(BackingSyncfs(root)), "EIO");
     for (int pass = 0; pass < kEvictingPasses; ++pass) {

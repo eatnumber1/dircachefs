@@ -54,7 +54,7 @@ absl::Status WriteFrame(const FileDescriptor &out, std::string_view frame) {
 // number on Linux, is "no more data now"; a read of 0 bytes is the same.
 absl::Status DrainCpuPipe(std::string_view pipe_path, int cpu,
                           const FileDescriptor &out, FlightDrainStats *stats) {
-  ASSIGN_OR_RETURN(FileDescriptor pipe, BackingOpenat(DirFd::Cwd(), pipe_path,
+  ASSIGN_OR_RETURN(FileDescriptor pipe, BackingOpenat(DirFd::kCwd, pipe_path,
                                                       O_RDONLY | O_NONBLOCK));
   absl::FixedArray<char> buf(kReadBytes);
   while (true) {

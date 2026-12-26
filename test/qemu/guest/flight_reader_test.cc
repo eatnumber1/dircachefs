@@ -172,7 +172,7 @@ absl::Status WriteMarkers(int cpu, int count) {
 
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY, 0));
+      BackingOpenat(DirFd::kCwd, TracefsPath("trace_marker"), O_WRONLY, 0));
 
   for (int i = 0; i < count; ++i) {
     std::string marker = absl::StrFormat("flight-cpu%d-%06d\n", cpu, i);
@@ -191,7 +191,7 @@ struct DrainArtifact {
 // with nobody reading the other end until it returns.
 absl::StatusOr<DrainArtifact> DrainToFile(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path,
+                   BackingOpenat(DirFd::kCwd, path,
                                  O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
   DrainArtifact artifact;
   RETURN_IF_ERROR(DrainFlightPages(Tracefs(), fd, &artifact.stats));
@@ -342,7 +342,7 @@ TEST(FlightReaderTest, SetupRecordReportsOnlineCpuCount) {
 
   std::string path = absl::StrCat(kTestTmpDir, "/flight_reader_setup.raw");
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), path,
+                       BackingOpenat(DirFd::kCwd, path,
                                      O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
   ASSERT_THAT(WriteFlightSetupRecord(Tracefs(), fd, "test-kernel-release"),
               IsOk());
@@ -449,7 +449,7 @@ TEST(FlightReaderTest, StatsRecordSumsToDecodedEventCount) {
 
   std::string path = absl::StrCat(kTestTmpDir, "/flight_reader_stats.raw");
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), path,
+                       BackingOpenat(DirFd::kCwd, path,
                                      O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
   FlightDrainStats drain_stats;
   ASSERT_THAT(DrainFlightPages(Tracefs(), fd, &drain_stats), IsOk());
@@ -494,7 +494,7 @@ TEST(FlightReaderTest, StatsRecordCarriesTheEntriesLeftInTheRing) {
 
   std::string path = absl::StrCat(kTestTmpDir, "/flight_reader_entries.raw");
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), path,
+                       BackingOpenat(DirFd::kCwd, path,
                                      O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
   ASSERT_THAT(WriteFlightStatsRecord(Tracefs(), fd), IsOk());
   ASSERT_THAT(fd.Close(), IsOk());

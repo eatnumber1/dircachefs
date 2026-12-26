@@ -52,20 +52,20 @@ constexpr mode_t kFileMode = 0600;
 
 // A new directory at `path`, held as the daemon holds the cache database's.
 absl::StatusOr<FileDescriptor> MakeHeldDir(const std::string &path) {
-  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), path, kDirMode));
-  return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, path, kDirMode));
+  return BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY);
 }
 
 // A file of one byte at `path`.
 absl::Status Put(const std::string &path) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, kFileMode));
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT, kFileMode));
   return BackingWrite(fd, "x", 1).status();
 }
 
 bool Exists(const std::string &path) {
-  return BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW).ok();
+  return BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW).ok();
 }
 
 // Opens the database at `path`, writes a row and reads it back.
@@ -96,7 +96,7 @@ TEST(SqliteFilesAtTest, ReachesTheHeldDirectoryWhateverItsPath) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor held, MakeHeldDir(dir));
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,
                        SqliteFilesAt::Install(std::move(held), dir));
-  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), dir, DirFd::Cwd(), moved, 0),
+  ASSERT_THAT(BackingRenameat2(DirFd::kCwd, dir, DirFd::kCwd, moved, 0),
               IsOk());
   ASSERT_OK_AND_ASSIGN(sqlite3::Connection db,
                        OpenAndWrite(absl::StrCat(dir, "/c.db")));
@@ -135,7 +135,7 @@ TEST(SqliteFilesAtTest, ReachesIsCheckedAgainstTheNameSQLiteKeeps) {
   }
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor again,
-      BackingOpenat(DirFd::Cwd(), real, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, real, O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,
                        SqliteFilesAt::Install(std::move(again), link));
   ASSERT_OK_AND_ASSIGN(sqlite3::Connection db,
@@ -158,12 +158,12 @@ TEST(SqliteFilesAtTest, AnotherDirectoryIsReachedByItsPath) {
   std::string dir = TestTmp("held_other");
   std::string other = TestTmp("not_held");
   ASSERT_OK_AND_ASSIGN(FileDescriptor held, MakeHeldDir(dir));
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), other, kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, other, kDirMode), IsOk());
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,
                        SqliteFilesAt::Install(std::move(held), dir));
   // A name that only starts like the held directory's is another's.
   std::string lookalike = absl::StrCat(dir, "x");
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), lookalike, kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, lookalike, kDirMode), IsOk());
   for (const std::string &path :
        {absl::StrCat(other, "/o.db"), absl::StrCat(lookalike, "/o.db")}) {
     ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, OpenAndWrite(path));
@@ -195,7 +195,7 @@ TEST(SqliteFilesAtTest, TheVfsChecksReachTheHeldDirectoryAndOnlyIt) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,
                        SqliteFilesAt::Install(std::move(held), dir));
   ASSERT_THAT(Put(absl::StrCat(dir, "/f")), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), absl::StrCat(dir, "/sub"), kDirMode),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, absl::StrCat(dir, "/sub"), kDirMode),
               IsOk());
   ASSERT_THAT(Put(absl::StrCat(dir, "/sub/g")), IsOk());
   sqlite3_vfs *vfs = sqlite3_vfs_find("unix");
@@ -214,9 +214,8 @@ TEST(SqliteFilesAtTest, TheVfsChecksReachTheHeldDirectoryAndOnlyIt) {
   EXPECT_EQ(check(absl::StrCat(dir, "/sub/g"), SQLITE_ACCESS_READWRITE), 1);
   // An open of a file there that fails (a directory where the database
   // would be) is SQLite's error.
-  ASSERT_THAT(
-      BackingMkdirat(DirFd::Cwd(), absl::StrCat(dir, "/d.db"), kDirMode),
-      IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, absl::StrCat(dir, "/d.db"), kDirMode),
+              IsOk());
   EXPECT_THAT(
       sqlite3::ConnectionFactory{.path = absl::StrCat(dir, "/d.db")}.Open(),
       testing::Not(IsOk()));
@@ -224,9 +223,8 @@ TEST(SqliteFilesAtTest, TheVfsChecksReachTheHeldDirectoryAndOnlyIt) {
 
 // The root directory can be the held one: its files are named "/NAME".
 TEST(SqliteFilesAtTest, TheRootCanBeTheHeldDirectory) {
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), "/", O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       BackingOpenat(DirFd::kCwd, "/", O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,
                        SqliteFilesAt::Install(std::move(root), "/"));
   sqlite3_vfs *vfs = sqlite3_vfs_find("unix");
@@ -324,7 +322,7 @@ TEST(SqliteFilesAtTest, AUnixVfsWithoutItsSystemCallsIsAnInternalError) {
 // made, and the open that fails leaves it so (os_unix.c, unixDelete).
 absl::Status RemoveWithNoDescriptorLeft(const std::string &dir) {
   ASSIGN_OR_RETURN(FileDescriptor held,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(std::unique_ptr<SqliteFilesAt> files,
                    SqliteFilesAt::Install(std::move(held), dir));
   std::string name = absl::StrCat(dir, "/x.db-wal");
@@ -343,7 +341,7 @@ absl::Status RemoveWithNoDescriptorLeft(const std::string &dir) {
 TEST(SqliteFilesAtTest,
      ADirectoryThatCannotBeOpenedForItsSyncLeavesTheRemoval) {
   std::string dir = TestTmp("no_fds");
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir, kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir, kDirMode), IsOk());
   ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
   if (child == 0) {
     absl::Status done = RemoveWithNoDescriptorLeft(dir);
@@ -374,7 +372,7 @@ TEST(SqliteFilesAtTest, RenameAsideRenamesTheFilesOverAnOlderSet) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,
                        SqliteFilesAt::Install(std::move(held), dir));
   std::string moved = TestTmp("aside_moved");
-  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), dir, DirFd::Cwd(), moved, 0),
+  ASSERT_THAT(BackingRenameat2(DirFd::kCwd, dir, DirFd::kCwd, moved, 0),
               IsOk());
 
   EXPECT_THAT(SqliteFilesAt::RenameAside("c.db"), IsOk());
@@ -419,7 +417,7 @@ TEST(SqliteFilesAtTest, RenameAsideStopsAtAFailedRename) {
     ASSERT_THAT(WriteStringToFile(absl::StrCat(dir, "/c.db", suffix), "new"),
                 IsOk());
   }
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd,
                              absl::StrCat(dir, "/c.db-wal.poisoned"), kDirMode),
               IsOk());
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,
@@ -444,7 +442,7 @@ TEST(SqliteFilesAtTest, RenameAsideStopsAtAFailedRemoval) {
     ASSERT_THAT(WriteStringToFile(absl::StrCat(dir, "/c.db", suffix), "new"),
                 IsOk());
   }
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd,
                              absl::StrCat(dir, "/c.db-shm.poisoned"), kDirMode),
               IsOk());
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,

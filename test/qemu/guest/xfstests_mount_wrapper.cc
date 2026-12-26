@@ -85,7 +85,7 @@ absl::Status RemountBacking(std::string_view source) {
   // so the open fails with EBUSY while one is left. Its descriptor closes at
   // once: the mount must claim the device itself.
   absl::Status claim =
-      BackingOpenat(DirFd::Cwd(), backing.device, O_RDONLY | O_EXCL | O_CLOEXEC)
+      BackingOpenat(DirFd::kCwd, backing.device, O_RDONLY | O_EXCL | O_CLOEXEC)
           .status();
   // Mounted again whatever the verdict, so that a refused mount leaves the
   // backing in place for the tests after it.

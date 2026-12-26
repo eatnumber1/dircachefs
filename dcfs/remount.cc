@@ -66,7 +66,7 @@ absl::Status RemountDcfs(std::string_view mountpoint, bool read_only) {
   // promise a durability no daemon is there to give).
   ASSIGN_OR_RETURN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), canonical, O_RDONLY | O_DIRECTORY),
+      BackingOpenat(DirFd::kCwd, canonical, O_RDONLY | O_DIRECTORY),
       _ << "Cannot remount " << EscapeBytes(canonical)
         << " read-only: cannot open its root");
   // The flip first, as natively (formal/app_sync.tla, RemountFlip then

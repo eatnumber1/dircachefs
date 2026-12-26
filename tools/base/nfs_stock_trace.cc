@@ -70,7 +70,7 @@ constexpr std::array<std::string_view, 14> kEvents = {
 
 absl::Status Write(std::string_view path, std::string_view text) {
   ASSIGN_OR_RETURN(auto fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_TRUNC, 0600));
+                   BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_TRUNC, 0600));
   // These controls return an error or the full count (Linux 6.18.58):
   // kernel/trace/trace.c:6969,9661 and kernel/trace/trace_events.c:1813.
   // vfs_write (fs/read_write.c:666) passes our one- or four-byte count
@@ -83,14 +83,14 @@ absl::Status Write(std::string_view path, std::string_view text) {
 // The guest's init mounts sysfs, not tracefs; tracefs is mounted once, at its
 // canonical place, when the instances directory is not there yet.
 absl::Status EnsureTracefs() {
-  auto st = BackingFstatat(DirFd::Cwd(), absl::StrCat(kTracing, "/instances"));
+  auto st = BackingFstatat(DirFd::kCwd, absl::StrCat(kTracing, "/instances"));
   if (st.ok()) return absl::OkStatus();
   if (!absl::IsNotFound(st.status())) return st.status();
   return BackingMount("tracefs", kTracing, "tracefs", 0, nullptr);
 }
 
 absl::Status Disarm() {
-  absl::Status status = BackingUnlinkat(DirFd::Cwd(), kInstance, AT_REMOVEDIR);
+  absl::Status status = BackingUnlinkat(DirFd::kCwd, kInstance, AT_REMOVEDIR);
   // No instance is the state disarm leaves, not an error: the test's cleanup
   // calls it after a run that never armed.
   if (absl::IsNotFound(status)) status = absl::OkStatus();
@@ -102,7 +102,7 @@ absl::Status Arm() {
   // A tracer left by an earlier run in the same guest would mix its events
   // into this capture.
   RETURN_IF_ERROR(Disarm());
-  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), kInstance, 0755));
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, kInstance, 0755));
   RETURN_IF_ERROR(Write(absl::StrCat(kInstance, "/buffer_size_kb"), kBufferKb));
   for (std::string_view event : kEvents) {
     // A kernel without the event (an NFS client built without NFSv4 tracing)

@@ -136,7 +136,7 @@ TEST_F(BoundaryTest, BoundaryIsListedAsItsStub) {
   EXPECT_EQ(stub.name, "boundary");
   EXPECT_EQ(stub.parent, kRootInode);
   ASSERT_OK_AND_ASSIGN(struct stat root,
-                       BackingFstatat(DirFd::Cwd(), Path("boundary")));
+                       BackingFstatat(DirFd::kCwd, Path("boundary")));
   EXPECT_EQ(stub.attr.st.st_mode, root.st_mode);
   EXPECT_EQ(stub.attr.st.st_ino, static_cast<uint64_t>(listed.id));
   EXPECT_EQ(stub.attr.fuse_gen, Boundary().generation);
@@ -204,7 +204,7 @@ TEST_F(BoundaryTest, ASubvolumeBelowTheSourceIsFoundByItsTreeId) {
   ASSERT_OK_AND_ASSIGN(FoundSubvolume found, Find(id));
   EXPECT_EQ(found.identity, Boundary());
   ASSERT_OK_AND_ASSIGN(struct stat root,
-                       BackingFstatat(DirFd::Cwd(), Path("boundary")));
+                       BackingFstatat(DirFd::kCwd, Path("boundary")));
   EXPECT_EQ(found.attr.attr.st.st_ino, Boundary().nodeid);
   EXPECT_EQ(found.attr.attr.st.st_mode, root.st_mode);
   EXPECT_EQ(found.attr.attr.st.st_uid, root.st_uid);
@@ -221,7 +221,7 @@ TEST_F(BoundaryTest, ASubvolumeInADirectoryHasThatDirectoryForParent) {
   ASSERT_OK_AND_ASSIGN(InodeId parent, Parent(id));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, parent));
   ASSERT_OK_AND_ASSIGN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), Path("dir")));
+                       BackingFstatat(DirFd::kCwd, Path("dir")));
   EXPECT_EQ(attr.backing_ino, st.st_ino);
 }
 

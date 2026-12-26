@@ -132,9 +132,9 @@ absl::Status MakeFileAndOpenIt(Scene &scene) {
   constexpr time_t kLongAgo = 1000;
   struct timespec then[2] = {{.tv_sec = kLongAgo, .tv_nsec = 0},
                              {.tv_sec = kLongAgo, .tv_nsec = 0}};
-  RETURN_IF_ERROR(BackingUtimensat(DirFd::Cwd(), scene.In("f"), then, 0));
+  RETURN_IF_ERROR(BackingUtimensat(DirFd::kCwd, scene.In("f"), then, 0));
   ASSIGN_OR_RETURN(scene.fd,
-                   BackingOpenat(DirFd::Cwd(), scene.In("f"), O_WRONLY));
+                   BackingOpenat(DirFd::kCwd, scene.In("f"), O_WRONLY));
   return absl::OkStatus();
 }
 
@@ -146,24 +146,23 @@ constexpr off_t kSmaller = 100;
 absl::Status Create(Scene &s) { return WriteFile(s.In("new")); }
 absl::Status MakeDirectory(Scene &s) { return Mkdir(s.In("new")); }
 absl::Status MakeSymlink(Scene &s) {
-  return BackingSymlinkat("target", DirFd::Cwd(), s.In("new"));
+  return BackingSymlinkat("target", DirFd::kCwd, s.In("new"));
 }
 absl::Status MakeNode(Scene &s) {
-  return BackingMknodat(DirFd::Cwd(), s.In("new"), S_IFIFO | kFileMode, 0);
+  return BackingMknodat(DirFd::kCwd, s.In("new"), S_IFIFO | kFileMode, 0);
 }
 absl::Status Link(Scene &s) {
-  return BackingLinkat(DirFd::Cwd(), s.In("f"), DirFd::Cwd(), s.In("new"), 0);
+  return BackingLinkat(DirFd::kCwd, s.In("f"), DirFd::kCwd, s.In("new"), 0);
 }
 absl::Status Unlink(Scene &s) {
-  return BackingUnlinkat(DirFd::Cwd(), s.In("f"), 0);
+  return BackingUnlinkat(DirFd::kCwd, s.In("f"), 0);
 }
 absl::Status MakeDirectoryToRemove(Scene &s) { return Mkdir(s.In("d")); }
 absl::Status Rmdir(Scene &s) {
-  return BackingUnlinkat(DirFd::Cwd(), s.In("d"), AT_REMOVEDIR);
+  return BackingUnlinkat(DirFd::kCwd, s.In("d"), AT_REMOVEDIR);
 }
 absl::Status Rename(Scene &s) {
-  return BackingRenameat2(DirFd::Cwd(), s.In("f"), DirFd::Cwd(), s.In("new"),
-                          0);
+  return BackingRenameat2(DirFd::kCwd, s.In("f"), DirFd::kCwd, s.In("new"), 0);
 }
 absl::Status SetANewXattr(Scene &s) {
   return BackingSetxattr(s.In("f"), "trusted.new", BlobOf("v"), 0);
@@ -178,15 +177,15 @@ absl::Status TruncateToTheSameSize(Scene &s) {
   return BackingTruncate(s.In("f"), kBlock);
 }
 absl::Status Chmod(Scene &s) {
-  return BackingFchmodat(DirFd::Cwd(), s.In("f"), kOwnerOnly, 0);
+  return BackingFchmodat(DirFd::kCwd, s.In("f"), kOwnerOnly, 0);
 }
 absl::Status ChownToTheSameIds(Scene &s) {
-  return BackingFchownat(DirFd::Cwd(), s.In("f"), 0, 0, 0);
+  return BackingFchownat(DirFd::kCwd, s.In("f"), 0, 0, 0);
 }
 absl::Status SetTimesToNow(Scene &s) {
   struct timespec now[2] = {{.tv_sec = 0, .tv_nsec = UTIME_NOW},
                             {.tv_sec = 0, .tv_nsec = UTIME_NOW}};
-  return BackingUtimensat(DirFd::Cwd(), s.In("f"), now, 0);
+  return BackingUtimensat(DirFd::kCwd, s.In("f"), now, 0);
 }
 absl::Status WriteInPlace(Scene &s) {
   return BackingPwrite(s.fd, "y", 1, 0).status();
@@ -248,7 +247,7 @@ class Ext4AbortFactsTest : public FailingDiskTest {
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(FailingDiskTest::SetUp());
     ASSERT_OK_AND_ASSIGN(FileDescriptor vdc,
-                         BackingOpenat(DirFd::Cwd(), "/dev/vdc", O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, "/dev/vdc", O_RDONLY));
     std::string magic(kExt4Magic.size(), '\0');
     ASSERT_OK_AND_ASSIGN(size_t n, BackingPread(vdc, magic.data(), magic.size(),
                                                 kExt4MagicOffset));
@@ -267,7 +266,7 @@ class Ext4AbortFactsTest : public FailingDiskTest {
       Scene scene;
       scene.base = absl::StrCat(mount_point_, "/", tag);
       absl::StatusOr<FileDescriptor> root =
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY);
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY);
       EXPECT_THAT(root, IsOk());
       if (!root.ok()) return absl::StrCat("root: ", Result(root.status()));
       EXPECT_THAT(Mkdir(scene.base), IsOk());
@@ -331,7 +330,7 @@ TEST_F(Ext4AbortFactsTest, AFailedWriteToTheFinalPlaceIsSeenByTheNextChange) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
     ASSERT_THAT(Mkdir(lost), IsOk());
     auto step = [&](std::string_view what, const absl::Status &status) {
@@ -345,7 +344,7 @@ TEST_F(Ext4AbortFactsTest, AFailedWriteToTheFinalPlaceIsSeenByTheNextChange) {
     step("syncfs", BackingSyncfs(root));
     step("syncfs again", BackingSyncfs(root));
     step("mkdir", Mkdir(next));
-    step("chmod", BackingFchmodat(DirFd::Cwd(), lost, kOwnerOnly, 0));
+    step("chmod", BackingFchmodat(DirFd::kCwd, lost, kOwnerOnly, 0));
     step("syncfs after them", BackingSyncfs(root));
   }
   ASSERT_THAT(Unmount(), IsOk());

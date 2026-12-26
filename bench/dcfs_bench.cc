@@ -163,7 +163,7 @@ void WalkDir(const FileDescriptor &dir_fd, uint64_t &walked) {
 uint64_t Walk(const std::string &root) {
   uint64_t walked = 1;  // ROOT itself
   absl::StatusOr<FileDescriptor> dir =
-      BackingOpenat(DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, root, O_RDONLY | O_DIRECTORY);
   if (dir.ok()) WalkDir(*dir, walked);
   return walked;
 }
@@ -175,10 +175,10 @@ bool StartDcfs(const std::string &name, const std::string &src,
   std::string db = Cfg().cache_dir + "/" + name + ".db";
   if (fresh_db) {
     for (const char *suffix : {"", "-wal", "-shm"}) {
-      BackingUnlinkat(DirFd::Cwd(), db + suffix, 0).IgnoreError();
+      BackingUnlinkat(DirFd::kCwd, db + suffix, 0).IgnoreError();
     }
   }
-  BackingMkdirat(DirFd::Cwd(), mnt, kDirMode).IgnoreError();
+  BackingMkdirat(DirFd::kCwd, mnt, kDirMode).IgnoreError();
   if (!d->Start(Cfg().dcfs, src, db, mnt, flags)) {
     absl::FPrintF(stderr, "dcfs %s did not start\n", name);
     return false;
@@ -207,7 +207,7 @@ constexpr std::pair<std::string_view, mode_t> kWriteFiles[] = {
 bool MakeWriteFiles(const std::string &src) {
   for (const auto &[name, mode] : kWriteFiles) {
     absl::StatusOr<FileDescriptor> fd =
-        BackingOpenat(DirFd::Cwd(), absl::StrCat(src, "/", name),
+        BackingOpenat(DirFd::kCwd, absl::StrCat(src, "/", name),
                       O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
     if (!fd.ok() || !BackingFchmod(*fd, mode).ok()) return false;
   }
@@ -269,20 +269,19 @@ void Cycle(benchmark::State &state, const Target &t, Op op) {
 
 void BM_Stat(benchmark::State &state, const Target *t) {
   Cycle(state, *t, [](const std::string &p) {
-    return BackingFstatat(DirFd::Cwd(), p).ok();
+    return BackingFstatat(DirFd::kCwd, p).ok();
   });
 }
 
 void BM_OpenClose(benchmark::State &state, const Target *t) {
   Cycle(state, *t, [](const std::string &p) {
-    return BackingOpenat(DirFd::Cwd(), p, O_RDONLY).ok();
+    return BackingOpenat(DirFd::kCwd, p, O_RDONLY).ok();
   });
 }
 
 void BM_SmallRead(benchmark::State &state, const Target *t) {
   Cycle(state, *t, [](const std::string &p) {
-    absl::StatusOr<FileDescriptor> fd =
-        BackingOpenat(DirFd::Cwd(), p, O_RDONLY);
+    absl::StatusOr<FileDescriptor> fd = BackingOpenat(DirFd::kCwd, p, O_RDONLY);
     if (!fd.ok()) return false;
     char buf[kReadBufBytes];
     absl::StatusOr<size_t> r = BackingPread(*fd, buf, sizeof buf, 0);
@@ -298,7 +297,7 @@ void BM_Lookup(benchmark::State &state, const Target *t) {
     state.PauseTiming();
     BenchDropCaches(kDropCachesAll);
     state.ResumeTiming();
-    if (!BackingFstatat(DirFd::Cwd(), p).ok()) {
+    if (!BackingFstatat(DirFd::kCwd, p).ok()) {
       state.SkipWithError("stat failed");
       return;
     }
@@ -314,7 +313,7 @@ void BM_Readdir(benchmark::State &state, const Target *t) {
     BenchDropCaches(kDropCachesAll);
     state.ResumeTiming();
     absl::StatusOr<FileDescriptor> d =
-        BackingOpenat(DirFd::Cwd(), p, O_RDONLY | O_DIRECTORY);
+        BackingOpenat(DirFd::kCwd, p, O_RDONLY | O_DIRECTORY);
     if (!d.ok()) {
       state.SkipWithError("opening the directory failed");
       return;
@@ -338,7 +337,7 @@ void WriteMiB(benchmark::State &state, const Target &t, std::string_view name) {
   std::string path = absl::StrCat(t.root, "/", name);
   std::string chunk(kWriteChunkBytes, 'x');
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY);
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY);
   if (!fd.ok()) {
     state.SkipWithError(absl::StrCat("open ", path, " failed"));
     return;
@@ -380,7 +379,7 @@ void BM_Startup(benchmark::State &state) {
     BenchDcfsProcess p;
     bool ok = p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&
               p.WaitMounted().ok() &&
-              BackingFstatat(DirFd::Cwd(), mnt + "/" + BenchDeepPath()).ok();
+              BackingFstatat(DirFd::kCwd, mnt + "/" + BenchDeepPath()).ok();
     state.PauseTiming();
     p.Stop();
     state.ResumeTiming();
@@ -396,8 +395,8 @@ void BM_Startup(benchmark::State &state) {
 void BM_Recovery(benchmark::State &state) {
   std::string mnt = Cfg().mnt_dir + "/recovery";
   std::string db = Cfg().cache_dir + "/recovery.db";
-  BackingMkdirat(DirFd::Cwd(), mnt, kDirMode).IgnoreError();
-  BackingUnlinkat(DirFd::Cwd(), db, 0).IgnoreError();
+  BackingMkdirat(DirFd::kCwd, mnt, kDirMode).IgnoreError();
+  BackingUnlinkat(DirFd::kCwd, db, 0).IgnoreError();
   int round = 0;
   for (auto _ : state) {
     state.PauseTiming();
@@ -406,9 +405,9 @@ void BM_Recovery(benchmark::State &state) {
         p.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) && p.WaitMounted().ok();
     if (ok) {
       std::string dir = mnt + "/recovery" + absl::StrCat(round++);
-      ok = BackingMkdirat(DirFd::Cwd(), dir, kDirMode).ok();
+      ok = BackingMkdirat(DirFd::kCwd, dir, kDirMode).ok();
       for (uint64_t i = 0; ok && i < Cfg().dirty; ++i) {
-        ok = BackingOpenat(DirFd::Cwd(), dir + "/f" + absl::StrCat(i),
+        ok = BackingOpenat(DirFd::kCwd, dir + "/f" + absl::StrCat(i),
                            O_WRONLY | O_CREAT, kFileMode)
                  .ok();
       }
@@ -417,7 +416,7 @@ void BM_Recovery(benchmark::State &state) {
     state.ResumeTiming();
     BenchDcfsProcess q;
     ok = ok && q.Start(Cfg().dcfs, Cfg().src, db, mnt, {}) &&
-         q.WaitMounted().ok() && BackingFstatat(DirFd::Cwd(), mnt).ok();
+         q.WaitMounted().ok() && BackingFstatat(DirFd::kCwd, mnt).ok();
     state.PauseTiming();
     q.Stop();
     state.ResumeTiming();

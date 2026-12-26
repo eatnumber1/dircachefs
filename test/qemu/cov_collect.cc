@@ -78,7 +78,7 @@ std::string BaseName(std::string_view header) {
 absl::StatusOr<int> ExtractProfiles(const std::string &tar_path,
                                     const std::string &directory) {
   ASSIGN_OR_RETURN(FileDescriptor in,
-                   BackingOpenat(DirFd::Cwd(), tar_path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, tar_path, O_RDONLY));
   int extracted = 0;
   while (true) {
     ASSIGN_OR_RETURN(std::string header, ReadUpTo(in, kBlock));
@@ -188,7 +188,7 @@ absl::Status CollectCoverage(const CoverageCollection &collection) {
                   "instrumented process exited normally)\n",
                   count.status().ToString());
   }
-  BackingUnlinkat(DirFd::Cwd(), collection.disk, 0).IgnoreError();
+  BackingUnlinkat(DirFd::kCwd, collection.disk, 0).IgnoreError();
 
   std::string out = absl::StrCat(collection.coverage_dir, "/",
                                  CoverageFileName(collection.name));

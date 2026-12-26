@@ -34,7 +34,7 @@ absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
   btrfs_ioctl_vol_args args = {};
   SetName(args, name);
   ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status();
 }
 
@@ -42,13 +42,13 @@ absl::Status DeleteSubvolume(std::string_view dir, std::string_view name) {
   btrfs_ioctl_vol_args args = {};
   SetName(args, name);
   ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   return BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(at, &args).status();
 }
 
 absl::StatusOr<uint64_t> TreeIdOf(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor root,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
   btrfs_ioctl_get_subvol_info_args info = {};
   RETURN_IF_ERROR(
       BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(root, &info).status());
@@ -61,7 +61,7 @@ absl::StatusOr<HeldRoots> HeldRootsOf(pid_t pid) {
   ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(fds));
   for (const std::string &fd : names) {
     std::string link = absl::StrCat(fds, "/", fd);
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), link);
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, link);
     if (!st.ok() && StatusToErrno(st.status()) == ENOENT) continue;
     RETURN_IF_ERROR(st.status());
     if (!S_ISDIR(st->st_mode) || st->st_ino != BTRFS_FIRST_FREE_OBJECTID) {

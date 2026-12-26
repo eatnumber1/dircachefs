@@ -61,7 +61,7 @@ class BtrfsSourceTest : public BackingTest {
   }
 
   static absl::StatusOr<FileDescriptor> OpenDirectory(std::string_view path) {
-    return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+    return BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY);
   }
 
   // Makes the subvolume `name` in the directory `dir`; returns the stub dcfs
@@ -80,7 +80,7 @@ class BtrfsSourceTest : public BackingTest {
   // The identity dcfs derives for "boundary".
   SubvolumeIdentity Boundary() {
     absl::StatusOr<FileDescriptor> fd =
-        BackingOpenat(DirFd::Cwd(), Path("boundary"), O_PATH);
+        BackingOpenat(DirFd::kCwd, Path("boundary"), O_PATH);
     EXPECT_THAT(fd, ::absl_testing::IsOk());
     absl::StatusOr<SubvolumeInfo> info = GetSubvolumeInfo(*fd);
     EXPECT_THAT(info, ::absl_testing::IsOk());

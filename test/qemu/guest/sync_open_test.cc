@@ -92,12 +92,12 @@ class SyncOpenTest : public FailingDiskTest {
 absl::Status SyncOpenTest::Call(const Case &c, std::string_view dir,
                                 std::string_view name) {
   ASSIGN_OR_RETURN(FileDescriptor to,
-                   BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/", name),
+                   BackingOpenat(DirFd::kCwd, absl::StrCat(dir, "/", name),
                                  O_WRONLY | c.flags));
   if (!c.copies) return BackingFallocate(to, 0, 0, kLength);
   ASSIGN_OR_RETURN(
       FileDescriptor from,
-      BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/", name, ".from"),
+      BackingOpenat(DirFd::kCwd, absl::StrCat(dir, "/", name, ".from"),
                     O_RDONLY | c.source_flags));
   ASSIGN_OR_RETURN(size_t copied,
                    BackingCopyFileRange(from, 0, to, 0, kLength, 0));
@@ -118,7 +118,7 @@ absl::StatusOr<bool> SyncOpenTest::IsKept(std::string_view fs, const Case &c,
         WriteFile(absl::StrCat(mount_point_, "/", name, ".from"), copied));
     ASSIGN_OR_RETURN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     RETURN_IF_ERROR(BackingSyncfs(root));
   }
   if (through) {

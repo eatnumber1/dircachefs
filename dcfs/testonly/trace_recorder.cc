@@ -2290,10 +2290,10 @@ void TraceRecorder::StartDaemonProcess(Context &ctx,
   // chosen: 0700 and 0600, owner-only: test files the root daemon keeps.
   constexpr mode_t kDirMode = 0700;
   constexpr mode_t kFileMode = 0600;
-  absl::Status made = BackingMkdirat(DirFd::Cwd(), daemon.run_dir, kDirMode);
+  absl::Status made = BackingMkdirat(DirFd::kCwd, daemon.run_dir, kDirMode);
   CHECK(made.ok() || ErrnoOf(made) == EEXIST) << made;
   absl::StatusOr<FileDescriptor> counter = BackingOpenat(
-      DirFd::Cwd(), absl::StrCat(daemon.run_dir, "/", RunCounterName(path)),
+      DirFd::kCwd, absl::StrCat(daemon.run_dir, "/", RunCounterName(path)),
       O_RDWR | O_CREAT, kFileMode);
   CHECK_OK(counter.status());
   // chosen: room for any int64_t in decimal (at most 20 digits).

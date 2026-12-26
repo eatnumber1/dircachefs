@@ -201,8 +201,7 @@ class MountHoldersSearchTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(root_, syscalls::mkdtemp("/tmp/mount_holders_XXXXXX"));
     ASSERT_THAT(BackingMount("tmpfs", root_, "tmpfs", 0, nullptr), IsOk());
     mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(struct stat st,
-                         BackingFstatat(DirFd::Cwd(), root_, 0));
+    ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::kCwd, root_, 0));
     ASSERT_EQ(major(st.st_dev), 0U);
     connection_ = minor(st.st_dev);
     ASSERT_OK_AND_ASSIGN(other_root_,
@@ -211,7 +210,7 @@ class MountHoldersSearchTest : public ::testing::Test {
                 IsOk());
     other_mounted_ = true;
     ASSERT_OK_AND_ASSIGN(struct stat other,
-                         BackingFstatat(DirFd::Cwd(), other_root_, 0));
+                         BackingFstatat(DirFd::kCwd, other_root_, 0));
     other_connection_ = minor(other.st_dev);
     proc_ = absl::StrCat(root_, "/proc");
     ASSERT_THAT(MakeDirectory(proc_), IsOk());
@@ -238,7 +237,7 @@ class MountHoldersSearchTest : public ::testing::Test {
   }
   void Link(std::string_view relative, std::string_view target) {
     std::string path = absl::StrCat(proc_, "/", relative);
-    EXPECT_THAT(BackingSymlinkat(target, DirFd::Cwd(), path), IsOk()) << path;
+    EXPECT_THAT(BackingSymlinkat(target, DirFd::kCwd, path), IsOk()) << path;
   }
 
   // The maps and mountinfo lines of a program that holds the mount.

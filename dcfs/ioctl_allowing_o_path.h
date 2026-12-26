@@ -37,7 +37,7 @@ absl::Status IoctlAllowingOPath(const FileDescriptor &fd,
   std::string proc_path = ProcFdPath(fd);
   ASSIGN_OR_RETURN(
       FileDescriptor reopened,
-      BackingOpenat(DirFd::Cwd(), proc_path, O_RDONLY | O_NONBLOCK | O_NOCTTY));
+      BackingOpenat(DirFd::kCwd, proc_path, O_RDONLY | O_NONBLOCK | O_NOCTTY));
   return BackingIoctl<kRequest>(reopened, arg).status();
 }
 

@@ -52,12 +52,12 @@ TEST_F(DataErrorFactsTest,
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     std::string path = absl::StrCat(mount_point_, "/data");
     ASSERT_THAT(WriteFile(path, ""), IsOk());
     ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
     ASSERT_OK_AND_ASSIGN(FileDescriptor file,
-                         BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+                         BackingOpenat(DirFd::kCwd, path, O_WRONLY));
     constexpr size_t kPage = 4096;
     std::string data(kPage, 'x');
     // The disk fails before there is anything to write: Linux v6.12 may write
@@ -98,12 +98,12 @@ TEST_F(DataErrorFactsTest, ADescriptorHearsOnceOfAnErrorByWaitingForNoPage) {
     ASSERT_THAT(WriteFile(path, ""), IsOk());
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
     ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
-                         BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+                         BackingOpenat(DirFd::kCwd, path, O_WRONLY));
     ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
-                         BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, path, O_RDONLY));
     auto step = [&](std::string_view what, const absl::Status &status) {
       steps.push_back(absl::StrCat(what, ": ", Result(status)));
     };

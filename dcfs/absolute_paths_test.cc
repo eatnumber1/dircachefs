@@ -25,7 +25,7 @@ class AbsolutePathsTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(
         dir_, syscalls::mkdtemp(std::string(std::getenv("TEST_TMPDIR")) +
                                 "/paths.XXXXXX"));
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir_ + "/rel", 0700), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir_ + "/rel", 0700), IsOk());
     ASSERT_THAT(syscalls::chdir(dir_), IsOk());
     ASSERT_OK_AND_ASSIGN(real_, syscalls::realpath(dir_));
   }

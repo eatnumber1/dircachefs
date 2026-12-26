@@ -554,7 +554,7 @@ TEST(MountFlagsMirrorTest, ALooserRequestIsRefusedByName) {
                   testing::_,
                   testing::AllOf(testing::HasSubstr("suid is refused"),
                                  testing::HasSubstr("exited with status 1 "))));
-  EXPECT_EQ(StatusToErrno(BackingFstatat(DirFd::Cwd(),
+  EXPECT_EQ(StatusToErrno(BackingFstatat(DirFd::kCwd,
                                          absl::StrCat(TestTmp(), "/loose.db"))
                               .status()),
             ENOENT);

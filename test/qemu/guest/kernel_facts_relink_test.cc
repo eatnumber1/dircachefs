@@ -47,7 +47,7 @@ class RelinkFactsTest : public testing::TestWithParam<Disk> {
   void TearDown() override {
     if (!mounted_) return;
     EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mount_point_, AT_REMOVEDIR),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, mount_point_, AT_REMOVEDIR),
                 IsOk());
   }
 
@@ -57,12 +57,12 @@ class RelinkFactsTest : public testing::TestWithParam<Disk> {
   // The two ways to name an open file for linkat(2): its /proc link, and the
   // descriptor itself.
   absl::Status LinkByProc(const FileDescriptor &fd, std::string_view name) {
-    return BackingLinkat(DirFd::Cwd(), ProcFdPath(fd), DirFd::Cwd(), In(name),
+    return BackingLinkat(DirFd::kCwd, ProcFdPath(fd), DirFd::kCwd, In(name),
                          AT_SYMLINK_FOLLOW);
   }
   absl::Status LinkByDescriptor(const FileDescriptor &fd,
                                 std::string_view name) {
-    return BackingLinkat(fd, "", DirFd::Cwd(), In(name), AT_EMPTY_PATH);
+    return BackingLinkat(fd, "", DirFd::kCwd, In(name), AT_EMPTY_PATH);
   }
   void ExpectNoNameFor(const FileDescriptor &fd) {
     absl::Status by_proc = LinkByProc(fd, "again");
@@ -93,11 +93,11 @@ TEST_P(RelinkFactsTest, AFileWhoseLastNameWentGetsNoOther) {
     SCOPED_TRACE(flags);
     ASSERT_THAT(WriteFile(In("f"), "x"), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), In("f"), flags));
+                         BackingOpenat(DirFd::kCwd, In("f"), flags));
     ASSERT_THAT(LinkByProc(fd, "by_proc"), IsOk());
     ASSERT_THAT(LinkByDescriptor(fd, "by_descriptor"), IsOk());
     for (std::string_view name : {"f", "by_proc", "by_descriptor"}) {
-      ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), In(name), 0), IsOk());
+      ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, In(name), 0), IsOk());
     }
     ExpectNoNameFor(fd);
   }
@@ -108,12 +108,12 @@ TEST_P(RelinkFactsTest, AFileWhoseLastNameWentGetsNoOther) {
 TEST_P(RelinkFactsTest, ATmpfileGetsItsFirstNameWithNoWriterLeft) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor writer,
-      BackingOpenat(DirFd::Cwd(), mount_point_, O_TMPFILE | O_RDWR, kMode));
+      BackingOpenat(DirFd::kCwd, mount_point_, O_TMPFILE | O_RDWR, kMode));
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), ProcFdPath(writer), O_PATH));
+                       BackingOpenat(DirFd::kCwd, ProcFdPath(writer), O_PATH));
   writer = FileDescriptor();
   ASSERT_THAT(LinkByProc(fd, "first"), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), In("first"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, In("first"), 0), IsOk());
   ExpectNoNameFor(fd);
 }
 
@@ -123,17 +123,17 @@ TEST_P(RelinkFactsTest, ATmpfileGetsItsFirstNameWithNoWriterLeft) {
 TEST_P(RelinkFactsTest, ATmpfileGetsItsFirstNameAndNoneAfterIt) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), mount_point_, O_TMPFILE | O_RDWR, kMode));
+      BackingOpenat(DirFd::kCwd, mount_point_, O_TMPFILE | O_RDWR, kMode));
   ASSERT_THAT(LinkByProc(fd, "first"), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), In("first"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, In("first"), 0), IsOk());
   ExpectNoNameFor(fd);
 
   absl::Status read_only =
-      BackingOpenat(DirFd::Cwd(), mount_point_, O_TMPFILE | O_RDONLY, kMode)
+      BackingOpenat(DirFd::kCwd, mount_point_, O_TMPFILE | O_RDONLY, kMode)
           .status();
   EXPECT_EQ(StatusToErrno(read_only), EINVAL) << read_only;
   ASSERT_OK_AND_ASSIGN(FileDescriptor exclusive,
-                       BackingOpenat(DirFd::Cwd(), mount_point_,
+                       BackingOpenat(DirFd::kCwd, mount_point_,
                                      O_TMPFILE | O_EXCL | O_RDWR, kMode));
   ExpectNoNameFor(exclusive);
 }

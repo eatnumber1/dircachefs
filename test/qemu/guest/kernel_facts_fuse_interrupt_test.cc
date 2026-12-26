@@ -79,7 +79,7 @@ struct Caller {
 absl::StatusOr<Caller> StartCaller(const RawFuse &fuse) {
   ASSIGN_OR_RETURN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), fuse.mountpoint(), O_PATH | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, fuse.mountpoint(), O_PATH | O_DIRECTORY));
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) {
     BackingFstatfs(root).status().IgnoreError();
@@ -454,7 +454,7 @@ absl::Status PinToFirstCpu() {
 // blocked in the request, which the test reads next.
 absl::StatusOr<SignalCaller> StartSignalCaller(const CallerSetup &setup,
                                                const std::string &mountpoint) {
-  ASSIGN_OR_RETURN(FileDescriptor root, BackingOpenat(DirFd::Cwd(), mountpoint,
+  ASSIGN_OR_RETURN(FileDescriptor root, BackingOpenat(DirFd::kCwd, mountpoint,
                                                       O_PATH | O_DIRECTORY));
   ASSIGN_OR_RETURN(auto ready, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   ASSIGN_OR_RETURN(auto quiet, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
@@ -1121,7 +1121,7 @@ TEST(KernelFactsFuseInterruptTest,
 absl::Status ReadInterruptedOnce(const std::string &dir) {
   RETURN_IF_ERROR(syscalls::sigaction(SIGUSR1, CatchOne));
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   std::array<char, kPage> buffer = {};
   ASSIGN_OR_RETURN(auto first,
                    BackingGetdents64(fd, buffer.data(), buffer.size()));

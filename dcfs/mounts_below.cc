@@ -371,7 +371,7 @@ absl::StatusOr<StackDepth> BackingStackDepth(const HeldSourceMount &source) {
         // fs/stat.c:vfs_getattr_nosec) names another object: unknown.
         ASSIGN_OR_RETURN(
             struct statx layer,
-            BackingStatx(DirFd::Cwd(), path, AT_NO_AUTOMOUNT, STATX_MNT_ID));
+            BackingStatx(DirFd::kCwd, path, AT_NO_AUTOMOUNT, STATX_MNT_ID));
         if ((layer.stx_attributes & STATX_ATTR_AUTOMOUNT) != 0) {
           return FailedPreconditionErrorBuilder()
                  << "an automount point not mounted";

@@ -174,9 +174,9 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOfAFileAreDecodedAsSent) {
   std::array<char, kSmall> buffer = {};
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd, fuse->Serve([&]() -> absl::StatusOr<FileDescriptor> {
-        RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), file).status());
+        RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd, file).status());
         ASSIGN_OR_RETURN(FileDescriptor opened,
-                         BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+                         BackingOpenat(DirFd::kCwd, file, O_RDWR));
         RETURN_IF_ERROR(Barrier(*fuse));
         return opened;
       }));
@@ -236,9 +236,9 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOfAFileAreDecodedAsSent) {
       RETURN_IF_ERROR(BackingLseek(owned, 0, kSeekData).status());
       RETURN_IF_ERROR(BackingFtruncate(owned, kTruncateTo));
     }
-    RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), file, kPrivateMode, 0));
-    RETURN_IF_ERROR(BackingUtimensat(DirFd::Cwd(), file, times, 0));
-    RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), file, kNewUid, kNewGid, 0));
+    RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, file, kPrivateMode, 0));
+    RETURN_IF_ERROR(BackingUtimensat(DirFd::kCwd, file, times, 0));
+    RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, file, kNewUid, kNewGid, 0));
     return Barrier(*fuse);
   }),
               IsOk());
@@ -358,9 +358,9 @@ TEST(KernelFactsFuseRequestsTest, OnlyTheOpenOfAnExecSaysThatItIsOne) {
   size_t before = fuse->LogSize();
   // The file is no program: the execve fails once it has read it.
   EXPECT_THAT(fuse->Serve([&]() -> absl::Status {
-    RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), file, kDirMode, 0));
+    RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, file, kDirMode, 0));
     RETURN_IF_ERROR(
-        BackingOpenat(DirFd::Cwd(), file, O_RDONLY | kForExec).status());
+        BackingOpenat(DirFd::kCwd, file, O_RDONLY | kForExec).status());
     std::vector<std::string> argv = {file};
     EXPECT_EQ(StatusToErrno(syscalls::execve(file, argv, {})), ENOEXEC);
     return Barrier(*fuse);
@@ -384,32 +384,31 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOnNamesAreDecodedAsSent) {
   };
   std::array<char, kLinkBuffer> target_buffer = {};
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
-    RETURN_IF_ERROR(BackingMknodat(DirFd::Cwd(), fuse->In("n1"),
+    RETURN_IF_ERROR(BackingMknodat(DirFd::kCwd, fuse->In("n1"),
                                    S_IFCHR | kMknodMode,
                                    makedev(kNullMajor, kNullMinor)));
-    RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), fuse->In("dd"), kMkdirAsked));
-    RETURN_IF_ERROR(BackingSymlinkat("tt", DirFd::Cwd(), fuse->In("ln")));
-    RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), fuse->In("f"), DirFd::Cwd(),
+    RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, fuse->In("dd"), kMkdirAsked));
+    RETURN_IF_ERROR(BackingSymlinkat("tt", DirFd::kCwd, fuse->In("ln")));
+    RETURN_IF_ERROR(BackingLinkat(DirFd::kCwd, fuse->In("f"), DirFd::kCwd,
                                   fuse->In("h"), 0));
-    RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), fuse->In("n1"), DirFd::Cwd(),
+    RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, fuse->In("n1"), DirFd::kCwd,
                                      fuse->In("n2"), 0));
-    RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), fuse->In("n2"), DirFd::Cwd(),
+    RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, fuse->In("n2"), DirFd::kCwd,
                                      fuse->In("n3"), kRenameNoreplace));
-    RETURN_IF_ERROR(BackingReadlinkat(DirFd::Cwd(), fuse->In("l"),
+    RETURN_IF_ERROR(BackingReadlinkat(DirFd::kCwd, fuse->In("l"),
                                       target_buffer.data(),
                                       target_buffer.size())
                         .status());
-    RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), fuse->In("n3"), 0));
-    RETURN_IF_ERROR(
-        BackingUnlinkat(DirFd::Cwd(), fuse->In("dd"), AT_REMOVEDIR));
+    RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, fuse->In("n3"), 0));
+    RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, fuse->In("dd"), AT_REMOVEDIR));
     {
       ASSIGN_OR_RETURN(FileDescriptor created,
-                       BackingOpenat(DirFd::Cwd(), fuse->In("c1"),
+                       BackingOpenat(DirFd::kCwd, fuse->In("c1"),
                                      O_WRONLY | O_CREAT | O_EXCL, kFileMode));
     }
     {
       ASSIGN_OR_RETURN(FileDescriptor unnamed,
-                       BackingOpenat(DirFd::Cwd(), fuse->mountpoint(),
+                       BackingOpenat(DirFd::kCwd, fuse->mountpoint(),
                                      O_TMPFILE | O_RDWR, kPrivateMode));
     }
     // chdir asks for permission to search the directory: ACCESS. The
@@ -502,7 +501,7 @@ absl::Status ReadADirectory(RawFuse &fuse) {
   {
     ASSIGN_OR_RETURN(
         FileDescriptor dir,
-        BackingOpenat(DirFd::Cwd(), fuse.In("d"), O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, fuse.In("d"), O_RDONLY | O_DIRECTORY));
     std::array<char, kPage> buffer = {};
     while (true) {
       ASSIGN_OR_RETURN(auto n,
@@ -572,7 +571,7 @@ TEST(KernelFactsFuseRequestsTest, ADirectoryIsReadFromWhereTheProgramIs) {
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
     ASSIGN_OR_RETURN(
         FileDescriptor dir,
-        BackingOpenat(DirFd::Cwd(), fuse->In("d"), O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, fuse->In("d"), O_RDONLY | O_DIRECTORY));
     auto read = [&] {
       return BackingGetdents64(dir, buffer.data(), buffer.size()).status();
     };
@@ -603,7 +602,7 @@ TEST(KernelFactsFuseRequestsTest, AnEntryWithNoNodeIdIsAskedForWhenUsed) {
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
     ASSIGN_OR_RETURN(
         FileDescriptor dir,
-        BackingOpenat(DirFd::Cwd(), fuse->In("d"), O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, fuse->In("d"), O_RDONLY | O_DIRECTORY));
     ASSIGN_OR_RETURN(auto n,
                      BackingGetdents64(dir, buffer.data(), buffer.size()));
     return ForEachDirent(
@@ -630,7 +629,7 @@ TEST(KernelFactsFuseRequestsTest, AnEntryWithNoNodeIdIsAskedForWhenUsed) {
   EXPECT_THAT(lookups_of_a(), IsEmpty());
 
   EXPECT_THAT(fuse->Serve([&] {
-    return BackingFstatat(DirFd::Cwd(), fuse->In("d/a"), 0).status();
+    return BackingFstatat(DirFd::kCwd, fuse->In("d/a"), 0).status();
   }),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(lookups_of_a(), ElementsAre(kDir));
@@ -715,7 +714,7 @@ TEST(KernelFactsFuseRequestsTest, AnIoctlWithAndWithoutInputIsDecodedAsSent) {
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
     {
       ASSIGN_OR_RETURN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), file, O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, file, O_RDONLY));
       int flags = FS_NOATIME_FL;
       RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status());
     }
@@ -757,9 +756,9 @@ TEST(KernelFactsFuseRequestsTest, ACopyIsDecodedWhicheverWidthTheKernelSends) {
   constexpr size_t kLength = 1000;
   auto copy = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor from,
-                     BackingOpenat(DirFd::Cwd(), fuse->In("f"), O_RDONLY));
+                     BackingOpenat(DirFd::kCwd, fuse->In("f"), O_RDONLY));
     ASSIGN_OR_RETURN(FileDescriptor to,
-                     BackingOpenat(DirFd::Cwd(), fuse->In("g"), O_RDWR));
+                     BackingOpenat(DirFd::kCwd, fuse->In("g"), O_RDWR));
     ASSIGN_OR_RETURN(size_t copied,
                      BackingCopyFileRange(from, kFrom, to, kTo, kLength, 0));
     if (copied != kLength) return absl::DataLossError("a short copy");
@@ -819,7 +818,7 @@ TEST(KernelFactsFuseRequestsTest, OneForgetIsAForgetAndSeveralAreABatch) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("forget_requests", {}));
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
-    RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), fuse->In("g")).status());
+    RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd, fuse->In("g")).status());
     return Barrier(*fuse);
   }),
               IsOk());
@@ -835,7 +834,7 @@ TEST(KernelFactsFuseRequestsTest, OneForgetIsAForgetAndSeveralAreABatch) {
     for (std::string_view name : {"f", "d", "l"}) {
       // lstat: the symlink's target names nothing.
       RETURN_IF_ERROR(
-          BackingFstatat(DirFd::Cwd(), fuse->In(name), AT_SYMLINK_NOFOLLOW)
+          BackingFstatat(DirFd::kCwd, fuse->In(name), AT_SYMLINK_NOFOLLOW)
               .status());
     }
     return Barrier(*fuse);
@@ -866,8 +865,8 @@ TEST(KernelFactsFuseRequestsTest, ARequestOvertakesAForgetQueuedBeforeIt) {
                        RawFuse::Mount("overtaken_forget", {}));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held, fuse->Serve([&]() -> absl::StatusOr<FileDescriptor> {
-        RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), fuse->In("g")).status());
-        return BackingOpenat(DirFd::Cwd(), fuse->In("d"),
+        RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd, fuse->In("g")).status());
+        return BackingOpenat(DirFd::kCwd, fuse->In("d"),
                              O_RDONLY | O_DIRECTORY);
       }));
   size_t before = fuse->LogSize();
@@ -905,13 +904,13 @@ TEST(KernelFactsFuseRequestsTest, ARemovedFileIsForgottenOnceNoProgramHasIt) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("forget_of_removed", {}));
   auto unlink = [&](std::string_view name) {
-    return BackingUnlinkat(DirFd::Cwd(), fuse->In(name), 0);
+    return BackingUnlinkat(DirFd::kCwd, fuse->In(name), 0);
   };
   ASSERT_THAT(fuse->Serve([&] { return unlink("f"); }), IsOk());
   EXPECT_EQ(ForgetsOf(*fuse, kFile, 0), 1u);
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor held, fuse->Serve([&] {
-    return BackingOpenat(DirFd::Cwd(), fuse->In("g"), O_PATH);
+    return BackingOpenat(DirFd::kCwd, fuse->In("g"), O_PATH);
   }));
   ASSERT_THAT(fuse->Serve([&] { return unlink("g"); }), IsOk());
   EXPECT_EQ(ForgetsOf(*fuse, kOtherFile, 0), 0u);
@@ -943,7 +942,7 @@ TEST(KernelFactsFuseRequestsTest, AnRmdirComesBeforeTheForgetOfTheLastFile) {
   fuse->AddFiles(kDir, 1, "x");
   std::string file = fuse->In("d/x000");
   ASSERT_OK_AND_ASSIGN(struct stat removed, fuse->Serve([&] {
-    return BackingFstatat(DirFd::Cwd(), file);
+    return BackingFstatat(DirFd::kCwd, file);
   }));
 
   size_t before = fuse->LogSize();
@@ -951,7 +950,7 @@ TEST(KernelFactsFuseRequestsTest, AnRmdirComesBeforeTheForgetOfTheLastFile) {
       std::async(std::launch::async, [&]() -> absl::Status {
         RETURN_IF_ERROR(
             syscalls::sched_setscheduler(0, SCHED_FIFO, kUnlinkPriority));
-        return BackingUnlinkat(DirFd::Cwd(), file, 0);
+        return BackingUnlinkat(DirFd::kCwd, file, 0);
       });
   std::optional<std::string> unlink = fuse->Next();
   if (!unlink.has_value()) FAIL() << "the connection ended before the UNLINK";
@@ -962,7 +961,7 @@ TEST(KernelFactsFuseRequestsTest, AnRmdirComesBeforeTheForgetOfTheLastFile) {
   std::future<absl::Status> rmdir = std::async(std::launch::async, [&] {
     raised.set_value(
         syscalls::sched_setscheduler(0, SCHED_FIFO, kRmdirPriority));
-    return BackingUnlinkat(DirFd::Cwd(), fuse->In("d"), AT_REMOVEDIR);
+    return BackingUnlinkat(DirFd::kCwd, fuse->In("d"), AT_REMOVEDIR);
   });
   // The other thread goes on to its lock before this one runs again.
   EXPECT_THAT(raised.get_future().get(), IsOk());
@@ -997,14 +996,14 @@ TEST(KernelFactsFuseRequestsTest, AGenerationTellsTwoInodesApart) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("generations", {}));
   ASSERT_OK_AND_ASSIGN(FileDescriptor held, fuse->Serve([&] {
-    return BackingOpenat(DirFd::Cwd(), fuse->In("d"), O_PATH | O_DIRECTORY);
+    return BackingOpenat(DirFd::kCwd, fuse->In("d"), O_PATH | O_DIRECTORY);
   }));
   auto stat_held = [&] { return BackingFstat(held).status(); };
   ASSERT_THAT(fuse->Serve(stat_held), IsOk());
 
   constexpr uint64_t kAnotherGeneration = 2;
   fuse->ReuseNode(kDir, kAnotherGeneration, "e");
-  auto stat_new = [&] { return BackingFstatat(DirFd::Cwd(), fuse->In("e")); };
+  auto stat_new = [&] { return BackingFstatat(DirFd::kCwd, fuse->In("e")); };
   ASSERT_OK_AND_ASSIGN(struct stat made, fuse->Serve(stat_new));
   EXPECT_EQ(made.st_ino, kDir);
   absl::Status old = fuse->Serve(stat_held);

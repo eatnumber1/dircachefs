@@ -597,7 +597,7 @@ absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir) {
   lines.reserve(paths.size());
   for (const std::string &path : paths) {
     ASSIGN_OR_RETURN(struct stat st,
-                     BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+                     BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
     std::string line = absl::Substitute(
         "./$0 $1 $2 $3 $4",
         EscapeBytes(absl::StripPrefix(path, absl::StrCat(dir, "/"))),
@@ -663,7 +663,7 @@ absl::StatusOr<uint64_t> CostCgroupReadRequests(std::string_view device) {
 }
 
 absl::Status DropCaches(std::string_view backing_dir) {
-  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::Cwd(), backing_dir,
+  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::kCwd, backing_dir,
                                                      O_RDONLY | O_DIRECTORY));
   RETURN_IF_ERROR(BackingSyncfs(dir));
   return DropKernelCaches();
@@ -682,7 +682,7 @@ absl::Status FlushBlockDeviceBuffers() {
   };
   for (const std::string &path : DevicesToFlush(mountinfo, is_device_mapper)) {
     ASSIGN_OR_RETURN(FileDescriptor device,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                     BackingOpenat(DirFd::kCwd, path, O_RDONLY));
     RETURN_IF_ERROR(BackingIoctl<BLKFLSBUF>(device, 0).status());
   }
   return absl::OkStatus();
@@ -692,7 +692,7 @@ absl::Status DropKernelCaches() {
   RETURN_IF_ERROR(FlushBlockDeviceBuffers());
   ASSIGN_OR_RETURN(
       FileDescriptor caches,
-      BackingOpenat(DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY));
+      BackingOpenat(DirFd::kCwd, "/proc/sys/vm/drop_caches", O_WRONLY));
   return BackingWrite(caches, "3", 1).status();
 }
 
@@ -706,7 +706,7 @@ absl::Status DropKernelCaches() {
 // device after the drop calls next.
 absl::Status DropCachesQuiesced(std::string_view backing_dir) {
   RETURN_IF_ERROR(DropCaches(backing_dir));
-  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::Cwd(), backing_dir,
+  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::kCwd, backing_dir,
                                                      O_RDONLY | O_DIRECTORY));
   // A filesystem that cannot freeze (the shell ignores the same) has no
   // deferred work to drain; one that froze must thaw.

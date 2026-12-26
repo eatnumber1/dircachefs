@@ -52,7 +52,7 @@ absl::StatusOr<bool> ShowsLazytime(const std::string &options) {
   {
     ASSIGN_OR_RETURN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point, O_RDONLY | O_DIRECTORY));
     absl::StatusOr<uint64_t> id = MountId(root);
     if (!id.ok()) {
       shown = id.status();

@@ -134,8 +134,8 @@ absl::StatusOr<Sectors> DiskSectors() {
 // statx(2), 0 when it reports none (an O_TMPFILE the file system cannot make,
 // or STATX_DIOALIGN left out of the answer).
 uint32_t StatxAlignment(std::string_view mount) {
-  absl::StatusOr<FileDescriptor> tmp = BackingOpenat(
-      DirFd::Cwd(), mount, O_TMPFILE | O_RDWR | O_EXCL, kFileMode);
+  absl::StatusOr<FileDescriptor> tmp =
+      BackingOpenat(DirFd::kCwd, mount, O_TMPFILE | O_RDWR | O_EXCL, kFileMode);
   if (!tmp.ok()) return 0;
   absl::StatusOr<struct statx> stx =
       BackingStatx(*tmp, "", AT_EMPTY_PATH, STATX_DIOALIGN);
@@ -263,7 +263,7 @@ absl::StatusOr<Sectors> Measured(std::string_view dir, std::string_view file,
   ASSIGN_OR_RETURN(Sectors before, DiskSectors());
   RETURN_IF_ERROR(Job(file, alignment));
   ASSIGN_OR_RETURN(FileDescriptor fs,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY));
   RETURN_IF_ERROR(BackingSyncfs(fs));
   ASSIGN_OR_RETURN(Sectors after, DiskSectors());
   return Sectors{.read = after.read - before.read,

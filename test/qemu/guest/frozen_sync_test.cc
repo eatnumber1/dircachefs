@@ -64,7 +64,7 @@ TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
   ASSERT_THAT(Mkdir(absl::StrCat(dir, "/in")), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor backing,
-      BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, source, O_RDONLY | O_DIRECTORY));
   {
     ASSERT_THAT(BackingIoctl<FIFREEZE>(backing, 0), IsOk());
     absl::Cleanup thaw = [&backing] {
@@ -107,7 +107,7 @@ TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), std::string(kMnt), O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, std::string(kMnt), O_RDONLY | O_DIRECTORY));
     ASSERT_THAT(BackingIoctl<FIFREEZE>(backing, 0), IsOk());
     absl::Cleanup thaw = [&backing] {
       EXPECT_THAT(BackingIoctl<FITHAW>(backing, 0), IsOk());

@@ -580,7 +580,7 @@ TEST_F(CrashedDaemonTest, ACrashedCacheOfAnotherSourceIsLeftAsItWas) {
       std::unique_ptr<DcfsMount> again,
       DcfsMount::Start(
           {.source = src_, .mountpoint = "/mnt", .cache_db = cache}));
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), "/mnt/made"), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, "/mnt/made"), IsOk());
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
@@ -995,7 +995,7 @@ AtimesOf(const std::vector<std::string> &paths) {
   for (const std::string &path : paths) {
     ASSIGN_OR_RETURN(
         struct statx stx,
-        BackingStatx(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, STATX_ATIME));
+        BackingStatx(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW, STATX_ATIME));
     atimes[path] = {stx.stx_atime.tv_sec, stx.stx_atime.tv_nsec};
   }
   return atimes;
@@ -1015,7 +1015,7 @@ absl::Status AgeAtime(std::string_view path) {
       {.tv_sec = now.tv_sec - kOldAtimeAgo, .tv_nsec = 0},
       {.tv_sec = 0, .tv_nsec = UTIME_OMIT},
   };
-  return BackingUtimensat(DirFd::Cwd(), path, times, AT_SYMLINK_NOFOLLOW);
+  return BackingUtimensat(DirFd::kCwd, path, times, AT_SYMLINK_NOFOLLOW);
 }
 
 // A start that recovers after a crash re-reads at once what its recovery
@@ -1032,8 +1032,8 @@ void ARecoveringStartMovesNoAccessTime(const std::string &src,
   ASSERT_THAT(Mkdir(src + "/d/e"), IsOk());
   ASSERT_THAT(WriteFile(src + "/d/f", "f"), IsOk());
   ASSERT_THAT(WriteFile(src + "/g", "g"), IsOk());
-  ASSERT_THAT(BackingSymlinkat("g", DirFd::Cwd(), src + "/s"), IsOk());
-  ASSERT_THAT(BackingSymlinkat("f", DirFd::Cwd(), src + "/d/s"), IsOk());
+  ASSERT_THAT(BackingSymlinkat("g", DirFd::kCwd, src + "/s"), IsOk());
+  ASSERT_THAT(BackingSymlinkat("f", DirFd::kCwd, src + "/d/s"), IsOk());
   std::string mnt = "/mnt";
   std::string cache = absl::StrCat("/cache/atime-", atime_flag, ".db");
   {

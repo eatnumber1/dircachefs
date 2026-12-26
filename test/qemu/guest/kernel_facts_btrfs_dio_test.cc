@@ -118,7 +118,7 @@ bool BouncesChecksummedDirectWrites(std::string_view release) {
 // Linux v6.18).
 absl::StatusOr<uint64_t> Ino(std::string_view path) {
   ASSIGN_OR_RETURN(struct stat st,
-                   BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+                   BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
   return st.st_ino;
 }
 
@@ -200,7 +200,7 @@ TEST_F(BtrfsDioFactsTest, ADirectWriteToANocowFileAddsADirectOrderedExtent) {
   }
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, path, O_RDONLY));
     int flags = FS_NOCOW_FL;
     ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags), IsOk());
   }

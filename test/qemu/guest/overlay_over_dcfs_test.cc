@@ -274,7 +274,7 @@ absl::StatusOr<std::string> SetFlagsThroughOverlay(std::string_view name,
   std::string lower_a = Path(lower, "a");
   RETURN_IF_ERROR(WriteFile(lower_a, "lower\n"));
   RETURN_IF_ERROR(
-      BackingFchownat(DirFd::Cwd(), lower_a, kAliceUid, kAliceGid, 0));
+      BackingFchownat(DirFd::kCwd, lower_a, kAliceUid, kAliceGid, 0));
   RETURN_IF_ERROR(syscalls::chmod(lower_a, 0644));
   RETURN_IF_ERROR(AddFlag(lower_a, FS_NOATIME_FL));
   std::string options =
@@ -505,7 +505,7 @@ absl::StatusOr<std::string> ChownThroughOverlay(std::string_view name,
         std::pair<std::string_view, uid_t>("hers-up", kAliceUid)}) {
     std::string path = Path(lower, file);
     RETURN_IF_ERROR(WriteFile(path, "lower\n"));
-    RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, owner, owner, 0));
+    RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, path, owner, owner, 0));
     RETURN_IF_ERROR(syscalls::chmod(path, 04755));
   }
   std::string options =
@@ -514,14 +514,13 @@ absl::StatusOr<std::string> ChownThroughOverlay(std::string_view name,
       BackingMount("overlay", merged, "overlay", 0, options.c_str()));
   if (!map.empty()) {
     ASSIGN_OR_RETURN(FileDescriptor userns, UserNamespaceWithMap(map));
-    ASSIGN_OR_RETURN(
-        FileDescriptor tree,
-        syscalls::open_tree(DirFd::Cwd(), merged, OPEN_TREE_CLONE));
+    ASSIGN_OR_RETURN(FileDescriptor tree,
+                     syscalls::open_tree(DirFd::kCwd, merged, OPEN_TREE_CLONE));
     RETURN_IF_ERROR(BackingUmount2(merged, 0));
     if (absl::Status mapped = IdmapDetachedMount(tree, userns); !mapped.ok()) {
       return absl::StrCat("not idmapped: ", Outcome(mapped));
     }
-    RETURN_IF_ERROR(syscalls::move_mount(tree, "", DirFd::Cwd(), merged,
+    RETURN_IF_ERROR(syscalls::move_mount(tree, "", DirFd::kCwd, merged,
                                          MOVE_MOUNT_F_EMPTY_PATH));
   }
   RETURN_IF_ERROR(syscalls::chmod(Path(merged, "hers-up"), 04755));
@@ -540,7 +539,7 @@ absl::StatusOr<std::string> ChownThroughOverlay(std::string_view name,
     return absl::OkStatus();
   };
   auto chown_nothing = [](const std::string &path) {
-    return BackingFchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+    return BackingFchownat(DirFd::kCwd, path, static_cast<uid_t>(-1),
                            static_cast<gid_t>(-1), 0);
   };
   RETURN_IF_ERROR(step("mine", chown_nothing, merged));
@@ -559,7 +558,7 @@ absl::StatusOr<std::string> ChownThroughOverlay(std::string_view name,
   std::string beside = Path(outside, "beside");
   RETURN_IF_ERROR(WriteFile(beside, "beside\n"));
   RETURN_IF_ERROR(
-      BackingFchownat(DirFd::Cwd(), beside, kAliceUid, kAliceUid, 0));
+      BackingFchownat(DirFd::kCwd, beside, kAliceUid, kAliceUid, 0));
   RETURN_IF_ERROR(syscalls::chmod(beside, 04755));
   RETURN_IF_ERROR(step("beside", chown_nothing, outside));
   RETURN_IF_ERROR(BackingUmount2(merged, 0));

@@ -61,7 +61,7 @@ TEST_F(NfsListingTest, AColdListingAsksForNothingInVain) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor opened,
-      BackingOpenat(DirFd::Cwd(), Outside(kNfs), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Outside(kNfs), O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(SourceClones clones, CloneSourceToServe(opened));
   FileDescriptor root = std::move(clones.serving);
   ASSERT_OK_AND_ASSIGN(

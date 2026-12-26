@@ -123,9 +123,9 @@ void RunScenario(std::string_view side, std::string_view root) {
     for (int round = 0; round < kRounds; ++round) {
       phase.arrive_and_wait();
       writer_result.Update(
-          BackingRenameat2(DirFd::Cwd(), b, DirFd::Cwd(), a, RENAME_EXCHANGE));
+          BackingRenameat2(DirFd::kCwd, b, DirFd::kCwd, a, RENAME_EXCHANGE));
       writer_result.Update(
-          BackingRenameat2(DirFd::Cwd(), a, DirFd::Cwd(), b, RENAME_EXCHANGE));
+          BackingRenameat2(DirFd::kCwd, a, DirFd::kCwd, b, RENAME_EXCHANGE));
       phase.arrive_and_wait();
       phase.arrive_and_wait();
     }

@@ -137,7 +137,7 @@ class PassthroughServer {
                      MakeTempDirectory(TestTmp(), name));
     ASSIGN_OR_RETURN(
         FileDescriptor device,
-        BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR | O_NONBLOCK));
+        BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR | O_NONBLOCK));
     std::string data =
         absl::StrCat(FuseMountData(device), ",default_permissions,allow_other");
     RETURN_IF_ERROR(BackingMount(std::string(name).c_str(), mountpoint, "fuse",
@@ -146,7 +146,7 @@ class PassthroughServer {
                      FuseReadBuffer::OfSize(kReadBuffer));
     ASSIGN_OR_RETURN(
         FileDescriptor backing,
-        BackingOpenat(DirFd::Cwd(), backing_path, O_RDWR | O_CLOEXEC));
+        BackingOpenat(DirFd::kCwd, backing_path, O_RDWR | O_CLOEXEC));
     std::unique_ptr<PassthroughServer> server(new PassthroughServer(
         std::move(mountpoint), std::string(backing_path), std::move(device),
         std::move(buffer), std::move(backing)));
@@ -179,7 +179,7 @@ class PassthroughServer {
           if (!as.sys_resource) RETURN_IF_ERROR(DropSysResource());
           ASSIGN_OR_RETURN(
               FileDescriptor file,
-              BackingOpenat(DirFd::Cwd(), backing_path_, O_RDWR | O_CLOEXEC));
+              BackingOpenat(DirFd::kCwd, backing_path_, O_RDWR | O_CLOEXEC));
           return BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device_, file);
         });
     return id.get();
@@ -445,14 +445,14 @@ absl::StatusOr<std::string> NewBackingFile(std::string_view name) {
   ASSIGN_OR_RETURN(std::string dir, MakeTempDirectory(TestTmp(), name));
   std::string path = absl::StrCat(dir, "/backing");
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_CREAT | O_RDWR, 0666));
+                   BackingOpenat(DirFd::kCwd, path, O_CREAT | O_RDWR, 0666));
   RETURN_IF_ERROR(BackingFchmod(fd, 0666));
-  RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, kAliceUid, kAliceGid, 0));
+  RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, path, kAliceUid, kAliceGid, 0));
   return path;
 }
 
 absl::StatusOr<FileDescriptor> OpenFile(std::string_view path, int flags) {
-  return BackingOpenat(DirFd::Cwd(), path, flags | O_CLOEXEC);
+  return BackingOpenat(DirFd::kCwd, path, flags | O_CLOEXEC);
 }
 
 // `text` written at `at` through `fd`.
@@ -717,9 +717,9 @@ class ReserveDisk {
     RETURN_IF_ERROR(
         BackingMount("/dev/dcfs-scsi/sda", dir, "ext4", 0, "nodelalloc"));
     std::unique_ptr<ReserveDisk> disk(new ReserveDisk(std::move(dir)));
-    ASSIGN_OR_RETURN(FileDescriptor fill,
-                     BackingOpenat(DirFd::Cwd(), disk->In("fill"),
-                                   O_CREAT | O_WRONLY, 0600));
+    ASSIGN_OR_RETURN(
+        FileDescriptor fill,
+        BackingOpenat(DirFd::kCwd, disk->In("fill"), O_CREAT | O_WRONLY, 0600));
     ASSIGN_OR_RETURN(struct statfs before, BackingFstatfs(fill));
     // The disk outlives a test that filled it: already full is full.
     if (before.f_bavail > 0) {
@@ -748,7 +748,7 @@ class ReserveDisk {
   absl::StatusOr<std::string> NewFile() {
     std::string path = In(absl::StrCat("file", n_++));
     ASSIGN_OR_RETURN(FileDescriptor made,
-                     BackingOpenat(DirFd::Cwd(), path, O_CREAT | O_RDWR, 0666));
+                     BackingOpenat(DirFd::kCwd, path, O_CREAT | O_RDWR, 0666));
     RETURN_IF_ERROR(BackingFchmod(made, 0666));
     return path;
   }
@@ -910,10 +910,10 @@ class QuotaDisk {
   absl::StatusOr<std::string> NewFileOfAlice() {
     std::string path = absl::StrCat(dir_, "/file", n_++);
     ASSIGN_OR_RETURN(FileDescriptor made,
-                     BackingOpenat(DirFd::Cwd(), path, O_CREAT | O_RDWR, 0666));
+                     BackingOpenat(DirFd::kCwd, path, O_CREAT | O_RDWR, 0666));
     RETURN_IF_ERROR(BackingFchmod(made, 0666));
     RETURN_IF_ERROR(
-        BackingFchownat(DirFd::Cwd(), path, kAliceUid, kAliceGid, 0));
+        BackingFchownat(DirFd::kCwd, path, kAliceUid, kAliceGid, 0));
     return path;
   }
 
@@ -997,7 +997,7 @@ TEST(PassthroughRightsFactsTest, AStoreThroughAMappingUsesTheFaultersRights) {
     std::string backing = disk->In(absl::StrCat("mapped", n));
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor made,
-        BackingOpenat(DirFd::Cwd(), backing, O_CREAT | O_RDWR, 0666));
+        BackingOpenat(DirFd::kCwd, backing, O_CREAT | O_RDWR, 0666));
     ASSERT_THAT(BackingFchmod(made, 0666), IsOk());
     if (c.allocated) {
       std::string block(kBlock, 'r');

@@ -119,7 +119,7 @@ absl::StatusOr<std::unique_ptr<Restarted>> RestartWithHandleOfD(
   handle->handle_bytes = kMaxHandleBytes;
   int mount_id = 0;
   RETURN_IF_ERROR(BackingNameToHandleAt(
-      DirFd::Cwd(), absl::StrCat(s.spec.mountpoint, "/d"), *handle, mount_id));
+      DirFd::kCwd, absl::StrCat(s.spec.mountpoint, "/d"), *handle, mount_id));
   RETURN_IF_ERROR(first->Crash());
   ASSIGN_OR_RETURN(restarted->mount, DcfsMount::Start(s.spec));
   return restarted;
@@ -153,7 +153,7 @@ TEST(KernelFactsFuseRootTest,
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor mount_fd,
-        BackingOpenat(DirFd::Cwd(), s.spec.mountpoint, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, s.spec.mountpoint, O_RDONLY | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor by_handle,
         BackingOpenByHandleAt(mount_fd, *handle, O_RDONLY | O_DIRECTORY));
@@ -212,14 +212,13 @@ TEST(KernelFactsFuseRootTest, WithNoHandleTheSameDropLeavesNoLookup) {
   ASSERT_THAT(ExpectFreshDaemon(s), IsOk());
   // The kernel reaches d by name: a LOOKUP of d in the root, which the kernel
   // already holds, with no LOOKUP of "..".
-  ASSERT_THAT(
-      BackingFstatat(DirFd::Cwd(), absl::StrCat(s.spec.mountpoint, "/d"))
-          .status(),
-      IsOk());
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, absl::StrCat(s.spec.mountpoint, "/d"))
+                  .status(),
+              IsOk());
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root_fd,
-        BackingOpenat(DirFd::Cwd(), s.spec.mountpoint, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, s.spec.mountpoint, O_RDONLY | O_DIRECTORY));
     ASSERT_THAT(BackingFstatfs(root_fd), IsOk());
   }
   ASSERT_THAT(WaitForCounters(s, *restarted->mount, "ended.STATFS>=1"), IsOk());
@@ -244,7 +243,7 @@ absl::Status WaitForTheReleases(const Scenario &s, const DcfsMount &daemon) {
   // O_PATH: no OPENDIR, whose RELEASEDIR would come after the barrier.
   ASSIGN_OR_RETURN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), s.spec.mountpoint, O_PATH | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, s.spec.mountpoint, O_PATH | O_DIRECTORY));
   RETURN_IF_ERROR(BackingFstatfs(root).status());
   return WaitForCounters(s, daemon, "ended.STATFS>=1");
 }
@@ -252,7 +251,7 @@ absl::Status WaitForTheReleases(const Scenario &s, const DcfsMount &daemon) {
 absl::Status Open(std::string_view path, int flags) {
   // chosen: rw-r--r--, as a file a test creates for others to read.
   constexpr mode_t kMode = 0644;
-  return BackingOpenat(DirFd::Cwd(), path, flags, kMode).status();
+  return BackingOpenat(DirFd::kCwd, path, flags, kMode).status();
 }
 
 // A file opened, one created and one that is gone from the backing (the
@@ -276,10 +275,10 @@ TEST(KernelFactsFuseReleaseTest, OneReleaseForEachOkOpenAndNoneForARefusedOne) {
   // The kernel knows the names, so the opens below reach the daemon.
   for (std::string_view name : {"f", "gone", "d"}) {
     ASSERT_THAT(
-        BackingFstatat(DirFd::Cwd(), absl::StrCat(mnt, "/", name)).status(),
+        BackingFstatat(DirFd::kCwd, absl::StrCat(mnt, "/", name)).status(),
         IsOk());
   }
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(src, "/gone"), 0),
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(src, "/gone"), 0),
               IsOk());
   ASSERT_THAT(Open(absl::StrCat(mnt, "/f"), O_RDONLY), IsOk());
   ASSERT_THAT(Open(absl::StrCat(mnt, "/new"), O_WRONLY | O_CREAT | O_EXCL),
