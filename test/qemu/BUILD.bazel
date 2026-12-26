@@ -4823,6 +4823,38 @@ kernel_facts_test(
     ],
 )
 
+# A FUSE mount kept as a detached clone and attached last
+# (guest/kernel_facts_detached_mount_test.cc, F1453): FUSE_INIT is sent and
+# answered before the attach, the attach asks the server nothing, the mount
+# table shows what mount(2) shows, and a clone never attached goes with its
+# descriptor. On 6.12, 6.18 and the latest kernel.
+kernel_facts_test(
+    name = "kernel_facts_detached_mount_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_detached_mount_test.cc"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//dcfs:clone_namespace",
+        "//bedrock:fusectl",
+        "//dcfs:linux_uapi_fuse",
+        "//bedrock:proc_file",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What a daemon under test did, by its counters file (guest/daemon_costs.h).
 cc_library(
     name = "daemon_costs",

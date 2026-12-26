@@ -6,9 +6,10 @@
 (* any order when the daemon is killed; the lock files in /run/dcfs; the   *)
 (* umount helper, which waits for the flock of the lock file at its        *)
 (* mount's device name (russ, 2026-12-12: "Change the main path to the     *)
-(* simpler flock version"); and a daemon's start, which does everything    *)
-(* that can fail before its mount (russ, 2026-12-11, "Option 1"), so that  *)
-(* a failed start leaves nothing.                                          *)
+(* simpler flock version"); and a daemon's start, which attaches its mount  *)
+(* last, so that a failed start leaves nothing (russ, 2026-12-11, "Option  *)
+(* 1"; row F1453): the mount is made detached, and the mount wrapper,      *)
+(* which gets it from the daemon that serves it, attaches it.              *)
 (*                                                                         *)
 (* Daemons: "A", whose mount the helper unmounts, serving at the start or  *)
 (* (AStarts) starting, the helper running at any moment once A's mount     *)
@@ -37,29 +38,24 @@ CONSTANTS
     HandStart,       \* B may start
     SecondDatabase,  \* C may start
     \* A starts, from nothing, with Z's lock file on d1; the helper may run
-    \* once A's mount exists, also before A has said it serves.
+    \* once A's mount is attached.
     AStarts,
     \* A daemon may be killed or crash (SIGKILL, a fatal signal) at any
     \* step. FALSE: every exit is orderly, the daemon's own code running to
     \* its end (a shutdown, a failed start, a dead mount's exit).
     Kills,
-    \* The code before "Option 1": the lock file is made after the mount,
-    \* so a start that fails there leaves a dead mount.
-    BugPrepareAfterMount,
-    \* Not the code: a start lets go of the lock on the file it found at the
-    \* device's name before it has put its own there.
-    BugReleaseOldEarly,
-    \* Not the code: a start that found no file at the device's name puts
-    \* its own there with a rename that replaces (not RENAME_NOREPLACE).
-    BugRenameReplaces,
+    \* The code before row F1453: the mount is attached as it is made, so a
+    \* start that fails after that leaves a dead mount.
+    BugAttachFirst,
+    \* Not the code: a start sends its mount to its wrapper, keeping no
+    \* descriptor of it, before its lock file is at the device's name; the
+    \* mount may then go, and its device number with it, while the start
+    \* still puts its file there.
+    BugSendsEarly,
     \* An earlier version of the code: a daemon whose session ended with its
     \* mount still there (a dead mount) removes its lock file before it lets
     \* go of the instance lock.
     BugDeadMountRemovesFiles,
-    \* Not the code: a start that was granted the lock of the file it found
-    \* at the device's name replaces the file at the name without checking
-    \* that it is still the one it locked.
-    BugNoRecheck,
     \* Not the code: a daemon closes its lock file's descriptor in its own
     \* code as it removes the file at shutdown, releasing its flock while it
     \* still runs (and before it lets go of its database).
@@ -69,10 +65,9 @@ CONSTANTS
     BugExitHoldingInstanceLock
 
 Bools == {BugHelperOpensAfterUnmount, BugNoLockFileGuard, HandStart,
-          SecondDatabase, AStarts, Kills, BugPrepareAfterMount,
-          BugReleaseOldEarly, BugRenameReplaces, BugDeadMountRemovesFiles,
-          BugNoRecheck, BugReleaseLockFileInUserCode,
-          BugExitHoldingInstanceLock}
+          SecondDatabase, AStarts, Kills, BugAttachFirst,
+          BugSendsEarly, BugDeadMountRemovesFiles,
+          BugReleaseLockFileInUserCode, BugExitHoldingInstanceLock}
 ASSUME Bools \subseteq BOOLEAN
 
 Daemons == {"A", "B", "R", "C", "Z"}
@@ -85,36 +80,39 @@ None == "none"
 \* (InstanceLock); "lockfile", the flock on the daemon's own lock file,
 \* taken before the mount under its pending name (PrepareDaemonFiles);
 \* "oldlock", the flock on the file a start found at its device's name,
-\* held while it puts its own there (PublishDaemonFiles); "fuse",
-\* /dev/fuse.
-Resources == {"cache", "lockfile", "oldlock", "fuse"}
+\* held while it puts its own there (PublishDaemonFiles); "mount", the
+\* detached mount. Not /dev/fuse: nothing here waits for it or reads it.
+Resources == {"cache", "lockfile", "oldlock", "mount"}
 
 \* A daemon's life. Before the mount: "locked" (its instance lock),
-\* "prepared" (its pending lock file made and locked). After it: "mounted",
-\* the publication of its lock file under the device's name ("noold" ..
-\* "replacing"), "serving". "bare": mounted, not prepared
-\* (BugPrepareAfterMount). "ended": its session ended with the mount still
-\* mounted (a refused FUSE_INIT, a signal): a dead mount. "stop_release": a
-\* shutdown that has removed its lock file (or, a dead mount's, left it),
-\* about to close its database and let go of the instance lock. "failed": a
-\* start that failed (it exits); "failing": one that failed after its mount
-\* (ENOMEM, a signal during its wait), leaving the mount dead, while its
-\* code still runs (it closes its database and lets go of the instance
-\* lock); "failed_after": the same once its code has ended; "exiting":
-\* killed, crashed or shut down.
-Pcs == {"none", "refused", "locked", "prepared", "bare", "mounted", "noold",
-        "opened_old", "checking", "replacing", "serving", "ended",
-        "stop_release", "failed", "failing", "failed_after", "exiting"}
+\* "prepared" (its pending lock file made and locked). With its mount made,
+\* detached: "mounted", the publication of its lock file under the device's
+\* name ("noold" .. "replacing"), "named" (its lock file is there). Then
+\* "serving": it has answered FUSE_INIT and sent its mount to the wrapper.
+\* "ended": its session ended with the mount attached, or the wrapper's to
+\* attach (a signal): a dead mount. "stop_release": a shutdown that has
+\* removed its lock file (or, a dead mount's, left it), about to close its
+\* database and let go of the instance lock. "failing": a start that failed
+\* once its mount was made, while its code still runs (it closes its
+\* database and lets go of the instance lock); "failed": a start that failed
+\* (it exits); "exiting": killed, crashed or shut down.
+Pcs == {"none", "refused", "locked", "prepared", "mounted", "noold",
+        "opened_old", "replacing", "named", "serving", "ended",
+        "stop_release", "failed", "failing", "exiting"}
 
-\* The steps of a start after its mount, before its lock file is at the
+\* The steps of a start with its mount made, before its lock file is at the
 \* device's name.
-BeforeOwnLock == {"mounted", "noold", "opened_old", "checking", "replacing"}
+BeforeOwnLock == {"mounted", "noold", "opened_old", "replacing"}
 
 VARIABLES
     pc,        \* each daemon's step
     held,      \* the Resources each daemon's process still holds
-    dev,       \* each daemon's device number, once it has mounted
-    mounted,   \* each daemon's mount is still mounted
+    dev,       \* each daemon's device number, once it has made its mount
+    mounted,   \* each daemon's mount is attached
+    sent,      \* each daemon's mount is its wrapper's, to attach
+    told,      \* what each daemon's wrapper has said, as mount(8)'s exit
+               \* status: "no" (nothing yet), "ok", "failed"; or "killed",
+               \* before it said anything
     lfAt,      \* whose lock file is at each device's name <dev>.lock, or None
     pend,      \* each daemon still has a pending-TOKEN.lock file
     oldf,      \* whose lock file each start found at its device's name
@@ -124,9 +122,10 @@ VARIABLES
                \* whose flock it waits for, or None
     hBefore    \* the daemons that had begun starting when it opened (ghost)
 
-vars == <<pc, held, dev, mounted, lfAt, pend, oldf, hpc, hUnm, hHolder,
-          hBefore>>
+vars == <<pc, held, dev, mounted, sent, told, lfAt, pend, oldf, hpc, hUnm,
+          hHolder, hBefore>>
 helperVars == <<hpc, hUnm, hHolder, hBefore>>
+wrapperVars == <<sent, told>>
 fileVars == <<lfAt, pend, oldf>>
 
 TypeOK ==
@@ -134,6 +133,8 @@ TypeOK ==
     /\ held \in [Daemons -> SUBSET Resources]
     /\ dev \in [Daemons -> Devices \cup {None}]
     /\ mounted \in [Daemons -> BOOLEAN]
+    /\ sent \in [Daemons -> BOOLEAN]
+    /\ told \in [Daemons -> {"no", "ok", "failed", "killed"}]
     /\ lfAt \in [Devices -> Daemons \cup {None}]
     /\ pend \in [Daemons -> BOOLEAN]
     /\ oldf \in [Daemons -> Daemons \cup {None}]
@@ -150,7 +151,7 @@ FileHolders(f) ==
     {i \in Daemons : \/ "lockfile" \in held[i] /\ i = f
                      \/ "oldlock" \in held[i] /\ oldf[i] = f}
 
-Exiting == {"failed", "failed_after", "exiting"}
+Exiting == {"failed", "exiting"}
 
 \* A process that has begun and has not begun to exit.
 Live(i) == pc[i] \notin {"none", "refused"} \cup Exiting
@@ -158,6 +159,9 @@ Live(i) == pc[i] \notin {"none", "refused"} \cup Exiting
 \* A process whose own code may still run (and touch its database): begun,
 \* and not yet torn down by the kernel.
 RunsCode(i) == pc[i] \notin {"none", "refused"} \cup Exiting
+
+\* Daemon i's mount exists, attached or not: its device number is taken.
+MountExists(i) == mounted[i] \/ sent[i] \/ "mount" \in held[i]
 
 \* The lock file at a device's name is daemon i's.
 Named(i) == \E d \in Devices : lfAt[d] = i
@@ -189,57 +193,55 @@ Start(i) ==
             /\ held' = [held EXCEPT ![i] = {"cache"}]
        ELSE pc' = [pc EXCEPT ![i] = "refused"] /\ UNCHANGED held
     /\ UNCHANGED <<dev, mounted>> /\ UNCHANGED fileVars
-    /\ UNCHANGED helperVars
-
-PrepareFrom == IF BugPrepareAfterMount THEN "bare" ELSE "locked"
-MountFrom == IF BugPrepareAfterMount THEN "locked" ELSE "prepared"
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
 \* PrepareDaemonFiles: in the lock directory, pending-TOKEN.lock made with
 \* O_EXCL and locked with LOCK_EX|LOCK_NB, under a name no other process
-\* uses. Before the mount; under BugPrepareAfterMount after it.
+\* uses. Before the mount.
 Prepare(i) ==
-    /\ pc[i] = PrepareFrom
-    /\ pc' = [pc EXCEPT ![i] = IF BugPrepareAfterMount THEN "mounted"
-                                                    ELSE "prepared"]
+    /\ pc[i] = "locked"
+    /\ pc' = [pc EXCEPT ![i] = "prepared"]
     /\ held' = [held EXCEPT ![i] = @ \cup {"lockfile"}]
     /\ pend' = [pend EXCEPT ![i] = TRUE]
     /\ UNCHANGED <<dev, mounted, lfAt, oldf>>
-    /\ UNCHANGED helperVars
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
 \* A step of the preparation fails (a read-only or full /run, a lock
 \* refused): what it made is removed, its code lets go of the instance lock
 \* as it returns, and the start fails. Not R: its end would be A's again.
 PrepareFails(i) ==
     /\ i # "R"
-    /\ pc[i] = PrepareFrom
+    /\ pc[i] = "locked"
     /\ pc' = [pc EXCEPT ![i] = "failed"]
     /\ held' = [held EXCEPT ![i] = LetGo(@)]
     /\ pend' = [pend EXCEPT ![i] = FALSE]
     /\ UNCHANGED <<dev, mounted, lfAt, oldf>>
-    /\ UNCHANGED helperVars
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
-\* The mount (dcfs/main.cc, MountFuse), on a device number no mounted mount
-\* has.
+\* The mount is made (dcfs/main.cc, MountFuse), on a device number no mount
+\* has: detached, but by BugAttachFirst. The daemon's descriptor of it
+\* ("mount") keeps its device number from every other mount until SendMount.
 Mount(i) ==
-    /\ pc[i] = MountFrom
+    /\ pc[i] = "prepared"
     /\ \E d \in Devices :
-         /\ \A j \in Daemons : ~(mounted[j] /\ dev[j] = d)
+         /\ \A j \in Daemons : ~(MountExists(j) /\ dev[j] = d)
          /\ dev' = [dev EXCEPT ![i] = d]
-    /\ mounted' = [mounted EXCEPT ![i] = TRUE]
-    /\ held' = [held EXCEPT ![i] = @ \cup {"fuse"}]
-    /\ pc' = [pc EXCEPT ![i] = IF BugPrepareAfterMount THEN "bare"
-                                                    ELSE "mounted"]
-    /\ UNCHANGED fileVars /\ UNCHANGED helperVars
+    /\ mounted' = [mounted EXCEPT ![i] = BugAttachFirst]
+    /\ held' = [held EXCEPT ![i] = @ \cup
+                  IF BugAttachFirst \/ BugSendsEarly THEN {} ELSE {"mount"}]
+    /\ sent' = [sent EXCEPT ![i] = BugSendsEarly]
+    /\ pc' = [pc EXCEPT ![i] = "mounted"]
+    /\ UNCHANGED told /\ UNCHANGED fileVars /\ UNCHANGED helperVars
 
-\* The mount fails: nothing is mounted; the pending file goes.
+\* The mount cannot be made; the pending file goes.
 MountFails(i) ==
     /\ i # "R"
-    /\ pc[i] = MountFrom
+    /\ pc[i] = "prepared"
     /\ pc' = [pc EXCEPT ![i] = "failed"]
     /\ held' = [held EXCEPT ![i] = LetGo(@)]
     /\ pend' = [pend EXCEPT ![i] = FALSE]
     /\ UNCHANGED <<dev, mounted, lfAt, oldf>>
-    /\ UNCHANGED helperVars
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
 \* PublishDaemonFiles, after the mount, every call through a held
 \* descriptor. It opens the file at <dev>.lock, if there is one.
@@ -249,95 +251,134 @@ OpenOld(i) ==
     /\ pc' = [pc EXCEPT ![i] = IF lfAt[dev[i]] = None THEN "noold"
                                                      ELSE "opened_old"]
     /\ UNCHANGED <<held, dev, mounted, lfAt, pend>>
-    /\ UNCHANGED helperVars
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
-\* None there: renameat2(pending-TOKEN.lock, <dev>.lock, RENAME_NOREPLACE).
-\* EEXIST (another start of the device number put its own there first):
-\* it opens again. In place, the daemon serves: nothing after it can fail.
-RenameNew(i) ==
-    /\ pc[i] = "noold"
-    /\ IF lfAt[dev[i]] = None \/ BugRenameReplaces
-       THEN /\ lfAt' = [lfAt EXCEPT ![dev[i]] = i]
-            /\ pend' = [pend EXCEPT ![i] = FALSE]
-            /\ pc' = [pc EXCEPT ![i] = "serving"]
-       ELSE /\ pc' = [pc EXCEPT ![i] = "mounted"]
-            /\ UNCHANGED <<lfAt, pend>>
-    /\ oldf' = [oldf EXCEPT ![i] = None]
-    /\ UNCHANGED <<held, dev, mounted>>
-    /\ UNCHANGED helperVars
-
-\* One there: its flock, which waits while a process holds it (an earlier
-\* daemon of the device number still shutting down, or another start
-\* holding it while it puts its own file there).
+\* One there: its flock, which waits while a process holds it: an earlier
+\* daemon of the device number that is still shutting down, and may yet
+\* remove the file, by its name. No other start waits for it or puts a file
+\* at the name: the device number is this one's while it holds its mount.
 LockOld(i) ==
     /\ pc[i] = "opened_old"
     /\ BugNoLockFileGuard \/ FileHolders(oldf[i]) = {}
     /\ held' = [held EXCEPT ![i] = @ \cup {"oldlock"}]
-    /\ pc' = [pc EXCEPT ![i] = "checking"]
+    /\ pc' = [pc EXCEPT ![i] = "replacing"]
     /\ UNCHANGED <<dev, mounted>> /\ UNCHANGED fileVars
-    /\ UNCHANGED helperVars
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
-\* Is the file it locked still the one at the name? Its holder removed it
-\* before it exited, or another start replaced it: it lets go and opens
-\* again.
-CheckOld(i) ==
-    /\ pc[i] = "checking"
-    /\ IF BugNoRecheck \/ lfAt[dev[i]] = oldf[i]
-       THEN /\ pc' = [pc EXCEPT ![i] = "replacing"]
-            /\ held' = IF BugReleaseOldEarly
-                       THEN [held EXCEPT ![i] = @ \ {"oldlock"}]
-                       ELSE held
-            /\ UNCHANGED oldf
-       ELSE /\ pc' = [pc EXCEPT ![i] = "mounted"]
-            /\ held' = [held EXCEPT ![i] = @ \ {"oldlock"}]
-            /\ oldf' = [oldf EXCEPT ![i] = None]
-    /\ UNCHANGED <<dev, mounted, lfAt, pend>>
-    /\ UNCHANGED helperVars
-
-\* renameat(pending-TOKEN.lock, <dev>.lock) over the file whose lock it
-\* holds, then it closes that file: its own lock file appears at the name
-\* already locked, and the daemon serves.
-RenameOver(i) ==
-    /\ pc[i] = "replacing"
+\* renameat(pending-TOKEN.lock, <dev>.lock), over the file there, if there
+\* is one: its own lock file appears at the name already locked. Then it
+\* closes the file it had found.
+RenameOwn(i) ==
+    /\ pc[i] \in {"noold", "replacing"}
     /\ lfAt' = [lfAt EXCEPT ![dev[i]] = i]
     /\ held' = [held EXCEPT ![i] = @ \ {"oldlock"}]
     /\ oldf' = [oldf EXCEPT ![i] = None]
     /\ pend' = [pend EXCEPT ![i] = FALSE]
-    /\ pc' = [pc EXCEPT ![i] = "serving"]
+    /\ pc' = [pc EXCEPT ![i] = "named"]
     /\ UNCHANGED <<dev, mounted>>
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
+
+\* FUSE_INIT is answered, and the daemon sends its mount to the wrapper and
+\* closes its own descriptor of it (StartupReporter::Ready): from here on it
+\* serves. A wrapper that was killed gets nothing: the mount goes. A
+\* foreground daemon attaches the mount itself: the same steps, with nobody
+\* between them.
+SendMount(i) ==
+    /\ pc[i] = "named"
+    /\ pc' = [pc EXCEPT ![i] = "serving"]
+    /\ held' = [held EXCEPT ![i] = @ \ {"mount"}]
+    /\ sent' = [sent EXCEPT ![i] =
+                  IF BugAttachFirst THEN FALSE
+                  ELSE IF BugSendsEarly THEN @ ELSE told[i] # "killed"]
+    /\ told' = [told EXCEPT ![i] = IF BugAttachFirst THEN "ok" ELSE @]
+    /\ UNCHANGED <<dev, mounted>> /\ UNCHANGED fileVars
     /\ UNCHANGED helperVars
 
-\* What can still fail after the mount, before the lock file is at the
-\* device's name: ENOMEM on the mount table's read or a tmpfs rename, a
-\* signal ending the wait for an earlier daemon. It removes its pending
-\* file and leaves the device's name, another daemon's. The mount stays,
-\* dead, and its code goes on to its end (FailedExits).
-PublishFails(i) ==
+\* What can fail once the mount is made, until it is sent: a tmpfs rename
+\* (ENOMEM), a signal ending the wait for an earlier daemon or coming before
+\* FUSE_INIT, the cache's record of the connection, a refused FUSE_INIT, the
+\* send. The start removes its lock file, at the device's name if it is
+\* there, else its pending one, and closes its mount, which goes; and its
+\* code goes on to its end (FailedExits).
+FailsWithMount(i) ==
     /\ i # "R"
-    /\ pc[i] \in BeforeOwnLock
+    /\ pc[i] \in BeforeOwnLock \cup {"named"}
     \* The file found at the name is closed as PutLockFileInPlace returns
     \* (its lock goes then).
-    /\ held' = [held EXCEPT ![i] = @ \ {"oldlock"}]
+    /\ held' = [held EXCEPT ![i] = @ \ {"oldlock", "mount"}]
     /\ pend' = [pend EXCEPT ![i] = FALSE]
+    /\ lfAt' = IF pc[i] = "named" THEN [lfAt EXCEPT ![dev[i]] = None]
+                                   ELSE lfAt
     /\ pc' = [pc EXCEPT ![i] = "failing"]
-    /\ UNCHANGED <<dev, mounted, lfAt, oldf>>
-    /\ UNCHANGED helperVars
+    /\ UNCHANGED <<dev, mounted, oldf>>
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
 \* The failed start's code ends: its database closed and its instance lock
 \* let go of as RunDaemon returns (but by BugExitHoldingInstanceLock); from
 \* here the kernel tears it down.
 FailedExits(i) ==
     /\ pc[i] = "failing"
-    /\ pc' = [pc EXCEPT ![i] = "failed_after"]
+    /\ pc' = [pc EXCEPT ![i] = "failed"]
     /\ held' = [held EXCEPT ![i] = LetGo(@)]
     /\ UNCHANGED <<dev, mounted>> /\ UNCHANGED fileVars
-    /\ UNCHANGED helperVars
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
 StartUp(i) ==
-    \/ Start(i) \/ Prepare(i) \/ Mount(i) \/ OpenOld(i) \/ RenameNew(i)
-    \/ LockOld(i) \/ CheckOld(i) \/ RenameOver(i)
+    \/ Start(i) \/ Prepare(i) \/ Mount(i) \/ OpenOld(i) \/ LockOld(i)
+    \/ RenameOwn(i) \/ SendMount(i)
 
-StartFails(i) == PrepareFails(i) \/ MountFails(i) \/ PublishFails(i)
+StartFails(i) == PrepareFails(i) \/ MountFails(i) \/ FailsWithMount(i)
+
+-----------------------------------------------------------------------------
+(* The mount wrapper (mount.dcfs, whose exit status is mount(8)'s). It     *)
+(* outlives nothing it has to undo: the mount it was sent goes with its    *)
+(* descriptor.                                                             *)
+
+\* move_mount: the attach, whatever has become of the daemon since it sent
+\* the mount; mount(8) succeeds.
+Attaches(i) ==
+    /\ sent[i]
+    /\ sent' = [sent EXCEPT ![i] = FALSE]
+    /\ mounted' = [mounted EXCEPT ![i] = TRUE]
+    /\ told' = [told EXCEPT ![i] = "ok"]
+    /\ UNCHANGED <<pc, held, dev>> /\ UNCHANGED fileVars
+    /\ UNCHANGED helperVars
+
+\* move_mount fails (the mount point was removed): the mount goes, and the
+\* daemon finds its device gone (StopUnlink).
+AttachFails(i) ==
+    /\ i # "R"
+    /\ sent[i]
+    /\ sent' = [sent EXCEPT ![i] = FALSE]
+    /\ UNCHANGED <<pc, held, dev, mounted, told>> /\ UNCHANGED fileVars
+    /\ UNCHANGED helperVars
+
+\* mount(8) fails: the daemon has said why its start failed, after its code
+\* let go of everything (DaemonMain), or it is gone (waitpid), also after an
+\* attach that failed: the wrapper waits for it, so that the next mount(8)
+\* finds the cache free.
+ReportsFailure(i) ==
+    /\ told[i] = "no" /\ ~sent[i]
+    /\ pc[i] = "failed" \/ (pc[i] = "exiting" /\ held[i] = {})
+    /\ i # "Z"
+    /\ told' = [told EXCEPT ![i] = "failed"]
+    /\ UNCHANGED <<pc, held, dev, mounted, sent>> /\ UNCHANGED fileVars
+    /\ UNCHANGED helperVars
+
+\* The wrapper is killed before it has said anything, at any step of the
+\* start (while the daemon waits for an earlier one's lock, too), under
+\* Kills: a mount it was sent goes with it. The daemon goes on, and finds
+\* its device gone once it has sent its mount (SendMount, StopUnlink).
+WrapperKilled(i) ==
+    /\ Kills
+    /\ i \notin {"R", "Z"}
+    /\ told[i] = "no" /\ pc[i] \notin {"none", "refused"}
+    /\ told' = [told EXCEPT ![i] = "killed"]
+    /\ sent' = [sent EXCEPT ![i] = FALSE]
+    /\ UNCHANGED <<pc, held, dev, mounted>> /\ UNCHANGED fileVars
+    /\ UNCHANGED helperVars
+
+Wrapper(i) == Attaches(i) \/ AttachFails(i) \/ ReportsFailure(i)
 
 -----------------------------------------------------------------------------
 (* A daemon's end. *)
@@ -352,17 +393,16 @@ Crash(i) ==
     /\ Live(i)
     /\ pc' = [pc EXCEPT ![i] = "exiting"]
     /\ UNCHANGED <<held, dev, mounted>> /\ UNCHANGED fileVars
-    /\ UNCHANGED helperVars
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
-\* The session ends with the mount still mounted: a refused FUSE_INIT, a
-\* signal. dcfs never unmounts itself: the mount
-\* stays, dead, until the administrator's umount.
+\* The session ends with the mount attached or sent: a signal. dcfs never
+\* unmounts itself: the mount stays, dead, until the administrator's umount.
 SessionEnds(i) ==
     /\ i # "R"
-    /\ pc[i] = "serving" /\ mounted[i]
+    /\ pc[i] = "serving" /\ (mounted[i] \/ sent[i])
     /\ pc' = [pc EXCEPT ![i] = "ended"]
     /\ UNCHANGED <<held, dev, mounted>> /\ UNCHANGED fileVars
-    /\ UNCHANGED helperVars
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
 \* Removes the lock file at the daemon's device's name, by name
 \* (RemoveDaemonFiles): its descriptor stays open, and its flock held, until
@@ -371,18 +411,19 @@ UnlinkLockFile(i) ==
     /\ lfAt' = [lfAt EXCEPT ![dev[i]] = None]
     /\ held' = [held EXCEPT ![i] =
                   IF BugReleaseLockFileInUserCode
-                  THEN @ \ {"fuse", "lockfile"} ELSE @ \ {"fuse"}]
+                  THEN @ \ {"lockfile"} ELSE @]
 
 \* A shutdown, once the session has ended and the mount is gone (an unmount
-\* from outside): the lock file's unlink. The connection's end closed
-\* /dev/fuse before it (folded in: "fuse" affects nothing here).
+\* from outside, an attach that failed): the lock file's unlink.
 StopUnlink(i) ==
-    /\ pc[i] \in {"serving", "ended"} /\ ~mounted[i]
+    /\ pc[i] \in {"serving", "ended"} /\ ~MountExists(i)
     /\ UnlinkLockFile(i)
     /\ pc' = [pc EXCEPT ![i] = "stop_release"]
-    /\ UNCHANGED <<dev, mounted, pend, oldf>> /\ UNCHANGED helperVars
+    /\ UNCHANGED <<dev, mounted, pend, oldf>>
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
-\* The session ended with the mount still there (SessionEnds): the daemon
+\* The session ended with the mount still there (SessionEnds), attached or
+\* the wrapper's, which the mount table does not show: the daemon
 \* leaves its lock file, as a killed daemon's, and goes on to let go of its
 \* instance lock. A helper that unmounts the dead mount, at any moment of
 \* this, finds the lock file and waits for its flock; removed first, the
@@ -390,12 +431,13 @@ StopUnlink(i) ==
 \* database (OwnerReleased; the known bug instance_dead_mount_removes_files).
 \* The next daemon of the device number replaces the file.
 StopLeaveFiles(i) ==
-    /\ pc[i] = "ended" /\ mounted[i]
+    /\ pc[i] = "ended" /\ MountExists(i)
     /\ IF BugDeadMountRemovesFiles
        THEN UnlinkLockFile(i)
-       ELSE held' = [held EXCEPT ![i] = @ \ {"fuse"}] /\ UNCHANGED lfAt
+       ELSE UNCHANGED <<held, lfAt>>
     /\ pc' = [pc EXCEPT ![i] = "stop_release"]
-    /\ UNCHANGED <<dev, mounted, pend, oldf>> /\ UNCHANGED helperVars
+    /\ UNCHANGED <<dev, mounted, pend, oldf>>
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
 \* The database closed and the instance lock let go of in the daemon's own
 \* code (db.Close, InstanceLock::Release), then the exit; but by
@@ -405,7 +447,7 @@ StopRelease(i) ==
     /\ held' = [held EXCEPT ![i] = LetGo(@)]
     /\ pc' = [pc EXCEPT ![i] = "exiting"]
     /\ UNCHANGED <<dev, mounted>> /\ UNCHANGED fileVars
-    /\ UNCHANGED helperVars
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
 \* The exiting process's kernel lets go of one descriptor (the task work of
 \* its fput), in any order, other processes running in between.
@@ -413,7 +455,7 @@ Release(i, r) ==
     /\ pc[i] \in Exiting /\ r \in held[i]
     /\ held' = [held EXCEPT ![i] = @ \ {r}]
     /\ UNCHANGED <<pc, dev, mounted>> /\ UNCHANGED fileVars
-    /\ UNCHANGED helperVars
+    /\ UNCHANGED helperVars /\ UNCHANGED wrapperVars
 
 -----------------------------------------------------------------------------
 (* The helper, for A's mount (UmountAndWait): it opens the lock file at    *)
@@ -435,7 +477,7 @@ HelperOpens ==
           /\ IF hUnm THEN Settle(f) ELSE hpc' = "opened"
     /\ hBefore' = {i \in Daemons : pc[i] # "none"}
     /\ UNCHANGED <<pc, held, dev, mounted>> /\ UNCHANGED fileVars
-    /\ UNCHANGED hUnm
+    /\ UNCHANGED hUnm /\ UNCHANGED wrapperVars
 
 \* umount -i (whether A is serving, starting, exiting or gone).
 HelperUnmounts ==
@@ -447,7 +489,7 @@ HelperUnmounts ==
     /\ hUnm' = TRUE
     /\ IF BugHelperOpensAfterUnmount THEN UNCHANGED hpc ELSE Settle(hHolder)
     /\ UNCHANGED <<pc, held, dev>> /\ UNCHANGED fileVars
-    /\ UNCHANGED <<hHolder, hBefore>>
+    /\ UNCHANGED <<hHolder, hBefore>> /\ UNCHANGED wrapperVars
 
 \* Its flock is granted once no process holds the file's lock; it lets go
 \* at once and returns, and systemd counts the unit stopped. Its own shared
@@ -455,8 +497,10 @@ HelperUnmounts ==
 \* return are one step.
 HelperReturns ==
     /\ hpc = "waiting" /\ Blockers = {} /\ hpc' = "returned"
+    \* The ghost has done its work (WaitsOnlyOnOwn).
+    /\ hBefore' = {}
     /\ UNCHANGED <<pc, held, dev, mounted>> /\ UNCHANGED fileVars
-    /\ UNCHANGED <<hUnm, hHolder, hBefore>>
+    /\ UNCHANGED <<hUnm, hHolder>> /\ UNCHANGED wrapperVars
 
 -----------------------------------------------------------------------------
 
@@ -466,10 +510,12 @@ Init ==
                  [] i = "Z" -> "exiting"
                  [] OTHER -> "none"]
     /\ held = [i \in Daemons |->
-                 IF i = "A" /\ ~AStarts THEN {"cache", "lockfile", "fuse"}
+                 IF i = "A" /\ ~AStarts THEN {"cache", "lockfile"}
                  ELSE {}]
     /\ dev = [i \in Daemons |-> IF i = "A" /\ ~AStarts THEN "d1" ELSE None]
     /\ mounted = [i \in Daemons |-> i = "A" /\ ~AStarts]
+    /\ sent = [i \in Daemons |-> FALSE]
+    /\ told = [i \in Daemons |-> IF i = "A" /\ ~AStarts THEN "ok" ELSE "no"]
     /\ lfAt = [d \in Devices |->
                  IF d = "d1" THEN IF AStarts THEN "Z" ELSE "A" ELSE None]
     /\ pend = [i \in Daemons |-> FALSE]
@@ -484,7 +530,7 @@ Helper == HelperOpens \/ HelperUnmounts \/ HelperReturns
 Next ==
     \/ \E i \in Daemons :
          \/ StartUp(i) \/ StartFails(i) \/ Crash(i) \/ SessionEnds(i)
-         \/ Stop(i)
+         \/ Stop(i) \/ Wrapper(i) \/ WrapperKilled(i)
          \/ \E r \in Resources : Release(i, r)
     \/ Helper
 
@@ -495,13 +541,14 @@ Spec == Init /\ [][Next]_vars
 \* has begun goes on (a start of A's device number may hold the lock of the
 \* file the helper waits for while it puts its own at the name).
 GoesOn(i) ==
-    \/ Prepare(i) \/ Mount(i) \/ OpenOld(i) \/ RenameNew(i) \/ LockOld(i)
-    \/ CheckOld(i) \/ RenameOver(i)
+    \/ Prepare(i) \/ Mount(i) \/ OpenOld(i) \/ LockOld(i) \/ RenameOwn(i)
+    \/ SendMount(i)
 
 FairSpec ==
     /\ Spec
     /\ \A i \in Daemons : WF_vars(GoesOn(i))
     /\ \A i \in Daemons : WF_vars(Stop(i))
+    /\ \A i \in Daemons : WF_vars(Wrapper(i))
     /\ \A i \in Daemons : WF_vars(\E r \in Resources : Release(i, r))
     /\ WF_vars(HelperOpens) /\ WF_vars(HelperUnmounts)
     /\ WF_vars(HelperReturns)
@@ -520,8 +567,7 @@ MakerStopped == hpc = "returned" /\ hHolder # None => ~RunsCode(hHolder)
 
 \* (b) On an orderly exit (no kill): the helper returns only once A has let
 \* go of its database, since A lets go of it in its own code before it
-\* exits. Not under AStarts (an unmount before A's lock file is at the name
-\* does not wait). (c) Under Kills the kernel may let go of the lock file's
+\* exits. (c) Under Kills the kernel may let go of the lock file's
 \* flock first, and only MakerStopped holds.
 OwnerReleased == hpc = "returned" => "cache" \notin held["A"]
 
@@ -538,7 +584,7 @@ WaitsOnlyOnOwn ==
 
 \* (b): once the helper has returned, and until R starts, database a's
 \* instance lock is free, so `umount X && mount X` and a stop-then-start
-\* succeed. Only on orderly exits, without B and AStarts.
+\* succeed. Only on orderly exits, without B.
 HelperReturnedMeansFree ==
     hpc = "returned" /\ pc["R"] = "none" => Holders("a") = {}
 
@@ -550,15 +596,15 @@ NamedToOwn ==
     \A i \in Daemons :
       pc[i] = "serving" /\ mounted[i] => lfAt[dev[i]] = i
 
-\* A start that fails before the mount ("Option 1") leaves no mount and no
-\* file of its own, pending or at a device's name.
+\* A start that fails leaves nothing: once mount(8) has said so, no mount,
+\* attached or not, and a free cache, so that the next mount(8) starts; and
+\* no file of its own, pending or at a device's name, but by a kill or a
+\* signal. Nor does a wrapper killed before its attach leave a mount.
 FailedLeavesNothing ==
-    \A i \in Daemons : pc[i] = "failed" => ~mounted[i] /\ ~pend[i] /\ ~Named(i)
-
-\* One that fails after the mount leaves the mount, dead, and no pending
-\* file.
-FailedAfterMountLeavesNoPending ==
-    \A i \in Daemons : pc[i] = "failed_after" => ~pend[i]
+    \A i \in Daemons :
+      /\ told[i] = "failed" => ~MountExists(i) /\ "cache" \notin held[i]
+      /\ told[i] = "killed" => ~mounted[i] /\ ~sent[i]
+      /\ pc[i] = "failed" => ~pend[i] /\ ~Named(i)
 
 \* A live daemon's lock file at a device's name is locked by it: no other
 \* start puts its own there while it lives.
@@ -568,5 +614,5 @@ LockHeldWhileNamed ==
 
 \* Under FairSpec, every behavior gets to an R that serves, so the helper
 \* never returning cannot make the invariants hold.
-RestartHappens == <>(pc["R"] = "serving")
+RestartHappens == <>(pc["R"] = "serving" /\ mounted["R"])
 =============================================================================

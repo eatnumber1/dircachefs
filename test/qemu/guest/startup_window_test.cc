@@ -69,6 +69,7 @@ using ::testing::Not;
 
 // guest/init made /mnt.
 constexpr std::string_view kMnt = "/mnt";
+constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
 
 // The names in /run/dcfs.
 std::vector<std::string> LockDirNames() {
@@ -80,7 +81,6 @@ std::vector<std::string> LockDirNames() {
 // fusectl, which the helper needs to tell whether its unmount ended the
 // mount (it looks for the daemon's files only then).
 absl::Status MountFusectl() {
-  constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
   ASSIGN_OR_RETURN(std::string mountinfo, ReadMountinfo());
   if (absl::StrContains(mountinfo, absl::StrCat(" ", kFusectl, " "))) {
     return absl::OkStatus();
@@ -95,7 +95,8 @@ class HeldStart {
  public:
   // `after_rename`: hold after each rename too.
   absl::Status Start(std::string_view name, bool after_rename = false,
-                     std::string_view source = "") {
+                     std::string_view source = "",
+                     std::string_view mountpoint = kMnt) {
     hold_dir_ = absl::StrCat("/tmp/", name);
     RETURN_IF_ERROR(MountFusectl());
     RETURN_IF_ERROR(Mkdir(hold_dir_));
@@ -124,7 +125,7 @@ class HeldStart {
       std::vector<std::string> argv = {
           "mount.dcfs", "-o",
           absl::StrCat("dcfs.cache_db=/cache/", name, ".db"), src,
-          std::string(kMnt)};
+          std::string(mountpoint)};
       absl::StatusOr<ProgramRun> run =
           RunProgram(kDcfsBinary, argv, Capture::kOutput);
       std::string said = run.ok()
@@ -431,7 +432,7 @@ absl::StatusOr<pid_t> ChildOf(pid_t parent) {
 // (hold_hooks.cc's fail_ready_send: its send fails with EBADF) ends the
 // loop right after the INIT's message: the wrapper, which would wait as long as
 // the daemon served, says the daemon ended before it was ready, and exits
-// non-zero. The mount stays, dead, until umount.
+// non-zero. Nothing is mounted (row F1453).
 TEST(StartupWindowTest, ADaemonThatCannotTellALiveWrapperItServesEnds) {
   std::string hold_dir = "/tmp/no_ready";
   ASSERT_THAT(Mkdir(hold_dir), IsOk());
@@ -442,8 +443,8 @@ TEST(StartupWindowTest, ADaemonThatCannotTellALiveWrapperItServesEnds) {
   std::string src = absl::StrCat(TestTmp(), "/no_ready_src");
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_THAT(MountFusectl(), IsOk());
-  // The daemon's own log, which it sends to /dev/log: its ERROR says what
-  // the mount is left as.
+  // The daemon's own log, which it sends to /dev/log: its ERROR says why it
+  // ended.
   ASSERT_OK_AND_ASSIGN(FileDescriptor logger, BindLogger());
 
   std::vector<std::string> argv = {"mount.dcfs", "-o",
@@ -455,40 +456,87 @@ TEST(StartupWindowTest, ADaemonThatCannotTellALiveWrapperItServesEnds) {
   EXPECT_THAT(run.output, HasSubstr("before it was ready")) << run.output;
   // The wrapper returned once the daemon exited, which logged first.
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> logged, Drain(logger));
-  EXPECT_THAT(logged, testing::Contains(
-                          HasSubstr("the mount stays, dead, until umount")));
-  EXPECT_THAT(DeviceAtMnt(),
-              absl_testing::IsOkAndHolds(testing::Ne(std::nullopt)));
-  EXPECT_THAT(BackingUmount2(kMnt, 0), IsOk());
+  EXPECT_THAT(logged, testing::Contains(HasSubstr("could not tell the waiting "
+                                                  "mount helper")));
+  EXPECT_THAT(logged, testing::Each(Not(HasSubstr("dead"))));
+  EXPECT_THAT(DeviceAtMnt(), absl_testing::IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(LockDirNames(), IsEmpty());
   EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, fail, 0), IsOk());
 }
 
-// A wrapper that is gone when the daemon would tell it (EPIPE) does not stop
-// the daemon: it serves, and the mount works.
-TEST(StartupWindowTest, ADaemonWhoseWrapperIsGoneGoesOnServing) {
-  std::string src = absl::StrCat(TestTmp(), "/gone_src");
-  ASSERT_THAT(Mkdir(src), IsOk());
-  ASSERT_THAT(WriteFile(absl::StrCat(src, "/served")), IsOk());
+// The mount wrapper killed while the daemon starts, before it has attached the
+// mount: as when mount(8) is killed before its mount(2), nothing is mounted,
+// and the daemon, which nobody can reach, ends and leaves its cache free (row
+// F1453). Until its lock file has the device's name the daemon itself keeps
+// the mount, and with it the device number the name is made of, whatever
+// becomes of the wrapper (formal/instance.tla, NamedToOwn and the known bug
+// instance_sends_early).
+TEST(StartupWindowTest, AWrapperKilledBeforeTheAttachLeavesNothing) {
+  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
+                       ListDirectory(kFusectl));
   HeldStart start;
-  ASSERT_THAT(start.Start("gone", /*after_rename=*/true, src), IsOk());
-  ASSERT_THAT(start.AtRename('R'), IsOk());
-  ASSERT_THAT(start.Release(/*stay_armed=*/true), IsOk());
-  ASSERT_THAT(start.AtRename('r'), IsOk());
-  // The daemon waits at its hold, and the mount wrapper waits for it. Kill
-  // the wrapper and wait for its end, which closes its end of the channel.
+  ASSERT_THAT(start.Start("gone"), IsOk());
+  ASSERT_THAT(start.AtRename(), IsOk());
+  // The daemon waits at its hold, before its lock file has its name, and the
+  // mount wrapper waits for it. Kill the wrapper and wait for its end, which
+  // closes its end of the channel.
   ASSERT_OK_AND_ASSIGN(pid_t wrapper, ChildOf(start.runner()));
   ASSERT_GT(wrapper, 0);
+  ASSERT_OK_AND_ASSIGN(pid_t daemon, ChildOf(wrapper));
+  ASSERT_GT(daemon, 0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor daemon_gone,
+                       syscalls::pidfd_open(daemon));
   ASSERT_OK_AND_ASSIGN(FileDescriptor gone, syscalls::pidfd_open(wrapper));
   ASSERT_THAT(syscalls::kill(wrapper, SIGKILL), IsOk());
   std::array<syscalls::PollEntry, 1> wait = {
       syscalls::PollEntry{.fd = gone, .events = POLLIN}};
   ASSERT_THAT(syscalls::poll(wait, absl::InfiniteDuration()), IsOk());
 
+  EXPECT_THAT(DeviceAtMnt(), absl_testing::IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(ListDirectory(kFusectl),
+              absl_testing::IsOkAndHolds(testing::SizeIs(before.size() + 1)));
   ASSERT_THAT(start.Release(/*stay_armed=*/false), IsOk());
-  // A request is answered only once the daemon serves.
-  EXPECT_THAT(ListDirectory(kMnt),
+  std::array<syscalls::PollEntry, 1> daemon_wait = {
+      syscalls::PollEntry{.fd = daemon_gone, .events = POLLIN}};
+  ASSERT_THAT(syscalls::poll(daemon_wait, absl::InfiniteDuration()), IsOk());
+  EXPECT_THAT(DeviceAtMnt(), absl_testing::IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(ListDirectory(kFusectl),
+              absl_testing::IsOkAndHolds(testing::SizeIs(before.size())));
+  EXPECT_THAT(LockDirNames(), IsEmpty());
+}
+
+// The mount point removed while the daemon starts: the attach fails, mount(8)
+// says so, and nothing is left. The wrapper returns only once the daemon has
+// ended, so the same cache serves the next mount at once.
+TEST(StartupWindowTest, AnAttachThatFailsIsReportedAndLeavesTheCacheFree) {
+  std::string src = absl::StrCat(TestTmp(), "/removed_src");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(src, "/served")), IsOk());
+  std::string at = absl::StrCat(TestTmp(), "/removed_mnt");
+  ASSERT_THAT(Mkdir(at), IsOk());
+  HeldStart start;
+  ASSERT_THAT(start.Start("removed", /*after_rename=*/true, src, at), IsOk());
+  ASSERT_THAT(start.AtRename('R'), IsOk());
+  ASSERT_THAT(start.Release(/*stay_armed=*/true), IsOk());
+  ASSERT_THAT(start.AtRename('r'), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, at, AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(start.Release(/*stay_armed=*/false), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string said, start.Said());
+  EXPECT_THAT(said, Not(testing::StartsWith("0\n"))) << said;
+  EXPECT_THAT(said, HasSubstr(at));
+  EXPECT_THAT(said, HasSubstr("ENOENT"));
+  EXPECT_THAT(LockDirNames(), IsEmpty());
+
+  ASSERT_THAT(Mkdir(at), IsOk());
+  std::vector<std::string> argv = {"mount.dcfs", "-o",
+                                   "dcfs.cache_db=/cache/removed.db", src, at};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram(kDcfsBinary, argv, Capture::kOutput));
+  ASSERT_EQ(run.wait_status, 0) << run.output;
+  EXPECT_THAT(ListDirectory(at),
               absl_testing::IsOkAndHolds(testing::Contains("served")));
-  EXPECT_THAT(BackingUmount2(kMnt, 0), IsOk());
+  EXPECT_THAT(BackingUmount2(at, 0), IsOk());
 }
 
 }  // namespace

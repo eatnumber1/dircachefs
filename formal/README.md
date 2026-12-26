@@ -5738,36 +5738,49 @@ anything with the database, which is the real thing it's protecting"). The
 constant `Kills` says whether a daemon may be killed: the configurations
 without kills check the orderly properties, those with kills the rest.
 
-The model is also of the start russ chose on 2026-12-11 ("Option 1":
-everything that can fail is done before the mount, so that a failed start
-leaves nothing; `docs/rules/design/dcfs-never-unmounts.md`). It has two cache
-databases, two device numbers and five daemons: `A` (database a), whose mount
+The model is also of the start russ chose on 2026-12-11 ("Option 1": a
+failed start leaves nothing; `docs/rules/design/dcfs-never-unmounts.md`). A
+start makes its mount detached, puts its lock file in place, answers FUSE_INIT
+and sends the mount to the mount wrapper (`mount.dcfs`), which attaches it as
+the last step (row F1453). It has two cache databases, two device numbers and five daemons: `A` (database a), whose mount
 the helper unmounts, serving at the start, or under `AStarts` starting from
-nothing, the helper running at any moment once `A`'s mount exists; `B` (a),
+nothing, the helper running at any moment once `A`'s mount is attached; `B` (a),
 started by hand at another mount point at any moment (`HandStart`; or
 fsck.dcfs, which takes the same lock); `R` (a), the start systemd makes once
 the helper has returned; `C` (b), a daemon of the second database at any
 moment (`SecondDatabase`); and `Z` (a), killed before the model begins, whose
 lock file on d1 is still there under `AStarts`. A mount takes a device number
-no mounted mount has, so numbers are reused once their mount is unmounted.
+no other mount has, attached or not, so a number is reused once its mount is
+unmounted or its last descriptor closed.
 
 A start's lock file in `/run/dcfs` is named by its mount's device number,
-which exists only after mount(2) and is given out again as soon as a mount is
-gone (docs/design.md, "The wrapper (`mount.dcfs`)"). So the start makes it
-before the mount under a name of its own (`pending-TOKEN.lock`, made with
-`O_EXCL` and locked; TOKEN 128 random bits), and after the mount only renames
-it to the device's name, through a held descriptor. No other process uses a
-start's pending name; a killed start's stays until `/run` is emptied at boot,
-and nothing reads it.
+which exists only once the mount is made and is given out again as soon as the
+mount is gone (docs/design.md, "The wrapper (`mount.dcfs`)"). So the start
+makes it before the mount under a name of its own (`pending-TOKEN.lock`, made
+with `O_EXCL` and locked; TOKEN 128 random bits), and then renames it to the
+device's name, through a held descriptor. No other process uses a start's
+pending name; a killed start's stays until `/run` is emptied at boot, and
+nothing reads it.
+
+No two starts put a file at one device's name at once, because the daemon
+holds a descriptor of its mount until its lock file is there, and the kernel
+gives a device number to no other mount while one is open
+(`kernel_facts_detached_mount_test`, `TheDeviceNumberIsKeptUntilTheLastClose`).
+What may still use the name is an earlier daemon of the number, shutting down,
+which removes the file by its name: so the start waits for the lock of the
+file it finds. `instance_sends_early` is a start that lets go of its mount too
+soon.
 
 | Variable | Meaning | In dcfs |
 |---|---|---|
-| `pc` | each daemon's step: `"none"`, `"refused"`, `"locked"`, `"prepared"` (before the mount), `"mounted"` and the publication's steps, `"serving"`, `"ended"` (its session ended with the mount mounted: a refused FUSE_INIT, a signal), `"stop_release"` (a shutdown about to close its database and let go of its instance lock), `"failed"` (a start that failed before its mount), `"failing"`, `"failed_after"` (one that failed after it, its code running, then ended), `"exiting"` (killed, crashed or shut down); `"bare"`, mounted unprepared, under `BugPrepareAfterMount` | `RunDaemon` |
-| `held` | which of `"cache"`, `"lockfile"`, `"oldlock"`, `"fuse"` each daemon's process still holds | the instance lock (`InstanceLock`), the flock on its own lock file (`PrepareDaemonFiles`), the flock on the lock file it found at its device's name while it replaces it (`PublishDaemonFiles`), `/dev/fuse` |
+| `pc` | each daemon's step: `"none"`, `"refused"`, `"locked"`, `"prepared"` (before the mount), `"mounted"` (its mount made, detached) and the publication's steps, `"named"` (its lock file at the device's name), `"serving"` (FUSE_INIT answered, its mount sent), `"ended"` (its session ended with the mount attached or the wrapper's: a signal), `"stop_release"` (a shutdown about to close its database and let go of its instance lock), `"failing"` (a start that failed with its mount made, its code still running), `"failed"` (a start that failed), `"exiting"` (killed, crashed or shut down) | `RunDaemon` |
+| `held` | which of `"cache"`, `"lockfile"`, `"oldlock"`, `"mount"` each daemon's process still holds. Not `/dev/fuse`, for which nothing here waits | the instance lock (`InstanceLock`), the flock on its own lock file (`PrepareDaemonFiles`), the flock on the lock file it found at its device's name while it replaces it (`PublishDaemonFiles`), the detached mount |
 | `lfAt` | whose lock file is at each device number's `/run/dcfs/<major>_<minor>.lock` | `PublishDaemonFiles`, `RemoveDaemonFiles` |
 | `pend` | each daemon still has its `pending-TOKEN.lock` | `PrepareDaemonFiles` |
 | `oldf` | whose lock file each start found at its device's name | |
-| `dev`, `mounted` | each daemon's device number, and whether its mount is still mounted | |
+| `dev`, `mounted` | each daemon's device number, and whether its mount is attached | |
+| `sent` | each daemon's mount is its wrapper's, to attach | the descriptor `StartupReporter::Ready` sends |
+| `told` | what each daemon's wrapper has said, as `mount(8)`'s exit status: `"no"`, `"ok"`, `"failed"`; or `"killed"`, before it said anything | `AwaitReportAndExit` |
 | `hpc`, `hUnm` | the helper: `"start"`, `"opened"`, `"waiting"`, `"returned"`; whether it has unmounted | `umount.fuse.dcfs` (`UmountAndWait`) |
 | `hHolder`, `hBefore` | the maker of the lock file it opened, whose flock it waits for (None: no file there); the daemons that had begun starting when it opened (a ghost, for `WaitsOnlyOnOwn`) | `LockFileToWaitFor` |
 
@@ -5775,17 +5788,21 @@ and nothing reads it.
 |---|---|---|
 | `Start(i)` | `A` under `AStarts`, `B` and `C` at any moment, `R` once the helper has returned: takes its database's instance lock, or is refused if a process holds it | `InstanceLock::TryAcquire` ("Cache database ... is in use by another dcfs process"); `dcfs.tla`'s `Restart` when it succeeds |
 | `Prepare(i)`, `PrepareFails(i)` | makes and locks its pending lock file; a failure removes it, its code lets go of the instance lock, and the start fails | `PrepareDaemonFiles` |
-| `Mount(i)`, `MountFails(i)` | mounts on a device number no mounted mount has; a failure mounts nothing and removes the pending file | `MountFuse` (main.cc) |
+| `Mount(i)`, `MountFails(i)` | makes its mount, attached nowhere, on a device number no other mount has; a failure makes none and removes the pending file | `MountFuse` (main.cc) |
 | `OpenOld(i)` | opens the file at its device's lock name, if any | `PublishDaemonFiles` |
-| `RenameNew(i)` | none there: renames its lock file there with `RENAME_NOREPLACE` and serves, or opens again on `EEXIST` | |
-| `LockOld(i)`, `CheckOld(i)`, `RenameOver(i)` | one there: takes its flock (waiting while a process holds it: an earlier daemon of the device number still shutting down, or another start replacing it), checks it is still the file at the name (else lets go and opens again), renames its own over it, lets go of it, and serves | |
-| `PublishFails(i)`, `FailedExits(i)` | what can fail after the mount, before its lock file is at the name (ENOMEM, a signal ending its wait): removes its pending file and leaves the device's name; the mount stays, dead; its code then closes its database and lets go of the instance lock | |
+| `LockOld(i)` | one there: takes its flock, waiting while a process holds it (an earlier daemon of the device number, still shutting down) | |
+| `RenameOwn(i)` | renames its lock file to the device's name, over the file there if there is one, and lets go of that one | |
+| `SendMount(i)` | answers FUSE_INIT, sends its mount to its wrapper and closes its own descriptor of it; to a killed wrapper, the mount goes | `StartupReporter::Ready` |
+| `FailsWithMount(i)`, `FailedExits(i)` | what can fail with the mount made (ENOMEM, a signal, the cache's record of the connection, a refused FUSE_INIT, the send): removes its lock file, at the device's name if it is there, and closes its mount, which goes; its code then closes its database and lets go of the instance lock | |
+| `Attaches(i)`, `AttachFails(i)` | the wrapper attaches the mount it was sent and says so, whatever has become of the daemon; or cannot (the mount point was removed), and the mount goes | `move_mount` in `AwaitReportAndExit` |
+| `ReportsFailure(i)` | `mount(8)` fails, once the daemon's code has let go of everything or the daemon is gone | `AwaitReportAndExit` |
+| `WrapperKilled(i)` | under `Kills`, the wrapper is killed before it has said anything, at any step of the start: a mount it was sent goes with it | |
 | `Crash(i)` | under `Kills`, a kill or a crash (not `R`), at any step: from here the kernel lets go of what is left, the instance lock included; its files stay | SIGKILL, or any fatal signal |
-| `SessionEnds(i)` | the session of a serving daemon ends with its mount mounted (a refused FUSE_INIT, a signal): dcfs never unmounts itself | `SessionLoop::Run` returning |
-| `StopUnlink(i)`, `StopRelease(i)` | once its session has ended and its mount is gone: the lock file's unlink by name (its descriptor stays open), then the database's close and the instance lock's release in its own code, and the exit. The connection's end closed `/dev/fuse` before them, folded into the first step | `RemoveDaemonFiles`, `db.Close` and `InstanceLock::Release` |
+| `SessionEnds(i)` | the session of a serving daemon ends with its mount attached or sent (a signal): dcfs never unmounts itself | `SessionLoop::Run` returning |
+| `StopUnlink(i)`, `StopRelease(i)` | once its session has ended and its mount is gone: the lock file's unlink by name (its descriptor stays open), then the database's close and the instance lock's release in its own code, and the exit. | `RemoveDaemonFiles`, `db.Close` and `InstanceLock::Release` |
 | `StopLeaveFiles(i)` | its session ended with its mount still there (a dead mount): it leaves its lock file, as a killed daemon's, and goes to the instance lock's release, so that a helper that unmounts the dead mount meanwhile finds it and waits (`BugDeadMountRemovesFiles`: it removes it) | `RunDaemon`, by `SayHowTheMountIsLeft` |
 | `Release(i, r)` | the exiting process's kernel lets go of one resource, in any order | the task work of its `fput` |
-| `HelperOpens` | once `A`'s mount exists, opens the lock file at `A`'s device's name, if any (`BugHelperOpensAfterUnmount`: after the unmount) | `LockFileToWaitFor` |
+| `HelperOpens` | once `A`'s mount is attached, opens the lock file at `A`'s device's name, if any (`BugHelperOpensAfterUnmount`: after the unmount) | `LockFileToWaitFor` |
 | `HelperUnmounts` | `umount -i`; then it waits, or returns if it found no lock file | `UmountAndWait` |
 | `HelperReturns` | its shared flock is granted once no process holds the file's lock; it lets go and returns | `WaitWhileMakerRuns` |
 
@@ -5799,34 +5816,29 @@ hold the lock of the file the helper waits for while it puts its own there.
 |---|---|---|
 | `OneHolder` | invariant | at most one process holds a database's instance lock |
 | `MakerStopped` | invariant | (a) the helper returns only once the daemon whose lock file it opened runs no more code, kills included: a daemon never closes that file's descriptor in its own code |
-| `OwnerReleased` | invariant | (b) the helper returns only once `A` has let go of its database. Only on orderly exits, not under `AStarts` |
-| `HelperReturnedMeansFree` | invariant | (b) once the helper has returned, and until `R` starts, database a's instance lock is free. Only on orderly exits, without `B` and `AStarts` |
-| `RestartSucceeds` | invariant | (b) `R` is not refused. Only on orderly exits, without `B` and `AStarts` |
+| `OwnerReleased` | invariant | (b) the helper returns only once `A` has let go of its database. Only on orderly exits |
+| `HelperReturnedMeansFree` | invariant | (b) once the helper has returned, and until `R` starts, database a's instance lock is free. Only on orderly exits, without `B` |
+| `RestartSucceeds` | invariant | (b) `R` is not refused. Only on orderly exits, without `B` |
 | `WaitsOnlyOnOwn` | invariant | the helper waits only on `A`, on a start that began after it opened the lock file (during the unmount), or on a start of the device number holding the lock of that file while it puts its own there |
 | `NamedToOwn` | invariant | a serving daemon whose mount is mounted has its device number's lock file, so its helper would wait for the right process |
-| `FailedLeavesNothing` | invariant | a start that failed ("Option 1": before its mount) left no mount and no file, pending or at a device's name |
-| `FailedAfterMountLeavesNoPending` | invariant | one that failed after its mount left no pending file |
+| `FailedLeavesNothing` | invariant | once `mount(8)` has said that a start failed, there is no mount of it, attached or not, and its database's instance lock is free of it; a start that failed left no file, pending or at a device's name; and a wrapper killed before its attach left no mount |
 | `LockHeldWhileNamed` | invariant | a live daemon's lock file at a device's name is locked by it: its lock file appears at the name already locked, and no other start puts its own there while it lives |
-| `RestartHappens` | temporal (`FairSpec`) | (b) every behavior gets to an `R` that serves, so the helper never returning cannot make the others hold. Only on orderly exits |
+| `RestartHappens` | temporal (`FairSpec`) | (b) every behavior gets to an `R` that serves with its mount attached, so the helper never returning cannot make the others hold. Only on orderly exits |
 
 | Configuration | Test (tier) | Bounds | States | Time |
 |---|---|---|---|---|
-| `MC_instance.cfg` | `instance_test` (small) | `A` serving, `C`, no `B`, no kills; every property | 1,627 | not timed |
-| `MC_instance_kill.cfg` | `instance_kill_test` (small) | as above, with kills; all but the four of an orderly exit | 10,757 | not timed |
-| `MC_instance_hand.cfg` | `instance_hand_test` (small) | `B`, `C` and kills; the same | 373,650 | not timed |
-| `MC_instance_start.cfg` | `instance_start_test` (small) | `A` starting, `Z`'s lock file on d1, `C`, kills; the same | 178,398 | not timed |
+| `MC_instance.cfg` | `instance_test` (small) | `A` serving, `C`, no `B`, no kills; every property | 2,594 | under 1 s |
+| `MC_instance_kill.cfg` | `instance_kill_test` (small) | as above, with kills; all but the four of an orderly exit | 12,661 | 1 s |
+| `MC_instance_hand.cfg` | `instance_hand_test` (small) | `B`, `C` and kills; the same | 1,086,859 | 31 s |
+| `MC_instance_start.cfg` | `instance_start_test` (small) | `A` starting, `Z`'s lock file on d1, `C`, kills; the same | 87,755 | 2 s |
+| `MC_instance_start_orderly.cfg` | `instance_start_orderly_test` (small) | the same start, no kills; every invariant: an unmount waits for `A` from the attach on | 10,554 | under 1 s |
 
 What is left out, each outside the guarantee:
 
-- An unmount while the daemon is still starting, after its mount and before
-  its lock file is at the device's name, does not wait: the helper finds no
-  lock file, or a killed daemon's (`Z`'s), whose maker has exited.
-  `instance_start_test` checks that it waits whenever it found `A`'s lock
-  file (`MakerStopped`), but not `OwnerReleased`. `mount(8)` returns only once
-  the daemon answered FUSE_INIT, after its lock file is in place
-  (`dcfs/startup_channel.h`), and systemd stops a unit only once its start
-  has finished: such an unmount is a person's, during `mount`. No helper
-  unmounts `B`'s, `R`'s or `C`'s mount.
+- A daemon killed or stopped by a signal once it has sent its mount, before
+  the wrapper attaches it: the wrapper attaches a dead mount and `mount(8)`
+  succeeds, as for a daemon that dies just after its start.
+- No helper unmounts `B`'s, `R`'s or `C`'s mount.
 - A start's pending name is 128 random bits made with `O_EXCL`, never
   removed when there, so the model gives each daemon its own pending file.
 - The helper waits only when its unmount ended the superblock (fusectl); here
@@ -5846,11 +5858,9 @@ tests), and the stated limit:
 | `instance_kill_limit` | the stated limit (and the code before step 26.46, which first met it): a killed daemon, no `B` or `C`, so the kill is the only cause | `HelperReturnedMeansFree` | `A` is killed and the kernel lets go of its lock file first; the helper, which opened it, unmounts and returns while `A` still holds the instance lock |
 | `instance_helper_opens_after_unmount` | not the code: the helper opens the lock file after the unmount | `HelperReturnedMeansFree` | the helper unmounts; `A` removes its lock file as it shuts down; the helper finds none and returns while `A` still holds the instance lock |
 | `instance_no_lock_file_guard` | not the code: a start puts its lock file at the device's name without the lock of the file there | `NamedToOwn` | the helper unmounts `A`, freeing d1; `C` mounts on d1 and replaces `A`'s lock file before `A` has shut down; `A`'s shutdown removes d1's name, which is `C`'s |
-| `instance_prepare_after_mount` | the code before "Option 1": the lock file made after the mount | `FailedLeavesNothing` | `A` mounts, then its preparation fails: the start fails with the mount there, dead |
-| `instance_release_old_early` | not the code: a start lets go of the old lock file before its own is at the name | `NamedToOwn` | `A` mounts on d1 (`Z`'s lock file) and is unmounted before it publishes; `C` mounts on d1; both lock `Z`'s file in turn, find it at the name, and rename theirs over it; `A`'s shutdown removes `C`'s name |
-| `instance_rename_replaces` | not the code: a start that found no lock file renames its own into place without `RENAME_NOREPLACE` | `NamedToOwn` | `A` mounts on d2 and is unmounted before it publishes; `C` mounts on d2; both find no lock file and rename theirs there; `A`'s shutdown removes `C`'s name |
+| `instance_attach_first` | the code before row F1453: the mount attached as it is made | `FailedLeavesNothing` | `A` mounts and fails before its lock file is in place; `mount(8)` says so with the mount there, dead |
+| `instance_sends_early` | not the code: a start sends its mount to its wrapper, keeping no descriptor of it, before its lock file is at the name | `NamedToOwn` | `A`'s mount goes before `A` has put its file at the name; `C`'s mount gets the same device number; both put their files there, and `C` serves without its own |
 | `instance_dead_mount_removes_files` | an earlier version of the code: a daemon whose session ended with its mount there removed its files before it let go of its instance lock | `OwnerReleased` | `A`'s session ends (a signal); `A` removes its lock file; the helper finds none, unmounts and returns while `A` still holds the instance lock |
-| `instance_no_recheck` | not the code: no check, once the old lock file's lock is granted, that it is still the file at the name | `NamedToOwn` | `A` and `C` on d1 both open `Z`'s lock file; `A` locks it and puts its own there; `C`, granted `Z`'s lock after, replaces `A`'s; `A`'s shutdown removes `C`'s name |
 | `instance_release_lock_file_in_user_code` | not the code: a daemon closes its lock file's descriptor in its own code as it removes the file at shutdown | `MakerStopped` | the helper opens `A`'s lock file and unmounts; `A` removes and closes it; the helper returns while `A` still runs |
 | `instance_exit_holding_instance_lock` | not the code: an orderly exit leaves the instance lock to the kernel | `HelperReturnedMeansFree` | `A` shuts down after the unmount without letting go of its instance lock; the kernel lets go of its lock file first; the helper returns while the instance lock is held |
 
@@ -5864,26 +5874,23 @@ The premises, each a property of an orderly exit alone on
 | `premise_restart_happens_test` | `known_bugs/premise_restart_happens.cfg` | `RestartHappens` (under `FairSpec`) | `R` is refused, so it never serves |
 
 `OneHolder` holds by construction (`Start` takes a lock only when no process
-holds it) and is stated for what it documents;
-`FailedAfterMountLeavesNoPending` holds by the steps' construction too, and so
-does `WaitsOnlyOnOwn` now that the helper waits for the lock file it found
+holds it) and is stated for what it documents; so does `WaitsOnlyOnOwn` now that the helper waits for the lock file it found
 before the unmount. `LockHeldWhileNamed` is stated for the invariant
 `MakerStopped` rests on; `FailedLeavesNothing` is broken only by
-`instance_prepare_after_mount`.
+`instance_attach_first`.
 
 ```sh
 bazel test //formal:instance_test //formal:instance_kill_test \
            //formal:instance_hand_test //formal:instance_start_test \
+           //formal:instance_start_orderly_test \
            //formal:known_bug_instance_kill_limit_test \
            //formal:known_bug_instance_helper_opens_after_unmount_test \
            //formal:known_bug_instance_no_lock_file_guard_test \
-           //formal:known_bug_instance_prepare_after_mount_test \
-           //formal:known_bug_instance_release_old_early_test \
-           //formal:known_bug_instance_rename_replaces_test \
+           //formal:known_bug_instance_attach_first_test \
+           //formal:known_bug_instance_sends_early_test \
            //formal:known_bug_instance_dead_mount_removes_files_test \
            //formal:known_bug_instance_release_lock_file_in_user_code_test \
            //formal:known_bug_instance_exit_holding_instance_lock_test \
-           //formal:known_bug_instance_no_recheck_test \
            //formal:premise_owner_released_test \
            //formal:premise_restart_succeeds_test \
            //formal:premise_restart_happens_test

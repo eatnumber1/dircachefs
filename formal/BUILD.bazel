@@ -2738,37 +2738,27 @@ tlc_test(
     srcs = ["instance.tla"],
 )
 
-# The code before "Option 1": the daemon's files made after the mount.
+# The code before row F1453: the mount attached as it is made.
 tlc_test(
-    name = "known_bug_instance_prepare_after_mount_test",
+    name = "known_bug_instance_attach_first_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "known_bugs/instance_prepare_after_mount.cfg",
+    config = "known_bugs/instance_attach_first.cfg",
     expect_violation = "Invariant FailedLeavesNothing is violated",
-    spec = "known_bugs/instance_prepare_after_mount.tla",
+    spec = "known_bugs/instance_attach_first.tla",
     srcs = ["instance.tla"],
 )
 
+# Not the code: a start lets go of its mount before its lock file is in place.
 tlc_test(
-    name = "known_bug_instance_release_old_early_test",
+    name = "known_bug_instance_sends_early_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "known_bugs/instance_release_old_early.cfg",
+    config = "known_bugs/instance_sends_early.cfg",
     expect_violation = "Invariant NamedToOwn is violated",
-    spec = "known_bugs/instance_release_old_early.tla",
-    srcs = ["instance.tla"],
-)
-
-tlc_test(
-    name = "known_bug_instance_rename_replaces_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "known_bugs/instance_rename_replaces.cfg",
-    expect_violation = "Invariant NamedToOwn is violated",
-    spec = "known_bugs/instance_rename_replaces.tla",
+    spec = "known_bugs/instance_sends_early.tla",
     srcs = ["instance.tla"],
 )
 
@@ -2811,18 +2801,6 @@ tlc_test(
     srcs = ["instance.tla"],
 )
 
-# Not the code: no check that the locked file is still at the name.
-tlc_test(
-    name = "known_bug_instance_no_recheck_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "known_bugs/instance_no_recheck.cfg",
-    expect_violation = "Invariant NamedToOwn is violated",
-    spec = "known_bugs/instance_no_recheck.tla",
-    srcs = ["instance.tla"],
-)
-
 # A starting, with Z's lock file on d1, kills, and the helper running once
 # A's mount exists: the properties that hold whatever the kernel's order.
 tlc_test(
@@ -2831,6 +2809,16 @@ tlc_test(
     size = "small",
     timeout = "moderate",
     config = "MC_instance_start.cfg",
+    spec = "instance.tla",
+)
+
+# A starting, every exit orderly: an unmount waits from the attach on.
+tlc_test(
+    name = "instance_start_orderly_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_instance_start_orderly.cfg",
     spec = "instance.tla",
 )
 

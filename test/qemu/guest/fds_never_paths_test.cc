@@ -876,13 +876,13 @@ TEST(FdsNeverPathsTest, AFailureOfTheDaemonsFilesMountsNothing) {
   }
 }
 
-// The lock file's rename that fails after the mount, made to fail with
-// ENOMEM by strace: with no file at the device's name it is the start's one
-// renameat2 (RENAME_NOREPLACE), so the test first removes what earlier
-// tests' daemons, all exited, left in /run/dcfs. The start fails and says so,
-// the mount is left dead, and nothing of the daemon is left in /run/dcfs: no
-// pending file, and nothing at the device's name, which it never had.
-TEST(FdsNeverPathsTest, ALockFileRenameThatFailsLeavesADeadMountAndNoFile) {
+// The lock file's rename, made to fail with ENOMEM by strace: with no file at
+// the device's name it is the start's one renameat2 (RENAME_NOREPLACE), so the
+// test first removes what earlier tests' daemons, all exited, left in
+// /run/dcfs. The start fails and says so, and nothing is left: no mount (row
+// F1453: the mount is attached last), no pending file, and nothing at the
+// device's name, which it never had.
+TEST(FdsNeverPathsTest, ALockFileRenameThatFailsLeavesNoMountAndNoFile) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> before, DaemonFilesLeft());
   for (const std::string &name : before) {
     ASSERT_THAT(syscalls::unlink(absl::StrCat(kDaemonLockDir, "/", name)),
@@ -917,11 +917,9 @@ TEST(FdsNeverPathsTest, ALockFileRenameThatFailsLeavesADeadMountAndNoFile) {
   EXPECT_NE(run.wait_status, 0);
   EXPECT_THAT(run.output, HasSubstr("putting the lock file in place as "));
   EXPECT_THAT(run.output, HasSubstr("Cannot allocate memory"));
-  EXPECT_THAT(run.output, HasSubstr("is left, dead, for umount: dcfs could not "
-                                    "start serving it"));
-  EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds("fuse.dcfs"));
+  EXPECT_THAT(run.output, testing::Not(HasSubstr("is left, dead")));
+  EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds(testing::Ne("fuse.dcfs")));
   EXPECT_THAT(DaemonFilesLeft(), IsOkAndHolds(IsEmpty()));
-  ASSERT_THAT(BackingUmount2(kMnt, 0), IsOk());
 }
 
 // strace's options that fail the `when`th `call` (1-based) touching `path`

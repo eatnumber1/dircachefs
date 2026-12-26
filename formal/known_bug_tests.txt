@@ -142,11 +142,7 @@ unmapped: instance_exit_holding_instance_lock
 unmapped: instance_helper_opens_after_unmount
 unmapped: instance_kill_limit
 unmapped: instance_no_lock_file_guard
-unmapped: instance_no_recheck
-unmapped: instance_prepare_after_mount
 unmapped: instance_release_lock_file_in_user_code
-unmapped: instance_release_old_early
-unmapped: instance_rename_replaces
 unmapped: interrupt_after_syscall
 unmapped: interrupt_after_syscall_reduced
 unmapped: interrupt_ignored
@@ -438,3 +434,5 @@ reader_release_records_absent_cap |//dcfs:dir_cache_fs_test PunchUndoneTest.ARea
 sync_kept_row_drives | //dcfs:dir_cache_fs_test DeadConnectionTest.AKeptFilesRowDrivesNoSyncPoint
 sync_clears_dead_held |//dcfs:dir_cache_fs_test DeadConnectionTest.ASyncPointKeepsAKeptFilesRow
 nfs_sync_one_syncfs | //dcfs:dir_cache_fs_test DirCacheFSTest.AFreshStartOnNfsSyncsTheSourceTwice | //dcfs:dir_cache_fs_test DirCacheFSTest.WhatDcfsPromisesOnNfsNeedsTwoSyncfs
+instance_attach_first | //test/qemu:fds_never_paths_test FdsNeverPathsTest.ALockFileRenameThatFailsLeavesNoMountAndNoFile | //test/qemu:startup_window_test StartupWindowTest.AnAttachThatFailsIsReportedAndLeavesTheCacheFree
+instance_sends_early | //test/qemu:startup_window_test StartupWindowTest.AWrapperKilledBeforeTheAttachLeavesNothing
