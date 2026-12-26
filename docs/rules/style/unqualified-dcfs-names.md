@@ -13,9 +13,8 @@ index_order: 300
 index_with: flat-namespaces
 ---
 
-Inside `namespace dcfs`, names of `dcfs` are not qualified
-(`ErrnoToStatus(...)`, not `dcfs::ErrnoToStatus(...)`), except in a macro body,
-which writes `::dcfs::` in full.
+Code must not qualify a dcfs name inside `namespace dcfs`. A macro body must
+qualify a dcfs name with `::dcfs::`.
 
 <!-- background -->
 

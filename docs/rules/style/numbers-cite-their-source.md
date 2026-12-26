@@ -13,6 +13,10 @@ index_order: 110
 index_text: Every bound, limit or size constant says where its value comes from: a kernel or man-page contract cited at its source, a measurement, or russ's ruling; "headroom" is not a source (russ, 2026-10-20: "Agreed").
 ---
 
+The comment of a limit must cite the source of the limit.
+
+<!-- background -->
+
 **Every bound, limit or size constant says where its value comes from**
 (russ, 2026-10-20: "Agreed"). The source is a kernel or man-page contract
 cited at its source, a measurement, or russ's ruling. "Headroom" is not a

@@ -14,6 +14,11 @@ index_text: Shell, split out of larger rules:
 index_note: (russ, 2026-10-17)
 ---
 
+A script must follow the Google shell style guide. `shfmt -i 2 -ci -bn` must
+format each script.
+
+<!-- background -->
+
 Google's shell guide applies: bash, 2-space indent (no tabs), `[[ ]]`,
 `local`, `lower_snake` functions, `UPPER_SNAKE` constants, a file header
 comment, `$(...)`, quoted expansions, and a `main` function in a script that

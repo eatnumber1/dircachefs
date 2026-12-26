@@ -13,6 +13,11 @@ index_order: 425
 index_text: Within the order of work, tests, formal models and tooling come before features, and a step that proves a property missing comes before the step that adds it (russ, 2026-10-19; 2026-11-07: "we need a strong product before we add more product").
 ---
 
+Work on a test or a model must come before work on a feature. A failing test
+must come before the fix of the failing test.
+
+<!-- background -->
+
 **Tests, formal models and tooling come before features** (russ, 2026-10-19,
 declining a milestone-first order that capped tooling: "Tooling and tests
 saves us from maintenance headaches later. I want to prioritize the tooling,

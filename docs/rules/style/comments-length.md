@@ -13,6 +13,11 @@ index_order: 500
 index_text: Comment length (orchestrator ruling, 2026-10-18).
 ---
 
+A comment must not exceed ten lines. A comment that lists kernel citations
+may have 20 lines.
+
+<!-- background -->
+
 **Length**: one to three lines for a block, up to about ten for a non-local
 invariant; longer reasoning goes in `docs/design.md` and the comment points
 to it. No restating the code, no changelog ("fixed in step N" is the

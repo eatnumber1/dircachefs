@@ -13,6 +13,11 @@ index_order: 30
 index_text: Where the contract allows several answers, give the most useful one (russ, 2026-10-17: "When there's ambiguity, you should be choosing the most _useful_ result.").
 ---
 
+When an interrupted read has a partial result, dcfs must return the partial
+result.
+
+<!-- background -->
+
 **Where the contract allows more than one answer, give the most useful
 one.** russ, 2026-10-17: "When there's ambiguity, you should be choosing
 the most _useful_ result." A readdir interrupted after it has built

@@ -11,7 +11,7 @@
 .claude/agents/dcfs-reviewer.md 1
 .claude/agents/dcfs-style-reviewer.md 1
 dcfs/BUILD.bazel 6
-docs/design.md 6
+docs/design.md 5
 docs/maintainability.md 1
 docs/plan/audits/crash.md 165
 docs/plan/audits/races.md 10
@@ -80,7 +80,7 @@ docs/plan/phases/27-in-memory-cache.md 1
 docs/plan/process.md 4
 docs/plan/README.md 4
 docs/plan/review-fixes.md 1
-docs/style.md 5
+docs/style.md 3
 docs/testing.md 1
 formal/BUILD.bazel 1
 formal/README.md 13

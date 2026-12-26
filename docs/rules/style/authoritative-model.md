@@ -13,6 +13,12 @@ index_order: 360
 index_text: A tool or check works from the authoritative model of its input (the compiler, `bazel query`, git plumbing, a real parser); text matching only where the model cannot answer, with the reason beside it (russ, 2026-10-19: "If you want to come up with fewer rules that are more broad, that's ok too").
 ---
 
+A tool must read an input through the authoritative model of the input. When
+the authoritative model lacks an answer, a tool may match text with a comment
+on the reason.
+
+<!-- background -->
+
 **A tool or check works from the authoritative model of its input** (russ,
 2026-10-19: "If you want to come up with fewer rules that are more broad,
 that's ok too", after 25.58's macro scan matched text where clang had the

@@ -13,9 +13,7 @@ index_order: 236
 index_with: std-optional-string-view
 ---
 
-A pointer and a count from outside (argv, kernel, libc, SQLite) become a
-span only through `dcfs::SpanOf` (`bedrock/span_of.h`), the one home of the
-unsafe_buffer_usage pragma.
+Code must make a span of a foreign pointer with `dcfs::SpanOf`.
 
 <!-- background -->
 

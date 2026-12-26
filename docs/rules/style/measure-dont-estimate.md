@@ -13,6 +13,11 @@ index_order: 265
 index_text: Do not estimate what can be measured directly; before saying a thing has no meter, read the provider's documentation and try it (russ, 2026-11-01).
 ---
 
+When a value has a meter, an agent must measure the value. An estimate must
+cite the evidence that no meter exists.
+
+<!-- background -->
+
 **Do not estimate what can be measured directly** (russ, 2026-11-01, on
 Cloudflare Workers AI: "I'd rather we add a quota measurement tool that
 checks against Cloudflare, only estimating the spend if you can't measure

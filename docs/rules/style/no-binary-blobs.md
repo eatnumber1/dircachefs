@@ -13,9 +13,8 @@ index_order: 570
 index_text: No binary blobs in the repository without russ's permission (russ, 2026-10-21: "no binary blobs in the repository without my permission"); each is listed in `tools/approved_binaries.txt`.
 ---
 
-No binary file in the repository without russ's permission: bring an external
-artifact in as a pinned Bazel external, and list an approved binary in
-`tools/approved_binaries.txt`.
+A commit must not add a binary file without the approval of russ.
+`tools/approved_binaries.txt` must list each binary file.
 
 <!-- background -->
 

@@ -13,6 +13,11 @@ index_order: 100
 index_text: Tests may crash on what is not under test, but ASSERT/EXPECT only the property under test (russ, 2026-10-09/11).
 ---
 
+When the setup of a test fails, the test may crash. An `EXPECT_*` or an
+`ASSERT_*` must check a tested property.
+
+<!-- background -->
+
 **Tests may crash on what is not under test, and must not ASSERT it**
 (russ, 2026-10-09): "crashes are permitted in tests when invariants
 fail that aren't under test ... The inverse applies too. Don't

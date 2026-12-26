@@ -14,8 +14,7 @@ index_with: pointer-nullability
 index_note: (russ, 2026-10-24)
 ---
 
-No `atoi`, `strto*`, `sscanf`, `strcpy`, `strcat` or `strtok`, nor their kin;
-the finding names each Abseil replacement.
+Code must use Abseil instead of a libc string function.
 
 <!-- background -->
 

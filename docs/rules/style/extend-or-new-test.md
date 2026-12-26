@@ -13,6 +13,12 @@ index_order: 190
 index_with: googletest
 ---
 
+When a behaviour is new, an author must write a new test. When a setup is
+new, an author must write a new test. When an existing scenario lacks a
+check, an author must extend the existing test.
+
+<!-- background -->
+
 **Extend an existing test or write a new one.** The cost model: a guest
 boot plus setup is the expensive unit, an assertion is free, a harness
 test without a fresh mount is cheap. So write a *new* test when the

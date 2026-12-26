@@ -14,8 +14,8 @@ index_with: std-optional-string-view
 index_label: `[[nodiscard]]` (russ, 2026-10-10)
 ---
 
-`[[nodiscard]]` goes on a function whose return type is not already
-must-use, and never on one that returns `Status` or `StatusOr`.
+When a caller needs the returned value of a function, the function must carry
+`[[nodiscard]]`. A `Status` function must not carry `[[nodiscard]]`.
 
 <!-- background -->
 

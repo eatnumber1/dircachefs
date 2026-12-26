@@ -13,9 +13,8 @@ index_order: 125
 index_with: warnings-are-errors
 ---
 
-A warning is suppressed at the narrowest scope that works: no
-`#pragma diagnostic`, `-w` or `-Wno-` in code of ours without an entry that
-names its scope and reason.
+A suppression must have the narrowest scope. A suppression must have an entry
+that names the scope and the reason.
 
 <!-- background -->
 

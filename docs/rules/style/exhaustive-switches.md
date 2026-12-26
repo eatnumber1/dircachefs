@@ -13,8 +13,9 @@ index_order: 237
 index_with: std-optional-string-view
 ---
 
-A switch over an enum of ours names every enumerator and has no `default`; a
-switch over anything else (Linux, libc, Abseil, an integer) has one.
+A switch over a dcfs enum must name each enumerator. A switch over a dcfs
+enum must not have a `default`. A switch over a foreign type must have a
+`default`.
 
 <!-- background -->
 

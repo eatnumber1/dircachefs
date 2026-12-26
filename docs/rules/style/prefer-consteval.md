@@ -13,6 +13,11 @@ index_order: 100
 index_text: Prefer `consteval`, or `constexpr`, whenever feasible, so bugs are emitted at compile time instead of needing a test; overrides Google's "avoid complexifying function definitions" only where the design is not distorted (russ, 2026-10-19).
 ---
 
+When a function fits `consteval`, the function should be `consteval`. An
+author must not distort a design for `constexpr`.
+
+<!-- background -->
+
 **Prefer `consteval`, or `constexpr` where the function must also run at
 runtime, whenever feasible** (russ, 2026-10-19: "consteval (or constexpr)
 is preferred when feasible, as that moves bugs that must be tested for to

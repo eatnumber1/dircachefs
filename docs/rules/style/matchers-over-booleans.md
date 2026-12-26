@@ -13,6 +13,10 @@ index_order: 200
 index_with: googletest
 ---
 
+A test must check a value with a matcher instead of a boolean.
+
+<!-- background -->
+
 **Matchers over booleans.** `EXPECT_THAT(value, Matcher)` with gMock
 (`Contains`, `ElementsAre`, `UnorderedElementsAre`, `HasSubstr`, `Field`,
 `Property`, `Pointee`) and the status matchers `IsOk()`, `IsOkAndHolds(m)`

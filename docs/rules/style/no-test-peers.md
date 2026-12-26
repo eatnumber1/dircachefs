@@ -13,8 +13,8 @@ index_order: 710
 index_with: no-test-only-things
 ---
 
-No production class declares a `friend` of anything in a `testonly` namespace;
-expose what a test or check reads as a feature of the class (a view, a fake).
+A production class must not declare a test-only friend. A test must not use a
+private member.
 
 <!-- background -->
 

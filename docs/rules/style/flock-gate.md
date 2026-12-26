@@ -13,9 +13,8 @@ index_order: 180
 index_text: A cache database is locked only through `InstanceLock`; flock(2)'s users are a golden list (orchestrator ruling, 2026-10-21, under russ's "add a single source of truth for the lock").
 ---
 
-Lock a cache database only through `InstanceLock` (`dcfs/instance_lock.h`);
-the direct dependents of `//dcfs:syscalls_flock` are the list
-`dcfs/flock_users.txt`, and a new one is a reviewed edit.
+Code must lock a cache database with `InstanceLock`. `dcfs/flock_users.txt`
+must list each user of `flock`.
 
 <!-- background -->
 

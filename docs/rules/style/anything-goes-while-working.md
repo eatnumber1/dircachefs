@@ -13,6 +13,10 @@ index_order: 230
 index_text: While working anything goes, but what is submitted obeys the rules (russ, 2026-10-11).
 ---
 
+Uncommitted code may break a style rule. A commit must follow each style rule.
+
+<!-- background -->
+
 **While working, anything goes; what is submitted obeys the rules** (russ,
 2026-10-11: "timers _are_ allowed at all times while working on code.
 _Submitted_ code must avoid them per our current rules, but _unsubmitted_

@@ -13,6 +13,13 @@ index_order: 1070
 index_with: adl-hooks-hidden-friends
 ---
 
+A Python test must create a scratch directory with
+`tempfile.TemporaryDirectory`. Python code must open a text file with
+`encoding="utf-8"`. The name of a Python test file must end with `_test.py`.
+A comment must cite a tip as `TotW #N`.
+
+<!-- background -->
+
 **Reviewer decisions from step 25.32:**
 - **`tempfile.TemporaryDirectory` with cleanup** replaces `mkdtemp`: a test
   creates scratch trees with `tempfile.TemporaryDirectory()` and registers

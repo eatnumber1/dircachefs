@@ -13,6 +13,12 @@ index_order: 670
 index_with: prose-style
 ---
 
+A Markdown file must follow the Google Markdown style guide. A line of a
+Markdown file must not exceed 80 columns. A code fence must name the
+language.
+
+<!-- background -->
+
 **Markdown follows Google's docguide**: ATX headings (`#`), one H1 per file,
 `-` bullets, 80-column wrap (tables, links and code excepted), no trailing
 whitespace, and fenced code blocks with the language declared (`bash`, `text`,

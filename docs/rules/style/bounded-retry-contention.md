@@ -14,6 +14,11 @@ index_with: syscall-helpers-not-in-syscalls
 index_note: (russ, 2026-10-10)
 ---
 
+Code must resolve contention with a mutex or an unbounded retry loop. The
+comment of an unbounded retry loop must name the progress argument.
+
+<!-- background -->
+
 **Contention between our own threads is a mutex or unbounded optimistic
 retry, never a bounded one.** russ, 2026-10-10: "We'll either use mutexes
 or infinitely retry (e.g. optimistic locking with rollback). As a general

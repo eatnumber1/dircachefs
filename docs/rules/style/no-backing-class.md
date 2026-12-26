@@ -14,6 +14,11 @@ index_with: syscall-helpers-not-in-syscalls
 index_note: (orchestrator ruling, 2026-10-11)
 ---
 
+The backing layer must be free functions. The backing layer must not have a
+`Backing` class.
+
+<!-- background -->
+
 **Decision, no `Backing` class (the orchestrator, 2026-10-11, at russ's
 request).** The backing layer stays free functions over `Context &` (the
 2026-10-07 ruling that `backing` folds into `dcfs`). Reasons: the

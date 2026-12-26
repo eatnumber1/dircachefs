@@ -13,6 +13,11 @@ index_order: 770
 index_text: Each test exercises a production path, in the cheapest environment that shows its property: host-static, a QEMU guest, or host acceptance (russ, 2026-10-29: "I agree with your rule adjustments.").
 ---
 
+A test must cover a production path. A test must run in the cheapest
+environment that shows the property.
+
+<!-- background -->
+
 **Each test exercises a production path, and it runs in the cheapest
 environment that shows the property it checks: host-static (no kernel), a
 QEMU guest, or the host acceptance check (see the host acceptance rule).** A

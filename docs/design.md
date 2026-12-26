@@ -83,18 +83,9 @@ Non-goals:
   that dcfs deliberately does not pursue (see
   [Identity model](#identity-model)).
 - **Unprivileged operation.** dcfs runs as root, full stop.
-- **No backward compatibility until the first deployment** (russ, several
-  times, 2026-10-10/11: "we've never shipped dcfs", "we haven't shipped. No
-  need for back-compat"): a removed option, format or behaviour is simply
-  gone, with no shim, deprecation message, migration or test of the old
-  spelling. Not so the cache database's schema from v0.3 on (russ,
-  2026-12-24, asked whether updates should keep the cache: "Yes after
-  v0.3"): a change of it after that release raises `kSchemaVersion` and adds
-  a step from the version before (`kSchemaSteps`, `dcfs/migrate.h`);
-  `//dcfs:schema_steps_test` fails without one. A cache from before v0.3
-  starts fresh. For part of 2026-12-25 an update was to delete the cache; russ
-  took that back the same day, as
-  [losing the cache has to be rare](/docs/rules/design/pay-on-the-rare-day.md).
+- Before the first deployment, code must not contain a shim for an old option,
+  an old format or an old behaviour. When a commit changes the schema of the
+  database, the commit must add a schema step. [details](/docs/rules/design/no-backcompat.md)
 
 ### Behave like the backing, only faster
 
@@ -272,16 +263,8 @@ Cache loss is rare only if an upgrade is none: an update
   native test can place the signal, since a racy test would break
   load-agnosticism; the citation names the kernel path and its version
   (ruling of 2026-10-18, from the 22.5 round 3 style review).
-- **Where the contract allows more than one answer, give the most useful
-  one.** russ, 2026-10-17: "When there's ambiguity, you should be choosing
-  the most _useful_ result." A readdir interrupted after it has built
-  some entries replies them as a short listing (a valid getdents result;
-  the next call continues) rather than EINTR, which would discard them. (A
-  short batch is not the "partial answer" ruled out above: getdents
-  returns listings in batches, a short batch is a valid result, and
-  entries added or removed during the listing may or may not appear, as on
-  the backing.) A read interrupted after some bytes returns them. The same
-  test applies to any choice the backing's contract leaves open.
+- When an interrupted read has a partial result, dcfs must return the partial
+  result. [details](/docs/rules/design/most-useful-result.md)
 - **An error is worse for a caller than a cache miss.** russ, 2026-11-17, ruling
   on one such case (a backing `statx` time whose nanoseconds are 1e9 or more,
   which dcfs cannot cache): "Log a warning and return the
@@ -337,24 +320,8 @@ Cache loss is rare only if an upgrade is none: an update
 
 ### Bounded memory
 
-A request's working memory is O(1) in the size of the files and
-directories it touches: the backing's `getdents64` fills a fixed caller
-buffer, and dcfs never holds a whole directory to answer. Total memory is
-the configured caches (SQLite's `cache_size`) plus that, times the requests
-in flight (one today; bounded by the thread pool once there is one). Sizes
-the kernel bounds (names, paths, xattr values up to 64 KiB) count as bounded. The cache database
-itself grows with the filesystem by design; the bound is on working
-memory. Any exception is a recorded decision with its reason. One case of
-the rule: an ENAMETOOLONG answer for an over-long name is not recorded
-("Behave like the backing", "Name limits are the backing's"). The backing
-checks the length before it reads any directory block (`ext4_lookup`,
-`fs/ext4/namei.c:1768-1769`; `fs/xfs/xfs_iops.c:323`;
-`fs/btrfs/inode.c:6095`), so asking costs a syscall and no disk I/O (no
-spin-up), while recording it would need a new dentry state and a row per
-probed junk name, which grows without bound. The model
-bounds the items buffered per request (`formal/README.md`, "Changing the
-model"), and plan step 26.41 measures allocations at two sizes and holds
-the slope at zero.
+The working memory of a request must not grow with the size of a file or a
+directory. dcfs must not hold a whole directory. [details](/docs/rules/design/bounded-memory.md)
 
 ## Assumptions
 

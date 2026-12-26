@@ -13,6 +13,12 @@ index_order: 430
 index_text: Return a failed Status or log, never both; log levels (russ, 2026-10-08).
 ---
 
+A function must not log a returned error. When code consumes an error, the code
+must log the error once. A log line must hold the `Status` instead of the
+message of the `Status`.
+
+<!-- background -->
+
 **Return a failed Status or log, never both.** A function that returns a
 non-OK status does not also log it: its caller, or that caller's caller,
 logs it with more context, so logging in both places prints the same

@@ -14,6 +14,11 @@ index_text: Precedence: AGENTS.md, these indexes and the rules they link, then G
 index_label: style
 ---
 
+An Abseil tip must not overrule a style rule or the Google style guide. An
+author may decline a review finding on an Abseil tip with a reason.
+
+<!-- background -->
+
 When rules disagree, the first applies: (1) `AGENTS.md`, the `docs/rules`
 indexes and every rule they link; (2) the Google C++ style guide (and Google's
 other style guides, as above); (3) Abseil's Tips of the Week

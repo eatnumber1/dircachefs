@@ -13,8 +13,8 @@ index_order: 970
 index_with: adl-hooks-hidden-friends
 ---
 
-Abseil logging, `absl/log/log.h` and `check.h`, with Abseil's own flags and
-nothing on top: no wrapper macros, no `DLOG`/`DCHECK`, no `--log_dir`.
+Code must log with Abseil logging. Code must not contain a logging wrapper,
+`DLOG` or `DCHECK`.
 
 <!-- background -->
 

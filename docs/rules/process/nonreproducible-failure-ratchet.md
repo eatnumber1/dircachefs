@@ -13,6 +13,11 @@ index_order: 97
 index_text: A non-reproducible failure is cleared as green only after changes that make it more debuggable or observable (russ, 2026-10-30).
 ---
 
+When a failure is irreproducible, an agent must improve the debug output before
+the pass.
+
+<!-- background -->
+
 russ, 2026-10-30: "A non-reproducible failure, after investigation and
 material attempts to reproduce it, can be cleared as green only after
 meaningful changes have been made to make the issue more debuggable or

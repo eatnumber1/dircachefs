@@ -13,6 +13,11 @@ index_order: 40
 index_text: Bounded memory: a request's working memory is O(1) in the size of what it touches.
 ---
 
+The working memory of a request must not grow with the size of a file or a
+directory. dcfs must not hold a whole directory.
+
+<!-- background -->
+
 A request's working memory is O(1) in the size of the files and
 directories it touches: the backing's `getdents64` fills a fixed caller
 buffer, and dcfs never holds a whole directory to answer. Total memory is

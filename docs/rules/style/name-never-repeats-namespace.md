@@ -13,6 +13,11 @@ index_order: 310
 index_text: A name says what distinguishes the thing and never repeats the namespace: no identifier in `dcfs/` begins with `Dcfs` (step 25.14).
 ---
 
+A dcfs name must not repeat the namespace. A name must state the difference
+from a similar name.
+
+<!-- background -->
+
 **A name says what distinguishes the thing from its siblings, and never
 repeats the namespace.** The function now called `ProducedErrnoToStatus`
 was `DcfsErrnoToStatus` until 25.14. It exists beside `ErrnoToStatus`

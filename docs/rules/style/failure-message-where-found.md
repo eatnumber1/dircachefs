@@ -14,6 +14,11 @@ index_with: do-thing-handle-return
 index_note: (russ, 2026-10-11)
 ---
 
+The error handling of a call must log the failure of the call. A later branch
+must not explain an earlier failure.
+
+<!-- background -->
+
 **The message about a failure is written where the failure is found,
 even when the function carries on** (russ, 2026-10-11, on
 `RaiseFileLimit`'s `if (second.ok()) { LOG(WARNING) ... } else { LOG ...

@@ -14,9 +14,9 @@ index_text: Function shape, split out of larger rules:
 index_note: (russ, 2026-10-10)
 ---
 
-Do the thing; if it broke, handle it and return; do the next thing: no
-`else` after a return, no nested happy path, a Status declared with its
-value.
+Code must handle a failure after the failed call. The handled failure must
+end in a return. Code must not contain an `else` after a return. The happy
+path must not be nested.
 
 <!-- background -->
 

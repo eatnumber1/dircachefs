@@ -169,9 +169,7 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
 - When a machine has KVM, an agent must run Bazel with KVM. When a Bazel server
   lacks KVM, the agent must stop the Bazel server. [details](/docs/rules/process/bazel-kvm.md)
 - An agent must not run Bazel in a pipe without `set -o pipefail`. [details](/docs/rules/process/no-pipe-bazel.md)
-- Never `bazel run --config=fast` (it is defined only for `test`); hand the flag
-  to a tool after `--`:
-  `bazel run //tools:some_tool -- --bazel_flag=--config=fast`. [details](/docs/rules/process/no-bazel-run-fast.md)
+- An agent must not run `bazel run --config=fast`. [details](/docs/rules/process/no-bazel-run-fast.md)
 - An agent must not run `git reset --hard` in a checkout with an uncommitted
   change. [details](/docs/rules/process/no-reset-hard-dirty.md)
 - An agent must not run `git commit` or `git merge` with `--no-verify`. [details](/docs/rules/process/no-commit-no-verify.md)
@@ -249,18 +247,8 @@ a command held in a variable or built from a string, nor any `*_test` file:
 route those by hand. [details](/docs/rules/process/every-bazel-client-through-the-gate.md)
 - **No backward compatibility until the first deployment** (russ,
   2026-10-10/11): moved to `docs/design.md`, "Assumptions".
-- **Tests, formal models and tooling come before features** (russ, 2026-10-19,
-  declining a milestone-first order that capped tooling: "Tooling and tests
-  saves us from maintenance headaches later. I want to prioritize the tooling,
-  and the tests. For example, in the TDD mindset, 12.16 should come before
-  25.10, to prove that atomicity is missing, then we implement it and it goes
-  green."; and the reason, 2026-11-07, relayed by Main: "The philosophy here is
-  that we need a strong product before we add more product. Hence testing,
-  modeling, and tooling before features."). (Main's reading, 2026-11-07:) the
-  three are one group ahead of features, with no order among them. Within the
-  order of work, and still in
-  dependency order, a step that writes the failing test or model property goes
-  before the step that makes it pass.
+- Work on a test or a model must come before work on a feature. A failing test
+  must come before the fix of the failing test. [details](/docs/rules/process/tests-and-tooling-first.md)
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An
@@ -386,23 +374,8 @@ process. An agent must signal a process by the PID of the process. [details](/do
 
 ## Tests exercise the production path (russ, 2026-10-29)
 
-**Each test exercises a production path, and it runs in the cheapest
-environment that shows the property it checks: host-static (no kernel), a
-QEMU guest, or the host acceptance check (see the host acceptance rule).** A
-test that exercises a path production never takes is a detour, however cheap
-it looks.
-
-Why: a slice of the Debian lane rootfs (F207 slice 2) built an ext4 image and
-a guest test for it. Production never mounts that image: the extract path
-writes the tree directly. The test proved a property of a path no lane takes,
-and it cost a guest run per check. The check that matters goes through the
-real extract path, on a small synthetic root. russ agreed with the rule
-adjustments on 2026-10-29.
-
-How to apply: before a test is written or dispatched, name the production
-path it exercises (the design note's step, see the design-note rule) and the
-cheapest environment that shows the property. Ask the question in the
-orchestrator's before-dispatch checklist and the reviewer's checklist.
+A test must cover a production path. A test must run in the cheapest
+environment that shows the property. [details](/docs/rules/process/cheapest-environment.md)
 **Before a binary choice is ruled, check whether either option is needed.** A
 choice between two mechanisms is often a choice between two things nothing
 needs, so the ruling should first ask whether the property needs either one.
@@ -562,18 +535,8 @@ step 25.104 was queued without searching the tests, which already covered
 the case through `setgroups` (25.9b), then withdrawn on an audit note's
 claim that `setfsuid` reports no failure, which 25.15 had made untrue; it
 was reinstated a turn later. russ: "Why do you keep messing up here?"
-russ, 2026-10-30: "A non-reproducible failure, after investigation and
-material attempts to reproduce it, can be cleared as green only after
-meaningful changes have been made to make the issue more debuggable or
-observable next time. That way a non-reproducible change can ratchet
-towards a solution every time it occurs."
-
-A failure that will not reproduce is not cleared by a rerun. Before it is
-marked green, the investigation and the attempts to reproduce it are done,
-and the change that makes the next occurrence explain itself is merged: a
-log line, a counter, a dump or an assertion at the place where the failure
-was hidden. The first application is F317, cleared in log 6ac98052 once
-its observability merged.
+When a failure is irreproducible, an agent must improve the debug output before
+the pass. [details](/docs/rules/process/nonreproducible-failure-ratchet.md)
 - An author may move a test to a later CI wave. When a test finds a bug before
   the review, an author must not move the test to a later CI wave. [details](/docs/rules/process/review-is-bottleneck.md)
 
@@ -622,16 +585,7 @@ its observability merged.
   `docs/rules/`, verbatim, not only into a session's memory or `AGENTS.md`
   (russ, 2026-12-11: "Make new rules if appropriate in the repository.
   Don't just add to AGENTS.md").
-- **A problem is reported solved when its outcome is observed, not when its
-  mechanism merges** (russ, 2026-10-31: "I thought the namespaces were supposed
-  to prevent foremen from dirtying main."). The lane launcher had merged and
-  Main reported P2 (lane containment) solved, but no agent ran inside it, and
-  a stray command dirtied main. The observation tests the intent (a
-  sandboxed process running; a stray write failing with `EROFS`), and a
-  mechanism that has merged but is not deployed is reported as not deployed.
-  This applies [report only what you
-  observed](/docs/rules/process/report-only-observed.md) to a claim that
-  something is fixed.
+- Before an agent reports a fix, the agent must observe the outcome of the fix. [details](/docs/rules/process/outcome-not-mechanism.md)
 - An agent must not skip a check for speed. Before an agent changes a state,
   the agent must check the state. [details](/docs/rules/process/no-hurry.md)
 - The name of a design parameter must describe the design parameter. [details](/docs/rules/process/descriptive-names.md)
