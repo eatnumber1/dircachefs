@@ -203,6 +203,20 @@ TEST(MkrootfsTest, TheImageIsAsTheTarSays) {
   EXPECT_THAT(inodes["var/lib/dpkg"].mtime, Le(kEpoch));
 }
 
+TEST(MkrootfsTest, ALinkUpwardsStaysInTheTree) {
+  ASSERT_OK_AND_ASSIGN(
+      std::string image,
+      Image("upwards", {Link("./var/up", TarKind::kSymlink, "../usr/share"),
+                        File("./var/up/doc", "doc"),
+                        // More levels than there are: the root is its own.
+                        Link("./top", TarKind::kSymlink, "../../etc"),
+                        File("./top/name", "name")}));
+  ASSERT_OK_AND_ASSIGN(Inodes inodes,
+                       InodesOf(image, {"usr/share/doc", "etc/name"}));
+  EXPECT_EQ(inodes["usr/share/doc"].type, "regular");
+  EXPECT_EQ(inodes["etc/name"].type, "regular");
+}
+
 TEST(MkrootfsTest, ThePathsThatNoPackageShipsAreMade) {
   ASSERT_OK_AND_ASSIGN(std::string image, Image("unshipped", SmallTree()));
   ASSERT_OK_AND_ASSIGN(
@@ -457,14 +471,18 @@ class DeriveTest : public testing::Test {
   }
 
   // The image derived from the base, `name`, and its path.
-  absl::StatusOr<std::string> Derive(std::string_view name) const {
+  absl::StatusOr<std::string> Derive(
+      std::string_view name, const std::vector<std::string> &more = {}) const {
     std::string out = absl::StrCat(overlay_, ".", name);
-    ASSIGN_OR_RETURN(
-        ScriptOutcome outcome,
-        Mkrootfs({"--base", base_, "--qemu-img", ScriptPathFromEnv("QEMU_IMG"),
-                  "--flat", overlay_, "--out", out, "--passwd-line",
-                  "_rpc:x:989:65534::/run/rpcbind:/usr/sbin/nologin",
-                  "--group-line", "rpcgrp:x:990:"}));
+    std::vector<std::string> args = {
+        "--base",        base_,
+        "--qemu-img",    ScriptPathFromEnv("QEMU_IMG"),
+        "--flat",        overlay_,
+        "--out",         out,
+        "--passwd-line", "_rpc:x:989:65534::/run/rpcbind:/usr/sbin/nologin",
+        "--group-line",  "rpcgrp:x:990:"};
+    args.insert(args.end(), more.begin(), more.end());
+    ASSIGN_OR_RETURN(ScriptOutcome outcome, Mkrootfs(args));
     if (outcome.exit_code == 0 && outcome.output.empty()) return out;
     return InternalErrorBuilder()
            << "exit code " << outcome.exit_code << ": " << outcome.output;
@@ -508,6 +526,31 @@ TEST_F(DeriveTest, WhatTheBaseLacksIsAdded) {
                                     Field(&ImageInode::mtime, kEpoch)))
         << path;
   }
+}
+
+TEST_F(DeriveTest, FilesOfTheHostAreAdded) {
+  ASSERT_OK_AND_ASSIGN(std::string stage, Stage());
+  ASSERT_OK_AND_ASSIGN(
+      std::string derived,
+      Derive("files", {"--tree", "/opt/=", absl::StrCat(stage, "/runner")}));
+  std::string raw = absl::StrCat(derived, ".raw");
+  ASSERT_THAT(Convert(derived, raw, "raw"), IsOk());
+  EXPECT_THAT(Debugfs(absl::StrCat(raw, "?offset=", kFirstBlock * kBlock),
+                      "cat /opt/runner"),
+              IsOkAndHolds("a program"));
+}
+
+// debugfs exits 0 all the same.
+TEST_F(DeriveTest, AFileTheBaseHasNoRoomForIsAnError) {
+  ASSERT_OK_AND_ASSIGN(std::string stage, Stage());
+  std::string large = absl::StrCat(stage, "/large");
+  constexpr size_t kMoreThanTheBase = size_t{33} << 20;
+  ASSERT_THAT(ScriptWriteFile(large, std::string(kMoreThanTheBase, 'x')),
+              IsOk());
+  EXPECT_THAT(
+      Derive("full", {"--tree", "/opt/=", large}),
+      StatusIs(absl::StatusCode::kInternal,
+               AllOf(HasSubstr("exit code 1"), HasSubstr("debugfs failed"))));
 }
 
 TEST_F(DeriveTest, TheSameInputsMakeTheSameImage) {

@@ -186,6 +186,15 @@ TEST(ReadTarTest, AnythingElseIsAnError) {
   EXPECT_THAT(ReadTar(plain),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("name: unsupported type of tar entry, 'x'")));
+
+  ASSERT_OK_AND_ASSIGN(std::string number,
+                       WriteTar(std::vector<TarEntry>{File("name", "")}));
+  constexpr size_t kLastModeDigit = 106;
+  size_t more = static_cast<size_t>('9' - number[kLastModeDigit]);
+  number[kLastModeDigit] = '9';
+  RaiseChecksum(number, more);
+  EXPECT_THAT(ReadTar(number), StatusIs(absl::StatusCode::kInvalidArgument,
+                                        HasSubstr("not octal: name")));
 }
 
 }  // namespace
