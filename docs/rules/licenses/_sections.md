@@ -29,19 +29,17 @@ the wording quoted.
   mount). By licence: Apache-2.0 (abseil-cpp, gloop: 2), Apache-2.0 WITH
   LLVM-exception (the LLVM runtime libraries: 1), LGPL-2.1 (glibc: 1),
   public domain (SQLite: 1).
-- **27 more Bazel modules** are in the resolved graph (30 in all): 16
-  Apache-2.0, 3 BSD-3-Clause, 1 zlib, 1 MIT (liburing, which only the
-  testonly xfstests programs link; elected from a dual licence), 1
-  GPL-3.0-or-later (gawk, a build tool), and 5 **unverified** because they
-  are resolved but never fetched (boringssl, jq.bzl, libpfm, stardoc,
-  tcmalloc). 19 are build-only, 3 are test or benchmark only, 5 are not
-  fetched.
-- **19 other pinned downloads and tools:** 7 build tools (LLVM release,
+- **26 more Bazel modules** are in the resolved graph (29 in all): 16
+  Apache-2.0, 3 BSD-3-Clause, 1 zlib, 1 GPL-3.0-or-later (gawk, a build
+  tool), and 5 **unverified** because they are resolved but never fetched
+  (boringssl, jq.bzl, libpfm, stardoc, tcmalloc). 19 are build-only, 2 are
+  test or benchmark only, 5 are not fetched.
+- **20 other pinned downloads and tools:** 7 build tools (LLVM release,
   the toolchain's runtime `.deb`s, Python, bazel_lib's tool binaries, uv,
-  pandoc, Google's style guides) and 12 test or developer tools and images
-  (JDK for TLC, act, cthon04, pjdfstest, pynfs, xfstests, xfsprogs, SibylFS's
-  checker, test suite and model source, the two TLA+ jars, the Debian cloud
-  image).
+  pandoc, Google's style guides) and 13 test or developer tools and images
+  (JDK for TLC, act, cthon04, liburing, pjdfstest, pynfs, xfstests,
+  xfsprogs, SibylFS's checker, test suite and model source, the two TLA+
+  jars, the Debian cloud image).
 - **The package sets for the test guests:** 137 Debian trixie `.deb`s (all
   on disk,
   132 with a copyright file: 93 distinct files, 41 GPL, 12 LGPL, 40
@@ -130,8 +128,8 @@ Build configuration only, no code in the binaries: `bazel_tools`, `platforms`,
 
 ### 2. Bazel modules that are not linked
 
-The resolved graph (`bazel mod graph`) is 30 modules: the three linked above
-and these 27. "Fetched" means the directory is in the output base and its
+The resolved graph (`bazel mod graph`) is 29 modules: the three linked above
+and these 26. "Fetched" means the directory is in the output base and its
 licence file was read there.
 
 | Module | Version | Licence as read | Use |
@@ -143,7 +141,6 @@ licence file was read there.
 | gawk | 5.3.2.bcr.3 | GPL-3.0-or-later (`COPYING` is GPL v3) | build tool: `rules_distroless` builds and runs it from source; nothing of it is in an output |
 | google_benchmark | 1.9.5 | Apache-2.0 | bench binaries only |
 | googletest | 1.18.0.bcr.1 | BSD-3-Clause (`LICENSE`, "Neither the name of Google Inc.") | test binaries only |
-| liburing | 2.14 | MIT or LGPL-2.1 (dual); the sources are `SPDX-License-Identifier: MIT`; one `io_uring.h` is `(GPL-2.0 WITH Linux-syscall-note) OR MIT`; `external/liburing+/README`: "All software contained within this repo is dual licensed LGPL and MIT"; `LICENSE` is the MIT text; dcfs elects MIT | linked into the testonly xfstests programs of the guest only (`third_party/xfstests/README.md`); no dcfs binary links it |
 | mboworks_bzl | 0.5.1 | Apache-2.0 | build rules (via toolchains_llvm) |
 | platforms | 1.1.0 | Apache-2.0 | build configuration |
 | protobuf | 35.0 | BSD-3-Clause (`LICENSE`) | dependency of gloop and rules_python; fetched, not linked |
@@ -179,6 +176,7 @@ licence file was read there.
 | Google style guides (`google_styleguide`) | commit b2a398d17f5e (gh-pages tip, 2026-10-17) | CC-BY-3.0 (`LICENSE`: "Creative Commons Legal Code, Attribution 3.0 Unported"; `README.md`: "The style guides in this project are licensed under the CC-By 3.0 License") | `external/+http_archive+google_styleguide/LICENSE` | build input: rendered to Markdown by pandoc for reviewers (`//third_party/google_styleguide:guides`); the rendered copies are derived works credited to Google in `third_party/google_styleguide/README.md`, never shipped |
 | Abseil Tips of the Week (`abseil_tips`) | commit e9e24835cb88 (master tip, 2026-10-17) | Apache-2.0 (`LICENSE`: "Apache License Version 2.0, January 2004") | `external/+http_archive+abseil_tips/LICENSE` | build input: indexed by `//third_party/abseil_tips` for reviewers (the posts are read, not copied); the outputs are never shipped |
 | act | 0.2.89 | MIT | `external/+http_archive+act/LICENSE` | developer machine only (runs CI in Docker) |
+| liburing | 2.14 | MIT or LGPL-2.1 (dual); the sources are `SPDX-License-Identifier: MIT`; one `io_uring.h` is `(GPL-2.0 WITH Linux-syscall-note) OR MIT`; `external/+http_archive+liburing/README`: "All software contained within this repo is dual licensed LGPL and MIT"; `LICENSE` is the MIT text; dcfs elects MIT | `external/+http_archive+liburing/` | test-only: linked into the testonly xfstests programs of the guest only (`third_party/xfstests/README.md`); no dcfs binary links it |
 | pjdfstest | 85a8aea9e6 | BSD-2-Clause | `COPYING`: "License for all regression tests available with pjdfstest ... Redistribution and use in source and binary forms, with or without modification, are permitted provided that ... 1. ... 2. ..." (two clauses) | test program run in the guests, built from the fetched source |
 | LTP | 20260930 | GPL-2.0 | `COPYING`: "GNU GENERAL PUBLIC LICENSE Version 2, June 1991" | test-only library and lock-case programs run in the guests, built from the fetched source; never distributed or linked into a shipped binary |
 | pynfs | pynfs-0.5 | GPL-2.0 (`COPYING`: "This project as a whole is available under the terms of version 2 of the GNU General Public License as published by the Free Software Foundation", no "or later"; the same file names bundled PLY as LGPL-2.1-or-later and the `.x` files a simplified BSD licence, but PLY is not in the tarball: `xdr/xdrgen.py` imports it, and nothing of it is fetched by this pin -- the runner takes it from the distribution's python3-ply package in the guest) | `external/+http_archive+pynfs/COPYING` | test suite run in the guests (the differential runner, `third_party/pynfs/README.md`); never distributed |

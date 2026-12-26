@@ -3,3 +3,5 @@
 //...
 # LLVM's source overlay, which names the stub repositories.
 @dircachefs//third_party/llvm:support
+# A program of the guests that links liburing, which needs our patch.
+@dircachefs//test/qemu:guest_bin_fsstress

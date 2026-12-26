@@ -6,8 +6,12 @@ did, left in F440).
 
 ## Pin
 
-liburing 2.14 from the Bazel Central Registry, with `single_version_override`
-in `MODULE.bazel` applying the patch here (`patch_strip = 1`).
+liburing 2.14: upstream's archive and the Bazel Central Registry's
+`BUILD.bazel` for it, by an `http_archive` of `MODULE.bazel` that applies the
+patch here. The archive's hash is the one in the registry's `source.json`. It
+is no `bazel_dep`, because a patch to one is an override, and Bazel ignores
+the overrides of every module but the root: liburing would not compile in a
+module that depends on this one (`test/non_root_module`).
 
 ## Patches
 
@@ -22,7 +26,7 @@ in `MODULE.bazel` applying the patch here (`patch_strip = 1`).
 
 ## Updating the pin
 
-Change the `version` of the override, check whether the genrule still `cd`s
-before `configure` (drop the patch if upstream fixed it), and refresh the
-lock file with `bazel mod deps --lockfile_mode=update`. Verify with a build
+Take the URL, the `strip_prefix` and both hashes from the new version's
+`source.json` in the registry, and check whether the genrule still `cd`s
+before `configure` (drop the patch if the registry fixed it). Verify with a build
 that blocks the host compilers (`third_party/llvm/README.md`).

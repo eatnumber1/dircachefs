@@ -220,7 +220,7 @@ build --linkopt -Wl,--fatal-warnings
 #   warns on every build.
 # - google_benchmark: mutex.h's annotated Lock/Unlock wrapper trips
 #   -Wthread-safety-analysis (clang only; upstream builds with it).
-build --per_file_copt=liburing[+]/@-Wno-unused-parameter
+build --per_file_copt=[+]liburing/@-Wno-unused-parameter
 build --per_file_copt=google_benchmark[+]/@-Wno-thread-safety-analysis
 
 # Link statically everywhere (glibc stays dynamic in the shipped daemon, F1627;
