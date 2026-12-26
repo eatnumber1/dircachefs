@@ -628,10 +628,17 @@ class DirCacheFS : private Bookkeeping {
   void HoldByHiddenName(const FileLosingName &file,
                         std::optional<FileDescriptor> &held);
 
-  // Before phase 1 of a change that a program makes to names in `directories`:
-  // an error if one has no row (RequireAttr) or if dcfs could not give back a
-  // name that it took in it. The hidden names that wait for such a change go.
-  absl::Status PrepareNames(std::initializer_list<InodeId> directories);
+  // Before phase 1 of a change that a program makes to `names`: an error if a
+  // directory of them has no row (RequireAttr) or if dcfs could not give back a
+  // name that it took in it. The hidden names that wait for such a change go,
+  // and one that a program names itself gives way: the program is to find
+  // nothing by it, and must not replace the file.
+  struct NameToChange {
+    InodeId directory = 0;
+    std::string_view name;
+  };
+  absl::Status PrepareNames(std::initializer_list<NameToChange> names);
+  absl::Status GiveWay(const NameToChange &name);
   // After it, or a set of a modification time: the directories' times are of
   // that change.
   void NamesChanged(std::initializer_list<InodeId> directories);
@@ -653,6 +660,11 @@ class DirCacheFS : private Bookkeeping {
   void LeaveHiddenNames();
   // One of them. If it cannot be removed, it waits.
   void RemoveHiddenName(const HiddenFiles::HiddenName &hidden);
+  // `change`, a rename or a removal of `hidden` in its directory that no
+  // program asked for: the directory gets its modification time back.
+  absl::Status ChangeHiddenName(HiddenFiles &hidden_files,
+                                const HiddenFiles::HiddenName &hidden,
+                                absl::FunctionRef<absl::Status()> change);
   absl::Status TryRemoveHiddenName(HiddenFiles &hidden_files,
                                    const HiddenFiles::HiddenName &hidden);
 

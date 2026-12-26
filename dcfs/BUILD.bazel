@@ -1944,6 +1944,7 @@ cc_library(
       "//bedrock:credentials",
       "//bedrock:fusectl",
       ":hidden_files",
+      ":hidden_names",
       ":migrate",
       ":mounts_below",
       "//fusewire:fuse_request",

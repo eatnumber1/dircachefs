@@ -18716,6 +18716,50 @@ TEST_F(DirCacheFSTest, ARemovedFileStaysByAHiddenNameUntilItsForget) {
   EXPECT_EQ(Getattr(file).first.error, -ESTALE);
 }
 
+// A program that names a hidden name itself finds nothing there, and may make
+// its own: the removed file, which another has open, stays by a new one. If the
+// server refuses that, the program's change fails before it can replace it.
+TEST_F(DirCacheFSTest, AHiddenNameGivesWayToAProgramsOwn) {
+  std::vector<std::string> kinds = {"mkdir", "link", "rename", "unlink"};
+  for (const std::string &kind : kinds) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(kind), 0755), IsOk());
+    WriteFile(Path(absl::StrCat(kind, "/file")), "text");
+    WriteFile(Path(absl::StrCat(kind, "/other")));
+  }
+  Start();
+  HideRemovedFiles();
+  for (const std::string &kind : kinds) {
+    SCOPED_TRACE(kind);
+    InodeId dir = static_cast<InodeId>(Lookup(kRootInode, kind).second.nodeid);
+    InodeId file = static_cast<InodeId>(Lookup(dir, "file").second.nodeid);
+    InodeId other = static_cast<InodeId>(Lookup(dir, "other").second.nodeid);
+    ASSERT_EQ(Open(file, O_RDONLY).first.error, 0);
+    ASSERT_EQ(Unlink(dir, "file").error, 0);
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> hidden, HiddenIn(Path(kind)));
+    ASSERT_THAT(hidden, SizeIs(1));
+    std::string name = hidden.front();
+    auto change = [&] {
+      if (kind == "mkdir") return Mkdir(dir, name).first.error;
+      if (kind == "link") return Link(other, dir, name).error;
+      if (kind == "rename") return Rename(dir, "other", dir, name).error;
+      return Unlink(dir, name).error;
+    };
+    NameChanges() = {NameChange::kRefused};
+    EXPECT_EQ(change(), -EIO);
+    EXPECT_THAT(HiddenIn(Path(kind)), IsOkAndHolds(ElementsAre(name)));
+    EXPECT_EQ(change(), kind == "unlink" ? -ENOENT : 0);
+    EXPECT_EQ(Lookup(dir, name).second.nodeid == 0, kind == "unlink");
+    EXPECT_EQ(Getattr(file).second.size, 4u);
+    std::vector<HiddenFiles::HiddenName> names = hidden_->Names();
+    EXPECT_THAT(names,
+                Contains(Field(&HiddenFiles::HiddenName::name,
+                               Field(&NameInDirectory::directory, dir))));
+    EXPECT_THAT(names,
+                Not(Contains(Field(&HiddenFiles::HiddenName::name,
+                                   Field(&NameInDirectory::name, name)))));
+  }
+}
+
 // A name that the NFS client gave a removed file goes when the client will,
 // which tells nobody. Until a listing has none, the kernel keeps nothing of it,
 // of its directory and of its file, and neither does dcfs.
