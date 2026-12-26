@@ -33,7 +33,7 @@
 # how it gets measured); `count_killers`, which counts the tests that kill a
 # mutant only the tests linking the library kill (over 30 minutes for the
 # first mutant of a small file, remote). The setup steps are mutation.yml's,
-# copied, not shared: tools/ci_disk_cache_test.py reads them in that file.
+# copied, not shared: tools/ci_workflow/rotation.cc reads them in that file.
 
 name: Mutation drop-branch backfill
 

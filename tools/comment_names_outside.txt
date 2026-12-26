@@ -49,3 +49,5 @@ OpenSomething	an example name in a usage comment
 SomeStatusReturningCall	an example name in a usage comment
 CamelCase	the naming style, not a name
 TypedefCase	clang-tidy, readability-identifier-naming's option (.clang-tidy)
+DiskCacheClient	Bazel, remote/disk/DiskCacheClient.java
+ProcessInvoker	actions/runner, Runner.Sdk/ProcessInvoker.cs

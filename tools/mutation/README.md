@@ -367,7 +367,7 @@ edit elsewhere moves no mutant to another night, and two mutants of one key
   for the largest group a C++ shard is 370 x 2.6 / 5 + 12 = 204 minutes and
   a TLA+ shard 1,229 x 4.2 / 23 + 10 = 234, each under four hours (the
   arithmetic is in the comment of `mutation.yml` and checked by
-  `tools/ci_disk_cache_test.py`). The largest group's night is 6,414
+  `tools/ci_workflow/rotation.cc`). The largest group's night is 6,414
   machine-minutes over 6 runners, 17.8 hours (an average night 16.4); the
   kernel cache is linked in first, so a C++ baseline is not 35 to 56 minutes;
 - no time budget: the content of a run never depends on a clock. The

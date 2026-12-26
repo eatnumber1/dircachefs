@@ -63,7 +63,7 @@ class CiDiffCoverageTest(unittest.TestCase):
 
     def test_ci_runs_the_one_command_on_the_published_report(self):
         text = pathlib.Path(WORKFLOW).read_text(encoding="utf-8")
-        # Like ci_disk_cache_test.py, inspect the one regular workflow site.
+        # Like tools/ci_workflow, inspect the one regular workflow site.
         # YAML has no model of the shell command inside its run scalar; do
         # not execute that scalar (it also runs Bazel).
         commands = re.findall(

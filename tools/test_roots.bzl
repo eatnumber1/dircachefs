@@ -32,6 +32,7 @@ TEST_ROOT_PACKAGES = [
     "tools/agents",
     "tools/base",
     "tools/badges",
+    "tools/ci_workflow",
     "tools/dedup",
     "tools/diff_coverage",
     "tools/fuse_extract",

@@ -34,7 +34,7 @@
 # C++ and 5162 + 23 x 10 = 5392 TLA+ machine-minutes, 6414 in all, over 6
 # runners: 1069 minutes, 17.8 hours. An average night is 342 x 2.6 + 1121 x
 # 4.2 = 5597 machine-minutes (15.5 hours over 6, 16.4 with the baselines),
-# so a night fits in a day and the checks of tools/ci_disk_cache_test.py
+# so a night fits in a day and the checks of tools/ci_workflow/rotation.cc
 # hold the largest group to 20 hours.
 #
 # The report job merges the shards, compares with the latest earlier
@@ -169,7 +169,7 @@ jobs:
       # valid cache, and each restore adds to what is there. Each takes the
       # newest artifact of that presubmit shard (.github/actions/
       # disk-cache-restore). A fourth presubmit shard needs a fourth step:
-      # tools/ci_disk_cache_test.py (RotationTest) reads the matrix and fails
+      # tools/ci_workflow/rotation.cc reads the matrix and fails
       # without it.
       - name: Restore the Bazel disk cache (presubmit shard 0, read-only)
         uses: ./.github/actions/disk-cache-restore

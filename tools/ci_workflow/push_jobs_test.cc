@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "tools/ci_workflow/push_jobs.h"
+
+#include <array>
+#include <string>
+#include <string_view>
+
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/ci_workflow/workflow.h"
+#include "tools/ci_workflow/workflow_edits.h"
+
+namespace dcfs {
+namespace {
+
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::Not;
+using ::testing::SizeIs;
+
+TEST(UntestedBuildTest, PresubmitsFirstShardBuildsWhatNoTestNeeds) {
+  EXPECT_THAT(UntestedBuildProblems(WorkflowOf(kCi)), IsEmpty());
+  for (const Edit &edit : std::to_array<Edit>({
+           {.old_text = "Build what no test needs (shard 0)",
+            .new_text = "Build it"},
+           {.old_text = "--skip_incompatible_explicit_targets ",
+            .new_text = ""},
+           {.old_text = "if: ${{ !cancelled() && matrix.shard == 0 }}",
+            .new_text = "if: ${{ matrix.shard == 0 }}"},
+           {.old_text = "if: ${{ !cancelled() && matrix.shard == 0 }}",
+            .new_text = "if: ${{ !cancelled() }}"},
+       })) {
+    EXPECT_THAT(UntestedBuildProblems(CiEditedFrom("presubmit", edit)),
+                SizeIs(1))
+        << edit.old_text;
+  }
+}
+
+TEST(JudgedBaseTest, BothJobsJudgeFromTheLastRunThatPassed) {
+  EXPECT_THAT(JudgedBaseProblems(WorkflowOf(kCi)), IsEmpty());
+}
+
+TEST(JudgedBaseTest, BadWorkflowsAreRejected) {
+  // From the coverage job on: jobs before it have `actions: read` too.
+  for (const Edit &edit : std::to_array<Edit>({
+           {.old_text = "steps.diffbase.outputs.base }}",
+            .new_text = "github.event.before }}"},
+           {.old_text = "--marker=history-judged",
+            .new_text = "--marker=diff-coverage-judged"},
+           {.old_text =
+                "--fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 >>",
+            .new_text = "--fallback= >>"},
+           {.old_text = "      actions: read\n    steps:",
+            .new_text = "    steps:"},
+           {.old_text = "          name: diff-coverage-judged\n",
+            .new_text = "          name: other\n"},
+           {.old_text =
+                "if: ${{ github.event_name == 'push' && steps.gate.outcome == "
+                "'success' }}\n        uses: actions/upload-artifact",
+            .new_text =
+                "if: ${{ always() }}\n        uses: actions/upload-artifact"},
+           {.old_text =
+                "          GH_TOKEN: ${{ github.token }}\n"
+                "        run: python3 -I tools/agents/bazel_gate.py bazel run "
+                "//tools:last_judged",
+            .new_text =
+                "        run: python3 -I tools/agents/bazel_gate.py bazel run "
+                "//tools:last_judged"},
+           {.old_text = "//tools:last_judged --",
+            .new_text = "//tools:last_judged -- $(echo $GH_TOKEN)"},
+           {.old_text = " || steps.diffbase.outcome == 'success'",
+            .new_text = ""},
+           {.old_text =
+                "github.event_name == 'push' && steps.diffcov.outcome == "
+                "'success' }}\n        uses:",
+            .new_text = "steps.diffcov.outcome == 'success' }}\n        uses:"},
+           {.old_text = "//tools:last_judged", .new_text = "//tools:other"},
+           {.old_text = "id: diffcov\n", .new_text = "id: other\n"},
+       })) {
+    EXPECT_THAT(JudgedBaseProblems(CiEditedFrom("coverage", edit)),
+                Not(IsEmpty()))
+        << edit.old_text;
+  }
+}
+
+TEST(JudgedBaseTest, AnEchoWithoutTheTokenPrintsNothing) {
+  EXPECT_THAT(JudgedBaseProblems(CiEditedFrom(
+                  "coverage", {.old_text = "//tools:last_judged --",
+                               .new_text = "//tools:last_judged -- $(echo)"})),
+              IsEmpty());
+}
+
+TEST(JudgedBaseTest, CoverageJudgesEveryPushAndPullRequest) {
+  EXPECT_THAT(EventsWithoutCoverage(WorkflowOf(kCi)), IsEmpty());
+  EXPECT_THAT(EventsWithoutCoverage(
+                  CiEditedFrom("coverage", {"github.event_name != 'schedule'",
+                                            "github.event_name == 'push'"})),
+              ElementsAre("pull_request"));
+  EXPECT_THAT(EventsWithoutCoverage(ParseWorkflow("jobs:\n")), SizeIs(2));
+}
+
+TEST(ReportsTest, OneReadOnlyJobMakesEveryReport) {
+  EXPECT_THAT(ReportsProblems(WorkflowOf(kCi)), IsEmpty());
+}
+
+TEST(ReportsTest, ABrokenJobIsRejected) {
+  struct BadReports {
+    Edit edit;
+    std::string_view problem;
+  };
+  std::string text = FileOf(kCi);
+  for (const BadReports &bad : std::to_array<BadReports>({
+           {.edit = {.old_text = "      - asan\n", .new_text = ""},
+            .problem = "reports does not wait for job asan"},
+           {.edit = {.old_text = "\n  asan:\n",
+                     .new_text = "\n  asan:\n        run: exec bazel run "
+                                 "//tools:ci_profile\n"},
+            .problem = "job asan builds a report tool"},
+           {.edit = {.old_text = "\n  badges:\n",
+                     .new_text = "\n  badges:\n        run: bazel info\n"},
+            .problem = "job badges, which may write, runs Bazel"},
+           {.edit = {.old_text = "\n  reports:\n",
+                     .new_text = "\n  reports:\n      contents: write\n"},
+            .problem = "reports may write to the repository"},
+           {.edit = {.old_text = "\n  reports:\n", .new_text = "\n  report:\n"},
+            .problem = "no job reports"},
+       })) {
+    EXPECT_THAT(ReportsProblems(ParseWorkflow(Edited(text, bad.edit))),
+                ElementsAre(bad.problem));
+  }
+}
+
+TEST(GateExecTest, EveryTestDriverStepExecsTheGate) {
+  for (std::string_view variable : {kCi, kRotation, kBackfill}) {
+    EXPECT_THAT(GateWithoutExec(WorkflowOf(variable)), IsEmpty()) << variable;
+  }
+  EXPECT_THAT(
+      GateWithoutExec(CiEditedFrom(
+          "presubmit", {"exec python3 -I tools/agents/bazel_gate.py bazel run "
+                        "//tools:ci_test_driver",
+                        "python3 -I tools/agents/bazel_gate.py bazel run "
+                        "//tools:ci_test_driver"})),
+      ElementsAre(HasSubstr("runs the gate without exec")));
+}
+
+TEST(GuardOrderTest, TheGuardRunsAfterTheRestoresItDownloadsFor) {
+  EXPECT_THAT(GuardOrderProblems(WorkflowOf(kCi)), IsEmpty());
+  std::string text = FileOf(kCi);
+  std::string job = text.substr(text.find("\n  presubmit:\n"));
+  constexpr std::string_view kGuard = "Guard against a host Android SDK";
+  std::string moved =
+      WithStepAfter(job, "Restore the repository cache", kGuard);
+  EXPECT_THAT(
+      GuardOrderProblems(ParseWorkflow(absl::StrCat("jobs:", moved))),
+      ElementsAre("the guard runs before `Restore the repository cache`"));
+  EXPECT_THAT(GuardOrderProblems(CiEditedFrom(
+                  "presubmit", {.old_text = "Restore the repository cache",
+                                .new_text = "Restore it"})),
+              ElementsAre(HasSubstr("the guard runs before")));
+  EXPECT_THAT(GuardOrderProblems(CiEditedFrom(
+                  "presubmit", {.old_text = "bazel build --nobuild",
+                                .new_text = "bazel info"})),
+              ElementsAre(HasSubstr("the guard no longer runs")));
+  EXPECT_THAT(GuardOrderProblems(CiEditedFrom("presubmit", {kGuard, "Guard"})),
+              ElementsAre("no guard step in presubmit"));
+  EXPECT_THAT(GuardOrderProblems(
+                  CiEditedFrom("presubmit", {"ANDROID_HOME=", "OTHER="})),
+              ElementsAre(HasSubstr("the guard no longer runs")));
+}
+
+TEST(DebianTreesTest, AreFetchedWholeInEveryConfiguration) {
+  std::string bazelrc = FileOf(kBazelrc);
+  EXPECT_THAT(PartialTrees(bazelrc), IsEmpty());
+  EXPECT_THAT(PartialTrees(absl::StrReplaceAll(
+                  bazelrc, {{"common --remote_download_regex=",
+                             "common:remote --remote_download_regex="}})),
+              Not(IsEmpty()));
+}
+
+}  // namespace
+}  // namespace dcfs

@@ -162,7 +162,7 @@
 // CI's modes (--pushed and --pull-request) run everything above except diff
 // coverage, which CI's coverage job runs over all changed files on the same
 // push (and pull request), AFTER and the named checks of kAfterExtra, which
-// presubmit runs there (tools/ci_disk_cache_test.py pins that every one is
+// presubmit runs there (tools/ci_push_jobs_test.cc pins that every one is
 // in its run); presubmit, full, asan and ubsan run the tests, on runners
 // with a cache. One runner with none got 75 of 1487 tests in 40 minutes (run
 // 49463938087, cancelled at its limit), and the checks took 5690 s of the

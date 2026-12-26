@@ -31,7 +31,6 @@ tools/agents/gate_adversary.py
 tools/agents/gate_adversary_test.py
 tools/banned_symbols.py
 tools/ci_diff_coverage_test.py
-tools/ci_disk_cache_test.py
 tools/coverage_diff.py
 tools/coverage_diff_test.py
 tools/diff_coverage/check_main.py

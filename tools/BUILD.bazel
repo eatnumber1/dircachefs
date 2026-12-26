@@ -1182,6 +1182,7 @@ cc_library(
         "//third_party/debian:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/badges:__pkg__",
+        "//tools/ci_workflow:__pkg__",
         "//tools/dedup:__pkg__",
         "//third_party/linux:__pkg__",
         "//third_party/abseil_tips:__pkg__",
@@ -2242,42 +2243,35 @@ cc_test(
     ],
 )
 
-# The disk-cache steps of the CI workflows: trimmed before every save, all
-# artifact names under one versioned prefix (run 40418654162), no disk cache
-# in actions/cache.
-py_test(
-    name = "ci_disk_cache_test",
+# The jobs of a push run what the history gate and the test driver leave to
+# them; //tools/ci_workflow:ci_workflow_test has the workflows' other rules.
+cc_test(
+    name = "ci_push_jobs_test",
     size = "small",
     timeout = "short",
-    srcs = ["ci_disk_cache_test.py"],
-    args = [
-        "workflow=$(rootpath //:.github/workflows/ci.yml)",
-        "workflow=$(rootpath //:.github/workflows/mutation.yml)",
-        "workflow=$(rootpath //:.github/workflows/mutation-drop-branch-backfill.yml)",
-        "prepare=$(rootpath //:.github/ci/prepare.sh)",
-        "save_action=$(rootpath //:.github/actions/disk-cache-save/action.yml)",
-        "restore_action=$(rootpath //:.github/actions/disk-cache-restore/action.yml)",
-        "bazelrc=$(rootpath //:.bazelrc)",
-        "gate_source=$(rootpath history_gate_main.cc)",
-        "tools_build=$(rootpath BUILD.bazel)",
-        "driver_source=$(rootpath ci_test_driver.cc)",
-    ] + [
-        "cached_kernel=" + kernel
-        for kernel in CACHED_KERNELS
-    ],
+    srcs = ["ci_push_jobs_test.cc"],
     data = [
         "//:.bazelrc",
-        "//:.github/actions/disk-cache-restore/action.yml",
-        "//:.github/actions/disk-cache-save/action.yml",
-        "//:.github/ci/prepare.sh",
         "//:.github/workflows/ci.yml",
-        "//:.github/workflows/mutation-drop-branch-backfill.yml",
-        "//:.github/workflows/mutation.yml",
         "BUILD.bazel",
         "ci_test_driver.cc",
         "history_gate_main.cc",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "BAZELRC": "$(rootpath //:.bazelrc)",
+        "CI_WORKFLOW": "$(rootpath //:.github/workflows/ci.yml)",
+        "DRIVER_SOURCE": "$(rootpath ci_test_driver.cc)",
+        "GATE_SOURCE": "$(rootpath history_gate_main.cc)",
+        "TOOLS_BUILD": "$(rootpath BUILD.bazel)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//tools/ci_workflow:rules",
+        "//tools/ci_workflow:workflow_edits",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 py_test(
@@ -3754,6 +3748,7 @@ cc_test(
         "$(rootpaths //tools/agents:style_findings)",
         "$(rootpaths //tools/badges:style_findings)",
         "$(rootpaths //tools/base:style_findings)",
+        "$(rootpaths //tools/ci_workflow:style_findings)",
         "$(rootpaths //tools/dedup:style_findings)",
         "$(rootpaths //tools/fuse_extract:style_findings)",
         "$(rootpaths //tools/licence_use:style_findings)",
@@ -3791,6 +3786,7 @@ cc_test(
         "//tools/agents:style_findings",
         "//tools/badges:style_findings",
         "//tools/base:style_findings",
+        "//tools/ci_workflow:style_findings",
         "//tools/dedup:style_findings",
         "//tools/fuse_extract:style_findings",
         "//tools/licence_use:style_findings",
@@ -3973,6 +3969,7 @@ _CXX_SOURCES = [
     "//test/qemu:all_cxx_sources",
     "//tools/badges:all_cxx_sources",
     "//tools/base:all_cxx_sources",
+    "//tools/ci_workflow:all_cxx_sources",
     "//tools/dedup:all_cxx_sources",
     "//tools/fuse_extract:all_cxx_sources",
     "//tools/licence_use:all_cxx_sources",
@@ -4915,6 +4912,7 @@ cc_library(
     hdrs = ["test_environment.h"],
     visibility = [
         "//test/qemu:__pkg__",
+        "//tools/ci_workflow:__pkg__",
         "//tools/fuse_extract:__pkg__",
         "//tools/licence_use:__pkg__",
         "//tools/parser_proof:__pkg__",
