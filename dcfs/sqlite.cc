@@ -199,6 +199,7 @@ Statement::Statement(Statement &&o) noexcept : Statement() {
 Statement &Statement::operator=(Statement &&o) noexcept {
   using std::swap;
   swap(stmt_, o.stmt_);
+  swap(has_secret_, o.has_secret_);
   swap(observer_, o.observer_);
   return *this;
 }
@@ -286,6 +287,11 @@ absl::Status Statement::Bind(int index, std::span<const uint8_t> value) {
       sqlite3_bind_blob64(stmt_, index, ptr, value.size(), Transient()));
 }
 
+absl::Status Statement::BindSecret(int index, std::span<const uint8_t> value) {
+  has_secret_ = true;
+  return Bind(index, value);
+}
+
 absl::Status Statement::Bind(int index, std::nullopt_t) { return Null(index); }
 
 absl::Status Statement::Null(int index) {
@@ -305,7 +311,8 @@ bool Statement::ColumnIsNull(int index) {
 }
 
 absl::StatusOr<bool> Statement::Step() {
-  VLOG(3) << "sqlite3_step: " << ExpandedSql();
+  VLOG(3) << "sqlite3_step: "
+          << (has_secret_ ? std::string(Sql()) : ExpandedSql());
   if (ProtocolEvents *observer = *observer_) {
     observer->SqliteStep(Sql());
   }

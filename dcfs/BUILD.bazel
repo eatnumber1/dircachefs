@@ -286,6 +286,49 @@ cc_test(
     ],
 )
 
+# The database beside the cache's with the key of those names.
+cc_library(
+    name = "hidden_name_notes",
+    srcs = ["hidden_name_notes.cc"],
+    hdrs = ["hidden_name_notes.h"],
+    deps = [
+      ":file_handle",
+      ":hidden_names",
+      "//bedrock:span_of",
+      ":sqlite",
+      "//bedrock:status",
+      "@absl//absl/functional:function_ref",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "hidden_name_notes_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["hidden_name_notes_test.cc"],
+    deps = [
+      ":file_handle",
+      ":hidden_name_notes",
+      ":hidden_names",
+      ":sqlite",
+      "//bedrock:status",
+      "//bedrock/testonly:assert_ok_and_assign",
+      "//bedrock/testonly:files",
+      "@absl//absl/log:globals",
+      "@absl//absl/log:scoped_mock_log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
+    ],
+)
+
 # The cache database's files reached by the directory's held descriptor
 # (docs/rules/design/fds-never-paths.md): SQLite's unix VFS's system calls.
 cc_library(
@@ -3924,6 +3967,36 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
+)
+
+cc_test(
+    name = "hidden_name_notes_sync_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["hidden_name_notes_sync_test.cc"],
+    linkopts = IO_COUNTS_WRAPS,
+    # A sanitizer's build counts nothing.
+    target_compatible_with = select({
+        "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":hidden_name_notes",
+        ":hidden_names",
+        ":sqlite",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//dcfs/testonly:io_counts",
+        "//dcfs/testonly:io_counts_wraps",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+    # wrap_manifest reads the linked binary.
+    visibility = ["//tools:__pkg__"],
 )
 
 cc_binary(

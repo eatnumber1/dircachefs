@@ -3766,6 +3766,7 @@ WRAP_BINARIES = [
     "//dcfs:fsck_test_bin",
     "//dcfs:fusectl_test_bin",
     "//dcfs:instruction_counts_test_bin",
+    "//dcfs:hidden_name_notes_sync_test",
     "//dcfs:io_counts_wraps_test",
     "//dcfs:main_static_checked",
     "//dcfs:main_static_hold",
@@ -3813,6 +3814,10 @@ UNCOUNTED_WRAP_BINARIES = {
         "file I/O (dcfs/testonly/io_counts.h), and " +
         "//dcfs:io_counts_wraps_test, linked with the same list, makes " +
         "each call and requires its count"
+    ),
+    "//dcfs:hidden_name_notes_sync_test": (
+        "it counts its own syncs (dcfs/testonly/io_counts.h) and requires " +
+        "some, so a wrap that never fired fails it"
     ),
     "//dcfs:io_counts_wraps_test": (
         "it makes each wrapped call itself and requires that " +
