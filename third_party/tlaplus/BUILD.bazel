@@ -54,6 +54,20 @@ tla_java_tool(
     visibility = ["//tools:__pkg__"],
 )
 
+# A class of TLC's in place of the pinned jar's, mended (README.md).
+tlc_run_classes(
+    name = "tlc_patches",
+    src = "patches/tlc2/util/StatePoolWriter.java",
+    visibility = ["//visibility:public"],
+)
+
+# What wakes the thread, for //tools:tlc_patches_test.
+tlc_run_classes(
+    name = "stray_wake",
+    src = "testdata/StrayWake.java",
+    visibility = ["//tools:__pkg__"],
+)
+
 # What SANY and TLC's configuration reader make of a module and
 # its .cfg files, as one XML document, for //formal/spec_check (README.md).
 tla_java_tool(

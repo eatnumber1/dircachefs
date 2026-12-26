@@ -119,12 +119,14 @@ TLC_RESOURCE_SETS = {
     ("largest", 16): _largest_16,
 }
 
-def tlc_command(java, jar, spec, config, xmx, tlc_args):
+def tlc_command(java, patches, jar, spec, config, xmx, tlc_args):
     """Returns TLC's command line, with run/TlcRun.java's {root}, {tmp} and
     {workers} in it.
 
     Args:
       java: the path of the JDK's `java` below {root}.
+      patches: the path below {root} of the classes that take the place of
+        TLC's own.
       jar: the path of TLC's jar below {root}.
       spec: the basename of the root module.
       config: the basename of the configuration.
@@ -145,8 +147,9 @@ def tlc_command(java, jar, spec, config, xmx, tlc_args):
         "-Xmx" + xmx,
         "-Xss4m",
         "-Djava.io.tmpdir={tmp}",
-        "-jar",
-        "{root}/" + jar,
+        "-cp",
+        "{root}/" + patches + ":{root}/" + jar,
+        "tlc2.TLC",
         "-workers",
         "{workers}",
         "-fp",
@@ -250,6 +253,7 @@ def _tlc_test_impl(ctx):
             "--seconds=" + _TIMEOUT_SECONDS[ctx.attr.timeout],
         ] + ["--input=" + f.path for f in inputs] + ["--"] + tlc_command(
             java = runtime.java_executable_exec_path,
+            patches = ctx.file._patches.path,
             jar = ctx.file._jar.path,
             spec = ctx.file.spec.basename,
             config = ctx.file.config.basename,
@@ -257,7 +261,7 @@ def _tlc_test_impl(ctx):
             tlc_args = ctx.attr.tlc_args,
         ),
         inputs = depset(
-            inputs + [ctx.file._jar, ctx.file._tlc_run],
+            inputs + [ctx.file._jar, ctx.file._patches, ctx.file._tlc_run],
             transitive = [runtime.files],
         ),
         outputs = [output],
@@ -376,6 +380,11 @@ _tlc_test = rule(
             default = "@remotejdk21_linux//:jdk",
             providers = [java_common.JavaRuntimeInfo],
         ),
+        "_patches": attr.label(
+            default = "//third_party/tlaplus:tlc_patches",
+            allow_single_file = True,
+            doc = "The classes that take the place of the pinned jar's.",
+        ),
         "_tlc_run": attr.label(
             default = "//third_party/tlaplus:tlc_run",
             allow_single_file = True,
@@ -490,8 +499,8 @@ def _tlc_run_classes_impl(ctx):
 
 tlc_run_classes = rule(
     implementation = _tlc_run_classes_impl,
-    doc = "Compiles the program of tlc_test's action into a directory, with " +
-          "the pinned JDK, against the pinned TLC jar.",
+    doc = "Compiles a class of tlc_test's action into a directory, with the " +
+          "pinned JDK, against the pinned TLC jar.",
     attrs = {
         "src": attr.label(allow_single_file = [".java"], mandatory = True),
         "_jar": attr.label(

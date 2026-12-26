@@ -11,8 +11,8 @@ What is here:
   specification's modules and configuration into a scratch directory, runs TLC
   and keeps its output and exit status; the test reads them, and passes if
   TLC found no error and left no state unchecked, or, with
-  `expect_violation`, if TLC reports exactly that violation (exit status 12 or 13 and the given text), or, with
-  `expect_deadlock`, if TLC reports a deadlock (exit status 11 and its
+  `expect_violation`, if TLC reports exactly that violation (exit status 12
+  or 13 and the given text), or, with `expect_deadlock`, if TLC reports a deadlock (exit status 11 and its
   message; only there). Any other outcome fails, a parse error (exit status
   150 and up) included.
   With `coverage` (a committed report of `ACTION COUNT` lines) and
@@ -30,9 +30,9 @@ What is here:
 - `run/TlcRun.java` is the action's program (target `:tlc_run`). It stops a
   TLC that takes longer than the test's `timeout`. It fails, so that Bazel
   keeps nothing, when TLC was stopped, was killed or could not run. No program
-  of ours but this one is among the action's inputs, so a model runs again only
-  when it, its configuration, TLC, the JDK or this program changes
-  (`testonly/tlc_classes_test.bzl` holds the list). `bazel build` of a
+  of ours but this one, and the mended class below, is among the action's
+  inputs, so a model runs again only when it, its configuration, TLC, the JDK
+  or one of the two changes (`testonly/tlc_classes_test.bzl` holds the list). `bazel build` of a
   `tlc_test` runs its model, too. `--nocache_test_results` repeats only the
   verdict; `--modify_execution_info=Tlc=+no-cache` runs TLC itself again.
 - `tools/tlc_test_main.cc` is the program every `tlc_test` runs, with the
@@ -51,6 +51,21 @@ What is here:
   branch). The registry here lists only what trace validation uses:
   `IOUtils` (environment variables), `Json` (`ndJsonDeserialize`) and
   `SequencesExt`.
+
+- `patches/tlc2/util/StatePoolWriter.java` and the target `:tlc_patches`: a
+  class of TLC 1.7.4 with one defect mended, put before `tla2tools.jar` on the
+  class path of every `tlc_test`. A queue of more than 8192 states goes to disk
+  by a thread that, in 1.7.4, ends for good if it is woken with nothing to
+  write, which `Object.wait` allows at any time; the next worker to need the
+  disk then waits for it for ever ([TLC's issue 1403][1403], mended on its main
+  branch only). `nfs_removal_mount_stays_test` stopped so on 2026-12-26, with
+  24,182 states on its queue. A larger buffer is no mend: with one of 262,144
+  states 24 of the 1366 tests ran out of heap. Trace validation does not
+  take the class: a trace's queue is a few states. Delete it with the first
+  stable release that has the mend. `//tools:tlc_patches_test`
+  wakes the thread so.
+
+[1403]: https://github.com/tlaplus/tlaplus/issues/1403
 
 - `tla_java_tool` (in `tlc.bzl`) and `sany/SanyDump.java` (target
   `:sany_dump`, step 12.27a): a Java program compiled against the pinned
@@ -104,7 +119,8 @@ All are declared in `MODULE.bazel`.
    `curl -sL <url> | sha256sum` (twice, to be sure the asset is stable).
 3. Update the `urls` and `sha256` of the `tla2tools` `http_file` in
    `MODULE.bazel`, and the version above.
-4. TLC's last line, "Finished in", and its exit statuses are part of `tools/tlc_test_runner.cc`'s contract:
+4. TLC's last line, "Finished in", its count of the states left and its exit
+   statuses are part of `tools/tlc_test_runner.cc`'s contract:
    check that a violation still exits with 12 (safety) or 13 (liveness),
    for example by running one known-bug test, and that a parse error exits
    with something else.

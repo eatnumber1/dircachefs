@@ -103,10 +103,10 @@ def _settings_impl(ctx):
         if action.mnemonic == "Tlc"
     ]
     asserts.equals(env, ctx.attr.command, [
-        word
+        _class_path_name(word)
         for word in tlc.argv[1:]
         if not word.startswith("--output=") and "/bin/java" not in word and
-           not word.endswith(".jar") and not word.endswith("/tlc_run")
+           not word.endswith("/tlc_run")
     ])
 
     # A model runs again when one of these changes, and only then: were a
@@ -114,6 +114,7 @@ def _settings_impl(ctx):
     # model.
     asserts.equals(env, sorted(ctx.attr.inputs + [
         "external/%s/file/tla2tools.jar",
+        "third_party/tlaplus/tlc_patches",
         "third_party/tlaplus/tlc_run",
     ]), sorted({
         _source_name(f): None
@@ -121,6 +122,16 @@ def _settings_impl(ctx):
         if "remotejdk21_linux" not in f.path
     }.keys()))
     return analysistest.end(env)
+
+def _class_path_name(word):
+    """`word`, or TLC's class path without the directories of its two parts:
+    the mended classes must come before the jar that has them too."""
+    if not word.startswith("{root}/"):
+        return word
+    return ":".join([
+        "{root}/%s/" + part.split("/")[-1]
+        for part in word.split(":")
+    ])
 
 def _source_name(file):
     """The path of `file` without the configuration it was built in, or the
@@ -233,7 +244,9 @@ def tlc_classes_test(name):
                 "-Xmx" + xmx,
                 "-Xss4m",
                 "-Djava.io.tmpdir={tmp}",
-                "-jar",
+                "-cp",
+                "{root}/%s/tlc_patches:{root}/%s/tla2tools.jar",
+                "tlc2.TLC",
                 "-workers",
                 "{workers}",
                 "-fp",

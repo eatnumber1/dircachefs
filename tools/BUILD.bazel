@@ -5378,6 +5378,32 @@ cc_test(
 )
 
 cc_test(
+    name = "tlc_patches_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tlc_patches_test.cc"],
+    data = [
+        "//third_party/tlaplus:stray_wake",
+        "//third_party/tlaplus:tlc_patches",
+        "@remotejdk21_linux//:jdk",
+        "@tla2tools//file",
+    ],
+    env = {
+        "JDK_FILES": "$(rootpaths @remotejdk21_linux//:jdk)",
+        "PATCHES": "$(rootpath //third_party/tlaplus:tlc_patches)",
+        "STRAY_WAKE": "$(rootpath //third_party/tlaplus:stray_wake)",
+        "TLC": "$(rootpath @tla2tools//file)",
+    },
+    deps = [
+        ":script_test",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "java_tool_test",
     size = "small",
     timeout = "short",

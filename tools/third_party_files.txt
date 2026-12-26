@@ -7,6 +7,7 @@
 # An inventory of files under another licence, checked against the tree.
 # shrink-only: no
 third_party/tlaplus/overrides/tlc2/overrides/TLCOverrides.java | MIT | test-only | reduced copy of the class of the same name in TLA+ CommunityModules (MIT, its LICENSE inside the jar)
+third_party/tlaplus/patches/tlc2/util/StatePoolWriter.java | MIT | test-only | the class of the same name of TLC 1.7.4 (MIT, Copyright (c) 2017 Microsoft Corporation, LICENSE of tlaplus), one defect mended
 third_party/xfstests/0001-dcfs-guest.patch | GPL-2.0-only | test-only | patches check (SPDX GPL-2.0) and common/rc (SPDX GPL-2.0+) of xfstests; a hunk against a GPL-2.0-only file makes the whole patch GPL-2.0-only (docs/licenses.md)
 third_party/pynfs/0001-no-rpc-timeout.patch | GPL-2.0-only | test-only | patches rpc.py (nfs4.0/lib/rpc and rpc) and nfs4client.py of pynfs (GPL-2.0, COPYING); the hunks are ours, a patch against GPL-2.0 files is GPL-2.0-only (docs/licenses.md)
 third_party/pjdfstest/0001-linux-portability.patch | BSD-2-Clause | test-only | patches tests/conf and tests/misc.sh of pjdfstest (COPYING, two clauses)
