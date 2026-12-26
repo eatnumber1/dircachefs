@@ -4,11 +4,15 @@
 #include <bits/time.h>
 #include <fcntl.h>
 #include <linux/stat.h>
+// include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
 #include <algorithm>
 #include <array>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -49,11 +53,14 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/forget_list.h"
 #include "dcfs/testonly/in_process_mount.h"
+#include "dcfs/testonly/process.h"
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/guest.h"
 
 namespace dcfs {
 namespace {
@@ -335,6 +342,17 @@ size_t ExpectedLookups(int step) {
     if (step >= from) ++held;
   }
   return held;
+}
+
+// Lets go of every descriptor a side holds.
+void CloseHolds(Side &side) {
+  side.d = FileDescriptor();
+  side.a = FileDescriptor();
+  side.c = FileDescriptor();
+  side.g = FileDescriptor();
+  side.p = FileDescriptor();
+  side.s = FileDescriptor();
+  side.n = FileDescriptor();
 }
 
 std::string BasicText(const struct statx &x) {
@@ -899,6 +917,9 @@ using Answers = absl::btree_map<std::string, std::string>;
 // Where a run's native answers are kept: by point and state.
 int NativeKey(int point, bool clean) { return (point * 2) + (clean ? 1 : 0); }
 
+// The access times of the directories and symlinks of a source, by name.
+using AtimesByName = absl::btree_map<std::string, std::pair<int64_t, int64_t>>;
+
 // The change that proves a periodic sync point's commit, and that the plain
 // directory makes too: a directory made and removed.
 absl::Status ProveCommit(const Side &side) {
@@ -957,14 +978,21 @@ absl::Status ReplayTo(Side &side, int point) {
 
 }  // namespace
 
+namespace {
+
 // What a plain directory answers to the same program as a run that forgets at
 // `point`: the steps up to the point without a look at anything, the warm-up
 // the run does there, then the answers at the point and at every step after.
-absl::Status ForgetHarness::RecordNativeAt(int point, bool clean) {
-  std::string root = absl::StrCat(work_, "/native", point, clean ? "c" : "d");
+// `restart`: the program is restarted at the point, and holds nothing after
+// it. `wiped` (a restart too): the directories and symlinks have, at the
+// point, the access times the source had at the wipe and nothing else of what
+// the warm-up did, and what follows is relatime's from there.
+absl::Status RecordNativeIn(const std::string &root, int point, bool clean,
+                            bool restart,
+                            const AtimesByName *absl_nullable wiped,
+                            absl::btree_map<int, Answers> &native) {
   RETURN_IF_ERROR(MakeDirectory(root));
   Side side(root);
-  absl::btree_map<int, Answers> &native = native_[NativeKey(point, clean)];
   RETURN_IF_ERROR(ReplayTo(side, point));
   // The warm-up of a run at its point, then the first answers: what the run
   // saw at the warm-up is what its forget may take back.
@@ -976,6 +1004,17 @@ absl::Status ForgetHarness::RecordNativeAt(int point, bool clean) {
     RETURN_IF_ERROR(ProveCommit(side));
     RETURN_IF_ERROR(WaitOutEveryStamp());
   }
+  if (restart) CloseHolds(side);
+  if (wiped != nullptr) {
+    for (const auto &[name, at] : *wiped) {
+      std::array<struct timespec, 2> times = {
+          {{.tv_sec = at.first, .tv_nsec = at.second},
+           {.tv_sec = 0, .tv_nsec = UTIME_OMIT}}};
+      RETURN_IF_ERROR(BackingUtimensat(DirFd::Cwd(), PathOf(side, name),
+                                       times.data(), AT_SYMLINK_NOFOLLOW));
+    }
+    RETURN_IF_ERROR(WaitOutEveryStamp());
+  }
   native[point] = NativeAnswers(side, absl::OkStatus());
   MarkMoves(previous, native[point]);
   previous = native[point];
@@ -983,6 +1022,14 @@ absl::Status ForgetHarness::RecordNativeAt(int point, bool clean) {
     RETURN_IF_ERROR(RecordStep(side, n, previous, native));
   }
   return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status ForgetHarness::RecordNativeAt(int point, bool clean) {
+  return RecordNativeIn(
+      absl::StrCat(work_, "/native", point, clean ? "c" : "d"), point, clean,
+      /*restart=*/false, /*wiped=*/nullptr, native_[NativeKey(point, clean)]);
 }
 
 namespace {
@@ -1308,9 +1355,13 @@ absl::Status ForgetChosen(Context &ctx, std::span<const Forgettable> entries,
 // and the atimes of directories and symlinks.
 class StepObserver {
  public:
-  StepObserver(const absl::btree_map<int, Answers> &native, Session &session,
-               AtimeJudge &judge, RunReport &report)
-      : native_(native), session_(session), judge_(judge), report_(report) {}
+  StepObserver(const absl::btree_map<int, Answers> &native, const Side &mounted,
+               const Side &source, AtimeJudge &judge, RunReport &report)
+      : native_(native),
+        mounted_(mounted),
+        source_(source),
+        judge_(judge),
+        report_(report) {}
 
   void ExpectOp(int step, const absl::Status &op) {
     Expect(step, "op", Find(native_.at(step), "op"), ErrText(op));
@@ -1319,9 +1370,9 @@ class StepObserver {
   void Observe(int step) {
     const Answers &native = native_.at(step);
     double t0 = Seconds();
-    absl::btree_map<std::string, Seen> stats = StatPhase(session_.mounted());
+    absl::btree_map<std::string, Seen> stats = StatPhase(mounted_);
     double t1 = Seconds();
-    absl::btree_map<std::string, Seen> source = StatPhase(session_.source());
+    absl::btree_map<std::string, Seen> source = StatPhase(source_);
     double t2 = Seconds();
     LOG(INFO) << "FORGETLOG observe " << step << ": stat via mount " << t1 - t0
               << " s, stat of source " << t2 - t1 << " s";
@@ -1329,7 +1380,7 @@ class StepObserver {
       ObserveStat(step, label, seen, source[label], native);
     }
     double t3 = Seconds();
-    Answers reads = ReadPhase(session_.mounted());
+    Answers reads = ReadPhase(mounted_);
     LOG(INFO) << "FORGETLOG observe " << step << ": reads via mount "
               << Seconds() - t3 << " s";
     for (const auto &[label, text] : reads) {
@@ -1364,12 +1415,206 @@ class StepObserver {
   }
 
   const absl::btree_map<int, Answers> &native_;
-  Session &session_;
+  const Side &mounted_;
+  const Side &source_;
   AtimeJudge &judge_;
   RunReport &report_;
 };
 
 }  // namespace
+
+namespace {
+
+// A real daemon (mount.dcfs as DcfsMount starts it, a checking build that
+// writes its counters), the source it serves, and what the harness holds open
+// on both. What a restart is made of is here: the daemon stopped, the cache
+// deleted or not, the daemon started again. The clean state of a point, which
+// needs the daemon's clock (Context), is not part of it.
+class DaemonSession {
+ public:
+  static absl::StatusOr<std::unique_ptr<DaemonSession>> Start(
+      const std::string &world) {
+    RETURN_IF_ERROR(MakeDirectory(world));
+    std::unique_ptr<DaemonSession> session(new DaemonSession(world));
+    RETURN_IF_ERROR(MakeDirectory(session->source_.root));
+    RETURN_IF_ERROR(MakeDirectory(session->mounted_.root));
+    RETURN_IF_ERROR(session->StartDaemon());
+    // The clean state of a point needs the daemon's clock, which a real daemon
+    // does not give: a sync here is the sync request and the change that
+    // proves its commit, and the periodic sync point is not made due.
+    DaemonSession &self = *session;
+    session->mounted_.clean_moment = [&self] {
+      return ProveCommit(self.mounted_);
+    };
+    return session;
+  }
+
+  // Step `n` through the mount, and the objects it opens.
+  absl::StatusOr<absl::Status> Apply(int n) {
+    const Step &step = Steps()[static_cast<size_t>(n - 1)];
+    absl::Status op = step.op(mounted_);
+    if (step.hold.has_value()) {
+      RETURN_IF_ERROR(OpenHold(mounted_, *step.hold));
+      RETURN_IF_ERROR(OpenHold(source_, *step.hold));
+    }
+    return op;
+  }
+
+  // What a program that looks at everything would have the cache learn: the
+  // answers are not compared.
+  absl::btree_map<std::string, Seen> Warm() {
+    absl::btree_map<std::string, Seen> stats = StatPhase(mounted_);
+    ReadPhase(mounted_);
+    return stats;
+  }
+
+  // The daemon has ended every request it was sent (testutil barrier), and
+  // after the kernel's caches are dropped (if `drop`) every FORGET they
+  // queued: no timer.
+  absl::Status Settle(bool drop) {
+    if (drop) RETURN_IF_ERROR(DropCaches());
+    ASSIGN_OR_RETURN(DaemonCounters daemon, Counters());
+    return QueuedForgetsRead(daemon);
+  }
+
+  // Stops the daemon: SIGTERM and its exit, or SIGKILL, and the dead mount
+  // unmounted. What the scenario holds open is let go first, so that no
+  // descriptor is left on the dead mount, and every release of the daemon has
+  // ended: the daemon has no work of the scenario's left.
+  absl::Status Stop(StopHow how) {
+    CloseHolds(mounted_);
+    CloseHolds(source_);
+    ASSIGN_OR_RETURN(DaemonCounters daemon, Counters());
+    RETURN_IF_ERROR(WaitForReleases(daemon));
+    if (how == StopHow::kKilled) return mount_->Crash();
+    RETURN_IF_ERROR(syscalls::kill(daemon.pid, SIGTERM));
+    ASSIGN_OR_RETURN(int wait_status, mount_->Reap());
+    if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0) {
+      return InternalErrorBuilder() << "the daemon ended with wait status "
+                                    << wait_status << ": " << LogOfTheDaemon();
+    }
+    return RunCommand({"/bin/umount", "-l", mounted_.root});
+  }
+
+  // The cache directory emptied: the database with its -wal and -shm.
+  absl::Status WipeCache() {
+    for (std::string_view suffix : {"", "-wal", "-shm"}) {
+      absl::Status removed = BackingUnlinkat(
+          DirFd::Cwd(), absl::StrCat(world_, "/cache.db", suffix), 0);
+      if (!removed.ok() && !absl::IsNotFound(removed)) return removed;
+    }
+    return absl::OkStatus();
+  }
+
+  absl::Status StartDaemon() {
+    absl::Status removed =
+        BackingUnlinkat(DirFd::Cwd(), absl::StrCat(world_, "/counters"), 0);
+    if (!removed.ok() && !absl::IsNotFound(removed)) return removed;
+    RETURN_IF_ERROR(CountInto(absl::StrCat(world_, "/counters")));
+    double begun = Seconds();
+    ASSIGN_OR_RETURN(
+        mount_,
+        DcfsMount::Start({.source = source_.root,
+                          .mountpoint = mounted_.root,
+                          .cache_db = absl::StrCat(world_, "/cache.db")}));
+    LOG(INFO) << "FORGETLOG the daemon started in " << Seconds() - begun
+              << " s";
+    return absl::OkStatus();
+  }
+
+  const Side &mounted() const { return mounted_; }
+  const Side &source() const { return source_; }
+
+  absl::Status Finish() {
+    CloseHolds(mounted_);
+    CloseHolds(source_);
+    ASSIGN_OR_RETURN(DaemonCounters daemon, Counters());
+    RETURN_IF_ERROR(WaitForReleases(daemon));
+    absl::Status stopped = mount_->Unmount();
+    RemoveAll(world_);
+    return stopped;
+  }
+
+ private:
+  explicit DaemonSession(std::string world)
+      : world_(std::move(world)),
+        mounted_(absl::StrCat(world_, "/mnt"), /*is_mount=*/true),
+        source_(absl::StrCat(world_, "/src")) {}
+
+  // What the daemon said, or why that is not known.
+  std::string LogOfTheDaemon() const {
+    absl::StatusOr<std::string> log = mount_->Log();
+    return log.ok() ? *log : absl::StrCat("(no log: ", log.status(), ")");
+  }
+
+  absl::StatusOr<DaemonCounters> Counters() const {
+    auto running = mount_->Running();
+    RETURN_IF_ERROR(running.status());
+    return DaemonCounters{.counters = absl::StrCat(world_, "/counters"),
+                          .mount = mounted_.root,
+                          .pid = *running};
+  }
+
+  std::string world_;
+  Side mounted_;
+  Side source_;
+  absl_nullable std::unique_ptr<DcfsMount> mount_;
+};
+
+// The access times of the directories and symlinks of the source, by name.
+AtimesByName AtimesOfTheSource(const Side &source) {
+  AtimesByName atimes;
+  for (const auto &[label, seen] : StatPhase(source)) {
+    std::optional<AtimePoint> atime = AtimeOf(seen.full);
+    if (absl::c_linear_search(kNames, label) && atime.has_value() &&
+        IsDirOrLinkAnswer(seen.full)) {
+      atimes[label] = *atime;
+    }
+  }
+  return atimes;
+}
+
+}  // namespace
+
+absl::StatusOr<RunReport> ForgetHarness::RunWipeAt(int point, StopHow how,
+                                                   bool wipe) {
+  ASSIGN_OR_RETURN(std::unique_ptr<DaemonSession> session,
+                   DaemonSession::Start(absl::StrCat(work_, "/run", runs_++)));
+  RunReport report;
+  report.forgot =
+      absl::StrCat(wipe ? "the cache deleted" : "the control",
+                   how == StopHow::kKilled ? ", killed" : ", in order");
+  for (int n = 1; n <= point; ++n) {
+    RETURN_IF_ERROR(session->Apply(n).status());
+  }
+  RETURN_IF_ERROR(session->Settle(/*drop=*/false));
+  session->Warm();
+  absl::btree_map<std::string, Seen> warmed = session->Warm();
+  AtimeJudge judge;
+  judge.SeeBeforeForget(warmed);
+  RETURN_IF_ERROR(session->Stop(how));
+  // What native does: the same stop, with the access times the source has at
+  // the wipe if the cache is deleted.
+  AtimesByName at_the_wipe = AtimesOfTheSource(session->source());
+  absl::btree_map<int, Answers> native;
+  RETURN_IF_ERROR(RecordNativeIn(absl::StrCat(work_, "/native", runs_++), point,
+                                 /*clean=*/false, /*restart=*/true,
+                                 wipe ? &at_the_wipe : nullptr, native));
+  if (wipe) RETURN_IF_ERROR(session->WipeCache());
+  RETURN_IF_ERROR(session->StartDaemon());
+  RETURN_IF_ERROR(session->Settle(options_.drop_caches));
+  StepObserver observer(native, session->mounted(), session->source(), judge,
+                        report);
+  observer.Observe(point);
+  for (int n = point + 1; n <= kScenarioSteps; ++n) {
+    ASSIGN_OR_RETURN(absl::Status op, session->Apply(n));
+    RETURN_IF_ERROR(session->Settle(options_.drop_caches));
+    observer.ExpectOp(n, op);
+    observer.Observe(n);
+  }
+  RETURN_IF_ERROR(session->Finish());
+  return report;
+}
 
 absl::StatusOr<RunReport> ForgetHarness::RunAt(int point, const Plan &plan,
                                                const Selection &selection) {
@@ -1404,7 +1649,8 @@ absl::StatusOr<RunReport> ForgetHarness::RunAt(int point, const Plan &plan,
         }));
     RETURN_IF_ERROR(session->Settle(point, options_.drop_caches));
   }
-  StepObserver observer(native_.at(native_key), *session, judge, report);
+  StepObserver observer(native_.at(native_key), session->mounted(),
+                        session->source(), judge, report);
   LOG(INFO) << "FORGETLOG t=" << Seconds() << " at point " << point
             << ", forgot " << report.functions_run;
   observer.Observe(point);

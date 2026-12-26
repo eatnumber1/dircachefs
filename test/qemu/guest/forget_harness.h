@@ -100,6 +100,14 @@ struct RunReport {
   absl::btree_map<std::string, int> excused;
 };
 
+// How the real daemon is stopped for a restart.
+enum class StopHow {
+  // SIGTERM, and its exit.
+  kInOrder,
+  // SIGKILL.
+  kKilled,
+};
+
 struct HarnessOptions {
   bool drop_caches = true;
   std::span<const Forgettable> forgettable;
@@ -122,6 +130,17 @@ class ForgetHarness {
   // rows that no Kept entry holds back, and every later answer compared.
   absl::StatusOr<RunReport> RunAt(int point, const Plan &plan,
                                   const Selection &selection);
+
+  // A run on a real daemon (not in this process, so no forget) that stops the
+  // daemon at `point` (`how`), deletes the cache (the database with its -wal
+  // and -shm) if `wipe`, starts it again on what is left, and compares every
+  // later answer with native's and the source's. Without `wipe` it is the
+  // control of the same restart: what it differs in is the restart's, and a
+  // finding all the same. The descriptors the scenario holds die with the
+  // restart, on every side, and are not looked at after it. After a wipe a
+  // directory or symlink may show only the access time the source has at the
+  // wipe, and relatime's rule from there: native is given those times.
+  absl::StatusOr<RunReport> RunWipeAt(int point, StopHow how, bool wipe);
 
   // The message for a failed run: the point, what was forgotten, and each
   // mismatch's step, label and both answers.

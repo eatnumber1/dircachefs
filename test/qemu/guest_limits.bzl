@@ -542,6 +542,7 @@ GUEST_LIMITS = {
     "//test/qemu:trim_label_test_xfs": ("moderate", 148, 6.6, 93.2, "2026-12-19", "plain"),
     "//test/qemu:unbound_subvolume_idle_test": ("short", 61, 9.5, 21.7, "2026-12-19", "coverage"),
     "//test/qemu:waitexit_test": ("short", 92, 4.5, 10.9, "2026-12-19", "plain"),
+    "//test/qemu:wipe_test": ("moderate", 10, 88.8, 105.7, "2026-12-25", "plain"),
     "//test/qemu:write_test_btrfs": ("moderate", 159, 14.4, 80.6, "2026-12-19", "plain"),
     "//test/qemu:write_test_ext4": ("moderate", 160, 15.0, 79.2, "2026-12-19", "plain"),
     "//test/qemu:write_test_xfs": ("moderate", 159, 16.1, 88.1, "2026-12-19", "plain"),

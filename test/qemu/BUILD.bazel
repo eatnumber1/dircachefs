@@ -6964,6 +6964,46 @@ qemu_cc_test(
     ],
 )
 
+# The cache is a cache (guest/wipe_test.cc): the scenario on a real daemon,
+# stopped at each point and started again with the cache deleted or not; and
+# a case for each loss the facts file names.
+qemu_cc_test(
+    name = "wipe_test",
+    size = "large",
+    srcs = ["guest/wipe_test.cc"],
+    # The checking build, which writes the counters the barrier waits on.
+    dcfs = "//dcfs:main_static_checked",
+    disks = [("vdb", "ext4", "256M")],
+    # testutil: barrier and waitcount wait on the daemon's counters file.
+    data = ["//tools/base:testutil"],
+    shard_count = 10,
+    deps = [
+        ":coarse_clock",
+        ":daemon_costs",
+        ":forget_harness",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:dirents",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:forget_list",
+        "//dcfs/testonly:process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The clock of a listing's access time (guest/listing_atime_test.cc).
 qemu_cc_test(
     name = "listing_atime_test",
@@ -11096,6 +11136,7 @@ cc_library(
     deps = [
         ":coarse_clock",
         ":daemon_costs",
+        ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs:context",
         "//dcfs:dcfs_ioctl",
@@ -11103,9 +11144,11 @@ cc_library(
         "//dcfs:sqlite",
         "//dcfs:status",
         "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
         "//dcfs/testonly:forget_list",
         "//dcfs/testonly:in_process_mount",
+        "//dcfs/testonly:process",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/base:no_destructor",
