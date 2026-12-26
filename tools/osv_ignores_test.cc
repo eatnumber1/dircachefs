@@ -50,7 +50,8 @@ TEST(OsvIgnoresTest, ALineItDoesNotKnowIsAnError) {
            R"(ignoreUntil = "2027-01-06")",  // a string
            "ignoreUntil = 2027-13-06",       // no such month
            "ignoreUntil = 2027-02-30",       // no such day
-           R"(other = "x")",                 // no such key
+           "ignoreUntil = 2027-01-06T00:00:00Z",
+           R"(other = "x")",  // no such key
            "[[PackageOverrides]]",
        }) {
     EXPECT_THAT(ParseOsvIgnores(absl::StrCat("[[IgnoredVulns]]\n", line)),

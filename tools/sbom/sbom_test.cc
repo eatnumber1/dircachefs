@@ -227,6 +227,12 @@ TEST_F(PinsTest, ANewPinWithoutAnEntryIsRefused) {
                       "tools/sbom/README.md"));
 }
 
+TEST_F(PinsTest, AModuleWithoutAVersionIsRefused) {
+  absl::StrAppend(&files_.module, "\nbazel_dep(name = \"googletest\")\n");
+  EXPECT_THAT(Make(),
+              Refuses("bazel_dep googletest has no version in MODULE.bazel"));
+}
+
 TEST_F(PinsTest, AnEntryThatWasRemovedIsRefused) {
   Pins pins = pins_;
   pins_.repository.erase("pjdfstest");
@@ -585,6 +591,15 @@ TEST(ParsePinsTest, AnEntryThatLacksAFieldIsRefused) {
       kSections, {{R"("build_only": {})", R"("build_only": {"c": 1})"}});
   EXPECT_THAT(ParsePins(absl::StrCat(R"({"shipped": {}, )", sections, "}")),
               Refuses("pins.json: c in 'build_only' needs a note"));
+}
+
+TEST(ParsePinsTest, AKeyThatIsThereTwiceIsRefused) {
+  EXPECT_THAT(ParsePins(R"({"shipped": {}, "shipped": {}})"),
+              Refuses("pins.json: the file has 'shipped' twice"));
+  EXPECT_THAT(ParsePins(R"({"shipped": {"a": {}, "a": {}}})"),
+              Refuses("pins.json: shipped has 'a' twice"));
+  EXPECT_THAT(ParsePins(R"({"shipped": {"a": {"tag": "1", "tag": "2"}}})"),
+              Refuses("pins.json: a has 'tag' twice"));
 }
 
 }  // namespace

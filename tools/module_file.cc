@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/module_file.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -8,10 +9,12 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/escaping.h"
 #include "bedrock/status.h"
 #include "re2/re2.h"
@@ -81,6 +84,8 @@ class ValueReader {
       ReadOutermost(token);
       return;
     }
+    // `"a" + B` in a list computes the item, and so the value.
+    if (Computes(token)) computed_ = true;
     if (depth > 1) return;
     if (token.Is(",")) wanted_ = true;
     if (token.Is(":")) wanted_ = false;  // the value of a dictionary's key
@@ -94,6 +99,20 @@ class ValueReader {
   }
 
  private:
+  static bool Computes(const Token &token) {
+    static constexpr std::array<std::string_view, 5> kMarks = {",", ":", "[",
+                                                               "{", "("};
+    static constexpr std::array<std::string_view, 3> kConstants = {
+        "True", "False", "None"};
+    if (token.kind == TokenKind::kMark) {
+      return !absl::c_linear_search(kMarks, token.text);
+    }
+    return token.kind == TokenKind::kName &&
+           !absl::ascii_isdigit(
+               static_cast<unsigned char>(token.text.front())) &&
+           !absl::c_linear_search(kConstants, token.text);
+  }
+
   void ReadOutermost(const Token &token) {
     if (token.kind == TokenKind::kString && !bracket_) {
       Add(token);

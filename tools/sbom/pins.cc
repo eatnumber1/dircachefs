@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -24,12 +25,33 @@ std::string Text(const Element &entry, std::string_view key) {
   return std::string(text);
 }
 
+// A key of `object`, which `where` names, that is there twice is an error:
+// readers of JSON differ in which of the two they take.
+absl::Status KeysOnce(const simdjson::dom::object &object,
+                      std::string_view where) {
+  absl::btree_set<std::string_view> keys;
+  for (simdjson::dom::key_value_pair entry : object) {
+    if (!keys.insert(entry.key).second) {
+      return InvalidArgumentErrorBuilder()
+             << "pins.json: " << where << " has '" << entry.key << "' twice";
+    }
+  }
+  return absl::OkStatus();
+}
+
 absl::StatusOr<simdjson::dom::object> Section(const Element &pins,
                                               std::string_view name) {
   simdjson::dom::object section;
   if (pins.at_key(name).get(section) != simdjson::SUCCESS) {
     return InvalidArgumentErrorBuilder()
            << "pins.json has no section '" << name << "'";
+  }
+  RETURN_IF_ERROR(KeysOnce(section, name));
+  for (simdjson::dom::key_value_pair entry : section) {
+    simdjson::dom::object fields;
+    if (entry.value.get(fields) == simdjson::SUCCESS) {
+      RETURN_IF_ERROR(KeysOnce(fields, entry.key));
+    }
   }
   return section;
 }
@@ -100,6 +122,10 @@ absl::StatusOr<Pins> ParsePins(std::string_view json) {
   Element document;
   if (parser.parse(padded).get(document) != simdjson::SUCCESS) {
     return InvalidArgumentErrorBuilder() << "pins.json is not JSON";
+  }
+  simdjson::dom::object sections;
+  if (document.get(sections) == simdjson::SUCCESS) {
+    RETURN_IF_ERROR(KeysOnce(sections, "the file"));
   }
   Pins pins;
   ASSIGN_OR_RETURN(pins.shipped, ReadShipped(document, "shipped"));

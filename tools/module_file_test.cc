@@ -66,13 +66,24 @@ TEST(ParseModuleFileTest, AComputedValueHasNoStrings) {
   ASSERT_OK_AND_ASSIGN(
       std::vector<ModuleCall> calls,
       ParseModuleFile(R"re(f(a = "x" + V, b = "%s" % V, c = V, d = ["a"] + W,
-                             e = g(h = "i"), k = [], l = ("m")))re"));
+                             e = g(h = "i"), k = [], l = ("m"),
+                             n = ["a" + "b"], o = ["a", X],
+                             p = {"a": ["b", f("c")]}))re"));
   ASSERT_THAT(calls, SizeIs(1));
   EXPECT_THAT(calls[0].arguments,
               UnorderedElementsAre(Pair("a", IsEmpty()), Pair("b", IsEmpty()),
                                    Pair("c", IsEmpty()), Pair("d", IsEmpty()),
                                    Pair("e", IsEmpty()), Pair("k", IsEmpty()),
-                                   Pair("l", IsEmpty())));
+                                   Pair("l", IsEmpty()), Pair("n", IsEmpty()),
+                                   Pair("o", IsEmpty()), Pair("p", IsEmpty())));
+}
+
+TEST(ParseModuleFileTest, AConstantInAListComputesNothing) {
+  ASSERT_OK_AND_ASSIGN(std::vector<ModuleCall> calls,
+                       ParseModuleFile("f(a = ['x', None, 1, True, ['y']])"));
+  ASSERT_THAT(calls, SizeIs(1));
+  EXPECT_THAT(calls[0].arguments,
+              UnorderedElementsAre(Pair("a", ElementsAre("x"))));
 }
 
 TEST(ParseModuleFileTest, StringsInEveryQuoteAreRead) {

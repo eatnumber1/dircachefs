@@ -318,6 +318,10 @@ absl::StatusOr<std::vector<SbomComponent>> TestComponents(
   std::vector<SbomComponent> components;
   for (const auto &[name, version] : module.modules) {
     if (pins.shipped.contains(name)) continue;
+    if (version.empty()) {
+      return InvalidArgumentErrorBuilder()
+             << "bazel_dep " << name << " has no version in MODULE.bazel";
+    }
     auto pin = pins.bazel_dep.find(name);
     if (pin == pins.bazel_dep.end()) {
       return InvalidArgumentErrorBuilder()

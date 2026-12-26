@@ -187,6 +187,9 @@ TEST(SeededFixtureTest, IsADeliberatelyOldLibfuse) {
   ASSERT_OK_AND_ASSIGN(std::string directory, ScriptNewDirectory("seeded"));
   EXPECT_THAT(WriteGitRoots(sbom, absl::StrCat(directory, "/roots")),
               IsOkAndHolds(ElementsAre("libfuse")));
+  EXPECT_THAT(
+      ReadFileToString(absl::StrCat(directory, "/roots/libfuse/.git/HEAD")),
+      IsOkAndHolds("cfdca8c6a0f901f409d0a66dd158bd6c8b470bb6\n"));
 }
 
 TEST(JoinLocksTest, SortsAndLeavesOutWhatIsTwice) {

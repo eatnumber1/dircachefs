@@ -6,9 +6,11 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -99,6 +101,30 @@ TEST_F(SbomToolTest, OsvWritesWhatTheScannerReads) {
   EXPECT_EQ(debs.name, "dcfs-shipped-debs");
   ASSERT_THAT(debs.components, SizeIs(1));
   EXPECT_EQ(debs.components[0].name, "glibc");
+}
+
+TEST_F(SbomToolTest, OsvCoversTheDebianPackagesOfEverySet) {
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome run, RunOsv());
+  ASSERT_EQ(run.exit_code, 0) << run.output;
+  absl::btree_set<std::string> covered;
+  for (std::string_view name : {"/shipped.cdx.json", "/testonly.cdx.json"}) {
+    ASSERT_OK_AND_ASSIGN(std::string json,
+                         ScriptReadFile(absl::StrCat(out_, name)));
+    ASSERT_OK_AND_ASSIGN(Sbom sbom, ParseSbom(json));
+    covered.merge(CoveredPins(sbom));
+  }
+  for (std::string_view set :
+       {"debs", "trixie_host", "trixie_guest", "trixie_python",
+        "trixie_xfstests", "trixie_xfstests_build"}) {
+    std::string path = absl::StrCat("third_party/debian/", set, ".lock");
+    ASSERT_OK_AND_ASSIGN(std::string lock, ScriptReadFile(path));
+    for (std::string_view line :
+         absl::StrSplit(lock, '\n', absl::SkipWhitespace())) {
+      EXPECT_THAT(covered, Contains(absl::StrCat(
+                               "deb:", line.substr(0, line.find('_')))))
+          << path;
+    }
+  }
 }
 
 TEST_F(SbomToolTest, OsvStopsAtAMovedTag) {
