@@ -14,3 +14,6 @@
 @dircachefs//third_party/libcxx_msan/...
 # The example of a file system that the harness tests, in a guest.
 @dircachefs//examples/loopback:loopback_test
+# The Debian packages of the guest and of the build's own tools.
+@dircachefs//third_party/debian:trixie_guest_tree
+@dircachefs//third_party/debian:trixie_test_tree

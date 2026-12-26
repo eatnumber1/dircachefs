@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Prints the .deb files of a dependency set (debs_lock.h), the text of
-// debs.lock and of trixie_*.lock:
+// Prints pinned.json or, of one dependency set, the .deb files: the text of
+// debs.lock and of trixie_*.lock (debs_lock.h):
 //
+//   bazel run //third_party/debian:lock_debs -- "$PWD"/MODULE.bazel.lock
 //   bazel run //third_party/debian:lock_debs -- "$PWD"/MODULE.bazel.lock SET
 //
 // The path is absolute: `bazel run` starts the tool in its runfiles.
 #include <fcntl.h>
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -24,11 +26,12 @@
 namespace {
 
 absl::StatusOr<std::string> Lock(const std::string &path,
-                                 const std::string &set) {
+                                 const std::optional<std::string> &set) {
   ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
                    dcfs::syscalls::open(path, O_RDONLY));
   ASSIGN_OR_RETURN(std::string module_lock, dcfs::ReadAll(fd));
-  return dcfs::LockedDebs(module_lock, set);
+  return set.has_value() ? dcfs::LockedDebs(module_lock, *set)
+                         : dcfs::PinnedPackages(module_lock);
 }
 
 }  // namespace
@@ -42,11 +45,13 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   constexpr size_t kModuleLock = 1;
   constexpr size_t kSet = 2;
   constexpr int kNothingPrinted = 2;
-  if (args.size() != kSet + 1) {
-    absl::FPrintF(stderr, "usage: lock_debs MODULE.bazel.lock SET\n");
+  if (args.size() != kSet && args.size() != kSet + 1) {
+    absl::FPrintF(stderr, "usage: lock_debs MODULE.bazel.lock [SET]\n");
     return kNothingPrinted;
   }
-  absl::StatusOr<std::string> lock = Lock(args[kModuleLock], args[kSet]);
+  std::optional<std::string> set;
+  if (args.size() == kSet + 1) set = args[kSet];
+  absl::StatusOr<std::string> lock = Lock(args[kModuleLock], set);
   if (!lock.ok()) {
     absl::FPrintF(stderr, "lock_debs: %s\n", lock.status().ToString());
     return kNothingPrinted;

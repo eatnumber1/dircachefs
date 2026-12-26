@@ -132,11 +132,10 @@ absl::StatusOr<absl::btree_set<std::string>> Closure(
   return lines;
 }
 
-}  // namespace
-
-absl::StatusOr<std::string> LockedDebs(std::string_view module_lock,
-                                       std::string_view set) {
-  simdjson::dom::parser parser;
+// The repositories of the resolver in the MODULE.bazel.lock `module_lock`,
+// parsed by `parser`, which has to outlive them.
+absl::StatusOr<simdjson::dom::object> Repositories(
+    simdjson::dom::parser &parser, std::string_view module_lock) {
   simdjson::dom::object repositories;
   simdjson::error_code error =
       parser
@@ -147,6 +146,16 @@ absl::StatusOr<std::string> LockedDebs(std::string_view module_lock,
           .get_object()
           .get(repositories);
   if (error != simdjson::SUCCESS) return JsonError("the apt extension", error);
+  return repositories;
+}
+
+}  // namespace
+
+absl::StatusOr<std::string> LockedDebs(std::string_view module_lock,
+                                       std::string_view set) {
+  simdjson::dom::parser parser;
+  ASSIGN_OR_RETURN(simdjson::dom::object repositories,
+                   Repositories(parser, module_lock));
 
   absl::flat_hash_map<std::string, Deb> debs;
   std::string_view lock_content;
@@ -154,7 +163,7 @@ absl::StatusOr<std::string> LockedDebs(std::string_view module_lock,
     ASSIGN_OR_RETURN(std::string_view rule,
                      StringField(repository.value, "repoRuleId"));
     simdjson::dom::element attributes;
-    error = repository.value["attributes"].get(attributes);
+    simdjson::error_code error = repository.value["attributes"].get(attributes);
     if (error != simdjson::SUCCESS) return JsonError(repository.key, error);
     if (absl::EndsWith(rule, "deb_import.bzl%deb_import")) {
       ASSIGN_OR_RETURN(std::string_view name,
@@ -174,6 +183,33 @@ absl::StatusOr<std::string> LockedDebs(std::string_view module_lock,
   ASSIGN_OR_RETURN(absl::btree_set<std::string> lines,
                    Closure(debs, std::move(todo)));
   return absl::StrCat(absl::StrJoin(lines, "\n"), "\n");
+}
+
+absl::StatusOr<std::string> PinnedPackages(std::string_view module_lock) {
+  simdjson::dom::parser parser;
+  ASSIGN_OR_RETURN(simdjson::dom::object repositories,
+                   Repositories(parser, module_lock));
+  std::string_view content;
+  for (simdjson::dom::key_value_pair repository : repositories) {
+    ASSIGN_OR_RETURN(std::string_view rule,
+                     StringField(repository.value, "repoRuleId"));
+    if (!absl::EndsWith(rule, "%translate_dependency_set")) continue;
+    simdjson::dom::element attributes;
+    simdjson::error_code error = repository.value["attributes"].get(attributes);
+    if (error != simdjson::SUCCESS) return JsonError(repository.key, error);
+    ASSIGN_OR_RETURN(std::string_view of_set,
+                     StringField(attributes, "lock_content"));
+    if (!content.empty() && of_set != content) {
+      return InvalidArgumentErrorBuilder()
+             << "the dependency set " << repository.key
+             << " was resolved apart from the others";
+    }
+    content = of_set;
+  }
+  if (content.empty()) {
+    return NotFoundErrorBuilder() << "MODULE.bazel.lock has no dependency set";
+  }
+  return absl::StrCat(content, "\n");
 }
 
 }  // namespace dcfs

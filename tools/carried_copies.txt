@@ -69,6 +69,7 @@ third_party/debian/debs_lock_test.cc | ours | - | - | -
 third_party/debian/host_tools_test.cc | ours | - | - | -
 third_party/debian/ownership_test.cc | ours | - | - | -
 third_party/debian/pahole_probe.cc | ours | - | - | -
+third_party/debian/pinned_test.cc | ours | - | - | -
 third_party/debian/tree_links.cc | ours | - | - | -
 third_party/debian/tree_links.h | ours | - | - | -
 third_party/debian/tree_links_main.cc | ours | - | - | -
