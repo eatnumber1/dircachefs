@@ -2300,6 +2300,60 @@ TEST_F(FailingGitTest, KilledByASignal) {
                   "status --porcelain", kSigkillExit);
 }
 
+// While a gate runs, a file in its checkout's git directory says so, with the
+// gate's process and its range; a gate that ends takes it away.
+class RunningMarkTest : public HistoryGateTest {
+ protected:
+  std::string Mark() {
+    return absl::StrCat(Trim(Git({"rev-parse", "--absolute-git-dir"})),
+                        "/dcfs-gate-running");
+  }
+  std::string Seen() const { return absl::StrCat(root_, "/seen"); }
+  // A git that copies the mark, and the gate's process beside it, once the
+  // tests have run.
+  Vars GitThatLooks() {
+    return GitFailingWhen(
+        absl::StrCat("'status' in sys.argv and os.path.exists('", log_,
+                     "') and open('", Seen(),
+                     "', 'w').write('%d\\n' % os.getppid() + "
+                     "open('",
+                     Mark(), "').read()) < 0"));
+  }
+};
+
+TEST_F(RunningMarkTest, NamesTheProcessAndTheRangeWhileTheGateRuns) {
+  Branch("good", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Expect(0, "PASSED", {base_, "HEAD"}, GitThatLooks());
+  std::vector<std::string> seen =
+      absl::StrSplit(ReadOrEmpty(Seen()), absl::MaxSplits('\n', 1));
+  ASSERT_EQ(seen.size(), 2) << "no look at the mark";
+  EXPECT_EQ(seen[1], absl::StrCat("pid ", seen[0], "\nrange ", base_, "..",
+                                  Rev("HEAD"), "\n"));
+  EXPECT_EQ(ReadOrEmpty(Mark()), "") << "the mark outlives the gate";
+}
+
+TEST_F(RunningMarkTest, GoesWithARefusedGateToo) {
+  Branch("refused", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Vars looks = GitThatLooks();
+  looks.emplace_back("TREE_FAIL", "//tools:x_test");
+  looks.emplace_back("TREE_STATUS", "3");
+  EXPECT_EQ(Gate({base_, "HEAD"}, looks).code, 1);
+  EXPECT_THAT(ReadOrEmpty(Seen()), HasSubstr("\nrange "));
+  EXPECT_EQ(ReadOrEmpty(Mark()), "");
+}
+
+// A mark that cannot be written costs the gate nothing but the mark.
+TEST_F(RunningMarkTest, ThatCannotBeWrittenStopsNoGate) {
+  Branch("good", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Run("mkdir", {Mark()});
+  Expect(0, "PASSED", {base_, "HEAD"});
+}
+
 // The hook: nothing is guarded until the checkout opts in.
 TEST_F(HistoryGateTest, TheHookMovesMainOnlyOverAPassedRange) {
   Branch("untested", base_);

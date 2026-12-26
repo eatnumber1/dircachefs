@@ -382,6 +382,8 @@ constexpr int kSignalStatusBase = 128;
 constexpr int kNotRun = 127;
 // What a shell adds to the number of the signal that ended a program.
 constexpr int kKilledBySignal = 128;
+// The file in a checkout's git directory while a gate runs there.
+constexpr char kRunningMark[] = "dcfs-gate-running";
 // The environment variables the gate hands to the gate that judges.
 constexpr char kJudgeVariable[] = "HISTORY_GATE_JUDGE";
 constexpr char kHeadVariable[] = "HISTORY_GATE_HEAD";
@@ -670,7 +672,8 @@ class Gate {
   Gate(Gate &&) = delete;
   Gate &operator=(Gate &&) = delete;
 
-  // Ends the run: HEAD back where it was, and the scratch directory removed.
+  // Ends the run: HEAD back where it was, and the scratch directory and the
+  // mark of a running gate removed.
   ~Gate() {
     if (!head_.empty()) {
       std::string_view name = head_;
@@ -687,6 +690,10 @@ class Gate {
         dcfs::LogIfFailed(dcfs::RunProgram(*rm, argv, dcfs::Capture::kNothing),
                           "the scratch directory stays");
       }
+    }
+    if (!mark_.empty()) {
+      dcfs::LogIfFailed(dcfs::OkIfErrno(syscalls::unlink(mark_), ENOENT),
+                        "the mark of a gate that has ended stays");
     }
   }
 
@@ -901,6 +908,7 @@ class Gate {
                        std::string_view no_verdict, std::string *output,
                        int *code);
   void WriteScratchOwner() const;
+  void MarkRunning();
   void RemoveStaleScratch() const;
   bool FormalModels();
   bool FormalQuery(std::string *expression);
@@ -1066,6 +1074,9 @@ class Gate {
       targets_;
   std::string common_;
   std::string head_;
+  // The file that says a gate runs in this checkout; empty in the process of
+  // the coverage stages.
+  std::string mark_;
   std::string scratch_;
   std::string tools_;
   // What env(1) is given for each tool the gate built (ScriptEnvironment).
@@ -1288,6 +1299,7 @@ bool Gate::Prepare() {
   scratch_ = *scratch;
   WriteScratchOwner();
   RemoveStaleScratch();
+  MarkRunning();
   if (!Checkout(base_)) return false;
   CopyAgents();
   tools_ = Env(kToolsVariable);
@@ -3724,6 +3736,7 @@ absl::StatusOr<Gate::CoverageChild> Gate::StartCoverage() {
 bool Gate::RunAsCoverageChild(pid_t gate) {
   head_.clear();
   scope_.clear();
+  mark_.clear();
   dcfs::LogIfFailed(syscalls::prctl<PR_SET_PDEATHSIG>(SIGTERM),
                     "the coverage stages outlive a gate that is killed");
   beside_tests_ = true;
@@ -4040,6 +4053,21 @@ void Gate::WriteScratchOwner() const {
       WriteFile(absl::StrCat(scratch_, "/", dcfs::kScratchOwnerFile),
                 dcfs::ScratchOwnerText(pid, stat.value_or("")), kFileMode),
       "the scratch directory stays for ever if this gate is killed");
+}
+
+// Says in the checkout's git directory that a gate runs here, for anybody who
+// enters the checkout: work in it would void the verdict (StillTip). A gate
+// that is killed leaves the file, so one whose process is gone says nothing.
+void Gate::MarkRunning() {
+  GitResult found = Git({"rev-parse", "--absolute-git-dir"});
+  std::string mark = absl::StrCat(Trimmed(found.out), "/", kRunningMark);
+  absl::Status written =
+      WriteFile(mark,
+                absl::StrCat("pid ", syscalls::getpid(), "\nrange ", base_,
+                             "..", tip_, "\n"),
+                kFileMode);
+  dcfs::LogIfFailed(written, "nothing says that a gate runs in this checkout");
+  if (written.ok()) mark_ = std::move(mark);
 }
 
 // A gate that is killed leaves its scratch directory behind (88 of them had
