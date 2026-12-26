@@ -149,8 +149,9 @@ TEST(PathUsesAfterMountTest, APathFromTheCurrentDirectoryOrRootIsAUse) {
 }
 
 // A socket address that is an AF_UNIX path is resolved as a file name is
-// (unix(7)), whichever call takes it; an abstract or unnamed one, another
-// family's, and a call on a connected socket, which takes none, are not.
+// (unix(7)), whichever call takes it; an abstract or unnamed one, the magic
+// link of a descriptor, another family's, and a call on a connected socket,
+// which takes none, are not.
 TEST(PathUsesAfterMountTest, AUnixSocketPathIsAUse) {
   std::vector<std::string_view> paths = {
       R"x(8 connect(3, {sa_family=AF_UNIX, sun_path="/dev/log"}, 110) = 0)x",
@@ -158,12 +159,14 @@ TEST(PathUsesAfterMountTest, AUnixSocketPathIsAUse) {
       R"x(8 sendto(3, "x", 1, MSG_NOSIGNAL, {sa_family=AF_UNIX, sun_path="/run/x"}, 110) = 1)x",
       R"x(8 sendmsg(3, {msg_name={sa_family=AF_UNIX, sun_path="/run/n"}, msg_namelen=110, msg_iov=[{iov_base="x", iov_len=1}], msg_iovlen=1, msg_controllen=0, msg_flags=0}, 0) = 1)x",
       R"x(8 sendmmsg(3, [{msg_hdr={msg_name={sa_family=AF_UNIX, sun_path="/run/m"}, msg_namelen=110}, msg_len=1}], 1, 0) = 1)x",
+      R"x(8 connect(3, {sa_family=AF_UNIX, sun_path="/proc/self/fd/7/log"}, 110) = 0)x",
       // An unnamed address beside a path: the path is still a use.
       R"x(8 sendmmsg(3, [{msg_hdr={msg_name={sa_family=AF_UNIX, sun_path=""}, msg_namelen=3}, msg_len=1}, {msg_hdr={msg_name={sa_family=AF_UNIX, sun_path="/run/m2"}, msg_namelen=110}, msg_len=1}], 2, 0) = 2)x",
   };
   std::vector<std::string_view> none = {
       R"x(8 bind(3, {sa_family=AF_UNIX, sun_path=@"abstract"}, 11) = 0)x",
       R"x(8 bind(3, {sa_family=AF_UNIX}, 2) = 0)x",
+      R"x(8 connect(3, {sa_family=AF_UNIX, sun_path="/proc/self/fd/7"}, 110) = 0)x",
       R"x(8 connect(3, {sa_family=AF_UNIX, sun_path=""}, 3) = -1 ENOENT)x",
       R"x(8 connect(4, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("10.0.0.1")}, 16) = 0)x",
       R"x(8 sendto(3, "x", 1, MSG_NOSIGNAL, NULL, 0) = -1 ECONNREFUSED (Connection refused))x",
@@ -507,7 +510,8 @@ absl::Status ReceiveBefore(const FileDescriptor &logger,
 // the lines it logs after the mount (every request, at INFO: dcfs.v=2 and
 // dcfs.stderrthreshold=0), which reach the logger, and not after the logger
 // went away (its socket closed and its name removed), when a send fails and
-// the line is lost.
+// the line is lost, nor when a new logger is bound at the name, which the
+// daemon connects to by descriptor and which gets the lines from then on.
 TEST(FdsNeverPathsTest, ADaemonLogsToSyslogWithoutAPath) {
   std::string log = absl::StrCat(TestTmp(), "/strace_syslog.log");
   // The logger's queue, which a socket takes from net.unix.max_dgram_qlen when
@@ -545,6 +549,12 @@ TEST(FdsNeverPathsTest, ADaemonLogsToSyslogWithoutAPath) {
   logger = FileDescriptor();
   ASSERT_THAT(syscalls::unlink(kLogSocket), IsOk());
   EXPECT_EQ(StatusToErrno(syscalls::stat(Mnt("dir/none")).status()), ENOENT);
+  // It is back, with a new socket.
+  ASSERT_OK_AND_ASSIGN(logger, BindLogger());
+  EXPECT_EQ(StatusToErrno(syscalls::stat(Mnt("dir/back")).status()), ENOENT);
+  EXPECT_EQ(StatusToErrno(syscalls::stat(Mnt("dir/marker2")).status()), ENOENT);
+  EXPECT_THAT(ReceiveBefore(logger, "name=\"back\")", "name=\"marker2\")"),
+              IsOk());
   ASSERT_THAT(mount->Unmount(), IsOk());
   ExpectNoPathUses(log, /*every_row=*/false);
   ASSERT_OK_AND_ASSIGN(std::string trace, ReadFileToString(log));

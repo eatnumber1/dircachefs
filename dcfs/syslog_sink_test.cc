@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/syslog_sink.h"
 
+#include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
 #include <sys/socket.h>
+#include <sys/statfs.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
 #include <sys/un.h>
@@ -14,6 +16,8 @@
 #include <utility>
 
 #include "absl/base/log_severity.h"
+#include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/log/log.h"
 #include "absl/log/log_sink_registry.h"
 #include "absl/status/status.h"
@@ -38,6 +42,14 @@ namespace {
 
 // The errno the next socket(2) fails with (0: none).
 int g_socket_error = 0;
+// The errno the next fstatfs(2) fails with (0: none).
+int g_fstatfs_error = 0;
+
+// What a call that fails with `error` returns.
+int FailWith(int error) {
+  errno = error;
+  return -1;
+}
 
 }  // namespace
 
@@ -53,10 +65,24 @@ int __wrap_socket(int domain, int type, int protocol) {
             "__dcfs_wrapper_calls_"
             "socket"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = error;
-    return -1;
+    return FailWith(error);
   }
   return __real_socket(domain, type, protocol);
+}
+
+int __real_fstatfs64(int fd, struct statfs *absl_nonnull buf);
+decltype(__real_fstatfs64) __wrap_fstatfs64;
+int __wrap_fstatfs64(int fd, struct statfs *absl_nonnull buf) {
+  if (int error = std::exchange(g_fstatfs_error, 0); error != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fstatfs64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return FailWith(error);
+  }
+  return __real_fstatfs64(fd, buf);
 }
 }
 
@@ -150,21 +176,133 @@ TEST(SyslogSinkTest, EachLineIsOneDatagramToTheLogger) {
   EXPECT_EQ(StatusToErrno(Received(logger).status()), EAGAIN);
 }
 
-// A logger that goes away loses the lines sent while it is gone, and one bound
-// again at the name gets nothing: the sink never connects by path again.
-TEST(SyslogSinkTest, ALoggerThatWentAwayIsNeverReachedByPathAgain) {
+// What `logger` got for the line `line` after one line was lost to a logger
+// that was gone: the notice of the lost one, then the line.
+void ExpectNoticeOfOneThenLine(const FileDescriptor &logger,
+                               std::string_view line) {
+  EXPECT_THAT(
+      Received(logger),
+      absl_testing::IsOkAndHolds(testing::AllOf(
+          testing::StartsWith(absl::StrCat("<", LOG_DAEMON | LOG_WARNING, ">")),
+          testing::HasSubstr("1 log line was lost, the last failure: "))));
+  EXPECT_THAT(
+      Received(logger),
+      absl_testing::IsOkAndHolds(testing::EndsWith(absl::StrCat("]: ", line))));
+  EXPECT_EQ(StatusToErrno(Received(logger).status()), EAGAIN);
+}
+
+// A logger that restarts closes its socket, removes the name and binds a new
+// socket there (rsyslog, busybox syslogd). The next line reaches the new one,
+// itself and not only the lines after it, restart after restart; a line sent
+// while no logger is there is lost, and told.
+TEST(SyslogSinkTest, ALoggerThatRestartsGetsTheNextLine) {
   std::string path = absl::StrCat(SocketDir(), "/log");
+  absl::StatusOr<FileDescriptor> logger = BindLogger(path);
+  ASSERT_THAT(logger, IsOk());
+  SyslogSink sink(absl::LogSeverityAtLeast::kWarning, path);
+  absl::AddLogSink(&sink);
+  absl::Cleanup remove_sink = [&sink] { absl::RemoveLogSink(&sink); };
+  for (int restart = 0; restart < 2; ++restart) {
+    logger = absl::UnavailableError("closed");
+    ASSERT_THAT(syscalls::unlink(path), IsOk());
+    logger = BindLogger(path);
+    ASSERT_THAT(logger, IsOk());
+    LOG(WARNING) << "next " << restart;
+    EXPECT_THAT(Received(*logger), absl_testing::IsOkAndHolds(testing::EndsWith(
+                                       absl::StrCat("]: next ", restart))));
+    EXPECT_EQ(StatusToErrno(Received(*logger).status()), EAGAIN);
+  }
+  logger = absl::UnavailableError("closed");
+  ASSERT_THAT(syscalls::unlink(path), IsOk());
+  LOG(WARNING) << "lost: no logger";
+  logger = BindLogger(path);
+  ASSERT_THAT(logger, IsOk());
+  LOG(WARNING) << "after";
+  ExpectNoticeOfOneThenLine(*logger, "after");
+}
+
+// /dev/log is a symbolic link where systemd is: the new socket is looked for
+// where the link led when the sink was made.
+TEST(SyslogSinkTest, ALoggerBehindALinkGetsTheNextLineAfterItsRestart) {
+  std::string path = absl::StrCat(SocketDir(), "/log");
+  std::string link = absl::StrCat(SocketDir(), "/link");
+  ASSERT_THAT(syscalls::symlink(path, link), IsOk());
+  absl::StatusOr<FileDescriptor> logger = BindLogger(path);
+  ASSERT_THAT(logger, IsOk());
+  SyslogSink sink(absl::LogSeverityAtLeast::kWarning, link);
+  logger = absl::UnavailableError("closed");
+  ASSERT_THAT(syscalls::unlink(path), IsOk());
+  logger = BindLogger(path);
+  ASSERT_THAT(logger, IsOk());
+  absl::AddLogSink(&sink);
+  LOG(WARNING) << "next";
+  absl::RemoveLogSink(&sink);
+  EXPECT_THAT(Received(*logger),
+              absl_testing::IsOkAndHolds(testing::EndsWith("]: next")));
+}
+
+// Only a socket in the held directory itself is connected to again: a
+// symbolic link that took the name leads anywhere, dcfs's own mount included,
+// and is not followed.
+TEST(SyslogSinkTest, ALinkThatTookTheLoggersNameIsNotFollowed) {
+  std::string path = absl::StrCat(SocketDir(), "/log");
+  std::string elsewhere = absl::StrCat(SocketDir(), "/log");
   absl::StatusOr<FileDescriptor> logger = BindLogger(path);
   ASSERT_THAT(logger, IsOk());
   SyslogSink sink(absl::LogSeverityAtLeast::kWarning, path);
   logger = absl::UnavailableError("closed");
   ASSERT_THAT(syscalls::unlink(path), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor other, BindLogger(elsewhere));
+  ASSERT_THAT(syscalls::symlink(elsewhere, path), IsOk());
   absl::AddLogSink(&sink);
-  LOG(WARNING) << "lost: no logger";
-  ASSERT_OK_AND_ASSIGN(FileDescriptor again, BindLogger(path));
-  LOG(WARNING) << "lost: not connected again";
+  LOG(WARNING) << "lost";
   absl::RemoveLogSink(&sink);
-  EXPECT_EQ(StatusToErrno(Received(again).status()), EAGAIN);
+  EXPECT_EQ(StatusToErrno(Received(other).status()), EAGAIN);
+}
+
+// A directory that is not on tmpfs could make the lookup wait (for a disk, or
+// for dcfs itself), so a logger there is not connected to again.
+TEST(SyslogSinkTest, ALoggerOffTmpfsIsNotConnectedToAgain) {
+  std::string dir = SocketDir();
+  ASSERT_THAT(BackingMount("ramfs", dir, "ramfs", 0, ""), IsOk());
+  absl::Cleanup unmount = [&dir] {
+    EXPECT_THAT(BackingUmount2(dir, MNT_DETACH), IsOk());
+  };
+  std::string path = absl::StrCat(dir, "/log");
+  absl::StatusOr<FileDescriptor> logger = BindLogger(path);
+  ASSERT_THAT(logger, IsOk());
+  SyslogSink sink(absl::LogSeverityAtLeast::kWarning, path);
+  EXPECT_THAT(sink.unreachable(), IsOk());
+  logger = absl::UnavailableError("closed");
+  ASSERT_THAT(syscalls::unlink(path), IsOk());
+  logger = BindLogger(path);
+  ASSERT_THAT(logger, IsOk());
+  absl::AddLogSink(&sink);
+  LOG(WARNING) << "lost";
+  absl::RemoveLogSink(&sink);
+  EXPECT_EQ(StatusToErrno(Received(*logger).status()), EAGAIN);
+}
+
+// The same when what the directory is on cannot be told: the logger there at
+// the start gets the lines, and one that restarts is not connected to again.
+TEST(SyslogSinkTest, ALoggerWhoseFileSystemIsUnknownIsNotConnectedToAgain) {
+  std::string path = absl::StrCat(SocketDir(), "/log");
+  absl::StatusOr<FileDescriptor> logger = BindLogger(path);
+  ASSERT_THAT(logger, IsOk());
+  g_fstatfs_error = EIO;
+  SyslogSink sink(absl::LogSeverityAtLeast::kWarning, path);
+  EXPECT_THAT(sink.unreachable(), IsOk());
+  absl::AddLogSink(&sink);
+  absl::Cleanup remove_sink = [&sink] { absl::RemoveLogSink(&sink); };
+  LOG(WARNING) << "first";
+  EXPECT_THAT(Received(*logger),
+              absl_testing::IsOkAndHolds(testing::EndsWith("]: first")));
+  logger = absl::UnavailableError("closed");
+  ASSERT_THAT(syscalls::unlink(path), IsOk());
+  logger = BindLogger(path);
+  ASSERT_THAT(logger, IsOk());
+  LOG(WARNING) << "lost";
+  EXPECT_EQ(StatusToErrno(Received(*logger).status()), EAGAIN);
 }
 
 // A logger that never reads: once its queue is full (net.unix.max_dgram_qlen
@@ -234,29 +372,40 @@ TEST(SyslogSinkTest, TheLinesAFullLoggerLostAreToldBeforeTheNextOne) {
   EXPECT_EQ(StatusToErrno(Received(logger).status()), EAGAIN);
 }
 
-// A logger not there when the sink is made, or a name too long for an
-// AF_UNIX address, loses every line.
-TEST(SyslogSinkTest, NoLoggerAtTheStartLosesEveryLine) {
+// A logger not there when the sink is made gets the lines from its start on,
+// after a notice of those before it.
+TEST(SyslogSinkTest, ALoggerThatStartsLaterGetsTheNextLine) {
   std::string path = absl::StrCat(SocketDir(), "/log");
   SyslogSink sink(absl::LogSeverityAtLeast::kWarning, path);
-  SyslogSink too_long(absl::LogSeverityAtLeast::kWarning,
-                      std::string(sizeof(sockaddr_un::sun_path), 'x'));
   EXPECT_THAT(
       sink.unreachable(),
       absl_testing::StatusIs(testing::_, testing::HasSubstr("connecting to the "
                                                             "syslog socket")));
+  absl::AddLogSink(&sink);
+  absl::Cleanup remove_sink = [&sink] { absl::RemoveLogSink(&sink); };
+  LOG(WARNING) << "lost";
+  ASSERT_OK_AND_ASSIGN(FileDescriptor logger, BindLogger(path));
+  LOG(WARNING) << "first";
+  ExpectNoticeOfOneThenLine(logger, "first");
+}
+
+// A name too long for an AF_UNIX address, or no socket to connect (out of
+// descriptors), loses every line.
+TEST(SyslogSinkTest, NoSocketAtTheStartLosesEveryLine) {
+  std::string path = absl::StrCat(SocketDir(), "/log");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor logger, BindLogger(path));
+  SyslogSink too_long(absl::LogSeverityAtLeast::kWarning,
+                      std::string(sizeof(sockaddr_un::sun_path), 'x'));
   EXPECT_THAT(too_long.unreachable(),
               absl_testing::StatusIs(absl::StatusCode::kInvalidArgument));
-  // No socket to connect (out of descriptors): the same.
   g_socket_error = EMFILE;
   SyslogSink no_socket(absl::LogSeverityAtLeast::kWarning, path);
   EXPECT_EQ(StatusToErrno(no_socket.unreachable()), EMFILE);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor logger, BindLogger(path));
-  absl::AddLogSink(&sink);
+  absl::AddLogSink(&no_socket);
   absl::AddLogSink(&too_long);
   LOG(WARNING) << "lost";
   absl::RemoveLogSink(&too_long);
-  absl::RemoveLogSink(&sink);
+  absl::RemoveLogSink(&no_socket);
   EXPECT_EQ(StatusToErrno(Received(logger).status()), EAGAIN);
 }
 

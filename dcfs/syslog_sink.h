@@ -7,28 +7,39 @@
 // the journal attributes each message to dcfs's mount unit). Register it with
 // absl::AddLogSink after absl::InitializeLog.
 //
-// Through a datagram socket the sink connects to the logger's socket when it
-// is made, before the mount, and holds: after its mount the daemon resolves
-// no path (docs/rules/design/fds-never-paths.md), and with the logger's socket
-// under the mount a path would be a request to the daemon itself. Not
-// syslog(3): glibc connects by path at the first message, and again after any
-// failed send (glibc 2.41, misc/syslog.c: __vsyslog_internal calls
-// openlog_internal while not connected, and closelog_internal then
-// openlog_internal when __send fails; openlog without LOG_NDELAY does not
-// connect); and its timestamp, localtime_r, reads /etc/localtime the first
-// time. A line that cannot be sent is lost, and the socket is never connected
-// again. The sink counts the lines it wanted and lost, and the errno of the
-// last failure; the next send that works is preceded by one WARNING datagram
-// that says how many were lost and that failure (whatever the threshold), and
-// the count goes back to zero once that datagram was sent. The sink cannot
-// log its own failure through itself, and takes no lock: a send never waits. A
-// socket-activated journald keeps its socket across its restart (systemd holds
-// it), so a connected sender goes on delivering; a logger that is not
-// socket-activated (rsyslog, busybox syslogd) binds a new socket when it
-// restarts, and gets nothing more from this daemon. A send never waits: a
-// logger whose queue is full loses the line (MSG_DONTWAIT), since the daemon
-// logs on its only serving thread. Datagram only: the stream /dev/log of old
-// syslogds, which glibc falls back to, is not served.
+// The sink connects a datagram socket to the logger's when it is made, before
+// the mount, and holds it: after its mount the daemon resolves no path
+// (docs/rules/design/fds-never-paths.md), and with the logger's socket under
+// the mount a path would be a request to the daemon itself. Not syslog(3):
+// glibc connects by path at the first message, and again after any failed send
+// (glibc 2.41, misc/syslog.c: __vsyslog_internal calls openlog_internal while
+// not connected, and closelog_internal then openlog_internal when __send
+// fails; openlog without LOG_NDELAY does not connect); and its timestamp,
+// localtime_r, reads /etc/localtime the first time.
+//
+// A logger that is not socket-activated (rsyslog, busybox syslogd) binds a new
+// socket when it restarts. So the sink also holds the directory of the
+// logger's socket, and when a send finds the logger's socket closed, or none
+// connected, it opens the socket's name in that directory, connects to what it
+// opened by descriptor, and sends the line once more. That is one attempt for
+// each line and no timer: while no logger is there each line is lost. A
+// logger that starts after dcfs is reached the same way. (A socket-activated
+// journald keeps its socket across its restart: systemd holds it.) Not reached
+// again: a logger whose directory was replaced, and one whose directory is
+// not on tmpfs, as /dev and /run are.
+//
+// Nothing here waits, since the daemon logs on its only serving thread. A
+// logger whose queue is full loses the line (MSG_DONTWAIT). The lookup of the
+// name takes only what the kernel has in memory (RESOLVE_CACHED), crosses no
+// mount and follows no link, and on tmpfs nothing behind it is a disk or
+// another daemon.
+//
+// The sink counts the lines it wanted and lost, and the errno of the last
+// failure; the next send that works is preceded by one WARNING datagram that
+// says how many were lost and that failure (whatever the threshold), and the
+// count goes back to zero once that datagram was sent. The sink cannot log its
+// own failure through itself, and takes no lock. Datagram only: the stream
+// /dev/log of old syslogds, which glibc falls back to, is not served.
 
 #include <sys/types.h>
 
@@ -42,6 +53,7 @@
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "dcfs/fd.h"
 
 namespace dcfs {
@@ -55,7 +67,8 @@ class SyslogSink final : public absl::LogSink {
   // identity "dcfs" of this process (the daemon: made after the fork). Only
   // messages at or above `threshold` are sent: the daemon's one logging knob,
   // the configured stderrthreshold (WARNING by default), governs syslog. If
-  // the socket cannot be reached now, every line is lost (unreachable()).
+  // the socket cannot be reached now (unreachable()), lines are lost until a
+  // logger is there.
   explicit SyslogSink(absl::LogSeverityAtLeast threshold,
                       std::string_view socket_path = kLogSocket);
   void Send(const absl::LogEntry &entry) override;
@@ -64,7 +77,7 @@ class SyslogSink final : public absl::LogSink {
   static bool Wants(absl::LogSeverityAtLeast threshold,
                     absl::LogSeverity severity);
 
-  // Why the logger's socket was not reached, or OK.
+  // Why the logger's socket was not reached when the sink was made, or OK.
   const absl::Status &unreachable() const { return unreachable_; }
 
   // The datagram for `message` at `severity` from process `pid`, as syslog(3)
@@ -75,12 +88,29 @@ class SyslogSink final : public absl::LogSink {
                             std::string_view message);
 
  private:
+  // Where the logger binds its socket: a directory on tmpfs, and the name.
+  struct Place {
+    FileDescriptor directory;
+    std::string name;
+  };
+
+  // The place of the socket at `path`, which need not be there now, or an
+  // error if its directory is not on tmpfs.
+  static absl::StatusOr<Place> PlaceOf(std::string_view path);
+
+  // Connects `socket` to the socket now at place_.
+  absl::Status ConnectAgain(const FileDescriptor &socket);
+
+  // Sends one datagram, connecting again if the logger's socket is closed.
+  absl::Status Deliver(const FileDescriptor &socket, std::string_view datagram);
+
   // `lines` more are lost, the last for the reason `why`.
   void Lose(uint64_t lines, const absl::Status &why);
 
   absl::LogSeverityAtLeast threshold_;
   pid_t pid_;
-  std::optional<FileDescriptor> socket_;  // none: the logger was not reached
+  std::optional<FileDescriptor> socket_;  // none: socket(2) failed
+  absl::StatusOr<Place> place_;
   absl::Status unreachable_;
   // The lines wanted and not sent, and the errno of the last failure (0: none
   // yet): atomics, since a send never waits for a lock.

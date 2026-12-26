@@ -4353,7 +4353,11 @@ datagram socket to `/dev/log` when it is made, before the mount, and sends
 every entry's text message at or above its threshold as
 `<PRI>dcfs[PID]: MESSAGE`, `LOG_DAEMON` with the priority from the
 severity (`SyslogPriority`), never waiting (`MSG_DONTWAIT`). A line the
-logger cannot take is lost. Abseil's own stderr output is silenced
+logger cannot take is lost. A logger that restarted has a new socket: the
+sink holds the directory of the old one (on tmpfs only, where a lookup waits
+for nothing), opens the name in it with `openat2` and connects again through
+the descriptor's `/proc/self/fd/N`, once for each line that finds no logger.
+Abseil's own stderr output is silenced
 (`SetStderrThreshold(kInfinity)`) because stderr is `/dev/null` there. The
 sink takes the configured `stderrthreshold` when it is made (after the
 `dcfs.` options were applied), so the one existing knob governs both

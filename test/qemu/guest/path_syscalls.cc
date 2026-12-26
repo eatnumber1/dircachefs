@@ -295,14 +295,16 @@ bool IsSuccessfulMount(std::string_view line) {
 }
 
 // Whether any AF_UNIX address in `arguments` is a path: a sun_path="..."
-// that is not empty (an unnamed address). Each is looked at: sendmmsg's
+// that is not empty (an unnamed address) and not the magic link of a
+// descriptor (the rule's item 5). Each is looked at: sendmmsg's
 // can hold several. An abstract one prints as sun_path=@"...".
 bool HasUnixPath(std::string_view arguments) {
   constexpr std::string_view kPath = "sun_path=\"";
   for (size_t at = arguments.find(kPath); at != std::string_view::npos;
        at = arguments.find(kPath, at + kPath.size())) {
     std::string_view rest = arguments.substr(at + kPath.size());
-    if (!rest.empty() && rest.front() != '"') return true;
+    std::string_view path = rest.substr(0, rest.find('"'));
+    if (!path.empty() && !IsProcSelfFd(path)) return true;
   }
   return false;
 }

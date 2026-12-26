@@ -434,6 +434,10 @@ absl::StatusOr<size_t> readv(const FileDescriptor &fd, const struct iovec *iov,
 // O_CLOEXEC is unconditionally added.
 absl::StatusOr<FileDescriptor> openat(DirFd dirfd, std::string_view pathname,
                                       int flags = 0, mode_t mode = 0);
+// openat2(2) of a name that is there already: `resolve` is RESOLVE_* of
+// <linux/openat2.h>. O_CLOEXEC is unconditionally added.
+absl::StatusOr<FileDescriptor> openat2(DirFd dirfd, std::string_view pathname,
+                                       int flags, uint64_t resolve);
 
 absl::StatusOr<struct statvfs> fstatvfs(const FileDescriptor &fd);
 absl::StatusOr<struct stat> fstat(const FileDescriptor &fd);

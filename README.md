@@ -566,16 +566,23 @@ pid. Abseil's severities map to syslog's `info`, `warning`, `err` and
 `crit`. Under systemd the journal collects them: `journalctl -t dcfs` shows
 them.
 
-The daemon connects to `/dev/log` once, as it starts, and never again. With
-no syslog daemon there at that moment (dcfs mounted before syslogd starts,
-or in a container without `/dev/log`) the whole log of that daemon is lost,
-and `mount.dcfs` says so with a warning on its standard error; the mount
-still succeeds. journald, which systemd starts on a socket it keeps, can
-restart without losing a line; a syslog daemon that binds `/dev/log` itself
-(rsyslog, busybox syslogd) gets nothing more from a running dcfs once it has
-restarted: remount to reconnect. A message is never waited for: when the
-syslog daemon's queue is full, the line is lost rather than holding up the
-requests dcfs serves.
+The daemon connects to `/dev/log` as it starts, and again when the syslog
+daemon there restarts or first starts after dcfs. Lines logged while no
+syslog daemon is there are lost, and the next line that gets through is
+preceded by a warning that says how many. When there is none as dcfs starts,
+`mount.dcfs` also says so with a warning on its standard error; the mount
+still succeeds. A message is never waited for: when the syslog daemon's queue
+is full, the line is lost rather than holding up the requests dcfs serves.
+
+In four cases a syslog daemon that starts or restarts while dcfs runs is not
+reached, and only a remount reconnects:
+
+- its socket is not on tmpfs (`/dev` and `/run` are, unless a container or
+  chroot has them elsewhere);
+- the directory of its socket was replaced;
+- `/dev/log` was a symbolic link that led nowhere when dcfs started;
+- the socket is itself a bind mount, such as a `/dev/log` given to a
+  container.
 
 `dcfs.stderrthreshold` is the one knob for both destinations: in a daemon it
 is the level at or above which a message goes to syslog (default `WARNING`,

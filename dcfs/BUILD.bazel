@@ -2054,6 +2054,7 @@ cc_library(
       "@absl//absl/log:log_entry",
       "@absl//absl/log:log_sink",
       "@absl//absl/status",
+      "@absl//absl/status:status_builder",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
@@ -2082,8 +2083,11 @@ wrapped_qemu_cc_test(
     wrappers = "suite",
     size = "small",
     srcs = ["syslog_sink_test.cc"],
-    # Fails socket(2) on demand.
-    linkopts = ["-Wl,--wrap=socket"],
+    # Fail socket(2) and fstatfs(2) on demand.
+    linkopts = [
+      "-Wl,--wrap=socket",
+      "-Wl,--wrap=fstatfs64",  # fstatfs under _FILE_OFFSET_BITS=64
+    ],
     deps = [
       "//dcfs/testonly:wrapper_calls",
       ":backing_syscalls",
@@ -2094,6 +2098,8 @@ wrapped_qemu_cc_test(
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/base:log_severity",
+      "@absl//absl/base:nullability",
+      "@absl//absl/cleanup",
       "@absl//absl/log",
       "@absl//absl/log:log_sink_registry",
       "@absl//absl/status",

@@ -745,6 +745,9 @@ GUEST_LIMITS = {
     "//test/qemu:kernel_facts_trim_label_test_xfs": ("short", 5, 4, 5, "2026-12-21", "plain"),
     "//test/qemu:kernel_facts_trim_label_test_xfs_6_12": ("short", 5, 5, 8.5, "2026-12-21", "plain"),
     "//test/qemu:kernel_facts_trim_label_test_xfs_latest": ("short", 5, 4, 8.3, "2026-12-21", "plain"),
+    "//test/qemu:kernel_facts_unix_socket_test": ("short", 5, 5, 8, "2026-12-26", "plain"),
+    "//test/qemu:kernel_facts_unix_socket_test_6_12": ("short", 5, 4, 7, "2026-12-26", "plain"),
+    "//test/qemu:kernel_facts_unix_socket_test_latest": ("short", 5, 3, 5, "2026-12-26", "plain"),
 }
 
 # shrink-only list: see test/qemu/guest_limits_unmeasured.txt

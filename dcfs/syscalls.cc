@@ -9,6 +9,7 @@
 #include <linux/fuse.h>
 #include <linux/limits.h>
 #include <linux/mount.h>
+#include <linux/openat2.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <poll.h>
@@ -857,6 +858,21 @@ absl::StatusOr<FileDescriptor> openat(DirFd dirfd, std::string_view pathname,
                                          EscapeBytes(pathname)));
   }
   return FdAccess::Wrap(new_fd);
+}
+
+absl::StatusOr<FileDescriptor> openat2(DirFd dirfd, std::string_view pathname,
+                                       int flags, uint64_t resolve) {
+  struct open_how how = {.flags = static_cast<uint64_t>(flags | O_CLOEXEC),
+                         .mode = 0,
+                         .resolve = resolve};
+  int64_t new_fd = ::syscall(SYS_openat2, FdAccess::Get(dirfd),
+                             std::string(pathname).c_str(), &how, sizeof(how));
+  if (new_fd == -1) {
+    return ErrnoToStatus(
+        errno, absl::StrFormat("openat2(%d, %s)", FdAccess::Get(dirfd),
+                               EscapeBytes(pathname)));
+  }
+  return FdAccess::Wrap(static_cast<int>(new_fd));
 }
 
 absl::StatusOr<struct statvfs> fstatvfs(const FileDescriptor &fd) {

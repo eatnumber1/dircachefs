@@ -17,6 +17,7 @@
 #include <linux/loop.h>
 #include <linux/mount.h>
 #include <linux/nsfs.h>
+#include <linux/openat2.h>
 #include <linux/prctl.h>
 #include <linux/quota.h>
 #include <linux/stat.h>
@@ -470,6 +471,15 @@ TEST_F(SyscallsTest, ErrorPathOpenatMissing) {
   auto errno_val = GetErrnoFromStatus(status.status());
   EXPECT_TRUE(errno_val.ok());
   EXPECT_EQ(*errno_val, ENOENT);
+}
+
+TEST_F(SyscallsTest, Openat2OpensANameAsResolveAllows) {
+  ASSERT_THAT(BackingSymlinkat("test_file", tmpdir_, "openat2_link"), IsOk());
+  EXPECT_THAT(syscalls::openat2(tmpdir_, "openat2_link", O_PATH, 0), IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::openat2(tmpdir_, "openat2_link", O_PATH,
+                                            RESOLVE_NO_SYMLINKS)
+                              .status()),
+            ELOOP);
 }
 
 TEST_F(SyscallsTest, NameToHandleAtRoundTrip) {

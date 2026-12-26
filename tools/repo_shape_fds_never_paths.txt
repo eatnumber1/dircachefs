@@ -44,6 +44,7 @@ dcfs/nfs_client.cc | RemoveNobodysXattr | at the start alone (RefuseNfs): /proc/
 dcfs/backing.cc | ProcDir::Open | startup: OpenDaemonDirs opens /proc before fuse_session_mount, which the daemon reads by descriptor after it (its callers' credentials, its mount table and its start time)
 dcfs/backing.cc | WritebackWatch::Open | startup: RunDaemon opens and watches /proc/sys/vm's three writeback settings before fuse_session_mount; it reads them again through the held descriptors (row F1062)
 dcfs/proc_file.cc | ReadProcFile | startup: RefuseIfForcedReadOnly and BackingStackDepth read /proc/self/mountinfo before fuse_session_mount; helper: the umount helper and remount read it
+dcfs/syslog_sink.cc | SyslogSink::PlaceOf | startup: DaemonMain makes the daemon's log sink before fuse_session_mount: realpath of /dev/log and an open of its directory, which the daemon reaches by descriptor after it
 dcfs/umount_helper.cc | CanonicalMountpoint | startup: RunDaemon takes how mountinfo will name MOUNTPOINT before fuse_session_mount
 #
 # The /proc/self/fd/N magic link of a descriptor the daemon holds, where a
