@@ -182,7 +182,14 @@ def verdict_test(name, run, args):
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
-def call_run(name, source, defines = [], stubs = [], plants = [], keep = None):
+def call_run(
+        name,
+        source,
+        defines = [],
+        stubs = [],
+        plants = [],
+        keep = None,
+        deps = []):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -198,7 +205,7 @@ def call_run(name, source, defines = [], stubs = [], plants = [], keep = None):
             "@absl//absl/status",
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
-        ],
+        ] + deps,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
@@ -224,7 +231,8 @@ def call_proof(
         src,
         defines = [],
         stubs = [],
-        replaced = []):
+        replaced = [],
+        deps = []):
     """A function that makes system calls, proved as it is (`source` says what).
 
     Tests: `NAME_proof_test`; `NAME_vacuity_accept_test` and `_refuse_test`,
@@ -235,9 +243,10 @@ def call_proof(
     code what replaced_names.txt says, and nothing else.
 
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
-    the symbols that those define.
+    the symbols that those define. `deps` are what `source` needs beside what
+    every one does.
     """
-    call_run(name, source, defines, stubs)
+    call_run(name, source, defines, stubs, deps = deps)
     verdict_test(name + "_proof_test", name, ["merged"])
     replaced_names(name + "_replaced", ":" + name + "_bc")
     cc_test(
@@ -255,7 +264,13 @@ def call_proof(
     )
     for side in ["accept", "refuse"]:
         run = "%s_vacuity_%s" % (name, side)
-        call_run(run, source, defines + ["VACUITY_" + side.upper()], stubs)
+        call_run(
+            run,
+            source,
+            defines + ["VACUITY_" + side.upper()],
+            stubs,
+            deps = deps,
+        )
         verdict_test(run + "_test", run, ["found", "vacuity-" + side])
     for plant, what, old, new in plants:
         run = "%s_plant_%s" % (name, plant)
@@ -270,5 +285,12 @@ def call_proof(
             deps = ["//dcfs:" + src.removesuffix(".cc")],
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
-        call_run(run, source, defines, stubs, [":" + run + "_plant_lib"])
+        call_run(
+            run,
+            source,
+            defines,
+            stubs,
+            [":" + run + "_plant_lib"],
+            deps = deps,
+        )
         verdict_test(run + "_canary_test", run, ["found", what])

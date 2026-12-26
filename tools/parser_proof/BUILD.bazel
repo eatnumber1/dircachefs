@@ -1077,6 +1077,124 @@ call_proof(
     ],
 )
 
+# The metadata cache (cache_stubs.cc): the transaction, and the reads and writes
+# of one inode's attributes.
+cc_library(
+    name = "cache_ghost",
+    hdrs = ["cache_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "cache_stubs",
+    srcs = ["proof_only/cache_stubs.cc"],
+    deps = [
+        ":cache_ghost",
+        ":io_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "//dcfs:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+    ],
+)
+
+# The symbols that cache_stubs.cc defines.
+CACHE_STUBS = [
+    "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
+    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+    "11char_traitsIcEEEEij",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711" +
+    "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+]
+
+# How RefreshAttrsFromFd begins.
+FILL_BEGINS = "    const FillSnapshot snapshot = BeginFill(ctx);\n"
+
+STATX_BY_FD = (
+    "    BackingCall(ctx, \"statx\");\n" +
+    "    ASSIGN_OR_RETURN(struct statx stx,\n" +
+    "                     BackingStatx(fd, \"\", AT_EMPTY_PATH, kAttrMask));\n"
+)
+
+call_proof(
+    name = "refresh_attrs",
+    source = "proof_only/harness_refresh_attrs.cc",
+    src = "backing.cc",
+    stubs = [":cache_stubs"],
+    replaced = CACHE_STUBS,
+    deps = [
+        ":cache_ghost",
+        "//dcfs:context",
+        "//dcfs:protocol_events",
+        "//dcfs:sqlite",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/random",
+    ],
+    plants = [
+        (
+            "fill_not_asked",
+            "record-not-allowed",
+            "    if (!CanFill(ctx, snapshot, id)) {\n      VLOG(1) << \"inode",
+            "    if (!CanFill(ctx, snapshot, id) && false) {\n" +
+            "      VLOG(1) << \"inode",
+        ),
+        (
+            "snapshot_after_the_statx",
+            "snapshot-after-the-statx",
+            FILL_BEGINS + STATX_BY_FD,
+            STATX_BY_FD + FILL_BEGINS,
+        ),
+        (
+            "stored_to_unseen",
+            "known-though-stored-to-unseen",
+            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
+            "if (stx.stx_nlink == 0) {",
+        ),
+        (
+            "a_dead_mounts_writer",
+            "known-though-stored-to-unseen",
+            "||\n         ctx.dead_held.contains(id);",
+            ";",
+        ),
+        (
+            "removed_file",
+            "known-though-removed",
+            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
+            "if (MayStoreUnseen(ctx, id)) {",
+        ),
+        (
+            "failed_mark_ignored",
+            "known-though-stored-to-unseen",
+            "      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));\n    }\n" +
+            "    return absl::OkStatus();\n  });\n}\n\n// WriteAttrs as",
+            "      MarkAttrsUnknown(ctx, id).IgnoreError();\n    }\n" +
+            "    return absl::OkStatus();\n  });\n}\n\n// WriteAttrs as",
+        ),
+        (
+            "bad_times_told_recorded",
+            "event-recorded",
+            "    recorded = StatxTimesAreTimes(stx);\n",
+            "    recorded = true;\n",
+        ),
+        (
+            "a_statx_not_given",
+            "fetched",
+            "    if (fetched != nullptr) *fetched = stx;\n" +
+            "    return FillAttrs(ctx, snapshot, id, stx);",
+            "    RETURN_IF_ERROR(FillAttrs(ctx, snapshot, id, stx));\n" +
+            "    if (fetched != nullptr) *fetched = stx;\n" +
+            "    return absl::OkStatus();",
+        ),
+    ],
+)
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,
