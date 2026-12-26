@@ -89,6 +89,15 @@ TEST(ManSourceTest, ASectionEndsAtTheNextHeadingOfLevelThreeOrLess) {
               IsOkAndHolds(HasSubstr("# A\n\none\n\n# SEE ALSO")));
 }
 
+// So a new group of docs/limitations.md is on the page without being named.
+TEST(ManSourceTest, ASectionOfLevelOneHasEverySectionBelowIt) {
+  EXPECT_THAT(Source("# A\n## A1\none\n# B\nintro\n## C\ntwo\n### D\nthree\n"
+                     "# E\nfour\n",
+                     {"B", "C"}),
+              IsOkAndHolds(HasSubstr("# B\n\nintro\n## C\ntwo\n### D\nthree\n\n"
+                                     "# C\n\ntwo\n\n# SEE ALSO")));
+}
+
 TEST(ManSourceTest, TextBeforeTheFirstHeadingIsLeftOut) {
   EXPECT_THAT(
       Source("first\n## A\ntext\n", {"A"}),

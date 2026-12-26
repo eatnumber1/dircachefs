@@ -26,6 +26,7 @@ namespace {
 constexpr std::string_view kFence = "```";
 constexpr size_t kMaxHeadingLevel = 6;  // markdown has no deeper one
 constexpr size_t kMaxSectionLevel = 3;  // deeper headings belong to a section
+constexpr size_t kDocumentLevel = 1;    // it has all the sections below it
 constexpr size_t kMaxColumns = 3;
 constexpr size_t kHeaderRows = 2;  // a table's titles and the rule below them
 
@@ -68,17 +69,26 @@ std::optional<Heading> ParseHeading(std::string_view line) {
 absl::flat_hash_map<std::string_view, Section> ParseSections(
     std::string_view manual) {
   absl::flat_hash_map<std::string_view, Section> sections;
+  std::optional<std::string_view> document;  // its title
   Section *current = nullptr;
   CodeBlocks code;
   for (std::string_view line : absl::StrSplit(manual, '\n')) {
     bool in_code = code.Contains(line);
     std::optional<Heading> heading = ParseHeading(line);
-    if (!in_code && heading.has_value() && heading->level <= kMaxSectionLevel) {
+    bool starts_section =
+        !in_code && heading.has_value() && heading->level <= kMaxSectionLevel;
+    if (starts_section) {
+      std::string_view title = absl::StripAsciiWhitespace(heading->title);
       // A later insertion may move the sections, but it also sets `current`.
-      current = &sections[absl::StripAsciiWhitespace(heading->title)];
+      current = &sections[title];
       *current = {.level = heading->level, .body = {}};
+      if (heading->level == kDocumentLevel) document = title;
     } else if (current != nullptr) {
       current->body.push_back(line);
+    }
+    if (document.has_value()) {
+      Section &whole = sections[*document];
+      if (&whole != current) whole.body.push_back(line);
     }
   }
   return sections;
