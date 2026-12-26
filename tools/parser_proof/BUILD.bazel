@@ -2258,6 +2258,15 @@ text_proof(
     ],
 )
 
+# One byte more: slower, so the breaks are planted above.
+text_proof(
+    name = "escape_3_bytes",
+    source = "proof_only/harness_escape.cc",
+    defines = ["MOST_BYTES=3"],
+    lib = "//bedrock:escape",
+    src = "//bedrock:escape.cc",
+)
+
 # Texts for which the answer outgrows the string's own bytes.
 text_proof(
     name = "escape_long",
