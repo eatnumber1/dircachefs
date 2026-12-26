@@ -147,6 +147,7 @@ cc_library(
         "//third_party/sqlite_src:__pkg__",
         "//tools/base:__pkg__",
         "//tools/fuse_extract:__pkg__",  # table_regen: the workspace
+        "//tools/sbom:__pkg__",
         "//tools:__pkg__",
     ],
     deps = [
@@ -311,6 +312,7 @@ cc_library(
         "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
         "//third_party/sqlite_src:__pkg__",
+        "//tools/sbom:__pkg__",
         "//tools:__pkg__",
         "//tools/badges:__pkg__",
         "//tools/base:__pkg__",
@@ -398,6 +400,7 @@ cc_library(
         "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/release:__pkg__",
+        "//tools/sbom:__pkg__",
     ],
     hdrs = [
       "syscalls.h",

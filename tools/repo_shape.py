@@ -6497,7 +6497,7 @@ def one_copy_providers(root):
             return providers, [one_copy_problem(
                 path, str(error),
                 "keep one selected version of each module, and give every "
-                "pin the entry tools/sbom/sbom_test.py asks for")]
+                "pin the entry //tools/sbom:sbom_test asks for")]
     for name, pin in pins.get("toolchain_runtime", {}).items():
         providers["toolchain:" + name] = pin["version"]
     return providers, duplicates

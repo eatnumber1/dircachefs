@@ -85,6 +85,7 @@ cc_binary(
 # bundle publishes the shipped two and reads the test-only one for a version.
 genrule(
     name = "sboms",
+    testonly = True,
     srcs = [
         "//:MODULE.bazel",
         "//:MODULE.bazel.lock",
@@ -106,7 +107,7 @@ genrule(
         "--graph=$(location //dcfs:linked_deps)",
         "--debs-lock=$(location //third_party/debian:sbom_debs.lock)",
         "--debian-sources=$(location //tools/sbom:debian_sources.tsv)",
-        "--prepare-sh=$(location //tools/agents:bazel_gate.py)",
+        "--bazel-gate=$(location //tools/agents:bazel_gate.py)",
         "--pins=$(location //tools/sbom:pins.json)",
         "--out-dir=$(RULEDIR)/sboms >/dev/null",
     ]),

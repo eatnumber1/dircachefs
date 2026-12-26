@@ -10,7 +10,6 @@
 .github/ci/coverage.sh
 .github/ci/filter_lcov.sh
 .github/ci/noisy.sh
-.github/ci/osv.sh
 .github/ci/prepare.sh
 tools/githooks/commit-msg
 tools/githooks/reference-transaction

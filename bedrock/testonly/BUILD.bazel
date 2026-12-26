@@ -36,6 +36,7 @@ cc_library(
         "//tools/base:__pkg__",
         "//tools/dedup:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sbom:__pkg__",
         "//tools:__pkg__",
     ],
     deps = [
@@ -76,6 +77,7 @@ cc_library(
         "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/release:__pkg__",
+        "//tools/sbom:__pkg__",
         "//tools:__pkg__",
     ],
     deps = [

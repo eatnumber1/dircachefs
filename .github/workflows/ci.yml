@@ -1733,8 +1733,8 @@ jobs:
     # ghcr.io/google/osv-scanner-action:v2.6.0). Fails on any shipped finding
     # that osv-scanner.toml does not ignore, and on an expired ignore.
     #
-    # The repository cache (what the test jobs download) is restored
-    # read-only, like theirs but never saved from here. The limit is 45
+    # The repository cache (what the test jobs download) and the toolchain are
+    # restored read-only, never saved from here. The limit is 45
     # minutes for what a slow mirror costs (a run was cancelled at the former
     # 20).
     if: ${{ github.event.schedule != '11 8 * * *' }}
@@ -1752,8 +1752,19 @@ jobs:
           key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        id: llvmcache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Check ignores and pinned commits, generate the SBOMs and git roots
-        run: ./.github/ci/osv.sh
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools/sbom:sbom -- osv --root=$PWD --out-dir=$PWD/osv
       - name: Scanner self-check (libfuse 3.2.0 must be found, CVE-2018-10906)
         id: seeded
         continue-on-error: true

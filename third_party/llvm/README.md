@@ -195,7 +195,7 @@ each package look up its `Filename` and `SHA256` in
 `debian-security` archive has its own timestamps) and put the URL and sha256
 in `MODULE.bazel`. Keep `libc6` and `libc6-dev` at one version, and use one snapshot timestamp
 for the sysroot's packages. Then update the shipped glibc's expectation in
-`tools/sbom/sbom_test.py`, list the OSV records of the new version
+`tools/sbom/sbom_test.cc`, list the OSV records of the new version
 (`api.osv.dev`, ecosystem `Debian:13`, package `glibc`) and update the
 ignores in `osv-scanner.toml`. Keep
 `libstdc++6`, `libgcc-s1` and the other runtime libraries at versions whose

@@ -379,8 +379,7 @@ exports_files([
 ])
 
 # Every .deb the SBOM covers, one line each: the SBOM's input
-# (tools/sbom/sbom.py reads one lock; .github/ci/osv.sh builds the same file
-# with the same command).
+# (`sbom generate` reads one lock; `sbom osv` joins the same files itself)
 genrule(
     name = "sbom_debs",
     srcs = [

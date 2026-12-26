@@ -1169,7 +1169,7 @@ instead of CPU time. Neither is built.
 - **Vulnerability scanning.** CI job `osv` (weekly, and on every push)
   scans each shipped dependency by upstream commit with osv-scanner; findings
   can be ignored only in `osv-scanner.toml`, each with a reason and an expiry
-  date, and an expired ignore fails (`tools/sbom/`, `//tools/sbom:sbom_test`).
+  date, and an expired ignore fails (`tools/sbom/`, `//tools/sbom:osv_inputs_test`).
   Test-only pins are scanned informationally.
 - **Debian packages** (QEMU, busybox, mkfs tools) are pinned to one
   snapshot by hashed lock files (`third_party/debian/README.md`), and the
