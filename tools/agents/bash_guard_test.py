@@ -183,6 +183,13 @@ REFUSED = [
     ("find . -exec grep -q a {} \\; -exec sed -i s/a/b/ {} \\;",
      SED_IN_PLACE),
     ("bash -c 'sed -i s/a/b/ x.cc'", SED_IN_PLACE),
+    # Behind a here-document, whose body is no command.
+    ("python3 -I - <<'EOF'\nprint(\"it's\")\nEOF\nsed -i s/a/b/ x.cc",
+     SED_IN_PLACE),
+    ("cat <<EOF\nx\nEOF\nsed -i.x 2>/dev/null </dev/null; :", SED_IN_PLACE),
+    ("cat <<-\"E F\" >out\n\tit's\n\tE F\nsed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("cat <<A - << \\B\n(\nA\n)\nB\nsed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("cat <<EOF; sed -i s/a/b/ x.cc\nx\nEOF", SED_IN_PLACE),
 ]
 
 # (command, dirty), run in the lane: all allowed.
@@ -190,6 +197,14 @@ ALLOWED = [
     ("pgrep -f '^bazel\\(name\\)'", False),
     ("pkill -f 'ba[z]el'", False),
     ("pkill bazel", False),
+    # The body of a here-document is text, also with an apostrophe in it.
+    ("cat >x <<'EOF'\nsed -i it's s/a/b/ x.cc\nEOF\ngit status", False),
+    ("cat <<EOF\nsed -i s/a/b/ x.cc\n EOF\nEOF", False),
+    # What only looks like one, and one that does not end.
+    ("cat <<<EOF\nls", False),
+    ("echo '<<EOF'\nls", False),
+    ("cat <<EOF\nsed -i s/a/b/ x.cc", False),
+    ("echo $((1<<2))", False),
     ("pgrep -u russ bazel", False),
     ("pgrep -f '('", False),
     ("echo pkill -f bazel", False),

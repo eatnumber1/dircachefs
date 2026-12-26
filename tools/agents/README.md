@@ -204,8 +204,9 @@ command counts, not a mention in a string, a substitution or a here-document.
 | `sed -i` or `--in-place`, however it is spelled, also through `xargs`, `find -exec`, `sh -c` and `eval`; a `sed` that writes no file is left to the permission check | [`rule-no-sed-in-place`](/docs/rules/agents/no-sed-in-place.md) |
 
 It parses with `shlex` and allows what it cannot parse (an unbalanced quote, a
-here-document, a `cd` into a variable, an invalid regex; a `kill`, `pkill` or
-`killall` with a pattern it cannot read is refused instead). It looks inside
+here-document that does not end, a `cd` into a variable, an invalid regex; a
+`kill`, `pkill` or `killall` with a pattern it cannot read is refused instead).
+It reads on after a here-document, whose body is no command. It looks inside
 the script of `sh -c`/`bash -c`/`zsh -c`/`dash -c` and `eval` for
 `rule-no-direct-test-run`, `rule-kill-only-your-own` and
 `rule-no-sed-in-place`, not inside `python -c` code or here-documents.

@@ -32,8 +32,8 @@ directory for the hook configuration.
 
 The command is split with shlex into simple commands and operators. It is a
 guard against a known mistake, not a shell parser: it refuses only what a rule
-names and allows whatever it cannot parse (an unbalanced quote, a here-document,
-a `cd` into a variable, an invalid regex).
+names and allows whatever it cannot parse (an unbalanced quote, a here-document
+that does not end, a `cd` into a variable, an invalid regex).
 """
 
 import dataclasses
@@ -189,6 +189,66 @@ def mask_quoted_operators(command):
     return "".join(out)
 
 
+# A here-document's operator and delimiter, at the operator; and not `<<<`.
+HERE_DOCUMENT = re.compile(
+    r"<<(?!<)(-?)[ \t]*((?:'[^']*'|\"[^\"]*\"|\\.|[^\s;&|()<>'\"\\])+)")
+
+
+def after_bodies(command, at, delimiters):
+    """Returns where the bodies that begin at `at` end, or None if one does
+    not."""
+    for tabs, delimiter in delimiters:
+        line = None
+        while line != delimiter:
+            if at >= len(command):
+                return None
+            end = command.find("\n", at)
+            end = len(command) if end < 0 else end
+            line = command[at:end]
+            if tabs:
+                line = line.lstrip("\t")
+            at = end + 1
+    return at
+
+
+def without_here_documents(command):
+    """Returns the command less its here-documents, whose bodies are text and
+    no commands, or None if one does not end."""
+    out = []
+    delimiters = []
+    quote = ""
+    i = 0
+    while i < len(command):
+        c = command[i]
+        if c == "\\" and quote != "'":
+            out.append(command[i:i + 2])
+            i += 2
+            continue
+        if quote:
+            quote = "" if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif command.startswith("<<<", i):
+            out.append("<<<")
+            i += 3
+            continue
+        elif found := HERE_DOCUMENT.match(command, i):
+            delimiters.append((found[1], re.sub(r"['\"\\]", "", found[2])))
+            out.append(" ")
+            i = found.end()
+            continue
+        elif c == "\n" and delimiters:
+            i = after_bodies(command, i + 1, delimiters)
+            if i is None:
+                return None
+            delimiters = []
+            out.append(c)
+            continue
+        out.append(c)
+        i += 1
+    return None if delimiters else "".join(out)
+
+
 def tokenize(command):
     """Returns the tokens of the command, or None if it cannot be parsed."""
     masked = re.sub(r"(^|[\s;&|()])[0-9]+(?=[<>])", r"\1",
@@ -214,8 +274,9 @@ def split_operator_runs(tokens):
 
 def parse(command):
     """Returns the simple commands of the command, or None to allow it."""
-    tokens = tokenize(command)
-    if tokens is None or "<<" in tokens or "<<-" in tokens:
+    command = without_here_documents(command)
+    tokens = None if command is None else tokenize(command)
+    if tokens is None:
         return None
     simples = []
     words = []
