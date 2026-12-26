@@ -2,6 +2,7 @@
 // The loopback file system serves its source: what is done to the mount is
 // done to the source, and what changes in the source shows in the mount.
 
+#include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/falloc.h>
 #include <sys/mman.h>
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
@@ -37,6 +39,7 @@
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "examples/loopback/source_handles.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -61,10 +64,7 @@ class LoopbackTest : public testing::Test {
     mount_ = absl::StrCat(dcfs::TestTmp(), "/", TestName(), ".mount");
     ASSERT_THAT(dcfs::Mkdir(source_), IsOk());
     ASSERT_THAT(dcfs::Mkdir(mount_), IsOk());
-    ASSERT_OK_AND_ASSIGN(daemon_,
-                         DcfsMount::StartProgram("/test/data/loopback",
-                                                 {"loopback", source_, mount_},
-                                                 "fuse.loopback", mount_));
+    ASSERT_OK_AND_ASSIGN(daemon_, Start());
   }
 
   // The daemon must have served to the end and end well.
@@ -77,6 +77,16 @@ class LoopbackTest : public testing::Test {
   }
   std::string Mount(std::string_view name) const {
     return absl::StrCat(mount_, "/", name);
+  }
+  absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> Start() const {
+    return DcfsMount::StartProgram("/test/data/loopback",
+                                   {"loopback", source_, mount_},
+                                   "fuse.loopback", mount_);
+  }
+  // A new daemon on a new mount: neither it nor the kernel knows a file.
+  void Restart() {
+    ASSERT_THAT(daemon_->Unmount(), IsOk());
+    ASSERT_OK_AND_ASSIGN(daemon_, Start());
   }
   // The daemon, for a test that ends it itself.
   std::unique_ptr<DcfsMount> absl_nullable TakeDaemon() {
@@ -352,6 +362,71 @@ TEST_F(LoopbackTest, ADirectoryIsSynchronized) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor directory,
                        syscalls::open(Mount(""), O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(syscalls::fsync(directory), IsOk());
+}
+
+// Opens the object of `handle` on the mount that `directory` is of.
+absl::StatusOr<FileDescriptor> OpenHandle(const FileHandle &handle,
+                                          const std::string &directory,
+                                          int flags = O_RDONLY) {
+  ASSIGN_OR_RETURN(FileDescriptor mount,
+                   syscalls::open(directory, O_RDONLY | O_DIRECTORY));
+  return handle.Open(mount, flags);
+}
+
+TEST_F(LoopbackTest, AHandleOutlivesTheMountAndTheDaemon) {
+  ASSERT_THAT(dcfs::Mkdir(Mount("one")), IsOk());
+  ASSERT_THAT(dcfs::Mkdir(Mount("one/two")), IsOk());
+  ASSERT_THAT(WriteFile(Mount("one/two/file"), "found"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileHandle file, FileHandle::Of(dcfs::DirFd::kCwd,
+                                                       Mount("one/two/file")));
+  ASSERT_OK_AND_ASSIGN(FileHandle directory,
+                       FileHandle::Of(dcfs::DirFd::kCwd, Mount("one/two")));
+  Restart();
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor found, OpenHandle(file, Mount("")));
+  EXPECT_THAT(ReadFileToString(dcfs::ProcFdPath(found)), IsOkAndHolds("found"));
+  // The kernel asks what is above a directory, up to the root.
+  ASSERT_OK_AND_ASSIGN(found, OpenHandle(directory, Mount("")));
+  EXPECT_THAT(syscalls::readlink(dcfs::ProcFdPath(found)),
+              IsOkAndHolds(Mount("one/two")));
+}
+
+TEST_F(LoopbackTest, AHandleOfADeletedFileOpensNothing) {
+  ASSERT_THAT(WriteFile(Mount("file"), ""), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat deleted, syscalls::stat(Mount("file")));
+  ASSERT_OK_AND_ASSIGN(FileHandle handle,
+                       FileHandle::Of(dcfs::DirFd::kCwd, Mount("file")));
+  Restart();
+  ASSERT_THAT(syscalls::unlink(Source("file")), IsOk());
+  EXPECT_EQ(dcfs::CarriedErrno(OpenHandle(handle, Mount("")).status()), ESTALE);
+  // Nor the next file, which ext4 gives the same inode number.
+  ASSERT_THAT(WriteFile(Source("next"), ""), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat next, syscalls::stat(Source("next")));
+  ASSERT_EQ(next.st_ino, deleted.st_ino);
+  EXPECT_EQ(dcfs::CarriedErrno(OpenHandle(handle, Mount("")).status()), ESTALE);
+}
+
+// The directory above the source has a handle that anyone can make up.
+TEST_F(LoopbackTest, AHandleOfADirectoryOutsideTheSourceOpensNothing) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor above,
+                       syscalls::open(Source(".."), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::fstat(above));
+  ASSERT_OK_AND_ASSIGN(uint32_t generation, SourceHandles::Generation(above));
+  // The kernel's handle of a FUSE file is the node id's high and low word and
+  // the generation (Linux 6.18 fs/fuse/inode.c, fuse_encode_fh).
+  struct Words {
+    uint32_t node_high = 0;
+    uint32_t node_low = 0;
+    uint32_t generation = 0;
+  };
+  constexpr int kNodeAndGeneration = 0x81;  // FILEID_INO64_GEN
+  auto bytes = std::bit_cast<std::array<uint8_t, sizeof(Words)>>(Words{
+      .node_low = static_cast<uint32_t>(st.st_ino), .generation = generation});
+  FileHandle handle = {.type = kNodeAndGeneration,
+                       .bytes = {bytes.begin(), bytes.end()}};
+  EXPECT_EQ(dcfs::CarriedErrno(
+                OpenHandle(handle, Mount(""), O_RDONLY | O_DIRECTORY).status()),
+            ESTALE);
 }
 
 TEST_F(LoopbackTest, ATerminationSignalTakesTheMountAway) {
