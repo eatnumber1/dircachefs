@@ -389,6 +389,24 @@ TEST(SyscallsProcessTest, SchedSetaffinityOfSelfIsOk) {
   EXPECT_THAT(syscalls::sched_setaffinity(0, mask), IsOk());
 }
 
+TEST(SyscallsProcessTest, SchedGetaffinityIsWhatWasSet) {
+  constexpr size_t kWords = sizeof(cpu_set_t) / sizeof(uint64_t);
+  using Words = std::array<uint64_t, kWords>;
+  constexpr Words kFirstCpu = {1};
+  ASSERT_THAT(
+      syscalls::sched_setaffinity(0, std::bit_cast<cpu_set_t>(kFirstCpu)),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(cpu_set_t mask, syscalls::sched_getaffinity(0));
+  EXPECT_EQ(std::bit_cast<Words>(mask), kFirstCpu);
+}
+
+TEST(SyscallsProcessTest, SchedGetaffinityOfNoProcessIsEsrch) {
+  // chosen: above the largest pid_max, so no process has it (proc(5)).
+  constexpr pid_t kNoProcess = 1 << 30;
+  EXPECT_EQ(StatusToErrno(syscalls::sched_getaffinity(kNoProcess).status()),
+            ESRCH);
+}
+
 TEST(SyscallsProcessTest, SchedSetaffinityWithAnEmptyMaskIsEinval) {
   cpu_set_t mask = {};
   absl::Status rc = syscalls::sched_setaffinity(0, mask);

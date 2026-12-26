@@ -45,6 +45,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -289,6 +290,28 @@ TEST(RunProgramTest, OutputLargerThanAPipeBufferIsAllRead) {
       ProgramRun run,
       RunSh("head -c 300000 /dev/zero | tr '\\000' x", Capture::kStdout));
   EXPECT_EQ(run.output.size(), 300000u);
+}
+
+// The child ends only when its first line has reached the caller, who then
+// writes to the FIFO the child waits on.
+TEST(RunProgramTest, OutputReachesTheCallerWhileTheChildRuns) {
+  std::string fifo = absl::StrCat(testing::TempDir(), "/seen.fifo");
+  std::vector<std::string> argv = {
+      "sh", "-c", R"(mkfifo "$0"; echo first; cat "$0")", fifo};
+  std::string seen;
+  std::vector<absl::Status> written;  // what the write to the FIFO returned
+  auto on_output = [&](std::string_view piece) {
+    seen.append(piece);
+    if (seen == "first\n") {
+      written.push_back(WriteStringToFile(fifo, "second\n"));
+    }
+  };
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kStdout, {.on_output = on_output}));
+  EXPECT_THAT(written, testing::ElementsAre(IsOk()));
+  EXPECT_EQ(run.output, "first\nsecond\n");
+  EXPECT_EQ(seen, run.output);
 }
 
 TEST(RunProgramTest, AProgramThatCannotBeExecutedExits127) {

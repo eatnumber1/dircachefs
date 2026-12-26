@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 
@@ -63,6 +64,12 @@ struct ProgramSetting {
   // has the caller's own. RunProgram sends it while it reads the output, so a
   // program that writes as it reads, as cat(1) does, never blocks both.
   std::optional<std::string_view> input = std::nullopt;
+  // Called with each piece of the captured output as RunProgram reads it, while
+  // the child runs on: for a caller that shows it before the child ends. The
+  // pieces are the output in order, cut anywhere. Not called when nothing is
+  // captured.
+  std::optional<absl::FunctionRef<void(std::string_view)>> on_output =
+      std::nullopt;
   // A signalfd(2) of signals the caller has blocked: RunProgram sends the
   // child each one it reads, through a pidfd, so the caller ends as the child
   // does. A blocked signal stays pending for the next child; one that comes

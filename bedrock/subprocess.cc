@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -219,6 +220,8 @@ struct Streams {
   std::optional<std::string_view> input;
   bool reading;
   std::string &output;
+  // ProgramSetting::on_output.
+  std::optional<absl::FunctionRef<void(std::string_view)>> on_output;
   // Where to send the signals of ProgramSetting::forwarded_signals, if any.
   std::optional<Forwarding> forwarding;
 };
@@ -271,7 +274,11 @@ absl::Status ReadSome(Streams &streams) {
     return got.status();
   }
   streams.output.resize(old_size + *got);
-  if (*got == 0) streams.reading = false;
+  if (*got == 0) {
+    streams.reading = false;
+  } else if (streams.on_output.has_value()) {
+    (*streams.on_output)(std::string_view(streams.output).substr(old_size));
+  }
   return absl::OkStatus();
 }
 
@@ -432,6 +439,7 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                   .input = setting.input,
                   .reading = capture != Capture::kNothing,
                   .output = run.output,
+                  .on_output = setting.on_output,
                   .forwarding = std::move(forwarding)};
   absl::Status exchanged = watched.ok() ? Exchange(streams) : watched;
   absl::Status read = absl::OkStatus();

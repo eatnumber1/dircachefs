@@ -578,6 +578,7 @@ wrapped_qemu_cc_test(
       "//bedrock:subprocess",
       "//bedrock:syscalls",
       "//bedrock:syscalls_process",
+      "//dcfs/testonly:files",
       "//dcfs/testonly:assert_ok_and_assign",
       "//bedrock:backing_syscalls",
       "@absl//absl/base:log_severity",

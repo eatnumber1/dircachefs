@@ -253,6 +253,7 @@ cc_library(
       ":syscalls",
       ":syscalls_process",
       "@absl//absl/algorithm:container",
+      "@absl//absl/functional:function_ref",
       "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:statusor",
