@@ -141,6 +141,7 @@
 #include "absl/types/span.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/clock_reading.h"
+#include "bedrock/credentials.h"
 #include "bedrock/dirents.h"
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
@@ -5934,8 +5935,10 @@ TEST_F(GoneRowsTest, ACutLinkOfAnUnnamedFileLeavesNoRowOfAGoneOne) {
                                                     absl::StrCat("n", id)));
     phase1.End();  // In memory only: the database keeps phase 1 alone.
   }
-  ASSERT_THAT(LinkAt(ctx_, linked.id, kRootInode, absl::StrCat("n", linked.id)),
-              IsOk());
+  Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
+  ASSERT_THAT(
+      LinkAt(ctx_, root, linked.id, kRootInode, absl::StrCat("n", linked.id)),
+      IsOk());
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   // The dead daemon's descriptors are this process's, so that the handle of
   // `unnamed` still opens it, with no link.
@@ -20093,6 +20096,35 @@ TEST_F(DirCacheFSTest, ACallerOfUnknownGroupsSetsSetgid) {
                          BackingFstatat(DirFd::Cwd(), Path("f")));
     EXPECT_EQ(st.st_mode & ALLPERMS, kSetgid);
   }
+}
+
+// The kernel has let the caller change the directory, by a group that dcfs
+// does not know it to be in.
+TEST_F(DirCacheFSTest, ACallerOfUnknownGroupsLinksByTheRightOfAGroup) {
+  constexpr mode_t kGroupWrites = 0770;
+  constexpr gid_t kSupplementary = kThreadFsuid + 1;
+  WriteFile(Path("f"));
+  ASSERT_THAT(
+      BackingFchownat(DirFd::kCwd, Path("f"), kThreadFsuid, kThreadFsuid, 0),
+      IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), kGroupWrites), IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path("d"), 0, kSupplementary, 0),
+              IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Path("d"), kGroupWrites, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  struct fuse_link_in in = {};
+  in.oldnodeid = static_cast<uint64_t>(f);
+  std::string body;
+  AppendBytes(body, in);
+  request_pid_ = 0;  // a caller of another pid namespace
+  EXPECT_EQ(Send(FUSE_LINK, static_cast<uint64_t>(d), body + NameBody("l"),
+                 kThreadFsuid, kThreadFsuid)
+                .error,
+            0);
+  request_pid_.reset();
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, Path("d/l")), IsOk());
 }
 
 // A SETATTR is of the object that its request names by nodeid, whatever becomes

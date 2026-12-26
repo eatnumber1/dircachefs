@@ -3611,22 +3611,26 @@ absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, const FileDescriptor &fd) {
   return result;
 }
 
-absl::Status LinkFd(Context &ctx, const FileDescriptor &fd, InodeId newparent,
+absl::Status LinkFd(Context &ctx, const Credentials &caller,
+                    const FileDescriptor &fd, InodeId newparent,
                     std::string_view newname) {
   ASSIGN_OR_RETURN(FileDescriptor newparent_fd,
                    OpenNode(ctx, newparent, O_RDONLY | O_DIRECTORY));
+  CapabilitySet judged;
+  judged.Add(CAP_DAC_OVERRIDE);
+  judged.Add(CAP_DAC_READ_SEARCH);
+  judged.Add(CAP_FOWNER);
   BackingCall(ctx, "linkat");
-  return BackingLinkat(fd, "", newparent_fd, newname, AT_EMPTY_PATH);
+  return AsCallerRaising(caller, judged, RootCapabilities::kTheDaemons, [&] {
+    return BackingLinkat(fd, "", newparent_fd, newname, AT_EMPTY_PATH);
+  });
 }
 
-absl::Status LinkAt(Context &ctx, InodeId src, InodeId newparent,
-                    std::string_view newname) {
+absl::Status LinkAt(Context &ctx, const Credentials &caller, InodeId src,
+                    InodeId newparent, std::string_view newname) {
   ASSIGN_OR_RETURN(FileDescriptor src_fd,
                    OpenNode(ctx, src, O_PATH | O_NOFOLLOW));
-  ASSIGN_OR_RETURN(FileDescriptor newparent_fd,
-                   OpenNode(ctx, newparent, O_RDONLY | O_DIRECTORY));
-  BackingCall(ctx, "linkat");
-  return BackingLinkat(src_fd, "", newparent_fd, newname, AT_EMPTY_PATH);
+  return LinkFd(ctx, caller, src_fd, newparent, newname);
 }
 
 absl::StatusOr<struct statx> RecordRelinked(

@@ -1293,6 +1293,111 @@ TEST(CallerCapabilitiesTest, ProtectedLinksAndFilesGoAsNatively) {
   ExpectAsNatively(ProtectedCases());
 }
 
+// With protected_hardlinks the root of a user namespace, there uid 1000 to the
+// init namespace, links a file of another uid of its map by its namespace's
+// CAP_FOWNER, and not one of a uid outside it (fs/namei.c:may_linkat,
+// fs/inode.c:inode_owner_or_capable, Linux v6.18). The backing file system
+// knows nothing of that namespace.
+TEST(CallerCapabilitiesTest, ANamespacedCapFownerHolderLinksTheFilesOfItsIds) {
+  constexpr std::string_view kSysctl = "/proc/sys/fs/protected_hardlinks";
+  constexpr uid_t kMapped = 2000;
+  constexpr uid_t kUnmapped = 3000;
+  ASSERT_OK_AND_ASSIGN(std::string found, ReadFileToString(kSysctl));
+  absl::Cleanup restore = [&] {
+    EXPECT_THAT(WriteProc(kSysctl, found), IsOk());
+  };
+  ASSERT_THAT(WriteProc(kSysctl, "1"), IsOk());
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    std::string base = Path(dir, "userns-links");
+    ASSERT_THAT(MakeDir(base, 0, 0, kAnyoneWrites), IsOk());
+    ASSERT_THAT(MakeFile(Path(base, "mapped"), kMapped, 0, kOwnerOnly), IsOk());
+    ASSERT_THAT(MakeFile(Path(base, "unmapped"), kUnmapped, 0, kOwnerOnly),
+                IsOk());
+  }
+  EXPECT_THAT(
+      InUserNamespace(
+          "0 1000 1\n1 2000 1\n", "0 0 1",
+          [&]() -> absl::StatusOr<std::string> {
+            // Uid 0 there: 1000 to the filesystems.
+            RETURN_IF_ERROR(syscalls::setresuid(0, 0, 0));
+            std::string done;
+            for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+              for (std::string_view name : {"mapped", "unmapped"}) {
+                std::string file = Path(Path(dir, "userns-links"), name);
+                absl::StrAppend(
+                    &done,
+                    Outcome(BackingLinkat(DirFd::kCwd, file, DirFd::kCwd,
+                                          absl::StrCat(file, "-link"), 0)),
+                    " ");
+              }
+            }
+            return done;
+          },
+          [] { return absl::OkStatus(); }),
+      IsOkAndHolds("ok EPERM ok EPERM "));
+}
+
+// Links, as whoever calls it, what `fd` holds to `path`.
+std::string LinkHeld(const FileDescriptor &fd, std::string_view path) {
+  return Outcome(BackingLinkat(DirFd::kCwd, ProcFdPath(fd), DirFd::kCwd, path,
+                               AT_SYMLINK_FOLLOW));
+}
+
+// Links, as whoever calls it, each kind of object that is linked other than by
+// its plain path, in the directory `base` with the caller's symlink "s" and
+// file "f": the outcomes.
+absl::StatusOr<std::string> LinkEachKind(std::string_view base) {
+  std::string symlink = Outcome(BackingLinkat(
+      DirFd::kCwd, Path(base, "s"), DirFd::kCwd, Path(base, "s2"), 0));
+  ASSIGN_OR_RETURN(FileDescriptor held,
+                   BackingOpenat(DirFd::kCwd, Path(base, "f"), O_PATH));
+  std::string by_path_descriptor = LinkHeld(held, Path(base, "f2"));
+  ASSIGN_OR_RETURN(
+      FileDescriptor open,
+      BackingOpenat(DirFd::kCwd, base, O_TMPFILE | O_RDWR, kOwnerOnly));
+  std::string tmpfile = LinkHeld(open, Path(base, "t"));
+  // One closed by its writer before it has a name, and held all the same.
+  FileDescriptor closed;
+  {
+    ASSIGN_OR_RETURN(
+        FileDescriptor writer,
+        BackingOpenat(DirFd::kCwd, base, O_TMPFILE | O_RDWR, kOwnerOnly));
+    ASSIGN_OR_RETURN(closed,
+                     BackingOpenat(DirFd::kCwd, ProcFdPath(writer), O_PATH));
+  }
+  return absl::StrCat(symlink, " ", by_path_descriptor, " ", tmpfile, " ",
+                      LinkHeld(closed, Path(base, "u")));
+}
+
+// A link is of the object itself, a symlink too, whoever owns its directory,
+// and its owner and group stay as they are in a setgid directory.
+TEST(CallerCapabilitiesTest, AUserLinksEachKindOfObjectAsNatively) {
+  constexpr mode_t kSetgidAnyoneWrites = 02777;
+  std::string native = Path(Native(), "link-kinds");
+  std::string mounted = Path(kMnt, "link-kinds");
+  for (const std::string &base : {native, mounted}) {
+    SCOPED_TRACE(base);
+    ASSERT_THAT(MakeDir(base, 0, 0, kSetgidAnyoneWrites), IsOk());
+    ASSERT_THAT(MakeFile(Path(base, "f"), kAliceUid, kAliceGid, kOwnerOnly),
+                IsOk());
+    ASSERT_THAT(BackingSymlinkat("nowhere", DirFd::kCwd, Path(base, "s")),
+                IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, Path(base, "s"), kAliceUid,
+                                kAliceGid, AT_SYMLINK_NOFOLLOW),
+                IsOk());
+    EXPECT_THAT(InChildHolding(Alice(), {}, [&] { return LinkEachKind(base); }),
+                IsOkAndHolds("ok ok ok ok"));
+    ASSERT_OK_AND_ASSIGN(
+        struct stat linked,
+        BackingFstatat(DirFd::kCwd, Path(base, "s2"), AT_SYMLINK_NOFOLLOW));
+    EXPECT_TRUE(S_ISLNK(linked.st_mode));
+    EXPECT_EQ(Owner(Path(base, "f2")), "1000:1000 600");
+    // The directory's group, given when the file was made.
+    EXPECT_EQ(Owner(Path(base, "t")), "1000:0 600");
+    EXPECT_EQ(Owner(Path(base, "u")), "1000:0 600");
+  }
+}
+
 // One of the test's SCSI disks (test/qemu/BUILD.bazel), a file system of type
 // `fstype` mounted with the options `data` (none if empty) at
 // TestTmp()/<name>, with alice's directories
@@ -2677,6 +2782,53 @@ TEST(CallerCapabilitiesTest, AChmodThatFailsCanHaveChangedTheMode) {
       "1000:1000 660 bob ok; ENOSPC; 1000:1000 600 bob EACCES";
   EXPECT_EQ(ChmodToOwnerOnly(Path(disk->native(), "changed")), kWant);
   EXPECT_EQ(ChmodToOwnerOnly(Path(disk->mountpoint(), "changed")), kWant);
+}
+
+// Links alice's file in `dir`, as her holding `caps`, to names of 200 bytes in
+// its directory "links" until one fails: how many went, and what the last one
+// said. The names are the number of `caps`' own.
+std::string LinkUntilRefused(const std::string &dir,
+                             std::span<const int> caps) {
+  // The directory's one block of 4096 bytes holds 19 of these names.
+  constexpr int kLinks = 100;
+  constexpr size_t kLongName = 200;
+  absl::StatusOr<std::string> made =
+      InChildHolding(Alice(), caps, [&]() -> absl::StatusOr<std::string> {
+        int links = 0;
+        absl::Status last = absl::OkStatus();
+        while (links < kLinks && last.ok()) {
+          std::string name = absl::StrCat(dir, "/links/", caps.size(), "-",
+                                          links, std::string(kLongName, 'n'));
+          last = BackingLinkat(DirFd::kCwd, Path(dir, "linked"), DirFd::kCwd,
+                               name, 0);
+          if (last.ok()) ++links;
+        }
+        return absl::StrCat(links, " links, then ", Outcome(last));
+      });
+  return made.ok() ? *made : made.status().ToString();
+}
+
+// A new name can need a block of the directory, which ext4 gives out of root's
+// reserve to root alone (fs/ext4/balloc.c:ext4_has_free_clusters, Linux v6.18):
+// so dcfs makes a link as the caller.
+TEST(CallerCapabilitiesTest, ALinkUsesRootsReserveAsNatively) {
+  auto prepare = [](const std::string &dir) -> absl::Status {
+    RETURN_IF_ERROR(WriteFile(Path(dir, "linked"), "data"));
+    RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, Path(dir, "linked"), kAliceUid,
+                                    kAliceGid, 0));
+    return MakeDir(Path(dir, "links"), kAliceUid, kAliceGid, kDirMode);
+  };
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> disk,
+                       StartReserveDisk("reserved_link", prepare));
+  ASSERT_THAT(prepare(disk->native()), IsOk());
+  constexpr std::string_view kWant = "19 links, then ENOSPC";
+  EXPECT_EQ(LinkUntilRefused(disk->native(), {}), kWant);
+  EXPECT_EQ(LinkUntilRefused(disk->mountpoint(), {}), kWant);
+  // The capabilities that dcfs's call has whoever the caller is (LinkFd).
+  EXPECT_EQ(LinkUntilRefused(
+                disk->native(),
+                std::array{CAP_DAC_OVERRIDE, CAP_DAC_READ_SEARCH, CAP_FOWNER}),
+            "0 links, then ENOSPC");
 }
 
 }  // namespace

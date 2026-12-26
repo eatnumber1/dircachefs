@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <deque>
 #include <future>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
@@ -917,6 +918,8 @@ class QuotaDisk {
     return path;
   }
 
+  const std::string &dir() const { return dir_; }
+
  private:
   explicit QuotaDisk(std::string dir) : dir_(std::move(dir)) {}
   std::string dir_;
@@ -955,6 +958,51 @@ TEST(PassthroughRightsFactsTest, WhoMayExceedAQuotaThroughPassthrough) {
       "root registered as other fsuid without the capability: EDQUOT\n"
       "root-without-sys-resource registered as other fsuid without the "
       "capability: EDQUOT\n");
+}
+
+// A link's new name takes a block of its directory, charged to the directory's
+// owner, whose limit binds a user that makes the link with the capabilities
+// that let it past the checks of linkat(2) itself: the right to change the
+// directory, and protected_hardlinks (Linux v6.12, v6.18 and v7.3).
+TEST(PassthroughRightsFactsTest, ALinkMadePastTheChecksKeepsToTheQuota) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<QuotaDisk> disk,
+                       QuotaDisk::Start("quota_link"));
+  ASSERT_OK_AND_ASSIGN(std::string file, disk->NewFileOfAlice());
+  std::string links = absl::StrCat(disk->dir(), "/links");
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, links, 0700), IsOk());
+  // Its first block is hers with it, over the limit as root may give it.
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, links, kAliceUid, kAliceGid, 0),
+              IsOk());
+  auto link_until_refused =
+      [&](std::string_view prefix,
+          std::initializer_list<int> held) -> absl::StatusOr<std::string> {
+    return InChild([&]() -> absl::StatusOr<std::string> {
+      ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+      CapabilitySet effective;
+      for (int capability : held) effective.Add(capability);
+      RETURN_IF_ERROR(syscalls::setfsgid(kAliceGid));
+      RETURN_IF_ERROR(syscalls::setfsuid(kAliceUid));
+      sets.effective = effective;
+      RETURN_IF_ERROR(syscalls::capset(sets));
+      constexpr int kLinks = 100;
+      constexpr size_t kLongName = 200;
+      for (int i = 0; i < kLinks; ++i) {
+        absl::Status linked = BackingLinkat(
+            DirFd::kCwd, file, DirFd::kCwd,
+            absl::StrCat(links, "/", prefix, i, std::string(kLongName, 'n')),
+            0);
+        if (!linked.ok()) return Outcome(linked);
+      }
+      return "ok";
+    });
+  };
+  EXPECT_THAT(link_until_refused("a", {}), IsOkAndHolds("EDQUOT"));
+  EXPECT_THAT(link_until_refused(
+                  "b", {CAP_DAC_OVERRIDE, CAP_DAC_READ_SEARCH, CAP_FOWNER}),
+              IsOkAndHolds("EDQUOT"));
+  EXPECT_THAT(link_until_refused("c", {CAP_DAC_OVERRIDE, CAP_DAC_READ_SEARCH,
+                                       CAP_FOWNER, CAP_SYS_RESOURCE}),
+              IsOkAndHolds("ok"));
 }
 
 // A store through a shared mapping of a passthrough file (pure or joined)
