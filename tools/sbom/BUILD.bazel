@@ -15,14 +15,11 @@ exports_files([
     "pins.json",
 ])
 
-# What tools/repo_shape.py and tools/shipped_deps.py read the pins with, until
-# they are C++ too.
+# What tools/repo_shape.py reads the pins with, until it is C++ too.
 py_library(
     name = "sbom_lib",
     srcs = ["sbom.py"],
     imports = ["."],
-    # graph_repos() is also what //tools:shipped_deps_test (26.9) reduces
-    # //dcfs:linked_deps with.
     visibility = ["//tools:__pkg__"],
 )
 
@@ -46,6 +43,8 @@ cc_library(
     name = "sboms",
     srcs = ["sbom.cc"],
     hdrs = ["sbom.h"],
+    # //tools:shipped_deps_test reduces //dcfs:linked_deps with GraphRepos.
+    visibility = ["//tools:__pkg__"],
     deps = [
         ":pins",
         "//bedrock:status",
@@ -252,6 +251,7 @@ cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//tools:script_test",
+        "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

@@ -139,8 +139,8 @@ third_party/debian_cloud/BUILD.bazel 1
 third_party/llvm/BUILD.bazel 1
 third_party/llvm/extract_test.py 1
 third_party/tlaplus/tlc.bzl 2
-tools/BUILD.bazel 15
-tools/banned_symbols_fixture.cc 2
+tools/BUILD.bazel 14
+tools/banned_symbols_fixture.cc 1
 tools/base/testutil.c 11
 tools/gated_files.h 1
 tools/kernel_bugs/BUILD.bazel 1

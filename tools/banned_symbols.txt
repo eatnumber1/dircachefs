@@ -1,5 +1,5 @@
 # Symbols the shipped binary (//dcfs:main) must not reference
-# (plan step 26.8; format in banned_symbols.py). Each ban names the rule it
+# (plan step 26.8; format in banned_symbols.h). Each ban names the rule it
 # enforces.
 # shrink-only: bars:1 prefix=allow
 

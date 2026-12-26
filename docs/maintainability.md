@@ -492,7 +492,7 @@ The `allow` lines are the visible exceptions: 13 have the origin `<runtime>`
 (symbols that glibc or libc++ pulls in by itself, which no scanned object
 references), and the other 68 name the objects or functions that may reference
 a symbol (for example, the `__assert_fail` that Abseil's headers put into
-every object). The self-check (`//tools:banned_symbols_self_check_test`)
+every object). The test of the check itself (`//tools:banned_symbols_test`)
 links a fixture (`tools/banned_symbols_fixture.cc`) that references five of
 the 69 patterns (`realpath`, `sleep`, `usleep`, `alarm`, `nftw64`), by a call,
 by a reference from data alone, and by a definition with no reference, and

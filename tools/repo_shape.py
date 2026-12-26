@@ -308,7 +308,6 @@ import followups  # noqa: E402
 import style_checks  # noqa: E402
 import rules_gen  # noqa: E402
 import sbom  # noqa: E402
-import shipped_deps  # noqa: E402
 
 NOT_TESTS = frozenset({
     "lib.sh", "pjdfstest_lib.sh", "init", "systemd_install.sh",
@@ -4024,7 +4023,10 @@ def scan_covers_cxx(root):
     if exists(path):
         with open(path, encoding="utf-8") as f:
             tools_build = f.read()
-    start = tools_build.find('name = "approved_macros_test"')
+    # The rule takes the groups from a list above it.
+    start = tools_build.find("_CXX_SOURCES = [")
+    if start < 0:
+        start = tools_build.find('name = "approved_macros_test"')
     reader = tools_build[start:tools_build.find("\n)\n", start)]
     for top in SCAN_DIRS:
         for dirpath, dirnames, names in walk(os.path.join(root, top)):
@@ -6702,7 +6704,9 @@ def one_copy_closure(root, providers, linked):
     //dcfs:linked_deps, which the shipped binaries link) are pins whose row
     says linked."""
     problems = []
-    for name in shipped_deps.golden_repos(read(root, *ONE_COPY_CLOSURE)):
+    lines = (line.split("#", 1)[0].strip()
+             for line in read(root, *ONE_COPY_CLOSURE).splitlines())
+    for name in sorted(line for line in lines if line):
         repository_kind = next(
             (kind for kind in ("+http_archive+", "+http_file+")
              if name.startswith(kind)), None)
