@@ -16,6 +16,11 @@ and F1645, each a renumber; agreed by Main, Product and Mechanization,
 | Product        | F3000 - F3999 |
 | Mechanization  | F4000 - F4999 |
 
+The owner of an open row is one of the three sessions, or russ: a row that
+names anyone else is nobody's. Work that will not be done in the session's
+current range gets a row the day it is found; a scratch list is not a
+record.
+
 A worker uses its session's range. Rows below F2000 keep their numbers.
 A session takes the next number above the highest of its own range.
 

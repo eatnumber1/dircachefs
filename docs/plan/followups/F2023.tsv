@@ -1,0 +1,1 @@
+F2023	2026-12-25	Main	when the peers settle the moment	Move the general helpers of dcfs/ into dcfs/base (russ, 2026-12-24: "Do the move."). It touches the includes of nearly every file, so it lands when no session holds a long branch: Main asks both for the moment.	open
