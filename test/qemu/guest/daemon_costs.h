@@ -32,8 +32,17 @@ struct DaemonCounters {
   pid_t pid = 0;
 };
 
-// Waits until the daemon has ended a RELEASE for every OPEN and CREATE and
-// a RELEASEDIR for every OPENDIR it replied since it started (testutil
+// Whether the daemon counts its calls on files (io.*): in the plain build only
+// (dcfs/testonly/io_counts.h).
+#if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) || \
+    __has_feature(undefined_behavior_sanitizer)
+inline constexpr bool kDaemonCounts = false;
+#else
+inline constexpr bool kDaemonCounts = true;
+#endif
+
+// Waits until the daemon has ended a RELEASE for every OPEN, CREATE and TMPFILE
+// and a RELEASEDIR for every OPENDIR it replied since it started (testutil
 // waithandles). A close sends its release in the background
 // (fs/fuse/file.c: fuse_file_put, sync false; Linux v6.18), and a
 // background request may wait in the kernel's background queue while a

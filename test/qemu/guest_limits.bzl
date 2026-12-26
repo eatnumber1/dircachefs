@@ -157,6 +157,7 @@ GUEST_LIMITS = {
     "//test/qemu:create_test_ext4": ("moderate", 164, 7.15, 42.2, "2026-12-19", "plain"),
     "//test/qemu:create_test_xfs": ("moderate", 164, 6.55, 29.4, "2026-12-19", "plain"),
     "//test/qemu:credentials_test_btrfs": ("moderate", 166, 6.7, 27.8, "2026-12-19", "plain"),
+    "//test/qemu:counters_move_test": ("short", 1, 5.0, 11.9, "2026-12-25", "plain"),
     "//test/qemu:credentials_test_ext4": ("moderate", 165, 6.6, 45.8, "2026-12-19", "plain"),
     "//test/qemu:credentials_test_ext4_journal": ("moderate", 165, 6.6, 45.8, "2026-12-19", "plain"),
     "//test/qemu:credentials_test_xfs": ("moderate", 166, 7.15, 28.1, "2026-12-19", "plain"),

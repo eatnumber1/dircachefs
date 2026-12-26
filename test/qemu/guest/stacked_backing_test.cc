@@ -217,15 +217,6 @@ TEST_F(StackedBackingTest, AnOverlayOverTheDiskGetsPassthrough) {
   EXPECT_THAT(log, Not(HasSubstr(kTooDeep)));
 }
 
-// Whether the daemon counts its calls: in the plain build only
-// (dcfs/testonly/io_counts.h).
-#if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) || \
-    __has_feature(undefined_behavior_sanitizer)
-constexpr bool kDaemonCounts = false;
-#else
-constexpr bool kDaemonCounts = true;
-#endif
-
 // What the daemon was asked and what it asked of the backing, so far.
 struct Transfers {
   int64_t requests = 0;
