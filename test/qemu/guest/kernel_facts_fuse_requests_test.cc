@@ -8,6 +8,8 @@
 #include <linux/fs.h>
 #include <linux/fuse.h>
 #include <linux/xattr.h>
+#include <sched.h>
+#include <sys/poll.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/utsname.h>
@@ -18,6 +20,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <future>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -34,6 +37,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
@@ -57,6 +61,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
@@ -876,6 +881,111 @@ TEST(KernelFactsFuseRequestsTest, ARequestOvertakesAForgetQueuedBeforeIt) {
   }
   EXPECT_THAT(opcodes, testing::ElementsAre(uint32_t{FUSE_RELEASEDIR},
                                             uint32_t{FUSE_FORGET}));
+}
+
+// How many FORGETs of `node` came from the `from`th message on.
+size_t ForgetsOf(const RawFuse &fuse, uint64_t node, size_t from) {
+  size_t count = 0;
+  std::vector<DecodedRequest> all = fuse.Decoded(from);
+  for (const auto &[header, forget] : FindAll<ForgetRequest>(all)) {
+    count += header.nodeid == node ? 1 : 0;
+  }
+  for (const auto &[header, batch] : FindAll<BatchForgetRequest>(all)) {
+    for (const ForgetOne &one : batch.forgets) {
+      count += one.nodeid == node ? 1 : 0;
+    }
+  }
+  return count;
+}
+
+// The FORGET of a removed file that no program has is queued before its
+// unlink returns (fs/namei.c:do_unlinkat ends with the iput of the inode), and
+// while a program has it, by an O_PATH descriptor too, at that one's close.
+TEST(KernelFactsFuseRequestsTest, ARemovedFileIsForgottenOnceNoProgramHasIt) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("forget_of_removed", {}));
+  auto unlink = [&](std::string_view name) {
+    return BackingUnlinkat(DirFd::Cwd(), fuse->In(name), 0);
+  };
+  ASSERT_THAT(fuse->Serve([&] { return unlink("f"); }), IsOk());
+  EXPECT_EQ(ForgetsOf(*fuse, kFile, 0), 1u);
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held, fuse->Serve([&] {
+    return BackingOpenat(DirFd::Cwd(), fuse->In("g"), O_PATH);
+  }));
+  ASSERT_THAT(fuse->Serve([&] { return unlink("g"); }), IsOk());
+  EXPECT_EQ(ForgetsOf(*fuse, kOtherFile, 0), 0u);
+  ASSERT_THAT(fuse->Serve([&] { return held.Close(); }), IsOk());
+  EXPECT_EQ(ForgetsOf(*fuse, kOtherFile, 0), 1u);
+}
+
+// An rmdir can reach the server after it was told to remove a directory's last
+// file, and before the FORGET of that file is queued: the unlink gives the
+// directory free before it drops the inode (fs/namei.c:do_unlinkat). Three
+// threads on the guest's one CPU show it. The rmdir's waits for the directory's
+// lock as the server's answers the UNLINK; the unlink's gives up the CPU with
+// that lock, and gets it back after the server has seen what the rmdir's sent.
+// That takes a kernel that preempts itself, as the tested 7.3 does; on another
+// the unlink's thread keeps the CPU until it has queued the FORGET, and only a
+// second CPU would show it.
+TEST(KernelFactsFuseRequestsTest, AnRmdirComesBeforeTheForgetOfTheLastFile) {
+  // All real-time, so that each is stopped only by one of a higher priority: to
+  // ordinary threads the kernel gives some time beside real-time ones
+  // (kernel/sched/deadline.c, the fair server).
+  constexpr int kUnlinkPriority = 1;
+  constexpr int kServerPriority = 2;
+  constexpr int kRmdirPriority = 3;
+  ASSERT_THAT(ReadFileToString("/sys/devices/system/cpu/online"),
+              IsOkAndHolds("0\n"));
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RawFuse> fuse,
+      RawFuse::Mount("rmdir_before_forget", {.dcfs_policy = true}));
+  fuse->AddFiles(kDir, 1, "x");
+  std::string file = fuse->In("d/x000");
+  ASSERT_OK_AND_ASSIGN(struct stat removed, fuse->Serve([&] {
+    return BackingFstatat(DirFd::Cwd(), file);
+  }));
+
+  size_t before = fuse->LogSize();
+  std::future<absl::Status> unlinked =
+      std::async(std::launch::async, [&]() -> absl::Status {
+        RETURN_IF_ERROR(
+            syscalls::sched_setscheduler(0, SCHED_FIFO, kUnlinkPriority));
+        return BackingUnlinkat(DirFd::Cwd(), file, 0);
+      });
+  std::optional<std::string> unlink = fuse->Next();
+  if (!unlink.has_value()) FAIL() << "the connection ended before the UNLINK";
+
+  ASSERT_THAT(syscalls::sched_setscheduler(0, SCHED_FIFO, kServerPriority),
+              IsOk());
+  std::promise<absl::Status> raised;
+  std::future<absl::Status> rmdir = std::async(std::launch::async, [&] {
+    raised.set_value(
+        syscalls::sched_setscheduler(0, SCHED_FIFO, kRmdirPriority));
+    return BackingUnlinkat(DirFd::Cwd(), fuse->In("d"), AT_REMOVEDIR);
+  });
+  // The other thread goes on to its lock before this one runs again.
+  EXPECT_THAT(raised.get_future().get(), IsOk());
+  fuse->Take(*std::move(unlink));
+  std::optional<std::string> next = fuse->Next();
+  absl::StatusOr<int> more = syscalls::poll(fuse->device(), POLLIN, 0);
+  if (next.has_value()) fuse->Take(*std::move(next));
+  EXPECT_THAT(rmdir.get(), IsOk());
+  EXPECT_THAT(syscalls::sched_setscheduler(0, SCHED_OTHER, 0), IsOk());
+  EXPECT_THAT(unlinked.get(), IsOk());
+
+  std::vector<uint32_t> opcodes;
+  for (const DecodedRequest &request : fuse->Decoded(before)) {
+    opcodes.push_back(request.header.opcode);
+  }
+  EXPECT_THAT(opcodes, testing::ElementsAre(uint32_t{FUSE_UNLINK},
+                                            uint32_t{FUSE_RMDIR}));
+  ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
+  bool preempts = absl::StrContains(uts.version, "PREEMPT");
+  // Whether something is queued behind the RMDIR: the FORGET.
+  EXPECT_THAT(more, IsOkAndHolds(preempts ? 0 : 1)) << uts.version;
+  ASSERT_THAT(fuse->Serve([] { return absl::OkStatus(); }), IsOk());
+  EXPECT_EQ(ForgetsOf(*fuse, removed.st_ino, before), 1u);
 }
 
 // A node id that comes again with another generation is another inode to the
