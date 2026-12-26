@@ -7646,6 +7646,238 @@ TEST_F(DirCacheFSTest, ACreateWhoseProbeFailsRepliesEexistAndDropsItsParent) {
   EXPECT_NE(Lookup(kRootInode, "d").second.nodeid, 0u);
 }
 
+// Makes the file at `path` when the request's phase-2 syscall has failed: a
+// file system can have made the name and return an error all the same
+// (fs/ext4/namei.c:ext4_add_nondir, Linux v6.18).
+class MakeAfterFailedSyscall : public ProtocolEvents {
+ public:
+  explicit MakeAfterFailedSyscall(std::string path) : path_(std::move(path)) {}
+  void MutationSyscall(Context &, const absl::Status &status) override {
+    ++syscalls;
+    answer = status;
+    if (!answer.ok()) WriteFile(path_);
+  }
+  int syscalls = 0;
+  absl::Status answer = absl::OkStatus();
+
+ private:
+  std::string path_;
+};
+
+// Makes of names that the backing refuses, and makes all the same.
+class FailedMakeTest : public DirCacheFSTest {
+ protected:
+  struct Make {
+    std::string name;
+    uint32_t opcode = 0;
+    std::string body;
+  };
+  // Not the directory's owner: the backing refuses it.
+  static constexpr uid_t kStranger = 1000;
+
+  static Make Mknod(const std::string &name, mode_t type) {
+    struct fuse_mknod_in in = {};
+    in.mode = type | S_IRUSR;
+    std::string body;
+    AppendBytes(body, in);
+    return {.name = name, .opcode = FUSE_MKNOD, .body = body + NameBody(name)};
+  }
+  static Make Symlink(const std::string &name, std::string_view target) {
+    return {.name = name,
+            .opcode = FUSE_SYMLINK,
+            .body = NameBody(name) + NameBody(target)};
+  }
+  static Make Creat(const std::string &name) {
+    struct fuse_create_in in = {};
+    in.flags = O_WRONLY;
+    in.mode = S_IFREG | S_IRUSR;
+    std::string body;
+    AppendBytes(body, in);
+    return {.name = name, .opcode = FUSE_CREATE, .body = body + NameBody(name)};
+  }
+
+  int Ask(const Make &make, uid_t uid = kStranger) {
+    return Send(make.opcode, kRootInode, make.body, uid, uid).error;
+  }
+  // `make`'s answer, with the name made as the backing's call fails.
+  int AskAndMake(const Make &make, uid_t uid = kStranger) {
+    MakeAfterFailedSyscall maker(Path(make.name));
+    observers_->Add(&maker);
+    int error = Ask(make, uid);
+    observers_->Remove(&maker);
+    EXPECT_EQ(maker.syscalls, 1);
+    EXPECT_FALSE(maker.answer.ok());
+    return error;
+  }
+  int LookupError(std::string_view name) {
+    return Lookup(kRootInode, name).first.error;
+  }
+  // The next LOOKUP of `name` finds the object that was made.
+  void ExpectFound(std::string_view name) {
+    auto [reply, entry] = Lookup(kRootInode, name);
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_NE(entry.nodeid, 0u);
+  }
+};
+
+// The kernel answers ESTALE by making the call again, once, and asks for the
+// name first. That LOOKUP, or the same make (overlayfs repeats that), gets the
+// backing's error, which reaches the program; the next request of the name
+// finds the object. Any other error would leave the kernel with the name as
+// absent for good.
+TEST_F(FailedMakeTest, AMakeThatFailsWithItsNameMadeIsAskedAgain) {
+  Start();
+  Make makes[] = {Mknod("fifo", S_IFIFO), Symlink("link", "t"), Creat("file")};
+  for (const Make &make : makes) {
+    for (bool make_again : {false, true}) {
+      SCOPED_TRACE(absl::StrCat(make.name, make_again ? " made again" : ""));
+      EXPECT_EQ(AskAndMake(make), -ESTALE);
+      EXPECT_EQ(make_again ? Ask(make) : LookupError(make.name), -EACCES);
+      ExpectFound(make.name);
+      ASSERT_EQ(Send(FUSE_UNLINK, kRootInode, NameBody(make.name)).error, 0);
+    }
+  }
+}
+
+// The repeated call walks to the name again: what that asks of a directory and
+// of a symlink on the way leaves the error to the LOOKUP of the name.
+TEST_F(FailedMakeTest, TheErrorWaitsForTheWalkToTheName) {
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("d"), S_IRWXU), IsOk());
+  ASSERT_THAT(BackingSymlinkat(".", DirFd::kCwd, Path("to_root")), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId to_root, Id("to_root"));
+  Make fifo = Mknod("fifo", S_IFIFO);
+  ASSERT_EQ(AskAndMake(fifo), -ESTALE);
+  EXPECT_EQ(LookupError("d"), 0);
+  EXPECT_EQ(Getattr(d).first.error, 0);
+  EXPECT_EQ(Getxattr(d, "system.posix_acl_access", 0).error, -ENODATA);
+  EXPECT_EQ(LookupError("to_root"), 0);
+  EXPECT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(to_root), "").error, 0);
+  EXPECT_EQ(LookupError("fifo"), -EACCES);
+  ExpectFound("fifo");
+}
+
+// Nothing else that the thread does meets the error later.
+TEST_F(FailedMakeTest, AnotherChangeOfTheThreadEndsTheWait) {
+  Start();
+  ASSERT_EQ(AskAndMake(Mknod("fifo", S_IFIFO)), -ESTALE);
+  EXPECT_EQ(Ask(Mknod("other", S_IFIFO), /*uid=*/0), 0);
+  ExpectFound("fifo");
+
+  // Of the same name too.
+  ASSERT_EQ(AskAndMake(Mknod("again", S_IFIFO)), -ESTALE);
+  EXPECT_EQ(Send(FUSE_UNLINK, kRootInode, NameBody("again")).error, 0);
+  EXPECT_EQ(LookupError("again"), 0);
+}
+
+// Another thread finds the name at once, and leaves the error where it is; a
+// later make's error takes its place.
+TEST_F(FailedMakeTest, TheErrorIsTheMakersOwn) {
+  Start();
+  ThreadAtFsuid other(kStranger, CapFsetid::kDropped);
+  ASSERT_EQ(AskAndMake(Mknod("fifo", S_IFIFO)), -ESTALE);
+  request_pid_ = other.tid();
+  ExpectFound("fifo");
+  request_pid_.reset();
+  EXPECT_EQ(LookupError("fifo"), -EACCES);
+
+  ASSERT_EQ(AskAndMake(Mknod("first", S_IFIFO)), -ESTALE);
+  request_pid_ = other.tid();
+  ASSERT_EQ(AskAndMake(Mknod("second", S_IFIFO)), -ESTALE);
+  request_pid_.reset();
+  ExpectFound("first");
+  request_pid_ = other.tid();
+  EXPECT_EQ(LookupError("second"), -EACCES);
+  request_pid_.reset();
+}
+
+// Where nobody makes the call again, the backing's own error is the answer. The
+// kernel then keeps the name as absent until it is asked to make it once more
+// (FuseAbsentNameFactsTest, FuseUnderNfsdFactsTest): a known difference
+// (F3207).
+TEST_F(FailedMakeTest, WhereNobodyRepeatsTheBackingsErrorIsTheAnswer) {
+  Start();
+  // bind(2) of a Unix socket, and mkdir(2), which natively leaves the name as
+  // absent too.
+  struct fuse_mkdir_in mkdir = {};
+  mkdir.mode = S_IRWXU;
+  std::string mkdir_body;
+  AppendBytes(mkdir_body, mkdir);
+  Make makes[] = {Mknod("socket", S_IFSOCK),
+                  {.name = "dir",
+                   .opcode = FUSE_MKDIR,
+                   .body = mkdir_body + NameBody("dir")}};
+  for (const Make &make : makes) {
+    SCOPED_TRACE(make.name);
+    EXPECT_EQ(AskAndMake(make), -EACCES);
+    ExpectFound(make.name);
+  }
+  // kthreadd, a kernel thread as nfsd's are, a caller of another pid namespace,
+  // and one that /proc does not show: no pid is above PID_MAX_LIMIT
+  // (include/linux/threads.h).
+  constexpr pid_t kKthreadd = 2;
+  constexpr pid_t kNobody = (4 << 20) + 1;
+  for (pid_t pid : {kKthreadd, pid_t{0}, kNobody}) {
+    std::string name = absl::StrCat("by_", pid);
+    SCOPED_TRACE(name);
+    request_pid_ = pid;
+    EXPECT_EQ(AskAndMake(Creat(name)), -EACCES);
+    ExpectFound(name);
+    request_pid_.reset();
+  }
+}
+
+// A LOOKUP answered ENOENT would have the repeated O_CREAT make the name.
+TEST_F(FailedMakeTest, ENOENTIsNotAskedAgain) {
+  Start();
+  EXPECT_EQ(AskAndMake(Symlink("link", ""), /*uid=*/0), -ENOENT);
+  ExpectFound("link");
+}
+
+// A make that failed with nothing made has nothing to ask again.
+TEST_F(FailedMakeTest, AnAbsentNameIsNotAskedAgain) {
+  Start();
+  EXPECT_EQ(Ask(Creat("file")), -EACCES);
+  EXPECT_EQ(LookupError("file"), 0);
+  EXPECT_EQ(Lookup(kRootInode, "file").second.nodeid, 0u);
+}
+
+// Whether the name was made is not known: it is asked for again.
+TEST_F(FailedMakeTest, ANameThatCannotBeReadIsAskedAgain) {
+  Start();
+  MakeAfterFailedSyscall maker(Path("fifo"));
+  observers_->Add(&maker);
+  StatxFailure() = EIO;
+  EXPECT_EQ(Ask(Mknod("fifo", S_IFIFO)), -ESTALE);
+  observers_->Remove(&maker);
+  EXPECT_EQ(LookupError("fifo"), -EACCES);
+  ExpectFound("fifo");
+}
+
+// Nor can the cache always say, which may fail at any statement: once the name
+// is made, the kernel is told to ask again.
+TEST_F(FailedMakeTest, ANameThatTheCacheCannotReadIsAskedAgain) {
+  Start();
+  Make fifo = Mknod("fifo", S_IFIFO);
+  auto make = [&] {
+    MakeAfterFailedSyscall maker(Path("fifo"));
+    observers_->Add(&maker);
+    int error = Ask(fifo);
+    observers_->Remove(&maker);
+    if (maker.syscalls == 1) EXPECT_EQ(error, -ESTALE);
+  };
+  auto find = [&] {
+    if (!BackingFstatat(DirFd::kCwd, Path("fifo"), AT_SYMLINK_NOFOLLOW).ok()) {
+      return;
+    }
+    EXPECT_EQ(LookupError("fifo"), -EACCES);
+    ExpectFound("fifo");
+    ASSERT_EQ(Send(FUSE_UNLINK, kRootInode, NameBody("fifo")).error, 0);
+  };
+  FailEachStatement(make, [] {}, find);
+}
+
 // --- access times (step 23.8) -----------------------------------------------
 //
 // Reads go through passthrough: dcfs never sees them, and the backing
@@ -8244,6 +8476,8 @@ TEST_F(DirCacheFSTest, CreateCarriesItsAppendFlag) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   auto [ro, ro_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(ro.error, 0);
+  // The name is there, so the kernel is told to ask again (AskedAgain).
+  EXPECT_EQ(Create(kRootInode, "h", O_WRONLY | O_CREAT).reply.error, -ESTALE);
   EXPECT_EQ(Create(kRootInode, "h", O_WRONLY | O_CREAT).reply.error, -EPERM);
   Created joined = Create(kRootInode, "g", O_WRONLY | O_CREAT | O_APPEND);
   ASSERT_EQ(joined.reply.error, 0);

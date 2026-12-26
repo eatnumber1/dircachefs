@@ -6952,6 +6952,7 @@ kernel_facts_test(
         ":kernel_release",
         ":observed",
         "//fusewire:fuse_wire",
+        "//bedrock:proc_status",
         "//bedrock:span_of",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",

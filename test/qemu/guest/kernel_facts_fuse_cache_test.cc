@@ -27,6 +27,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -519,6 +520,49 @@ TEST(FuseAbsentNameFactsTest, EstaleMakesTheKernelAskOnceMoreAndGiveThatError) {
     EXPECT_THAT(fuse->Serve(look), IsOk());
     EXPECT_THAT(Asked(*fuse, after), ElementsAre("LOOKUP"));
   }
+}
+
+// The repeated call walks to the name again, and on its way asks of the
+// directories and the symlinks nothing but these four, also when the kernel has
+// none of their attributes and ACLs left: fs/fuse/dir.c:fuse_dentry_revalidate
+// (LOOKUP), fuse_get_link (READLINK) and fuse_perm_getattr (GETATTR), and
+// fs/fuse/acl.c:fuse_get_inode_acl (GETXATTR).
+TEST(FuseAbsentNameFactsTest, TheRepeatedWalkSendsFourKindsOfRequest) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RawFuse> fuse,
+      RawFuse::Mount("absent_walk", {.dcfs_policy = true,
+                                     .posix_acl = true,
+                                     .default_permissions = true}));
+  // The ACL is asked for only of a directory that is not the caller's own.
+  constexpr uid_t kSomebody = 1;
+  for (uint64_t node : {kRoot, kDir}) {
+    fuse->SetAccess(node, kSomebody, kSomebody, kDirMode);
+  }
+  ASSERT_THAT(fuse->Serve([&] {
+    return BackingSymlinkat("../d", DirFd::kCwd, fuse->In("d/again"));
+  }),
+              IsOk());
+
+  size_t before = fuse->LogSize();
+  fuse->OnNext(FUSE_MKNOD, [&](const RequestHeader &change) {
+    fuse->ReuseNode(kOtherFile, /*generation=*/1, "name", kDir);
+    EXPECT_THAT(DropAttributes(*fuse, kRoot), IsOk());
+    EXPECT_THAT(DropAttributes(*fuse, kDir), IsOk());
+    fuse->Fail(change.unique, ReplyError::Of<ESTALE>());
+    return true;
+  });
+  absl::Status made =
+      fuse->Serve([&] { return MakeNode(fuse->In("d/again/name")); });
+  // The LOOKUP that ends the walk finds the name.
+  EXPECT_EQ(StatusToErrno(made), EEXIST) << made;
+  absl::btree_set<uint32_t> opcodes;
+  bool repeated = false;
+  for (const DecodedRequest &request : fuse->Decoded(before)) {
+    if (repeated) opcodes.insert(request.header.opcode);
+    repeated = repeated || request.header.opcode == FUSE_MKNOD;
+  }
+  EXPECT_THAT(opcodes, ElementsAre(FUSE_LOOKUP, FUSE_GETATTR, FUSE_READLINK,
+                                   FUSE_GETXATTR));
 }
 
 // bind(2) of a Unix socket makes its name with no repeat

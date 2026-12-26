@@ -404,6 +404,13 @@ absl::StatusOr<bool> FuseRequest::CallerHasNamespacedCapFsetidOver(
   return CallerCapFsetid(proc, std::make_pair(file_uid, file_gid));
 }
 
+bool FuseRequest::CallerIsShownAProgram(const ProcDir &proc) const {
+  std::optional<pid_t> pid = CallerPid(header_);
+  if (!pid.has_value()) return false;
+  absl::StatusOr<bool> kernel_thread = proc.IsKernelThread(*pid);
+  return kernel_thread.ok() && !*kernel_thread;
+}
+
 bool FuseRequest::CallerIsShownWithout(const ProcDir &proc_dir, int capability,
                                        uid_t file_uid, gid_t file_gid) const {
   std::optional<pid_t> pid = CallerPid(header_);

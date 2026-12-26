@@ -7138,6 +7138,7 @@ failed after its size step (the hold build's backing failures).
 | | `Setxattr`, `Removexattr`, after phase 3 (or the removed object's backing call) | the object |
 | | `Ioctl`'s flag sets (before kcache-drops already) | the object |
 | `error_paths` | `CreateChild`, a create whose syscall succeeded and whose probe or record failed: EEXIST, but ENOENT where the probe found the name gone (the kernel's negative entry is then right); the parent dropped as above | the parent |
+| | `AskedAgain`, a create that the backing failed with the name made (ext4): ESTALE, and the backing's error to the LOOKUP of the kernel's repeat, which drops the negative entry. Not for a kernel thread's create or a socket's, which nothing repeats (row F3207) | the parent (`MutationReturned`) |
 | | `Setattr` and `SetattrRemoved`, a failure after a step changed the object (`SetAttrFd`'s `changed`), after the refresh; and an error replied after the whole set succeeded (`DropAfterChange`: no reply could be made) | the object |
 | | `Link`, `LinkRemoved`, a link that happened whose entry cannot be replied: EEXIST, which drops the kernel's negative entry of the name (`LinkNotCompleted`) | the linked object |
 

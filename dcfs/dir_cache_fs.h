@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -417,6 +418,14 @@ class DirCacheFS : private Bookkeeping {
   // itself in SOURCE's root (its LOOKUP is any name's, answered with its
   // empty directory by EntryFor).
   std::optional<std::string> MountpointOf(const ProtocolRequest &request) const;
+  // The error to answer `req` with in place of serving it, if it is what the
+  // thread of failed_make_ sends for that make again: a LOOKUP of the name, or
+  // the same make (overlayfs repeats it with no LOOKUP before it). Taken once.
+  // Whatever else that thread asks drops failed_make_, but for what the
+  // repeated call's walk to the name sends.
+  // Pinned: FuseUnderOverlayFactsTest.AFailedCreateIsMadeAgainWithNoLookup
+  std::optional<absl::Status> TakeFailedMake(const FuseRequest &req,
+                                             const ProtocolRequest &request);
   // LookAtSide of the directories of `request`, before it is served; only
   // where MountpointNames::MarksFirstRecords.
   void LookAtSides(const ProtocolRequest &request);
@@ -450,7 +459,9 @@ class DirCacheFS : private Bookkeeping {
   }
   size_t OpenForWriteEntries() const override { return open_for_write_.size(); }
   void ForEachOpenForWrite(absl::FunctionRef<void(Ino)> each) const override;
-  const void *OpenForWriteSet() const override { return &open_for_write_; }
+  const void *absl_nonnull OpenForWriteSet() const override {
+    return &open_for_write_;
+  }
   bool IsRemoved(Ino id) const override { return removed_.Contains(id); }
   size_t RemovedEntries() const override { return removed_.size(); }
   void ForEachRemoved(absl::FunctionRef<void(Ino)> each) const override;
@@ -723,7 +734,8 @@ class DirCacheFS : private Bookkeeping {
   // reopen by handle, no disk access), else via RefreshAttrs. An
   // inode with a writable open outstanding always takes the first path,
   // since its attributes stay unknown for as long as that open lasts.
-  absl::Status RefreshAttrsOf(InodeId id, struct statx *fetched = nullptr);
+  absl::Status RefreshAttrsOf(InodeId id,
+                              struct statx *absl_nullable fetched = nullptr);
 
   // The entry to reply for `id` after its mutation: from `fetched` (phase
   // 3's statx, if it got one: stx_mask nonzero) whether or not the cache
@@ -1096,7 +1108,8 @@ class DirCacheFS : private Bookkeeping {
   // one transaction via RecordNewChild (phase 3). On any failure
   // the (parent, name) state is left unknown, to repopulate on the next
   // lookup, and the failing status (with its errno payload intact) is
-  // returned unchanged. Link does not go through this: it links an
+  // returned unchanged, unless `asked_again` is given and AskedAgain says
+  // else. Link does not go through this: it links an
   // *existing* inode, so there is no new child to probe.
   // `open_for_write` is passed through to RecordNewChild (Create() with a
   // writable access mode).
@@ -1104,7 +1117,18 @@ class DirCacheFS : private Bookkeeping {
       InodeId parent, std::string_view name,
       absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)>
           do_create,
+      const FuseRequest *absl_nullable asked_again,
       bool open_for_write = false);
+
+  // The error to reply to `req`, a make of `name` in `parent` that the backing
+  // failed with `failed`: ESTALE, with `failed` kept in failed_make_, if the
+  // name may be there (docs/design.md, "The write-through protocol"); else, and
+  // where nobody would make the call again (a kernel thread, one that /proc
+  // does not show, ENOENT), `failed`.
+  // Pinned: FuseAbsentNameFactsTest.EstaleMakesTheKernelAskOnceMoreAndGiveThatError
+  // Pinned: FuseUnderNfsdFactsTest.AFailedCreateLeavesTheNameAbsentForClients
+  absl::Status AskedAgain(const FuseRequest &req, InodeId parent,
+                          std::string_view name, absl::Status failed);
 
   // Unlink (is_dir false) / Rmdir (true) of (parent, name): the shared
   // phase-1/2/3 wiring, including the removed child's row lifetime.
@@ -1496,7 +1520,7 @@ class DirCacheFS : private Bookkeeping {
   Context &ctx_;
   Options opts_;
   // set_device's; null until then.
-  const FileDescriptor *device_ = nullptr;
+  const FileDescriptor *absl_nullable device_ = nullptr;
   // Set by the first registration the kernel refuses with EPERM: dcfs holds
   // CAP_SYS_ADMIN (main.cc refuses to start without it), so the connection
   // has passthrough off (fs/fuse/backing.c:fuse_backing_open, Linux
@@ -1536,7 +1560,7 @@ class DirCacheFS : private Bookkeeping {
   std::vector<DeadConnection> dead_connections_;
   std::optional<uint32_t> own_connection_;
   bool mount_gone_ = false;  // NoteMountGone
-  const FileDescriptor *connections_dir_ = nullptr;
+  const FileDescriptor *absl_nullable connections_dir_ = nullptr;
   FileDescriptor dead_events_;
   // The kept inodes whose late close at the going has failed and been
   // logged: a failure again is not (each end check tries it again).
@@ -1730,6 +1754,19 @@ class DirCacheFS : private Bookkeeping {
   // btrfs finds the held one, and a held descriptor then follows it. Kept
   // and dropped with the kernel's last lookup of the nodeid.
   absl::flat_hash_map<InodeId, ReplyAttr> placeholders_;
+
+  // The last make of a name that was answered ESTALE (AskedAgain), until
+  // TakeFailedMake: one for the whole daemon, for a disk's error is rare and
+  // the kernel's repeat comes at once. A newer one replaces it, and the older
+  // make's repeat then finds the name made.
+  struct FailedMake {
+    uint32_t thread = 0;
+    uint32_t opcode = 0;
+    InodeId parent = 0;
+    std::string name;
+    absl::Status error;
+  };
+  std::optional<FailedMake> failed_make_;
 
   // The placeholder a LOOKUP of its name is making anew (Lookup), and the
   // instance PlaceholderAttr made for it, not yet replied.

@@ -24,12 +24,11 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/proc_status.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -83,24 +82,11 @@ std::string AskedOf(const RawFuse &fuse, size_t from, std::string_view name) {
   return absl::StrJoin(asked, " ");
 }
 
-// PF_KTHREAD, include/linux/sched.h.
-constexpr uint64_t kPfKthread = 0x00200000;
-
-// The flags of thread `pid`: field 9 of its stat file, counted from the end of
-// its name.
-absl::StatusOr<uint64_t> ThreadFlags(uint32_t pid) {
+// Whether the thread `pid` is a kernel thread.
+absl::StatusOr<bool> IsKernelThread(uint32_t pid) {
   ASSIGN_OR_RETURN(std::string stat,
                    ReadFileToString(absl::StrCat("/proc/", pid, "/stat")));
-  std::vector<std::string_view> fields =
-      absl::StrSplit(std::string_view(stat).substr(stat.rfind(')') + 1), ' ',
-                     absl::SkipEmpty());
-  constexpr size_t kFlagsAfterName = 9 - 3;
-  uint64_t flags = 0;
-  if (fields.size() <= kFlagsAfterName ||
-      !absl::SimpleAtoi(fields[kFlagsAfterName], &flags)) {
-    return InternalErrorBuilder() << "unexpected stat file: " << stat;
-  }
-  return flags;
+  return IsKernelThreadStat(stat);
 }
 
 // What a program sees of `name` in `dir`, below which `fuse` is: absent; then
@@ -121,12 +107,12 @@ std::vector<std::string> FailedCreate(RawFuse &fuse, const std::string &dir,
   };
   step("stat", [&] { return Look(path); });
   fuse.OnNext({FUSE_MKNOD, FUSE_CREATE}, [&](const RequestHeader &header) {
-    absl::StatusOr<uint64_t> flags = ThreadFlags(header.pid);
-    if (flags.ok()) {
-      seen.emplace_back((*flags & kPfKthread) != 0 ? "by a kernel thread"
-                                                   : "by a program's thread");
+    absl::StatusOr<bool> kernel_thread = IsKernelThread(header.pid);
+    if (kernel_thread.ok()) {
+      seen.emplace_back(*kernel_thread ? "by a kernel thread"
+                                       : "by a program's thread");
     } else {
-      seen.push_back(flags.status().ToString());
+      seen.push_back(kernel_thread.status().ToString());
     }
     fuse.ReuseNode(kOtherFile, /*generation=*/1, name, header.nodeid);
     fuse.Fail(header.unique, error == ESTALE ? ReplyError::Of<ESTALE>()

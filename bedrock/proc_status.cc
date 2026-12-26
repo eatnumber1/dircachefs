@@ -88,6 +88,24 @@ absl::StatusOr<std::optional<std::vector<uint32_t>>> ParseNsPids(
   return std::nullopt;
 }
 
+absl::StatusOr<bool> IsKernelThreadStat(std::string_view stat) {
+  constexpr uint64_t kPfKthread = 0x00200000;
+  // proc_pid_stat(5): the flags are field 9, and the name, field 2, stands in
+  // parentheses and may hold any byte.
+  constexpr size_t kFlagsAfterName = 9 - 3;
+  size_t name_end = stat.rfind(')');
+  uint64_t flags = 0;
+  if (name_end != std::string_view::npos) {
+    std::vector<std::string_view> fields =
+        absl::StrSplit(stat.substr(name_end + 1), ' ', absl::SkipEmpty());
+    if (fields.size() > kFlagsAfterName &&
+        absl::SimpleAtoi(fields[kFlagsAfterName], &flags)) {
+      return (flags & kPfKthread) != 0;
+    }
+  }
+  return InvalidArgumentErrorBuilder() << "Not a task's stat file: " << stat;
+}
+
 absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id) {
   // The columns of an id map line: inside, outside, count.
   constexpr size_t kMapColumns = 3;

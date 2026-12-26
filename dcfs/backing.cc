@@ -4241,6 +4241,11 @@ absl::StatusOr<ProcCredentials> ProcDir::ReadCredentials(pid_t tid) const {
   return ParseProcStatus(status);
 }
 
+absl::StatusOr<bool> ProcDir::IsKernelThread(pid_t tid) const {
+  ASSIGN_OR_RETURN(std::string stat, ReadFile(TaskEntry(tid, "stat")));
+  return IsKernelThreadStat(stat);
+}
+
 absl::StatusOr<bool> ProcDir::SharesMyUserNamespace(pid_t tid) const {
   ASSIGN_OR_RETURN(struct stat theirs,
                    BackingFstatat(*fd_, TaskEntry(tid, "ns/user")));
