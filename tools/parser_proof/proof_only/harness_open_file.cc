@@ -42,173 +42,17 @@
 #include <fcntl.h>
 
 #include <cstdint>
-#include <optional>
-#include <type_traits>
-#include <utility>
 
-#include "absl/random/random.h"
 #include "absl/status/status.h"
-#include "absl/status/statusor.h"
-#include "absl/time/time.h"
-#include "bedrock/fd.h"
-#include "dcfs/backing.h"
-#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/sqlite.h"
 #include "fusewire/fuse_request.h"
-#include "fusewire/kernel_cache.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
 
 namespace dcfs {
 namespace {
-
-// DirCacheFS's private members: an explicit instantiation may name them
-// ([temp.spec.general]).
-template <typename Tag, auto kMember>
-struct Expose {
-  friend constexpr auto MemberOf(Tag) { return kMember; }
-};
-
-struct BackingFilesTag {};
-constexpr auto MemberOf(BackingFilesTag);
-template struct Expose<BackingFilesTag, &DirCacheFS::backing_files_>;
-auto &BackingFiles(DirCacheFS &fs) { return fs.*MemberOf(BackingFilesTag()); }
-
-struct OpenFilesTag {};
-constexpr auto MemberOf(OpenFilesTag);
-template struct Expose<OpenFilesTag, &DirCacheFS::open_files_>;
-auto &OpenFiles(DirCacheFS &fs) { return fs.*MemberOf(OpenFilesTag()); }
-
-struct OpenFilesHeldTag {};
-constexpr auto MemberOf(OpenFilesHeldTag);
-template struct Expose<OpenFilesHeldTag, &DirCacheFS::open_files_held_>;
-auto &OpenFilesHeld(DirCacheFS &fs) { return fs.*MemberOf(OpenFilesHeldTag()); }
-
-struct OpenForWriteTag {};
-constexpr auto MemberOf(OpenForWriteTag);
-template struct Expose<OpenForWriteTag, &DirCacheFS::open_for_write_>;
-auto &OpenForWrite(DirCacheFS &fs) { return fs.*MemberOf(OpenForWriteTag()); }
-
-struct WrittenTag {};
-constexpr auto MemberOf(WrittenTag);
-template struct Expose<WrittenTag, &DirCacheFS::written_>;
-auto &Written(DirCacheFS &fs) { return fs.*MemberOf(WrittenTag()); }
-
-struct RemovedObjectsTag {};
-constexpr auto MemberOf(RemovedObjectsTag);
-template struct Expose<RemovedObjectsTag, &DirCacheFS::removed_>;
-auto &RemovedObjects(DirCacheFS &fs) {
-  return fs.*MemberOf(RemovedObjectsTag());
-}
-
-struct UnmarkedHoldsTag {};
-constexpr auto MemberOf(UnmarkedHoldsTag);
-template struct Expose<UnmarkedHoldsTag, &DirCacheFS::unmarked_holds_>;
-auto &UnmarkedHolds(DirCacheFS &fs) { return fs.*MemberOf(UnmarkedHoldsTag()); }
-
-struct SharedFdOfTag {};
-constexpr auto MemberOf(SharedFdOfTag);
-template struct Expose<SharedFdOfTag, &DirCacheFS::SharedFdOf>;
-
-// A T that is never constructed, for a reference that nothing looks behind, or
-// never destroyed, for one whose destructor is no part of the proof.
-template <typename T>
-union Storage {
-  Storage() : none() {}
-  Storage(const Storage &) = delete;
-  Storage &operator=(const Storage &) = delete;
-  Storage(Storage &&) = delete;
-  Storage &operator=(Storage &&) = delete;
-  ~Storage() {}
-  char none;
-  T value;
-};
-
-// Concrete: crux cannot follow a table's hash of any id.
-constexpr InodeId kId = 7;
-
-class Kernel final : public KernelCache {
- public:
-  absl::Status DropAttributes(uint64_t) override {
-    g_open.dropped = true;
-    g_open.marked_when_dropped = g_open.marked;
-    if (Either("drop")) return AnyErrno();
-    return absl::OkStatus();
-  }
-};
-
-// One that is open, from the stub that opens the file.
-FileDescriptor NewDescriptor(Context &ctx) {
-  g_open.all_succeed = true;
-  absl::StatusOr<FileDescriptor> made = OpenNodeToServe(ctx, kId, O_RDONLY);
-  g_open.all_succeed = false;
-  return *std::move(made);
-}
-
-// The file as it is before the open.
-struct Before {
-  int refs = 0;
-  int writable_refs = 0;
-  bool removed = false;
-  bool written = false;
-  bool held_on = false;
-  // Its hold has a row.
-  bool held = false;
-  KernelHeld kernel;
-};
-
-// Any number of opens, and what dcfs has for them.
-void OpenAlready(Context &ctx, DirCacheFS &fs, const FileDescriptor &device,
-                 Before &before) {
-  constexpr int kMost = 1 << 30;
-  before.refs = static_cast<int>(Any32("refs"));
-  before.writable_refs = static_cast<int>(Any32("writable-refs"));
-  Assume(before.refs > 0 && before.refs < kMost);
-  Assume(before.writable_refs >= 0 && before.writable_refs <= before.refs);
-  FileDescriptor object = NewDescriptor(ctx);
-  std::optional<BackingId> registration;
-  absl::StatusOr<BackingId> registered = BackingId::Register(device, object);
-  if (registered.ok()) registration.emplace(*std::move(registered));
-  using File = std::remove_reference_t<decltype(BackingFiles(fs))>::mapped_type;
-  File file{.fd = std::move(object),
-            .backing_id = std::move(registration),
-            .writable_refs = before.writable_refs,
-            .refs = before.refs};
-  bool writes = before.writable_refs > 0;
-  if (writes && Either("has-write-fd")) {
-    file.write_fd = NewDescriptor(ctx);
-    file.write_fd_appends = Either("appends");
-  }
-  BackingFiles(fs).emplace(kId, std::move(file));
-  if (writes) OpenForWrite(fs).insert(kId);
-}
-
-// Any state (with OTHERS, of a file that is open) of the file's rows and of
-// dcfs's tables.
-Before AnyFile(Context &ctx, DirCacheFS &fs, const FileDescriptor &device) {
-  Before before;
-  if (OTHERS) OpenAlready(ctx, fs, device, before);
-  bool writes = before.writable_refs > 0;
-  before.removed = Either("removed");
-  if (before.removed) {
-    RemovedObjects(fs).Keep(kId, {.row = {}, .fd = NewDescriptor(ctx)});
-  }
-  before.written = !before.removed && (writes || Either("written"));
-  if (before.written) Written(fs).Add(kId);
-  // A last release that failed leaves the file held.
-  before.held_on = before.refs > 0 || Either("held-on");
-  if (before.held_on) OpenFilesHeld(fs).insert(kId);
-  if (before.held_on && Either("unmarked")) UnmarkedHolds(fs).insert(kId);
-  g_open.exists = Either("exists");
-  g_open.held = g_open.exists && Either("held");
-  if (g_open.exists && (writes || before.removed)) Assume(g_open.held);
-  before.held = g_open.held;
-  before.kernel = g_open.kernel;
-  return before;
-}
 
 void CheckGranted(DirCacheFS &fs, const Before &before, const SharedFd &now,
                   bool writes) {
@@ -246,36 +90,16 @@ void CheckFailed(DirCacheFS &fs, const Before &before, const SharedFd &now) {
 }
 
 void Prove() {
-  g_open.id = kId;
-  Storage<sqlite3::Connection> db;
-  Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
-  Storage<absl::BitGen> numbers;
-  Storage<Context> ctx;
-  Kernel kernel;
-  ProtocolEvents events;
-  new (&ctx.value)
-      Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
-  ctx.value.kernel_cache = &kernel;
-  ctx.value.events = &events;
-  ctx.value.now = [] { return absl::UnixEpoch(); };
-  ctx.value.filesystem.flushes_at_close = Either("flushes");
-  ctx.value.filesystem.has_inode_flags = Either("flags");
-  Storage<DirCacheFS::Options> options;
-  new (&options.value) DirCacheFS::Options();
-  options.value.max_held_fds = 1;
-  Storage<DirCacheFS> storage;
-  DirCacheFS &fs = *new (&storage.value)
-                       DirCacheFS(ctx.value, options.value, absl::UnixEpoch());
-  FileDescriptor device;
-  fs.set_device(device);
-  Before before = AnyFile(ctx.value, fs, device);
+  World world;
+  DirCacheFS &fs = world.fs();
+  Before before = AnyFile(world.ctx(), fs, world.device(), OTHERS);
 
   Storage<FuseRequest> request;
   uint32_t flags = Any32("open-flags");
   bool writes = (flags & O_ACCMODE) != O_RDONLY;
   absl::Status answer = fs.Open(request.value, kId, {.flags = flags});
 
-  SharedFd now = (fs.*MemberOf(SharedFdOfTag()))(kId);
+  SharedFd now = SharedFdOf(fs, kId);
   bool granted = g_open.replies > 0;
   Check(g_open.replies == 1 || !answer.ok(), "no-reply");
   if (granted) {

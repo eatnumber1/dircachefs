@@ -2495,16 +2495,59 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "release_counts_ghost",
+    hdrs = ["release_counts_ghost.h"],
+)
+
+cc_library(
+    name = "release_file_stubs",
+    srcs = ["proof_only/release_file_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":open_ghost",
+        ":release_counts_ghost",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "open_file_state",
+    testonly = True,
+    srcs = ["open_file_state.cc"],
+    hdrs = ["open_file_state.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":open_ghost",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
+        "//dcfs:protocol_events",
+        "//dcfs:sqlite",
+        "//fusewire:kernel_cache",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
 OPEN_DEPS = [
-    "//dcfs:protocol_events",
+    ":open_file_state",
     ":open_ghost",
-    "//dcfs:context",
     "//dcfs:dir_cache_fs",
-    "//dcfs:sqlite",
+    "//dcfs:protocol_events",
     "//fusewire:fuse_request",
-    "//fusewire:kernel_cache",
-    "@absl//absl/random",
-    "@absl//absl/time",
 ]
 
 # The symbols that log_stubs.cc and open_stubs' files define.
@@ -2764,6 +2807,214 @@ call_proof(
             "}\n" +
             "\n" +
             "namespace {",
+        ),
+    ],
+)
+
+# The symbols that release_file_stubs.cc defines.
+RELEASE_FILE_STUBS = [
+    "_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS3" +
+    "_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEESB" +
+    "_EELm18446744073709551615EEE",
+    "_ZN4dcfs11DeleteInodeERNS_7ContextElN4absl12lts_2026081711FunctionRefI" +
+    "FvvEEE",
+    "_ZN4dcfs14EndWriteErrorsERNS_7ContextEl",
+    "_ZN4dcfs14NoteWriteErrorERNS_7ContextEli",
+    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKNS_14FileDescriptorE",
+    "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKNS_14FileDescriptorEbbP5st" +
+    "atx",
+    "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERKNS_14FileDescriptorE",
+    "_ZN4dcfs18ReadReleasedXattrsERNS_7ContextElRKNS_14FileDescriptorE",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+]
+
+call_proof(
+    name = "release_file",
+    source = "proof_only/harness_release_file.cc",
+    src = "dir_cache_fs.cc",
+    stubs = [
+        ":log_stubs",
+        ":open_stubs",
+        ":release_file_stubs",
+    ],
+    replaced = OPEN_STUBS + RELEASE_FILE_STUBS,
+    deps = OPEN_DEPS + [":release_counts_ghost"],
+    plants = [
+        (
+            "open_not_counted_off",
+            "refs",
+            "  --backing_file.refs;\n" +
+            "  if (writable && --backing_file.writable_refs == 0) {",
+            "  if (writable && --backing_file.writable_refs == 0) {",
+        ),
+        (
+            "writer_not_counted_off",
+            "writable-refs",
+            "  if (writable && --backing_file.writable_refs == 0) {",
+            "  if (writable && backing_file.writable_refs == 0) {",
+        ),
+        (
+            "handle_left",
+            "handle-left",
+            "  bool writable = it->second.writable;\n" +
+            "  open_files_.erase(it);\n",
+            "  bool writable = it->second.writable;\n",
+        ),
+        (
+            "writers_descriptor_left",
+            "write-descriptor",
+            "    // readers' shared fd stays.\n" +
+            "    backing_file.DropWriterState();\n",
+            "    // readers' shared fd stays.\n",
+        ),
+        (
+            "last_writer_taken_for_the_last_open",
+            "refs",
+            "  bool last = backing_file.refs == 0;\n",
+            "  bool last = backing_file.writable_refs == 0;\n",
+        ),
+        (
+            "write_errors_left",
+            "write-errors-left",
+            "  if (last) EndWriteErrors(ctx_, id);\n",
+            "",
+        ),
+        (
+            "read_after_the_writes_ended",
+            "read-after-the-writes-ended",
+            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "backing_file.fd);\n",
+            "    EndWriting(id, true);\n" +
+            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "backing_file.fd);\n",
+        ),
+        (
+            "xattrs_after_the_writes_ended",
+            "xattrs-after-the-writes-ended",
+            "    HearWriteError(id, backing_file.fd, last);\n",
+            "    HearWriteError(id, backing_file.fd, last);\n" +
+            "    EndWriting(id, true);\n",
+        ),
+        (
+            "writes_end_with_the_last_open",
+            "open-for-write",
+            "  bool writes_end = writable && backing_file.writable_refs == " +
+            "0;\n",
+            "  bool writes_end = writable && last;\n",
+        ),
+        (
+            "no_sync_point_for_a_store",
+            "no-sync-point-for-what-was-written",
+            "    EndWriting(id, /*stored=*/!last ||\n" +
+            "                       !SameContent(backing_file.before_writes" +
+            ", released));\n",
+            "    EndWriting(id, /*stored=*/last &&\n" +
+            "                       !SameContent(backing_file.before_writes" +
+            ", released));\n",
+        ),
+        (
+            "size_not_compared",
+            "no-sync-point-for-what-was-written",
+            "  return was.has_value() && is.stx_mask != 0 && was->stx_size " +
+            "== is.stx_size &&\n",
+            "  return was.has_value() && is.stx_mask != 0 &&\n",
+        ),
+        (
+            "hold_not_ended",
+            "open-files-left",
+            "  if (last) {\n" +
+            "    EndLastOpen(",
+            "  if (last && !writes_end) {\n" +
+            "    EndLastOpen(",
+        ),
+        (
+            "unread_file_taken_for_unlinked",
+            "deleted-without-a-look",
+            "  if (attr->ok() && !(*attr)->valid && released.stx_mask != " +
+            "0) {\n",
+            "  if (attr->ok() && !(*attr)->valid) {\n",
+        ),
+        (
+            "row_of_no_link_kept",
+            "row-of-no-link",
+            "    delete_row = released.stx_nlink == 0;\n",
+            "    delete_row = released.stx_nlink == 0 && !writable;\n",
+        ),
+        (
+            "refused_delete_not_kept",
+            "row-of-no-link",
+            "                   << id << \": \" << retired;\n" +
+            "      refused_deletes_.insert(id);\n",
+            "                   << id << \": \" << retired;\n",
+        ),
+        (
+            "removed_object_not_held",
+            "removed-without-a-descriptor",
+            "    held = std::move(backing_file.fd);\n" +
+            "  } else {\n" +
+            "    HoldUntilForget(id, backing_file.fd);\n",
+            "  } else {\n" +
+            "    HoldUntilForget(id, backing_file.fd);\n",
+        ),
+        (
+            "written_file_not_held",
+            "written-not-held",
+            "    held = std::move(backing_file.fd);\n" +
+            "  } else {\n" +
+            "    HoldUntilForget(id, backing_file.fd);\n",
+            "    held = std::move(backing_file.fd);\n",
+        ),
+        (
+            "entry_left_at_the_last",
+            "registration-left",
+            "  backing_files_.erase(backing_it);\n" +
+            "  ctx_.events->FileReleased",
+            "  ctx_.events->FileReleased",
+        ),
+        (
+            "deleted_file_still_written",
+            "deleted-yet-written",
+            "  written_.Take(id);\n" +
+            "  // A row that was already gone",
+            "  // A row that was already gone",
+        ),
+        (
+            "others_hold_ended",
+            "hold-of-an-open-file",
+            "  if (last) {\n" +
+            "    EndLastOpen(",
+            "  if (last || !writable) {\n" +
+            "    EndLastOpen(",
+        ),
+        (
+            "descriptor_never_closed",
+            "descriptors",
+            "  backing_files_.erase(backing_it);\n" +
+            "  ctx_.events->FileReleased",
+            "  if (!delete_row) std::move(backing_file.fd).Leak();\n" +
+            "  backing_files_.erase(backing_it);\n" +
+            "  ctx_.events->FileReleased",
+        ),
+        (
+            "nanoseconds_not_compared",
+            "no-sync-point-for-what-was-written",
+            "    return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;\n",
+            "    return a.tv_sec == b.tv_sec;\n",
+        ),
+        (
+            "removed_objects_error_noted_at_the_last",
+            "error-noted-after-the-last-open",
+            "    if (!last) NoteWriteError(ctx_, id, error);\n",
+            "    if (!last || error != 0) NoteWriteError(ctx_, id, " +
+            "error);\n",
+        ),
+        (
+            "removed_object_read",
+            "read-of-a-removed-object",
+            "  if (removed_.Contains(id)) return {};\n" +
+            "  absl::StatusOr<struct statx> read = ReadAttrsFromFd",
+            "  absl::StatusOr<struct statx> read = ReadAttrsFromFd",
         ),
     ],
 )

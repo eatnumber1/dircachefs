@@ -5,6 +5,8 @@
 #ifndef TOOLS_PARSER_PROOF_OPEN_GHOST_H_
 #define TOOLS_PARSER_PROOF_OPEN_GHOST_H_
 
+#include <linux/stat.h>
+
 #include <cstdint>
 
 #include "absl/base/nullability.h"
@@ -27,6 +29,9 @@ struct OpenGhost {
   int64_t id = 0;
   // Whether each call succeeds: while the harness makes the state before.
   bool all_succeed = false;
+  // Whether one failed, and whether that was the reopen of a descriptor.
+  bool failed = false;
+  bool reopen_failed = false;
   KernelHeld kernel;
 
   // The inode's row in `inodes` (a failed open by handle may find the object
@@ -41,6 +46,9 @@ struct OpenGhost {
   // Whether the mark was refused.
   bool phase_1_failed = false;
 
+  // How often the writes ended (EndWrites).
+  int writes_ended = 0;
+
   // The reply: how many, and what it said.
   int replies = 0;
   uint64_t handle = 0;
@@ -51,6 +59,9 @@ extern OpenGhost g_open __asm__("proof_open_ghost");
 
 // Whether this call fails.
 bool OpenFails(const void *absl_nonnull name);
+void CheckIsOpen(int fd);
+// A statx's answer: any size, link count, mode, blocks and times.
+struct statx AnyStatx();
 
 }  // namespace dcfs
 

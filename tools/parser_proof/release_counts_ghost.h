@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the proof of a release's counts (harness_release_file.cc) and its stubs
+// (release_file_stubs.cc) both see, beside open_ghost.h.
+
+#ifndef TOOLS_PARSER_PROOF_RELEASE_COUNTS_GHOST_H_
+#define TOOLS_PARSER_PROOF_RELEASE_COUNTS_GHOST_H_
+
+#include <linux/stat.h>
+
+namespace dcfs {
+
+struct ReleaseCounts {
+  // How often each came: the last reader's record, and the end of what is kept
+  // of failed writes.
+  int records = 0;
+  int errors_ended = 0;
+  // Whether a read of the file succeeded, its answer, and whether that says
+  // that the file has no link.
+  bool read = false;
+  struct statx stx{};
+  bool unlinked = false;
+  // How often the row was read, and whether the first read failed.
+  int row_reads = 0;
+  bool row_unread = false;
+  // Whether the row was deleted.
+  bool deleted = false;
+};
+// The stubs' own state is named proof_, which the module keeps (crux.bzl).
+extern ReleaseCounts g_counts __asm__("proof_release_counts");
+
+}  // namespace dcfs
+
+#endif  // TOOLS_PARSER_PROOF_RELEASE_COUNTS_GHOST_H_

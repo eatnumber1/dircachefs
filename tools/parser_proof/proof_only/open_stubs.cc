@@ -37,7 +37,30 @@ namespace dcfs {
 OpenGhost g_open;
 
 bool OpenFails(const void *absl_nonnull name) {
-  return !g_open.all_succeed && Either(name);
+  if (g_open.all_succeed || !Either(name)) return false;
+  g_open.failed = true;
+  return true;
+}
+
+void CheckIsOpen(int fd) {
+  Check(fd >= 0 && fd < g_open.kernel.next_fd &&
+            ((g_open.kernel.fds >> static_cast<unsigned>(fd)) & 1) != 0,
+        "descriptor-not-open");
+}
+
+struct statx AnyStatx() {
+  struct statx stx{};
+  stx.stx_mask = STATX_BASIC_STATS;
+  stx.stx_mode = static_cast<uint16_t>(Any32("mode"));
+  stx.stx_nlink = Any32("nlink");
+  stx.stx_size = Any64("size");
+  stx.stx_blocks = Any64("blocks");
+  for (struct statx_timestamp *absl_nonnull time :
+       {&stx.stx_atime, &stx.stx_mtime, &stx.stx_ctime}) {
+    time->tv_sec = static_cast<int64_t>(Any64("seconds"));
+    time->tv_nsec = Any32("nanoseconds");
+  }
+  return stx;
 }
 
 namespace {
@@ -81,12 +104,6 @@ RawFd NewFd(const void *absl_nonnull name) {
   return raw;
 }
 
-void CheckIsOpen(int fd) {
-  Check(fd >= 0 && fd < g_open.kernel.next_fd &&
-            ((g_open.kernel.fds >> static_cast<unsigned>(fd)) & 1) != 0,
-        "descriptor-not-open");
-}
-
 // A handle that answers ESTALE may show that the object is gone: its row goes
 // (ForgetIfGone, ForgetStale), and its hold's row with it.
 void MayForget() {
@@ -109,7 +126,9 @@ RawFd Reopen(const int &fd,
              int) __asm__("_ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi");
 RawFd Reopen(const int &fd, int) {
   CheckIsOpen(fd);
-  return NewFd("reopen");
+  RawFd raw = NewFd("reopen");
+  if (raw.fd < 0) g_open.reopen_failed = true;
+  return raw;
 }
 // Its argument stops owning the number (bedrock/syscalls.h).
 absl::Status CloseFd(int &fd) __asm__(
@@ -238,7 +257,7 @@ RawStatx OpenStatx(const int &fd) __asm__(
     "_ZN4dcfs6StatFdERKNS_14FileDescriptorE");
 RawStatx OpenStatx(const int &fd) {
   CheckIsOpen(fd);
-  RawStatx raw = {.status = Inlined(0), .value = {}};
+  RawStatx raw = {.status = Inlined(0), .value = AnyStatx()};
   if (Either("statx")) raw.status = Inlined(AnyErrno().raw_code());
   return raw;
 }
@@ -306,7 +325,8 @@ absl::Status FuseRequest::ReplyOpen(const OpenReply &open) {
   if (OpenFails("reply")) return AnyErrno();
   return absl::OkStatus();
 }
-absl::Status FuseRequest::ReplyErrno(int) {
+absl::Status FuseRequest::ReplyErrno(int errnum) {
+  Check(errnum == 0, "reply-of-an-error");
   ++g_open.replies;
   if (OpenFails("reply")) return AnyErrno();
   return absl::OkStatus();
@@ -328,6 +348,7 @@ absl::StatusOr<std::string> IoctlFd(const FileDescriptor &, unsigned int,
 }
 void EndWrites(Context &, InodeId id) {
   Check(id == g_open.id, "end-writes-inode");
+  ++g_open.writes_ended;
 }
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the name.

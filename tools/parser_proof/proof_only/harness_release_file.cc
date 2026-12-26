@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The counts of a file's opens at a release (dcfs/dir_cache_fs.cc: Release, as
+// it is, with AttrsAtLastWriterEnd, HearWriteError, RecordReleasedXattrs,
+// EndWriting, ReconcileHold, EndLastOpen, HoldUntilForget, RetireRemoved,
+// RetiredInMemory and WrittenFiles), for crux-llvm, over the stubs of the
+// descriptors, of the registration, of the metadata cache and of the record
+// (open_stubs.cc, release_file_stubs.cc).
+//
+// Proved, whatever fails, for the release of any one of any number of opens, of
+// which any number may write, with the counts that Open leaves
+// (harness_open_file.cc):
+// - the open is counted no more, nor among the writers if it could write, its
+//   handle has no entry, and what the handle had open of its own is closed;
+// - while an open is left the file has its entry, its registration, its place
+//   in Context::open_files, and those of its row and its hold's row that it
+//   had;
+// - after the last one, none of the first two is left, and
+//   Context::open_files has the file only if something failed;
+// - a writer's descriptor is there only while a writer is, and the file is in
+//   Context::open_for_write exactly as long; the last writer's end is told once
+//   (EndWrites), after the file and its extended attributes were read, and a
+//   sync point is due then unless the file has the size and times that it had
+//   before the first of the writers;
+// - dcfs has open what it needs and nothing else: none is lost, none is closed
+//   twice;
+// - the file's row is deleted only at the last release, only if that read that
+//   the file has no link, and then always, unless the delete is refused, which
+//   is kept for another try;
+// - if the row is deleted and the kernel still knows the inode, a removed
+//   object's record has the descriptor to answer from; if it is not, a file
+//   that was written has a descriptor until the last FORGET, unless the reopen
+//   for it failed;
+// - EndWriteErrors comes once, at the last release, and for a removed object no
+//   failed write is noted after it; the reply is 0.
+//
+// Assumed, by reading dcfs: a file open for writing, or a removed object whose
+// row is back, has its hold's row; fewer than 2^30 opens.
+//
+// Not covered: a delete that the cache refuses (F3230); Context::unmarked_holds
+// after the release; a file whose name went where that renames a held file
+// (WrittenFiles::LoseName), or for whose descriptor there is no room; other
+// files' opens in the same tables; the opens that a dead connection leaves
+// (EndOpensNoProgramHas); an unlinked file whose row could not be read, which
+// stays; another id than this one, whose hash crux would have to follow; that
+// each stub is what its function does.
+
+#include <linux/stat.h>
+
+#include <cstdint>
+#include <optional>
+#include <type_traits>
+#include <utility>
+
+#include "absl/status/status.h"
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/protocol_events.h"
+#include "fusewire/fuse_request.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/open_file_state.h"
+#include "tools/parser_proof/open_ghost.h"
+#include "tools/parser_proof/release_counts_ghost.h"
+
+namespace dcfs {
+namespace {
+
+constexpr uint64_t kHandle = 3;
+
+// What the harness adds to the state of the file.
+struct Released {
+  bool writable = false;
+  // The kernel has the inode's number.
+  bool known = false;
+  // The first of the writers there are found the file so.
+  std::optional<struct statx> before_writes;
+};
+
+// The open that is released, one of those there are.
+Released AnyOpen(World &world, Before &before) {
+  DirCacheFS &fs = world.fs();
+  Released open;
+  open.writable = Either("writable");
+  if (open.writable) {
+    Assume(before.writable_refs > 0);
+  } else {
+    Assume(before.refs > before.writable_refs);
+  }
+  using Open = std::remove_reference_t<decltype(OpenFiles(fs))>::mapped_type;
+  Open file{.ino = kId, .writable = open.writable};
+  if (Either("own-descriptor")) file.own_fd = NewDescriptor(world.ctx());
+  OpenFiles(fs).emplace(kHandle, std::move(file));
+  if (before.writable_refs > 0 && Either("seen-before-the-writes")) {
+    open.before_writes = AnyStatx();
+    BackingFiles(fs).find(kId)->second.before_writes = open.before_writes;
+  }
+  if (before.written && Either("held-since-a-close")) {
+    Check(Written(fs).Hold(kId, NewDescriptor(world.ctx())).ok(), "no-room");
+  }
+  open.known = Either("known-to-the-kernel");
+  if (open.known) {
+    LookupCounts(fs).emplace(kId, 1);
+  }
+  before.kernel = g_open.kernel;
+  // (It begins true: Context.)
+  world.ctx().dirty.any = false;
+  return open;
+}
+
+void CheckOneLeft(DirCacheFS &fs, const Before &before) {
+  Check(g_open.kernel.registered == before.kernel.registered,
+        "registration-of-the-others");
+  Check(OpenFilesHeld(fs).contains(kId), "open-files-of-the-others");
+  Check(g_open.exists == before.exists && RefusedDeletes(fs).empty(),
+        "row-of-an-open-file");
+  Check(g_open.held || !before.held, "hold-of-an-open-file");
+  Check(g_counts.records == 0 && g_counts.errors_ended == 0, "not-the-last");
+}
+
+void CheckLast(DirCacheFS &fs, const Before &before, const Released &open) {
+  Check(!g_open.kernel.registered, "registration-left");
+  Check(!OpenFilesHeld(fs).contains(kId) || g_open.failed, "open-files-left");
+  Check(g_counts.records == (open.writable ? 0 : 1), "records");
+  Check(g_counts.errors_ended == 1, "write-errors-left");
+  bool goes = before.exists && g_counts.unlinked && !g_counts.row_unread;
+  bool to_be_tried_again = RefusedDeletes(fs).contains(kId);
+  Check(goes == (g_counts.deleted || to_be_tried_again), "row-of-no-link");
+  Check(!g_counts.deleted || !to_be_tried_again, "deleted-yet-refused");
+  if (g_counts.deleted) {
+    Check(RemovedObjects(fs).Contains(kId) || !open.known,
+          "removed-without-a-descriptor");
+    Check(!Written(fs).Contains(kId), "deleted-yet-written");
+    return;
+  }
+  Check(g_open.exists == before.exists, "row-lost");
+  if (to_be_tried_again || !before.written) return;
+  Check(g_open.held || !before.held, "written-hold-lost");
+  Check(Written(fs).Holds(kId) || g_open.reopen_failed, "written-not-held");
+}
+
+bool SameTime(const struct statx_timestamp &a,
+              const struct statx_timestamp &b) {
+  return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
+}
+
+// After the last writer's release.
+void CheckWritesEnd(const Context &ctx, const Before &before,
+                    const Released &open, bool last) {
+  Check(g_open.writes_ended == 1, "writes-ended");
+  const struct statx &now = g_counts.stx;
+  const std::optional<struct statx> &was = open.before_writes;
+  bool same = last && g_counts.read && was.has_value() &&
+              was->stx_size == now.stx_size &&
+              SameTime(was->stx_mtime, now.stx_mtime) &&
+              SameTime(was->stx_ctime, now.stx_ctime);
+  Check(ctx.dirty.any || same, "no-sync-point-for-what-was-written");
+  Check(ctx.dirty.any || ctx.dirty.some_left_out, "left-out-unsaid");
+  Check(!before.removed || !g_counts.read, "read-of-a-removed-object");
+}
+
+void Prove() {
+  World world;
+  DirCacheFS &fs = world.fs();
+  Before before = AnyFile(world.ctx(), fs, world.device(), /*others=*/true);
+  bool had_write_fd = SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
+  Released open = AnyOpen(world, before);
+  g_open.failed = false;
+
+  Storage<FuseRequest> request;
+  absl::Status answer = fs.Release(request.value, kId, {.fh = kHandle});
+
+  SharedFd now = SharedFdOf(fs, kId);
+  Check(g_open.replies == 1, "no-reply");
+  Check(answer.ok() || g_open.failed, "answer-of-an-error");
+  Check(OpenFiles(fs).empty(), "handle-left");
+  Check(now.refs == before.refs - 1, "refs");
+  Check(now.writable_refs == before.writable_refs - (open.writable ? 1 : 0),
+        "writable-refs");
+  Check(now.held == (now.refs > 0), "entry");
+  bool has_write_fd = now.write_fd != SharedFd::WriteFd::kNone;
+  Check(has_write_fd == (had_write_fd && now.writable_refs > 0),
+        "write-descriptor");
+  Check(OpenForWrite(fs).contains(kId) == (now.writable_refs > 0),
+        "open-for-write");
+  Check(g_open.kernel.open == (now.held ? 1 : 0) + (has_write_fd ? 1 : 0) +
+                                  (RemovedObjects(fs).Contains(kId) ? 1 : 0) +
+                                  (Written(fs).Holds(kId) ? 1 : 0),
+        "descriptors");
+  if (now.refs > 0) {
+    CheckOneLeft(fs, before);
+  } else {
+    CheckLast(fs, before, open);
+  }
+  if (open.writable && now.writable_refs == 0) {
+    CheckWritesEnd(world.ctx(), before, open, now.refs == 0);
+  } else {
+    Check(g_open.writes_ended == 0, "writes-ended");
+  }
+#ifdef VACUITY_ACCEPT
+  if (answer.ok() && g_counts.deleted && RemovedObjects(fs).Contains(kId)) {
+    Check(false, "vacuity-accept");
+  }
+#endif
+#ifdef VACUITY_REFUSE
+  if (!answer.ok() && now.refs > 0 && g_open.writes_ended == 1) {
+    Check(false, "vacuity-refuse");
+  }
+#endif
+}
+
+}  // namespace
+}  // namespace dcfs
+
+int main() {
+  dcfs::Prove();
+  return 0;
+}
