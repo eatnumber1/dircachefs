@@ -61,7 +61,9 @@ from a label is not watched by itself, and before it was, editing
 edit now makes it refetch. A refetch unpacks the archive again:
 3.8 CPU minutes, 9.4 minutes of wall time at load 13 on a 4-core machine
 (decompressing dominates); writing all of the 12 GB took 12 to 17 minutes at
-load 20.
+load 20. `extract.py` has since decoded the archive's blocks on up to 4
+threads: 51 s instead of 234 s on a 4-CPU machine, with 0.4 GiB of memory
+instead of 45 MiB and no more CPU time (2026-12-26).
 
 A fetch is shared across output bases. The rule returns
 `repo_metadata(reproducible = True)`: what it writes depends only on its

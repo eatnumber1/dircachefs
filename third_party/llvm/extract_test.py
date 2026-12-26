@@ -9,12 +9,15 @@ that what is dropped is not written, and that no written link dangles.
 """
 
 import io
+import lzma
 import os
 import re
 import sys
 import tarfile
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 import extract
 
@@ -180,6 +183,148 @@ class ExtractLlvmTest(unittest.TestCase):
             1, extract.main(["llvm", self.archive, "nope", self.out]))
         self.assertEqual(
             0, extract.main(["llvm", self.archive, PREFIX, self.out]))
+
+
+def xz_of_blocks(data, size):
+    """`data` as an .xz of one stream whose blocks hold `size` bytes each, as
+    `xz -T` writes it and Python's lzma cannot."""
+    blocks, records = b"", []
+    for at in range(0, len(data), size):
+        part = data[at:at + size]
+        stream = lzma.compress(part, check=lzma.CHECK_CRC64)
+        header, body = stream[:12], stream[12:]
+        index_size = (int.from_bytes(stream[-8:-4], "little") + 1) * 4
+        body = body[:-12 - index_size]
+        # The index of one block: 0, 1, its size without padding, its bytes.
+        unpadded, _ = extract._read_number(stream[-12 - index_size:], 2)
+        blocks += body
+        records.append((unpadded, len(part)))
+    index = extract.xz_index(records)
+    whole = header + blocks + index + extract.xz_footer(header, index)
+    # liblzma, which had no part in the joining, reads it.
+    assert lzma.decompress(whole) == data
+    return whole
+
+
+def tar_of(files):
+    tar_bytes = io.BytesIO()
+    with tarfile.open(fileobj=tar_bytes, mode="w") as tar:
+        for name, content in files.items():
+            info = tarfile.TarInfo(f"{PREFIX}/{name}")
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+    return tar_bytes.getvalue()
+
+
+class XzBlocksTest(unittest.TestCase):
+    """An archive of many blocks, as LLVM's is, decoded on several threads."""
+
+    FILES = {f"bin/tool{i}": bytes([i]) * (700 * i) for i in range(12)}
+    BLOCK = 1000
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data = tar_of(self.FILES)
+        self.packed = xz_of_blocks(self.data, self.BLOCK)
+
+    def write(self, content):
+        path = os.path.join(self.tmp.name, "archive.tar.xz")
+        with open(path, "wb") as f:
+            f.write(content)
+        return path
+
+    def open_xz(self, content):
+        file = open(self.write(content), "rb")
+        self.addCleanup(file.close)
+        data = extract.open_xz(file)
+        self.addCleanup(data.close)
+        return data
+
+    def extract_all(self, content):
+        out = os.path.join(self.tmp.name, "out")
+        os.mkdir(out)
+        extract.extract_llvm(self.write(content), PREFIX, out)
+        for name, expected in self.FILES.items():
+            with open(os.path.join(out, name), "rb") as f:
+                self.assertEqual(expected, f.read(), name)
+
+    def test_files_that_span_blocks_are_whole(self):
+        self.extract_all(self.packed)
+
+    def test_two_blocks_are_decoded_at_once(self):
+        # The first two decoders each wait for the other: one alone never
+        # gets past the barrier (the timeout only ends a run that is wrong).
+        both = threading.Barrier(2, timeout=30)
+        decode, calls = extract.XzBlocks._decode, []
+
+        def meet(blocks, number):
+            calls.append(number)
+            if number < 2:
+                both.wait()
+            return decode(blocks, number)
+
+        with mock.patch.object(extract.XzBlocks, "_decode", meet), \
+                mock.patch.object(os, "sched_getaffinity",
+                                  return_value={0, 1}):
+            self.extract_all(self.packed)
+        self.assertIn(0, calls)
+        self.assertIn(1, calls)
+
+    def test_seeks_read_the_bytes_there(self):
+        data = self.open_xz(self.packed)
+        self.assertIsInstance(data.raw, extract.XzBlocks)
+        size = len(self.data)
+        for at in (size - 5, 0, 5 * self.BLOCK, 5 * self.BLOCK - 1, 7):
+            data.seek(at)
+            self.assertEqual(self.data[at:at + 2500], data.read(2500), at)
+        self.assertEqual(size, data.seek(0, os.SEEK_END))
+        self.assertEqual(b"", data.read(1))
+
+    def test_a_block_a_seek_passes_over_is_not_decoded(self):
+        decode, calls = extract.XzBlocks._decode, []
+
+        def record(blocks, number):
+            calls.append(number)
+            return decode(blocks, number)
+
+        with mock.patch.object(extract.XzBlocks, "_decode", record):
+            data = self.open_xz(self.packed)
+            data.seek(len(self.data) - 1)
+            data.read(1)
+        self.assertEqual([(len(self.data) - 1) // self.BLOCK], calls)
+
+    def test_few_decoded_blocks_are_held(self):
+        with mock.patch.object(os, "sched_getaffinity", return_value={0, 1}):
+            data = self.open_xz(self.packed)
+        while data.read(self.BLOCK):
+            # One behind the reader, and two for each decoder from it on.
+            self.assertLessEqual(len(data.raw._decoded), 5)
+
+    def test_a_damaged_block_fails(self):
+        damaged = bytearray(self.packed)
+        damaged[len(damaged) // 3] ^= 1
+        with self.assertRaises(lzma.LZMAError):
+            self.extract_all(bytes(damaged))
+
+    def test_a_file_that_is_not_one_stream_has_one_decoder(self):
+        half = len(self.data) // 2
+        two = (xz_of_blocks(self.data[:half], self.BLOCK)
+               + xz_of_blocks(self.data[half:], self.BLOCK))
+        self.assertIsInstance(self.open_xz(two), lzma.LZMAFile)
+        self.extract_all(two)
+
+    def test_a_block_too_large_for_memory_has_one_decoder(self):
+        with mock.patch.object(extract, "MAX_BLOCK_BYTES", self.BLOCK - 1):
+            self.assertIsInstance(self.open_xz(self.packed), lzma.LZMAFile)
+            self.extract_all(self.packed)
+
+    def test_a_file_that_is_no_xz_fails(self):
+        for content in (b"", b"short", b"x" * 100):
+            with self.assertRaises((lzma.LZMAError, EOFError,
+                                    tarfile.ReadError)):
+                extract.extract_llvm(self.write(content), PREFIX,
+                                     self.tmp.name)
 
 
 def build_deb_data(path, members):
