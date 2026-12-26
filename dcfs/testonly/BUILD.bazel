@@ -1357,6 +1357,7 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:any_invocable",
+        "@absl//absl/log:check",
         "@absl//absl/log:globals",
         "@absl//absl/random",
         "@absl//absl/random:bit_gen_ref",

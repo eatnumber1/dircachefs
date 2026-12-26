@@ -32,6 +32,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
+#include "absl/log/check.h"
 #include "absl/log/globals.h"
 #include "absl/random/bit_gen_ref.h"
 #include "absl/random/distributions.h"
@@ -392,14 +393,22 @@ struct Keeper {
 
 std::vector<Keeper> KeepersOf(std::string_view text) {
   std::vector<Keeper> keepers;
-  for (std::string_view pair : absl::StrSplit(text, ',', absl::SkipEmpty())) {
-    std::pair<std::string_view, std::string_view> parts =
-        absl::StrSplit(pair, ':');
+  if (text.empty()) {
+    return keepers;  // nobody keeps anything: the one empty text that is legal
+  }
+  // A pair that does not parse, is empty, has a piece too many or names a set
+  // there is not would read as "nobody keeps it", in the function's sets and
+  // in the specification alike: nothing would show.
+  for (std::string_view pair : absl::StrSplit(text, ',')) {
+    std::vector<std::string_view> pieces = absl::StrSplit(pair, ':');
+    CHECK_EQ(pieces.size(), 2u) << "a 'w' pair is not id:set: '" << pair << "'";
     Keeper keeper;
-    if (absl::SimpleAtoi(parts.first, &keeper.id) &&
-        absl::SimpleAtoi(parts.second, &keeper.set)) {
-      keepers.push_back(keeper);
-    }
+    CHECK(absl::SimpleAtoi(pieces[0], &keeper.id) &&
+          absl::SimpleAtoi(pieces[1], &keeper.set))
+        << "a 'w' pair is not id:set: '" << pair << "'";
+    CHECK(keeper.set >= 0 && keeper.set < kSqlKeepingSets)
+        << "a 'w' pair names a set there is not: '" << pair << "'";
+    keepers.push_back(keeper);
   }
   return keepers;
 }
@@ -412,7 +421,11 @@ absl::flat_hash_set<int64_t> &SetOf(int64_t which,
   if (which == 0) {
     return dead_held;
   }
-  return which == 1 ? open : unmarked;
+  if (which == 1) {
+    return open;
+  }
+  CHECK_EQ(which, 2) << "there are three sets that keep an id";
+  return unmarked;
 }
 
 // What the arguments of FindOldestDirty say: one bound for both reasons and

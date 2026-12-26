@@ -30,6 +30,7 @@ namespace dcfs {
 namespace {
 
 using ::testing::Contains;
+using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::Field;
 using ::testing::HasSubstr;
@@ -749,6 +750,56 @@ TEST(SqlCheck, ThePartsOfAnEntryRunEveryMutantOnce) {
   EXPECT_EQ(ran.size(), 5);
   EXPECT_EQ(absl::btree_set<std::string>(ran.begin(), ran.end()).size(), 5);
   EXPECT_EQ(found, 5);
+}
+
+// What a specification asked of a database that it does not hold goes to a
+// list the whole process shares (SqlSpecProblems); a test that leaves some
+// there would fail the next one. So each test ends with the list empty, or
+// fails itself.
+class NothingLeftBehind : public testing::EmptyTestEventListener {
+ public:
+  void OnTestEnd(const testing::TestInfo &) override {
+    std::vector<std::string> &problems = SqlSpecProblems();
+    if (!problems.empty()) {
+      ADD_FAILURE() << problems.size() << " specification problems left in "
+                    << "SqlSpecProblems(), the first: " << problems.front();
+      problems.clear();
+    }
+  }
+};
+
+// gtest owns the listener.
+const bool kListening = [] {
+  testing::UnitTest::GetInstance()->listeners().Append(new NothingLeftBehind);
+  return true;
+}();
+
+// A 'w' argument that is not a list of id:set pairs of a set there is stops
+// the run: it would read as nobody keeping the inode, in the function and in
+// the specification alike. (The empty text is legal: nobody keeps anything.)
+SqlOutcome SpecifyKept(std::string_view kept) {
+  SqlEntry entry = EntryOf("FindOldestDirty");
+  SqlDb db;
+  db["dirty"];  // a table with no row
+  std::vector<SqlCell> args = {int64_t{0}, std::string(kept)};
+  return entry.spec(db, args);
+}
+
+TEST(SqlCheck, AKeepersArgumentThatIsNotPairsOfIdAndSetStopsTheRun) {
+  // gtest's EXPECT_DEATH expands to an unbraced if.
+  // NOLINTBEGIN(readability-inconsistent-ifelse-braces)
+  EXPECT_DEATH(SpecifyKept("1:x"), "not id:set");
+  EXPECT_DEATH(SpecifyKept("1:0:2"), "not id:set");
+  EXPECT_DEATH(SpecifyKept("1:0,,2:1"), "not id:set");
+  EXPECT_DEATH(SpecifyKept("1:0,"), "not id:set");
+  EXPECT_DEATH(SpecifyKept("1:7"), "set there is not");
+  EXPECT_DEATH(SpecifyKept("1:-1"), "set there is not");
+  // NOLINTEND(readability-inconsistent-ifelse-braces)
+  for (std::string_view legal : {"", "1:0,2:2"}) {
+    SqlOutcome outcome = SpecifyKept(legal);
+    EXPECT_THAT(SqlSpecProblems(), IsEmpty());
+    EXPECT_THAT(outcome.rows, ElementsAre(ElementsAre(int64_t{0}, int64_t{0})));
+  }
 }
 
 // A part that is no part of the count leaves mutants that no part runs: red.

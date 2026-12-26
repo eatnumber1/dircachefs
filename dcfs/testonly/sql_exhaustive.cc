@@ -1560,15 +1560,13 @@ std::vector<SqlCell> StubDomain(const Plan &plan) {
   return domain;
 }
 
-constexpr int kKeepingSets = 3;  // the sets 'w' puts an id in, or none
-
 // Every way of putting each id in none of the sets or in one, as `id:set`
 // pairs, comma between.
 std::vector<SqlCell> Keepers(const Plan &plan) {
   std::vector<SqlCell> domain;
   std::vector<size_t> pick(plan.ids.size(), 0);
   std::vector<size_t> sizes(plan.ids.size(),
-                            static_cast<size_t>(kKeepingSets) + 1);
+                            static_cast<size_t>(kSqlKeepingSets) + 1);
   do {
     std::vector<std::string> pairs;
     for (size_t i = 0; i < plan.ids.size(); ++i) {

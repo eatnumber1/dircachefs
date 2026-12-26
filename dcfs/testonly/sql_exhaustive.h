@@ -332,6 +332,10 @@ struct SqlEntry {
   bool every_argument = false;
 };
 
+// The sets a 'w' argument puts an id in (or none): dead_held, open_for_write,
+// unmarked_holds.
+constexpr int kSqlKeepingSets = 3;
+
 // The databases a scope has before its entry must say why (large_scope).
 constexpr int64_t kSqlDatabasesMax = 100'000;
 
