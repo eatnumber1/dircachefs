@@ -52,6 +52,9 @@ struct RemovalGhost {
   int transactions = 0;
   // Whether a statement's failure has ended the whole transaction.
   bool ended = false;
+  // Whether any call but the reply and the drops failed, or answered less than
+  // it could.
+  bool failed = false;
   // Whether the child's row went because its handle was found to reach nothing,
   // or another object (dcfs/backing.cc, ForgetStale), which says nothing of the
   // links.

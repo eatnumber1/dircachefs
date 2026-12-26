@@ -71,6 +71,13 @@ namespace {
 // NotFound, with no text (io_stubs.cc, OfErrno).
 absl::Status NoRow() { return {absl::StatusCode::kNotFound, ""}; }
 
+// Whether this call fails, or answers less than it could.
+bool Fails(const void *absl_nonnull name) {
+  bool fails = Either(name);
+  g_removal.failed = g_removal.failed || fails;
+  return fails;
+}
+
 // A statement fails alone, or ends the transaction that it is in.
 absl::Status FailedStatement() {
   if (Either("ends-the-transaction")) g_removal.ended = true;
@@ -138,7 +145,7 @@ AnyTransaction(sqlite3::Connection &, Statements, Durability) __asm__(
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
                             sqlite3::Durability) {
   CheckMayRun();
-  if (Either("begin")) return AnyErrno();
+  if (Fails("begin")) return AnyErrno();
   Database before = g_removal.db;
   ++g_removal.transactions;
   absl::Status status = body();
@@ -151,7 +158,7 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
     return status;
   }
   if (outermost) CheckTheDatabaseIsTrue();
-  if (Either("commit")) {
+  if (Fails("commit")) {
     g_removal.db = before;
     return AnyErrno();
   }
@@ -196,12 +203,12 @@ RawAttr AnyAttr(Context &, InodeId id) {
       of_child ? g_removal.db.child.known : g_removal.db.parent.known;
   raw.value.st.st_nlink = of_child ? g_removal.db.child_links : 1;
   if (of_child ? !g_removal.db.child_row
-               : !g_removal.db.parent_row || Either("no-row")) {
+               : !g_removal.db.parent_row || Fails("no-row")) {
     raw.status = Inlined(kNoRow);
   }
   // A read's failure too may end the transaction (SQLITE_IOERR, SQLITE_NOMEM:
   // sqlite3VdbeHalt, SQLite 3.53.4).
-  if (Either("getattr")) {
+  if (Fails("getattr")) {
     absl::Status failed =
         g_removal.transactions > 0 ? FailedStatement() : AnyErrno();
     raw.status = Inlined(failed.raw_code());
@@ -210,7 +217,7 @@ RawAttr AnyAttr(Context &, InodeId id) {
 }
 
 absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
-  if (Either("subvolume")) return AnyErrno();
+  if (Fails("subvolume")) return AnyErrno();
   if (Either("no-subvolume")) return NoRow();
   return SubvolumeRow{};
 }
@@ -221,7 +228,7 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &, InodeId parent,
                                               std::string_view) {
   Check(parent == g_removal.parent, "lookup-parent");
   Check(g_removal.transactions == 0, "lookup-in-a-transaction");
-  if (Either("lookup")) {
+  if (Fails("lookup")) {
     MayForget(parent);
     return AnyErrno();
   }
@@ -244,7 +251,7 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &, InodeId parent,
 absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
                                        Statements body, DirtyNeeds) {
-  if (Either("phase-1")) return AnyErrno();
+  if (Fails("phase-1")) return AnyErrno();
   RETURN_IF_ERROR(body());
   g_removal.db.dirty = true;
   g_removal.in_flight = true;
@@ -284,7 +291,7 @@ bool Mutation::Owns(InodeId id) const {
 // NOLINTEND(readability-convert-member-functions-to-static)
 
 absl::Status CheckInterrupted(Context &, InterruptionPoint) {
-  if (Either("interrupted")) return ErrnoToStatus(EINTR, "");
+  if (Fails("interrupted")) return ErrnoToStatus(EINTR, "");
   return absl::OkStatus();
 }
 
@@ -301,11 +308,11 @@ absl::Status UnlinkAt(Context &, const Credentials &, InodeId parent,
         "unlink-attributes-cached");
   Check(!g_removal.backing.asked, "a-second-unlink");
   g_removal.backing.asked = true;
-  if (Either("directory-not-opened")) {
+  if (Fails("directory-not-opened")) {
     MayForget(parent);
     return AnyErrno();
   }
-  g_removal.backing.removed = !Either("unlink");
+  g_removal.backing.removed = !Fails("unlink");
   if (g_removal.backing.removed || Either("changed-though-an-error")) {
     g_removal.backing.changed = true;
     g_removal.backing.name = false;
@@ -346,7 +353,7 @@ RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
           "statx-other-descriptor");
   }
   RawStatx raw = {.status = Inlined(0), .value = StatxOf(id)};
-  if (Either("statx")) {
+  if (Fails("statx")) {
     if (!fd.has_value()) MayForget(id);
     raw.status = Inlined(AnyErrno().raw_code());
   }
@@ -364,11 +371,11 @@ RawRemovedRead RemovedStatx(Context &, InodeId id) {
   Check(id == g_removal.child && !g_removal.open && !g_removal.held,
         "statx-by-handle");
   RawRemovedRead raw = {.status = Inlined(0), .value = {.stx = StatxOf(id)}};
-  if (Either("stale")) {
+  if (Fails("stale")) {
     raw.value.stx.reset();
     raw.value.stale = true;
   }
-  if (Either("read-removed")) raw.status = Inlined(AnyErrno().raw_code());
+  if (Fails("read-removed")) raw.status = Inlined(AnyErrno().raw_code());
   if (!g_removal.db.child_row) raw.status = Inlined(NoRow().raw_code());
   return raw;
 }
@@ -378,7 +385,7 @@ absl::Status RefreshAttrs(Context &, InodeId id,
                           struct statx *absl_nullable fetched) {
   Check(!g_removal.in_flight && g_removal.transactions == 0, "refresh-early");
   Check(id == g_removal.parent && fetched == nullptr, "refresh-inode");
-  if (Either("refresh")) {
+  if (Fails("refresh")) {
     MayForget(id);
     return AnyErrno();
   }
@@ -393,7 +400,7 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int) {
   Check(id == g_removal.child && g_removal.counted, "hold-inode");
   Check(!g_removal.renames_held && !g_removal.held, "hold-not-allowed");
   Check(!g_removal.backing.asked && g_removal.in_flight, "hold-too-late");
-  if (Either("open")) {
+  if (Fails("open")) {
     g_removal.hold_refused = true;
     MayForget(id);
     return AnyErrno();
@@ -443,7 +450,7 @@ Found FindOpen(const void *absl_nonnull, const InodeId &id) {
 absl::Status SetNegative(Context &, InodeId parent, std::string_view) {
   CheckMayRun();
   Check(parent == g_removal.parent && g_removal.owns_parent, "name-not-owned");
-  if (Either("set-negative")) return FailedStatement();
+  if (Fails("set-negative")) return FailedStatement();
   if (!g_removal.db.parent_row) return NoRow();
   g_removal.db.name = Kind::kNegative;
   return absl::OkStatus();
@@ -456,8 +463,8 @@ absl::Status UpdateAttr(Context &, InodeId id, const struct statx &stx) {
   Check(stx.stx_ino == static_cast<uint64_t>(id), "attributes-of-another");
   Check(id == g_removal.parent ? g_removal.owns_parent : g_removal.owns_child,
         "attributes-not-owned");
-  if (Either("update")) return FailedStatement();
-  CachedAttrs now = {.known = !Either("bad-times"),
+  if (Fails("update")) return FailedStatement();
+  CachedAttrs now = {.known = !Fails("bad-times"),
                      .fresh = stx.stx_dev_minor == 1};
   if (id == g_removal.parent) {
     if (!g_removal.db.parent_row) return NoRow();
@@ -472,7 +479,7 @@ absl::Status UpdateAttr(Context &, InodeId id, const struct statx &stx) {
 
 absl::Status MarkAttrsUnknown(Context &, InodeId id) {
   CheckMayRun();
-  if (Either("mark")) return FailedStatement();
+  if (Fails("mark")) return FailedStatement();
   if (id == g_removal.parent ? !g_removal.db.parent_row
                              : !g_removal.db.child_row) {
     return NoRow();
@@ -485,7 +492,7 @@ absl::Status MarkAttrsUnknown(Context &, InodeId id) {
 absl::Status CountLinkOff(Context &, InodeId id) {
   CheckMayRun();
   Check(id == g_removal.child, "count-inode");
-  if (Either("count-off")) return FailedStatement();
+  if (Fails("count-off")) return FailedStatement();
   // No row: a statement that changes none, and no error.
   if (g_removal.db.child_row && g_removal.db.child_links > 0) {
     --g_removal.db.child_links;
@@ -497,7 +504,7 @@ absl::Status DeleteInode(Context &, InodeId id,
                          absl::FunctionRef<void()> deleted) {
   CheckMayRun();
   Check(id == g_removal.child, "delete-inode");
-  if (Either("delete")) return FailedStatement();
+  if (Fails("delete")) return FailedStatement();
   if (!g_removal.db.child_row) return NoRow();
   g_removal.db.child_row = false;
   if (g_removal.db.name == Kind::kFound) g_removal.db.name = Kind::kUnknown;
@@ -508,7 +515,7 @@ absl::Status DeleteInode(Context &, InodeId id,
 // NOLINTBEGIN(readability-convert-member-functions-to-static): members of a
 // class of dcfs's own.
 absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
-  if (Either("caller")) return AnyErrno();
+  if (Fails("caller")) return AnyErrno();
   return Credentials{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
 }
 

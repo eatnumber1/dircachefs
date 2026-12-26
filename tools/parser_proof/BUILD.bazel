@@ -1389,6 +1389,32 @@ call_proof(
             "  absl::StatusOr<FileDescriptor> fd = OpenNode(",
         ),
         (
+            "absence_not_recorded",
+            "absence-not-recorded",
+            "return SetNegative(ctx_, parent, name);",
+            "return absl::OkStatus();",
+        ),
+        (
+            "parent_not_recorded",
+            "parent-not-recorded",
+            "    RETURN_IF_ERROR(RecordAttrs(mutation, reads, kOp));\n" +
+            "    return RecordRemoval(",
+            "    return RecordRemoval(",
+        ),
+        (
+            "row_left",
+            "row-left",
+            "[&] { return DeleteRemovedRow(removal.id, removal); }",
+            "[&] { return absl::OkStatus(); }",
+        ),
+        (
+            "child_not_recorded",
+            "child-not-recorded",
+            "return RecordPhase3Attrs(ctx_, mutation, removal.id, " +
+            "removal.stx);",
+            "return mutation.Owns(0) ? absl::OkStatus() : absl::OkStatus();",
+        ),
+        (
             "child_not_dropped",
             "not-dropped",
             "std::to_array({parent, child.id}), kOp",

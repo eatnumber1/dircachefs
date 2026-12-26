@@ -7,8 +7,10 @@
 // Proved, whatever fails: the database never says other than the backing
 // filesystem has, at each commit and when the syscall is made; the caller is
 // told of a removal exactly if there was one; the kernel's attributes of both
-// objects are dropped after any change; the row of an open file stays; and a
-// removed object that the kernel holds is kept for it.
+// objects are dropped after any change; the row of an open file stays; a
+// removed object that the kernel holds is kept for it. Where nothing fails and
+// no other change overlaps, all that is known is recorded: the absent name,
+// both objects' attributes, and that the row of an object that is gone goes.
 
 // Not covered: a parent that is a stub, other ids than these two, deletes
 // refused earlier (RetryRefusedDeletes), and a commit that fails but is
@@ -65,6 +67,17 @@ constexpr bool kIsDir = true;
 constexpr bool kIsDir = false;
 #endif
 
+// After a removal in which nothing failed and that no other change overlapped,
+// the cache says all that it may: the next lookup asks no disk.
+void CheckAllIsRecorded() {
+  const Database &db = g_removal.db;
+  Check(db.name == LookupResult::Kind::kNegative, "absence-not-recorded");
+  Check(db.parent.known && db.parent.fresh, "parent-not-recorded");
+  bool gone = g_removal.is_dir || g_removal.backing.links == 0;
+  if (gone && !g_removal.open) Check(!db.child_row, "row-left");
+  if (!gone) Check(db.child.known && db.child.fresh, "child-not-recorded");
+}
+
 void Prove() {
   g_removal.parent = kRemovedParent;
   g_removal.child = kRemovedChild;
@@ -117,6 +130,10 @@ void Prove() {
     Check(g_removal.kept, "not-kept-for-the-kernel");
   }
   Check(!g_removal.kept || !g_removal.db.child_row, "kept-with-a-row");
+  if (success && !g_removal.failed && g_removal.owns_parent &&
+      g_removal.owns_child) {
+    CheckAllIsRecorded();
+  }
 #ifdef VACUITY_ACCEPT
   if (success && !g_removal.db.child_row && !g_removal.forgotten) {
     Check(false, "vacuity-accept");
