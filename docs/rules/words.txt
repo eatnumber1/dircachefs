@@ -27,8 +27,11 @@ term Abseil
 term Abseil checklist
 term Abseil logging
 term Abseil tip
+term absent value
+term accessor
 term acquired resource
 term action
+term added context
 term address
 term ADL hook
 term affected tests
@@ -39,10 +42,10 @@ term another file : file
 term another range : range
 term answer
 term approval
+term approved macro
 term approved retry loop
 term argument
 term argument name
-term arguments
 term authoritative model
 term awaited process : process
 term awaited work
@@ -88,6 +91,7 @@ term C++ file
 term C++ test helper
 term cache
 term cache database
+term cache failure
 term cache function
 term cached attribute
 term cached name
@@ -108,6 +112,7 @@ term cheapest environment
 term check
 term checked-in code : code
 term checkout
+term checks
 term checksum
 term choice
 term choices
@@ -135,8 +140,10 @@ term configuration
 term connection
 term container
 term contention
+term context
 term contract
 term coroutine design
+term correct answer
 term correctness
 term cost
 term count
@@ -144,7 +151,9 @@ term coverage baseline
 term coverage run
 term CPU
 term crash
+term create
 term credential
+term credential switch
 term data file
 term database
 term date
@@ -160,13 +169,14 @@ term decision
 term defect
 term definition
 term deleted subject
+term deletion
 term deliberate omission
 term dependency
 term dependency list
 term descriptor
 term design
 term design decision
-term design invariant
+term design invariants
 term design parameter
 term destructive action
 term destructor
@@ -178,6 +188,7 @@ term disabled guest check
 term disk
 term distant region
 term distribution
+term divergence
 term Docker daemon
 term Docker network
 term Docker prune
@@ -200,6 +211,7 @@ term early return
 term edit
 term effect
 term efficiency
+term element
 term entry
 term entry point
 term enum
@@ -209,6 +221,7 @@ term errno
 term error
 term error branch
 term error handling
+term error message
 term error path
 term estimate
 term event
@@ -238,12 +251,14 @@ term fallible syscall
 term fast-forward
 term feature
 term features
+term fetched fact
 term fifth virtio device
 term file
 term file handle
 term file name
 term file stream
 term filesystem
+term fill
 term final trailer block
 term finding
 term finished backing syscall
@@ -254,11 +269,13 @@ term first parameter
 term first person
 term fix
 term fixed bug
+term fixed fact
 term fixed-size buffer
 term flag
 term follow-up
 term follow-up row
 term force
+term foreign configuration
 term foreign container
 term foreign data
 term foreign Docker image
@@ -276,6 +293,7 @@ term function pointer
 term FUSE limitation
 term FUSE operation
 term generation
+term glibc
 term Google Markdown style guide
 term Google Python style guide
 term Google shell style guide
@@ -284,18 +302,18 @@ term Google style guide
 term GPL file
 term GPL header
 term GPL library
-term growing list
+term guarantee
 term guessed pronoun
 term guest
 term guest check
 term guest filesystem
 term guest script
+term guest shell
 term guest test : dcfs test
 term handled failure
 term handler
 term hang guard
 term happy path
-term hash table element
 term header
 term header comment : comment
 term heading
@@ -305,6 +323,7 @@ term hidden friend
 term history gate
 term host
 term host acceptance check
+term host configuration
 term host script
 term host software
 term host test
@@ -328,14 +347,16 @@ term inode number
 term input
 term inputs
 term installed credential
+term installer
 term intent
+term internal conflict
 term interrupted read
 term interrupted request
 term interrupted syscall
 term interruption
 term interruption point
 term invariant
-term invariant hook
+term invariant check
 term item
 term iterator pair
 term jobs
@@ -347,6 +368,7 @@ term kernel header
 term kernel headers
 term kernel patch
 term kernel trap
+term kernel value
 term kernel version
 term kernel-facts test
 term key
@@ -359,6 +381,7 @@ term label
 term lane
 term language
 term larger design
+term last change
 term last check
 term last committed state
 term later branch
@@ -382,6 +405,7 @@ term linked library
 term list
 term live lane
 term live lanes
+term live object
 term load
 term local style rule
 term local value
@@ -409,6 +433,7 @@ term marketing
 term masculine pronoun
 term matcher
 term matrix test
+term measured cost
 term measured duration
 term measured number
 term mechanism
@@ -437,19 +462,25 @@ term narrowest scope
 term needs
 term nested
 term nested namespace
+term new boot
 term new check
 term new guest script
 term new home
+term new instance
 term new line
+term new list
 term new mechanism
 term new state
 term new test
 term new test helper
 term new tip
 term new tool
+term new usage fact
 term new work
 term newer kernel
+term newer protocol minor
 term newest stable kernel
+term no-op
 term node id
 term non-ASCII character
 term normal code paths
@@ -482,11 +513,14 @@ term outcome
 term output
 term output base
 term owned descriptor
+term package
 term parallel tool
 term parameter
 term part
 term partial result
+term parts
 term pass
+term patch
 term path
 term period
 term PID
@@ -512,6 +546,7 @@ term printed file name
 term prior art
 term private member
 term privilege
+term problem
 term procedure
 term process
 term product behaviour
@@ -525,13 +560,16 @@ term production struct
 term program
 term progress argument
 term project
+term proof
 term property
 term proposal
 term protocol
 term protocol event
+term protocol minor
 term protocol step
 term protocol-event scope
 term pull request
+term punctuation mark
 term pure virtual interface
 term purpose
 term Python code
@@ -541,8 +579,10 @@ term Python test
 term Python test file
 term Python tool
 term question
+term random number
 term range
 term raw descriptor
+term raw output
 term raw syscall
 term reachable case
 term read
@@ -553,11 +593,13 @@ term reason
 term record
 term recorder
 term recovery
+term recovery-only branch
 term redesign
 term reference
 term reference document
 term reformat commit
 term region
+term release
 term replacement
 term reply
 term report
@@ -584,7 +626,9 @@ term ruling
 term run
 term run time
 term running guest
+term runtime
 term sanitizer
+term saved spin-up
 term schema
 term schema step
 term scope
@@ -595,10 +639,12 @@ term script
 term script check
 term second call
 term second copy
+term second patch
 term second step
 term self-contained software
 term self-matching pattern
 term sentence case
+term sentinel
 term separate Bazel target
 term service
 term setting
@@ -608,6 +654,7 @@ term sharded test
 term shared list
 term shared state
 term shell
+term shell ban
 term shell change
 term shim
 term shipped binary
@@ -639,8 +686,10 @@ term spin-up
 term SQL statement
 term SQLite connection
 term SQLite wrappers
-term stable address
+term stable key
 term standard library
+term start
+term start-up objects
 term startup
 term state
 term stateful component
@@ -649,12 +698,16 @@ term statement cursor
 term statistical method
 term status macro
 term step
+term stop
 term string
 term style
 term style question
 term style rule
 term subject
+term successful backing syscall
+term summary
 term suppression
+term surviving mutant
 term surviving subject
 term suspension point
 term switch
@@ -669,7 +722,9 @@ term syscall layer
 term syscall library
 term syscall wrapper
 term syscall wrappers
+term table
 term tag
+term target
 term template
 term template argument
 term ten lines
@@ -701,6 +756,7 @@ term timeout
 term timer
 term tip
 term tool
+term toolchain
 term trace test
 term tracked file : file
 term trailer
@@ -759,7 +815,7 @@ term wrapper
 term write
 term write-through protocol
 term writeback
-term wrong answer
+term wrong restriction
 term xattr name
 
 verb accept accepts
@@ -768,7 +824,9 @@ verb allow allows
 verb announce announces
 verb answer answers
 verb approve approves
+verb assert asserts
 verb await awaits
+verb become becomes
 verb break breaks
 verb build builds
 verb cache caches
@@ -819,9 +877,13 @@ verb pin pins
 verb rebuild rebuilds
 verb record records
 verb release releases
+verb rename renames
 verb replace replaces
+verb reply replies
+verb search searches
 verb serialize serializes
 verb serve serves
+verb ship ships
 verb store stores
 verb stream streams
 verb test tests
@@ -934,6 +996,7 @@ state alone
 state atomic
 state conditional
 state degraded
+state durable
 state durably
 state first
 state interruptible
@@ -942,6 +1005,7 @@ state linked
 state nested
 state new
 state once
+state prebuilt
 state statically
 state twice
 state unchecked

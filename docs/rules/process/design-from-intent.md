@@ -15,7 +15,8 @@ index_text: A design, or a change to a rule or gate, states its intent and the c
 
 A design must state the intent, the requirements, the property and the check.
 The model of the property must come before the code. The author must check the
-design against the intent instead of a metric.
+design against the intent instead of a metric. When a problem returns after a
+patch, an author must write a design instead of a second patch.
 
 <!-- background -->
 

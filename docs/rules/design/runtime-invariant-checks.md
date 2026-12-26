@@ -13,8 +13,9 @@ index_order: 80
 index_text: Runtime invariant checks run while tests run.
 ---
 
-A test-only build of dcfs must check each design invariant. The shipped binary
-must not contain an invariant hook.
+A test-only build of dcfs must check the design invariants. The shipped binary
+must not contain an invariant check. When an invariant check fails, the
+test-only build must crash.
 
 <!-- background -->
 

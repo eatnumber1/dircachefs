@@ -15,7 +15,10 @@ index_text: Every mutation is three phases: mark unknown durably, make the backi
 
 Before the backing syscall of a mutation, dcfs must mark each changed record
 unknown. Before the reply of a mutation, dcfs must record the new state in a
-single transaction.
+single transaction. When dcfs does not record the new state, the record must
+stay unknown. After a successful backing syscall, dcfs must not report a cache
+failure. A create that lacks a row may report `EEXIST`. A commit must not add a
+transaction to a request without the approval of russ.
 
 <!-- background -->
 

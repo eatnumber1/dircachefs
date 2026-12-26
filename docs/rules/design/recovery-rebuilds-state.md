@@ -14,7 +14,8 @@ index_text: Recovery rebuilds the state the previous run had (such as its dirty 
 ---
 
 Recovery must rebuild each observable state of the earlier run. After recovery,
-dcfs must run the normal code paths.
+dcfs must run the normal code paths. A recovery-only branch must carry a
+comment on the reason.
 
 <!-- background -->
 

@@ -15,7 +15,8 @@ index_text: Third-party test-only code may be checked into the repository, still
 ---
 
 When the licence of third-party test-only code allows distribution, a commit
-may add the third-party test-only code.
+may add the third-party test-only code. `tools/licenses.json` must state the
+licence of each file of the third-party test-only code.
 
 <!-- background -->
 

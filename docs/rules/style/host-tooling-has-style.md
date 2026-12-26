@@ -15,7 +15,8 @@ index_text: Host tooling has a style and is reviewed (russ, 2026-10-17: "I want 
 
 Host tooling must follow the Google style guide of the language. When the
 Google style guide lacks an answer, the reviewer must decide a style question
-on host tooling. russ must decide a style question on C++.
+on host tooling. When the Google style guide lacks an answer on C++, russ
+must decide the style question.
 
 <!-- background -->
 

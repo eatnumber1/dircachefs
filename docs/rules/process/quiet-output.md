@@ -14,7 +14,9 @@ index_text: Keep build and test output out of the context window: lanes run Baze
 ---
 
 An agent must run Bazel with `--config=agent`. When an agent debugs a change,
-the agent must not build the whole tree.
+the agent must not build the whole tree. Before the history gate, an agent
+must run `//tools:tree_checks`. A worker must report a summary instead of raw
+output.
 
 <!-- background -->
 

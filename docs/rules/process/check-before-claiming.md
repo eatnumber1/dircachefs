@@ -15,6 +15,8 @@ index_text: A claim about the code cites a file and symbol read that turn (a rep
 
 Before an agent states a claim, the agent must read the source of the claim. An
 agent must mark each unchecked claim. A note must not be the source of a claim.
+Before an agent proposes a change, the agent must search for the evidence
+against the change. An answer to russ must not list the checks of the agent.
 
 <!-- background -->
 

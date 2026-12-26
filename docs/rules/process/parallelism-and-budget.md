@@ -14,7 +14,8 @@ index_text: Parallelism and budget: no limit on the number of lanes or agents ru
 ---
 
 A rule must not limit the number of the live lanes. The `user.bazelrc` of a
-lane must limit the jobs, the CPU and the memory of the lane.
+lane must limit the jobs, the CPU and the memory of the lane. After the work,
+an agent must stop the Bazel server of the agent.
 
 <!-- background -->
 

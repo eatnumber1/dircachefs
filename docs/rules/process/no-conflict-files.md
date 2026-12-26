@@ -13,8 +13,8 @@ index_order: 101
 index_text: No change introduces a file that independent changes routinely all edit (russ, 2026-11-20, relayed in Main 835: "I'd also like a rule and a mechanical heuristic that prevents us introducing such confict-files."; the rule is Main's text, to which russ answered "I agree"); the files that are already shared are split by the conflict-files redesign (Main 834).
 ---
 
-A file must not need an edit for each change. Each item of a growing list must
-have a file of the item.
+A commit must not add a file that each change edits. Each item of a new list
+must have a file of the item.
 
 <!-- background -->
 

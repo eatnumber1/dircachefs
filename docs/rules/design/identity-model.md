@@ -14,7 +14,8 @@ index_text: Identity comes from the backing filesystem, and a row matches a back
 ---
 
 The row id of an object must be the node id of the object. The database must
-not use a row id twice. A backing identifier must not be a key.
+not use a row id twice. A backing identifier must not be a key. The generation
+of a row must be a random number.
 
 <!-- background -->
 

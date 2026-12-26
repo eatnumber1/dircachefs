@@ -13,9 +13,10 @@ index_order: 12
 index_text: Pay on the rare day, not on the normal day: what a file is comes first, then no spin-up in daily use, then how a file was used after the cache is lost (russ, 2026-12-25).
 ---
 
-dcfs must not return a wrong answer. dcfs must not add a spin-up to normal
-operation. After a loss of the cache, dcfs may lose a usage fact. The README
-must state each lost usage fact.
+A correct answer must come before a saved spin-up. dcfs must not add a spin-up
+to normal operation. After a loss of the cache, dcfs may lose a usage fact.
+`docs/limitations.md` must state each lost usage fact. Before dcfs loses a new
+usage fact, russ must approve the loss.
 
 <!-- background -->
 

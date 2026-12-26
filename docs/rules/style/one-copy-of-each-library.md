@@ -16,7 +16,8 @@ index_label: style 3
 ---
 
 The repository must not contain a second copy of a library. Bazel must build
-each linked library from source with the ABI settings of the repository.
+each linked library from source with the ABI settings of the repository. Only
+a runtime of the toolchain may be prebuilt.
 
 <!-- background -->
 

@@ -15,7 +15,8 @@ index_text: Before proposing to remove, widen or change a restriction, find the 
 
 Before an agent proposes a change to a restriction, the agent must find the
 mechanism, the rule and the reason of the restriction. The proposal must name
-each untraced part.
+each untraced part. An agent must fix a wrong restriction in the file of the
+restriction.
 
 <!-- background -->
 

@@ -582,14 +582,16 @@ shipped as files are not in the bundle (question 4 below).
 
 A shipped binary must not link an AGPL library, a GPL library or an LGPL
 library statically. `tools/licenses.json` must list each linked label. The
-label of a GPL file must be a label of the file. [details](/docs/rules/licenses/gpl-no-linking.md)
+label of a GPL file must be a label of the file. A shipped binary may contain
+the start-up objects of glibc. [details](/docs/rules/licenses/gpl-no-linking.md)
 
 A shipped binary may use an LGPL header only for a layout, a number, a short
 macro or a short inline function. An author must not patch or copy an LGPL
 header. Code must not use a GPL header. [details](/docs/rules/licenses/lgpl-header-layouts.md)
 
 When the licence of third-party test-only code allows distribution, a commit
-may add the third-party test-only code. [details](/docs/rules/licenses/test-only-code.md)
+may add the third-party test-only code. `tools/licenses.json` must state the
+licence of each file of the third-party test-only code. [details](/docs/rules/licenses/test-only-code.md)
 
 ## Our own tree
 

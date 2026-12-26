@@ -16,7 +16,8 @@ index_text: A property that exists only on the maintainer's host (kernel policy,
 Only a host-only property may have a host acceptance check. A host acceptance
 check must not need a privilege. A host acceptance check must not run in CI. A
 host acceptance check must name the inputs of the check. A host acceptance
-check must record the commit and the result.
+check must record the commit and the result. A host acceptance check must not
+write outside the scratch directory.
 
 <!-- background -->
 

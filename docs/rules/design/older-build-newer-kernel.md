@@ -14,9 +14,10 @@ index_text: A dcfs built for an older kernel keeps working on newer kernels, so 
 ---
 
 A dcfs build for an older kernel must work on a newer kernel. dcfs must
-accept a longer struct from the kernel. dcfs must answer an unknown opcode
-with `ENOSYS`. dcfs must not grant an unknown INIT flag. dcfs must not refuse
-a newer kernel.
+accept a longer struct and a newer protocol minor from the kernel. dcfs must
+reply the protocol minor of dcfs. dcfs must answer an unknown opcode with
+`ENOSYS`. dcfs must not grant an unknown INIT flag. dcfs must not refuse a
+kernel for the release of the kernel.
 
 <!-- background -->
 

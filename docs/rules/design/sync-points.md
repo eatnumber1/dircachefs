@@ -15,7 +15,11 @@ index_text: FSYNC and FSYNCDIR are a file's sync points; the periodic sync point
 
 A sync point must remove a dirty row only after a durability proof. A
 durability proof must not depend on a time. When a write fails, the sync point
-must keep the dirty row.
+must keep the dirty row. The sync of a durability proof must start after the
+last change of the object. The stop of dcfs must not start a sync. Before the
+reply of an `FSYNC`, dcfs must make the cache durable. When a sync of the cache
+database fails, dcfs must rename the cache database. When a sync of the cache
+database fails, dcfs must stop.
 
 <!-- background -->
 

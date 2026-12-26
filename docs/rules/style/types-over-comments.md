@@ -14,7 +14,8 @@ index_text: Express invariants in the type system, not in comments (russ, 2026-1
 ---
 
 Code must express an invariant with a type instead of a comment. Code must hold
-an optional value in a `std::optional`.
+an optional value in a `std::optional`. Code must not use a sentinel for an
+absent value.
 
 <!-- background -->
 

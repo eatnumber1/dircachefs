@@ -16,7 +16,10 @@ index_text: Behave like the backing, only faster: the same results, incremental 
 The result of a FUSE operation must match the result of the backing filesystem.
 When the backing filesystem streams an answer, dcfs must stream the answer.
 When a backing syscall is interruptible, the FUSE operation must be
-interruptible.
+interruptible. A guarantee of dcfs must match the guarantee of the backing
+filesystem. dcfs must not make a backing syscall that the request does not
+need. dcfs must cache each fetched fact. The design must record each divergence
+from the backing filesystem with the reason.
 
 <!-- background -->
 

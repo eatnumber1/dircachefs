@@ -14,7 +14,8 @@ index_text: Conventions derived from the tree, not ratified rules: these texts h
 ---
 
 Only `dcfs/backing.cc`, the lower layers of `dcfs/backing.cc` and the startup
-in `main.cc` may make a backing syscall.
+in `main.cc` may make a backing syscall. `dcfs/backing_syscalls_users.txt`
+must list each target that makes a backing syscall.
 
 <!-- background -->
 

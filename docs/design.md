@@ -92,17 +92,24 @@ Non-goals:
 The result of a FUSE operation must match the result of the backing filesystem.
 When the backing filesystem streams an answer, dcfs must stream the answer.
 When a backing syscall is interruptible, the FUSE operation must be
-interruptible. [details](/docs/rules/design/behave-like-backing.md)
+interruptible. A guarantee of dcfs must match the guarantee of the backing
+filesystem. dcfs must not make a backing syscall that the request does not
+need. dcfs must cache each fetched fact. The design must record each divergence
+from the backing filesystem with the reason. [details](/docs/rules/design/behave-like-backing.md)
 
-dcfs must not return a wrong answer. dcfs must not add a spin-up to normal
-operation. After a loss of the cache, dcfs may lose a usage fact. The README
-must state each lost usage fact. [details](/docs/rules/design/pay-on-the-rare-day.md)
+A correct answer must come before a saved spin-up. dcfs must not add a spin-up
+to normal operation. After a loss of the cache, dcfs may lose a usage fact.
+`docs/limitations.md` must state each lost usage fact. Before dcfs loses a new
+usage fact, russ must approve the loss. [details](/docs/rules/design/pay-on-the-rare-day.md)
 
-- When a syscall is atomic, the FUSE operation of the syscall must be atomic. [details](/docs/rules/design/fuse-op-keeps-backing-contract.md)
+- When a syscall is atomic, the FUSE operation of the syscall must be atomic.
+  dcfs must not report an internal conflict. A comment on a contract must cite
+  the source of the contract. [details](/docs/rules/design/fuse-op-keeps-backing-contract.md)
 - When an interrupted read has a partial result, dcfs must return the partial
   result. [details](/docs/rules/design/most-useful-result.md)
 - When dcfs does not cache an answer, dcfs must return the answer instead of an
-  error. When dcfs does not cache an answer, dcfs must log a warning. [details](/docs/rules/design/error-worse-than-miss.md)
+  error. When dcfs does not cache an answer, dcfs must log a warning. When the
+  cache does not become durable, dcfs must fail the `FSYNC`. [details](/docs/rules/design/error-worse-than-miss.md)
 
 ### Bounded memory
 
@@ -131,9 +138,10 @@ directory. dcfs must not hold a whole directory. [details](/docs/rules/design/bo
   stable kernel. A kernel in the range of the tested kernels is a tested
   kernel. [details](/docs/rules/design/test-minimum-kernel.md)
 - A dcfs build for an older kernel must work on a newer kernel. dcfs must
-  accept a longer struct from the kernel. dcfs must answer an unknown opcode
-  with `ENOSYS`. dcfs must not grant an unknown INIT flag. dcfs must not refuse
-  a newer kernel. [details](/docs/rules/design/older-build-newer-kernel.md)
+  accept a longer struct and a newer protocol minor from the kernel. dcfs must
+  reply the protocol minor of dcfs. dcfs must answer an unknown opcode with
+  `ENOSYS`. dcfs must not grant an unknown INIT flag. dcfs must not refuse a
+  kernel for the release of the kernel. [details](/docs/rules/design/older-build-newer-kernel.md)
 - When a documented API serves, dcfs must not depend on undocumented kernel
   behaviour. When a redesign serves, dcfs must not depend on undocumented
   kernel behaviour. When dcfs depends on undocumented kernel behaviour, the
@@ -299,12 +307,15 @@ Rules that keep the layering honest:
 ## Identity model
 
 The row id of an object must be the node id of the object. The database must
-not use a row id twice. A backing identifier must not be a key. [details](/docs/rules/design/identity-model.md)
+not use a row id twice. A backing identifier must not be a key. The generation
+of a row must be a random number. [details](/docs/rules/design/identity-model.md)
 
 ### Matching a row to a backing object
 
 Before dcfs treats an object as the object of a row, dcfs must compare the
-inode number, the file handle, the known generation and the known birth time. [details](/docs/rules/design/identity-match.md)
+inode number, the file handle, the known generation and the known birth time.
+dcfs must keep the row of an object until a proof of the deletion of the
+object. `ESTALE` is not a proof of the deletion. [details](/docs/rules/design/identity-match.md)
 
 ### Why handles survive restarts but not a cache wipe
 
@@ -1560,7 +1571,10 @@ unknown, and, by design, nothing else.
 
 Before the backing syscall of a mutation, dcfs must mark each changed record
 unknown. Before the reply of a mutation, dcfs must record the new state in a
-single transaction. [details](/docs/rules/design/write-through-phases.md)
+single transaction. When dcfs does not record the new state, the record must
+stay unknown. After a successful backing syscall, dcfs must not report a cache
+failure. A create that lacks a row may report `EEXIST`. A commit must not add a
+transaction to a request without the approval of russ. [details](/docs/rules/design/write-through-phases.md)
 
 ## Crashes, power loss and recovery
 
@@ -1572,19 +1586,26 @@ crash of dcfs, the effect of each finished backing syscall must stay. [details](
 ### A power loss or kernel crash
 
 dcfs must commit a dirty row durably before the backing syscall. Only a sync
-point may remove a dirty row. After an unclean stop, recovery must forget each
-cached attribute and each cached name of a dirty inode. [details](/docs/rules/design/power-loss-recovery.md)
+point may remove the dirty row of a live object. After an unclean stop,
+recovery must forget each cached attribute and each cached name of a dirty
+inode. Before a start trusts a dirty row, the start must check for an unclean
+stop, a new boot and a new instance of the backing filesystem. [details](/docs/rules/design/power-loss-recovery.md)
 
 ### Recovery rebuilds state
 
 Recovery must rebuild each observable state of the earlier run. After recovery,
-dcfs must run the normal code paths. [details](/docs/rules/design/recovery-rebuilds-state.md)
+dcfs must run the normal code paths. A recovery-only branch must carry a
+comment on the reason. [details](/docs/rules/design/recovery-rebuilds-state.md)
 
 ### Sync points
 
 A sync point must remove a dirty row only after a durability proof. A
 durability proof must not depend on a time. When a write fails, the sync point
-must keep the dirty row. [details](/docs/rules/design/sync-points.md)
+must keep the dirty row. The sync of a durability proof must start after the
+last change of the object. The stop of dcfs must not start a sync. Before the
+reply of an `FSYNC`, dcfs must make the cache durable. When a sync of the cache
+database fails, dcfs must rename the cache database. When a sync of the cache
+database fails, dcfs must stop. [details](/docs/rules/design/sync-points.md)
 
 A dirty row must not start a sync before the writeback of the kernel. [details](/docs/rules/design/dirty-row-no-sooner.md)
 
@@ -1787,13 +1808,16 @@ one has unknown.
 ### Rules that hold now so that coroutines need no redesign
 
 Each thread must have an SQLite connection of the thread. A transaction must
-not cross a suspension point. [details](/docs/rules/design/coroutine-ready-rules.md)
+not cross a suspension point. A credential switch must not cross a suspension
+point. When a mutation changes an inode after the start of a fill, the fill
+must not record a fact about the inode. [details](/docs/rules/design/coroutine-ready-rules.md)
 
 ## Cancellation
 
 dcfs must check for an interruption at each interruption point. An interruption
-point must come before a backing syscall. dcfs must answer an interrupted
-request with `EINTR`. [details](/docs/rules/design/design-cancellation.md)
+point must come before a backing syscall. When an interrupted request has no
+partial result, dcfs must answer the interrupted request with `EINTR`. After
+the backing syscall of a mutation, dcfs must not stop the mutation. [details](/docs/rules/design/design-cancellation.md)
 
 ## Writable opens and file contents
 
@@ -4711,8 +4735,9 @@ bug is irreproducible, the author must state the limits of the test. [details](/
 
 ### Runtime invariant checks
 
-A test-only build of dcfs must check each design invariant. The shipped binary
-must not contain an invariant hook. [details](/docs/rules/design/runtime-invariant-checks.md)
+A test-only build of dcfs must check the design invariants. The shipped binary
+must not contain an invariant check. When an invariant check fails, the
+test-only build must crash. [details](/docs/rules/design/runtime-invariant-checks.md)
 
 ### Conformance
 

@@ -13,8 +13,8 @@ index_order: 360
 index_with: error-handling-one-page
 ---
 
-Code must build a `Status` with `dcfs::ErrnoToStatus` or a builder of
-`bedrock/status.h`.
+Code must build a `Status` with `dcfs::ErrnoToStatus`, a builder of
+`bedrock/status.h` or `absl::StatusBuilder`.
 
 <!-- background -->
 

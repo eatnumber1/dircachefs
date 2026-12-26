@@ -17,7 +17,8 @@ index_note: (orchestrator ruling, 2026-10-10)
 When a function repeats the error handling of several calls, a helper must
 handle the calls. When a second step is conditional, a helper must make the
 second step. When a destructor ends the work of a scope, code must not end
-the work before an early return.
+the work before an early return. Code must assert an invariant with
+`RET_CHECK` instead of a comment.
 
 <!-- background -->
 

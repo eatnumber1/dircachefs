@@ -15,7 +15,8 @@ index_text: No statistical methods on things which can be known definitively; a 
 
 When a source states a behaviour, code must not use a statistical method for
 the behaviour. When a document states a behaviour, code must not use a
-statistical method for the behaviour.
+statistical method for the behaviour. dcfs must not use a statistical method.
+When code depends on a fixed fact, a test must pin the fixed fact.
 
 <!-- background -->
 

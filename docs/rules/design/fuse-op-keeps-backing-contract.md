@@ -14,6 +14,8 @@ index_text: Each FUSE operation keeps the contract the backing syscall gives its
 ---
 
 When a syscall is atomic, the FUSE operation of the syscall must be atomic.
+dcfs must not report an internal conflict. A comment on a contract must cite
+the source of the contract.
 
 <!-- background -->
 

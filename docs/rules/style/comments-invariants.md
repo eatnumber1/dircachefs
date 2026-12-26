@@ -14,7 +14,7 @@ index_with: comments-self-explanatory
 ---
 
 A comment must state a fact that a type does not express. A comment should
-state a deliberate omission, a lock order or a kernel trap.
+state a deliberate omission, a lock order, a kernel trap or a workaround.
 
 <!-- background -->
 

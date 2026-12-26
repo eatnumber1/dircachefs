@@ -15,7 +15,7 @@ index_text: No new shell for guest tests (from step 25.34): a new guest test is 
 
 An author must not add a guest script without the approval of russ. A new
 guest script must not define a function. A new guest script must end with a
-C++ binary.
+C++ binary. A commit must not grow guest shell.
 
 <!-- background -->
 

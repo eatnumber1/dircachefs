@@ -14,7 +14,8 @@ index_with: one-abstraction-over-variants
 ---
 
 An author should choose the design without a conditional. Production code
-must not contain a test-only conditional.
+must not contain a test-only conditional. A conditional that skips a no-op
+must carry a comment on the measured cost.
 
 <!-- background -->
 

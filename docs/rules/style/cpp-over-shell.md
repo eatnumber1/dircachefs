@@ -14,7 +14,8 @@ index_text: Minimize shell: new tools are C++ (russ, 2026-10-11/17); host script
 ---
 
 An author must write a new tool, a new test or a new check in C++. When a check
-refuses a shell change, the author must rewrite the shell in C++.
+refuses a shell change, the author must rewrite the shell in C++. The shell ban
+must not decide a design.
 
 <!-- background -->
 

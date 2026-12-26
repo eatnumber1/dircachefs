@@ -13,9 +13,10 @@ index_order: 380
 index_text: A Status is never dropped from a message (russ, 2026-10-17: "*ALWAYS* include the Status"), and messages follow the accumulation rules.
 ---
 
-The function that creates an error must name the failed operation. A function
-that forwards an error must describe the failed call. A function that forwards
-an error must not repeat the arguments of the failed call.
+The function that creates an error must name the failed operation. When a
+function adds context to an error, the function must describe the failed call.
+Added context must not repeat an argument of the failed call. An error message
+must not end with a punctuation mark. Added context must start in lower case.
 
 <!-- background -->
 

@@ -14,8 +14,9 @@ index_with: requests-cancellable
 ---
 
 dcfs must check for an interruption at each interruption point. An interruption
-point must come before a backing syscall. dcfs must answer an interrupted
-request with `EINTR`.
+point must come before a backing syscall. When an interrupted request has no
+partial result, dcfs must answer the interrupted request with `EINTR`. After
+the backing syscall of a mutation, dcfs must not stop the mutation.
 
 <!-- background -->
 

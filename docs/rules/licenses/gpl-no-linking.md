@@ -15,7 +15,8 @@ index_text: A shipped binary links no AGPL, GPL or LGPL (the kernel UAPI id GPL-
 
 A shipped binary must not link an AGPL library, a GPL library or an LGPL
 library statically. `tools/licenses.json` must list each linked label. The
-label of a GPL file must be a label of the file.
+label of a GPL file must be a label of the file. A shipped binary may contain
+the start-up objects of glibc.
 
 <!-- background -->
 

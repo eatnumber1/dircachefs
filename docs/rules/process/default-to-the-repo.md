@@ -15,7 +15,9 @@ index_text: Everything goes in the repository except what russ enumerated (Main'
 
 An agent must keep the durable state of the project in the repository. An
 agent must record each ruling of russ in a rule file. The repository must not
-contain a cache, a machine file or a scratch file.
+contain a cache, a machine file or a scratch file. The repository must
+contain the source of the host configuration of dcfs. An installer must not
+change foreign configuration.
 
 <!-- background -->
 

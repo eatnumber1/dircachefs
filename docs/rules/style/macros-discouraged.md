@@ -16,6 +16,7 @@ index_label: macros are discouraged; a new one needs russ's approval (russ, 2026
 
 An author should use `constexpr`, a function or a template instead of a
 macro. An author must not add a macro without the approval of russ.
+Integration may approve a helper of an approved macro.
 
 <!-- background -->
 

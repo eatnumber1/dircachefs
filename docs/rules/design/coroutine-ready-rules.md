@@ -14,7 +14,9 @@ index_text: Rules that hold now so that coroutines need no redesign.
 ---
 
 Each thread must have an SQLite connection of the thread. A transaction must
-not cross a suspension point.
+not cross a suspension point. A credential switch must not cross a suspension
+point. When a mutation changes an inode after the start of a fill, the fill
+must not record a fact about the inode.
 
 <!-- background -->
 

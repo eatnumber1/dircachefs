@@ -13,9 +13,10 @@ index_order: 390
 index_with: status-messages
 ---
 
-When a message replaces a `Status`, the message must hold the `Status`.
-Code must not use `status.message()`. Code must serialize a `Status` with
-`SerializeStatus`.
+When a message replaces a `Status`, the message must hold the `Status`. Code
+must not use `status.message()`. Code must serialize a `Status` with
+`SerializeStatus`. Code must not rebuild a `Status` from the parts of the
+`Status`. Code must print a `Status` that is an answer with `StatusToString`.
 
 <!-- background -->
 

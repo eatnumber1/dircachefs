@@ -15,7 +15,8 @@ index_label: Function shape: the checks
 ---
 
 Code must not have an `else` after a return. The complexity of a function
-must not exceed 15. Code must declare a `Status` with an initializer.
+must not exceed 15. Code must declare a `Status` with an initializer. Only
+russ may raise the limit.
 
 <!-- background -->
 

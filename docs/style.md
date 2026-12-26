@@ -54,7 +54,9 @@ author may decline a review finding on an Abseil tip with a reason. [details](/d
   must not contain an unused include. [details](/docs/rules/style/include-what-you-use.md)
 - Code must include a POSIX macro from the C header of the POSIX macro. [details](/docs/rules/style/posix-macro-includes.md)
 - Code must not copy a UAPI definition. When a kernel header lacks a UAPI
-  definition, an author must change the pin of the kernel headers. [details](/docs/rules/style/no-uapi-copies.md)
+  definition, an author must change the pin of the kernel headers. Code may
+  define a kernel value that no package ships in one place. A guest test must
+  check the kernel value. [details](/docs/rules/style/no-uapi-copies.md)
 - The version of the kernel headers must be the version of the minimum
   supported kernel. [details](/docs/rules/style/kernel-headers-match-test-kernel.md)
 - An include block must follow the order of clang-format. [details](/docs/rules/style/include-blocks.md)
@@ -75,16 +77,17 @@ author may decline a review finding on an Abseil tip with a reason. [details](/d
 
 - Code must use `std::string_view` instead of `absl::string_view`. Code must
   use `std::optional` instead of `absl::optional`. [details](/docs/rules/style/std-optional-string-view.md)
-- The name of a function must be in CamelCase. The name of a `Syscalls` member
-  must be the name of the manpage in lower case. [details](/docs/rules/style/function-names.md)
+- The name of a function must be in CamelCase. An accessor may have a name in
+  snake case. The name of a syscall wrapper must be in lower case. [details](/docs/rules/style/function-names.md)
 - Each pointer must carry `absl_nonnull` or `absl_nullable`. Code should use a
   reference instead of an `absl_nonnull` pointer. [details](/docs/rules/style/pointer-nullability.md)
 - Code must not use `char*` for a string. Only an entry point or an exit point
   may convert a `char*` string. [details](/docs/rules/style/no-char-pointer-strings.md)
 - An author should use `constexpr`, a function or a template instead of a
-  macro. An author must not add a macro without the approval of russ. [details](/docs/rules/style/macros-discouraged.md)
-- Code must not declare a `const` local value. A reference to foreign data may
-  be `const`. [details](/docs/rules/style/locals-non-const.md)
+  macro. An author must not add a macro without the approval of russ.
+  Integration may approve a helper of an approved macro. [details](/docs/rules/style/macros-discouraged.md)
+- Code should not declare a `const` local value. A reference to foreign data
+  may be `const`. [details](/docs/rules/style/locals-non-const.md)
 - Only the main file of a program may define a flag. Only the main file of a
   program may read a flag. [details](/docs/rules/style/flags-in-main-only.md)
 - Code must not use a function pointer or a member pointer for a callable. Code
@@ -123,9 +126,9 @@ author may decline a review finding on an Abseil tip with a reason. [details](/d
 - A switch over a dcfs enum must name each enumerator. A switch over a dcfs
   enum must not have a `default`. A switch over a foreign type must have a
   `default`. [details](/docs/rules/style/exhaustive-switches.md)
-- Code must not keep the address of a hash table element. Code should use
-  `absl::flat_hash_map`. When a key needs a stable address, code may use
-  `absl::node_hash_map` with a comment. [details](/docs/rules/style/hash-table-choice.md)
+- Code must not keep the address of an element of a `flat_hash_*` or a
+  `btree_*` table. Code should use `absl::flat_hash_map`. A `node_hash_*` table
+  must carry a comment on the stable key. [details](/docs/rules/style/hash-table-choice.md)
 - A `TODO` comment must name the awaited work. [details](/docs/rules/style/todo-topic.md)
 - Code may use `ReadOne` only for a unique lookup. [details](/docs/rules/style/readone-unique-lookups.md)
 
@@ -148,7 +151,8 @@ from a similar name. [details](/docs/rules/style/name-never-repeats-namespace.md
 An enum must be an `enum class`. The enum of a type must be in the type. [details](/docs/rules/style/enum-class.md)
 
 Code must express an invariant with a type instead of a comment. Code must hold
-an optional value in a `std::optional`. [details](/docs/rules/style/types-over-comments.md)
+an optional value in a `std::optional`. Code must not use a sentinel for an
+absent value. [details](/docs/rules/style/types-over-comments.md)
 
 Code must convert external input into a typed value at the boundary. Code
 inside the boundary must not read an external input. [details](/docs/rules/style/parse-dont-validate.md)
@@ -184,16 +188,18 @@ not use `errno` outside a syscall wrapper. [details](/docs/rules/style/status-on
 Code must forward an error with `RETURN_IF_ERROR` or `ASSIGN_OR_RETURN`. Code
 must not use the `ABSL_` form of a status macro. [details](/docs/rules/style/propagate-with-macros.md)
 
-Code must build a `Status` with `dcfs::ErrnoToStatus` or a builder of
-`bedrock/status.h`. [details](/docs/rules/style/statusbuilder.md)
+Code must build a `Status` with `dcfs::ErrnoToStatus`, a builder of
+`bedrock/status.h` or `absl::StatusBuilder`. [details](/docs/rules/style/statusbuilder.md)
 
-The function that creates an error must name the failed operation. A function
-that forwards an error must describe the failed call. A function that forwards
-an error must not repeat the arguments of the failed call. [details](/docs/rules/style/status-messages.md)
+The function that creates an error must name the failed operation. When a
+function adds context to an error, the function must describe the failed call.
+Added context must not repeat an argument of the failed call. An error message
+must not end with a punctuation mark. Added context must start in lower case. [details](/docs/rules/style/status-messages.md)
 
-When a message replaces a `Status`, the message must hold the `Status`.
-Code must not use `status.message()`. Code must serialize a `Status` with
-`SerializeStatus`. [details](/docs/rules/style/status-never-dropped.md)
+When a message replaces a `Status`, the message must hold the `Status`. Code
+must not use `status.message()`. Code must serialize a `Status` with
+`SerializeStatus`. Code must not rebuild a `Status` from the parts of the
+`Status`. Code must print a `Status` that is an answer with `StatusToString`. [details](/docs/rules/style/status-never-dropped.md)
 
 Code must handle each failure of a call. Code must not drop a failure with
 `IgnoreError()`, a `void` cast or `.value_or()`. [details](/docs/rules/style/failure-handled.md)
@@ -231,11 +237,13 @@ A reader should understand a region of code without a distant region of code. [d
 - When a function repeats the error handling of several calls, a helper must
   handle the calls. When a second step is conditional, a helper must make the
   second step. When a destructor ends the work of a scope, code must not end
-  the work before an early return. [details](/docs/rules/style/first-review-rulings.md)
+  the work before an early return. Code must assert an invariant with
+  `RET_CHECK` instead of a comment. [details](/docs/rules/style/first-review-rulings.md)
 - A program must print output with `absl::PrintF`, `absl::FPrintF`,
   `absl::SNPrintF` or `absl::StrFormat`. [details](/docs/rules/style/program-output.md)
 - Code must not have an `else` after a return. The complexity of a function
-  must not exceed 15. Code must declare a `Status` with an initializer. [details](/docs/rules/style/function-shape-mechanized.md)
+  must not exceed 15. Code must declare a `Status` with an initializer. Only
+  russ may raise the limit. [details](/docs/rules/style/function-shape-mechanized.md)
 
 ### 1.7 Logging
 
@@ -267,7 +275,8 @@ each.
 - After startup, dcfs must reach an object by a descriptor or a file handle.
   After startup, dcfs must not use a path. [details](/docs/rules/style/no-paths-after-startup.md)
 - Only `dcfs/backing.cc`, the lower layers of `dcfs/backing.cc` and the startup
-  in `main.cc` may make a backing syscall. [details](/docs/rules/style/backing-syscalls-only-in-backing.md)
+  in `main.cc` may make a backing syscall. `dcfs/backing_syscalls_users.txt`
+  must list each target that makes a backing syscall. [details](/docs/rules/style/backing-syscalls-only-in-backing.md)
 - Code must lock a cache database with `InstanceLock`. `dcfs/flock_users.txt`
   must list each user of `flock`. [details](/docs/rules/style/flock-gate.md)
 - Code must not hold a transaction or a statement cursor during a backing
@@ -288,7 +297,7 @@ obvious step. [details](/docs/rules/style/comments-explain-why.md)
 - Code should express a precondition with a type instead of a comment. A
   comment must not repeat a type or a name. [details](/docs/rules/style/comments-self-explanatory.md)
 - A comment must state a fact that a type does not express. A comment should
-  state a deliberate omission, a lock order or a kernel trap. [details](/docs/rules/style/comments-invariants.md)
+  state a deliberate omission, a lock order, a kernel trap or a workaround. [details](/docs/rules/style/comments-invariants.md)
 - A docstring must not repeat the name of the function. [details](/docs/rules/style/no-echo-docstrings.md)
 - The comment of a function must describe the function for each caller. The
   comment of a call must state the reason for the call. [details](/docs/rules/style/comments-lower-layer.md)
@@ -315,7 +324,8 @@ obvious step. [details](/docs/rules/style/comments-explain-why.md)
 - Code must choose a variant once. The use of a value must not check the
   variant of the value. [details](/docs/rules/style/one-abstraction-over-variants.md)
 - An author should choose the design without a conditional. Production code
-  must not contain a test-only conditional. [details](/docs/rules/style/branching-discouraged.md)
+  must not contain a test-only conditional. A conditional that skips a no-op
+  must carry a comment on the measured cost. [details](/docs/rules/style/branching-discouraged.md)
 - Code may return a `Status` with `RETURN_IF_ERROR`. [details](/docs/rules/style/branching-not-error-handling.md)
 - When a new mechanism subsumes an old mechanism, the commit must delete the
   old mechanism. [details](/docs/rules/style/one-way-to-do-each-thing.md)
@@ -325,7 +335,7 @@ obvious step. [details](/docs/rules/style/comments-explain-why.md)
 Each conditional must handle a reachable case. When the reachable case is
 unclear, a comment must name the reachable case. An author must delete code for
 an impossible case. An author must delete an unused table entry or an unused
-text. [details](/docs/rules/style/reachable-cause.md)
+text. An author must resolve each surviving mutant with a test or a deletion. [details](/docs/rules/style/reachable-cause.md)
 
 ### 1.11 No timers
 
@@ -349,7 +359,8 @@ the approval and the reason. [details](/docs/rules/style/no-retry-loops.md)
 
 - When a source states a behaviour, code must not use a statistical method for
   the behaviour. When a document states a behaviour, code must not use a
-  statistical method for the behaviour. [details](/docs/rules/style/no-statistics-on-the-knowable.md)
+  statistical method for the behaviour. dcfs must not use a statistical method.
+  When code depends on a fixed fact, a test must pin the fixed fact. [details](/docs/rules/style/no-statistics-on-the-knowable.md)
 - When a value has a meter, an agent must measure the value. An estimate must
   cite the evidence that no meter exists. [details](/docs/rules/style/measure-dont-estimate.md)
 - Code must resolve contention with a mutex or an unbounded retry loop. The
@@ -441,13 +452,15 @@ the approval and the reason. [details](/docs/rules/style/no-retry-loops.md)
 - A pin must carry a comment on the purpose of the pin. A build must not
   rewrite `MODULE.bazel.lock`. [details](/docs/rules/style/module-bazel-pins.md)
 - The repository must not contain a second copy of a library. Bazel must build
-  each linked library from source with the ABI settings of the repository. [details](/docs/rules/style/one-copy-of-each-library.md)
+  each linked library from source with the ABI settings of the repository. Only
+  a runtime of the toolchain may be prebuilt. [details](/docs/rules/style/one-copy-of-each-library.md)
 - An author should not change a third-party dependency. [details](/docs/rules/style/third-party-unmodified.md)
 
 ## 4. Shell
 
 An author must write a new tool, a new test or a new check in C++. When a check
-refuses a shell change, the author must rewrite the shell in C++. [details](/docs/rules/style/cpp-over-shell.md)
+refuses a shell change, the author must rewrite the shell in C++. The shell ban
+must not decide a design. [details](/docs/rules/style/cpp-over-shell.md)
 
 A script must follow the Google shell style guide. `shfmt -i 2 -ci -bn` must
 format each script. [details](/docs/rules/style/google-shell-applies.md)
@@ -466,7 +479,7 @@ format each script. [details](/docs/rules/style/google-shell-applies.md)
   guest script with `shfmt -i 2`. [details](/docs/rules/style/guest-script-shfmt-conversion.md)
 - An author must not add a guest script without the approval of russ. A new
   guest script must not define a function. A new guest script must end with a
-  C++ binary. [details](/docs/rules/style/new-guest-script-thin-glue.md)
+  C++ binary. A commit must not grow guest shell. [details](/docs/rules/style/new-guest-script-thin-glue.md)
 - Each guest script must be the script of a test or a named helper. [details](/docs/rules/style/guest-scripts-used.md)
 - `docs/limitations.md` must name each disabled guest check. [details](/docs/rules/style/disabled-checks-listed.md)
 
@@ -486,7 +499,8 @@ format each script. [details](/docs/rules/style/google-shell-applies.md)
   BaseException` handler. [details](/docs/rules/style/python-release-on-error.md)
 - Host tooling must follow the Google style guide of the language. When the
   Google style guide lacks an answer, the reviewer must decide a style question
-  on host tooling. russ must decide a style question on C++. [details](/docs/rules/style/host-tooling-has-style.md)
+  on host tooling. When the Google style guide lacks an answer on C++, russ
+  must decide the style question. [details](/docs/rules/style/host-tooling-has-style.md)
 - A Python test must create a scratch directory with
   `tempfile.TemporaryDirectory`. Python code must open a text file with
   `encoding="utf-8"`. The name of a Python test file must end with `_test.py`.

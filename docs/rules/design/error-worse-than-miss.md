@@ -14,7 +14,8 @@ index_text: An error is worse for a caller than a cache miss: what dcfs cannot c
 ---
 
 When dcfs does not cache an answer, dcfs must return the answer instead of an
-error. When dcfs does not cache an answer, dcfs must log a warning.
+error. When dcfs does not cache an answer, dcfs must log a warning. When the
+cache does not become durable, dcfs must fail the `FSYNC`.
 
 <!-- background -->
 

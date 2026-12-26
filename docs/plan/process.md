@@ -77,8 +77,8 @@ by fast-forward. [details](/docs/rules/process/main-checkout-never-dirty.md)
 
 ## Docs are code
 
-A file must not need an edit for each change. Each item of a growing list must
-have a file of the item. [details](/docs/rules/process/no-conflict-files.md)
+A commit must not add a file that each change edits. Each item of a new list
+must have a file of the item. [details](/docs/rules/process/no-conflict-files.md)
 
 ## Running tests
 
@@ -123,7 +123,8 @@ nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
   truth. Steps inside a phase may run in parallel only if they touch
   disjoint files.
 - A rule must not limit the number of the live lanes. The `user.bazelrc` of a
-  lane must limit the jobs, the CPU and the memory of the lane. [details](/docs/rules/process/parallelism-and-budget.md)
+  lane must limit the jobs, the CPU and the memory of the lane. After the work,
+  an agent must stop the Bazel server of the agent. [details](/docs/rules/process/parallelism-and-budget.md)
 Each Bazel command must run through `tools/agents/bazel_gate.py`.
 `tools/repo_shape_bazel_clients.txt` must list each exempt Bazel client with
 the reason. [details](/docs/rules/process/every-bazel-client-through-the-gate.md)
@@ -170,7 +171,8 @@ What every agent that works a step does, wherever its brief is silent:
 
 Before an agent proposes a change to a restriction, the agent must find the
 mechanism, the rule and the reason of the restriction. The proposal must name
-each untraced part. [details](/docs/rules/process/chesterton-fence.md)
+each untraced part. An agent must fix a wrong restriction in the file of the
+restriction. [details](/docs/rules/process/chesterton-fence.md)
 
 - An agent must not write a file outside the lane of the agent. [details](/docs/rules/process/stay-in-lane.md)
 
@@ -185,7 +187,9 @@ process. An agent must signal a process by the PID of the process. [details](/do
   Integration must not delete the output base. [details](/docs/rules/process/bazel-output-bases.md)
 
 - An agent must run Bazel with `--config=agent`. When an agent debugs a change,
-  the agent must not build the whole tree. [details](/docs/rules/process/quiet-output.md)
+  the agent must not build the whole tree. Before the history gate, an agent
+  must run `//tools:tree_checks`. A worker must report a summary instead of raw
+  output. [details](/docs/rules/process/quiet-output.md)
 - A text may use a masculine pronoun for russ. A reviewer must not report a
   guessed pronoun. [details](/docs/rules/process/russ-pronouns.md)
 
@@ -200,19 +204,22 @@ larger design must state the reason for the larger design. [details](/docs/rules
 Only a host-only property may have a host acceptance check. A host acceptance
 check must not need a privilege. A host acceptance check must not run in CI. A
 host acceptance check must name the inputs of the check. A host acceptance
-check must record the commit and the result. [details](/docs/rules/process/host-acceptance-check.md)
+check must record the commit and the result. A host acceptance check must not
+write outside the scratch directory. [details](/docs/rules/process/host-acceptance-check.md)
 
 ## The formal model (russ, 2026-10-29)
 
 - A model in `formal/` must cover each stateful component. A component must not
   land before the model of the component. A trace test must check each model
-  against the real code. [details](/docs/rules/process/formal-model-everything.md)
+  against the real code. `tools/repo_shape_models.txt` must list each stateful
+  component. [details](/docs/rules/process/formal-model-everything.md)
 
 ## Designs start from intent (russ, 2026-10-29)
 
 A design must state the intent, the requirements, the property and the check.
 The model of the property must come before the code. The author must check the
-design against the intent instead of a metric. [details](/docs/rules/process/design-from-intent.md)
+design against the intent instead of a metric. When a problem returns after a
+patch, an author must write a design instead of a second patch. [details](/docs/rules/process/design-from-intent.md)
 
 ## Checks that give no answer (russ, 2026-10-24, 2026-10-30)
 
@@ -230,7 +237,9 @@ Standing preferences russ gave in conversation, collected here from notes (2026-
   answer on untested large tests: say push, watch CI and dispatch fixes for
   any failure. Revisit when dcfs ships.)
 Before an agent states a claim, the agent must read the source of the claim. An
-agent must mark each unchecked claim. A note must not be the source of a claim. [details](/docs/rules/process/check-before-claiming.md)
+agent must mark each unchecked claim. A note must not be the source of a claim.
+Before an agent proposes a change, the agent must search for the evidence
+against the change. An answer to russ must not list the checks of the agent. [details](/docs/rules/process/check-before-claiming.md)
 When a failure is irreproducible, an agent must improve the debug output before
 the pass. [details](/docs/rules/process/nonreproducible-failure-ratchet.md)
 - An author may move a test to a later CI wave. When a test finds a bug before
@@ -242,7 +251,9 @@ the pass. [details](/docs/rules/process/nonreproducible-failure-ratchet.md)
   credential. [details](/docs/rules/process/keys-stay-on-this-machine.md)
 - An agent must keep the durable state of the project in the repository. An
   agent must record each ruling of russ in a rule file. The repository must not
-  contain a cache, a machine file or a scratch file. [details](/docs/rules/process/default-to-the-repo.md)
+  contain a cache, a machine file or a scratch file. The repository must
+  contain the source of the host configuration of dcfs. An installer must not
+  change foreign configuration. [details](/docs/rules/process/default-to-the-repo.md)
 - Before an agent reports a fix, the agent must observe the outcome of the fix. [details](/docs/rules/process/outcome-not-mechanism.md)
 - An agent must not skip a check for speed. Before an agent changes a state,
   the agent must check the state. [details](/docs/rules/process/no-hurry.md)

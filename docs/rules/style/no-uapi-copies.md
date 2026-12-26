@@ -15,7 +15,9 @@ index_with: include-what-you-use
 ---
 
 Code must not copy a UAPI definition. When a kernel header lacks a UAPI
-definition, an author must change the pin of the kernel headers.
+definition, an author must change the pin of the kernel headers. Code may
+define a kernel value that no package ships in one place. A guest test must
+check the kernel value.
 
 <!-- background -->
 

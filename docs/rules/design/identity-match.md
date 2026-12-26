@@ -15,6 +15,8 @@ index_with: identity-model
 
 Before dcfs treats an object as the object of a row, dcfs must compare the
 inode number, the file handle, the known generation and the known birth time.
+dcfs must keep the row of an object until a proof of the deletion of the
+object. `ESTALE` is not a proof of the deletion.
 
 <!-- background -->
 
