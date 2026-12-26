@@ -70,8 +70,8 @@ SibylfsSuite SibylfsInGuest();
 
 // Runs the scripts that `selection` names, each in a new directory of
 // `directory` that is removed after it. Puts the account commands of
-// `suite.accounts` in /bin, and /etc/passwd and /etc/group there if they are
-// missing: a script makes users and groups.
+// `suite.accounts` in /bin, since a script makes users and groups, and leaves
+// only root and nobody in /etc/passwd and /etc/group, whatever was there.
 absl::StatusOr<SibylfsResults> RunSibylfs(const SibylfsSuite &suite,
                                           std::string_view selection,
                                           std::string_view directory);
