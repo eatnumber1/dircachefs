@@ -28,6 +28,7 @@
 | [Coverage baseline](/docs/rules/process/coverage-baseline.md) | `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
 | [Kill only your own processes](/docs/rules/process/kill-only-your-own.md) | `//tools/agents:bash_guard_test` |
 | [The main checkout](/docs/rules/process/main-checkout-never-dirty.md) | `//tools:githooks_test` |
+| [Name the stash you drop](/docs/rules/process/name-the-stash.md) | `//tools/agents:bash_guard_test` |
 | [No bazel run fast](/docs/rules/process/no-bazel-run-fast.md) | `//tools/agents:bash_guard_test` |
 | [No commit without its hook](/docs/rules/process/no-commit-no-verify.md) | `//tools/agents:bash_guard_test` |
 | [No direct test run](/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |

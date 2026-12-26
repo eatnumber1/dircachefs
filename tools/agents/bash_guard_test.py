@@ -36,8 +36,10 @@ DIRECT_TEST = "rule-no-direct-test-run"
 KILL_OTHERS = "rule-kill-only-your-own"
 SED_IN_PLACE = "rule-no-sed-in-place"
 NO_VERIFY = "rule-no-commit-no-verify"
+NAME_STASH = "rule-name-the-stash"
 ALL_RULES = [PKILL, MAIN_CHECKOUT, RUN_FAST, RESET_HARD, PIPE_BAZEL, ADMISSION,
-             DIRECT_TEST, KILL_OTHERS, SED_IN_PLACE, NO_VERIFY]
+             DIRECT_TEST, KILL_OTHERS, SED_IN_PLACE, NO_VERIFY,
+             NAME_STASH]
 GATE = "python3 -I tools/agents/bazel_gate.py "
 
 REAL = {}
@@ -208,6 +210,20 @@ REFUSED = [
     ("bash -c 'git commit -n -m x'", NO_VERIFY),
     ("echo x | xargs git commit -n -m", NO_VERIFY),
     ("git commit -F - --no-verify <<'EOF'\nit's\nEOF", NO_VERIFY),
+    # The stash entry that happens to be the newest.
+    ("git stash drop", NAME_STASH),
+    ("git stash pop", NAME_STASH),
+    ("git stash pop --index -q", NAME_STASH),
+    ("git -C /abs stash drop --quiet", NAME_STASH),
+    ("cd x && GIT_PAGER=cat timeout 5 git stash pop", NAME_STASH),
+    ("bash -c 'git stash drop'", NAME_STASH),
+    # A stash that failed, or that had nothing to save, leaves an older entry
+    # under the number.
+    ("git stash push x.cc; git stash drop stash@{0}", NAME_STASH),
+    ("git stash\ngit stash pop stash@{0}", NAME_STASH),
+    ("git stash -u && git stash pop 0", NAME_STASH),
+    ("git stash save x && make && git stash drop 'stash@{0}'", NAME_STASH),
+    ("bash -c 'git stash && git stash pop 0'", NAME_STASH),
 ]
 
 # (command, dirty), run in the lane: all allowed.
@@ -328,6 +344,18 @@ ALLOWED = [
     ("git log -n 3 -- commit", False),
     ("git clean -n", False),
     ("echo git commit --no-verify", False),
+    # A stash entry that is named, and what drops none.
+    ("git stash drop stash@{2}", False),
+    ("git stash pop --index 'stash@{0}'", False),
+    ("git stash drop -q 1", False),
+    ("git stash pop \"stash@{$n}\"", False),
+    ("git stash list; git stash drop stash@{1}", False),
+    ("git stash drop stash@{1}; git stash push x.cc", False),
+    ("git stash && git stash list", False),
+    ("git stash push -m pop", False),
+    ("git stash apply", False),
+    ("git log -- stash pop", False),
+    ("echo git stash drop", False),
 ]
 
 

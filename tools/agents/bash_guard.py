@@ -31,6 +31,8 @@ directory for the hook configuration.
     rule-no-sed-in-place      sed -i or --in-place
     rule-no-commit-no-verify  git commit or git merge without the commit-msg
                               hook: --no-verify, or commit's -n
+    rule-name-the-stash       git stash drop or pop without the entry, or in
+                              one command with the stash that made it
 
 The command is split with shlex into simple commands and operators. It is a
 guard against a known mistake, not a shell parser: it refuses only what a rule
@@ -78,6 +80,7 @@ RULE_FILE = {
     "rule-kill-only-your-own": "docs/rules/process/kill-only-your-own.md",
     "rule-no-sed-in-place": "docs/rules/agents/no-sed-in-place.md",
     "rule-no-commit-no-verify": "docs/rules/process/no-commit-no-verify.md",
+    "rule-name-the-stash": "docs/rules/process/name-the-stash.md",
 }
 
 # What each rule asks of an agent, in one sentence, so an agent can learn the
@@ -120,6 +123,10 @@ RULE_SUMMARY = {
         "Never `git commit --no-verify` (or `-n`) or `git merge "
         "--no-verify`: the history gate runs the commit-msg hook's check "
         "again; change the message to what it asks for.",
+    "rule-name-the-stash":
+        "Name the entry that `git stash drop` or `git stash pop` takes "
+        "(`stash@{N}`), read from a `git stash list` that ran after the "
+        "stash was made, in an earlier command.",
 }
 
 OPERATORS = {"&&", "||", ";", ";;", "|", "|&", "&", "\n", "(", ")"}
@@ -1254,6 +1261,48 @@ def check_commit_no_verify(simple):
         "Mechanization.")
 
 
+def stash_action(words):
+    """What a command line does to git's stash: (action, its arguments), or
+    (None, []) if it is no `git stash`."""
+    if not words or os.path.basename(words[0]) != "git":
+        return None, []
+    subcommand, args, _ = git_parts(Simple(words, ""), None)
+    if subcommand != "stash":
+        return None, []
+    if not args or args[0].startswith("-"):
+        return "push", args  # `git stash -u` is `git stash push -u`
+    return args[0], args[1:]
+
+
+def check_name_the_stash(simples):
+    """rule-name-the-stash, also inside `sh -c` and `eval`. After a stash
+    that failed, or one that found nothing to save (which exits 0, so `&&`
+    goes on too), stash@{0} is an older entry."""
+    pushed = False
+    for simple in simples:
+        words = real_command(simple.words)
+        if words:
+            found = check_name_the_stash(commands_run_by(
+                os.path.basename(words[0]), words[1:], simple.op_before))
+            if found:
+                return found
+        action, args = stash_action(words)
+        pushed = pushed or action in ("push", "save")
+        if action not in ("drop", "pop"):
+            continue
+        named = any(not arg.startswith("-") for arg in args)
+        if named and not pushed:
+            continue
+        return refuse(
+            "rule-name-the-stash",
+            "`git stash %s` here takes whatever entry is the newest, which "
+            "is an older one if the stash before it failed or had nothing "
+            "to save." % action,
+            "run `git stash list` as a command of its own after the stash, "
+            "then `git stash %s stash@{N}` with the entry it shows." % action)
+    return None
+
+
 def pipefail_after_set(words, pipefail):
     """Whether pipefail is on after a `set` command (`set -o`, `set +o`)."""
     for before, word in zip(words, words[1:]):
@@ -1428,7 +1477,7 @@ def decide(hook, project_dir, home, tree_is_dirty, procs=None):
         main, lane = lane_of_project(project_dir)
         lane_agent = lane is not None or bool(hook.get("agent_id"))
 
-    refusals = []
+    refusals = [check_name_the_stash(simples)]
     pipeline = []
     pipefail = pipefail_before = False
     for index, simple in enumerate(simples):

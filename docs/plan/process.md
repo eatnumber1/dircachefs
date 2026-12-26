@@ -89,6 +89,9 @@ must have a file of the item. [details](/docs/rules/process/no-conflict-files.md
 - An agent must not run `git reset --hard` in a checkout with an uncommitted
   change. [details](/docs/rules/process/no-reset-hard-dirty.md)
 - An agent must not run `git commit` or `git merge` with `--no-verify`. [details](/docs/rules/process/no-commit-no-verify.md)
+- An agent must not run `git stash drop` or `git stash pop` without the name of
+  a `git stash` entry. An agent must not run `git stash drop` or
+  `git stash pop` in a command with `git stash push`. [details](/docs/rules/process/name-the-stash.md)
 - Until Phase 6 lands: `bazel test //...` runs everything, about 30
   minutes for the full ext4/xfs/btrfs matrix; `bazel test //dcfs:...` or
   single targets during development; `--config=asan` at the end of each

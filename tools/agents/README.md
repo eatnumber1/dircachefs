@@ -207,14 +207,15 @@ command counts, not a mention in a string, a substitution or a here-document.
 | `kill`, `pkill` or `killall` of a process that is not yours: its working directory is not under your lane (or its `.gate` tree) and it was not started by your agent (the nearest agent CLI above the hook, or a descendant of it); the refusal names the owner's lane. `kill $VAR`, process groups and `pkill` selectors other than a name (`-u`, `-P`, `-t` ...) cannot be checked and are refused; so is a `/proc` entry that cannot be read. An orphan (its owner provably gone: session leader dead or reparented to init or a subreaper, no live agent above it, in its session or with its lane as directory, same user) may be killed, and the hook says which case applied | [`rule-kill-only-your-own`](/docs/rules/process/kill-only-your-own.md) |
 | `sed -i` or `--in-place`, however it is spelled, also through `xargs`, `find -exec`, `sh -c` and `eval`; a `sed` that writes no file is left to the permission check | [`rule-no-sed-in-place`](/docs/rules/agents/no-sed-in-place.md) |
 | `git commit` with `--no-verify` or `-n` (also in a cluster, `-an`) and `git merge --no-verify`, which skip the commit-msg hook, also through `xargs`, `find -exec`, `sh -c` and `eval` | [`rule-no-commit-no-verify`](/docs/rules/process/no-commit-no-verify.md) |
+| `git stash drop` or `git stash pop` that names no entry, or in one command with the `git stash` before it, also through `xargs`, `find -exec`, `sh -c` and `eval` | [`rule-name-the-stash`](/docs/rules/process/name-the-stash.md) |
 
 It parses with `shlex` and allows what it cannot parse (an unbalanced quote, a
 here-document that does not end, a `cd` into a variable, an invalid regex; a
 `kill`, `pkill` or `killall` with a pattern it cannot read is refused instead).
 It reads on after a here-document, whose body is no command. It looks inside
 the script of `sh -c`/`bash -c`/`zsh -c`/`dash -c` and `eval` for
-`rule-no-direct-test-run`, `rule-kill-only-your-own`, `rule-no-sed-in-place`
-and `rule-no-commit-no-verify`, not inside `python -c` code or here-documents.
+`rule-no-direct-test-run`, `rule-kill-only-your-own`, `rule-no-sed-in-place`,
+`rule-no-commit-no-verify` and `rule-name-the-stash`, not inside `python -c` code or here-documents.
 A hook input it cannot read (not JSON, nested or large
 beyond what it can hold, not an object), one with no `tool_name` string (the
 hook is registered for Bash and Monitor only, so the key was renamed), a Bash

@@ -52,6 +52,8 @@ the rules that say when they apply are here.
   [Repository tools](/docs/rules/process/repository-tools.md)
 - You propose or change a rule:
   [Mechanize every rule you can](/docs/rules/style/mechanize-rules.md)
+- You run `git stash drop` or `git stash pop`:
+  [Name the stash you drop](/docs/rules/process/name-the-stash.md)
 - You run a command in a lane:
   [Run in your lane](/docs/rules/agents/cd-into-lane.md)
 - You see a compiler or clang-tidy warning, or want to suppress one:
