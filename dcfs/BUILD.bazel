@@ -2183,6 +2183,7 @@ cc_library(
       "//bedrock:credentials",
       "//bedrock:fusectl",
       ":hidden_files",
+      ":hidden_names",
       ":migrate",
       ":mount_fds",
       ":mounts_below",
