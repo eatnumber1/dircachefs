@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Test of .bazelrc's downloader config (step 25.84): .bazelrc enables
 tools/bazel_downloader.cfg, and the config rewrites libpfm's registry host,
-which did not resolve on 2026-10-21, to downloads.sourceforge.net. Without
-this test a dropped .bazelrc line passes every warm-cache run.
+which did not resolve on 2026-10-21, to downloads.sourceforge.net, and gives
+libaio a second address. Without this test a dropped .bazelrc line passes every
+warm-cache run.
 
 It also checks .bazelrc's bounds on a Bazel server's memory (2026-12-19; 25
 servers held 23 GB resident because no -Xmx was set): a maximum heap, a
@@ -31,6 +32,16 @@ REGISTRY_URL = (
 FIXED_URL = (
     "downloads.sourceforge.net/project/perfmon2/libpfm4/"
     "libpfm-4.11.0.tar.gz"
+)
+# libaio's url in https://bcr.bazel.build/modules/libaio/0.3.113.bcr.2/
+# source.json, which MODULE.bazel.lock pins.
+LIBAIO_URL = (
+    "https://codeberg.org/jmoyer/libaio/releases/download/libaio-0.3.113/"
+    "libaio-0.3.113.tar.gz"
+)
+LIBAIO_DEBIAN_URL = (
+    "snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/liba/"
+    "libaio/libaio_0.3.113.orig.tar.gz"
 )
 BAZELRC_LINE = "common --downloader_config=tools/bazel_downloader.cfg"
 
@@ -81,6 +92,12 @@ class DownloaderConfigTest(unittest.TestCase):
     def test_config_rewrites_the_dead_mirror(self):
         self.assertEqual(
             apply_rules(config_rules(), REGISTRY_URL), [FIXED_URL]
+        )
+
+    def test_libaio_has_a_second_address(self):
+        self.assertEqual(
+            apply_rules(config_rules(), LIBAIO_URL),
+            [LIBAIO_URL.removeprefix("https://"), LIBAIO_DEBIAN_URL],
         )
 
     def test_other_hosts_are_untouched(self):
