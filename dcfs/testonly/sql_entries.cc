@@ -3941,12 +3941,14 @@ SqlOutcome AttrUpdated(const SqlDb &db, std::span<const SqlCell> args) {
 
 // --- UpsertInode ---
 
-// Its two arguments: the backing inode number, and a variant: the digits of
+// Its three arguments: the backing inode number, a variant (the digits of
 // the number in base three say, from the least, the probe's generation, its
 // handle, its birth time, the type of the reply's mode, its atime's seconds
-// and nanoseconds, and whether its atime is no time (ReplyShape's).
+// and nanoseconds, and whether its atime is no time, ReplyShape's), and
+// whether a removed record holds the number kSqlSharedNumber.
 constexpr size_t kInoArgument = 0;
 constexpr size_t kVariantArgument = 1;
+constexpr size_t kRemovedArgument = 2;
 constexpr int64_t kBase = 3;
 constexpr int kGenerationPlace = 0;
 constexpr int kHandlePlace = 1;
@@ -3978,6 +3980,11 @@ constexpr int64_t kFirstRowId = 2;
 constexpr int64_t kSecondRowId = 3;
 constexpr std::array<int64_t, 3> kProbeGenerations = {
     0, kFirstRowId + kSqlDerivedOffset, kSecondRowId + kSqlDerivedOffset};
+
+// The nodeid and the FUSE generation the removed record answers for. No row
+// has the nodeid (NoRowOfTheRemoved).
+constexpr int64_t kRemovedId = 5;
+constexpr uint32_t kRemovedFuseGen = 77;
 
 struct ProbeHandle {
   int type;
@@ -4021,12 +4028,23 @@ absl::StatusOr<std::vector<SqlCells>> RunUpsertInode(
   std::mt19937_64 gen = PlaceholderGenerator();
   absl::BitGenRef harness = ctx.rng;
   ctx.rng = gen;
-  absl::Cleanup restore = [&] { ctx.rng = harness; };
+  RemovedIdentities removed;
+  if (Number(args[kRemovedArgument]) != 0) {
+    removed.Add(static_cast<uint64_t>(kSqlSharedNumber),
+                {.id = kRemovedId, .fuse_gen = kRemovedFuseGen});
+    ctx.removed = &removed;
+  }
+  absl::Cleanup restore = [&] {
+    ctx.rng = harness;
+    ctx.removed = nullptr;
+  };
+  ctx.dirty.seq = 0;  // the first row of a run takes the seq 1
   ASSIGN_OR_RETURN(UpsertResult result,
                    UpsertInode(ctx, HandleOf(variant), stx,
                                static_cast<uint64_t>(GenerationOf(variant))));
-  return std::vector<SqlCells>{
-      {result.id, int64_t{result.fuse_gen}, int64_t{result.created}}};
+  return std::vector<SqlCells>{{result.id, int64_t{result.fuse_gen},
+                                int64_t{result.created},
+                                int64_t{removed.Reinstated(kRemovedId)}}};
 }
 
 // Whether the row's handle is the probe's, or it has none to tell by.
@@ -4089,7 +4107,7 @@ SqlCells NewInodeRow(const SqlDb &db, int64_t id, uint64_t fuse_gen,
   return cells;
 }
 
-// UpsertInode (metadata_cache.h), with no removed record: the row of the
+// UpsertInode (metadata_cache.h): the row of the
 // backing inode number whose generation (where both are known), handle
 // (where it has one) and birth time (where both are known) are the object's
 // takes the handle and the reply (a reply whose times are no times leaves
@@ -4143,11 +4161,26 @@ SqlOutcome Upserted(const SqlDb &db, std::span<const SqlCell> args) {
     } else {
       RecordReply(row, stx);
     }
-    out.rows = {{row.Int("id"), row.Int("fuse_gen"), int64_t{0}}};
+    out.rows = {{row.Int("id"), row.Int("fuse_gen"), int64_t{0}, int64_t{0}}};
     return out;
   }
   for (int64_t id : same_number) {
     RemoveInode(out.after, id);
+  }
+  if (Number(args[kRemovedArgument]) != 0 && ino == kSqlSharedNumber) {
+    // A removed record holds the number: the row made has the record's nodeid
+    // and generation, unknown attributes, a written hold and a mutation's
+    // dirty row of a written file, and the record is told.
+    SqlTable &inodes = out.after.at("inodes");
+    inodes.rows.push_back(NewInodeRow(out.after, kRemovedId, kRemovedFuseGen,
+                                      handle, stx, generation));
+    SqlRow("inodes", inodes.columns, inodes.rows.back())["attrs_valid"] =
+        int64_t{0};
+    MutationRows(out.after, {kRemovedId}, kNeedsWritten);
+    out.after.at("held_inodes")
+        .rows.push_back(BareHold(out.after, kRemovedId, /*written=*/1));
+    out.rows = {{kRemovedId, int64_t{kRemovedFuseGen}, int64_t{1}, int64_t{1}}};
+    return out;
   }
   std::mt19937_64 gen = PlaceholderGenerator();
   uint32_t fuse_gen =
@@ -4156,8 +4189,19 @@ SqlOutcome Upserted(const SqlDb &db, std::span<const SqlCell> args) {
   int64_t id = last_id + 1;
   out.after.at("inodes").rows.push_back(
       NewInodeRow(out.after, id, fuse_gen, handle, stx, generation));
-  out.rows = {{id, int64_t{fuse_gen}, int64_t{1}}};
+  out.rows = {{id, int64_t{fuse_gen}, int64_t{1}, int64_t{0}}};
   return out;
+}
+
+// No row has the removed record's nodeid: it has a record because its row
+// went (DirCacheFS::RemovedRecords).
+bool NoRowOfTheRemoved(const SqlDb &db) {
+  const SqlTable &inodes = db.at("inodes");
+  size_t id = static_cast<size_t>(std::ranges::find(inodes.columns, "id") -
+                                  inodes.columns.begin());
+  return std::ranges::none_of(inodes.rows, [&](const SqlCells &row) {
+    return row[id] == SqlCell{kRemovedId};
+  });
 }
 
 // A row has a handle type if it has a handle.
@@ -4207,6 +4251,24 @@ std::vector<int64_t> ReplyVariants() {
                        ValueOf(kSomeReply, kSecondsPlace) +
                        ValueOf(kSomeReply, kNanosecondsPlace) +
                        ValueOf(kBase - 1, kNoTimePlace));
+  }
+  return variants;
+}
+
+// The variants of the scope with a removed record: each reply's type and a
+// reply whose times are none, of the row's object, and of another (its handle
+// is another).
+std::vector<int64_t> RemovedVariants() {
+  constexpr int64_t kSomeReply = 1;
+  std::vector<int64_t> variants;
+  for (int64_t handle : {0, 1}) {
+    int64_t probe = ValueOf(handle, kHandlePlace) +
+                    ValueOf(kSomeReply, kSecondsPlace) +
+                    ValueOf(kSomeReply, kNanosecondsPlace);
+    for (int64_t type = 0; type < kBase; ++type) {
+      variants.push_back(probe + ValueOf(type, kTypePlace));
+    }
+    variants.push_back(probe + ValueOf(kBase - 1, kNoTimePlace));
   }
   return variants;
 }
@@ -4288,7 +4350,38 @@ std::vector<SqlEntry> MakeUpsertEntries() {
       {"inodes.removing_only_link", {int64_t{0}, int64_t{1}}},
       // The one row has its own number: the probe's is it or is not.
       {"inodes.backing_ino", {kSqlOwnKey}}};
+  absl::btree_map<std::string_view, SqlCells> removed = {
+      {"inodes.handle_type", {int64_t{2}}},
+      {"inodes.handle", {std::string("AB")}},
+      {"inodes.attrs_valid", {int64_t{0}}},
+      {"inodes.removing_only_link", {int64_t{0}}},
+      {"inodes.backing_ino", {kSqlOwnKey, kSqlSharedNumber}},
+      // A dirty row that is a mutation's or not, of another seq than a new
+      // one's, and that needs less or more than a written file's.
+      {"dirty.reason", {std::string("mutation"), std::string("atime")}},
+      {"dirty.seq", {int64_t{0}, int64_t{2}}},
+      {"dirty.needs", {kNeedsChanged, kNeedsFailed}}};
   std::vector<SqlEquivalent> equivalent = DeletedHangers();
+  constexpr std::string_view kNoHoldYet =
+      "the row the hold is for was inserted just before, and a hold goes with "
+      "its inode's row, so there is none to conflict with; MarkWrittenHeld's "
+      "entry runs the statement over holds that are there, and finds it";
+  for (std::string_view mutant :
+       {"INSERT INTO held_inodes (inode, copied, : copied 0 -> 1",
+        "INSERT INTO held_inodes (inode, copied, : written 1 -> 0",
+        "INSERT INTO held_inodes (inode, copied, : drop SET term copied",
+        "INSERT INTO held_inodes (inode, copied, : drop SET term written",
+        "INSERT INTO held_inodes (inode, copied, : drop ON CONFLICT clause"}) {
+    equivalent.push_back({.mutant = mutant, .reason = kNoHoldYet});
+  }
+  equivalent.push_back(
+      {.mutant = "INSERT INTO inodes (id, backing_ino, bac: attrs_valid 1 -> 0",
+       .reason = "ReinstateInode makes the attributes unknown right after, in "
+                 "the same transaction"});
+  equivalent.push_back(
+      {.mutant = "INSERT INTO dirty (inode, reason, seq, n: < -> <= after "
+                 "needs",
+       .reason = "a row at the needs asked is set to them"});
   constexpr std::string_view kUpdate =
       "UPDATE inodes SET removing_only_link = 0: ";
   // As UpdateAttr's: the atime CASEs tell nothing where the times are equal.
@@ -4322,11 +4415,12 @@ std::vector<SqlEntry> MakeUpsertEntries() {
       .name = "UpsertInode",
       .group = SqlGroup::kUpsert,
       .tables = {"inodes", "dentries", "subvolumes", "directories", "symlinks",
-                 "xattrs", "held_inodes", "cache_state"},
+                 "xattrs", "held_inodes", "dirty", "cache_state"},
       .statements = {kSqlFindMatchingInodes, kSqlUpdateMatchingRow,
                      kSqlUpdateMatchingHandle, kSqlInsertNewRow,
-                     kSqlDeleteInode, kSqlRequireInode, kSqlInvalidateAttr},
-      .arguments = "ol",
+                     kSqlDeleteInode, kSqlRequireInode, kSqlInvalidateAttr,
+                     kSqlReinstateInode, kSqlInsertDirty, kSqlMarkWrittenHeld},
+      .arguments = "olf",
       .function = RunUpsertInode,
       .spec = Upserted,
       .rows_max = 2,
@@ -4342,9 +4436,20 @@ std::vector<SqlEntry> MakeUpsertEntries() {
                               .limits = ReplyVariants(),
                               .values = writing,
                               .tuples = AttrTuples()},
+      // A removed record holds the shared number: a row of that number or of
+      // its own, and a dirty row the removed inode may have kept.
+      .more_scopes = {SqlScopeShape{.id_values = {kFirstRowId, kRemovedId},
+                                    .row_tables = {"inodes", "dirty"},
+                                    .rows_max = 2,
+                                    .attribute_tuples = 1,
+                                    .limits = RemovedVariants(),
+                                    .values = removed,
+                                    .arguments = "olt"}},
       .equivalent = std::move(equivalent),
       .ids = {kFirstRowId, kSecondRowId},
-      .precondition = HandlesAreWhole});
+      .precondition = [](const SqlDb &db) {
+        return HandlesAreWhole(db) && NoRowOfTheRemoved(db);
+      }});
   return entries;
 }
 

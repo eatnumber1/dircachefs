@@ -8,11 +8,6 @@
 UPDATE inodes SET backing_ino = ?, backing_gen = ?, handle_type = ?, handle = ?,
 attrs_valid = 0 WHERE id = ?
 | todo
-INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen, handle_type, handle,
-attrs_valid, mode, nlink, uid, gid, rdev, size, blocks, blksize, atime_s,
-atime_ns, mtime_s, mtime_ns, ctime_s, ctime_ns, btime_s, btime_ns) VALUES (?, ?,
-?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-| todo
 SELECT id FROM inodes WHERE backing_ino = ? AND id != ?
 | todo
 UPDATE inodes SET backing_ino = ?, backing_gen = ?, handle_type = ?, handle = ?,
