@@ -2467,7 +2467,9 @@ def analyzer_problems(text):
     saves_ = [s for s in job_steps
               if (s["uses"] or "").startswith("actions/cache/save@")
               and ANALYZER_CACHE in s["body"]]
-    build = [s for s in job_steps if "bazel build" in run_text(s)]
+    # A `--nobuild` step (the module of test/non_root_module) builds nothing.
+    build = [s for s in job_steps if "bazel build" in run_text(s)
+             and "--nobuild" not in run_text(s)]
     trims = [s for s in job_steps if "trim_disk_cache" in run_text(s)]
     starts = [s for s in job_steps if "date +%s" in run_text(s)]
     if len(trims) != 1 or len(starts) != 1:
@@ -2556,6 +2558,7 @@ class StaticAnalyzerTest(unittest.TestCase):
              "steps.analyzertrim.outcome == 'success' }}",
              " && steps.analyzerbuild.outcome == 'success' }}"),
             ("--build_tag_filters=llvm_static_analyzer", "--nobuild"),
+            ("bazel build --nobuild", "bazel build"),
             ("steps.analyzer.outputs.cache-hit != 'true' && "
              "steps.analyzerbuild", "steps.analyzerbuild"),
             ("github.event_name == 'push' && steps.analyzer.outputs",
