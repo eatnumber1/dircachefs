@@ -3948,50 +3948,38 @@ What the helper's return means, by how the daemon ended
 
 How the daemon puts its lock file in place. Its files in `/run/dcfs` are named
 by the device number of its FUSE mount, `<major>_<minor>`, which exists only
-once mount(2) has made the mount, and everything that can fail is done before
-the mount (russ, 2026-12-11, "Option 1": a failed start leaves nothing;
-`docs/rules/design/dcfs-never-unmounts.md`). So before its mount (`MountFuse`),
-after its instance lock, the daemon makes its lock file under a name of its
-own (`PrepareDaemonFiles`): `pending-TOKEN.lock`, empty, made with `O_EXCL`
-and locked with `flock(LOCK_EX|LOCK_NB)`. TOKEN is 128 random bits, so that a
-start never touches a file it did not make (a pid would name a killed start's
-leftovers to the next process that has the pid). A name that is there already
-is another process's and is never removed. Any failure removes what was made,
-and the start fails with nothing mounted. A start killed before it published
-its file leaves it until `/run` is emptied at boot; nothing reads a pending
-name.
+once the mount is made, and a start that fails leaves nothing (russ,
+2026-12-11, "Option 1"; `docs/rules/design/dcfs-never-unmounts.md`). So before
+its mount (`MountFuse`), after its instance lock, the daemon makes its lock
+file under a name of its own (`PrepareDaemonFiles`): `pending-TOKEN.lock`,
+empty, made with `O_EXCL` and locked with `flock(LOCK_EX|LOCK_NB)`. TOKEN is
+128 random bits, so that a start never touches a file it did not make (a pid
+would name a killed start's leftovers to the next process that has the pid). A
+name that is there already is another process's and is never removed. Any
+failure removes what was made, and the start fails with nothing mounted. A
+start killed before it published its file leaves it until `/run` is emptied at
+boot; nothing reads a pending name.
 
-After the mount the daemon only renames (`PublishDaemonFiles`), every call
-through a held descriptor: it finds its device in `/proc/self/mountinfo` by
-the canonical mount point (resolved before the mount exists: afterwards a path
-lookup would ask the daemon, which is not serving yet) and renames its lock
-file to `<major>_<minor>.lock` (below, "Which lock key"), so that it appears
-there already locked. Nothing after that rename can fail. What can fail before
-it, after the mount, is a read of procfs or a rename on tmpfs running out of
-memory, and a signal ending the wait for an earlier daemon of the device
-number; then the daemon removes its pending file and leaves the device's name,
-another daemon's, and the mount is left dead with an ERROR, as when the
-kernel's FUSE_INIT is refused (dcfs never unmounts itself). As it shuts down,
-once its mount is gone, it removes its lock file's name, then closes its
-database and lets go of the instance lock. A daemon whose mount is left dead
-(a signal, a refused FUSE_INIT), that exited at once after a failed
-credential restore, or that cannot tell,
-leaves the file, as a killed daemon does: removed first, an unmount of the
-dead mount while the daemon still ran would find no lock file and return at
-once (`formal/instance.tla`, the known bug `instance_dead_mount_removes_files`).
-The next daemon of the device number replaces it.
+The mount is made detached (`MountFuse`; "The wrapper", "A mount attached
+last"), and its device number is asked of its descriptor. The daemon then
+renames its lock file to `<major>_<minor>.lock` (`PublishDaemonFiles`; below,
+"Which lock key"), through a held descriptor, so that it appears there already
+locked. It attaches nothing before that, so an `umount` of the mount, whenever
+it comes, finds the lock file of the daemon to wait for. What can fail with the
+mount made (the rename out of memory on tmpfs, a signal ending the wait for an
+earlier daemon of the device number, the cache's record of the connection, a
+FUSE_INIT the kernel refuses) removes the daemon's lock file and closes the
+mount, which goes. As it shuts down, once its mount is gone, it removes its
+lock file's name, then closes its database and lets go of the instance lock. A
+daemon whose mount is left dead (a signal), that exited at once after a failed
+credential restore, or that cannot tell, leaves the file, as a killed daemon
+does: removed first, an unmount of the dead mount while the daemon still ran
+would find no lock file and return at once (`formal/instance.tla`, the known
+bug `instance_dead_mount_removes_files`). The next daemon of the device number
+replaces it.
 
-An unmount while the daemon is still starting, after its mount and before its
-lock file has the device's name, does not wait: the helper finds no lock file,
-or a killed daemon's, whose maker has exited (`startup_window_test`).
-`mount(8)` has not returned then (it returns once the daemon answered
-FUSE_INIT), so systemd has not counted the unit mounted; such an unmount is a
-person's. Creating the superblock before attaching it (the new mount API:
-`fsopen`, `fsconfig`, `fsmount` give the device number before `move_mount`
-makes the mount visible) would close even this window and leave nothing to
-fail after the mount but `move_mount` itself; not done: dcfs's own mount
-(`fusewire/fuse_mount.h`) makes the mount(2) libfuse's `fuse_session_mount` made
-until row F440, byte for byte, which the guest tests pin.
+Until the start is done there is nothing to unmount at the mount point
+(`startup_window_test`).
 
 The helper waits only for its own mount's daemon: a killed daemon's lock file
 outlives it, and a daemon of the same database started by hand at another
@@ -4026,29 +4014,27 @@ only the lock file, in `/run/dcfs`, and fusectl's directories.
 
 **Which lock key** (decision for step 15.6b round 2). The device number can be
 reused: anonymous device numbers are freed during the unmount, so a mount made
-right after may get the same one while the old daemon is still exiting. A
-start that finds a file at `<major>_<minor>.lock` therefore takes its lock by
+right after may get the same one while the old daemon is still exiting. A start
+that finds a file at `<major>_<minor>.lock` therefore takes its lock by
 *blocking* `LOCK_EX` (it first tries without blocking and logs one INFO line,
-"still shutting down", only if it must wait), compares `fstat` of the
-descriptor with `fstatat` of the name, and only while it holds that lock and
-the file is still the one at the name renames its own lock file over it,
-letting go of the old one after. The holder unlinks the file before it
-exits, and another start may have replaced it meanwhile: a start that was
-granted the lock of a file no longer at the name looks again. If no file is
-at the name, the rename does not replace (`RENAME_NOREPLACE`), and one another
-start put there first (`EEXIST`) is looked at again. So the file at the name
-is replaced only by its lock's holder, a daemon's lock file stays at the name
-for as long as it lives, and two starts of one device number never both
-put theirs there (`formal/instance.tla`: `LockHeldWhileNamed`, `NamedToOwn`;
-the known bugs `instance_release_old_early` and `instance_rename_replaces`
-are the two shortcuts). A signal ends the daemon's wait with an error. The
-alternative, keying the file by the mount's *unique* mount id (`STATX_MNT_ID_UNIQUE`, which is never
-reused), was rejected: the daemon cannot `statx` its own mount point before it
-serves it (the call asks the daemon), and the id the mountinfo line of a mount
-that is about to be made carries is the old, reusable one; the unique id comes
-from `listmount`/`statmount`, a second lookup of the mount that this design avoids.
-The device number plus the blocking lock and the identity check is
-correct without either.
+"still shutting down", only if it must wait), and then renames its own lock
+file over whatever is at the name, letting go of the old one after. The old
+daemon removes the file by its name before it exits, so the wait for its lock
+is what keeps that from removing the new one's. No other start is at the name:
+the daemon holds a descriptor of its mount until the rename is done, and the
+kernel gives a device number to no other mount while one is open
+(`get_anon_bdev` and `free_anon_bdev`, `fs/super.c`: the number is freed as the
+superblock is shut down; `kernel_facts_detached_mount_test`,
+`TheDeviceNumberIsKeptUntilTheLastClose`). So the file at the name is replaced
+only once its lock's holder is gone, and a daemon's lock file stays at the name
+for as long as it lives (`formal/instance.tla`: `LockHeldWhileNamed`,
+`NamedToOwn`; the known bug `instance_sends_early` is a start that lets go of
+its mount too soon). A signal ends the daemon's wait with an error. The
+alternative, keying the file by the mount's *unique* mount id
+(`STATX_MNT_ID_UNIQUE`, which is never reused), was rejected: it names one
+mount, and a bind mount of the filesystem or its copy in another namespace has
+another, while the daemon is the superblock's. The device number plus the
+blocking lock is correct without it.
 
 **Did this unmount end the superblock?** A bind mount of the filesystem, an
 rbind, a copy in another mount namespace and `umount -r` on a busy mount all
