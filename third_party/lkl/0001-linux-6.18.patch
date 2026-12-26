@@ -1,0 +1,53 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+What the C sources of Linux 6.18 that are compiled with LKL's arch/lkl
+(README.md) need of either. LKL's own tree is Linux 6.18.0 with some of
+these changes made in it.
+
+- cpu.h: arch/lkl has a function that its own tree declares there.
+- asm-generic/atomic64.h: on 64 bits <linux/types.h> has atomic64_t.
+- sched.h, sched/task_stack.h: arch/lkl has functions of its own for a
+  thread's stack.
+--- a/include/linux/cpu.h
++++ b/include/linux/cpu.h
+@@ -180,3 +180,4 @@
+ void arch_tick_broadcast_exit(void);
+ void __noreturn arch_cpu_idle_dead(void);
++void cpu_yield_to_irqs(void);
+ 
+--- a/include/asm-generic/atomic64.h
++++ b/include/asm-generic/atomic64.h
+@@ -9,9 +9,11 @@
+ #define _ASM_GENERIC_ATOMIC64_H
+ #include <linux/types.h>
+ 
++#ifndef CONFIG_64BIT
+ typedef struct {
+ 	s64 counter;
+ } atomic64_t;
++#endif
+ 
+ #define ATOMIC64_INIT(i)	{ (i) }
+ 
+--- a/include/linux/sched/task_stack.h
++++ b/include/linux/sched/task_stack.h
+@@ -34,7 +34,7 @@
+ #endif
+ }
+ 
+-#else
++#elif !defined(__HAVE_THREAD_FUNCTIONS)
+ 
+ #define task_stack_page(task)	((void *)(task)->stack)
+ 
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1956,7 +1956,7 @@
+ 
+ #ifdef CONFIG_THREAD_INFO_IN_TASK
+ # define task_thread_info(task)	(&(task)->thread_info)
+-#else
++#elif !defined(__HAVE_THREAD_FUNCTIONS)
+ # define task_thread_info(task)	((struct thread_info *)(task)->stack)
+ #endif
+ 

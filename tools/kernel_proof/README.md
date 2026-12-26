@@ -1,0 +1,54 @@
+# Stand-ins for the kernel's calls, proved against the kernel
+
+A proof of dcfs's code (`tools/parser_proof`) ends at the system call: there a
+stand-in, a few lines of C++, does to a small model of the thread what the
+kernel does to the thread. The proof is worth what the stand-in is. Here each
+stand-in is proved against the kernel's own code of the call.
+
+So there are two proofs, which meet at the stand-in and share no module:
+
+- `//tools/kernel_proof:credential_calls_SERIES_proof_test` links the stand-in
+  and the kernel's code, so the module is under GPL-2.0-only;
+- `//tools/parser_proof:run_as_caller_proof_test` links dcfs's `RunAsCaller`,
+  its system call wrappers and the stand-in, so the module is under dcfs's own
+  licence.
+
+The stand-ins (`credential_calls.h`, `credential_calls.cc`) are under either
+licence (russ, 2026-12-26: "Let's prove the stand-ins like you suggest,
+dual-license those as GPL and polyform, and then prove dcfs against the
+stand-ins"). They include nothing else of the repository, and nothing of
+Abseil, so that the first proof has no code that the GPL does not go with.
+
+## What is proved
+
+The seven calls of a switch to the caller and back: `setfsuid`, `setfsgid`,
+`setgroups`, `getgroups`, `umask`, `capget` and `capset`, on each release that
+the test guests run (6.12, 6.18 and the latest). `harness_credential_calls.cc`
+says at its top what is proved of them and what is not.
+`credential_calls.h` lists the bounds; a proof of dcfs proves that dcfs keeps to
+them (`Require`).
+
+A test for each call, `..._vacuity_CALL_test`, shows that the proof reaches it.
+`plant_*_canary_test` are breaks that the proof must find, twelve in the
+stand-ins and one in the kernel.
+
+## How the kernel's code is read
+
+`kernel_bitcode.bzl` unpacks the kernel.org release, lays LKL's architecture
+over it (`third_party/lkl/README.md`), and has the kernel's own build compile
+the sources of the calls to LLVM's text. `kernel_glue.c` is compiled with them.
+It has the entry to the calls, and stands in for what lies below them: the
+allocator, which may refuse any allocation, and RCU, whose callbacks never run.
+
+## Adding a call
+
+1. Add its source to `_SOURCES` in `kernel_bitcode.bzl` and its entry to
+   `kernel_glue.c` and `kernel_glue.h`. A name that the link does not find is
+   one that the proof reaches and nobody defines: crux-llvm says which.
+2. Write the stand-in, with the kernel's function named above it, add the call
+   to the harness, and plant a break of each of its rules in `BUILD.bazel`.
+3. Use the stand-in in a proof of dcfs through a stub of the C library's
+   function (`tools/parser_proof/proof_only/credential_stubs.cc`).
+
+crux-llvm cannot use a pointer as a number, so code that hides bits in pointers
+or hashes them (the page cache, XArray) is out of reach.
