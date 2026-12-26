@@ -3,13 +3,11 @@
 #define TEST_QEMU_GUEST_BACKING_PROBES_H_
 
 // What the guest tests that compare dcfs with its backing share: a syscall's
-// result as text, a page-aligned buffer for O_DIRECT, the page cache residency
-// of a backing file, and the stacked overlayfs that makes the kernel refuse
-// FUSE passthrough, with the log line that says it did.
+// result as text, the page cache residency of a backing file, and the stacked
+// overlayfs that makes the kernel refuse FUSE passthrough, with the log line
+// that says it did.
 
 #include <cstddef>
-#include <cstdlib>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -17,14 +15,9 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/status.h"
+#include "test/qemu/guest/aligned_buffer.h"  // IWYU pragma: export
 
 namespace dcfs {
-
-// The x86-64 page size: arch/Kconfig:PAGE_SHIFT is 12 for 4 KiB pages
-// (arch/Kconfig:HAVE_PAGE_SIZE_4KB, which arch/x86/Kconfig:X86 selects,
-// Linux v7.3-rc7); a multiple of every logical block size the test disks
-// have.
-inline constexpr size_t kPage = 4096;
 
 // `dir` and `name` joined by a slash.
 std::string Path(std::string_view dir, std::string_view name);
@@ -54,12 +47,6 @@ inline std::string Outcome(const absl::Status &result) {
   }
   return "0";
 }
-
-// A page-aligned buffer holding a recognisable pattern, for O_DIRECT.
-using AlignedBuffer = std::unique_ptr<char[], decltype(&std::free)>;
-
-// A `size`-byte AlignedBuffer of the letters a to z, repeated.
-AlignedBuffer MakeAlignedBuffer(size_t size);
 
 // The number of pages of `path`'s first `length` bytes that are in its page
 // cache. mincore(2) on a file mapping reports page cache residency and a
