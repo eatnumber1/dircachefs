@@ -1,30 +1,39 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-py_test(
+cc_test(
     name = "headings_test",
     size = "small",
     timeout = "short",
-    srcs = ["headings_test.py"],
-    args = [
-        "$(location :cpp.md)",
-        "$(location :python.md)",
-        "$(location :shell.md)",
-        "$(location :markdown.md)",
-    ],
+    srcs = ["headings_test.cc"],
     data = [
         ":cpp.md",
         ":markdown.md",
         ":python.md",
         ":shell.md",
     ],
-    main = "headings_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "CPP_GUIDE": "$(rootpath :cpp.md)",
+        "MARKDOWN_GUIDE": "$(rootpath :markdown.md)",
+        "PYTHON_GUIDE": "$(rootpath :python.md)",
+        "SHELL_GUIDE": "$(rootpath :shell.md)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//tools:script_test",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@re2//:re2",
+    ],
 )
 
 # Each guide rendered to GitHub-flavored Markdown with the pinned pandoc.
@@ -78,3 +87,6 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+# clang-tidy and the custom matchers over every C++ target above (25.21).
+style_findings_here()

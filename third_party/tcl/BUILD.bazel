@@ -1,41 +1,61 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
 exports_files(["BUILD.tcl", "sources.bzl"])
 
-py_test(
+cc_test(
     name = "tclsh_test",
     size = "small",
-    srcs = ["tclsh_test.py"],
-    args = [
-        "$(rootpath @tcl//:tclsh)",
-        "$(rootpath @tcl//:library/init.tcl)",
-    ],
+    srcs = ["tclsh_test.cc"],
     data = [
-        "@tcl//:library", "@tcl//:library/init.tcl",
+        "@tcl//:library",
+        "@tcl//:library/init.tcl",
         "@tcl//:tclsh",
     ],
+    env = {
+        "TCLSH": "$(rootpath @tcl//:tclsh)",
+        "TCL_INIT": "$(rootpath @tcl//:library/init.tcl)",
+    },
+    # A sanitized tclsh is linked dynamically, and the test says it is static.
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//test/qemu:elf_interpreter",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
-py_test(
+cc_test(
     name = "lists_test",
     size = "small",
-    srcs = ["lists_test.py"],
-    args = [
-        "$(rootpath @tcl//:unix/Makefile.in)",
-        "$(rootpath :sources.bzl)",
-    ],
+    srcs = ["lists_test.cc"],
     data = [
         "sources.bzl",
         "@tcl//:unix/Makefile.in",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "MAKEFILE_IN": "$(rootpath @tcl//:unix/Makefile.in)",
+        "SOURCES_BZL": "$(rootpath :sources.bzl)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@re2//:re2",
+    ],
 )
 
 test_suite(name = "every_test", tags = ["manual"])
@@ -46,3 +66,6 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+# clang-tidy and the custom matchers over every C++ target above (25.21).
+style_findings_here()

@@ -54,9 +54,15 @@ third_party/pynfs/pynfs_files.h | ours | - | - | -
 third_party/pynfs/pynfs_file_test.cc | ours | - | - | -
 third_party/pynfs/pynfs_parser_test.cc | ours | - | - | -
 third_party/sqlite_src/source_id.c | ours | - | - | -
+third_party/llvm/source_overlay_test.cc | ours | - | - | -
 third_party/llvm/support_test.cc | ours | - | - | -
 third_party/llvm/static_analyzer_test.cc | ours | - | - | -
 third_party/ltp/pkg_config_stub.cc | ours | - | - | -
+third_party/abseil_tips/index_test.cc | ours | - | - | -
+third_party/abseil_tips/make_index_main.cc | ours | - | - | -
+third_party/abseil_tips/make_index_test.cc | ours | - | - | -
+third_party/abseil_tips/tips_index.cc | ours | - | - | -
+third_party/abseil_tips/tips_index.h | ours | - | - | -
 third_party/debian/closure_check.cc | ours | - | - | -
 third_party/debian/closure_check.h | ours | - | - | -
 third_party/debian/closure_check_test.cc | ours | - | - | -
@@ -76,4 +82,11 @@ third_party/debian/tree_links_test.cc | ours | - | - | -
 third_party/debian/tree_shape_test.cc | ours | - | - | -
 third_party/debian/trixie_lists_test.cc | ours | - | - | -
 third_party/debian/version_check_test.cc | ours | - | - | -
+third_party/google_styleguide/headings_test.cc | ours | - | - | -
+third_party/sqlite_src/gen_sources.cc | ours | - | - | -
+third_party/sqlite_src/identity_test.cc | ours | - | - | -
+third_party/sqlite_src/lists_test.cc | ours | - | - | -
+third_party/sqlite_src/testfixture_test.cc | ours | - | - | -
+third_party/tcl/lists_test.cc | ours | - | - | -
+third_party/tcl/tclsh_test.cc | ours | - | - | -
 

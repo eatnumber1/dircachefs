@@ -12251,6 +12251,7 @@ qemu_cc_test(
 cc_library(
     name = "elf_interpreter",
     testonly = 1,
+    visibility = ["//third_party/tcl:__pkg__"],
     srcs = ["guest/elf_interpreter.cc"],
     hdrs = ["guest/elf_interpreter.h"],
     deps = [
