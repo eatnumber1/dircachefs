@@ -746,9 +746,6 @@ struct Plan {
   std::vector<std::string> fixed = {};  // table.column the scope holds still
   std::string arguments = {};           // the kinds of the arguments here
   bool durable = false;                 // the function nests in a kSync one
-  // The texts the function prepared over the scope (set by the baseline): a
-  // mutant of another text is not run here, it cannot show.
-  std::vector<std::string> prepared = {};
 };
 
 const TableInfo *absl_nullable Find(const std::vector<TableInfo> &tables,
@@ -1772,9 +1769,13 @@ absl::StatusOr<SqlDb> Dump(sqlite3::Connection &conn, const Plan &plan) {
   return out;
 }
 
+// Whether what the function left is read back, or it only runs.
+enum class After : uint8_t { kRead, kLeft };
+
 absl::StatusOr<Observed> Observe(Harness &h, const Plan &plan,
                                  const SqlEntry &entry, const SqlDb &db,
-                                 std::span<const SqlCell> args) {
+                                 std::span<const SqlCell> args,
+                                 After after = After::kRead) {
   Observed seen;
   absl::Status ended = h.conn.Transaction(
       [&]() -> absl::Status {
@@ -1787,6 +1788,9 @@ absl::StatusOr<Observed> Observe(Harness &h, const Plan &plan,
         absl::StatusOr<std::vector<SqlCells>> result =
             entry.function(h.context, args);
         TheHook().in_function = false;
+        if (after == After::kLeft) {
+          return AbortedErrorBuilder() << "rolled back";
+        }
         ASSIGN_OR_RETURN(seen.impossible_after, Violates(h.conn, plan));
         ASSIGN_OR_RETURN(seen.after, Dump(h.conn, plan));
         seen.code = result.status().code();
@@ -1888,6 +1892,9 @@ struct ScopeResult {
   std::string spec_problem = {};  // the first thing the specification asked of
                                   // the database that it does not hold
   absl::btree_set<std::string> columns_named = {};  // by the specification
+  std::vector<std::string> prepared = {};           // by the function
+  // Whether the function ran on every database and prepared nothing of its own.
+  bool prepared_nothing = false;
 };
 
 // Gives `see` every database of the plan's scope, fewest rows first, and how
@@ -1916,83 +1923,6 @@ absl::Status ForEachDatabase(
   }
   return absl::OkStatus();
 }
-
-// Every database of the plan's scope, with every arguments, through the
-// function on a connection.
-class ScopeRun {
- public:
-  ScopeRun(const Plan &plan, const SqlEntry &entry, sqlite3::Connection conn)
-      : plan_(plan),
-        entry_(entry),
-        harness_(std::move(conn)),
-        arguments_(Arguments(plan.arguments, plan)) {}
-
-  absl::StatusOr<ScopeResult> Run() {
-    RETURN_IF_ERROR(ForEachDatabase(
-        plan_, entry_,
-        [&](const SqlDb &db, size_t /*rows*/) -> absl::StatusOr<bool> {
-          RETURN_IF_ERROR(TryArguments(db));
-          return true;
-        }));
-    return result_;
-  }
-
- private:
-  // Notes where the function and its specification differ on `db`.
-  absl::Status TryArguments(const SqlDb &db) {
-    for (const SqlCells &args : arguments_) {
-      ASSIGN_OR_RETURN(Observed got,
-                       Observe(harness_, plan_, entry_, db, args));
-      if (got.impossible_before) {
-        continue;
-      }
-      ++result_.databases;
-      SqlOutcome want = Specified(entry_, db, args);
-      NoteSpecProblem();
-      if (!Same(want, got) || got.impossible_after) {
-        Differs(db, args, want, got);
-      }
-    }
-    return absl::OkStatus();
-  }
-
-  void NoteSpecProblem() {
-    std::vector<std::string> &problems = SqlSpecProblems();
-    if (result_.spec_problem.empty() && !problems.empty()) {
-      result_.spec_problem = problems.front();
-    }
-    problems.clear();
-    result_.columns_named.insert(SqlSpecColumns().begin(),
-                                 SqlSpecColumns().end());
-    SqlSpecColumns().clear();
-  }
-
-  void Differs(const SqlDb &db, const SqlCells &args, const SqlOutcome &want,
-               const Observed &got) {
-    ++result_.differing;
-    size_t rows = 0;
-    for (const auto &[name, table] : db) {
-      rows += table.rows.size();
-    }
-    if (result_.differing > 1 && rows >= result_.example_rows) {
-      return;
-    }
-    result_.example_rows = rows;
-    result_.example = absl::StrCat(
-        "database", Show(db), "; arguments ", Show(std::vector<SqlCells>{args}),
-        "; got ", absl::StatusCodeToString(got.code), " ", Show(got.rows),
-        Show(got.after),
-        got.impossible_after ? " (a database the invariant rules refuse)" : "",
-        "; specification says ", absl::StatusCodeToString(want.code), " ",
-        Show(want.rows), Show(want.after), ShowAlternatives(want));
-  }
-
-  const Plan &plan_;
-  const SqlEntry &entry_;
-  Harness harness_;
-  std::vector<SqlCells> arguments_;
-  ScopeResult result_ = {};
-};
 
 // ---------------------------------------------------------------------------
 // The mutants of an entry.
@@ -2149,40 +2079,48 @@ class MutantInPlace {
   MutantRun &run_;
 };
 
-// Runs each mutant that no scope has found yet through a scope, up to the first
-// database that finds it. Each database is made, and its specification asked,
-// once for all of them: that was most of the time when each mutant went through
-// the scope by itself. A mutant listed as changing nothing is run on the
+// Whether a part checks the function itself against its specification, or only
+// its mutants.
+enum class Baseline : uint8_t { kChecked, kElsewhere };
+
+// The function and each mutant that no scope has found yet through a scope, a
+// mutant up to the first database that finds it. Each database is made, and its
+// specification asked, once for all of them: that is most of the time.
+//
+// A mutant waits until the function first prepares its text: until then the two
+// do the same. Where the baseline is checked elsewhere, the function runs only
+// while a mutant waits. A mutant listed as changing nothing is run on the
 // default bound of rows, not the scope's raised one.
-class MutantScope {
+class ScopeRun {
  public:
-  MutantScope(const Plan &plan, const SqlEntry &entry)
+  ScopeRun(const Plan &plan, const SqlEntry &entry, Baseline baseline,
+           sqlite3::Connection conn)
       : plan_(plan),
         entry_(entry),
+        baseline_(baseline),
+        harness_(std::move(conn)),
         arguments_(Arguments(plan.arguments, plan)) {}
 
-  absl::Status Run(std::vector<MutantRun> &runs) {
+  absl::StatusOr<ScopeResult> Run(std::vector<MutantRun> &runs) {
     for (MutantRun &run : runs) {
-      if (run.found || !RunsHere(run)) {
+      if (run.found) {
         continue;
       }
-      ASSIGN_OR_RETURN(sqlite3::Connection conn,
-                       EmptyConnection(WithSchema(entry_, run.mutant->script)));
-      live_.push_back(Live{
-          .run = &run, .harness = std::make_unique<Harness>(std::move(conn))});
+      if (run.mutant->from.empty()) {  // of the schema: it waits for no text
+        RETURN_IF_ERROR(GoLive(run));
+      } else {
+        waiting_.push_back(&run);
+      }
     }
-    return ForEachDatabase(plan_, entry_, [&](const SqlDb &db, size_t rows) {
-      return TryMutants(db, rows);
-    });
+    RETURN_IF_ERROR(ForEachDatabase(
+        plan_, entry_,
+        [&](const SqlDb &db, size_t rows) { return See(db, rows); }));
+    result_.prepared_nothing =
+        FunctionRuns() && absl::c_all_of(result_.prepared, Infrastructure);
+    return std::move(result_);
   }
 
  private:
-  // A mutant runs only in a scope whose function prepared its text.
-  bool RunsHere(const MutantRun &run) const {
-    return run.mutant->from.empty() ||
-           absl::c_linear_search(plan_.prepared, run.mutant->from);
-  }
-
   // A mutant that no database has told from the original yet.
   struct Live {
     MutantRun *absl_nonnull run;
@@ -2190,26 +2128,90 @@ class MutantScope {
     absl_nonnull std::unique_ptr<Harness> harness;
   };
 
-  // Runs the live mutants on `db`, which has `rows` rows; those it finds, and
-  // the listed ones once it is over their bound, live no longer. Whether any
-  // lives.
-  absl::StatusOr<bool> TryMutants(const SqlDb &db, size_t rows) {
+  bool FunctionRuns() const {
+    return baseline_ == Baseline::kChecked || !waiting_.empty();
+  }
+
+  // Runs `db`, which has `rows` rows; whether there is more to see.
+  absl::StatusOr<bool> See(const SqlDb &db, size_t rows) {
+    if (rows > static_cast<size_t>(kSqlDefaultRowsMax)) {
+      std::erase_if(waiting_, [](const MutantRun *absl_nonnull run) {
+        return run->listed;
+      });
+      std::erase_if(live_, [](const Live &one) { return one.run->listed; });
+    }
     wants_.assign(arguments_.size(), std::nullopt);
-    std::vector<Live> left;
-    for (Live &one : live_) {
-      if (one.run->listed && rows > static_cast<size_t>(kSqlDefaultRowsMax)) {
+    if (FunctionRuns()) {
+      TheHook().record = &result_.prepared;
+      absl::Status ran = RunFunction(db);
+      TheHook().record = nullptr;
+      RETURN_IF_ERROR(ran);
+      RETURN_IF_ERROR(WakeWaiting());
+    }
+    RETURN_IF_ERROR(TryMutants(db));
+    return FunctionRuns() || !live_.empty();
+  }
+
+  absl::Status RunFunction(const SqlDb &db) {
+    for (size_t a = 0; a < arguments_.size(); ++a) {
+      if (baseline_ == Baseline::kElsewhere) {
+        RETURN_IF_ERROR(
+            Observe(harness_, plan_, entry_, db, arguments_[a], After::kLeft)
+                .status());
         continue;
       }
+      ASSIGN_OR_RETURN(Observed got,
+                       Observe(harness_, plan_, entry_, db, arguments_[a]));
+      if (got.impossible_before) {
+        continue;
+      }
+      ++result_.databases;
+      SqlOutcome want = Specified(entry_, db, arguments_[a]);
+      NoteSpecProblem();
+      if (!Same(want, got) || got.impossible_after) {
+        Differs(db, arguments_[a], want, got);
+      }
+      wants_[a] = std::move(want);
+    }
+    return absl::OkStatus();
+  }
+
+  absl::Status GoLive(MutantRun &run) {
+    ASSIGN_OR_RETURN(sqlite3::Connection conn,
+                     EmptyConnection(WithSchema(entry_, run.mutant->script)));
+    live_.push_back(Live{
+        .run = &run, .harness = std::make_unique<Harness>(std::move(conn))});
+    return absl::OkStatus();
+  }
+
+  // The waiting mutants whose text the function has prepared by now go live.
+  absl::Status WakeWaiting() {
+    std::vector<MutantRun *absl_nonnull> still;
+    for (MutantRun *run : waiting_) {
+      if (absl::c_linear_search(result_.prepared, run->mutant->from)) {
+        RETURN_IF_ERROR(GoLive(*run));
+      } else {
+        still.push_back(run);
+      }
+    }
+    waiting_ = std::move(still);
+    return absl::OkStatus();
+  }
+
+  // Runs the live mutants on `db`; those it finds live no longer.
+  absl::Status TryMutants(const SqlDb &db) {
+    std::vector<Live> left;
+    for (Live &one : live_) {
       ASSIGN_OR_RETURN(one.run->found, Finds(db, one));
       if (!one.run->found) {
         left.push_back(std::move(one));
       }
     }
     live_ = std::move(left);
-    // (What it asked and named was noted when the function itself ran.)
+    // (What it asked and named is noted when the function itself runs.)
     SqlSpecProblems().clear();
     SqlSpecColumns().clear();
-    return !live_.empty();
+    return absl::OkStatus();
   }
 
   // Whether the function with the mutant in place differs from what the
@@ -2233,13 +2235,48 @@ class MutantScope {
     return false;
   }
 
+  void NoteSpecProblem() {
+    std::vector<std::string> &problems = SqlSpecProblems();
+    if (result_.spec_problem.empty() && !problems.empty()) {
+      result_.spec_problem = problems.front();
+    }
+    problems.clear();
+    result_.columns_named.insert(SqlSpecColumns().begin(),
+                                 SqlSpecColumns().end());
+    SqlSpecColumns().clear();
+  }
+
+  void Differs(const SqlDb &db, const SqlCells &args, const SqlOutcome &want,
+               const Observed &got) {
+    ++result_.differing;
+    size_t rows = 0;
+    for (const auto &[name, table] : db) {
+      rows += table.rows.size();
+    }
+    if (result_.differing > 1 && rows >= result_.example_rows) {
+      return;
+    }
+    result_.example_rows = rows;
+    result_.example = absl::StrCat(
+        "database", Show(db), "; arguments ", Show(std::vector<SqlCells>{args}),
+        "; got ", absl::StatusCodeToString(got.code), " ", Show(got.rows),
+        Show(got.after),
+        got.impossible_after ? " (a database the invariant rules refuse)" : "",
+        "; specification says ", absl::StatusCodeToString(want.code), " ",
+        Show(want.rows), Show(want.after), ShowAlternatives(want));
+  }
+
   const Plan &plan_;
   const SqlEntry &entry_;
+  Baseline baseline_;
+  Harness harness_;  // the function's own
   std::vector<SqlCells> arguments_;
+  std::vector<MutantRun *absl_nonnull> waiting_ = {};
   std::vector<Live> live_ = {};
   // What the specification says of the database, for each of the arguments it
   // was asked for.
   std::vector<std::optional<SqlOutcome>> wants_ = {};
+  ScopeResult result_ = {};
 };
 
 // What is wrong with what the scopes made of a mutant, if anything.
@@ -2270,38 +2307,27 @@ std::optional<std::string> ProblemOf(const MutantRun &run) {
 
 namespace {
 
-// The function against its specification over the scope, and what it prepared.
-absl::Status CheckBaseline(const SqlEntry &entry, Plan &plan,
-                           std::vector<std::string> &prepared,
-                           SqlEntryReport &report) {
-  ASSIGN_OR_RETURN(sqlite3::Connection conn,
-                   EmptyConnection(WithSchema(entry, "")));
-  ScopeRun baseline(plan, entry, std::move(conn));
-  TheHook().record = &plan.prepared;
-  absl::StatusOr<ScopeResult> base = baseline.Run();
-  TheHook().record = nullptr;
-  prepared.insert(prepared.end(), plan.prepared.begin(), plan.prepared.end());
-  RETURN_IF_ERROR(base.status());
-  report.databases += base->databases;
-  if (!base->spec_problem.empty()) {
-    report.problems.push_back(base->spec_problem);
+// What is wrong with the function over a scope, by a run that checked it.
+void CheckBaseline(const Plan &plan, const ScopeResult &base,
+                   std::vector<std::string> &problems) {
+  if (!base.spec_problem.empty()) {
+    problems.push_back(base.spec_problem);
   }
-  for (const std::string &column : base->columns_named) {
+  for (const std::string &column : base.columns_named) {
     if (!plan.varying.contains(column) &&
         !absl::c_linear_search(plan.fixed, column)) {
-      report.problems.push_back(absl::StrCat(
+      problems.push_back(absl::StrCat(
           "the specification names ", column,
           ", which does not vary in the scope: name it in .vary, hold it "
           "still in .fixed (another scope then varies it), or the "
           "specification says only what the program under test left"));
     }
   }
-  if (base->differing > 0) {
-    report.problems.push_back(absl::StrCat(
-        base->differing, " of ", base->databases,
-        " runs differ from the specification; the smallest: ", base->example));
+  if (base.differing > 0) {
+    problems.push_back(absl::StrCat(
+        base.differing, " of ", base.databases,
+        " runs differ from the specification; the smallest: ", base.example));
   }
-  return absl::OkStatus();
 }
 
 // What is wrong with the mutants as a whole: a statement no operator changes,
@@ -2437,13 +2463,7 @@ absl::Status CheckEntry(const SqlEntry &entry, SqlPart part,
   if (!report.problems.empty()) {
     return absl::OkStatus();
   }
-  std::vector<std::string> prepared;  // by the function in all the scopes
-  for (Plan &plan : plans) {
-    RETURN_IF_ERROR(CheckBaseline(entry, plan, prepared, report));
-  }
-  CheckPrepared(entry, prepared, report.problems);
   CheckScopes(plans, report.problems);
-  CheckScopeSize(entry, report);
   ASSIGN_OR_RETURN(std::vector<Mutant> mutants,
                    MutantsOf(entry, plans.front()));
   CheckMutantList(entry, mutants, report.problems);
@@ -2452,8 +2472,28 @@ absl::Status CheckEntry(const SqlEntry &entry, SqlPart part,
   for (const MutantRun &run : runs) {
     report.ran.emplace_back(run.mutant->description);
   }
-  for (const Plan &plan : plans) {
-    RETURN_IF_ERROR(MutantScope(plan, entry).Run(runs));
+  Baseline baseline =
+      part.index == 0 ? Baseline::kChecked : Baseline::kElsewhere;
+  std::vector<std::string> prepared;  // by the function in all the scopes
+  for (size_t at = 0; at < plans.size(); ++at) {
+    ASSIGN_OR_RETURN(sqlite3::Connection conn,
+                     EmptyConnection(WithSchema(entry, "")));
+    ASSIGN_OR_RETURN(
+        ScopeResult scope,
+        ScopeRun(plans[at], entry, baseline, std::move(conn)).Run(runs));
+    report.databases += scope.databases;
+    prepared.insert(prepared.end(), scope.prepared.begin(),
+                    scope.prepared.end());
+    if (scope.prepared_nothing) {
+      report.problems.push_back(
+          absl::StrCat("the function prepares nothing in scope ", at,
+                       ": no mutant of a statement runs there"));
+    }
+    CheckBaseline(plans[at], scope, report.problems);
+  }
+  if (baseline == Baseline::kChecked) {
+    CheckPrepared(entry, prepared, report.problems);
+    CheckScopeSize(entry, report);
   }
   for (const MutantRun &run : runs) {
     ++report.mutants;

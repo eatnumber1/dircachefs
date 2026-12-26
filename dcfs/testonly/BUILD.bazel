@@ -1463,11 +1463,9 @@ SQL_GROUPS = {
 }
 
 # The groups with a target for each of so many parts (SqlPart), each of which
-# runs every entry's baseline and a share of its mutants: targets, not shards of
-# one, so that CI deals them over its runners. Each part more repeats the
-# baseline: recover took 2099 s in 16 parts, the longest 319 s, and takes 706 s
-# in 4, the longest 205 s (2026-12-25). They are "eternal": a sanitizer's build
-# takes several times as long.
+# runs a share of every entry's mutants, and part 0 alone its baseline too:
+# targets, not shards of one, so that CI deals them over its runners. They are
+# "eternal": a sanitizer's build takes several times as long.
 SQL_GROUP_PARTS = {
     "recover": 4,
 }

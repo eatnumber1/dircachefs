@@ -18,6 +18,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/context.h"
@@ -762,8 +763,8 @@ TEST(SqlCheck, AnUpsertsSetTermsAndConflictClauseAreMutated) {
   EXPECT_EQ(report.found, 5);
 }
 
-// An entry checked in parts: each part runs the baseline and its share of the
-// mutants, and the parts together run every mutant once, found or listed.
+// An entry checked in parts: each part runs its share of the mutants, and the
+// parts together run every mutant once, found or listed.
 TEST(SqlCheck, ThePartsOfAnEntryRunEveryMutantOnce) {
   constexpr size_t kParts = 3;
   int found = 0;
@@ -784,6 +785,107 @@ TEST(SqlCheck, ThePartsOfAnEntryRunEveryMutantOnce) {
   EXPECT_EQ(ran.size(), 5);
   EXPECT_EQ(absl::btree_set<std::string>(ran.begin(), ran.end()).size(), 5);
   EXPECT_EQ(found, 5);
+}
+
+// The parts of the check of `entry`, in order.
+std::vector<SqlEntryReport> PartsOf(const SqlEntry &entry, size_t count) {
+  std::vector<SqlEntryReport> reports;
+  reports.reserve(count);
+  for (size_t index = 0; index < count; ++index) {
+    reports.push_back(
+        SqlCheckEntry(entry, SqlPart{.index = index, .count = count}));
+  }
+  return reports;
+}
+
+// A function that is wrong is reported by part 0, the one that checks it.
+TEST(SqlCheck, PartZeroAloneChecksTheFunctionItself) {
+  SqlEntry entry = EntryOf("IsDirComplete");
+  entry.function = [right = std::move(entry.function)](
+                       Context &ctx, std::span<const SqlCell> args)
+      -> absl::StatusOr<std::vector<SqlCells>> {
+    ASSIGN_OR_RETURN(std::vector<SqlCells> rows, right(ctx, args));
+    rows.push_back({kAnswerNobodyGives});
+    return rows;
+  };
+  std::vector<SqlEntryReport> parts = PartsOf(entry, 2);
+  EXPECT_THAT(parts[0].problems, Contains(HasSubstr("differ")));
+  EXPECT_GT(parts[0].databases, 0);
+  EXPECT_EQ(parts[1].databases, 0);
+}
+
+constexpr std::string_view kSetUid = "UPDATE extra SET uid = 1 WHERE k = ?1";
+constexpr std::string_view kSetGid = "UPDATE extra SET gid = 2 WHERE k = ?1";
+
+// Its second statement is prepared only where the first changed a row: not on
+// the first database of the scope, which is empty.
+SqlEntry LateStatementEntry() {
+  SqlEntry entry = ExtraEntry(kSetUid, [](SqlDb &db, int64_t key) {
+    for (const SqlRow &row : SqlRowsOf(db, "extra")) {
+      if (row.Int("k") == key) {
+        row["uid"] = int64_t{1};
+        row["gid"] = int64_t{2};
+      }
+    }
+  });
+  entry.statements.emplace_back(kSetGid);
+  entry.function = [](Context &ctx, std::span<const SqlCell> args)
+      -> absl::StatusOr<std::vector<SqlCells>> {
+    for (std::string_view sql : {kSetUid, kSetGid}) {
+      ASSIGN_OR_RETURN(sqlite3::Statement * stmt, ctx.db.Prepared(sql));
+      RETURN_IF_ERROR(stmt->Bind(1, std::get<int64_t>(args[0])));
+      RETURN_IF_ERROR(stmt->ExecuteOnce());
+      if (ctx.db.Changes() == 0) {
+        break;
+      }
+    }
+    return std::vector<SqlCells>{};
+  };
+  return entry;
+}
+
+// A mutant of a statement that only a later database has the function prepare
+// is run there, in a part that does not check the function too.
+TEST(SqlCheck, AMutantOfALatePreparedStatementIsRun) {
+  constexpr size_t kParts = 2;
+  std::vector<std::string> mutants;
+  int found = 0;
+  for (const SqlEntryReport &part : PartsOf(LateStatementEntry(), kParts)) {
+    EXPECT_THAT(part.problems, IsEmpty());
+    mutants.insert(mutants.end(), part.ran.begin(), part.ran.end());
+    found += part.found;
+  }
+  EXPECT_EQ(static_cast<size_t>(found), mutants.size());
+  // Two listed ones, so that each part has one: that it is found is said.
+  std::vector<std::string> late;
+  for (const std::string &name : mutants) {
+    if (absl::StrContains(name, "gid")) {
+      late.push_back(name);
+    }
+  }
+  ASSERT_GE(late.size(), kParts);
+  SqlEntry entry = LateStatementEntry();
+  for (size_t i = 0; i < kParts; ++i) {
+    entry.equivalent.push_back({.mutant = late[i], .reason = "it is not"});
+  }
+  for (const SqlEntryReport &part : PartsOf(entry, kParts)) {
+    EXPECT_THAT(part.problems,
+                Contains(HasSubstr("is listed as changing nothing")));
+  }
+}
+
+// A function that prepares nothing has no mutant run: each part says so.
+TEST(SqlCheck, ReportsAFunctionThatPreparesNothing) {
+  SqlEntry entry = LateStatementEntry();
+  entry.function =
+      [](Context &,
+         std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
+    return std::vector<SqlCells>{};
+  };
+  for (const SqlEntryReport &part : PartsOf(entry, 2)) {
+    EXPECT_THAT(part.problems, Contains(HasSubstr("prepares nothing")));
+    EXPECT_THAT(part.problems, Contains(HasSubstr("the mutant never ran")));
+  }
 }
 
 // What a specification asked of a database that it does not hold goes to a

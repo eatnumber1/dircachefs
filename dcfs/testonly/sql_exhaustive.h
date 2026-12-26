@@ -339,14 +339,13 @@ constexpr int kSqlKeepingSets = 3;
 // The databases a scope has before its entry must say why (large_scope).
 constexpr int64_t kSqlDatabasesMax = 100'000;
 
-// One part of an entry's check, for a group with a target for each part
-// (SQL_GROUP_PARTS in BUILD.bazel): every part runs the baseline over all
-// scopes and the checks of the prepared texts, and a share of the mutants: the
-// ones whose place in the entry's list (the listed equivalents dealt first, one
-// to a part, then the others), counted from 0, leaves `index` when divided by
-// `count`. The parts together run each mutant once; a part that is out of range
-// is refused, and sql_exhaustive_check_test says that a group's targets are all
-// of its parts.
+// One part of an entry's check (SQL_GROUP_PARTS in BUILD.bazel). Part 0 alone
+// checks the function itself, over all scopes: another part, run alone, is
+// green though the function is wrong. Every part checks a share of the mutants
+// against the specification: the ones whose place in the entry's list (the
+// listed equivalents first, then the others), counted from 0, leaves `index`
+// when divided by `count`. sql_exhaustive_check_test says that a group's
+// targets are all of its parts.
 struct SqlPart {
   size_t index = 0;
   size_t count = 1;
@@ -354,7 +353,7 @@ struct SqlPart {
 
 struct SqlEntryReport {
   std::vector<std::string> problems;  // empty: the entry holds
-  int64_t databases = 0;              // run for the baseline
+  int64_t databases = 0;              // run for the baseline, by part 0
   int mutants = 0;                    // run by this part
   int found = 0;
   int mutants_total = 0;         // all of the entry's, whichever part runs them
