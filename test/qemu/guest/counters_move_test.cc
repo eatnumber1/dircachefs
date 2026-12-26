@@ -195,9 +195,15 @@ TEST(CountersMoveTest, EveryCounterOfADaemonMoves) {
   ASSERT_THAT(WaitForReleases(daemon), IsOk());
   ASSERT_THAT(StillZero(moved), IsOk());
   // The kernel forgets what it knows of the mount: one inode by an unlink,
-  // the rest together.
+  // read before another is queued, and the rest together: queued while the
+  // daemon is stopped, for one that keeps up reads each by itself
+  // (fs/fuse/dev.c:fuse_read_forget, Linux v6.18.68).
   ASSERT_THAT(syscalls::unlink(At("dir/file")), IsOk());
-  ASSERT_THAT(DropKernelCaches(), IsOk());
+  ASSERT_THAT(QueuedForgetsRead(daemon), IsOk());
+  ASSERT_THAT(mount->Stop(), IsOk());
+  absl::Status dropped = DropKernelCaches();
+  ASSERT_THAT(mount->Continue(), IsOk());
+  ASSERT_THAT(dropped, IsOk());
   ASSERT_THAT(WaitForForgets(daemon), IsOk());
   ASSERT_OK_AND_ASSIGN(absl::btree_set<std::string> zero, StillZero(moved));
   EXPECT_THAT(zero, UnorderedElementsAreArray(StillNames()));
