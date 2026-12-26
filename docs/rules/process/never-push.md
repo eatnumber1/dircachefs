@@ -17,8 +17,10 @@ index_text: Only the Integration session pushes and publishes (russ, 2026-12-22)
 ---
 
 Only Integration may push main. Only Integration may publish. Integration
-must push main by fast-forward. Integration may push a branch. A cloud thread
-may push a cloud branch. A cloud thread must not open a pull request.
+must push main by fast-forward. Only Integration or a cloud thread may push a
+branch. Integration must not push a branch by force. Integration must not push
+a tag without the approval of russ. A cloud thread must not push the branch of
+another session. A cloud thread must not open a pull request.
 
 <!-- background -->
 

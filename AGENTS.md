@@ -18,13 +18,14 @@ workers and the cloud threads.
   behaviour, the author must first write a failing test. A commit that changes
   behaviour must quote the failure of the test.
 - [A broken main](docs/rules/process/broken-main-blocks-merges.md): An agent
-  must not land an ungated range. The history gate must run each test. When a
-  test fails on main, an agent must first fix the test.
+  must not land an ungated range. The history gate must run each test that does
+  not carry the `manual` tag. When a test fails on main, an agent must first fix
+  the test.
 - [Test weakening](docs/rules/process/test-weakening.md): An author must not
   weaken a test for speed or a pass. When a commit weakens a test, the commit
   must carry a `Weakens` line. Integration must judge each `Weakens` line. When
   a commit loosens a dcfs test, russ must judge the `Weakens` line. When a
-  commit deletes a check that no other check subsumes, russ must judge the
+  commit deletes an unsubsumed check of a surviving subject, russ must judge the
   `Weakens` line. When a commit deletes the last check of a kind, russ must
   judge the `Weakens` line. When a commit deletes product behaviour, russ must
   judge the `Weakens` line. When a commit removes a test from the history gate,
@@ -63,7 +64,9 @@ workers and the cloud threads.
 ## What protects the machine
 
 - [Docker is production](docs/rules/process/docker-is-production.md): An agent
-  must not use a foreign container.
+  must not use a foreign container. An agent must not change a foreign Docker
+  image, Docker volume or Docker network. An agent must not run a Docker prune.
+  An agent must not change the configuration of the Docker daemon.
 - [Keys stay on this machine](docs/rules/process/keys-stay-on-this-machine.md):
   An agent must not print, log, copy or commit a credential. An agent must not
   send a credential. A tool may send a credential to the service of the
@@ -71,8 +74,10 @@ workers and the cloud threads.
   credential.
 - [Only Integration pushes and publishes](docs/rules/process/never-push.md):
   Only Integration may push main. Only Integration may publish. Integration must
-  push main by fast-forward. Integration may push a branch. A cloud thread may
-  push a cloud branch. A cloud thread must not open a pull request.
+  push main by fast-forward. Only Integration or a cloud thread may push a
+  branch. Integration must not push a branch by force. Integration must not push
+  a tag without the approval of russ. A cloud thread must not push the branch of
+  another session. A cloud thread must not open a pull request.
 - [Kill only your own processes](docs/rules/process/kill-only-your-own.md): An
   agent must not signal a foreign process. An agent may signal an orphan
   process. An agent must signal a process by the PID of the process.

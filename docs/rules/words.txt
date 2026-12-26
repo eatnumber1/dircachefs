@@ -19,6 +19,7 @@ term worker : agent
 
 # Things.
 term another range : range
+term approval
 term awaited process : process
 term backing filesystem
 term Bazel
@@ -35,12 +36,12 @@ term change
 term check
 term checked-in code : code
 term checkout
-term cloud branch
 term code
 term code change
 term command
 term comment
 term commit
+term configuration
 term container
 term correctness
 term coverage baseline
@@ -51,6 +52,10 @@ term dcfs test
 term defect
 term deleted subject
 term design
+term Docker daemon
+term Docker network
+term Docker prune
+term Docker volume
 term document
 term duplicate test
 term durable text
@@ -66,8 +71,11 @@ term finding
 term fix
 term follow-up
 term follow-up row
+term force
 term foreign container
+term foreign Docker image
 term foreign process
+term GPL header
 term guest
 term history gate
 term host test
@@ -78,6 +86,8 @@ term kind
 term KVM
 term lane
 term last check
+term layout
+term LGPL header
 term lifecycle event
 term limits
 term line
@@ -91,13 +101,13 @@ term model
 term name
 term new line
 term new tip
+term number
 term old procedure
 term orphan process
-term other check
 term output base
 term parallel tool
-term PID
 term pass
+term PID
 term pinned external source
 term polling loop
 term privilege
@@ -123,6 +133,8 @@ term scratch script
 term self-matching pattern
 term service
 term shipped binary
+term short inline function
+term short macro
 term shrink-only list
 term signal
 term single commit
@@ -132,7 +144,9 @@ term SQL statement
 term state
 term string
 term suppression
+term surviving subject
 term symbol
+term tag
 term test
 term text
 term time
@@ -143,6 +157,7 @@ term tool
 term trusted lane
 term turn
 term ungated range
+term unsubsumed check : check
 term untracked-file check
 term upstream test
 term warning
@@ -187,6 +202,7 @@ verb move moves
 verb name names
 verb need needs
 verb open opens
+verb patch patches
 verb print prints
 verb produce produces
 verb propose proposes

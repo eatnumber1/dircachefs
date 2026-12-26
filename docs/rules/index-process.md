@@ -65,9 +65,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Only the Integration session pushes and publishes (russ, 2026-12-22); confirm
   destructive actions first. [process](/docs/rules/process/never-push.md),
   [process](/docs/rules/process/confirm-destructive.md)
-- Docker on this machine is production: an agent uses only a container that an
-  agent started (russ, 2026-10-06).
-  [process](/docs/rules/process/docker-is-production.md)
+- Docker on this machine is production: an agent uses only a container, image,
+  volume or network that an agent made, never prunes and leaves the daemon alone
+  (russ, 2026-10-06). [process](/docs/rules/process/docker-is-production.md)
 - Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (russ,
   2026-09-27). [process](/docs/rules/process/dont-modify-linux.md)
 - A problem is reported solved only when its outcome is observed against the

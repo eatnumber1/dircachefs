@@ -13,15 +13,15 @@ index_order: 587
 index_text: The shipped binary uses of a header under the LGPL only layouts, numbers, and macros and inline functions of ten lines or less (LGPL 2.1, section 5; russ, 2026-12-26: "as long as it conforms to the LGPL's unrestricted clause, I'm ok allowing any use of it"); `//tools/licence_use:tree_test` reads each source that includes such a header.
 ---
 
-Use of a header under the LGPL only its layouts, its numbers, and its macros and
-inline functions of ten lines or less; never patch or copy it, and include no
-header under the GPL.
+A shipped binary may use an LGPL header only for a layout, a number, a short
+macro or a short inline function. An author must not patch or copy an LGPL
+header. Code must not use a GPL header.
 
 <!-- background -->
 
 **Of a header under the LGPL, the shipped binary uses only what the licence
 leaves unrestricted**: structure layouts, numbers, and macros and inline
-functions of ten lines or less (russ, 2026-12-26: "as long as it conforms to the
+functions of ten lines or less, the short ones (russ, 2026-12-26: "as long as it conforms to the
 LGPL's unrestricted clause, I'm ok allowing any use of it"). The header is used
 as published: it is not patched, and nothing it defines is copied into the
 repository. A header under the GPL is not included at all.

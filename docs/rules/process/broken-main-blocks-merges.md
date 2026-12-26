@@ -17,7 +17,7 @@ index_text: Main moves only over a range whose tests all pass at the tip (russ, 
 ---
 
 - An agent must not land an ungated range.
-- The history gate must run each test.
+- The history gate must run each test that does not carry the `manual` tag.
 - When a test fails on main, an agent must first fix the test.
 
 <!-- background -->
@@ -39,6 +39,7 @@ that can change its outcome, and no others, because the build graph decides
 Since 2026-12-12 the gate runs every test of the tree at the tip, not only
 the affected ones, and a pass that Bazel serves from its cache counts
 ([how a range lands](/docs/rules/process/landing.md)); the manual tests stay
-out, but for the models and kernel variants that the range affects. That
-replaces the ruling of 2026-10-29 (russ: "Don't run large tests at every
-merge").
+out, but for the models and kernel variants that the range affects. The
+large tests run too, unlike under the ruling of 2026-10-29 ("Don't run large
+tests at every merge"), which is older: AFTER filters no size
+(`tools/history_gate_main.cc`). Only the coverage stage leaves them out.

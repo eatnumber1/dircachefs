@@ -45,8 +45,8 @@ When an agent starts a worker, the agent must name the lane of the worker. [deta
 - When a commit weakens a test, the commit must carry a `Weakens` line.
 - Integration must judge each `Weakens` line.
 - When a commit loosens a dcfs test, russ must judge the `Weakens` line.
-- When a commit deletes a check that no other check subsumes, russ must judge
-  the `Weakens` line.
+- When a commit deletes an unsubsumed check of a surviving subject, russ must
+  judge the `Weakens` line.
 - When a commit deletes the last check of a kind, russ must judge the `Weakens`
   line.
 - When a commit deletes product behaviour, russ must judge the `Weakens` line.
@@ -58,7 +58,7 @@ An agent must not edit a file in the main checkout. An agent must land a range
 by fast-forward. [details](/docs/rules/process/main-checkout-never-dirty.md)
 
 - An agent must not land an ungated range.
-- The history gate must run each test.
+- The history gate must run each test that does not carry the `manual` tag.
 - When a test fails on main, an agent must first fix the test. [details](/docs/rules/process/broken-main-blocks-merges.md)
 
 - A change must be a single commit on main.
@@ -291,10 +291,14 @@ route those by hand. [details](/docs/rules/process/every-bazel-client-through-th
 - Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (the
   kernel patch's test suite, shared with reviewers) unless asked.
 - Only Integration may push main. Only Integration may publish. Integration
-  must push main by fast-forward. Integration may push a branch. A cloud thread
-  may push a cloud branch. A cloud thread must not open a pull request. [details](/docs/rules/process/never-push.md)
+  must push main by fast-forward. Only Integration or a cloud thread may push a
+  branch. Integration must not push a branch by force. Integration must not push
+  a tag without the approval of russ. A cloud thread must not push the branch of
+  another session. A cloud thread must not open a pull request. [details](/docs/rules/process/never-push.md)
 - Confirm destructive actions first.
-- An agent must not use a foreign container. [details](/docs/rules/process/docker-is-production.md)
+- An agent must not use a foreign container. An agent must not change a foreign
+  Docker image, Docker volume or Docker network. An agent must not run a Docker
+  prune. An agent must not change the configuration of the Docker daemon. [details](/docs/rules/process/docker-is-production.md)
 
 ## Rules for every agent
 

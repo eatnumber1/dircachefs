@@ -586,9 +586,9 @@ linked label in `tools/licenses.json`, and a GPL-derived file inside the
 repository by its own label, since the check otherwise takes it for ours.
 //tools:gpl_link_test refuses the rest. [details](/docs/rules/licenses/gpl-no-linking.md)
 
-Use of a header under the LGPL only its layouts, its numbers, and its macros and
-inline functions of ten lines or less; never patch or copy it, and include no
-header under the GPL. [details](/docs/rules/licenses/lgpl-header-layouts.md)
+A shipped binary may use an LGPL header only for a layout, a number, a short
+macro or a short inline function. An author must not patch or copy an LGPL
+header. Code must not use a GPL header. [details](/docs/rules/licenses/lgpl-header-layouts.md)
 
 **Third-party test-only code may be checked into the repository, as long as
 the linking rules hold: no GPL code in the dcfs binary** (russ, 2026-11-19, on

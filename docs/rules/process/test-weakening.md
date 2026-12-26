@@ -21,8 +21,8 @@ index_text: The history check lists every deleted test case, every assertion sta
 - When a commit weakens a test, the commit must carry a `Weakens` line.
 - Integration must judge each `Weakens` line.
 - When a commit loosens a dcfs test, russ must judge the `Weakens` line.
-- When a commit deletes a check that no other check subsumes, russ must judge
-  the `Weakens` line.
+- When a commit deletes an unsubsumed check of a surviving subject, russ must
+  judge the `Weakens` line.
 - When a commit deletes the last check of a kind, russ must judge the `Weakens`
   line.
 - When a commit deletes product behaviour, russ must judge the `Weakens` line.
