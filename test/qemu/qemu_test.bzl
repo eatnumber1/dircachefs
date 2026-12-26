@@ -25,7 +25,7 @@ load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS", "XFS_MKFS_WORD")
-load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
+load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "coverage_args", "coverage_data", "e2e_coverage_objects")
 load("//test/qemu:guest_filesystem.bzl", "DCFS", "fs_build", "fs_image")
 load("//test/qemu:guest_helpers.bzl", "RARE_GUEST_HELPERS", "guest_helpers")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
@@ -1085,7 +1085,7 @@ def qemu_test(
     # guest boots. A guest with none writes no profile of it, and must not
     # depend on it.
     cov_objects = [] if build == "none" else [fs.daemons[build]]
-    cov_objects += E2E_COVERAGE_OBJECTS
+    cov_objects += e2e_coverage_objects(guest_helpers(guest_script_basename))
     block_size_env = {"DCFS_BLOCK_SIZE": str(block_size)} if block_size else {}
     targets = qemu_test_targets(uml, time_travel)
     if targets["uml"]:

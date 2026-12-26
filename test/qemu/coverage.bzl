@@ -11,11 +11,31 @@ COVERAGE_BUILD = "//tools/build_settings:coverage_build"
 
 # The binaries of the shared e2e initramfs that are our code, beside the daemon
 # (guest_filesystem.bzl).
-E2E_COVERAGE_OBJECTS = [
+_E2E_OBJECTS = [
     "//tools/base:fhtest",
     "//tools/base:testutil",
-    "//bench:dcfs_bench",
 ]
+
+# The rare helpers (guest_helpers.bzl) that coverage measures, by name.
+_RARE_HELPER_OBJECTS = {
+    "dcfs_bench": "//bench:dcfs_bench",
+}
+
+def e2e_coverage_objects(helpers):
+    """The measured binaries, beside the daemon, of a script guest.
+
+    Args:
+        helpers: the guest's rare helpers (guest_helpers.bzl). A guest holds no
+            other, so it can cover no line of one that is left out here.
+
+    Returns:
+        Their labels.
+    """
+    return _E2E_OBJECTS + [
+        _RARE_HELPER_OBJECTS[helper]
+        for helper in helpers
+        if helper in _RARE_HELPER_OBJECTS
+    ]
 
 _TOOLS = [
     "//test/qemu:cov_collect",
