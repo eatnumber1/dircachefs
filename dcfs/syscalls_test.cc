@@ -40,6 +40,7 @@
 #include <stdlib.h>
 
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -47,6 +48,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <future>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -395,6 +397,36 @@ TEST_F(SyscallsTest, Getdents64ListsCreatedNames) {
 
   EXPECT_TRUE(absl::c_contains(names, "file1"));
   EXPECT_TRUE(absl::c_contains(names, "file2"));
+}
+
+using RandomBytes = std::array<uint8_t, sizeof(uint64_t) * 2>;
+
+// Two halves of so many bytes are never the same, nor zero.
+TEST(GetrandomTest, FillsAllBytes) {
+  RandomBytes first = {};
+  RandomBytes second = {};
+  EXPECT_THAT(syscalls::getrandom(first), IsOk());
+  EXPECT_THAT(syscalls::getrandom(second), IsOk());
+  auto halves = [](const RandomBytes &bytes) {
+    return std::bit_cast<std::array<uint64_t, 2>>(bytes);
+  };
+  std::vector<uint64_t> all = {0};
+  absl::c_copy(halves(first), std::back_inserter(all));
+  absl::c_copy(halves(second), std::back_inserter(all));
+  absl::c_sort(all);
+  EXPECT_EQ(absl::c_adjacent_find(all), all.end());
+}
+
+TEST(GetrandomTest, SaysTheKernelsError) {
+  // The kernel may not write there.
+  ASSERT_OK_AND_ASSIGN(
+      void *page,
+      syscalls::mmap(nullptr, sizeof(RandomBytes), PROT_NONE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, FileDescriptor(), 0));
+  EXPECT_EQ(
+      StatusToErrno(syscalls::getrandom(*static_cast<RandomBytes *>(page))),
+      EFAULT);
+  EXPECT_THAT(syscalls::munmap(page, sizeof(RandomBytes)), IsOk());
 }
 
 TEST_F(SyscallsTest, StatxAndFstat) {

@@ -11,6 +11,8 @@
 #include <sys/file.h>
 #include <sys/types.h>
 
+#include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -23,8 +25,6 @@
 #include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/log/log.h"
-#include "absl/random/distributions.h"
-#include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -363,10 +363,10 @@ absl::StatusOr<PendingDaemonFiles> PrepareDaemonFiles(FileDescriptor dir) {
   // made with O_EXCL, and a name that is there already is another process's,
   // never removed (formal/instance.tla gives each daemon a pending file of
   // its own).
-  absl::BitGen bits;
-  std::string lock_name =
-      absl::StrFormat("pending-%016x%016x.lock", absl::Uniform<uint64_t>(bits),
-                      absl::Uniform<uint64_t>(bits));
+  std::array<uint8_t, sizeof(std::array<uint64_t, 2>)> bits = {};
+  RETURN_IF_ERROR(syscalls::getrandom(bits));
+  auto [high, low] = std::bit_cast<std::array<uint64_t, 2>>(bits);
+  std::string lock_name = absl::StrFormat("pending-%016x%016x.lock", high, low);
   ASSIGN_OR_RETURN(
       FileDescriptor lock,
       BackingOpenat(dir, lock_name, O_RDWR | O_CREAT | O_EXCL, 0600),

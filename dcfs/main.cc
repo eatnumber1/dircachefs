@@ -8,6 +8,7 @@
 #include <signal.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -749,7 +751,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // What only looks at the source does it through this one.
   const FileDescriptor &look_through = mounts.SetNoAtime(
       std::move(prepared.no_atime_fd), prepared.source_is_idmapped);
-  absl::BitGen bitgen;
+  constexpr size_t kSeedBytes = 32;
+  std::array<uint8_t, kSeedBytes> seed = {};
+  RETURN_IF_ERROR(syscalls::getrandom(seed));
+  absl::BitGen bitgen(std::seed_seq(seed.begin(), seed.end()));
   Context ctx{.db = db, .mounts = mounts, .rng = bitgen};
   // Observes nothing, except in the testonly checking and recording builds
   // (see dcfs/protocol_events.h).

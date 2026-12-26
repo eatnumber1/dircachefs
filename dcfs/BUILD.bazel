@@ -1434,8 +1434,6 @@ cc_library(
       "//bedrock:syscalls_process",
       "@absl//absl/cleanup",
       "@absl//absl/log",
-      "@absl//absl/random",
-      "@absl//absl/random:distributions",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",

@@ -123,6 +123,7 @@ name_to_handle_at
 open_by_handle_at
 getdents
 getdents64
+getrandom
 lseek
 access
 faccessat

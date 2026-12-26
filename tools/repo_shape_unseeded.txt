@@ -6,6 +6,8 @@
 # devices and the kernel's own stream stay.
 # shrink-only: no
 dcfs/main.cc | the daemon's own: the FUSE generation is what an NFS client keeps over the loss of the cache, when node ids begin anew, and random bits are its protection until the node id and the generation are the backing's own (plan phase 14); Context.rng is handed in, so every test has a fixed sequence
+bedrock/syscalls.h | the wrapper of getrandom(2), for the daemon's own key and seed
+dcfs/syscalls_test.cc | the wrapper's test: that the numbers differ is all it says
 dcfs/umount_helper.cc | the daemon's own: O_EXCL makes the name of the pending lock file right whatever it is, and random bits only keep two starts from meeting
 test/qemu/guest/rootfs_image.cc | only changes the mode of the devices that an image's programs use, which it never reads
 test/qemu/guest/stress_lib.sh | stress_seed gives the random mode of stress.sh a seed from the kernel's pool when the kernel command line has none (a run by hand, russ's weekly random run); every target of test/qemu/BUILD.bazel that runs stress_random.sh gives stress_seed= and stress_fsx_seed=
