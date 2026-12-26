@@ -4926,18 +4926,30 @@ call therefore follows three rules.
    where on xfs itself it keeps them, since `ovl_fileattr_set` forwards
    that ioctl with its mounter's credentials.
 
-   The other checks only the backing makes, as far as is known so far,
-   still see the daemon's capability on a uid-0 call: ext4's reserve
-   (fs/ext4/balloc.c:ext4_has_free_clusters's `capable(CAP_SYS_RESOURCE)`),
-   which matches the disk anyway, since root is the default reserved uid
-   (`ARootWithoutCapSysResourceGetsTheReserveAsNatively`); quota hard
-   limits (fs/quota/dquot.c:ignore_hardlimit), a known gap (F1472): a
-   root lacking `CAP_SYS_RESOURCE` that writes to another owner's file
-   past that owner's hard limit gets `EDQUOT` natively and succeeds
-   through dcfs; btrfs's qgroup limits under `quota_override`
-   (fs/btrfs/qgroup.c:qgroup_reserve), known and untested the same way;
-   and xfs's `CAP_FSETID` on `FS_IOC_FSSETXATTR`, undecided above (F1471;
-   all Linux v7.3-rc7).
+   Every other call made for a root goes without `CAP_SYS_RESOURCE` where
+   `/proc` shows that its effective set lacks it, or that it holds it in
+   another user namespace only (`Credentials::lacks_cap_sys_resource`,
+   which `FuseRequest::Caller` sets). Only the backing asks for it: a
+   quota's hard limit does not hold its holder
+   (fs/quota/dquot.c:ignore_hardlimit), nor do btrfs's qgroup limits under
+   `quota_override` (fs/btrfs/qgroup.c:qgroup_reserve, not tested), nor
+   ext4's reserve (fs/ext4/balloc.c:ext4_has_free_clusters), which is also
+   the reserved uid's, root by default
+   (`ARootGoesPastAQuotaWithCapSysResourceAlone`,
+   `ANamespacesRootIsHeldByAQuotaAsNatively`,
+   `ARootWithoutCapSysResourceGetsTheReserveAsNatively`). Unknown means
+   held here: a dcfs in a pid namespace of its own would otherwise hold the
+   machine's root to limits that natively do not hold it. So two callers
+   still get another answer than on the disk. A write through an overlayfs
+   whose upper is on dcfs comes with its mounter's uid 0 from a task that
+   shows a user's: it passes a quota that natively holds it, as overlayfs
+   takes the capability out of its mounter's credentials. And a request of
+   io_uring made with a registered personality comes from a task that shows
+   its own credentials, not the personality's: a root without the
+   capability that names a personality with it is held, and natively is
+   not. One check still sees the daemon's capability on a
+   uid-0 call: xfs's `CAP_FSETID` on `FS_IOC_FSSETXATTR`, undecided above
+   (F1471; all Linux v7.3-rc7).
 3. The exception (russ, 2026-12-12): `trusted.*` names are listed to
    every uid-0 request, whatever its capabilities
    (`DirCacheFS::ListsTrustedXattrs`), though ext4 and xfs list them only
@@ -4962,9 +4974,10 @@ file has no `uring_cmd` (only `/dev/fuse` has one,
 fs/fuse/dev.c:fuse_dev_operations), and the one kernel-thread caller of a
 file attribute set, ksmbd, changes `FS_COMPR_FL` alone
 (fs/smb/server/vfs.c:__ksmbd_vfs_set_compression; all Linux v7.3-rc7),
-never the journal-data flag. The guard becomes necessary if writes and
-allocations ever take the caller's own `CAP_SYS_RESOURCE`: io_uring's
-writes, fallocates and mkdirs, and aio's fsync on a kworker, reach those.
+never the journal-data flag. Nor does `CAP_SYS_RESOURCE` on the other calls
+need one: a kernel thread shows it held, and an io_uring worker shows what the
+task that made it had then, which is the request's own unless that task
+changed it since or named a personality.
 No request without a caller reaches a rule-2 call either: an ioctl
 always has one, and dcfs asks for no writeback cache (below), so no
 `WRITE` without a caller reaches the reserve.
@@ -4979,7 +4992,9 @@ of its own for `CAP_FSETID`, which now goes into the same `capset` (three
 where there were two or four). Where the effective set would not change,
 one `capget` alone. A root caller's calls make none, except those four,
 which make a `capget` (and a `capset` only where `CAP_FSETID` is out of
-the effective set), one `capset` fewer than before.
+the effective set), one `capset` fewer than before. A root shown without
+`CAP_SYS_RESOURCE` costs what another user does, and each request for a
+root whose credentials dcfs reads one `stat` of its user namespace.
 
 Passthrough writes are outside all of this. The kernel makes them itself
 with the credentials of the thread that registered the backing file

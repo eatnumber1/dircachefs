@@ -119,6 +119,7 @@ CapabilitySet CallerEffective(const Credentials &caller,
       effective.Remove(CAP_FSETID);
     }
     if (caller.lacks_cap_fowner) effective.Remove(CAP_FOWNER);
+    if (caller.lacks_cap_sys_resource) effective.Remove(CAP_SYS_RESOURCE);
     return effective;
   }
   CapabilitySet effective = CapabilitySet::FromKernel(
@@ -153,7 +154,8 @@ absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
     RestoreRoot(saved);
   };
   if (caller.uid != 0 || caller.lacks_cap_fowner ||
-      root != RootCapabilities::kTheDaemons || required.ToKernel() != 0) {
+      caller.lacks_cap_sys_resource || root != RootCapabilities::kTheDaemons ||
+      required.ToKernel() != 0) {
     ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
     syscalls::CapabilitySets over = sets;
     over.effective = CallerEffective(caller, sets, required, root);

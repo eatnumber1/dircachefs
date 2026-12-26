@@ -11627,6 +11627,8 @@ qemu_cc_test(
         # the backing file system.
         ("sdb", "xfs", "320M"),
         ("sdc", "btrfs", "320M"),
+        # StartQuotaDisk's.
+        ("sdd", "ext4", "16M", "-O quota -E quotatype=usrquota:grpquota"),
     ],
     deps = [
         ":acl_naming",
@@ -11640,6 +11642,7 @@ qemu_cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",

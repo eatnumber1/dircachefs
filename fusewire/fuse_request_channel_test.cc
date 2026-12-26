@@ -94,6 +94,8 @@ struct FakeChannel {
   // If set, FakeGetattr stores FuseRequest::Caller()'s result in `caller`.
   bool read_caller = false;
   std::optional<absl::StatusOr<Credentials>> caller;
+  // If set, FakeGetattr stores it again after `between_reads`.
+  bool read_caller_again = false;
   // If set, FakeGetattr stores FuseRequest::CallerHasCapFsetid()'s result
   // in `cap_fsetid`.
   bool read_cap_fsetid = false;
@@ -142,6 +144,9 @@ class FakeDevice final : public ReplySink {
 void FakeGetattr(FakeChannel *channel, FuseRequest &fr) {
   if (channel->read_caller) channel->caller = fr.Caller(channel->proc_dir);
   if (channel->between_reads) channel->between_reads();
+  if (channel->read_caller_again) {
+    channel->caller = fr.Caller(channel->proc_dir);
+  }
   if (channel->read_cap_fsetid) {
     channel->cap_fsetid = fr.CallerHasCapFsetid(channel->proc_dir);
   }
@@ -459,6 +464,66 @@ TEST(FuseRequestChannelTest, ACapabilityThatCannotBeJudgedIsTakenAsHeld) {
                 testing::ElementsAre(testing::HasSubstr("taken as held")))
         << absl::StrJoin(capture.lines, "\n");
   }
+}
+
+// A root caller lacks CAP_SYS_RESOURCE where its own credentials show that, not
+// where another uid's do in their place.
+TEST(FuseRequestChannelTest, OnlyItsOwnCredentialsShowARootWithoutTheResource) {
+  for (uid_t fsuid : {uid_t{0}, kThreadFsuid}) {
+    std::promise<pid_t> tid;
+    absl::Notification done;
+    std::thread thread([&] {
+      EXPECT_THAT(syscalls::setfsuid(fsuid), IsOk());
+      absl::StatusOr<syscalls::CapabilitySets> sets = syscalls::capget();
+      EXPECT_THAT(sets, IsOk());
+      if (sets.ok()) {
+        sets->effective.Remove(CAP_SYS_RESOURCE);
+        EXPECT_THAT(syscalls::capset(*sets), IsOk());
+      }
+      tid.set_value(syscalls::gettid());
+      done.WaitForNotification();
+    });
+    FakeChannel channel;
+    channel.read_caller = true;
+    channel.request_pid = static_cast<uint32_t>(tid.get_future().get());
+    RunGetattr(channel);
+    done.Notify();
+    thread.join();
+    EXPECT_THAT(channel.caller,
+                testing::Optional(absl_testing::IsOkAndHolds(testing::Field(
+                    &Credentials::lacks_cap_sys_resource, fsuid == 0))))
+        << fsuid;
+  }
+}
+
+// It is taken as held where the user namespace it counts in cannot be read,
+// here of a thread that is gone since, and that is said (once a minute).
+TEST(FuseRequestChannelTest, ARootsResourceThatCannotBeJudgedIsTakenAsHeld) {
+  std::promise<pid_t> tid;
+  absl::Notification done;
+  std::thread thread([&] {
+    tid.set_value(syscalls::gettid());
+    done.WaitForNotification();
+  });
+  pid_t caller = tid.get_future().get();
+  FakeChannel channel;
+  channel.read_caller = true;
+  channel.read_caller_again = true;
+  channel.request_pid = static_cast<uint32_t>(caller);
+  channel.between_reads = [&] {
+    done.Notify();
+    JoinUntilGone(thread, caller);
+  };
+  WarningCapture capture;
+  RunGetattr(channel);
+  EXPECT_THAT(channel.caller,
+              testing::Optional(absl_testing::IsOkAndHolds(testing::Field(
+                  &Credentials::lacks_cap_sys_resource, false))));
+  EXPECT_THAT(capture.lines,
+              testing::ElementsAre(testing::AllOf(
+                  testing::HasSubstr("CAP_SYS_RESOURCE unverifiable"),
+                  testing::HasSubstr("taken as held"))))
+      << absl::StrJoin(capture.lines, "\n");
 }
 
 // A caller other than root brings the capabilities its /proc status shows

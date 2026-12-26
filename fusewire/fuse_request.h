@@ -138,8 +138,8 @@ class FuseRequest {
   absl::StatusOr<Credentials> Caller(const ProcDir &proc) const;
 
   // Caller, with root's capabilities read from /proc too, as any other
-  // caller's are (Caller asks for none of root's: its calls keep the
-  // daemon's), for FilesystemIoctlFd, whose one check is the
+  // caller's are (Caller asks for none of root's but CAP_SYS_RESOURCE: its
+  // calls keep the daemon's), for FilesystemIoctlFd, whose one check is the
   // caller's capability. Where /proc cannot vouch, none. Does not consume
   // the request; must be called before a Reply*.
   absl::StatusOr<Credentials> CallerWithItsCapabilities(

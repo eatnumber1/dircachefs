@@ -256,6 +256,25 @@ absl::StatusOr<CapabilitySet> CapabilitiesShown(
   return shown;
 }
 
+// Whether `proc` shows that `uid`, the request's, lacks CAP_SYS_RESOURCE
+// (CapabilitiesShown). Not where it shows another's credentials, or cannot be
+// read (Credentials::lacks_cap_sys_resource).
+bool IsShownWithoutCapSysResource(const ProcDir &proc_dir,
+                                  const absl::StatusOr<ProcCredentials> &proc,
+                                  pid_t pid, uid_t uid) {
+  if (!proc.ok() || proc->fsuid != uid) return false;
+  CapabilitySet wanted;
+  wanted.Add(CAP_SYS_RESOURCE);
+  absl::StatusOr<CapabilitySet> shown =
+      CapabilitiesShown(proc_dir, proc, pid, uid, wanted);
+  if (shown.ok()) return !shown->Has(CAP_SYS_RESOURCE);
+  // Rate limited: one per request while it lasts.
+  LOG_EVERY_N_SEC(WARNING, 60)
+      << "pid " << pid << ": CAP_SYS_RESOURCE unverifiable (" << shown.status()
+      << "); taken as held";
+  return false;
+}
+
 // Whether `proc` shows CAP_FSETID for `uid` (CapabilitiesShown), as
 // setattr_should_drop_suidgid's capable(CAP_FSETID) asks for it (fs/attr.c:75
 // (Linux v7.3-rc7)).
@@ -352,8 +371,12 @@ absl::StatusOr<Credentials> FuseRequest::CallerShowing(const ProcDir &proc_dir,
       CallerProcCredentials(proc_dir, *pid);
   if (proc.ok()) caller.groups = proc->groups;
   caller.groups_unknown = !proc.ok() || proc->fsuid != caller.uid;
-  // Root's calls keep every capability (as_caller.h's AsCaller): it asks for
-  // none, which spares it the lookup of the namespace, unless `root_too`.
+  // Root's calls keep every capability but CAP_SYS_RESOURCE (as_caller.h's
+  // AsCaller): it asks for no other, unless `root_too`.
+  if (caller.uid == 0) {
+    caller.lacks_cap_sys_resource =
+        IsShownWithoutCapSysResource(proc_dir, proc, *pid, caller.uid);
+  }
   absl::StatusOr<CapabilitySet> capabilities = CapabilitiesShown(
       proc_dir, proc, *pid, caller.uid,
       caller.uid == 0 && !root_too ? CapabilitySet() : kEveryCapability);

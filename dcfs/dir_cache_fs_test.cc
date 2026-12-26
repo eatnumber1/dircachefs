@@ -7238,6 +7238,31 @@ TEST_F(DirCacheFSTest, AFlagsSetCarriesTheCallersOwnCapSysResource) {
   }
 }
 
+// Any other call made for a root (here one that reads no more of /proc than its
+// Caller) goes without CAP_SYS_RESOURCE only where /proc shows that its
+// effective set lacks it: not for a root outside dcfs's pid namespace, of whom
+// /proc says nothing.
+TEST_F(DirCacheFSTest, ARootShownWithoutCapSysResourceCallsWithoutIt) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  std::string in = ArgBytes(fsxattr{});
+  // Whether the backing call held it, and the serving thread after it.
+  auto holds = [&] {
+    auto unprobe = ProbeIoctl(FS_IOC_FSSETXATTR, ENOSPC);
+    FsIoctl().in_size = in.size();
+    EXPECT_EQ(IoctlResult(Ioctl(f, FS_IOC_FSSETXATTR, in, 0)), -ENOSPC);
+    EXPECT_EQ(FsIoctl().calls, 1);
+    return std::pair(FsIoctl().cap_sys_resource, HoldsCapSysResource());
+  };
+  EXPECT_EQ(holds(), std::pair(true, true));
+  // Its permitted set keeps it.
+  EXPECT_EQ(AsRootWithout(CAP_SYS_RESOURCE, holds), std::pair(false, true));
+  request_pid_ = 0;
+  EXPECT_EQ(AsRootWithout(CAP_SYS_RESOURCE, holds), std::pair(true, true));
+  request_pid_.reset();
+}
+
 // Known limit (docs/design.md, "Caller credentials", rule 2): as for FITRIM
 // (ARootOutsideDcfsPidNamespaceTrimsWithoutCapSysAdmin), a root outside
 // dcfs's pid namespace comes with pid 0, for which /proc vouches for

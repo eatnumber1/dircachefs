@@ -91,7 +91,6 @@
 #   proc_children     /proc/PID/task/TID/children (CONFIG_PROC_CHILDREN): the
 #                     test lists a task's children through it.
 #   quota             disk quotas (CONFIG_QUOTA and the per-filesystem options).
-#                     No test uses them yet.
 #   compaction        memory compaction (CONFIG_COMPACTION): xfstests' generic/750
 #                     triggers it through /proc/sys/vm/compact_memory.
 #   cross_memory_attach
@@ -229,6 +228,7 @@
 //test/qemu:caller_capabilities_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:caller_capabilities_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:caller_capabilities_test | module_xfs | the modules bundle has xfs
+//test/qemu:caller_capabilities_test | quota | guest/caller_capabilities_test.cc:2261 sets hard limits on an ext4 disk
 //test/qemu:caller_capabilities_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:cancel_inventory_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:cancel_test_uml | io_counters | guest/cancel.sh:68 reads a block device's stat file

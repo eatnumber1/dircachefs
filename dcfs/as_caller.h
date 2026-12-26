@@ -82,7 +82,8 @@ absl::StatusOr<std::vector<gid_t>> GetGroups();
 // (overlayfs acts with its mounter's inside the calling task), so those keep
 // the daemon's; a check only the backing makes gets the caller's own, as /proc
 // shows them in `caller.capabilities` (FuseRequest::CallerWithItsCapabilities).
-// "The daemon's" is without CAP_FOWNER where `caller.lacks_cap_fowner`.
+// "The daemon's" is without CAP_FOWNER where `caller.lacks_cap_fowner`, and
+// without CAP_SYS_RESOURCE where `caller.lacks_cap_sys_resource`.
 enum class RootCapabilities {
   // The daemon's: every call but those below.
   kTheDaemons,

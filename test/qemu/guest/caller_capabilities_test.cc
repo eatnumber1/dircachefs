@@ -13,6 +13,7 @@
 #include <linux/posix_acl.h>
 #include <linux/posix_acl_xattr.h>
 #include <linux/prctl.h>
+#include <linux/quota.h>
 #include <sched.h>
 // include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
@@ -37,6 +38,7 @@
 #include <vector>
 
 #include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -2154,6 +2156,123 @@ TEST(CallerCapabilitiesTest,
       IsOkAndHolds(absl::StrCat(HoldsAllBut(CAP_SYS_RESOURCE),
                                 "fallocate native ok, through dcfs ok; "
                                 "mkdir native ok, through dcfs ok")));
+}
+
+// Alice's and her group's hard limits: one kilobyte, one object.
+struct if_dqblk OneOfEach() {
+  struct if_dqblk limit = {};
+  limit.dqb_bhardlimit = 1;
+  limit.dqb_ihardlimit = 1;
+  limit.dqb_valid = QIF_LIMITS;
+  return limit;
+}
+
+// sdd (mke2fs -O quota) as DiskUnderDcfs, with alice and her group past
+// OneOfEach. usrquota and grpquota: the feature alone only counts, the options
+// enforce the limits. nodelalloc: a write takes its blocks when it is made.
+absl::StatusOr<std::unique_ptr<DiskUnderDcfs>> StartQuotaDisk(
+    std::string_view name) {
+  return DiskUnderDcfs::Start(
+      "/dev/dcfs-scsi/sdd", "ext4", "nodelalloc,usrquota,grpquota", name,
+      [](const std::string & /*src*/) -> absl::Status {
+        struct if_dqblk limit = OneOfEach();
+        RETURN_IF_ERROR(
+            syscalls::quotactl(QCMD(Q_SETQUOTA, USRQUOTA), "/dev/dcfs-scsi/sdd",
+                               static_cast<int>(kAliceUid), &limit));
+        return syscalls::quotactl(QCMD(Q_SETQUOTA, GRPQUOTA),
+                                  "/dev/dcfs-scsi/sdd",
+                                  static_cast<int>(kAliceGid), &limit);
+      });
+}
+
+// A fallocate of one block past the first of the file at `path`.
+absl::Status FallocateAnother(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
+  return BackingFallocate(fd, 0, kBlock, kBlock);
+}
+
+// The outcome in `base` of each call that dcfs makes for its caller and that
+// takes a block or an object from alice's or her group's quota.
+std::string PastTheLimits(const std::string &base) {
+  constexpr size_t kPastTheInode = 512;  // chosen: more than an inode has free
+  std::string group = Path(base, "group");
+  auto copy = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor from,
+                     syscalls::open(Path(base, "roots"), O_RDONLY));
+    ASSIGN_OR_RETURN(FileDescriptor to,
+                     syscalls::open(Path(base, "alices"), O_WRONLY));
+    return BackingCopyFileRange(from, 0, to, 2 * kBlock, kBlock, 0).status();
+  };
+  std::vector<std::pair<std::string_view, absl::Status>> outcomes = {
+      {"create",
+       syscalls::open(Path(group, "f"), O_CREAT | O_WRONLY, kOwnerWrites)
+           .status()},
+      {"mkdir", Mkdir(Path(group, "d"))},
+      {"mknod", BackingMknodat(DirFd::kCwd, Path(group, "p"),
+                               S_IFIFO | kOwnerWrites, 0)},
+      {"symlink", BackingSymlinkat("x", DirFd::kCwd, Path(group, "l"))},
+      {"fallocate", FallocateAnother(Path(base, "alices"))},
+      {"copy", copy()},
+      {"setxattr",
+       BackingSetxattr(Path(base, "alices"), "user.big",
+                       std::vector<uint8_t>(kPastTheInode, 'x'), 0)},
+      {"chown", BackingFchownat(DirFd::kCwd, Path(base, "roots"), kAliceUid,
+                                kAliceGid, 0)}};
+  return absl::StrJoin(
+      outcomes, " ", [](std::string *absl_nonnull out, const auto &outcome) {
+        absl::StrAppend(out, outcome.first, "=", Outcome(outcome.second));
+      });
+}
+
+// A quota's hard limit holds root too, unless it has CAP_SYS_RESOURCE
+// (fs/quota/dquot.c:ignore_hardlimit (Linux v7.3-rc7)): for the calls dcfs
+// makes for its caller that is the caller's own.
+TEST(CallerCapabilitiesTest, ARootGoesPastAQuotaWithCapSysResourceAlone) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> disk,
+                       StartQuotaDisk("quota_root"));
+  using Case = std::pair<int, std::string_view>;
+  for (const auto &[dropped, want] :
+       {Case(CAP_SYS_RESOURCE,
+             "create=EDQUOT mkdir=EDQUOT mknod=EDQUOT symlink=EDQUOT "
+             "fallocate=EDQUOT copy=EDQUOT setxattr=EDQUOT chown=EDQUOT"),
+        Case(kDropsNone,
+             "create=ok mkdir=ok mknod=ok symlink=ok fallocate=ok "
+             "copy=ok setxattr=ok chown=ok")}) {
+    for (const std::string &dir : {disk->native(), disk->mountpoint()}) {
+      SCOPED_TRACE(absl::StrCat(dir, " without ", dropped));
+      std::string base = Path(dir, absl::StrCat("without", dropped));
+      ASSERT_THAT(Mkdir(base), IsOk());
+      ASSERT_THAT(MakeDir(Path(base, "group"), 0, kAliceGid, 02755), IsOk());
+      ASSERT_THAT(MakeFile(Path(base, "alices"), kAliceUid, 0, kOwnerWrites),
+                  IsOk());
+      ASSERT_THAT(MakeFile(Path(base, "roots"), 0, 0, kOwnerWrites), IsOk());
+      EXPECT_THAT(AsRootWithout(dropped,
+                                [&]() -> absl::StatusOr<std::string> {
+                                  return PastTheLimits(base);
+                                }),
+                  IsOkAndHolds(absl::StrCat(HoldsAllBut(dropped), want)));
+    }
+  }
+}
+
+// The root of a user namespace holds CAP_SYS_RESOURCE there, which does not
+// count: the kernel asks the init namespace's.
+TEST(CallerCapabilitiesTest, ANamespacesRootIsHeldByAQuotaAsNatively) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> disk,
+                       StartQuotaDisk("quota_userns"));
+  std::string native = Path(disk->native(), "f");
+  std::string mounted = Path(disk->mountpoint(), "f");
+  for (const std::string &file : {native, mounted}) {
+    ASSERT_THAT(MakeFile(file, kAliceUid, 0, 0666), IsOk());
+  }
+  EXPECT_THAT(InUserNamespace(
+                  "0 0 1",
+                  [&]() -> absl::StatusOr<std::string> {
+                    return absl::StrCat(
+                        "native ", Outcome(FallocateAnother(native)),
+                        ", through dcfs ", Outcome(FallocateAnother(mounted)));
+                  }),
+              IsOkAndHolds("native EDQUOT, through dcfs EDQUOT"));
 }
 
 // Known gap, undecided (F1471, above): xfs's FS_IOC_FSSETXATTR clears setuid

@@ -81,6 +81,13 @@ struct Credentials {
   // side asks nobody. False everywhere else.
   // Pinned: FuseSetattrFactsTest.AChownThatClearsSetuidIsNotAskedOfTheCaller
   bool lacks_cap_fowner = false;
+  // Whether a root caller is shown to lack CAP_SYS_RESOURCE, by which a quota's
+  // hard limit does not hold its caller: its backing calls then lack it too,
+  // though they keep the daemon's other capabilities. False where /proc cannot
+  // tell (FuseRequest::Caller): a machine's own root that dcfs cannot see, from
+  // its pid namespace, would otherwise be held by limits that natively do not
+  // hold it. What is left wrong then is a write that natively fails.
+  bool lacks_cap_sys_resource = false;
   // The capabilities a caller other than root holds in dcfs's user
   // namespace, its whole effective set as its /proc status shows it
   // (FuseRequest::Caller). AsCaller makes the backing call with these and no
@@ -89,8 +96,8 @@ struct Credentials {
   // takes out of the thread's effective set, and takes out the rest that the
   // caller lacks (CAP_SYS_RESOURCE: ext4's blocks reserved for root, quota
   // hard limits), so that the backing call decides as the native one would.
-  // Empty for root, whose own calls keep every capability, and where /proc
-  // cannot vouch for them.
+  // Empty for root, whose own calls keep every capability but those that it is
+  // shown to lack (above), and where /proc cannot vouch for them.
   CapabilitySet capabilities;
 };
 
