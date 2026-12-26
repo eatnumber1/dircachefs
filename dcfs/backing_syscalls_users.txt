@@ -136,7 +136,9 @@
 //test/qemu:kernel_facts_xfs_bulkstat_test_bin
 //test/qemu:exported_handle
 //dcfs:subprocess_test_bin
+//test/qemu:kernel_facts_files
 //test/qemu:kernel_facts_lib
+//test/qemu:kernel_facts_passthrough_lib
 //test/qemu:kernel_facts_lease_lib
 //test/qemu:kernel_facts_mapping_lib
 //test/qemu:stop_proof_lib

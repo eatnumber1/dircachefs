@@ -51,7 +51,6 @@ test/qemu/guest/fault_shutdown.sh 1
 test/qemu/guest/handles.sh 1
 test/qemu/guest/idle.sh 1
 test/qemu/guest/kernel_bug_repro.sh 1
-test/qemu/guest/kernel_facts_test.cc 1
 test/qemu/guest/lib.sh 2
 test/qemu/guest/lifecycle.sh 1
 test/qemu/guest/memory.sh 1

@@ -2281,7 +2281,7 @@ recovery protocol, concurrency, and the test strategy.
   through dcfs. A write's fdatasync closes the gap; 7.3 writes direct
   again (e9b7b9d9e78e). Measured natively at 6.12.122: 3139 of 5000
   unsynced writes were followed by a cached read, none of 5000 synced
-  (`kernel_facts_test.cc:DirectPagesAfterWriteAndRead`). Without
+  (`kernel_facts_passthrough_test.cc:DirectPagesAfterWriteAndRead`). Without
   passthrough dcfs reads and writes through a descriptor opened with the
   caller's O_DIRECT, and follows `F_SETFL`, so the backing's alignment
   rules apply to the offset and the length, but not to the caller's buffer
@@ -2294,7 +2294,7 @@ recovery protocol, concurrency, and the test strategy.
   `block/blk-settings.c:blk_validate_limits`) is EINVAL
   (`fs/iomap/direct-io.c:iomap_dio_bio_iter_one` through
   `block/bio.c:bio_iov_iter_get_pages`; pinned by
-  `test/qemu/guest/kernel_facts_test.cc:ODirectPassthroughTest.BehavesLikeTheBacking`);
+  `test/qemu/guest/kernel_facts_passthrough_test.cc:ODirectPassthroughTest.BehavesLikeTheBacking`);
   through dcfs it is served, through the bounce buffer of
   `dcfs/backing.cc:ReadFile` and `WriteFile`. Also without passthrough,
   dcfs reopens the file with O_DIRECT at the first READ or WRITE that
@@ -2797,7 +2797,7 @@ recovery protocol, concurrency, and the test strategy.
   `chattr +a` takes only appends, and a `pwritev2(RWF_NOAPPEND)` (which
   musl's `pwrite` is) answers `EPERM` at any offset. Through passthrough
   the write goes straight to the backing file and answers so (pinned by
-  `test/qemu/guest/kernel_facts_test.cc:NoAppendPassthroughTest`). Where
+  `test/qemu/guest/kernel_facts_passthrough_test.cc:NoAppendPassthroughTest`). Where
   dcfs serves it, a write off the end of the file gets
   that `EPERM` and changes nothing, but one at the end reaches dcfs as an
   append does and appends: the kernel's request does not say which it was.

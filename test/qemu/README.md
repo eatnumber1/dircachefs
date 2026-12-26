@@ -2393,13 +2393,16 @@ ext4, xfs and btrfs.
   backing filesystem (step 4.4; `write_test` has the full write-through
   test), 200 open/release cycles leak no fds, and all of this still works
   after killing and restarting the daemon against the same cache database.
-- `kernel_facts_test` (`guest/kernel_facts_test.cc`, a `qemu_cc_test` that
-  mounts dcfs itself; the other `kernel_facts_*_test.cc` are in
-  `docs/testing.md`, "Differential testing and conformance"): pins of what the
-  kernel and dcfs do for O_DIRECT, inotify and the setid and capability rules,
-  each a kernel behaviour dcfs relies on or its users
-  meet, cited to the kernel source in the test's comments, so that a kernel
-  update that changes one fails here. O_DIRECT on a passthrough open behaves
+- `kernel_facts_test` (`guest/kernel_facts_test.cc`, a `qemu_cc_test` with no
+  dcfs in it; the other `kernel_facts_*_test.cc` are in `docs/testing.md`,
+  "Differential testing and conformance"): pins of the kernel's setid,
+  capability, `/proc` and FUSE request rules, and of what a stopped or aborted
+  file system answers, each a kernel behaviour dcfs relies on, cited to the
+  kernel source in the test's comments, so that a kernel update that changes
+  one fails here. A comment of dcfs can name a case of it.
+- `kernel_facts_passthrough_test` (`guest/kernel_facts_passthrough_test.cc`, a
+  `qemu_cc_test` that mounts dcfs itself): what the users of a mount meet
+  where the kernel does the work. O_DIRECT on a passthrough open behaves
   as on the backing (the same results, the same `EINVAL` for a misaligned
   request on ext4 and xfs, the buffered fallback on btrfs) and the I/O is
   direct (no page of the backing file in its page cache after the write,
@@ -2411,10 +2414,7 @@ ext4, xfs and btrfs.
   directly on the backing raises no event on the mount (the exclusive-access
   limitation). Nothing in it depends on timing: events are queued in the
   syscall and the checks count and order them. The differential half runs in
-  `src/native` on the test's disk, a directory dcfs never touches. The three
-  targets are tagged `manual`: they pin kernel facts and change only when the
-  guest kernel does, so they run in the weekly `noisy` job
-  (`.github/workflows/ci.yml`), not in the fast, presubmit or per-push tiers.
+  `src/native` on the test's disk, a directory dcfs never touches.
 - `kernel_facts_btrfs_commit_test` (`guest/kernel_facts_btrfs_commit_test.cc`,
   a `qemu_cc_test` on a btrfs disk, no dcfs, manual and run weekly): pins
   what the btrfs commit ioctls and the `btrfs_transaction_commit` tracepoint

@@ -1753,7 +1753,7 @@ What the kernel makes of a count depends on who asked (`FileIo` in
   they would the program's (EINVAL on ext4 and xfs,
   fs/iomap/direct-io.c:iomap_dio_bio_iter; buffered on btrfs,
   fs/btrfs/direct-io.c:check_direct_IO; pinned by
-  `test/qemu/guest/kernel_facts_test.cc:ODirectPassthroughTest`). A second call
+  `test/qemu/guest/kernel_facts_passthrough_test.cc:ODirectPassthroughTest`). A second call
   would be at an offset that is not aligned.
 
 `FUSE_ATOMIC_O_TRUNC` is turned off, so an `O_TRUNC` open arrives as
@@ -3934,7 +3934,8 @@ last copy goes, which may be never). The kernel says which: while the FUSE
 connection lives, `/sys/fs/fuse/connections/<minor>` (fusectl) exists, and
 `fuse_ctl_remove_conn` unnames it in `fuse_conn_destroy`, during the unmount
 that drops the last reference (it invalidates the dentry, so a lookup of the
-name finds nothing; Linux 6.12 and newer alike, pinned by `kernel_facts_test`).
+name finds nothing; Linux 6.12 and newer alike, pinned by
+`kernel_facts_passthrough_test`).
 
 The helper opens fusectl's root and, through it, the connection's directory
 (`O_PATH`) before the unmount, as it opens the lock file. Afterwards it waits

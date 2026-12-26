@@ -3548,12 +3548,34 @@ qemu_test_matrix(
     other_size = "medium",
 )
 
-# What the kernel and dcfs do for O_DIRECT and inotify, pinned
-# (guest/kernel_facts_test.cc), on each backing file system. Measured
-# 2026-10-18 on a loaded host (load average 25-30), boot included: ext4 8.5 s,
-# xfs 11.1 s, btrfs 14.5 s; `moderate` is the guest's usual allowance. A
-# library, so that one source builds three tests; alwayslink, because the
-# test's environment registers itself with a static initializer.
+# What the two programs below share: an inotify instance as text, a file with
+# a capability, and the access times of a mapping.
+cc_library(
+    name = "kernel_facts_files",
+    testonly = 1,
+    hdrs = ["guest/kernel_facts_files.h"],
+    deps = [
+        ":backing_probes",
+        ":guest",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
+# The kernel's rules that dcfs relies on, natively and with no dcfs
+# (guest/kernel_facts_test.cc), on each backing file system. A library, so that
+# one source builds three tests; alwayslink, because the test's environment
+# registers itself with a static initializer.
 cc_library(
     name = "kernel_facts_lib",
     testonly = 1,
@@ -3563,21 +3585,21 @@ cc_library(
         ":backing_probes",
         ":fuse_read_buffer",
         ":guest",
+        ":kernel_facts_files",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:capabilities",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
         "//dcfs:backing_filesystem",
+        "//dcfs:backing_syscalls",
         "//dcfs:linux_uapi_fuse",
-        "//dcfs:mount_dcfs",
         "//dcfs:proc_file",
         "//dcfs:proc_status",
         "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
-        "//dcfs:backing_syscalls",
         "//dcfs:syscalls_flock",
         "//dcfs:syscalls_process",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:capabilities",
-        "//dcfs/testonly:files",
-        "//dcfs/testonly:process",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:no_destructor",
@@ -3602,7 +3624,6 @@ cc_library(
     name = "kernel_facts_test_" + fstype,
     size = "small" if fstype == "ext4" else "medium",
     srcs = [],
-    dcfs = True,
     # testutil: ShutDownXfsFactsTest shuts the xfs down with it.
     data = ["//tools/base:testutil"],
     # dm_flakey: AbortedJournalFactsTest fails the writes of vdc's ext4 with
@@ -3628,6 +3649,53 @@ cc_library(
     },
     deps = [
         ":kernel_facts_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
+
+# What a program meets through a dcfs mount where the kernel does the work:
+# O_DIRECT, F_SETFL, RWF_NOAPPEND, inotify, a mapping's access time and a file
+# capability on a passthrough file (guest/kernel_facts_passthrough_test.cc), on
+# each backing file system.
+cc_library(
+    name = "kernel_facts_passthrough_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_passthrough_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":backing_probes",
+        ":guest",
+        ":kernel_facts_files",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs:backing_syscalls",
+        "//dcfs:mount_dcfs",
+        "//dcfs:proc_file",
+        "//dcfs:span_of",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/cleanup",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+[kernel_facts_test(
+    name = "kernel_facts_passthrough_test_" + fstype,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = [],
+    dcfs = True,
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":kernel_facts_passthrough_lib",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]

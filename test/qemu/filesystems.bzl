@@ -99,7 +99,8 @@ STAYING_FAMILIES = {
     # page cache holds: these differ by file system
     "exact I/O or page-cache assertion": [
         "atime_test", "crash_test", "create_test", "idle_short_test",
-        "memory_test", "names_test", "passthrough_test", "readonly_test",
+        "memory_test", "names_test", "kernel_facts_passthrough_test",
+        "passthrough_test", "readonly_test",
         "rename_diff_test", "rename_test", "setattr_test",
         "spinup_ratchet_lazytime_test", "spinup_ratchet_noatime_test",
         "spinup_ratchet_relatime_test", "spinup_ratchet_tt_lazytime_test",

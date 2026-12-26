@@ -565,7 +565,7 @@ TEST_F(PerOpenFlagsTest, ODirectReadsAndWritesBehaveLikeTheBackingDeclined) {
 
 // Only on the declined path: passthrough keeps the flags its backing file was
 // opened with whatever F_SETFL does later
-// (test/qemu/guest/kernel_facts_test.cc:ODirectSetflTest).
+// (test/qemu/guest/kernel_facts_passthrough_test.cc:ODirectSetflTest).
 TEST_F(PerOpenFlagsTest, ODirectBySetflBehavesLikeTheBackingDeclined) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
                        Differential(IoPath::kDeclined, "setfl", DirectBySetfl));
