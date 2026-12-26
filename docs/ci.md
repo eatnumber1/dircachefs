@@ -53,6 +53,14 @@ key's use to this.
 A pull request runs its own version of `landing.yml`, so whoever queues one
 reads what it changes under `.github` first.
 
+On a push, `clang-tidy` takes from BuildBuddy what the gate built there
+(`--config=remote_cache` in `.bazelrc`) and runs its test itself. Without the
+secret it builds everything, as before. No other job does this yet, for two
+reasons. The keys of the actions differ under this configuration, so a job that
+has it saves a disk cache that a job without it cannot use, and the other jobs
+read `presubmit`'s. And each job downloads what its tests need, which the plan
+limits (100 GB).
+
 ## The jobs of ci.yml
 
 `full`, `asan` and `ubsan` run in parallel, nine runners in all (and the three

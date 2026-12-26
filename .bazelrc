@@ -415,6 +415,18 @@ build:remote --run_under=//tools:stage
 # (2026-12-25). Only the test's run needs this machine.
 build:remote --modify_execution_info=(CppCompile|CppLink|CcStrip|Style.*)=-no-remote-exec
 
+# `--config=remote_cache`: runs everything here and takes from BuildBuddy only
+# what a build made there, for a CI runner (the job `clang-tidy` of ci.yml),
+# which has KVM. It uses no executor and writes nothing to the cache.
+# A test's result is not taken: the executors have no KVM, so theirs would stand
+# for the only runs of the guests under it.
+common:remote_cache --config=remote
+common:remote_cache --remote_executor=
+common:remote_cache --noremote_upload_local_results
+common:remote_cache --jobs=auto
+common:remote_cache --local_test_jobs=auto
+build:remote_cache --modify_execution_info=TestRunner=+no-remote-cache
+
 # `--config=local`: for a machine whose own rc makes remote the default, so
 # that nothing leaves it and nothing runs elsewhere. A command line is read
 # after every rc file, so this comes after the default and empties what that
