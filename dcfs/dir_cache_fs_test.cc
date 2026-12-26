@@ -30664,9 +30664,9 @@ TEST_F(DirCacheFSTest, ADirectReadOrWriteWhoseReopenTheBackingRefusesFails) {
 
 // --- The pinned instruction counts of dcfs's operations (row F1640) ----------
 //
-// InstructionCountsTest runs this binary again under callgrind
-// (InstructionCountsChildTest), which drives 100 of each hot operation and
-// dumps its counters after each, and holds each operation's instructions to
+// InstructionCountsTest runs this binary again under callgrind, once for each
+// operation (InstructionCountsChildTest), which drives 100 of the operation
+// and dumps its counters, and holds each operation's instructions to
 // dcfs/instruction_counts.txt (dcfs/testonly/instruction_pins.h). What is
 // counted is what the request loop ran for the requests (dcfs, SQLite, Abseil
 // and libc), not the test's own code that builds them. The guest's clock, its
@@ -30722,9 +30722,9 @@ constexpr std::string_view kSyntheticCpu =
     "Intel(R) Core(TM) i7-4910MQ CPU @ 2.90GHz leaf1=306c3,7ffafbff,bfebfbff "
     "leaf7=427aa,0,0";
 
-// The first number of the dumps of the operations the child asks for: callgrind
-// names the dump at the end of the program `cg.1` and these `cg.1.1`, ...
-constexpr std::string_view kDumpName = "/cg.1.";
+// The dump of the operation the child asks for: callgrind names the dump at the
+// end of the program `cg.1` and this one `cg.1.1`.
+constexpr std::string_view kDumpName = "/cg.1.1";
 constexpr std::string_view kLoopEntry = "dcfs::SessionLoop::ServeMessage(";
 
 CountedCode CountedTestCode() {
@@ -30734,7 +30734,25 @@ CountedCode CountedTestCode() {
                      .hooks = kHooks};
 }
 
-class InstructionCountsChildTest : public DirCacheFSTest {
+// What an operation needs done, uncounted, before its 100 are counted: the
+// operations that make the state it works on, in order.
+std::vector<std::string_view> Prerequisites(std::string_view operation) {
+  if (operation == "getattr") return {"lookup"};
+  if (operation == "write4k") return {"create"};
+  if (operation == "fsync") return {"create", "write4k"};
+  if (operation == "unlink") return {"rename"};
+  if (operation == "release") return {"create", "write4k", "fsync"};
+  return {};
+}
+
+// Each operation is counted in a process of its own that has done only what
+// it needs (Prerequisites): the free lists of malloc have the shape the
+// operations before it left, so the count of one operation depended on which
+// others had run (c7842bcce moved `rename`, which followed `readdir100`, by
+// 0.87% with a change to how a listing allocates).
+class InstructionCountsChildTest
+    : public DirCacheFSTest,
+      public ::testing::WithParamInterface<std::string_view> {
  protected:
   void SetUp() override {
     DirCacheFSTest::SetUp();
@@ -30753,16 +30771,75 @@ class InstructionCountsChildTest : public DirCacheFSTest {
     CALLGRIND_DUMP_STATS_AT(name.c_str());
   }
 
-  void Workload() {
-    constexpr size_t kN = 100;
+  static constexpr size_t kN = 100;
+
+  // The 100 of `operation`: what the counted run and its prerequisites do.
+  void Do(std::string_view operation) {
+    if (operation == "lookup") {
+      for (size_t i = 0; i < kN; ++i) {
+        auto [reply, entry] = Lookup(kRootInode, absl::StrFormat("src%03d", i));
+        ASSERT_EQ(reply.error, 0);
+        ids_[i] = static_cast<InodeId>(entry.nodeid);
+      }
+    } else if (operation == "getattr") {
+      for (size_t i = 0; i < kN; ++i)
+        ASSERT_EQ(Getattr(ids_[i]).first.error, 0);
+    } else if (operation == "create") {
+      for (size_t i = 0; i < kN; ++i) {
+        created_[i] = Create(kRootInode, absl::StrFormat("new%03d", i), O_RDWR);
+        ASSERT_EQ(created_[i].reply.error, 0);
+      }
+    } else if (operation == "write4k") {
+      std::string data(kFourKiB, 'x');
+      for (size_t i = 0; i < kN; ++i) {
+        ASSERT_EQ(Write(created_[i].id, created_[i].fh, data, 0).error, 0);
+      }
+    } else if (operation == "fsync") {
+      for (size_t i = 0; i < kN; ++i) {
+        ASSERT_EQ(Fsync(created_[i].id, created_[i].fh).error, 0);
+      }
+    } else if (operation == "readdir100") {
+      for (size_t i = 0; i < kN; ++i) ASSERT_GT(List(many_, false)->size(), 0u);
+    } else if (operation == "rename") {
+      for (size_t i = 0; i < kN; ++i) {
+        ASSERT_EQ(Rename(kRootInode, absl::StrFormat("src%03d", i), kRootInode,
+                         absl::StrFormat("ren%03d", i))
+                      .error,
+                  0);
+      }
+    } else if (operation == "unlink") {
+      for (size_t i = 0; i < kN; ++i) {
+        ASSERT_EQ(Unlink(kRootInode, absl::StrFormat("ren%03d", i)).error, 0);
+      }
+    } else if (operation == "release") {
+      for (size_t i = 0; i < kN; ++i) {
+        ASSERT_EQ(Release(created_[i].id, created_[i].fh).error, 0);
+      }
+    } else {
+      ADD_FAILURE() << "no operation " << operation;
+    }
+  }
+
+  void Workload(std::string_view operation) {
     ASSERT_EQ(SyntheticCpu(), kSyntheticCpu)
         << "valgrind gave this program another CPU than the one the pins were "
            "measured on (a host without AVX2?): glibc picks other string "
            "functions, and every count moves";
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("many"), 0755), IsOk());
+    const std::vector<std::string_view> before = Prerequisites(operation);
+    auto needs = [&](std::string_view other) {
+      return operation == other ||
+             std::find(before.begin(), before.end(), other) != before.end();
+    };
+    if (operation == "readdir100") {
+      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("many"), 0755), IsOk());
+    }
     for (size_t i = 0; i < kN; ++i) {
-      WriteFile(Path(absl::StrFormat("many/m%03d", i)));
-      WriteFile(Path(absl::StrFormat("src%03d", i)));
+      if (operation == "readdir100") {
+        WriteFile(Path(absl::StrFormat("many/m%03d", i)));
+      }
+      if (needs("lookup") || needs("rename")) {
+        WriteFile(Path(absl::StrFormat("src%03d", i)));
+      }
     }
     Start();
     // No invariant checker, as in the daemon: its hooks would cost more than
@@ -30772,84 +30849,52 @@ class InstructionCountsChildTest : public DirCacheFSTest {
     observers_->Remove(checker_.get());
     checker_.reset();
     HarnessDb() = nullptr;
-    ASSERT_OK_AND_ASSIGN(InodeId many, Id("many"));
-    ASSERT_GT(List(many, false)->size(), 0u);  // the directory is warm
-    std::vector<InodeId> ids(kN);
-    Begin();
-    for (size_t i = 0; i < kN; ++i) {
-      auto [reply, entry] = Lookup(kRootInode, absl::StrFormat("src%03d", i));
-      ASSERT_EQ(reply.error, 0);
-      ids[i] = static_cast<InodeId>(entry.nodeid);
+    // The root is warm, as the daemon has it once anything has looked in it.
+    ASSERT_THAT(List(kRootInode, false), IsOk());
+    if (operation == "readdir100") {
+      ASSERT_OK_AND_ASSIGN(many_, Id("many"));
+      ASSERT_GT(List(many_, false)->size(), 0u);  // the directory is warm
     }
-    End("lookup");
-    Begin();
-    for (size_t i = 0; i < kN; ++i) ASSERT_EQ(Getattr(ids[i]).first.error, 0);
-    End("getattr");
-    std::vector<Created> created(kN);
-    Begin();
-    for (size_t i = 0; i < kN; ++i) {
-      created[i] = Create(kRootInode, absl::StrFormat("new%03d", i), O_RDWR);
-      ASSERT_EQ(created[i].reply.error, 0);
+    ids_.resize(kN);
+    created_.resize(kN);
+    for (std::string_view step : before) {
+      Do(step);
+      ASSERT_FALSE(HasFatalFailure()) << step;
     }
-    End("create");
-    std::string data(kFourKiB, 'x');
     Begin();
-    for (size_t i = 0; i < kN; ++i) {
-      ASSERT_EQ(Write(created[i].id, created[i].fh, data, 0).error, 0);
-    }
-    End("write4k");
-    Begin();
-    for (size_t i = 0; i < kN; ++i) {
-      ASSERT_EQ(Fsync(created[i].id, created[i].fh).error, 0);
-    }
-    End("fsync");
-    Begin();
-    for (size_t i = 0; i < kN; ++i) ASSERT_GT(List(many, false)->size(), 0u);
-    End("readdir100");
-    Begin();
-    for (size_t i = 0; i < kN; ++i) {
-      ASSERT_EQ(Rename(kRootInode, absl::StrFormat("src%03d", i), kRootInode,
-                       absl::StrFormat("ren%03d", i))
-                    .error,
-                0);
-    }
-    End("rename");
-    Begin();
-    for (size_t i = 0; i < kN; ++i) {
-      ASSERT_EQ(Unlink(kRootInode, absl::StrFormat("ren%03d", i)).error, 0);
-    }
-    End("unlink");
-    Begin();
-    for (size_t i = 0; i < kN; ++i) {
-      ASSERT_EQ(Release(created[i].id, created[i].fh).error, 0);
-    }
-    End("release");
+    Do(operation);
+    End(operation);
   }
 
   // The size of a write of the workload: a page.
   static constexpr size_t kFourKiB = 4096;
+
+  InodeId many_ = kRootInode;
+  std::vector<InodeId> ids_;
+  std::vector<Created> created_;
 };
 
-// The child: the workload, run under callgrind by InstructionCountsTest.
-TEST_F(InstructionCountsChildTest, Workload) { Workload(); }
+// The child: one operation, run under callgrind by InstructionCountsTest.
+TEST_P(InstructionCountsChildTest, Workload) { Workload(GetParam()); }
+
+INSTANTIATE_TEST_SUITE_P(
+    Operations, InstructionCountsChildTest,
+    ::testing::ValuesIn(kCountedOperations),
+    [](const ::testing::TestParamInfo<std::string_view> &operation) {
+      return std::string(operation.param);
+    });
 
 class InstructionCountsTest : public DirCacheFSTest {
  protected:
-  // The dumps callgrind wrote in `directory`, by operation.
-  static absl::StatusOr<absl::btree_map<std::string, OperationProfile>>
-  ReadDumps(const std::string &directory) {
-    absl::btree_map<std::string, OperationProfile> measured;
-    for (size_t number = 1; number <= kCountedOperations.size(); ++number) {
-      ASSIGN_OR_RETURN(
-          FileDescriptor fd,
-          BackingOpenat(DirFd::Cwd(),
-                        absl::StrCat(directory, kDumpName, number), O_RDONLY));
-      ASSIGN_OR_RETURN(std::string dump, ReadAllFromBacking(fd));
-      ASSIGN_OR_RETURN(OperationProfile profile,
-                       ParseCallgrindDump(dump, CountedTestCode()));
-      measured[profile.name] = std::move(profile);
-    }
-    return measured;
+  // The dump callgrind wrote in `directory`: the child's one operation.
+  static absl::StatusOr<OperationProfile> ReadDump(
+      const std::string &directory) {
+    ASSIGN_OR_RETURN(
+        FileDescriptor fd,
+        BackingOpenat(DirFd::Cwd(), absl::StrCat(directory, kDumpName),
+                      O_RDONLY));
+    ASSIGN_OR_RETURN(std::string dump, ReadAllFromBacking(fd));
+    return ParseCallgrindDump(dump, CountedTestCode());
   }
 };
 
@@ -30860,54 +30905,63 @@ TEST_F(InstructionCountsTest, EveryOperationIsWithinOnePercentOfItsPin) {
   ASSERT_OK_AND_ASSIGN(std::string pins_text, ReadAllFromBacking(pins_fd));
   ASSERT_OK_AND_ASSIGN(auto pins, ParsePins(pins_text));
 
-  // This binary, as it was started, under callgrind: the same binary, with no
-  // randomized addresses and an environment of its own, whose temporary
-  // directory is below the fixture's.
+  // This binary, as it was started, under callgrind, once for each operation:
+  // the same binary, with no randomized addresses and an environment of its
+  // own, whose temporary directory is below the fixture's. A process of its
+  // own gives each operation a heap no other counted operation has touched.
   ASSERT_OK_AND_ASSIGN(std::string program,
                        syscalls::readlink("/proc/self/exe"));
-  std::string child_tmp = Path("child");
-  std::string dumps = Path("callgrind");
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), child_tmp, 0700), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dumps, 0700), IsOk());
-  std::vector<std::string> argv = {
-      "/test/data/valgrind.bin",
-      "--tool=callgrind",
-      absl::StrCat("--callgrind-out-file=", dumps, "/cg.%n"),
-      "--compress-strings=no",
-      "--compress-pos=no",
-      program,
-      "--gtest_filter=InstructionCountsChildTest.Workload",
-      "--dcfs_wrappers=off"};
-  std::vector<std::pair<std::string, std::string>> environment = {
-      {"VALGRIND_LIB", "/test/data"},
-      {"TEST_TMPDIR", child_tmp},
-      {"PATH", "/bin:/usr/bin"}};
   ASSERT_OK_AND_ASSIGN(uint64_t persona, Personality(kPersonalityQuery));
   ASSERT_THAT(Personality(persona | ADDR_NO_RANDOMIZE), IsOk());
-  absl::StatusOr<ProgramRun> run = RunProgram(
-      argv[0], argv, Capture::kOutput,
-      ProgramSetting{.environment = environment, .replace_environment = true});
-  ASSERT_THAT(Personality(persona), IsOk());
-  ASSERT_OK_AND_ASSIGN(ProgramRun child, std::move(run));
-  ASSERT_TRUE(WIFEXITED(child.wait_status) &&
-              WEXITSTATUS(child.wait_status) == 0)
-      << "the counted run failed:\n"
-      << child.output;
-
-  absl::StatusOr<absl::btree_map<std::string, OperationProfile>> measured =
-      ReadDumps(dumps);
-  ASSERT_TRUE(measured.ok()) << measured.status() << "\nthe counted run said:\n"
-                             << child.output;
-  for (const auto &[name, profile] : *measured) {
-    std::cerr << "INSTRUCTIONS " << name << " " << profile.served
-              << " (the test's own code in the loop: " << profile.test_code
+  absl::btree_map<std::string, OperationProfile> measured;
+  for (std::string_view operation : kCountedOperations) {
+    std::string child_tmp = Path(absl::StrCat("child_", operation));
+    std::string dumps = Path(absl::StrCat("callgrind_", operation));
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), child_tmp, 0700), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dumps, 0700), IsOk());
+    std::vector<std::string> argv = {
+        "/test/data/valgrind.bin",
+        "--tool=callgrind",
+        absl::StrCat("--callgrind-out-file=", dumps, "/cg.%n"),
+        "--compress-strings=no",
+        "--compress-pos=no",
+        program,
+        absl::StrCat("--gtest_filter=*InstructionCountsChildTest.Workload/",
+                     operation),
+        "--dcfs_wrappers=off"};
+    std::vector<std::pair<std::string, std::string>> environment = {
+        {"VALGRIND_LIB", "/test/data"},
+        {"TEST_TMPDIR", child_tmp},
+        {"PATH", "/bin:/usr/bin"}};
+    absl::StatusOr<ProgramRun> run =
+        RunProgram(argv[0], argv, Capture::kOutput,
+                   ProgramSetting{.environment = environment,
+                                  .replace_environment = true});
+    if (!run.ok()) {
+      ASSERT_THAT(Personality(persona), IsOk());
+      FAIL() << operation << ": " << run.status();
+    }
+    ProgramRun child = *std::move(run);
+    ASSERT_TRUE(WIFEXITED(child.wait_status) &&
+                WEXITSTATUS(child.wait_status) == 0)
+        << operation << ": the counted run failed:\n"
+        << child.output;
+    absl::StatusOr<OperationProfile> profile = ReadDump(dumps);
+    ASSERT_TRUE(profile.ok())
+        << operation << ": " << profile.status() << "\nthe counted run said:\n"
+        << child.output;
+    ASSERT_EQ(profile->name, operation);
+    std::cerr << "INSTRUCTIONS " << operation << " " << profile->served
+              << " (the test's own code in the loop: " << profile->test_code
               << ")\n";
-    EXPECT_THAT(profile.unexpected, IsEmpty())
-        << name << ": test code runs inside the request loop and is neither a "
-        << "known hook nor a trampoline (kHooks), so its instructions would "
-        << "be counted as dcfs's";
+    EXPECT_THAT(profile->unexpected, IsEmpty())
+        << operation << ": test code runs inside the request loop and is "
+        << "neither a known hook nor a trampoline (kHooks), so its "
+        << "instructions would be counted as dcfs's";
+    measured[profile->name] = *std::move(profile);
   }
-  std::vector<std::string> failures = ComparePins(pins, *measured);
+  ASSERT_THAT(Personality(persona), IsOk());
+  std::vector<std::string> failures = ComparePins(pins, measured);
   if (failures.empty()) return;
   std::string report = absl::StrCat("instruction counts moved more than ",
                                     kInstructionPolicyPercent,
@@ -30927,7 +30981,7 @@ TEST_F(InstructionCountsTest, EveryOperationIsWithinOnePercentOfItsPin) {
       "A pin that rises needs a `Grows: dcfs/instruction_counts.txt REASON` "
       "line in the commit message (//tools:grows_tool).\n"
       "PINS-BEGIN\n",
-      RenderPins(kPinsHeader, kCountedOperations, *measured), "PINS-END\n");
+      RenderPins(kPinsHeader, kCountedOperations, measured), "PINS-END\n");
   ADD_FAILURE() << report;
 }
 
