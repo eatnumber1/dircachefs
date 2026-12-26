@@ -22,7 +22,6 @@
     "zlib": {"purl": "pkg:github/madler/zlib", "kind": "code"},
     "re2": {"purl": "pkg:github/google/re2", "kind": "code"},
     "libaio": {"purl": "pkg:generic/libaio", "kind": "code"},
-    "liburing": {"purl": "pkg:github/axboe/liburing", "kind": "code"},
     "google_benchmark": {"purl": "pkg:github/google/benchmark", "kind": "code"},
     "simdjson": {"purl": "pkg:github/simdjson/simdjson", "kind": "code"},
     "rules_cc": {"purl": "pkg:github/bazelbuild/rules_cc", "kind": "build-rules"},
@@ -36,6 +35,7 @@
   },
   "repository": {
     "glibc_copying_lib": {"purl": "pkg:generic/glibc-licence-text", "kind": "tool", "version": "url:/glibc-([0-9.]+)/"},
+    "liburing": {"purl": "pkg:github/axboe/liburing", "kind": "code", "version": "url:/liburing-([0-9.]+)\\.tar\\.gz"},
     "llvm-raw": {"purl": "pkg:github/llvm/llvm-project", "kind": "code", "version": "url:/llvmorg-([0-9.]+)/"},
     "crux_llvm": {"purl": "pkg:github/galoisinc/crucible", "kind": "tool", "version": "url:/crux-llvm-([0-9.]+)-ubuntu"},
     "z3_prebuilt": {"purl": "pkg:github/z3prover/z3", "kind": "tool", "version": "url:/z3-([0-9.]+)-x64"},

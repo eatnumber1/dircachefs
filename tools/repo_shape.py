@@ -2281,7 +2281,9 @@ SUPPRESSION_PRAGMA_RE = re.compile(
     r"^(?!\s*//)[^\"]*\b_Pragma\s*\(\s*\"(?:clang|GCC)\s+"
     r"(?:diagnostic|system_header)\b")
 SUPPRESSION_FLAG_RE = re.compile(r"(?<![\w-])-w(?![\w-])|-Wno-[\w+-]+")
-EXTERNAL_FILTER_RE = re.compile(r"--per_file_copt=[\w-]+\[\+\]/@")
+# A module's repository (`name+/`) or one an http_archive made (`...+name/`).
+EXTERNAL_FILTER_RE = re.compile(
+    r"--per_file_copt=(?:[\w-]+\[\+\]|\[\+\][\w-]+)/@")
 
 
 def warning_suppressions(root, tracked=None):

@@ -8460,7 +8460,8 @@ class WarningSuppressionsTest(unittest.TestCase):
         self.assertEqual([], self.problems({
             "third_party/cthon04/BUILD.cthon04": 'copts = ["-w"],\n',
             "third_party/x/BUILD.bazel": 'copts = ["-Wno-foo"],\n',
-            ".bazelrc": "build --per_file_copt=liburing[+]/@-Wno-bar\n"}))
+            ".bazelrc": "build --per_file_copt=google_benchmark[+]/@-Wno-bar\n"
+                        "build --per_file_copt=[+]liburing/@-Wno-bar\n"}))
 
     def test_an_entry_allows_its_line_and_a_stale_one_is_refused(self):
         entries = (("tools/BUILD.bazel", "-Wno-foo", "target t", "why"),)
