@@ -812,7 +812,12 @@ cc_test(
         "STATS": " ".join(["$(rootpath %s)" % s for s in STATS]),
         "TABLE": "$(rootpath table.txt)",
     },
-    tags = ["llvm_static_analyzer"],
+    tags = [
+        "llvm_static_analyzer",
+        # The rows took 375 s on an executor (2026-12-26): the history gate
+        # does not hold its first tests up for them.
+        "slow-build",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":table_lib",

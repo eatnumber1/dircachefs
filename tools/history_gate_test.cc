@@ -655,9 +655,10 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
         "totw_citations_test"}) {
     absl::StrAppend(&want, " //tools:", target);
   }
-  absl::StrAppend(&want, "\n", prefix,
-                  " --build_tests_only --test_tag_filters=-external ",
-                  kRemoteDownload, " -- //tools/...");
+  absl::StrAppend(
+      &want, "\n", prefix,
+      " --build_tests_only --test_tag_filters=-external,-slow-build ",
+      kRemoteDownload, " -- //tools/...");
   // The flags of the two parts sit between the common ones and the targets.
   // Each run also has a profile of its own (EachRunKeepsABazelProfile...),
   // whose name differs from run to run.
