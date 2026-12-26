@@ -923,6 +923,7 @@ exports_files(
       "as_caller.cc",
       "backing.cc",
       "dir_cache_fs.cc",
+      "sync_point.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
 )
@@ -1834,6 +1835,7 @@ qemu_cc_test(
 
 cc_library(
     name = "sync_point",
+    visibility = ["//tools/parser_proof:__pkg__"],
     srcs = ["sync_point.cc"],
     hdrs = ["sync_point.h"],
     deps = [

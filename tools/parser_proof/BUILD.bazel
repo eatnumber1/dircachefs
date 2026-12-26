@@ -1467,6 +1467,167 @@ call_proof(
     ],
 )
 
+# The sync point's decisions about one row (sync_point_stubs.cc).
+cc_library(
+    name = "sync_point_ghost",
+    hdrs = ["sync_point_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "sync_point_stubs",
+    srcs = ["proof_only/sync_point_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":sync_point_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbols that sync_point_stubs.cc defines.
+SYNC_POINT_STUBS = [
+    "_ZN4dcfs6IsKeptERKNS_7ContextEl",
+    "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs9HoldersOfERNS_7ContextEl",
+]
+
+call_proof(
+    name = "sync_decisions",
+    source = "proof_only/harness_sync_decisions.cc",
+    src = "sync_point.cc",
+    stubs = [":sync_point_stubs"],
+    replaced = SYNC_POINT_STUBS,
+    deps = [
+        ":sync_point_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "//dcfs:sync_point",
+        "@absl//absl/random",
+    ],
+    plants = [
+        (
+            "a_failed_row_is_due",
+            "due-though-failed",
+            "  return row.needs != DirtyNeeds::kFailed &&\n         row.seq <=",
+            "  return row.seq <=",
+        ),
+        (
+            "an_access_time_waits_as_a_change",
+            "due",
+            "(row.reason == DirtyReason::kAtime ? old_.atime : old_.mutation)",
+            "old_.mutation",
+        ),
+        (
+            "a_failed_directory_passed_over",
+            "undurable-names-forgotten",
+            "(row.seq <= began_.seq || row.needs == DirtyNeeds::kFailed)",
+            "(row.seq <= began_.seq)",
+        ),
+        (
+            "the_last_row_before_the_point_passed_over",
+            "undurable-names-forgotten",
+            "(row.seq <= began_.seq || row.needs",
+            "(row.seq < began_.seq || row.needs",
+        ),
+        (
+            "a_later_row_holds_up_the_point",
+            "old-change",
+            "(row.seq <= began_.seq || row.needs == DirtyNeeds::kFailed)",
+            "true",
+        ),
+        (
+            "a_row_made_after_the_commit",
+            "committed-made-after",
+            "  return row.seq <= began_.seq && !IsKept",
+            "  return !IsKept",
+        ),
+        (
+            "a_kept_files_row",
+            "committed-though-kept",
+            "row.seq <= began_.seq && !IsKept(ctx, row.id) &&",
+            "row.seq <= began_.seq &&",
+        ),
+        (
+            "a_failed_files_row",
+            "committed-though-failed",
+            "         !failed_.contains(row.id) &&\n",
+            "",
+        ),
+        (
+            "a_row_changed_since_the_commit",
+            "committed-though-changed",
+            "failed_.contains(row.id) &&\n" +
+            "         NoMutationSince(ctx, began_.fills, row.id);",
+            "failed_.contains(row.id);",
+        ),
+        (
+            "a_name_in_a_failed_directory",
+            "name-in-a-failed-directory",
+            "  if (dirty_since == kFailedDirectory) return false;\n",
+            "",
+        ),
+        (
+            "a_directory_dirty_since_the_point_began",
+            "name-not-durable",
+            "return dirty_since > began_.seq && NoMutationSince",
+            "return dirty_since >= began_.seq && NoMutationSince",
+        ),
+        (
+            "a_name_given_since_the_point_began",
+            "name-not-durable",
+            "dirty_since > began_.seq && " +
+            "NoMutationSince(ctx, began_.fills, id);",
+            "dirty_since > began_.seq && (id != 0 || NoMutationSince(ctx, " +
+            "began_.fills, id));",
+        ),
+        (
+            "no_name_known_and_a_directory_left",
+            "unknown-name-not-durable",
+            "return !directory_left_ && NoMutationSince",
+            "return NoMutationSince",
+        ),
+        (
+            "no_name_known_and_changed_since",
+            "unknown-name-not-durable",
+            "!directory_left_ && NoMutationSince(ctx, began_.fills, id);",
+            "!directory_left_ && (id != 0 || " +
+            "NoMutationSince(ctx, began_.fills, id));",
+        ),
+        (
+            "a_written_files_row_left",
+            "covered-but-left",
+            "  return row.seq <= began_.seq && !IsKept",
+            "  return row.needs != DirtyNeeds::kWritten && " +
+            "row.seq <= began_.seq && !IsKept",
+        ),
+        (
+            "a_durable_name_left",
+            "durable-but-left",
+            "  if (dirty_since == 0) return true;",
+            "  if (dirty_since == 0) " +
+            "return NoMutationSince(ctx, began_.fills, id);",
+        ),
+        (
+            "an_unknown_name_left",
+            "unknown-but-left",
+            "return !directory_left_ && NoMutationSince",
+            "return !directory_left_ && began_.seq == 0 && NoMutationSince",
+        ),
+        (
+            "names_that_cannot_be_read",
+            "names-answer",
+            "  ASSIGN_OR_RETURN(Holders holders, HoldersOf(ctx, id));",
+            "  absl::StatusOr<Holders> answer = HoldersOf(ctx, id);\n" +
+            "  if (!answer.ok()) return true;\n" +
+            "  Holders holders = *answer;",
+        ),
+    ],
+)
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,
