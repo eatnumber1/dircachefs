@@ -18582,8 +18582,10 @@ TEST_F(DirCacheFSTest, ARemovedFileStaysByAHiddenNameUntilItsForget) {
   EXPECT_EQ(Unlink(kRootInode, "b").error, 0);
   EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
   EXPECT_EQ(Getattr(file).second.nlink, 1u);
+  EXPECT_FALSE(fs_->AwaitsForgets());
 
   EXPECT_EQ(Unlink(kRootInode, "a").error, 0);
+  EXPECT_TRUE(fs_->AwaitsForgets());
   EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(1)));
   EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(SizeIs(1)));
   EXPECT_THAT(List(kRootInode, /*plus=*/false),
@@ -18595,6 +18597,7 @@ TEST_F(DirCacheFSTest, ARemovedFileStaysByAHiddenNameUntilItsForget) {
 
   Forget(file, LookupsHeld(fs_->bookkeeping(), file));
   EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+  EXPECT_FALSE(fs_->AwaitsForgets());
   EXPECT_EQ(Getattr(file).first.error, -ESTALE);
 }
 
@@ -29833,6 +29836,7 @@ class LiveHandler final : public RequestHandler {
     }
   }
   bool AfterRequest() override { return false; }
+  bool ForgetsFirst() const override { return false; }
   // The live session's INIT and end are DirCacheFS's, as the daemon's.
   absl::StatusOr<InitChoice> Init(const InitOffer &offer) override {
     return Live().fs->Init(offer);
