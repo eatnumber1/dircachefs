@@ -3,8 +3,8 @@
 #define DCFS_DCFS_IOCTL_H_
 
 // The ioctls dcfs itself answers on a file of a dcfs mount, for programs to
-// use. README.md, "Making a dcfs mount durable", says what each does and the
-// errors it returns; a C program writes the number as its comment gives it.
+// use. docs/manual.md, "Making a dcfs mount durable", says what each does and
+// the errors it returns; a C program writes the number as its comment gives it.
 //
 // Every dcfs ioctl has the type byte 0xDC, which no driver or filesystem of
 // Linux registers (Documentation/userspace-api/ioctl/ioctl-number.rst, Linux

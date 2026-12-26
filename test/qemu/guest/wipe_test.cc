@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The cache is a cache: it may be deleted whenever dcfs is stopped, and dcfs
 // started again on the empty directory gives programs the answers it gave
-// before (README.md, "Wiping the cache of one instance"; cache_facts.txt).
+// before (dcfs(8), "Wiping the cache of one instance"; cache_facts.txt).
 // The harness (forget_harness.h) runs the scenario on a real daemon, stops it
 // at each point (SIGTERM, or SIGKILL), deletes the cache or not (the control),
 // starts it again and compares every later answer with native's and the

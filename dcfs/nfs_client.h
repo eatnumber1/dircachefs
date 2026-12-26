@@ -28,7 +28,7 @@ inline constexpr std::string_view kNumericIdsFile =
     "/sys/module/nfs/parameters/nfs4_disable_idmapping";
 
 // Refuses a mount by its options, SOURCE's SuperblockOptions (mounts_below.h),
-// if they make it answer otherwise than a native file system (README, "Network
+// if they make it answer otherwise than a native file system (manual, "Network
 // backings"; row F3181): NFS below 4.1; a request that fails while the server
 // or the network is away, as the server may still do it after dcfs has looked;
 // a server that knows users by anything but their numbers. A remount cannot

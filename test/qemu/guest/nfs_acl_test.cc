@@ -457,7 +457,7 @@ void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
 
   // Widened from a mode that gives the group nothing, which is what the client
   // goes on showing: the kernel asks for no ACL, and refuses whom it lets in
-  // (README, "Who gets in"), until the owner's chmod.
+  // (dcfs(8), "Who gets in"), until the owner's chmod.
   Identity listed = {.uid = kListed, .gid = kNoGroup, .groups = {}};
   ASSERT_THAT(BackingSetxattr(Through("widened"), kList, BlobOf(list), 0),
               IsOk());

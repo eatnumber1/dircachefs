@@ -1628,9 +1628,9 @@ mount after the crash, unseen (`known_bugs/carry_touched_row`,
 
 Without a name in `dcfs.mountpoints` a first find leaves nothing dirty. With
 one, each object that it records is marked dirty (`FirstRecordNeeds`; the
-README says why), so the find is paid for twice more: at the sync point after
-it, and at any start that recovers the marks. Counted in guests after a find of
-2,000 files, which leaves 2,021 marks:
+the manual says why), so the find is paid for twice more: at the sync point
+after it, and at any start that recovers the marks. Counted in guests after a
+find of 2,000 files, which leaves 2,021 marks:
 
 | Backing | The sync point | The marks after it |
 |---|---|---|

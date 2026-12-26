@@ -8,7 +8,7 @@ another way in one place. The "single alarm" under "When to save" is not
 what dcfs does: it has no timer, because libfuse's loop has no idle hook, so
 a sync point runs at the first request a `vm.dirty_writeback_centisecs`
 after the last one, and an idle daemon keeps its dirty set until its next
-request or shutdown (README, "Flags" and "Limitations", "Power loss re-reads
+request or shutdown (dcfs(8), "Flags" and "Limitations", "Power loss re-reads
 recent changes"; `docs/design.md`, "Access times").
 
 What Russ has been working on

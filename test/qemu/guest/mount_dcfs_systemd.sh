@@ -105,7 +105,8 @@ EOF_LOG
 }
 
 # restore_helpers: the state boot 1's checks run in: umount.fuse.dcfs, the
-# link guest/init installs, and umount.fuse, the opt-in (README.md, "Unmount")
+# link guest/init installs, and umount.fuse, the opt-in (docs/manual.md,
+# "Installing")
 # that makes a plain `umount PATH` wait for the daemon too: libmount looks for
 # umount.fuse alone on that path (see the helper checks below), and the
 # checks that unmount and then mount the same instance at once need it.
@@ -555,7 +556,7 @@ EOF
 		cleanup_mount /data
 	fi
 
-	# --- the README's recipes, with util-linux ---
+	# --- the manual's recipes, with util-linux ---
 	# `mount /data` takes the options of its fstab line.
 	mnt /data
 	pid=$(only_daemon)
@@ -615,7 +616,7 @@ EOF
 	# libmount runs umount.<type>. `umount -c` (what systemd runs) takes the
 	# type from mountinfo, fuse.dcfs, and runs umount.fuse.dcfs; a plain
 	# `umount PATH` takes it from statfs, which has no subtype, and looks for
-	# umount.fuse alone (README.md, "Unmount"). The daemon is gone when the
+	# umount.fuse alone (docs/manual.md, "Installing"). The daemon is gone when the
 	# helper returns. With umount.fuse.dcfs not installed, umount.fuse is what
 	# runs for either; and `umount -N` (a mount namespace) is passed to the
 	# helper, which does not wait: the unmount happens, nothing hangs.
@@ -774,7 +775,8 @@ EOF
 	else
 		fail systemd-failed-start-marks-unit-failed "rc=$frc state=$(systemctl is-active mnt-fail.mount) $(journalctl --no-pager -b -u mnt-fail.mount 2>&1 | tail -n 8)"
 	fi
-	# The native bind recipe (README, "The bind form and the native bind recipe"): the
+	# The native bind recipe (dcfs(8), "The bind form and the native bind recipe"):
+	# the
 	# real filesystem at a raw path (here a kernel bind of a directory stands for
 	# its mount unit), dcfs on the consumers' path with the raw path as SOURCE.
 	# The raw mount comes first (the unit orders after the mounts its SOURCE

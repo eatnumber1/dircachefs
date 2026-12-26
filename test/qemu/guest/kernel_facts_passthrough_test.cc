@@ -204,7 +204,7 @@ TEST(ODirectPassthroughTest, BehavesLikeTheBacking) {
 // file's O_DIRECT write is a buffered one whose ordered extent completes after
 // the call returns, and a direct read in that gap goes through the page cache
 // (fs/btrfs/direct-io.c:btrfs_direct_write, :lock_extent_direct; the account
-// and the measurements are in README.md, "O_DIRECT is direct, with gaps").
+// and the measurements are in dcfs(8), "O_DIRECT is direct, with gaps").
 absl::StatusOr<std::vector<std::string>> DirectPagesAfterWriteAndRead(
     std::string_view dir, std::string_view backing_dir, std::string_view name) {
   constexpr size_t kSize = 16 * kPage;
@@ -570,7 +570,7 @@ absl::Status ListDirectoryStatus(std::string_view path) {
 TEST(InotifyTest, ABackingChangeRaisesNoEventOnTheMount) {
   // fs/fuse has no fsnotify call, and the VFS raises events only in the
   // syscalls that make the change, which on the backing are the backing's
-  // (README.md "Limitations", exclusive access to the backing tree).
+  // (dcfs(8) "Limitations", exclusive access to the backing tree).
   //
   // Independent of timing: change the backing, have the mount look at what
   // changed (a stat and a listing), make a marker change through the mount,

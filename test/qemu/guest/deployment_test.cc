@@ -221,7 +221,7 @@ absl::StatusOr<Layout> NewDirectoryLayout(std::string_view name,
 // Deletes a `snapshots` layout's subvolumes: the snapshots in
 // kSnapshotDirectory and kIgnoredSubvolume, then SOURCE.
 // DeploymentSubvolumeTest serves all of vdb, and dcfs refuses a listing
-// inside a subvolume's stub (README "What a btrfs subvolume below SOURCE
+// inside a subvolume's stub (dcfs(8) "What a btrfs subvolume below SOURCE
 // does"), which its walk of the dcfs mount would make.
 absl::Status DeleteDirectoryLayout(const Layout &l) {
   ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(l.Below()));
@@ -472,7 +472,7 @@ void RunPass(Layout &l, Submount submount) {
   ASSERT_THAT(mount->Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
   // The refusal to cache the subvolume is not an error and is not shown at
-  // the default level (README: dcfs.v=1 shows it); nothing asked of its stub
+  // the default level (dcfs(8): dcfs.v=1 shows it); nothing asked of its stub
   // is an error either.
   EXPECT_THAT(ErrorLines(log), IsEmpty());
   EXPECT_THAT(
@@ -536,7 +536,7 @@ TEST(DeploymentSubvolumeTest, ColdThenWarm) {
 }
 
 // Layout (c): the raw path of an ordinary directory bound over its name in
-// the dcfs mount (README "Binding a raw directory over its name").
+// the dcfs mount (dcfs(8) "Binding a raw directory over its name").
 
 absl::StatusOr<bool> Exists(std::string_view path) {
   absl::StatusOr<struct stat> st =
@@ -738,7 +738,7 @@ void RunDirectoryPass(Layout &l, SnapshotDirectoryMade made_by) {
 // silently, though SnapRAID filled it since, and a snapshot's name is not
 // found; the ignored subvolume is dcfs's stub, which refuses a listing. The
 // binds made again over the same daemon: SnapRAID's syncs and dcfs are as in
-// a pass. A wiped cache lists what is there. Pinned limitations: README
+// a pass. A wiped cache lists what is there. Pinned limitations: dcfs(8)
 // "Binding a raw directory over its name".
 void MadeThroughDcfsThenMissing(std::string_view name, bool snapshots) {
   ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout(name, snapshots));
@@ -779,7 +779,7 @@ void MadeThroughDcfsThenMissing(std::string_view name, bool snapshots) {
     }
   }
 
-  // The wipe (README "Wiping the cache of one instance"): a new database.
+  // The wipe (dcfs(8) "Wiping the cache of one instance"): a new database.
   l.db = absl::StrCat(l.db, "-wiped");
   {
     ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
@@ -809,7 +809,7 @@ TEST(DeploymentSnapshotTest, MadeThroughDcfsThenMissing) {
 // snapshots, that listing pins each one's root (PinnedRootStat), and the
 // pin outlives the snapshot's deletion by the next syncs once the binds
 // are back, until dcfs stops: btrfs cannot free it until then. Pinned
-// limitation: README "Binding a raw directory over its name".
+// limitation: dcfs(8) "Binding a raw directory over its name".
 void MadeBeforeTheFirstStartThenMissing(std::string_view name, bool snapshots) {
   ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout(name, snapshots));
   ASSERT_THAT(Mkdir(l.Below()), IsOk());
@@ -996,7 +996,7 @@ TEST(DeploymentDirectoryTest, UncleanStopRereadsTheDirectory) {
   ExpectNoOutOfBandChange(log);
 }
 
-// dcfs.mountpoints (README "Binding a raw directory over its name"): both
+// dcfs.mountpoints (dcfs(8) "Binding a raw directory over its name"): both
 // names, once each (mount options are split at commas).
 std::vector<std::string> MountpointFlags() {
   return {absl::StrCat("mountpoints=", kSnapshotDirectory),

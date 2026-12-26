@@ -1386,7 +1386,7 @@ class DirCacheFS : private Bookkeeping {
   // (lib/errseq.c:errseq_sample), and the row, all that says the grown size is
   // not on the disk, would go. The other opens are told too (WriteError),
   // unless this was the `last`. (Not of a mapping that outlives the last close:
-  // README.md, "Limitations".) No I/O.
+  // docs/limitations.md.) No I/O.
   void HearWriteError(InodeId id, const FileDescriptor &fd, bool last);
   // The same of an error heard already, `unheard`; OK does nothing.
   void RecordWriteError(InodeId id, const absl::Status &unheard, bool last);

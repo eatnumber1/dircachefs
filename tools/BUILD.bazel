@@ -2637,7 +2637,8 @@ cc_test(
 # ---- Step 8.1: the coverage gate ----------------------------------------
 
 # Run by .github/ci/coverage.sh on the published lcov against
-# dcfs/coverage_baseline.txt (README.md, "Coverage"). Self-check: the gate over
+# dcfs/coverage_baseline.txt (docs/running-tests.md, "Coverage"). Self-check:
+# the gate over
 # canned lcovs below, equal to, within tolerance of and above a canned baseline.
 cc_library(
     name = "coverage_gate",

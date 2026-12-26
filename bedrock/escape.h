@@ -8,9 +8,9 @@
 
 namespace dcfs {
 
-// File names, symlink targets and xattr names are bytes (README.md, "File
-// names are bytes"): any byte but NUL (and, for names, '/'). Never print one
-// raw. A name containing a newline would forge a log line, and a terminal
+// File names, symlink targets and xattr names are bytes (docs/limitations.md,
+// "File names are bytes"): any byte but NUL (and, for names, '/'). Never print
+// one raw. A name containing a newline would forge a log line, and a terminal
 // would obey its control characters.
 //
 // EscapeBytes is the one escaping for logs, error messages and any other

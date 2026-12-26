@@ -21,7 +21,7 @@
 #
 # Kernel matrix: not yet. The tests boot our own kernel (//test/env:kernel,
 # series 6.18, built from kernel.org's release by third_party/linux); testing
-# the minimum supported kernel (6.9, README.md) as well needs a second
+# the minimum supported kernel (6.12, README.md) as well needs a second
 # kernel, and a Bazel flag selecting it in the qemu_test macros. See
 # "Kernel matrix" in third_party/linux/README.md.
 #

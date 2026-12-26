@@ -358,7 +358,8 @@ namespace {
 // store to `id` unseen (MayStoreUnseen: then stored but still marked
 // unknown, in the same transaction: the kernel may write through the
 // passthrough fd or a mapping at any moment, so the values are stale as
-// soon as they are read; see the README's "Crash robustness").
+// soon as they are read; docs/design.md,
+// "Attributes while a file is open for writing").
 //
 // Also kept unknown when the link count is 0 (an unlinked file dcfs still
 // holds open): such a row only lives until the last close deletes it
@@ -679,7 +680,7 @@ absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
 }
 
 // Logs that `name` under `dir` is refused because it is a subvolume
-// boundary -- see the README's Limitations: a subvolume has an st_dev of
+// boundary (docs/limitations.md): a subvolume has an st_dev of
 // its own, and one st_dev is what makes backing inode numbers (st_ino,
 // shown to users unchanged) unambiguous. No de-duplication: once `dir` is
 // fully populated and the refusal is persisted (see
@@ -690,7 +691,7 @@ absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
 // ReconcileAttrs), a rare enough event that re-logging then is fine.
 void LogRefusedBoundary(InodeId dir, std::string_view name) {
   // Shown at --v=1, not as an error: the layout asks for the refusal on
-  // every cold listing (README, dcfs.v). A VLOG_IS_ON guard on LOG(INFO), not
+  // every cold listing (dcfs(8), dcfs.v). A VLOG_IS_ON guard on LOG(INFO), not
   // VLOG(1): the style check counts a VLOG as a const local
   // (tools/style_checks_allow.txt).
   if (VLOG_IS_ON(1)) {
@@ -698,7 +699,7 @@ void LogRefusedBoundary(InodeId dir, std::string_view name) {
               << " is served as an empty stub directory: nothing inside it "
                  "is cached or served (ENOTSUP); mount the subvolume, or the "
                  "share the NFS client would mount there, over it (one dcfs "
-                 "serves one filesystem; see README)";
+                 "serves one filesystem; see dcfs(8))";
   }
   // Kernel-supported FUSE submounts would plug in here: given
   // FUSE_ATTR_SUBMOUNT on this entry's fuse_entry_out and a distinct

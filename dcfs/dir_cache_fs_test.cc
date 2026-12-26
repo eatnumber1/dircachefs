@@ -18889,7 +18889,7 @@ TEST_F(DirCacheFSTest, AMountpointsNameIsADirectory) {
       EIO);
 }
 
-// What is exported below SOURCE changes only behind dcfs (README.md, "Network
+// What is exported below SOURCE changes only behind dcfs (manual, "Network
 // backings"): a point that is a directory again stays a stub until the
 // directory above is listed again.
 TEST_F(DirCacheFSTest, AnAutomountPointStaysAStubUntilTheNextListing) {
@@ -28539,7 +28539,7 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   ctx_.interrupts = &NoInterrupts();
 }
 
-// default_permissions is required (README, "Flags"): a DirCacheFS whose
+// default_permissions is required (dcfs(8), "Flags"): a DirCacheFS whose
 // mount options lack it refuses the mount, naming the option, and the loop
 // ends with -EPROTO as for any refused INIT.
 TEST_F(DirCacheFSTest, MountWithoutDefaultPermissionsIsRefused) {

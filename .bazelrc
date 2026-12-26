@@ -296,7 +296,7 @@ build:ubsan --//tools/build_settings:sanitizer=ubsan
 # instrumented, and its lcov merger and combined report (the one file CI
 # publishes, bazel-out/_coverage/_coverage_report.dat) are free. The QEMU test
 # macros ship the guest's profiles out and add their lcov to COVERAGE_DIR
-# (test/qemu/coverage.bzl, scripts/run-qemu.sh, README.md "Coverage").
+# (test/qemu/coverage.bzl, scripts/run-qemu.sh, test/qemu/README.md).
 # tools/warnings holds only the deliberately invalid throw fixture, which
 # the no-exceptions check compiles itself; instrumenting it would build it.
 # One config holds every coverage option, so that a build which must share

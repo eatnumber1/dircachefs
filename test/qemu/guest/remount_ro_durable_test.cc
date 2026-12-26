@@ -385,7 +385,7 @@ TEST_F(RemountReadOnlyDurableTest, ARemountThatMakesNothingReadOnlySyncsNot) {
 
 // A dead mount (its daemon killed): nothing can make it durable, so a
 // read-only remount, which would promise that, fails and leaves the mount as
-// it was; unmounting it is what a dead mount needs (README.md, "Shutdown,
+// it was; unmounting it is what a dead mount needs (dcfs(8), "Shutdown,
 // crashes and restarts").
 TEST_F(RemountReadOnlyDurableTest, ARemountOfADeadMountFailsAndChangesNothing) {
   ASSERT_THAT(mount_->Kill(), IsOk());

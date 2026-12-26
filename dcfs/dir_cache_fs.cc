@@ -1484,8 +1484,8 @@ absl::Status DirCacheFS::ServeMountpoint(
               << EscapeBytes(name)
               << " before anything was mounted over it; served an empty "
                  "directory, changes refused (systemd checks a mount point "
-                 "this way before mounting over it; see README, \"Binding a "
-                 "raw directory over its name\"); later requests on it are "
+                 "this way before mounting over it; see dcfs(8), \"Binding "
+                 "a raw directory over its name\"); later requests on it are "
                  "not logged";
   }
   InodeId id = static_cast<InodeId>(request.ino);
@@ -1593,7 +1593,7 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
                << (stub.ok() ? stub->parent : 0) << ") with " << ErrnoName(err)
                << ": a subvolume, or a share the NFS client would mount "
                   "there, which one dcfs does not cross: mount it over the "
-                  "stub (see README); logged once per stub";
+                  "stub (see dcfs(8)); logged once per stub";
   }
   return req.ReplyErrno(err);
 }

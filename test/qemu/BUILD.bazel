@@ -6138,7 +6138,7 @@ qemu_test(
     size = "medium",
 )
 
-# F1548: russ's file server under systemd (README.md, "Exporting over NFS"):
+# F1548: russ's file server under systemd (dcfs(8), "Exporting over NFS"):
 # a btrfs pool with a subvolume and a submount, dcfs over the pool, the two
 # bound over their names in dcfs's view, an NFS export of the dcfs mount,
 # all from /etc/fstab, and three boots: the build, a clean reboot, a power

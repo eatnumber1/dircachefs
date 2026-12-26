@@ -10,7 +10,7 @@
 //   (fs/xfs/xfs_super.c);
 // - btrfs: btrfs_reconfigure calls sync_filesystem and ignores its result
 //   (fs/btrfs/super.c), then btrfs_remount_ro; dcfs fails its remount on a
-//   failed sync over btrfs too (README.md, "Remounting").
+//   failed sync over btrfs too (dcfs(8), "Remounting").
 // All three run inside reconfigure_super after sb_prepare_remount_readonly
 // has refused any writer and blocked new ones (fs/super.c, fs/namespace.c).
 // Linux v7.3-rc7 and v6.12 alike.

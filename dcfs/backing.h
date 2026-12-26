@@ -154,8 +154,9 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
 absl::StatusOr<uint64_t> GenerationOf(const BackingFilesystem &filesystem,
                                       const FileDescriptor &fd, mode_t mode);
 
-// Out-of-band change detection (see the README's "Coherence"): if `cached`
-// (id's cache row, as read before `fresh` was taken) is valid and disagrees
+// Out-of-band change detection (docs/design.md, the section of that name):
+// if `cached` (id's cache row, as read before `fresh` was taken) is valid and
+// disagrees
 // with `fresh` -- a statx of the same backing object the caller already
 // had in hand -- in mode, uid, gid, nlink, size, mtime or ctime, logs one
 // WARNING naming the differing fields and adopts `fresh` (as RefreshAttrs
@@ -1182,7 +1183,8 @@ absl::Status RequireFullPrivileges(std::string_view program);
 
 // --- Durability: sync points and unclean-shutdown recovery (step 4.10) -----
 //
-// See the README's "Crash robustness" and schema.sql's `dirty` table.
+// See docs/design.md, "Crashes, power loss and recovery", and schema.sql's
+// `dirty` table.
 
 // A sync point: syncfs(2) on every backing filesystem (every fd in
 // ctx.mounts), each checked for the two known successes that made nothing

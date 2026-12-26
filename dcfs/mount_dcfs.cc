@@ -449,7 +449,7 @@ absl::StatusOr<std::string> ContextLabel(
 }
 
 // The name of dcfs.mountpoints=NAME: one name of SOURCE's root, the bind
-// lines of the deployments this serves are over names there (README
+// lines of the deployments this serves are over names there (dcfs(8),
 // "Binding a raw directory over its name"), and a name of the root is found
 // without a path walk.
 absl::StatusOr<std::string> MountpointName(

@@ -144,7 +144,7 @@ struct HelperOptions {
   // `context=`), a first mount only.
   std::optional<std::string> context;
   // dcfs.mountpoints, once per use: names of SOURCE's root that a mount is
-  // expected to cover, which dcfs serves as empty directories (README
+  // expected to cover, which dcfs serves as empty directories (dcfs(8),
   // "Binding a raw directory over its name").
   std::vector<std::string> mountpoints;
   // The remaining dcfs.<flag>[=value] options, each naming an Abseil flag

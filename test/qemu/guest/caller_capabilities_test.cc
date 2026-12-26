@@ -224,7 +224,7 @@ class SpareMount {
 // the capability. Through the mount
 // fuse_setattr drops that mode change first (fs/fuse/dir.c), so
 // setattr_prepare removes the capability with a REMOVEXATTR, and the SETATTR
-// that follows fails with EPERM (all Linux v7.3-rc7): a price (README,
+// that follows fails with EPERM (all Linux v7.3-rc7): a price (dcfs(8),
 // "Setuid, setgid and file capabilities").
 TEST(CallerCapabilitiesTest, ANonOwnersChownStripsTheCapabilityThenFails) {
   for (const std::string &path :
@@ -1421,7 +1421,7 @@ absl::StatusOr<std::unique_ptr<DiskUnderDcfs>> StartReserveDisk(
   return reserve;
 }
 
-// Pins the gap that remains (README.md, Limitations): a passthrough write
+// Pins the gap that remains (dcfs(8), Limitations): a passthrough write
 // reaches the backing file with the credentials of the thread that
 // registered it (fs/fuse/backing.c:fuse_backing_open's get_current_cred(),
 // handed on by fs/fuse/passthrough.c:fuse_passthrough_open and put on by
@@ -2735,7 +2735,7 @@ std::string UsesOfAcl(const std::string &path) {
       size.ok() ? absl::StrCat(*size) : Outcome(size.status()));
 }
 
-// A limit of the kernel's FUSE client (README, "Limitations"): it asks for an
+// A limit of the kernel's FUSE client (dcfs(8), "Limitations"): it asks for an
 // ACL with one page of room (fs/fuse/acl.c:__fuse_get_acl (Linux v7.3-rc7)), so
 // that one byte more is E2BIG to each check of permissions that needs it,
 // root's too. The owner's needs none: the mode answers. xfs and btrfs hold such

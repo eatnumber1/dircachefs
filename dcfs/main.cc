@@ -688,7 +688,7 @@ absl::Status RefuseNfs(const HeldSourceMount &source,
   RETURN_IF_ERROR(RefuseIdsByName(ReadProcFile(kNumericIdsFile)));
   RETURN_IF_ERROR(RefuseSquashedRoot(RemoveNobodysXattr(root)));
   return UnimplementedErrorBuilder()
-         << "SOURCE is on NFS, which dcfs does not support yet (README, "
+         << "SOURCE is on NFS, which dcfs does not support yet (dcfs(8), "
             "\"Network backings\")";
 }
 
@@ -1035,8 +1035,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   return DaemonOutcome(served, last_error.has_value() ? last_error->text : "");
 }
 
-// Why dcfs refuses to run as anyone but root (README, "Why root"; decision
-// 12): each of these needs a privilege no user has.
+// Why dcfs refuses to run as anyone but root (docs/manual.md, "Requirements";
+// decision 12): each of these needs a privilege no user has.
 absl::Status RequireRoot(std::string_view program) {
   if (syscalls::getuid() == 0) return absl::OkStatus();
   return MarkUsageError(
@@ -1252,7 +1252,7 @@ int UmountHelperMain(std::span<const std::string> words) {
 int PlainMain(int argc, char *argv[]) {
   absl::SetProgramUsageMessage(
       "dcfs is started by mount(8) as mount.dcfs: mount -t dcfs -o "
-      "dcfs.cache_db=PATH SOURCE MOUNTPOINT (see README)");
+      "dcfs.cache_db=PATH SOURCE MOUNTPOINT (see dcfs(8))");
   std::vector<char *> args = absl::ParseCommandLine(argc, argv);
   absl::Status usage = UsageError(
       "dcfs mounts through its mount.dcfs name: run mount.dcfs SOURCE "

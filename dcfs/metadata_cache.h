@@ -45,7 +45,7 @@
 //    one row.
 //  - Each dentry is present (-> an inode), absent, unknown, or refused
 //    (the name exists but dcfs refuses to cache it: a btrfs subvolume below
-//    --source, see README.md's Limitations; it must never be reported as
+//    --source, see docs/limitations.md; it must never be reported as
 //    absent). A name with no row
 //    is absent if its directory's listing is complete (children_complete)
 //    and unknown otherwise. Only a full listing (PopulateDirectory) sets

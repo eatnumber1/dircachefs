@@ -29,7 +29,7 @@ namespace dcfs {
 namespace {
 
 constexpr std::string_view kNoSupportYet =
-    " (dcfs does not support NFS yet in any case: README, \"Network "
+    " (dcfs does not support NFS yet in any case: dcfs(8), \"Network "
     "backings\")";
 
 // The value of the option `key` ("vers=") in `shown`, if it is there.

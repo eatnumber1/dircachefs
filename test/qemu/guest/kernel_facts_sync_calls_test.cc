@@ -11,7 +11,7 @@
 //   passthrough.c:fuse_passthrough_mmap), so sync(2), msync(2) and
 //   DCFS_IOC_SYNC keep the stores as natively. syncfs(2) of the mount keeps
 //   nothing: the FUSE superblock has no dirty page, and
-//   fs/fuse/inode.c:fuse_sync_fs returns at !fc->sync_fs (README.md,
+//   fs/fuse/inode.c:fuse_sync_fs returns at !fc->sync_fs (dcfs(8),
 //   "Limitations").
 // - Without passthrough the stores are dirty pages of the FUSE inode, which
 //   reach the daemon as background WRITEs. fsync(2) and msync(2) of the file
@@ -30,7 +30,7 @@
 //   them and the write(2): it is no sync point. DCFS_IOC_SYNC and a
 //   read-only remount after it keep the stores. An unmount of dcfs after it
 //   keeps nothing, with passthrough or without: dcfs's stop makes no
-//   request to the backing disk (russ, 2026-12-22; README.md, "Making a
+//   request to the backing disk (russ, 2026-12-22; docs/manual.md, "Making a
 //   dcfs mount durable"; formal/limitations/app_sync_unmount). With
 //   passthrough the unmap changes nothing. On 6.12 the unmap's WRITEs are
 //   queued, not served (fuse_writepage_locked), and nothing orders them before
@@ -41,7 +41,7 @@
 // so a WRITE they start is not served before they return, and a call that
 // returned did not wait for it: no verdict depends on speed. A kernel whose
 // syncfs or sync waited for the WRITEs would hang here until the guest's
-// limit: these facts, README.md and formal/app_sync.tla then change.
+// limit: these facts, dcfs(8) and formal/app_sync.tla then change.
 //
 // The cut is dm-flakey's drop_writes on the backing's disk
 // (guest/fault_disk.h); dcfs is unmounted after it.
@@ -198,7 +198,7 @@ absl::Status RemountReadOnly(const std::string &source) {
 
 // Whether the unmap's writeback ends with its WRITEs queued, not served, so
 // that what follows it may come before them or not: on 6.12
-// (fuse_writepage_locked, fs/fuse/file.c, v6.12; README.md, "Limitations").
+// (fuse_writepage_locked, fs/fuse/file.c, v6.12; dcfs(8), "Limitations").
 // No event orders them, so the cases that unmap with the daemon serving have
 // no verdict there.
 absl::StatusOr<bool> UnmapLeavesWritesQueued() {

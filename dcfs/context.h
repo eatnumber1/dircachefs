@@ -45,8 +45,8 @@ enum class DirtyNeeds : int8_t {
 };
 
 // In-memory bookkeeping for the durable dirty set (the `dirty` table; see
-// schema.sql and the README's "Crash robustness"). Only BeginMutation,
-// MarkDirty, ClearDirty and RecoverDirty change it.
+// schema.sql and docs/design.md, "The write-through protocol"). Only
+// BeginMutation, MarkDirty, ClearDirty and RecoverDirty change it.
 struct DirtyState {
   // Whether the dirty table may hold a mutation's row (schema.sql's
   // dirty.reason) that a sync point can clear: not one kept for a dead
@@ -209,7 +209,7 @@ enum class AtimePolicy {
   kNever,     // noatime
 };
 
-// dcfs.mountpoints (README "Binding a raw directory over its name"): names
+// dcfs.mountpoints (dcfs(8), "Binding a raw directory over its name"): names
 // of SOURCE's root that a mount (an administrator's bind) is expected to
 // cover, and the nodeids dcfs found at them in this run, each with its name.
 // dcfs serves such a name as an empty directory, refuses every
@@ -330,7 +330,8 @@ struct Context {
   // While an inode is in here the kernel may be writing to it behind the
   // cache's back (FUSE passthrough), so the backing layer keeps its cached
   // attributes marked unknown whenever it records fresh ones (see
-  // RefreshAttrsFromFd and the README's "Crash robustness").
+  // RefreshAttrsFromFd and docs/design.md, "Attributes while a file is
+  // open for writing").
   const absl::flat_hash_set<int64_t> *open_for_write = nullptr;
   // The inodes that had a writable open during this run and whose last
   // FORGET has not come (DirCacheFS::written_), owned by DirCacheFS

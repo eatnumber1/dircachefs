@@ -1325,7 +1325,7 @@ or unmodelled and the planned step that would address it, if there is one.
   mapping following the last close are late; a frozen backing holds the whole
   daemon, cached reads included; no submounts or btrfs subvolumes (boundary
   stubs instead); the kernel's caches are not invalidated on out-of-band
-  changes; and the setuid/setgid gaps (README "Limitations"). These are
+  changes; and the setuid/setgid gaps (`docs/limitations.md`). These are
   documented and pinned by expected-failure lists or limitation configurations,
   but they are departures from the stated specification.
 

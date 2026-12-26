@@ -268,8 +268,8 @@ else
 	fail out-of-band-logged-once "$n out-of-band warnings, want 1"
 fi
 grep "out-of-band" "$LOG2" || true
-# The kernel's own attribute cache is not invalidated (see the README's
-# "Coherence"); once it lets go of the inode, the size it relearns from
+# The kernel's own attribute cache is not invalidated (see dcfs(8),
+# "Limitations"); once it lets go of the inode, the size it relearns from
 # dcfs's cache is the new one.
 drop_caches
 if [ "$(stat -c %s "$MNT/h")" = 12 ]; then

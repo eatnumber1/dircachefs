@@ -76,7 +76,7 @@ absl::Status RemountDcfs(std::string_view mountpoint, bool read_only) {
   // or mapped so after its close, by passthrough too (file_get_write_access,
   // fs/open.c), and blocks new writers (sb_prepare_remount_readonly,
   // fs/namespace.c), so the sync covers everything written but what Linux
-  // before 6.16 may still have queued without passthrough (README.md).
+  // before 6.16 may still have queued without passthrough (dcfs(8)).
   // Pinned: FuseReplyFactsTest.AReadOnlyRemountIsRefusedToAWriterAndSendsNoSync
   // Pinned: FusePassthroughFactsTest.AMappingRefusesAReadOnlyRemount
   RETURN_IF_ERROR(BackingMount(nullptr, canonical, nullptr, *flags, nullptr));

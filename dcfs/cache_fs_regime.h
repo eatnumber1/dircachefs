@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Whether the cache database's filesystem keeps the crash contract the
-// cache's recovery rests on (formal/cachefs_wal.tla, CrashSound; README,
-// "The cache filesystem's WAL"). The model holds on xfs, on btrfs (copy on
-// write or NOCOW) and on ext4 with a journal that orders data before
+// cache's recovery rests on (formal/cachefs_wal.tla, CrashSound;
+// formal/README.md, "The cache filesystem's WAL"). It holds on xfs, on btrfs
+// (NOCOW too) and on ext4 with a journal that orders data before
 // metadata (data=ordered or data=journal); it does not hold on ext4
 // mounted data=writeback or without a journal
 // (formal/limitations/cachefs_wal_ext4_writeback.cfg and _ext4_nojournal.cfg).
