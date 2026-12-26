@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/licence_use/header_uses.h"
 
+#include <cstddef>
+#include <iterator>
 #include <memory>
-#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/status/status.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "clang/AST/ASTConsumer.h"
 #include "clang/AST/ASTContext.h"
@@ -21,6 +26,8 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/TypeLoc.h"
+#include "clang/Basic/FileManager.h"
+#include "clang/Basic/FileSystemOptions.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Frontend/CompilerInstance.h"
@@ -30,6 +37,10 @@
 #include "clang/Lex/PPCallbacks.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/Token.h"
+#include "clang/Tooling/Tooling.h"
+#include "dcfs/status.h"
+#include "dcfs/testonly/files.h"
+#include "llvm/ADT/IntrusiveRefCntPtr.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/Casting.h"
@@ -157,13 +168,13 @@ class MacroUses : public clang::PPCallbacks {
 
 // The declaration of the file or namespace that `declaration` is part of: a
 // member's structure, an enumerator's or a parameter's own outermost one.
-const clang::Decl &Outermost(const clang::Decl &declaration) {
+const clang::NamedDecl &Outermost(const clang::NamedDecl &declaration) {
   const clang::Decl *outermost = &declaration;
   while (!outermost->getDeclContext()->getRedeclContext()->isFileContext()) {
     outermost = llvm::cast<clang::Decl>(
         outermost->getDeclContext()->getRedeclContext());
   }
-  return *outermost;
+  return llvm::cast<clang::NamedDecl>(*outermost);
 }
 
 std::string_view KindOf(const clang::Decl &declaration) {
@@ -176,15 +187,14 @@ std::string_view KindOf(const clang::Decl &declaration) {
 }
 
 // The name of `declaration`, or that of the typedef that names it.
-std::string NameOfDeclaration(const clang::Decl &declaration) {
+std::string NameOfDeclaration(const clang::NamedDecl &declaration) {
   if (const auto *tag = llvm::dyn_cast<clang::TagDecl>(&declaration)) {
     if (tag->getIdentifier() == nullptr) {
       const clang::TypedefNameDecl *alias = tag->getTypedefNameForAnonDecl();
       return alias == nullptr ? "(unnamed)" : alias->getNameAsString();
     }
   }
-  const auto *named = llvm::dyn_cast<clang::NamedDecl>(&declaration);
-  return named == nullptr ? "(unnamed)" : named->getNameAsString();
+  return declaration.getNameAsString();
 }
 
 class DeclarationUses : public clang::DynamicRecursiveASTVisitor {
@@ -205,46 +215,42 @@ class DeclarationUses : public clang::DynamicRecursiveASTVisitor {
   }
 
   bool VisitDeclRefExpr(clang::DeclRefExpr *absl_nonnull use) override {
-    Use(use->getDecl(), use->getLocation());
+    Use(*use->getDecl(), use->getLocation());
     return true;
   }
   bool VisitMemberExpr(clang::MemberExpr *absl_nonnull use) override {
-    Use(use->getMemberDecl(), use->getMemberLoc());
+    Use(*use->getMemberDecl(), use->getMemberLoc());
     return true;
   }
   bool VisitCXXConstructExpr(
       clang::CXXConstructExpr *absl_nonnull use) override {
-    Use(use->getConstructor(), use->getLocation());
+    Use(*use->getConstructor(), use->getLocation());
     return true;
   }
   bool VisitTagTypeLoc(clang::TagTypeLoc use) override {
-    Use(use.getDecl(), use.getNameLoc());
+    Use(*use.getDecl(), use.getNameLoc());
     return true;
   }
   bool VisitTypedefTypeLoc(clang::TypedefTypeLoc use) override {
-    Use(use.getDecl(), use.getNameLoc());
+    Use(*use.getDecl(), use.getNameLoc());
     return true;
   }
   bool VisitUsingShadowDecl(clang::UsingShadowDecl *absl_nonnull use) override {
-    Use(use->getTargetDecl(), use->getLocation());
+    Use(*use->getTargetDecl(), use->getLocation());
     return true;
   }
 
  private:
-  void Use(clang::Decl *absl_nullable declaration,
-           clang::SourceLocation location) {
-    if (declaration == nullptr ||
-        !recorder_.IsInLgplHeader(sources_, declaration->getLocation())) {
-      return;
-    }
+  void Use(clang::NamedDecl &declaration, clang::SourceLocation location) {
+    if (!recorder_.IsInLgplHeader(sources_, declaration.getLocation())) return;
     std::string file = user_;
     if (file.empty()) {
       // The header's own uses are no one's until its function is used.
       if (recorder_.IsInLgplHeader(sources_, location)) return;
       file = Recorder::FileOf(sources_, location);
     }
-    recorder_.Uses(Named(Outermost(*declaration)), file);
-    auto *function = llvm::dyn_cast<clang::FunctionDecl>(declaration);
+    recorder_.Uses(Named(Outermost(declaration)), file);
+    auto *function = llvm::dyn_cast<clang::FunctionDecl>(&declaration);
     // A constructor or an assignment that no one wrote is the layout's.
     if (function == nullptr || function->isImplicit()) return;
     recorder_.Uses(Named(*function), file);
@@ -258,7 +264,7 @@ class DeclarationUses : public clang::DynamicRecursiveASTVisitor {
     user_ = outer;
   }
 
-  HeaderName Named(const clang::Decl &declaration) const {
+  HeaderName Named(const clang::NamedDecl &declaration) const {
     HeaderName name = {
         .header = Recorder::FileOf(sources_, declaration.getLocation()),
         .kind = KindOf(declaration),
@@ -322,9 +328,10 @@ class NoticesAction : public clang::PreprocessOnlyAction {
         getCompilerInstance().getSourceManager();
     for (const auto &[file, content] :
          llvm::make_range(sources.fileinfo_begin(), sources.fileinfo_end())) {
-      std::optional<llvm::StringRef> text = content->getBufferDataIfLoaded();
-      if (!text.has_value() || file.getName() == getCurrentFile()) continue;
-      Notice notice = NoticeAtTop(*text);
+      if (file.getName() == getCurrentFile()) continue;
+      // What is not loaded, the compiler did not read either.
+      Notice notice =
+          NoticeAtTop(content->getBufferDataIfLoaded().value_or(""));
       if (notice != Notice::kLgpl && notice != Notice::kGpl) continue;
       rows_.insert(absl::StrCat("includes | ",
                                 notice == Notice::kLgpl ? "lgpl" : "gpl", " | ",
@@ -337,6 +344,15 @@ class NoticesAction : public clang::PreprocessOnlyAction {
   HeaderUseRows &rows_;
 };
 
+// Whether the source that `command` compiles was read.
+bool Run(const std::vector<std::string> &command,
+         absl_nonnull std::unique_ptr<clang::FrontendAction> action) {
+  llvm::IntrusiveRefCntPtr<clang::FileManager> files(
+      new clang::FileManager(clang::FileSystemOptions()));
+  return clang::tooling::ToolInvocation(command, std::move(action), files.get())
+      .run();
+}
+
 }  // namespace
 
 absl_nonnull std::unique_ptr<clang::FrontendAction> NoticedHeadersAction(
@@ -347,6 +363,31 @@ absl_nonnull std::unique_ptr<clang::FrontendAction> NoticedHeadersAction(
 absl_nonnull std::unique_ptr<clang::FrontendAction> HeaderUsesAction(
     HeaderUseRows &rows) {
   return std::make_unique<UsesAction>(rows);
+}
+
+absl::Status WriteHeaderUses(std::span<const std::string> arguments) {
+  constexpr size_t kBeforeFlags = 3;
+  if (arguments.size() < kBeforeFlags) {
+    return InvalidArgumentErrorBuilder()
+           << "usage: header_uses OUTPUT COMPILER SOURCE FLAG...";
+  }
+  const std::string &source = arguments[2];
+  std::vector<std::string> command = {arguments[1], "--driver-mode=g++"};
+  absl::c_copy(arguments.subspan(kBeforeFlags), std::back_inserter(command));
+  // The warnings are the build's business; what does not parse is an error.
+  command.insert(command.end(), {"-w", "-fsyntax-only", source});
+
+  HeaderUseRows rows;
+  bool read = Run(command, NoticedHeadersAction(rows));
+  if (read && absl::c_any_of(rows, [](std::string_view row) {
+        return absl::StartsWith(row, "includes | lgpl | ");
+      })) {
+    read = Run(command, HeaderUsesAction(rows));
+  }
+  if (!read) return InvalidArgumentErrorBuilder() << "cannot read " << source;
+  std::string text;
+  for (const std::string &row : rows) absl::StrAppend(&text, row, "\n");
+  return WriteStringToFile(arguments[0], text);
 }
 
 }  // namespace dcfs

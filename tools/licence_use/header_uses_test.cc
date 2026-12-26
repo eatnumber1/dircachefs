@@ -9,20 +9,31 @@
 #include <vector>
 
 #include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
 #include "clang/Frontend/FrontendAction.h"
 #include "clang/Serialization/PCHContainerOperations.h"
 #include "clang/Tooling/Tooling.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::EndsWith;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::StartsWith;
 
 constexpr std::string_view kHeader =
     "// SPDX-License-Identifier: LGPL-2.1\n"
@@ -52,6 +63,8 @@ constexpr std::string_view kHeader =
     "static inline int lib_outer(void) { return lib_hidden() + LIB_SHIFT(1); "
     "}\n"
     "int lib_linked(void);\n"
+    "extern int lib_table;\n"
+    "enum { LIB_UNNAMED = 1 };\n"
     "#ifdef __cplusplus\n"
     "struct lib_class { int Get() const { return 1; } };\n"
     "#endif\n"
@@ -147,6 +160,16 @@ TEST(HeaderUsesTest, AFunctionWithoutABodyHasNoLines) {
               ElementsAre("function | lib_linked | 0"));
 }
 
+TEST(HeaderUsesTest, AVariableOfTheLibraryIsNoneOfTheKinds) {
+  EXPECT_THAT(Uses("int f() { return lib_table; }"),
+              ElementsAre("other | lib_table | 1"));
+}
+
+TEST(HeaderUsesTest, AFunctionThatIsUsedTwiceIsOneUse) {
+  EXPECT_THAT(Uses("int f() { return lib_hidden() + lib_hidden(); }"),
+              ElementsAre("function | lib_hidden | 1"));
+}
+
 TEST(HeaderUsesTest, AFunctionInAMacroIsSeen) {
   EXPECT_THAT(Uses("#define OURS(s) lib_gen(s)\n"
                    "int f(lib_stat *s) { return OURS(s); }"),
@@ -175,15 +198,17 @@ TEST(HeaderUsesTest, WhatTheHeaderDefinesIsListedAndItsGuardIsNot) {
       defines.emplace_back(row);
     }
   }
-  EXPECT_THAT(
-      defines,
-      ElementsAre(
-          "enum | lib_mode", "function | lib_gen", "function | lib_hidden",
-          "function | lib_linked", "function | lib_outer", "macro | LIB_CALL",
-          "macro | LIB_HIDDEN", "macro | LIB_NUMBER", "macro | LIB_SHIFT",
-          "number | LIB_MODE_ONE", "struct | lib_class", "struct | lib_request",
-          "struct | lib_stat", "struct | lib_time", "struct | lib_unnamed_t",
-          "type | lib_time_t", "type | lib_unnamed_t"));
+  EXPECT_THAT(defines,
+              ElementsAre("enum | (unnamed)", "enum | lib_mode",
+                          "function | lib_gen", "function | lib_hidden",
+                          "function | lib_linked", "function | lib_outer",
+                          "macro | LIB_CALL", "macro | LIB_HIDDEN",
+                          "macro | LIB_NUMBER", "macro | LIB_SHIFT",
+                          "number | LIB_MODE_ONE", "number | LIB_UNNAMED",
+                          "other | lib_table", "struct | lib_class",
+                          "struct | lib_request", "struct | lib_stat",
+                          "struct | lib_time", "struct | lib_unnamed_t",
+                          "type | lib_time_t", "type | lib_unnamed_t"));
 }
 
 TEST(NoticedHeadersTest, AHeaderIsFoundByItsNoticeThroughAnother) {
@@ -202,6 +227,59 @@ TEST(NoticedHeadersTest, AHeaderIsFoundByItsNoticeThroughAnother) {
               {"inc/not.h", "// SPDX-License-Identifier: GPL-2.0\n"}}),
       ElementsAre("includes | gpl | inc/gpl.h | use.cc",
                   "includes | lgpl | inc/lib.h | use.cc"));
+}
+
+// Runs WriteHeaderUses on real files.
+class WriteHeaderUsesTest : public ::testing::Test {
+ protected:
+  WriteHeaderUsesTest() {
+    EXPECT_THAT(WriteStringToFile(Path("lib.h"), kHeader), IsOk());
+  }
+
+  static std::string Path(std::string_view name) {
+    return absl::StrCat(::testing::TempDir(), "/", name);
+  }
+
+  static absl::Status Write(std::string_view code) {
+    std::string source = Path("use.cc");
+    if (absl::Status written = WriteStringToFile(source, code); !written.ok()) {
+      return written;
+    }
+    return WriteHeaderUses(
+        std::vector<std::string>{Path("rows"), "/no/clang", source, "-I",
+                                 ::testing::TempDir(), "-DFLAG=LIB_NUMBER"});
+  }
+
+  static absl::StatusOr<std::string> Written() {
+    return ReadFileToString(Path("rows"));
+  }
+};
+
+TEST_F(WriteHeaderUsesTest, TheUsesAreReadWithTheFlagsAndWritten) {
+  EXPECT_THAT(Write("#include <lib.h>\nint i = FLAG;\n"), IsOk());
+  EXPECT_THAT(
+      Written(),
+      IsOkAndHolds(AllOf(
+          StartsWith("defines | "), HasSubstr("\nincludes | lgpl | "),
+          HasSubstr(" | macro | LIB_NUMBER | 1 | "), EndsWith("/use.cc\n"))));
+}
+
+TEST_F(WriteHeaderUsesTest, ASourceWithoutSuchAHeaderHasNoRows) {
+  EXPECT_THAT(Write("int i;\n"), IsOk());
+  EXPECT_THAT(Written(), IsOkAndHolds(""));
+}
+
+TEST_F(WriteHeaderUsesTest, ASourceThatCannotBeReadIsAnError) {
+  EXPECT_THAT(Write("#include <none.h>\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      Write("#include <lib.h>\nint i = none;\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("cannot read")));
+}
+
+TEST_F(WriteHeaderUsesTest, TooFewArgumentsGiveTheUsage) {
+  EXPECT_THAT(WriteHeaderUses(std::vector<std::string>{"rows", "clang"}),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("usage")));
 }
 
 }  // namespace

@@ -29,8 +29,8 @@ std::string_view TakeUntil(std::string_view end, std::string_view &text) {
 // The comments at the top of `text`, one after another.
 std::string CommentsAtTop(std::string_view text) {
   std::string comments;
-  while (true) {
-    text = absl::StripLeadingAsciiWhitespace(text);
+  for (text = absl::StripLeadingAsciiWhitespace(text); !text.empty();
+       text = absl::StripLeadingAsciiWhitespace(text)) {
     if (absl::ConsumePrefix(&text, "//")) {
       absl::StrAppend(&comments, TakeUntil("\n", text), "\n");
     } else if (absl::ConsumePrefix(&text, "/*")) {
@@ -43,13 +43,14 @@ std::string CommentsAtTop(std::string_view text) {
           !words.empty() &&
           (words[0] == "ifndef" || words[0] == "pragma" ||
            (words[0] == "define" &&
-            (words.size() == 2 || absl::StartsWith(words[2], "/"))));
+            (words.size() <= 2 || absl::StartsWith(words[2], "/"))));
       if (!is_guard) return comments;
       TakeUntil("\n", text);
     } else {
       return comments;
     }
   }
+  return comments;
 }
 
 Notice OfWords(std::string_view words) {

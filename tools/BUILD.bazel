@@ -5198,6 +5198,9 @@ TREE_CHECKS = [
 # only at the end of a gate (2026-12-24).
 test_suite(
     name = "tree_checks",
+    # Manual, as //tools/licence_use:tree_test needs Clang's libraries: `...`
+    # asks for it only where it asks for that test.
+    tags = ["manual"],
     tests = TREE_CHECKS + [":repo_shape_local_test"],
 )
 

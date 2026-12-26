@@ -205,6 +205,9 @@ std::vector<Refusal> CheckHeaderUses(std::string_view rows) {
                "inline functions of ten lines or less"),
         kRule);
   }
+  for (const auto &row : RowsOf<kDefinesFields>("defines", rows)) {
+    if (!row.has_value()) refusals.push_back(UnreadableRow());
+  }
   return refusals;
 }
 

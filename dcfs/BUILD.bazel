@@ -472,6 +472,7 @@ cc_library(
       "//tools:__pkg__",
       "//tools/base:__pkg__",
       "//tools/fuse_extract:__pkg__",
+      "//tools/licence_use:__pkg__",
       "//tools/parser_proof:__pkg__",
     ],
     # Abseil's unprefixed RETURN_IF_ERROR / ASSIGN_OR_RETURN for every

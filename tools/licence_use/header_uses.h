@@ -6,10 +6,12 @@
 #define DCFS_TOOLS_LICENCE_USE_HEADER_USES_H_
 
 #include <memory>
+#include <span>
 #include <string>
 
 #include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
+#include "absl/status/status.h"
 #include "clang/Frontend/FrontendAction.h"
 
 namespace dcfs {
@@ -35,6 +37,12 @@ absl_nonnull std::unique_ptr<clang::FrontendAction> NoticedHeadersAction(
 // it into FILE's object code. `rows` outlives both actions.
 absl_nonnull std::unique_ptr<clang::FrontendAction> HeaderUsesAction(
     HeaderUseRows &rows);
+
+// Writes the rows of one source, compiled as the build does. `arguments` are
+// OUTPUT, COMPILER, SOURCE and the flags. COMPILER is the build's own, by which
+// Clang finds its built-in headers and its configuration file beside it. A
+// source that includes no header under the LGPL is only preprocessed.
+absl::Status WriteHeaderUses(std::span<const std::string> arguments);
 
 }  // namespace dcfs
 

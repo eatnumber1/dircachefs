@@ -35,6 +35,7 @@ cc_test(
 
 cc_library(
     name = "header_uses_lib",
+    testonly = 1,
     srcs = ["header_uses.cc"],
     hdrs = ["header_uses.h"],
     tags = ["llvm_static_analyzer"],
@@ -42,11 +43,15 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":notice",
+        "//dcfs/testonly:files",
+        "//dcfs:status",
         "//third_party/llvm:clang_tooling",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
         "@absl//absl/strings",
     ],
 )
@@ -60,8 +65,12 @@ cc_test(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
         ":header_uses_lib",
+        "//dcfs/testonly:files",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -80,9 +89,8 @@ cc_binary(
         ":header_uses_lib",
         "//dcfs:span_of",
         "//third_party/llvm:clang_tooling",
-        "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
-        "@absl//absl/strings",
+        "@absl//absl/status",
     ],
 )
 

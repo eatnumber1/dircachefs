@@ -65,8 +65,9 @@ TEST(HeaderUsesPolicyTest, AGplHeaderIsRefusedWhateverIsUsedOfIt) {
 TEST(HeaderUsesPolicyTest, ARowThatCannotBeReadIsRefused) {
   EXPECT_THAT(CheckHeaderUses("uses | lib.h | struct | lib_stat | a.cc\n"
                               "uses | lib.h | struct | lib_stat | x | a.cc\n"
-                              "includes | lgpl | lib.h\n"),
-              SizeIs(3));
+                              "includes | lgpl | lib.h\n"
+                              "defines | lib.h | lib_stat\n"),
+              SizeIs(4));
 }
 
 SourceText Source(std::string_view path, std::string_view text) {
@@ -76,6 +77,9 @@ SourceText Source(std::string_view path, std::string_view text) {
 TEST(NoticesPolicyTest, AnLgplHeaderOfARepositoryThatIsNotLinkedPasses) {
   EXPECT_THAT(CheckNotices({{Source(kHeader, kLgpl), Source("dcfs/a.cc", ""),
                              Source("../+http_archive+other/b.c", "")}}),
+              IsEmpty());
+  EXPECT_THAT(CheckNotices({{Source("../+http_archive+lib/lib.hpp", kLgpl),
+                             Source("../+http_archive+lib/lib.inc", kLgpl)}}),
               IsEmpty());
 }
 
@@ -102,7 +106,8 @@ TEST(NoticesPolicyTest, AGplHeaderIsRefused) {
 TEST(LgplArchivesTest, TheArchiveIsInTheHeadersPath) {
   EXPECT_THAT(LgplArchives("includes | lgpl | bin/+http_archive+lib/l.h | a\n"
                            "includes | gpl | bin/+http_archive+gpl/l.h | a\n"
-                           "includes | lgpl | dcfs/l.h | a\n"),
+                           "includes | lgpl | dcfs/l.h | a\n"
+                           "includes | lgpl\n"),
               ElementsAre("lib"));
 }
 
@@ -173,6 +178,45 @@ TEST(NoCopiesTest, ADefinitionIsACopy) {
                                  HasSubstr("include the header")),
                            HasSubstr("a.h defines LIB_CALL"),
                            HasSubstr("a.h defines lib_gen")));
+}
+
+TEST(NoCopiesTest, AUnionIsAStructure) {
+  EXPECT_THAT(CheckNoCopies(kDefines, Source("a.h",
+                                             "union lib_stat { int i; "
+                                             "};")),
+              SizeIs(1));
+}
+
+TEST(NoCopiesTest, AParameterListMayHoldAnother) {
+  EXPECT_THAT(
+      CheckNoCopies(kDefines, Source("a.h", "int lib_gen(int (*f)(int)) {}")),
+      SizeIs(1));
+}
+
+TEST(NoCopiesTest, WhatOnlyLooksLikeADefinitionIsNone) {
+  for (std::string_view text :
+       {"enum lib_stat { kOne };", "define LIB_CALL", "a define LIB_CALL 1",
+        "lib_stat", "lib_gen(", "lib_gen()"}) {
+    EXPECT_THAT(CheckNoCopies(kDefines, Source("a.cc", text)), IsEmpty())
+        << text;
+  }
+}
+
+TEST(NoCopiesTest, WhatIsNotEndedGoesToTheEndOfTheFileOrLine) {
+  for (std::string_view text : {"// struct lib_stat {", "/* struct lib_stat {",
+                                "\"struct lib_stat {"}) {
+    EXPECT_THAT(CheckNoCopies(kDefines, Source("a.cc", text)), IsEmpty())
+        << text;
+  }
+  EXPECT_THAT(
+      CheckNoCopies(kDefines, Source("a.cc", "\"a\\\"b\n struct lib_stat {")),
+      SizeIs(1));
+}
+
+TEST(NoCopiesTest, ARowThatCannotBeReadIsLeftToTheCheckOfTheUses) {
+  EXPECT_THAT(CheckNoCopies("defines | lib.h | lib_stat\n",
+                            Source("a.h", "struct lib_stat { int i; };")),
+              IsEmpty());
 }
 
 }  // namespace

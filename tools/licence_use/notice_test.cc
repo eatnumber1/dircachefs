@@ -67,7 +67,15 @@ TEST(NoticeTest, ANoticeBelowTheGuardIsAtTheTopAndOneBelowCodeIsNot) {
             Notice::kLgpl);
   EXPECT_EQ(NoticeAtTop("int x;\n// LGPL\n"), Notice::kOther);
   EXPECT_EQ(NoticeAtTop("#define A 1\n// LGPL\n"), Notice::kOther);
+  EXPECT_EQ(NoticeAtTop("#include <a.h>\n// LGPL\n"), Notice::kOther);
+  EXPECT_EQ(NoticeAtTop("#\n// LGPL\n"), Notice::kOther);
   EXPECT_EQ(NoticeAtTop(""), Notice::kOther);
+}
+
+TEST(NoticeTest, AFileThatEndsInsideAPieceIsReadToItsEnd) {
+  EXPECT_EQ(NoticeAtTop("// LGPL"), Notice::kLgpl);
+  EXPECT_EQ(NoticeAtTop("/* LGPL"), Notice::kLgpl);
+  EXPECT_EQ(NoticeAtTop("/* LGPL */\n#define"), Notice::kLgpl);
 }
 
 }  // namespace
