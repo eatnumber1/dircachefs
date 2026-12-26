@@ -100,14 +100,25 @@ class IdleHelpersTest : public testing::Test {
 // The checking daemon rewrites its counters file around every request,
 // through COUNTERS.tmp renamed over COUNTERS, and holds that descriptor
 // meanwhile: a count taken then must not see it (release_leak's no-fd-leak).
+//
+// The process counted stands still at a read while it is counted. The shell
+// itself does not: it forks what counts before it closes its own end of the
+// command substitution's pipe, and that end was counted or not.
 TEST_F(IdleHelpersTest, TheCountersFileIsNoDaemonDescriptor) {
   std::string counters = (work_ / "counters").string();
-  EXPECT_EQ(Run(absl::StrCat("DCFS_COUNTERS_FILE=", counters,
-                             "; exec 7>&- 8>&-; a=$(daemon_fd_count $$);"
-                             " exec 7>",
-                             counters, ".tmp 8>", counters,
-                             "; b=$(daemon_fd_count $$); echo $((b - a))")),
-            "0\n");
+  std::string ready = (work_ / "ready").string();
+  std::string go = (work_ / "go").string();
+  std::string out = Run(absl::StrCat(
+      "mkfifo ", ready, " ", go, "\n(exec 7>&- 8>&- 0<>", go, " 1<>", ready,
+      "; echo; read -r _; exec 7>", counters, ".tmp 8>", counters,
+      "; echo; read -r _) &\n", "DCFS_COUNTERS_FILE=", counters,
+      "\nread -r _ <", ready, "\nbefore=$(daemon_fd_count $!)\necho >", go,
+      "\nread -r _ <", ready,
+      "\nheld=$(daemon_fd_count $!)\nDCFS_COUNTERS_FILE=\n"
+      "all=$(daemon_fd_count $!)\necho >",
+      go, "\nwait\n", "echo $((held - before)) $((all - before))"));
+  // The two are there, and are left out only by their name.
+  EXPECT_EQ(out, "0 2\n");
 }
 
 // UML's /dev/vdb is a link to /dev/ubdb: the kernel's name is the target's.
