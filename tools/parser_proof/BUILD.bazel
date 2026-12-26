@@ -1952,7 +1952,7 @@ call_proof(
 )
 
 # The flags of every proof that has no `config`.
-heap_canaries(name = "heap")
+heap_canaries()
 
 # Making things durable (durable_stubs.cc): a program's sync, and what a sync
 # point asks of the backing filesystem.

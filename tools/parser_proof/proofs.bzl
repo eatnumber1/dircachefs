@@ -15,7 +15,7 @@ its harness over the stubs of the calls (io_stubs.cc), with the paths merged.
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load(":bitcode.bzl", "bitcode", "replaced_names")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
-load(":crux.bzl", "crux_module", "crux_run")
+load(":crux.bzl", "crux_module", "crux_run", "heap_name")
 
 def _plant_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".cc")
@@ -307,12 +307,13 @@ def call_proof(
         )
         verdict_test(run + "_canary_test", run, ["found", what])
 
-def heap_canaries(name, config = None):
+def heap_canaries(config = None):
     """That crux with `config` (crux_run's) finds an access after an allocation.
 
-    Every file that is a `config` of a proof has these, and the flags without
-    one. (proof_only/harness_heap.cc)
+    A proof whose `config` has none does not load (crux_run); config = None is
+    for the flags of the proofs without one. (proof_only/harness_heap.cc)
     """
+    name = heap_name(config)
     for length, define in [("", []), ("_any_length", ["ANY_LENGTH"])]:
         inside = name + "_read_inside" + length
         call_run(

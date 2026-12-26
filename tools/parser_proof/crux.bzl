@@ -96,6 +96,29 @@ _MEASURE = ("import resource, subprocess, sys, time; t = time.monotonic(); " +
             "wall_s %.1f\\n\" % (r.ru_maxrss, r.ru_utime, " +
             "time.monotonic() - t)); sys.exit(p.returncode)")
 
+def heap_name(config):
+    """What the names of heap_canaries (proofs.bzl) of `config` start with."""
+    if not config:
+        return "heap"
+    return config.split(":")[-1].split("/")[-1].replace(".", "_") + "_heap"
+
+def _check_heap_canaries(name, config):
+    # The file's own canaries are made while there are none.
+    own = heap_name(config)
+    if name.startswith(own + "_"):
+        return
+    canaries = [
+        "%s_%s_outside%s_canary_test" % (own, access, length)
+        for access in ["read", "write"]
+        for length in ["", "_any_length"]
+    ]
+    missing = [test for test in canaries if not native.existing_rule(test)]
+    if missing:
+        fail(("%s: nothing shows that crux with %s finds an access outside " +
+              "an allocation (there is no %s); fix: above it in this " +
+              "package, call heap_canaries(config = \"%s\")") %
+             (name, config, ", ".join(missing), config))
+
 def crux_run(
         name,
         module,
@@ -118,8 +141,11 @@ def crux_run(
     `config` is the label of a file of crux's settings, given in place of
     --lax-pointers, which would set the rules of memory back. It says for each
     rule what a proof with it no longer shows. Not lax-loads-and-stores: with
-    it crux finds no read outside an allocation.
+    it crux finds no read outside an allocation. The package must have the
+    heap_canaries (proofs.bzl) of the file, above this.
     """
+    if config:
+        _check_heap_canaries(name, config)
     flags = _FLAGS % strategy
     if config:
         flags = flags.replace(
