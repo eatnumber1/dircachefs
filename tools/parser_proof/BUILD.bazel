@@ -1628,6 +1628,198 @@ call_proof(
     ],
 )
 
+# Which directory a sync point syncs first (sync_walk_stubs.cc).
+cc_library(
+    name = "sync_walk_ghost",
+    hdrs = ["sync_walk_ghost.h"],
+    deps = [
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "id_set_ghost",
+    hdrs = ["id_set_ghost.h"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+cc_library(
+    name = "id_set_stubs",
+    srcs = ["proof_only/id_set_stubs.cc"],
+    deps = [
+        ":id_set_ghost",
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "sync_walk_stubs",
+    srcs = ["proof_only/sync_walk_stubs.cc"],
+    deps = [
+        ":id_set_ghost",
+        ":io_ghost",
+        ":sync_walk_ghost",
+        "//bedrock:status",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbols that id_set_stubs.cc and sync_walk_stubs.cc define.
+SYNC_WALK_STUBS = [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hSetPolicyIlEEJEE4findIlEENS5_8iteratorERKl",
+    "_ZNK4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHa" +
+    "shSetPolicyIlEEJEE19EmplaceDecomposableclIlJRKlEEENSt3__14pairINS5_8it" +
+    "eratorEbEERKT_DpOT0_",
+    "_ZN4dcfs10DirtySinceERNS_7ContextEl",
+    "_ZN4dcfs14CachedParentOfERNS_7ContextEl",
+    "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs8ParentOfERNS_7ContextElNSt3__18optionalINS_17InterruptionPoint" +
+    "EEE",
+    "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
+]
+
+# The end of a climb that meets a directory again has none: without it the climb
+# does not end, and no more does crux.
+SYNC_TOP_DIRTY_PLANTS = [
+    (
+        "a_young_row_makes_it_wait",
+        "none-though-one-is-due",
+        "    if (NameDurable(ctx, top.id, since)) break;",
+        "    if (since == 0) break;",
+    ),
+    (
+        "synced_before_its_name",
+        "top-name-not-durable",
+        "    if (NameDurable(ctx, top.id, since)) break;",
+        "    if (since <= old_.mutation || NameDurable(ctx, top.id, since)) " +
+        "break;",
+    ),
+    (
+        "climbed_past_a_durable_name",
+        "passed-though-durable",
+        "  if (dirty_since == 0) return true;",
+        "  if (dirty_since == 0) " +
+        "return NoMutationSince(ctx, began_.fills, id);",
+    ),
+    (
+        "one_too_young",
+        "top-too-young",
+        "    if (since > old_.mutation || failed_",
+        "    if (failed_",
+    ),
+    (
+        "one_above_tried_in_vain",
+        "tried-in-vain",
+        "failed_.contains(*above) ||",
+        "",
+    ),
+    (
+        "the_one_asked_about_tried_in_vain",
+        "tried-in-vain",
+        "  if (failed_.contains(directory.id)) return std::nullopt;\n",
+        "",
+    ),
+    (
+        "another_ones_seq",
+        "top-row",
+        ".seq = since}",
+        ".seq = directory.seq}",
+    ),
+    (
+        "no_directorys_mode",
+        "top-mode",
+        ".mode = S_IFDIR",
+        ".mode = S_IFREG",
+    ),
+    (
+        "a_failure_not_told",
+        "failure-not-told",
+        "      if (StatusToErrno(above.status()) != ESTALE ||\n" +
+        "          MayBeGone(above.status())) {",
+        "      if (MayBeGone(above.status())) {",
+    ),
+    (
+        "one_that_is_gone_told",
+        "failure-not-told",
+        "      if (StatusToErrno(above.status()) != ESTALE ||\n" +
+        "          MayBeGone(above.status())) {",
+        "      if (!above.ok()) {",
+    ),
+    (
+        "one_that_may_be_gone_told_as_a_failure",
+        "may-be-gone",
+        "  if (MayBeGone(failed)) {\n    may_be_gone_.push_back(id);\n" +
+        "    return;\n  }\n",
+        "",
+    ),
+    (
+        "a_wait_told_as_a_failure",
+        "a-failure-made-up",
+        "        !climbed.insert(*above).second) {\n",
+        "        !climbed.insert(*above).second) {\n" +
+        "      NoteFailure(top.id, ErrnoToStatus(ESTALE, \"\"));\n",
+    ),
+    (
+        "asked_and_not_noted",
+        "asked-not-noted",
+        "  asked_backing_ = true;\n",
+        "",
+    ),
+    (
+        "asked_though_the_cache_knows",
+        "asked-though-cached",
+        "  if (known.has_value()) return *known;",
+        "  if (known.has_value() && *known == directory) return *known;",
+    ),
+    (
+        "a_statements_failure_passed_over",
+        "statement-failure",
+        "    ASSIGN_OR_RETURN(uint64_t since, DirtySince(ctx, *above));",
+        "    absl::StatusOr<uint64_t> asked = DirtySince(ctx, *above);\n" +
+        "    if (StatusToErrno(asked.status()) == ESTALE) return std::nullopt;" +
+        "\n    ASSIGN_OR_RETURN(uint64_t since, std::move(asked));",
+    ),
+]
+
+# By how many directories there are on the way below the root, and which of them
+# the last is in (0: the root).
+[
+    call_proof(
+        name = "sync_top_dirty_%d_%d" % (length, last_above),
+        source = "proof_only/harness_sync_top_dirty.cc",
+        src = "sync_point.cc",
+        defines = [
+            "LENGTH=%d" % length,
+            "LAST_ABOVE=%d" % last_above,
+        ],
+        stubs = [
+            ":id_set_stubs",
+            ":sync_walk_stubs",
+        ],
+        replaced = SYNC_WALK_STUBS,
+        deps = [
+            ":sync_walk_ghost",
+            "//dcfs:context",
+            "//dcfs:metadata_cache",
+            "//dcfs:sqlite",
+            "//dcfs:sync_point",
+            "@absl//absl/random",
+        ],
+        plants = SYNC_TOP_DIRTY_PLANTS if (length, last_above) == (1, 0) else [],
+    )
+    for length in [1, 2, 3]
+    for last_above in range(length + 1)
+]
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,
