@@ -800,10 +800,12 @@ TEST(SetidFactsTest, AChmodOfTheSetidBitsAloneLeavesTheAccessAclAsItWas) {
   EXPECT_EQ(Mode(path), "6664");
 }
 
-// The access ACL user::rw- group::rw- other::rw-, a minimal one
+// The ACL user::rw- group::rw- other::rw-, a minimal one
 // (include/uapi/linux/posix_acl_xattr.h, posix_acl.h (Linux v7.3-rc7)): it
-// names no user or group, and is equivalent to the permission bits 0666.
-absl::Status SetMinimalAcl(std::string_view path) {
+// names no user or group, and is equivalent to the permission bits 0666. The
+// access ACL, or the one `xattr` names.
+absl::Status SetMinimalAcl(std::string_view path,
+                           std::string_view xattr = "system.posix_acl_access") {
   // chosen: the three entries of a minimal ACL.
   constexpr size_t kAclEntries = 3;
   constexpr uint16_t kReadWrite = ACL_READ | ACL_WRITE;
@@ -816,9 +818,33 @@ absl::Status SetMinimalAcl(std::string_view path) {
       .entries = {{.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_GROUP_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_OTHER, .e_perm = kReadWrite, .e_id = kNoId}}};
-  return BackingSetxattr(path, "system.posix_acl_access",
-                         std::bit_cast<std::array<uint8_t, sizeof(acl)>>(acl),
-                         0);
+  return BackingSetxattr(
+      path, xattr, std::bit_cast<std::array<uint8_t, sizeof(acl)>>(acl), 0);
+}
+
+// The file system of a new file applies the umask, and only where the parent
+// has no default ACL: with one, the file's mode is the call's within the ACL
+// (fs/posix_acl.c:posix_acl_create; include/linux/namei.h:mode_strip_umask
+// leaves an IS_POSIXACL inode to it).
+TEST(UmaskFactsTest, TheUmaskYieldsToTheParentsDefaultAcl) {
+  constexpr mode_t kUmask = 0077;
+  constexpr mode_t kAsked = 0666;
+  std::string plain = Path(Native(), "umask");
+  std::string inherits = Path(Native(), "umask-default-acl");
+  ASSERT_THAT(Mkdir(plain), IsOk());
+  ASSERT_THAT(Mkdir(inherits), IsOk());
+  ASSERT_THAT(SetMinimalAcl(inherits, "system.posix_acl_default"), IsOk());
+  auto create = [&](const std::string &dir) -> absl::Status {
+    syscalls::umask(kUmask);
+    return BackingOpenat(DirFd::kCwd, Path(dir, "f"), O_CREAT | O_WRONLY,
+                         kAsked)
+        .status();
+  };
+  // Each in a child, whose umask ends with it.
+  EXPECT_EQ(ResultAs([&] { return create(plain); }, std::nullopt), "ok");
+  EXPECT_EQ(ResultAs([&] { return create(inherits); }, std::nullopt), "ok");
+  EXPECT_EQ(Mode(Path(plain, "f")), "600");
+  EXPECT_EQ(Mode(Path(inherits, "f")), "666");
 }
 
 // Setting an access ACL clears setgid as a chmod does, by

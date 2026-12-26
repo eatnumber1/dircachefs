@@ -4044,6 +4044,7 @@ cc_library(
     deps = [
         ":guest",
         ":source_clone",
+        "//dcfs:backing_filesystem",
         "//bedrock:backing_syscalls",
         "//dcfs:file_handle",
         "//bedrock:status",

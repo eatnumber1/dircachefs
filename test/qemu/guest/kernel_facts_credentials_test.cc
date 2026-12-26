@@ -95,6 +95,26 @@ TEST(CredentialsFactsTest, AnFsuidMovesTheFilesystemCapabilitiesAlone) {
   std::thread(FsuidAndCapabilities).join();
 }
 
+// The filesystem ids and the groups are a thread's own (setgroups by its raw
+// system call), the umask is the process's (fs_struct, shared by the threads
+// that clone(2) makes with CLONE_FS).
+TEST(CredentialsFactsTest, IdsAreTheThreadsOwnAndTheUmaskIsTheProcesss) {
+  constexpr mode_t kUmask = 0123;
+  constexpr std::array<gid_t, 1> kGroups = {kGroup};
+  ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, Groups());
+  mode_t before = syscalls::umask(0);
+  std::thread([&] {
+    EXPECT_THAT(syscalls::setgroups(kGroups), IsOk());
+    EXPECT_THAT(syscalls::setfsgid(kGid), IsOk());
+    EXPECT_THAT(syscalls::setfsuid(kUid), IsOk());
+    syscalls::umask(kUmask);
+  }).join();
+  EXPECT_EQ(syscalls::fsuid(), 0u);
+  EXPECT_EQ(syscalls::fsgid(), 0u);
+  EXPECT_THAT(Groups(), IsOkAndHolds(groups));
+  EXPECT_EQ(syscalls::umask(before), kUmask);
+}
+
 // kernel/sys.c:__sys_setfsgid, kernel/groups.c:SYSCALL_DEFINE2(setgroups).
 void GroupsAndCapabilities() {
   ASSERT_OK_AND_ASSIGN(CapabilitySets sets, syscalls::capget());

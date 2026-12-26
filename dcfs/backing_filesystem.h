@@ -210,6 +210,7 @@ void AskHowToSync(int64_t f_type, const FileDescriptor &fd,
 // fs/btrfs/export.c:btrfs_get_dentry does not check. On any other file system
 // the handle names no object, and the kernel answers ESTALE.
 // Pinned: SubvolFactsTest.ASubvolumeRootsHandleIsInode256OfItsTree
+// Pinned: CloneFactsTest.ASubvolumesHandleOfNoSubvolumeIsStale
 FileHandle SubvolumeRootHandle(uint64_t tree_id);
 
 // How the file system whose statfs(2) f_type is `f_type` identifies itself:

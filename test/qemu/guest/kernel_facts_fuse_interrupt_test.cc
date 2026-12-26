@@ -1092,6 +1092,33 @@ TEST(KernelFactsFuseInterruptTest,
   }
 }
 
+// An answer of ENOSYS to an INTERRUPT is "never again" (fs/fuse/dev.c:
+// fuse_dev_do_write sets the connection's no_interrupt): the next caller waits
+// killably from the start (request_wait_answer), so a handled signal stays
+// pending and queues nothing.
+TEST(KernelFactsFuseInterruptTest, AnEnosysAnswerEndsTheInterrupts) {
+  CallerSetup handles;
+  handles.handled = {SIGUSR1};
+  absl::StatusOr<Waiting> w = Wait("interrupt_enosys", handles);
+  ASSERT_THAT(w, IsOk());
+  ASSERT_THAT(syscalls::pidfd_send_signal(w->caller.pidfd, SIGUSR1), IsOk());
+  ExpectInterruptOf(*w->fuse, w->statfs.unique);
+  w->fuse->Fail(w->statfs.unique | kInterruptBit, ReplyError::Of<ENOSYS>());
+  End(*w->fuse, w->caller, w->statfs.unique);
+
+  ASSERT_OK_AND_ASSIGN(SignalCaller next,
+                       StartSignalCaller(handles, w->fuse->mountpoint()));
+  ASSERT_OK_AND_ASSIGN(RequestHeader statfs, NextHeader(*w->fuse));
+  ASSERT_EQ(statfs.opcode, uint32_t{FUSE_STATFS});
+  EXPECT_THAT(StateOf(static_cast<pid_t>(statfs.pid)), IsOkAndHolds('D'));
+  ASSERT_THAT(syscalls::pidfd_send_signal(next.pidfd, SIGUSR1), IsOk());
+  absl::StatusOr<Seen> seen = Look(*w->fuse, static_cast<pid_t>(statfs.pid));
+  ASSERT_THAT(seen, IsOk());
+  EXPECT_EQ(seen->signals.shared_pending & Bit(SIGUSR1), Bit(SIGUSR1));
+  EXPECT_FALSE(seen->interrupt_queued);
+  End(*w->fuse, next, statfs.unique);
+}
+
 // A handled signal and an answer of EINTR to the interrupt: the call fails
 // with EINTR whether the handler has SA_RESTART or not, and is not made
 // again. (The kernel returns the server's -EINTR as the call's result, never

@@ -333,12 +333,12 @@ absl::Status utimensat(const BackingFd &fd, const struct timespec times[2]);
 // readlinkat(2) of the magic link of `fd` in `fd_dir`, a descriptor of the
 // calling thread's /proc/thread-self/fd (opened before a change of root, as
 // CloneSource does: "/proc/self/fd/<n>" is resolved from the root at the call,
-// which may have no /proc): the path d_path makes of the object, as seen from
-// the reader's root (fs/d_path.c). An object that was unlinked has " (deleted)"
-// appended; on a detached open_tree clone the path is from the clone's root.
-// At most PATH_MAX - 1 bytes: a longer path is ENAMETOOLONG
-// (fs/proc/base.c:do_proc_readlink).
+// which may have no /proc): the object's path from the reader's root, or on a
+// detached open_tree clone from the clone's (fs/d_path.c), with " (deleted)"
+// after it if it was unlinked. At most PATH_MAX - 1 bytes: a longer path is
+// ENAMETOOLONG (fs/proc/base.c:do_proc_readlink).
 // Pinned: BackingCallsFactsTest.ReadlinkOfTheLinkIsDPathAtMostPathMaxMinusOne
+// Pinned: CloneFactsTest.ReadlinkOnACloneIsFromItsRootAndSaysDeleted
 // Pinned: CloneFactsTest.SetnsIntoItsOwnNamespaceLeavesAChroot
 absl::StatusOr<std::string> readlink(const FileDescriptor &fd_dir,
                                      const BackingFd &fd);

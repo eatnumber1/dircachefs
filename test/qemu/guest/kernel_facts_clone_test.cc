@@ -22,6 +22,7 @@
 // returned. A namespace is entered and left by a thread that ends before the
 // test goes on (test/qemu/guest/source_clone.h).
 
+#include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/limits.h>
 #include <linux/magic.h>
@@ -59,6 +60,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/file_handle.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -671,6 +673,85 @@ TEST_F(CloneFactsTest, TheCloneHasTheSourcesMountFlagsAtCloneTime) {
                                         O_CREAT | O_EXCL | O_WRONLY, 0644)
                               .status()),
             EROFS);
+}
+
+// statvfs(2)'s f_flag of the mount that `path` is on.
+absl::StatusOr<uint64_t> MountFlagsOf(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::kCwd, path, O_PATH | O_DIRECTORY));
+  ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(fd));
+  return vfs.f_flag;
+}
+
+// The per-mount flags that statvfs(2) tells apart beside those above
+// (fs/statfs.c:flags_by_mnt): each set on SOURCE's mount alone shows there and
+// on a clone made then, and not on the superblock's other mount.
+TEST_F(CloneFactsTest, StatvfsShowsEachFlagOfAMountAndOfItsClone) {
+  // sys/statvfs.h has no name for ST_NOSYMFOLLOW (include/linux/statfs.h).
+  constexpr uint64_t kStNosymfollow = 0x2000;
+  // The flags the cases set.
+  constexpr uint64_t kTold =
+      ST_NOATIME | ST_NODIRATIME | ST_RELATIME | kStNosymfollow;
+  struct Case {
+    uint64_t set;
+    uint64_t shown;
+  };
+  for (Case c :
+       {Case{.set = MS_RELATIME, .shown = ST_RELATIME},
+        Case{.set = MS_STRICTATIME, .shown = 0},
+        Case{.set = MS_STRICTATIME | MS_NODIRATIME, .shown = ST_NODIRATIME},
+        Case{.set = MS_STRICTATIME | MS_NOSYMFOLLOW,
+             .shown = kStNosymfollow}}) {
+    SCOPED_TRACE(c.set);
+    ASSERT_OK_AND_ASSIGN(uint64_t other, MountFlagsOf(Src()));
+    ASSERT_THAT(BackingMount(nullptr, Source(), nullptr,
+                             MS_REMOUNT | MS_BIND | c.set, nullptr),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(uint64_t source, MountFlagsOf(Source()));
+    EXPECT_EQ(source & kTold, c.shown);
+    ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+    ASSERT_OK_AND_ASSIGN(struct statvfs cloned, BackingFstatvfs(root));
+    EXPECT_EQ(cloned.f_flag, source);
+    EXPECT_THAT(MountFlagsOf(Src()), IsOkAndHolds(other));
+  }
+}
+
+// The path that readlink(2) of a /proc/self/fd link gives of an object on a
+// detached clone is from the clone's root, whatever is mounted where
+// (fs/d_path.c:prepend_path stops at the mount's root), and has " (deleted)"
+// after it once the object has no name.
+TEST_F(CloneFactsTest, ReadlinkOnACloneIsFromItsRootAndSaysDeleted) {
+  ASSERT_THAT(WriteFile(absl::StrCat(Covered(), "/unlinked")), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       BackingOpenat(root, "covered/unlinked", O_PATH));
+  auto link = [&file]() -> absl::StatusOr<std::string> {
+    std::array<char, PATH_MAX> path{};
+    ASSIGN_OR_RETURN(size_t length,
+                     BackingReadlinkat(DirFd::kCwd, ProcFdPath(file),
+                                       path.data(), path.size()));
+    return std::string(path.data(), length);
+  };
+  EXPECT_THAT(link(), IsOkAndHolds("/covered/unlinked"));
+  ASSERT_THAT(BackingUnlinkat(root, "covered/unlinked", 0), IsOk());
+  EXPECT_THAT(link(), IsOkAndHolds("/covered/unlinked (deleted)"));
+}
+
+// A btrfs handle that names no object is ESTALE: on btrfs, one of a tree that
+// does not exist, and on ext4 and xfs any, whose fh_to_dentry knows no such
+// type (fs/libfs.c:generic_fh_to_dentry, fs/xfs/xfs_export.c:
+// xfs_fs_fh_to_dentry; fs/fhandle.c makes the refusal ESTALE).
+TEST_F(CloneFactsTest, ASubvolumesHandleOfNoSubvolumeIsStale) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+  // chosen: a tree id that a new file system has not come to.
+  constexpr uint64_t kNoTree = 1'000'000;
+  EXPECT_EQ(StatusToErrno(SubvolumeRootHandle(kNoTree)
+                              .OpenOn(root, O_RDONLY | O_DIRECTORY)
+                              .status()),
+            ESTALE);
 }
 
 // C7, Q2. A bind remount of SOURCE's mount after the clone is made changes

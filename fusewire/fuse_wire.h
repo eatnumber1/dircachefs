@@ -573,6 +573,7 @@ absl::StatusOr<RequestHeader> DecodeRequestHeader(
 // says "again" or "never" (fs/fuse/dev.c:fuse_dev_do_write).
 // Pinned: KernelFactsFuseRequestsTest.OneForgetIsAForgetAndSeveralAreABatch
 // Pinned: KernelFactsFuseInterruptTest.AnEagainReplyQueuesTheInterruptAgain
+// Pinned: KernelFactsFuseInterruptTest.AnEnosysAnswerEndsTheInterrupts
 bool AwaitsReply(uint32_t opcode);
 
 // The FATTR_* bits `changes` names, as libfuse 3.18.2 handed them to its
