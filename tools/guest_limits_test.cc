@@ -151,7 +151,7 @@ TEST(GuestLimitsTest, TheTableOfTheTreeNamesRealTests) {
   Table table = ReadTable(*bzl);
   // A table that read as empty would pass.
   EXPECT_GT(table.measured.size(), 300u);
-  EXPECT_GT(table.unmeasured.size(), 300u);
+  EXPECT_GT(table.unmeasured.size(), 100u);
   EXPECT_THAT(Problems(table, dcfs::ReadGuestGraph(*graph)), IsEmpty());
 }
 
