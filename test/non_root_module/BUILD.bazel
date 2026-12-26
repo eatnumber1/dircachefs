@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+# Compiles only with the pinned toolchain.
+cc_binary(
+    name = "toolchain",
+    srcs = ["toolchain.cc"],
+)
+
+# The pinned Debian packages, unpacked: the guests' and the host tools'.
+alias(
+    name = "debian_guest",
+    actual = "@dircachefs//third_party/debian:trixie_guest_tree",
+)
+
+alias(
+    name = "debian_host",
+    actual = "@dircachefs//third_party/debian:trixie_test_tree",
+)
+
+# A library of LLVM's source overlay.
+alias(
+    name = "llvm_overlay",
+    actual = "@dircachefs//third_party/llvm:support",
+)

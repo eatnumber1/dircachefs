@@ -7,3 +7,5 @@ lanes
 # Git makes and removes directories here (tmp_objdir-*) while Bazel lists
 # them for //..., which ends the build with "Failed to list directory contents".
 .git
+# A module of its own, which depends on this one (its README.md).
+test/non_root_module
