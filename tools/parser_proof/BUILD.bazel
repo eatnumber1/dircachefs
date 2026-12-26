@@ -1465,6 +1465,440 @@ call_proof(
     ],
 )
 
+# A start after a crash or a stop (start_stubs.cc).
+cc_library(
+    name = "start_ghost",
+    hdrs = ["start_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "raw_answer",
+    hdrs = ["raw_answer.h"],
+)
+
+cc_library(
+    name = "start_stubs",
+    srcs = ["proof_only/start_stubs.cc"],
+    deps = [
+        ":crucible",
+        ":io_ghost",
+        ":raw_answer",
+        ":start_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/time",
+    ],
+)
+
+# The symbols that log_stubs.cc and start_stubs.cc define.
+START_STUBS = [
+    name
+    for name in REMOVAL_STUBS
+    if "log_internal" in name or "EscapeBytes" in name
+] + [
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_",
+    "_ZN4dcfs10CarryDirtyERNS_7ContextE",
+    "_ZN4dcfs10GetMountIdERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs10SetDrivingERNS_7ContextERKNS_11OldestDirtyE",
+    "_ZN4dcfs10SetMountIdERNS_7sqlite310ConnectionEm",
+    "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
+    "_ZN4dcfs11ReviseNeedsERNS_7ContextENS_7LastRunEb",
+    "_ZN4dcfs12RecountDirtyERNS_7ContextE",
+    "_ZN4dcfs12RecoverDirtyERNS_7ContextEb",
+    "_ZN4dcfs12UncarryDirtyERNS_7ContextE",
+    "_ZN4dcfs14ListHeldMountsERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs14MarkAtimeDirtyERNS_7ContextEl",
+    "_ZN4dcfs15HasMutationMarkERNS_7ContextEl",
+    "_ZN4dcfs15MarkUnseenStoreERNS_7ContextEl",
+    "_ZN4dcfs15RemoveHeldMountERNS_7sqlite310ConnectionEj",
+    "_ZN4dcfs16GetCleanShutdownERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs16SetCleanShutdownERNS_7sqlite310ConnectionEb",
+    "_ZN4dcfs17ForgetUnnamedRowsERNS_7ContextE",
+    "_ZN4dcfs17ListRowsToRecoverERNS_7ContextE",
+    "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs20GetClosedMountpointsERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7EndHoldERNS_7ContextEl",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
+    "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8HeldCopyERNS_7ContextEl",
+    "_ZN4dcfs8ListHeldERNS_7ContextE",
+    "_ZN4dcfs8StatNodeERNS_7ContextEl",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    "_ZN4dcfs9GetBootIdERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs9SameAttrsERKNS_10CachedAttrERK5statx",
+    "_ZN4dcfs9SetBootIdERNS_7sqlite310ConnectionENSt3__117basic_string_vi" +
+    "ewIcNS3_11char_traitsIcEEEE",
+]
+
+START_DEPS = [
+    ":start_ghost",
+    "//dcfs:context",
+    "//dcfs:metadata_cache",
+    "//dcfs:sqlite",
+    "@absl//absl/random",
+]
+
+# How LateClose begins, where it reads, and how it records.
+LATE_FILL_BEGINS = "  FillSnapshot snapshot = BeginFill(ctx);\n"
+
+LATE_READ = "  absl::StatusOr<struct statx> stx = StatNode(ctx, id);"
+
+LATE_RECORD = (
+    "    if (record.fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));\n" +
+    "    if (!record.clean) {"
+)
+
+LATE_MARK = "      RETURN_IF_ERROR(MarkAtimeDirty(ctx, id));\n"
+
+LATE_CLEAN = "      RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));\n"
+
+call_proof(
+    name = "late_close",
+    source = "proof_only/harness_late_close.cc",
+    src = "backing.cc",
+    stubs = [
+        ":log_stubs",
+        ":start_stubs",
+    ],
+    replaced = START_STUBS,
+    deps = START_DEPS,
+    plants = [
+        (
+            "read_not_marked",
+            "read-not-owed",
+            LATE_MARK + "      // A mark after",
+            "      // A mark after",
+        ),
+        (
+            "always_clean",
+            "read-not-owed",
+            "  record.clean = FindsTheCopy(*held, *stx);",
+            "  record.clean = held->has_value() || FindsTheCopy(*held, *stx);",
+        ),
+        (
+            "same_as_no_copy",
+            "read-not-owed",
+            "  return held->valid && SameAttrs(*held, stx);",
+            "  return SameAttrs(*held, stx);",
+        ),
+        (
+            "never_clean",
+            "marked-though-unchanged",
+            "    if (!record.clean) {\n" + LATE_MARK,
+            "    if (!record.clean || record.fill) {\n" + LATE_MARK,
+        ),
+        (
+            "still_said_clean",
+            "clean-with-a-new-row",
+            LATE_CLEAN + "    }\n    return EndHold(ctx, id);",
+            "    }\n    return EndHold(ctx, id);",
+        ),
+        (
+            "hold_left",
+            "hold-left",
+            "    return EndHold(ctx, id);\n  });\n}\n\nnamespace {\n\n// Why a",
+            "    return absl::OkStatus();\n  });\n}\n\nnamespace {\n\n// Why a",
+        ),
+        (
+            "row_that_went_marked",
+            "mark-of-a-row-that-went",
+            "    if (absl::IsNotFound(GetAttr(ctx, id).status())) " +
+            "return absl::OkStatus();\n    LOG(WARNING) << \"the start's",
+            "    LOG(WARNING) << \"the start's",
+        ),
+        (
+            "read_after_a_reboot",
+            "read-after-a-reboot",
+            "  if (rebooted || mutation) {",
+            "  if (mutation || (rebooted && mutation)) {",
+        ),
+        (
+            "mutations_row_read",
+            "read-of-a-mutations-row",
+            "  if (rebooted || mutation) {",
+            "  if (rebooted || (mutation && rebooted)) {",
+        ),
+        (
+            "snapshot_after_the_read",
+            "read-before-the-snapshot",
+            LATE_FILL_BEGINS + LATE_READ,
+            LATE_READ + "\n" + LATE_FILL_BEGINS,
+        ),
+        (
+            "fill_not_asked",
+            "record-not-allowed",
+            "  record.fill = CanFill(ctx, snapshot, id);",
+            "  record.fill = CanFill(ctx, snapshot, id) || true;",
+        ),
+        (
+            "removed_file_known",
+            "known-but-not-current",
+            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
+            "if (MayStoreUnseen(ctx, id)) {",
+        ),
+        (
+            "failed_mark_ignored",
+            "read-not-owed",
+            LATE_MARK + "      // A mark after",
+            "      MarkAtimeDirty(ctx, id).IgnoreError();\n" +
+            "      // A mark after",
+        ),
+        (
+            "hold_ended_first",
+            "failed-but-hold-lost",
+            LATE_FILL_BEGINS + LATE_READ,
+            "  RETURN_IF_ERROR(ctx.db.Transaction(\n" +
+            "      [&] { return EndHold(ctx, id); }));\n" +
+            LATE_FILL_BEGINS + LATE_READ,
+        ),
+        (
+            "unchanged_not_recorded",
+            "not-recorded",
+            LATE_RECORD,
+            LATE_RECORD.replace("fill)", "fill && !record.clean)"),
+        ),
+        (
+            "marked_after_a_reboot",
+            "marked-after-a-reboot",
+            "    return ctx.db.Transaction([&] { return EndHold(ctx, id); });" +
+            "\n  }\n  // On the same boot",
+            "    return ctx.db.Transaction([&]() -> absl::Status {\n" +
+            "      RETURN_IF_ERROR(MarkAtimeDirty(ctx, id));\n" +
+            "      return EndHold(ctx, id);\n    });" +
+            "\n  }\n  // On the same boot",
+        ),
+    ],
+)
+
+# How a last run ended, and the rows it left of two objects: their dirty rows,
+# whether they are held, and whether they are regular files
+# (harness_start_run.cc, Start and Shape).
+LEFT_ROWS = {
+    "changed": ("kOther, true, true", "kMutation, false, true"),
+    "writer": ("kMutation, true, true", "kNone, true, true"),
+    "held": ("kNone, true, true", "kOther, true, true"),
+    "read": ("kOther, false, true", "kNone, false, true"),
+}
+
+STARTS = {
+    "trusted": ("kTrusted", LEFT_ROWS),
+    "died": ("kDied", LEFT_ROWS | {
+        "carried": ("kCarried, true, true", "kCarried, false, true"),
+    }),
+    "rebooted": ("kRebooted", LEFT_ROWS | {
+        # One held row alone: a start that heeds another mount's connection
+        # keeps it, in a set that crux cannot follow if it grows.
+        "opened": ("kNone, true, true", "kNone, false, true"),
+    }),
+    "another": ("kAnother", LEFT_ROWS),
+    "dead": ("kDead", {
+        "open": ("kOther, true, true", "kMutation, false, false"),
+        "writer": ("kMutation, false, true", "kNone, false, true"),
+        "held": ("kNone, true, true", "kOther, false, true"),
+        "both": ("kMutation, true, true", "kMutation, false, false"),
+    }),
+}
+
+# In the run named, each is found by what it breaks.
+START_PLANTS = {
+    "trusted_changed": [
+        (
+            "clean_left",
+            "clean-while-running",
+            "      [&]() -> absl::Status {\n" +
+            "        RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));\n" +
+            "        if (rebooted) {",
+            "      [&]() -> absl::Status {\n        if (rebooted) {",
+        ),
+        (
+            "not_durable",
+            "start-not-durable",
+            "      },\n      sqlite3::Durability::kSync));\n  // No row an",
+            "      }));\n  // No row an",
+        ),
+        (
+            "live_mounts_dropped",
+            "live-mount-dropped",
+            "        if (rebooted) {\n          // Every row",
+            "        if (clean) {\n          // Every row",
+        ),
+        (
+            "failed_close_ignored",
+            "hold-left",
+            "    RETURN_IF_ERROR(CloseHolds(ctx, held, rebooted));",
+            "    CloseHolds(ctx, held, rebooted).IgnoreError();",
+        ),
+    ],
+    "died_changed": [
+        (
+            "trusted_after_a_death",
+            "old-attributes-served",
+            "  bool trusted = clean && carries;",
+            "  bool trusted = carries;",
+        ),
+        (
+            "failed_recovery_ignored",
+            "old-attributes-served",
+            "  ASSIGN_OR_RETURN(int64_t recovered,\n                   " +
+            "trusted ? CarryDirty(ctx) : RecoverDirty(ctx, dead_open));",
+            "  int64_t recovered = (trusted ? CarryDirty(ctx)\n" +
+            "      : RecoverDirty(ctx, dead_open)).value_or(0);",
+        ),
+        (
+            "write_errors_forgotten",
+            "write-error-forgotten",
+            "  return unclean ? LastRun::kDied : LastRun::kStopped;",
+            "  return unclean ? LastRun::kStopped : LastRun::kStopped;",
+        ),
+        (
+            "unclean_not_told",
+            "unclean",
+            "  rows.unclean = unclean;",
+            "  rows.unclean = rebooted;",
+        ),
+    ],
+    "died_held": [
+        (
+            "held_not_listed",
+            "list-of-the-accessed",
+            "  if (!trusted) AddHeld(held, rows);",
+            "  if (trusted) AddHeld(held, rows);",
+        ),
+    ],
+    "died_writer": [
+        (
+            "stores_not_marked",
+            "store-not-owed",
+            "      if (!rebooted) RETURN_IF_ERROR(MarkUnseenStore(ctx, id));",
+            "      if (rebooted) RETURN_IF_ERROR(MarkUnseenStore(ctx, id));",
+        ),
+    ],
+    "rebooted_changed": [
+        (
+            "boot_not_named",
+            "boot-not-named",
+            "        RETURN_IF_ERROR(SetBootId(ctx.db, boot_id));\n",
+            "",
+        ),
+        (
+            "same_mount_of_another_boot",
+            "needs-of-another-instance",
+            "last_boot_id == boot_id && last_mount_id == mount_id;",
+            "last_mount_id == mount_id;",
+        ),
+        (
+            "dead_mounts_kept",
+            "held-mount",
+            "        if (rebooted) {\n          // Every row",
+            "        if (rebooted && clean) {\n          // Every row",
+        ),
+        (
+            "died_on_another_boot",
+            "last-run-died",
+            "  rows.last_run_died = last == LastRun::kDied;",
+            "  rows.last_run_died = unclean;",
+        ),
+        (
+            "boot_named_first",
+            "boot-named-with-holds-left",
+            "  if (!carries) RETURN_IF_ERROR(UncarryDirty(ctx));",
+            "  if (!carries) RETURN_IF_ERROR(UncarryDirty(ctx));\n" +
+            "  RETURN_IF_ERROR(ctx.db.Transaction(\n" +
+            "      [&] { return SetBootId(ctx.db, boot_id); }));",
+        ),
+    ],
+    "died_read": [
+        (
+            "bystander_forgotten",
+            "bystander-forgotten",
+            "  RETURN_IF_ERROR(SetDriving(ctx, {}));",
+            "  RETURN_IF_ERROR(ctx.db.Transaction(\n" +
+            "      [&] { return MarkAttrsUnknown(ctx, 7); }));\n" +
+            "  RETURN_IF_ERROR(SetDriving(ctx, {}));",
+        ),
+    ],
+    "rebooted_opened": [
+        (
+            "another_mounts_connection_heeded",
+            "hold-left",
+            "  bool dead_open = dead_connection_lives && !rebooted;",
+            "  bool dead_open = dead_connection_lives;",
+        ),
+    ],
+    "another_changed": [
+        (
+            "mount_not_named",
+            "mount-not-named",
+            "        return SetMountId(ctx.db, mount_id);",
+            "        return absl::OkStatus();",
+        ),
+        (
+            "another_mount_trusted",
+            "old-attributes-served",
+            "last_boot_id == boot_id && last_mount_id == mount_id;",
+            "last_boot_id == boot_id && last_mount_id.has_value();",
+        ),
+        (
+            "left_carried",
+            "carried-across-more-than-a-death",
+            "  if (!carries) RETURN_IF_ERROR(UncarryDirty(ctx));",
+            "  if (carries) RETURN_IF_ERROR(UncarryDirty(ctx));",
+        ),
+    ],
+    "dead_open": [
+        (
+            "dead_connection_passed_over",
+            "dead-open-with-a-carried-row",
+            "  bool carries = same_instance && !dead_connection_lives;",
+            "  bool carries = same_instance;",
+        ),
+        (
+            "not_kept_for_the_dead",
+            "dead-held",
+            "    ctx.dead_held.insert(ids.begin(), ids.end());",
+            "    if (ids.empty()) ctx.dead_held.insert(ids.begin(), ids.end());",
+        ),
+        (
+            "closed_though_open",
+            "held-for-the-dead",
+            "  bool dead_open = dead_connection_lives && !rebooted;",
+            "  bool dead_open = dead_connection_lives && rebooted;",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = "start_run_%s_%s" % (start, rows),
+        source = "proof_only/harness_start_run.cc",
+        src = "backing.cc",
+        defines = [
+            "START=" + how,
+            "'FIRST={Dirt::" + first + "}'",
+            "'SECOND={Dirt::" + second + "}'",
+        ],
+        stubs = [
+            ":log_stubs",
+            ":start_stubs",
+        ],
+        replaced = START_STUBS,
+        deps = START_DEPS,
+        plants = START_PLANTS.get(start + "_" + rows, []),
+        # Not among the landing gate's first tests, which others wait for.
+        tags = ["slow-build"],
+    )
+    for start, (how, left) in STARTS.items()
+    for rows, (first, second) in left.items()
+]
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,

@@ -170,7 +170,7 @@ def canary(
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
-def verdict_test(name, run, args):
+def verdict_test(name, run, args, tags = []):
     """Judges the output of the crux_run of `run` (verdict_main's arguments)."""
     cc_test(
         name = name,
@@ -178,6 +178,7 @@ def verdict_test(name, run, args):
         timeout = "short",
         args = [args[0], "$(rootpath :%s_crux.txt)" % run] + args[1:],
         data = [":" + run + "_crux.txt"],
+        tags = tags,
         deps = [":verdict_main_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -232,6 +233,7 @@ def call_proof(
         defines = [],
         stubs = [],
         replaced = [],
+        tags = [],
         deps = []):
     """A function that makes system calls, proved as it is (`source` says what).
 
@@ -244,10 +246,10 @@ def call_proof(
 
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
     the symbols that those define. `deps` are what `source` needs beside what
-    every one does.
+    every one does. `tags` are those of all the tests.
     """
     call_run(name, source, defines, stubs, deps = deps)
-    verdict_test(name + "_proof_test", name, ["merged"])
+    verdict_test(name + "_proof_test", name, ["merged"], tags)
     replaced_names(name + "_replaced", ":" + name + "_bc")
     cc_test(
         name = name + "_replaced_names_test",
@@ -259,6 +261,7 @@ def call_proof(
             "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
             "WRITTEN": "$(rootpath replaced_names.txt)",
         },
+        tags = tags,
         deps = [":replaced_names_test_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -271,7 +274,7 @@ def call_proof(
             stubs,
             deps = deps,
         )
-        verdict_test(run + "_test", run, ["found", "vacuity-" + side])
+        verdict_test(run + "_test", run, ["found", "vacuity-" + side], tags)
     for plant, what, old, new in plants:
         run = "%s_plant_%s" % (name, plant)
         plant_source(
@@ -293,4 +296,4 @@ def call_proof(
             [":" + run + "_plant_lib"],
             deps = deps,
         )
-        verdict_test(run + "_canary_test", run, ["found", what])
+        verdict_test(run + "_canary_test", run, ["found", what], tags)
