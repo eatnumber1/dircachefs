@@ -623,7 +623,7 @@ Short, because it is largely infrastructure.
 - **Reproducible builds.** CI job `reproducible` builds `main` and the
   man page twice, from two copies of the repository at different paths, in two
   output bases with no disk cache, and requires byte-identical results
-  (`tools/reproducible_build.sh`, `tools/repro_compare.py`,
+  (`tools/reproducible_build.sh`, `tools/repro_compare.cc`,
   `//tools:repro_compare_self_check_test`; step 26.12).
 - **What the daemon links is a golden.** `//dcfs:linked_deps` writes the
   external repositories behind `//dcfs:main`;

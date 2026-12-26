@@ -7,7 +7,7 @@ load("//tools:tree_files.bzl", "tree_files")
 tree_files()
 
 # dcfs(8), generated from README.md by the pinned pandoc (step 15.0;
-# third_party/pandoc/README.md). tools/man/extract_sections.py fails the
+# third_party/pandoc/README.md). //tools:man_source fails the
 # build if a named README section no longer exists.
 #
 # TODO(Phase 24): add a `groff -man -ww -z` render check once groff is
@@ -19,7 +19,7 @@ genrule(
         "//dcfs:version.h",
     ],
     outs = ["dcfs.8.md"],
-    cmd = "$(location //tools/man:extract_sections) $(location //:README.md) " +
+    cmd = "$(location //tools:man_source) $(location //:README.md) " +
           "$(location //dcfs:version.h) Usage Options Flags Example " +
           "Remounting Logging 'The bind form and the native bind recipe' " +
           "'Instances, trees and boundaries' 'Running under systemd' " +
@@ -29,7 +29,7 @@ genrule(
           "'Wiping the cache of one instance' " +
           "'After an out-of-band change' 'Upgrading dcfs' " +
           "'What the log messages mean' Limitations > $@",
-    tools = ["//tools/man:extract_sections"],
+    tools = ["//tools:man_source"],
 )
 
 genrule(

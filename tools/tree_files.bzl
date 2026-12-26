@@ -73,7 +73,6 @@ TREE_PACKAGES = [
     "tools/kernel_bugs",
     "tools/kernel_bugs/btrfs_failed_inode_read",
     "tools/kernel_bugs/ext4_casefold_tune",
-    "tools/man",
     "tools/parser_proof",
     "tools/mutation",
     "tools/release",

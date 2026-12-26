@@ -331,6 +331,8 @@ SHIPPED_BINARIES = [
     "//tools:history_gate",
     "//tools:install_hooks",
     "//tools:last_judged",
+    "//tools:man_source",
+    "//tools:repro_compare",
     "//tools:repro_date_fixture",
     "//tools:trim_disk_cache",
     "//tools:unchanged_lines",
@@ -2272,25 +2274,93 @@ cc_test(
     ],
 )
 
+# ---- The source of the man page -------------------------------------------
+
+# The markdown of dcfs(8), from README.md (man/BUILD.bazel runs it).
+cc_library(
+    name = "man_source_lib",
+    srcs = ["man_source.cc"],
+    hdrs = ["man_source.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "man_source",
+    srcs = ["man_source_main.cc"],
+    visibility = ["//man:__pkg__"],
+    deps = [
+        ":man_source_lib",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "man_source_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["man_source_test.cc"],
+    data = [":man_source"],
+    env = {"MAN_SOURCE": "$(rootpath :man_source)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":man_source_lib",
+        ":script_test",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # ---- Step 26.12: reproducible build -------------------------------------
 
 # The gate itself is `bazel run //tools:reproducible_build` (CI runs it): it
 # builds the release bundle (//tools/release:bundle: the shipped //dcfs:main
 # optimized and stripped, //man:dcfs.8 and the rest) in two output bases
-# and compares them with repro_compare.py. Since 7.1b the glibc, the headers
+# and compares them with :repro_compare. Since 7.1b the glibc, the headers
 # and the compiler's libraries are pinned (@dcfs_llvm); the host's glibc,
 # which runs clang and lld, is what is left of the host (two hosts: not yet
 # measured). It cannot be a `bazel test` (it starts Bazel).
-py_library(
+cc_library(
     name = "repro_compare_lib",
-    srcs = ["repro_compare.py"],
-    imports = ["."],
+    srcs = ["repro_compare.cc"],
+    hdrs = ["repro_compare.h"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
 )
 
-py_binary(
+cc_binary(
     name = "repro_compare",
-    srcs = ["repro_compare.py"],
-    main = "repro_compare.py",
+    srcs = ["repro_compare_main.cc"],
+    deps = [
+        ":repro_compare_lib",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
 sh_binary(
@@ -2319,15 +2389,31 @@ cc_binary(
 
 # Self-check (26.1 rule): the comparison accepts identical files and rejects
 # two builds of a program that embeds the date, naming the differing string.
-py_test(
+cc_test(
     name = "repro_compare_self_check_test",
     size = "small",
     timeout = "short",
-    srcs = ["repro_compare_self_check_test.py"],
-    args = ["$(location :repro_date_fixture)"],
-    data = [":repro_date_fixture"],
-    deps = [":repro_compare_lib"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    srcs = ["repro_compare_self_check_test.cc"],
+    data = [
+        ":repro_compare",
+        ":repro_date_fixture",
+    ],
+    env = {
+        "REPRO_COMPARE": "$(rootpath :repro_compare)",
+        "REPRO_DATE_FIXTURE": "$(rootpath :repro_date_fixture)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":repro_compare_lib",
+        ":script_test",
+        ":test_environment",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
 )
 
 # ---- Step 8.1: the coverage gate ----------------------------------------
