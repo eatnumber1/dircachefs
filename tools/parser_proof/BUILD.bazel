@@ -10,7 +10,8 @@
 # x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("//bedrock/proof:verdict_test.bzl", "verdict_test")
+load("//bedrock/proof:crux.bzl", "SETGROUPS_REWRITE")
+load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -831,6 +832,7 @@ cc_library(
     name = "io_ghost",
     hdrs = ["io_ghost.h"],
     deps = [
+        "//tools/kernel_proof:credential_calls",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
     ],
@@ -844,14 +846,24 @@ cc_library(
         "//bedrock/proof:crucible",
         ":io_ghost",
         "//bedrock:backing_syscalls",
-        "//bedrock:capability_set",
-        "//bedrock:credentials",
         "//bedrock:span_of",
         "//bedrock:status",
-        "//bedrock:syscalls",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+    ],
+)
+
+# The credential calls (credential_stubs.cc), over the stand-ins that
+# //tools/kernel_proof proves.
+cc_library(
+    name = "credential_stubs",
+    srcs = ["proof_only/credential_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        "//bedrock:span_of",
+        "//tools/kernel_proof:credential_calls",
+        "@absl//absl/base:nullability",
     ],
 )
 
@@ -873,6 +885,8 @@ call_proof(
     name = "run_as_caller",
     source = "proof_only/harness_run_as_caller.cc",
     src = "as_caller.cc",
+    rewrite = SETGROUPS_REWRITE,
+    stubs = [":credential_stubs"],
     plants = [
         (
             "uid_not_taken",
@@ -900,7 +914,7 @@ call_proof(
         ),
         (
             "refused_step_passed_over",
-            "body-after-a-refused-step",
+            "body-capabilities",
             "      RETURN_IF_ERROR(syscalls::capset(over));\n",
             "      static_cast<void>(syscalls::capset(over).ok());\n",
         ),
@@ -942,13 +956,64 @@ call_proof(
         ),
         (
             "failed_step_back_passed_over",
-            "return-after-a-refused-step-back",
+            "after-group",
             "  if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);",
             "  if (restored.code() == absl::StatusCode::kInternal) " +
             "ExitAfterFailedCredentialRestore(restored);",
         ),
+        (
+            "exit_after_a_step_back_that_took",
+            "exit-without-a-refusal",
+            "  if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);",
+            "  if (restored.code() != absl::StatusCode::kInternal) " +
+            "ExitAfterFailedCredentialRestore(restored);",
+        ),
     ],
 )
+
+# A break in the wrappers of the calls (bedrock/syscalls.cc), which the proof of
+# RunAsCaller runs as they are.
+[
+    [
+        plant_source(
+            name = "run_as_caller_wrapper_plant_%s_plant" % plant,
+            src = "//bedrock:syscalls.cc",
+            substitutions = {old: new},
+        ),
+        cc_library(
+            name = "run_as_caller_wrapper_plant_%s_plant_lib" % plant,
+            srcs = [":run_as_caller_wrapper_plant_%s_plant" % plant],
+            deps = ["//bedrock:syscalls"],
+            target_compatible_with = HOST_ONLY_COMPATIBLE,
+        ),
+        call_run(
+            name = "run_as_caller_wrapper_plant_" + plant,
+            plants = [":run_as_caller_wrapper_plant_%s_plant_lib" % plant],
+            rewrite = SETGROUPS_REWRITE,
+            source = "proof_only/harness_run_as_caller.cc",
+            stubs = [":credential_stubs"],
+        ),
+        verdict_test(
+            "run_as_caller_wrapper_plant_%s_canary_test" % plant,
+            "run_as_caller_wrapper_plant_" + plant,
+            ["found", what],
+        ),
+    ]
+    for plant, what, old, new in [
+        (
+            "an_fsuid_that_did_not_take",
+            "body-uid",
+            "  if (fsuid() != uid) {\n",
+            "  if (fsuid() != uid && uid == 0) {\n",
+        ),
+        (
+            "the_high_capabilities_lost",
+            "body-capabilities",
+            "    size_t shift = 32 * i;\n",
+            "    size_t shift = 0 * i;\n",
+        ),
+    ]
+]
 
 # What the writes' proofs replace beside replaced_names.txt.
 RUN_AS_CALLER = (

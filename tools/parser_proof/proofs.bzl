@@ -166,6 +166,7 @@ def call_run(
         last = [],
         not_inlined = [],
         config = None,
+        rewrite = "",
         deps = [],
         asserts = True,
         strategy = "always-merge",
@@ -199,7 +200,12 @@ def call_run(
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
-    crux_module(name + "_module", ":" + name + "_bc", extract = False)
+    crux_module(
+        name + "_module",
+        ":" + name + "_bc",
+        extract = False,
+        rewrite = rewrite,
+    )
     crux_run(
         name + "_crux",
         ":" + name + "_module",
@@ -223,6 +229,7 @@ def call_proof(
         last = [],
         not_inlined = [],
         config = None,
+        rewrite = "",
         asserts = True,
         strategy = "always-merge",
         stop_at_first = False,
@@ -241,8 +248,9 @@ def call_proof(
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
     the symbols that those define. `last` are the ones that replace a stub of
     stubs.cc or io_stubs.cc. `not_inlined` are those of `replaced` that dcfs's
-    own file calls (bitcode.bzl). `config` is crux_run's. `deps` are what
-    `source` needs beside what every one does.
+    own file calls (bitcode.bzl). `config` is crux_run's and `rewrite`
+    crux_module's (crux.bzl). `deps` are what `source` needs beside what every
+    one does.
 
     Without `asserts` the code is a release's, with NDEBUG (bitcode.bzl): for a
     function that uses absl's B-tree, whose asserts mask pointers, which crux
@@ -268,6 +276,7 @@ def call_proof(
         last = last,
         not_inlined = not_inlined,
         config = config,
+        rewrite = rewrite,
         deps = deps,
         asserts = asserts,
         strategy = strategy,
@@ -303,6 +312,7 @@ def call_proof(
             last = last,
             not_inlined = not_inlined,
             config = config,
+            rewrite = rewrite,
             deps = deps,
             asserts = asserts,
             strategy = strategy,
@@ -337,6 +347,7 @@ def call_proof(
             last = last,
             not_inlined = not_inlined,
             config = config,
+            rewrite = rewrite,
             deps = deps + (plant_lib if header else []),
             asserts = asserts,
             strategy = strategy,

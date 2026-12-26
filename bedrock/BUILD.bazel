@@ -22,7 +22,10 @@ exports_files([
 # The sources that are proved, copied with one break planted for each canary of
 # tools/parser_proof.
 exports_files(
-    ["escape.cc"],
+    [
+        "escape.cc",
+        "syscalls.cc",
+    ],
     visibility = ["//tools/parser_proof:__pkg__"],
 )
 
