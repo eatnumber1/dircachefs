@@ -51,7 +51,7 @@ dcfs/umount_helper.h 1
 formal/BUILD.bazel 49
 fusewire/fuse_request_channel_test.cc 1
 man/BUILD.bazel 1
-test/qemu/BUILD.bazel 103
+test/qemu/BUILD.bazel 102
 test/qemu/cost_report_test.sh 1
 test/qemu/coverage_pipeline_test.sh 2
 test/qemu/crash_states.c 1

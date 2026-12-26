@@ -2940,8 +2940,8 @@ in it, what was left out and which tests that turns into "not run".
   Each test's results line carries what
   the test cost (step 26.17, "Budgets in three parts"): the daemon's CPU time
   (`dcfs-cpu=`) and the disks' I/O, so that 17.3 can tell dcfs's cost from the
-  host's load and see where the slow tests spend it: `scripts/xfstests_costs.py`
-  (`bazel run //test/qemu:xfstests_costs_bin -- DCFS_LOG NATIVE_LOG`) puts the
+  host's load and see where the slow tests spend it: `xfstests_costs.h`
+  (`bazel run //test/qemu:xfstests_costs -- DCFS_LOG NATIVE_LOG`) puts the
   lines of a shard and of the same shard run natively (`xfstests_native=1`) side
   by side, the tests dcfs slows most first, with the seconds it added, how many of
   them the daemon spent computing, and the writes and flushes (fsyncs, at the
