@@ -15,6 +15,7 @@
 #include <linux/stat.h>
 #include <sys/statfs.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -38,9 +39,12 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/nfs_client.h"
+#include "dcfs/proc_file.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -228,6 +232,40 @@ class NfsSourceTest : public Cthon04Test {
         .status();
   }
 
+  // The daemon serves no NFS yet. With NFSv4 it says so only where the client
+  // takes no delegations of directories: Linux 7.3's does until it is told not
+  // to. Without /sys, here under an empty file system, it cannot know.
+  void ExpectTheDaemonToRefuse() const {
+    auto start = [this] {
+      return DcfsMount::Start(
+          {.source = Outside(kNfs),
+           .mountpoint = Outside(kMnt),
+           .cache_db = absl::StrCat("/cache/daemon_", child_)});
+    };
+    absl::StatusOr<std::string> delegations =
+        ReadProcFile(kDirectoryDelegationsFile);
+    if (version_ != NfsClientVersion::kV3) {
+      ASSERT_THAT(BackingMount("tmpfs", "/sys", "tmpfs", 0, nullptr), IsOk());
+      EXPECT_THAT(start(), StatusIs(testing::_, HasSubstr("mount sysfs")));
+      ASSERT_THAT(BackingUmount2("/sys", 0), IsOk());
+    }
+    bool takes_them = StatusToErrno(delegations.status()) != ENOENT;
+    if (takes_them) ASSERT_THAT(delegations, IsOkAndHolds("Y\n"));
+    if (takes_them && version_ != NfsClientVersion::kV3) {
+      EXPECT_THAT(start(),
+                  StatusIs(testing::_, HasSubstr("directory_delegations says "
+                                                 "\"Y\", not N")));
+      ASSERT_THAT(WriteStringToFile(kDirectoryDelegationsFile, "N"), IsOk());
+    }
+    EXPECT_THAT(start(),
+                StatusIs(testing::_, HasSubstr("SOURCE is on NFS, which dcfs "
+                                               "does not support yet")));
+    if (takes_them) {
+      ASSERT_THAT(WriteStringToFile(kDirectoryDelegationsFile, *delegations),
+                  IsOk());
+    }
+  }
+
   absl::StatusOr<sqlite3::Connection> OpenCache() const {
     return sqlite3::ConnectionFactory{.path = absl::StrCat("/cache/", child_)}
         .Open();
@@ -281,13 +319,7 @@ TEST_F(NfsSourceTest, ACacheOfAnotherExportOfTheSameFsidIsRefused) {
     ASSERT_THAT(Serve(kThisDisk), IsOk());
     std::string mount = Outside(kNfs);
     std::string child = absl::StrCat(mount, "/", child_);
-    // The daemon does not serve one yet.
-    EXPECT_THAT(
-        DcfsMount::Start({.source = mount,
-                          .mountpoint = Outside(kMnt),
-                          .cache_db = absl::StrCat("/cache/daemon_", child_)}),
-        StatusIs(testing::_, HasSubstr("SOURCE is on NFS, which dcfs does not "
-                                       "support yet")));
+    ExpectTheDaemonToRefuse();
     ASSERT_OK_AND_ASSIGN(ClientObject this_root, ObjectAt(mount));
     ASSERT_OK_AND_ASSIGN(ClientObject this_child, ObjectAt(child));
     ASSERT_THAT(Start(/*fill=*/true), IsOk());

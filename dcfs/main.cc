@@ -69,6 +69,7 @@
 #include "dcfs/mount_options.h"
 #include "dcfs/mountpoints.h"
 #include "dcfs/mounts_below.h"
+#include "dcfs/nfs_client.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
@@ -664,6 +665,20 @@ absl::Status TellTheWrapperItServes(StartupReporter &reporter) {
                    told.ToString(), "; the mount stays, dead, until umount")};
 }
 
+// Why SOURCE, which is on NFS, is not served: what has to change for it to be,
+// if anything does, and else that dcfs has no support for NFS yet.
+absl::Status RefuseNfs(const HeldSourceMount &source) {
+  ASSIGN_OR_RETURN(std::string options, SuperblockOptions(source));
+  if (SpeaksNfs4(options)) {
+    RETURN_IF_ERROR(RefuseDirectoryDelegations(
+        ReadProcFile(kDirectoryDelegationsFile),
+        BackingFstatat(DirFd::Cwd(), kModulesDirectory).status()));
+  }
+  return UnimplementedErrorBuilder()
+         << "SOURCE is on NFS, which dcfs does not support yet (README, "
+            "\"Network backings\")";
+}
+
 // The daemon: everything after the wrapper has parsed and forked. Returns
 // the exit status of a clean run, or why dcfs did not start or failed.
 absl::StatusOr<int> RunDaemon(const MountRequest &request) {
@@ -734,9 +749,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                                options.mountpoints.end());
   ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, source_fd));
   if (root.source.kind == SourceIdentity::Kind::kNfs) {
-    return UnimplementedErrorBuilder()
-           << "SOURCE is on NFS, which dcfs does not support yet (README, "
-              "\"Network backings\")";
+    return RefuseNfs(held_source);
   }
   ASSIGN_OR_RETURN(auto mountpoints_on_backing,
                    CheckMountpointsOnBacking(ctx.filesystem, source_fd,

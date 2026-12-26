@@ -425,13 +425,16 @@ class NfsFactsTest : public testing::Test {
 
   // Mounts the export, `version` and `options` as mount(8) takes them, and
   // returns the mount point as this process sees it.
+  // `below`: a directory in the export to mount in its place, as "/dir".
   absl::StatusOr<std::string> MountExport(NfsClientVersion version,
-                                          std::string_view options = "") {
+                                          std::string_view options = "",
+                                          std::string_view below = "") {
     std::string inside = absl::StrCat("/nfs/", case_, "-", mount_serial_++);
     RETURN_IF_ERROR(Mkdir(Outside(inside)));
     RETURN_IF_ERROR(InDebian(Command(
-        "/bin/mount", NfsMountArgs(version, absl::StrCat("127.0.0.1:", export_),
-                                   inside, options))));
+        "/bin/mount",
+        NfsMountArgs(version, absl::StrCat("127.0.0.1:", export_, below),
+                     inside, options))));
     mounts_.push_back(inside);
     return Outside(inside);
   }
@@ -1678,6 +1681,31 @@ TEST_F(NfsFactsTest, TheBlockFoundByPathIsAnotherMountsWhereAnotherStands) {
                        }));
   Pin("silly.path.another_mount_in_its_place", replaced,
       "count+0 silly_name=new");
+}
+
+// How /proc/self/mountinfo names the version of a mount, in the options that
+// its last field shows (fs/nfs/super.c:nfs_show_nfs_version). dcfs tells by it
+// whether the client can have delegations.
+TEST_F(NfsFactsTest, TheMountTableNamesTheVersion) {
+  for (const auto &[version, want] :
+       {std::pair<NfsClientVersion, std::string_view>(NfsClientVersion::kV3,
+                                                      "vers=3"),
+        {NfsClientVersion::kV40, "vers=4.0"},
+        {NfsClientVersion::kV41, "vers=4.1"},
+        {NfsClientVersion::kV42, "vers=4.2"}}) {
+    ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(version));
+    ASSERT_OK_AND_ASSIGN(std::string mounts,
+                         ReadFileToString("/proc/self/mountinfo"));
+    std::vector<std::string> named;
+    for (std::string_view line : absl::StrSplit(mounts, '\n')) {
+      if (!absl::StrContains(line, absl::StrCat(" ", nfs, " "))) continue;
+      std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+      for (std::string_view option : absl::StrSplit(fields.back(), ',')) {
+        if (absl::StartsWith(option, "vers=")) named.emplace_back(option);
+      }
+    }
+    EXPECT_THAT(named, testing::ElementsAre(want));
+  }
 }
 
 // A mount point of /proc/self/mountinfo with its octal escapes decoded (\040
@@ -4696,6 +4724,60 @@ TEST_F(NfsDelegationFactsTest, TheReturnOfAWriteDelegationCarriesTheTimes) {
   EXPECT_EQ(setattrs, KernelAtLeast(kLinux73) ? kFiles : 0u);
 }
 
+// Mounts of one export with the same options share a superblock
+// (fs/nfs/super.c:nfs_compare_super), and with it the client's names and
+// delegations. So a mount made anew has the old names of
+// NamesUnderADelegationOfTheDirectory for as long as another mount lives,
+// though the client has been told to take no more delegations of directories,
+// and the server's once none did. The other may be a mount of a directory in
+// the export. (Linux v6.12 and v6.18 take no such delegations, and have the
+// server's names each time: there this does not show the sharing.)
+TEST_F(NfsDelegationFactsTest, AMountBesideAnotherHasItsOldNames) {
+  using enum NameStep;
+  ASSERT_OK_AND_ASSIGN(std::string was, DirectoryDelegations());
+  absl::Cleanup restore = [&was] { RestoreDirectoryDelegations(was); };
+  constexpr std::string_view kServers = "a new, gone none, new there";
+  // Both before the first mount: a name made at the server later would recall
+  // the client's delegation of the export's root.
+  for (std::string_view name : {"/shared", "/shared_below"}) {
+    ASSERT_THAT(MakeFiles(absl::StrCat(ServerDir(), name), {"a", "gone"}),
+                IsOk());
+    ASSERT_THAT(Mkdir(absl::StrCat(ServerDir(), name, "/below")), IsOk());
+  }
+  for (std::string_view below : {"", "/below"}) {
+    SCOPED_TRACE(absl::StrCat("the other mount is of the export's ", below));
+    std::string name = absl::StrCat("/shared", below.empty() ? "" : "_below");
+    std::string at_server = absl::StrCat(ServerDir(), name);
+    if (!was.empty()) {
+      ASSERT_THAT(WriteStringToFile(kDirectoryDelegations, "Y"), IsOk());
+    }
+    ASSERT_OK_AND_ASSIGN(std::string first,
+                         MountExport(NfsClientVersion::kV42));
+    for (NameStep step : {kList, kChange, kStatDirectory}) {
+      ASSERT_THAT(TakeStep(step, at_server, absl::StrCat(first, name)), IsOk());
+    }
+    // After the change: a mount of a directory may take a delegation on the way
+    // to it.
+    ASSERT_THAT(MountExport(NfsClientVersion::kV42, /*options=*/"",
+                            below.empty() ? "" : absl::StrCat(name, below)),
+                IsOk());
+    if (!was.empty()) {
+      ASSERT_THAT(WriteStringToFile(kDirectoryDelegations, "N"), IsOk());
+    }
+    ASSERT_THAT(InDebian({"/bin/umount", first.substr(kDebian.size())}),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        std::string anew,
+        MountExportAgain(first, NfsClientVersion::kV42, /*options=*/""));
+    Pin(absl::StrCat("names.anew_beside_another", below),
+        NamesHad(at_server, absl::StrCat(anew, name)),
+        was.empty() ? kServers : "a old, gone there, new none");
+    ASSERT_OK_AND_ASSIGN(std::string alone, Remount(NfsClientVersion::kV42));
+    Pin(absl::StrCat("names.anew_alone", below),
+        NamesHad(at_server, absl::StrCat(alone, name)), kServers);
+  }
+}
+
 struct NamesRun {
   NamesCase what;
   std::string name;  // of its directory, and in the facts
@@ -4715,6 +4797,12 @@ std::vector<NamesRun> NamesRuns() {
                     .name = absl::StrCat("v4_2.", c.tag),
                     .version = NfsClientVersion::kV42});
   }
+  // NFSv3 has no delegations, whatever the parameter says.
+  NamesCase statx = NamesCases().front();
+  statx.want = "a new, gone none, new there";
+  runs.push_back({.what = std::move(statx),
+                  .name = "v3.statx",
+                  .version = NfsClientVersion::kV3});
   return runs;
 }
 

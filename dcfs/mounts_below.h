@@ -45,6 +45,15 @@ absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source);
 absl::Status RefuseIfForcedReadOnly(const HeldSourceMount &held,
                                     std::string_view source);
 
+// The options that the filesystem of the mount `mount_id` shows for itself, the
+// last field of its line in the text of /proc/self/mountinfo. An error if there
+// is no such line, as for a SOURCE reached through another mount namespace.
+absl::StatusOr<std::string> SuperblockOptionsIn(std::string_view mountinfo,
+                                                uint64_t mount_id);
+
+// SuperblockOptionsIn for SOURCE's own mount.
+absl::StatusOr<std::string> SuperblockOptions(const HeldSourceMount &source);
+
 // What dcfs learned of a filesystem's stack depth: the kernel's
 // s_stack_depth of its superblock, which /proc/self/mountinfo does not show
 // and which dcfs therefore works out from the stacking filesystems' mount
@@ -106,6 +115,8 @@ class HeldSourceMount {
 
  private:
   friend absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source);
+  friend absl::StatusOr<std::string> SuperblockOptions(
+      const HeldSourceMount &source);
   friend absl::StatusOr<StackDepth> BackingStackDepth(
       const HeldSourceMount &source);
   friend absl::StatusOr<uint64_t> SourceMountId(const HeldSourceMount &source);

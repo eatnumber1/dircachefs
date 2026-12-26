@@ -49,6 +49,7 @@ MAIN_DEPS = [
     ":mount_options",
     ":mounts_below",
     ":mountpoints",
+    ":nfs_client",
     ":proc_file",
     ":proc_status",
     ":remount",
@@ -3480,6 +3481,7 @@ qemu_cc_test(
     modules = ["overlay"],
     deps = [
       ":mounts_below",
+      ":status",
       ":syscalls",
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
@@ -3603,6 +3605,34 @@ cc_library(
         ":syscalls",
         "@absl//absl/status",
         "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "nfs_client",
+    srcs = ["nfs_client.cc"],
+    hdrs = ["nfs_client.h"],
+    visibility = ["//test/qemu:__pkg__"],
+    deps = [
+        ":status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "nfs_client_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["nfs_client_test.cc"],
+    deps = [
+        ":nfs_client",
+        ":status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
     ],
 )
 

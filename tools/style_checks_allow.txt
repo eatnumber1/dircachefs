@@ -526,8 +526,6 @@ dcfs/mount_dcfs_test.cc|TEST|bugprone-unchecked-optional-access|2
 dcfs/mount_dcfs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/mount_dcfs_test.cc|TEST|google-runtime-int|2
 dcfs/mount_flags.cc|ApplyOne|status_without_builder|1
-dcfs/mounts_below.cc|ForcedReadOnlyIn|const_local_value|1
-dcfs/mounts_below.cc|ForcedReadOnlyIn|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/mounts_below.cc|HasRo|readability-use-anyofallof|1
 dcfs/mounts_below.cc|UnescapeMountinfoPath|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/mounts_below.cc|UnescapeMountinfoPath|readability-math-missing-parentheses|2

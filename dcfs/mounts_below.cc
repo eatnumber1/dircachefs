@@ -71,23 +71,47 @@ bool HasRo(std::string_view options, bool emergency = false) {
   return false;
 }
 
+struct OptionsOfAMount {
+  std::string_view mount;
+  std::string_view superblock;
+};
+
+// Those of the mount `mount_id` in the text of /proc/self/mountinfo. The fields
+// of a line: the mount's number, ..., its options (the sixth), optional fields,
+// "-", the type, the mount's source, and the superblock's options.
+std::optional<OptionsOfAMount> FindOptions(std::string_view mountinfo,
+                                           uint64_t mount_id) {
+  constexpr size_t kMountOptions = 5;
+  constexpr ptrdiff_t kFromSeparator = 4;
+  std::string id = absl::StrCat(mount_id);
+  for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
+    std::vector<std::string_view> fields =
+        absl::StrSplit(line, ' ', absl::SkipEmpty());
+    if (fields.size() <= kMountOptions || fields[0] != id) continue;
+    auto separator =
+        std::find(fields.begin() + kMountOptions + 1, fields.end(), "-");
+    if (fields.end() - separator < kFromSeparator) return std::nullopt;
+    return OptionsOfAMount{.mount = fields[kMountOptions],
+                           .superblock = separator[kFromSeparator - 1]};
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 bool ForcedReadOnlyIn(std::string_view mountinfo, uint64_t mount_id) {
-  const std::string id = absl::StrCat(mount_id);
-  for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
-    // Fields: (1) mount id, ..., (6) mount options, (7...) optional fields,
-    // "-", fstype, mount source, super options.
-    std::vector<std::string_view> fields =
-        absl::StrSplit(line, ' ', absl::SkipEmpty());
-    if (fields.size() < 6 || fields[0] != id) continue;
-    for (size_t i = 6; i + 3 < fields.size(); ++i) {
-      if (fields[i] != "-") continue;
-      return !HasRo(fields[5]) && HasRo(fields[i + 3], /*emergency=*/true);
-    }
-    return false;
-  }
-  return false;
+  std::optional<OptionsOfAMount> options = FindOptions(mountinfo, mount_id);
+  return options.has_value() && !HasRo(options->mount) &&
+         HasRo(options->superblock, /*emergency=*/true);
+}
+
+absl::StatusOr<std::string> SuperblockOptionsIn(std::string_view mountinfo,
+                                                uint64_t mount_id) {
+  std::optional<OptionsOfAMount> options = FindOptions(mountinfo, mount_id);
+  if (options.has_value()) return std::string(options->superblock);
+  return FailedPreconditionErrorBuilder()
+         << "SOURCE's mount is not in this process's /proc/self/mountinfo, so "
+            "that dcfs cannot tell how it is mounted";
 }
 
 absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source) {
@@ -96,6 +120,13 @@ absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source) {
   if ((stx.stx_mask & STATX_MNT_ID) == 0) return false;
   ASSIGN_OR_RETURN(std::string contents, ReadMountinfo());
   return ForcedReadOnlyIn(contents, stx.stx_mnt_id);
+}
+
+absl::StatusOr<std::string> SuperblockOptions(const HeldSourceMount &source) {
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(source.fd_, "", AT_EMPTY_PATH, STATX_MNT_ID));
+  ASSIGN_OR_RETURN(std::string contents, ReadMountinfo());
+  return SuperblockOptionsIn(contents, stx.stx_mnt_id);
 }
 
 absl::StatusOr<uint64_t> SourceMountId(const HeldSourceMount &source) {

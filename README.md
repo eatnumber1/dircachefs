@@ -932,6 +932,20 @@ made alike (their change times are the images'), and on a server that keeps
 change times coarsely (to the second, say) two different files can have the same
 one by chance. None of these makes dcfs refuse a cache that is SOURCE's own.
 
+Of this machine's NFS client it will require that it takes **no delegations of
+directories** (Linux 7.3's does): with one the client can go on showing a
+directory's old names after it has changed on the server, and dcfs would record
+them. dcfs refuses to start unless
+`/sys/module/nfsv4/parameters/directory_delegations` is `N` or does not exist.
+Put `options nfsv4 directory_delegations=N` into a file in `/etc/modprobe.d` (or
+`nfsv4.directory_delegations=N` on the kernel's command line) and leave it so
+for as long as dcfs runs: turned on again meanwhile, dcfs may record old names.
+On a running system write `N` to the parameter's file, then unmount every mount
+of that export or of a directory in it, those in containers too, and mount
+SOURCE again: such mounts share what the client knows, and it may be old
+already. A mount by NFSv3 needs none of this. Where `/sys` is not mounted dcfs
+cannot ask, and refuses.
+
 The server must also take this machine's users for its own: a mount with
 `sec=sys`, and an export with `no_root_squash` and without `all_squash`. dcfs
 decides from its cache who may read, by the user's number.
@@ -1495,6 +1509,8 @@ common reasons:
   SOURCE's root looks like the one the database is of, but nothing the cache
   holds has the change time it has on SOURCE. Two exports share an fsid;
   give each its own. Nothing in the database was changed.
+- `SOURCE is on NFS, and ... directory_delegations says "Y", not N ...`: see
+  "Network backings are not supported yet" above.
 - `SOURCE's NFS server says nothing of the N objects ...`: the server may not be
   able to answer yet, as while it starts or before the exported filesystem is
   mounted on it. Look at the server and start again; do not delete the database

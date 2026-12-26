@@ -6164,6 +6164,8 @@ cc_library(
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:mount_fds",
+        "//dcfs:nfs_client",
+        "//dcfs:proc_file",
         "//dcfs:sqlite",
         "@absl//absl/random",
     ],

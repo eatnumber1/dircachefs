@@ -20,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -30,7 +31,9 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 class MountsBelowTest : public ::testing::Test {
@@ -107,6 +110,20 @@ TEST(ForcedReadOnlyInTest, AnythingElseIsNot) {
   EXPECT_FALSE(ForcedReadOnlyIn(kMountinfo, 99));  // Not listed.
 }
 
+TEST(SuperblockOptionsInTest, AreTheLastFieldOfTheMountsLine) {
+  EXPECT_THAT(SuperblockOptionsIn(kMountinfo, 30),
+              IsOkAndHolds("ro,space_cache=v2"));
+  EXPECT_THAT(SuperblockOptionsIn(kMountinfo, 33), IsOkAndHolds("rw"));
+}
+
+TEST(SuperblockOptionsInTest, AMountThatIsNotListedIsAnError) {
+  for (uint64_t mount_id :
+       {UINT64_C(34), UINT64_C(99)}) {  // No "-" separator, and no line.
+    EXPECT_THAT(SuperblockOptionsIn(kMountinfo, mount_id),
+                StatusIs(absl::StatusCode::kFailedPrecondition));
+  }
+}
+
 // A tmpfs whose superblock is remounted read-only under a read-write bind
 // of it: what an error-forced read-only filesystem looks like.
 TEST_F(MountsBelowTest, ForcedReadOnlyReadsTheMountOfADescriptor) {
@@ -126,6 +143,31 @@ TEST_F(MountsBelowTest, ForcedReadOnlyReadsTheMountOfADescriptor) {
   absl::StatusOr<bool> forced = ForcedReadOnly(held);
   EXPECT_THAT(BackingUmount2(Path("plain"), MNT_DETACH), IsOk());
   EXPECT_THAT(forced, IsOkAndHolds(true));
+}
+
+TEST_F(MountsBelowTest, SuperblockOptionsAreThoseOfTheDescriptorsMount) {
+  ASSERT_THAT(BackingMount("tmpfs", Path("mnt"), "tmpfs", 0, "size=64k"),
+              IsOk());
+  mounted_ = true;
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), Path("mnt"), O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(SuperblockOptions(HeldSourceMount(std::move(fd))),
+              IsOkAndHolds(HasSubstr("size=64k")));
+}
+
+TEST_F(MountsBelowTest, SuperblockOptionsThatCannotBeReadAreAnError) {
+  EXPECT_EQ(StatusToErrno(
+                SuperblockOptions(HeldSourceMount(FileDescriptor())).status()),
+            EBADF);
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), Path("mnt"), O_RDONLY | O_DIRECTORY));
+  HeldSourceMount held(std::move(fd));
+  ASSERT_THAT(BackingMount("tmpfs", "/proc", "tmpfs", 0, nullptr), IsOk());
+  absl::Status without_proc = SuperblockOptions(held).status();
+  EXPECT_THAT(BackingUmount2("/proc", MNT_DETACH), IsOk());
+  EXPECT_EQ(StatusToErrno(without_proc), ENOENT) << without_proc;
 }
 
 // SourceMountId: two descriptors of one mount give one id; a mount made
