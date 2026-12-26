@@ -16,7 +16,7 @@
 # tools/ci_profile.py (fetch, @dcfs_llvm, third-party builds, our build, tests,
 # critical path) in the job summary.
 #
-# Developed with nektos/act before publication: see "CI" in README.md and
+# Developed with nektos/act before publication: see docs/ci.md and
 # third_party/act/README.md (`bazel run //third_party/act -- -j presubmit`).
 #
 # Kernel matrix: not yet. The tests boot our own kernel (//test/env:kernel,
@@ -1706,8 +1706,8 @@ jobs:
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
 
   osv:
-    # Dependency vulnerability scan (plan step 5.3; tools/sbom/README.md and
-    # README.md "Dependency vulnerability scanning"). Only what the dcfs
+    # Dependency vulnerability scan (plan step 5.3; tools/sbom/README.md,
+    # "What the scan covers"). Only what the dcfs
     # binaries link (the shipped SBOM) gates: each shipped project is scanned
     # by its upstream git commit, the form OSV matches C/C++ projects by.
     # The test-only pins (Debian image, kernel, QEMU, busybox, ...) are

@@ -88,7 +88,7 @@ ls -l /dev/kvm 2>&1 || true
 # PIN_ lines of tools/agents/bazel_gate.py, the one place that holds it:
 # the Bazel wrapper runs only a launcher with that hash, and finds this one
 # on PATH. To update, change the version and the hash there together
-# (README.md, "CI").
+# (docs/ci.md).
 pin() { sed -n "s/^PIN_$1 = \"\(.*\)\"\$/\1/p" tools/agents/bazel_gate.py; }
 BAZELISK_VERSION=$(pin VERSION)
 BAZELISK_SHA256=$(pin SHA256)

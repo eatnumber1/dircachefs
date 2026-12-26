@@ -14,14 +14,15 @@ that does it.
 - **Access to `/dev/kvm`** for the QEMU test guests. Join the group with
   `sudo usermod -aG kvm "$USER"` and log in again. The guests inherit the
   groups of Bazel's long-lived server, so run `bazel shutdown` if a server
-  started before you joined the group (`README.md`, "The `kvm` group and the
-  Bazel server"). Without KVM the tests fall back to software emulation and
-  run 2 to 9 times slower (`README.md`, "One-time setup").
+  started before you joined the group (`docs/running-tests.md`, "The `kvm` group
+  and the Bazel server"). Without KVM the tests fall back to software
+  emulation and run 2 to 9 times slower (`docs/running-tests.md`, "One-time
+  setup").
 - **Root.** dcfs runs as root and has no
   unprivileged mode (`README.md`, "Requirements"); the tests run in QEMU
   guests, so your own account stays unprivileged.
-- The host tools `README.md` lists under "Host requirements" and "One-time
-  setup".
+- The host tools listed in `README.md`, "Host requirements", and in
+  `docs/running-tests.md`, "One-time setup".
 
 ## 2. The main checkout
 

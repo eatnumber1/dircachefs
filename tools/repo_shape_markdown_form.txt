@@ -3,7 +3,7 @@
 # markdown_form in tools/repo_shape.py): the list only shrinks.
 # FORMAT: path count
 # shrink-only: count
-README.md 12
+README.md 9
 docs/conformance.md 2
 docs/contributing.md 2
 docs/plan/audits/crash.md 59
