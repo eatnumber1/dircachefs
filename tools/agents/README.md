@@ -157,6 +157,11 @@ checkouts Bazel runs now, with the load (`others_running`), and from as many as
 the machine has CPUs on, to start only what cannot wait. It stops nothing and
 queues nothing; on a GitHub runner it says nothing.
 
+To `build`, `test`, `run` and `coverage` the wrapper adds `--build_metadata`
+flags (`described`): the commit, the branch, and a tag for what runs the build,
+`gate`, `lane`, `cloud` or `github`. BuildBuddy shows them and filters by them.
+They are part of no action's key.
+
 The disk check and the pin are always on: no environment variable, argument or
 other switch turns either off (F214, "no escape hatch"; `NoSwitchTest` in
 `bazel_gate_test.py` runs commands under many names of a switch, and under every

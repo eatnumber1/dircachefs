@@ -593,6 +593,60 @@ class SupervisorTest(unittest.TestCase):
                 self.assertEqual(self.run_main(executable, *args), 0)
                 self.assertEqual(self.calls(log), [args])
 
+    def described(self, top, environ, *args):
+        """What the client gets for `args` in `top` under `environ` alone."""
+        executable, log = self.logging_client()
+        log.unlink(missing_ok=True)
+        with contextlib.chdir(top), mock.patch.dict(
+                os.environ, {"PATH": os.environ["PATH"], **environ},
+                clear=True), \
+                contextlib.redirect_stderr(io.StringIO()), \
+                pinned(self.gate, executable):
+            self.assertEqual(self.gate.main([executable, *args]), 0)
+        return self.calls(log)[0]
+
+    def repository(self):
+        """A workspace that is a git checkout with one commit; its id."""
+        top, _ = self.workspace()
+        git = ["git", "-C", str(top), "-c", "user.name=a", "-c",
+               "user.email=a@localhost"]
+        subprocess.run([*git, "init", "-q", "-b", "topic"], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "c"],
+                       check=True)
+        commit = subprocess.run([*git, "rev-parse", "HEAD"], check=True,
+                                stdout=subprocess.PIPE, text=True)
+        return top, commit.stdout.strip()
+
+    def test_a_build_names_its_commit_its_branch_and_who_runs_it(self):
+        top, commit = self.repository()
+        flag = "--build_metadata="
+        where = [flag + "COMMIT_SHA=" + commit, flag + "BRANCH_NAME=topic"]
+        for environ, said in (
+                ({}, [flag + "TAGS=lane", *where]),
+                ({"CLAUDE_CODE_REMOTE": "true"}, [flag + "TAGS=cloud", *where]),
+                ({"CLAUDE_CODE_REMOTE": "true", "HISTORY_GATE_JUDGE": "x"},
+                 [flag + "TAGS=gate", *where]),
+                # BuildBuddy reads GitHub's own variables for the rest.
+                ({"GITHUB_ACTIONS": "true"}, [flag + "TAGS=github"])):
+            with self.subTest(environ=environ):
+                self.assertEqual(
+                    self.described(top, environ, "--batch", "test", "//x"),
+                    ["--batch", "test", *said, "//x"])
+
+    def test_a_build_with_no_branch_checked_out_names_none(self):
+        top, commit = self.repository()
+        subprocess.run(["git", "-C", str(top), "checkout", "-q", "--detach"],
+                       check=True)
+        self.assertEqual(
+            self.described(top, {}, "build", "//x"),
+            ["build", "--build_metadata=TAGS=lane",
+             "--build_metadata=COMMIT_SHA=" + commit, "//x"])
+
+    def test_a_command_that_builds_nothing_is_not_described(self):
+        top, _ = self.repository()
+        self.assertEqual(self.described(top, {}, "query", "//x"),
+                         ["query", "//x"])
+
     def run_apart(self, executable, *args):
         """Runs `args`; what the gate said."""
         err = io.StringIO()

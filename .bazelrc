@@ -363,6 +363,11 @@ common:remote --bes_results_url=https://app.buildbuddy.io/invocation/
 common:remote --bes_backend=grpcs://remote.buildbuddy.io
 common:remote --remote_cache=grpcs://remote.buildbuddy.io
 common:remote --remote_timeout=10m
+# What BuildBuddy shows of a build beside the commit, branch and tag that
+# tools/agents/bazel_gate.py adds. It posts no status on GitHub: the job
+# `landing` is the one check there.
+common:remote --build_metadata=REPO_URL=https://github.com/eatnumber1/dircachefs
+common:remote --build_metadata=DISABLE_COMMIT_STATUS_REPORTING=true
 # What a build makes stays on BuildBuddy until something here uses it: a tool
 # that is run, a test that runs here. Bazel's default copies every result of a
 # named target here, so that a build of `//...` fetched all guest images and
