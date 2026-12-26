@@ -952,6 +952,13 @@ class DirCacheFS : private Bookkeeping {
   absl::Status DropAfterChange(InodeId id, std::string_view op,
                                absl::Status status) const;
 
+  // Whether a call that was to make `name` in `parent`, and returned `failed`,
+  // made it, where a server does such calls (Context::hidden_files): then the
+  // kernel must drop its negative entry of the name, and what it has of
+  // `parent`, which this drops.
+  bool MadeAllTheSame(InodeId parent, std::string_view name,
+                      const absl::Status &failed);
+
   // A link of `src` as `newname` in `newparent` that happened but whose
   // entry cannot be replied, for `why`: EEXIST, after a drop of src's
   // attributes.

@@ -1035,6 +1035,17 @@ absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
 absl::Status UnlinkAt(Context &ctx, const Credentials &caller, InodeId parent,
                       std::string_view name, int flags);
 
+// Whether the server has `name` in `dir` now, whatever its client remembers.
+absl::StatusOr<bool> ServerHasName(Context &ctx, InodeId dir,
+                                   std::string_view name);
+
+// `answered`, which a call that takes `name` out of `parent` returned; or
+// success where a server does such calls (Context::hidden_files) and `name` is
+// gone: the server did it, and the answer was lost or is of the client's second
+// try, as only dcfs changes SOURCE (rule 6).
+absl::Status UnlessDone(Context &ctx, InodeId parent, std::string_view name,
+                        absl::Status answered);
+
 // Whether `name` in `parent` can go by an unlinkat where the server forgets a
 // file with its last name (Context::hidden_files): its file, `id` with the row
 // `child` from before the removal, has another name, and nothing has it by this

@@ -3807,6 +3807,27 @@ absl::StatusOr<std::optional<FileHandle>> HeldBy(Context &ctx,
   return FileHandle::FromFd(*fd);
 }
 
+}  // namespace
+
+absl::StatusOr<bool> ServerHasName(Context &ctx, InodeId dir,
+                                   std::string_view name) {
+  ASSIGN_OR_RETURN(FileDescriptor dir_fd,
+                   OpenNode(ctx, dir, O_RDONLY | O_DIRECTORY));
+  RETURN_IF_ERROR(AskForNamesAgain(ctx, dir_fd));
+  ASSIGN_OR_RETURN(std::optional<FileHandle> held, HeldBy(ctx, dir_fd, name));
+  return held.has_value();
+}
+
+absl::Status UnlessDone(Context &ctx, InodeId parent, std::string_view name,
+                        absl::Status answered) {
+  if (answered.ok() || !ctx.hidden_files.has_value()) return answered;
+  absl::StatusOr<bool> there = ServerHasName(ctx, parent, name);
+  LogIfFailed(there, "whether a removal that failed was done");
+  return there.value_or(true) ? answered : absl::OkStatus();
+}
+
+namespace {
+
 // Keeps the modification time of the directory `dir` before dcfs changes it by
 // itself (rule 7). `before` is its row from before phase 1 of that.
 absl::Status KeepTime(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
@@ -4140,7 +4161,10 @@ absl::Status ReplaceAt(Context &ctx, HiddenFiles &hidden_files,
   }
   absl::Status renamed =
       RenameAt(ctx, caller, parent, name, newparent, newname, 0);
-  if (renamed.ok() || !hidden.has_value()) return renamed;
+  if (!hidden.has_value()) {
+    return UnlessDone(ctx, parent, name, std::move(renamed));
+  }
+  if (renamed.ok()) return renamed;
   return AfterRefusedRename(ctx, hidden_files, newparent, newname, *hidden,
                             std::move(renamed));
 }

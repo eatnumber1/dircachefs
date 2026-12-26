@@ -354,6 +354,11 @@ std::deque<NameChange> &NameChanges() {
   static absl::NoDestructor<std::deque<NameChange>> changes;
   return *changes;
 }
+// As NameChanges, of unlinkat and mkdirat.
+std::deque<NameChange> &OtherChanges() {
+  static absl::NoDestructor<std::deque<NameChange>> changes;
+  return *changes;
+}
 
 // While set, every fstatvfs reports the filesystem read-only (ST_RDONLY):
 // a backing filesystem that went read-only by itself after an error.
@@ -864,15 +869,16 @@ bool FailWith(int error) {
 }
 bool FailInjected(const char *call) { return FailWith(InjectedFault(call)); }
 
-// What `call`, the libc call `name`, answers: as NameChanges says, if that is
-// about it.
+// What `call`, the libc call `name`, answers: as NameChanges or OtherChanges
+// says, if that is about it.
 template <typename Result>
 Result Answer(std::string_view name, absl::FunctionRef<Result()> call) {
-  if (NameChanges().empty() || (name != "renameat2" && name != "linkat")) {
-    return call();
-  }
-  NameChange change = NameChanges().front();
-  NameChanges().pop_front();
+  bool is_other = name == "unlinkat" || name == "mkdirat";
+  if (!is_other && name != "renameat2" && name != "linkat") return call();
+  std::deque<NameChange> &changes = is_other ? OtherChanges() : NameChanges();
+  if (changes.empty()) return call();
+  NameChange change = changes.front();
+  changes.pop_front();
   Result result = change == NameChange::kRefused ? -1 : call();
   if (change != NameChange::kDone && FailWith(EIO)) return -1;
   return result;
@@ -1903,6 +1909,7 @@ class DirCacheFSTest : public ::testing::Test {
     OpenByHandleToWriteFailure() = 0;
     NameToHandleHook() = {};
     NameChanges().clear();
+    OtherChanges().clear();
     SyncfsHook() = {};
     SyncfsFailure() = 0;
     ShortGetdents() = false;
@@ -18929,6 +18936,63 @@ TEST_F(DirCacheFSTest, AnUnlinkAsksWhatBecameOfARenameThatFailed) {
     EXPECT_EQ(Getattr(id).first.error, c.hidden == 0 ? -ESTALE : 0);
     EXPECT_EQ(Lookup(kRootInode, c.name).second.nodeid, 0u);
   }
+}
+
+// A change of names that the server did, though its answer was lost, is told as
+// done, or a program would try again what cannot be done twice. One that made a
+// name is told as EEXIST, on which the kernel looks the name up again.
+TEST_F(DirCacheFSTest, AChangeThatWasDoneThoughItFailedIsNoFailure) {
+  for (std::string_view name : {"unlinked", "linked", "moved", "over"}) {
+    WriteFile(Path(name));
+  }
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("unlinked"), DirFd::Cwd(),
+                            Path("second"), 0),
+              IsOk());
+  for (std::string_view name : {"removed", "from", "to"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  Start();
+  HideRemovedFiles();
+  auto id = [&](std::string_view name) {
+    return static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+  };
+  auto rmdir = [&](std::string_view name) {
+    return Send(FUSE_RMDIR, static_cast<uint64_t>(kRootInode), NameBody(name))
+        .error;
+  };
+  InodeId unlinked = id("unlinked");
+  InodeId linked = id("linked");
+  ASSERT_NE(id("removed"), 0);
+  for (NameChange change : {NameChange::kRefused, NameChange::kDoneButFailed}) {
+    bool done = change == NameChange::kDoneButFailed;
+    SCOPED_TRACE(done ? "done" : "refused");
+    int removal = done ? 0 : -EIO;
+    OtherChanges() = {change};
+    EXPECT_EQ(Unlink(kRootInode, "unlinked").error, removal);
+    EXPECT_EQ(Getattr(unlinked).second.nlink, done ? 1u : 2u);
+    OtherChanges() = {change};
+    EXPECT_EQ(rmdir("removed"), removal);
+    NameChanges() = {change};
+    EXPECT_EQ(Rename(kRootInode, "from", kRootInode, "to").error, removal);
+    // To no name that is there, and over a file that gets no hidden name.
+    NameChanges() = {change};
+    EXPECT_EQ(Rename(kRootInode, "moved", kRootInode, "new").error, removal);
+    int made = done ? -EEXIST : -EIO;
+    OtherChanges() = {change};
+    EXPECT_EQ(Mkdir(kRootInode, "made").first.error, made);
+    NameChanges() = {change};
+    EXPECT_EQ(Link(linked, kRootInode, "other").error, made);
+    EXPECT_EQ(Getattr(linked).second.nlink, done ? 2u : 1u);
+    for (std::string_view name : {"unlinked", "removed", "from", "moved"}) {
+      EXPECT_EQ(id(name) == 0, done) << name;
+    }
+    for (std::string_view name : {"new", "made", "other"}) {
+      EXPECT_EQ(id(name) != 0, done) << name;
+    }
+  }
+  NameChanges() = {NameChange::kRefused, NameChange::kDoneButFailed};
+  EXPECT_EQ(Rename(kRootInode, "new", kRootInode, "over").error, 0);
+  EXPECT_EQ(id("new"), 0);
 }
 
 // So does a file stay that a rename replaces: by a hidden link of it from

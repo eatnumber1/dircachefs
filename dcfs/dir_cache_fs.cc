@@ -1016,23 +1016,25 @@ absl::Status DirCacheFS::RemoveName(
     const Credentials &caller, InodeId parent, std::string_view name,
     InodeId child, bool is_dir, absl::optional_ref<const FileLosingName> file,
     std::optional<FileDescriptor> &held) {
+  auto unlink = [&](int flags) {
+    return UnlessDone(ctx_, parent, name,
+                      UnlinkAt(ctx_, caller, parent, name, flags));
+  };
   if (is_dir) {
-    return RemoveDirectory(parent, file, [&] {
-      return UnlinkAt(ctx_, caller, parent, name, AT_REMOVEDIR);
-    });
+    return RemoveDirectory(parent, file, [&] { return unlink(AT_REMOVEDIR); });
   }
   if (!ctx_.hidden_files.has_value() || !file.has_value()) {
-    return UnlinkAt(ctx_, caller, parent, name, 0);
+    return unlink(0);
   }
   HiddenFiles &hidden_files = *ctx_.hidden_files;
   if (MayUnlinkPlainly(hidden_files, parent, name, file->before, child)) {
-    return UnlinkAt(ctx_, caller, parent, name, 0);
+    return unlink(0);
   }
   hidden_files.BeginChange();
   absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
   ASSIGN_OR_RETURN(bool hidden,
                    HideAt(ctx_, hidden_files, caller, parent, name, *file));
-  if (!hidden) return UnlinkAt(ctx_, caller, parent, name, 0);
+  if (!hidden) return unlink(0);
   HoldByHiddenName(*file, held);
   return absl::OkStatus();
 }
@@ -1102,8 +1104,9 @@ absl::Status DirCacheFS::RenameName(
     const RenamePlan &plan, absl::optional_ref<const FileLosingName> dst,
     std::optional<FileDescriptor> &held_dst) {
   auto rename = [&] {
-    return RenameAt(ctx_, caller, names.parent, names.name, names.newparent,
-                    names.newname, flags);
+    return UnlessDone(ctx_, names.parent, names.name,
+                      RenameAt(ctx_, caller, names.parent, names.name,
+                               names.newparent, names.newname, flags));
   };
   // NFS refuses each flag.
   if (!ctx_.hidden_files.has_value() || !dst.has_value() || flags != 0 ||
@@ -2558,6 +2561,9 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     mutation.End();
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
     RefreshAfterFailure(std::to_array({parent}));
+    if (MadeAllTheSame(parent, name, created)) {
+      return CreatedButNotCompleted(parent, name, created);
+    }
     return created;
   }
   NamesChanged({parent});
@@ -3662,6 +3668,18 @@ absl::Status DirCacheFS::ReresolveAfterFailure(
   return absl::OkStatus();
 }
 
+bool DirCacheFS::MadeAllTheSame(InodeId parent, std::string_view name,
+                                const absl::Status &failed) {
+  if (!ctx_.hidden_files.has_value() || CarriedErrno(failed) == EEXIST) {
+    return false;
+  }
+  absl::StatusOr<bool> there = ServerHasName(ctx_, parent, name);
+  LogIfFailed(there, "whether a name was made by a call that failed");
+  if (!there.value_or(false)) return false;
+  DropKernelAttrs(std::to_array({parent}), "a name made by a failed call");
+  return true;
+}
+
 void DirCacheFS::RefreshAfterFailure(std::span<const InodeId> parents) {
   for (InodeId parent : parents) {
     NoteBestEffort("refresh after a failed change of names",
@@ -3866,6 +3884,9 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
     // re-resolve is interrupted).
     RETURN_IF_ERROR(ReresolveAfterFailure(newparent, names));
     RefreshAfterFailure(std::to_array({newparent}));
+    if (MadeAllTheSame(newparent, newname, linked)) {
+      return LinkNotCompleted(src, newparent, newname, linked);
+    }
     return absl::StatusBuilder(std::move(linked));
   }
   NamesChanged({newparent});
@@ -3980,6 +4001,9 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
     RefreshAfterFailure(std::to_array({newparent}));
     // Best effort, as Setattr: the op's own error is what gets replied.
     NoteBestEffort("refresh after a failed link", RefreshAttrsOf(src));
+    if (MadeAllTheSame(newparent, newname, linked)) {
+      return LinkNotCompleted(src, newparent, newname, linked);
+    }
     return absl::StatusBuilder(std::move(linked));
   }
   NamesChanged({newparent});
