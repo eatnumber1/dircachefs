@@ -394,6 +394,7 @@ cc_test(
 # what the ids are read as).
 exports_files([
     "licenses.json",
+    "third_party_files.txt",
 ])
 
 cc_library(
@@ -6368,7 +6369,9 @@ TREE_CHECKS = [
     "//third_party/debian:pinned_test",
     "//tools/agents:bash_guard_test",
     "//tools/fuse_extract:reply_answers_test",
+    "//tools/kernel_proof:linked_licences_kernel_test",
     "//tools/licence_use:tree_test",
+    "//tools/parser_proof:linked_licences_of_proofs_dcfs_test",
     "//tools:approved_macros_test",
     "//tools:backing_syscalls_users_test",
     "//tools:banned_symbols_self_check_test",
