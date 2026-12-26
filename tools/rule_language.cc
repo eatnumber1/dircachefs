@@ -477,6 +477,16 @@ bool Within(const RuleNoun &narrow, const RuleNoun &broad,
          (broad.qualifier.empty() || broad.qualifier == narrow.qualifier);
 }
 
+// Whether each noun of `narrow` is within one of `broad`.
+bool EachWithin(absl::Span<const RuleNoun> narrow,
+                absl::Span<const RuleNoun> broad, const WordList &words) {
+  return absl::c_all_of(narrow, [&](const RuleNoun &noun) {
+    return absl::c_any_of(broad, [&](const RuleNoun &other) {
+      return Within(noun, other, words);
+    });
+  });
+}
+
 bool ObjectWithin(const Act &narrow, const Act &broad, const WordList &words) {
   if (broad.object == nullptr) return true;
   return narrow.object != nullptr &&
@@ -495,11 +505,7 @@ bool PhraseWithin(const RulePhrase &narrow, const RulePhrase &broad,
       Contains(kExcluding, narrow.preposition)) {
     return false;
   }
-  return absl::c_all_of(narrow.nouns, [&](const RuleNoun &noun) {
-    return absl::c_any_of(broad.nouns, [&](const RuleNoun &other) {
-      return Within(noun, other, words);
-    });
-  });
+  return EachWithin(narrow.nouns, broad.nouns, words);
 }
 
 // Whether the phrases and states that narrow `broad` narrow `narrow` too.
@@ -530,9 +536,11 @@ bool DutyConflicts(const Act &duty, const Act &ban, const WordList &words) {
       !ConditionWithin(ban.sentence, duty.sentence)) {
     return false;
   }
-  bool subject_within = Within(duty.subject, ban.subject, words);
-  if (ban.sentence.modal == RuleModal::kOnlyMay) return !subject_within;
-  return subject_within || Within(ban.subject, duty.subject, words);
+  if (ban.sentence.modal == RuleModal::kOnlyMay) {
+    return !EachWithin({duty.subject}, ban.sentence.subjects, words);
+  }
+  return Within(duty.subject, ban.subject, words) ||
+         Within(ban.subject, duty.subject, words);
 }
 
 // Whether `allowed` is, or includes, what `ban` forbids.
@@ -550,12 +558,13 @@ bool Conflicts(const Act &allowed, const Act &ban, const WordList &words) {
       !ConditionWithin(allowed.sentence, ban.sentence)) {
     return false;
   }
-  bool subject_within = Within(allowed.subject, ban.subject, words);
-  if (!only) return subject_within;
+  if (!only) return Within(allowed.subject, ban.subject, words);
   // Two rules may leave an act to a group and to a member of it.
-  bool member = modal == RuleModal::kOnlyMay &&
-                Within(ban.subject, allowed.subject, words);
-  return !member && !subject_within;
+  bool member =
+      modal == RuleModal::kOnlyMay &&
+      EachWithin(ban.sentence.subjects, allowed.sentence.subjects, words);
+  return !member &&
+         !EachWithin({allowed.subject}, ban.sentence.subjects, words);
 }
 
 // Whether whoever keeps `whole` keeps `part`.
@@ -578,9 +587,10 @@ bool Follows(const Act &part, const Act &whole, const WordList &words) {
   }
   // Who may not do a thing may not do a narrower one; who may do it may. But
   // `only in a test` says more than the rule without it.
-  bool subject = part.sentence.modal == RuleModal::kOnlyMay
-                     ? Within(whole.subject, part.subject, words)
-                     : Within(part.subject, whole.subject, words);
+  bool subject =
+      part.sentence.modal == RuleModal::kOnlyMay
+          ? EachWithin(whole.sentence.subjects, part.sentence.subjects, words)
+          : Within(part.subject, whole.subject, words);
   bool limits =
       absl::c_any_of(part.sentence.phrases, [&](const RulePhrase &phrase) {
         return IsOnly(phrase) &&
