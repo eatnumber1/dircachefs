@@ -62,6 +62,7 @@ cc_library(
         "//fusewire:__pkg__",
         "//fusewire/testonly:__pkg__",
         "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
         "//tools:__pkg__",
         "//tools/base:__pkg__",
         "//tools/parser_proof:__pkg__",

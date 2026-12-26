@@ -1230,8 +1230,8 @@ gate is disabled.
 | man_page_test (man page sections/flags) | its own cases over canned pages |
 | flags_consistency_test (README/main.cc match) | its own cases over canned files |
 | sbom_test (pins have SBOM entries) | `//tools/sbom:sbom_test` (EveryPinHasAnEntry, AnEntryThatWasRemovedIsRefused) |
-| ownership_test (Debian image root ownership) | `//third_party/debian:mkrootfs_test` (its `--skip-ownership` control image must be user-owned, the real one root-owned) |
-| rootfs_invariant_test (Debian rootfs matches tar) | `//third_party/debian:rootfs_invariant_self_check` (imports the real `header_problems`) |
+| ownership_test (Debian image root ownership) | `//third_party/debian:mkrootfs_test` (an image from a small tar has the owners, groups and modes of the tar, which no builder without privilege can give files) |
+| rootfs_invariant_test (Debian rootfs matches tar) | `//third_party/debian:rootfs_expectation_test` (the comparison names a path whose mode, owner or size differs, and one that is missing) |
 | the C++ toolchain is the pinned clang (7.1) | `//tools:toolchain_test` (its own cases: a gcc and a wrong-version clang info file must be rejected) |
 | the coverage report has coverage in it (7.2) | `//test/qemu:coverage_pipeline_test` (an instrumented fixture: the function that ran has hits, the one that did not shows 0 hits; an empty lcov, a missing source and a covered function claimed uncovered are rejected by `check-lcov.sh`) |
 | the toolchain takes nothing from the host but glibc's runtime (7.1b: include list, C library files, configuration file, loaded libraries) | `//tools:toolchain_hermetic_self_check_test` (the real checker over a good probe and one probe per leak: a host include directory, a host `libc.a`, a host `libxml2` loaded, a second configuration file) |

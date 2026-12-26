@@ -68,6 +68,9 @@
 //dcfs/testonly:snapshot_after_syncfs
 //dcfs/testonly:trace_recorder
 //dcfs/testonly:trace_recorder_test_bin
+# the builder of the guests' disk images (testonly): writes the tree of an image into its own scratch directory, with the packages' times, and reads the files it adds
+//third_party/debian:mkrootfs_lib
+//third_party/debian:rootfs_tree
 
 # the C++ guest tests (step 25.34): the helpers read and write files through the mount, and the ports do the removed-object syscalls; since step 26.46 every guest test is in the universe (//test/qemu:every_test)
 //test/qemu:btrfs_compression_test_bin
