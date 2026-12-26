@@ -829,11 +829,13 @@ qemu_cc_test(
 # Fault-injection test for the group list's growth in backing.cc, the symlink
 # target buffer (see backing_fault_test.cc), a failing capget and a recorded or
 # failing capset, and the start and the stop with each SQLite call failing in
-# turn: link-time --wrap fakes for getgroups/readlinkat/statx/capget/capset and
+# turn: link-time --wrap fakes for
+# getgroups/getrandom/readlinkat/statx/capget/capset and
 # SQLite's prepare, step and bind, in a target of its own so the wrapping cannot
 # affect any other test.
 BACKING_FAULT_LINKOPTS = [
       "-Wl,--wrap=getgroups",
+      "-Wl,--wrap=getrandom",
       "-Wl,--wrap=readlinkat",
       "-Wl,--wrap=statx",
       "-Wl,--wrap=capget",
@@ -1543,8 +1545,6 @@ cc_library(
       "//bedrock:syscalls_process",
       "@absl//absl/cleanup",
       "@absl//absl/log",
-      "@absl//absl/random",
-      "@absl//absl/random:distributions",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
