@@ -690,6 +690,9 @@ int64_t Connection::LastInsertRowId() const {
 }
 
 int64_t Connection::Changes() const { return sqlite3_changes64(db_); }
+int64_t Connection::TotalChanges() const {
+  return sqlite3_total_changes64(db_);
+}
 
 void Connection::set_observer(ProtocolEvents *observer) {
   *observer_ = observer;

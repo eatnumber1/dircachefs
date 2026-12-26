@@ -2,6 +2,7 @@
 #include "dcfs/file_handle.h"
 
 #include <fcntl.h>
+#include <sys/stat.h>
 
 #include <cerrno>
 #include <cstdlib>
@@ -188,7 +189,7 @@ TEST_F(FileHandleTest, OpenReopensFileViaMountFds) {
   MountFds mounts;
   mounts.Set(std::move(mount_fd));
 
-  absl::StatusOr<FileDescriptor> opened = fh->Open(mounts, O_RDONLY);
+  absl::StatusOr<FileDescriptor> opened = fh->Open(mounts, S_IFREG, O_RDONLY);
   ASSERT_THAT(opened, IsOk());
 
   ASSERT_OK_AND_ASSIGN(struct stat original_st, BackingFstat(file_));
@@ -204,7 +205,7 @@ TEST_F(FileHandleTest, OpenWithNoMountFdReturnsNotFound) {
   }
 
   MountFds empty_mounts;
-  EXPECT_THAT(fh->Open(empty_mounts, O_RDONLY),
+  EXPECT_THAT(fh->Open(empty_mounts, S_IFREG, O_RDONLY),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -226,7 +227,7 @@ TEST_F(FileHandleTest, OpenWithCorruptedHandleFails) {
   // The corrupted handle should fail one way or another (typically ESTALE,
   // sometimes EBADF/EINVAL depending on how the bit flip lands); any
   // failure is acceptable here.
-  EXPECT_FALSE(fh->Open(mounts, O_RDONLY).ok());
+  EXPECT_FALSE(fh->Open(mounts, S_IFREG, O_RDONLY).ok());
 }
 
 }  // namespace

@@ -9,7 +9,8 @@
 # Budgets guarded by the weakens check (tools/weakens_lists.cc).
 # shrink-only: no
 
-cold-lookup backing 11
+# F3156: 11 before; the listing asks its open directory for chattr +A.
+cold-lookup backing 12
 cold-lookup procfd 2
 cold-lookup sync 0
 # Step 23.11: 37 before; the read of the directory's mutation mark at the
@@ -32,7 +33,7 @@ cached-stat sql_txns 0
 warm-readdir backing 0
 warm-readdir procfd 0
 warm-readdir sync 0
-warm-readdir sql_stmts 14
+warm-readdir sql_stmts 13
 warm-readdir sql_txns 0
 
 create backing 21

@@ -608,21 +608,38 @@ absl::Status DropAtimeStamp(Context &ctx, InodeId id);
 // (nothing recorded since). The same rows as DropAtimeStamp.
 absl::Status RestoreAtimeStamp(Context &ctx, InodeId id, absl::Time stamp);
 
-// Step 23.8: directory or symlink `id` is read from the cache at `now` (a
+// What a TouchAtime did.
+enum class AtimeTouch {
+  kNotDue,  // by the mount's rule, or the source takes none
+  kMoved,
+  kUnknownAttrs,  // there are no times for the rule to compare
+};
+
+// The time that a read at `now` stamps on an object with `times`, by ctx.atime
+// (kStrict or kRelative), which is ctx.fine_now's where the change time is
+// later than `now` (TouchAtime); nullopt if none is due.
+absl::StatusOr<std::optional<struct timespec>> DueAtime(const Context &ctx,
+                                                        const RawTimes &times,
+                                                        struct timespec now);
+
+// Directory or symlink `id` is read from the cache at `now` (a
 // READDIR, READDIRPLUS or READLINK). This records in the cache, in one
 // transaction with no syscall, the access time a read on the backing
 // filesystem would give it now, by ctx.atime (the kernel's rule for
 // relatime: if the cached atime is not after mtime or ctime, or is a day
 // old or more), and never writes it to the backing filesystem (UpdateAttr
-// keeps it). Only current attributes are touched (unknown ones are re-read
-// anyway); a fill's guard is not needed, since nothing is read from the
-// backing filesystem. It reads first and takes a write transaction only
-// when the atime changes (a compare-and-set on the atime it read). Returns
-// whether it changed the atime. NotFound if no row.
+// keeps it). Only current attributes are touched; a fill's guard is not needed,
+// since nothing is read from the backing filesystem. It reads first and takes a
+// write transaction only when the atime changes (a compare-and-set on the atime
+// it read). NotFound if no row.
 // (`now` is ctx.now's. Where the row's change time is later, one with a fine
 // time in this tick, the stamp is ctx.fine_now's: as the kernel's, not before
 // the change. Not by the modify time, which a program may set to come.)
-absl::StatusOr<bool> TouchAtime(Context &ctx, InodeId id, struct timespec now);
+// `source_stamps` is asked only when a time is due: false, and none is recorded
+// (SourceStamps, dcfs/backing.h).
+absl::StatusOr<AtimeTouch> TouchAtime(
+    Context &ctx, InodeId id, struct timespec now,
+    absl::FunctionRef<absl::StatusOr<bool>()> source_stamps);
 
 // Caches `id`'s symlink target. NotFound if no row.
 absl::Status SetSymlink(Context &ctx, InodeId id, std::string_view target);

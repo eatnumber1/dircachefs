@@ -96,8 +96,7 @@ struct RunReport {
   // count.
   bool changed = false;
   // Answers that differ from the source only in an excused field (the named
-  // exception in forget_harness.cc, btime), counted by field, and the
-  // classes of directory and symlink atimes against the baseline.
+  // exception in forget_harness.cc, btime), counted by field.
   absl::btree_map<std::string, int> excused;
 };
 

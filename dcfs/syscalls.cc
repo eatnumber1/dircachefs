@@ -1195,19 +1195,37 @@ absl::Status sync_file_range(const FileDescriptor &fd, int64_t offset,
   return absl::OkStatus();
 }
 
-absl::StatusOr<uint32_t> statmount_sb_flags(uint64_t mnt_id) {
+namespace {
+
+// Puts in `result` what statmount(2) says of the mount `mnt_id`, asked for
+// `param`. (A struct with a flexible array is in no StatusOr.)
+absl::Status Statmount(uint64_t mnt_id, uint64_t param,
+                       struct statmount &result) {
   struct mnt_id_req request = {.size = MNT_ID_REQ_SIZE_VER0,
                                .mnt_ns_fd = 0,
                                .mnt_id = mnt_id,
-                               .param = STATMOUNT_SB_BASIC,
+                               .param = param,
                                .mnt_ns_id = 0};
-  struct statmount result = {};
   if (::syscall(SYS_statmount, &request, &result, sizeof(result), 0) == -1) {
     return ErrnoToStatus(errno, "statmount");
   }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::StatusOr<uint32_t> statmount_sb_flags(uint64_t mnt_id) {
+  struct statmount result = {};
+  RETURN_IF_ERROR(Statmount(mnt_id, STATMOUNT_SB_BASIC, result));
   // (Every kernel with statmount gives STATMOUNT_SB_BASIC when asked for it:
   // statmount_lazytime_test.)
   return result.sb_flags;
+}
+
+absl::StatusOr<uint64_t> statmount_mnt_attr(uint64_t mnt_id) {
+  struct statmount result = {};
+  RETURN_IF_ERROR(Statmount(mnt_id, STATMOUNT_MNT_BASIC, result));
+  return result.mnt_attr;
 }
 
 absl::Status fallocate(const FileDescriptor &fd, int mode, off_t offset,

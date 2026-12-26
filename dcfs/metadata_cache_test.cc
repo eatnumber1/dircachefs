@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <limits>
 #include <optional>
 #include <random>
 #include <ranges>
@@ -336,6 +337,9 @@ RenamePlan PlanOf(InodeId parent, InodeId newparent, InodeId src,
   EXPECT_TRUE(plan.has_value()) << "the rename is planned";
   return plan.has_value() ? *plan : RenamePlan();
 }
+
+// A source that takes the access time (TouchAtime).
+absl::StatusOr<bool> Stamps() { return true; }
 
 class MetadataCacheTest : public ::testing::Test {
  protected:
@@ -1335,7 +1339,8 @@ TEST_F(MetadataCacheTest, AStoredFlagThatIsNeither0Nor1IsRefused) {
   EXPECT_THAT(GetAttr(ctx_, dir), refused("attrs_valid"));
   EXPECT_THAT(ListDir(ctx_, kRootInode, 0, ignore), refused("attrs_valid"));
   EXPECT_THAT(
-      TouchAtime(ctx_, dir, timespec{.tv_sec = kStxCtimeSeconds, .tv_nsec = 0}),
+      TouchAtime(ctx_, dir, timespec{.tv_sec = kStxCtimeSeconds, .tv_nsec = 0},
+                 Stamps),
       refused("attrs_valid"));
   set("inodes", "attrs_valid = 1, xattrs_complete = 2", "id");
   EXPECT_THAT(GetAttr(ctx_, dir), IsOk());
@@ -2209,45 +2214,139 @@ TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
   };
   const struct timespec soon = {.tv_sec = 1'700'000'010, .tv_nsec = 5};
   // Not after mtime: updated.
-  EXPECT_THAT(TouchAtime(ctx_, r.id, soon), IsOkAndHolds(true));
+  EXPECT_THAT(TouchAtime(ctx_, r.id, soon, Stamps),
+              IsOkAndHolds(AtimeTouch::kMoved));
   EXPECT_EQ(atime(), soon.tv_sec);
   // After mtime and ctime, within the day: kept.
   const struct timespec later = {.tv_sec = soon.tv_sec + 3600, .tv_nsec = 0};
-  EXPECT_THAT(TouchAtime(ctx_, r.id, later), IsOkAndHolds(false));
+  EXPECT_THAT(TouchAtime(ctx_, r.id, later, Stamps),
+              IsOkAndHolds(AtimeTouch::kNotDue));
   EXPECT_EQ(atime(), soon.tv_sec);
   // Review L7: deciding to keep it takes no write transaction (every read
   // OPEN asks): it works on a read-only connection.
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
-  EXPECT_THAT(TouchAtime(ctx_, r.id, later), IsOkAndHolds(false));
+  ctx_.atime_not_due = {};
+  EXPECT_THAT(TouchAtime(ctx_, r.id, later, Stamps),
+              IsOkAndHolds(AtimeTouch::kNotDue));
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
   // A day old: updated.
   const struct timespec next_day = {.tv_sec = soon.tv_sec + 86400,
                                     .tv_nsec = 0};
-  EXPECT_THAT(TouchAtime(ctx_, r.id, next_day), IsOkAndHolds(true));
+  EXPECT_THAT(TouchAtime(ctx_, r.id, next_day, Stamps),
+              IsOkAndHolds(AtimeTouch::kMoved));
   EXPECT_EQ(atime(), next_day.tv_sec);
   // strictatime: always; noatime: never.
   ctx_.atime = AtimePolicy::kStrict;
   const struct timespec a_second = {.tv_sec = next_day.tv_sec + 1,
                                     .tv_nsec = 0};
-  EXPECT_THAT(TouchAtime(ctx_, r.id, a_second), IsOkAndHolds(true));
+  EXPECT_THAT(TouchAtime(ctx_, r.id, a_second, Stamps),
+              IsOkAndHolds(AtimeTouch::kMoved));
   EXPECT_EQ(atime(), a_second.tv_sec);
   ctx_.atime = AtimePolicy::kNever;
   EXPECT_THAT(
-      TouchAtime(ctx_, r.id, {.tv_sec = a_second.tv_sec + 99999, .tv_nsec = 0}),
-      IsOkAndHolds(false));
+      TouchAtime(ctx_, r.id, {.tv_sec = a_second.tv_sec + 99999, .tv_nsec = 0},
+                 Stamps),
+      IsOkAndHolds(AtimeTouch::kNotDue));
   EXPECT_EQ(atime(), a_second.tv_sec);
   ctx_.atime = AtimePolicy::kRelative;
-  // Unknown attributes are left alone (they are re-read, atime included).
+  // Unknown attributes are left alone, and said to be so.
   ASSERT_THAT(MarkAttrsUnknown(ctx_, r.id), IsOk());
   EXPECT_THAT(
-      TouchAtime(ctx_, r.id, {.tv_sec = a_second.tv_sec + 99999, .tv_nsec = 0}),
-      IsOkAndHolds(false));
+      TouchAtime(ctx_, r.id, {.tv_sec = a_second.tv_sec + 99999, .tv_nsec = 0},
+                 Stamps),
+      IsOkAndHolds(AtimeTouch::kUnknownAttrs));
   // No row.
-  EXPECT_THAT(TouchAtime(ctx_, 9999, soon),
+  EXPECT_THAT(TouchAtime(ctx_, 9999, soon, Stamps),
               StatusIs(absl::StatusCode::kNotFound));
   ctx_.atime = AtimePolicy::kNever;
-  EXPECT_THAT(TouchAtime(ctx_, 9999, soon),
+  EXPECT_THAT(TouchAtime(ctx_, 9999, soon, Stamps),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+// Counts the statement steps of a connection.
+class StepCount final : public ProtocolEvents {
+ public:
+  void SqliteStep(std::string_view /*sql*/) override { ++steps; }
+  int steps = 0;
+};
+
+// While no row changes, a time that was not due is not until it is a day old,
+// and the row is not read again. A change of any row ends that.
+TEST_F(MetadataCacheTest, ATimeThatIsNotDueIsNotAskedForAgain) {
+  constexpr uint64_t kIno = 52;  // chosen
+  constexpr struct timespec kFirst = {.tv_sec = kStxCtimeSeconds + 1,
+                                      .tv_nsec = 0};
+  constexpr struct timespec kSecond = {.tv_sec = kStxCtimeSeconds + 2,
+                                       .tv_nsec = 0};
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h52"), Stx(kIno, S_IFDIR), 0));
+  ASSERT_THAT(TouchAtime(ctx_, row.id, kFirst, Stamps),
+              IsOkAndHolds(AtimeTouch::kMoved));
+  ASSERT_THAT(TouchAtime(ctx_, row.id, kSecond, Stamps),
+              IsOkAndHolds(AtimeTouch::kNotDue));
+  StepCount count;
+  db_.set_observer(&count);
+  EXPECT_THAT(TouchAtime(ctx_, row.id, kSecond, Stamps),
+              IsOkAndHolds(AtimeTouch::kNotDue));
+  EXPECT_EQ(count.steps, 0);
+  db_.set_observer(nullptr);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, row.id), IsOk());
+  EXPECT_THAT(TouchAtime(ctx_, row.id, kSecond, Stamps),
+              IsOkAndHolds(AtimeTouch::kUnknownAttrs));
+}
+
+// What is remembered of one is not said of another, whose time is due.
+TEST_F(MetadataCacheTest, AnotherRowsTimeIsAskedFor) {
+  constexpr uint64_t kIno = 53;       // chosen
+  constexpr uint64_t kOtherIno = 54;  // chosen
+  constexpr struct timespec kFirst = {.tv_sec = kStxCtimeSeconds + 1,
+                                      .tv_nsec = 0};
+  constexpr struct timespec kSecond = {.tv_sec = kStxCtimeSeconds + 2,
+                                       .tv_nsec = 0};
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h53"), Stx(kIno, S_IFDIR), 0));
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult other,
+      UpsertInode(ctx_, Handle("h54"), Stx(kOtherIno, S_IFDIR), 0));
+  ASSERT_THAT(TouchAtime(ctx_, row.id, kFirst, Stamps),
+              IsOkAndHolds(AtimeTouch::kMoved));
+  ASSERT_THAT(TouchAtime(ctx_, row.id, kSecond, Stamps),
+              IsOkAndHolds(AtimeTouch::kNotDue));
+  EXPECT_THAT(TouchAtime(ctx_, other.id, kSecond, Stamps),
+              IsOkAndHolds(AtimeTouch::kMoved));
+}
+
+// An access time at the end of what a filesystem can hold is not old, however
+// often it is asked for.
+TEST_F(MetadataCacheTest, ATimeAtTheEndOfTheRangeIsNotDue) {
+  constexpr uint64_t kIno = 55;  // chosen
+  constexpr struct timespec kNow = {.tv_sec = kStxCtimeSeconds + 1,
+                                    .tv_nsec = 0};
+  struct statx stx = Stx(kIno, S_IFDIR);
+  stx.stx_atime.tv_sec = std::numeric_limits<int64_t>::max();
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h55"), stx, 0));
+  for (int i = 0; i < 2; ++i) {
+    EXPECT_THAT(TouchAtime(ctx_, row.id, kNow, Stamps),
+                IsOkAndHolds(AtimeTouch::kNotDue));
+  }
+}
+
+// A time that is due, where the source takes none or cannot be asked.
+TEST_F(MetadataCacheTest, ADueTimeThatTheSourceTakesNotIsNotRecorded) {
+  constexpr uint64_t kIno = 51;  // chosen
+  // After every time of Stx's.
+  constexpr struct timespec kSoon = {.tv_sec = kStxCtimeSeconds + 1,
+                                     .tv_nsec = 0};
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle("h51"), Stx(kIno, S_IFREG), 0));
+  EXPECT_THAT(TouchAtime(ctx_, row.id, kSoon, [] { return false; }),
+              IsOkAndHolds(AtimeTouch::kNotDue));
+  EXPECT_THAT(TouchAtime(ctx_, row.id, kSoon,
+                         [] { return InternalErrorBuilder() << "no answer"; }),
+              StatusIs(absl::StatusCode::kInternal));
+  EXPECT_THAT(TouchAtime(ctx_, row.id, kSoon, Stamps),
+              IsOkAndHolds(AtimeTouch::kMoved));
 }
 
 // A time as seconds and nanoseconds.
@@ -2264,8 +2363,8 @@ struct RowTimes {
 
 // The result of a TouchAtime at `now` of a new row, numbered `ino`, with
 // these times.
-absl::StatusOr<bool> Touched(Context &ctx, uint64_t ino, const RowTimes &times,
-                             int64_t now) {
+absl::StatusOr<AtimeTouch> Touched(Context &ctx, uint64_t ino,
+                                   const RowTimes &times, int64_t now) {
   constexpr mode_t kMode = S_IFREG | 0644;
   struct statx stx = Stx(ino, kMode);
   stx.stx_atime = {.tv_sec = times.atime.seconds,
@@ -2279,7 +2378,7 @@ absl::StatusOr<bool> Touched(Context &ctx, uint64_t ino, const RowTimes &times,
                    .__reserved = 0};
   ASSIGN_OR_RETURN(UpsertResult row,
                    UpsertInode(ctx, Handle(absl::StrCat("t", ino)), stx, 0));
-  return TouchAtime(ctx, row.id, {.tv_sec = now, .tv_nsec = 0});
+  return TouchAtime(ctx, row.id, {.tv_sec = now, .tv_nsec = 0}, Stamps);
 }
 
 // The relatime rule's edges (fs/inode.c relatime_need_update): an access
@@ -2304,42 +2403,44 @@ TEST_F(MetadataCacheTest, TouchAtimeUpdatesAtTheRelatimeEdges) {
   EXPECT_THAT(
       Touched(ctx_, 100, {.atime = kAtime, .mtime = kAtime, .ctime = kLongAgo},
               kSoon),
-      IsOkAndHolds(true));
+      IsOkAndHolds(AtimeTouch::kMoved));
   EXPECT_THAT(
       Touched(ctx_, 101, {.atime = kAtime, .mtime = kLongAgo, .ctime = kAtime},
               kSoon),
-      IsOkAndHolds(true));
+      IsOkAndHolds(AtimeTouch::kMoved));
   // Before it: updated, by either.
   EXPECT_THAT(
       Touched(ctx_, 102,
               {.atime = kAtime, .mtime = kSecondLater, .ctime = kLongAgo},
               kSoon),
-      IsOkAndHolds(true));
+      IsOkAndHolds(AtimeTouch::kMoved));
   EXPECT_THAT(
       Touched(ctx_, 103,
               {.atime = kAtime, .mtime = kLongAgo, .ctime = kSecondLater},
               kSoon),
-      IsOkAndHolds(true));
+      IsOkAndHolds(AtimeTouch::kMoved));
   // The same second, a nanosecond after both: kept.
   EXPECT_THAT(
       Touched(ctx_, 104,
               {.atime = kNanosecondLater, .mtime = kAtime, .ctime = kAtime},
               kSoon),
-      IsOkAndHolds(false));
+      IsOkAndHolds(AtimeTouch::kNotDue));
   // Of a change in the tick of the listing itself: that is the time already
   // (atime_needs_update), and nothing is written.
   constexpr RowTimes kThisTick = {.atime = {.seconds = kSoon, .nanoseconds = 0},
                                   .mtime = {.seconds = kSoon, .nanoseconds = 0},
                                   .ctime = kLongAgo};
-  EXPECT_THAT(Touched(ctx_, 107, kThisTick, kSoon), IsOkAndHolds(false));
-  EXPECT_THAT(Touched(ctx_, 108, kThisTick, kSoon + 1), IsOkAndHolds(true));
+  EXPECT_THAT(Touched(ctx_, 107, kThisTick, kSoon),
+              IsOkAndHolds(AtimeTouch::kNotDue));
+  EXPECT_THAT(Touched(ctx_, 108, kThisTick, kSoon + 1),
+              IsOkAndHolds(AtimeTouch::kMoved));
   // A second short of a day: kept; a day: updated.
   constexpr RowTimes kOld = {
       .atime = kAtime, .mtime = kLongAgo, .ctime = kLongAgo};
   EXPECT_THAT(Touched(ctx_, 105, kOld, kBase + kSecondsInADay - 1),
-              IsOkAndHolds(false));
+              IsOkAndHolds(AtimeTouch::kNotDue));
   EXPECT_THAT(Touched(ctx_, 106, kOld, kBase + kSecondsInADay),
-              IsOkAndHolds(true));
+              IsOkAndHolds(AtimeTouch::kMoved));
 }
 
 // A change may have a fine time, later than the coarse clock is in its tick: a
@@ -2368,7 +2469,8 @@ TEST_F(MetadataCacheTest, TouchAtimeIsNotBeforeTheLastChange) {
              .stamp = listed},
         Case{.times = {.atime = kBefore, .mtime = kFuture, .ctime = kBefore},
              .stamp = tick}}) {
-    ASSERT_THAT(Touched(ctx_, ++ino, c.times, kTick), IsOkAndHolds(true));
+    ASSERT_THAT(Touched(ctx_, ++ino, c.times, kTick),
+                IsOkAndHolds(AtimeTouch::kMoved));
     ASSERT_OK_AND_ASSIGN(sqlite3::Statement * row,
                          db_.Prepared("SELECT MAX(id) FROM inodes"));
     ASSERT_THAT(row->Step(), IsOkAndHolds(true));

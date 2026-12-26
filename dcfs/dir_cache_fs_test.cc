@@ -49,6 +49,7 @@
 #include <linux/fuse.h>
 #include <linux/limits.h>
 #include <linux/magic.h>
+#include <linux/mount.h>
 #include <linux/nfs4.h>
 #include <linux/posix_acl.h>
 #include <linux/posix_acl_xattr.h>
@@ -1928,12 +1929,13 @@ class DirCacheFSTest : public ::testing::Test {
 
   // Gives `mounts` the source's clone that moves no access time, as main.cc
   // does.
-  absl::Status SetNoAtime(MountFds &mounts) const {
+  absl::Status SetNoAtime(MountFds &mounts,
+                          bool source_is_idmapped = false) const {
     ASSIGN_OR_RETURN(
         FileDescriptor opened,
         BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
     ASSIGN_OR_RETURN(FileDescriptor clone, CloneSourceNoAtime(opened));
-    mounts.SetNoAtime(std::move(clone));
+    mounts.SetNoAtime(std::move(clone), source_is_idmapped);
     return absl::OkStatus();
   }
 
@@ -6955,6 +6957,9 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   std::string plain(reinterpret_cast<const char *>(&got), sizeof(got));
   EXPECT_EQ(Ioctl(d, FS_IOC_SETFLAGS, plain, 0, FUSE_IOCTL_DIR).error,
             -EOPNOTSUPP);
+  // Nor is a set sent if the flags it would change cannot be read.
+  FsIoctl() = {.enabled = true, .cmd = FS_IOC_GETFLAGS, .err = EIO};
+  EXPECT_EQ(Ioctl(d, FS_IOC_SETFLAGS, plain, 0, FUSE_IOCTL_DIR).error, -EIO);
 }
 
 // An ioctl the backing refuses after phase 1 forgot the attributes reads
@@ -14110,6 +14115,463 @@ TEST_F(ClockTest, ReadlinkStampsTheAtimeInTheCacheOnly) {
   EXPECT_EQ(BackingAtime(Path("s")), backing) << "written to the backing";
 }
 
+// F3156. What dcfs lists of a directory whose access time is due (relatime),
+// and what moves that time. No listing dcfs makes moves the source's; a
+// program's own moves the row's.
+class ListingAtimeTest : public ClockTest {
+ protected:
+  // Longer than relatime leaves an access time alone.
+  static constexpr absl::Duration kDue = absl::Hours(48);
+
+  // Starts dcfs, with a cold cache, over a directory d with a file f.
+  void StartOverOldDirectory() {
+    for (std::string_view name : {"d", "probe"}) {
+      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), kDirMode), IsOk());
+      WriteFile(Path(absl::StrCat(name, "/f")));
+      SetTimes(Path(name), kOldAtimeAgo, kOldMtimeAgo);
+    }
+    old_ = BackingAtime(Path("d"));
+    absl::Time probe = BackingAtime(Path("probe"));
+    ASSERT_THAT(ListDirectory(Path("probe")), IsOk());
+    ASSERT_GT(BackingAtime(Path("probe")), probe)
+        << "a listing on this backing filesystem does not move access times";
+    Start();
+    d_ = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+    ASSERT_NE(d_, 0);
+    ASSERT_EQ(RowAtime(d_), old_);
+  }
+
+  // The access time of a stat of d.
+  absl::Time Served() {
+    auto [reply, attr] = Getattr(d_);
+    EXPECT_EQ(reply.error, 0);
+    return absl::FromUnixSeconds(static_cast<int64_t>(attr.atime)) +
+           absl::Nanoseconds(attr.atimensec);
+  }
+
+  InodeId d_ = 0;
+  absl::Time old_;
+};
+
+TEST_F(ListingAtimeTest, ALookupInAColdDirectoryMovesNone) {
+  StartOverOldDirectory();
+  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true)) << "not listed";
+  EXPECT_EQ(BackingAtime(Path("d")), old_);
+  EXPECT_EQ(Served(), old_);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+  EXPECT_EQ(Served(), old_) << "read again from the source";
+}
+
+TEST_F(ListingAtimeTest, ALookupAfterTheListingWasForgottenMovesNone) {
+  StartOverOldDirectory();
+  ASSERT_THAT(List(d_, false), IsOk());
+  absl::Time listed = clock_.TimeNow();
+  ASSERT_EQ(Served(), listed);
+  clock_.AdvanceTime(absl::Hours(1));
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = CAST('f' AS BLOB)"),
+              IsOk());
+  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  EXPECT_EQ(BackingAtime(Path("d")), old_);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+  EXPECT_EQ(Served(), listed);
+}
+
+// The first listing, of both kinds, which reads the source; also of a directory
+// whose attributes are unknown, so that they are read for the mount's rule.
+TEST_F(ListingAtimeTest, AColdListingMovesTheRowsAlone) {
+  StartOverOldDirectory();
+  for (bool plus : {false, true}) {
+    for (bool known : {true, false}) {
+      SCOPED_TRACE(absl::StrCat("plus ", plus, ", known ", known));
+      clock_.AdvanceTime(kDue);
+      ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+      if (!known) ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+      ASSERT_THAT(List(d_, plus), IsOk());
+      EXPECT_EQ(Served(), clock_.TimeNow());
+      EXPECT_EQ(BackingAtime(Path("d")), old_);
+    }
+  }
+}
+
+// One name unknown, all else known: the listing reads that name alone.
+TEST_F(ListingAtimeTest, AListingWithOneUnknownNameMovesTheRowAlone) {
+  StartOverOldDirectory();
+  ASSERT_THAT(List(d_, false), IsOk());
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    clock_.AdvanceTime(kDue);
+    ASSERT_THAT(MarkUnknown(ctx_, d_, std::vector<std::string>{"f"}), IsOk());
+    EXPECT_THAT(List(d_, plus), IsOkAndHolds(Contains("f")));
+    EXPECT_EQ(RowAtime(d_), clock_.TimeNow());
+    EXPECT_EQ(BackingAtime(Path("d")), old_);
+  }
+}
+
+// The daemon's own look at whether the names can be read.
+TEST_F(ListingAtimeTest, ACheckOfTheNamesMovesNone) {
+  StartOverOldDirectory();
+  ASSERT_THAT(CheckNamesReadable(ctx_, d_, ErrnoToStatus(EIO, "a probe")),
+              IsOk());
+  EXPECT_EQ(BackingAtime(Path("d")), old_);
+}
+
+TEST_F(ListingAtimeTest, ACheckOfTheNamesSaysThatTheDirectoryIsGone) {
+  StartOverOldDirectory();
+  ASSERT_THAT(syscalls::unlink(Path("d/f")), IsOk());
+  ASSERT_THAT(syscalls::rmdir(Path("d")), IsOk());
+  EXPECT_EQ(StatusToErrno(
+                CheckNamesReadable(ctx_, d_, ErrnoToStatus(EIO, "a probe"))),
+            ESTALE);
+}
+
+// A part of a listing after the first, as a program asks for it: relatime moves
+// the time again only if the directory has changed meanwhile, strictatime
+// always.
+TEST_F(ListingAtimeTest, ALaterPartOfAListingIsStampedByTheRuleToo) {
+  constexpr off_t kPastItsNames = 1 << 20;
+  StartOverOldDirectory();
+  ASSERT_THAT(List(d_, false), IsOk());
+  absl::Time first = clock_.TimeNow();
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    clock_.AdvanceTime(absl::Seconds(1));
+    ASSERT_THAT(List(d_, plus, kPastItsNames), IsOkAndHolds(IsEmpty()));
+    EXPECT_EQ(RowAtime(d_), first);
+    ctx_.atime = AtimePolicy::kStrict;
+    ASSERT_THAT(List(d_, plus, kPastItsNames), IsOkAndHolds(IsEmpty()));
+    first = clock_.TimeNow();
+    EXPECT_EQ(RowAtime(d_), first);
+    ctx_.atime = AtimePolicy::kRelative;
+  }
+}
+
+// A source that takes no access time: read-only now, or its mount has
+// nodiratime, or its btrfs subvolume was read-only at the start. By what it is
+// natively: listing_atime_test, in a guest.
+TEST_F(ListingAtimeTest, NoneIsStampedThatTheSourceTakesNot) {
+  StartOverOldDirectory();
+  ctx_.source_nodiratime = true;
+  ASSERT_THAT(List(d_, false), IsOk());
+  EXPECT_EQ(RowAtime(d_), old_);
+  ctx_.source_nodiratime = false;
+  ctx_.source_subvolume_read_only = true;
+  ASSERT_THAT(List(d_, false), IsOk());
+  EXPECT_EQ(RowAtime(d_), old_);
+  ctx_.source_subvolume_read_only = false;
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor clone,
+      syscalls::open_tree(DirFd::Cwd(), source_, OPEN_TREE_CLONE));
+  ASSERT_THAT(syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
+                                      {.attr_set = MOUNT_ATTR_RDONLY,
+                                       .attr_clr = 0,
+                                       .propagation = 0,
+                                       .userns_fd = 0}),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY));
+  ctx_.mounts.Set(std::move(root));
+  ASSERT_THAT(List(d_, false), IsOk());
+  EXPECT_EQ(RowAtime(d_), old_);
+}
+
+// A directory with chattr +A, set on the source before dcfs listed it, then
+// taken off and set again through dcfs.
+TEST_F(ListingAtimeTest, ADirectoryThatKeepsItsAccessTimeKeepsItInTheRow) {
+  auto as_bytes = [](int flags) {
+    return std::string(reinterpret_cast<const char *>(&flags), sizeof(flags));
+  };
+  StartOverOldDirectory();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::Cwd(), Path("d"),
+                                                       O_RDONLY | O_DIRECTORY));
+  int plain = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(d, &plain), IsOk());
+  int keeps = plain | FS_NOATIME_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(d, &keeps), IsOk());
+  // The cold listing, and one from the cache after it.
+  for (int i = 0; i < 2; ++i) {
+    ASSERT_THAT(List(d_, false), IsOk());
+    EXPECT_EQ(RowAtime(d_), old_);
+  }
+  for (bool set : {false, true}) {
+    ASSERT_EQ(Ioctl(d_, FS_IOC_SETFLAGS, as_bytes(set ? keeps : plain), 0,
+                    FUSE_IOCTL_DIR)
+                  .error,
+              0);
+    clock_.AdvanceTime(kDue);
+    absl::Time before = RowAtime(d_);
+    ASSERT_THAT(List(d_, false), IsOk());
+    EXPECT_EQ(RowAtime(d_), set ? before : clock_.TimeNow());
+  }
+}
+
+// What is known of the flag goes with the kernel's inode, or it would grow with
+// the tree: listed from the cache after that, the directory is stamped.
+TEST_F(ListingAtimeTest, TheFlagIsKnownWhileTheKernelHoldsTheDirectory) {
+  StartOverOldDirectory();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::Cwd(), Path("d"),
+                                                       O_RDONLY | O_DIRECTORY));
+  int flags = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(d, &flags), IsOk());
+  flags |= FS_NOATIME_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(d, &flags), IsOk());
+  for (bool batch : {false, true}) {
+    SCOPED_TRACE(batch);
+    LearnAtimeFlag(ctx_, d_, d);
+    EXPECT_TRUE(ctx_.keeps_atime.contains(d_));
+    if (batch) {
+      BatchForget({{d_, 1}});
+    } else {
+      Forget(d_, 1);
+    }
+    EXPECT_TRUE(ctx_.keeps_atime.empty());
+    ASSERT_EQ(Lookup(kRootInode, "d").second.nodeid, d_);
+  }
+}
+
+// One whose flags cannot be read is stamped as any other, and that is said.
+TEST_F(ListingAtimeTest, ADirectoryWhoseFlagsCannotBeReadIsStamped) {
+  StartOverOldDirectory();
+  WarningCapture capture;
+  LearnAtimeFlag(ctx_, d_, FileDescriptor());
+  EXPECT_THAT(capture.lines,
+              ElementsAre(HasSubstr("could not read the flags")));
+  ASSERT_THAT(List(d_, false), IsOk());
+  EXPECT_EQ(RowAtime(d_), clock_.TimeNow());
+}
+
+// A filesystem that has no such flags says so by one of three errnos.
+TEST_F(ListingAtimeTest, AFilesystemWithoutTheFlagsIsNoFailure) {
+  StartOverOldDirectory();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  WarningCapture capture;
+  for (int err : {ENOTTY, EOPNOTSUPP, EINVAL}) {
+    FsIoctl() = {.enabled = true, .cmd = FS_IOC_GETFLAGS, .err = err};
+    LearnAtimeFlag(ctx_, d_, source);
+    EXPECT_EQ(FsIoctl().calls, 1);
+  }
+  EXPECT_THAT(capture.lines, IsEmpty());
+}
+
+// A READDIRPLUS stamps once: where it lists again, as its first name was found
+// gone, and where it names one that it cannot read the attributes of.
+TEST_F(ListingAtimeTest, AReplyIsStampedOnce) {
+  StartOverOldDirectory();
+  ASSERT_THAT(List(d_, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d_));
+  // Each reading of the clock makes a time due again, and SourceStamps is asked
+  // of each that is due.
+  ctx_.now = [this]() -> ClockReading {
+    clock_.AdvanceTime(kDue);
+    return clock_.TimeNow();
+  };
+  constexpr off_t kFirstName = 2;  // after "." and ".."
+  auto stamps = [&]() -> int {
+    AtBackingCall asked("fstatvfs", [](int /*n*/) {});
+    observers_->Add(&asked);
+    EXPECT_THAT(ListPart(d_, true, kFirstName, kRoomyListingBuffer), IsOk());
+    observers_->Remove(&asked);
+    return asked.count();
+  };
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(stamps(), 1);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  EXPECT_EQ(stamps(), 1);
+  EXPECT_THAT(GetAttr(ctx_, f), StatusIs(absl::StatusCode::kNotFound));
+}
+
+// Whether a time is taken is no guess where the question fails.
+TEST_F(ListingAtimeTest, WhetherTheSourceStampsNeedsARowAndTheMount) {
+  constexpr InodeId kNoRow = 12345;  // chosen
+  StartOverOldDirectory();
+  EXPECT_THAT(SourceStamps(ctx_, options_.proc_dir, kNoRow, clock_.TimeNow()),
+              StatusIs(absl::StatusCode::kNotFound));
+  mounts_ = MountFds();
+  EXPECT_THAT(SourceStamps(ctx_, options_.proc_dir, d_, clock_.TimeNow()),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+// An idmapped source that maps the disk's root alone, to the id by which a stat
+// shows an owner that has no mapping: a stat tells d of root's (mapped) from d
+// of another's (not) by nothing.
+class IdmappedSourceTest : public ListingAtimeTest {
+ protected:
+  static constexpr uid_t kOverflowId = 65534;  // The kernel's default.
+  static constexpr uid_t kUnmapped = 5;        // chosen: not root
+
+  // SOURCE's root on a mount of its own, idmapped so, with `flags`
+  // (MOUNT_ATTR_*).
+  absl::StatusOr<FileDescriptor> IdmappedClone(uint64_t flags) {
+    ASSIGN_OR_RETURN(FileDescriptor userns,
+                     UserNamespaceMappingRootTo(kOverflowId));
+    ASSIGN_OR_RETURN(
+        FileDescriptor clone,
+        syscalls::open_tree(DirFd::Cwd(), source_, OPEN_TREE_CLONE));
+    RETURN_IF_ERROR(IdmapDetachedMount(clone, userns));
+    RETURN_IF_ERROR(syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
+                                            {.attr_set = flags,
+                                             .attr_clr = MOUNT_ATTR__ATIME,
+                                             .propagation = 0,
+                                             .userns_fd = 0}));
+    return BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY);
+  }
+
+  // Starts dcfs over d, `owner`'s, with its access time due and its names in
+  // the cache.
+  void StartOverDirectoryOf(uid_t owner) {
+    StartOverOldDirectory();
+    ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("d"), owner, 0, 0), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor served,
+                         IdmappedClone(MOUNT_ATTR_RELATIME));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime,
+                         IdmappedClone(MOUNT_ATTR_NOATIME));
+    mounts_.Set(std::move(served));
+    mounts_.SetNoAtime(std::move(no_atime), /*source_is_idmapped=*/true);
+    ASSERT_NO_FATAL_FAILURE(ReadAgain());
+    ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, d_));
+    ASSERT_EQ(row.st.st_uid, kOverflowId);
+    ASSERT_EQ(row.st.st_gid, kOverflowId);
+    observers_->Add(&source_reads_);
+  }
+
+  // Takes what the test changed on the source for d's row and its names.
+  void ReadAgain() {
+    ASSERT_THAT(RefreshAttrs(ctx_, d_), IsOk());
+    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+  }
+
+  void TearDown() override {
+    observers_->Remove(&source_reads_);
+    ListingAtimeTest::TearDown();
+  }
+
+  // The listings of the source.
+  AtBackingCall source_reads_{"getdents64", [](int /*n*/) {}};
+};
+
+// The source stamps a mapped one, and its time is the row's. Then it is known,
+// and the row is stamped as any other, until the kernel forgets the directory.
+TEST_F(IdmappedSourceTest, AMappedOwnersTimeMoves) {
+  StartOverDirectoryOf(0);
+  WarningCapture capture;
+  ASSERT_THAT(List(d_, false), IsOk());
+  absl::Time moved = BackingAtime(Path("d"));
+  EXPECT_GT(moved, old_);
+  EXPECT_EQ(RowAtime(d_), moved);
+  EXPECT_EQ(source_reads_.count(), 1);
+  clock_.AdvanceTime(kDue);
+  ASSERT_THAT(List(d_, false), IsOk());
+  EXPECT_EQ(RowAtime(d_), clock_.TimeNow());
+  EXPECT_EQ(source_reads_.count(), 1);
+  for (bool batch : {false, true}) {
+    SCOPED_TRACE(batch);
+    ctx_.owner_is_mapped[d_] = true;
+    if (batch) {
+      BatchForget({{d_, 1}});
+    } else {
+      Forget(d_, 1);
+    }
+    EXPECT_TRUE(ctx_.owner_is_mapped.empty());
+    ASSERT_EQ(Lookup(kRootInode, "d").second.nodeid, d_);
+  }
+  EXPECT_THAT(capture.lines, IsEmpty());
+}
+
+// It does not stamp an unmapped one, and is asked once; again after a chown,
+// here to an owner that is mapped, and after a change of the flags.
+TEST_F(IdmappedSourceTest, AnUnmappedOwnersTimeDoesNot) {
+  StartOverDirectoryOf(kUnmapped);
+  WarningCapture capture;
+  for (int i = 0; i < 2; ++i) {
+    ASSERT_THAT(List(d_, false), IsOk());
+    EXPECT_EQ(RowAtime(d_), old_);
+    EXPECT_EQ(BackingAtime(Path("d")), old_);
+    EXPECT_EQ(source_reads_.count(), 1);
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor d, BackingOpenat(DirFd::Cwd(), Path("d"),
+                                                       O_RDONLY | O_DIRECTORY));
+  LearnAtimeFlag(ctx_, d_, d);
+  ASSERT_THAT(List(d_, false), IsOk());
+  EXPECT_EQ(source_reads_.count(), 2);
+  struct fuse_setattr_in chown = {};
+  chown.valid = FATTR_UID;
+  chown.uid = kOverflowId;
+  std::string body;
+  AppendBytes(body, chown);
+  ASSERT_EQ(Send(FUSE_SETATTR, static_cast<uint64_t>(d_), body).error, 0);
+  ASSERT_THAT(List(d_, false), IsOk());
+  EXPECT_EQ(source_reads_.count(), 3);
+  EXPECT_GT(BackingAtime(Path("d")), old_);
+  EXPECT_EQ(RowAtime(d_), BackingAtime(Path("d")));
+  EXPECT_THAT(capture.lines, IsEmpty());
+}
+
+// The source has a time that is not due: nothing is learnt of the owner, and the
+// row takes it. So with one due that is not before the clock's: it could not
+// have moved in that tick.
+TEST_F(IdmappedSourceTest, ATimeThatWasNotDueSaysNothingOfTheOwner) {
+  StartOverDirectoryOf(kUnmapped);
+  absl::Time recent = clock_.TimeNow() - absl::Hours(1);  // chosen: under a day
+  std::array<timespec, 2> times = {absl::ToTimespec(recent),
+                                   absl::ToTimespec(old_)};
+  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("d"), times.data(), 0),
+              IsOk());
+  ASSERT_THAT(List(d_, false), IsOk());
+  EXPECT_EQ(source_reads_.count(), 1);
+  EXPECT_EQ(RowAtime(d_), recent);
+  EXPECT_TRUE(ctx_.owner_is_mapped.empty());
+  SetTimes(Path("d"), 0, kOldMtimeAgo);
+  absl::Time later = BackingAtime(Path("d"));
+  EXPECT_THAT(SourceStamps(ctx_, options_.proc_dir, d_, later),
+              IsOkAndHolds(false));
+  EXPECT_TRUE(ctx_.owner_is_mapped.empty());
+  EXPECT_THAT(
+      SourceStamps(ctx_, options_.proc_dir, d_, later + absl::Nanoseconds(1)),
+      IsOkAndHolds(false));
+  auto learnt = ctx_.owner_is_mapped.find(d_);
+  ASSERT_NE(learnt, ctx_.owner_is_mapped.end());
+  EXPECT_FALSE(learnt->second);
+}
+
+// A stamp that the cache refuses loses the time alone, and is said.
+TEST_F(ListingAtimeTest, AListingWhoseStampFailsIsServed) {
+  StartOverOldDirectory();
+  ASSERT_THAT(List(d_, false), IsOk());
+  absl::Time listed = clock_.TimeNow();
+  clock_.AdvanceTime(kDue);
+  ASSERT_THAT(
+      db_.Exec("CREATE TEMP TRIGGER refuse_stamp BEFORE UPDATE OF "
+               "atime_s ON inodes BEGIN SELECT RAISE(ABORT, 'refused'); "
+               "END"),
+      IsOk());
+  WarningCapture capture;
+  EXPECT_THAT(List(d_, false), IsOk());
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_stamp"), IsOk());
+  EXPECT_THAT(capture.lines,
+              ElementsAre(HasSubstr("Could not record the access time")));
+  EXPECT_EQ(RowAtime(d_), listed);
+}
+
+// One served from the cache whose attributes are unknown, as a readlink so.
+TEST_F(ListingAtimeTest, ACachedReadWithUnknownAttributesIsStamped) {
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  StartOverOldDirectory();
+  ASSERT_THAT(List(d_, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
+  clock_.AdvanceTime(kDue);
+  for (InodeId id : {d_, s}) {
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
+  }
+  ASSERT_THAT(List(d_, false), IsOk());
+  ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);
+  EXPECT_EQ(RowAtime(d_), clock_.TimeNow());
+  EXPECT_EQ(RowAtime(s), clock_.TimeNow());
+}
+
 // F4074. dcfs reads a symlink's target before any program asks for it, and once
 // more if it was forgotten. Neither moves the source's access time, which
 // natively only a program's readlink does.
@@ -14152,7 +14614,7 @@ TEST_F(ClockTest, AReadOfAForgottenTargetThatFailsIsTheAnswer) {
   observers_->Remove(&stat);
   EXPECT_EQ(readlink(), 0);
   ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
-  mounts_.SetNoAtime(FileDescriptor());
+  mounts_.SetNoAtime(FileDescriptor(), /*source_is_idmapped=*/false);
   EXPECT_NE(readlink(), 0) << "a run without the mount that moves no time";
 }
 
@@ -14902,6 +15364,19 @@ int OpenFdCount() {
   EXPECT_THAT(fds, IsOk());
   // The listing's own descriptor is among them, as in the iterator's.
   return fds.ok() ? static_cast<int>(fds->size()) : 0;
+}
+
+// An open by handle of a directory holds the first open's descriptor, and so
+// the name that it found, until the second has it: with memory short the kernel
+// could drop the name between them, and list the parent again.
+TEST_F(ListingAtimeTest, TheQuietOpenIsHeldUntilTheServingOne) {
+  StartOverOldDirectory();
+  int before = OpenFdCount();
+  OpenByHandleHook() = [before] {
+    OpenByHandleHook() = [before] { EXPECT_EQ(OpenFdCount(), before + 1); };
+  };
+  EXPECT_EQ(Mkdir(d_, "new").first.error, 0);
+  EXPECT_FALSE(OpenByHandleHook()) << "one open alone";
 }
 
 // The RLIMIT_NOFILE under which `free` more descriptors can be opened: the
@@ -19995,6 +20470,25 @@ class StopStartTest : public DirCacheFSTest {
     bool armed = false;
   };
 };
+
+// What a recovering start's own listings learn of chattr +A does not stay: the
+// kernel holds none of those directories, so no FORGET would take it out.
+TEST_F(StopStartTest, AStartKeepsNoDirectorysAccessTimeFlag) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor root,
+      BackingOpenat(DirFd::Cwd(), Path(""), O_RDONLY | O_DIRECTORY));
+  int flags = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(root, &flags), IsOk());
+  flags |= FS_NOATIME_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(root, &flags), IsOk());
+  EXPECT_THAT(Restart("another boot",
+                      [](Context &ctx) {
+                        EXPECT_THAT(IsDirComplete(ctx, kRootInode),
+                                    IsOkAndHolds(true));
+                        EXPECT_EQ(ctx.keeps_atime.size(), 0u);
+                      }),
+              IsOk());
+}
 
 // The stop makes no call that can reach the backing device (russ,
 // 2026-12-22: "One thing we should optimize around here is avoiding spinups
@@ -25181,6 +25675,8 @@ class UnrecordableReadTest : public DirCacheFSTest {
     ASSERT_OK_AND_ASSIGN(s_, Id("s"));
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
     ASSERT_THAT(Id("a", d_), IsOk());
+    // So that no later listing moves d's access time (relatime).
+    ASSERT_THAT(List(d_, false), IsOk());
   }
 
   // Makes unknown all that the cache can read again without a listing.
@@ -29946,7 +30442,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 1,
-     .backing_a = 16,
+     .backing_a = 17,
      .backing_b = 64},
     {.op = "mkdir-sub",
      .steps_a = 44,
@@ -29955,7 +30451,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 1,
-     .backing_a = 10,
+     .backing_a = 11,
      .backing_b = 0},
     {.op = "unlink-sub",
      .steps_a = 37,
@@ -29964,7 +30460,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .transactions_b = 0,
      .durable_a = 1,
      .durable_b = 0,
-     .backing_a = 12,
+     .backing_a = 13,
      .backing_b = 0},
     {.op = "rename-sub",
      .steps_a = 50,
@@ -29973,7 +30469,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .transactions_b = 0,
      .durable_a = 1,
      .durable_b = 0,
-     .backing_a = 15,
+     .backing_a = 17,
      .backing_b = 0},
     {.op = "setattr-sub",
      .steps_a = 30,

@@ -36,8 +36,16 @@ class MountFds {
   absl::StatusOr<const FileDescriptor *absl_nonnull> Get() const;
 
   // The same directory on a mount that moves no access time, for what dcfs
-  // reads for itself where the call has no O_NOATIME (readlinkat).
-  void SetNoAtime(FileDescriptor fd) { no_atime_ = std::move(fd); }
+  // reads for itself: a symlink's target, a directory's names. (O_NOATIME is
+  // refused for one whose owner an idmapped mount does not map.) And whether
+  // the source's mount is such a one, as SourceClones says: a mount keeps that.
+  // Returns the fd, as GetNoAtime().
+  const FileDescriptor &SetNoAtime(FileDescriptor fd, bool source_is_idmapped) {
+    no_atime_ = std::move(fd);
+    source_is_idmapped_ = source_is_idmapped;
+    return no_atime_;
+  }
+  bool source_is_idmapped() const { return source_is_idmapped_; }
 
   // Returns that fd, as Get(). NotFound before the first SetNoAtime.
   absl::StatusOr<const FileDescriptor *absl_nonnull> GetNoAtime() const;
@@ -49,6 +57,7 @@ class MountFds {
   // Neither is valid until set, nor once moved from.
   FileDescriptor source_;
   FileDescriptor no_atime_;
+  bool source_is_idmapped_ = false;
 };
 
 }  // namespace dcfs

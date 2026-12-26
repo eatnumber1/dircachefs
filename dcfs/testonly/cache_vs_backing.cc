@@ -59,7 +59,7 @@ absl::StatusOr<std::optional<FileDescriptor>> OpenRow(Context &ctx, InodeId id,
   absl::StatusOr<FileHandle> handle = GetHandle(ctx, id);
   if (absl::IsNotFound(handle.status())) return std::nullopt;
   RETURN_IF_ERROR(handle.status());
-  absl::StatusOr<FileDescriptor> fd = handle->Open(ctx.mounts, flags);
+  absl::StatusOr<FileDescriptor> fd = handle->OpenQuietly(ctx.mounts, flags);
   if (absl::IsNotFound(fd.status())) return std::nullopt;
   RETURN_IF_ERROR(fd.status());
   return *std::move(fd);

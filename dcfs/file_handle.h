@@ -45,15 +45,23 @@ struct FileHandle {
   static absl::StatusOr<FileHandle> FromDirEntry(const FileDescriptor &dirfd,
                                                  std::string_view name);
 
-  // Reopens the object this handle refers to: open_by_handle_at(2) on the
-  // source's mount fd, with `flags`. Returns NotFound (propagated from
-  // MountFds::Get) if `mounts` holds none. An ESTALE status from the kernel --
-  // meaning the object is gone or the handle has expired -- is passed
-  // through unchanged.
-  absl::StatusOr<FileDescriptor> Open(const MountFds &mounts, int flags) const;
+  // Reopens the object of this handle, of the type in `mode`:
+  // open_by_handle_at(2) on the source's mount fd, with `flags`. NotFound if
+  // `mounts` holds none; the kernel's ESTALE, the object gone or the handle
+  // expired, as it is. A directory's is opened on the mount that moves no
+  // access time first, and held meanwhile: that open may list the parent for
+  // the name, which the second then has. (Not that one alone: a link or a
+  // rename takes no two mounts, EXDEV.)
+  // Pinned: CloneFactsTest.AnOpenByHandleOfADirectoryMayListItsParent
+  absl::StatusOr<FileDescriptor> Open(const MountFds &mounts, mode_t mode,
+                                      int flags) const;
 
-  // The same through `mount_fd`, for the start, which asks before it has set
-  // the mount fd.
+  // The same on the mount that moves no access time, alone: for a descriptor
+  // that dcfs only reads through.
+  absl::StatusOr<FileDescriptor> OpenQuietly(const MountFds &mounts,
+                                             int flags) const;
+
+  // open_by_handle_at(2) on `mount_fd`.
   absl::StatusOr<FileDescriptor> OpenOn(const FileDescriptor &mount_fd,
                                         int flags) const;
 };

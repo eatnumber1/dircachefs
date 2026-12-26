@@ -51,12 +51,21 @@ struct SourceIdentity {
   std::string ToString() const;
 };
 
+// What IdentifySource answers.
+struct IdentifiedSource {
+  SourceIdentity identity;
+  // Whether `fd` is in a read-only btrfs subvolume (`btrfs property set ro`, a
+  // snapshot made so), by the ioctl that says which: statvfs(2) does not show
+  // it.
+  bool subvolume_read_only = false;
+};
+
 // The identity of the filesystem containing `fd`, which may be an O_PATH
 // descriptor, the way the file system's BackingFilesystem says
 // (backing_filesystem.h). absl::UnimplementedError for a filesystem that
 // gives none: one with neither FS_IOC_GETFSUUID (Linux 6.9 on; OpenZFS, jfs
 // and FUSE do not answer it) nor a way of its own.
-absl::StatusOr<SourceIdentity> IdentifySource(const FileDescriptor &fd);
+absl::StatusOr<IdentifiedSource> IdentifySource(const FileDescriptor &fd);
 
 }  // namespace dcfs
 

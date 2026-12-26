@@ -56,8 +56,8 @@ TEST(TimeTravelImageTest, ASeededExt4HasTheUuidOfItsSeed) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor root,
       BackingOpenat(DirFd::Cwd(), kRoot, O_RDONLY | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(SourceIdentity id, IdentifySource(root));
-  EXPECT_EQ(UuidDigits(id),
+  ASSERT_OK_AND_ASSIGN(IdentifiedSource source, IdentifySource(root));
+  EXPECT_EQ(UuidDigits(source.identity),
             absl::StrReplaceAll(UmlSeededUuid(seed, kFirstDiskLetter, "uuid"),
                                 {{"-", ""}}));
 }

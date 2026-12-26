@@ -9,7 +9,7 @@
 #include <linux/fs.h>
 #include <linux/fuse.h>    // FS_IOC_GETVERSION, FSLABEL_MAX
 #include <linux/limits.h>  // PATH_MAX, XATTR_*
-#include <linux/magic.h>   // PROC_SUPER_MAGIC
+#include <linux/magic.h>
 #include <linux/stat.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
@@ -158,9 +158,8 @@ absl::StatusOr<std::string> ReadLinkAt(const FileDescriptor &fd,
 absl::StatusOr<std::string> ReadTarget(const Context &ctx,
                                        const FileHandle &handle,
                                        uint64_t size) {
-  ASSIGN_OR_RETURN(const FileDescriptor *mount, ctx.mounts.GetNoAtime());
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   handle.OpenOn(*mount, O_PATH | O_NOFOLLOW));
+                   handle.OpenQuietly(ctx.mounts, O_PATH | O_NOFOLLOW));
   return ReadLinkAt(fd, size);
 }
 
@@ -315,8 +314,10 @@ namespace {
 // fd on the root itself: that needs no handle decoding, and since the fd
 // pins the object it cannot have been replaced, so there is nothing to
 // verify.
-absl::StatusOr<FileDescriptor> OpenRoot(Context &ctx, int flags) {
-  ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get());
+absl::StatusOr<FileDescriptor> OpenRoot(Context &ctx, int flags,
+                                        bool quietly = false) {
+  ASSIGN_OR_RETURN(const FileDescriptor *mount_fd,
+                   quietly ? ctx.mounts.GetNoAtime() : ctx.mounts.Get());
   BackingCall(ctx, "openat");
   return BackingOpenat(*mount_fd, ".", flags);
 }
@@ -520,16 +521,28 @@ struct ListedName {
   std::string name;
 };
 
-// Appends to `names` the next names in directory `dir_fd` (which starts at
+// A directory open to be listed. OpenToList alone makes one, and ReadNames, the
+// one that lists, takes nothing else: so no listing moves an access time.
+class DirectoryToList {
+ public:
+  const FileDescriptor &fd() const { return fd_; }
+
+ private:
+  friend absl::StatusOr<DirectoryToList> OpenToList(Context &ctx, InodeId dir);
+  explicit DirectoryToList(FileDescriptor fd) : fd_(std::move(fd)) {}
+  FileDescriptor fd_;
+};
+
+// Appends to `names` the next names in directory `dir` (which starts at
 // offset 0), without "." and "..", as one getdents64 into `buf` returns them;
 // `names`' own first is, or will be, the listing's `first_place`-th. Whether
 // there may be more.
-absl::StatusOr<bool> ReadNames(Context &ctx, const FileDescriptor &dir_fd,
+absl::StatusOr<bool> ReadNames(Context &ctx, const DirectoryToList &dir,
                                std::span<uint64_t> buf, size_t first_place,
                                std::vector<ListedName> &names) {
   BackingCall(ctx, "getdents64");
   absl::StatusOr<ssize_t> got =
-      BackingGetdents64(dir_fd, buf.data(), buf.size_bytes());
+      BackingGetdents64(dir.fd(), buf.data(), buf.size_bytes());
   NoteIfRootIsRefused(ctx, got.status());
   ASSIGN_OR_RETURN(ssize_t nbytes, std::move(got));
   if (nbytes == 0) return false;
@@ -766,13 +779,16 @@ struct RootProbe {
   BackingFilesystem filesystem = {};
   struct statx stx{};
   size_t name_max = 0;
+  bool subvolume_read_only = false;
 };
 
 absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   RootProbe probe;
   // No database access below: one check covers every call.
   BackingCall(ctx, "IdentifySource, fstatfs, statx, name_to_handle_at");
-  ASSIGN_OR_RETURN(probe.identity.source, IdentifySource(source_fd));
+  ASSIGN_OR_RETURN(IdentifiedSource source, IdentifySource(source_fd));
+  probe.identity.source = source.identity;
+  probe.subvolume_read_only = source.subvolume_read_only;
   ASSIGN_OR_RETURN(struct statfs sfs, BackingFstatfs(source_fd));
   probe.f_type = static_cast<int64_t>(sfs.f_type);
   ASSIGN_OR_RETURN(struct utsname kernel, syscalls::uname());
@@ -855,6 +871,8 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
                                            : AtimePolicy::kStrict;
   }
   ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
+  ctx.source_nodiratime = (vfs.f_flag & ST_NODIRATIME) != 0;
+  ctx.source_subvolume_read_only = probe.subvolume_read_only;
   if (!ctx.filesystem.derived_xattrs.empty()) {
     ASSIGN_OR_RETURN(ctx.derived_xattr_names,
                      DerivedXattrNames(ctx.filesystem, source_fd));
@@ -1051,15 +1069,24 @@ absl::StatusOr<Reached> StatOpened(Context &ctx,
   return reached;
 }
 
-// Opens `handle` with open(2) `flags` and reads what it reached. Both calls
-// ask the backing whether the handle still stands for an object: an NFS client
-// opens one whose inode it has cached without asking the server
+// How an object is opened: by its handle, by the name that the cache has for it
+// if that leads to it (else by the handle), or by its handle on the mount that
+// moves no access time, for a descriptor that is only read through
+// (FileHandle::OpenQuietly).
+enum class OpenBy { kHandle, kName, kHandleQuietly };
+
+// Opens the handle of `row` with open(2) `flags` and reads what it reached.
+// Both calls ask the backing whether the handle still stands for an object: an
+// NFS client opens one whose inode it has cached without asking the server
 // (fs/nfs/export.c:nfs_fh_to_dentry, Linux v6.18), and the statx then says
 // what the open would have.
-absl::StatusOr<Reached> Reach(Context &ctx, const FileHandle &handle,
-                              int flags) {
+absl::StatusOr<Reached> Reach(Context &ctx, const AttrAndHandle &row, int flags,
+                              OpenBy by) {
   BackingCall(ctx, "open_by_handle_at");
-  absl::StatusOr<FileDescriptor> fd = handle.Open(ctx.mounts, flags);
+  absl::StatusOr<FileDescriptor> fd =
+      by == OpenBy::kHandleQuietly
+          ? row.handle.OpenQuietly(ctx.mounts, flags)
+          : row.handle.Open(ctx.mounts, row.attr.st.st_mode, flags);
   if (ErrnoOf(fd.status()) == EPERM) {
     // open_by_handle_at needs CAP_DAC_READ_SEARCH; dcfs is required to
     // run as root (see the design doc), so this is a misconfiguration,
@@ -1070,9 +1097,6 @@ absl::StatusOr<Reached> Reach(Context &ctx, const FileHandle &handle,
   }
   return StatOpened(ctx, std::move(fd));
 }
-
-// How an object is opened.
-enum class OpenBy { kHandle, kName };
 
 // An O_PATH descriptor of the object of `handle`, `id`'s, on the dentry of the
 // name that the cache has for it. An error if it has none, or the name does not
@@ -1089,8 +1113,8 @@ absl::StatusOr<FileDescriptor> FindByName(Context &ctx, InodeId id,
   } else {
     ASSIGN_OR_RETURN(AttrAndHandle row, GetAttrAndHandle(ctx, named->parent));
     BackingCall(ctx, "open_by_handle_at");
-    ASSIGN_OR_RETURN(
-        dir, row.handle.Open(ctx.mounts, O_PATH | O_DIRECTORY | O_CLOEXEC));
+    ASSIGN_OR_RETURN(dir, row.handle.Open(ctx.mounts, S_IFDIR,
+                                          O_PATH | O_DIRECTORY | O_CLOEXEC));
   }
   // O_PATH: whatever is there is not opened before it is known.
   BackingCall(ctx, "openat");
@@ -1108,13 +1132,13 @@ absl::StatusOr<FileDescriptor> FindByName(Context &ctx, InodeId id,
 // As Reach, but on the dentry of `id`'s name if it can be found there: why it
 // cannot is no matter, as the handle tells what is wrong with the object.
 absl::StatusOr<Reached> ReachByName(Context &ctx, InodeId id,
-                                    const FileHandle &handle, int flags) {
-  absl::StatusOr<FileDescriptor> found = FindByName(ctx, id, handle);
+                                    const AttrAndHandle &row, int flags) {
+  absl::StatusOr<FileDescriptor> found = FindByName(ctx, id, row.handle);
   if (found.ok()) {
     BackingCall(ctx, "ReopenFd");
     return StatOpened(ctx, ReopenFd(*found, flags));
   }
-  return Reach(ctx, handle, flags);
+  return Reach(ctx, row, flags, OpenBy::kHandle);
 }
 
 // Verifies that `reached` (what the handle of `id` reaches, whose cache row is
@@ -1202,14 +1226,17 @@ struct OpenedOnce {
 // VerifyBackingIdentity found another object and forgot the row.
 OpenedOnce OpenOnce(Context &ctx, InodeId id, int flags,
                     OpenBy by = OpenBy::kHandle) {
-  if (id == kRootInode) return {.row = {}, .fd = OpenRoot(ctx, flags)};
+  if (id == kRootInode) {
+    return {.row = {},
+            .fd = OpenRoot(ctx, flags, by == OpenBy::kHandleQuietly)};
+  }
   // ReconcileAttrs compares the row with a statx taken after the open's I/O.
   FillSnapshot snapshot = BeginFill(ctx);
   absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx, id);
   if (!row.ok()) return {.row = {}, .fd = row.status()};
-  absl::StatusOr<Reached> reached =
-      by == OpenBy::kName ? ReachByName(ctx, id, row->handle, flags)
-                          : Reach(ctx, row->handle, flags);
+  absl::StatusOr<Reached> reached = by == OpenBy::kName
+                                        ? ReachByName(ctx, id, *row, flags)
+                                        : Reach(ctx, *row, flags, by);
   absl::StatusOr<FileDescriptor> fd =
       reached.ok() ? VerifyBackingIdentity(ctx, snapshot, id, row->attr,
                                            *std::move(reached))
@@ -1391,8 +1418,95 @@ absl::StatusOr<FileDescriptor> OpenNodeToServe(Context &ctx, InodeId id,
                         : OpenBy::kHandle);
 }
 
+namespace {
+
+absl::StatusOr<DirectoryToList> OpenToList(Context &ctx, InodeId dir) {
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      OpenNodeBy(ctx, dir, O_RDONLY | O_DIRECTORY, OpenBy::kHandleQuietly));
+  return DirectoryToList(std::move(fd));
+}
+
+}  // namespace
+
+void LearnAtimeFlag(Context &ctx, InodeId id, const FileDescriptor &fd) {
+  BackingCall(ctx, "ioctl");
+  int flags = 0;
+  absl::Status asked = BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status();
+  int err = ErrnoOf(asked);
+  ctx.owner_is_mapped.erase(id);
+  // (A filesystem without these flags: CheckFlagsAllowWriting's errnos.)
+  if (err != ENOTTY && err != EOPNOTSUPP && err != EINVAL) {
+    WarnUncached(ctx, id, asked,
+                 "could not read the flags of a directory, whose access time a "
+                 "listing moves now even if it is chattr +A");
+  }
+  if ((flags & FS_NOATIME_FL) != 0) {
+    ctx.keeps_atime.insert(id);
+  } else {
+    ctx.keeps_atime.erase(id);
+  }
+}
+
+namespace {
+
+absl::Time AtimeOf(const struct statx &stx) {
+  return absl::FromUnixSeconds(stx.stx_atime.tv_sec) +
+         absl::Nanoseconds(stx.stx_atime.tv_nsec);
+}
+
+// Reads `id` as the program did, so that the source stamps it if it does, takes
+// the source's time into the row and learns whether it stamps such a
+// read at `now`, the clock's time before it (Context::owner_is_mapped).
+absl::Status LetSourceStamp(Context &ctx, InodeId id, absl::Time now) {
+  ASSIGN_OR_RETURN(struct statx before, StatNode(ctx, id));
+  // By the source's own times: the row's access time may be another.
+  ASSIGN_OR_RETURN(std::optional<struct timespec> due,
+                   DueAtime(ctx, RawTimesOf(before), absl::ToTimespec(now)));
+  RETURN_IF_ERROR(StampOnSource(ctx, id));
+  struct statx after{};
+  RETURN_IF_ERROR(RefreshAttrs(ctx, id, &after));
+  absl::Time had = AtimeOf(before);
+  bool moved = AtimeOf(after) != had;
+  // One that stayed says something only where a mapped one would have moved:
+  // if it was due, and not yet the time of the read.
+  if (moved || (due.has_value() && had < now)) ctx.owner_is_mapped[id] = moved;
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::StatusOr<bool> SourceStamps(Context &ctx, const ProcDir &proc, InodeId id,
+                                  absl::Time now) {
+  if (ctx.keeps_atime.contains(id)) return false;
+  ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, id));
+  if (ctx.source_nodiratime && S_ISDIR(attr.st.st_mode)) return false;
+  if (ctx.source_subvolume_read_only) return false;
+  // The mount and the filesystem are asked each time: an error, or a remount,
+  // makes them read-only. Through the root, for all (IsBoundary). (faccessat
+  // would not do: it says of an immutable root EPERM first.)
+  ASSIGN_OR_RETURN(const FileDescriptor *mount, ctx.mounts.Get());
+  BackingCall(ctx, "fstatvfs");
+  ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(*mount));
+  if ((vfs.f_flag & ST_RDONLY) != 0) return false;
+  if (!ctx.mounts.source_is_idmapped()) return true;
+  ASSIGN_OR_RETURN(bool looks_unmapped,
+                   proc.LooksUnmapped(attr.st.st_uid, attr.st.st_gid));
+  if (!looks_unmapped) return true;
+  // Nothing that dcfs can read without the disk tells such an owner from one
+  // that is mapped to the same id, whose access time does move. (statmount(2)
+  // shows a mount's maps since Linux 6.15 only: STATMOUNT_MNT_UIDMAP.)
+  if (auto known = ctx.owner_is_mapped.find(id);
+      known != ctx.owner_is_mapped.end()) {
+    return known->second;
+  }
+  RETURN_IF_ERROR(LetSourceStamp(ctx, id, now));
+  return false;
+}
+
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
+  ASSIGN_OR_RETURN(FileDescriptor fd, OpenNodeBy(ctx, id, O_PATH | O_NOFOLLOW,
+                                                 OpenBy::kHandleQuietly));
   BackingCall(ctx, "statx");
   return BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask);
 }
@@ -2453,10 +2567,6 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
 
 }  // namespace
 
-absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
-  return PopulateDirectory(ctx, dir, ListingFor::kRequest);
-}
-
 namespace {
 
 // A name that ProbeChild refused, with its boundary.
@@ -2531,10 +2641,10 @@ absl::Status ProbeNames(Context &ctx, const FileDescriptor &dir_fd,
   return absl::OkStatus();
 }
 
-// Reads the names of `dir_fd`, `dir`'s, and probes each (`names_left`:
+// Reads the names of `opened`, `dir`'s, and probes each (`names_left`:
 // PopulateDirectory's).
 absl::StatusOr<ListedChildren> ReadChildren(
-    Context &ctx, const FileDescriptor &dir_fd, const struct statx &dir_stx,
+    Context &ctx, const DirectoryToList &opened, const struct statx &dir_stx,
     InodeId dir, absl::optional_ref<size_t> names_left) {
   ListedChildren listed;
   // uint64_t elements, not char: a FixedArray's destructor visits each one in
@@ -2542,13 +2652,13 @@ absl::StatusOr<ListedChildren> ReadChildren(
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
   std::vector<ListedName> names;  // those not probed yet
   // No probe changes the directory, so where a batch is probed before the next
-  // is read, `dir_fd` goes on where it was.
+  // is read, `opened` goes on where it was.
   for (bool more = true; more;) {
     // formal/dcfs.tla's PopulateRead is all of a population's reads in one
     // step, between its PD_read and PD_commit interruption points.
     RETURN_IF_ERROR(
         CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
-    ASSIGN_OR_RETURN(more, ReadNames(ctx, dir_fd, std::span<uint64_t>(buf),
+    ASSIGN_OR_RETURN(more, ReadNames(ctx, opened, std::span<uint64_t>(buf),
                                      listed.probed, names));
     if (names_left.has_value() && names.size() > *names_left) {
       return ResourceExhaustedErrorBuilder()
@@ -2557,7 +2667,7 @@ absl::StatusOr<ListedChildren> ReadChildren(
     }
     if (more && !ctx.filesystem.attributes_come_with_names) continue;
     if (names_left.has_value()) *names_left -= names.size();
-    RETURN_IF_ERROR(ProbeNames(ctx, dir_fd, dir_stx, dir, names, listed));
+    RETURN_IF_ERROR(ProbeNames(ctx, opened.fd(), dir_stx, dir, names, listed));
     names.clear();
   }
   return listed;
@@ -2566,17 +2676,13 @@ absl::StatusOr<ListedChildren> ReadChildren(
 }  // namespace
 
 absl::StatusOr<Populated> PopulateDirectory(
-    Context &ctx, InodeId dir, ListingFor listing_for,
-    absl::optional_ref<size_t> names_left) {
+    Context &ctx, InodeId dir, absl::optional_ref<size_t> names_left) {
   // Before the population's I/O, a lookup's or a readdir's alike
   // (formal/dcfs.tla's Interrupt at PD_read).
   RETURN_IF_ERROR(
       CheckInterrupted(ctx, InterruptionPoint("listing a directory")));
-  // Phase A: all the I/O, no transaction. The daemon's own listing moves
-  // no access time (ListingFor).
-  int noatime = listing_for == ListingFor::kDaemon ? O_NOATIME : 0;
-  ASSIGN_OR_RETURN(FileDescriptor dir_fd,
-                   OpenNode(ctx, dir, O_RDONLY | O_DIRECTORY | noatime));
+  // Phase A: all the I/O, no transaction.
+  ASSIGN_OR_RETURN(DirectoryToList opened, OpenToList(ctx, dir));
   // Taken after OpenNode, whose own ReconcileAttrs may legitimately clear
   // `dir`'s completeness first, and before the listing's I/O.
   const FillSnapshot snapshot = BeginFill(ctx);
@@ -2586,10 +2692,15 @@ absl::StatusOr<Populated> PopulateDirectory(
   ctx.events->PopulateStarted(ctx, dir);
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
-                   BackingStatx(dir_fd, "", AT_EMPTY_PATH, kDeviceMask));
+                   BackingStatx(opened.fd(), "", AT_EMPTY_PATH, kDeviceMask));
 
   ASSIGN_OR_RETURN(ListedChildren listed,
-                   ReadChildren(ctx, dir_fd, dir_stx, dir, names_left));
+                   ReadChildren(ctx, opened, dir_stx, dir, names_left));
+  // After the interruption points of ReadChildren: an interrupted listing asks
+  // nothing more. If it was one again, of a directory found changed, a reply
+  // may still give the names before it, and its stamp goes by what was known
+  // (F3164).
+  LearnAtimeFlag(ctx, dir, opened.fd());
   // The rows go in in the listing's order, which readdir keeps. In place: these
   // are the memory of a population.
   std::ranges::sort(listed.children, {}, &ChildRecord::place);
@@ -2933,8 +3044,8 @@ absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
   // btrfs (fs/fhandle.c:do_handle_to_path makes every decode error but
   // ENOMEM ESTALE, Linux v6.18). Any other failure (ENOMEM, EMFILE) says
   // nothing of the subvolume, and is returned as it is.
-  absl::StatusOr<FileDescriptor> root =
-      SubvolumeRootHandle(tree_id).Open(ctx.mounts, O_PATH | O_DIRECTORY);
+  absl::StatusOr<FileDescriptor> root = SubvolumeRootHandle(tree_id).Open(
+      ctx.mounts, S_IFDIR, O_PATH | O_DIRECTORY);
   if (!root.ok() && ErrnoOf(root.status()) == ESTALE) {
     return NotBelowSource(id,
                           absl::StrCat("names no subvolume: ", root.status()));
@@ -3202,13 +3313,12 @@ absl::Status CheckNamesReadable(Context &ctx, InodeId dir,
   if (ProducedByDcfs(failed) || ctx.interrupts->Interrupted()) {
     return absl::OkStatus();
   }
-  ASSIGN_OR_RETURN(FileDescriptor dir_fd,
-                   OpenNode(ctx, dir, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(DirectoryToList opened, OpenToList(ctx, dir));
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
   std::vector<ListedName> names;
   for (bool more = true; more && !ctx.interrupts->Interrupted();) {
     names.clear();
-    ASSIGN_OR_RETURN(more, ReadNames(ctx, dir_fd, std::span<uint64_t>(buf),
+    ASSIGN_OR_RETURN(more, ReadNames(ctx, opened, std::span<uint64_t>(buf),
                                      /*first_place=*/0, names));
   }
   return absl::OkStatus();
@@ -3529,7 +3639,8 @@ absl::Status RenameAt(Context &ctx, const Credentials &caller, InodeId parent,
 }
 
 absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id) {
-  OpenedOnce opened = OpenOnce(ctx, id, O_PATH | O_NOFOLLOW);
+  OpenedOnce opened =
+      OpenOnce(ctx, id, O_PATH | O_NOFOLLOW, OpenBy::kHandleQuietly);
   const absl::StatusOr<FileDescriptor> &fd = opened.fd;
   if (ErrnoOf(fd.status()) == ESTALE) return std::nullopt;
   RETURN_IF_ERROR(fd.status());
@@ -3543,7 +3654,7 @@ absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(AttrAndHandle row, GetAttrAndHandle(ctx, id));
   BackingCall(ctx, "open_by_handle_at");
   absl::StatusOr<FileDescriptor> fd =
-      row.handle.Open(ctx.mounts, O_PATH | O_NOFOLLOW);
+      row.handle.OpenQuietly(ctx.mounts, O_PATH | O_NOFOLLOW);
   if (!fd.ok()) {
     int err = ErrnoOf(fd.status());
     if (err != ESTALE && err != ENOENT) return fd.status();
@@ -3613,7 +3724,7 @@ absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx, const SubvolumeRow &stub) {
 
 absl::StatusOr<bool> PinGone(Context &ctx, const FileHandle &handle) {
   BackingCall(ctx, kPinnedRootCall);
-  absl::StatusOr<FileDescriptor> root = handle.Open(ctx.mounts, O_PATH);
+  absl::StatusOr<FileDescriptor> root = handle.OpenQuietly(ctx.mounts, O_PATH);
   if (root.ok()) return false;
   if (ErrnoOf(root.status()) == ESTALE) return true;
   return root.status();
@@ -3661,6 +3772,23 @@ absl::StatusOr<XattrBytes> ListXattrsFdSized(const Credentials &caller,
 absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(struct statx stx, StatFd(fd));
   return ReadLinkAt(fd, stx.stx_size);
+}
+
+absl::Status StampOnSource(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, id));
+  if (S_ISLNK(attr.st.st_mode)) {
+    ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
+    BackingCall(ctx, "statx, readlinkat");
+    return ReadSymlinkFd(fd).status();
+  }
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   OpenNode(ctx, id, O_RDONLY | O_DIRECTORY));
+  // Room for one name, and more. What is read is dropped: the names that dcfs
+  // records come from ReadNames alone.
+  constexpr size_t kRoomForNames = 1024;  // chosen
+  std::array<uint64_t, kRoomForNames / sizeof(uint64_t)> names = {};
+  BackingCall(ctx, "getdents64");
+  return BackingGetdents64(fd, names.data(), sizeof(names)).status();
 }
 
 absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags) {
@@ -4017,6 +4145,12 @@ absl::StatusOr<bool> ProcDir::SharesMyUserNamespace(pid_t tid) const {
                    BackingFstatat(*fd_, TaskEntry(tid, "ns/user")));
   return theirs.st_dev == user_namespace_dev_ &&
          theirs.st_ino == user_namespace_ino_;
+}
+
+absl::StatusOr<bool> ProcDir::LooksUnmapped(uid_t uid, gid_t gid) const {
+  ASSIGN_OR_RETURN(std::string no_uid, ReadFile("sys/kernel/overflowuid"));
+  ASSIGN_OR_RETURN(std::string no_gid, ReadFile("sys/kernel/overflowgid"));
+  return absl::StrCat(uid, "\n") == no_uid || absl::StrCat(gid, "\n") == no_gid;
 }
 
 absl::StatusOr<bool> ProcDir::MapsUid(pid_t tid, uid_t uid) const {
@@ -4713,8 +4847,7 @@ absl::Status RereadListing(
     absl::optional_ref<size_t> names_left = std::nullopt) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RereadBegin,
               &ProtocolEvents::RereadEnd, dir);
-  absl::Status listed =
-      ListUntilComplete(ctx, dir, ListingFor::kDaemon, names_left);
+  absl::Status listed = ListUntilComplete(ctx, dir, names_left);
   if (listed.ok()) ctx.events->ListChecked(ctx, dir, true);
   return scope.Finish(std::move(listed));
 }
@@ -4998,7 +5131,6 @@ absl::Status ForgetNamelessRows(Context &ctx) {
 }  // namespace
 
 absl::Status ListUntilComplete(Context &ctx, InodeId dir,
-                               ListingFor listing_for,
                                absl::optional_ref<size_t> names_left) {
   ASSIGN_OR_RETURN(bool complete, ChildrenComplete(ctx, dir));
   if (complete) return absl::OkStatus();
@@ -5006,8 +5138,7 @@ absl::Status ListUntilComplete(Context &ctx, InodeId dir,
   ctx.events->ListChecked(ctx, dir, false);
   // Recorded or not, completeness is checked again: only that check may
   // vouch for the listing.
-  RETURN_IF_ERROR(
-      PopulateDirectory(ctx, dir, listing_for, names_left).status());
+  RETURN_IF_ERROR(PopulateDirectory(ctx, dir, names_left).status());
   ASSIGN_OR_RETURN(complete, ChildrenComplete(ctx, dir));
   if (complete) return absl::OkStatus();
   // Model: ReaddirStep after the population.
@@ -5061,6 +5192,8 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
         << forgotten;
   }
   ctx.rereading = false;
+  // The kernel holds no nodeid yet, so no FORGET would take one out.
+  ctx.keeps_atime.clear();
   // After the probe and the re-read: the start-up's full check sees the
   // state the first request will (the probe deletes rows a crash left).
   ctx.events->CheckRunStarted(ctx);

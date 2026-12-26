@@ -253,7 +253,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::FreshAttr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Init|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|34
-dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|2
+dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|1
 dcfs/dir_cache_fs.cc|DirCacheFS::NoteBackingAccess|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Open|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|const_local_value|1
@@ -488,8 +488,7 @@ dcfs/metadata_cache.cc|PruneDentriesNotIn|const_local_value|1
 dcfs/metadata_cache.cc|CachedReadlink|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|RecoverDirty|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|SetRefused|capturing_mutating_lambda|1
-dcfs/metadata_cache.cc|TouchAtime|bugprone-implicit-widening-of-multiplication-result|1
-dcfs/metadata_cache.cc|TouchAtime|capturing_mutating_lambda|2
+dcfs/metadata_cache.cc|TouchAtime|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|TouchAtime|readability-isolate-declaration|1
 dcfs/metadata_cache.cc|UpsertInode|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|UpsertInode|const_local_value|1

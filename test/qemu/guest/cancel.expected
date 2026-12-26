@@ -13,29 +13,29 @@
 # requests and their bytes over the whole run.
 
 plain | ls-sigint-reads | count | 136
-plain | find-sigkill-reads | count | 5
-plain | full-listing-reads | count | 1392
+plain | find-sigkill-reads | count | 6
+plain | full-listing-reads | count | 1394
 plain | disk0-read | runs | 1
 plain | disk0-read | bytes | 4096
 plain | disk1-read | runs | 68
 plain | disk1-read | bytes | 3886080
 plain | disk2-read | runs | 465
-plain | disk2-read | bytes | 7305216
+plain | disk2-read | bytes | 7448576
 plain | disk1-write | runs | 64
 plain | disk1-write | bytes | 4378624
 plain | disk1-flush | runs | 30
 plain | disk1-flush | bytes | 0
-plain | disk2-write | runs | 1328
-plain | disk2-write | bytes | 200531968
+plain | disk2-write | runs | 1326
+plain | disk2-write | bytes | 200507392
 plain | disk2-flush | runs | 53
 plain | disk2-flush | bytes | 0
 plain | clock-at-end | ns | 1700000008445166827
-plain | rng-at-end | hash | 2841832333643099906
+plain | rng-at-end | hash | 7768011932355628542
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 2, vdc)
 # may only fall (plain's measurement).
 max | disk2-read | runs | 465
-max | disk2-write | runs | 1328
+max | disk2-write | runs | 1326
 max | disk2-flush | runs | 53
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the

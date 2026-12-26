@@ -44,7 +44,7 @@ ASSUME /\ AtimeMode \in {"noatime", "relatime", "strictatime"}
 VARIABLES
     kc,         \* the kernel's caches: the KItems it holds
     kdirty,     \* the kernel holds writes of the backing not written back
-    fresh,      \* relatime: "D", "F" whose access time needs no update
+    fresh,      \* relatime: "F" if its access time needs no update
     owed,       \* "D", "F": the rows the last power loss's recovery left
                 \* unknown or dirty
     postReads,  \* ghost: read spin-ups by recovery and by read requests
@@ -65,7 +65,7 @@ TypeS ==
     /\ dev \in {"spun", "idle"} /\ spinups \in 0..SatMax
     /\ causes \subseteq {"read", "content", "barrier", "writeback"}
     /\ kc \subseteq KItems /\ kdirty \in BOOLEAN
-    /\ fresh \subseteq {"D", "F"} /\ owed \subseteq {"D", "F"}
+    /\ fresh \subseteq {"F"} /\ owed \subseteq {"D", "F"}
     /\ postReads \in 0..SatMax /\ lossSeen \in BOOLEAN
 
 -----------------------------------------------------------------------------
@@ -165,10 +165,11 @@ FsyncArrives(p) == ArrivesAt(p, "Y_reply")
 \* (The stop makes no syncfs, nor does the start: russ, 2026-12-22,
 \* "avoiding spinups during shutdown".)
 
-\* Whether a read of object x ("D", "F") stamps its access time.
-StampsAt(x) ==
+\* Whether a read of F stamps its access time. (No listing of D's stamps D's:
+\* dcfs lists it on a noatime clone, PopulateDirectory.)
+StampsF ==
     \/ AtimeMode = "strictatime"
-    \/ AtimeMode = "relatime" /\ x \notin fresh
+    \/ AtimeMode = "relatime" /\ "F" \notin fresh
 
 \* The requests whose reads after a power loss refill what the recovery
 \* forgot (a mutation's reads are its own cost).
@@ -203,7 +204,6 @@ DevFollows ==
         reads == meta \cup (IF ColdOpen THEN {"Fi"} ELSE {})
         syncfs == \E p \in Procs : SyncArrives(p)
         barrier == syncfs \/ \E p \in Procs : FsyncArrives(p)
-        stampD == (\E p \in Procs : Leaves(p, "PD_read")) /\ StampsAt("D")
         counted == ProbeEnds \/ LateCloseRuns
                    \/ \E p \in Procs : /\ ps[p].kind \in ReadKinds
                                                   /\ SlotReads(p) # {}
@@ -212,12 +212,10 @@ DevFollows ==
                    [] OTHER -> "content"
     IN /\ Spin(reads, barrier, cause, counted)
        /\ kdirty' = IF syncfs THEN FALSE
-                    ELSE kdirty \/ bCur' # bCur \/ stampD
-       \* A change of D's or F's attributes (mtime, ctime) is after their
-       \* access times: relatime stamps the next read.
-       /\ fresh' = ((fresh \cup (IF stampD THEN {"D"} ELSE {}))
-                    \ (IF bCur'.ver # bCur.ver THEN {"D"} ELSE {}))
-                   \ (IF bCur'.fs # bCur.fs THEN {"F"} ELSE {})
+                    ELSE kdirty \/ bCur' # bCur
+       \* A change of F's attributes (mtime, ctime) is after its access time:
+       \* relatime stamps the next read.
+       /\ fresh' = fresh \ (IF bCur'.fs # bCur.fs THEN {"F"} ELSE {})
        /\ owed' = IF mode = "recover" /\ mode' = "start" /\ lossSeen
                   THEN OwedOf(dbCur, dbCur') ELSE owed
        /\ UNCHANGED lossSeen
@@ -260,7 +258,7 @@ KWriteback ==
 \* F's access time stamped in memory if the policy says so.
 KRead ==
     /\ mode = "up" /\ running = None /\ fm.opens > 0
-    /\ IF StampsAt("F")
+    /\ IF StampsF
        THEN /\ muts < MaxMutations
             /\ BWrite([bCur EXCEPT !.f = stamp])
             /\ stamp' = stamp + 1 /\ muts' = muts + 1

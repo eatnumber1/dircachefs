@@ -26,7 +26,6 @@
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
-#include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -72,10 +71,6 @@ constexpr int kNeedsColumn = 2;
 constexpr int kSeqColumn = 3;
 constexpr mode_t kPermissionBits = 07777;
 constexpr double kNanosecondsPerSecond = 1e9;
-// The steps at which the scenario removes the held directory p and the held
-// symlink s.
-constexpr int kStepRemovingP = 19;
-constexpr int kStepRemovingS = 24;
 
 // A field of the whole statx that the daemon's answer and the source
 // directory's do not share, and why. Compared fields are in FullText.
@@ -1154,241 +1149,51 @@ namespace {
 
 using AtimePoint = std::pair<int64_t, int64_t>;
 
-std::optional<AtimePoint> FindOrNone(
-    const absl::btree_map<std::string, AtimePoint> &map,
-    const std::string &key) {
-  auto at = map.find(key);
-  if (at == map.end()) return std::nullopt;
-  return at->second;
-}
-
-// The backing inodes of the rows whose attributes are unknown now.
-absl::btree_set<int64_t> UnknownBackingInos(Context &ctx) {
-  absl::btree_set<int64_t> inos;
-  absl::StatusOr<sqlite3::Statement *> st =
-      ctx.db.Prepared("SELECT backing_ino FROM inodes WHERE attrs_valid = 0");
-  if (!st.ok()) {
-    LogIfFailed(st.status(), "the rows with unknown attributes are not listed");
-    return inos;
-  }
-  LogIfFailed((*st)->ForEachRow([&](sqlite3::Statement &row) {
-    inos.insert(row.Column<int64_t>(0));
-    return absl::OkStatus();
-  }),
-              "the rows with unknown attributes are not all listed");
-  return inos;
-}
-
-// The named exception for atime alone (row F4074): once a directory or symlink
-// that a descriptor holds is removed, dcfs answers a stat through the
-// descriptor with the backing's own atime and not the one its row kept, so the
-// atime may go back. Excused only at the step that removes the held directory
-// p or the held symlink s, and only when the answer is the source's own value
-// for that held object, which is removed (nlink=0); any other value is a
-// finding. The mend of F4074 deletes this function.
-bool ExcusedByF4074(int step, const std::string &label,
-                    const std::string &source_full, const AtimePoint &got) {
-  bool removal = (label == "fd:p" && step == kStepRemovingP) ||
-                 (label == "fd:s" && step == kStepRemovingS);
-  if (!removal || !absl::StrContains(source_full, " nlink=0 ")) return false;
-  std::optional<AtimePoint> source = AtimeOf(source_full);
-  return source.has_value() && *source == got;
-}
-
-// Also F4074: the first answer after a forget that made an object's
-// attributes unknown (WithStatx takes the times of the source's statx while
-// the row keeps the later stamp): the atime is exactly the source's, or the
-// one it had right before the forget (dcfs read the attributes first and
-// listed the directory after: F3156), and the object's backing inode is one
-// whose row this run left unknown. The next answer must have the later time
-// again (AtimeJudge).
-bool ExcusedByF4074FirstAnswer(const std::string &source_full,
-                               const AtimePoint &got,
-                               std::optional<AtimePoint> source_before_forget,
-                               const absl::btree_set<int64_t> &unknown) {
-  std::optional<AtimePoint> source = AtimeOf(source_full);
-  std::vector<std::string_view> tokens = absl::StrSplit(source_full, ' ');
-  bool exact =
-      (source.has_value() && *source == got) ||
-      (source_before_forget.has_value() && *source_before_forget == got);
-  if (!exact || tokens.empty()) return false;
-  std::string_view number = tokens[0];
-  int64_t ino = 0;
-  if (!absl::ConsumePrefix(&number, "ino=") ||
-      !absl::SimpleAtoi(number, &ino)) {
-    return false;
-  }
-  return unknown.contains(ino);
-}
-
 // Judges the atime of each directory and symlink answer: it must move at the
-// steps where native's moves (the values differ between runs). A difference is
-// a finding unless it is one of the named exceptions, each exact in step,
-// direction and value: F3156 (forward, to the backing's own atime, once) and
-// F4074 (back at a held object's removal, or at the first answer after a
-// forget).
+// steps where native's moves, and at no other (the values differ between runs).
 class AtimeJudge {
  public:
-  explicit AtimeJudge(int point) : point_(point) {}
-
-  // What the run saw before its forget: dcfs's answers at the warm-up and the
-  // backing's own atimes then.
-  void SeeBeforeForget(const absl::btree_map<std::string, Seen> &warmed,
-                       const absl::btree_map<std::string, Seen> &source) {
+  // What dcfs answered at the warm-up, before the run's forget.
+  void SeeBeforeForget(const absl::btree_map<std::string, Seen> &warmed) {
     for (const auto &[label, seen] : warmed) {
       std::optional<AtimePoint> atime = AtimeOf(seen.full);
       if (atime.has_value() && IsDirOrLinkAnswer(seen.full)) {
         last_.emplace(label, *atime);
       }
     }
-    for (const auto &[label, seen] : source) {
-      std::optional<AtimePoint> atime = AtimeOf(seen.full);
-      if (atime.has_value() && IsDirOrLinkAnswer(seen.full)) {
-        last_source_[label] = *atime;
-      }
-    }
-    source_at_forget_ = last_source_;
-    // The backing's atime already later than dcfs's answer before the forget (a
-    // listing or a readlink of dcfs's own moved it): the answer that is
-    // exactly it comes later (F3156).
-    for (const auto &[label, source_atime] : source_at_forget_) {
-      auto seen = last_.find(label);
-      if (seen != last_.end() && source_atime > seen->second) {
-        pending_[label] = source_atime;
-      }
-    }
-  }
-
-  void SetUnknown(absl::btree_set<int64_t> unknown) {
-    unknown_ = std::move(unknown);
   }
 
   void Observe(int step, const std::string &label, const std::string &got,
-               const std::string &source_full, const std::string &native_move,
-               RunReport &report) {
+               const std::string &native_move, RunReport &report) {
     std::optional<AtimePoint> now = AtimeOf(got);
     if (!IsDirOrLinkAnswer(got) || !now.has_value()) return;
-    Sight sight{.step = step,
-                .label = label,
-                .now = *now,
-                .source = AtimeOf(source_full),
-                .source_full = source_full,
-                .native_move = native_move};
-    sight.source_moved = NoteSource(sight);
     auto found = last_.find(label);
     if (found == last_.end()) {
       last_.emplace(label, *now);
       return;
     }
-    sight.before = found->second;
+    AtimePoint before = found->second;
     found->second = *now;
-    if (TakenBackAnswer(sight, report) || IgnoresNative(native_move)) return;
-    std::string moved = *now == sight.before ? "same" : "moved";
+    if (IgnoresNative(native_move)) return;
+    std::string moved = *now == before ? "same" : "moved";
     if (moved == native_move) return;
-    if (ExcusedAsF3156(sight, report) || ExcusedAsF4074(sight, report)) return;
     report.mismatches.push_back(Mismatch{
         .step = step,
         .label = absl::StrCat("atime:", label),
         .against = "native (moved or not at this step)",
-        .expected = absl::StrCat(native_move, ", before ", sight.before.first,
-                                 ".", sight.before.second),
+        .expected = absl::StrCat(native_move, ", before ", before.first, ".",
+                                 before.second),
         .got = absl::StrCat(moved, ", now ", now->first, ".", now->second)});
   }
 
  private:
-  struct Sight {
-    int step = 0;
-    std::string label;
-    AtimePoint now = AtimePoint();
-    AtimePoint before = AtimePoint();
-    std::optional<AtimePoint> source;
-    std::string source_full;
-    std::string native_move;
-    bool source_moved = false;
-  };
-
-  // The backing's atime moved at a step (or is already later than dcfs's
-  // answer when it is first seen) and dcfs has not yet answered with it: the
-  // next answer that is exactly it is the one (F3156) the exception holds.
-  bool NoteSource(const Sight &sight) {
-    if (!sight.source.has_value()) return false;
-    std::optional<AtimePoint> before = FindOrNone(last_source_, sight.label);
-    last_source_[sight.label] = *sight.source;
-    bool moved = before.has_value() ? *sight.source > *before
-                                    : *sight.source > sight.now;
-    if (moved && sight.now != *sight.source) {
-      pending_[sight.label] = *sight.source;
-    }
-    return moved;
-  }
-
-  // The answer after the one that took the time back (F4074) has exactly the
-  // later time again; another time is judged below like any other answer.
-  bool TakenBackAnswer(const Sight &sight, RunReport &report) {
-    auto back = taken_back_.find(sight.label);
-    if (back == taken_back_.end()) return false;
-    AtimePoint later = back->second;
-    taken_back_.erase(back);
-    if (sight.now != later) return false;
-    ++report.excused["atime-later-again(F4074)"];
-    return true;
-  }
-
   static bool IgnoresNative(const std::string &native_move) {
     return native_move == "first" || native_move.empty() ||
            native_move.starts_with("<");
   }
 
-  // F3156: forward only, to exactly the backing's own atime, once: at the step
-  // where it moved, or at the first answer after that has it.
-  bool ExcusedAsF3156(const Sight &sight, RunReport &report) {
-    if (sight.now <= sight.before || sight.native_move != "same" ||
-        !sight.source.has_value() || sight.now != *sight.source) {
-      return false;
-    }
-    auto pending = pending_.find(sight.label);
-    bool followed =
-        pending != pending_.end() && pending->second == *sight.source;
-    if (!sight.source_moved && !followed) return false;
-    if (followed) pending_.erase(pending);
-    ++report.excused[absl::StrCat("atime-forward-backing-read(F3156) ",
-                                  sight.label)];
-    return true;
-  }
-
-  bool ExcusedAsF4074(const Sight &sight, RunReport &report) {
-    if (sight.now >= sight.before) return false;
-    if (sight.step == point_ &&
-        ExcusedByF4074FirstAnswer(sight.source_full, sight.now,
-                                  FindOrNone(source_at_forget_, sight.label),
-                                  unknown_)) {
-      taken_back_[sight.label] = sight.before;
-      ++report.excused["atime-first-answer-after-forget(F4074)"];
-      return true;
-    }
-    if (!ExcusedByF4074(sight.step, sight.label, sight.source_full,
-                        sight.now)) {
-      return false;
-    }
-    ++report
-          .excused[absl::StrCat("atime-back-at-removal(F4074) ", sight.label)];
-    return true;
-  }
-
-  int point_;
   // The last atime dcfs gave, by label.
   absl::btree_map<std::string, AtimePoint> last_;
-  // Labels whose first answer after the forget took the time back, and the
-  // later time they must have again.
-  absl::btree_map<std::string, AtimePoint> taken_back_;
-  // The backing's own atime at the last observation, by label, and the later
-  // one dcfs has not yet answered with (F3156).
-  absl::btree_map<std::string, AtimePoint> last_source_;
-  absl::btree_map<std::string, AtimePoint> pending_;
-  // The backing's atimes right before the forget.
-  absl::btree_map<std::string, AtimePoint> source_at_forget_;
-  // The backing inodes of the rows the run's forget left unknown.
-  absl::btree_set<int64_t> unknown_;
 };
 
 // The first column of every row of `sql`, as text.
@@ -1480,7 +1285,7 @@ std::vector<size_t> ChosenRows(const Plan &plan, const Selection &selection) {
 // On the serving thread: the forget of the chosen rows, and what it changed.
 absl::Status ForgetChosen(Context &ctx, std::span<const Forgettable> entries,
                           const Plan &plan, const std::vector<size_t> &chosen,
-                          bool several, RunReport &report, AtimeJudge &judge) {
+                          bool several, RunReport &report) {
   ASSIGN_OR_RETURN(std::string before, DatabaseDigest(ctx));
   for (size_t i : chosen) {
     const PlannedRow &row = plan.rows[i];
@@ -1494,7 +1299,6 @@ absl::Status ForgetChosen(Context &ctx, std::span<const Forgettable> entries,
           absl::StrCat(RowText(row, entry), ": ", status));
     }
   }
-  judge.SetUnknown(UnknownBackingInos(ctx));
   ASSIGN_OR_RETURN(std::string after, DatabaseDigest(ctx));
   report.changed = after != before;
   return absl::OkStatus();
@@ -1549,7 +1353,7 @@ class StepObserver {
                    const Seen &source, const Answers &native) {
     Expect(step, absl::StrCat("stat:", label),
            Find(native, absl::StrCat("stat:", label)), seen.basic);
-    judge_.Observe(step, label, seen.full, source.full,
+    judge_.Observe(step, label, seen.full,
                    Find(native, absl::StrCat("atimemove:", label)), report_);
     if (!Differs(source.full, seen.full, report_.excused)) return;
     report_.mismatches.push_back(Mismatch{.step = step,
@@ -1588,15 +1392,15 @@ absl::StatusOr<RunReport> ForgetHarness::RunAt(int point, const Plan &plan,
         ASSIGN_OR_RETURN(report.unclean, DirtyRowsOfTheUnheld(ctx));
         return absl::OkStatus();
       }));
-  AtimeJudge judge(point);
-  judge.SeeBeforeForget(warmed, StatPhase(session->source()));
+  AtimeJudge judge;
+  judge.SeeBeforeForget(warmed);
   std::vector<size_t> chosen = ChosenRows(plan, selection);
   if (!chosen.empty()) {
     bool several = selection.kind != Selection::Kind::kRow;
     RETURN_IF_ERROR(
         session->mount().Between([&](Context &ctx, const Bookkeeping &) {
           return ForgetChosen(ctx, options_.forgettable, plan, chosen, several,
-                              report, judge);
+                              report);
         }));
     RETURN_IF_ERROR(session->Settle(point, options_.drop_caches));
   }

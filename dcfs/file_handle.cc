@@ -2,6 +2,8 @@
 #include "dcfs/file_handle.h"
 
 #include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 
 #include <cstdint>
 #include <span>
@@ -56,8 +58,19 @@ absl::StatusOr<FileHandle> FileHandle::FromDirEntry(const FileDescriptor &dirfd,
 }
 
 absl::StatusOr<FileDescriptor> FileHandle::Open(const MountFds &mounts,
-                                                int flags) const {
+                                                mode_t mode, int flags) const {
+  // Held until the other open has the name: a shrinker cannot take it.
+  FileDescriptor quiet;
+  if (S_ISDIR(mode)) {
+    ASSIGN_OR_RETURN(quiet, OpenQuietly(mounts, O_PATH));
+  }
   ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, mounts.Get());
+  return OpenOn(*mount_fd, flags);
+}
+
+absl::StatusOr<FileDescriptor> FileHandle::OpenQuietly(const MountFds &mounts,
+                                                       int flags) const {
+  ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, mounts.GetNoAtime());
   return OpenOn(*mount_fd, flags);
 }
 

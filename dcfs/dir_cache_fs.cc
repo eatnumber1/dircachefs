@@ -132,6 +132,22 @@ int InodeFlagsIn(std::string_view bytes) {
   return std::bit_cast<int>(raw);
 }
 
+// Whether the flags that a FS_IOC_SETFLAGS was sent, `wanted`, change `fd`'s
+// FS_CASEFOLD_FL.
+absl::StatusOr<bool> ChangesCasefold(const FileDescriptor &fd,
+                                     std::string_view wanted) {
+  ASSIGN_OR_RETURN(std::string current,
+                   IoctlFd(fd, FS_IOC_GETFLAGS, "", sizeof(int)));
+  return ((InodeFlagsIn(wanted) ^ InodeFlagsIn(current)) & FS_CASEFOLD_FL) != 0;
+}
+
+// After an ioctl set the flags of `fd`, `id`'s, or failed to; `ioctl_flags` are
+// the request's.
+void LearnFlagsSet(Context &ctx, InodeId id, const FileDescriptor &fd,
+                   unsigned int ioctl_flags) {
+  if ((ioctl_flags & FUSE_IOCTL_DIR) != 0) LearnAtimeFlag(ctx, id, fd);
+}
+
 // Empties `table` one entry at a time in key order, so that the descriptors
 // its values hold are closed in that order: the last close of an unlinked
 // file evicts it, and that is the backing filesystem's metadata I/O (the
@@ -2431,6 +2447,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   // handle for whatever access each change needs (even when this inode has
   // a shared, possibly O_RDWR, backing fd open).
   ASSIGN_OR_RETURN(CachedAttr current, RequireAttr(id));
+  ctx_.owner_is_mapped.erase(id);  // This may be a chown.
   RETURN_IF_ERROR(
       SetCapFsetidOverInode(req, opts_.proc_dir, update, current.st, caller));
   RETURN_IF_ERROR(
@@ -2826,6 +2843,8 @@ void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
     const InodeId ids[] = {id};
     ReconcileWritten(ids);
     bad_time_warned_.erase(id);
+    ctx_.keeps_atime.erase(id);
+    ctx_.owner_is_mapped.erase(id);
   }
   NoteLifetime(id, LifetimeStep::kForgot, nlookup);
   // forget/forget_multi have no error reply: fuse_reply_none is the only
@@ -2847,7 +2866,11 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
     }
   }
   ReconcileWritten(dropped);
-  for (InodeId id : dropped) bad_time_warned_.erase(id);
+  for (InodeId id : dropped) {
+    bad_time_warned_.erase(id);
+    ctx_.keeps_atime.erase(id);
+    ctx_.owner_is_mapped.erase(id);
+  }
   for (const ForgetOne &forget : forgets) {
     NoteLifetime(static_cast<InodeId>(forget.nodeid),
                  LifetimeStep::kForgotInBatch, forget.nlookup);
@@ -2864,7 +2887,7 @@ absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
   }
   absl::StatusOr<std::string> target = CachedReadlink(ctx_, id);
   if (target.ok()) {
-    // Served from the cache: the access time is stamped there (step 23.8).
+    // Served from the cache: the access time is stamped there.
     StampAtime(id);
     return req.ReplyReadlink(*target);
   }
@@ -4078,11 +4101,22 @@ void DirCacheFS::StampAtime(InodeId id) {
   // Without a time none is recorded; RunDueSyncPoint, which reads the clock
   // after each request, logs why.
   if (!now.ok()) return;
-  absl::StatusOr<bool> stamped = TouchAtime(ctx_, id, absl::ToTimespec(*now));
-  // NotFound: the row is gone (invalidated meanwhile); nothing to stamp.
-  if (!stamped.ok() && !absl::IsNotFound(stamped.status())) {
+  auto touch_atime = [&] {
+    return TouchAtime(ctx_, id, absl::ToTimespec(*now),
+                      std::bind_front(SourceStamps, std::ref(ctx_),
+                                      std::cref(opts_.proc_dir), id, *now));
+  };
+  absl::Status stamped = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(AtimeTouch touch, touch_atime());
+    if (touch != AtimeTouch::kUnknownAttrs) return absl::OkStatus();
+    // The mount's rule needs the source's times: read now.
+    ASSIGN_OR_RETURN(CachedAttr row, GetAttr(ctx_, id));
+    RETURN_IF_ERROR(FreshAttr(id, ReplyAttr{.attr = row}).status());
+    return touch_atime().status();
+  }();
+  if (!stamped.ok()) {
     LOG(WARNING) << "Could not record the access time of inode " << id
-                 << " in the cache: " << stamped.status();
+                 << " in the cache: " << stamped;
   }
 }
 
@@ -4598,7 +4632,7 @@ absl::StatusOr<ListingState> DirCacheFS::StateAfterResolving(
   resolved.asked = cursor;
   // Whatever stopped the listing is asked again, of what `dir` holds now. (An
   // interrupt stops this too.)
-  resolved.stopped = ListUntilComplete(ctx_, dir, ListingFor::kRequest);
+  resolved.stopped = ListUntilComplete(ctx_, dir);
   return GetListingState(ctx_, dir, resolved.asked);
 }
 
@@ -4618,7 +4652,7 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
   // TODO(coroutines): wait for what kept it from being recorded instead.
   ASSIGN_OR_RETURN(ListingState state, GetListingState(ctx_, dir, cursor));
   if (!state.complete) {
-    RETURN_IF_ERROR(ListUntilComplete(ctx_, dir, ListingFor::kRequest));
+    RETURN_IF_ERROR(ListUntilComplete(ctx_, dir));
     ASSIGN_OR_RETURN(state, GetListingState(ctx_, dir, cursor));
   }
 
@@ -4776,16 +4810,15 @@ absl::Status DirCacheFS::Readdir(FuseRequest &req, InodeId dir, size_t size,
   ASSIGN_OR_RETURN(std::vector<Listed> listed,
                    ListCached(dir, CursorFromOffset(off),
                               size > used ? size - used : 0, DirEntrySize));
-  // Served from the cache: the access time is stamped there (step 23.8),
-  // once per listing (at its first reply; relatime would make the later
-  // ones no-ops anyway).
-  if (off == 0) StampAtime(dir);
-
   std::vector<FuseDirEntry> entries;
   // Between the failure and the reply: an interrupt after some entries
   // were built replies those.
   absl::Status built = AppendDirEntries(dir, off, listed, entries);
   RETURN_IF_ERROR(ShortListingOnInterrupt(built, entries.size()));
+  // The access time is stamped in the cache, wherever the listing came from: at
+  // each reply, the last and empty one too, as each getdents64 does natively
+  // (MountRuleTest.EachPartOfAListingStampsAsNatively compares the two).
+  StampAtime(dir);
   return req.ReplyDirs(entries, size);
 }
 
@@ -4805,9 +4838,6 @@ absl::Status DirCacheFS::ListPlus(InodeId dir, size_t size, off_t off,
     ASSIGN_OR_RETURN(
         listed, ListCached(dir, CursorFromOffset(off),
                            size > used ? size - used : 0, DirEntryPlusSize));
-    // Served from the cache: the access time is stamped there (step 23.8),
-    // once per listing, as for Readdir (a reply from 0 has ".").
-    if (off == 0) StampAtime(dir);
     // Between the failure and the reply: an interrupt after some entries
     // were built replies those.
     RETURN_IF_ERROR(ShortListingOnInterrupt(
@@ -4842,6 +4872,8 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, size_t size,
     }
   };
   RETURN_IF_ERROR(ListPlus(dir, size, off, entries));
+  // As for Readdir: once a reply, however often ListPlus listed for it.
+  StampAtime(dir);
   RETURN_IF_ERROR(req.ReplyDirsPlus(entries, size));
   // The kernel counts a lookup for every entry in the reply with a nonzero
   // nodeid except "." and ".." (fuse_direntplus_link), whether or not it
@@ -5750,13 +5782,9 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   // flags come from the backing file. FSSETXATTR cannot change it: its
   // xflags have no casefold bit, and the VFS keeps the other flags.
   if (cmd == FS_IOC_SETFLAGS) {
-    int wanted = InodeFlagsIn(in);
     BackingCall("IoctlFd");
-    ASSIGN_OR_RETURN(std::string current,
-                     IoctlFd(fd, FS_IOC_GETFLAGS, "", sizeof(int)));
-    if ((wanted ^ InodeFlagsIn(current)) & FS_CASEFOLD_FL) {
-      return req.ReplyErrno(EOPNOTSUPP);
-    }
+    ASSIGN_OR_RETURN(bool casefold, ChangesCasefold(fd, in));
+    if (casefold) return req.ReplyErrno(EOPNOTSUPP);
   }
   // The set goes as the caller: the backing filesystem's own checks on the
   // caller's capabilities (ext4's journal-data flag, xfs's setuid on
@@ -5795,6 +5823,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   if (mutation.has_value()) {
     MutationReturned(*mutation, out.status(), /*journaled=*/false);
   }
+  LearnFlagsSet(ctx_, id, fd, flags);
   if (mutation.has_value() && out.ok()) {
     // Phase 3, one transaction (row F1513; AttrChangePhase3): the
     // attributes, read through `fd`. Failures are logged, never replied.

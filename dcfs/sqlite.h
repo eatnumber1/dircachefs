@@ -284,6 +284,10 @@ class Connection {
 
   int64_t LastInsertRowId() const;
   int64_t Changes() const;
+  // The rows that this connection inserted, changed or deleted since it was
+  // opened, in a transaction that was rolled back too: while it stays, no row
+  // changed (sqlite.org/c3ref/total_changes.html).
+  int64_t TotalChanges() const;
   // True iff a transaction (started by us, or otherwise) is active.
   bool InTransaction() const;
 

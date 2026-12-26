@@ -3049,7 +3049,7 @@ between any two steps; any I/O while it is idle is a spin-up (`spinups`,
 read of F's pages), a barrier (a sync point's `syncfs`, `FSYNC`,
 `FSYNCDIR`), or the kernel's writeback of what it holds dirty (`kdirty`,
 `KWriteback`). A read stamps an access time by the mount's
-`AtimeMode` (`StampsAt`, `fresh`); `KRead` under `StampsAt("F")` spends
+`AtimeMode` (`StampsF`, `fresh`); `KRead` under `StampsF` spends
 the mutation budget (`muts < MaxMutations`), so the kernel's reads of F
 stop once it is spent.
 
@@ -3073,7 +3073,7 @@ Step 25.28f's clock, `dcfs_sync.tla`'s `KernelWriteback`, is the same
 kernel event seen from F's row, but it is not this module's step:
 `spinup.tla` assumes `~WritebackClock`, so the clock never runs here.
 `KWriteback` runs whenever the kernel holds anything dirty (`kdirty`: any
-backing write, or a stamp of D's or F's access time) and only counts its
+backing write, or a stamp of F's access time) and only counts its
 spin-up; `KernelWriteback` runs only for F's young write or setattr
 (`fm.young`) and makes F's attributes durable (`ForceKinds`). One step
 for both would need the two tests reconciled; that merge is a follow-up
@@ -3082,17 +3082,17 @@ of step 25.28g's.
 Whether a read stamps an access time is the kernel's `atime_needs_update`'s
 (with `relatime_need_update`, Linux v6.18). A request dcfs serves from its
 cache makes no backing syscall, so it stamps nothing on the backing (a
-readlink stamps only the cache's own access time). The backing's stamps
-come from the population of a directory (`iterate_dir` calls
-`file_accessed`; a symlink's target is read through a mount that is
-noatime, `CloneSourceNoAtime`) and from the kernel's reads of a file's
-pages through passthrough (the page cache's `filemap_read`).
+listing and a readlink stamp only the cache's own access time). Nor does what
+dcfs reads to fill the cache: a population lists, and a
+symlink's target is read, through a mount that is noatime
+(`CloneSourceNoAtime`). The backing's stamps come from the kernel's reads of
+a file's pages through passthrough (the page cache's `filemap_read`).
 
 | Configuration or variant | Test | Expected | |
 |---|---|---|---|
 | `MC_spinup_meta.cfg` | `spinup_meta_test` | no error | `NoSpinup` under noatime, a full cache, two slots, the kernel's caches starting with any items and evicted between requests, the disk starting spun or idle; lookup, readdir, readdirplus, getattr of D and F, and the code's cache-only readlink, getxattr, listxattr and access (`CachedServe`), with sync points and the kernel's timers: `NoSpinup`, `NothingToWriteBack`. 12,800 distinct states: the view keeps each slot's last reply (`ViewReplies`). A cached request replies in one step, so two slots interleave only between requests; the periodic sync point never arrives, since nothing is dirty (`SyncRuns`; `known_bug_spinup_sync_without_due` shows what one would cost) |
 | `MC_spinup_meta_reach.cfg` | `spinup_meta_reach_test` | `ColdMixUnreached` | `spinup_meta_test`'s reach witness: a protocol request's reply on one slot and a cache-only one's on the other, the disk idle and the kernel's caches empty. 2,438 distinct states |
-| `MC_spinup_dir.cfg` | `spinup_dir_test` | no error | noatime, D's attributes only, a cold kernel that evicts, 2 slots: `DirSpinOnce`. 70 distinct states |
+| `MC_spinup_dir.cfg` | `spinup_dir_test` | no error | relatime, D's attributes only, a cold kernel that evicts, 2 slots: `DirSpinOnce`. 86 distinct states |
 | `MC_spinup_recovery.cfg` | `spinup_recovery_test` | no error | noatime, a create and opens before a power loss, reads after it: `RecoverySpinBound`. 24,855 distinct states, 27 s |
 | `MC_spinup_clean_start.cfg` | `spinup_clean_start_test` | no error | relatime, F opened for reading and writing, read, and closed at any moment, one change, no crash. The stop asks once whether a program has F open, at some moment before its checkpoint (`LateCloses`). `CleanStartReadsNothing`: a start that trusts the clean stop reads nothing, unless a program closed F after the question; `StopWithNoOpenIsClean`: with no open left at the question the stop is clean, a writer's RELEASE read or not |
 | `limitations/spinup_closed_after_the_question` | `limitation_spinup_closed_after_the_question_test` | `CleanStartAlwaysReadsNothing` | the exception: a program that closes F after the stop's one question (one in close(2) lets go only once the connection's end has woken it) leaves the start a late close, one read of F's inode; a writer's makes the stop unclean. Safe, and row F3022 |
@@ -3104,7 +3104,6 @@ pages through passthrough (the page cache's `filemap_read`).
 | `limitations/spinup_strictatime_writeback` | `limitation_spinup_strictatime_writeback_test` | `NoWritebackSpinup` | an open and a read from the page cache stamp F's access time; its writeback spins the idle disk up |
 | `limitations/spinup_relatime_writeback` | `limitation_spinup_relatime_writeback_test` | `NoWritebackSpinup` | the same under relatime (the first read after a change, or a day) |
 | `limitations/spinup_noatime_open_sync` | `limitation_spinup_noatime_open_sync_test` | `NoBarrierSpinup` | under noatime, an open of F whose attributes were unknown (a cold cache: no copy to compare with) ends with a release that marks the row atime-only; past the dirtytime expiry a sync point's `syncfs` flushes the idle disk |
-| `limitations/spinup_dir_relatime` | `limitation_spinup_dir_relatime_test` | `DirSpinOnce` | under relatime the population stamps D's access time, and its writeback spins the disk up a second time |
 
 The bound of `RecoverySpinBound`: D's row costs at most two read
 spin-ups after a power loss (its inode, then its blocks and children),

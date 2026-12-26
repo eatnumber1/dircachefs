@@ -338,7 +338,6 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_out_of_band_mode_test": "small",  # 7,373
     "limitation_out_of_band_stale_test": "small",  # 22,303
     "limitation_spinup_closed_after_the_question_test": "small",
-    "limitation_spinup_dir_relatime_test": "small",  # 19
     "limitation_spinup_noatime_open_sync_test": "small",  # 14
     "limitation_spinup_relatime_writeback_test": "small",  # 20
     "limitation_spinup_strictatime_writeback_test": "small",  # 20
@@ -399,7 +398,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "spinup_choice_unknown_meta_test": "small",  # 468
     "spinup_choice_unknown_stale_test": "small",  # 307
     "spinup_clean_start_test": "small",  # 35,406
-    "spinup_dir_test": "small",  # 70
+    "spinup_dir_test": "small",  # 86
     "spinup_meta_test": "small",  # 12,800
     "spinup_recovery_test": "small",  # 24,855
     "spinup_shutdown_test": "small",  # 5 (as limitation_spinup_shutdown_test)

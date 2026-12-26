@@ -851,9 +851,10 @@ class DirCacheFS : private Bookkeeping {
       InodeId id, ReplyAttr current,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
 
-  // Step 23.8: directory or symlink `id` was read from the cache (READDIR,
-  // READDIRPLUS, READLINK): the access time a backing read would have given
-  // it, recorded in the cache only (TouchAtime). A failure is logged.
+  // Directory or symlink `id` was read by a program (READDIR, READDIRPLUS,
+  // READLINK), from the cache or not: the access time that read natively gives
+  // it, recorded in the cache only (TouchAtime). dcfs's own reads of the
+  // backing move none. A failure is logged.
   void StampAtime(InodeId id);
 
   // Registers a writable open of `id` (phase 1 of the write-through rule

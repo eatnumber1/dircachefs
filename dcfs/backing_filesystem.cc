@@ -219,6 +219,7 @@ absl::StatusOr<BtrfsIdentity> GetBtrfsIdentity(const FileDescriptor &fd) {
   RETURN_IF_ERROR(IoctlAllowingOPath<BTRFS_IOC_GET_SUBVOL_INFO>(fd, &args))
       << "BTRFS_IOC_GET_SUBVOL_INFO";
   identity.tree_id = args.treeid;
+  identity.subvolume_read_only = (args.flags & BTRFS_ROOT_SUBVOL_RDONLY) != 0;
   return identity;
 }
 

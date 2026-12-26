@@ -119,7 +119,7 @@ class BackingTest : public ::testing::Test {
     ASSERT_THAT(Migrate(db_, root), ::absl_testing::IsOk());
     // (Which moves the access times: no test here looks at them.)
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, OpenSource());
-    mounts_.SetNoAtime(std::move(no_atime));
+    mounts_.SetNoAtime(std::move(no_atime), /*source_is_idmapped=*/false);
     ASSERT_THAT(InitRoot(ctx_, std::move(owned)), ::absl_testing::IsOk());
   }
 

@@ -102,7 +102,8 @@ TEST(DeviceIdTest, Equality) {
 absl::StatusOr<SourceIdentity> IdentifyPath(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(DirFd::Cwd(), path, O_PATH));
-  return IdentifySource(fd);
+  ASSIGN_OR_RETURN(IdentifiedSource source, IdentifySource(fd));
+  return source.identity;
 }
 
 TEST(DeviceIdTest, GetDeviceIdRoot) {

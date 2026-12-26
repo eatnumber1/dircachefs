@@ -232,6 +232,7 @@ std::string FstypeName(int64_t f_type);
 struct BtrfsIdentity {
   std::array<uint8_t, kUuidBytes> fsid{};
   uint64_t tree_id = 0;
+  bool subvolume_read_only = false;
 };
 absl::StatusOr<BtrfsIdentity> GetBtrfsIdentity(const FileDescriptor &fd);
 

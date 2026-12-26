@@ -87,7 +87,7 @@ absl::StatusOr<int64_t> GetFsType(const FileDescriptor &fd) {
 
 }  // namespace
 
-absl::StatusOr<SourceIdentity> IdentifySource(const FileDescriptor &fd) {
+absl::StatusOr<IdentifiedSource> IdentifySource(const FileDescriptor &fd) {
   int64_t f_type = 0;
   ASSIGN_OR_RETURN(f_type, GetFsType(fd));
 
@@ -97,11 +97,12 @@ absl::StatusOr<SourceIdentity> IdentifySource(const FileDescriptor &fd) {
     ASSIGN_OR_RETURN(BtrfsIdentity btrfs, GetBtrfsIdentity(fd));
     id.uuid = btrfs.fsid;
     id.subvol_id = btrfs.tree_id;
-    return id;
+    return IdentifiedSource{.identity = id,
+                            .subvolume_read_only = btrfs.subvolume_read_only};
   }
   if (from == DeviceIdentity::kNfsType) {
     id.kind = SourceIdentity::Kind::kNfs;
-    return id;
+    return IdentifiedSource{.identity = id};
   }
 
   struct fsuuid2 fsuuid{};
@@ -129,7 +130,7 @@ absl::StatusOr<SourceIdentity> IdentifySource(const FileDescriptor &fd) {
   }
 
   absl::c_copy(fsuuid.uuid, id.uuid.begin());
-  return id;
+  return IdentifiedSource{.identity = id};
 }
 
 }  // namespace dcfs

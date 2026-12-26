@@ -344,7 +344,9 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 
 // What a child reports by its exit status.
 constexpr int kAsExpected = 0;
@@ -476,6 +478,32 @@ TEST(CloneSourceTest, TheBackingSeesOnlySourceAndItsClone) {
   ASSERT_THAT(clone, IsOk());
   EXPECT_THAT(*g_backing_opens, ElementsAre(source_path, "."));
   EXPECT_EQ(g_backing_mounts, 0);
+}
+
+// A SOURCE whose mount cannot be asked whether it is idmapped is refused, not
+// taken for one that is not: here a mount that is in no namespace.
+TEST(CloneSourceTest, AMountThatCannotBeAskedForItsMappingIsRefused) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       BackingOpenat(DirFd::Cwd(), ::testing::TempDir(),
+                                     O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(SourceClones clones, CloneSourceToServe(source));
+  EXPECT_FALSE(clones.source_is_idmapped);
+  EXPECT_THAT(CloneSourceToServe(clones.serving),
+              StatusIs(absl::StatusCode::kNotFound, HasSubstr("idmapped")));
+}
+
+// The question, and each of the two clones, can fail.
+TEST(CloneSourceFaultTest, EachFailureOfTheClonesToServeComesBack) {
+  EXPECT_EQ(StatusToErrno(CloneSourceToServe(FileDescriptor()).status()),
+            EBADF);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       BackingOpenat(DirFd::Cwd(), ::testing::TempDir(),
+                                     O_RDONLY | O_DIRECTORY));
+  for (int clones_before : {0, 1}) {
+    SCOPED_TRACE(clones_before);
+    g_fault = {.call = "open_tree", .skip = clones_before};
+    EXPECT_EQ(StatusToErrno(CloneSourceToServe(source).status()), EIO);
+  }
 }
 
 // The clone for dcfs's own reads differs from the other by noatime alone: it

@@ -359,6 +359,33 @@ struct Context {
   // The source filesystem's atime policy, from its mount options
   // (InitRoot).
   AtimePolicy atime = AtimePolicy::kRelative;
+  // Whether the source's mount has nodiratime, which the clone keeps, and
+  // whether the source is in a read-only btrfs subvolume, which can change
+  // beside dcfs alone: dcfs forwards no ioctl that does it (InitRoot).
+  bool source_nodiratime = false;
+  bool source_subvolume_read_only = false;
+  // The last row whose access time was not due by the rule of relatime, how
+  // many rows the cache had changed until then (so that any change ends this),
+  // and the seconds of that time: a listing's later parts read no row for it
+  // until it is a day old (TouchAtime).
+  struct AtimeNotDue {
+    int64_t id = 0;
+    int64_t changes = 0;
+    int64_t atime = 0;
+  } atime_not_due = {};
+  // Of the directories the kernel holds, those known to have the flag that
+  // keeps their access time (chattr +A), learnt where dcfs has one open anyway,
+  // a listing of the source or a change of its flags (LearnAtimeFlag). The last
+  // FORGET takes one out, so this grows with the kernel's inode cache at most.
+  // One listed from the cache alone since is not known (F3164).
+  absl::flat_hash_set<int64_t> keeps_atime = {};
+  // On an idmapped source, of the directories and symlinks that the kernel
+  // holds and whose owner or group a stat shows as one that has no mapping:
+  // whether the source stamps them all the same, being mapped to that id, as it
+  // showed when it was last asked (LetSourceStamp), so that the disk is read
+  // for it once. A mount keeps its maps; a SETATTR, which may change the owner,
+  // a change of the flags and the last FORGET each take one out.
+  absl::flat_hash_map<int64_t, bool> owner_is_mapped = {};
   // Whether the source filesystem was read-only when this run started
   // (InitRoot), and neither a sync point nor a change through dcfs has found it
   // writable since (MutationReturned, OpenInode). A program's sync

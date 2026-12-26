@@ -24,9 +24,11 @@
 
 #include <fcntl.h>
 #include <linux/limits.h>
+#include <linux/magic.h>
 #include <sched.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
 
@@ -53,6 +55,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -746,6 +749,56 @@ TEST_F(CloneFactsTest, ACloneMadeNoatimeAloneMovesNoAccessTime) {
     EXPECT_THAT(AccessTime(source, name), IsOkAndHolds(old));
     ASSERT_THAT(ReadLinkOrList(source, name), IsOk());
     EXPECT_THAT(AccessTime(source, name), IsOkAndHolds(Not(old)));
+  }
+}
+
+// An open by handle of a directory whose name the kernel has not cached looks
+// for that name: it lists the parent (fs/exportfs/expfs.c:get_name) through the
+// mount that the handle is opened on, by that mount's rule for access times. So
+// the parent's moves under relatime if it is due, on every filesystem but
+// btrfs, which has a search of its own (btrfs_get_name); a file's handle asks
+// for no name. Through a noatime clone it moves none, and the name is cached
+// then: the same open through the other mount after it moves none either.
+TEST_F(CloneFactsTest, AnOpenByHandleOfADirectoryMayListItsParent) {
+  ASSERT_THAT(BackingMount(nullptr, Source(), nullptr,
+                           MS_REMOUNT | MS_BIND | MS_RELATIME, nullptr),
+              IsOk());
+  ASSERT_THAT(Mkdir(absl::StrCat(Covered(), "/below")), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor quiet_clone, CloneOf(Source()));
+  ASSERT_THAT(syscalls::mount_setattr(quiet_clone, "", AT_EMPTY_PATH,
+                                      {.attr_set = MOUNT_ATTR_NOATIME,
+                                       .attr_clr = MOUNT_ATTR__ATIME,
+                                       .propagation = 0,
+                                       .userns_fd = 0}),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor quiet, OpenRoot(quiet_clone));
+  ASSERT_OK_AND_ASSIGN(FileHandle directory,
+                       FileHandle::FromDirEntry(root, "covered/below"));
+  ASSERT_OK_AND_ASSIGN(FileHandle file,
+                       FileHandle::FromDirEntry(root, "covered/own"));
+  ASSERT_OK_AND_ASSIGN(absl::Time old, MakeAccessTimeOld(root, "covered"));
+
+  // Twice each time (DropCachesQuiesced): one drop keeps the names just used.
+  // That it forgets them, the last open shows.
+  ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
+  ASSERT_THAT(file.OpenOn(root, O_RDONLY), IsOk());
+  EXPECT_THAT(AccessTime(root, "covered"), IsOkAndHolds(old)) << "a file";
+
+  ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
+  ASSERT_THAT(directory.OpenOn(quiet, O_PATH), IsOk());
+  EXPECT_THAT(AccessTime(root, "covered"), IsOkAndHolds(old)) << "noatime";
+  ASSERT_THAT(directory.OpenOn(root, O_RDONLY | O_DIRECTORY), IsOk());
+  EXPECT_THAT(AccessTime(root, "covered"), IsOkAndHolds(old)) << "connected";
+
+  ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
+  ASSERT_THAT(directory.OpenOn(root, O_RDONLY | O_DIRECTORY), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, BackingFstatfs(root));
+  if (static_cast<uint32_t>(fs.f_type) == BTRFS_SUPER_MAGIC) {
+    EXPECT_THAT(AccessTime(root, "covered"), IsOkAndHolds(old));
+  } else {
+    EXPECT_THAT(AccessTime(root, "covered"), IsOkAndHolds(Not(old)));
   }
 }
 

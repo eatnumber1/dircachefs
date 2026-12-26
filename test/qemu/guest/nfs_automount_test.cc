@@ -68,7 +68,7 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
       sqlite3::Connection db,
       sqlite3::ConnectionFactory{.path = "/cache/dcfs.db"}.Open());
   MountFds mounts;
-  mounts.SetNoAtime(std::move(clones.no_atime));
+  mounts.SetNoAtime(std::move(clones.no_atime), clones.source_is_idmapped);
   absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
   ASSERT_OK_AND_ASSIGN(RootIdentity identity, ProbeRoot(ctx, root));

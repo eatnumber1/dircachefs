@@ -3686,17 +3686,44 @@ file", `formal/dcfs.tla`):
     reads nothing of the backing, is not built (row F3010).
 
 **Directories and symlinks: stamped in the cache only.** A listing and a
-symlink's target are served from the cache, so the backing filesystem's
-access time genuinely does not move (except at dcfs's own population, which
-reads the directory; a symlink's target is read through a clone that moves
-none: `CloneSourceNoAtime`). dcfs applies the backing mount's rule
+symlink's target are served from the cache, and what dcfs itself reads to
+fill it moves no access time either. It lists a directory (F3156; a listing, a
+lookup or a start may ask for it) and reads a symlink's target through a clone
+of SOURCE's mount that moves none (`CloneSourceNoAtime`). `OpenToList` alone
+opens a directory to be listed, and what it gives is all that `ReadNames`
+takes. (`O_NOATIME` would not do: the kernel refuses it for an object whose
+owner an idmapped mount does not map.) The kernel lists too: to open a
+directory by its handle, it may look for its name in the parent, through the
+mount that is asked. So dcfs opens a directory's handle on that clone first,
+and on the serving clone after it, when the name is known
+(`FileHandle::Open`; a link or a rename takes no two mounts). So the backing
+filesystem's access time does not move.
+dcfs applies the backing mount's rule
 (`Context::atime`, from its `statvfs` flags at startup: relatime, the
 default: if the cached access time is not after the modification or change
 time, or is a day old; strictatime: always; noatime: never) at every
-`READDIR`, `READDIRPLUS` and `READLINK` it serves, with the kernel's clock for
+`READDIR`, `READDIRPLUS` and `READLINK`, wherever the answer came from (if
+the row's attributes are unknown they are read first:
+`DirCacheFS::StampAtime`), with the kernel's clock for
 files (`FileClockNow`), and records the result in the database only
 (`TouchAtime`: a read,
-and a write transaction only when the time changes). Every later record of
+and a write transaction only when the time changes). Each part of a listing is
+stamped by the rule, as each `getdents64` is natively. When a time is due,
+`SourceStamps` asks whether the source takes one at all: not where it (its
+mount, file system or btrfs subvolume) is read-only, not of a directory under
+`nodiratime` or with `chattr +A`, and not of an object whose owner or group an
+idmapped mount does not map. A stat shows such an owner as 65534 (a setting,
+`kernel.overflowuid`), and a mount may map one to that very id, whose access
+time does move. So on an idmapped source an object that looks so is read there
+once, as the program read it; the row takes the source's time, and whether it
+moved is kept in memory (`Context::owner_is_mapped`) until a change of its
+attributes or the kernel's last `FORGET`. That is the one stamp that may read
+the disk. While no row of the cache changes, a time that was
+not due is not asked for again (`Context::atime_not_due`). dcfs reads the
+`+A` flag only where it has the directory open anyway, at a listing of the
+source and at a change of the flags, and keeps it in memory until the kernel's
+last `FORGET` of the directory (`Context::keeps_atime`): one listed from the
+cache alone since then is stamped, flag or not. Every later record of
 the row's attributes keeps the cached access time when it is the later one,
 so a refresh from the backing filesystem does not take it back, and the reply
 that a refresh is for says the same (`WithStatx`, F4074), as does every reply

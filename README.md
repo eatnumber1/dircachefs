@@ -2658,8 +2658,16 @@ recovery protocol, concurrency, and the test strategy.
   never read on the backing filesystem, so dcfs stamps the access time the
   backing mount's rule gives in its own database, never on the backing
   filesystem: it survives a restart of dcfs and is lost when the cache is
-  wiped (the backing filesystem's older one comes back), and a directory's
-  own `noatime` flag is not taken into account. After a power loss while a
+  wiped (the backing filesystem's older one comes back). It stamps none where
+  the backing filesystem takes none: read-only, `nodiratime`, an owner that
+  an idmapped mount does not map, and a directory with `chattr +A`. That last
+  flag dcfs knows of a directory that it has listed on the backing filesystem,
+  or whose flags were set through dcfs, only while the kernel keeps the
+  directory's inode. After that, or a restart of dcfs, one listed from the cache
+  alone is stamped all the same. So is one made through dcfs in a directory
+  with the flag, which it inherits on ext4 and xfs, until it is listed on the
+  backing filesystem; and a symlink that inherited it always. Neither is
+  mended yet (rows F3164 and F3165). After a power loss while a
   file was open, the next start leaves its attributes unknown and reads
   nothing; the first stat then shows what the backing filesystem kept,
   which may be the access time from before the last reads (the backing
@@ -2672,9 +2680,8 @@ recovery protocol, concurrency, and the test strategy.
   (the page cache's `filemap_read` calls `file_accessed`, Linux 6.18). The
   kernel writes that stamp back later (with the journal's next commit, or
   under `lazytime` at its dirtytime expiry, 12 hours by default), and the
-  write spins up a disk that has gone to sleep meanwhile. A directory's
-  first listing stamps the directory the same way, so under relatime a
-  directory can cost a second spin-up. Mount the backing filesystem
+  write spins up a disk that has gone to sleep meanwhile. A listing or a
+  readlink through dcfs stamps the cache alone. Mount the backing filesystem
   `noatime` to keep a sleeping disk asleep after reads; dcfs still supports
   atime, relatime and strictatime, as the backing mount sets them. Under
   `noatime` a file opened for reading still leaves dcfs an access-time mark,
@@ -2683,8 +2690,8 @@ recovery protocol, concurrency, and the test strategy.
   not know, which sends the disk a cache flush even if nothing is unwritten.
   The formal model shows each case
   (`formal/limitations/spinup_strictatime_writeback.cfg`,
-  `spinup_relatime_writeback.cfg`, `spinup_dir_relatime.cfg` and
-  `spinup_noatime_open_sync.cfg`; [`formal/README.md`](formal/README.md),
+  `spinup_relatime_writeback.cfg` and `spinup_noatime_open_sync.cfg`;
+  [`formal/README.md`](formal/README.md),
   "Spin-ups").
 - **Reflinks fail with `EOPNOTSUPP`; most ioctls with `ENOTTY`.** The
   kernel answers `FICLONE`, `FICLONERANGE` and `FIDEDUPERANGE` itself and

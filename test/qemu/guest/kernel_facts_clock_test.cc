@@ -9,14 +9,18 @@
 // v6.12), and each has its own setattr and update_time around it.
 #include <bits/time.h>
 #include <fcntl.h>
-#include <sys/stat.h>  // IWYU pragma: keep (struct stat)
+#include <linux/mount.h>  // IWYU pragma: keep (OPEN_TREE_CLONE)
+#include <sys/stat.h>     // IWYU pragma: keep (struct stat)
 #include <sys/utsname.h>
 
 #include <array>
 #include <cstddef>
 #include <ctime>
 #include <string>
+#include <utility>
+#include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -29,6 +33,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/coarse_clock.h"
@@ -38,6 +43,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::ElementsAre;
 
 struct Times {
   absl::Time atime;
@@ -184,6 +190,60 @@ TEST_F(FileClockFactsTest, AnAccessTimeEqualToAChangesIsDue) {
   ASSERT_THAT(List(), IsOk());
   ASSERT_OK_AND_ASSIGN(Times after, TimesOf(dir_));
   EXPECT_EQ(after.atime, next.atime);
+}
+
+// On an idmapped mount no access time moves of a directory whose owner or group
+// the mount does not map (fs/inode.c:atime_needs_update, HAS_UNMAPPED_ID), and
+// no stat tells it from one whose owner is mapped to the id that a stat shows
+// for none, which is a setting (kernel.overflowuid and kernel.overflowgid):
+// each of the three looks the same by default. dcfs leaves such a one to the
+// source for that (LetSourceStamp, dcfs/backing.cc).
+TEST_F(FileClockFactsTest, AnUnmappedOwnersAccessTimeDoesNotMove) {
+  constexpr uid_t kOverflowId = 65534;  // The default of both settings.
+  constexpr uid_t kUnmapped = 5;        // chosen: not root
+  constexpr uid_t kOtherUid = 4000;     // chosen
+  constexpr gid_t kOtherGid = 4001;     // chosen
+  auto set_overflow_ids = [](uid_t uid, gid_t gid) -> absl::Status {
+    RETURN_IF_ERROR(
+        WriteStringToFile("/proc/sys/kernel/overflowuid", absl::StrCat(uid)));
+    return WriteStringToFile("/proc/sys/kernel/overflowgid", absl::StrCat(gid));
+  };
+  absl::Cleanup restore = [&] {
+    EXPECT_THAT(set_overflow_ids(kOverflowId, kOverflowId), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor userns,
+                       UserNamespaceMappingRootTo(kOverflowId));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor clone,
+      syscalls::open_tree(DirFd::Cwd(), dir_, OPEN_TREE_CLONE));
+  ASSERT_THAT(IdmapDetachedMount(clone, userns), IsOk());
+  ASSERT_OK_AND_ASSIGN(opened_,
+                       BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY));
+  // The owner and group on the disk, what a stat shows, whether a listing moves
+  // the access time.
+  std::vector<std::string> seen;
+  for (auto [uid, gid] :
+       {std::pair<uid_t, gid_t>(0, 0), std::pair<uid_t, gid_t>(kUnmapped, 0),
+        std::pair<uid_t, gid_t>(0, kUnmapped)}) {
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), dir_, uid, gid, 0), IsOk());
+    for (auto [shown_uid, shown_gid] :
+         {std::pair<uid_t, gid_t>(kOverflowId, kOverflowId),
+          std::pair<uid_t, gid_t>(kOtherUid, kOtherGid)}) {
+      ASSERT_THAT(set_overflow_ids(shown_uid, shown_gid), IsOk());
+      ASSERT_THAT(Age(), IsOk());
+      ASSERT_OK_AND_ASSIGN(Times aged, TimesOf(dir_));
+      ASSERT_THAT(List(), IsOk());
+      ASSERT_OK_AND_ASSIGN(Times listed, TimesOf(dir_));
+      ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(opened_));
+      seen.push_back(absl::StrCat(uid, ":", gid, " as ", st.st_uid, ":",
+                                  st.st_gid,
+                                  listed.atime > aged.atime ? " moves" : ""));
+    }
+  }
+  EXPECT_THAT(
+      seen, ElementsAre("0:0 as 65534:65534 moves", "0:0 as 65534:65534 moves",
+                        "5:0 as 65534:65534", "5:0 as 4000:65534",
+                        "0:5 as 65534:65534", "0:5 as 65534:4001"));
 }
 
 }  // namespace

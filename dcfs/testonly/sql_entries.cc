@@ -3695,11 +3695,11 @@ bool CurrentRowsHaveTimes(const SqlDb &db) {
   });
 }
 
-// TouchAtime (metadata_cache.h): NotFound if there is no row; false for a row
-// whose attributes are not current and under noatime; else the stamp is `now`
-// (the fine clock's if the ctime is after it), and the atime is set to it, and
-// true, if it is due (strictatime; or an atime not after the mtime or the
-// ctime) or a day old or more, and not the stamp already.
+// TouchAtime (metadata_cache.h): NotFound if there is no row; kNotDue under
+// noatime; kUnknownAttrs for a row whose attributes are not current; else the
+// stamp is `now` (the fine clock's if the ctime is after it), and the atime is
+// set to it, and kMoved, if it is due (strictatime; or an atime not after the
+// mtime or the ctime) or a day old or more, and not the stamp already.
 SqlOutcome AtimeTouched(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
   TimePair now{Number(args[kNowDaysArgument]) * kDaySeconds,
@@ -3708,9 +3708,12 @@ SqlOutcome AtimeTouched(const SqlDb &db, std::span<const SqlCell> args) {
     if (row.Int("id") != Number(args[0])) {
       continue;
     }
-    if (row.Int("attrs_valid") != 1 ||
-        Number(args[kPolicyArgument]) == kNeverPolicy) {
+    if (Number(args[kPolicyArgument]) == kNeverPolicy) {
       out.rows = {{int64_t{0}}};
+      return out;
+    }
+    if (row.Int("attrs_valid") != 1) {
+      out.rows = {{int64_t{2}}};
       return out;
     }
     TimePair atime{row.Int("atime_s"), row.Int("atime_ns")};
@@ -3750,8 +3753,9 @@ absl::StatusOr<std::vector<SqlCells>> RunTouchAtime(
   };
   struct timespec now{.tv_sec = Number(args[kNowDaysArgument]) * kDaySeconds,
                       .tv_nsec = Number(args[kNowNanosecondsArgument])};
-  ASSIGN_OR_RETURN(bool changed, TouchAtime(ctx, Number(args[0]), now));
-  return std::vector<SqlCells>{{int64_t{changed}}};
+  ASSIGN_OR_RETURN(AtimeTouch touch,
+                   TouchAtime(ctx, Number(args[0]), now, [] { return true; }));
+  return std::vector<SqlCells>{{static_cast<int64_t>(touch)}};
 }
 
 // --- UpdateAttr ---

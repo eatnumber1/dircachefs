@@ -604,6 +604,10 @@ absl::Status sync_file_range(const FileDescriptor &fd, int64_t offset,
 // MS_* values; fs/namespace.c:statmount_sb_basic, Linux v6.18). An error if the
 // kernel did not fill them.
 absl::StatusOr<uint32_t> statmount_sb_flags(uint64_t mnt_id);
+// The same asking for STATMOUNT_MNT_BASIC: the mount's MOUNT_ATTR_* flags,
+// `mnt_attr` (MountRuleTest.WhereTheSourceTakesNoAccessTimeDcfsGivesNone sees
+// MOUNT_ATTR_IDMAP in it).
+absl::StatusOr<uint64_t> statmount_mnt_attr(uint64_t mnt_id);
 absl::Status fallocate(const FileDescriptor &fd, int mode, off_t offset,
                        off_t len);
 absl::StatusOr<size_t> pread(const FileDescriptor &fd, void *buf, size_t count,

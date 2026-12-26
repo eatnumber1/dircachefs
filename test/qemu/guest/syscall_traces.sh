@@ -101,29 +101,17 @@ fi
 # lookup's window whenever the daemon gets to it, as the 6 statements and a
 # transaction over the budget did.
 wait_ok barrier "$STRACE_COUNTERS" "$MNT" -- "$DAEMON_PID"
-# Observed, in design.md's order: the directory is opened and its mount id
-# read, getdents64 until the empty read, then for the one child openat
-# O_PATH, statx, name_to_handle_at, the generation (FS_IOC_GETVERSION wants
+# Observed, in design.md's order: the directory is opened, its mount id
+# read, getdents64 until the empty read, then for
+# the one child openat O_PATH, statx, name_to_handle_at, the generation
+# (FS_IOC_GETVERSION wants
 # a real descriptor, so the O_PATH one is reopened through /proc/self/fd,
 # design.md "File descriptors and handles, never paths" item 5), the xattr
-# names (listxattr of the magic link: empty) and the closes. (design.md
+# names (listxattr of the magic link: empty), its close, and last the
+# directory's flags (chattr +A) and its close. (design.md
 # lists the generation before name_to_handle_at; the code does it after.)
 strace_op cold-lookup stat "$MNT/known"
-strace_golden cold-lookup cold-lookup <<'EOT'
-openat(backing)
-statx(backing)
-getdents64(backing)
-getdents64(backing)
-openat(backing)
-statx(backing)
-name_to_handle_at(backing)
-openat(procfd)
-ioctl(backing)
-close(backing)
-listxattr(procfd)
-close(backing)
-close(backing)
-EOT
+strace_golden cold-lookup cold-lookup </tests/syscall_traces_lookup.golden
 strace_budget budget-cold-lookup cold-lookup
 stop_daemon
 DCFS_COUNTERS_FILE=/cache/counters-warm

@@ -19,8 +19,8 @@ dcfs/backing.h 8
 dcfs/backing_test.cc 6
 dcfs/context.h 1
 dcfs/device_id_test.cc 1
-dcfs/dir_cache_fs.cc 11
-dcfs/dir_cache_fs.h 10
+dcfs/dir_cache_fs.cc 8
+dcfs/dir_cache_fs.h 9
 dcfs/dir_cache_fs_test.cc 45
 dcfs/fork_split.h 1
 dcfs/fsck.h 1
@@ -28,7 +28,7 @@ dcfs/fsck_test.cc 1
 dcfs/fuse_request_channel_test.cc 1
 dcfs/main.cc 2
 dcfs/metadata_cache.cc 2
-dcfs/metadata_cache.h 6
+dcfs/metadata_cache.h 5
 dcfs/metadata_cache_test.cc 5
 dcfs/migrate_test.cc 2
 dcfs/mount_dcfs.cc 1

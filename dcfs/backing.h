@@ -767,30 +767,23 @@ struct Populated {
   // subvolume that could not be identified.
   absl::flat_hash_map<std::string, LookupResult> entries = {};
 };
-// Whose read a listing is. A request's (a READDIR, a LOOKUP's population)
-// moves the backing directory's access time, as the same listing made
-// natively would. The daemon's own (the re-read at a recovering start, which
-// no user asked for) moves none: O_NOATIME keeps getdents64 from touching it
-// (iterate_dir's file_accessed, include/linux/fs.h, Linux v7.3-rc7), and as
-// root dcfs passes that flag's ownership check (fs/namei.c:may_open). (A
-// symlink's target is read without moving one for either: ReadTarget.)
-// Tests: CrashedDaemonTest.ARecoveringStartMovesNoAccessTime*.
-enum class ListingFor { kRequest, kDaemon };
-// A request's listing (ListingFor::kRequest).
-absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir);
-// With `names_left`: ResourceExhausted, and nothing recorded, if `dir` has more
-// names than that; else what is left of it after them.
+// Lists `dir` on the backing filesystem and records it. It moves no access time
+// there, neither the directory's nor that of a symlink whose target it reads
+// (ReadTarget): a program's READDIR is stamped in the cache
+// (DirCacheFS::StampAtime), and nothing else that lists would natively move
+// one. With `names_left`: ResourceExhausted, and nothing recorded, if `dir` has
+// more names than that; else what is left of it after them.
 absl::StatusOr<Populated> PopulateDirectory(
-    Context &ctx, InodeId dir, ListingFor listing_for,
+    Context &ctx, InodeId dir,
     absl::optional_ref<size_t> names_left = std::nullopt);
 
 // A readdir's first steps (formal/dcfs.tla, RDFrom and ReaddirStep): whether
 // every name of `dir` has a row (ChildrenComplete, the list check); if not, one
-// population (for `listing_for`) and the check again. OK once each has one,
+// population and the check again. OK once each has one,
 // though some may be unknown; EAGAIN if another request kept the population
 // from being recorded (not populated again). `names_left`: PopulateDirectory's.
 absl::Status ListUntilComplete(
-    Context &ctx, InodeId dir, ListingFor listing_for,
+    Context &ctx, InodeId dir,
     absl::optional_ref<size_t> names_left = std::nullopt);
 
 // Looks `name` up in `parent`, resolving it from the backing filesystem if
@@ -1126,6 +1119,14 @@ absl::StatusOr<XattrBytes> ListXattrsFdSized(const Credentials &caller,
 // The target of the symlink `fd` refers to.
 absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd);
 
+// Reads the directory or symlink `id` once on the mount that dcfs serves from,
+// for no other purpose than that the source stamps its access time, by its own
+// rule: for a program's read of which the cache cannot tell whether the source
+// stamps it (SourceStamps), or could not record the time
+// (DirCacheFS::StampAtime). Of its row the type alone is used, which is known
+// where the other attributes are not.
+absl::Status StampOnSource(Context &ctx, InodeId id);
+
 // Changes to such an object (step 23.2), through `fd` instead of a handle
 // (open_by_handle_at cannot reach an object that has no row): as SetAttr,
 // SetXattr (without the read-back: nothing caches the value) and
@@ -1457,6 +1458,11 @@ class ProcDir final {
   absl::StatusOr<bool> MapsUid(pid_t tid, uid_t uid) const;
   absl::StatusOr<bool> MapsGid(pid_t tid, gid_t gid) const;
 
+  // Whether a stat shows an owner or a group that has no mapping as `uid` or
+  // as `gid`: two settings of the kernel, asked each time.
+  // Pinned: FileClockFactsTest.AnUnmappedOwnersAccessTimeDoesNotMove
+  absl::StatusOr<bool> LooksUnmapped(uid_t uid, gid_t gid) const;
+
   // The descriptor itself, /proc's root (O_PATH), for what the daemon reads
   // of its own process beneath it: its mount table and its start time
   // (dcfs/umount_helper.h). Invalid in a default ProcDir.
@@ -1475,6 +1481,23 @@ class ProcDir final {
   dev_t user_namespace_dev_ = 0;
   ino_t user_namespace_ino_ = 0;
 };
+
+// Whether the source gives `id`, a directory or a symlink whose row's
+// attributes are known, an access time at all when a program reads it, now that
+// one is due (TouchAtime). Not where the mount, the filesystem or the btrfs
+// subvolume is read-only; not to a directory under nodiratime, or one known to
+// be chattr +A; not to one whose owner or group the source's idmapped mount
+// does not map. Of one that looks so and is not known it lets the source
+// decide, a read of the disk, and takes its time into the row: false too, there
+// is nothing left to stamp. `now`: the clock's time.
+// MountRuleTest.WhereTheSourceTakesNoAccessTimeDcfsGivesNone compares each with
+// the same read without dcfs.
+absl::StatusOr<bool> SourceStamps(Context &ctx, const ProcDir &proc, InodeId id,
+                                  absl::Time now);
+// Asks the open directory `fd`, `id`'s, whether it is chattr +A, for
+// SourceStamps: no disk access. If it cannot be told it is taken for one that
+// is not.
+void LearnAtimeFlag(Context &ctx, InodeId id, const FileDescriptor &fd);
 
 }  // namespace dcfs
 

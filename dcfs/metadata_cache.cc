@@ -1360,7 +1360,50 @@ absl::Status RestoreAtimeStamp(Context &ctx, InodeId id, absl::Time stamp) {
       .status();
 }
 
-absl::StatusOr<bool> TouchAtime(Context &ctx, InodeId id, struct timespec now) {
+namespace {
+
+// The clock's `now` less a day cannot overflow. The difference of the two may:
+// an access time can be any that a program has set.
+bool IsADayOld(int64_t atime, int64_t now) {
+  constexpr int64_t kDaySeconds = int64_t{24} * 60 * 60;
+  return atime <= now - kDaySeconds;
+}
+
+}  // namespace
+
+absl::StatusOr<std::optional<struct timespec>> DueAtime(const Context &ctx,
+                                                        const RawTimes &times,
+                                                        struct timespec now) {
+  const auto &[atime, mtime, ctime] = times;
+  auto not_after = [](const struct timespec &a, const struct timespec &b) {
+    return a.tv_sec < b.tv_sec ||
+           (a.tv_sec == b.tv_sec && a.tv_nsec <= b.tv_nsec);
+  };
+  if (!not_after(ctime, now)) {
+    ASSIGN_OR_RETURN(absl::Time fine, ctx.fine_now().ToStatusOr());
+    now = absl::ToTimespec(fine);
+  }
+  // An atime not after mtime or ctime is updated, equal included
+  // (fs/inode.c:relatime_need_update, Linux v6.18).
+  // Pinned: FileClockFactsTest.AnAccessTimeEqualToAChangesIsDue
+  bool due = ctx.atime == AtimePolicy::kStrict || not_after(atime, mtime) ||
+             not_after(atime, ctime);
+  // And one 24 hours old or more (the same function).
+  // Read, not pinned: of a directory unchanged for a day, a listing would show
+  // an access time that is natively older, or newer.
+  if (due || IsADayOld(atime.tv_sec, now.tv_sec)) return now;
+  return std::nullopt;
+}
+
+absl::StatusOr<AtimeTouch> TouchAtime(
+    Context &ctx, InodeId id, struct timespec now,
+    absl::FunctionRef<absl::StatusOr<bool>()> source_stamps) {
+  const Context::AtimeNotDue &settled = ctx.atime_not_due;
+  if (ctx.atime == AtimePolicy::kRelative && settled.id == id &&
+      settled.changes == ctx.db.TotalChanges() &&
+      !IsADayOld(settled.atime, now.tv_sec)) {
+    return AtimeTouch::kNotDue;
+  }
   // Read first, outside any transaction: almost every listing or readlink
   // finds the atime recent (relatime), and a write transaction for each
   // would take the database's write lock for nothing (review L7).
@@ -1377,45 +1420,34 @@ absl::StatusOr<bool> TouchAtime(Context &ctx, InodeId id, struct timespec now) {
                      return absl::OkStatus();
                    }));
   if (!found) return NoInode(id);
-  if (!valid || ctx.atime == AtimePolicy::kNever) return false;
-  auto not_after = [](const struct timespec &a, const struct timespec &b) {
-    return a.tv_sec < b.tv_sec ||
-           (a.tv_sec == b.tv_sec && a.tv_nsec <= b.tv_nsec);
-  };
-  if (!not_after(ctime, now)) {
-    ASSIGN_OR_RETURN(absl::Time fine, ctx.fine_now().ToStatusOr());
-    now = absl::ToTimespec(fine);
+  if (ctx.atime == AtimePolicy::kNever) return AtimeTouch::kNotDue;
+  if (!valid) return AtimeTouch::kUnknownAttrs;
+  RawTimes times = {.atime = atime, .mtime = mtime, .ctime = ctime};
+  ASSIGN_OR_RETURN(std::optional<struct timespec> due,
+                   DueAtime(ctx, times, now));
+  if (!due.has_value()) {
+    ctx.atime_not_due = {
+        .id = id, .changes = ctx.db.TotalChanges(), .atime = atime.tv_sec};
+    return AtimeTouch::kNotDue;
   }
-  // An atime not after mtime or ctime is updated, equal included
-  // (fs/inode.c:relatime_need_update, Linux v6.18).
-  // Pinned: FileClockFactsTest.AnAccessTimeEqualToAChangesIsDue
-  bool due = ctx.atime == AtimePolicy::kStrict || not_after(atime, mtime) ||
-             not_after(atime, ctime);
-  // And one 24 hours old or more (the same function). The difference cannot
-  // overflow for a time that a program has set: one so old is before the ctime,
-  // which only the clock sets.
-  // Read, not pinned: of a directory unchanged for a day, a listing would show
-  // an access time that is natively older, or newer.
-  constexpr time_t kDaySeconds = 24 * 60 * 60;
-  bool old = now.tv_sec - atime.tv_sec >= kDaySeconds;
+  now = *due;
   // But not one that is `now` already (fs/inode.c:atime_needs_update).
   // Read, not pinned: one write of the row too few or too many, of the same
   // time.
   bool is_now = atime.tv_sec == now.tv_sec && atime.tv_nsec == now.tv_nsec;
-  if ((!due && !old) || is_now) return false;
-  // The write only if the row still holds what was read (nothing runs in
-  // between today; under coroutines nothing suspends between these SQLite
-  // calls either, and the compare keeps it right regardless).
-  int64_t changed = 0;
-  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(
-        changed, Execute(ctx, kSqlUpdateAtime, static_cast<int64_t>(now.tv_sec),
-                         static_cast<int64_t>(now.tv_nsec), id,
-                         static_cast<int64_t>(atime.tv_sec),
-                         static_cast<int64_t>(atime.tv_nsec)));
-    return absl::OkStatus();
+  if (is_now) return AtimeTouch::kNotDue;
+  ASSIGN_OR_RETURN(bool stamps, source_stamps());
+  if (!stamps) return AtimeTouch::kNotDue;
+  // The write only if the row still holds what was read, which it does: nothing
+  // runs in between, nor would under coroutines (no SQLite call suspends).
+  RETURN_IF_ERROR(ctx.db.Transaction([&] {
+    return Execute(ctx, kSqlUpdateAtime, static_cast<int64_t>(now.tv_sec),
+                   static_cast<int64_t>(now.tv_nsec), id,
+                   static_cast<int64_t>(atime.tv_sec),
+                   static_cast<int64_t>(atime.tv_nsec))
+        .status();
   }));
-  return changed > 0;
+  return AtimeTouch::kMoved;
 }
 
 absl::Status SetSymlink(Context &ctx, InodeId id, std::string_view target) {

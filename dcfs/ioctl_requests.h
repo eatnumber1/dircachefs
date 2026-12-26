@@ -174,6 +174,11 @@ struct IoctlRequest<BTRFS_IOC_SUBVOL_CREATE> {
   using Argument = const struct btrfs_ioctl_vol_args *;
 };
 template <>
+struct IoctlRequest<BTRFS_IOC_SUBVOL_SETFLAGS> {
+  static constexpr std::string_view kName = "BTRFS_IOC_SUBVOL_SETFLAGS";
+  using Argument = const __u64 *;
+};
+template <>
 struct IoctlRequest<BTRFS_IOC_SNAP_DESTROY> {
   static constexpr std::string_view kName = "BTRFS_IOC_SNAP_DESTROY";
   using Argument = const struct btrfs_ioctl_vol_args *;

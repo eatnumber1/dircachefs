@@ -3,9 +3,11 @@
 
 #include <fcntl.h>
 #include <linux/mount.h>
+#include <linux/stat.h>
 #include <sys/mount.h>
 #include <sys/statvfs.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -90,10 +92,20 @@ absl::StatusOr<FileDescriptor> CloneSourceNoAtime(
 }
 
 absl::StatusOr<SourceClones> CloneSourceToServe(const FileDescriptor &source) {
+  // Of SOURCE's own mount: a clone's is in no namespace, and cannot be asked.
+  constexpr std::string_view kQuestion = "is SOURCE's mount idmapped?";
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(source, "", AT_EMPTY_PATH, STATX_MNT_ID_UNIQUE),
+                   _ << kQuestion);
+  ASSIGN_OR_RETURN(uint64_t attributes,
+                   syscalls::statmount_mnt_attr(stx.stx_mnt_id),
+                   _ << kQuestion);
   ASSIGN_OR_RETURN(FileDescriptor serving, CloneSource(source));
   ASSIGN_OR_RETURN(FileDescriptor no_atime, CloneSourceNoAtime(source));
-  return SourceClones{.serving = std::move(serving),
-                      .no_atime = std::move(no_atime)};
+  return SourceClones{
+      .serving = std::move(serving),
+      .no_atime = std::move(no_atime),
+      .source_is_idmapped = (attributes & MOUNT_ATTR_IDMAP) != 0};
 }
 
 }  // namespace dcfs

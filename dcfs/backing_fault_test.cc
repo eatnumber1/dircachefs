@@ -1241,7 +1241,7 @@ class BackingBtimeFaultTest : public BackingFaultTest {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor no_atime,
         BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
-    mounts_.SetNoAtime(std::move(no_atime));
+    mounts_.SetNoAtime(std::move(no_atime), /*source_is_idmapped=*/false);
     ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
     ASSERT_THAT(Migrate(db_, root), IsOk());
     ASSERT_THAT(InitRoot(ctx_, std::move(owned)), IsOk());
@@ -1590,7 +1590,7 @@ class StartFaultTest : public BackingFaultTest {
     ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx, source));
     ASSERT_THAT(Migrate(db, root), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, OpenSource());
-    ctx.mounts.SetNoAtime(std::move(no_atime));
+    ctx.mounts.SetNoAtime(std::move(no_atime), /*source_is_idmapped=*/false);
     ASSERT_THAT(Startup(ctx, std::move(source), kBoot, kMount), IsOk());
     ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("dir"), kAfter, 0), IsOk());
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("lost"), kBefore), IsOk());
@@ -1704,7 +1704,7 @@ class StartFaultTest : public BackingFaultTest {
 
   absl::Status StartOn(Context &ctx, std::string_view boot) {
     ASSIGN_OR_RETURN(FileDescriptor no_atime, OpenSource());
-    ctx.mounts.SetNoAtime(std::move(no_atime));
+    ctx.mounts.SetNoAtime(std::move(no_atime), /*source_is_idmapped=*/false);
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
     return Startup(ctx, std::move(source), boot, kMount);
   }

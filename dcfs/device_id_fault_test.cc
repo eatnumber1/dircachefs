@@ -152,7 +152,9 @@ class DeviceIdFaultTest : public ::testing::Test {
     absl::StatusOr<FileDescriptor> fd =
         BackingOpenat(DirFd::Cwd(), path, O_PATH);
     if (!fd.ok()) return fd.status();
-    return IdentifySource(*fd);
+    absl::StatusOr<IdentifiedSource> source = IdentifySource(*fd);
+    if (!source.ok()) return source.status();
+    return source->identity;
   }
 };
 

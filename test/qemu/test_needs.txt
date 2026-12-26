@@ -793,6 +793,9 @@
 //test/qemu:kernel_facts_xfs_fsync_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_fsync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:lifecycle_test | fuse_io_uring | the io-uring-refused case sets /sys/module/fuse/parameters/enable_uring (guest/lifecycle.sh); it skips without it, and Linux 6.14 added it
+//test/qemu:listing_atime_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:listing_atime_test_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:listing_atime_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:mount_dcfs_systemd_test | io_counters | guest/mount_dcfs_systemd.sh:921 compares the disk's sectors-read counter for a verdict
