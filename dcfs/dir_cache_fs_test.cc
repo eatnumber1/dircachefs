@@ -112,8 +112,10 @@
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/debugging/stacktrace.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
+#include "absl/hash/hash.h"
 #include "absl/log/check.h"
 #include "absl/log/globals.h"
 #include "absl/log/initialize.h"
@@ -804,6 +806,9 @@ struct FaultSweep {
     std::string hook;
     std::string call;
     int j = 0;
+    size_t path = 0;  // PathHere, if by_path
+
+    friend bool operator==(const Site &, const Site &) = default;
   };
   bool recording = false;
   std::vector<Site> sites;
@@ -815,6 +820,10 @@ struct FaultSweep {
   std::optional<Site> target;
   int err = 0;
   std::string fired;  // The call that failed ("" until one has).
+  // Each step of a statement of dcfs's is a call too, and a site is a hook, a
+  // call and the calls of functions that lead there, not a place in an order:
+  // a helper's call fails once for each path to it.
+  bool by_path = false;
 };
 
 FaultSweep &Sweep() {
@@ -832,6 +841,9 @@ void SweepAtHook(absl::SourceLocation where) {
   }
 }
 
+// What a site's call begins with that is a step of a statement.
+constexpr std::string_view kStepOf = "sqlite3_step ";
+
 // How many wrapped libc calls (the backing filesystem's, see
 // NoTransactionAt) were made: the slope tests' backing syscalls.
 int64_t &WrappedCalls() {
@@ -839,23 +851,28 @@ int64_t &WrappedCalls() {
   return calls;
 }
 
+// The functions that are being run, as a number.
+size_t PathHere() {
+  constexpr int kDepth = 64;  // chosen: more than any path has
+  std::array<void *, kDepth> frames = {};
+  int depth = absl::GetStackTrace(frames.data(), kDepth, /*skip_count=*/1);
+  return absl::HashOf(
+      absl::MakeConstSpan(frames).first(static_cast<size_t>(depth)));
+}
+
 // In every wrapped libc call: the errno to fail it with, or 0.
-int InjectedFault(const char *call) {
-  ++WrappedCalls();
+int InjectedFault(std::string_view call) {
+  if (!absl::StartsWith(call, kStepOf)) ++WrappedCalls();
   FaultSweep &f = Sweep();
   if (f.at.empty()) return 0;  // Not after a hook (the test's own calls).
-  const int j = f.seen[call]++;
-  if (f.recording) {
-    bool known = false;
-    for (const FaultSweep::Site &s : f.sites) {
-      known = known || (s.hook == f.at && s.call == call && s.j == j);
-    }
-    if (!known) f.sites.push_back({.hook = f.at, .call = call, .j = j});
+  FaultSweep::Site site = {.hook = f.at, .call = std::string(call)};
+  if (f.by_path) {
+    site.path = PathHere();
+  } else {
+    site.j = f.seen[call]++;
   }
-  if (!f.target.has_value() || !f.fired.empty()) return 0;
-  if (f.target->hook != f.at || f.target->call != call || f.target->j != j) {
-    return 0;
-  }
+  if (f.recording && !absl::c_contains(f.sites, site)) f.sites.push_back(site);
+  if (f.target != site || !f.fired.empty()) return 0;
   f.fired = call;
   return f.err;
 }
@@ -886,6 +903,45 @@ Result Answer(std::string_view name, absl::FunctionRef<Result()> call) {
 
 }  // namespace
 }  // namespace dcfs
+
+// Built for NfsFaultSitesTest alone: other targets link a wrapper of their own.
+#ifdef DCFS_NFS_FAULT_SITES
+namespace dcfs {
+namespace {
+
+// Whether this step of `stmt` is the call to fail. The checker's statements
+// (kCheckerSql in dcfs/testonly/invariant_checker.cc) are not dcfs's, a
+// rollback that is not made leaves nothing to check, and the release of a
+// savepoint within a transaction does no I/O.
+bool FailStep(sqlite3_stmt *stmt) {
+  std::string_view sql = absl::NullSafeStringView(sqlite3_sql(stmt));
+  if (!Sweep().by_path || absl::StartsWith(sql, "/*invariant-checker*/") ||
+      absl::StartsWith(sql, "ROLLBACK") || absl::StartsWith(sql, "RELEASE")) {
+    return false;
+  }
+  return InjectedFault(absl::StrCat(kStepOf, sql)) != 0;
+}
+
+}  // namespace
+}  // namespace dcfs
+
+extern "C" {
+
+int __real_sqlite3_step(sqlite3_stmt *stmt);
+decltype(__real_sqlite3_step) __wrap_sqlite3_step;
+int __wrap_sqlite3_step(sqlite3_stmt *stmt) {
+  if (!dcfs::FailStep(stmt)) return __real_sqlite3_step(stmt);
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm("__dcfs_wrapper_calls_sqlite3_step"){
+          dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
+  sqlite3_set_errmsg(sqlite3_db_handle(stmt), SQLITE_IOERR_READ, "injected");
+  return SQLITE_IOERR_READ;
+}
+
+}  // extern "C"
+#endif  // DCFS_NFS_FAULT_SITES
 
 extern "C" int __real_fstatfs64(int d, struct statfs64 *b);
 
@@ -1957,7 +2013,13 @@ class DirCacheFSTest : public ::testing::Test {
     // guest's TEST_TMPDIR; best effort, as the source tree's.
     if (db_.Get() != nullptr) {
       EXPECT_THAT(db_.Close(), IsOk());
-      RemoveAll(DbPath());
+      ctx_.hidden_files.reset();  // Which closes its database.
+      // A close after a failure that a test made leaves the WAL.
+      for (std::string_view suffix : {"", "-wal", "-shm"}) {
+        RemoveAll(absl::StrCat(DbPath(), suffix));
+        RemoveAll(absl::StrCat(NamesDbPath(), suffix));
+      }
+      RemoveAll(MountStatsPath());
     }
     if (!source_.empty()) RemoveAll(source_);
   }
@@ -2873,11 +2935,15 @@ class DirCacheFSTest : public ::testing::Test {
   // As on NFS, whose server forgets a file with its last name: dcfs keeps a
   // removed one by a hidden name.
   void HideRemovedFiles(std::string_view boot_id = "boot") {
-    ctx_.filesystem.removal_renames_held_files = true;
+    HideRemovedFilesIn(ctx_, boot_id);
+    ASSERT_TRUE(ctx_.hidden_files.has_value());
+    hidden_ = &*ctx_.hidden_files;
+  }
+  void HideRemovedFilesIn(Context &ctx, std::string_view boot_id) {
+    ctx.filesystem.removal_renames_held_files = true;
     ASSERT_OK_AND_ASSIGN(
         sqlite3::Connection db,
-        sqlite3::ConnectionFactory{.path = absl::StrCat(DbPath(), ".names")}
-            .Open());
+        sqlite3::ConnectionFactory{.path = NamesDbPath()}.Open());
     ASSERT_OK_AND_ASSIGN(
         HiddenNameNotes notes,
         HiddenNameNotes::Open(
@@ -2888,9 +2954,25 @@ class DirCacheFSTest : public ::testing::Test {
                          syscalls::open(MountStatsPath(), O_RDONLY));
     ASSERT_OK_AND_ASSIGN(SillyRenames renames,
                          SillyRenames::Make(std::move(stats)));
-    hidden_ = &ctx_.hidden_files.emplace(std::move(notes), boot_id,
-                                         std::move(renames));
+    ctx.hidden_files.emplace(std::move(notes), boot_id, std::move(renames));
   }
+  // A new daemon on `boot_id`, as main.cc starts it, after a stop that was not
+  // clean, over a source whose removed files are hidden.
+  absl::Status StopAndStart(std::string_view boot_id) {
+    if (se_ != nullptr) EndSession(se_);
+    se_ = nullptr;
+    fs_.reset();
+    ctx_.mounts = MountFds();
+    RETURN_IF_ERROR(SetNoAtime(ctx_.mounts));
+    Sweep().at.clear();  // The test's calls, up to the start's own.
+    HideRemovedFiles(boot_id);
+    ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
+    Sweep().at = "Startup";
+    absl::Status started = Startup(ctx_, std::move(source), boot_id, kMountId);
+    Sweep().at.clear();
+    return started;
+  }
+
   // The NFS client has made `count` names of its own for removed files.
   void ClientMade(uint64_t count) {
     WriteFile(MountStatsPath(), MountStatsText(count));
@@ -2901,6 +2983,7 @@ class DirCacheFSTest : public ::testing::Test {
     EXPECT_THAT(st, IsOk());
     return st.ok() ? st->st_ino : 0;
   }
+  std::string NamesDbPath() const { return absl::StrCat(DbPath(), ".names"); }
   std::string MountStatsPath() const {
     return absl::StrCat(DbPath(), ".mountstats");
   }
@@ -19692,19 +19775,6 @@ class LeftHiddenNamesTest : public DirCacheFSTest {
     return FindNamesOfEarlierRuns(ctx_, *hidden_, boot_id);
   }
 
-  // A new daemon on `boot_id`, as main.cc starts it, after a stop that was not
-  // clean.
-  absl::Status StopAndStart(std::string_view boot_id) {
-    EndSession(se_);
-    se_ = nullptr;
-    fs_.reset();
-    ctx_.mounts = MountFds();
-    RETURN_IF_ERROR(SetNoAtime(ctx_.mounts));
-    HideRemovedFiles(boot_id);
-    ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
-    return Startup(ctx_, std::move(source), boot_id, kMountId);
-  }
-
   // How long the kernel may keep what a LOOKUP of `name` in `dir` tells of it:
   // 0, or for ever.
   bool IsKept(InodeId dir, std::string_view name) {
@@ -30789,10 +30859,15 @@ class FaultIteration : public DirCacheFSTest {
  public:
   void TestBody() override {}
 
-  void Begin() {
+  void Begin(std::string_view workload) {
     SetUp();
     MakeTree();
     Start();
+    if (OnNfs(workload)) {
+      ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+      HideRemovedFiles();
+      Sweep().by_path = true;
+    }
     checker_->RecordViolations(true);
     checker_->ObserveBackingCalls(SweepAtHook);
   }
@@ -30800,6 +30875,11 @@ class FaultIteration : public DirCacheFSTest {
   void End() {
     checker_->ObserveBackingCalls({});
     TearDown();
+  }
+
+  // Whether `workload` is of a source whose removed files dcfs hides.
+  static bool OnNfs(std::string_view workload) {
+    return absl::EndsWith(workload, "-on-nfs");
   }
 
   // For the self-check: the in-memory flag says the dirty set is empty.
@@ -30989,7 +31069,139 @@ class FaultIteration : public DirCacheFSTest {
       }
       if (!batch.empty()) BatchForget(batch);
       if (f3 != 0) Forget(f3, 1);
+    } else if (workload == "removals-on-nfs") {
+      RemovalsOnNfs();
+    } else if (workload == "refusals-on-nfs") {
+      RefusalsOnNfs();
+    } else if (workload == "directories-on-nfs") {
+      DirectoriesOnNfs();
+    } else if (workload == "start-on-nfs") {
+      StartOnNfs();
     }
+  }
+
+  // Opens `name`, a file with a name that a program then removes: it keeps the
+  // file.
+  InodeId Hold(InodeId dir, std::string_view name) {
+    InodeId id = dir == 0 ? 0 : L(dir, name);
+    if (id == 0) return 0;
+    if (auto [open, fh] = Open(id, O_RDONLY); open.error == 0) {
+      held_[id] = {.fh = fh, .size = Getattr(id).second.size};
+    }
+    return id;
+  }
+  void LetGo(InodeId id) {
+    auto held = held_.extract(id);
+    if (held.empty()) return;
+    Release(id, held.mapped().fh);
+    Forget(id, LookupsHeld(fs_->bookkeeping(), id));
+  }
+
+  void RemovalsOnNfs() {
+    InodeId d = L(kRootInode, "d");
+    InodeId f1 = Hold(kRootInode, "f1");
+    Unlink(kRootInode, "f1");
+    (void)List(kRootInode, true);
+    if (f1 != 0) Getattr(f1);
+    // One with another name.
+    InodeId f2 = Hold(kRootInode, "f2");
+    if (f2 != 0 && d != 0) Link(f2, d, "f2");
+    Unlink(kRootInode, "f2");
+    if (d != 0) L(d, "f2");
+    // One that another replaces.
+    InodeId g1 = Hold(d, "g1");
+    if (d != 0) Rename(kRootInode, "f3", d, "g1");
+    // A program's own use of a hidden name.
+    absl::StatusOr<std::vector<std::string>> hidden = HiddenIn(source_);
+    if (hidden.ok() && !hidden->empty()) Mkdir(kRootInode, hidden->front());
+    // A removal of which the NFS client makes a name too.
+    ClientMade(1);
+    if (d != 0) {
+      Unlink(d, "g2");
+      (void)List(d, true);
+    }
+    for (InodeId id : {f1, f2, g1}) LetGo(id);
+    // The next change takes those that waited for one.
+    Mkdir(kRootInode, "made");
+    if (d != 0) Mkdir(d, "made");
+    Hold(d, "g1");
+    if (d != 0) Unlink(d, "g1");
+  }
+
+  // Replacements that the server refuses, or does though it says no: of each
+  // of dcfs's own calls and of the program's.
+  void RefusalsOnNfs() {
+    using enum NameChange;
+    const std::deque<NameChange> kChanges[] = {
+        {kDone, kRefused},           {kDone, kDoneButFailed},
+        {kRefused, kDone, kRefused}, {kRefused, kDone, kRefused, kRefused},
+        {kRefused, kRefused},        {kDoneButFailed}};
+    InodeId d = L(kRootInode, "d");
+    if (d == 0) return;
+    for (const std::deque<NameChange> &changes : kChanges) {
+      InodeId replaced = Hold(d, "g1");
+      Created made = Create(kRootInode, "new", O_RDWR);
+      if (made.reply.error == 0) Release(made.id, made.fh);
+      NameChanges() = changes;
+      Rename(kRootInode, "new", d, "g1");
+      NameChanges().clear();
+      Mkdir(d, "made");
+      if (replaced != 0) Getattr(replaced);
+    }
+  }
+
+  void DirectoriesOnNfs() {
+    for (std::string_view name : {"e1", "e2"}) {
+      InodeId dir = L(kRootInode, name);
+      if (dir == 0) continue;
+      Created made = Create(dir, "open", O_RDWR);
+      if (made.reply.error != 0) continue;
+      held_[made.id] = {.fh = made.fh, .size = 0};
+      Unlink(dir, "open");
+    }
+    Simple(FUSE_RMDIR, kRootInode, "e1");
+    Mkdir(kRootInode, "new");
+    Rename(kRootInode, "new", kRootInode, "e2");
+    (void)List(kRootInode, true);
+    std::vector<InodeId> held;
+    for (const auto &[id, file] : held_) held.push_back(id);
+    if (!held.empty()) LetGo(held.front());
+  }
+
+  // A daemon that dies with two files hidden, and with a name taken from a
+  // third that it was to replace; and the one after it.
+  void StartOnNfs() {
+    InodeId d = L(kRootInode, "d");
+    Hold(kRootInode, "f1");
+    InodeId f2 = Hold(kRootInode, "f2");
+    if (f2 != 0 && d != 0) Link(f2, d, "f2");
+    Unlink(kRootInode, "f1");
+    Unlink(kRootInode, "f2");
+    held_.clear();  // The kernel's, which goes with the daemon.
+    // As a replacement leaves it between its two renames. The calls are the
+    // test's own.
+    Sweep().at.clear();
+    WriteFile(Path("e1/taken"), "text");
+    if (absl::StatusOr<FileDescriptor> fd =
+            BackingOpenat(DirFd::Cwd(), Path("e1"), O_RDONLY | O_DIRECTORY);
+        fd.ok()) {
+      absl::StatusOr<FileHandle> e1 = FileHandle::FromFd(*fd);
+      ASSERT_THAT(e1, IsOk());
+      hidden_
+          ->Take({.name = {.directory = 0, .name = "file"},
+                  .hidden_name = "taken"},
+                 *e1)
+          .IgnoreError();
+    }
+    if (!StopAndStart("boot").ok()) {
+      started_ = false;
+      return;
+    }
+    Start(/*after_startup=*/true);
+    FileDescriptor fusectl;
+    fs_->KeepForDeadConnections({}, fusectl);
+    Mkdir(kRootInode, "made");
+    if (d = L(kRootInode, "d"); d != 0) L(d, "f2");
   }
 
   // The invariants now, then after an unclean start on the same database
@@ -30997,19 +31209,39 @@ class FaultIteration : public DirCacheFSTest {
   // violation, as found.
   std::vector<std::string> CheckAndRecover() {
     std::vector<std::string> found;
-    if (absl::Status s = checker_->CheckAll(ctx_, Book()); !s.ok()) {
+    // Whatever failed, a program keeps the file that it has open.
+    for (const auto &[id, file] : held_) {
+      auto [reply, attr] = Getattr(id);
+      if (reply.error != 0 || attr.size != file.size) {
+        found.push_back(absl::StrCat("the open file ", id, " is lost: error ",
+                                     reply.error, ", size ", attr.size));
+      }
+    }
+    if (sqlite3_get_autocommit(db_.Get()) == 0) {
+      found.emplace_back("a transaction is left open");
+    }
+    // One whose start failed served nobody.
+    if (absl::Status s =
+            started_ ? checker_->CheckAll(ctx_, Book()) : absl::OkStatus();
+        !s.ok()) {
       found.push_back(absl::StrCat("after the workload: ", s));
     }
     MountFds mounts;
-    Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+    // Its own connection: one whose commit failed says so for good.
+    absl::StatusOr<sqlite3::Connection> db =
+        sqlite3::ConnectionFactory{.path = DbPath()}.Open();
+    if (!db.ok()) return {db.status().ToString()};
+    recovered_ = *std::move(db);
+    Context ctx{.db = *recovered_, .mounts = mounts, .rng = bitgen_};
     ctx.events = observers_.get();
+    if (ctx_.hidden_files.has_value()) HideRemovedFilesIn(ctx, "boot");
     if (absl::Status set = SetNoAtime(mounts); !set.ok()) {
       return {set.ToString()};
     }
     absl::StatusOr<FileDescriptor> source = OpenSource();
     absl::Status started =
         !source.ok() ? source.status()
-        : SetCleanShutdown(db_, false).ok()
+        : SetCleanShutdown(*recovered_, false).ok()
             ? Startup(ctx, *std::move(source), "boot", kMountId)
             : absl::InternalError("SetCleanShutdown");
     if (!started.ok()) {
@@ -31024,6 +31256,18 @@ class FaultIteration : public DirCacheFSTest {
     observers_->Remove(checker_.get());
     return found;
   }
+
+ private:
+  struct HeldFile {
+    uint64_t fh = 0;
+    uint64_t size = 0;
+  };
+  // The files that a program has open.
+  absl::btree_map<InodeId, HeldFile> held_;
+  // Whether the daemon that the workload started runs.
+  bool started_ = true;
+  // The recovery's, which the checker has a hook on.
+  std::optional<sqlite3::Connection> recovered_;
 };
 
 // `err`'s name, for a finding.
@@ -31071,10 +31315,11 @@ SweepResult SweepWorkload(
   f = FaultSweep();
   {
     FaultIteration it;
-    it.Begin();
+    it.Begin(workload);
     f.recording = true;
     it.Run(workload);
     f.recording = false;
+    f.by_path = false;
     f.at.clear();
     for (const std::string &v : it.CheckAndRecover()) {
       result.findings.push_back(absl::StrCat(workload, " (no fault): ", v));
@@ -31093,13 +31338,15 @@ SweepResult SweepWorkload(
   for (const FaultSweep::Site &site : sites) {
     if (result.iterations == max_iterations) break;
     const std::string key =
-        absl::StrCat(site.hook, " ", site.call, " #", site.j);
+        absl::StrCat(site.hook, " ", site.call, " #", site.j,
+                     site.path == 0 ? "" : absl::StrCat(" path ", site.path));
     if (!done.insert(key).second) continue;
     ++result.calls;
     for (int err : ErrnosFor(site.call)) {
       f = FaultSweep();
       FaultIteration it;
-      it.Begin();  // (Start's own backing calls are not the workload's.)
+      it.Begin(
+          workload);  // (Start's own backing calls are not the workload's.)
       f.target = site;
       f.err = err;
       it.Run(workload);
@@ -31130,11 +31377,12 @@ absl::Time ClockNow() {
   return absl::TimeFromTimespec(*now);
 }
 
-TEST(FaultSitesTest, EveryBackingCallSiteFailedOnce) {
+// Every site of `workloads` failed once, with no finding.
+void SweepWorkloads(std::span<const char *const> workloads) {
   const absl::Time start = ClockNow();
   SweepResult all;
   absl::flat_hash_set<std::string> done;
-  for (const char *workload : kWorkloads) {
+  for (const char *workload : workloads) {
     const absl::Time began = ClockNow();
     SweepResult r = SweepWorkload(workload, done);
     absl::PrintF(
@@ -31156,6 +31404,26 @@ TEST(FaultSitesTest, EveryBackingCallSiteFailedOnce) {
       absl::StrJoin(all.silent, " "));
   EXPECT_GT(all.calls, 0);
   EXPECT_THAT(all.findings, ::testing::IsEmpty());
+}
+
+TEST(FaultSitesTest, EveryBackingCallSiteFailedOnce) {
+  SweepWorkloads(kWorkloads);
+}
+
+// On NFS, where dcfs keeps a removed file by a hidden name: every backing call
+// and every step of a statement, of the cache's database and of the notes', by
+// the backing call before it.
+TEST(NfsFaultSitesTest, EveryCallOfARemovalOnNfsFailedOnce) {
+  SweepWorkloads({{"removals-on-nfs"}});
+}
+TEST(NfsFaultSitesTest, EveryCallOfARefusalOnNfsFailedOnce) {
+  SweepWorkloads({{"refusals-on-nfs"}});
+}
+TEST(NfsFaultSitesTest, EveryCallOfADirectorysRemovalOnNfsFailedOnce) {
+  SweepWorkloads({{"directories-on-nfs"}});
+}
+TEST(NfsFaultSitesTest, EveryCallOfAStartOnNfsFailedOnce) {
+  SweepWorkloads({{"start-on-nfs"}});
 }
 
 // The sweep's self-check: an iteration that breaks an invariant is

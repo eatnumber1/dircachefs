@@ -67,6 +67,7 @@ GUEST_LIMITS = {
     "//dcfs:dir_cache_fs_fault_interruption_point_ignored_test": ("short", 156, 5.05, 22.4, "2026-12-19", "plain"),
     "//dcfs:dir_cache_fs_fault_phase3_before_syscall_test": ("moderate", 157, 7.0, 26.3, "2026-12-19", "plain"),
     "//dcfs:dir_cache_fs_fault_rename_phase3_before_syscall_test": ("short", 157, 4.9, 11.9, "2026-12-19", "plain"),
+    "//dcfs:dir_cache_fs_fault_sites_nfs_test": ("long", 1, 85.0, 127.0, "2026-12-26", "plain"),
     "//dcfs:dir_cache_fs_fault_sites_test": ("eternal", 161, 49.1, 494.5, "2026-12-19", "plain"),
     "//dcfs:dir_cache_fs_fault_skip_mark_unknown_test": ("moderate", 157, 5.1, 30.4, "2026-12-19", "plain"),
     "//dcfs:dir_cache_fs_fault_snapshot_after_syncfs_test": ("short", 157, 5.9, 21.6, "2026-12-19", "plain"),
