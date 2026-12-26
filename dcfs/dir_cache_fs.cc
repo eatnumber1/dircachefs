@@ -62,6 +62,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
+#include "dcfs/fuse_init_policy.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -73,9 +74,9 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/sync_point.h"
 #include "dcfs/time_convert.h"
-#include "fusewire/fuse_init_policy.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/init_choice.h"
 #include "fusewire/kernel_cache.h"
 #include "fusewire/proc_dir.h"
 

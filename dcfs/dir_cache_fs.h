@@ -43,9 +43,9 @@
 #include "dcfs/rename_plan.h"
 #include "dcfs/sync_point.h"
 #include "dcfs/written_files.h"
-#include "fusewire/fuse_init_policy.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/init_choice.h"
 #include "fusewire/proc_dir.h"
 
 namespace dcfs {

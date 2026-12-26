@@ -40,10 +40,10 @@
 #include "bedrock/syscalls_process.h"
 #include "bedrock/termination_signals.h"
 #include "examples/loopback/mount_request.h"
-#include "fusewire/fuse_init_policy.h"
 #include "fusewire/fuse_mount.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/init_choice.h"
 #include "fusewire/session_loop.h"
 
 namespace loopback {

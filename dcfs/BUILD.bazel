@@ -924,6 +924,7 @@ exports_files(
       "as_caller.cc",
       "backing.cc",
       "dir_cache_fs.cc",
+      "fuse_init_policy.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
 )
@@ -997,6 +998,40 @@ qemu_cc_test(
     ],
 )
 
+# What dcfs answers a FUSE_INIT (fuse_init_policy.h).
+cc_library(
+    name = "fuse_init_policy",
+    hdrs = ["fuse_init_policy.h"],
+    srcs = ["fuse_init_policy.cc"],
+    visibility = [
+        "//tools/fuse_extract:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
+    deps = [
+      "//fusewire:fuse_wire",
+      "//fusewire:init_choice",
+      "//bedrock:status",
+      "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "fuse_init_policy_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fuse_init_policy_test.cc"],
+    deps = [
+      ":fuse_init_policy",
+      "//fusewire:fuse_wire",
+      "//fusewire:init_choice",
+      "//fusewire:linux_uapi_fuse",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@googletest//:gtest_main",
+    ],
+)
+
 # Every request but INIT and DESTROY, decoded by SessionLoop, served by
 # DirCacheFS (fuse_dispatch.h), and INIT's choice and the session's end.
 cc_library(
@@ -1010,7 +1045,7 @@ cc_library(
       ":protocol_events",
       ":dcfs_ioctl",
       ":dir_cache_fs",
-      "//fusewire:fuse_init_policy",
+      "//fusewire:init_choice",
       "//fusewire:fuse_request",
       "//fusewire:fuse_wire",
       ":metadata_cache",
@@ -1867,7 +1902,8 @@ cc_library(
     deps = [
         "//fusewire:proc_dir",
       ":backing_filesystem",
-      "//fusewire:fuse_init_policy",
+      ":fuse_init_policy",
+      "//fusewire:init_choice",
       "//fusewire:linux_uapi_fuse",
       ":handle_walks",
       ":lifetime_table",
@@ -1936,7 +1972,8 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//bedrock:credentials",
     ":dir_cache_fs",
     ":fuse_dispatch",
-    "//fusewire:fuse_init_policy",
+    ":fuse_init_policy",
+    "//fusewire:init_choice",
     "//fusewire:fuse_wire",
     "//bedrock:fusectl",
     "//fusewire:linux_uapi_fuse",

@@ -69,7 +69,7 @@ using ::testing::IsEmpty;
 constexpr uint64_t kRootNode = FUSE_ROOT_ID;
 constexpr uint64_t kFileNode = 2;
 constexpr uint64_t kHandle = 7;
-// dcfs's own (fusewire/fuse_init_policy.h: kMaxWritePages, ReadBufferSize), so
+// dcfs's own (fusewire/init_choice.h: kMaxWritePages, ReadBufferSize), so
 // that a WRITE here is as large as one that dcfs would get.
 constexpr uint16_t kMaxPages = 256;
 constexpr uint32_t kMaxWrite = uint32_t{kMaxPages} * 4096;

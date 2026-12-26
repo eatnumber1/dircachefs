@@ -89,7 +89,7 @@ cc_test(
     srcs = ["expectations_test.cc"],
     deps = [
         ":expectations",
-        "//fusewire:fuse_init_policy",
+        "//dcfs:fuse_init_policy",
         "//fusewire:fuse_wire",
         "//fusewire:linux_uapi_fuse",
         "//bedrock:span_of",
@@ -343,7 +343,7 @@ DIRENT_PROOFS = {
 }
 REPLY_PROOFS = {
     "reply_header": ("proof_only/harness_reply.cc", ":reply_rules_lib"),
-    "reply_init": ("proof_only/harness_init.cc", "//fusewire:fuse_init_policy"),
+    "reply_init": ("proof_only/harness_init.cc", "//dcfs:fuse_init_policy"),
     "reply_computed": ("proof_only/harness_computed.cc", "@absl//absl/time"),
 }
 
@@ -711,7 +711,7 @@ canary(
     shape_source = "proof_only/harness_init.cc",
     plant = {"granted_ |= offered_ & bit;": "granted_ |= bit;"},
     src = "//fusewire:fuse_wire.cc",
-    deps = ["//fusewire:fuse_init_policy"],
+    deps = ["//dcfs:fuse_init_policy"],
 )
 
 canary(
@@ -724,7 +724,7 @@ canary(
         ),
     },
     src = "//fusewire:fuse_wire.cc",
-    deps = ["//fusewire:fuse_init_policy"],
+    deps = ["//dcfs:fuse_init_policy"],
 )
 
 # FUSE_PARALLEL_DIROPS: a kernel offers it, and dcfs is not written for it.
@@ -738,8 +738,8 @@ canary(
             "  bool max_pages = choice.grants.Grant(InitFlag::kMaxPages);"
         ),
     },
-    src = "//fusewire:fuse_init_policy.cc",
-    deps = ["//fusewire:fuse_init_policy"],
+    src = "//dcfs:fuse_init_policy.cc",
+    deps = ["//dcfs:fuse_init_policy"],
 )
 
 # With what INIT_EXT stands for refused, the kernel reads no upper flag.
@@ -752,8 +752,8 @@ canary(
             "InitFlag::kAsyncDio}) {"
         ),
     },
-    src = "//fusewire:fuse_init_policy.cc",
-    deps = ["//fusewire:fuse_init_policy"],
+    src = "//dcfs:fuse_init_policy.cc",
+    deps = ["//dcfs:fuse_init_policy"],
 )
 
 # The kernel would keep a target whose every read dcfs must stamp.
@@ -766,8 +766,8 @@ canary(
             "if (symlink_rereads != SymlinkRereads::kKernel) {"
         ),
     },
-    src = "//fusewire:fuse_init_policy.cc",
-    deps = ["//fusewire:fuse_init_policy"],
+    src = "//dcfs:fuse_init_policy.cc",
+    deps = ["//dcfs:fuse_init_policy"],
 )
 
 canary(
@@ -779,8 +779,8 @@ canary(
             ".max_pages = max_pages ? uint16_t{32} : uint16_t{0},"
         ),
     },
-    src = "//fusewire:fuse_init_policy.cc",
-    deps = ["//fusewire:fuse_init_policy"],
+    src = "//dcfs:fuse_init_policy.cc",
+    deps = ["//dcfs:fuse_init_policy"],
 )
 
 canary(
@@ -790,8 +790,8 @@ canary(
     plant = {"if (!choice.grants.Grant(flag)) {": (
         "if (!choice.grants.Grant(flag) && flag != InitFlag::kDontMask) {"
     )},
-    src = "//fusewire:fuse_init_policy.cc",
-    deps = ["//fusewire:fuse_init_policy"],
+    src = "//dcfs:fuse_init_policy.cc",
+    deps = ["//dcfs:fuse_init_policy"],
 )
 
 canary(

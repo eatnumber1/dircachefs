@@ -39,9 +39,9 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/termination_signals.h"
 #include "fusewire/fuse_device.h"
-#include "fusewire/fuse_init_policy.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/init_choice.h"
 
 namespace dcfs {
 namespace {
@@ -312,7 +312,7 @@ absl::Status SessionLoop::AnswerInit(uint64_t unique, const InitOffer &offer) {
   // FUSE_KERNEL_VERSION, Linux v7.3-rc7); libfuse refused a lower one and
   // answered a higher one with its own version for a second INIT, which no
   // kernel dcfs serves sends. Below 7.41 is a kernel older than the minimum
-  // russ ruled (fuse_init_policy.h: kMinimumProtocolMinor).
+  // russ ruled (init_choice.h: kMinimumProtocolMinor).
   if (offer.major != kFuseProtocolMajor ||
       offer.minor < kMinimumProtocolMinor) {
     return FailedPreconditionErrorBuilder()

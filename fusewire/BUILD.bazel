@@ -18,7 +18,6 @@ tree_files()
 # tools/parser_proof.
 exports_files(
     [
-        "fuse_init_policy.cc",
         "fuse_wire.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
@@ -38,7 +37,7 @@ cc_library(
       ":proc_dir",
       "//bedrock:capability_set",
       "//bedrock:credentials",
-      ":fuse_init_policy",
+      ":init_choice",
       ":fuse_wire",
       "//bedrock:proc_status",
       "//bedrock:ret_check",
@@ -190,40 +189,17 @@ cc_test(
     ],
 )
 
-# What dcfs answers a FUSE_INIT (fuse_init_policy.h), for fuse_wire to
-# encode.
+# What a file system answers a FUSE_INIT, and the bounds its answer keeps.
 cc_library(
-    name = "fuse_init_policy",
-    hdrs = ["fuse_init_policy.h"],
-    srcs = ["fuse_init_policy.cc"],
+    name = "init_choice",
+    hdrs = ["init_choice.h"],
     visibility = [
         "//dcfs:__pkg__",
-        "//dcfs/testonly:__pkg__",
         "//examples/loopback:__pkg__",
         "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
-    deps = [
-      ":fuse_wire",
-      "//bedrock:status",
-      "@absl//absl/status:statusor",
-    ],
-)
-
-cc_test(
-    name = "fuse_init_policy_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["fuse_init_policy_test.cc"],
-    deps = [
-      ":fuse_init_policy",
-      ":fuse_wire",
-      ":linux_uapi_fuse",
-      "@absl//absl/status",
-      "@absl//absl/status:status_matchers",
-      "@absl//absl/status:statusor",
-      "@googletest//:gtest_main",
-    ],
+    deps = [":fuse_wire"],
 )
 
 qemu_cc_test(
@@ -326,7 +302,7 @@ wrapped_qemu_cc_test(
       "//bedrock:span_of",
       "@absl//absl/base:nullability",
       "@absl//absl/algorithm:container",
-      ":fuse_init_policy",
+      ":init_choice",
       ":fuse_request",
       ":fuse_wire",
       ":linux_uapi_fuse",
@@ -393,7 +369,7 @@ cc_library(
     deps = [
       "//bedrock:span_of",
       ":fuse_device",
-      ":fuse_init_policy",
+      ":init_choice",
       ":fuse_request",
       ":fuse_wire",
       ":interrupts",

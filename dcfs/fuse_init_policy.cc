@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "fusewire/fuse_init_policy.h"
+#include "dcfs/fuse_init_policy.h"
 
 #include <cstdint>
 #include <string_view>
@@ -8,6 +8,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/status.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/init_choice.h"
 
 namespace dcfs {
 namespace {

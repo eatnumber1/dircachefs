@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The INIT reply dcfs chooses for an offer.
-#include "fusewire/fuse_init_policy.h"
+#include "dcfs/fuse_init_policy.h"
 
 #include <linux/fuse.h>
 
@@ -12,6 +12,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/init_choice.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

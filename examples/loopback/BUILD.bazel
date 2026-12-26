@@ -31,7 +31,7 @@ cc_binary(
     visibility = ["//visibility:private"],
     deps = [
         "//bedrock:fork_split",
-        "//fusewire:fuse_init_policy",
+        "//fusewire:init_choice",
         "//fusewire:fuse_mount",
         "//fusewire:fuse_request",
         "//fusewire:fuse_wire",

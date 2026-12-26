@@ -245,7 +245,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   void Refuse(const RequestHeader &header, const absl::Status &refusal);
   // Answers the INIT `offer` of request `unique` with the handler's choice,
   // the session then initialized; or, the version refused (major 7, minor
-  // kMinimumProtocolMinor or later: fuse_init_policy.h), the handler's
+  // kMinimumProtocolMinor or later: init_choice.h), the handler's
   // refusal or a choice the read buffers cannot hold, why, the session left
   // awaiting an INIT, which ServeMessage answers EPROTO.
   absl::Status AnswerInit(uint64_t unique, const InitOffer &offer);
@@ -316,7 +316,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // in the blocking loop; Begin and End pair like a stack).
   std::vector<uint64_t> serving_;
   // The buffers the loop's reads fill: ReadBufferSize's bytes each
-  // (fusewire/fuse_init_policy.h), so every request the kernel may send after
+  // (fusewire/init_choice.h), so every request the kernel may send after
   // the INIT reply fits (AnswerInit refuses a choice they cannot hold).
   // Invariant: a message being served points into
   // buffer_ (ServeNext's read) or into a string of queued_ (moved out to

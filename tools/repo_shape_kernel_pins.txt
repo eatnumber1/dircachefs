@@ -46,7 +46,7 @@ dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c:fuse_do_ioctl|write|1
 dcfs/dir_cache_fs.cc|fs/overlayfs/inode.c:ovl_fileattr_set|write|1
 dcfs/dir_cache_fs.cc|fs/open.c:build_open_flags|write|1
 dcfs/dir_cache_fs.h|fs/btrfs/inode.c:btrfs_del_inode_from_root|write|1
-fusewire/fuse_init_policy.h|fs/fuse/dev.c:fuse_dev_do_read|write|1
+fusewire/init_choice.h|fs/fuse/dev.c:fuse_dev_do_read|write|1
 fusewire/fuse_request.cc|fs/inode.c:inode_owner_or_capable kernel/capability.c|write|1
 fusewire/fuse_wire.h|include/uapi/linux/fuse.h|write|1
 fusewire/fuse_wire.h|fs/fuse/dev.c:fuse_dev_do_write|write|2

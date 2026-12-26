@@ -945,7 +945,7 @@ cc_library(
     hdrs = ["served.h"],
     visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
-        "//fusewire:fuse_init_policy",
+        "//dcfs:fuse_init_policy",
         "//fusewire:fuse_wire",
         "//fusewire:linux_uapi_fuse",
         "//bedrock:span_of",

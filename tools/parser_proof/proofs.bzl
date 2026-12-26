@@ -200,7 +200,7 @@ def call_run(
             "//dcfs:backing",
             "//bedrock:capability_set",
             "//bedrock:credentials",
-            "//fusewire:fuse_init_policy",
+            "//fusewire:init_choice",
             "//bedrock:syscalls",
             "@absl//absl/status",
             "@absl//absl/status:statusor",
