@@ -26,94 +26,12 @@ process (its waves and file ownership table) is in `history.md`.
 
 ## A step, start to finish
 
-1. **Prepare.** Steps run in long-lived lane clones,
-   `~/Sources/dircachefs/lanes/lane-N` (N is a lane russ has trusted,
-   `numbered-trusted-lanes.md`). There is no limit on
-   how many agents run at once. The lanes are git-ignored, so
-   `git clean -fdX` in the main checkout deletes `lanes/`. Each lane is a
-   separate `git clone` of `~/Sources/dircachefs` (its `origin` is that
-   local path, so fetching never touches the network), with its own refs:
-   an agent's git mistakes cannot touch `main` or the other lanes, except
-   the one ruled exception in `numbered-trusted-lanes.md`. For a new step
-   the orchestrator runs, in the lane:
-   `git fetch origin && git checkout -B step-N.M origin/main`.
-   Reusing the lane keeps its Bazel output directory and server, so a step
-   rebuilds only what changed; all checkouts share the disk cache (`.bazelrc`)
-   and Bazel's download cache. How long an idle server stays is `.bazelrc`'s,
-   the same in every lane; no lane's `user.bazelrc` says otherwise. No checkout
-   is made per step (`numbered-trusted-lanes.md`). (Not the agent tool's automatic worktree
-   isolation: on russ's machine it picked the home-directory dotfiles
-   repository and triggered ssh prompts.)
+An agent must not work in the main checkout. [details](/docs/rules/process/lane-clones.md)
 
-Dispatch every job into one of the lanes
-(`~/Sources/dircachefs/lanes/lane-N`; which lanes,
-`numbered-trusted-lanes.md`), never a fresh clone per job (the orchestrator's
-ruling, 2026-10-24, narrowed to the trusted lanes 2026-11-06 by
-`numbered-trusted-lanes.md`; from the perf spike russ asked for,
-`docs/plan/notes/perf-spike-2026-10-24.md`; AGENTS.md already sends each agent
-to a lane — this rule sends each dispatch to one too). A fresh clone has a new
-Bazel output base and pays twice: it re-extracts the 2.1 GB LLVM toolchain (15
-copies, 31.5 GB, across the spike's 12-hour window) and re-analyzes with an
-empty Skyframe cache, up to 104 minutes on lane-25.97 — 7.5 hours of analysis
-across the window's clones — on a host already at 84% CPU pressure from 15
-concurrent Bazel servers on 8 cores, with 1,859 test runs flagged
-`[load-starved]`. The spike's other causes are queued, not ruled here:
-orchestrator idle latency (its cause 2) is F44, rate limits (its cause 3) are
-25.117 and the meters.
-**Lanes are persistent warm caches, and no agent works in an ephemeral
-checkout made for a step or a run** (russ, 2026-10-31: "why do you seem to
-have ephemeral 'runs'? Is that ephemeral lanes? The point of lanes was to have
-a warm Bazel cache."; to Main's proposal of no ephemeral worktrees and
-persistent lanes: "Yes do 1 and 2"). Main's reading (2026-11-06), in answer to
-russ's "How can we prevent these continued deviations? This is the ~third time
-this has happened.": the persistent lanes are the numbered lanes
-`~/Sources/dircachefs/lanes/lane-N` that russ has trusted, and a fresh clone,
-a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is a
-checkout made for a run; `lane-19` is the one ruled exception (below).
-
-The trusted lanes are 1 to 200 as of 2026-11-18. In Main's reading (row
-F1105), russ made lanes 35 to 200 that day (russ, 2026-11-18: "I created lanes
-35-200") with `~/bin/dcfs-new-lane`, a script only russ runs, which clones
-each lane from the main checkout, sets its trust, and refuses inside a Claude
-Code session, so making them was trusting them in person. Before that, russ
-trusted lanes 27 to 34 (russ, 2026-11-18, asked by Main "Did you trust lanes
-27 to 34?": "Yes") and all lanes through 26 on 2026-11-06 (russ, 2026-11-06:
-"I think the issue was that you set up new lanes that I hadn't told Claude
-Code to trust yet. I just told it to trust all lands through lane 26.", meaning
-lanes, and "I think Claude's trust is based on the location of the .git
-directory.").
-
-The record of that trust is Claude Code's three per-lane flags in
-`~/.claude.json`: `hasTrustDialogAccepted` (the folder trust dialog), and
-`hasClaudeMdExternalIncludesApproved` and
-`hasClaudeMdExternalIncludesWarningShown` (the approval of `CLAUDE.md`'s
-imports from outside the directory). Main checked on 2026-11-18, after russ
-re-applied the flags, that lanes 1 to 200 all carry all three (row F1105).
-
-`lane-19` is the one ruled exception to the clones (Main's ruling, 2026-11-18,
-row F1105). It is a git worktree of the main checkout, not a clone: Church
-checked on 2026-11-19 (row F1105) that `git worktree list` in the main checkout
-listed it and that
-`git -C lanes/lane-19 rev-parse --path-format=absolute --git-common-dir`
-named the main checkout's `.git`. So it shares the main checkout's refs, and a
-git mistake there can move `main`. Main gave no reason with the ruling, and
-this file does not record one.
-
-A new lane waits until russ has trusted it in person; nothing an agent runs
-automates that trust. A lane's holder is the
-coordinator whose claim is open.
-
-Why: foremen had made a fresh worktree per step, each with a cold Bazel output
-base, which gave cold builds and three inode emergencies (Main's account,
-2026-10-31: "Inodes hit emergencies 3 times; Main ordered cleanups, then made
-it worse (expunging gate checkouts every run, which killed warm caches) before
-asking why. Cause: ephemeral per-step worktrees, plus a leaked gate checkout
-per path.").
-On 2026-11-06 new
-checkouts russ had not trusted denied agents their permissions, and Knuth's
-`lane-15.s1` and `.s2` were the fifth case of an ephemeral checkout Main
-counted. Until the checks of F601 refuse an untrusted or ephemeral checkout,
-the rule is applied from this file.
+When an agent starts a worker, the agent must name the lane of the worker. [details](/docs/rules/process/warm-lanes-only.md)
+- When a machine has a lane, an agent must work in a trusted lane.
+- When a machine has a lane, an agent must not create a checkout.
+- Only russ may trust a lane. [details](/docs/rules/process/numbered-trusted-lanes.md)
 
 3. **Test first.** The agent writes the step's tests, runs them, and
    records them failing on the unchanged code (quoted output), then makes
@@ -123,375 +41,48 @@ the rule is applied from this file.
    moved name still fits there. `DCFS_TEST_CONCAT` was born file-local in 1.3,
    was pasted into six more test files through 12.2b, moved verbatim into
    `dcfs/testonly` in 25.1 and was approved as-is in 25.58.
-**A commit that deletes a test case, loses an assertion from a function
-or changes an expected value in a looser assertion does not
-merge without a `Weakens:` trailer whose reason its judge accepts.** The
-judge is Integration, and russ for a real loosening of a dcfs test
-("Who judges", below). The history check (F282, `docs/plan/followups/`)
-lists every deleted test case, every assertion statement lost and every
-expected value changed in a looser assertion in each commit of the slice and
-refuses the commit unless it carries the trailer (russ, 2026-12-18: "Fix the
-weakens trailer so it's only needed on weakening tests"). When in doubt a
-change is a
-finding. `tools/weakens.cc` reads each changed test file whole, before and
-after the commit, and judges its assertion statements, not the lines of the
-diff (F1595). A deleted file is read as the old side against nothing;
-nothing is read of an added file (it has nothing to lose) or of a language
-without a reader: shell and Starlark assertions (`[ "$x" = y ]`,
-`grep -q`) are not statements and stay uncaught. The body of a literal
-`#if 0` (to its `#else`, `#elif` or `#endif`) and a `/* ... */` comment
-are read as removed text. The body of a `#define` is read as the
-statements of a function named `#define NAME`. A macro whose body calls
-anything (a name followed by a parenthesis, that is no assertion and no
-`if`, `while`, `for`, `switch`, `return`, `sizeof`, `alignof` or
-`decltype`, or a parameter of the macro itself, which is a declarator
-or a call of an argument; the arguments of an assertion in the body are
-not looked at, they are its statements) is also judged whole: any
-change of its body, a literal included, is a finding, since what the
-called function or macro wraps is not read. A macro whose body calls
-nothing and holds no assertion (`#define kLimit 5`) is not judged;
-nothing in this check judges a constant redefined.
+- An author must not weaken a test for speed or a pass.
+- When a commit weakens a test, the commit must carry a `Weakens` line.
+- Integration must judge each `Weakens` line.
+- When a commit loosens a dcfs test, russ must judge the `Weakens` line.
+- When a commit deletes a check that no other check subsumes, russ must judge
+  the `Weakens` line.
+- When a commit deletes the last check of a kind, russ must judge the `Weakens`
+  line.
+- When a commit deletes product behaviour, russ must judge the `Weakens` line.
+- When a commit removes a test from the history gate, the `Weakens` line must
+  name the replacement, the deleted subject or the ruling of russ.
+- When a commit grows a shrink-only list, the commit must carry a `Grows` line. [details](/docs/rules/process/test-weakening.md)
 
-Known limits, said plainly: a row moved from one loop's table to
-another's in the same function is free (rows are keyed by function
-only); a macro redefined weaker for the tests after it (`#undef` and a
-new `#define` between two cases), or a use switched to a new, weaker
-macro, is read as a new macro and is no finding; a case with no
-statement of its own (`CheckAll();`) put under `#if 0` or under
-`#ifdef NEVER_DEFINED` has nothing to lose and is no finding; and the
-check that a moved case's destination is built by a test counts a
-`manual` or an incompatible `_test` target as a test.
-
-- **A statement.** In a C++ file (`.cc`, `.h`, `.c`, `.cpp`, `.hpp`) an
-  `EXPECT_` or `ASSERT_` name followed by a parenthesis, through the
-  semicolon outside every bracket, so a chained `.Times(1)` or
-  `.WillOnce(...)` is part of it, a streamed message (`<<` outside every
-  bracket) is not (it never changes a verdict); one nested in another (in
-  a mock action) is part of the outer. In a Python file a call of a
-  method named `assert` and a capital (`self.assertEqual(...)`;
-  `with self.assertRaises(E):` is one, to its closing parenthesis) and a
-  bare `assert` through the end of its logical line. A table row, a dict
-  row or a quoted line of any other call is no statement.
-- **Its text.** The statement's tokens with the layout gone (whitespace,
-  line breaks, comments and backslash continuations; a literal is kept
-  byte for byte), so a re-wrapped, re-indented or commented statement is
-  the same statement. The text also holds what stands before the
-  statement in its line since the last semicolon or brace (`if (y) `) and
-  the opening lines of the blocks around it inside its function (an
-  `if (...) {`, a lambda's, a Python `if x:`; an `else` or `elif` carries
-  the conditions it negates), so a condition put around an assertion
-  changes it, and so does moving it into or out of a block or
-  lambda. The condition of each enclosing `#if`, `#ifdef` or `#ifndef` is
-  part of it too, outermost first (`#elif` and `#else` carry the
-  conditions of the branches before them, as `else` does), so a case or a
-  statement put under `#ifdef NEVER_DEFINED`, `#if false` or
-  `#ifndef __linux__` changes all its statements (the case is no deleted
-  test: its statements are the findings). A `while` or `do` header is a
-  block header like an `if`'s. A `for` header, braced or not, is a mark
-  (`for`) in the text, whatever it says: a statement the loop is around
-  on both sides is equal on both, so a loop newly around a statement, or
-  no longer around it, changes it (it may never run). The loop is the
-  same when it stands in the same place among the headers around the
-  statement.
-- **A loop's header and table.** Each `for` loop (C++ both forms, range
-  for, Python) gives a statement of the function for its header, with
-  the elements of the inline lists in its container left out (`{1, 2}`
-  is `{}`; a tuple, and a list that is not a subscript, so the
-  list of `["a"] + extra` too), the
-  layout gone. A header that changes in anything else (the variable, the
-  condition, `cases` to `more`, `i < n` to `i < 0`) loses that statement:
-  one finding per loop, not per statement inside. A `for` over a table
-  written in place (`{1, 2}`, `["a", "b"]`; not a named container) also
-  gives each row a statement, so a row lost is a finding and a row gained
-  is none. A loop with no assertion in it gives neither in a helper
-  function, but in a test case (a gtest case or a Python `def test_`) it
-  gives both, braced or not: it may call a function that asserts. A lost
-  statement is shown beside a new one of its own kind (an assertion, a
-  header, a row).
-- **A function.** A test case is the function of its gtest name
-  (`TEST`, `TEST_F`, `TEST_P`, `TYPED_TEST`, `TYPED_TEST_P`: `Suite.Case`)
-  or of a Python `def test_`; any other function is keyed by its name,
-  qualified by the classes around it (`Fixture::SetUp`; a namespace gives
-  nothing, and two overloads are one function). The function is the
-  outermost one, so a lambda, a local class or a nested Python `def`
-  belongs to it. A statement outside every function is the file's
-  (`<file>`).
-- **The difference.** For each function, the statements of the old
-  file's function that the new file's lacks (with multiplicity: removing
-  one of two equal ones counts), and those of the new that the old lacks.
-  A statement moved within its function, however far, is in neither; moved
-  to another function it is lost from the first. A function gone from its
-  file and added, with the same key, to another file of the same commit
-  has its lost statements paired against the copy's (identical text is
-  free, else the rules below), when that file is built by a test: its name
-  is in the `srcs` of a call of a macro ending `_test` in the BUILD.bazel
-  of its package at the slice's tip. Otherwise it is gone, as before.
-  Row F1603's graph check replaces that text check.
-- **Pairing.** Each lost statement pairs with one new statement of the same
-  function (the first that is free of it, once), else it is a finding. Free
-  of each other means the same after these steps, and nothing else:
-  `ASSERT_X` is `EXPECT_X`; `EXPECT_THAT(a, Eq(b))` is `EXPECT_EQ(a, b)`;
-  `EXPECT_THAT(a, StrEq(b))` is `EXPECT_STREQ(a, b)`;
-  `EXPECT_THAT(x, IsOk())` is `EXPECT_TRUE(x.ok())` (which swaps with
-  `EXPECT_FALSE`) when `x` is names joined by `.`, `->` and `::` with call
-  and subscript brackets;
-  then the kind and the literal below. A bare Python `assert L == R[, M]`
-  with `==` the only comparison and no `and`, `or`, `not`, `if`, `in` or
-  `is` at its top level is free when the side that differs is only
-  literals and the rest (the other side, the message) is the same; any
-  other bare assert that changes is a finding.
-- **The kind.** The macro or method is `EXPECT_` or `ASSERT_` `EQ` or
-  `STREQ`, or one of the Python `assertEqual`, `assertListEqual`,
-  `assertDictEqual`, `assertSequenceEqual`, `assertTupleEqual`; it is the
-  same on both sides or moves within `{EQ, STREQ}` or within those five.
-  No other kind qualifies: not `THAT` (whatever its matchers), `STRCASEEQ`,
-  `NE`, `LE`, `assertIn`, `assertCountEqual` or any other; a bare `assert`
-  has the rule just above.
-- **The literal.** The text outside the macro's arguments is the same on
-  both sides, and every top-level argument that differs (split on the
-  commas that are in no bracket and no literal) is only literals: one
-  number (a minus sign allowed) or one or several adjacent string or char
-  literals, a raw or triple-quoted one across lines included. A literal
-  inside a call, an operator expression, braces or brackets is a finding
-  (`f("x")`, `offset % 4096`, `std::min(a, 100)`, `{1, 2}`), and so is a
-  differing argument of a call the statement leaves open.
-- **A swap.** `TRUE` and `FALSE` (`assertTrue` and `assertFalse`), the rest
-  of the text identical whatever its argument, is free; with a changed
-  literal it is a finding.
-- **The finding.** A lost statement is reported as a changed expected
-  value, both statements printed, when an unpaired new statement is left
-  in its function (the first, once), else as a removed assertion in the
-  function; removed assertions of one function with the same lines are
-  one finding, "(N times)". A test case that is gone from the new file
-  (a deleted file included) is its deleted-test finding, once, whatever
-  it asserted, and its statements are not judged, when that finding was
-  made (a Python class renamed keeps the identity `test_x`, so none is,
-  and the statements are lost); any other function that is gone loses
-  its statements one by one, a deleted helper file's too.
-- **The text of a line.** A comment is `//` in `.cc`, `.h`, `.c`, `.cpp`
-  and `.hpp` files and `#` in any other, so Python's `//` is no comment. A
-  `'` is a digit separator only after a number token (`1'000`), never after
-  a name such as `u8`.
-- **A grown input.** A `cmdline` of a BUILD target (also split over
-  adjacent literals and lines) whose value is only literals joined by `+`
-  is free when it differs from the old one only in values of keys listed in
-  `tools/weakens_input_keys.txt`, each changed in its direction: `grows` (a
-  non-negative integer, with no leading zero and at most 2147483647, that
-  becomes a larger one) or `gains` (a comma-separated list of names of
-  letters, digits and `_ - . :`, none empty, that keeps every element and
-  adds some). The words keep their order. A key not
-  in the table, a value changed the other way, a word added, dropped or
-  renamed, a key twice and a value built with `%` or a variable are
-  findings as before. A cmdline written on one line is not read by this
-  check (the text check judges only a quoted line of its own, as the
-  second literal of a split cmdline; row F1603 will read it as the test's
-  args). The table is turned into a C++ array when the tool is built, and
-  a line that does not fit `key | direction | why`, an unknown direction
-  or a key twice fails that build, so the history gate judges a range with
-  its base's table. A line of it claims that a change in its direction
-  cannot make the test check less (a larger workload under the same
-  checks, or more cases beside the same ones); adding a line is a
-  judgement the one review reads, not a shrink-only list (russ,
-  2026-12-19: "Please tell Mechanization so it can fix the false-positive
-  weakening check").
-
-**What stays of the line pairing.** In a C++ or Python test file the
-statements are the only judge of a line that names an assertion as code
-(`EXPECT_`, `ASSERT_`, an assert method; a name inside a literal or a
-comment does not count), and of every line inside a statement of the old
-file; a removed comment that names one is no finding. Of the lines left (a
-table row or an expected-output line that quotes an assertion included) a
-removed line still pairs with an added line that normalizes alike (its
-literals, numbers and names alike), and the pair is
-a finding unless it changes only a literal argument of an exact kind (the
-kind and the literal above); a line of only string literals is always a
-finding when paired and changed, since only a statement can free it. A
-removed line that pairs with nothing is no finding. All lines pair this way
-in a file whose language has no reader, a BUILD file and a file whose
-contents are absent; the expectation files are judged by their own rules
-(`tools/weakens_build.cc` and `tools/weakens_lists.cc`).
-
-**Who judges.** Integration (called Main until 2026-12-26) judges a
-`Weakens:` reason; a real loosening of a dcfs test goes to
-russ (russ, 2026-11-27: "In the future, test weakening must go to you,
-and _may_ go to me subject to your judgement, *except* for dcfs tests
-which must go to me."). A change that checks as much as before does not (russ,
-2026-12-18, to Main, on F1583, a dcfs test whose expectation went from one
-exact value to another: "If it is not a loosening it does not need me"). russ
-is also asked where `AGENTS.md` says so ("What protects the product", item 4).
-A dcfs test is any test that checks dcfs's behaviour, wherever it lives, the
-guest tests and the models of dcfs's own protocol among them, not the
-tooling's.
-
-The check is `//tools:weakens_tool`, which the history gate
-(`//tools:history_gate`) runs over the range.
-
-**A test that stops running.** The gate's run-set stage (`RunSetStage`,
-`tools/history_gate_main.cc`, row F1603) lists the tests its AFTER would run
-at BASE and at TIP, and refuses a range in which a test listed at BASE is not
-listed at TIP: deleted, renamed, made incompatible, tagged `manual` (a night
-only run is no run) or filtered out. A `Weakens:` entry of a commit of the
-range waives it only when it names its label and gives ONE of three
-reasons, each checked by the gate:
-
-- `Weakens: //a:t: moved to //x:t[, WHY]` or `subsumed by //x:t[, WHY]`:
-  `//x:t` is in TIP's run set, not merely in the tree;
-- `Weakens: //a:t: subject deleted: PATH[, WHY]`: `PATH` exists at BASE and
-  not at TIP, and is no part of the test: no test file (`IsTestFile`,
-  `tools/weakens.cc`) and none of the files the lost test names as its own at
-  BASE (its srcs, guest script, data), which the gate reads by a query at
-  BASE. Deleting the test's own source is no subject: "that is the test, not
-  what it tests";
-- `Weakens: //a:t: russ YYYY-MM-DD: "his words"`: a real date, not after the
-  commit's own, and words that are not empty. This asks russ first, by way of
-  Integration.
-
-Several labels with one reason are one entry: the labels one to a
-continuation line, each but the last ended by a comma, the reason once at the
-end after the last label's colon:
-
-```text
-Weakens: //a:t,
-  //b:u,
-  //c:v: subsumed by //x:t, the same cases
-```
-
-Any other line (prose, a night-only reason, a line on a single case or file)
-waives no test; the refusal names the test, says why a line that names it
-does not hold, and says the three forms. What the gate cannot know (that
-`//x:t` covers the same, that a quote is russ's) is Integration's judgement.
-
-- Only test files count (`IsTestFile`, `tools/weakens.cc`): test sources
-  (`*_test.{cc,py,sh,bzl}`), BUILD files, and files under `test/`,
-  `testdata/` and `testonly/`, among others.
-- A deleted test case is a removed line declaring a gtest `TEST`, `TEST_F`,
-  `TEST_P` or `TYPED_TEST`, a Python `def test_`, a shell test function, or
-  a Starlark test macro call in a BUILD file, not re-added with the same
-  name anywhere in the same commit.
-- A lost assertion or a changed expected value is a statement of a C++ or
-  Python test file judged as above, or a line outside every statement (a
-  table row, an expected-output literal) paired as in "What stays of the
-  line pairing", when it is not free.
-
-Exit 0: no findings, or every finding is waived by a reason. A commit's own
-`Weakens: REASON` trailer covers the findings of that commit. A reason on
-another commit of the range covers a finding only where it names its file
-(the path, or the base name when no `/` stands before it and no other file of
-the tree at the range's last commit has that base name, so `BUILD.bazel` names
-none) or its test (the whole `Suite.Case` or `Class::Function`, or a target
-name of more than one word that is no macro's name; the case or the function
-alone, `Works` or `Write`, and a macro's name, `qemu_cc_test`, are ordinary
-words), each as a whole word: the gate judges the range
-as one (russ, 2026-12-12: "A full stack should be tests-first, not each
-commit"), so a reason may sit on any commit of it, but it has to say what it
-is about. `Weakens: none` followed by nothing, or by punctuation or a dash
-only (`none.`, `none;`, `none -`, in any case), is a claim that nothing is
-weakened, not a reason: harmless when the commit has no finding, a refusal
-when it has one. A line that still ends in the `WHY` or `REASON` it was
-copied with is no reason either. `Weakens: none: WHY` and `Weakens: none; WHY`,
-with a reason in place of WHY, are the form for a finding that is no
-weakening. The report names each finding and what waived it: its own
-commit's reason, or the other commit's reason that names the file or the
-test. A deleted test target of a BUILD file shows its label,
-`//PACKAGE:NAME`, and a reason that names the label names the test: the gate's
-run-set stage asks for each test that ran at BASE and not at TIP by its label
-in a `Weakens:` line (tools/test_label.h is the one matching code). A reason
-that waives such a target without naming its label is warned about (the gate
-will ask for the label), and refused at once when the rule is a native test
-rule (`cc_test`, `py_test`, `sh_test`, `java_test`) written at the top of its
-file with a literal name and still gone at the range's last commit; a macro
-(`qemu_cc_test`) may add suffixes or build its names in a comprehension, so
-what the gate will ask for is not known at commit time. A native test tagged
-`manual` has to be named too, though the gate, which never ran it, would not
-ask. Exit 3: the report
-names each finding (commit, file, line,
-old and new text) without a waiver, and prints for each uncovered file the
-line to add, `Weakens: FILE TEST: WHY`, with the file and the test filled in;
-the author answers the judge's question
-(Integration's, or russ's under "Who judges") and puts the reason in that
-commit's message. Once the change's review has started, that is the
-reword a history check demands, not an amend of the commit's tree,
-and a weakening the judge rejects is undone in a new commit on top; before
-review starts, the author may amend the commit or drop the weakening from
-it. Any other exit is no verdict.
-
-The trailer is the author's, one per commit, a line of the commit body's
-final paragraph, beside the `Co-Authored-By:` line, the only paragraph the
-check reads (`tools/weakens.cc`): `Weakens: REASON`. The reason names the
-file or the test it is about when it sits on another commit than the one it
-covers (above). The reason says what
-is being judged and why the weakening is right (the test was wrong, the
-behavior it pinned was a bug, the case is covered elsewhere); the judge
-reads it, and a reason the judge rejects is a finding the
-author fixes. The check cannot tell a true reason from an invented one,
-as no trailer can.
-
-Changing a hang guard is not a weakening (russ, 2026-12-11: "A hang guard
-is not a weakened test since a timeout does not test correctness.").
-
-**Lists that only shrink** (the grows check, `tools/grows.cc`, run by the
-history gate beside this one). About thirty lists of the tree are ratchets
-(`tools/style_checks_allow.txt`, the `tools/repo_shape_*.txt` lists, ...): a
-test checks each against the tree, so the list says what violations exist,
-and a commit that adds a row to one admits a new violation. A commit that
-grows a ratchet carries a `Grows: PATH REASON` line in its final paragraph,
-once for each list it grows, 72 columns at most. A line for a list the
-commit does not grow is refused, as is one with no reason.
-
-A list declares itself with a header line `# shrink-only: FORMAT`, with
-`prefix=TEXT` when only the rows that start with it shrink and
-`approval=russ` when a growth needs his word. A list whose header says it
-shrinks, only shrinks, does not grow or never grows and has no such line is
-refused when a commit touches it (`# shrink-only: no` says the words mean
-something else); a list a rule file names as a ratchet carries the marker
-whatever its header says (F1559 asks for a tree-wide check of that). The
-formats say what a row is, and growth is a group's weight above its weight
-before the commit:
-
-- `lines`: the line is the row. A new line is growth.
-- `word`: the first word is the row; the reason after it may change.
-- `count`: `PATH COUNT [| reason]`. A new path or a higher count is growth.
-- `bar-count`: `PATH|FUNCTION|CHECK|COUNT`. The counts of a path and check
-  are summed over the functions, so a function renamed, or a site fixed
-  while another of the same file and check is added, is no growth; a new
-  path or check, or a higher sum, is.
-- `bars:N`: the first N `|`-separated fields are the row; the rest is a
-  reason that may change. Growth is more rows for the first field.
-
-A file the commit renames (`git diff-tree -M`) keeps its rows, so a rename
-is no growth. A comment, a blank line, a reordering, a reason reworded, a
-row removed or a count lowered is none. A new list with rows is growth. So
-is a change of the list's own marker (its format, key fields, prefix or
-approval), taking the marker away, deleting the list and moving it out of
-`.txt`: each is judged by the marker the list had before the commit, so a
-list that asked for approval=russ is not loosened without it.
-
-A list whose marker says `approval=russ` takes only the trailer
-`Grows: PATH russ YYYY-MM-DD Fnnnn`: the date of his ruling and the
-followups row (`docs/plan/followups/Fnnnn.tsv`) that holds his verbatim
-words, in quotes, right after `russ, YYYY-MM-DD` in one field of the row.
-The check reads the row at the range's BASE, the tree main has before the
-range, so the approval is already on main and cannot arrive in the change it
-waives; it refuses a row that is missing there or has no such quote. Whether
-the words are his and allow the growth is Integration's judgment, against
-the row and its source, as Integration judges a `Weakens:` reason. The lists
-that ask for it are the ones whose marker says so.
-
-The gate judges each commit with the tool it built at BASE, so the check
-bites for a range whose BASE has it.
-
-Why: russ asked for the check on 2026-10-29 ("yes") and agreed to reopen it
-on 2026-11-04 ("Yes, I agree") when the 2026-10-30 process cut of the
-history checks was revisited.
-
-Never edit files in the main checkout: work on a branch in your lane and land it
-there only by `git merge --ff-only`; the guard on main refuses to move main
-unless the checkout equals the new tip. [details](/docs/rules/process/main-checkout-never-dirty.md)
+An agent must not edit a file in the main checkout. An agent must land a range
+by fast-forward. [details](/docs/rules/process/main-checkout-never-dirty.md)
 
 - An agent must not land an ungated range.
 - The history gate must run each affected test.
 - The history gate must not run a large test.
 - When a test fails on main, an agent must first fix the test. [details](/docs/rules/process/broken-main-blocks-merges.md)
+
+- A change must be a single commit on main.
+- An author must rebase a range on main before the history gate.
+- When another range moves main, the author must repeat the history gate.
+- A session may run the history gate without a turn.
+- Before a session runs the history gate, the session must announce the range
+  to each session.
+- After a session moves main, the session must announce the new tip to each
+  session.
+- A session may land a range of another session.
+- A worker must not move main. [details](/docs/rules/process/landing.md)
+
+- A reviewer must read each code change once.
+- A reviewer must report each defect of behaviour or a test.
+- A reviewer must not report a defect of wording.
+- A reviewer must check whether each behaviour change has a failing test.
+- When an author fixes a finding, the reviewer must read the fix alone.
+- An author may land a document or a follow-up row without a review. [details](/docs/rules/process/one-review.md)
+
+- Before an author adds a procedure, the author must delete an old procedure.
+- Work on dcfs, a test or a model should come before work on a tool.
+- A worker must not coordinate another agent. [details](/docs/rules/process/little-process.md)
 
 ## Docs are code
 
@@ -586,10 +177,8 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
 
 ## Running tests
 
-- Run Bazel with access to `/dev/kvm`. The login session has the `kvm` group
-  directly, so `sg kvm` is no longer needed anywhere (russ, 2026-10-11). A
-  Bazel server started without KVM silently falls back to emulation:
-  `bazel shutdown` first when switching.
+- When a machine has KVM, an agent must run Bazel with KVM. When a Bazel server
+  lacks KVM, the agent must stop the Bazel server. [details](/docs/rules/process/bazel-kvm.md)
 - Never pipe Bazel through `tail`, `head` or `grep` in an `&&` chain (the
   pager's status hides a failure): `set -o pipefail` first, or a separate
   command; bash_guard refuses it. [details](/docs/rules/process/no-pipe-bazel.md)
@@ -704,35 +293,11 @@ route those by hand. [details](/docs/rules/process/every-bazel-client-through-th
 
 - Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (the
   kernel patch's test suite, shared with reviewers) unless asked.
-- **Only the Integration session pushes and publishes** (russ, 2026-12-22, on
-  the older ban on all pushing: "that's a stale rule. Main can now push and
-  publish"). Main is the name that Integration had until russ renamed the role
-  on 2026-12-26. Workers and every other session on this machine do not push:
-  they hand Integration what is ready.
-
-  Integration pushes `main` to `origin` by fast-forward, never with force, and
-  no other branch, tag or remote (russ, 2026-12-20, asked "fast-forward pushes
-  of main to origin only, never force, never other branches or tags. Do you want
-  that?", answered "Yes I agree"). It uses the repository's deploy key, named on
-  the command, so no configuration changes and russ's own pushes keep his key:
-
-  ```bash
-  GIT_SSH_COMMAND='ssh -i ~/.ssh/dcfs_deploy -o IdentitiesOnly=yes' \
-      git push origin main
-  ```
-
-  A cloud thread pushes too, but only branches of its own whose names begin
-  with `claude/`: never `main`, and it opens no pull request (russ, 2026-12-26,
-  asked "Let cloud threads push their own branches to GitHub?", chose "Yes,
-  branches only"). It has no lane to hand its work over in. Integration fetches
-  such a branch by its name into a lane; there it is reviewed, gated and landed
-  like any other. The repository is public, so what must not be in a push to
-  `main` must not be in such a branch either.
-
-  Nothing on GitHub enforces the limits (russ chose no ruleset, 2026-12-20), so
-  they hold only as this rule: before a push, Integration checks that
-  `origin/main` is an ancestor of `main`.
+- Only Integration may push main. Only Integration may publish. Integration
+  must push main by fast-forward. Integration may push a branch. A cloud thread
+  may push a cloud branch. A cloud thread must not open a pull request. [details](/docs/rules/process/never-push.md)
 - Confirm destructive actions first.
+- An agent must not use a foreign container. [details](/docs/rules/process/docker-is-production.md)
 
 ## Rules for every agent
 
@@ -768,28 +333,19 @@ Mechanized: none. A denial that names its rule and the rule's file makes the
 trace cheap. Whether a proposal came after a trace is review's: the
 [coder checklist](/docs/rules/checklist-coder.md) asks it of a report.
 
-- Never create, download or edit files outside your lane, the one your brief
-  names.
+- An agent must not write a file outside the lane of the agent. [details](/docs/rules/process/stay-in-lane.md)
 
 Run a test only through Bazel
 (`python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`), never a test
 script or binary, `pytest` or `python3 -m unittest` directly; bash_guard refuses
 it. [details](/docs/rules/process/no-direct-test-run.md)
 
-Signal only processes you own (your lane's, your agent CLI's and its
-descendants, a coordinator run you launched) or orphans; bash_guard refuses a
-`kill`, `pkill` or `killall` of anyone else's. [details](/docs/rules/process/kill-only-your-own.md)
+An agent must not signal a foreign process. An agent may signal an orphan
+process. [details](/docs/rules/process/kill-only-your-own.md)
 
-- **Integration may clean, without asking, the Bazel output base of a checkout
-  that will never be used again** (russ, 2026-10-25: "From now on: you own the
-  bazel output directories, meaning you can clean them at your discretion.", and
-  "You probably should only clean the output base on lanes that are not being
-  ever used again."). Why: the root filesystem ran out of inodes that day, one
-  lane's output base holding 6.4 million of them, while Integration (then called
-  Main) waited to ask before deleting. First check that no build or run uses the
-  output base. A live lane's output base is not cleaned, as russ advised: the
-  next agent there pays a full rebuild, so inode pressure in a live lane goes to
-  russ. This covers Bazel output bases only, not other caches or working trees.
+- Only Integration may delete the output base of a lane. Integration must not
+  delete the output base of a live lane. When a run uses an output base,
+  Integration must not delete the output base. [details](/docs/rules/process/bazel-output-bases.md)
 
 - **Keep build and test output out of the context window** (russ, 2026-10-18:
   "In general both pieces of advice are to keep bazel & test output out of the
@@ -1049,40 +605,10 @@ its observability merged.
   cache is large and not duplicated (russ, 2026-10-18: "I'd prefer a large CI
   cache to no cache hits, as long as there's no duplication."; step 5.6).
 
-- **Keys stay on this machine** (russ, 2026-11-04, asked by Main where the
-  cold-boot state and the screen answer keys may live and whether the keys may
-  leave this machine at all: "The keys MUST NOT leave this machine. That part
-  can live outside the machine. A cold-boot will require providing its own
-  keys. For where the screen answer keys live, treat those as keys as well.
-  They stay on this machine, for now. I'll probably move them to a separate
-  repo at some point, but not now. Keep this noted though so we don't
-  forget."). It covers the credentials a cold boot needs and the screen answer
-  keys alike (Main's reading, 2026-11-07).
-  The cold-boot state may live outside the machine; a cold boot is given its
-  own keys. (Reading, not russ's or Main's words:) a key file
-  is never committed, pushed or stored off this machine (no remote, no backup
-  elsewhere). Reading a key is its use, not its leaving: an agent or scorer
-  may read it, and a tool may send a credential to the service it
-  authenticates to.
-
-  **russ's Console cookies are used only through the tool built for them**
-  (russ, 2026-11-07, of his Claude Console cookies:
-  "Make a tool that I can put my cookies in to read it. This won't be
-  bypassing any rules since it's my cookies and I'll be installing them.").
-  (Main's decision, 2026-11-07, widening it from the cookies to every such
-  credential:) a credential russ installs under `~/.config/dcfs/`, such as the
-  API key `~/.config/dcfs/anthropic.key` or the Console cookies
-  `~/.config/dcfs/anthropic-console.cookies`, is used only through the tool
-  built for it, which reads it at each use; it is never printed, logged,
-  committed or written to another file; sending it in a request to the
-  service it authenticates to is its use, and a test's fake credential is not
-  one. Today that is
-  `//tools:buildbuddy_log` (the BuildBuddy API key, which it reads from the
-  `--remote_header` or `--bes_header` option of `~/.bazelrc` at each run and
-  sends only to app.buildbuddy.io, in curl's configuration on curl's standard
-  input: never in an argument, an environment variable or a file). (Reading,
-  not russ's or Main's words:) no other code in this repository reads a
-  credential file under `~/.config/dcfs/`.
+- An agent must not print, log, copy or commit a credential. An agent must not
+  send a credential. A tool may send a credential to the service of the
+  credential. Only the tool of an installed credential may read the installed
+  credential. [details](/docs/rules/process/keys-stay-on-this-machine.md)
 - **Everything goes in the repository except what russ enumerated** (russ,
   2026-11-07: "I've enumerated what I don't want in the repo, and everything
   else should be."). (Main's list, 2026-11-07:) out of the repository are keys
@@ -1197,21 +723,9 @@ russ.
 
 ## Repository-changing tools (russ, 2026-10-24)
 
-A tool that changes the repository or `main` lives in `tools/` and is
-reviewed; a scratch script only reads. When a reviewed tool does not fit,
-file a follow-up and ask, never build a parallel one. The incident that set
-this: the orchestrator landed steps all day with a private squash script,
-`land2.sh` in its job scratch, instead of the reviewed merge tool, and
-lost 25.162's code half. Enforcement of the merge path is 25.173's hook
-(F139) (russ, 2026-10-24: "I've been noticing this issue where we have a
-policy you're not following repeatedly. What can we do about it?").
-
-**Don't keep adding to the tooling.** russ, 2026-12-11, refusing a queue
-priority for landings: "No, leave it. We did a process reset because of
-decisions like this. We kept adding to the tooling." `tools/agents` was
-frozen from then until 2026-12-23 ("I think we can unfreeze tools/agents
-now"): it changes like any other code, with a test and one review
-(`AGENTS.md`, "How we stay fast").
+- A scratch script must not change the repository.
+- When no reviewed tool fits, an agent must file a follow-up.
+- An agent must not write a parallel tool. [details](/docs/rules/process/repository-tools.md)
 
 ## Questions for russ, and rulings (russ, 2026-10-17)
 

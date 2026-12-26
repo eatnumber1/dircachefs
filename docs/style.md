@@ -158,15 +158,8 @@ use it as design guidance rather than firm rules."
 - Include blocks are what clang-format's Google style produces: own header,
   C headers, C++ headers, then every other header in one sorted block
   (`"absl/..."`, `"dcfs/..."`, `"fuse_lowlevel.h"`).
-- Warnings: `-Werror`, `-Wimplicit-fallthrough`, `-Wno-sign-compare`
-  today (`.bazelrc`); from phase 7 `-Weverything -Werror` with every
-  disabled warning listed in `.bazelrc` with a reason. A suppression
-  carries a comment saying why.
-
-  Why (russ, 2026-12-22): tolerated warnings pile up until nobody notices the
-  one that is a real bug (an agent's inference, which he confirmed), "and
-  because warnings are sometimes used when the tool has false positives. If we
-  can fix all warnings the true positives are avoided".
+- A build must treat each warning as an error. A suppression must carry a
+  comment. [details](/docs/rules/style/warnings-are-errors.md)
 - A warning is suppressed at the narrowest scope that works: no
   `#pragma diagnostic`, `-w` or `-Wno-` in code of ours without an entry that
   names its scope and reason. [details](/docs/rules/style/suppress-narrowly.md)
@@ -201,20 +194,8 @@ use it as design guidance rather than firm rules."
   `fs/namei.c`); the filesystem bounds it. A number with no source is a
   defect, and a branch only a fake reaches is dead code until it cites its
   real cause.
-- **Mechanize every rule you can** (russ, 2026-10-09, asked whether the three
-  syscall-wrapper libraries `syscalls.h`, `syscalls_backing.h` (with a golden
-  dependents test; since step 25.57 `backing_syscalls.h`)
-  and `syscalls_process.h` were worth the extra headers
-  (a fourth, `syscalls_flock.h`, since step 26.46):
-  "Keep it. Mechanical invariant enforcement is more valuable."; russ,
-  2026-10-17: "Remember to mechanize all of the style rules you can."). A
-  rule that a Bazel target, a golden list, a clang-tidy check, a matcher
-  matcher or a gate with a known-bad self-check can enforce is enforced that
-  way, not by a style sentence and a reviewer, even at the cost of extra
-  structure; structure that exists to make an invariant mechanical (a split
-  library, a golden list) is not merged away for simplicity. How to apply
-  (orchestrator's reading, not russ's words): a rule proposed here comes with
-  its check, or with a type that makes the wrong code not compile.
+- An author must propose a rule with a check. When a check covers a rule, the
+  rule must name the check. [details](/docs/rules/style/mechanize-rules.md)
 
 ### 1.2 Narrowing Google's rules
 
@@ -1325,56 +1306,12 @@ code causes unnecessary cognitive overhead in comprehension of the code."
 
 ### 1.11 No timers
 
-russ, 2026-10-09, on the restart race: "I don't like timers in our code.
-They're necessary sometimes ... Timers are inherently brittle. If things are
-slow, the system breaks. This system should work on everything ranging from an
-idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
-
-- **Wait on the event, and let the caller cancel.** To wait for another
-  process, the kernel or a filesystem, block on what signals the change: a
-  `pidfd` for a process's exit, a lock (`flock`, which the kernel releases
-  when its holder dies), a `read` or `poll` with no timeout, an inotify watch.
-  The wait ends when the thing happens or when the caller cancels it (a signal:
-  Ctrl-C, systemd killing the helper); it never ends because a number of
-  seconds went by. A slow machine then makes everything slower and nothing
-  wrong.
-- **A timeout is permitted only where the thing waited for cannot signal**, and
-  then it is named and justified in a comment: say what cannot signal and what
-  the duration is a bound on. The daemon has one timer, the sync timer (russ,
-  2026-12-23: "Yes, I approve that one timer."): it begins a sync point soon
-  after the kernel's own writeback, which signals nothing, while the disk is
-  still awake; it is for efficiency only, and what a point may clear never
-  depends on when it comes. In the daemon each use is an `allow` line of
-  `tools/banned_symbols.txt` that names it.
-- **A design's correctness never rests on a bound of time** (russ,
-  2026-11-20: "I think I'd previously pushed you away from bounded delay
-  assumptions because it's not actually bounded in reality. The kernel or dcfs
-  or both can be slow such that the assumed bound is broken."). The kernel's
-  writeback of an inode, a wakeup, a signal and a step of dcfs itself have no
-  bound a model may assume. A clock may decide efficiency, never correctness:
-  step 25.28f's `"aged"` sync point leaves the clock's test free in the model
-  (`FsyncChoices` in `formal/dcfs_sync.tla`), and every invariant of
-  `MC_sync_*_aged_free.cfg` holds whatever it decides.
-- **No watchdog on a wait that can signal.** A worked case, 2026-12-11: a
-  proposed limit on how long the history gate waits for a BuildBuddy
-  executor was withdrawn under this rule. The remote service can signal, so
-  the wait ends when it does or when the caller cancels; the gate instead
-  shows what it is waiting on. russ had asked that every timer be justified
-  against the rule: "Remember our rule against timers. Pretty much
-  everything you're discussing is timers. Is that appropriate? Go read the
-  actual rule, it's not a blanket ban on timers but you need to justify to
-  me why this all makes sense or not."
-- **Mechanically:** `tools/banned_symbols.txt` bans `sleep`, `usleep`,
-  `nanosleep`, `clock_nanosleep`, `alarm`, `timer_create`, `timerfd_create`,
-  `sqlite3_busy_timeout` and `sqlite3_busy_handler` in the shipped binary
-  (`//tools:banned_symbols_test`). A SQLite lock that is not free is an
-  immediate, clear error: one daemon owns a cache database (the `flock`
-  `main.cc` takes), so a conflict is that check or a bug, never something to
-  retry. `tools/repo_shape.py` refuses a bare `sleep` in a `test/qemu/guest`
-  script (`//tools:repo_shape_test`), except the ones still listed in
-  `tools/repo_shape_sleeps.txt`, a list that only shrinks (plan step 6.5
-  removes them). A guest script waits for a process with `wait`, a fifo read, a
-  lock (`flock FILE true`) or a pidfd, not a loop of `sleep 0.1`.
+- Code must wait for an event instead of a time.
+- When an event does not send a signal, code may use a timeout.
+- A timeout must carry a comment.
+- Only russ may approve a timer of dcfs.
+- The correctness of a design must not depend on a time bound.
+- The efficiency of a design may depend on a time bound. [details](/docs/rules/style/no-timers.md)
 
 **While working, anything goes; what is submitted obeys the rules** (russ,
 2026-10-11: "timers _are_ allowed at all times while working on code.
@@ -1483,16 +1420,12 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
 
 ## 2. Tests
 
-- Test first: write the test, run it on the unchanged code, quote the failure in
-  the commit message, then fix. Never weaken a test to make it faster or pass.
-  The one review checks that each behaviour change has a test that fails without
-  it; the gate does not. [details](/docs/rules/style/test-first.md)
+- When an author changes behaviour, the author must first write a failing test.
+  A commit that changes behaviour must quote the failure of the test. [details](/docs/rules/style/test-first.md)
 - **Test against the minimum supported kernel.** See
   [design](/docs/rules/design/test-minimum-kernel.md).
-- Every test of dcfs runs in a QEMU guest as root: `qemu_cc_test` for GoogleTest
-  binaries, `qemu_test`/`qemu_test_matrix` for guest scripts; only checks that
-  need neither root nor a kernel run on the host. repo_shape refuses a host test
-  that links the FUSE-mounting source. [details](/docs/rules/style/tests-in-qemu.md)
+- A dcfs test must run in a guest. A dcfs test must run as root. A host test
+  must not need root or a kernel. [details](/docs/rules/style/tests-in-qemu.md)
 - Suite-wide state is a static `absl::NoDestructor<State>` reached through a
   function, or a `::testing::Environment`; never a raw `new` pointer. [details](/docs/rules/style/suite-wide-test-state.md)
 - **GoogleTest.** `TEST_F(<Subject>Test, ...)` with a fixture (220 of 299
@@ -1680,30 +1613,15 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
   next, and a design can win by luck; the project's tests already hold that
   line (load-agnostic tests), and this extends it to the measures that pick
   designs and gate merges, and no further.
-- New code arrives covered, error paths included, and
-  `dcfs/coverage_baseline.txt` is never lowered; a raise merges when a coverage
-  run with the new values is cited in a `Coverage-run:` commit line. [details](/docs/rules/style/never-lower-coverage.md)
+- A commit must not lower the coverage baseline. When a commit raises the
+  coverage baseline, the commit must cite a coverage run. A test must cover
+  each new line. [details](/docs/rules/style/never-lower-coverage.md)
 - **A test ported from a script takes a behavior sentence as its name**, like
   any test (orchestrator ruling, 2026-10-18); the script's check name may
   appear in a comment.
-- **A behaviour is tested one way; two tests that cover the same behaviour
-  are deduplicated.** russ, 2026-12-11: "You should set a goal (rule?) that
-  we only want to test behaviors one way. Two tests which cover the same
-  behavior should be deduplicated." And: "We keep our tests. If our tests
-  fully subsume the xfstests, then don't run the xfstests." Earlier the same
-  day, on xfstests' fault tests: "if it overlaps our fault tests completely,
-  then delete our tests. Prefer to use theirs."
-
-  (Reading agreed with the Product session, 2026-12-11, not russ's words:)
-  two tests duplicate each other when every assertion one makes about dcfs
-  is also made by the other. The mechanism used (which device-mapper target,
-  which harness) does not decide it. Partial overlap is not duplication, and
-  neither is the same property checked over different operation sequences.
-  When the overlap is complete, keep the upstream suite's test and delete
-  ours; when ours asserts more, keep ours and do not run the subsumed
-  upstream test.
-
-  **Mechanically:** none yet.
+- An author must not write a duplicate test. When an upstream test duplicates a
+  dcfs test, the author must delete the dcfs test. When a dcfs test subsumes an
+  upstream test, an author must not run the upstream test. [details](/docs/rules/style/test-each-behaviour-one-way.md)
 - **Killing the machine is the one definition of power failure for dcfs.**
   russ, 2026-12-11, choosing between an in-guest approximation of power loss
   and a real kill: "Ok, your recommendation. Clean dcfs stop before the disk
@@ -1754,23 +1672,9 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
 - Bazel's BUILD style guide, as buildifier enforces it (1.1). BUILD, .bzl and
   .bazelrc lines are wrapped at 80 columns (repo_shape long_lines; buildifier
   does not wrap them).
-- **Everything goes through Bazel.** Every build step, tool, image and
-  test is a Bazel target with declared inputs; nothing is built or run by
-  a script outside the graph, and a check keeps no fallback for running
-  outside Bazel (russ, 2026-10-25, on a fallback kept for running the
-  repository shape check directly: "Why do we need a fallback? Shouldn't
-  these tests always run through bazel?"). That is what makes Bazel's
-  caching of builds and test results sound, locally and in CI (the
-  restored disk cache lets unchanged tests count as passed, and there is
-  no periodic forced rerun: flake hunting is a targeted `--runs_per_test` on the
-  changed tests). One direct route remains until F568 replaces it:
-  `python3 -I tools/repo_shape.py`, run from the checkout, is the only check that
-  sees untracked files (`docs/testing.md`); F568 gives that check a Bazel route
-  and removes the direct one. Lanes run Bazel with `--config=agent` from their
-  user.bazelrc, so agents see only warnings, errors and failing tests, plus the
-  exit status.
-  Shut down Bazel servers you started in temporary worktrees when you are
-  done with them.
+- Each build step, tool, image and test must be a Bazel target. A check must
+  not contain a fallback outside Bazel. The untracked-file check may contain a
+  fallback outside Bazel. [details](/docs/rules/style/everything-through-bazel.md)
 - Targets are `snake_case` after the file stem (`metadata_cache`,
   `metadata_cache_test`); a matrix test generates `<name>_ext4`, `_xfs`,
   `_btrfs`. Load rules explicitly (`dcfs/BUILD.bazel:1-3`). `testonly = 1`

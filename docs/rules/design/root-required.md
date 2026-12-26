@@ -16,6 +16,11 @@ index_order: 50
 index_text: Root is required; there are no unprivileged fallbacks.
 ---
 
+When dcfs lacks a privilege, dcfs must refuse to start. dcfs must not contain
+a fallback for a missing privilege.
+
+<!-- background -->
+
 **Root.** dcfs needs `CAP_DAC_READ_SEARCH` for `open_by_handle_at`,
 `CAP_SYS_ADMIN` to mount and to register passthrough backing files, and
 `CAP_SETUID`/`CAP_SETGID` to take on callers' filesystem credentials.

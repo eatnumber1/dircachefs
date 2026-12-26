@@ -24,12 +24,20 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - A non-reproducible failure is cleared as green only after changes that make it
   more debuggable or observable (russ, 2026-10-30).
   [process](/docs/rules/process/nonreproducible-failure-ratchet.md)
+- A session rebases, runs the history gate, announces the landing and
+  fast-forwards; nobody waits for a turn (russ, 2026-12-12).
+  [process](/docs/rules/process/landing.md)
 - No change introduces a file that independent changes routinely all edit (russ,
   2026-11-20, relayed in Main 835: "I'd also like a rule and a mechanical
   heuristic that prevents us introducing such confict-files."; the rule is
   Main's text, to which russ answered "I agree"); the files that are already
   shared are split by the conflict-files redesign (Main 834).
   [process](/docs/rules/process/no-conflict-files.md)
+- A change to code gets one review, of behaviour and tests; docs, the plan and
+  follow-up rows need none (russ, 2026-12-10).
+  [process](/docs/rules/process/one-review.md)
+- Before adding process, delete some; effort goes to dcfs, its tests and its
+  model (russ, 2026-12-10). [process](/docs/rules/process/little-process.md)
 - Rules for every agent: stop after two failures, report only what you observed,
   stay in your lane. [process](/docs/rules/process/two-failures-stop.md),
   [process](/docs/rules/process/report-only-observed.md),
@@ -57,6 +65,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Only the Integration session pushes and publishes (russ, 2026-12-22); confirm
   destructive actions first. [process](/docs/rules/process/never-push.md),
   [process](/docs/rules/process/confirm-destructive.md)
+- Docker on this machine is production: an agent uses only a container that an
+  agent started (russ, 2026-10-06).
+  [process](/docs/rules/process/docker-is-production.md)
 - Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (russ,
   2026-09-27). [process](/docs/rules/process/dont-modify-linux.md)
 - A problem is reported solved only when its outcome is observed against the
@@ -161,6 +172,3 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   three reasons, each checked: moved to or subsumed by a test in the run set at
   TIP, subject deleted (a path at BASE and not at TIP, no part of the test), or
   russ's dated words. [process](/docs/rules/process/test-weakening.md)
-
-- Docker on this machine is production (russ, 2026-10-06): the rule is in the
-  maintainer's `AGENTS.local.md`, not the repository.

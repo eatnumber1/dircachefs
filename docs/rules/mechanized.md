@@ -5,7 +5,7 @@
 
 | Rule | Check |
 |---|---|
-| [No pkill self](/docs/rules/agents/no-pkill-self.md) | `//tools/agents:bash_guard_test` |
+| [No pkill of yourself](/docs/rules/agents/no-pkill-self.md) | `//tools/agents:bash_guard_test` |
 | [No polling loops](/docs/rules/agents/no-polling-loops.md) | `repo_shape:waiting_loops`, `//tools:banned_symbols_test`, `//tools/agents:bash_guard_test` |
 | [No sed in place](/docs/rules/agents/no-sed-in-place.md) | `//tools/agents:bash_guard_test` |
 | [A guest has four virtio devices](/docs/rules/design/design-virtio-device-limit.md) | `//test/qemu:refusals_test_device_limit`, `//test/qemu:refusals_test_devices` |
@@ -23,10 +23,10 @@
 | [Template Parameter Names](/docs/rules/google/cpp-template-parameter-names.md) | `//tools:style_checks_test` |
 | [Type Names](/docs/rules/google/cpp-type-names.md) | `//tools:style_checks_test` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
-| [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test` |
+| [A broken main](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test` |
 | [Coverage baseline](/docs/rules/process/coverage-baseline.md) | `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
 | [Kill only your own processes](/docs/rules/process/kill-only-your-own.md) | `//tools/agents:bash_guard_test` |
-| [The main checkout is never dirty](/docs/rules/process/main-checkout-never-dirty.md) | `//tools:githooks_test` |
+| [The main checkout](/docs/rules/process/main-checkout-never-dirty.md) | `//tools:githooks_test` |
 | [No bazel run fast](/docs/rules/process/no-bazel-run-fast.md) | `//tools/agents:bash_guard_test` |
 | [No commit without its hook](/docs/rules/process/no-commit-no-verify.md) | `//tools/agents:bash_guard_test` |
 | [No direct test run](/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |

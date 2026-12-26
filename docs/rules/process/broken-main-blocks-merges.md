@@ -10,7 +10,7 @@ applies_when: A test is red on main, or you are about to land.
 section: broken-main-blocks-merges
 order: 30
 layout: block
-title: Broken main blocks merges
+title: A broken main
 index: process
 index_order: 96
 index_text: Main moves only over a range whose affected tests, the readers of its files through the test graph, pass at the tip (russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main branch is broken, merges block on it getting fixed."; amended 2026-10-27).

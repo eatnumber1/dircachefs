@@ -16,6 +16,12 @@ index_order: 36
 index_text: Lanes are persistent warm caches, with no ephemeral checkout for a step or run (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created lanes 35-200"; Main reads that as russ trusting them in person, row F1105).
 ---
 
+- When a machine has a lane, an agent must work in a trusted lane.
+- When a machine has a lane, an agent must not create a checkout.
+- Only russ may trust a lane.
+
+<!-- background -->
+
 **Lanes are persistent warm caches, and no agent works in an ephemeral
 checkout made for a step or a run** (russ, 2026-10-31: "why do you seem to
 have ephemeral 'runs'? Is that ephemeral lanes? The point of lanes was to have

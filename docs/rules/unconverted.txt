@@ -1,9 +1,6 @@
 # The rule files not yet written in the rule language (tools/rule_check.h):
 # //tools:rule_files_test does not read their text. A new rule is written in it.
 # shrink-only: lines
-docs/rules/agents/cd-into-lane.md
-docs/rules/agents/no-pkill-self.md
-docs/rules/agents/no-polling-loops.md
 docs/rules/agents/no-sed-in-place.md
 docs/rules/agents/read-the-docs.md
 docs/rules/design/behave-like-backing.md
@@ -14,7 +11,6 @@ docs/rules/design/dcfs-never-unmounts.md
 docs/rules/design/design-cancellation.md
 docs/rules/design/design-names-are-bytes.md
 docs/rules/design/design-protocol-model.md
-docs/rules/design/design-test-first.md
 docs/rules/design/design-virtio-device-limit.md
 docs/rules/design/dirty-row-no-sooner.md
 docs/rules/design/error-worse-than-miss.md
@@ -36,7 +32,6 @@ docs/rules/design/pay-on-the-rare-day.md
 docs/rules/design/power-loss-recovery.md
 docs/rules/design/recovery-rebuilds-state.md
 docs/rules/design/reuse-existing-paths.md
-docs/rules/design/root-required.md
 docs/rules/design/runtime-invariant-checks.md
 docs/rules/design/sync-points.md
 docs/rules/design/test-minimum-kernel.md
@@ -45,8 +40,6 @@ docs/rules/design/write-through-phases.md
 docs/rules/licenses/gpl-no-linking.md
 docs/rules/licenses/spdx-licenses.md
 docs/rules/licenses/test-only-code.md
-docs/rules/process/bazel-kvm.md
-docs/rules/process/bazel-output-bases.md
 docs/rules/process/binary-choice-needed.md
 docs/rules/process/cheapest-environment.md
 docs/rules/process/check-before-claiming.md
@@ -63,12 +56,7 @@ docs/rules/process/fail-no-answer.md
 docs/rules/process/formal-methods-proposals.md
 docs/rules/process/formal-model-everything.md
 docs/rules/process/host-acceptance-check.md
-docs/rules/process/keys-stay-on-this-machine.md
-docs/rules/process/kill-only-your-own.md
-docs/rules/process/lane-clones.md
-docs/rules/process/main-checkout-never-dirty.md
 docs/rules/process/moved-names-redecided.md
-docs/rules/process/never-push.md
 docs/rules/process/no-bazel-run-fast.md
 docs/rules/process/no-commit-no-verify.md
 docs/rules/process/no-conflict-files.md
@@ -78,23 +66,18 @@ docs/rules/process/no-hurry.md
 docs/rules/process/no-pipe-bazel.md
 docs/rules/process/no-reset-hard-dirty.md
 docs/rules/process/nonreproducible-failure-ratchet.md
-docs/rules/process/numbered-trusted-lanes.md
 docs/rules/process/outcome-not-mechanism.md
 docs/rules/process/parallelism-and-budget.md
 docs/rules/process/quiet-output.md
 docs/rules/process/red-ci-until-ship.md
 docs/rules/process/report-only-observed.md
-docs/rules/process/repository-tools.md
 docs/rules/process/review-is-bottleneck.md
 docs/rules/process/russ-pronouns.md
 docs/rules/process/sanitizers-do-not-block.md
 docs/rules/process/simplest-design-proves-property.md
-docs/rules/process/stay-in-lane.md
 docs/rules/process/survey-and-name-mechanism.md
-docs/rules/process/test-weakening.md
 docs/rules/process/tests-and-tooling-first.md
 docs/rules/process/two-failures-stop.md
-docs/rules/process/warm-lanes-only.md
 docs/rules/style/abseil-logging.md
 docs/rules/style/absl-container-algorithms.md
 docs/rules/style/absl-time.md
@@ -133,7 +116,6 @@ docs/rules/style/disabled-checks-listed.md
 docs/rules/style/do-thing-handle-return.md
 docs/rules/style/enum-class.md
 docs/rules/style/error-handling-one-page.md
-docs/rules/style/everything-through-bazel.md
 docs/rules/style/exhaustive-switches.md
 docs/rules/style/existing-retry-loops.md
 docs/rules/style/expect-not-assert.md
@@ -177,12 +159,10 @@ docs/rules/style/macros-discouraged.md
 docs/rules/style/markdown-style.md
 docs/rules/style/matchers-over-booleans.md
 docs/rules/style/measure-dont-estimate.md
-docs/rules/style/mechanize-rules.md
 docs/rules/style/module-bazel-pins.md
 docs/rules/style/module-layout.md
 docs/rules/style/name-never-repeats-namespace.md
 docs/rules/style/names-are-bytes.md
-docs/rules/style/never-lower-coverage.md
 docs/rules/style/new-guest-script-thin-glue.md
 docs/rules/style/no-backing-class.md
 docs/rules/style/no-binary-blobs.md
@@ -199,7 +179,6 @@ docs/rules/style/no-statistics-on-the-knowable.md
 docs/rules/style/no-step-numbers-in-comments.md
 docs/rules/style/no-test-only-things.md
 docs/rules/style/no-test-peers.md
-docs/rules/style/no-timers.md
 docs/rules/style/no-txn-across-syscall.md
 docs/rules/style/no-uapi-copies.md
 docs/rules/style/nodiscard.md
@@ -253,14 +232,11 @@ docs/rules/style/sync-point-terms.md
 docs/rules/style/syscall-helpers-not-in-syscalls.md
 docs/rules/style/syscall-wrappers.md
 docs/rules/style/test-against-minimum-kernel.md
-docs/rules/style/test-each-behaviour-one-way.md
-docs/rules/style/test-first.md
 docs/rules/style/test-helper-structs.md
 docs/rules/style/test-only-code-location.md
 docs/rules/style/test-says-what-it-needs.md
 docs/rules/style/test-strings-by-fields.md
 docs/rules/style/test-tiers.md
-docs/rules/style/tests-in-qemu.md
 docs/rules/style/tests-may-crash.md
 docs/rules/style/third-party-by-bazel.md
 docs/rules/style/third-party-unmodified.md
@@ -271,5 +247,4 @@ docs/rules/style/tri-state-records.md
 docs/rules/style/types-over-comments.md
 docs/rules/style/undo-is-cleanup.md
 docs/rules/style/unqualified-dcfs-names.md
-docs/rules/style/warnings-are-errors.md
 docs/rules/style/where-things-go.md

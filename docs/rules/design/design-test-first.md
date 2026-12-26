@@ -16,10 +16,8 @@ index_order: 20
 index_with: test-first
 ---
 
-Every bug found (by audit, review or test failure) gets a regression test first,
-shown to fail on the unfixed code, then the fix; where the bug cannot be
-reproduced deterministically, write the closest honest test and state its
-limits. The one review checks this; no check does.
+When an author fixes a bug, the author must first write a failing test. When a
+bug is irreproducible, the author must state the limits of the test.
 
 <!-- background -->
 

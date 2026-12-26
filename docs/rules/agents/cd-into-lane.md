@@ -10,11 +10,15 @@ applies_when: You run a command in a lane.
 section: cd-into-lane
 order: 10
 layout: bullet
-title: Cd into lane
+title: Run in your lane
 index: process
 index_order: 40
 index_with: lane-clones
 ---
+
+An agent must run each command in the lane of the agent.
+
+<!-- background -->
 
 Agents' shells start in the main checkout. An agent must `cd` into its
 lane at the start of every command; a forgotten `cd` once left a

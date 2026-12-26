@@ -6,58 +6,221 @@
 
 # Who a rule binds.
 term agent
+term another agent : agent
+term another session : session
+term author : agent
+term cloud thread : agent
 term dcfs
+term Integration : agent
+term reviewer : agent
 term russ
+term session : agent
+term worker : agent
 
 # Things.
 term affected test
+term another range : range
+term awaited process : process
 term backing filesystem
+term Bazel
+term Bazel server
+term Bazel target
+term behaviour
+term behaviour change
 term binary
+term branch
+term bug
+term build
+term build step
+term change
+term check
+term checked-in code : code
+term checkout
+term cloud branch
 term code
+term code change
+term command
 term comment
+term commit
+term container
+term correctness
+term coverage baseline
+term coverage run
 term crash
+term credential
+term dcfs test
+term defect
+term deleted subject
+term design
+term document
+term duplicate test
 term durable text
+term efficiency
 term error
+term event
+term failing test
+term failure
+term fallback
+term fast-forward
+term file
+term finding
+term fix
+term follow-up
+term follow-up row
+term foreign container
+term foreign process
+term guest
 term history gate
+term host test
+term image
+term installed credential
+term kernel
+term kind
+term KVM
+term lane
 term large test
+term last check
 term lifecycle event
+term limits
 term line
-term main
+term live lane
+term machine
+term main : branch
+term main checkout
 term message
+term missing privilege
+term model
+term name
+term new line
+term new tip
+term old procedure
+term orphan process
+term other check
+term output base
+term parallel tool
+term pass
 term pinned external source
+term polling loop
+term privilege
+term procedure
+term process
+term product behaviour
 term production code
+term pull request
 term range
 term reason
+term replacement
 term report
+term repository
 term request
+term review
 term review finding
+term reviewed tool
+term root
+term rule
+term ruling
+term run
+term scratch script
+term self-matching pattern
+term service
 term shipped binary
+term shrink-only list
+term signal
+term single commit
 term source
+term speed
 term SQL statement
 term state
 term string
+term suppression
 term symbol
 term test
 term text
+term time
+term time bound
+term timeout
+term timer
+term tool
+term trusted lane
+term turn
 term ungated range
+term untracked-file check
+term upstream test
+term warning
+term wording
+term work
 
+verb add adds
+verb announce announces
 verb approve approves
 verb build builds
+verb carry carries
+verb change changes
+verb check checks
 verb cite cites
+verb come comes
+verb commit commits
 verb contain contains
+verb coordinate coordinates
+verb copy copies
+verb cover covers
+verb create creates
+verb delete deletes
+verb depend depends
+verb duplicate duplicates
+verb edit edits
 verb exist exists
 verb fail fails
+verb file files
+verb fit fits
 verb fix fixes
 verb forward forwards
+verb grow grows
 verb guard guards
+verb have has
+verb judge judges
+verb lack lacks
 verb land lands
 verb log logs
+verb loosen loosens
+verb lower lowers
+verb move moves
 verb name names
+verb need needs
+verb open opens
+verb print prints
 verb produce produces
+verb propose proposes
+verb publish publishes
+verb push pushes
+verb quote quotes
+verb raise raises
 verb reach reaches
+verb read reads
+verb rebase rebases
+verb refuse refuses
+verb remove removes
+verb repeat repeats
+verb report reports
 verb run runs
+verb select selects
+verb send sends
+verb signal signals
+verb start starts
+verb state states
+verb stop stops
+verb subsume subsumes
+verb treat treats
+verb trust trusts
 verb use uses
+verb wait waits
+verb weaken weakens
+verb work works
+verb write writes
 
 # What a thing is, or how a thing is done.
+state alone
 state degraded
 state first
+state irreproducible
+state once

@@ -13,6 +13,11 @@ index_order: 340
 index_text: Mechanize every rule you can, and move logic to compile time (russ, 2026-10-09 and 2026-10-17).
 ---
 
+An author must propose a rule with a check. When a check covers a rule, the
+rule must name the check.
+
+<!-- background -->
+
 **Mechanize every rule you can** (russ, 2026-10-09, asked whether the three
 syscall-wrapper libraries `syscalls.h`, `syscalls_backing.h` (with a golden
 dependents test; since step 25.57 `backing_syscalls.h`)

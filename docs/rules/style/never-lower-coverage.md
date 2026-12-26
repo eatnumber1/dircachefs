@@ -16,9 +16,9 @@ index_order: 110
 index_text: Coverage (from phase 7/8): new code arrives covered, error paths included, and the baseline is never lowered (russ, 2026-10-11: "You must not lower the coverage baseline. That's why it exists. Only ever increase it."); a raise merges when a coverage run with the new values is cited in the merge record, with no per-change approval (russ, 2026-10-27 ~22:15 PDT: "Yes").
 ---
 
-New code arrives covered, error paths included, and
-`dcfs/coverage_baseline.txt` is never lowered; a raise merges when a coverage
-run with the new values is cited in a `Coverage-run:` commit line.
+A commit must not lower the coverage baseline. When a commit raises the
+coverage baseline, the commit must cite a coverage run. A test must cover
+each new line.
 
 <!-- background -->
 

@@ -10,15 +10,14 @@ applies_when: You commit to main or work near the main checkout.
 section: merge-through-merge-lane
 order: 30
 layout: block
-title: The main checkout is never dirty
+title: The main checkout
 index: process
 index_order: 94
 index_text: A direct commit to main is still made on a branch in the lane of the agent doing the work, and only its merge reaches the main checkout, which is never left dirty (Main, message 704, under lane clones; russ's permission, 2026-11-18: "they have my permission to skip all our normal tooling and commit directly to main"); that merge is a fast-forward, git merge --ff-only (row F1117).
 ---
 
-Never edit files in the main checkout: work on a branch in your lane and land it
-there only by `git merge --ff-only`; the guard on main refuses to move main
-unless the checkout equals the new tip.
+An agent must not edit a file in the main checkout. An agent must land a range
+by fast-forward.
 
 <!-- background -->
 

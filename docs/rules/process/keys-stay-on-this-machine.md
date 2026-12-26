@@ -10,11 +10,18 @@ applies_when: You handle a key, a cookie or any other credential, or output that
 section: no-trust-gate-bypass
 order: 30
 layout: bullet
-title: Keys stay on this machine and go through their tool
+title: Keys stay on this machine
 index: process
 index_order: 421
 index_text: Keys stay on this machine: the credentials a cold boot needs and the screen answer keys alike (russ, 2026-11-04: "The keys MUST NOT leave this machine."); a credential russ installs under `~/.config/dcfs/` is used only through the tool built for it, read at each use, never printed, logged, copied or committed (russ, 2026-11-07, of the Console cookies; widened by Main the same day).
 ---
+
+An agent must not print, log, copy or commit a credential. An agent must not
+send a credential. A tool may send a credential to the service of the
+credential. Only the tool of an installed credential may read the installed
+credential.
+
+<!-- background -->
 
 **Keys stay on this machine** (russ, 2026-11-04, asked by Main where the
 cold-boot state and the screen answer keys may live and whether the keys may

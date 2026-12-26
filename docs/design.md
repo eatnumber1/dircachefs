@@ -435,18 +435,8 @@ the slope at zero.
   that relied on one before this rule, such as the sync point's fsync of a
   source's root ("Sync points", `docs/design.md`), are brought under it by
   row F1297, which lists each and adds its link, its reasons and its case.
-- **Root.** dcfs needs `CAP_DAC_READ_SEARCH` for `open_by_handle_at`,
-  `CAP_SYS_ADMIN` to mount and to register passthrough backing files, and
-  `CAP_SETUID`/`CAP_SETGID` to take on callers' filesystem credentials.
-  There are no fallback paths for running without them (for example, no
-  name-based walk when `open_by_handle_at` fails with `EPERM`): `mount.dcfs`
-  refuses to start unless it runs as uid 0 (`RequireRoot`) in the init user
-  namespace (`RequireInitUserNamespace`, `dcfs/main.cc`), since a child
-  namespace's root lacks the capabilities where the kernel checks them, and
-  holds every capability in its effective and permitted sets
-  (`RequireFullPrivileges`, `dcfs/backing.h`; russ, 2026-12-10, on a daemon
-  without `CAP_SYS_PTRACE`: "Yes, refuse to start. dcfs requires a fully
-  privileged root to run").
+- When dcfs lacks a privilege, dcfs must refuse to start. dcfs must not contain
+  a fallback for a missing privilege. [details](/docs/rules/design/root-required.md)
 - **Kernel features.**
   - `FS_IOC_GETFSUUID` (Linux 6.9) on the backing filesystem (a network
     backing, which has none, is identified another way from step 14.10b:
@@ -6266,10 +6256,8 @@ disks behind the virtio-scsi controller. [details](/docs/rules/design/design-vir
 
 ### Test-first
 
-Every bug found (by audit, review or test failure) gets a regression test first,
-shown to fail on the unfixed code, then the fix; where the bug cannot be
-reproduced deterministically, write the closest honest test and state its
-limits. The one review checks this; no check does. [details](/docs/rules/design/design-test-first.md)
+When an author fixes a bug, the author must first write a failing test. When a
+bug is irreproducible, the author must state the limits of the test. [details](/docs/rules/design/design-test-first.md)
 
 ### Runtime invariant checks
 

@@ -10,11 +10,17 @@ applies_when: You need a script that changes the repository, or want to change t
 section: repository-tools
 order: 10
 layout: block
-title: Repository-changing tools live in tools/
+title: Repository tools
 index: process
 index_order: 760
 index_text: A tool that changes the repository or main lives in tools/ and is reviewed; scratch scripts only read (russ, 2026-10-24: "I've been noticing this issue where we have a policy you're not following repeatedly. What can we do about it?").
 ---
+
+- A scratch script must not change the repository.
+- When no reviewed tool fits, an agent must file a follow-up.
+- An agent must not write a parallel tool.
+
+<!-- background -->
 
 A tool that changes the repository or `main` lives in `tools/` and is
 reviewed; a scratch script only reads. When a reviewed tool does not fit,

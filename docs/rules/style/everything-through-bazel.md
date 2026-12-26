@@ -17,6 +17,12 @@ index_order: 550
 index_with: bazel-style
 ---
 
+Each build step, tool, image and test must be a Bazel target. A check must
+not contain a fallback outside Bazel. The untracked-file check may contain a
+fallback outside Bazel.
+
+<!-- background -->
+
 **Everything goes through Bazel.** Every build step, tool, image and
 test is a Bazel target with declared inputs; nothing is built or run by
 a script outside the graph, and a check keeps no fallback for running

@@ -16,6 +16,10 @@ index_order: 30
 index_text: Lanes: steps run in the lane clones, with a `cd` into the lane in every command, never in the main checkout and never with worktree isolation.
 ---
 
+An agent must not work in the main checkout.
+
+<!-- background -->
+
 1. **Prepare.** Steps run in long-lived lane clones,
    `~/Sources/dircachefs/lanes/lane-N` (N is a lane russ has trusted,
    `numbered-trusted-lanes.md`). There is no limit on

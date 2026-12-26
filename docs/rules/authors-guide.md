@@ -10,7 +10,7 @@ rules that have one are in
 
 ## Working on agents' habits
 
-- [Cd into lane](/docs/rules/agents/cd-into-lane.md)
+- [Run in your lane](/docs/rules/agents/cd-into-lane.md)
 - [Read the docs](/docs/rules/agents/read-the-docs.md)
 
 ## Goals and non-goals
@@ -419,6 +419,9 @@ rules that have one are in
 
 - [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)
+- [How a range lands](/docs/rules/process/landing.md)
+- [One review](/docs/rules/process/one-review.md)
+- [Little process](/docs/rules/process/little-process.md)
 
 ## Docs are code
 
@@ -426,7 +429,7 @@ rules that have one are in
 
 ## Running tests
 
-- [Bazel KVM](/docs/rules/process/bazel-kvm.md)
+- [Bazel with KVM](/docs/rules/process/bazel-kvm.md)
 
 ## Parallelism and budget
 
@@ -438,13 +441,14 @@ rules that have one are in
 - [Dont modify linux](/docs/rules/process/dont-modify-linux.md)
 - [Only Integration pushes and publishes](/docs/rules/process/never-push.md)
 - [Confirm destructive](/docs/rules/process/confirm-destructive.md)
+- [Docker is production](/docs/rules/process/docker-is-production.md)
 
 ## Rules for every agent
 
 - [Two failures stop](/docs/rules/process/two-failures-stop.md)
 - [Report only observed](/docs/rules/process/report-only-observed.md)
 - [Chesterton's fence](/docs/rules/process/chesterton-fence.md)
-- [Stay in lane](/docs/rules/process/stay-in-lane.md)
+- [Write in your lane](/docs/rules/process/stay-in-lane.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)
 - [Pronouns](/docs/rules/process/russ-pronouns.md)
 
@@ -474,8 +478,7 @@ rules that have one are in
 
 - [Non-reproducible failures
   ratchet](/docs/rules/process/nonreproducible-failure-ratchet.md)
-- [Keys stay on this machine and go through their
-  tool](/docs/rules/process/keys-stay-on-this-machine.md)
+- [Keys stay on this machine](/docs/rules/process/keys-stay-on-this-machine.md)
 - [Default to the repository](/docs/rules/process/default-to-the-repo.md)
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)
 
@@ -485,8 +488,7 @@ rules that have one are in
 
 ## Repository-changing tools (russ, 2026-10-24)
 
-- [Repository-changing tools live in
-  tools/](/docs/rules/process/repository-tools.md)
+- [Repository tools](/docs/rules/process/repository-tools.md)
 
 ## dcfs style guide
 

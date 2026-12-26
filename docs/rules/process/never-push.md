@@ -16,16 +16,23 @@ index_order: 280
 index_text: Only the Integration session pushes and publishes (russ, 2026-12-22); confirm destructive actions first.
 ---
 
+Only Integration may push main. Only Integration may publish. Integration
+must push main by fast-forward. Integration may push a branch. A cloud thread
+may push a cloud branch. A cloud thread must not open a pull request.
+
+<!-- background -->
+
 **Only the Integration session pushes and publishes** (russ, 2026-12-22, on
 the older ban on all pushing: "that's a stale rule. Main can now push and
 publish"). Main is the name that Integration had until russ renamed the role
 on 2026-12-26. Workers and every other session on this machine do not push:
 they hand Integration what is ready.
 
-Integration pushes `main` to `origin` by fast-forward, never with force, and
-no other branch, tag or remote (russ, 2026-12-20, asked "fast-forward pushes
-of main to origin only, never force, never other branches or tags. Do you want
-that?", answered "Yes I agree"). It uses the repository's deploy key, named on
+Integration pushes `main` to `origin` by fast-forward, never with force (russ,
+2026-12-20, asked "fast-forward pushes of main to origin only, never force,
+never other branches or tags. Do you want that?", answered "Yes I agree"). Since
+2026-12-26 it may push other branches too, so that work can move to cloud
+threads (russ: "yes, Integration can push any branch. amend the rule"). It uses the repository's deploy key, named on
 the command, so no configuration changes and russ's own pushes keep his key:
 
 ```bash
@@ -33,8 +40,8 @@ GIT_SSH_COMMAND='ssh -i ~/.ssh/dcfs_deploy -o IdentitiesOnly=yes' \
     git push origin main
 ```
 
-A cloud thread pushes too, but only branches of its own whose names begin
-with `claude/`: never `main`, and it opens no pull request (russ, 2026-12-26,
+A cloud thread pushes too, but only cloud branches: branches of its own whose
+names begin with `claude/`: never `main`, and it opens no pull request (russ, 2026-12-26,
 asked "Let cloud threads push their own branches to GitHub?", chose "Yes,
 branches only"). It has no lane to hand its work over in. Integration fetches
 such a branch by its name into a lane; there it is reviewed, gated and landed
