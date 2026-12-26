@@ -53,7 +53,9 @@ code, not as rules. Each item below links the rule files it replaces.
    ([keys stay here](docs/rules/process/keys-stay-on-this-machine.md)).
 3. Only Integration, the role called Main until russ renamed it on
    2026-12-26, pushes and publishes (russ, 2026-12-22); it pushes `main`
-   to `origin`, by fast-forward only
+   to `origin`, by fast-forward only. A cloud thread pushes its own `claude/`
+   branches, nothing else; Integration fetches and lands them (russ,
+   2026-12-26: "Yes, branches only")
    ([who pushes](docs/rules/process/never-push.md)).
 4. Stop a process only by its exact, checked PID
    ([kill only your own](docs/rules/process/kill-only-your-own.md),

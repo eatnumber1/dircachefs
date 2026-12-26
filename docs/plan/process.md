@@ -706,8 +706,8 @@ route those by hand. [details](/docs/rules/process/every-bazel-client-through-th
 - **Only the Integration session pushes and publishes** (russ, 2026-12-22, on
   the older ban on all pushing: "that's a stale rule. Main can now push and
   publish"). Main is the name that Integration had until russ renamed the role
-  on 2026-12-26. Workers, Product and Mechanization do not push: they hand
-  Integration what is ready.
+  on 2026-12-26. Workers and every other session on this machine do not push:
+  they hand Integration what is ready.
 
   Integration pushes `main` to `origin` by fast-forward, never with force, and
   no other branch, tag or remote (russ, 2026-12-20, asked "fast-forward pushes
@@ -719,6 +719,14 @@ route those by hand. [details](/docs/rules/process/every-bazel-client-through-th
   GIT_SSH_COMMAND='ssh -i ~/.ssh/dcfs_deploy -o IdentitiesOnly=yes' \
       git push origin main
   ```
+
+  A cloud thread pushes too, but only branches of its own whose names begin
+  with `claude/`: never `main`, and it opens no pull request (russ, 2026-12-26,
+  asked "Let cloud threads push their own branches to GitHub?", chose "Yes,
+  branches only"). It has no lane to hand its work over in. Integration fetches
+  such a branch by its name into a lane; there it is reviewed, gated and landed
+  like any other. The repository is public, so what must not be in a push to
+  `main` must not be in such a branch either.
 
   Nothing on GitHub enforces the limits (russ chose no ruleset, 2026-12-20), so
   they hold only as this rule: before a push, Integration checks that
