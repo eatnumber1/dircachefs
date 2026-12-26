@@ -27,6 +27,7 @@
 // - A signal whose action is SIG_IGN keeps it for the whole run (see
 //   Install): the loop does not block it either, since the kernel never
 //   ignores a blocked signal (kernel/signal.c:sig_ignored, Linux v7.3-rc7).
+// Pinned: IgnoredSignalFactsTest.ABlockedOneIsKeptThoughIgnored
 
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
@@ -81,6 +82,7 @@ class TerminationSignals {
   // SIGINT, is the caller's choice, kept as libfuse keeps it. No other
   // action can be there: nothing in dcfs installs a handler before this.
   // `flag` must outlive the handlers.
+  // Pinned: IgnoredSignalFactsTest.AnIgnoreSurvivesExecveAndAHandlerDoesNot
   static TerminationSignals Install(TerminationFlag &flag);
 
   TerminationSignals(TerminationSignals &&other) noexcept;

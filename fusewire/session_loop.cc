@@ -128,6 +128,7 @@ absl::Status SessionLoop::Run() {
   // One delivered before has set the flag, which the first look sees. An
   // ignored one is not among them: blocked it would no longer be ignored
   // (kernel/signal.c:sig_ignored, Linux v7.3-rc7).
+  // Pinned: IgnoredSignalFactsTest.ABlockedOneIsKeptThoughIgnored
   // pthread_sigmask(3) fails only with EINVAL, for an invalid `how`.
   ASSIGN_OR_RETURN(mask_before_run_,
                    syscalls::pthread_sigmask_old(SIG_BLOCK, TeardownSignals()));
@@ -325,6 +326,7 @@ absl::Status SessionLoop::AnswerInit(uint64_t unique, const InitOffer &offer) {
   // Every request the reply lets the kernel send must fit the read buffers
   // (fs/fuse/dev.c:fuse_dev_do_read: a read smaller than the header, a
   // WRITE's header and max_write fails with EINVAL, Linux v7.3-rc7).
+  // Pinned: FuseReplyFactsTest.ABufferBelowTheLargestWriteIsEinval
   RET_CHECK(buffer_.size() >=
             kFuseInHeaderSize + kFuseWriteInSize + choice.limits.max_write)
       << "max_write " << choice.limits.max_write << " exceeds the "
@@ -365,8 +367,11 @@ void SessionLoop::AnswerError(uint64_t unique, ReplyError error) {
 
 void SessionLoop::WriteReply(uint64_t unique,
                              std::span<const struct iovec> parts) {
-  // A failed write leaves the request unanswered, which no retry changes:
-  // the kernel refused the reply (fs/fuse/dev.c:fuse_dev_do_write).
+  // No retry changes a failed write: the kernel refused the reply, and has
+  // ended the request with EIO if it was the body it refused
+  // (fs/fuse/dev.c:fuse_dev_do_write, Linux v7.3-rc7).
+  // Pinned: FuseReplyFactsTest.AnErrorOutOfRangeLeavesTheRequestWaiting
+  // Pinned: FuseReplyFactsTest.AWrongBodyEndsTheRequestWithEio
   absl::Status written = sink_.Write(parts);
   LOG_IF(WARNING, !written.ok())
       << "answering request " << unique << ": " << written;

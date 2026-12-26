@@ -75,6 +75,7 @@ TerminationSignals TerminationSignals::Install(TerminationFlag &flag) {
     // What SessionLoop::Run blocks and reads: a termination signal whose
     // handler this is, never an ignored one, which blocked would no longer
     // be ignored (kernel/signal.c:sig_ignored, Linux v7.3-rc7).
+    // Pinned: IgnoredSignalFactsTest.ABlockedOneIsKeptThoughIgnored
     // sigaddset(3) fails only for an invalid signal.
     if (handler == OnTerminationSignal) sigaddset(&flag.signals_, sig);
   }

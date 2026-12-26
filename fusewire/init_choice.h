@@ -29,6 +29,7 @@ inline constexpr uint32_t kMinimumProtocolMinor = 41;
 // buffer, so dcfs's reads ask for what libfuse's did). The kernel needs at
 // least fuse_in_header, fuse_write_in and max_write
 // (fs/fuse/dev.c:fuse_dev_do_read, Linux v7.3-rc7), 80 bytes beyond.
+// Pinned: FuseReplyFactsTest.ABufferBelowTheLargestWriteIsEinval
 constexpr size_t ReadBufferSize(size_t page_size) {
   constexpr size_t kBeyondMaxWrite = 4096;
   return (kMaxWritePages * page_size) + kBeyondMaxWrite;

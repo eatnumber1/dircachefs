@@ -42,6 +42,7 @@ absl::StatusOr<FileDescriptor> SuperblockProbe::MakeNode(
     uint32_t minor_number) {
   // Not MOUNT_ATTR_NODEV: quotactl refuses a special file on such a mount
   // (block/bdev.c:lookup_bdev, may_open_dev; Linux v6.12 and v7.3-rc7).
+  // Pinned: MountFlagFactsTest.QuotactlTakesNoSpecialFileOfANodevMount
   ASSIGN_OR_RETURN(
       FileDescriptor tmpfs,
       MountDetached("tmpfs", MOUNT_ATTR_NOSUID | MOUNT_ATTR_NOEXEC));

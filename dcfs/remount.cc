@@ -59,12 +59,13 @@ absl::Status RemountDcfs(std::string_view mountpoint, bool read_only) {
   if (!read_only || SuperblockReadOnly(contents, canonical)) {
     return BackingMount(nullptr, canonical, nullptr, *flags, nullptr);
   }
-  // Row F1643: the kernel's remount reaches nothing below dcfs
+  // Row F1643: the kernel's remount asks nothing below dcfs to sync
   // (fuse_reconfigure's sync ends at fuse_sync_fs, which sends nothing to a
   // /dev/fuse server: fs/fuse/inode.c, Linux v7.3-rc7), so the daemon is
   // asked for a sync point by DCFS_IOC_SYNC on the root. The root is opened
   // first: a dead mount fails here, changed in nothing (a success would
   // promise a durability no daemon is there to give).
+  // Pinned: FuseReplyFactsTest.AReadOnlyRemountIsRefusedToAWriterAndSendsNoSync
   ASSIGN_OR_RETURN(
       FileDescriptor root,
       BackingOpenat(DirFd::kCwd, canonical, O_RDONLY | O_DIRECTORY),
@@ -76,6 +77,7 @@ absl::Status RemountDcfs(std::string_view mountpoint, bool read_only) {
   // so the sync covers everything written before it. A writable shared
   // mapping of a passthrough file holds the backing file, not dcfs's, and
   // can still write after it (README.md, "Limitations": mmap).
+  // Pinned: FuseReplyFactsTest.AReadOnlyRemountIsRefusedToAWriterAndSendsNoSync
   RETURN_IF_ERROR(BackingMount(nullptr, canonical, nullptr, *flags, nullptr));
   absl::Status synced = BackingIoctl<kDcfsIocSync>(root).status();
   if (synced.ok()) return absl::OkStatus();

@@ -289,9 +289,11 @@
 //test/qemu:kernel_facts_btrfs_fsync_test_bin
 //test/qemu:kernel_facts_ext4_fsync_test_bin
 //test/qemu:kernel_facts_ext4_nojournal_test_bin
+//test/qemu:kernel_facts_fuse_replies_test_bin
 //test/qemu:kernel_facts_special_fsync_test_btrfs_bin
 //test/qemu:kernel_facts_special_fsync_test_ext4_bin
 //test/qemu:kernel_facts_special_fsync_test_xfs_bin
+//test/qemu:kernel_facts_start_test_bin
 //test/qemu:kernel_facts_xfs_fsync_test_bin
 //test/qemu:fault_lookup_test_btrfs_bin
 //test/qemu:fault_lookup_test_ext4_bin

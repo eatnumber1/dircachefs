@@ -155,6 +155,8 @@ int AwaitReportAndExit(FileDescriptor parent_end, pid_t child) {
   // ignores SIGCHLD: the ignore survives execve (Linux v7.3-rc7
   // kernel/signal.c:flush_signal_handlers keeps SIG_IGN), and the daemon is
   // then reaped as it exits (kernel/signal.c:do_notify_parent, autoreap).
+  // Pinned: IgnoredSignalFactsTest.AnIgnoreSurvivesExecveAndAHandlerDoesNot
+  // Pinned: IgnoredSignalFactsTest.AnIgnoredSigchldLeavesNoChildToWaitFor
   int wait_status = 0;
   absl::StatusOr<pid_t> waited = syscalls::waitpid(child, &wait_status, 0);
   if (!waited.ok()) {

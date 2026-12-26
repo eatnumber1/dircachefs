@@ -27,7 +27,8 @@ deleted, or after a power loss that rolls rows back, on ext4, xfs and btrfs.
 - `<xfs/xfs_fs.h>` is in the build (`@xfsprogs//:xfs_fs_header`), so nothing
   is needed in MODULE.bazel. It is LGPL-2.1, used as
   `docs/rules/licenses/lgpl-header-layouts.md` says, which
-  `//tools/licence_use:tree_test` checks. `//dcfs:xfs_generation` is `testonly` until 14.4 needs it.
+  `//tools/licence_use:tree_test` checks. `//dcfs:xfs_generation` is
+  `testonly` until 14.4 needs it.
 - The codec (14.2) comes with this text. The ids, the rebuild and the cleanup
   are not built.
 

@@ -231,6 +231,7 @@ class FuseRequest {
   // An ioctl's result and its output buffer: `result` 0, or a negative
   // errno, which the kernel returns to the caller after copying the buffer
   // out (fs/fuse/ioctl.c:fuse_do_ioctl) and which errno_sent reports.
+  // Pinned: FuseReplyFactsTest.AnIoctlsErrorComesWithItsBytes
   absl::Status ReplyIoctl(int result, std::string_view buf);
 
   absl::Status ReplyBuf(std::string_view buf);

@@ -87,6 +87,7 @@ std::optional<MountinfoLine> TopmostMountAt(std::string_view mountinfo,
   // The mount point is the fifth field, index 4: it follows mount ID, parent
   // ID, major:minor and root (show_mountinfo prints it with seq_path_root,
   // fs/proc_namespace.c:151; proc_pid_mountinfo(5) field 5).
+  // Pinned: MountFlagFactsTest.ARemountKeepsOnlyTheAtimeModeItDoesNotName
   constexpr size_t kMountinfoMountPointField = 4;
   std::optional<MountinfoLine> found;
   for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
@@ -111,6 +112,7 @@ std::optional<MountinfoLine> TopmostMountAt(std::string_view mountinfo,
 // Linux v7.3-rc7): nosuid, nodev, noexec, nosymfollow, and the atime mode
 // (noatime, relatime or strictatime, and nodiratime), named always: a
 // remount keeps it by itself only when it names none of them.
+// Pinned: MountFlagFactsTest.ARemountKeepsOnlyTheAtimeModeItDoesNotName
 uint64_t KeptPerMountFlags(std::string_view options) {
   static constexpr std::pair<std::string_view, uint64_t> kKept[] = {
       {"nosuid", MS_NOSUID},           {"nodev", MS_NODEV},
@@ -124,8 +126,9 @@ uint64_t KeptPerMountFlags(std::string_view options) {
       if (option == name) flags |= flag;
     }
   }
-  // Strict atime is shown as neither noatime nor relatime (show_mnt_opts,
+  // Strict atime is shown as neither noatime nor relatime (show_vfsmnt_opts,
   // fs/proc_namespace.c, Linux v7.3-rc7).
+  // Pinned: MountFlagFactsTest.ARemountKeepsOnlyTheAtimeModeItDoesNotName
   if ((flags & (MS_NOATIME | MS_RELATIME)) == 0) flags |= MS_STRICTATIME;
   return flags;
 }
@@ -777,8 +780,9 @@ std::optional<unsigned long> RemountFlags(std::string_view mountinfo,
 bool MountReadOnly(std::string_view mountinfo, std::string_view mountpoint) {
   std::optional<MountinfoLine> line = TopmostMountAt(mountinfo, mountpoint);
   // Mount options, the sixth field (proc_pid_mountinfo(5)), start with "ro"
-  // or "rw" (show_mountinfo's show_mnt_opts, fs/proc_namespace.c, Linux
+  // or "rw" (show_mountinfo's show_vfsmnt_opts, fs/proc_namespace.c, Linux
   // v7.3-rc7).
+  // Pinned: MountFlagFactsTest.ARemountKeepsOnlyTheAtimeModeItDoesNotName
   constexpr size_t kMountOptionsField = 5;
   if (!line.has_value()) return false;
   std::string_view options = line->fields[kMountOptionsField];
@@ -793,6 +797,7 @@ bool SuperblockReadOnly(std::string_view mountinfo,
   // (show_mountinfo, fs/proc_namespace.c, Linux v7.3-rc7, prints them for
   // every mount). A line without them is no kernel's; taken as read-write,
   // it only costs a remount its sync.
+  // Pinned: MountFlagFactsTest.ARemountKeepsOnlyTheAtimeModeItDoesNotName
   constexpr size_t kSuperOptionsAfterDash = 3;
   if (!line.has_value() ||
       line->fields.size() <= line->dash + kSuperOptionsAfterDash) {

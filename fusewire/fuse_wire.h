@@ -80,19 +80,20 @@ struct WireTimeout {
 // libfuse's double loses nanoseconds on some finite values; this does not.
 WireTimeout ToWireTimeout(absl::Duration timeout);
 
-// The error of a reply: an errno the kernel accepts. An errno outside
-// [1, 511] becomes ERANGE, as libfuse sent it (lib/fuse_lowlevel.c:
-// fuse_send_reply_iov_nofree, libfuse 3.18.2): the kernel's write of another is
-// EINVAL (fs/fuse/dev.c:fuse_dev_do_write, Linux v7.3-rc7 and v6.12). Zero is
-// no error: a success is EncodeReplyHeader(unique, 0), so FromErrno refuses it
-// (InvalidArgument). ENOSYS becomes EOPNOTSUPP: at an ENOSYS the kernel stops
-// asking for the op, and FSYNC and FLUSH then succeed without dcfs
-// (docs/design.md, "Errors the kernel remembers"; pinned:
-// FuseEnosysFactsTest.AnOpAnsweredEnosysIsAskedForNoMore).
+// The error of a reply. An errno outside [1, 511] becomes ERANGE, as libfuse
+// sent it (lib/fuse_lowlevel.c:fuse_send_reply_iov_nofree, libfuse 3.18.2): the
+// kernel's write of another is EINVAL (fs/fuse/dev.c:fuse_dev_do_write, Linux
+// v7.3-rc7 and v6.12). Zero is no error: a success is EncodeReplyHeader(unique,
+// 0), so FromErrno refuses it (InvalidArgument). ENOSYS becomes EOPNOTSUPP: at
+// an ENOSYS the kernel stops asking for the op, and FSYNC and FLUSH then
+// succeed without dcfs (docs/design.md, "Errors the kernel remembers").
+// Pinned: FuseReplyFactsTest.AnErrorOutOfRangeLeavesTheRequestWaiting
+// Pinned: FuseEnosysFactsTest.AnOpAnsweredEnosysIsAskedForNoMore
 class ReplyError {
  public:
   // The largest error the kernel takes in a reply (fs/fuse/dev.c:
   // fuse_dev_do_write refuses -512 and below, Linux v7.3-rc7 and v6.12).
+  // Pinned: FuseReplyFactsTest.AnErrorOutOfRangeLeavesTheRequestWaiting
   static constexpr int kLargest = 511;
 
   static absl::StatusOr<ReplyError> FromErrno(int errnum);
@@ -121,6 +122,7 @@ WireBytes<kFuseOutHeaderSize> EncodeReplyHeader(uint64_t unique,
 // The whole of an error reply to `unique`: a header and no body (the kernel
 // refuses an error reply with a body: fs/fuse/dev.c:fuse_dev_do_write, Linux
 // v7.3-rc7).
+// Pinned: FuseReplyFactsTest.AWrongBodyEndsTheRequestWithEio
 WireBytes<kFuseOutHeaderSize> EncodeErrorReply(uint64_t unique,
                                                ReplyError error);
 
@@ -172,6 +174,7 @@ WireBytes<kFuseStatfsOutSize> EncodeStatfs(const struct statvfs &stats);
 // IOCTL's reply: fuse_ioctl_out with `result` (0, or a negative errno the
 // caller's ioctl returns: fs/fuse/ioctl.c:fuse_do_ioctl, Linux v7.3-rc7),
 // then `out`, the bytes copied back to the caller.
+// Pinned: FuseReplyFactsTest.AnIoctlsErrorComesWithItsBytes
 std::string EncodeIoctl(int32_t result, std::string_view out);
 
 // FUSE_NOTIFY_INVAL_INODE for `nodeid`: drops the kernel's cached data of
