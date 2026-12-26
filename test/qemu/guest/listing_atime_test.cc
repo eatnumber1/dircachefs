@@ -9,6 +9,7 @@
 #include <linux/fs.h>  // FS_NOATIME_FL
 #include <linux/limits.h>
 #include <linux/mount.h>
+#include <linux/stat.h>
 #include <sys/mount.h>
 #include <sys/stat.h>  // IWYU pragma: keep (struct stat)
 #include <sys/types.h>
@@ -44,6 +45,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 
 struct Times {
   absl::Time atime;
@@ -288,6 +290,25 @@ class MountRuleTest : public ::testing::Test {
                  .readlink = link_after.atime > link_before.atime};
   }
 
+  // Whether the first read of the symlink of `dir`, through a descriptor once
+  // its name is gone, moves its access time.
+  static absl::StatusOr<bool> ReadOfARemovedLinkMoves(const std::string &dir) {
+    std::string link = absl::StrCat(dir, kLink);
+    ASSIGN_OR_RETURN(FileDescriptor held,
+                     BackingOpenat(DirFd::Cwd(), link, O_PATH | O_NOFOLLOW));
+    RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), link, 0));
+    ASSIGN_OR_RETURN(struct statx before,
+                     BackingStatx(held, "", AT_EMPTY_PATH, STATX_ATIME));
+    RETURN_IF_ERROR(NextTick().status());
+    std::array<char, PATH_MAX> target{};
+    RETURN_IF_ERROR(
+        BackingReadlinkat(held, "", target.data(), target.size()).status());
+    ASSIGN_OR_RETURN(struct statx after,
+                     BackingStatx(held, "", AT_EMPTY_PATH, STATX_ATIME));
+    return after.stx_atime.tv_sec != before.stx_atime.tv_sec ||
+           after.stx_atime.tv_nsec != before.stx_atime.tv_nsec;
+  }
+
   static constexpr std::string_view kLink = "/link";
   std::string disk_ = absl::StrCat(TestTmp(), "/disk");
   std::string source_ = absl::StrCat(TestTmp(), "/source");
@@ -412,6 +433,25 @@ TEST_F(MountRuleTest, EachPartOfAListingStampsAsNatively) {
       EXPECT_EQ(moved, strict ? std::string(moved.size(), '+')
                               : absl::StrCat(
                                     "++", std::string(moved.size() - 2, '-')));
+    }
+    ASSERT_THAT(End(), IsOk());
+  }
+}
+
+// A symlink that a descriptor alone still leads to is read through the mount
+// that stamps: dcfs has no row left to stamp in.
+TEST_F(MountRuleTest, AReadOfARemovedSymlinkMovesItsAccessTime) {
+  for (uint64_t flags :
+       {uint64_t{MOUNT_ATTR_RELATIME}, uint64_t{MOUNT_ATTR_STRICTATIME}}) {
+    SCOPED_TRACE(flags);
+    ASSERT_THAT(Begin(), IsOk());
+    ASSERT_THAT(MakeDirectory({}, "/native"), IsOk());
+    ASSERT_THAT(MakeDirectory({}, "/dcfs"), IsOk());
+    ASSERT_THAT(MountDisk(flags), IsOk());
+    ASSERT_THAT(StartDcfs(), IsOk());
+    for (const std::string &dir :
+         {absl::StrCat(source_, "/native"), absl::StrCat(mnt_, "/dcfs")}) {
+      EXPECT_THAT(ReadOfARemovedLinkMoves(dir), IsOkAndHolds(true)) << dir;
     }
     ASSERT_THAT(End(), IsOk());
   }
