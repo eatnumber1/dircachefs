@@ -12,6 +12,7 @@ load("//tools:tree_files.bzl", "tree_files")
 load(":debian.bzl", "debian_file", "debian_tree")
 load(":trixie_packages.bzl", "TRIXIE_GUEST", "TRIXIE_HOST", "TRIXIE_PYTHON", "TRIXIE_TEST", "TRIXIE_XFSTESTS", "TRIXIE_XFSTESTS_BUILD")
 load(":trixie.bzl", "KBUILD_TOOL_PROGRAMS", "KBUILD_USERS", "PYTHON_PATH", "TEST_TOOL_PROGRAMS", "trixie_host_tools", "trixie_python_tool")
+load("//third_party/pynfs:pynfs_test.bzl", "pynfs_rootfs")
 
 tree_files()
 
@@ -39,6 +40,7 @@ py_binary(
     name = "mkrootfs",
     srcs = ["scripts/mkrootfs.py"],
     main = "scripts/mkrootfs.py",
+    visibility = ["//examples/loopback:__pkg__"],
 )
 
 py_library(
@@ -76,43 +78,9 @@ genrule(
 # guest //test/qemu:pynfs_test chroots into. Everything the first image has,
 # plus those files (the --tree inputs are root-owned; the runner keeps its
 # exec bit); python3 and python3-ply are package set changes, not tree ones.
-genrule(
+pynfs_rootfs(
     name = "rootfs_pynfs",
-    testonly = 1,
-    srcs = [
-        "@debian//:flat",
-        "@pynfs//:all",
-        "//third_party/pynfs:baseline.txt",
-        "//third_party/pynfs:locking_tests.txt",
-        "//third_party/pynfs:runner",
-    ],
-    outs = ["rootfs-pynfs.ext4"],
-    cmd = "$(location :mkrootfs) --flat $(location @debian//:flat) " +
-          "--out $@ --size 768M " +
-          "--mke2fs $(location //test/env:mke2fs) " +
-          "--debugfs $(location //test/env:debugfs) " +
-          "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
-          "--source-date-epoch 1796908391 " +
-          # The whole pinned tree at /opt/pynfs: every $(location) of the
-          # @pynfs filegroup carries the external-repository prefix
-          # external/+http_archive+pynfs/, which --tree strips (the file
-          # external/+http_archive+pynfs/nfs4.0/xdrdef/nfs4.x lands at
-          # /opt/pynfs/nfs4.0/xdrdef/nfs4.x).
-          "--tree /opt/pynfs=external/+http_archive+pynfs/ " +
-          "$(locations @pynfs//:all) " +
-          # This repository's files: an empty prefix names each by its
-          # basename, so all three land directly under /opt/pynfs.
-          "--tree /opt/pynfs/= " +
-          "$(location //third_party/pynfs:baseline.txt) " +
-          "$(location //third_party/pynfs:locking_tests.txt) " +
-          "$(location //third_party/pynfs:runner)",
-    tools = [
-        ":mkrootfs",
-        "//third_party/e2fsprogs:mke2fs.conf",
-        "//test/env:debugfs",
-        "//test/env:host_tools_root",
-        "//test/env:mke2fs",
-    ],
+    filesystem = None,  # guest/init brings dcfs
     visibility = ["//test/qemu:__pkg__"],
 )
 

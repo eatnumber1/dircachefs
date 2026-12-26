@@ -414,20 +414,28 @@ absl::StatusOr<bool> Mounted(std::string_view mnt,
   return false;
 }
 
-// The dcfs_pynfs_codes= kernel-command-line word (qemu_test's cmdline=), as
-// the comma-separated codes and flags it names (commas, not spaces: the
-// kernel command line splits on spaces): the way a run of this target asks
-// for a subset without touching the BUILD file. Empty when absent.
-absl::StatusOr<std::vector<std::string>> CmdlineCodes() {
+// The kernel command line's word that starts with `prefix`, without it
+// (qemu_test's cmdline=).
+absl::StatusOr<std::optional<std::string>> CmdlineWord(
+    std::string_view prefix) {
   ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
   for (std::string_view word :
        absl::StrSplit(cmdline, ' ', absl::SkipEmpty())) {
-    if (absl::ConsumePrefix(&word, "dcfs_pynfs_codes=")) {
-      return std::vector<std::string>(
-          absl::StrSplit(word, ',', absl::SkipEmpty()));
-    }
+    if (absl::ConsumePrefix(&word, prefix)) return std::string(word);
   }
-  return std::vector<std::string>();
+  return std::nullopt;
+}
+
+// The dcfs_pynfs_codes= word, as the comma-separated codes and flags it names
+// (commas, not spaces: the kernel command line splits on spaces): the way a
+// run of this target asks for a subset without touching the BUILD file. Empty
+// when absent.
+absl::StatusOr<std::vector<std::string>> CmdlineCodes() {
+  ASSIGN_OR_RETURN(std::optional<std::string> codes,
+                   CmdlineWord("dcfs_pynfs_codes="));
+  if (!codes.has_value()) return std::vector<std::string>();
+  return std::vector<std::string>(
+      absl::StrSplit(*codes, ',', absl::SkipEmpty()));
 }
 
 // A suite, the codes and flags it knows, and those of the request it is
@@ -596,19 +604,31 @@ absl::Status CheckDcfsLog() {
          << " error line(s), the first: " << errors.front();
 }
 
-// Starts mount.dcfs of kSrc at kMnt in the foreground and waits for the
-// mount. testutil waitmount blocks until the mount appears or the daemon
-// exits: the event wait lib.sh's start_daemon uses, not a poll of our own.
+// The command that serves kSrc at kMnt in the foreground: mount.dcfs, unless
+// the dcfs_pynfs_daemon= word names the program of another file system in the
+// image, which takes the two paths.
+absl::StatusOr<std::vector<std::string>> DaemonCommand() {
+  ASSIGN_OR_RETURN(std::optional<std::string> program,
+                   CmdlineWord("dcfs_pynfs_daemon="));
+  if (program.has_value()) {
+    return std::vector<std::string>{*std::move(program), kSrc, kMnt};
+  }
+  return std::vector<std::string>{
+      kMountDcfs, "-o",
+      absl::StrCat("dcfs.cache_db=", kCacheDb, ",dcfs.foreground"), kSrc,
+      kMnt};
+}
+
+// Starts the file system under test and waits for its mount. testutil waitmount
+// blocks until the mount appears or the daemon exits: the event wait lib.sh's
+// start_daemon uses, not a poll of our own.
 absl::StatusOr<Daemon> StartDcfs(const Tools &tools) {
   RETURN_IF_ERROR(syscalls::mkdir(kCacheDir, 0755));
   RETURN_IF_ERROR(syscalls::mkdir(kMnt, 0755));
   Log(absl::StrCat("starting dcfs of ", kSrc, " at ", kMnt));
-  ASSIGN_OR_RETURN(Daemon dcfs,
-                   Daemon::Start({kMountDcfs, "-o",
-                                  absl::StrCat("dcfs.cache_db=", kCacheDb,
-                                               ",dcfs.foreground"),
-                                  kSrc, kMnt},
-                                 absl::StrCat(kWork, "/dcfs.log")));
+  ASSIGN_OR_RETURN(std::vector<std::string> command, DaemonCommand());
+  ASSIGN_OR_RETURN(
+      Daemon dcfs, Daemon::Start(command, absl::StrCat(kWork, "/dcfs.log")));
   absl::Cleanup stop = [&tools, &dcfs] {
     LogCleanup("stopping dcfs", StopDcfs(tools, dcfs, DcfsStop::kLenient));
   };

@@ -64,7 +64,10 @@ cc_binary(
         "//conditions:default": ["fully_static_link"],
     }),
     testonly = 1,
-    visibility = ["//third_party/debian:__pkg__"],
+    visibility = [
+        "//examples/loopback:__pkg__",
+        "//third_party/debian:__pkg__",
+    ],
     deps = [
         ":pynfs_files",
         ":pynfs_tests",
@@ -182,6 +185,7 @@ wrapped_qemu_cc_test(
 exports_files(
     ["baseline.txt", "locking_tests.txt"],
     visibility = [
+        "//examples/loopback:__pkg__",
         "//test/qemu:__pkg__",  # pynfs_shards_test reads the list
         "//third_party/debian:__pkg__",
     ],

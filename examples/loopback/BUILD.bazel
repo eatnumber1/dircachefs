@@ -10,6 +10,11 @@ load(
 )
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:sibylfs_data.bzl", "SIBYLFS_DATA")
+load(
+    "//third_party/pynfs:pynfs_test.bzl",
+    "pynfs_guest_tests",
+    "pynfs_rootfs",
+)
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load(":filesystem.bzl", "LOOPBACK")
@@ -213,6 +218,20 @@ qemu_cc_test(
     ("nfs3", "OverNfs3", ["nfsd", "nfsv3", "lockd"]),
     ("nfs4", "OverNfs4", ["nfsd", "nfsv4"]),
 ]]
+
+# pynfs's locking groups, the loopback exported beside its backing.
+pynfs_rootfs(
+    name = "rootfs_pynfs",
+    filesystem = ":loopback",
+    visibility = ["//visibility:private"],
+)
+
+pynfs_guest_tests(
+    cmdline = "dcfs_pynfs_daemon=/opt/pynfs/loopback",
+    guest_binary = "/opt/pynfs/runner",
+    no_dcfs = True,
+    rootfs = ":rootfs_pynfs",
+)
 
 # The generic tests of xfstests, a guest for each shard.
 qemu_cc_test(

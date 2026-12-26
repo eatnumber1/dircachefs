@@ -221,7 +221,9 @@ every code of the map's group tables below, reclaim and reboot
 included; the reboot codes drive pynfs's st_reboot.py, which asks its
 --serverhelper to bounce knfsd. A kernel-command-line word
 `dcfs_pynfs_codes=<comma-separated>` asks for a subset the same way
-(qemu_test's cmdline= carries it) and overrides the list. Both runs pass
+(qemu_test's cmdline= carries it) and overrides the list. The word
+`dcfs_pynfs_daemon=<program>` names the program of another file system in the
+image to run in place of dcfs, as `<program> /src /mnt`. Both runs pass
 --maketree (the tree of special object types the LOCKT-on-special-file
 tests need, and the /tmp directory the suite runs in) and --rundeps (the
 locking tests depend on st_open.testOpen, CODE: MKFILE, which the list
