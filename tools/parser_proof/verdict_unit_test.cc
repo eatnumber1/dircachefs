@@ -92,6 +92,19 @@ TEST(VerdictTest, AMemoryErrorIsAFindOnlyWhenTheCanaryNamesIt) {
   EXPECT_FALSE(Judge("valid", oob, "").green);
 }
 
+TEST(VerdictTest, AFailedStoreIsAFindOnlyWhenTheCanaryNamesIt) {
+  std::string store =
+      "[Crux] Found counterexample for verification goal\n"
+      "[Crux]   sqlite3.c:95479:59: error: in sqlite3_bind_int64\n"
+      "[Crux]   Memory store failed\n[Crux]   Details:\n"
+      "[Crux] Overall status: Invalid.\n[Crux]   Total: 3\n"
+      "[Crux]   Proved: 2\n[Crux]   Disproved: 1\nexit 1\n";
+  EXPECT_TRUE(Judge("found", store, "memory-store").green);
+  EXPECT_FALSE(Judge("found", store, "memory").green);
+  EXPECT_FALSE(Judge("found", kDisproved, "memory-store").green);
+  EXPECT_FALSE(Judge("valid", store, "").green);
+}
+
 TEST(VerdictTest, AFunctionWithNoBodyIsAFindOnlyWhenTheCanaryNamesIt) {
   std::string no_body =
       "[Crux] Found counterexample for verification goal\n"

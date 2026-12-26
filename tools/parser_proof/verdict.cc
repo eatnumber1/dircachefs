@@ -97,6 +97,7 @@ bool IsProofOfNothing(const Scan &scan) {
 // prints of it, or "" if `what` names a check.
 std::string_view OwnErrorOf(std::string_view what) {
   if (what == "memory") return "[Crux]   Error during memory load";
+  if (what == "memory-store") return "[Crux]   Memory store failed";
   if (what == "no-body") {
     return "[Crux]     No implementation or override found for pointer";
   }
