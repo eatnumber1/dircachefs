@@ -9,6 +9,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/time/time.h"
@@ -51,23 +52,34 @@ absl::Status HiddenFiles::GiveBack() {
 std::string HiddenFiles::Make(const HiddenNameFile &file, int64_t id,
                               int64_t directory, uint64_t random) {
   std::string name = MakeHiddenName(key(), file, random);
-  inos_[id] = file.ino;
   Add(file.ino, {.directory = directory, .name = name});
+  files_[file.ino].id = id;
+  inos_[id] = file.ino;
   return name;
 }
 
+bool HiddenFiles::Insert(uint64_t ino, NameInDirectory name) {
+  int64_t directory = name.directory;
+  if (!files_[ino].names.insert(std::move(name)).second) return false;
+  ++directories_[directory];
+  return true;
+}
+
 void HiddenFiles::Add(uint64_t ino, NameInDirectory name) {
-  files_[ino].insert(std::move(name));
+  Insert(ino, std::move(name));
 }
 
 void HiddenFiles::Remove(uint64_t ino, const NameInDirectory &name) {
   EndDoubt(ino, name);
   prior_.erase({.ino = ino, .name = name});
   EndWait({.ino = ino, .name = name});
-  auto names = files_.find(ino);
-  if (names == files_.end()) return;
-  names->second.erase(name);
-  if (names->second.empty()) files_.erase(names);
+  auto file = files_.find(ino);
+  if (file == files_.end() || file->second.names.erase(name) == 0) return;
+  auto directory = directories_.find(name.directory);
+  if (--directory->second == 0) directories_.erase(directory);
+  if (!file->second.names.empty()) return;
+  if (file->second.id.has_value()) inos_.erase(*file->second.id);
+  files_.erase(file);
 }
 
 void HiddenFiles::Move(uint64_t ino, const NameInDirectory &from,
@@ -78,19 +90,34 @@ void HiddenFiles::Move(uint64_t ino, const NameInDirectory &from,
   Remove(ino, from);
 }
 
-void HiddenFiles::Found(uint64_t ino, const NameInDirectory &name) {
-  if (files_[ino].insert(name).second) Wait(ino, name);
+bool HiddenFiles::Found(uint64_t ino, const NameInDirectory &name) {
+  if (!Insert(ino, name)) return false;
+  Wait(ino, name);
+  return true;
+}
+
+absl::btree_set<int64_t> HiddenFiles::Marked() const {
+  absl::btree_set<int64_t> marked;
+  for (const auto &[directory, names] : directories_) marked.insert(directory);
+  for (const auto &[ino, file] : files_) {
+    if (file.id.has_value()) marked.insert(*file.id);
+  }
+  return marked;
+}
+
+bool HiddenFiles::IsMarked(int64_t id) const {
+  return directories_.contains(id) || inos_.contains(id);
 }
 
 std::vector<NameInDirectory> HiddenFiles::NamesOf(uint64_t ino) const {
-  auto names = files_.find(ino);
-  if (names == files_.end()) return {};
-  return {names->second.begin(), names->second.end()};
+  auto file = files_.find(ino);
+  if (file == files_.end()) return {};
+  return {file->second.names.begin(), file->second.names.end()};
 }
 
 uint64_t HiddenFiles::LinksOf(uint64_t ino) const {
-  auto names = files_.find(ino);
-  return names == files_.end() ? 0 : names->second.size();
+  auto file = files_.find(ino);
+  return file == files_.end() ? 0 : file->second.names.size();
 }
 
 void HiddenFiles::Doubt(uint64_t ino, NameInDirectory name) {
@@ -135,8 +162,8 @@ std::vector<HiddenFiles::HiddenName> HiddenFiles::WaitingIn(
 
 std::vector<HiddenFiles::HiddenName> HiddenFiles::Names() const {
   std::vector<HiddenName> all;
-  for (const auto &[ino, names] : files_) {
-    for (const NameInDirectory &name : names) {
+  for (const auto &[ino, file] : files_) {
+    for (const NameInDirectory &name : file.names) {
       all.push_back({.ino = ino, .name = name});
     }
   }
@@ -194,7 +221,6 @@ void HiddenFiles::Forgotten(int64_t id) {
   for (const NameInDirectory &name : NamesOf(ino->second)) {
     Wait(ino->second, name);
   }
-  inos_.erase(ino);
 }
 
 }  // namespace dcfs

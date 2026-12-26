@@ -36166,6 +36166,37 @@ TEST_F(SyncPointTest, AFileOpenForWritingIsLeftAlone) {
   EXPECT_THAT(Dirty(), IsEmpty());
 }
 
+// A hidden name of a removed file keeps the rows of its directory and of the
+// file: a crash would leave what they say wrong. They drive no point meanwhile.
+TEST_F(SyncPointTest, WhatHasAHiddenNameKeepsItsRow) {
+  for (std::string_view name : {"d", "e"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  WriteFile(Path("d/f"));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("d/f"), DirFd::Cwd(), Path("e/f"), 0),
+      IsOk());
+  Start();
+  HideRemovedFiles();
+  InodeId dir = Look("d");
+  InodeId file = static_cast<InodeId>(Lookup(dir, "f").second.nodeid);
+  auto [open, fh] = Open(file, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Unlink(dir, "f").error, 0);
+  SyncAll();
+  EXPECT_THAT(Dirty(), ElementsAre(dir, file));
+  EXPECT_FALSE(ctx_.dirty.any);
+
+  ASSERT_EQ(Release(file, fh).error, 0);
+  Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+  SyncAll();
+  EXPECT_THAT(Dirty(), ElementsAre(dir, file));
+  // The hidden name goes with the next change.
+  ASSERT_EQ(Mkdir(dir, "made").first.error, 0);
+  SyncAll();
+  EXPECT_THAT(Dirty(), IsEmpty());
+}
+
 // What cannot be fsynced: its directory's fsync covers its create, not a
 // change since, whose row stays until a program's own sync
 // (limitations/writeback_unsyncable_row; known_bugs/

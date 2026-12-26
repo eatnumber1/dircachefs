@@ -747,8 +747,10 @@ absl::StatusOr<bool> IsHiddenFile(Context &ctx, const FileDescriptor &dir_fd,
   ASSIGN_OR_RETURN(file.handle, FileHandle::FromFd(fd));
   ASSIGN_OR_RETURN(file.directory, FileHandle::FromFd(dir_fd));
   if (!IsHiddenName(ctx.hidden_files->key(), name, file)) return false;
-  ctx.hidden_files->Found(file.ino,
-                          {.directory = dir, .name = std::string(name)});
+  if (ctx.hidden_files->Found(file.ino,
+                              {.directory = dir, .name = std::string(name)})) {
+    RETURN_IF_ERROR(MarkHiddenNameFound(ctx, dir, file.ino));
+  }
   return true;
 }
 
@@ -3971,6 +3973,7 @@ absl::Status SettleDoubts(Context &ctx, HiddenFiles &hidden_files,
       hidden_files.EndDoubt(ino, name);
     } else {
       hidden_files.Remove(ino, name);
+      NoteMutationRow(ctx);
     }
   }
   return absl::OkStatus();
@@ -4087,6 +4090,8 @@ absl::Status RemoveHiddenAt(Context &ctx, HiddenFiles &hidden_files,
   // ENOENT: an earlier try did it, or this one, which the client sent twice.
   if (!removed.ok() && ErrnoOf(removed) != ENOENT) return removed;
   hidden_files.Remove(ino, name);
+  // Their rows may be cleared from now on.
+  NoteMutationRow(ctx);
   return absl::OkStatus();
 }
 
@@ -4108,6 +4113,12 @@ absl::StatusOr<std::optional<InodeId>> NotedDirectoryRow(
       handle.OpenQuietly(ctx.mounts, O_RDONLY | O_DIRECTORY);
   if (ErrnoOf(fd.status()) == ESTALE) return std::nullopt;
   RETURN_IF_ERROR(fd.status());
+  BackingCall(ctx, "statx");
+  absl::StatusOr<struct statx> stx =
+      BackingStatx(*fd, "", AT_EMPTY_PATH, STATX_NLINK);
+  if (SaysRemoved(stx.status())) return std::nullopt;
+  RETURN_IF_ERROR(stx.status());
+  if (stx->stx_nlink == 0) return std::nullopt;
   absl::StatusOr<FoundDirectory> found =
       RecordDirectory(ctx, snapshot, *fd, "a directory of hidden names");
   if (SaysRemoved(found.status())) return std::nullopt;
@@ -4273,6 +4284,7 @@ absl::Status MoveHiddenTo(Context &ctx, HiddenFiles &hidden_files,
     hidden_files.EndDoubt(ino, moved);
   }
   hidden_files.Move(ino, from, moved);
+  NoteMutationRow(ctx);
   return absl::OkStatus();
 }
 

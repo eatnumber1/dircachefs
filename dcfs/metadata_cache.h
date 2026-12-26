@@ -932,6 +932,11 @@ absl::StatusOr<Mutation> BeginAtimeSet(Context &ctx, InodeId id,
 // says. Dirty: id.
 absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
                                          const SideEffectXattrs &xattrs = {});
+// A listing or a probe of `directory` found a hidden name of the file with the
+// inode number `ino` that an earlier run left: marks the attributes of the
+// file's row, if any, unknown, whose count may have the name. Dirty: both. It
+// is no change: what the caller read is recorded as it would be without.
+absl::Status MarkHiddenNameFound(Context &ctx, InodeId directory, uint64_t ino);
 // A change that dcfs makes for itself to a hidden name of the file with the
 // inode number `ino` in `directories` (dcfs/hidden_names.h): marks their
 // attributes and the file's, if it has a row, unknown. Dirty: the same.
@@ -986,8 +991,10 @@ struct DirtyBounds {
   uint64_t atime = 0;
 };
 // Whether the kernel may be writing to `id` now, or still may for a mount that
-// is gone, or its hold has no row: no sync point clears its row, whatever its
-// steps (formal/dcfs_sync.tla, SyncKeepsWriting), nor does the row drive one.
+// is gone, or its hold has no row, or a hidden name of a removed file makes
+// what is recorded of it wrong after a crash (HiddenFiles::Marked): no sync
+// point clears its row, whatever its steps (formal/dcfs_sync.tla,
+// SyncKeepsWriting), nor does the row drive one.
 bool IsKept(const Context &ctx, InodeId id);
 // A change: a mutation's row that a sync point can clear is in the dirty table,
 // or one is no longer kept: Context::dirty.any, and the oldest such row's seq
@@ -1093,7 +1100,8 @@ ObjectSnapshot BeginObjectSync(const Context &ctx);
 // unless a mutation of it began or ended since (CanFill). Whether it did.
 absl::StatusOr<bool> ClearSynced(Context &ctx, const ObjectSnapshot &before,
                                  InodeId id);
-// Removes the rows of objects found durable by another's sync.
+// Removes the rows of objects found durable by another's sync, but for those
+// that a hidden name keeps (IsKept), which are rows of now.
 absl::Status ClearCovered(Context &ctx, std::span<const InodeId> ids);
 // An fsync of the file `id`, dcfs's or a program's, was told that its data
 // could not be written: its row, made now if there is none, stays until

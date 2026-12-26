@@ -1721,10 +1721,18 @@ void NoteProof(Context &ctx, const Mutation &mutation) {
   ctx.dirty.proved_at = std::max(ctx.dirty.proved_at, mutation.BeganAt());
 }
 
+namespace {
+
+bool HasHiddenNameMark(const Context &ctx, InodeId id) {
+  return ctx.hidden_files.has_value() && ctx.hidden_files->IsMarked(id);
+}
+
+}  // namespace
+
 bool IsKept(const Context &ctx, InodeId id) {
   return (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||
          (ctx.unmarked_holds != nullptr && ctx.unmarked_holds->contains(id)) ||
-         ctx.dead_held.contains(id);
+         ctx.dead_held.contains(id) || HasHiddenNameMark(ctx, id);
 }
 
 void NoteMutationRow(Context &ctx) {
@@ -2173,14 +2181,35 @@ absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
   });
 }
 
-absl::StatusOr<Mutation> BeginHiddenNameChange(
-    Context &ctx, std::span<const InodeId> directories, uint64_t ino) {
-  std::vector<InodeId> ids(directories.begin(), directories.end());
+namespace {
+
+// Those that the backing inode `ino` has, or had.
+absl::StatusOr<std::vector<InodeId>> RowsOfNumber(Context &ctx, uint64_t ino) {
+  std::vector<InodeId> ids;
   ASSIGN_OR_RETURN(Statement * find, Query(ctx, kSqlFindMatchingInodes, ino));
   RETURN_IF_ERROR(find->ForEachRow([&](Statement &row) -> absl::Status {
     ids.push_back(row.Column<int64_t>(0));
     return absl::OkStatus();
   }));
+  return ids;
+}
+
+}  // namespace
+
+absl::Status MarkHiddenNameFound(Context &ctx, InodeId directory,
+                                 uint64_t ino) {
+  ASSIGN_OR_RETURN(std::vector<InodeId> ids, RowsOfNumber(ctx, ino));
+  return ctx.db.Transaction([&]() -> absl::Status {
+    for (InodeId id : ids) RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+    ids.push_back(directory);
+    return InsertDirty(ctx, ids, DirtyNeeds::kChanged);
+  });
+}
+
+absl::StatusOr<Mutation> BeginHiddenNameChange(
+    Context &ctx, std::span<const InodeId> directories, uint64_t ino) {
+  ASSIGN_OR_RETURN(std::vector<InodeId> ids, RowsOfNumber(ctx, ino));
+  ids.insert(ids.end(), directories.begin(), directories.end());
   return BeginMutation(ctx, ids, [&]() -> absl::Status {
     for (InodeId id : ids) RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     return absl::OkStatus();
@@ -2283,6 +2312,7 @@ absl::StatusOr<uint64_t> OldestSeq(Context &ctx, std::string_view reason,
   size_t kept = ctx.dead_held.size();
   if (ctx.open_for_write != nullptr) kept += ctx.open_for_write->size();
   if (ctx.unmarked_holds != nullptr) kept += ctx.unmarked_holds->size();
+  if (ctx.hidden_files.has_value()) kept += ctx.hidden_files->Marked().size();
   ASSIGN_OR_RETURN(Statement * stmt,
                    Query(ctx, kSqlOldestDirty, reason,
                          static_cast<int64_t>(tried), kept + 1));
@@ -2473,6 +2503,13 @@ absl::StatusOr<bool> ClearSynced(Context &ctx, const ObjectSnapshot &before,
 absl::Status ClearCovered(Context &ctx, std::span<const InodeId> ids) {
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     for (InodeId id : ids) {
+      if (HasHiddenNameMark(ctx, id)) {
+        // It stays, as a row of now: what it was for is durable.
+        int64_t before = static_cast<int64_t>(ctx.dirty.seq++);
+        RETURN_IF_ERROR(
+            Execute(ctx, kSqlKeepDirtyRow, before + 1, id, before).status());
+        continue;
+      }
       RETURN_IF_ERROR(Execute(ctx, kSqlClearSynced, id).status());
     }
     return absl::OkStatus();
@@ -2595,6 +2632,7 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
   // binary was loaded at, and the cache database's writes must not.
   absl::btree_set<InodeId> whole(keep.begin(), keep.end());
   whole.insert(synced.open_for_write.begin(), synced.open_for_write.end());
+  if (ctx.hidden_files.has_value()) whole.merge(ctx.hidden_files->Marked());
   bool guards_forgot = synced.fills.seq < ctx.fills.floor;
   for (const auto &[id, count] : ctx.fills.inflight) whole.insert(id);
   for (const auto &[id, at] : ctx.fills.touched) {
