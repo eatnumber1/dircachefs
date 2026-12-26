@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -102,11 +103,39 @@ absl::btree_set<int64_t> HiddenFiles::Marked() const {
   for (const auto &[ino, file] : files_) {
     if (file.id.has_value()) marked.insert(*file.id);
   }
+  for (const auto &[directory, suspected] : suspects_) {
+    marked.insert(directory);
+    marked.insert(suspected.files.begin(), suspected.files.end());
+  }
   return marked;
 }
 
 bool HiddenFiles::IsMarked(int64_t id) const {
-  return directories_.contains(id) || inos_.contains(id);
+  return directories_.contains(id) || inos_.contains(id) || IsSuspect(id);
+}
+
+void HiddenFiles::Suspect(int64_t directory, std::span<const int64_t> files) {
+  suspects_[directory].files.insert(files.begin(), files.end());
+}
+
+std::vector<std::string> HiddenFiles::ClientsNamesIn(int64_t directory) const {
+  auto suspected = suspects_.find(directory);
+  if (suspected == suspects_.end()) return {};
+  return {suspected->second.names.begin(), suspected->second.names.end()};
+}
+
+absl::btree_set<int64_t> HiddenFiles::EndSuspicion(int64_t directory) {
+  auto suspected = suspects_.find(directory);
+  if (suspected == suspects_.end()) return {};
+  absl::btree_set<int64_t> files = std::move(suspected->second.files);
+  suspects_.erase(suspected);
+  return files;
+}
+
+bool HiddenFiles::IsSuspect(int64_t id) const {
+  return absl::c_any_of(suspects_, [id](const auto &suspect) {
+    return suspect.first == id || suspect.second.files.contains(id);
+  });
 }
 
 std::vector<NameInDirectory> HiddenFiles::NamesOf(uint64_t ino) const {

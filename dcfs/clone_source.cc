@@ -25,15 +25,14 @@
 namespace dcfs {
 namespace {
 
-// The clone, changed as `changes` says and made in the private mount namespace
-// the caller has entered.
+// The clone, detached, made in the private mount namespace the caller has
+// entered.
 // `source`'s mount is the former namespace's, which open_tree refuses to
 // clone from another (may_copy_tree), so SOURCE is found again at the path
 // its /proc fd link shows from the new namespace's root, which `read_link`
 // reads.
-absl::StatusOr<FileDescriptor> CloneInNewNamespace(
-    const FileDescriptor &source, const struct mount_attr &changes,
-    ReadFdLink read_link) {
+absl::StatusOr<FileDescriptor> CloneFoundAgain(const FileDescriptor &source,
+                                               ReadFdLink read_link) {
   // The descriptor's number, the last name of its /proc/self/fd path.
   std::string fd_path = ProcFdPath(source);
   ASSIGN_OR_RETURN(
@@ -64,7 +63,14 @@ absl::StatusOr<FileDescriptor> CloneInNewNamespace(
            << " (statvfs f_flag); it was mounted over while dcfs started";
   }
   constexpr unsigned int kClone = OPEN_TREE_CLONE | AT_EMPTY_PATH;
-  ASSIGN_OR_RETURN(FileDescriptor clone, syscalls::open_tree(copy, "", kClone));
+  return syscalls::open_tree(copy, "", kClone);
+}
+
+// The root of the clone, changed as `changes` says.
+absl::StatusOr<FileDescriptor> CloneInNewNamespace(
+    const FileDescriptor &source, const struct mount_attr &changes,
+    ReadFdLink read_link) {
+  ASSIGN_OR_RETURN(FileDescriptor clone, CloneFoundAgain(source, read_link));
   RETURN_IF_ERROR(syscalls::mount_setattr(clone, "", AT_EMPTY_PATH, changes));
   // The clone's own descriptor is O_PATH, which open_by_handle_at refuses
   // as a mount fd (kernel_facts_clone_test.cc, C2).
@@ -79,6 +85,12 @@ absl::StatusOr<FileDescriptor> CloneWith(const FileDescriptor &source,
 }
 
 }  // namespace
+
+absl::StatusOr<FileDescriptor> OpenMountStats(const FileDescriptor &source) {
+  return OpenMountStatsOf([&source](ReadFdLink read_link) {
+    return CloneFoundAgain(source, read_link);
+  });
+}
 
 absl::StatusOr<FileDescriptor> CloneSource(const FileDescriptor &source) {
   return CloneWith(source, {});

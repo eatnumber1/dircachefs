@@ -36,6 +36,15 @@ struct SourceClones {
 };
 absl::StatusOr<SourceClones> CloneSourceToServe(const FileDescriptor &source);
 
+// The /proc/self/mountstats of a mount namespace that has nothing but a clone
+// of SOURCE's mount below the root of who opened it, open: read again from its
+// start, it tells of SOURCE's file system as it is then. The mounts of the
+// machine are not in it, so it keeps none of them busy, and none that is made
+// at SOURCE's path later is taken for SOURCE's. SOURCE's clones above are in no
+// namespace, and so in no such file.
+// Pinned: NfsFactsTest.TheSillyRenameCountInANamespaceThatHoldsTheCloneAlone
+absl::StatusOr<FileDescriptor> OpenMountStats(const FileDescriptor &source);
+
 }  // namespace dcfs
 
 #endif  // DCFS_CLONE_SOURCE_H_

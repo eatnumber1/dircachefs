@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "bedrock/fd.h"
 
 namespace dcfs {
 
@@ -14,6 +15,8 @@ namespace dcfs {
 // /sys/dev/block/M:N/uevent), read to its end. procfs makes each one
 // as it is read; nothing on the backing filesystem is touched.
 absl::StatusOr<std::string> ReadProcFile(std::string_view path);
+// That of one that is open, from its start, as it is now.
+absl::StatusOr<std::string> ReadProcFile(const FileDescriptor &file);
 
 // The mount table of this process's mount namespace (proc_pid_mountinfo(5)),
 // whole.

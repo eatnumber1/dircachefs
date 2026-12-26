@@ -54,6 +54,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/cord.h"
 #include "absl/strings/escaping.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -90,6 +91,7 @@
 #include "dcfs/mounts_below.h"
 #include "dcfs/nfs4_acl.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/silly_renames.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/time_convert.h"
@@ -344,12 +346,21 @@ bool DeadMountMayWrite(const Context &ctx, InodeId id) {
 
 }  // namespace
 
+bool IsSuspect(const Context &ctx, InodeId id) {
+  return ctx.hidden_files.has_value() && ctx.hidden_files->IsSuspect(id);
+}
+
+bool MayHaveNameOfClient(const Context &ctx, std::string_view name) {
+  return ctx.hidden_files.has_value() &&
+         absl::StartsWith(name, kSillyNamePrefix);
+}
+
 bool MayStoreUnseen(const Context &ctx, InodeId id) {
   return (ctx.open_files != nullptr && ctx.open_files->contains(id)) ||
          (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||
          (ctx.written != nullptr && ctx.written->Contains(id)) ||
          (ctx.removed != nullptr && ctx.removed->Reinstated(id)) ||
-         ctx.dead_held.contains(id);
+         ctx.dead_held.contains(id) || IsSuspect(ctx, id);
 }
 
 namespace {
@@ -2543,6 +2554,30 @@ absl::StatusOr<struct statvfs> StatFilesystem(Context &ctx) {
 
 namespace {
 
+// Marks the row `row` of `name` in `dir` dirty if it may be of an object that a
+// power loss takes: one that this fill inserted under a marked directory
+// (RecordChild, `dir_marked`), or one by a name of the NFS client's, which the
+// client removes when it will.
+absl::Status MarkFoundChild(Context &ctx, InodeId dir, std::string_view name,
+                            const UpsertResult &row,
+                            std::optional<bool> &dir_marked) {
+  InodeId child[] = {row.id};
+  if (row.created) {
+    if (!dir_marked.has_value()) {
+      ASSIGN_OR_RETURN(dir_marked, HasMutationMark(ctx, dir));
+    }
+    // Model: FillMarks (the fill's commit, FLCommit).
+    if (*dir_marked) RETURN_IF_ERROR(MarkDirty(ctx, child));
+  }
+  if (!ctx.hidden_files.has_value() || !MayHaveNameOfClient(ctx, name) ||
+      !ctx.hidden_files->MayHaveClientsName(dir)) {
+    return absl::OkStatus();
+  }
+  ctx.hidden_files->Suspect(dir, child);
+  ctx.hidden_files->FoundClientsName(dir, name);
+  return MarkDirty(ctx, child);
+}
+
 // Phase B of PopulateDirectory (and ResolveName) for one probed child of
 // `dir`, inside the caller's transaction: upserts its row, recording its
 // attributes, symlink target and xattrs only if it may be filled (see
@@ -2583,6 +2618,7 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
   ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, child.handle, child.stx,
                                                  child.backing_gen));
   const bool child_ok = CanFill(ctx, snapshot, row.id);
+  RETURN_IF_ERROR(MarkFoundChild(ctx, dir, child.name, row, dir_marked));
   // UpsertInode marks the attributes current; a child the kernel may store
   // to unseen keeps them unknown (see WriteAttrs), as does one a mutation
   // may have changed since the probe and one whose statx times are not
@@ -2593,16 +2629,6 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
       child_ok && !MayStoreUnseen(ctx, row.id) && StatxTimesAreTimes(child.stx);
   if (!filled) {
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
-  }
-  if (row.created) {
-    if (!dir_marked.has_value()) {
-      ASSIGN_OR_RETURN(dir_marked, HasMutationMark(ctx, dir));
-    }
-    if (*dir_marked) {
-      // Model: FillMarks (the fill's commit, FLCommit).
-      const InodeId born[] = {row.id};
-      RETURN_IF_ERROR(MarkDirty(ctx, born));
-    }
   }
   // Model: a whole getattr fill of the child (its line once the caller's
   // transaction committed).
@@ -2632,6 +2658,17 @@ struct RefusedName {
   std::string name;
   RefusedBoundary boundary;
 };
+
+// Has the client ask the server again for each name in `dir_fd`: what it has of
+// them may be from before a call that the server did, and that it was told
+// failed.
+// Pinned: NfsFactsTest.NamesAfterAStatxOfTheDirectoryAreTheServers
+absl::Status AskForNamesAgain(Context &ctx, const FileDescriptor &dir_fd) {
+  BackingCall(ctx, "statx");
+  return BackingStatx(dir_fd, "", AT_EMPTY_PATH | AT_STATX_FORCE_SYNC,
+                      STATX_CTIME)
+      .status();
+}
 
 // What a population has read of a directory's children.
 struct ListedChildren {
@@ -2730,6 +2767,19 @@ absl::StatusOr<ListedChildren> ReadChildren(
   return listed;
 }
 
+// Reads `file` again, whose name of the client's is gone. If that was the last
+// one, the file is gone, and its row goes.
+absl::Status AfterClientsName(Context &ctx, InodeId file) {
+  absl::StatusOr<CachedAttr> row = GetAttr(ctx, file);
+  if (absl::IsNotFound(row.status())) return absl::OkStatus();
+  RETURN_IF_ERROR(row.status());
+  absl::Status read = RefreshAttrs(ctx, file);
+  if (MayBeGone(read) && row->st.st_nlink <= 1 && !MayStoreUnseen(ctx, file)) {
+    return ForgetStale(ctx, file);
+  }
+  return absl::IsNotFound(read) ? absl::OkStatus() : read;
+}
+
 }  // namespace
 
 absl::StatusOr<Populated> PopulateDirectory(
@@ -2750,6 +2800,9 @@ absl::StatusOr<Populated> PopulateDirectory(
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
                    BackingStatx(opened.fd(), "", AT_EMPTY_PATH, kDeviceMask));
+  bool suspect =
+      ctx.hidden_files.has_value() && ctx.hidden_files->MayHaveClientsName(dir);
+  if (suspect) RETURN_IF_ERROR(AskForNamesAgain(ctx, opened.fd()));
 
   ASSIGN_OR_RETURN(ListedChildren listed,
                    ReadChildren(ctx, opened, dir_stx, dir, names_left));
@@ -2842,6 +2895,21 @@ absl::StatusOr<Populated> PopulateDirectory(
     result.cached = true;
     return absl::OkStatus();
   }));
+  if (suspect && result.cached &&
+      absl::c_none_of(children, [&ctx](const ChildRecord &child) {
+        return MayHaveNameOfClient(ctx, child.name);
+      })) {
+    // No mutation of the directory overlapped the listing, so the client made
+    // none in it since (rule 10). Their rows may be cleared from now on.
+    absl::btree_set<InodeId> files = ctx.hidden_files->EndSuspicion(dir);
+    NoteMutationRow(ctx);
+    for (InodeId file : files) {
+      absl::Status asked = AfterClientsName(ctx, file);
+      LOG_IF(WARNING, !asked.ok())
+          << "could not read inode " << file
+          << ", which the NFS client had kept by a name of its own: " << asked;
+    }
+  }
   // Model: PopulateCommit.
   ctx.events->PopulateCommitted(ctx, dir, snapshot.seq, result.cached);
   return result;
@@ -2866,6 +2934,26 @@ absl::StatusOr<LookupResult> WithStub(LookupResult result, InodeId parent,
 
 }  // namespace
 
+absl::Status AskAgainForNamesOfClient(Context &ctx, InodeId dir) {
+  if (!ctx.hidden_files.has_value()) return absl::OkStatus();
+  std::vector<std::string> names = ctx.hidden_files->ClientsNamesIn(dir);
+  if (names.empty()) return absl::OkStatus();
+  return MarkUnknown(ctx, dir, names);
+}
+
+namespace {
+
+// CachedLookup, which knows no name that the NFS client removes when it will.
+absl::StatusOr<LookupResult> CachedAnswer(Context &ctx, InodeId parent,
+                                          std::string_view name) {
+  if (MayHaveNameOfClient(ctx, name)) {
+    RETURN_IF_ERROR(AskAgainForNamesOfClient(ctx, parent));
+  }
+  return CachedLookup(ctx, parent, name);
+}
+
+}  // namespace
+
 absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
                                               std::string_view name) {
   // A name longer than the backing's limit skips the cache and is resolved
@@ -2881,7 +2969,7 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
   absl::StatusOr<LookupResult> answer = [&]() -> absl::StatusOr<LookupResult> {
     LookupResult result{.kind = LookupResult::Kind::kUnknown, .id = 0};
     if (!long_name) {
-      ASSIGN_OR_RETURN(result, CachedLookup(ctx, parent, name));
+      ASSIGN_OR_RETURN(result, CachedAnswer(ctx, parent, name));
     }
     // `name` is a persisted refusal (see ProbeChild/SetRefused): it
     // exists on the backing filesystem but dcfs will not cache across it, so
@@ -3226,6 +3314,11 @@ absl::StatusOr<LookupResult> RecordResolved(Context &ctx, FillSnapshot snapshot,
     return LookupResult{.kind = LookupResult::Kind::kRefused, .id = stub};
   }
   if (dir_ok) RETURN_IF_ERROR(SetNegative(ctx, parent, probed.name));
+  if (ctx.hidden_files.has_value() && MayHaveNameOfClient(ctx, probed.name) &&
+      ctx.hidden_files->MayHaveClientsName(parent)) {
+    // The client removed it: a listing says whether it has another.
+    RETURN_IF_ERROR(MarkDirComplete(ctx, parent, false));
+  }
   return LookupResult{.kind = LookupResult::Kind::kNegative, .id = 0};
 }
 
@@ -3701,17 +3794,6 @@ absl::Status UnlinkAt(Context &ctx, const Credentials &caller, InodeId parent,
 }
 
 namespace {
-
-// Has the client ask the server again for each name in `dir_fd`: what it has of
-// them may be from before a call that the server did, and that it was told
-// failed.
-// Pinned: NfsFactsTest.NamesAfterAStatxOfTheDirectoryAreTheServers
-absl::Status AskForNamesAgain(Context &ctx, const FileDescriptor &dir_fd) {
-  BackingCall(ctx, "statx");
-  return BackingStatx(dir_fd, "", AT_EMPTY_PATH | AT_STATX_FORCE_SYNC,
-                      STATX_CTIME)
-      .status();
-}
 
 // The handle of what `name` in `dir_fd` holds, or nullopt.
 absl::StatusOr<std::optional<FileHandle>> HeldBy(Context &ctx,

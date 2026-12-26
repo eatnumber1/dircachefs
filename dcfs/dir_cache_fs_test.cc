@@ -172,6 +172,7 @@
 #include "dcfs/mountpoints.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/silly_renames.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/sync_point.h"
@@ -182,6 +183,7 @@
 #include "dcfs/testonly/fake_bookkeeping.h"
 #include "dcfs/testonly/fuse_wire_cases.h"
 #include "dcfs/testonly/invariant_checker.h"
+#include "dcfs/testonly/mount_stats_text.h"
 #include "dcfs/testonly/observers.h"
 #include "dcfs/testonly/phase1_order_log.h"
 #include "dcfs/testonly/trace_recorder.h"
@@ -2874,8 +2876,20 @@ class DirCacheFSTest : public ::testing::Test {
         HiddenNameNotes::Open(
             std::move(db),
             []() -> absl::StatusOr<HiddenNameKey> { return HiddenNameKey(); }));
-    hidden_ =
-        &ctx_.hidden_files.emplace(std::move(notes), "boot", /*connection=*/1);
+    ClientMade(0);
+    ASSERT_OK_AND_ASSIGN(FileDescriptor stats,
+                         syscalls::open(MountStatsPath(), O_RDONLY));
+    ASSERT_OK_AND_ASSIGN(SillyRenames renames,
+                         SillyRenames::Make(std::move(stats)));
+    hidden_ = &ctx_.hidden_files.emplace(std::move(notes), "boot",
+                                         /*connection=*/1, std::move(renames));
+  }
+  // The NFS client has made `count` names of its own for removed files.
+  void ClientMade(uint64_t count) {
+    WriteFile(MountStatsPath(), MountStatsText(count));
+  }
+  std::string MountStatsPath() const {
+    return absl::StrCat(DbPath(), ".mountstats");
   }
   HiddenFiles *absl_nullable hidden_ = nullptr;  // HideRemovedFiles's
 
@@ -18690,6 +18704,155 @@ TEST_F(DirCacheFSTest, ARemovedFileStaysByAHiddenNameUntilItsForget) {
   Forget(file, LookupsHeld(fs_->bookkeeping(), file));
   EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
   EXPECT_EQ(Getattr(file).first.error, -ESTALE);
+}
+
+// A name that the NFS client gave a removed file goes when the client will,
+// which tells nobody. Until a listing has none, the kernel keeps nothing of it,
+// of its directory and of its file, and neither does dcfs.
+TEST_F(DirCacheFSTest, ANameOfTheNfsClientsIsAskedForEachTime) {
+  for (std::string_view dir : {"d", "e"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  WriteFile(Path("d/file"), "text");
+  for (std::string_view name : {"d/plain", "e/other"}) {
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("d/file"), DirFd::Cwd(),
+                              Path(name), 0),
+                IsOk());
+  }
+  Start();
+  HideRemovedFiles();
+  InodeId d = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+  InodeId e = static_cast<InodeId>(Lookup(kRootInode, "e").second.nodeid);
+  uint64_t file = Lookup(e, "other").second.nodeid;
+  EXPECT_THAT(List(d, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "file", "plain")));
+  ASSERT_EQ(Unlink(d, "plain").error, 0);
+  EXPECT_FALSE(hidden_->IsSuspect(d));
+
+  // As the client's rename and its removal of the file.
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("e/other"), DirFd::Cwd(),
+                            Path("d/.nfs01"), 0),
+              IsOk());
+  ClientMade(1);
+  ASSERT_EQ(Unlink(d, "file").error, 0);
+  for (bool plus : {false, true}) {
+    EXPECT_THAT(List(d, plus),
+                IsOkAndHolds(UnorderedElementsAre(".", "..", ".nfs01")));
+  }
+  struct fuse_entry_out name = Lookup(d, ".nfs01").second;
+  EXPECT_EQ(name.nodeid, file);
+  EXPECT_EQ(name.entry_valid, 0u);
+  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(d));
+  EXPECT_EQ(entries[".nfs01"].entry_valid, 0u);
+  struct fuse_entry_out other = Lookup(e, "other").second;
+  EXPECT_EQ(other.attr.nlink, 2u);
+  EXPECT_EQ(other.attr_valid, 0u);
+  EXPECT_GT(other.entry_valid, 0u);
+  EXPECT_EQ(Lookup(kRootInode, "d").second.attr_valid, 0u);
+
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/.nfs01"), 0), IsOk());
+  EXPECT_EQ(Lookup(e, "other").second.attr.nlink, 1u);
+  auto [answered, absent] = Lookup(d, ".nfs01");
+  EXPECT_EQ(answered.error, 0);
+  EXPECT_EQ(absent.nodeid, 0u);
+  EXPECT_EQ(absent.entry_valid, 0u);
+  EXPECT_THAT(List(d, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  EXPECT_THAT(hidden_->Marked(), IsEmpty());
+  EXPECT_GT(Lookup(e, "other").second.attr_valid, 0u);
+  EXPECT_GT(Lookup(kRootInode, "d").second.attr_valid, 0u);
+}
+
+// A file whose last name the server would not have dcfs hide, and that the
+// client gave one of its own: its row goes as that of any removed file, once
+// nothing has it open, though the server counts a link. What dcfs had open
+// answers the kernel until its FORGET.
+TEST_F(DirCacheFSTest, ARemovedFileThatTheNfsClientKeepsHasNoRow) {
+  WriteFile(Path("open"), "text");
+  WriteFile(Path("path"), "text");
+  Start();
+  HideRemovedFiles();
+  uint64_t made = 0;
+  for (std::string name : {"open", "path"}) {
+    SCOPED_TRACE(name);
+    InodeId id = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+    uint64_t fh = 0;
+    if (name == "open") {
+      auto [opened, handle] = Open(id, O_RDONLY);
+      ASSERT_EQ(opened.error, 0);
+      fh = handle;
+    }
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                              Path(absl::StrCat(".nfs", name)), 0),
+                IsOk());
+    ClientMade(++made);
+    NameChanges() = {NameChange::kRefused};
+    ASSERT_EQ(Unlink(kRootInode, name).error, 0);
+    EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+    if (name == "open") {
+      EXPECT_THAT(GetAttr(ctx_, id), IsOk());
+      ASSERT_EQ(Release(id, fh).error, 0);
+    }
+    EXPECT_THAT(GetAttr(ctx_, id), StatusIs(absl::StatusCode::kNotFound));
+    EXPECT_EQ(Getattr(id).first.error, name == "open" ? 0 : -ESTALE);
+    Forget(id, LookupsHeld(fs_->bookkeeping(), id));
+    EXPECT_EQ(Getattr(id).first.error, -ESTALE);
+  }
+  // Nor has what the client's name was looked up as, once that has gone.
+  InodeId kept =
+      static_cast<InodeId>(Lookup(kRootInode, ".nfspath").second.nodeid);
+  EXPECT_THAT(GetAttr(ctx_, kept), IsOk());
+  for (std::string_view name : {".nfsopen", ".nfspath"}) {
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(name), 0), IsOk());
+  }
+  EXPECT_THAT(List(kRootInode, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  EXPECT_THAT(GetAttr(ctx_, kept), StatusIs(absl::StatusCode::kNotFound));
+}
+
+// Every call that removes a name asks, one that fails too. A directory that is
+// gone has none.
+TEST_F(DirCacheFSTest, EachRemovalAsksForANameOfTheNfsClients) {
+  for (std::string_view dir : {"over", "forgotten"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  for (std::string_view name : {"over/a", "over/b", "forgotten/f", ".nfs01"}) {
+    WriteFile(Path(name));
+  }
+  Start();
+  HideRemovedFiles();
+  auto id = [&](InodeId dir, std::string_view name) {
+    return static_cast<InodeId>(Lookup(dir, name).second.nodeid);
+  };
+  InodeId over = id(kRootInode, "over");
+  InodeId replaced = id(over, "b");
+  uint64_t made = 0;
+  ClientMade(++made);
+  ASSERT_EQ(Rename(over, "a", over, "b").error, 0);
+  EXPECT_THAT(hidden_->Marked(), testing::IsSupersetOf({over, replaced}));
+  EXPECT_TRUE(hidden_->IsSuspect(over));
+  EXPECT_TRUE(hidden_->IsSuspect(replaced));
+
+  InodeId forgotten = id(kRootInode, "forgotten");
+  InodeId f = id(forgotten, "f");
+  ASSERT_EQ(Unlink(forgotten, "f").error, 0);
+  EXPECT_FALSE(hidden_->IsSuspect(forgotten));
+  ClientMade(++made);
+  Forget(f, LookupsHeld(fs_->bookkeeping(), f));
+  EXPECT_TRUE(hidden_->IsSuspect(forgotten));
+
+  EXPECT_THAT(hidden_->Marked(), testing::Contains(forgotten));
+  auto rmdir = [&](std::string_view name) {
+    return Send(FUSE_RMDIR, static_cast<uint64_t>(kRootInode), NameBody(name))
+        .error;
+  };
+  ASSERT_EQ(rmdir("forgotten"), 0);
+  EXPECT_FALSE(hidden_->MayHaveClientsName(forgotten));
+
+  EXPECT_FALSE(hidden_->MayHaveClientsName(kRootInode));
+  ClientMade(++made);
+  ASSERT_EQ(rmdir("over"), -ENOTEMPTY);
+  EXPECT_TRUE(hidden_->MayHaveClientsName(kRootInode));
 }
 
 // The same of a file that is open as its last name goes, and that the kernel

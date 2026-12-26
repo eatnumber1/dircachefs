@@ -632,6 +632,10 @@ class DirCacheFS : private Bookkeeping {
   // program changed their directories, whose times move (formal/nfs_removal.
   // tla, rules 5 and 7).
   void RemoveHiddenNames(uint64_t ino);
+  // After a call that removes a name in `directory`, of one of `files`, or
+  // that failed: whether the NFS client has kept the file by a name of its own
+  // (HiddenFiles::Suspect).
+  void AskForNameOfClient(InodeId directory, std::span<const InodeId> files);
   // Those that runs before this one left on this boot, once none of their
   // connections lives.
   bool HasPriorHiddenNames() const;
@@ -797,6 +801,9 @@ class DirCacheFS : private Bookkeeping {
   // The attribute timeout to reply for `id`: 0 while KernelMayWrite holds
   // or it is a removed object (removed_), else kKernelCacheTimeout.
   absl::Duration AttrTimeoutFor(InodeId id) const;
+  // Of the entry `name`, or of its absence: none for a name of the form of the
+  // NFS client's own.
+  absl::Duration EntryTimeoutFor(std::string_view name) const;
 
   // WithStatx of inode `id`'s row, logging a time that is no time
   // (LogBadTimes); the reply carries it as reported, uncached.
@@ -1124,6 +1131,13 @@ class DirCacheFS : private Bookkeeping {
   absl::Status RecordAttrs(const Mutation &mutation,
                            std::span<const AttrsRead> reads,
                            std::string_view op);
+
+  // After a removal of a name of `id`: `stx`, which may count a name that the
+  // NFS client gave the file instead, with no more links than the row has left
+  // (formal/nfs_removal.tla, rule 9).
+  void CountWithoutClientsName(InodeId id, struct statx &stx) const;
+  // Whether it left the row of `id` none.
+  bool HasNoName(InodeId id) const;
 
   // What phase 3 makes of an object one of whose names a backing unlink or
   // rename-over removed (the row-lifetime rule), read before the

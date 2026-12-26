@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,6 +22,7 @@
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/silly_renames.h"
 #include "dcfs/sqlite.h"
 
 namespace dcfs {
@@ -36,10 +38,14 @@ struct NameInDirectory {
 
 class HiddenFiles {
  public:
-  // Of a run on `boot_id` whose FUSE connection is `connection`.
+  // Of a run on `boot_id` whose FUSE connection is `connection`, on the client
+  // that counts its silly renames in `silly_renames`.
   HiddenFiles(HiddenNameNotes notes, std::string_view boot_id,
-              uint32_t connection)
-      : notes_(std::move(notes)), boot_id_(boot_id), connection_(connection) {}
+              uint32_t connection, SillyRenames silly_renames)
+      : notes_(std::move(notes)),
+        boot_id_(boot_id),
+        connection_(connection),
+        silly_renames_(std::move(silly_renames)) {}
 
   // Never logged.
   const HiddenNameKey &key() const { return notes_.key(); }
@@ -122,11 +128,33 @@ class HiddenFiles {
   bool HasPrior() const { return !prior_.empty(); }
   absl::btree_set<HiddenName> EndPrior() { return std::exchange(prior_, {}); }
 
+  // Whether the client may have kept a removed file by a name of its own since
+  // the last call (SillyRenames::MayHaveMadeOne).
+  bool ClientMayHaveKeptOne() { return silly_renames_.MayHaveMadeOne(); }
+  // The directory whose nodeid is `directory` may have such a name, of one of
+  // `files`, nodeids too: the client removes it when it will, which moves the
+  // directory's times and the file's, and takes one off its links. So nothing
+  // is recorded of them (rule 10), until a listing has none.
+  void Suspect(int64_t directory, std::span<const int64_t> files);
+  // Whether `id` is such a directory, or a file of one.
+  bool IsSuspect(int64_t id) const;
+  bool MayHaveClientsName(int64_t directory) const {
+    return suspects_.contains(directory);
+  }
+  // It has none any more. Returns its files.
+  absl::btree_set<int64_t> EndSuspicion(int64_t directory);
+  // The names of the client's that were found in `directory`, which is suspect:
+  // each is there until it is asked for again.
+  void FoundClientsName(int64_t directory, std::string_view name) {
+    suspects_[directory].names.emplace(name);
+  }
+  std::vector<std::string> ClientsNamesIn(int64_t directory) const;
+
   // Every hidden name.
   std::vector<HiddenName> Names() const;
-  // The nodeids of the directories that have one, and of the files that this
-  // run gave one: a crash would leave what is recorded of them wrong, so their
-  // rows stay dirty (rule 8).
+  // The nodeids of the directories that have one, of the files that this run
+  // gave one, and of what is suspect: a crash would leave what is recorded of
+  // them wrong, so their rows stay dirty (rule 8).
   absl::btree_set<int64_t> Marked() const;
   bool IsMarked(int64_t id) const;
 
@@ -170,6 +198,13 @@ class HiddenFiles {
   HiddenNameNotes notes_;
   std::string boot_id_;
   uint32_t connection_ = 0;
+  SillyRenames silly_renames_;
+  struct Suspected {
+    absl::btree_set<int64_t> files;
+    absl::btree_set<std::string> names;
+  };
+  // By the directory's nodeid.
+  absl::btree_map<int64_t, Suspected> suspects_;
   struct File {
     absl::btree_set<NameInDirectory> names;  // not empty
     // Its nodeid, if this run gave it a hidden name.

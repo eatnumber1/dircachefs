@@ -43,6 +43,10 @@ TEST(ProcFileTest, AFileLongerThanTheBufferIsReadWhole) {
                        BackingWrite(fd, contents.data(), contents.size()));
   ASSERT_EQ(written, contents.size());
   EXPECT_THAT(ReadProcFile(path), IsOkAndHolds(contents));
+  // An open one too, from its start each time.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor open, syscalls::open(path, O_RDONLY));
+  EXPECT_THAT(ReadProcFile(open), IsOkAndHolds(contents));
+  EXPECT_THAT(ReadProcFile(open), IsOkAndHolds(contents));
 }
 
 }  // namespace

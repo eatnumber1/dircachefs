@@ -237,6 +237,13 @@ cc_library(
     ],
 )
 
+# A /proc/PID/mountstats of an NFS mount.
+cc_library(
+    name = "mount_stats_text",
+    hdrs = ["mount_stats_text.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = ["@absl//absl/strings"],
+)
 
 qemu_cc_test(
     name = "process_test",

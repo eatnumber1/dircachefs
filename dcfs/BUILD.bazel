@@ -295,6 +295,7 @@ cc_library(
       ":file_handle",
       ":hidden_name_notes",
       ":hidden_names",
+      ":silly_renames",
       ":sqlite",
       "@absl//absl/algorithm:container",
       "@absl//absl/container:btree",
@@ -312,15 +313,20 @@ cc_test(
     timeout = "short",
     srcs = ["hidden_files_test.cc"],
     deps = [
+      "//bedrock:backing_syscalls",
       ":file_handle",
       ":hidden_files",
       ":hidden_name_notes",
       ":hidden_names",
+      ":silly_renames",
       ":sqlite",
+      "//bedrock:syscalls",
       "//bedrock/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:mount_stats_text",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
+      "@absl//absl/strings",
       "@absl//absl/time",
       "@googletest//:gtest_main",
     ],
@@ -1997,6 +2003,8 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":file_handle",
     ":hidden_files",
     ":hidden_name_notes",
+    ":silly_renames",
+    "//dcfs/testonly:mount_stats_text",
     ":hidden_names",
     "//fusewire:linux_uapi_fuse",
     ":mounts_below",
@@ -2877,11 +2885,16 @@ cc_library(
     srcs = ["clone_namespace.cc"],
     hdrs = ["clone_namespace.h"],
     deps = [
+      ":mounts_below",
+      "//bedrock:proc_file",
+      "//bedrock:ret_check",
       "//bedrock:syscalls",
+      "@absl//absl/algorithm:container",
       "@absl//absl/functional:function_ref",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
+      "@absl//absl/strings",
     ],
 )
 
@@ -2962,6 +2975,7 @@ wrapped_qemu_cc_test(
       "//bedrock/testonly:wrapper_calls",
       "//bedrock:backing_syscalls",
       ":clone_source",
+      "//bedrock:proc_file",
       "//bedrock:status",
       "//bedrock:syscalls",
       "//bedrock:syscalls_process",
@@ -3093,6 +3107,40 @@ cc_test(
     ],
 )
 
+
+cc_library(
+    name = "silly_renames",
+    srcs = ["silly_renames.cc"],
+    hdrs = ["silly_renames.h"],
+    visibility = ["//test/qemu:__pkg__"],
+    deps = [
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/log",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "silly_renames_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["silly_renames_test.cc"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        ":silly_renames",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:mount_stats_text",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
 
 cc_library(
     name = "nfs_client",
@@ -3587,6 +3635,7 @@ cc_library(
       ":mounts_below",
       "//bedrock:proc_status",
       "//bedrock:ret_check",
+      ":silly_renames",
       "//bedrock:span_of",
       "//bedrock:termination_signals",
       "//bedrock:status",

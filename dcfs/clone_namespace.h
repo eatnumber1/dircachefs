@@ -31,6 +31,10 @@ using InPrivateNamespace =
 // thread unshares its filesystem context too (CLONE_FS, which setns needs).
 absl::StatusOr<FileDescriptor> InPrivateMountNamespace(InPrivateNamespace body);
 
+// The /proc/self/mountstats of a private mount namespace, open, whose one mount
+// below its opener's root is the one that `clone` makes there.
+absl::StatusOr<FileDescriptor> OpenMountStatsOf(InPrivateNamespace clone);
+
 }  // namespace dcfs
 
 #endif  // DCFS_CLONE_NAMESPACE_H_

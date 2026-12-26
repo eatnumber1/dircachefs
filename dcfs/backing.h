@@ -207,6 +207,17 @@ absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id);
 // unknown, and DirCacheFS::FreshAttr reads them, recording nothing.
 bool MayStoreUnseen(const Context &ctx, InodeId id);
 
+// Whether the NFS client may change `id` when it will: a directory that may
+// have a name of the client's, or a file that may have one
+// (HiddenFiles::Suspect).
+bool IsSuspect(const Context &ctx, InodeId id);
+// Whether `name` is of the form of those: no reply lets the kernel keep it, or
+// its absence.
+bool MayHaveNameOfClient(const Context &ctx, std::string_view name);
+// Has the names of the client's that were found in directory `dir` be unknown
+// again, before a reply that may have one.
+absl::Status AskAgainForNamesOfClient(Context &ctx, InodeId dir);
+
 // Refreshes `id`'s cached attributes from the backing filesystem (StatNode
 // followed by UpdateAttr). Called when CachedAttr.valid is false.
 // If the kernel may store to `id` unseen (ctx.open_for_write, ctx.written),

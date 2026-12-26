@@ -16,6 +16,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,8 +29,10 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
@@ -415,16 +418,27 @@ constexpr Case kCases[] = {
     {.call = "fchdir", .skip = 1, .back = false},
 };
 
+// OpenMountStats's own.
+constexpr Case kMountStatsCases[] = {
+    {.call = "openat", .skip = 0, .back = true},
+    {.call = "open_tree", .skip = 0, .back = true},
+    {.call = "openat", .skip = 7, .back = true},
+    {.call = "chroot", .skip = 0, .back = true},
+    {.call = "openat", .skip = 8, .back = true},
+};
+
+using CloneCall = absl::StatusOr<FileDescriptor>(const FileDescriptor &);
+
 // What a child chrooted at `root`, in its directory /sub, reports by its
-// exit status after `c`'s call fails in its CloneSource(`source`).
-int CloneFailingIn(const Case &c, const FileDescriptor &source,
-                   const std::string &root) {
+// exit status after `c`'s call fails in its `clone_source`(`source`).
+int CloneFailingIn(const Case &c, CloneCall &clone_source,
+                   const FileDescriptor &source, const std::string &root) {
   if (!syscalls::chroot(root).ok() || !syscalls::chdir("/sub").ok()) {
     return kSetupFailed;
   }
   absl::StatusOr<Place> before = Here();
   g_fault = {.call = c.call, .skip = c.skip};
-  absl::StatusOr<FileDescriptor> clone = CloneSource(source);
+  absl::StatusOr<FileDescriptor> clone = clone_source(source);
   if (StatusToErrno(clone.status()) != EIO) return kNotTheFault;
   if (!c.back) return before.ok() ? kAsExpected : kSetupFailed;
   absl::StatusOr<Place> after = Here();
@@ -432,10 +446,13 @@ int CloneFailingIn(const Case &c, const FileDescriptor &source,
                                                         : kNotBack;
 }
 
-// Each case in a child chrooted at a directory that is no mount's root, in a
-// directory below it: what ReturnTo restores differs from what setns gives.
-TEST(CloneSourceFaultTest, EachFailureComesBack) {
-  std::string root = absl::StrCat(::testing::TempDir(), "/root");
+// Each of `cases` in a child chrooted at a directory that is no mount's root,
+// in a directory below it: what ReturnTo restores differs from what setns
+// gives.
+void ExpectEachComesBack(std::span<const Case> cases, CloneCall &clone_source) {
+  std::string root = absl::StrCat(
+      ::testing::TempDir(), "/",
+      ::testing::UnitTest::GetInstance()->current_test_info()->name());
   for (std::string_view dir : {"", "/proc", "/sub"}) {
     ASSERT_THAT(BackingMkdirat(DirFd::kCwd, absl::StrCat(root, dir), 0755),
                 IsOk());
@@ -449,14 +466,55 @@ TEST(CloneSourceFaultTest, EachFailureComesBack) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor source,
       BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY));
-  for (const Case &c : kCases) {
+  for (const Case &c : cases) {
     SCOPED_TRACE(absl::StrCat(c.call, " after ", c.skip));
     ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
-    if (child == 0) syscalls::_exit(CloneFailingIn(c, source, root));
+    if (child == 0) {
+      syscalls::_exit(CloneFailingIn(c, clone_source, source, root));
+    }
     int status = -1;
     ASSERT_THAT(syscalls::waitpid(child, &status, 0), IsOkAndHolds(child));
     EXPECT_EQ(status, kAsExpected << kExitStatusShift);
   }
+}
+
+TEST(CloneSourceFaultTest, EachFailureComesBack) {
+  ExpectEachComesBack(kCases, CloneSource);
+}
+
+TEST(CloneSourceFaultTest, EachFailureOfTheMountStatsComesBack) {
+  ExpectEachComesBack(kMountStatsCases, OpenMountStats);
+}
+
+// The file tells of the clone alone, now and later, and the caller is where it
+// was.
+TEST(CloneSourceTest, TheMountStatsAreOfTheCloneAlone) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor source,
+      BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(Place before, Here());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor stats, OpenMountStats(source));
+  EXPECT_THAT(Here(), IsOkAndHolds(before));
+  auto mounts = [&]() -> absl::StatusOr<std::vector<std::string>> {
+    ASSIGN_OR_RETURN(std::string text, ReadProcFile(stats));
+    std::vector<std::string> points;
+    for (std::string_view line :
+         absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+      std::vector<std::string_view> words = absl::StrSplit(line, ' ');
+      constexpr size_t kPoint = 4;  // "device D mounted on P with fstype T"
+      if (words.front() != "device") continue;
+      points.emplace_back(words.at(kPoint));
+    }
+    return points;
+  };
+  EXPECT_THAT(mounts(), IsOkAndHolds(ElementsAre("/")));
+  std::string other = absl::StrCat(::testing::TempDir(), "/other");
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, other, 0755), IsOk());
+  ASSERT_THAT(BackingMount("proc", other, "proc", 0, nullptr), IsOk());
+  absl::Cleanup unmount = [&other] {
+    EXPECT_THAT(BackingUmount2(other, 0), IsOk());
+  };
+  EXPECT_THAT(mounts(), IsOkAndHolds(ElementsAre("/")));
 }
 
 // The calls CloneSource makes on the backing filesystem are the opens of
