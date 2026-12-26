@@ -120,7 +120,9 @@
 //test/qemu:kernel_facts_blocked_disk_test_bin
 //test/qemu:kernel_facts_btrfs_commit_lib
 //test/qemu:kernel_facts_btrfs_dio_lib
+//test/qemu:kernel_facts_btrfs_subvol
 //test/qemu:kernel_facts_btrfs_subvol_lib
+//test/qemu:kernel_facts_btrfs_subvol_reads_test_bin
 //test/qemu:kernel_facts_clock_test_btrfs_bin
 //test/qemu:kernel_facts_clock_test_ext4_bin
 //test/qemu:kernel_facts_clock_test_xfs_bin

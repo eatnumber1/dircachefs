@@ -4111,6 +4111,31 @@ cc_library(
     ],
 )
 
+# What the two programs of btrfs subvolume facts share
+# (guest/kernel_facts_btrfs_subvol.h).
+cc_library(
+    name = "kernel_facts_btrfs_subvol",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_btrfs_subvol.cc"],
+    hdrs = ["guest/kernel_facts_btrfs_subvol.h"],
+    deps = [
+        ":guest",
+        ":source_clone",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
 # What btrfs subvolumes look like through a clone of SOURCE
 # (guest/kernel_facts_btrfs_subvol_test.cc): the facts the derived identity of
 # a subvolume rests on (docs/plan/notes/clone-of-source-plan-2026-12-15.md,
@@ -4124,6 +4149,7 @@ cc_library(
         ":timestamps",
         ":btrfs_root_item",
         ":guest",
+        ":kernel_facts_btrfs_subvol",
         ":source_clone",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
@@ -4144,9 +4170,6 @@ cc_library(
 
 kernel_facts_test(
     name = "kernel_facts_btrfs_subvol_test",
-    # Only the kernels that provide the rows of the test (test_needs.txt):
-    # 6.12's drop_caches leaves btrfs metadata in memory.
-    kernels = ["6_18", "latest"],
     size = "small",
     srcs = [],
     # vdc: the btrfs SubvolRemountFactsTest mounts and unmounts itself.
@@ -4156,6 +4179,29 @@ kernel_facts_test(
     ],
     deps = [
         ":kernel_facts_btrfs_subvol_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The cases of it that count reads (guest/kernel_facts_btrfs_subvol_reads_test.cc).
+kernel_facts_test(
+    name = "kernel_facts_btrfs_subvol_reads_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_btrfs_subvol_reads_test.cc"],
+    disks = [("vdb", "btrfs", "320M")],
+    # Only the kernels that provide the rows of the test (test_needs.txt):
+    # 6.12's drop_caches leaves btrfs metadata in memory.
+    kernels = ["6_18", "latest"],
+    deps = [
+        ":guest",
+        ":kernel_facts_btrfs_subvol",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )

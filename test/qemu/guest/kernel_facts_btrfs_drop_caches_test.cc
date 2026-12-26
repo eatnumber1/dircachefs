@@ -10,7 +10,7 @@
 // request on the disk, on 6.18.68 it did.
 //
 // The tests that read the cost cgroup's io.stat after a drop and expect a
-// metadata read to count (kernel_facts_btrfs_subvol_test) need the fact:
+// metadata read to count (kernel_facts_btrfs_subvol_reads_test) need the fact:
 // they name the need drop_caches_evicts_btrfs_metadata, which the kernels
 // that have the fix provide (third_party/linux/qemu/provides_6_18.txt).
 //

@@ -205,13 +205,13 @@ void AskHowToSync(int64_t f_type, const FileDescriptor &fd,
 
 // The btrfs handle of the root directory of the subvolume whose tree id is
 // `tree_id`: objectid 256 (BTRFS_FIRST_FREE_OBJECTID) and generation 0, which
-// fs/btrfs/export.c:btrfs_get_dentry does not check
-// (kernel_facts_btrfs_subvol_test's B4). The layout is
+// fs/btrfs/export.c:btrfs_get_dentry does not check. The layout is
 // include/linux/exportfs.h's fid_type FILEID_BTRFS_WITHOUT_PARENT (0x4d, not
 // UAPI) and the first 20 bytes of fs/btrfs/export.h:struct btrfs_fid (packed,
 // native byte order; btrfs_encode_fh, BTRFS_FID_SIZE_NON_CONNECTABLE, v6.18).
 // On any other file system the handle names no object, and the kernel
 // answers ESTALE.
+// Pinned: SubvolFactsTest.ASubvolumeRootsHandleIsInode256OfItsTree
 FileHandle SubvolumeRootHandle(uint64_t tree_id);
 
 // How the file system whose statfs(2) f_type is `f_type` identifies itself:
@@ -251,9 +251,9 @@ absl::StatusOr<BtrfsIdentity> GetBtrfsIdentity(const FileDescriptor &fd);
 // The tree id and uuid of the btrfs subvolume `fd` (which may be O_PATH) is
 // in, from BTRFS_IOC_GET_SUBVOL_INFO (fs/btrfs/ioctl.c:
 // btrfs_ioctl_get_subvol_info, Linux v6.18). ENOTTY for an inode on another
-// filesystem, and for a snapshot's placeholder of a nested subvolume
-// (kernel_facts_btrfs_subvol_test's
-// ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume).
+// filesystem, and for a snapshot's placeholder of a nested subvolume.
+// Pinned: SubvolFactsTest.GetSubvolInfoNamesTheTreeUuidAndWhereItIsLinked
+// Pinned: SubvolFactsTest.ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume
 absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd);
 
 // SyncScheme::kOneCommit's two calls. StartFilesystemCommit starts a commit of

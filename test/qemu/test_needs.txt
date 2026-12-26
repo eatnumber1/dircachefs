@@ -518,11 +518,14 @@
 //test/qemu:kernel_facts_btrfs_fsync_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_fsync_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_btrfs_fsync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:kernel_facts_btrfs_subvol_test | drop_caches_evicts_btrfs_metadata | guest/kernel_facts_btrfs_subvol_test.cc:797 expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
-//test/qemu:kernel_facts_btrfs_subvol_test | io_counters | guest/kernel_facts_btrfs_subvol_test.cc:797 compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_btrfs_subvol_reads_test | drop_caches_evicts_btrfs_metadata | guest/kernel_facts_btrfs_subvol_reads_test.cc expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
+//test/qemu:kernel_facts_btrfs_subvol_reads_test | io_counters | guest/kernel_facts_btrfs_subvol_reads_test.cc compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_btrfs_subvol_reads_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_btrfs_subvol_reads_test_latest | drop_caches_evicts_btrfs_metadata | guest/kernel_facts_btrfs_subvol_reads_test.cc expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
+//test/qemu:kernel_facts_btrfs_subvol_reads_test_latest | io_counters | guest/kernel_facts_btrfs_subvol_reads_test.cc compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_btrfs_subvol_reads_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_subvol_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:kernel_facts_btrfs_subvol_test_latest | drop_caches_evicts_btrfs_metadata | guest/kernel_facts_btrfs_subvol_test.cc:797 expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
-//test/qemu:kernel_facts_btrfs_subvol_test_latest | io_counters | guest/kernel_facts_btrfs_subvol_test.cc:797 compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_btrfs_subvol_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_subvol_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clock_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clock_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
