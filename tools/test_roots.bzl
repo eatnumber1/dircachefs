@@ -40,6 +40,7 @@ TEST_ROOT_PACKAGES = [
     "tools/mutation",
     "tools/release",
     "tools/sbom",
+    "tools/style",
     "tools/warnings",
 ]
 

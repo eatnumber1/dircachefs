@@ -11,7 +11,7 @@
 # and not under testonly/ (bench/ is production, as in tools/repo_shape.py). A
 # site is reported at the macro's expansion point. `assert` is not matched here:
 # clang-tidy skips what a macro of a system header expands to, so
-# tools/style_checks.py reads the sources for it (assert_findings: an include of
+# tools/style/verdict.cc reads the sources for it (AppendAssertFindings: an include of
 # <cassert> or <assert.h>, and `assert(`; the same files, the same rule).
 let notTest unless(isExpansionInFileMatching("_test[.]cc$|(^|/)testonly/"))
 let neverFatal ignoringParenImpCasts(declRefExpr(to(enumConstantDecl(hasAnyName("::absl::LogSeverity::kInfo", "::absl::LogSeverity::kWarning", "::absl::LogSeverity::kError")))))

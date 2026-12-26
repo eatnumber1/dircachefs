@@ -61,6 +61,12 @@ exports_files(
     visibility = ["//tools/style_matchers:__pkg__"],
 )
 
+# The sanitizers' flags of the lint, which sanitizer_flags_test compares.
+exports_files(
+    ["style_checks.bzl"],
+    visibility = ["//tools/style:__pkg__"],
+)
+
 # The known subsumed formal tests, read by //formal:dcfs_modules_test.
 exports_files(
     ["subsumed_tlc_known.txt"],
@@ -443,6 +449,7 @@ SHIPPED_BINARIES = [
     "//tools:unchanged_lines",
     "//tools:weakens_input_keys_gen",
     "//tools:weakens_tool",
+    "//tools/style:tidy_config_maker",
 ]
 
 # Every label the shipped binaries depend on, one per line: deps() is a
@@ -828,8 +835,6 @@ py_library(
     deps = [
         ":banned_symbols_lib",
         ":rules_gen_lib",
-        # style_findings_last reads style_checks.OURS, the paths it judges.
-        ":style_checks_lib",
         "//tools/agents:followups_lib",
         # one_copy_of_each_library reads the pins with the SBOM's parsers.
         "//tools/sbom:sbom_lib",
@@ -1194,6 +1199,7 @@ cc_library(
         "//third_party/sqlite_src:__pkg__",
         "//third_party/tcl:__pkg__",
         "//tools/sbom:__pkg__",
+        "//tools/style:__pkg__",
     ],
     deps = [
         "//bedrock:status",
@@ -3351,11 +3357,28 @@ cc_test(
 
 # ---- Step 25.21: zero-token style checks --------------------------------
 
-py_library(
-    name = "style_checks_lib",
-    srcs = ["style_checks.py"],
-    imports = ["."],
-    deps = [":approved_macros_lib"],
+# The test below, apart: as a target with sources it would be analysed for the
+# findings that it reads.
+cc_library(
+    name = "style_checks_test_lib",
+    testonly = True,
+    srcs = ["style_checks_test.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools/style:query_files",
+        "//tools/style:test_arguments",
+        "//tools/style:verdict",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
 )
 
 # clang-tidy (//:.clang-tidy) and the matchers (//tools/style_matchers, the
@@ -3368,18 +3391,17 @@ py_library(
 # tools/unordered_walk_sites.txt (a reason above each line). Report-only rules are printed, never
 # failed. The test itself only reads the outputs, so it is cheap; building them
 # is the cost, once per changed file and its headers.
-py_test(
+cc_test(
     name = "style_checks_test",
     size = "small",
-    srcs = ["style_checks_test.py"],
     args = [
-        "allowlist=$(rootpath style_checks_allow.txt)",
-        "thin_allowlist=$(rootpath thin_syscall_twin_sites.txt)",
-        "walk_allowlist=$(rootpath unordered_walk_sites.txt)",
-        "raw_names=$(rootpath raw_syscalls_names.txt)",
+        "$(rootpath style_checks_allow.txt)",
+        "$(rootpath thin_syscall_twin_sites.txt)",
+        "$(rootpath unordered_walk_sites.txt)",
+        "$(rootpath raw_syscalls_names.txt)",
         "$(rootpaths //tools/style_matchers:matchers)",
-        "macros=$(rootpath approved_macros.txt)",
-        "tidy_config=$(rootpath //:.clang-tidy)",
+        "$(rootpath approved_macros.txt)",
+        "$(rootpath //:.clang-tidy)",
         "$(rootpaths //dcfs:style_findings)",
         "$(rootpaths //bedrock:style_findings)",
         "$(rootpaths //fusewire:style_findings)",
@@ -3397,6 +3419,7 @@ py_test(
         "$(rootpaths //tools/parser_proof:style_findings)",
         "$(rootpaths //tools/release:style_findings)",
         "$(rootpaths //tools/sbom:style_findings)",
+        "$(rootpaths //tools/style:style_findings)",
         "$(rootpaths //third_party/abseil_tips:style_findings)",
         "$(rootpaths //third_party/debian:style_findings)",
         "$(rootpaths //third_party/google_styleguide:style_findings)",
@@ -3433,6 +3456,7 @@ py_test(
         "//tools/parser_proof:style_findings",
         "//tools/release:style_findings",
         "//tools/sbom:style_findings",
+        "//tools/style:style_findings",
         "//third_party/abseil_tips:style_findings",
         "//third_party/debian:style_findings",
         "//third_party/google_styleguide:style_findings",
@@ -3444,21 +3468,22 @@ py_test(
         "//third_party/tcl:style_findings",
         ":style_findings",
     ],
-    main = "style_checks_test.py",
     # The CI job of the same name runs it (tools/ci_test_driver.cc).
     tags = ["clang_tidy"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":style_checks_lib"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [":style_checks_test_lib"],
 )
 
 # The matchers against their known-bad and known-good fixtures, and
 # .clang-tidy against tidy_bad.cc and tidy_good.cc.
-py_test(
+cc_test(
     name = "style_matchers_test",
     size = "small",
-    srcs = ["style_matchers_test.py"],
+    srcs = ["style_matchers_test.cc"],
     args = [
-        "macros=$(rootpath approved_macros.txt)",
+        "$(rootpath approved_macros.txt)",
+        "$(rootpath raw_syscalls_names.txt)",
+        "$(rootpath //:.clang-tidy)",
         "$(rootpaths //tools/style_matchers:matchers)",
         "$(rootpaths //tools/style_matchers:fixture_sources)",
         "$(rootpaths //tools/style_matchers:matcher_findings)",
@@ -3468,6 +3493,9 @@ py_test(
     ],
     data = [
         "approved_macros.txt",
+        "raw_syscalls_names.txt",
+        "//:.clang-tidy",
+        "//:rule_files",
         "//tools/warnings:not_self_contained_findings",
         "//tools/style_matchers:fixture_sources",
         "//tools/style_matchers:matcher_findings",
@@ -3478,62 +3506,38 @@ py_test(
         "//tools/style_matchers:query_forms",
         "//tools/style_matchers:tidy_findings",
     ],
-    main = "style_matchers_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":style_checks_lib"],
-)
-
-py_library(
-    name = "style_check_lib",
-    srcs = ["style_check.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":style_checks_lib"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools/style:fixtures",
+        "//tools/style:query_files",
+        "//tools/style:rule_fixes",
+        "//tools/style:test_arguments",
+        "//tools/style:tidy_output",
+        "//tools/style:verdict",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@re2",
+    ],
 )
 
 # `bazel run //tools:style_check -- <files or targets>`: clang-tidy and the
 # matchers (its custom checks) on the named translation units only, through
-# the same aspect, allowlist and .clang-tidy as :style_checks_test, so a file
-# that passes here passes the repo-wide test. See style_check.py. Its other
-# mode, `gen-config`, makes //tools/style_matchers:tidy_config.
-py_binary(
+# the same aspect, lists and .clang-tidy as :style_checks_test, so a file
+# that passes here passes the repo-wide test.
+alias(
     name = "style_check",
-    srcs = ["style_check.py"],
-    main = "style_check.py",
-    visibility = ["//tools/style_matchers:__pkg__"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":style_checks_lib"],
-)
-
-# The scoped style check (tools/style_check.py) against canned outputs, a
-# scripted `bazel query`, and the real outputs of the matchers' fixtures.
-py_test(
-    name = "style_check_test",
-    size = "small",
-    srcs = ["style_check_test.py"],
-    args = [
-        "allowlist=$(rootpath style_checks_allow.txt)",
-        "tidy_config=$(rootpath //:.clang-tidy)",
-        "macros=$(rootpath approved_macros.txt)",
-        "$(rootpaths //tools/style_matchers:fixture_sources)",
-        "$(rootpaths //tools/style_matchers:matcher_findings)",
-        "$(rootpaths //tools/style_matchers:tidy_findings)",
-    ],
-    data = [
-        "approved_macros.txt",
-        "style_checks_allow.txt",
-        "//:.clang-tidy",
-        "//:rule_files",
-        "//tools/style_matchers:fixture_sources",
-        "//tools/style_matchers:matcher_findings",
-        "//tools/style_matchers:tidy_findings",
-    ],
-    main = "style_check_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":style_check_lib",
-        ":style_checks_lib",
-    ],
+    testonly = True,
+    actual = "//tools/style:style_check",
 )
 
 # docs/plan/notes/clang-tidy-inventory-2026-10-23.md has a row for every check
@@ -3582,16 +3586,11 @@ filegroup(
     srcs = glob(["**/*.cc", "**/*.h"]),
 )
 
-py_library(
-    name = "approved_macros_lib",
-    srcs = ["approved_macros.py"],
-    imports = ["."],
-)
-
 cc_library(
     name = "approved_macros_list",
     srcs = ["approved_macros.cc"],
     hdrs = ["approved_macros.h"],
+    visibility = ["//tools/style:__pkg__"],
     deps = [
         "//bedrock:status",
         "@absl//absl/base:no_destructor",
@@ -3640,6 +3639,7 @@ _CXX_SOURCES = [
     "//tools/parser_proof:all_cxx_sources",
     "//tools/release:all_cxx_sources",
     "//tools/sbom:all_cxx_sources",
+    "//tools/style:all_cxx_sources",
     "//tools/warnings:all_cxx_sources",
     ":all_cxx_sources",
 ]
@@ -3680,71 +3680,6 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-)
-
-# Self-check of style_checks.py over canned outputs.
-py_test(
-    name = "style_checks_self_check_test",
-    size = "small",
-    srcs = ["style_checks_self_check_test.py"],
-    data = [
-        "style_checks.bzl",
-        "//:.bazelrc",
-        "//:.clang-tidy",
-        "//test/qemu:sanitized.bzl",
-        "//test/qemu:unsanitized.bzl",
-    ],
-    env = {
-        "CLANG_TIDY": "$(rootpath //:.clang-tidy)",
-        "BAZELRC": "$(rootpath //:.bazelrc)",
-        "SANITIZED_BZL": "$(rootpath //test/qemu:sanitized.bzl)",
-        "STYLE_BZL": "$(rootpath style_checks.bzl)",
-        "UNSANITIZED_BZL": "$(rootpath //test/qemu:unsanitized.bzl)",
-    },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":style_checks_lib"],
-)
-
-py_library(
-    name = "style_fix_lib",
-    srcs = ["style_fix.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-# `bazel run //tools:style_fix -- --check=<clang-tidy check> <files>`: one
-# check's fixes over the given workspace files, with the build's own flags
-# (the style aspect's flags files, from the style_findings targets it depends
-# on) and the pinned clang-tidy and clang-format, then clang-format over the
-# changed lines. See style_fix.py.
-py_binary(
-    name = "style_fix",
-    testonly = True,
-    srcs = ["style_fix.py"],
-    main = "style_fix.py",
-    data = [
-        ":style_findings",
-        "//bench:style_findings",
-        "//dcfs:style_findings",
-        "//bedrock:style_findings",
-        "//fusewire:style_findings",
-        "//dcfs/testonly:style_findings",
-        "//bedrock/testonly:style_findings",
-        "//examples/loopback:style_findings",
-        "//test/qemu:style_findings",
-        "@dcfs_llvm//:bin/clang-format",
-        "@dcfs_llvm//:bin/clang-tidy",
-        "@dcfs_llvm//:runtime_libs",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-py_test(
-    name = "style_fix_test",
-    size = "small",
-    srcs = ["style_fix_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":style_fix_lib"],
 )
 
 # The BUILD files and the C and C++ files of every package, as the checks of
@@ -4859,6 +4794,7 @@ cc_library(
         "//test/qemu:__pkg__",
         "//tools/release:__pkg__",
         "//tools/sbom:__pkg__",
+        "//tools/style:__pkg__",
     ],
     deps = [
         ":command_runner",
@@ -6088,8 +6024,8 @@ TREE_CHECKS = [
     "//tools/sbom:sbom_tool_test",
     "//tools:shipped_deps_test",
     "//tools:shipped_sources_test",
-    "//tools:style_check_test",
     "//tools:style_checks_test",
+    "//tools:style_matchers_test",
     "//tools:supported_filesystems_test",
     "//tools:test_needs_test",
     "//tools:test_scope_test",

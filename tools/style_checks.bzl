@@ -7,7 +7,7 @@ runs, for every .cc file and for the headers of a target with no .cc file,
 clang-tidy with //tools/style_matchers:tidy_config: the checked-in
 //:.clang-tidy and, as custom checks (`--experimental-custom-checks`), every
 matcher file of //tools/style_matchers:matchers, which a build action turns
-into the configuration (tools/style_checks.py, gen_config). One parse serves
+into the configuration (//tools/style:tidy_config_maker). One parse serves
 the checks and the matchers. It runs as an ordinary Bazel action: the pinned
 LLVM (@dcfs_llvm) is the tool, the inputs are the file, its transitive headers and the toolchain's files, and
 the flags are the compile action's, from cc_common (the toolchain's flags,
@@ -16,7 +16,7 @@ sandboxed, hermetic and cached per file, and `bazel test --config=fast
 //tools:style_checks_test` reruns only what a change touched.
 
 The output is `<package>/_style/<target>/<file>.tidy.txt`;
-//tools:style_checks.py reads it (see its docstring). The actions never fail
+//tools/style:tidy_output reads it. The actions never fail
 on a finding: the test decides, against the allowlist
 tools/style_checks_allow.txt.
 
@@ -72,7 +72,7 @@ def compile_flags(ctx, target, cc_toolchain, feature_configuration):
 
 def _tidy_action(ctx, source, flags, inputs, tools, output, config, mnemonic, message):
     """clang-tidy over `source` into `output`: it exits 1 for a finding and
-    for a file it cannot parse (style_checks.py tells the two apart in the
+    for a file it cannot parse (tools/style/tidy_output.h tells the two apart in the
     output); any other status is a crash."""
     ctx.actions.run_shell(
         outputs = [output],
@@ -123,12 +123,6 @@ def _aspect_impl(target, ctx):
         flags_of_source = ["-x", "c++-header"] + flags if source.extension == "h" else flags
         stem = "_style/%s/%s" % (ctx.label.name, source.short_path)
         tu_outputs = []
-
-        # The flags, one per line, for tools/style_fix.py: the same list the
-        # tidy action takes, so a fix runs under the build's own flags.
-        flags_file = ctx.actions.declare_file(stem + ".flags.txt")
-        ctx.actions.write(flags_file, "\n".join(flags_of_source) + "\n")
-        outputs.append(flags_file)
         tidy = ctx.actions.declare_file(stem + ".tidy.txt")
         _tidy_action(
             ctx, source, flags_of_source, inputs, tools, tidy,
@@ -138,7 +132,7 @@ def _aspect_impl(target, ctx):
         outputs.append(tidy)
         tu_outputs.append(tidy)
 
-        # One output group per translation unit, for tools/style_check.py:
+        # One output group per translation unit, for //tools:style_check:
         # `--output_groups=style_tu@<path>` runs this file's clang-tidy and
         # nothing else of the target.
         groups["style_tu@" + source.short_path] = depset(tu_outputs)
@@ -228,7 +222,7 @@ style_findings = rule(
         "tidy": attr.string(default = "yes", values = ["yes", "custom"]),
         "expected": attr.string_list(
             doc = "`//pkg:target path` for each file of each C++ target " +
-                  "of the package: tools/style_checks_test.py fails for " +
+                  "of the package: //tools:style_checks_test fails for " +
                   "one no output covers (25.21).",
         ),
         "sources": attr.label_list(
@@ -317,7 +311,7 @@ style_builds_of = _builds_of
 
 # What --config=asan and --config=ubsan (.bazelrc) pass the compiler: the
 # `build:asan --copt` and `build:ubsan --copt` lines, in order.
-# //tools:style_checks_self_check_test fails if this drifts from .bazelrc.
+# //tools/style:sanitizer_flags_test fails if this drifts from .bazelrc.
 _SANITIZER_COPTS = {
     "asan": [
         "-fsanitize=address",
@@ -334,7 +328,7 @@ _SANITIZER_COPTS = {
         "-g",
         "-fno-omit-frame-pointer",
     ],
-    # The `build:msan --copt` lines (tools/style_checks.py checks all three).
+    # The `build:msan --copt` lines (that test checks all three).
     "msan": [
         "-fsanitize=memory",
         "-fsanitize-memory-track-origins=2",
@@ -422,8 +416,11 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
     constraint of another shape fails the loading of the package. Left out is
     only:
 
+    - a target with neither `srcs` nor `hdrs`: //tools:style_checks_test reads
+      this rule's outputs, so it links its test from a library that is
+      analysed here;
     - a target with the same `srcs` (the same `hdrs`, if it has no `srcs`)
-      as an earlier one (tools/style_checks_test.py checks the outputs cover
+      as an earlier one (tools/style_checks_test.cc checks the outputs cover
       its files): the fault-injection variants of a test build one
       source against different deps, and
       analysing it again would repeat the findings at the cost of minutes
@@ -439,6 +436,8 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
     expected = []
     for r in native.existing_rules().values():
         if r["kind"] not in _KINDS:
+            continue
+        if not r.get("srcs") and not r.get("hdrs"):
             continue
 
         # Every file, whatever the target: the NOLINT gate reads them all, also

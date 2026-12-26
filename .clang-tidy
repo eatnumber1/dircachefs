@@ -24,7 +24,7 @@
 # state of every check the pinned clang-tidy lists, and a reason for each one
 # left off.
 #
-# Denied, each with its reason (tools/style_checks.py checks that every
+# Denied, each with its reason (tools/style/suppressions.h checks that every
 # denied check has a line here, `#   check: reason`):
 #   abseil-unchecked-statusor-access: crashes clang-tidy 22.1.8 in its dataflow analysis of absl::StatusOr (statusor_internal.h), in any file that includes it.
 #   modernize-use-trailing-return-type: Google style writes the return type first.
@@ -33,7 +33,7 @@
 #   bugprone-throwing-static-initialization: dcfs uses no exceptions; the findings are gtest's TEST() registrations.
 #   cert-err58-cpp: the same finding as bugprone-throwing-static-initialization.
 #   readability-braces-around-statements: Google style allows a short if or loop body on one line without braces; google-readability-braces-around-statements enforces the Google form.
-#   readability-magic-numbers: the same check as cppcoreguidelines-avoid-magic-numbers, which is on; with both names enabled one diagnostic carries both names and tools/style_checks.py counts it once per name.
+#   readability-magic-numbers: the same check as cppcoreguidelines-avoid-magic-numbers, which is on; with both names enabled one diagnostic carries both names and //tools:style_checks_test counts it once per name.
 #   readability-uppercase-literal-suffix: Google style has no rule on the case of a literal suffix.
 #   misc-non-private-member-variables-in-classes: Google style allows structs with public data and classes with protected data in tests.
 #   modernize-use-auto: Google style allows auto only where it helps the reader; the check wants it wherever a type is spelled twice.
@@ -196,7 +196,7 @@ CheckOptions:
   # convert the macro, or a new macro needs russ's approval; report it
   # instead of adding it to tools/approved_macros.txt.
   # AllowedRegexp matches no name, so a run of clang-tidy by hand reports the
-  # approved macros too (CONCAT, RET_CHECK_EQ, ...): tools/style_checks.py
+  # approved macros too (CONCAT, RET_CHECK_EQ, ...): tools/style/verdict.cc
   # drops the findings of the names that tools/approved_macros.txt gives an
   # allowance, and fails an allowance that no finding names (one clang-tidy
   # run per file is all the style actions make). CheckCapsOnly is false,

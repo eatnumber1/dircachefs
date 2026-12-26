@@ -199,7 +199,7 @@ diagnostics, but is an analysis run separately from the build.
 
 Source: [`.clang-tidy`](../.clang-tidy),
 [`tools/style_checks.bzl`](../tools/style_checks.bzl),
-[`tools/style_checks.py`](../tools/style_checks.py),
+[`tools/style/`](../tools/style/),
 [`tools/style_checks_allow.txt`](../tools/style_checks_allow.txt),
 [`tools/style_matchers/`](../tools/style_matchers/). Plan steps 7.5, 25.21,
 25.23, 25.25, 25.30.
@@ -236,7 +236,7 @@ Source: [`.clang-tidy`](../.clang-tidy),
   and `clang-analyzer-*` (it took 120 s of 140 s on one test file and over
   20 minutes on another; a separate large-tier target is planned under 7.5).
 - **Denied inside the enabled groups: 21 checks**, each with a one-line
-  reason in the `.clang-tidy` header. `tools/style_checks.py` checks that a
+  reason in the `.clang-tidy` header. `tools/style/suppressions.cc` checks that a
   denied check has a reason line, so the deny list cannot grow silently. They
   fall into five kinds:
   - Contradicts the Google guide or our guide:
@@ -269,7 +269,7 @@ Source: [`.clang-tidy`](../.clang-tidy),
 - **Suppressions.** A `NOLINT`, `NOLINTNEXTLINE` or `NOLINTBEGIN` must name
   its check in parentheses and carry a reason at the site; a bare one, a
   wildcard, or a check name with no reason fails the test
-  (`suppression_problems` in `tools/style_checks.py`, step 25.30). A `git grep`
+  (`SuppressionProblems` in `tools/style/suppressions.cc`, step 25.30). A `git grep`
   for `NOLINT` (fixture directory excluded) finds 59 lines. 31 are the checker's
   own code and test strings (`tools/style_checks*.py`, `.bzl`). The other 28 are
   in C++ and make 18 suppressions: 9 `NOLINTBEGIN`/`NOLINTEND` pairs in
@@ -310,7 +310,7 @@ with the `docs/style.md` section it enforces, and each has a `_bad.cc` and a
 
 (`00_functions.query` is not a rule. It lists function definitions so the
 backlog can be keyed by function.) The three report-only matchers are listed
-in `REPORT_ONLY` in `tools/style_checks.py`, each with its reason.
+in `REPORT_ONLY` in the checker of that day, each with its reason.
 
 ### The allowlist backlog and its trend
 
@@ -343,7 +343,7 @@ and `testonly/`, 23 in `bench/` and 3 in `tools/`. By check, the largest are:
 `readability-implicit-bool-conversion` 23.
 
 How the count went down: step 25.23 ran clang-tidy's own auto-fixes by check
-(`bazel run //tools:style_fix`) and 25.17 converted macros and algorithms.
+(with a script, since deleted) and 25.17 converted macros and algorithms.
 Examples recorded in the plan: `misc-include-cleaner` from 570 to 393 to 88
 (it is 71 now), `modernize-use-designated-initializers` from 60 to 0, and
 `banned_std` and `iterator_pair_algorithm` emptied. About 59 % of the findings

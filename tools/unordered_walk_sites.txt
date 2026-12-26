@@ -8,7 +8,7 @@
 #     path|function(container)|unordered_walk|count
 #
 # with a comment of its own directly above that says why; a shared or missing
-# reason is refused (style_checks.py, unordered_walk_problems). The list only
+# reason is refused (UnexplainedWalks, tools/style/verdict.cc). The list only
 # shrinks: a new walk is fixed (walk a sorted copy: for (id : SortedKeys(t))),
 # or, if its order truly cannot escape, listed here with its reason; a line
 # whose walk is gone must be deleted.

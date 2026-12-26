@@ -1,4 +1,4 @@
-# The findings of tools/style_checks.py that existed when each check was
+# The findings of //tools:style_checks_test that existed when each check was
 # switched on (plan step 25.21), one line per file, function and check:
 #   path|function|check|count
 # Never a line number. The list only shrinks: a finding that is not here

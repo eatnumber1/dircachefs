@@ -14,4 +14,4 @@
 //third_party/llvm:source_overlay_test | the overlay's stub directory, overlay.bzl, MODULE.bazel, .bazelrc and tools/sbom/pins.json: named files
 //tools:flags_consistency_test | docs/manual.md, dcfs/main.cc and dcfs/mount_dcfs.cc: three named files
 //tools:wrap_binds_test | BUILD.bazel, wrap_binaries.bzl, wrap_binds.h, test/qemu/wrapper_calls.bzl and bedrock/testonly/wrapper_calls.h: the named files its refusals cite
-//tools:style_checks_self_check_test | style_checks.bzl, .bazelrc, .clang-tidy and test/qemu/sanitized.bzl: four named files
+//tools/style:sanitizer_flags_test | style_checks.bzl, .bazelrc, and sanitized.bzl and unsanitized.bzl of test/qemu: four named files

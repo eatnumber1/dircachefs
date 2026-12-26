@@ -124,7 +124,7 @@ Each function takes the root of a source tree and returns a list of problems
   a sentence naming an existing followup row F123, and "known-bad
   fixtures" only for tools/style_matchers and tools/warnings), and every
   package with the call is in the args and data of //tools:style_checks_test
-  and lies inside style_checks.OURS (the paths whose findings it judges),
+  and lies inside kOurPaths (the paths whose findings it judges),
   or is listed in tools/repo_shape_style_unjudged.txt with a followup row;
   a missing or unreadable test is a problem;
 - repo_line_citations: prose, a comment or a docstring that cites a tracked
@@ -305,7 +305,6 @@ sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.realpath(__file__)), "sbom"))
 import banned_symbols  # noqa: E402
 import followups  # noqa: E402
-import style_checks  # noqa: E402
 import rules_gen  # noqa: E402
 import sbom  # noqa: E402
 
@@ -2420,7 +2419,7 @@ def filesystem_choices(root, tracked=None):
 def code_after_main(root, tracked=None):
     """The `if __name__ == "__main__":` block ends a Python file: main() runs
     there and exits, so what follows is never defined. 21 of the 95 tests of
-    style_checks_self_check_test.py stood after it and never ran, and the
+    the style checks' own test stood after it and never ran, and the
     test passed (2026-12-23)."""
     problems = []
     for path in tracked_files(root, tracked):
@@ -3403,7 +3402,7 @@ def style_test_packages(root):
     """(args, data): the packages whose `style_findings` target
     //tools:style_checks_test names in its args and in its data, read from
     tools/BUILD.bazel; None if the file does not parse or the test is not
-    there. The test itself reads its args (style_checks_test.py)."""
+    there. The test itself reads its args (style_checks_test.cc)."""
     try:
         tree = ast.parse(read_bytes_text(root, "tools/BUILD.bazel"))
     except (OSError, SyntaxError, ValueError):
@@ -3411,7 +3410,7 @@ def style_test_packages(root):
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and
                 isinstance(node.func, ast.Name) and
-                node.func.id == "py_test"):
+                node.func.id.endswith("_test")):
             continue
         keywords = {k.arg: k.value for k in node.keywords}
         name = keywords.get("name")
@@ -3485,7 +3484,7 @@ def style_reason_problem(root, reason, path=None):
 def style_read_problems(root, tracked, with_call, ours):
     """The packages with the call are the ones //tools:style_checks_test
     reads (its args, and its data so that the files exist), and each lies
-    inside style_checks.OURS, the paths whose findings it judges, apart from
+    inside kOurPaths, the paths whose findings it judges, apart from
     the packages tools/repo_shape_style_unjudged.txt lists with a followup
     row."""
     test = (style_test_packages(root)
@@ -3496,7 +3495,7 @@ def style_read_problems(root, tracked, with_call, ours):
         return [problem(
             "tools/BUILD.bazel",
             "cannot read //tools:%s (the file is missing or does not parse, "
-            "or has no py_test of that name), so the packages with the call "
+            "or has no test of that name), so the packages with the call "
             "cannot be matched against it" % STYLE_TEST_TARGET,
             "restore the test", STYLE_RULE)]
     args, data = test
@@ -3529,6 +3528,8 @@ def style_read_problems(root, tracked, with_call, ours):
                 package, _, reason = line.partition(" ")
                 unjudged[package] = reason.strip()
     out_of_scope = {}
+    if with_call & args and ours is None:
+        ours = style_judged_paths(root)
     for package in sorted(with_call & args):
         build = "%s/BUILD.bazel" % package
         files = [f for f in own_cpp_files(root, build, tracked)
@@ -3540,9 +3541,9 @@ def style_read_problems(root, tracked, with_call, ours):
             problems.append(problem(
                 "%s/BUILD.bazel" % package,
                 "calls style_findings_here() and is read by //tools:%s, but "
-                "style_checks.OURS drops the findings of %d file(s), %s" %
+                "kOurPaths drops the findings of %d file(s), %s" %
                 (STYLE_TEST_TARGET, len(files), files[0]),
-                "widen OURS (tools/style_checks.py, the matchers, "
+                "widen kOurPaths (tools/style/tidy_output.h, the matchers, "
                 ".clang-tidy), or list the package in "
                 "tools/repo_shape_style_unjudged.txt with a followup row",
                 STYLE_RULE))
@@ -3563,13 +3564,22 @@ def style_read_problems(root, tracked, with_call, ours):
         if package not in out_of_scope:
             problems.append(problem(
                 "tools/repo_shape_style_unjudged.txt",
-                "lists %s, which has no C++ file outside style_checks.OURS "
+                "lists %s, which has no C++ file outside kOurPaths "
                 "(the list only shrinks)" % package,
                 "take the entry off", STYLE_RULE))
     return problems
 
 
-def style_findings_last(root, tracked=None, ours=style_checks.OURS):
+def style_judged_paths(root):
+    """The paths whose findings //tools:style_checks_test judges: the header
+    filter of .clang-tidy, which //tools:style_matchers_test holds equal to
+    kOurPaths of tools/style/tidy_output.h."""
+    text = read(root, ".clang-tidy")
+    return re.compile(re.search(r"^HeaderFilterRegex: '(.*)'$", text,
+                                re.MULTILINE).group(1))
+
+
+def style_findings_last(root, tracked=None, ours=None):
     """Every C++ target is covered by the style checks
     (docs/rules/style/structural-style-checks.md): style_findings_here()
     reads only the targets declared above it, so a BUILD file with such

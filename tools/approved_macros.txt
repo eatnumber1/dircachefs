@@ -16,7 +16,7 @@
 #
 # From this file `bazel run //tools:approved_macros -- --write` writes
 # .clang-tidy's readability-identifier-naming.MacroDefinitionIgnoredRegexp
-# (the names not marked prefixed), and tools/style_checks.py drops the
+# (the names not marked prefixed), and tools/style/verdict.cc drops the
 # cppcoreguidelines-macro-usage findings of the names with an allowance.
 # //tools:approved_macros_test fails when .clang-tidy disagrees with this
 # file, when a C++ source defines a macro that is neither a header guard nor

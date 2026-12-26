@@ -48,6 +48,6 @@ BUILD file that declares C or C++ targets ends with `style_findings_here()`
 (it reads only the targets above it); `repo_shape:style_findings_last` fails otherwise, and the packages with
 no call are listed in `tools/repo_shape_style_uncovered.txt`, which only
 shrinks. A package with the call is also read by the test and inside
-`tools/style_checks.py`'s `OURS`, or listed in
+`kOurPaths` of `tools/style/tidy_output.h`, or listed in
 `tools/repo_shape_style_unjudged.txt` with a followup row. The edit loop's scoped run of the same checks is
 [`rule-quiet-output`](/docs/rules/process/quiet-output.md).

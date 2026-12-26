@@ -79,6 +79,7 @@ TREE_PACKAGES = [
     "tools/mutation",
     "tools/release",
     "tools/sbom",
+    "tools/style",
     "tools/style_matchers",
     "tools/warnings",
 ]

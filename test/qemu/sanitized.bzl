@@ -20,7 +20,7 @@ load(":guest_daemon.bzl", "GuestDaemonInfo")
 load(":stripped.bzl", "STRIP_ATTRS", "stripped_files")
 
 # .bazelrc's build:asan and build:ubsan `--copt` and `--linkopt` lines, in
-# order. //tools:style_checks_self_check_test fails if these drift from it.
+# order. //tools/style:sanitizer_flags_test fails if these drift from it.
 SANITIZER_COPTS = {
     "asan": [
         "-fsanitize=address",

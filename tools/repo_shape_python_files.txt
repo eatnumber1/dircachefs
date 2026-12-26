@@ -29,7 +29,6 @@ tools/agents/followups.py
 tools/agents/followups_test.py
 tools/agents/gate_adversary.py
 tools/agents/gate_adversary_test.py
-tools/approved_macros.py
 tools/banned_symbols.py
 tools/ci_diff_coverage_test.py
 tools/ci_disk_cache_test.py
@@ -62,14 +61,6 @@ tools/repo_shape_test.py
 tools/rules_gen.py
 tools/rules_gen_test.py
 tools/sbom/sbom.py
-tools/style_check.py
-tools/style_check_test.py
-tools/style_checks.py
-tools/style_checks_self_check_test.py
-tools/style_checks_test.py
-tools/style_fix.py
-tools/style_fix_test.py
-tools/style_matchers_test.py
 tools/testonly/pinned_guides_fixture.py
 //formal/spec_check:spec_check_lib
 //test/qemu:mkfstools
@@ -88,7 +79,6 @@ tools/testonly/pinned_guides_fixture.py
 //tools/mutation:mutate
 //tools/mutation:mutate_lib
 //tools/sbom:sbom_lib
-//tools:approved_macros_lib
 //tools:banned_symbols_lib
 //tools:coverage_diff
 //tools:coverage_diff_lib
@@ -101,8 +91,3 @@ tools/testonly/pinned_guides_fixture.py
 //tools:repo_shape_lib
 //tools:rules_gen
 //tools:rules_gen_lib
-//tools:style_check
-//tools:style_check_lib
-//tools:style_checks_lib
-//tools:style_fix
-//tools:style_fix_lib

@@ -19,7 +19,7 @@ filegroup(
 
 # The configuration clang-tidy runs with (//tools:style_checks.bzl): .clang-tidy
 # plus a custom check per matcher file, made from them by
-# `tools/style_check.py gen-config` at build time and never checked in, so it
+# //tools/style:tidy_config_maker at build time and never checked in, so it
 # cannot be stale. A query clang-tidy cannot take fails
 # //tools:style_checks_test (its refusal is read from the output), and a file
 # with no match, or that never binds its rule, fails here.
@@ -31,10 +31,10 @@ genrule(
         "//tools:raw_syscalls_names.txt",
     ],
     outs = ["tidy_config.yaml"],
-    cmd = "$(location //tools:style_check) gen-config $@ " +
-          "$(location //:.clang-tidy) $(locations :matchers) " +
-          "$(location //tools:raw_syscalls_names.txt)",
-    tools = ["//tools:style_check"],
+    cmd = "$(location //tools/style:tidy_config_maker) " +
+          "$(location //:.clang-tidy) " +
+          "$(location //tools:raw_syscalls_names.txt) $(locations :matchers) >$@",
+    tools = ["//tools/style:tidy_config_maker"],
     visibility = ["//tools:__pkg__"],
 )
 
@@ -203,7 +203,7 @@ style_findings(
 )
 
 # What the pinned clang-query makes of the forms of a query script that
-# style_checks.py's scanner assumes (forms/forms.query).
+# tools/style/query_files.h assumes (forms/forms.query).
 genrule(
     name = "query_forms",
     testonly = True,

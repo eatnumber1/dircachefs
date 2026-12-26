@@ -26,7 +26,7 @@
 # A walk of a sorted copy is not reported, because it is a walk of a vector:
 # `for (id : SortedKeys(table))`. The walk that builds the copy is reported,
 # and lists the reason "sorted before use". The report binds the table's
-# expression, so the source line and caret name it (tools/style_checks.py
+# expression, so the source line and caret name it (WalkedTable, tools/style/tidy_output.h,
 # reads the container from them); the begin() and end() a range-for itself
 # calls, on its hidden range variable, are not reports of their own. The path
 # filter is the checker's: it counts the sites of dcfs/ only, against

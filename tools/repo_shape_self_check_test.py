@@ -186,6 +186,7 @@ def good_tree(root):
           '          size = "small")\n'
           'XFSTESTS_SLOW_SHARDS = {"ext4": 1, "xfs": 1, "btrfs": 1}\n'
           'style_findings_here()\n')
+    write(root, ".clang-tidy", "HeaderFilterRegex: '^test/qemu/'\n")
     write(root, "tools/BUILD.bazel",
           'genquery(name = "tree_check_candidates",\n'
           '         expression = "%s")\n' % repo_shape.TREE_INPUT_NAMES +
@@ -3873,7 +3874,7 @@ class StyleFindingsLastTest(unittest.TestCase):
               "# known\n" + listed)
         return self.problems(files)
 
-    # The scope these fixtures judge by, not the live style_checks.OURS, so
+    # The scope these fixtures judge by, not the live kOurPaths, so
     # that widening the live one changes no fixture.
     OURS = re.compile(r"^(dcfs|tools|bench|test/qemu/guest)/")
 
@@ -3882,7 +3883,7 @@ class StyleFindingsLastTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("test/qemu/BUILD.bazel: calls style_findings_here() "
                       "and is read by //tools:style_checks_test, but "
-                      "style_checks.OURS drops the findings of 1 file(s), "
+                      "kOurPaths drops the findings of 1 file(s), "
                       "test/qemu/x.cc", problems[0])
         self.assertEqual([], self.unjudged(
             {"test/qemu/guest/x.cc": "int x;\n"}))
@@ -3897,7 +3898,7 @@ class StyleFindingsLastTest(unittest.TestCase):
             self.root, tracked=["test/qemu/BUILD.bazel"], ours=self.OURS)
         self.assertEqual(1, len(problems), problems)
         self.assertIn("lists test/qemu, which has no C++ file outside "
-                      "style_checks.OURS", problems[0])
+                      "kOurPaths", problems[0])
 
     def test_a_comment_after_the_call_is_still_the_last_statement(self):
         self.assertEqual([], self.problems({
@@ -3920,7 +3921,7 @@ class StyleFindingsLastTest(unittest.TestCase):
         self.assertIn("names F9, which is no file of", problems[0])
         problems = self.unjudged({"test/qemu/guest/x.cc": ""},
                                  "test/qemu gap (F1)\n")
-        self.assertIn("has no C++ file outside style_checks.OURS",
+        self.assertIn("has no C++ file outside kOurPaths",
                       problems[0])
 
 

@@ -72,7 +72,7 @@ one), so a macro that `constexpr`, `consteval`, a function, a template or
 `AllowedRegexp` matches no name (and `CheckCapsOnly` is false, without which
 `AllowedRegexp` is not consulted at all), so the one clang-tidy run of a file
 reports the approved macros too, and so does a run by hand;
-`tools/style_checks.py` drops the findings of the names the list gives an
+`tools/style/verdict.cc` drops the findings of the names the list gives an
 allowance (a field naming why no other language feature can express the macro;
 a grant does not imply one) and fails an allowance that no finding names.
 `readability-identifier-naming` wants the `DCFS_` prefix on every macro the

@@ -1,5 +1,5 @@
 // Input of forms.query, for the forms of a clang-query script that
-// tools/style_checks.py's path_filter_problems takes for granted.
+// QueryFileProblems (tools/style/query_files.h) takes for granted.
 int a_one();
 int b_two();
 int c_three();

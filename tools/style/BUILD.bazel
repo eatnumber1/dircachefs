@@ -1,0 +1,584 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The style checks over our C++: what reads the outputs of the style lint
+# (//tools:style_checks.bzl) and holds them against the lists of the findings
+# we know of. //tools:style_checks_test judges the whole tree with it.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
+# A target of this package includes only headers of its direct deps
+# (layering_check).
+package(features = ["layering_check"])
+
+cc_library(
+    name = "allowlist",
+    testonly = True,
+    srcs = ["allowlist.cc"],
+    hdrs = ["allowlist.h"],
+    deps = [
+        ":function_listing",
+        ":rule_fixes",
+        ":tidy_output",
+        "@absl//absl/functional:function_ref",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "cxx_text",
+    testonly = True,
+    srcs = ["cxx_text.cc"],
+    hdrs = ["cxx_text.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "fixtures",
+    srcs = ["fixtures.cc"],
+    hdrs = ["fixtures.h"],
+    visibility = ["//tools:__pkg__"],
+    deps = [
+        ":rule_fixes",
+        ":tidy_output",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "function_listing",
+    testonly = True,
+    srcs = ["function_listing.cc"],
+    hdrs = ["function_listing.h"],
+    deps = [
+        ":cxx_text",
+        ":tidy_output",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "query_files",
+    srcs = ["query_files.cc"],
+    hdrs = ["query_files.h"],
+    visibility = ["//tools:__pkg__"],
+    deps = [
+        ":fixtures",
+        ":rule_fixes",
+        ":tidy_output",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "rule_fixes",
+    srcs = ["rule_fixes.cc"],
+    hdrs = ["rule_fixes.h"],
+    visibility = ["//tools:__pkg__"],
+    deps = [
+        ":tidy_output",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "sanitizer_flags",
+    testonly = True,
+    srcs = ["sanitizer_flags.cc"],
+    hdrs = ["sanitizer_flags.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "scoped_check",
+    testonly = True,
+    srcs = ["scoped_check.cc"],
+    hdrs = ["scoped_check.h"],
+    deps = [
+        "@absl//absl/functional:function_ref",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "suppressions",
+    testonly = True,
+    srcs = ["suppressions.cc"],
+    hdrs = ["suppressions.h"],
+    deps = [
+        ":cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "test_arguments",
+    testonly = True,
+    srcs = ["test_arguments.cc"],
+    hdrs = ["test_arguments.h"],
+    visibility = ["//tools:__pkg__"],
+    deps = [
+        ":tidy_output",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "tidy_output",
+    srcs = ["tidy_output.cc"],
+    hdrs = ["tidy_output.h"],
+    visibility = ["//tools:__pkg__"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "verdict",
+    testonly = True,
+    srcs = ["verdict.cc"],
+    hdrs = ["verdict.h"],
+    visibility = ["//tools:__pkg__"],
+    deps = [
+        ":allowlist",
+        ":cxx_text",
+        ":function_listing",
+        ":suppressions",
+        ":tidy_output",
+        "//bedrock/testonly:files",
+        "//tools:approved_macros_list",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "canned_diagnostics",
+    testonly = True,
+    srcs = ["canned_diagnostics.cc"],
+    hdrs = ["canned_diagnostics.h"],
+    deps = [
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
+# `bazel run //tools:style_check -- <files or targets>` (style_check_main.cc).
+cc_binary(
+    name = "style_check",
+    testonly = True,
+    srcs = ["style_check_main.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    visibility = ["//tools:__pkg__"],
+    deps = [
+        ":scoped_check",
+        ":verdict",
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "//tools:process_runner",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Makes //tools/style_matchers:tidy_config.
+cc_binary(
+    name = "tidy_config_maker",
+    srcs = ["tidy_config_main.cc"],
+    visibility = [
+        "//tools:__pkg__",  # the checks of what ships
+        "//tools/style_matchers:__pkg__",
+    ],
+    deps = [
+        ":query_files",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "allowlist_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["allowlist_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":allowlist",
+        ":function_listing",
+        ":tidy_output",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "cxx_text_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cxx_text_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":cxx_text",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fixtures_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fixtures_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":fixtures",
+        ":tidy_output",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "function_listing_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["function_listing_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":canned_diagnostics",
+        ":function_listing",
+        ":tidy_output",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "query_files_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["query_files_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":query_files",
+        ":rule_fixes",
+        ":tidy_output",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "sanitizer_flags_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["sanitizer_flags_test.cc"],
+    data = [
+        "//:.bazelrc",
+        "//test/qemu:sanitized.bzl",
+        "//test/qemu:unsanitized.bzl",
+        "//tools:style_checks.bzl",
+    ],
+    env = {
+        "BAZELRC": "$(rootpath //:.bazelrc)",
+        "SANITIZED_BZL": "$(rootpath //test/qemu:sanitized.bzl)",
+        "STYLE_BZL": "$(rootpath //tools:style_checks.bzl)",
+        "UNSANITIZED_BZL": "$(rootpath //test/qemu:unsanitized.bzl)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":sanitizer_flags",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "scoped_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["scoped_check_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":scoped_check",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The python3 of style_check_main_test: Bazel's answers, from a list.
+cc_binary(
+    name = "fake_python",
+    testonly = True,
+    srcs = ["fake_python.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "style_check_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["style_check_main_test.cc"],
+    data = [
+        ":fake_python",
+        ":style_check",
+    ],
+    env = {
+        "FAKE_PYTHON": "$(rootpath :fake_python)",
+        "STYLE_CHECK": "$(rootpath :style_check)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "suppressions_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["suppressions_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":suppressions",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "test_arguments_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["test_arguments_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_arguments",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "tidy_config_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tidy_config_main_test.cc"],
+    data = [
+        ":tidy_config_maker",
+    ],
+    env = {
+        "TIDY_CONFIG_MAKER": "$(rootpath :tidy_config_maker)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "tidy_output_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tidy_output_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":canned_diagnostics",
+        ":tidy_output",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "verdict_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["verdict_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":canned_diagnostics",
+        ":tidy_output",
+        ":verdict",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Every C++ source of this package, for //tools:approved_macros_test (the
+# scan of macro definitions); tools/repo_shape.py checks that no package
+# with C++ lacks this group.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()

@@ -555,6 +555,12 @@ add its row here.
 | `tools/module_file.cc` | `while (true) {` | the false branch of an infinite loop does not exist (each reads tokens until it returns at the end of the call or of the text) |
 | `tools/gpl_link.cc` | `switch (license.verdict) {` | the switch names every LicenseVerdict, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside them |
 | `tools/banned_symbols.cc` | `if (!via.has_value() \|\| !GlobMatches(*via, function)) continue;` | UseWholeLines has returned already if one of the lines has no `via`; the test of it is there for the read of the optional behind it |
+| `tools/style/function_listing.cc` | `friend auto operator<=>(const Event &, const Event &) = default;` | the report counts no hit of this defaulted comparison, though the set that puts the events in order calls it for each one |
+| `tools/style/function_listing.cc` | `switch (event.kind) {` | the switch names every EventKind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside them |
+| `tools/style/fake_python.cc` | `ASSIGN_OR_RETURN(` | the fake Bazel of style_check_main_test: its own setup failing (its environment, or the answers it is given) fails the test that runs it; nothing injects that |
+| `tools/style/tidy_output.h` | `friend auto operator<=>(const StyleFinding &, const StyleFinding &) = default;` | the report counts no hit of this defaulted comparison, though the set that keeps each finding once calls it for each one |
+| `tools/style/scoped_check.cc` | `ASSIGN_OR_RETURN(ProgramRun run, RunProgram(argv.front(), argv, capture,` | RunProgram fails only when socketpair(2), fork(2), poll(2), read(2), send(2) or waitpid(2) does, which no test of this tool injects; the failing exit and the death by signal of the program are tested |
+| `tools/style/style_check_main.cc` | `ASSIGN_OR_RETURN(Environment environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 
 ## Known coverage artifacts
 

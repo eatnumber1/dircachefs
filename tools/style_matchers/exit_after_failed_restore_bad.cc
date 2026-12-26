@@ -1,7 +1,7 @@
 // Known-bad input of exit_after_failed_restore.query: each overload of
 // ExitAfterFailedCredentialRestore does one thing more than log, flush and
 // _Exit, or lacks an attribute, and trips the one rule named above it (no
-// other: tools/style_matchers_test.py deleting a rule of the query must turn
+// other: //tools:style_matchers_test, deleting a rule of the query must turn
 // a line here unreported). Each marked line is a finding.
 #include <ostream>
 #include <string>
