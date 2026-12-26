@@ -52,7 +52,7 @@ field or a variable (local, static or global) in `dcfs/`, `bench/`,
 template argument, a pointer to a container, a reference to a bare
 `char *`, the parameters of `main` itself, or what a template
 instantiation or a macro (an absl `CHECK_*`, `RET_CHECK_EQ`) declares.
-It exempts by file only the exits `dcfs/syscalls.cc`, `syscalls_flock.cc`,
+It exempts by file only the exits `bedrock/syscalls.cc`, `syscalls_flock.cc`,
 `syscalls_process.cc`, `sqlite.cc`, `sqlite_files_at.cc` and
 `fuse_request.cc`, and by file `test/qemu/waitexit_test.cc`, which calls
 testutil's C entry points in-process, whose argv is `char *const[]` by C's

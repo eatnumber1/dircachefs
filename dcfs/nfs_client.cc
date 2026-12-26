@@ -18,11 +18,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "dcfs/as_caller.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/credentials.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
 
 namespace dcfs {
 

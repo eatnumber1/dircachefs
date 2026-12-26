@@ -18,9 +18,9 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/status.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/mounts_below.h"
-#include "dcfs/status.h"
 
 namespace dcfs {
 

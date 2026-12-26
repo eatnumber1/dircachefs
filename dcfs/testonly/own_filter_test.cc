@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "dcfs/subprocess.h"
+#include "bedrock/subprocess.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

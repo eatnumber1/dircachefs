@@ -34,11 +34,11 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/escape.h"
-#include "dcfs/fd.h"
-#include "dcfs/fd_raw.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
+#include "bedrock/escape.h"
+#include "bedrock/fd.h"
+#include "bedrock/fd_raw.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "dcfs/testonly/files.h"
 
 namespace dcfs {

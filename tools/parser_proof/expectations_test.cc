@@ -31,10 +31,10 @@
 #include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_wire.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
 #include "gtest/gtest.h"
 #include "tools/fuse_extract/decoder_reference.h"
 

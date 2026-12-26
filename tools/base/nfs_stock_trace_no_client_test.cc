@@ -3,8 +3,8 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/base/nfs_stock_trace.h"

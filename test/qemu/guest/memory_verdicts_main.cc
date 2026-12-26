@@ -13,7 +13,7 @@
 
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "test/qemu/guest/memory_verdicts.h"
 
 namespace {

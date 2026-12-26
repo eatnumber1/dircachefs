@@ -6,7 +6,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/syscalls.h"
 #include "tools/command_runner.h"
 #include "tools/gated_files.h"
 

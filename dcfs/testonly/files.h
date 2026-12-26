@@ -22,17 +22,17 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/fd_raw.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/fd_raw.h"
+#include "bedrock/syscalls.h"
 
 namespace dcfs {
 
 // Everything `fd` yields from its offset to the end of the file, or to the
-// peer's close for a socket. Not `ReadAll`: dcfs::ReadAll (dcfs/subprocess.h)
-// takes the same argument.
+// peer's close for a socket. Not `ReadAll`: dcfs::ReadAll
+// (bedrock/subprocess.h) takes the same argument.
 inline absl::StatusOr<std::string> ReadAllFromBacking(
     const FileDescriptor &fd) {
   // chosen: 4 KiB, one page on x86-64; the contents read do not depend on it.

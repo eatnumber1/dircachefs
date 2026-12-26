@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "dcfs/capability_set.h"
+#include "bedrock/capability_set.h"
 
 namespace dcfs {
 

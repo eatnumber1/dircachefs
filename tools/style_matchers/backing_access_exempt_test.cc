@@ -1,8 +1,8 @@
 // Known-good input of backing_access.query for a file that holds
 // BackingAccess: the matcher's holder list names this fixture, so the
 // references that the bad fixture has are not reported here. BackingFd,
-// FileDescriptor and BackingAccess stand in for dcfs/backing_fd.h and
-// dcfs/fd.h.
+// FileDescriptor and BackingAccess stand in for bedrock/backing_fd.h and
+// bedrock/fd.h.
 #include <utility>
 
 namespace dcfs {

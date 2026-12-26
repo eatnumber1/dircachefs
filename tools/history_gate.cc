@@ -64,7 +64,7 @@ std::string_view LabelOf(std::string_view line) {
 }  // namespace
 
 bool IsProductFile(std::string_view path) {
-  return absl::StartsWith(path, "dcfs/");
+  return absl::StartsWith(path, "dcfs/") || absl::StartsWith(path, "bedrock/");
 }
 
 bool BringsOwnTests(std::string_view path) {

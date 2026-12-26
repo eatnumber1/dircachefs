@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/backing_fd.h"
+#include "bedrock/backing_fd.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -14,8 +14,8 @@
 #include <utility>
 
 #include "absl/status/status_matchers.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/backing_adopt.h"
 #include "gmock/gmock.h"
@@ -90,7 +90,7 @@ TEST(BackingDirFdTest, IsMadeFromABackingFdAndNothingElse) {
   static_assert(!std::is_default_constructible_v<BackingDirFd>);
 }
 
-// The thin calls of dcfs/syscalls.h do not accept a backing descriptor, so a
+// The thin calls of bedrock/syscalls.h do not accept a backing descriptor, so a
 // raw call on one does not compile. Each check asks whether the thin
 // function can be called with the argument; the one on a FileDescriptor (or
 // DirFd) shows that the check would be true if the call were viable. The

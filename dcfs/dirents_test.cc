@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/dirents.h"
+#include "bedrock/dirents.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -14,9 +14,9 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

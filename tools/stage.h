@@ -21,8 +21,8 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
-#include "dcfs/fd.h"
-#include "dcfs/subprocess.h"
+#include "bedrock/fd.h"
+#include "bedrock/subprocess.h"
 
 namespace dcfs {
 

@@ -26,8 +26,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
 
 // The header is //third_party/linux_uapi's, protocol 7.46, and not the
 // sysroot's 7.41: both define _LINUX_FUSE_H, so a translation unit that

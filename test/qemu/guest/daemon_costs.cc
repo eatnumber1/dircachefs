@@ -20,7 +20,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/status.h"
+#include "bedrock/status.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
 

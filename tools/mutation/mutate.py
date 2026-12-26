@@ -726,13 +726,14 @@ def tla_candidates(args):
 
 
 def graph_entries(args, workspace):
-    """(entries, problems) of the files of dcfs/ the build graph says are
+    """(entries, problems) of the files the build graph says are
     shipped (scope_graph.py); `--files` is a path prefix."""
-    p = bazel(args, workspace, "query", 'kind("cc_.* rule", //dcfs/...)',
+    p = bazel(args, workspace, "query",
+              'kind("cc_.* rule", //bedrock/... + //dcfs/...)',
               "--output=streamed_jsonproto", "--noimplicit_deps")
     rules = scope_graph.rules_from(p.stdout.decode())
     listed = subprocess.run(
-        ["git", "ls-files", "-z", "--", "dcfs"], cwd=workspace,
+        ["git", "ls-files", "-z", "--", "bedrock", "dcfs"], cwd=workspace,
         capture_output=True, check=True).stdout.decode().split("\0")
     def read(path):
         try:

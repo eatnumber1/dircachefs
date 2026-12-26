@@ -18,12 +18,12 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "dcfs/capability_set.h"
+#include "bedrock/capability_set.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "dcfs/credentials.h"
 #include "dcfs/exit_status.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
 
 namespace dcfs {
 

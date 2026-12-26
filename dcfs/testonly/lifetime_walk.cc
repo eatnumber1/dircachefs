@@ -23,9 +23,9 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "bedrock/status.h"
 #include "dcfs/lifetime.h"
 #include "dcfs/lifetime_table.h"
-#include "dcfs/status.h"
 #include "dcfs/testonly/life_lines.h"
 
 namespace dcfs {

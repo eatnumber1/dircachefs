@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Bytes the kernel writes through a call MemorySanitizer does not intercept
-// are initialised for it only if the syscall layer says so (dcfs/msan.h).
+// are initialised for it only if the syscall layer says so (bedrock/msan.h).
 // Under --config=msan the test reads what the kernel wrote in a branch, so
 // a missing annotation is a report and a failed test; in every other build
 // the tests check the same results.
@@ -13,8 +13,8 @@
 #include <vector>
 
 #include "absl/status/status_matchers.h"
-#include "dcfs/dirents.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

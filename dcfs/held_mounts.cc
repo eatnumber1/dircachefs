@@ -13,13 +13,13 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
+#include "bedrock/status.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_holders.h"
-#include "dcfs/proc_file.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/status.h"
 
 namespace dcfs {
 

@@ -14,8 +14,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/testonly/syscalls_extra.h"
 #include "re2/re2.h"
 

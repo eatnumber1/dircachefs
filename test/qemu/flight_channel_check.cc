@@ -15,7 +15,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "test/qemu/flight_channel_pattern.h"
 #include "test/qemu/flight_check_main.h"
 

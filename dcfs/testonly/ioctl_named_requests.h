@@ -11,9 +11,9 @@
 #include <string_view>
 
 #include "absl/status/status.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/testonly/files.h"
 
 namespace dcfs {

@@ -22,7 +22,7 @@ tree_files()
 # checker and counter in the testonly checking build, the recorder with them
 # in the testonly recording build.
 MAIN_DEPS = [
-    ":span_of",
+    "//bedrock:span_of",
     ":version",
     ":backing",
     ":cache_fs_regime",
@@ -50,7 +50,7 @@ MAIN_DEPS = [
     ":mounts_below",
     ":mountpoints",
     ":nfs_client",
-    ":proc_file",
+    "//bedrock:proc_file",
     ":proc_status",
     ":remount",
     ":sqlite",
@@ -58,14 +58,14 @@ MAIN_DEPS = [
     ":startup_channel",
     ":superblock_probe",
     ":umount_helper",
-    ":escape",
+    "//bedrock:escape",
     ":fsck",
     ":instance_lock",
-    ":status",
-    ":syscalls",
-    ":syscalls_process",
+    "//bedrock:status",
+    "//bedrock:syscalls",
+    "//bedrock:syscalls_process",
     ":syscalls_timerfd",
-    ":backing_syscalls",
+    "//bedrock:backing_syscalls",
     ":syslog_sink",
     "@absl//absl/base:log_severity",
     "@absl//absl/cleanup",
@@ -118,7 +118,7 @@ cc_library(
     srcs = ["protocol_events.cc"],
     hdrs = ["protocol_events.h"],
     deps = [
-      ":escape",
+      "//bedrock:escape",
       ":lifetime",
       "@absl//absl/base:no_destructor",
       "@absl//absl/functional:function_ref",
@@ -152,7 +152,7 @@ cc_library(
     visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
       ":lifetime",
-      ":status",
+      "//bedrock:status",
       "@absl//absl/container:btree",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/functional:overload",
@@ -221,9 +221,9 @@ cc_library(
     hdrs = ["sqlite.h"],
     deps = [
       ":protocol_events",
-      ":ret_check",
-      ":span_of",
-      ":status",
+      "//bedrock:ret_check",
+      "//bedrock:span_of",
+      "//bedrock:status",
       "@absl//absl/algorithm:container",
       "@absl//absl/cleanup",
       "@absl//absl/container:flat_hash_map",
@@ -294,11 +294,11 @@ cc_library(
     srcs = ["sqlite_files_at.cc"],
     hdrs = ["sqlite_files_at.h"],
     deps = [
-      ":backing_syscalls",
-      ":fd_raw",
+      "//bedrock:backing_syscalls",
+      "//bedrock:fd_raw",
       ":sqlite",
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -312,12 +312,12 @@ qemu_cc_test(
     size = "small",
     srcs = ["sqlite_files_at_test.cc"],
     deps = [
-      ":backing_syscalls",
+      "//bedrock:backing_syscalls",
       ":sqlite",
       ":sqlite_files_at",
-      ":status",
-      ":syscalls",
-      ":syscalls_process",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/base:no_destructor",
@@ -338,11 +338,11 @@ qemu_cc_test(
     srcs = ["sqlite_test.cc"],
     deps = [
       ":protocol_events",
-      ":ret_check",
+      "//bedrock:ret_check",
       ":sqlite",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/cleanup",
       "@absl//absl/log",
@@ -374,8 +374,8 @@ wrapped_qemu_cc_test(
       "@absl//absl/base:no_destructor",
       "//dcfs/testonly:wrapper_calls",
       ":sqlite",
-      ":status",
-      ":backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -386,18 +386,6 @@ wrapped_qemu_cc_test(
     ],
 )
 
-cc_library(
-    name = "escape",
-    visibility = [
-        "//dcfs/testonly:__pkg__",
-        "//test/qemu:__pkg__",
-    ],
-    hdrs = ["escape.h"],
-    srcs = ["escape.cc"],
-    # Optimized even in a fastbuild: the exhaustive test below calls it 33
-    # million times and the unit-test guest gives a test 60 seconds.
-    copts = ["-O2"],
-)
 
 cc_test(
     name = "escape_test",
@@ -408,7 +396,7 @@ cc_test(
     srcs = ["escape_test.cc"],
     copts = ["-O2"],
     deps = [
-      ":escape",
+      "//bedrock:escape",
       "@googletest//:gtest_main",
     ],
 )
@@ -424,10 +412,10 @@ cc_library(
     srcs = ["backing_filesystem.cc"],
     deps = [
         ":file_handle",
-        ":backing_syscalls",
-        ":status",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
         ":subvolume",
-        ":syscalls",
+        "//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_builder",
@@ -447,7 +435,7 @@ cc_test(
     deps = [
         ":file_handle",
         ":backing_filesystem",
-        ":span_of",
+        "//bedrock:span_of",
         "@googletest//:gtest_main",
     ],
 )
@@ -459,43 +447,6 @@ cc_library(
     visibility = ["//test/qemu:__pkg__"],
 )
 
-cc_library(
-    name = "status",
-    visibility = [
-      "//bench:__pkg__",
-      "//dcfs/testonly:__pkg__",
-      "//examples/loopback:__pkg__",
-      "//test/qemu:__pkg__",
-      "//third_party/debian:__pkg__",
-      "//third_party/linux:__pkg__",
-      "//third_party/pynfs:__pkg__",
-      "//tools:__pkg__",
-      "//tools/base:__pkg__",
-      "//tools/fuse_extract:__pkg__",
-      "//tools/parser_proof:__pkg__",
-    ],
-    # Abseil's unprefixed RETURN_IF_ERROR / ASSIGN_OR_RETURN for every
-    # dependent (style 1.6, russ 2026-10-10); dcfs/status.h refuses to build
-    # without it.
-    defines = ["ABSL_DEFINE_UNQUALIFIED_STATUS_MACROS"],
-    hdrs = ["status.h"],
-    srcs = [
-      "status.cc",
-      "errno.cc",
-    ],
-    deps = [
-      "@absl//absl/base:no_destructor",
-      "@absl//absl/container:flat_hash_map",
-      "@absl//absl/log",
-      "@absl//absl/status",
-      "@absl//absl/status:status_builder",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/strings:cord",
-      "@absl//absl/types:source_location",
-    ],
-)
 
 cc_test(
     name = "status_test",
@@ -503,8 +454,8 @@ cc_test(
     timeout = "short",
     srcs = ["status_test.cc"],
     deps = [
-      ":ret_check",
-      ":status",
+      "//bedrock:ret_check",
+      "//bedrock:status",
       "@absl//absl/base:log_severity",
       "@absl//absl/log:scoped_mock_log",
       "@absl//absl/status",
@@ -542,14 +493,6 @@ cc_test(
     ],
 )
 
-# The passkey of FileDescriptor's raw int (fd_raw.h): only the syscall layer
-# and the libc-boundary adapters depend on it, which dcfs/fd_raw_users.txt
-# pins (//tools:fd_raw_users_test).
-cc_library(
-    name = "fd_raw",
-    hdrs = ["fd_raw.h"],
-    visibility = ["//dcfs:__subpackages__"],
-)
 
 # The ioctls dcfs answers itself (dcfs_ioctl.h, a C header for programs).
 cc_library(
@@ -565,85 +508,12 @@ cc_library(
     visibility = ["//test/qemu:__pkg__"],
     deps = [
         ":dcfs_ioctl",
-        ":syscalls",
+        "//bedrock:syscalls",
     ],
 )
 
-# The one place that tells MemorySanitizer what the kernel wrote.
-cc_library(
-    name = "msan",
-    hdrs = ["msan.h"],
-    visibility = ["//visibility:public"],
-)
 
-# The timeout syscalls::poll gives poll(2).
-cc_library(
-    name = "poll_timeout",
-    hdrs = ["poll_timeout.h"],
-    srcs = ["poll_timeout.cc"],
-    deps = [
-        ":ret_check",
-        "@absl//absl/status:statusor",
-        "@absl//absl/time",
-    ],
-)
 
-# The thin wrappers (syscalls.h) and the FileDescriptor type. Those that take a
-# backing fd, file handle or name are called only by :backing_syscalls (the
-# thin_syscall_twin check), so any target may depend on this one.
-cc_library(
-    name = "syscalls",
-    visibility = [
-      "//bench:__pkg__",
-      "//dcfs/testonly:__pkg__",
-      "//examples/loopback:__pkg__",
-      "//test/qemu:__pkg__",
-      "//third_party/debian:__pkg__",
-      "//third_party/linux:__pkg__",
-      "//third_party/pynfs:__pkg__",
-      "//tools:__pkg__",
-      "//tools/agents:__pkg__",
-      "//tools/base:__pkg__",
-      "//tools/fuse_extract:__pkg__",
-      "//tools/parser_proof:__pkg__",
-      "//tools/release:__pkg__",
-    ],
-    hdrs = [
-      "syscalls.h",
-      "fd.h",
-      "file_clock.h",
-      "ioctl_fuse_backing_open.h",
-      "ioctl_requests.h",
-    ],
-    srcs = [
-      "syscalls.cc",
-      "fd.cc",
-    ],
-    deps = [
-      ":capability_set",
-      ":clock_reading",
-      ":escape",
-      ":fd_raw",
-      ":msan",
-      ":poll_timeout",
-      ":ret_check",
-      ":status",
-      "@absl//absl/base:core_headers",
-      "@absl//absl/base:nullability",
-      "@absl//absl/cleanup",
-      "@absl//absl/container:fixed_array",
-      "@absl//absl/functional:any_invocable",
-      "@absl//absl/functional:function_ref",
-      "@absl//absl/log",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/strings:str_format",
-      "@absl//absl/time",
-      "@absl//absl/types:optional_ref",
-    ],
-)
 
 # timerfd_create(2) and timerfd_settime(2) (syscalls_timerfd.h): the sync
 # timer's, the one object tools/banned_symbols.txt lets make a timer.
@@ -652,9 +522,9 @@ cc_library(
     hdrs = ["syscalls_timerfd.h"],
     srcs = ["syscalls_timerfd.cc"],
     deps = [
-        ":fd_raw",
-        ":status",
-        ":syscalls",
+        "//bedrock:fd_raw",
+        "//bedrock:status",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
@@ -674,86 +544,16 @@ cc_library(
     hdrs = ["syscalls_flock.h"],
     srcs = ["syscalls_flock.cc"],
     deps = [
-        ":fd_raw",
-        ":status",
-        ":syscalls",
+        "//bedrock:fd_raw",
+        "//bedrock:status",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/strings",
     ],
 )
 
-# A set of capabilities (capability_set.h): what capget(2) and /proc report.
-cc_library(
-    name = "capability_set",
-    visibility = [
-      "//dcfs/testonly:__pkg__",
-      "//test/qemu:__pkg__",
-      "//tools/parser_proof:__pkg__",
-    ],
-    hdrs = ["capability_set.h"],
-)
 
-# Process-control wrappers (fork, execv, waitpid, dup2, _exit): the benchmark
-# driver (bench/) and, since step 15.2, the mount.dcfs wrapper, which forks the
-# daemon and runs mount(8). The daemon itself never serves from a process it
-# did not start: tools/banned_symbols.txt allows execv from this library only.
-cc_library(
-    name = "syscalls_process",
-    srcs = ["syscalls_process.cc"],
-    hdrs = ["syscalls_process.h"],
-    visibility = [
-      "//bench:__pkg__",
-      "//dcfs/testonly:__pkg__",
-      "//examples/loopback:__pkg__",
-        "//test/qemu:__pkg__",
-      "//third_party/linux:__pkg__",
-      "//third_party/pynfs:__pkg__",
-      "//tools:__pkg__",
-      "//tools/agents:__pkg__",
-      "//tools/base:__pkg__",
-      "//tools/parser_proof:__pkg__",
-    ],
-    deps = [
-      ":fd_raw",
-      ":status",
-      ":syscalls",
-        "@absl//absl/container:fixed_array",
-      "@absl//absl/base:nullability",
-      "@absl//absl/status",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-    ],
-)
 
-# Runs a program and reads its output (fsck.dcfs, tools/process_runner).
-cc_library(
-    name = "subprocess",
-    srcs = ["subprocess.cc"],
-    hdrs = ["subprocess.h"],
-    visibility = [
-      "//dcfs/testonly:__pkg__",
-      "//test/qemu:__pkg__",
-      "//third_party/debian:__pkg__",
-      "//third_party/linux:__pkg__",
-      "//third_party/pynfs:__pkg__",
-      "//tools:__pkg__",
-      "//tools/base:__pkg__",
-      "//tools/fuse_extract:__pkg__",
-    ],
-    deps = [
-      ":span_of",
-      ":status",
-      ":syscalls",
-      ":syscalls_process",
-      "@absl//absl/algorithm:container",
-      "@absl//absl/log",
-      "@absl//absl/status",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/time",
-      "@absl//absl/types:optional_ref",
-    ],
-)
 
 wrapped_qemu_cc_test(
     name = "subprocess_test",
@@ -774,12 +574,12 @@ wrapped_qemu_cc_test(
     ],
     deps = [
       "//dcfs/testonly:wrapper_calls",
-      ":status",
-      ":subprocess",
-      ":syscalls",
-      ":syscalls_process",
+      "//bedrock:status",
+      "//bedrock:subprocess",
+      "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
-      ":backing_syscalls",
+      "//bedrock:backing_syscalls",
       "@absl//absl/base:log_severity",
       "@absl//absl/cleanup",
       "@absl//absl/log:scoped_mock_log",
@@ -798,10 +598,10 @@ qemu_cc_test(
     size = "small",
     srcs = ["syscalls_signals_test.cc"],
     deps = [
-        ":backing_syscalls",
-        ":status",
-        ":syscalls",
-        ":syscalls_process",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/cleanup",
@@ -816,10 +616,10 @@ qemu_cc_test(
     srcs = ["syscalls_process_test.cc"],
     deps = [
       "@absl//absl/algorithm:container",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
-      ":syscalls_process",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
+      "//bedrock:syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/status",
@@ -829,57 +629,15 @@ qemu_cc_test(
     ],
 )
 
-# The backing syscalls (backing_syscalls.h): anything given a backing fd, file
-# handle or name, each calling its thin syscalls.h function. Visible to this
-# package, testonly and bench; which targets of those may depend on it is
-# //tools:backing_syscalls_users_test's golden
-# (dcfs/backing_syscalls_users.txt), docs/style.md 1.8.
-cc_library(
-    name = "backing_syscalls",
-    srcs = ["backing_syscalls.cc"],
-    hdrs = ["backing_syscalls.h"],
-    visibility = [
-      "//bench:__pkg__",
-      "//dcfs/testonly:__pkg__",
-      "//test/qemu:__pkg__",
-      "//tools:__pkg__",
-      "//tools/base:__pkg__",
-      "//tools/parser_proof:__pkg__",
-      "//tools/release:__pkg__",
-    ],
-    deps = [
-      ":backing_fd",
-      ":syscalls",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-    ],
-)
 
-# The descriptor types of the backing filesystem (backing_fd.h). Only the
-# overloads of :backing_syscalls and //dcfs/testonly:backing_adopt
-# reach into them, which tools/style_matchers/backing_access.query pins.
-cc_library(
-    name = "backing_fd",
-    hdrs = ["backing_fd.h"],
-    visibility = [
-      "//dcfs/testonly:__pkg__",
-    ],
-    deps = [
-      ":syscalls",
-      "@absl//absl/base:core_headers",
-      "@absl//absl/base:nullability",
-      "@absl//absl/status",
-    ],
-)
 
 qemu_cc_test(
     name = "backing_fd_test",
     size = "small",
     srcs = ["backing_fd_test.cc"],
     deps = [
-      ":backing_fd",
-      ":syscalls",
+      "//bedrock:backing_fd",
+      "//bedrock:syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:backing_adopt",
       "@absl//absl/status:status_matchers",
@@ -892,10 +650,10 @@ qemu_cc_test(
     size = "small",
     srcs = ["fd_test.cc"],
     deps = [
-      ":fd_raw",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:fd_raw",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "@absl//absl/base:log_severity",
       "@absl//absl/log:check",
       "@absl//absl/log:scoped_mock_log",
@@ -907,13 +665,13 @@ qemu_cc_test(
 )
 
 SYSCALLS_TEST_DEPS = [
-      ":backing_syscalls",
-      ":dirents",
-      ":span_of",
-      ":status",
-      ":syscalls",
+      "//bedrock:backing_syscalls",
+      "//bedrock:dirents",
+      "//bedrock:span_of",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       ":syscalls_flock",
-      ":syscalls_process",
+      "//bedrock:syscalls_process",
       ":syscalls_timerfd",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:capabilities",
@@ -947,14 +705,14 @@ qemu_cc_test(
     # name_to_handle_at, xattrs and FS_IOC_GETVERSION need a real filesystem.
     disks = [("vdb", "ext4", "32M")],
     deps = [
-      ":backing_fd",
-      ":backing_syscalls",
-      ":dirents",
-      ":span_of",
+      "//bedrock:backing_fd",
+      "//bedrock:backing_syscalls",
+      "//bedrock:dirents",
+      "//bedrock:span_of",
       "@absl//absl/status:statusor",
-      ":status",
-      ":syscalls",
-      ":syscalls_process",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/cleanup",
@@ -1011,10 +769,10 @@ wrapped_qemu_cc_test(
       "XT_EE4TypeEEES7_RKNS_9BackingFdE",
     ]],
     deps = [
-      ":backing_fd",
-      ":backing_syscalls",
-      ":status",
-      ":syscalls",
+      "//bedrock:backing_fd",
+      "//bedrock:backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "//dcfs/testonly:wrapper_calls",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -1058,12 +816,12 @@ BACKING_FAULT_LINKOPTS = [
 
 BACKING_FAULT_DEPS = [
       ":as_caller",
-      ":span_of",
+      "//bedrock:span_of",
       "@absl//absl/base:nullability",
       "//dcfs/testonly:cache_rows",
       "//dcfs/testonly:wrapper_calls",
       ":backing",
-      ":capability_set",
+      "//bedrock:capability_set",
       ":context",
       ":credentials",
       ":exit_status",
@@ -1073,10 +831,10 @@ BACKING_FAULT_DEPS = [
       ":mounts_below",
       ":protocol_events",
       ":sqlite",
-      ":status",
-      ":syscalls",
-      ":syscalls_process",
-      ":backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:cache_vs_backing",
       "//dcfs/testonly:capabilities",
@@ -1143,7 +901,7 @@ cc_library(
       "//tools/parser_proof:__pkg__",
     ],
     hdrs = ["credentials.h"],
-    deps = [":capability_set"],
+    deps = ["//bedrock:capability_set"],
 )
 
 cc_library(
@@ -1157,14 +915,14 @@ cc_library(
     ],
     deps = [
       ":backing",
-      ":capability_set",
+      "//bedrock:capability_set",
       ":credentials",
       ":fuse_init_policy",
       ":fuse_wire",
       ":proc_status",
-      ":ret_check",
-      ":status",
-      ":syscalls",
+      "//bedrock:ret_check",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/container:fixed_array",
       "@absl//absl/container:flat_hash_set",
       "@absl//absl/log",
@@ -1220,8 +978,8 @@ cc_library(
       "//tools/parser_proof:__pkg__",
     ],
     deps = [
-      ":span_of",
-      ":status",
+      "//bedrock:span_of",
+      "//bedrock:status",
       ":linux_uapi_fuse",
       "@absl//absl/algorithm:container",
       "@absl//absl/status",
@@ -1239,8 +997,8 @@ cc_test(
     srcs = ["fuse_wire_test.cc"],
     deps = [
       ":fuse_wire",
-      ":span_of",
-      ":status",
+      "//bedrock:span_of",
+      "//bedrock:status",
       ":linux_uapi_fuse",
       "@absl//absl/base:nullability",
       "@absl//absl/status",
@@ -1336,7 +1094,7 @@ cc_library(
     ],
     deps = [
       ":fuse_wire",
-      ":status",
+      "//bedrock:status",
       "@absl//absl/status:statusor",
     ],
 )
@@ -1357,31 +1115,17 @@ cc_test(
     ],
 )
 
-# A procfs file's whole text (mountinfo, a task's status).
-cc_library(
-    name = "proc_file",
-    # //test/qemu: guest tests read the mount table.
-    visibility = ["//test/qemu:__pkg__"],
-    hdrs = ["proc_file.h"],
-    srcs = ["proc_file.cc"],
-    deps = [
-      ":syscalls",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-    ],
-)
 
 qemu_cc_test(
     name = "proc_file_test",
     size = "small",
     srcs = ["proc_file_test.cc"],
     deps = [
-      ":proc_file",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
-      ":syscalls_process",
+      "//bedrock:proc_file",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
+      "//bedrock:syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status:status_matchers",
       "@absl//absl/strings",
@@ -1396,10 +1140,10 @@ cc_library(
     hdrs = ["cache_fs_regime.h"],
     srcs = ["cache_fs_regime.cc"],
     deps = [
-      ":backing_syscalls",
-      ":proc_file",
-      ":status",
-      ":syscalls",
+      "//bedrock:backing_syscalls",
+      "//bedrock:proc_file",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/algorithm:container",
       "@absl//absl/log",
       "@absl//absl/status:status_macros",
@@ -1414,7 +1158,7 @@ qemu_cc_test(
     srcs = ["cache_fs_regime_test.cc"],
     deps = [
       ":cache_fs_regime",
-      ":syscalls",
+      "//bedrock:syscalls",
       "@absl//absl/base:log_severity",
       "@absl//absl/log:scoped_mock_log",
       "@googletest//:gtest_main",
@@ -1430,9 +1174,9 @@ cc_library(
     hdrs = ["proc_status.h"],
     srcs = ["proc_status.cc"],
     deps = [
-      ":capability_set",
-      ":status",
-      ":syscalls",
+      "//bedrock:capability_set",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -1448,7 +1192,7 @@ qemu_cc_test(
     deps = [
       ":backing",
       ":proc_status",
-      ":syscalls",
+      "//bedrock:syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:process",
       "//dcfs/testonly:thread_at_fsuid",
@@ -1466,10 +1210,10 @@ qemu_cc_test(
     deps = [
       ":backing",
       ":fuse_request",
-      ":span_of",
+      "//bedrock:span_of",
       ":fuse_wire",
       ":linux_uapi_fuse",
-      ":status",
+      "//bedrock:status",
       "@absl//absl/base:log_severity",
       "@absl//absl/log:log_entry",
       "@absl//absl/log:log_sink",
@@ -1489,14 +1233,14 @@ qemu_cc_test(
     srcs = ["fuse_request_channel_test.cc"],
     deps = [
       ":backing",
-      ":capability_set",
+      "//bedrock:capability_set",
       ":credentials",
       ":fuse_request",
       ":fuse_wire",
       ":linux_uapi_fuse",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "//dcfs/testonly:process",
@@ -1530,9 +1274,9 @@ cc_library(
       ":fuse_request",
       ":fuse_wire",
       ":metadata_cache",
-      ":ret_check",
-      ":span_of",
-      ":status",
+      "//bedrock:ret_check",
+      "//bedrock:span_of",
+      "//bedrock:status",
       "@absl//absl/functional:overload",
       "@absl//absl/log",
       "@absl//absl/status",
@@ -1560,7 +1304,7 @@ cc_library(
     srcs = ["subvolume.cc"],
     hdrs = ["subvolume.h"],
     deps = [
-      ":status",
+      "//bedrock:status",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
       "@absl//absl/strings:str_format",
@@ -1572,7 +1316,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["subvolume_test.cc"],
     deps = [
-      ":status",
+      "//bedrock:status",
       ":subvolume",
       "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
@@ -1589,10 +1333,10 @@ cc_library(
     hdrs = ["device_id.h"],
     deps = [
       ":backing_filesystem",
-      ":status",
+      "//bedrock:status",
       ":subvolume",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "@absl//absl/algorithm:container",
       "@absl//absl/status:status_builder",
       "@absl//absl/status",
@@ -1619,10 +1363,10 @@ qemu_cc_test(
     ],
     deps = [
       ":device_id",
-      ":status",
+      "//bedrock:status",
       ":subvolume",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -1648,8 +1392,8 @@ wrapped_qemu_cc_test(
     deps = [
       "//dcfs/testonly:wrapper_calls",
       ":device_id",
-      ":status",
-      ":backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:backing_syscalls",
       "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
       "@absl//absl/status",
@@ -1669,8 +1413,8 @@ cc_library(
     hdrs = ["mount_fds.h"],
     deps = [
       "@absl//absl/base:nullability",
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/status:statusor",
     ],
 )
@@ -1682,8 +1426,8 @@ qemu_cc_test(
     deps = [
       "//dcfs/testonly:assert_ok_and_assign",
       ":mount_fds",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
@@ -1712,17 +1456,6 @@ qemu_cc_test(
     ],
 )
 
-cc_library(
-    name = "clock_reading",
-    srcs = ["clock_reading.cc"],
-    hdrs = ["clock_reading.h"],
-    visibility = ["//dcfs/testonly:__pkg__"],
-    deps = [
-      ":status",
-      "@absl//absl/status:statusor",
-      "@absl//absl/time",
-    ],
-)
 
 cc_library(
     name = "dirty_ages",
@@ -1765,8 +1498,8 @@ cc_library(
     srcs = ["written_files.cc"],
     hdrs = ["written_files.h"],
     deps = [
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/status",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/container:flat_hash_set",
@@ -1780,8 +1513,8 @@ qemu_cc_test(
     size = "small",
     srcs = ["written_files_test.cc"],
     deps = [
-      ":backing_syscalls",
-      ":dirents",
+      "//bedrock:backing_syscalls",
+      "//bedrock:dirents",
       ":written_files",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/container:flat_hash_set",
@@ -1800,7 +1533,7 @@ cc_library(
     hdrs = ["mount_flags.h"],
     srcs = ["mount_flags.cc"],
     deps = [
-      ":status",
+      "//bedrock:status",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -1855,7 +1588,7 @@ cc_library(
     hdrs = ["mount_context.h"],
     srcs = ["mount_context.cc"],
     deps = [
-      ":status",
+      "//bedrock:status",
       "@absl//absl/algorithm:container",
       "@absl//absl/functional:function_ref",
       "@absl//absl/log",
@@ -1905,7 +1638,7 @@ cc_library(
       ":exit_status",
       ":mount_flags",
       ":mounts_below",
-      ":status",
+      "//bedrock:status",
       "@absl//absl/algorithm:container",
       "@absl//absl/flags:reflection",
       "@absl//absl/status",
@@ -1923,7 +1656,7 @@ cc_library(
     hdrs = ["fork_split.h"],
     visibility = ["//test/qemu:__pkg__"],
     deps = [
-      ":syscalls_process",
+      "//bedrock:syscalls_process",
       "@absl//absl/status",
       "@absl//absl/status:statusor",
     ],
@@ -1938,10 +1671,10 @@ cc_library(
       ":exit_status",
       ":fork_split",
       ":mount_dcfs",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
-      ":syscalls_process",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
+      "//bedrock:syscalls_process",
       "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -1959,12 +1692,12 @@ cc_library(
     deps = [
       ":dcfs_ioctl",
       ":dcfs_ioctl_request",
-      ":escape",
+      "//bedrock:escape",
       ":mount_dcfs",
-      ":proc_file",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:proc_file",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_builder",
       "@absl//absl/status:status_macros",
@@ -1983,8 +1716,8 @@ cc_library(
     srcs = ["instance_lock.cc"],
     hdrs = ["instance_lock.h"],
     deps = [
-        ":status",
-        ":syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
         ":syscalls_flock",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -1997,8 +1730,8 @@ qemu_cc_test(
     srcs = ["instance_lock_test.cc"],
     deps = [
         ":instance_lock",
-        ":status",
-        ":syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -2014,15 +1747,15 @@ cc_library(
     srcs = ["umount_helper.cc"],
     hdrs = ["umount_helper.h"],
     deps = [
-      ":backing_syscalls",
-      ":escape",
+      "//bedrock:backing_syscalls",
+      "//bedrock:escape",
       ":mount_dcfs",
-      ":proc_file",
-      ":status",
-      ":subprocess",
-      ":syscalls",
+      "//bedrock:proc_file",
+      "//bedrock:status",
+      "//bedrock:subprocess",
+      "//bedrock:syscalls",
       ":syscalls_flock",
-      ":syscalls_process",
+      "//bedrock:syscalls_process",
       "@absl//absl/cleanup",
       "@absl//absl/log",
       "@absl//absl/random",
@@ -2040,7 +1773,7 @@ cc_library(
     srcs = ["fsck.cc"],
     hdrs = ["fsck.h"],
     deps = [
-      ":escape",
+      "//bedrock:escape",
       ":fusectl",
       ":held_mounts",
       ":instance_lock",
@@ -2048,10 +1781,10 @@ cc_library(
       ":mount_dcfs",
       ":sql_statements",
       ":sqlite",
-      ":status",
-      ":subprocess",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:subprocess",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       ":version",
       "@absl//absl/container:fixed_array",
       "@absl//absl/log",
@@ -2070,9 +1803,9 @@ cc_library(
     srcs = ["syslog_sink.cc"],
     hdrs = ["syslog_sink.h"],
     deps = [
-      ":status",
-      ":syscalls",
-      ":syscalls_process",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
       "@absl//absl/base:log_severity",
       "@absl//absl/log:log_entry",
       "@absl//absl/log:log_sink",
@@ -2091,8 +1824,8 @@ qemu_cc_test(
     deps = [
       ":mount_dcfs",
       ":startup_channel",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -2113,10 +1846,10 @@ wrapped_qemu_cc_test(
     ],
     deps = [
       "//dcfs/testonly:wrapper_calls",
-      ":backing_syscalls",
-      ":status",
-      ":syscalls",
-      ":syscalls_process",
+      "//bedrock:backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
       ":syslog_sink",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
@@ -2158,9 +1891,9 @@ wrapped_qemu_cc_test(
       ":instance_lock",
       ":migrate",
       ":sqlite",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/base:log_severity",
@@ -2199,12 +1932,12 @@ wrapped_qemu_cc_test(
     ],
     deps = [
       "//dcfs/testonly:wrapper_calls",
-      ":proc_file",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:proc_file",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       ":syscalls_flock",
-      ":syscalls_process",
+      "//bedrock:syscalls_process",
       ":umount_helper",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
@@ -2229,7 +1962,7 @@ qemu_cc_test(
     srcs = ["remount_test.cc"],
     deps = [
       ":remount",
-      ":status",
+      "//bedrock:status",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
@@ -2250,7 +1983,7 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=_ZN4dcfs8syscalls13signalfd_readERKNS_14FileDescriptorE",
     ],
     deps = [
-      ":span_of",
+      "//bedrock:span_of",
       "@absl//absl/base:nullability",
       "@absl//absl/algorithm:container",
       ":fuse_init_policy",
@@ -2258,10 +1991,10 @@ wrapped_qemu_cc_test(
       ":fuse_wire",
       ":linux_uapi_fuse",
       ":session_loop",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
-      ":syscalls_process",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
+      "//bedrock:syscalls_process",
       ":termination_signals",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
@@ -2303,9 +2036,9 @@ wrapped_qemu_cc_test(
       ":exit_status",
       ":mount_dcfs",
       ":startup_channel",
-      ":syscalls",
-      ":backing_syscalls",
-      ":syscalls_process",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
+      "//bedrock:syscalls_process",
       "@absl//absl/base:core_headers",
       "@absl//absl/base:nullability",
       "@absl//absl/functional:function_ref",
@@ -2326,7 +2059,7 @@ cc_library(
     hdrs = ["absolute_paths.h"],
     deps = [
       ":mount_dcfs",
-      ":syscalls",
+      "//bedrock:syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/strings",
@@ -2340,8 +2073,8 @@ qemu_cc_test(
     deps = [
       ":absolute_paths",
       ":mount_dcfs",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
@@ -2355,7 +2088,7 @@ qemu_cc_test(
     deps = [
       ":mount_dcfs",
       ":mount_flags",
-      ":status",
+      "//bedrock:status",
       "@absl//absl/flags:commandlineflag",
       "@absl//absl/flags:reflection",
       "@absl//absl/log:flags",
@@ -2388,9 +2121,9 @@ cc_library(
     hdrs = ["file_handle.h"],
     deps = [
       ":mount_fds",
-      ":span_of",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:span_of",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "@absl//absl/algorithm:container",
       "@absl//absl/container:fixed_array",
       "@absl//absl/status:status_macros",
@@ -2434,9 +2167,9 @@ qemu_cc_test(
     deps = [
       ":file_handle",
       ":mount_fds",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -2456,8 +2189,8 @@ cc_library(
       ":context",
       ":metadata_cache",
       ":protocol_events",
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/container:flat_hash_set",
       "@absl//absl/functional:bind_front",
       "@absl//absl/functional:function_ref",
@@ -2487,7 +2220,7 @@ cc_library(
       ":interruption_point",
       ":protocol_events",
       ":rename_plan",
-      ":escape",
+      "//bedrock:escape",
       ":backing",
       ":context",
       ":sync_point",
@@ -2501,10 +2234,10 @@ cc_library(
       ":metadata_cache",
       ":mount_options",
       ":nfs4_acl",
-      ":ret_check",
+      "//bedrock:ret_check",
       ":sqlite",
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       ":time_convert",
       "@absl//absl/algorithm:container",
       "@absl//absl/cleanup",
@@ -2534,7 +2267,7 @@ cc_library(
 # filesystem hands out. A target of its own, so the wraps affect nothing
 # else.
 DIR_CACHE_FS_TEST_DEPS = [
-    ":span_of",
+    "//bedrock:span_of",
     "//test/qemu:coarse_clock",
     "//dcfs/testonly:cache_rows",
     "//dcfs/testonly:wrapper_calls",
@@ -2562,11 +2295,11 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":mount_options",
     ":protocol_events",
     ":sqlite",
-    ":status",
+    "//bedrock:status",
     ":subvolume",
-    ":syscalls",
-    ":syscalls_process",
-    ":backing_syscalls",
+    "//bedrock:syscalls",
+    "//bedrock:syscalls_process",
+    "//bedrock:backing_syscalls",
     "//dcfs/testonly:assert_ok_and_assign",
     "//dcfs/testonly:cache_vs_backing",
     "//dcfs/testonly:capabilities",
@@ -3286,10 +3019,10 @@ cc_library(
     srcs = ["superblock_probe.cc"],
     hdrs = ["superblock_probe.h"],
     deps = [
-      ":backing_syscalls",
+      "//bedrock:backing_syscalls",
       ":fusectl",
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/log",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -3302,9 +3035,9 @@ qemu_cc_test(
     size = "small",
     srcs = ["superblock_probe_test.cc"],
     deps = [
-      ":backing_syscalls",
+      "//bedrock:backing_syscalls",
       ":superblock_probe",
-      ":syscalls",
+      "//bedrock:syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/status:status_macros",
@@ -3322,9 +3055,9 @@ cc_library(
     srcs = ["fusectl.cc"],
     hdrs = ["fusectl.h"],
     deps = [
-      ":backing_syscalls",
-      ":status",
-      ":syscalls",
+      "//bedrock:backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -3338,12 +3071,12 @@ cc_library(
     srcs = ["mount_holders.cc"],
     hdrs = ["mount_holders.h"],
     deps = [
-      ":backing_syscalls",
-      ":dirents",
-      ":escape",
-      ":proc_file",
-      ":status",
-      ":syscalls",
+      "//bedrock:backing_syscalls",
+      "//bedrock:dirents",
+      "//bedrock:escape",
+      "//bedrock:proc_file",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/algorithm:container",
       "@absl//absl/functional:any_invocable",
       "@absl//absl/functional:function_ref",
@@ -3366,10 +3099,10 @@ wrapped_qemu_cc_test(
       "_ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm",
     ]],
     deps = [
-      ":backing_syscalls",
+      "//bedrock:backing_syscalls",
       ":mount_holders",
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "//dcfs/testonly:wrapper_calls",
@@ -3391,10 +3124,10 @@ cc_library(
       ":fusectl",
       ":migrate",
       ":mount_holders",
-      ":proc_file",
+      "//bedrock:proc_file",
       ":sqlite",
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -3420,10 +3153,10 @@ wrapped_qemu_cc_test(
     ]],
     deps = [
       "//dcfs/testonly:wrapper_calls",
-      ":backing_syscalls",
+      "//bedrock:backing_syscalls",
       ":fusectl",
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/status",
@@ -3443,7 +3176,7 @@ cc_library(
     srcs = ["clone_namespace.cc"],
     hdrs = ["clone_namespace.h"],
     deps = [
-      ":syscalls",
+      "//bedrock:syscalls",
       "@absl//absl/functional:function_ref",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -3457,9 +3190,9 @@ qemu_cc_test(
     srcs = ["clone_namespace_test.cc"],
     deps = [
       ":clone_namespace",
-      ":status",
-      ":syscalls",
-      ":syscalls_process",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
@@ -3480,10 +3213,10 @@ cc_library(
     srcs = ["clone_source.cc"],
     hdrs = ["clone_source.h"],
     deps = [
-      ":backing_syscalls",
+      "//bedrock:backing_syscalls",
       ":clone_namespace",
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -3526,11 +3259,11 @@ wrapped_qemu_cc_test(
     deps = [
       "@absl//absl/base:no_destructor",
       "//dcfs/testonly:wrapper_calls",
-      ":backing_syscalls",
+      "//bedrock:backing_syscalls",
       ":clone_source",
-      ":status",
-      ":syscalls",
-      ":syscalls_process",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/cleanup",
       "@absl//absl/status",
@@ -3553,11 +3286,11 @@ cc_library(
     srcs = ["mounts_below.cc"],
     hdrs = ["mounts_below.h"],
     deps = [
-      ":escape",
-      ":proc_file",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:escape",
+      "//bedrock:proc_file",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "@absl//absl/algorithm:container",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/functional:function_ref",
@@ -3579,9 +3312,9 @@ qemu_cc_test(
     modules = ["overlay"],
     deps = [
       ":mounts_below",
-      ":status",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -3592,21 +3325,6 @@ qemu_cc_test(
     ],
 )
 
-cc_library(
-    name = "ret_check",
-    visibility = [
-        "//dcfs/testonly:__pkg__",
-        "//test/qemu:__pkg__",
-    ],
-    hdrs = ["ret_check.h"],
-    deps = [
-      ":status",
-      "@absl//absl/base:core_headers",
-      "@absl//absl/status",
-      "@absl//absl/status:status_builder",
-      "@absl//absl/types:source_location",
-    ],
-)
 
 cc_test(
     name = "ret_check_test",
@@ -3614,7 +3332,7 @@ cc_test(
     timeout = "short",
     srcs = ["ret_check_test.cc"],
     deps = [
-      ":ret_check",
+      "//bedrock:ret_check",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
@@ -3630,12 +3348,10 @@ qemu_cc_test(
 )
 
 exports_files([
-    "backing_syscalls.h",  # //tools:repo_shape_self_check_test
     "main.cc",
     "mount_dcfs.cc",  # man/flags_consistency_test.py
     "schema.sql",
     "shipped_deps.txt",  # the golden of //tools:shipped_deps_test (step 26.9)
-    "syscalls.h",  # //tools:repo_shape_self_check_test
     "version.h",
 ])
 
@@ -3671,15 +3387,6 @@ cc_library(
     visibility = ["//dcfs:__subpackages__"],
 )
 
-# The factory that makes a std::span of a pointer and a count somebody else
-# gives us (the one use of the unsafe_buffer_usage pragma), and the copies
-# of a struct in and out of a byte span.
-cc_library(
-    name = "span_of",
-    hdrs = ["span_of.h"],
-    visibility = ["//visibility:public"],
-    deps = ["@absl//absl/base:nullability"],
-)
 
 cc_test(
     name = "span_of_test",
@@ -3687,24 +3394,11 @@ cc_test(
     timeout = "short",
     srcs = ["span_of_test.cc"],
     deps = [
-        ":span_of",
+        "//bedrock:span_of",
         "@googletest//:gtest_main",
     ],
 )
 
-# The walk over a getdents64 buffer, one for every caller.
-cc_library(
-    name = "dirents",
-    hdrs = ["dirents.h"],
-    visibility = ["//visibility:public"],
-    deps = [
-        ":span_of",
-        ":status",
-        ":syscalls",
-        "@absl//absl/status",
-        "@absl//absl/strings",
-    ],
-)
 
 cc_library(
     name = "nfs_client",
@@ -3713,10 +3407,10 @@ cc_library(
     visibility = ["//test/qemu:__pkg__"],
     deps = [
         ":as_caller",
-        ":backing_syscalls",
+        "//bedrock:backing_syscalls",
         ":credentials",
-        ":status",
-        ":syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -3731,7 +3425,7 @@ cc_test(
     srcs = ["nfs_client_test.cc"],
     deps = [
         ":nfs_client",
-        ":status",
+        "//bedrock:status",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
@@ -3744,8 +3438,8 @@ cc_library(
     hdrs = ["nfs4_acl.h"],
     visibility = ["//test/qemu:__pkg__"],
     deps = [
-        ":span_of",
-        ":status",
+        "//bedrock:span_of",
+        "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status:status_macros",
@@ -3761,8 +3455,8 @@ cc_test(
     srcs = ["nfs4_acl_test.cc"],
     deps = [
         ":nfs4_acl",
-        ":span_of",
-        ":status",
+        "//bedrock:span_of",
+        "//bedrock:status",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:status_matchers",
@@ -3778,10 +3472,10 @@ cc_test(
     timeout = "short",
     srcs = ["dirents_test.cc"],
     deps = [
-        ":dirents",
-        ":span_of",
-        ":status",
-        ":syscalls",
+        "//bedrock:dirents",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -3844,13 +3538,13 @@ cc_library(
       ":time_convert",
       ":file_handle",
       ":device_id",
-      ":escape",
-      ":ret_check",
-      ":span_of",
+      "//bedrock:escape",
+      "//bedrock:ret_check",
+      "//bedrock:span_of",
       ":schema",
       ":sql_statements",
       ":sqlite",
-      ":status",
+      "//bedrock:status",
       "@absl//absl/algorithm:container",
       "@absl//absl/log",
       "@absl//absl/status",
@@ -3870,15 +3564,15 @@ qemu_cc_test(
       "@absl//absl/algorithm:container",
       "@absl//absl/time",
       ":file_handle",
-      ":backing_syscalls",
+      "//bedrock:backing_syscalls",
       ":device_id",
-      ":span_of",
+      "//bedrock:span_of",
       ":fusectl",
       ":held_mounts",
       ":migrate",
-      ":ret_check",
+      "//bedrock:ret_check",
       ":sqlite",
-      ":syscalls",
+      "//bedrock:syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -3960,8 +3654,8 @@ cc_library(
       "//test/qemu:__pkg__",
     ],
     deps = [
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/base:nullability",
       "@absl//absl/container:inlined_vector",
       "@absl//absl/status",
@@ -3978,7 +3672,7 @@ cc_library(
     srcs = ["session_loop.cc"],
     hdrs = ["session_loop.h"],
     deps = [
-      ":span_of",
+      "//bedrock:span_of",
       ":backing",
       ":fuse_init_policy",
       ":fuse_request",
@@ -3986,9 +3680,9 @@ cc_library(
       ":interrupts",
       ":kernel_cache",
       ":linux_uapi_fuse",
-      ":ret_check",
-      ":status",
-      ":syscalls",
+      "//bedrock:ret_check",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       ":termination_signals",
       "@absl//absl/cleanup",
       "@absl//absl/container:flat_hash_map",
@@ -4028,7 +3722,7 @@ cc_library(
     deps = [
       ":context",
       ":protocol_events",
-      ":status",
+      "//bedrock:status",
       "@absl//absl/status",
       "@absl//absl/strings",
     ],
@@ -4044,9 +3738,9 @@ cc_library(
     hdrs = ["context.h"],
     deps = [
       ":backing_filesystem",
-      ":clock_reading",
+      "//bedrock:clock_reading",
       ":dirty_ages",
-      ":syscalls",
+      "//bedrock:syscalls",
       ":write_error",
       ":interrupts",
       ":kernel_cache",
@@ -4076,15 +3770,15 @@ cc_library(
     deps = [
       ":migrate",
       ":protocol_events",
-      ":escape",
+      "//bedrock:escape",
       ":context",
       ":file_handle",
       ":rename_plan",
-      ":ret_check",
-      ":span_of",
+      "//bedrock:ret_check",
+      "//bedrock:span_of",
       ":sql_statements",
       ":sqlite",
-      ":status",
+      "//bedrock:status",
       ":subvolume",
       ":time_convert",
       "@absl//absl/algorithm:container",
@@ -4114,14 +3808,14 @@ cc_library(
     deps = [
       ":backing",
       ":backing_filesystem",
-      ":backing_syscalls",
+      "//bedrock:backing_syscalls",
       ":context",
-      ":escape",
+      "//bedrock:escape",
       ":file_handle",
       ":metadata_cache",
       ":mount_dcfs",
-      ":status",
-      ":syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
       "@absl//absl/algorithm:container",
       "@absl//absl/container:btree",
       "@absl//absl/log",
@@ -4143,7 +3837,7 @@ cc_test(
       ":migrate",
       ":mount_fds",
       ":sqlite",
-      ":status",
+      "//bedrock:status",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:cache_rows",
       "@absl//absl/algorithm:container",
@@ -4174,9 +3868,9 @@ qemu_cc_test(
       ":mountpoints",
       ":rename_plan",
       ":protocol_events",
-      ":ret_check",
+      "//bedrock:ret_check",
       ":sqlite",
-      ":status",
+      "//bedrock:status",
       ":subvolume",
       ":written_files",
       "//dcfs/testonly:assert_ok_and_assign",
@@ -4209,7 +3903,7 @@ qemu_cc_test(
       ":migrate",
       ":sql_statements",
       ":sqlite",
-      ":status",
+      "//bedrock:status",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/container:btree",
@@ -4229,12 +3923,12 @@ cc_library(
     srcs = ["as_caller.cc"],
     hdrs = ["as_caller.h"],
     deps = [
-      ":capability_set",
+      "//bedrock:capability_set",
       ":credentials",
       ":exit_status",
-      ":ret_check",
-      ":syscalls",
-      ":syscalls_process",
+      "//bedrock:ret_check",
+      "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
       "@absl//absl/cleanup",
       "@absl//absl/container:fixed_array",
       "@absl//absl/functional:function_ref",
@@ -4258,12 +3952,12 @@ cc_library(
     deps = [
       ":as_caller",
       ":nfs4_acl",
-      ":capability_set",
-      ":dirents",
+      "//bedrock:capability_set",
+      "//bedrock:dirents",
       ":interruption_point",
       ":backing_filesystem",
       ":protocol_events",
-      ":escape",
+      "//bedrock:escape",
       ":context",
       ":credentials",
       ":device_id",
@@ -4274,13 +3968,13 @@ cc_library(
       ":mount_flags",
       ":mounts_below",
       ":proc_status",
-      ":ret_check",
-      ":span_of",
+      "//bedrock:ret_check",
+      "//bedrock:span_of",
       ":termination_signals",
-      ":status",
+      "//bedrock:status",
       ":subvolume",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       ":time_convert",
       ":written_files",
       "@absl//absl/algorithm:container",
@@ -4327,12 +4021,12 @@ wrapped_cc_test(
     ]],
     deps = [
       ":as_caller",
-      ":capability_set",
+      "//bedrock:capability_set",
       ":credentials",
       ":exit_status",
-      ":status",
-      ":syscalls",
-      ":syscalls_process",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
       "//dcfs/testonly:wrapper_calls",
       "@absl//absl/algorithm:container",
       "@absl//absl/base:no_destructor",
@@ -4366,9 +4060,9 @@ wrapped_cc_test(
     deps = [
       ":as_caller",
       ":backing",
-      ":capability_set",
+      "//bedrock:capability_set",
       ":credentials",
-      ":status",
+      "//bedrock:status",
       "//dcfs/testonly:choices",
       "//dcfs/testonly:wrapper_calls",
       "@absl//absl/base",
@@ -4407,16 +4101,16 @@ wrapped_qemu_cc_test(
     deps = [
       "//dcfs/testonly:wrapper_calls",
       ":backing",
-      ":backing_syscalls",
+      "//bedrock:backing_syscalls",
       ":context",
       ":file_handle",
       ":interrupts",
       ":metadata_cache",
       ":mount_fds",
       ":protocol_events",
-      ":status",
+      "//bedrock:status",
       ":subvolume",
-      ":syscalls",
+      "//bedrock:syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:backing_fixture",
       "//dcfs/testonly:btrfs_source_fixture",
@@ -4446,10 +4140,10 @@ qemu_cc_test(
       ":context",
       ":metadata_cache",
       ":mount_fds",
-      ":status",
+      "//bedrock:status",
       ":subvolume",
-      ":syscalls",
-      ":backing_syscalls",
+      "//bedrock:syscalls",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:backing_fixture",
       "//dcfs/testonly:btrfs_source_fixture",
@@ -4485,7 +4179,7 @@ wrapped_qemu_cc_test(
     ],
     deps = [
       ":as_caller",
-      ":span_of",
+      "//bedrock:span_of",
       "//dcfs/testonly:wrapper_calls",
       ":backing",
       ":backing_filesystem",
@@ -4498,10 +4192,10 @@ wrapped_qemu_cc_test(
       ":proc_status",
       ":protocol_events",
       ":sqlite",
-      ":status",
-      ":syscalls",
-      ":syscalls_process",
-      ":backing_syscalls",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
+      "//bedrock:backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:backing_fixture",
       "//dcfs/testonly:cache_rows",
@@ -4543,7 +4237,7 @@ wrapped_qemu_cc_test(
         ":context",
         ":backing_filesystem",
         ":protocol_events",
-        ":syscalls",
+        "//bedrock:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:backing_fixture",
         "@absl//absl/status:status_matchers",
@@ -4676,7 +4370,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["io_counts_wraps_test.cc"],
-    data = ["backing_syscalls.h"],
+    data = ["//bedrock:backing_syscalls.h"],
     linkopts = IO_COUNTS_WRAPS,
     # wrap_manifest reads the linked binary.
     visibility = ["//tools:__pkg__"],
@@ -4688,8 +4382,8 @@ cc_test(
         "//conditions:default": [],
     }),
     deps = [
-        ":backing_syscalls",
-        ":syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "//dcfs/testonly:io_counts",
@@ -4854,7 +4548,7 @@ qemu_cc_test(
     ],
 )
 
-# The direct dependents of //dcfs:backing_syscalls, for
+# The direct dependents of //bedrock:backing_syscalls, for
 # //tools:backing_syscalls_users_test (step 26.7): which targets may reach the
 # backing filesystem through syscalls is a golden list
 # (backing_syscalls_users.txt). The thin layer, :syscalls, holds the same calls
@@ -4887,7 +4581,7 @@ USERS_QUERY = (
 
 genquery(
     name = "backing_syscalls_users",
-    expression = USERS_QUERY.format(target = "//dcfs:backing_syscalls"),
+    expression = USERS_QUERY.format(target = "//bedrock:backing_syscalls"),
     opts = [
         "--output=label",
         "--noimplicit_deps",
@@ -4897,7 +4591,6 @@ genquery(
 )
 
 exports_files([
-    "backing_syscalls.h",
     "backing_syscalls_users.txt",
     "coverage_baseline.txt",
 ])
@@ -4917,11 +4610,11 @@ genquery(
     visibility = ["//tools:__pkg__"],
 )
 
-# The direct dependents of //dcfs:fd_raw, for //tools:fd_raw_users_test: who
+# The direct dependents of //bedrock:fd_raw, for //tools:fd_raw_users_test: who
 # may read the number of a FileDescriptor is a golden list (fd_raw_users.txt).
 genquery(
     name = "fd_raw_users",
-    expression = USERS_QUERY.format(target = "//dcfs:fd_raw"),
+    expression = USERS_QUERY.format(target = "//bedrock:fd_raw"),
     opts = [
         "--output=label",
         "--noimplicit_deps",
@@ -4952,7 +4645,7 @@ flags_test(
         "-Weverything",
         "-Wno-c++98-compat",
     ],
-    target_under_test = ":status",
+    target_under_test = "//bedrock:status",
 )
 
 # throw and try never reach exit_after_failed_restore.query (a function that
@@ -5018,8 +4711,8 @@ ir_modules_here()
 ir_modules(
     name = "ir_modules_subset",
     targets = [
-        ":syscalls",
-        ":syscalls_process",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
     ],
     visibility = ["//tools/dedup:__pkg__"],
 )
@@ -5039,7 +4732,7 @@ filegroup(
 )
 
 # Reads, under --config=msan, what the kernel wrote through the calls MSan does
-# not intercept (dcfs/msan.h): a missing annotation is a report. A host test:
+# not intercept (bedrock/msan.h): a missing annotation is a report. A host test:
 # it opens /proc only.
 cc_test(
     name = "kernel_written_test",
@@ -5047,8 +4740,8 @@ cc_test(
     timeout = "short",
     srcs = ["kernel_written_test.cc"],
     deps = [
-        ":dirents",
-        ":syscalls",
+        "//bedrock:dirents",
+        "//bedrock:syscalls",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
     ],
@@ -5066,8 +4759,8 @@ cc_test(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
-        ":span_of",
-        ":syscalls_process",
+        "//bedrock:span_of",
+        "//bedrock:syscalls_process",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
     ],

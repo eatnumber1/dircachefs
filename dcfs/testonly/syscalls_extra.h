@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The wrappers of the system calls that only tests and test programs make
 // (russ, 2026-12-14: a non-production wrapper belongs in a testonly library,
-// not in dcfs/syscalls.h): the production daemon never calls them. Each turns
-// a failed call into the errno Status the way dcfs::syscalls does. The one
-// raw call of each lives in syscalls_extra.cc, which the raw_syscall matcher
-// (tools/style_matchers) leaves out as it does the wrappers of
-// dcfs/syscalls.cc.
+// not in bedrock/syscalls.h): the production daemon never calls them. Each
+// turns a failed call into the errno Status the way dcfs::syscalls does. The
+// one raw call of each lives in syscalls_extra.cc, which the raw_syscall
+// matcher (tools/style_matchers) leaves out as it does the wrappers of
+// bedrock/syscalls.cc.
 #ifndef DCFS_TESTONLY_SYSCALLS_EXTRA_H_
 #define DCFS_TESTONLY_SYSCALLS_EXTRA_H_
 
@@ -19,10 +19,10 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 
 // cachestat's types, from <linux/mman.h>, which syscalls_extra.cc includes
-// (not here, for the reason dcfs/syscalls.h gives).
+// (not here, for the reason bedrock/syscalls.h gives).
 // NOLINTNEXTLINE(readability-identifier-naming): the kernel's name.
 struct cachestat_range;
 // NOLINTNEXTLINE(readability-identifier-naming): the kernel's name.

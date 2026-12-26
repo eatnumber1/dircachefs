@@ -16,7 +16,7 @@
 namespace dcfs {
 
 // Read with std::ifstream, not the dcfs::syscalls wrappers: host tests use
-// this, and a host test may not link //dcfs:syscalls (repo_shape_test).
+// this, and a host test may not link //bedrock:syscalls (repo_shape_test).
 absl::StatusOr<Environment> EnvironmentOfThisProcess() {
   std::ifstream in("/proc/self/environ", std::ios::binary);
   std::string text((std::istreambuf_iterator<char>(in)),

@@ -9,9 +9,9 @@
 #include <variant>
 #include <vector>
 
+#include "bedrock/span_of.h"
 #include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_wire.h"
-#include "dcfs/span_of.h"
 
 namespace dcfs {
 

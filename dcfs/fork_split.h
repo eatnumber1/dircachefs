@@ -21,7 +21,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/syscalls_process.h"
 
 namespace dcfs {
 

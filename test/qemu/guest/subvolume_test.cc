@@ -12,7 +12,7 @@
 
 #include <asm-generic/errno.h>
 
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 // include-cleaner attributes the CLOCK_ ids to this header, not <ctime>.
 #include <bits/time.h>
 #include <fcntl.h>
@@ -46,11 +46,11 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
@@ -846,7 +846,7 @@ void SubvolumeTest::APlaceholderIsMadeAsTheBackingMakesIt() {
                          return StatOf(Cached("s1/n")).status();
                        }));
   EXPECT_THAT(costs, Not(Contains(Key(kBackingCalls)))) << "a disk read";
-  // The clock of files' times, which dcfs's own are of (dcfs/file_clock.h).
+  // The clock of files' times, which dcfs's own are of (bedrock/file_clock.h).
   ASSERT_OK_AND_ASSIGN(struct timespec start,
                        syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
   ASSERT_OK_AND_ASSIGN(struct stat served, StatOf(Cached("s1/n")));

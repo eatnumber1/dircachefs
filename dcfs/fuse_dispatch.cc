@@ -14,6 +14,9 @@
 #include "absl/functional/overload.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dir_cache_fs.h"
@@ -21,9 +24,6 @@
 #include "dcfs/fuse_wire.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
 
 namespace dcfs {
 namespace {

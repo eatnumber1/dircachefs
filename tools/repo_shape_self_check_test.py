@@ -4185,7 +4185,7 @@ class CiteBySymbolTest(unittest.TestCase):
             "0 known" % path, problems[0])
         self.assertIn("see docs/rules/style/cite-by-symbol.md", problems[0])
 
-    TARGET = {"dcfs/backing.cc": "int x;\n", "dcfs/syscalls.h": "int y;\n"}
+    TARGET = {"dcfs/backing.cc": "int x;\n", "bedrock/syscalls.h": "int y;\n"}
 
     def with_target(self, files):
         return {**self.TARGET, **files}
@@ -4281,7 +4281,7 @@ class CiteBySymbolTest(unittest.TestCase):
     def test_a_symbol_citation_is_clean(self):
         self.assertEqual([], self.problems(self.with_target({
             "docs/a.md": ("See `dcfs/backing.cc:RecordNewChild` and "
-                          "dcfs/syscalls.h:setfsuid.\n")})))
+                          "bedrock/syscalls.h:setfsuid.\n")})))
 
     def test_files_that_are_not_ours_keep_their_lines(self):
         # An external pin (libfuse, QEMU, the kernel) is not a tracked file.
@@ -6117,7 +6117,8 @@ class HostTestsKernelLayerTest(unittest.TestCase):
     QEMU guest does not link the source that mounts the FUSE device
     (dcfs/main.cc: MountFuse) unless tools/host_tests_kernel_layer.txt lists
     it; the list only shrinks (docs/rules/style/tests-in-qemu.md).
-    //dcfs:syscalls and //dcfs:backing_syscalls are not the kernel layer: a
+    //bedrock:syscalls and //bedrock:backing_syscalls are not the kernel layer:
+    //a
     call that needs a privilege fails with EPERM (russ, 2026-12-14). Nor is
     the device's reading and writing (ReadFuseDevice, DeviceMessageSource):
     thin wrappers of libraries that pure tests link."""
@@ -6158,7 +6159,7 @@ class HostTestsKernelLayerTest(unittest.TestCase):
                       + self.LAYER, problems[0])
 
     def test_a_host_test_that_links_only_the_syscall_wrappers_passes(self):
-        for layer in ("//dcfs:syscalls", "//dcfs:backing_syscalls",
+        for layer in ("//bedrock:syscalls", "//bedrock:backing_syscalls",
                       "//dcfs:session_loop"):
             with self.subTest(layer=layer):
                 self.assertEqual([], self.problems([
@@ -6169,7 +6170,7 @@ class HostTestsKernelLayerTest(unittest.TestCase):
     def test_the_mount_beside_the_syscall_wrappers_is_refused(self):
         problems = self.problems([
             graph_rule("//t:host_test", "cc_test",
-                       deps=["//dcfs:syscalls", "//t:lib"]),
+                       deps=["//bedrock:syscalls", "//t:lib"]),
             self.MOUNT,
         ])
         self.assertEqual(1, len(problems), problems)
@@ -7560,8 +7561,8 @@ class FailTakesRefusalsTest(unittest.TestCase):
 FDS_LIST = "tools/repo_shape_fds_never_paths.txt"
 FDS_HEADER = "# path | function | reason\n"
 FDS_RULE = "docs/rules/design/fds-never-paths.md"
-# Fixture wrappers, in the shapes of dcfs/syscalls.h and
-# dcfs/backing_syscalls.h: a path-only call, *at calls (one of them with
+# Fixture wrappers, in the shapes of bedrock/syscalls.h and
+# bedrock/backing_syscalls.h: a path-only call, *at calls (one of them with
 # the path after the directory, as symlinkat), descriptor calls and a call
 # that takes a string that is no path.
 FDS_SYSCALLS_H = """namespace dcfs::syscalls {
@@ -7595,7 +7596,7 @@ absl::StatusOr<int> BackingIoctl(const FileDescriptor &fd, uint64_t request,
 
 class FdsNeverPathsTest(unittest.TestCase):
     """repo_shape.fds_never_paths: a shipped source calls a wrapper of
-    dcfs/syscalls.h or dcfs/backing_syscalls.h that resolves a path from
+    bedrock/syscalls.h or bedrock/backing_syscalls.h that resolves a path from
     the current directory or from / only in a function that
     tools/repo_shape_fds_never_paths.txt lists, with its reason; the list
     only shrinks (docs/rules/design/fds-never-paths.md)."""
@@ -7604,8 +7605,8 @@ class FdsNeverPathsTest(unittest.TestCase):
         self._dir = tempfile.TemporaryDirectory()
         self.addCleanup(self._dir.cleanup)
         self.root = self._dir.name
-        write(self.root, "dcfs/syscalls.h", FDS_SYSCALLS_H)
-        write(self.root, "dcfs/backing_syscalls.h", FDS_BACKING_H)
+        write(self.root, "bedrock/syscalls.h", FDS_SYSCALLS_H)
+        write(self.root, "bedrock/backing_syscalls.h", FDS_BACKING_H)
 
     def problems(self, files, listed=""):
         write(self.root, FDS_LIST, FDS_HEADER + listed)
@@ -7623,10 +7624,10 @@ class FdsNeverPathsTest(unittest.TestCase):
 
     def test_a_header_with_no_path_wrapper_is_reported(self):
         # A parse that finds nothing would pass every source: refused.
-        write(self.root, "dcfs/syscalls.h", "namespace dcfs::syscalls {}\n")
+        write(self.root, "bedrock/syscalls.h", "namespace dcfs::syscalls {}\n")
         problems = self.problems({})
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/syscalls.h: declares no wrapper that takes a "
+        self.assertIn("bedrock/syscalls.h: declares no wrapper that takes a "
                       "path", problems[0])
 
     def test_an_unlisted_path_call_is_reported_with_its_function(self):
@@ -7663,7 +7664,7 @@ class FdsNeverPathsTest(unittest.TestCase):
                 "  return syscalls::open(\"/run/x\", 0).status();\n}\n"
                 "}  // namespace\n}  // namespace dcfs\n"
                 # After the calls, so that they keep their line numbers.
-                "#include \"dcfs/backing_syscalls.h\"\n")
+                "#include \"bedrock/backing_syscalls.h\"\n")
         listed = "dcfs/main.cc | PrepareDaemon | startup: opens SOURCE\n"
         problems = self.problems({"dcfs/main.cc": main}, listed)
         self.assertEqual(1, len(problems), problems)
@@ -7748,7 +7749,7 @@ class FdsNeverPathsTest(unittest.TestCase):
                                   # Where the include stands does not
                                   # matter to the check; here, the calls
                                   # above keep their line numbers.
-                                  "#include \"dcfs/backing_syscalls.h\"\n"
+                                  "#include \"bedrock/backing_syscalls.h\"\n"
                                   "}  // namespace dcfs\n"})
         self.assertEqual(2, len(problems), problems)
         self.assertIn("dcfs/backing.cc:3: TruncateOPath calls BackingTruncate",
@@ -7759,7 +7760,7 @@ class FdsNeverPathsTest(unittest.TestCase):
         # Flat dcfs, where the wrappers are: the include, not a namespace,
         # says a bare name may be a wrapper's.
         problems = self.problems({"dcfs/clone.cc":
-                                  "#include \"dcfs/backing_syscalls.h\"\n"
+                                  "#include \"bedrock/backing_syscalls.h\"\n"
                                   "namespace dcfs {\n"
                                   "absl::Status Reopen(int fd) {\n"
                                   "  return BackingOpenat(DirFd::Cwd(), p, 0);\n"
@@ -7794,11 +7795,11 @@ class FdsNeverPathsTest(unittest.TestCase):
 
     def test_the_wrappers_own_definitions_are_not_read(self):
         self.assertEqual([], self.problems({
-            "dcfs/backing_syscalls.cc":
+            "bedrock/backing_syscalls.cc":
                 "namespace dcfs {\n"
                 "absl::Status BackingTruncate(std::string_view path, off_t n) {\n"
                 "  return syscalls::truncate(path, n);\n}\n}\n",
-            "dcfs/syscalls.cc":
+            "bedrock/syscalls.cc":
                 "absl::Status open(std::string_view path, int flags) {\n"
                 "  return Check(::open(p, flags));\n}\n"}))
 
@@ -7898,7 +7899,7 @@ class FdsNeverPathsTest(unittest.TestCase):
               "  BackingOpenat(DirFd::Cwd(), \"x\", 0);\n"
               "}\n"
               # After the calls, so that they keep their line numbers.
-              "#include \"dcfs/backing_syscalls.h\"\n")
+              "#include \"bedrock/backing_syscalls.h\"\n")
         sources.append(("dcfs/injected.cc", path))
         problems = [p for p in repo_shape.fds_never_paths(REAL["root"],
                                                           sources)
@@ -8081,7 +8082,7 @@ class FilesystemChoicesTest(unittest.TestCase):
     def test_tests_and_the_places_that_define_are_no_choice(self):
         line = "int x = BTRFS_IOC_SYNC + EXT4_SUPER_MAGIC;\n"
         for path in ("dcfs/x_test.cc", "dcfs/testonly/x.cc", "tools/x.cc",
-                     "dcfs/ioctl_requests.h", "dcfs/cache_fs_regime.cc"):
+                     "bedrock/ioctl_requests.h", "dcfs/cache_fs_regime.cc"):
             self.assertEqual([], self.problems(line, path), path)
 
     def test_an_allowed_name_is_allowed_in_its_file_alone(self):
@@ -8334,8 +8335,8 @@ class ErrnoOutsideWrappersTest(unittest.TestCase):
         self.assertIn("ErrnoToStatus", found[0])
 
     def test_the_wrappers_comments_strings_and_other_names_are_clean(self):
-        for path in ("dcfs/syscalls.cc", "dcfs/syscalls_flock.h",
-                     "dcfs/backing_syscalls.cc", "dcfs/testonly/syscalls_extra.cc",
+        for path in ("bedrock/syscalls.cc", "dcfs/syscalls_flock.h",
+                     "bedrock/backing_syscalls.cc", "dcfs/testonly/syscalls_extra.cc",
                      "dcfs/testonly/syscalls_extra.h",
                      "tools/style_matchers/x_bad.cc"):
             self.assertEqual([], self.problems(
@@ -8368,7 +8369,7 @@ class ErrnoOutsideWrappersTest(unittest.TestCase):
 
 class UnsafeBufferPragmaTest(unittest.TestCase):
     """The pragma that silences -Wunsafe-buffer-usage stands in
-    dcfs/span_of.h alone (docs/rules/style/span-of-factory.md)."""
+    bedrock/span_of.h alone (docs/rules/style/span-of-factory.md)."""
 
     PRAGMA = "#pragma clang unsafe_buffer_usage begin\n"
 
@@ -8384,7 +8385,7 @@ class UnsafeBufferPragmaTest(unittest.TestCase):
                                                tracked=sorted(files))
 
     def test_the_factory_header_may_hold_it(self):
-        self.assertEqual([], self.problems({"dcfs/span_of.h": self.PRAGMA}))
+        self.assertEqual([], self.problems({"bedrock/span_of.h": self.PRAGMA}))
 
     def test_any_other_file_is_reported_with_its_fix(self):
         for path in ("dcfs/a.cc", "tools/b.h", "bench/c.cc", "test/qemu/d.c"):

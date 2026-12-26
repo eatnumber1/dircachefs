@@ -48,16 +48,16 @@
 #include "absl/strings/str_format.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
 #include "bench/error_reporter.h"
 #include "bench/flags.h"
 #include "bench/helper.h"
 #include "bench/process.h"
 #include "bench/tree.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/syscalls.h"
 
 namespace dcfs {
 namespace {
@@ -500,7 +500,7 @@ void RegisterBenchmarks() {
 }  // namespace dcfs
 
 int main(int argc, char **argv) {
-  // The one place argv gets a length (dcfs/span_of.h).
+  // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> arguments(args.begin(), args.end());
   if (std::optional<int> helper = dcfs::RunBenchHelper(arguments)) {

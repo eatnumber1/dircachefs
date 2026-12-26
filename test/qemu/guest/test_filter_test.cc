@@ -7,7 +7,7 @@
 #include <string>
 
 #include "absl/status/statusor.h"
-#include "dcfs/proc_file.h"
+#include "bedrock/proc_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

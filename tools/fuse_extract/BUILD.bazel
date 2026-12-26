@@ -326,7 +326,7 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":kinds_lib",
-        "//dcfs:status",
+        "//bedrock:status",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/algorithm:container",
@@ -369,7 +369,7 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":inputs_lib",
-        "//dcfs:status",
+        "//bedrock:status",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
@@ -388,7 +388,7 @@ cc_test(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
         ":read_functions_lib",
-        "//dcfs:status",
+        "//bedrock:status",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -496,7 +496,7 @@ cc_library(
         ":opcodes_lib",
         ":program_lib",
         ":read_functions_lib",
-        "//dcfs:status",
+        "//bedrock:status",
         "//third_party/llvm:clang_analysis",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
@@ -545,7 +545,7 @@ cc_library(
         ":kinds_lib",
         ":program_lib",
         ":read_functions_lib",
-        "//dcfs:status",
+        "//bedrock:status",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/algorithm:container",
@@ -693,8 +693,8 @@ cc_binary(
         ":table_lib",
         # No library of dcfs that makes system calls: a change of one would run
         # the analysis of each kernel again (extract_main.cc, ReadFile).
-        "//dcfs:span_of",
-        "//dcfs:status",
+        "//bedrock:span_of",
+        "//bedrock:status",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/container:btree",
@@ -784,7 +784,7 @@ cc_binary(
     deps = [
         ":table_lib",
         "//dcfs/testonly:files",
-        "//dcfs:span_of",
+        "//bedrock:span_of",
         "//tools/base:environment",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -871,7 +871,7 @@ cc_library(
     visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
         "//dcfs:linux_uapi_fuse",
-        "//dcfs:span_of",
+        "//bedrock:span_of",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -918,7 +918,7 @@ cc_test(
         "//dcfs:fuse_wire",
         "//dcfs:linux_uapi_fuse",
         "//dcfs/testonly:files",
-        "//dcfs:span_of",
+        "//bedrock:span_of",
         "//tools:test_environment",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -943,7 +943,7 @@ cc_library(
         "//dcfs:fuse_init_policy",
         "//dcfs:fuse_wire",
         "//dcfs:linux_uapi_fuse",
-        "//dcfs:span_of",
+        "//bedrock:span_of",
     ],
 )
 
@@ -961,12 +961,13 @@ cc_test(
         "//:README.md",
         "//:docs_for_totw",
         "//dcfs:all_cxx_sources",
+        "//bedrock:all_cxx_sources",
         "//tools/parser_proof:reply_proofs.txt",
     ],
     env = {
         "ANSWERS": "$(rootpath reply_answers.txt)",
         "PROOFS": "$(rootpath //tools/parser_proof:reply_proofs.txt)",
-        "SOURCES": "$(rootpaths //dcfs:all_cxx_sources)",
+        "SOURCES": "$(rootpaths //dcfs:all_cxx_sources) $(rootpaths //bedrock:all_cxx_sources)",
         "TABLE": "$(rootpath table.txt)",
     },
     deps = [

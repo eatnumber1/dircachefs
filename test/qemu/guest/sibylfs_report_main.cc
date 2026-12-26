@@ -18,7 +18,7 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "test/qemu/guest/sibylfs_report.h"
 #include "test/qemu/guest/sibylfs_report_files.h"
 

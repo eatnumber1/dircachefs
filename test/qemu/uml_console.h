@@ -20,7 +20,7 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/time/time.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 #include "test/qemu/uml_host_procs.h"
 #include "test/qemu/uml_mconsole.h"
 #include "test/qemu/uml_verdict.h"

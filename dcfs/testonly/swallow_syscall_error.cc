@@ -12,10 +12,10 @@
 #include <string_view>
 
 #include "absl/status/status.h"
+#include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/status.h"
 #include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {

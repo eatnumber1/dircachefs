@@ -20,11 +20,11 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
 #include "tools/coverage_gate.h"
 
 namespace {

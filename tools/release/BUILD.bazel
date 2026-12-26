@@ -63,7 +63,7 @@ cc_binary(
     srcs = ["bundle_main.cc"],
     deps = [
         ":notices",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "//dcfs:version",
         "//dcfs/testonly:files",
         "@absl//absl/container:btree",
@@ -192,7 +192,7 @@ cc_test(
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [
         ":versions",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "//dcfs:version",
         "//dcfs/testonly:files",
         "//tools:command_runner",

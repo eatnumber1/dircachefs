@@ -2003,7 +2003,7 @@ static int cmd_readdir_ino(const char *dir, int small_first) {
     if (n == 0) break;
 #if __has_feature(memory_sanitizer)
     /* The raw syscall fills buf, which MemorySanitizer cannot see
-     * (dcfs/msan.h says the same of the daemon's). */
+     * (bedrock/msan.h says the same of the daemon's). */
     __msan_unpoison(buf, (size_t)n);
 #endif
     for (pos = 0; pos < n;) {

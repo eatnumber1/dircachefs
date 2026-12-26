@@ -20,7 +20,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/types/optional_ref.h"
-#include "dcfs/status.h"
+#include "bedrock/status.h"
 #include "dcfs/testonly/files.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"

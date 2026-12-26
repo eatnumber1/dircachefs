@@ -27,7 +27,7 @@ import json
 import os
 import sys
 
-PREFIX = "dcfs/"
+PREFIXES = ("bedrock/", "dcfs/")
 USABLE = ("PASSED", "FLAKY")
 TWIN = "_uml"
 
@@ -61,7 +61,7 @@ class Mismatch(Exception):
 
 def read_lcov(text, line_counts):
     """{(file, line): [true, false, ran]} (true and false None when the
-    line has no branch record) of the dcfs/ lines of one lcov file;
+    line has no branch record) of the bedrock/ and dcfs/ lines of one lcov file;
     Mismatch when a line is past the end of the tree's file. A branch record
     is `BRDA:line,block,branch,count`: the even branch of a condition is its
     true side, the odd one its false side; `-` or 0 is never taken."""
@@ -69,7 +69,7 @@ def read_lcov(text, line_counts):
     path = None
     for raw in text.splitlines():
         if raw.startswith("SF:"):
-            path = raw[3:] if raw[3:].startswith(PREFIX) else None
+            path = raw[3:] if raw[3:].startswith(PREFIXES) else None
             if path is not None and path not in line_counts:
                 raise Mismatch("%s is not in the tree" % path)
         elif path is None or raw[:3] not in ("DA:", "BRD"):
@@ -119,7 +119,7 @@ def build(testlogs, bep_path, workspace):
             text = f.read()
         cache = {}
         files = {line[3:] for line in text.splitlines()
-                 if line.startswith("SF:" + PREFIX)}
+                 if line.startswith("SF:") and line[3:].startswith(PREFIXES)}
         sizes = {p: lines_in(workspace, p, cache) for p in files}
         try:
             missing = [p for p, n in sizes.items() if n is None]

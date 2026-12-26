@@ -9,7 +9,7 @@
 # clock_gettime/gettimeofday/time are flagged everywhere (so is absl::Now, which
 # the matcher names itself); tests call syscalls::clock_gettime.
 # Add a name here and in the matcher when a new wrapper is added to
-# dcfs/syscalls.h.
+# bedrock/syscalls.h.
 # The names the matcher looks for: a vocabulary, not tolerated findings.
 # shrink-only: no
 mkdir

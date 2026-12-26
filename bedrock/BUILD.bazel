@@ -1,0 +1,371 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The small libraries every other package stands on: the system
+# calls, Status, span_of and what they need. They sit apart from
+# //dcfs so that a change to dcfs/BUILD.bazel does not make Bazel
+# analyse them, and everything above them, anew; keep a target here only
+# if it depends on nothing of //dcfs (//tools:bedrock_deps_test).
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//tools/dedup:ir.bzl", "ir_modules_here")
+load("//tools:tree_files.bzl", "tree_files")
+load("//tools:style_checks.bzl", "style_findings_here")
+
+tree_files()
+
+exports_files([
+    "backing_syscalls.h",  # //tools:repo_shape_self_check_test
+    "syscalls.h",  # //tools:repo_shape_self_check_test
+])
+
+# The descriptor types of the backing filesystem (backing_fd.h). Only the
+# overloads of :backing_syscalls and //dcfs/testonly:backing_adopt
+# reach into them, which tools/style_matchers/backing_access.query pins.
+cc_library(
+    name = "backing_fd",
+    hdrs = ["backing_fd.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+    ],
+    deps = [
+      ":syscalls",
+      "@absl//absl/base:core_headers",
+      "@absl//absl/base:nullability",
+      "@absl//absl/status",
+    ],
+)
+
+# The backing syscalls (backing_syscalls.h): anything given a backing fd, file
+# handle or name, each calling its thin syscalls.h function. Visible to this
+# package, testonly and bench; which targets of those may depend on it is
+# //tools:backing_syscalls_users_test's golden
+# (dcfs/backing_syscalls_users.txt), docs/style.md 1.8.
+cc_library(
+    name = "backing_syscalls",
+    srcs = ["backing_syscalls.cc"],
+    hdrs = ["backing_syscalls.h"],
+    visibility = [
+        "//bench:__pkg__",
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+        "//tools:__pkg__",
+        "//tools/base:__pkg__",
+        "//tools/parser_proof:__pkg__",
+        "//tools/release:__pkg__",
+    ],
+    deps = [
+      ":backing_fd",
+      ":syscalls",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+    ],
+)
+
+# A set of capabilities (capability_set.h): what capget(2) and /proc report.
+cc_library(
+    name = "capability_set",
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
+    hdrs = ["capability_set.h"],
+)
+
+cc_library(
+    name = "clock_reading",
+    srcs = ["clock_reading.cc"],
+    hdrs = ["clock_reading.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+    ],
+    deps = [
+      ":status",
+      "@absl//absl/status:statusor",
+      "@absl//absl/time",
+    ],
+)
+
+# The walk over a getdents64 buffer, one for every caller.
+cc_library(
+    name = "dirents",
+    hdrs = ["dirents.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":span_of",
+        ":status",
+        ":syscalls",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "escape",
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
+    hdrs = ["escape.h"],
+    srcs = ["escape.cc"],
+    # Optimized even in a fastbuild: the exhaustive test below calls it 33
+    # million times and the unit-test guest gives a test 60 seconds.
+    copts = ["-O2"],
+)
+
+# The passkey of FileDescriptor's raw int (fd_raw.h): only the syscall layer
+# and the libc-boundary adapters depend on it, which dcfs/fd_raw_users.txt
+# pins (//tools:fd_raw_users_test).
+cc_library(
+    name = "fd_raw",
+    hdrs = ["fd_raw.h"],
+    visibility = ["//dcfs:__subpackages__"],
+)
+
+# The one place that tells MemorySanitizer what the kernel wrote.
+cc_library(
+    name = "msan",
+    hdrs = ["msan.h"],
+    visibility = ["//visibility:public"],
+)
+
+# The timeout syscalls::poll gives poll(2).
+cc_library(
+    name = "poll_timeout",
+    visibility = ["//dcfs:__pkg__"],
+    hdrs = ["poll_timeout.h"],
+    srcs = ["poll_timeout.cc"],
+    deps = [
+        ":ret_check",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+# A procfs file's whole text (mountinfo, a task's status).
+cc_library(
+    name = "proc_file",
+    # //test/qemu: guest tests read the mount table.
+    visibility = [
+        "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
+    hdrs = ["proc_file.h"],
+    srcs = ["proc_file.cc"],
+    deps = [
+      ":syscalls",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "ret_check",
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
+    hdrs = ["ret_check.h"],
+    deps = [
+      ":status",
+      "@absl//absl/base:core_headers",
+      "@absl//absl/status",
+      "@absl//absl/status:status_builder",
+      "@absl//absl/types:source_location",
+    ],
+)
+
+# The factory that makes a std::span of a pointer and a count somebody else
+# gives us (the one use of the unsafe_buffer_usage pragma), and the copies
+# of a struct in and out of a byte span.
+cc_library(
+    name = "span_of",
+    hdrs = ["span_of.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+cc_library(
+    name = "status",
+    visibility = [
+        "//bench:__pkg__",
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//examples/loopback:__pkg__",
+        "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
+        "//third_party/linux:__pkg__",
+        "//third_party/pynfs:__pkg__",
+        "//tools:__pkg__",
+        "//tools/base:__pkg__",
+        "//tools/fuse_extract:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
+    # Abseil's unprefixed RETURN_IF_ERROR / ASSIGN_OR_RETURN for every
+    # dependent (style 1.6, russ 2026-10-10); bedrock/status.h refuses to build
+    # without it.
+    defines = ["ABSL_DEFINE_UNQUALIFIED_STATUS_MACROS"],
+    hdrs = ["status.h"],
+    srcs = [
+      "status.cc",
+      "errno.cc",
+    ],
+    deps = [
+      "@absl//absl/base:no_destructor",
+      "@absl//absl/container:flat_hash_map",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_builder",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/strings:cord",
+      "@absl//absl/types:source_location",
+    ],
+)
+
+# Runs a program and reads its output (fsck.dcfs, tools/process_runner).
+cc_library(
+    name = "subprocess",
+    srcs = ["subprocess.cc"],
+    hdrs = ["subprocess.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
+        "//third_party/linux:__pkg__",
+        "//third_party/pynfs:__pkg__",
+        "//tools:__pkg__",
+        "//tools/base:__pkg__",
+        "//tools/fuse_extract:__pkg__",
+    ],
+    deps = [
+      ":span_of",
+      ":status",
+      ":syscalls",
+      ":syscalls_process",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/time",
+      "@absl//absl/types:optional_ref",
+    ],
+)
+
+# The thin wrappers (syscalls.h) and the FileDescriptor type. Those that take a
+# backing fd, file handle or name are called only by :backing_syscalls (the
+# thin_syscall_twin check), so any target may depend on this one.
+cc_library(
+    name = "syscalls",
+    visibility = [
+        "//bench:__pkg__",
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//examples/loopback:__pkg__",
+        "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
+        "//third_party/linux:__pkg__",
+        "//third_party/pynfs:__pkg__",
+        "//tools:__pkg__",
+        "//tools/agents:__pkg__",
+        "//tools/base:__pkg__",
+        "//tools/fuse_extract:__pkg__",
+        "//tools/parser_proof:__pkg__",
+        "//tools/release:__pkg__",
+    ],
+    hdrs = [
+      "syscalls.h",
+      "fd.h",
+      "file_clock.h",
+      "ioctl_fuse_backing_open.h",
+      "ioctl_requests.h",
+    ],
+    srcs = [
+      "syscalls.cc",
+      "fd.cc",
+    ],
+    deps = [
+      ":capability_set",
+      ":clock_reading",
+      ":escape",
+      ":fd_raw",
+      ":msan",
+      ":poll_timeout",
+      ":ret_check",
+      ":status",
+      "@absl//absl/base:core_headers",
+      "@absl//absl/base:nullability",
+      "@absl//absl/cleanup",
+      "@absl//absl/container:fixed_array",
+      "@absl//absl/functional:any_invocable",
+      "@absl//absl/functional:function_ref",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/strings:str_format",
+      "@absl//absl/time",
+      "@absl//absl/types:optional_ref",
+    ],
+)
+
+# Process-control wrappers (fork, execv, waitpid, dup2, _exit): the benchmark
+# driver (bench/) and the mount.dcfs wrapper, which forks the
+# daemon and runs mount(8). The daemon itself never serves from a process it
+# did not start: tools/banned_symbols.txt allows execv from this library only.
+cc_library(
+    name = "syscalls_process",
+    srcs = ["syscalls_process.cc"],
+    hdrs = ["syscalls_process.h"],
+    visibility = [
+        "//bench:__pkg__",
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//examples/loopback:__pkg__",
+        "//test/qemu:__pkg__",
+        "//third_party/linux:__pkg__",
+        "//third_party/pynfs:__pkg__",
+        "//tools:__pkg__",
+        "//tools/agents:__pkg__",
+        "//tools/base:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
+    deps = [
+      ":fd_raw",
+      ":status",
+      ":syscalls",
+        "@absl//absl/container:fixed_array",
+      "@absl//absl/base:nullability",
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+# Every C++ source of this package, for //tools:approved_macros_test;
+# tools/repo_shape.py checks that no package with C++ lacks this group.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob(["*.cc", "*.h"]),
+    visibility = [
+        "//formal:__pkg__",
+        "//tools:__pkg__",
+        "//tools/fuse_extract:__pkg__",
+    ],
+)
+
+# The IR of the production libraries, for //tools/dedup:ir_dups_all.
+ir_modules_here()
+
+style_findings_here()

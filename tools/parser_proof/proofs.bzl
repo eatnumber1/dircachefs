@@ -51,7 +51,7 @@ def _harness(name, source, defines, overrides, deps = [], keep = None):
             ":row_shapes_lib",
             "//dcfs:fuse_wire",
             "//dcfs:linux_uapi_fuse",
-            "//dcfs:span_of",
+            "//bedrock:span_of",
             "//tools/fuse_extract:decoder_reference_lib",
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
@@ -146,7 +146,7 @@ def canary(
     cc_library(
         name = name + "_plant_lib",
         srcs = [":" + name + "_plant"],
-        deps = ["//dcfs:fuse_wire", "//dcfs:status"] + deps,
+        deps = ["//dcfs:fuse_wire", "//bedrock:status"] + deps,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     _harness(
@@ -198,10 +198,10 @@ def call_run(
             ":io_ghost",
             "//dcfs:as_caller",
             "//dcfs:backing",
-            "//dcfs:capability_set",
+            "//bedrock:capability_set",
             "//dcfs:credentials",
             "//dcfs:fuse_init_policy",
-            "//dcfs:syscalls",
+            "//bedrock:syscalls",
             "@absl//absl/status",
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",

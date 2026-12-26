@@ -54,7 +54,7 @@ dcfs/dir_cache_fs_test.cc|TEST_F(ctx_.dirty.durable)|unordered_walk|2
 dcfs/dir_cache_fs_test.cc|TEST_F(ctx_.fills.inflight)|unordered_walk|5
 # the table is built from an initializer list into a static NoDestructor,
 # then only looked up by name: no walk
-dcfs/errno.cc|NameToErrnoTable(absl::flat_hash_map)|unordered_walk|1
+bedrock/errno.cc|NameToErrnoTable(absl::flat_hash_map)|unordered_walk|1
 # copied into the snapshot, whose only reader is ClearDirty, which puts it
 # in a btree_set: sorted before use
 dcfs/metadata_cache.cc|BeginSync(ctx.open_for_write)|unordered_walk|1

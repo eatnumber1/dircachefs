@@ -28,7 +28,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "test/qemu/guest_closure.h"
 
 namespace {

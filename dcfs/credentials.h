@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "dcfs/capability_set.h"
+#include "bedrock/capability_set.h"
 
 namespace dcfs {
 

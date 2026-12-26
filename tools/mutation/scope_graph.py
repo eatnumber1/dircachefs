@@ -4,8 +4,9 @@
 scope.txt names files and the library that compiles each by hand. For a
 one-off run over every branch of dcfs the list is not kept by hand: a new
 file must be in without anybody thinking of it. It comes from the rules of
-`bazel query 'kind("cc_.* rule", //dcfs/...)'` (as streamed JSON) and from
-the files git lists under dcfs/:
+`bazel query 'kind("cc_.* rule", //bedrock/... + //dcfs/...)'`
+(as streamed JSON) and from
+the files git lists under bedrock/ and dcfs/:
 
 - a file that a library or binary which is not testonly owns (`srcs` or
   `hdrs`) is shipped: it is in, with that rule as its target;
@@ -66,7 +67,8 @@ def shipped(rule):
     return rule["kind"] in SHIPPED_KINDS and not rule["testonly"]
 
 
-INCLUDE = re.compile(rb'^[ \t]*#[ \t]*include[ \t]*"(dcfs/[^"]+)"', re.M)
+INCLUDE = re.compile(
+    rb'^[ \t]*#[ \t]*include[ \t]*"((?:bedrock|dcfs)/[^"]+)"', re.M)
 
 
 def included_by(path, read, seen=None):

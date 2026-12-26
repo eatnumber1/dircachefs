@@ -1,8 +1,8 @@
 # docs/style.md 1.2 (ownership), the backing filesystem: a BackingFd is made
 # from a FileDescriptor and unwrapped only through BackingAccess
-# (dcfs/backing_fd.h), so that a call on the backing filesystem cannot reach
-# the thin calls of dcfs/syscalls.h. Reported in our C++ except in the
-# holders (dcfs/backing_syscalls.{h,cc}, the overloads; dcfs/backing_fd.h;
+# (bedrock/backing_fd.h), so that a call on the backing filesystem cannot reach
+# the thin calls of bedrock/syscalls.h. Reported in our C++ except in the
+# holders (bedrock/backing_syscalls.{h,cc}, the overloads; bedrock/backing_fd.h;
 # dcfs/testonly/backing_adopt.{h,cc} and its test):
 # - a reference to Wrap, Get or Release: a call, a call through an object, a
 #   pointer to one, an argument of a template, a using-declaration; not the
@@ -18,8 +18,8 @@
 # a shipped target cannot depend on AdoptBacking.
 let backingAccessMember namedDecl(hasAnyName("::dcfs::BackingAccess::Wrap", "::dcfs::BackingAccess::Get", "::dcfs::BackingAccess::Release"))
 let backingAccessRecord cxxRecordDecl(hasName("::dcfs::BackingAccess"))
-match declRefExpr(to(backingAccessMember), unless(hasAncestor(substNonTypeTemplateParmExpr())), unless(isExpansionInFileMatching("(^|/)(dcfs/(backing_syscalls|backing_fd|testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")
-match memberExpr(member(backingAccessMember), unless(isExpansionInFileMatching("(^|/)(dcfs/(backing_syscalls|backing_fd|testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")
-match dependentScopeDeclRefExpr(anyOf(hasDependentName("Wrap"), hasDependentName("Get"), hasDependentName("Release")), hasAncestor(nonTypeTemplateParmDecl()), unless(isExpansionInFileMatching("(^|/)(dcfs/(backing_syscalls|backing_fd|testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")
-match usingDecl(hasAnyUsingShadowDecl(hasTargetDecl(backingAccessMember)), unless(isExpansionInFileMatching("(^|/)(dcfs/(backing_syscalls|backing_fd|testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")
-match typedefNameDecl(hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(backingAccessRecord)))), unless(isExpansionInFileMatching("(^|/)(dcfs/(backing_syscalls|backing_fd|testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")
+match declRefExpr(to(backingAccessMember), unless(hasAncestor(substNonTypeTemplateParmExpr())), unless(isExpansionInFileMatching("(^|/)(bedrock/(backing_syscalls|backing_fd)[.](cc|h)|dcfs/(testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")
+match memberExpr(member(backingAccessMember), unless(isExpansionInFileMatching("(^|/)(bedrock/(backing_syscalls|backing_fd)[.](cc|h)|dcfs/(testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")
+match dependentScopeDeclRefExpr(anyOf(hasDependentName("Wrap"), hasDependentName("Get"), hasDependentName("Release")), hasAncestor(nonTypeTemplateParmDecl()), unless(isExpansionInFileMatching("(^|/)(bedrock/(backing_syscalls|backing_fd)[.](cc|h)|dcfs/(testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")
+match usingDecl(hasAnyUsingShadowDecl(hasTargetDecl(backingAccessMember)), unless(isExpansionInFileMatching("(^|/)(bedrock/(backing_syscalls|backing_fd)[.](cc|h)|dcfs/(testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")
+match typedefNameDecl(hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(backingAccessRecord)))), unless(isExpansionInFileMatching("(^|/)(bedrock/(backing_syscalls|backing_fd)[.](cc|h)|dcfs/(testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")

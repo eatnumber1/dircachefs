@@ -52,10 +52,10 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/glob_match.h"
@@ -381,7 +381,7 @@ absl::StatusOr<std::string> CopyFileRangeOutcome(std::string_view path) {
       syscalls::open(absl::StrCat(path, ".source"), O_RDONLY);
   if (!src.ok()) return Outcome(src.status());
 
-  // dcfs/backing_syscalls.h:CopyFileRange copies up to len bytes at explicit
+  // bedrock/backing_syscalls.h:CopyFileRange copies up to len bytes at explicit
   // offsets without moving either descriptor's offset.
   return Outcome(
       BackingCopyFileRange(*src, 0, *dst, 0, kCopySourceData.size(), 0)

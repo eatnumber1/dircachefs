@@ -16,7 +16,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "dcfs/testonly/files.h"
 #include "tools/base/environment.h"
 #include "tools/fuse_extract/table.h"

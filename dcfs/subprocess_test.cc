@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests of the helper that runs a program and reads its output, over the
 // programs the guest has (busybox's).
-#include "dcfs/subprocess.h"
+#include "bedrock/subprocess.h"
 
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
@@ -39,11 +39,11 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"

@@ -7,8 +7,8 @@
 
 #include <string_view>
 
+#include "bedrock/syscalls.h"
 #include "dcfs/dcfs_ioctl.h"
-#include "dcfs/syscalls.h"
 
 namespace dcfs {
 

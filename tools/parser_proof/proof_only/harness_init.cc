@@ -13,9 +13,9 @@
 #include <cstdint>
 
 #include "absl/status/statusor.h"
+#include "bedrock/span_of.h"
 #include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_wire.h"
-#include "dcfs/span_of.h"
 #include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/harness_common.h"
 

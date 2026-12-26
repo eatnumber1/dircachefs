@@ -11,8 +11,8 @@
 #include <cstdint>
 #include <span>
 
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gtest/gtest.h"
 

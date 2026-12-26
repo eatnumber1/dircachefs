@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "absl/status/status_matchers.h"
-#include "dcfs/span_of.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls_process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

@@ -16,7 +16,7 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/subvolume.h"  // IWYU pragma: export
 

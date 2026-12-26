@@ -62,7 +62,7 @@ the rule), `-` for none.
 | `atoi`, `strtoul`, `std::stoi` (errors lost or thrown) | `absl::SimpleAtoi(sv, &out)` (bool, tolerates surrounding whitespace, range-checked), `SimpleAtob`, `SimpleAtod`, `SimpleHexAtoi` | `strings/numbers.h` | 1.2 (no exceptions) |
 | `strtod`, `std::stod` | `absl::SimpleAtod`; `absl::from_chars` for a pointer range | `strings/numbers.h`, `strings/charconv.h` | - |
 | a hand-written hex table / `%02x` loop over bytes | `absl::BytesToHexString(sv)`, `absl::HexStringToBytes(hex, &out)` (bool) | `strings/escaping.h` | adv. |
-| hand-written C-style escaping of bytes | `absl::CEscape`, `CHexEscape` (octal vs `\xNN`), `CUnescape`; `Utf8Safe...` variants keep valid UTF-8. NB dcfs's own `EscapeBytes` (`dcfs/escape.h`) is the one escaping for names; `CHexEscape` also escapes `'`, so it is not a drop-in | `strings/escaping.h` | `dcfs/escape.h` is the rule (1.8, "Names are bytes") |
+| hand-written C-style escaping of bytes | `absl::CEscape`, `CHexEscape` (octal vs `\xNN`), `CUnescape`; `Utf8Safe...` variants keep valid UTF-8. NB dcfs's own `EscapeBytes` (`bedrock/escape.h`) is the one escaping for names; `CHexEscape` also escapes `'`, so it is not a drop-in | `strings/escaping.h` | `bedrock/escape.h` is the rule (1.8, "Names are bytes") |
 | hand-written base64 | `absl::Base64Escape` / `Base64Unescape`, `WebSafeBase64Escape` / `...Unescape` | `strings/escaping.h` | - |
 | hand-written percent-encoding | `absl::UrlEscape` / `UrlUnescape`, `UrlEscapePlus` / `UrlUnescapePlus` (check the usage note: a component, not a whole URL) | `strings/escaping.h` | - |
 | `std::string::replace` / `find` loops | `absl::StrReplaceAll(s, {{"a", "b"}, ...})` | `strings/str_replace.h` | - |
@@ -122,12 +122,12 @@ the rule), `-` for none.
 | an `int` error code, `errno` out of a syscall wrapper, a `bool` plus an out parameter | `absl::Status` / `absl::StatusOr<T>` | `status/status.h`, `status/statusor.h` | 1.6 |
 | `if (!s.ok()) return s;` | `RETURN_IF_ERROR(expr);` (short name; `ABSL_RETURN_IF_ERROR` is the long one, to be swept) | `status/status_macros.h` | 1.6 |
 | `auto r = F(); if (!r.ok()) return r.status(); x = *r;` | `ASSIGN_OR_RETURN(x, F());` | `status/status_macros.h` | 1.6 |
-| `absl::InternalError(absl::StrCat(...))` or any `absl::XError(...)` in production | `return InternalErrorBuilder() << "..." << x;` (dcfs helpers over `absl::StatusBuilder`, `dcfs/status.h`); `absl::StatusBuilder(absl::StatusCode::kX)` where no helper exists | `status/status_builder.h` | 1.6 |
+| `absl::InternalError(absl::StrCat(...))` or any `absl::XError(...)` in production | `return InternalErrorBuilder() << "..." << x;` (dcfs helpers over `absl::StatusBuilder`, `bedrock/status.h`); `absl::StatusBuilder(absl::StatusCode::kX)` where no helper exists | `status/status_builder.h` | 1.6 |
 | `absl::Status(s.code(), s.message() + "...")` to add context (drops payloads) | `absl::StatusBuilder(s) << "while ..."` or `RETURN_IF_ERROR(expr) << "..."` (keeps the errno payload) | `status/status_builder.h` | 1.6 |
 | `absl::ErrnoToStatus(errno, what)` | `dcfs::ErrnoToStatus(errno, what)` (adds the `kErrnoTypeUrl` payload that `StatusToErrno` reads); never Abseil's | `status/status.h` | 1.6, `no` |
 | `status.code() == absl::StatusCode::kNotFound` | `absl::IsNotFound(status)` and the other `Is...` predicates | `status/status.h` | 1.6 |
 | a dropped status | `status.IgnoreError()` (on purpose, with a reason) | `status/status.h` | 1.2 |
-| `assert(...)`, `abort()`, `ABSL_ASSERT`, `ABSL_HARDENING_ASSERT`, `ABSL_UNREACHABLE`, `ABSL_DIE_IF_NULL` in production | `RET_CHECK(...)` (`dcfs/ret_check.h`): returns a `kInternal` `StatusBuilder`. The Abseil crash macros are crashes (russ, 2026-10-09: "no intentional crashes"; plan 25.9) | `base/macros.h`, `log/die_if_null.h` | no |
+| `assert(...)`, `abort()`, `ABSL_ASSERT`, `ABSL_HARDENING_ASSERT`, `ABSL_UNREACHABLE`, `ABSL_DIE_IF_NULL` in production | `RET_CHECK(...)` (`bedrock/ret_check.h`): returns a `kInternal` `StatusBuilder`. The Abseil crash macros are crashes (russ, 2026-10-09: "no intentional crashes"; plan 25.9) | `base/macros.h`, `log/die_if_null.h` | no |
 | `CHECK` / `CHECK_EQ` / `LOG(FATAL)` in production | the same ban (25.9; landed: no production site remains). Allowed in tests for setup failures | `log/check.h` | no (25.9) |
 | `std::cerr <<`, `fprintf(stderr, ...)` for diagnostics | `LOG(INFO/WARNING/ERROR)`; `VLOG(n)` guarded by `VLOG_IS_ON(n)` when it builds strings | `log/log.h`, `log/vlog_is_on.h` | 1.7 |
 | a log site that can fire per request | `LOG_EVERY_N(sev, n)`, `LOG_EVERY_N_SEC(sev, secs)`, `LOG_FIRST_N(sev, n)`, `LOG_EVERY_POW_2(sev)`; the `_IF_` forms add a condition. `LOG_EVERY_N_SEC` reads the clock: it is a rate limit, not a wait, and is fine under the no-timers rule | `log/log.h` | 1.7 |
@@ -154,7 +154,7 @@ The swaps above lean on names that are easy to lose or rename:
 `absl::erase_if`. All were present in 20260817.0 (checked 2026-10-10).
 Not in this pin: `absl::Nonnull<T>` / `Nullable<T>` template aliases (only
 the macros), `absl::InternalErrorBuilder` and its siblings (dcfs defines
-them in `dcfs/status.h`), `ASSERT_OK_AND_ASSIGN` (dcfs defines it in
+them in `bedrock/status.h`), `ASSERT_OK_AND_ASSIGN` (dcfs defines it in
 `dcfs/testonly/assert_ok_and_assign.h`).
 
 ## 2. By directory
@@ -299,8 +299,8 @@ files that include the header: prod / tests (counted at `89b917c`). Internal
 |---|---|---|
 | `status/status.h` | `absl::Status`, `absl::StatusCode`, `OkStatus()`, `absl::XError(msg)` constructors (not in production code: use the builders), `absl::IsNotFound(s)` and the other `Is...`, `StatusCodeToString`, `Status::SetPayload`/`GetPayload`/`IgnoreError`, `absl::ErrnoToStatus` (dcfs's own wrapper is used instead) | 46 / 33 |
 | `status/statusor.h` | `absl::StatusOr<T>`: `ok()`, `status()`, `*`/`->`, `value_or`, `emplace` | 48 / 26 |
-| `status/status_builder.h` | **Present in this pin.** `absl::StatusBuilder(code or status, loc)` with `<<` for context, `SetPrepend`, `SetAppend`, `SetPayload`, `With(policy)`, and the logging methods `Log`, `LogError`, `LogEveryN`, `VLog`, `EmitStackTrace` (rule: return or log, not both, 1.7). dcfs's `...ErrorBuilder()` helpers (`dcfs/status.h`) and `RET_CHECK` return one | 7 / 1 |
-| `status/status_macros.h` | **Present in this pin.** `ABSL_RETURN_IF_ERROR(expr) << "..."`, `ABSL_ASSIGN_OR_RETURN(lhs, expr)`; the unqualified `RETURN_IF_ERROR` / `ASSIGN_OR_RETURN` appear when `ABSL_DEFINE_UNQUALIFIED_STATUS_MACROS` is defined (`//dcfs:status` defines it). Rule 1.6 | 18 / 7 (almost all through the long names: 710 + 127 uses) |
+| `status/status_builder.h` | **Present in this pin.** `absl::StatusBuilder(code or status, loc)` with `<<` for context, `SetPrepend`, `SetAppend`, `SetPayload`, `With(policy)`, and the logging methods `Log`, `LogError`, `LogEveryN`, `VLog`, `EmitStackTrace` (rule: return or log, not both, 1.7). dcfs's `...ErrorBuilder()` helpers (`bedrock/status.h`) and `RET_CHECK` return one | 7 / 1 |
+| `status/status_macros.h` | **Present in this pin.** `ABSL_RETURN_IF_ERROR(expr) << "..."`, `ABSL_ASSIGN_OR_RETURN(lhs, expr)`; the unqualified `RETURN_IF_ERROR` / `ASSIGN_OR_RETURN` appear when `ABSL_DEFINE_UNQUALIFIED_STATUS_MACROS` is defined (`//bedrock:status` defines it). Rule 1.6 | 18 / 7 (almost all through the long names: 710 + 127 uses) |
 | `status/status_matchers.h` | Test matchers: `IsOk()`, `IsOkAndHolds(m)`, `StatusIs(code, msg)`, `CanonicalStatusIs`, `ABSL_EXPECT_OK`, `ABSL_ASSERT_OK`. Rule 2 | 0 / 28 |
 | `status/status_payload_printer.h` | A hook to print payloads in `Status::ToString` | 0 / 0 |
 
@@ -323,7 +323,7 @@ files that include the header: prod / tests (counted at `89b917c`). Internal
 | `strings/charset.h` | `absl::CharSet`: a `constexpr` bit set of bytes | 0 / 0 |
 | `strings/charconv.h` | `absl::from_chars` for `float`/`double` (a C++17 polyfill) | 0 / 0 |
 | `strings/resize_and_overwrite.h` | `absl::StringResizeAndOverwrite(str, n, op)` (C++23 `resize_and_overwrite`) | 0 / 0 |
-| `strings/cord.h`, `cord_buffer.h` | `absl::Cord`: a rope of reference-counted chunks, cheap to append, prepend and share, slow for random access. Use for large payloads that are spliced or shared across an API; **not** for ordinary strings (construction overhead). `absl::CopyCordToString`, `Cord::Flatten`, `CordBuffer` for building one in place. dcfs uses it only because `Status::SetPayload` takes a `Cord` (`dcfs/status.cc`, `sqlite.cc`) | 4 / 1 |
+| `strings/cord.h`, `cord_buffer.h` | `absl::Cord`: a rope of reference-counted chunks, cheap to append, prepend and share, slow for random access. Use for large payloads that are spliced or shared across an API; **not** for ordinary strings (construction overhead). `absl::CopyCordToString`, `Cord::Flatten`, `CordBuffer` for building one in place. dcfs uses it only because `Status::SetPayload` takes a `Cord` (`bedrock/status.cc`, `sqlite.cc`) | 4 / 1 |
 | `strings/has_absl_stringify.h`, `has_ostream_operator.h` | Detection traits: not for dcfs code | 0 / 0 |
 
 ### synchronization
@@ -356,7 +356,7 @@ bounded one).
 | Header | Purpose and entry points | dcfs uses |
 |---|---|---|
 | `types/span.h` | `absl::Span<T>`, `Span<const T>`, `MakeSpan`, `MakeConstSpan`: a view of contiguous elements (compare `std::span`, which the header lists the differences from) | 0 / 0 |
-| `types/source_location.h` | `absl::SourceLocation::current()` as a defaulted parameter, for builders that record the caller's line (`dcfs/status.h` uses it) | 5 / 3 |
+| `types/source_location.h` | `absl::SourceLocation::current()` as a defaulted parameter, for builders that record the caller's line (`bedrock/status.h` uses it) | 5 / 3 |
 | `types/optional_ref.h` | `absl::optional_ref<T>`: an optional-like view of a pointer that accepts rvalues | 0 / 0 |
 | `types/any_span.h` | `absl::AnySpan<T>`: a view over any random-access container, with element projection | 0 / 0 |
 | `types/optional.h`, `variant.h`, `any.h`, `compare.h` | Deprecated aliases of `std::optional`, `std::variant`, `std::any`, the ordering types: use `std::`. Rule 1.2 | 1 / 0 (an unused include of `optional.h`) |
@@ -432,7 +432,7 @@ xargs grep -nE 'PATTERN' < /tmp/prod.txt     # the pattern is in the row
 |---|---|---|---|---|
 | 1 | string built by `+` with a literal: `" *\+ *[a-z_]\|[a-z_)] *\+ *"` | 21 lines, 4 files (one more is a comment) | 29 lines, 9 files | `bench/dcfs_bench.cc` 15, `bench/dm_delay.cc` 2, `bench/process.cc` 3, `dcfs/umount_helper.cc:101` (the only one in the daemon). `StrCat`. Tests: `syscalls_test.cc` 12, `absolute_paths_test.cc` 6, `umount_helper_test.cc` 5 |
 | 2 | `std::to_string` | 3 lines, 2 files | 11 | `bench/dcfs_bench.cc:305,308`, `bench/process.cc:111`: drop into `StrCat`. Tests: `syscalls_test.cc` 6, `umount_helper_test.cc` 3 |
-| 3 | `+=` of a literal or `std::string`: `\+= *(std::to_string\|"\|std::string)` | 7 lines, 2 files | 0 | `dcfs/escape.cc` (6: the byte escaper, see row 11), `bench/process.cc:52` |
+| 3 | `+=` of a literal or `std::string`: `\+= *(std::to_string\|"\|std::string)` | 7 lines, 2 files | 0 | `bedrock/escape.cc` (6: the byte escaper, see row 11), `bench/process.cc:52` |
 | 4 | `snprintf`/`sprintf`/`printf`: `\bs?n?printf\(` | 8 lines, 4 files | 1 | `bench/dm_delay.cc` 4, `bench/tree.cc` 2, `bench/dcfs_bench.cc:440`, `test/qemu/testdata/cov_fixture.cc:11` (a fixture whose output a test reads: leave). `StrFormat`; the `dm_delay.cc` ones fill fixed-size C structs, so `snprintf` into a field may stay |
 | 5 | `strtoull`/`atoi`/`std::stoi`: `\b(std::sto(i\|l\|ul\|ll\|ull\|d\|f)\|atoi\|atol\|strtoul?l?\|strtod)\(` | 8 lines, 2 files | 0 | `bench/dcfs_bench.cc` 7 (flag parsing: `SimpleAtoi` also reports a bad number, `strtoull` silently yields 0), `bench/process.cc:115` |
 | 6 | `.find(x) != npos`: `find\([^)]*\) *(==\|!=) *(std::)?(string\|string_view)::npos` | 4 lines, 3 files | 1 | `bench/process.cc:36,37`, `dcfs/fsck.cc:159`, `dcfs/mount_dcfs.cc:115`: `absl::StrContains` |
@@ -440,7 +440,7 @@ xargs grep -nE 'PATTERN' < /tmp/prod.txt     # the pattern is in the row
 | 8 | hand-written split by `find`/`substr` | 3 sites | - | `dcfs/backing.cc:146` `SplitXattrList` (NUL-separated: `absl::StrSplit(buf, '\0')` leaves a trailing empty piece the loop does not, so add `absl::SkipEmpty()` and check that an empty name cannot occur), `dcfs/mount_dcfs.cc:111,243-248` (a `name[=value]` split where "no `=`" differs from "empty value"; `StrSplit` into a pair would lose that: look before changing), `bench/tree.cc:40,91` |
 | 9 | `std::function`: `std::function` | 2 lines, 1 file | 29 lines, 3 files | `dcfs/session_loop.h:50,64`: a stored one-shot callback, `absl::AnyInvocable<void()>`. Tests: `dir_cache_fs_test.cc` 24 (hooks held in statics), `testonly/invariant_checker.h` 4, `startup_channel_fault_test.cc` 1: hooks that are stored are `AnyInvocable`; ones only passed down are `FunctionRef` |
 | 10 | `std::map`/`std::set`: `std::(map\|set\|multimap\|multiset)<` | 1 line | 21 lines, 5 files | `bench/dcfs_bench.cc:68` (`by_name`); tests: `testonly/trace_recorder.h` 12, `dir_cache_fs_test.cc` 5. `btree_map` if the order is needed, else `flat_hash_map` |
-| 11 | hand-rolled hex: `0123456789abcdef\|%0?[0-9]*l?l?[xX]\|std::hex` | 3 lines, 3 files | 1 | `dcfs/escape.cc:11` (`kHexDigits`, the byte escaper: not identical to `CHexEscape`, which also escapes `'`; keep unless russ rules otherwise), `dcfs/file_handle.cc:109-112` (a `StrAppendFormat("%02x")` loop: `absl::BytesToHexString` after a `string_view` cast), `dcfs/device_id.cc:60` (a dashed 16-byte UUID: no one-call equivalent; leave) |
+| 11 | hand-rolled hex: `0123456789abcdef\|%0?[0-9]*l?l?[xX]\|std::hex` | 3 lines, 3 files | 1 | `bedrock/escape.cc:11` (`kHexDigits`, the byte escaper: not identical to `CHexEscape`, which also escapes `'`; keep unless russ rules otherwise), `dcfs/file_handle.cc:109-112` (a `StrAppendFormat("%02x")` loop: `absl::BytesToHexString` after a `string_view` cast), `dcfs/device_id.cc:60` (a dashed 16-byte UUID: no one-call equivalent; leave) |
 | 12 | iterator-pair `std::` algorithms: `std::(copy\|sort\|find\|find_if\|any_of\|all_of\|none_of\|count\|count_if\|equal\|fill\|reverse\|remove_if\|unique\|transform\|accumulate\|binary_search\|lower_bound\|upper_bound\|for_each)\(` | 11 lines, 6 files | 12 lines, 5 files | Prod: `backing.cc:1133`, `device_id.cc:47,157,189`, `dir_cache_fs.cc:2547,2559`, `file_handle.cc:184`, `metadata_cache.cc:1864,1870`, `mount_dcfs.cc:286,341`. Rule 1.2, which 25.17 enforces with a shrinking allowlist (six sites); `device_id.cc:47` is a deliberate sub-range |
 | 13 | `std::vector<T> name(n)`: `std::vector<[^;]*> +[a-z_]+\([^)]+\);` | 5 lines, 4 files (two are `words(argv+1, argv+argc)`, a range, not a buffer) | 7 | `bench/dcfs_bench.cc:87`, `bench/dm_delay.cc:99` (`FixedArray<char>`; 25.12's check covers `dcfs/` only, so `bench/` is open), `dcfs/fuse_request.cc:178` (resized after: the allowlisted one) |
 | 14 | `std::chrono`, `<chrono>` | 0 | 7 lines, 1 file | `dcfs/dir_cache_fs_test.cc:7560-7583`: a `steady_clock` stopwatch in one test; `absl::Now()` and `absl::Duration`, or the test's injected clock |

@@ -28,10 +28,10 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/status.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/mount_flags.h"
 #include "dcfs/mounts_below.h"
-#include "dcfs/status.h"
 
 namespace dcfs {
 namespace {

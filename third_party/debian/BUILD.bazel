@@ -286,7 +286,7 @@ cc_library(
     srcs = ["debs_lock.cc"],
     hdrs = ["debs_lock.h"],
     deps = [
-        "//dcfs:status",
+        "//bedrock:status",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -323,9 +323,9 @@ cc_binary(
     visibility = ["//tools:__pkg__"],
     deps = [
         ":debs_lock",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/base:nullability",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -354,7 +354,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//dcfs:status",
+        "//bedrock:status",
         "//dcfs/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status",
@@ -480,7 +480,7 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":tree_links_lib",
-        "//dcfs:span_of",
+        "//bedrock:span_of",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
     ],
@@ -492,7 +492,7 @@ cc_binary(
     srcs = ["debian_exec.cc"],
     visibility = ["//visibility:public"],
     deps = [
-        "//dcfs:span_of",
+        "//bedrock:span_of",
         "//test/qemu:null_terminated_span",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -629,7 +629,7 @@ cc_library(
     srcs = ["closure_check.cc"],
     hdrs = ["closure_check.h"],
     deps = [
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -649,7 +649,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":closure_check",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/algorithm:container",

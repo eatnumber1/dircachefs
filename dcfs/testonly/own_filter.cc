@@ -12,9 +12,9 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/fd.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
 #include "gtest/gtest.h"
 #include "tools/base/environment.h"
 

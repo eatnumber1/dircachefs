@@ -2,7 +2,7 @@
 #ifndef DCFS_TESTONLY_CAPABILITIES_H_
 #define DCFS_TESTONLY_CAPABILITIES_H_
 
-#include "dcfs/capability_set.h"
+#include "bedrock/capability_set.h"
 
 namespace dcfs {
 

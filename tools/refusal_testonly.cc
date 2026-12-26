@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/syscalls.h"
 #include "gtest/gtest.h"
 #include "tools/refusal.h"
 

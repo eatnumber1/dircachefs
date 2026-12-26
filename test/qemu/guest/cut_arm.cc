@@ -14,7 +14,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/status.h"
+#include "bedrock/status.h"
 #include "test/qemu/cut_boot.h"
 #include "test/qemu/guest/kernel_log.h"
 #include "test/qemu/guest/kernel_oops.h"

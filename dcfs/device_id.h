@@ -8,8 +8,8 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "bedrock/fd.h"
 #include "dcfs/backing_filesystem.h"  // IWYU pragma: export
-#include "dcfs/fd.h"
 
 namespace dcfs {
 

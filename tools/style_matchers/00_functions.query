@@ -8,7 +8,7 @@
 # (`= default`, `= delete`: function_bodiless). Its `let`s are the prelude of
 # every file of this directory (tools/style_checks.py, gen_config): `ours`,
 # the one path filter of the matchers.
-let ours isExpansionInFileMatching("(^|/)(dcfs|tools|bench|examples|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
+let ours isExpansionInFileMatching("(^|/)(bedrock|dcfs|tools|bench|examples|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
 let ourFunction functionDecl(isDefinition(), unless(cxxMethodDecl(ofClass(isLambda()))), ours)
 match functionDecl(ourFunction, unless(isDefaulted()), unless(isDeleted()), hasBody(compoundStmt().bind("function_body"))).bind("function_with_body")
 match functionDecl(ourFunction, anyOf(isDefaulted(), isDeleted(), unless(hasBody(compoundStmt())))).bind("function_bodiless")

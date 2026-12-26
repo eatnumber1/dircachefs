@@ -26,14 +26,14 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "bedrock/capability_set.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/backing.h"
-#include "dcfs/capability_set.h"
 #include "dcfs/credentials.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/proc_status.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
 
 namespace dcfs {
 

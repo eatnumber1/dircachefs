@@ -16,9 +16,9 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/capability_set.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/capability_set.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 
 namespace dcfs {
 namespace {

@@ -11,7 +11,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
-#include "dcfs/status.h"
+#include "bedrock/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

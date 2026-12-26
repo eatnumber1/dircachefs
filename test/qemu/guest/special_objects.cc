@@ -11,8 +11,8 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/status/status.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 
 namespace dcfs {
 namespace {

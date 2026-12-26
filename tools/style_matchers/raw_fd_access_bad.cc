@@ -1,8 +1,8 @@
 // Known-bad input of raw_fd_access.query: an int taken out of a
 // FileDescriptor, outside the files that hold the passkey: through
 // operator*, through Release, and through the FdAccess helpers that make the
-// passkey. FileDescriptor and FdAccess here stand in for dcfs/fd.h and
-// dcfs/fd_raw.h; the matcher names the real classes.
+// passkey. FileDescriptor and FdAccess here stand in for bedrock/fd.h and
+// bedrock/fd_raw.h; the matcher names the real classes.
 #include <utility>
 
 namespace dcfs {
@@ -20,7 +20,7 @@ class DirFd {
   const FileDescriptor *descriptor() const;
 };
 
-// Shaped like dcfs/fd_raw.h: member templates, the descriptor() form for
+// Shaped like bedrock/fd_raw.h: member templates, the descriptor() form for
 // DirFd. This file is no holder, so the matcher reports the calls in the
 // templates too.
 class FdAccess {

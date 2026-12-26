@@ -15,8 +15,8 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

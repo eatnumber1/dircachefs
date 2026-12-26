@@ -32,11 +32,11 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/fusectl.h"
-#include "dcfs/syscalls.h"
 
 namespace dcfs {
 namespace {

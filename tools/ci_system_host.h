@@ -14,7 +14,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 #include "tools/ci_test_driver.h"
 
 namespace dcfs {
@@ -37,7 +37,8 @@ class CiSystemHost : public CiHost {
   void Err(std::string_view text) override;
 
   // From now on Run sends its child the signals that `signals` (a signalfd
-  // whose signals the process has blocked) yields: dcfs/subprocess.h says how.
+  // whose signals the process has blocked) yields: bedrock/subprocess.h says
+  // how.
   void ForwardSignals(FileDescriptor signals) { signals_ = std::move(signals); }
 
  private:

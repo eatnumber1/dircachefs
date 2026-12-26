@@ -53,7 +53,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/interrupts.h"

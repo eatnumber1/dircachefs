@@ -59,7 +59,7 @@
 #   `ExitIfNotRestored(absl::Status(syscalls::setfsuid(0)))` has the
 #   functional cast between the call and its argument, which is not an
 #   implicit node, so it is refused too.
-# What this does not see: what those four wrappers of dcfs/syscalls.cc
+# What this does not see: what those four wrappers of bedrock/syscalls.cc
 # themselves run after the system call fails and before they return.
 # alias: it names Abseil's own log classes (LogMessage and the fatal ones),
 # which no code of ours aliases; a LOG macro expands to the class by name.

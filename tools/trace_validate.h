@@ -12,7 +12,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
-#include "dcfs/subprocess.h"
+#include "bedrock/subprocess.h"
 #include "re2/re2.h"
 
 // Trace validation of a QEMU guest run (formal/README.md, "Trace

@@ -6,8 +6,8 @@
 #ifndef DCFS_TESTONLY_BACKING_ADOPT_H_
 #define DCFS_TESTONLY_BACKING_ADOPT_H_
 
-#include "dcfs/backing_fd.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_fd.h"
+#include "bedrock/fd.h"
 
 namespace dcfs {
 

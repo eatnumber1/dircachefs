@@ -21,11 +21,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/strings/strip.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/fd_raw.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/fd_raw.h"
+#include "bedrock/status.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/status.h"
 
 namespace dcfs {
 namespace {

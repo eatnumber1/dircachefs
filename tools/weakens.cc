@@ -30,7 +30,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/status.h"
+#include "bedrock/status.h"
 #include "tools/command_runner.h"
 #include "tools/test_label.h"
 #include "tools/weakens_build.h"

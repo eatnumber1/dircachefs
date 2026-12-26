@@ -378,29 +378,28 @@ use it as design guidance rather than firm rules."
   inode numbers, `size_t` sizes, `off_t` offsets, `int` for flags and errnos
   (a descriptor is a `FileDescriptor`, see Ownership).
 - A pointer and a count from outside (argv, kernel, libc, SQLite) become a
-  span only through `dcfs::SpanOf` (`dcfs/span_of.h`), the one home of the
+  span only through `dcfs::SpanOf` (`bedrock/span_of.h`), the one home of the
   unsafe_buffer_usage pragma. [details](/docs/rules/style/span-of-factory.md)
-- **Ownership**: an owned descriptor is a `FileDescriptor` (`dcfs/fd.h`),
+- **Ownership**: an owned descriptor is a `FileDescriptor` (`bedrock/fd.h`),
   passed by value to hand it over; a borrowed one is a `const FileDescriptor &`
   parameter, and an optional borrowed one an
   `absl::optional_ref<const FileDescriptor>` (russ, 2026-10-20: "dcfs/backing.cc
-  uses ints for FDs. Use FileDescriptor."). A call that returns a new
-  descriptor returns a `FileDescriptor`. The `*at` calls take a `DirFd` (a
-  borrowed descriptor, or `DirFd::kCwd`; an int cannot be one). The `int` is
-  for the syscall layer: the constructor from a number, `FileDescriptor::operator*`
-  and `Release` take a passkey (`dcfs/fd_raw.h`) that only `FdAccess` makes (its
+  uses ints for FDs. Use FileDescriptor."). A call that returns a new descriptor
+  returns a `FileDescriptor`. The `*at` calls take a `DirFd` (a borrowed
+  descriptor, or `DirFd::kCwd`; an int cannot be one). The `int` is for the
+  syscall layer: the constructor from a number, `FileDescriptor::operator*` and
+  `Release` take a passkey (`bedrock/fd_raw.h`) that only `FdAccess` makes (its
   members are public until `RealSyscalls` exists, and `fcntl` with `F_DUPFD` is
-  refused in `syscalls::fcntl`), and
-  `tools/style_matchers/raw_fd_access.query` reports a call of `operator*`,
-  `Release`, `FdAccess::Get` or `Release`, `syscalls::call_with_fd` or the
-  testonly number helpers outside the files that hold the passkey (the syscall
-  layer, the FUSE request, the tests' helpers and the six tests that need a
-  number); the build graph pins who may declare a dependency on
-  `dcfs/fd_raw.h` (`dcfs/fd_raw_users.txt`). A number
-  that a libc hook or a library owns is a `BorrowedFd`, which never closes it;
-  a descriptor that lives as long as the process is `Leak`ed. Scope-exit work
-  is `absl::Cleanup` (16 uses). In `dcfs/` only `syscalls.cc` calls `close()` by
-  hand.
+  refused in `syscalls::fcntl`), and `tools/style_matchers/raw_fd_access.query`
+  reports a call of `operator*`, `Release`, `FdAccess::Get` or `Release`,
+  `syscalls::call_with_fd` or the testonly number helpers outside the files that
+  hold the passkey (the syscall layer, the FUSE request, the tests' helpers and
+  the six tests that need a number); the build graph pins who may declare a
+  dependency on `bedrock/fd_raw.h` (`dcfs/fd_raw_users.txt`). A number that a
+  libc hook or a library owns is a `BorrowedFd`, which never closes it; a
+  descriptor that lives as long as the process is `Leak`ed. Scope-exit work is
+  `absl::Cleanup` (16 uses). Of the product only `bedrock/syscalls.cc` calls
+  `close()` by hand.
 - A switch over an enum of ours names every enumerator and has no `default`; a
   switch over anything else (Linux, libc, Abseil, an integer) has one. [details](/docs/rules/style/exhaustive-switches.md)
 - Keep no address of an element of a `flat_hash_*` or `btree_*` table: it
@@ -434,7 +433,7 @@ N2, N3, N5, N6). `backing` folded into `dcfs` as free functions (russ,
 2026-10-07: no exception) and is gone: `nested_dcfs_namespace` (below)
 refuses it back, and `tools/style_checks_allow.txt` holds no line of it.
 The syscall-shaped backing wrappers of
-`dcfs/backing_syscalls.h` all take a `Backing` prefix, uniformly
+`bedrock/backing_syscalls.h` all take a `Backing` prefix, uniformly
 (`BackingRead`, `BackingOpenat`, `BackingFsync`): every call site changes
 anyway, and once the qualifier goes a generic wrapper name would bind silently
 to a same-named member or test helper (`Write`, `Mount`), now and for every
@@ -563,7 +562,7 @@ hidden friend at `dcfs` scope. Two documented irregulars: `dup` is
 and `linux_dirent64` is a type (glibc has no `struct linux_dirent64`; the
 layout is from `man 2 getdents`), not a wrapper. The process-control wrappers
 (`fork`, `execv`, `waitpid`, `kill`, `dup2`, `_exit`) are in
-`dcfs/syscalls_process.h`, a separate library for `bench/` and the
+`bedrock/syscalls_process.h`, a separate library for `bench/` and the
 `mount.dcfs` wrapper's daemon fork, the umount helper and fsck.dcfs,
 the only one `tools/banned_symbols.txt` lets reference `execv`. `flock` is
 alone in `dcfs/syscalls_flock.h` (step 26.46). Why four libraries (25.57):
@@ -582,8 +581,8 @@ without dcfs's libraries; and `syscalls_flock.h` is its own target so that
 code to `//dcfs:instance_lock` and the umount helper's lock files (1.8).
 
 A wrapper whose descriptor or directory argument is on the backing filesystem
-also has an overload of the same name in `dcfs/backing_syscalls.h` taking
-`BackingFd` or `BackingDirFd` (`dcfs/backing_fd.h`); the thin functions of
+also has an overload of the same name in `bedrock/backing_syscalls.h` taking
+`BackingFd` or `BackingDirFd` (`bedrock/backing_fd.h`); the thin functions of
 `syscalls.h` do not accept those types, so a backing call reaches the
 overload. The typed overloads in that header are where fault injection and
 tracing live: each is one thin call, and the hooks are link-time wraps of its
@@ -610,9 +609,9 @@ any other file. A proc directory has no `poll` operation, and a file with
 none reports ready at once (`include/linux/poll.h:80`). So a `/proc/<pid>`
 fd is for signalling only: wait on a `clone3` or `pidfd_open` fd.
 
-No raw syscalls anywhere: call the `syscalls::` wrappers (`dcfs/syscalls.h`,
-`Backing*` for the backing filesystem), no `std::filesystem` or file stream; add
-a missing wrapper, do not work around it. [details](/docs/rules/style/no-raw-syscalls.md)
+No raw syscalls anywhere: call the `syscalls::` wrappers
+(`bedrock/syscalls.h`, `Backing*` for the backing filesystem), no
+`std::filesystem` or file stream; add a missing wrapper, never go around it. [details](/docs/rules/style/no-raw-syscalls.md)
 
 A helper that composes wrappers is CamelCase and lives in `dcfs/testonly/`
 when only tests use it, never in `dcfs::syscalls`. [details](/docs/rules/style/syscall-helpers-not-in-syscalls.md)
@@ -673,11 +672,11 @@ no `errno` outside the syscall wrappers. [details](/docs/rules/style/status-only
 2026-10-10): `RETURN_IF_ERROR` and `ASSIGN_OR_RETURN`, which
 `absl/status/status_macros.h` defines as aliases of `ABSL_RETURN_IF_ERROR`
 and `ABSL_ASSIGN_OR_RETURN` when `ABSL_DEFINE_UNQUALIFIED_STATUS_MACROS`
-is set; `//dcfs:status` sets it as a Bazel `defines` so every dependent
-gets it, and `dcfs/status.h` fails the build if it is missing (25.15).
+is set; `//bedrock:status` sets it as a Bazel `defines` so every dependent
+gets it, and `bedrock/status.h` fails the build if it is missing (25.15).
 Never the `ABSL_` form (25.17 swept the 835 uses on 2026-10-10; the
 repo-shape rule `absl_prefixed_status_macros` keeps them out). The tree defines no propagation macros. Its
-own macros are `RET_CHECK`, `RET_CHECK_EQ/NE/GT/OK` (`dcfs/ret_check.h`, 68
+own macros are `RET_CHECK`, `RET_CHECK_EQ/NE/GT/OK` (`bedrock/ret_check.h`, 68
 uses): they return a `kInternal` `StatusBuilder` and take `<<` context. Use
 `RET_CHECK` where a `Status` can be returned. Where it cannot (a libfuse
 callback, startup), a crash is still not the answer: the no-intentional-
@@ -692,8 +691,9 @@ them). A failure a callback cannot return is handled in place, once:
 `FuseRequest::ReplyNone` (FORGET has no reply to carry an error) refuses a
 second reply and logs it. Never `assert`.
 
-A status is built with `dcfs::ErrnoToStatus` or a builder of `dcfs/status.h`,
-never `absl::ErrnoToStatus` or an `absl::...Error` (russ: not `StrCat`). [details](/docs/rules/style/statusbuilder.md)
+A status is built with `dcfs::ErrnoToStatus` or a builder of
+`bedrock/status.h`, never `absl::ErrnoToStatus` or an `absl::...Error` (russ:
+not `StrCat`). [details](/docs/rules/style/statusbuilder.md)
 
 **Messages (russ's rules for accumulating Status messages).** A status
 gathers text as it travels up the call chain, joined as `first; added;
@@ -724,7 +724,7 @@ added`, so each function adds only what the reader above it cannot know.
 A syscall failure names the call and the arguments that identify the
 object: `openat(%d, <name>)` (`syscalls.cc:39`); a bare name when every
 argument is a descriptor (`"fstat"`). A name, symlink target or xattr name
-from the backing filesystem goes through `EscapeBytes` (`dcfs/escape.h`)
+from the backing filesystem goes through `EscapeBytes` (`bedrock/escape.h`)
 in every message and log line (`backing.cc:387`; `docs/design.md`, "File
 names are bytes"). Paths dcfs builds (`/proc/self/fd/N`) and flag values
 are text.
@@ -1074,9 +1074,9 @@ each.
   filesystem (the daemon's lock file in `/run/dcfs`, the fusectl
   directory) and never take a backing name. The split is enforced by the
   golden and a check: the backing functions are
-  `//dcfs:backing_syscalls`
+  `//bedrock:backing_syscalls`
   (`backing_syscalls.h`, `Backing*` in flat `dcfs`), the thin layer is
-  `//dcfs:syscalls` (`syscalls.h`, open to every target), and
+  `//bedrock:syscalls` (`syscalls.h`, open to every target), and
   `//tools:backing_syscalls_users_test` compares the targets that depend on
   the former with `dcfs/backing_syscalls_users.txt` (a new dependent is a
   reviewed edit; `dir_cache_fs` and `metadata_cache` are not on the list).
@@ -1120,10 +1120,10 @@ russ, 2026-10-12: "Comments explain invariants and the non-obvious why, never
 the obvious what or how." Apply the core principles:
 
 - **Self-explanatory code first.** Express preconditions, valid states, and
-  argument order through the type system (`SourceIdentity` in
-  dcfs/device_id.h, `FileHandle` in dcfs/file_handle.h), RAII wrappers (`FileDescriptor` in
-  dcfs/fd.h), `static_assert`, and C++20 `requires` concepts. Zero comments on
-  obvious accessors, getters, setters, or standard operators (`operator==` on
+  argument order through the type system (`SourceIdentity` in dcfs/device_id.h,
+  `FileHandle` in dcfs/file_handle.h), RAII wrappers (`FileDescriptor` in
+  bedrock/fd.h), `static_assert`, and C++20 `requires` concepts. Zero comments
+  on obvious accessors, getters, setters, or standard operators (`operator==` on
   `FileHandle` needs none). If a comment merely restates what the types, names,
   or compiler checks say, delete the comment.
 - **Document timeless invariants, footguns, and deliberate omissions.** Comments
@@ -1140,7 +1140,7 @@ the obvious what or how." Apply the core principles:
   - *Subtle kernel / hardware caveats*: Traps, signal safety, or platform
     behaviors. `setfsuid(2)` reports no failure and returns the previous fsuid,
     so `fsuid()` passes -1 (which changes nothing) and reads the value back
-    (dcfs/syscalls.h); `setfsuid()` checks that read-back.
+    (bedrock/syscalls.h); `setfsuid()` checks that read-back.
   - *Permanent bug workarounds*: Workarounds for infrastructure defects citing
     permanent trackers. Where the defect is a filesystem's behavior with no
     tracker, say what it does and what dcfs does about it: ext4 casefold

@@ -18,7 +18,8 @@ class DirFd {
   const FileDescriptor *descriptor() const;
 };
 
-// Shaped like dcfs/fd_raw.h: member templates, the descriptor() form for DirFd.
+// Shaped like bedrock/fd_raw.h: member templates, the descriptor() form for
+// DirFd.
 class FdAccess {
  public:
   template <typename Fd>

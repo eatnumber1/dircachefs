@@ -17,9 +17,9 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
 

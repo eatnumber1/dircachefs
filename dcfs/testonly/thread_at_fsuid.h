@@ -10,7 +10,7 @@
 #include "absl/log/check.h"
 #include "absl/status/statusor.h"
 #include "absl/synchronization/notification.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/syscalls.h"
 
 namespace dcfs {
 

@@ -160,36 +160,34 @@ than a mutation's (`WritebackSettings::AtimeWait`). A crash, a reboot or a
 remount of the backing recovers such rows (their attributes only:
 [Access times](#access-times)).
 
-**The clock.** dcfs reads the time only through `Context::now`: in
-production `FileClockNow` (`dcfs/file_clock.h`), the coarse clock from which
-the kernel takes the times of files, an `absl::SimulatedClock`'s in the tests
+**The clock.** dcfs reads the time only through `Context::now`: in production
+`FileClockNow` (`bedrock/file_clock.h`), the coarse clock from which the
+kernel takes the times of files, an `absl::SimulatedClock`'s in the tests
 (step 26.10). A finer one would put dcfs's stamp of a listing up to a tick
 after a change that came later, and relatime would then ask for none at the
 next listing, which natively moves the time (`listing_atime_test`). Since
 Linux 6.13 a change may have a fine time of its own, later than the coarse
 clock in that tick; a listing after it is stamped from the fine clock
 (`FineClockNow`, `TouchAtime`), as the kernel's coarse time is never before
-the last fine one it gave. There are three readers: the periodic sync point and
-its timer (`DirCacheFS::RunDueSyncPoint`, against `Context::writeback`), the
-relatime
-stamp of a directory's or symlink's access time
-([Access times](#access-times)), and a subvolume placeholder's modify and
-change times (`DirCacheFS::PlaceholderAttr`, as btrfs stamps them). A read that
-fails (a seccomp supervisor's answer, a tracer's) is an error, never a time
-(`ClockReading`). A start fails with its errno, and `DCFS_IOC_SYNC`
-before it syncs anything. No other request fails over it once it has changed
-something: the periodic sync point comes at the first request after the clock
-answers again (without a time no timer is set), a listing leaves the access
-time as it was, and a lookup of a placeholder is answered with the instance the
-kernel holds, or fails where it holds none (`clock_fails_test`).
-`absl::Now`, `clock_gettime`, `time` and
-`gettimeofday` are banned from the shipped binary (`tools/banned_symbols.txt`)
-and from the sources (`//tools:style_checks_test`). The kernel's own clock is
-not ours: the times a backing filesystem stamps (including `UTIME_NOW` in
-`backing.cc`'s `utimensat`/`futimens` calls) stay the kernel's. The period
-and the expiries are measured on that real (wall) clock, so setting the
-system clock forward brings the next periodic sync point early and setting
-it back delays it.
+the last fine one it gave. There are three readers: the periodic sync point
+and its timer (`DirCacheFS::RunDueSyncPoint`, against `Context::writeback`),
+the relatime stamp of a directory's or symlink's access time ([Access
+times](#access-times)), and a subvolume placeholder's modify and change times
+(`DirCacheFS::PlaceholderAttr`, as btrfs stamps them). A read that fails (a
+seccomp supervisor's answer, a tracer's) is an error, never a time
+(`ClockReading`). A start fails with its errno, and `DCFS_IOC_SYNC` before it
+syncs anything. No other request fails over it once it has changed something:
+the periodic sync point comes at the first request after the clock answers
+again (without a time no timer is set), a listing leaves the access time as it
+was, and a lookup of a placeholder is answered with the instance the kernel
+holds, or fails where it holds none (`clock_fails_test`). `absl::Now`,
+`clock_gettime`, `time` and `gettimeofday` are banned from the shipped binary
+(`tools/banned_symbols.txt`) and from the sources
+(`//tools:style_checks_test`). The kernel's own clock is not ours: the times a
+backing filesystem stamps (including `UTIME_NOW` in `backing.cc`'s
+`utimensat`/`futimens` calls) stay the kernel's. The period and the expiries
+are measured on that real (wall) clock, so setting the system clock forward
+brings the next periodic sync point early and setting it back delays it.
 
 dcfs serves requests one at a time in its blocking session loop
 (`SessionLoop`, `dcfs/session_loop.h`: libfuse's loop plus the interrupt

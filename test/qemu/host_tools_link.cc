@@ -12,8 +12,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 
 namespace dcfs {
 namespace {

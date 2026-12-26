@@ -583,9 +583,9 @@ Rules that keep the layering honest:
   database file, mount tables) may call the `syscalls::` wrappers from any
   file. The point is that the io_uring rewrite replaces one module.
   Two checks enforce the split: the backing functions are
-  `//dcfs:backing_syscalls` (`Backing*`, CamelCase), and the targets that
+  `//bedrock:backing_syscalls` (`Backing*`, CamelCase), and the targets that
   depend on it are a golden (`dcfs/backing_syscalls_users.txt`, checked by
-  `//tools:backing_syscalls_users_test`); the thin layer `//dcfs:syscalls`
+  `//tools:backing_syscalls_users_test`); the thin layer `//bedrock:syscalls`
   is open to every target, so the `thin_syscall_twin` check
   (`docs/style.md` 1.6b) refuses a call of a thin function that has a
   `Backing*` twin outside the two layers, bar a short, shrinking list of
@@ -2655,36 +2655,34 @@ than a mutation's (`WritebackSettings::AtimeWait`). A crash, a reboot or a
 remount of the backing recovers such rows (their attributes only:
 [Access times](#access-times)).
 
-**The clock.** dcfs reads the time only through `Context::now`: in
-production `FileClockNow` (`dcfs/file_clock.h`), the coarse clock from which
-the kernel takes the times of files, an `absl::SimulatedClock`'s in the tests
+**The clock.** dcfs reads the time only through `Context::now`: in production
+`FileClockNow` (`bedrock/file_clock.h`), the coarse clock from which the
+kernel takes the times of files, an `absl::SimulatedClock`'s in the tests
 (step 26.10). A finer one would put dcfs's stamp of a listing up to a tick
 after a change that came later, and relatime would then ask for none at the
 next listing, which natively moves the time (`listing_atime_test`). Since
 Linux 6.13 a change may have a fine time of its own, later than the coarse
 clock in that tick; a listing after it is stamped from the fine clock
 (`FineClockNow`, `TouchAtime`), as the kernel's coarse time is never before
-the last fine one it gave. There are three readers: the periodic sync point and
-its timer (`DirCacheFS::RunDueSyncPoint`, against `Context::writeback`), the
-relatime
-stamp of a directory's or symlink's access time
-([Access times](#access-times)), and a subvolume placeholder's modify and
-change times (`DirCacheFS::PlaceholderAttr`, as btrfs stamps them). A read that
-fails (a seccomp supervisor's answer, a tracer's) is an error, never a time
-(`ClockReading`). A start fails with its errno, and `DCFS_IOC_SYNC`
-before it syncs anything. No other request fails over it once it has changed
-something: the periodic sync point comes at the first request after the clock
-answers again (without a time no timer is set), a listing leaves the access
-time as it was, and a lookup of a placeholder is answered with the instance the
-kernel holds, or fails where it holds none (`clock_fails_test`).
-`absl::Now`, `clock_gettime`, `time` and
-`gettimeofday` are banned from the shipped binary (`tools/banned_symbols.txt`)
-and from the sources (`//tools:style_checks_test`). The kernel's own clock is
-not ours: the times a backing filesystem stamps (including `UTIME_NOW` in
-`backing.cc`'s `utimensat`/`futimens` calls) stay the kernel's. The period
-and the expiries are measured on that real (wall) clock, so setting the
-system clock forward brings the next periodic sync point early and setting
-it back delays it.
+the last fine one it gave. There are three readers: the periodic sync point
+and its timer (`DirCacheFS::RunDueSyncPoint`, against `Context::writeback`),
+the relatime stamp of a directory's or symlink's access time ([Access
+times](#access-times)), and a subvolume placeholder's modify and change times
+(`DirCacheFS::PlaceholderAttr`, as btrfs stamps them). A read that fails (a
+seccomp supervisor's answer, a tracer's) is an error, never a time
+(`ClockReading`). A start fails with its errno, and `DCFS_IOC_SYNC` before it
+syncs anything. No other request fails over it once it has changed something:
+the periodic sync point comes at the first request after the clock answers
+again (without a time no timer is set), a listing leaves the access time as it
+was, and a lookup of a placeholder is answered with the instance the kernel
+holds, or fails where it holds none (`clock_fails_test`). `absl::Now`,
+`clock_gettime`, `time` and `gettimeofday` are banned from the shipped binary
+(`tools/banned_symbols.txt`) and from the sources
+(`//tools:style_checks_test`). The kernel's own clock is not ours: the times a
+backing filesystem stamps (including `UTIME_NOW` in `backing.cc`'s
+`utimensat`/`futimens` calls) stay the kernel's. The period and the expiries
+are measured on that real (wall) clock, so setting the system clock forward
+brings the next periodic sync point early and setting it back delays it.
 
 dcfs serves requests one at a time in its blocking session loop
 (`SessionLoop`, `dcfs/session_loop.h`: libfuse's loop plus the interrupt
@@ -5297,7 +5295,7 @@ WTF-8 form).
 - **Printing.** A name must never reach a log line, an error message or
   any other text raw: a name can contain a newline (forging a log line),
   terminal control characters, or invalid UTF-8. `EscapeBytes`
-  (`dcfs/escape.h`) is the one escaping for logs and error text: printable
+  (`bedrock/escape.h`) is the one escaping for logs and error text: printable
   ASCII stays, `\`, `"`, newline, carriage return and tab get a backslash
   escape, and every other byte becomes `\xNN`. `UnescapeBytes` is its exact
   inverse. Every call site that prints a name, a symlink target or an xattr

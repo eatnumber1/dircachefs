@@ -1767,7 +1767,7 @@ recovery protocol, concurrency, and the test strategy.
   text decoding), and whatever the backing filesystem accepts or rejects
   (255-byte names, 4095-byte symlink targets, 1023 on xfs) it accepts or
   rejects the same way. Wherever dcfs prints one in a log line or error
-  message it escapes it (`\n`, `\xff`; see `dcfs/escape.h`), so a name
+  message it escapes it (`\n`, `\xff`; see `bedrock/escape.h`), so a name
   with a newline cannot forge a log line. The escaping of mount points and
   sources in `mountinfo`, `/etc/fstab` and `exports(5)` text (octal
   escapes) does not exist yet: it arrives with the NFS export tooling

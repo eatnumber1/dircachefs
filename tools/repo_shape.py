@@ -201,8 +201,8 @@ Each function takes the root of a source tree and returns a list of problems
   (docs/rules/design/knobless.md). It needs the
   manifest, so it is not in CHECKS: //tools:repo_shape_test runs it, and
   the command line with --shipped-sources;
-- fds_never_paths: a shipped source calls a wrapper of dcfs/syscalls.h or
-  dcfs/backing_syscalls.h that resolves a path from the current directory
+- fds_never_paths: a shipped source calls a wrapper of bedrock/syscalls.h or
+  bedrock/backing_syscalls.h that resolves a path from the current directory
   or from / (a path-only wrapper, or an *at wrapper passed DirFd::Cwd() or
   an absolute path) only in a function that
   tools/repo_shape_fds_never_paths.txt lists with its reason, a list that
@@ -1018,7 +1018,10 @@ TEST_REASON = re.compile(
 # An entry needs a reason; none is needed today.
 TEST_REASON_ALLOWLIST = {}
 
-PRODUCTION_DIRS = ("dcfs", "bench")
+# The directories of the product's own code, bench/ and the tools aside.
+PRODUCT_TOPS = ("bedrock/", "dcfs/")
+
+PRODUCTION_DIRS = ("bedrock", "dcfs", "bench")
 
 
 def production_sources(root):
@@ -1177,7 +1180,7 @@ def testonly_template_and_function_names(root):
     is neither."""
     tests = [set(), set()]
     production = [set(), set()]
-    for top in ("dcfs", "bench", "examples", "tools", "test",
+    for top in ("bedrock", "dcfs", "bench", "examples", "tools", "test",
                 "third_party"):
         for dirpath, _, files in walk(os.path.join(root, top)):
             for name in files:
@@ -1267,7 +1270,8 @@ def fixed_array_sites(text):
 def fixed_array_files(root):
     """The .h and .cc files under dcfs/ and the .cc files under tools/, at any
     depth, but not *_test.cc nor what is in a testonly/ directory."""
-    for top, exts in (("dcfs", (".h", ".cc")), ("tools", (".cc",))):
+    for top, exts in (("bedrock", (".h", ".cc")),
+                      ("dcfs", (".h", ".cc")), ("tools", (".cc",))):
         paths = []
         for directory, _, names in walk(os.path.join(root, top)):
             below = os.path.relpath(directory, root)
@@ -1347,7 +1351,9 @@ def project_prefix_sites(text):
 
 def project_prefix(root):
     problems = []
-    for dirpath, _, names in walk(os.path.join(root, "dcfs")):
+    for dirpath, _, names in (
+            found for top in PRODUCT_TOPS
+            for found in walk(os.path.join(root, top))):
         for name in sorted(names):
             if not name.endswith((".h", ".cc")):
                 continue
@@ -1377,7 +1383,7 @@ def absl_macro_sites(text):
 def absl_macro_files(root):
     """Every .h and .cc under dcfs/, bench/, tools/ and test/qemu/guest/
     (fixtures included)."""
-    for top in ("dcfs", "bench", "examples", "tools",
+    for top in ("bedrock", "dcfs", "bench", "examples", "tools",
                 os.path.join("test", "qemu", "guest")):
         for dirpath, _, names in walk(os.path.join(root, top)):
             for name in sorted(names):
@@ -1400,7 +1406,7 @@ def known_absl_macros(root):
 
 def absl_prefixed_status_macros(root):
     """The long ABSL_ Status macros are refused (docs/style.md, 1.6): the
-    short names come from //dcfs:status. A file's count must equal the list's
+    short names come from //bedrock:status. A file's count must equal the list's
     count, and the list only shrinks."""
     known = known_absl_macros(root)
     problems = []
@@ -2261,10 +2267,10 @@ SUPPRESSION_ENTRIES = (
 ) + tuple(
     (path, "#pragma clang diagnostic " + action, "one declaration",
      "the name is libc's _Exit, which -Wreserved-identifier cannot know")
-    for path in ("dcfs/syscalls_process.cc", "dcfs/syscalls_process.h")
+    for path in ("bedrock/syscalls_process.cc", "bedrock/syscalls_process.h")
     for action in ("push", 'ignored "-Wreserved-identifier"', "pop")
 ) + tuple(
-    ("dcfs/syscalls.h", "#pragma clang diagnostic " + action,
+    ("bedrock/syscalls.h", "#pragma clang diagnostic " + action,
      "one declaration",
      "linux_dirent64::d_name is the kernel's flexible array member")
     for action in ("push", 'ignored "-Wc99-extensions"', "pop")
@@ -2360,7 +2366,7 @@ FS_NAME_RE = re.compile(
     r"erofs|squashfs|reiserfs|hfs|hfsplus|udf|iso9660)(?![a-z0-9])")
 # Files that choose nothing: the ioctls' definitions, and the cache's own disk;
 # and the one place that holds the choices (backing_filesystem).
-FS_CHOICES_EXEMPT = ("dcfs/ioctl_requests.h", "dcfs/cache_fs_regime.cc",
+FS_CHOICES_EXEMPT = ("bedrock/ioctl_requests.h", "dcfs/cache_fs_regime.cc",
                      "dcfs/cache_fs_regime.h", "dcfs/backing_filesystem.cc",
                      "dcfs/backing_filesystem.h")
 # Names that are no backing's: the mounts whose options name a layer below,
@@ -2393,7 +2399,8 @@ def filesystem_choices(root, tracked=None):
     actual = {}
     lines = {}
     for path in tracked_files(root, tracked):
-        if (not path.startswith("dcfs/") or path.startswith("dcfs/testonly/") or
+        if (not path.startswith(PRODUCT_TOPS) or
+                path.startswith("dcfs/testonly/") or
                 not path.endswith((".cc", ".h")) or
                 path.endswith("_test.cc") or path in FS_CHOICES_EXEMPT):
             continue
@@ -2447,7 +2454,7 @@ ABSL_STD_RE = re.compile(
     r"in_place_t|in_place)\b")
 # The checks over the code of dcfs/, bench/, tools/ and test/, as far as the
 # fixtures of the matchers (known-bad inputs) go.
-CODE_SCAN_TOPS = ("dcfs/", "bench/", "tools/", "test/")
+CODE_SCAN_TOPS = ("bedrock/", "dcfs/", "bench/", "tools/", "test/")
 CODE_SCAN_EXEMPT = ("tools/style_matchers/", "third_party/")
 
 
@@ -2583,7 +2590,8 @@ ERRNO_LIST_PATH = "/".join(ERRNO_LIST)
 # which read none in code (their mentions are comments) and are listed if one
 # does.
 ERRNO_WRAPPERS_RE = re.compile(
-    r"(^|/)dcfs/((backing_)?syscalls(?!\w*_test)\w*|testonly/syscalls_extra)"
+    r"(^|/)(bedrock/(backing_)?syscalls(?!\w*_test)\w*|"
+    r"dcfs/(syscalls(?!\w*_test)\w*|testonly/syscalls_extra))"
     r"[.](cc|h)$")
 
 
@@ -2641,7 +2649,7 @@ def errno_outside_wrappers(root, tracked=None):
 
 NODE_HASH_RE = re.compile(r"\bnode_hash_(?:map|set)\s*<")
 NODE_HASH_REASON_RE = re.compile(r"\bkeys?\b", re.IGNORECASE)
-NODE_HASH_TOPS = ("dcfs/", "bench/", "tools/", "test/")
+NODE_HASH_TOPS = ("bedrock/", "dcfs/", "bench/", "tools/", "test/")
 # The fixtures of the matchers are known-bad inputs, not code that runs.
 NODE_HASH_EXEMPT = "tools/style_matchers/"
 
@@ -2688,12 +2696,12 @@ def node_hash_without_reason(root, tracked=None):
 
 
 UNSAFE_BUFFER_PRAGMA_RE = re.compile(r"^\s*#\s*pragma\s+clang\s+unsafe_buffer_usage\b")
-SPAN_OF_HEADER = "dcfs/span_of.h"
+SPAN_OF_HEADER = "bedrock/span_of.h"
 
 
 def unsafe_buffer_pragma(root, tracked=None):
     """The pragma that silences -Wunsafe-buffer-usage stands in
-    dcfs/span_of.h alone, round the one factory that makes a std::span of a
+    bedrock/span_of.h alone, round the one factory that makes a std::span of a
     pointer and a count somebody else hands us
     (docs/rules/style/span-of-factory.md)."""
     problems = []
@@ -2707,7 +2715,7 @@ def unsafe_buffer_pragma(root, tracked=None):
                     "the unsafe_buffer_usage pragma outside "
                     + SPAN_OF_HEADER,
                     "make the span with dcfs::SpanOf(pointer, count) from "
-                    "dcfs/span_of.h, only for a pointer and a count "
+                    "bedrock/span_of.h, only for a pointer and a count "
                     "somebody else hands us; a buffer of ours has a "
                     "container to make its span from",
                     "docs/rules/style/span-of-factory.md"))
@@ -2879,7 +2887,7 @@ def kernel_pin_source(path):
     dcfs/*.cc, *.h and *.sql, not a test, not under testonly/ and not under
     released_schemas/, whose files are frozen copies of schema.sql made at a
     release and may not be edited, so no form could ever be added to one."""
-    return (path.startswith("dcfs/") and
+    return (path.startswith(PRODUCT_TOPS) and
             path.endswith((".cc", ".h", ".sql")) and
             not path.endswith("_test.cc") and "/testonly/" not in path and
             not path.startswith("dcfs/released_schemas/"))
@@ -3983,7 +3991,7 @@ def first_person_in_docs(root, tracked=None):
         root)
 
 
-SCAN_DIRS = ("dcfs", "tools", "bench", "examples", "test/qemu")
+SCAN_DIRS = ("bedrock", "dcfs", "tools", "bench", "examples", "test/qemu")
 SCAN_GROUP = "all_cxx_sources"
 
 
@@ -4344,7 +4352,7 @@ def setting_sites(path, text, pass_through=False):
                           line_of(match.start()), False))
         else:
             sites.append(("env * " + path, line_of(match.start()), True))
-    whole = path.startswith("dcfs/")
+    whole = path.startswith(PRODUCT_TOPS)
     excused = pass_through
     for match in ENVIRON_RE.finditer(blank):
         if excused and match.group(0) == "environ":
@@ -4420,7 +4428,7 @@ def approved_settings(root, sources):
         for setting, line, computed in setting_sites(
                 display, text, display in handed_on):
             found.setdefault(setting, "%s:%d" % (display, line))
-            if computed and display.startswith("dcfs/"):
+            if computed and display.startswith(PRODUCT_TOPS):
                 problems.append(problem(
                     "%s:%d" % (display, line),
                     "reads an environment variable whose name is computed, "
@@ -4471,11 +4479,12 @@ FDS_NEVER_PATHS_RULE = "docs/rules/design/fds-never-paths.md"
 # The headers whose wrappers are the only way dcfs makes a syscall
 # (raw_syscall.query refuses a raw libc call anywhere else), and
 # the files that define those wrappers, which are not read for calls.
-PATH_WRAPPER_HEADERS = (("dcfs/syscalls.h", "syscalls"),
-                        ("dcfs/backing_syscalls.h", "backing"))
+PATH_WRAPPER_HEADERS = (("bedrock/syscalls.h", "syscalls"),
+                        ("bedrock/backing_syscalls.h", "backing"))
 PATH_WRAPPER_DEFINITIONS = frozenset({
-    "dcfs/syscalls.cc", "dcfs/syscalls_process.cc", "dcfs/syscalls_flock.cc",
-    "dcfs/backing_syscalls.cc"})
+    "bedrock/syscalls.cc", "bedrock/syscalls_process.cc",
+    "dcfs/syscalls_flock.cc",
+    "bedrock/backing_syscalls.cc"})
 # A parameter the kernel resolves as a path: a string parameter of one of
 # these names (path, pathname, from and to of rename, target of mount,
 # linkpath, and the pattern mkdtemp and mkstemp create). A wrapper with a
@@ -4487,7 +4496,7 @@ PATH_PARAMETER_RE = re.compile(
 DIRFD_PARAMETER_RE = re.compile(r"\bDirFd\b")
 # What makes an *at call's path absolute or its directory the current one:
 # DirFd::Cwd() (AT_FDCWD), a string literal that starts with "/" (an
-# absl::StrCat of one included) and the /proc/self/fd paths of dcfs/fd.h.
+# absl::StrCat of one included) and the /proc/self/fd paths of bedrock/fd.h.
 # An absolute path held in a variable and passed with a real directory is
 # not seen.
 FROM_CWD_OR_ROOT_RE = re.compile(
@@ -4507,7 +4516,7 @@ FINDING_OWNERS = frozenset({"owner: Product", "owner: Mechanization"})
 # all read. A bare call of another function of the same name in such a
 # file is read as the wrapper's: a false finding, never a missed one.
 BACKING_WRAPPERS_INCLUDE_RE = re.compile(
-    r'^[ \t]*#[ \t]*include[ \t]+"dcfs/backing_syscalls\.h"', re.MULTILINE)
+    r'^[ \t]*#[ \t]*include[ \t]+"bedrock/backing_syscalls\.h"', re.MULTILINE)
 # A function header's names that are not the function's: `requires(` of a
 # constrained template, attributes and the rest.
 NOT_A_FUNCTION_NAME = frozenset({
@@ -4611,7 +4620,7 @@ def path_call_sites(display, text, wrappers):
     path-only wrapper always, an *at wrapper when FROM_CWD_OR_ROOT_RE
     matches its arguments. `call` is the call as written (syscalls::open, or
     the bare name of a backing wrapper, BackingOpenat, in a header or in a
-    source that includes dcfs/backing_syscalls.h,
+    source that includes bedrock/backing_syscalls.h,
     BACKING_WRAPPERS_INCLUDE_RE; a `dcfs::` before it is not kept);
     `function` is its function's name (function_spans), or "(file
     scope)"."""
@@ -4652,8 +4661,8 @@ def path_call_sites(display, text, wrappers):
 
 def fds_never_paths(root, sources):
     """A shipped source (`sources`, the C and C++ files
-    //dcfs:shipped_sources lists) calls a wrapper of dcfs/syscalls.h or
-    dcfs/backing_syscalls.h that resolves a path from the current directory
+    //dcfs:shipped_sources lists) calls a wrapper of bedrock/syscalls.h or
+    bedrock/backing_syscalls.h that resolves a path from the current directory
     or from / (path_wrappers, path_call_sites) only in a function that
     tools/repo_shape_fds_never_paths.txt lists (path | function | reason,
     or, for a finding to be fixed, `finding | PATH:FUNCTION | owner:
@@ -4684,7 +4693,7 @@ def fds_never_paths(root, sources):
                 FDS_NEVER_PATHS_RULE))
     found = {}
     for display, path in sources:
-        if (not display.startswith("dcfs/") or
+        if (not display.startswith(PRODUCT_TOPS) or
                 display in PATH_WRAPPER_DEFINITIONS or
                 not display.endswith((".cc", ".h"))):
             continue

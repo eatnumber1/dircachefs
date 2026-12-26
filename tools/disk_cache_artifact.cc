@@ -11,7 +11,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/status.h"
+#include "bedrock/status.h"
 #include "simdjson.h"
 #include "tools/command_runner.h"
 

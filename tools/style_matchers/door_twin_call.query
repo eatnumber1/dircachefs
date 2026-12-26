@@ -8,4 +8,4 @@
 # calls are the list of thin names that thin_syscall_twin.query must hold
 # (tools/style_checks.py, twin_list_problems), derived from the compiler's AST
 # so that a Backing* function cannot be missed by a text pattern. Report only.
-match callExpr(callee(functionDecl(hasDeclContext(namespaceDecl(hasName("::dcfs::syscalls"))))), hasAncestor(functionDecl(hasDeclContext(namespaceDecl(unless(isAnonymous()), unless(hasName("::dcfs::syscalls")))))), isExpansionInFileMatching("(^|/)(dcfs/backing_syscalls[.](cc|h)|tools/style_matchers/door_twin_call_(bad|good)[.]cc)$")).bind("door_twin_call")
+match callExpr(callee(functionDecl(hasDeclContext(namespaceDecl(hasName("::dcfs::syscalls"))))), hasAncestor(functionDecl(hasDeclContext(namespaceDecl(unless(isAnonymous()), unless(hasName("::dcfs::syscalls")))))), isExpansionInFileMatching("(^|/)(bedrock/backing_syscalls[.](cc|h)|tools/style_matchers/door_twin_call_(bad|good)[.]cc)$")).bind("door_twin_call")

@@ -1682,7 +1682,7 @@ the run, or at a `cut` line (below), or at `gone` (the directory's row was
 deleted, e.g. by an rmdir).
 
 Names are bytes: a trace spells each one as `EscapeBytes` does
-(`dcfs/escape.h`), as a JSON string.
+(`bedrock/escape.h`), as a JSON string.
 
 ### Events
 

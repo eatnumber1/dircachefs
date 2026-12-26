@@ -5,9 +5,9 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/status.h"
 
 namespace dcfs {
 

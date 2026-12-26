@@ -937,7 +937,7 @@ MemorySanitizer (`--config=msan`) finds a read of memory nothing initialised:
 the guest's own tests under it, with an instrumented libc++ built from
 llvm-project's source (`third_party/libcxx_msan/README.md`), and the syscall
 layer saying what the kernel wrote through the calls MSan does not intercept
-(`dcfs/msan.h`). Its reports are not
+(`bedrock/msan.h`). Its reports are not
 symbolized in the guest (no `llvm-symbolizer` there): they name module and
 offset, which the host symbolizes against the binary the build made.
 The image's copy of a program has no debug sections (the BUILD rules that

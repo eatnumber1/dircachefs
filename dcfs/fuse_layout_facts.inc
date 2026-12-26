@@ -442,7 +442,7 @@ inline constexpr std::array kFacts = {
 
       // Users of the header outside fuse_wire: the backing ioctl and its
       // struct (the ioctl number encodes the struct's size:
-      // dcfs/ioctl_fuse_backing_open.h), and the bits and sizes the daemon and
+      // bedrock/ioctl_fuse_backing_open.h), and the bits and sizes the daemon and
       // the tests name (dcfs/dir_cache_fs.cc, dcfs/testonly, test/qemu).
       StructFact("fuse_backing_map", sizeof(fuse_backing_map), false),
       FieldFact("fuse_backing_map.fd", offsetof(fuse_backing_map, fd),

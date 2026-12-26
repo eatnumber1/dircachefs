@@ -46,8 +46,8 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "bedrock/status.h"
 #include "dcfs/lifetime.h"
-#include "dcfs/status.h"
 
 namespace dcfs {
 

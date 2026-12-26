@@ -310,7 +310,8 @@ std::vector<PinnedCase> PinnedCasesOf(std::string_view path,
 }
 
 bool IsProductSource(std::string_view path) {
-  return absl::StartsWith(path, "dcfs/") &&
+  return (absl::StartsWith(path, "dcfs/") ||
+          absl::StartsWith(path, "bedrock/")) &&
          (absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h") ||
           absl::EndsWith(path, ".sql")) &&
          !absl::EndsWith(path, "_test.cc") &&

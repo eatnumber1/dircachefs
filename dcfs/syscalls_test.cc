@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/syscalls.h"
+#include "bedrock/syscalls.h"
 
-#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
-#include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
+#include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "bedrock/ioctl_requests.h"           // IWYU pragma: keep
 
 // include-cleaner attributes ENOTBLK to this header, not <cerrno>.
 #include <asm-generic/errno-base.h>
@@ -65,13 +65,13 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls_process.h"
 #include "dcfs/syscalls_flock.h"
-#include "dcfs/syscalls_process.h"
 #include "dcfs/syscalls_timerfd.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"

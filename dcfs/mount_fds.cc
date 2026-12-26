@@ -5,8 +5,8 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
 
 namespace dcfs {
 

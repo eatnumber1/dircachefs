@@ -15,7 +15,7 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "tools/base/environment.h"
 #include "tools/ci_system_host.h"
 #include "tools/ci_test_driver.h"
@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
     absl::FPrintF(stderr, "test.sh: %s\n", started.ToString());
     return 1;
   }
-  // The one place argv gets a length (dcfs/span_of.h).
+  // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string> args(argv_span.begin() + 1, argv_span.end());
   return dcfs::DriveCiTest(args, dcfs::CiEnvironmentFor(variables), host);

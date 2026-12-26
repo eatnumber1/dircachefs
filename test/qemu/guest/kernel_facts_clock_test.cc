@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // From which clock the kernel takes the times of files, and when relatime moves
-// an access time: what dcfs's own stamps of listings follow (dcfs/file_clock.h,
-// TouchAtime); no dcfs here.
+// an access time: what dcfs's own stamps of listings follow
+// (bedrock/file_clock.h, TouchAtime); no dcfs here.
 //
 // On ext4, xfs and btrfs each: the clock is the VFS's (fs/inode.c:current_time,
 // inode_set_ctime_current), but which file systems have fine times is a flag of
@@ -28,9 +28,9 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"

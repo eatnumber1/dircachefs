@@ -99,17 +99,17 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/proc_file.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "dcfs/backing_filesystem.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/proc_file.h"
 #include "dcfs/proc_status.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
 #include "dcfs/syscalls_flock.h"
-#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/dm_device.h"
@@ -2965,7 +2965,7 @@ TEST(ProcFactsTest, AKernelThreadIsMarkedAndAUserThreadIsNot) {
                                " Kthread:0"));
 }
 
-// RunProgram (dcfs/subprocess.cc) sends a child its input with MSG_DONTWAIT
+// RunProgram (bedrock/subprocess.cc) sends a child its input with MSG_DONTWAIT
 // after poll reports POLLOUT, and does not handle EAGAIN or EINTR from that
 // send. The fact it relies on: on an AF_UNIX stream socket, POLLOUT is
 // unix_writable (net/unix/af_unix.c), the socket's allocated memory times four
@@ -3012,7 +3012,7 @@ TEST(UnixSocketFactsTest, ASendAfterPolloutOfMoreThanTheRoomSendsPartOfIt) {
   EXPECT_LT(sent, big.size());
 }
 
-// The other wakeup of RunProgram's send (dcfs/subprocess.cc, SendSome): poll
+// The other wakeup of RunProgram's send (bedrock/subprocess.cc, SendSome): poll
 // reports POLLHUP and no POLLOUT when the child has gone while the sender's
 // buffer is full. unix_release_sock (net/unix/af_unix.c) sets SHUTDOWN_MASK on
 // the peer's socket, and unix_stream_sendmsg checks SEND_SHUTDOWN, answering

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The //dcfs:fd_raw dependents golden.
+"""The //bedrock:fd_raw dependents golden.
 
 //dcfs:fd_raw_users (a genquery of the direct dependents of the passkey of
 FileDescriptor's number) is compared with dcfs/fd_raw_users.txt. A dependent
@@ -16,7 +16,7 @@ import unittest
 import backing_syscalls_users
 
 GOLDEN = "dcfs/fd_raw_users.txt"
-MESSAGE = ("a target that depends on //dcfs:fd_raw is a deliberate edit of "
+MESSAGE = ("a target that depends on //bedrock:fd_raw is a deliberate edit of "
            "dcfs/fd_raw_users.txt: only the syscall layer and the adapters of "
            "the libc boundary read a descriptor's number (docs/style.md 1.2), "
            "and tools/style_matchers/raw_fd_access.query lists their files")

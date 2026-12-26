@@ -3400,7 +3400,7 @@ still refused.
   `resize_calls`, in the checking daemon only (plain build). The daemon
   reads and writes backing file data with pread and pwrite (`ReadFile` and
   `WriteFile`, dcfs/backing.cc); its read, write, readv and writev
-  (`BackingRead` and the like, dcfs/backing_syscalls.cc) serve the FUSE
+  (`BackingRead` and the like, bedrock/backing_syscalls.cc) serve the FUSE
   device and the inotify and signal descriptors, and counting at that door
   would count the device as the backing, so they are not counted: a change
   of backing data from pread to read would move no `io_` row, and not
@@ -3925,7 +3925,7 @@ moved static, or another file in the initramfs, except one open residual in
 the asan build (below). To check that, boot images that differ only in
 layout, none of which changes what the guest does: (1) a 150000-byte
 `[[gnu::used, gnu::retain]] static const char kProbe[150000] = {1};` at the
-end of `dcfs/subprocess.cc`; (2) the same, 4096 bytes, at the end of
+end of `bedrock/subprocess.cc`; (2) the same, 4096 bytes, at the end of
 `dcfs/main.cc`; (3) a comment line of 4000 bytes at the end of `guest/init`.
 (Not `DCFS_COUNTERS_DIR` moved to `/run/cost-counters`, the old third probe:
 it puts files on the rootfs instead of tmpfs, so the guest takes one random

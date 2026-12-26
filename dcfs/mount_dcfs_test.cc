@@ -23,8 +23,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "bedrock/status.h"
 #include "dcfs/mount_flags.h"
-#include "dcfs/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

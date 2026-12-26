@@ -7,7 +7,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 
 namespace dcfs {
 

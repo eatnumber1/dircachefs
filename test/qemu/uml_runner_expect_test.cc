@@ -15,7 +15,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "gtest/gtest.h"
 #include "test/qemu/spawn.h"

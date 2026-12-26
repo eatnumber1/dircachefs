@@ -23,8 +23,8 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "bedrock/capability_set.h"
 #include "dcfs/as_caller.h"
-#include "dcfs/capability_set.h"
 #include "dcfs/credentials.h"
 #include "tools/parser_proof/io_ghost.h"
 

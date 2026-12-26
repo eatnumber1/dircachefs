@@ -24,7 +24,7 @@ N2, N3, N5, N6). `backing` folded into `dcfs` as free functions (russ,
 2026-10-07: no exception) and is gone: `nested_dcfs_namespace` (below)
 refuses it back, and `tools/style_checks_allow.txt` holds no line of it.
 The syscall-shaped backing wrappers of
-`dcfs/backing_syscalls.h` all take a `Backing` prefix, uniformly
+`bedrock/backing_syscalls.h` all take a `Backing` prefix, uniformly
 (`BackingRead`, `BackingOpenat`, `BackingFsync`): every call site changes
 anyway, and once the qualifier goes a generic wrapper name would bind silently
 to a same-named member or test helper (`Write`, `Mount`), now and for every

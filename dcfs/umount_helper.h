@@ -23,7 +23,7 @@
 #include "absl/base/log_severity.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 #include "dcfs/mount_dcfs.h"
 
 namespace dcfs {

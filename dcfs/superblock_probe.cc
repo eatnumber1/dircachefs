@@ -16,11 +16,11 @@
 #include "absl/log/log.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/fusectl.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
 
 namespace dcfs {
 namespace {

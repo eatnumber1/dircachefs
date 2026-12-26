@@ -121,7 +121,7 @@ ban _ZN4absl*log_internal27LogMessageQuietlyDebugFatal* | no intentional crashes
 # dcfs"): an object that references environ only to hand it to execve or
 # posix_spawn gets an allow line saying "pass-through to a child's exec
 # (russ, 2026-12-22)", and tools/repo_shape.py's approved_settings scan then
-# excuses the one word `environ` in that object's source (dcfs/subprocess.cc
+# excuses the one word `environ` in that object's source (bedrock/subprocess.cc
 # copies the environment for the child's own). The libraries the toolchain links
 # (glibc, libc++, libc++abi, libunwind, compiler-rt) are not scanned
 # objects; the rows `class glibc` and `class llvm_runtime` of
@@ -186,23 +186,23 @@ ban setns | only the switch to the caller changes credentials (dcfs/as_caller.h:
 # line that matches nothing, so this list only shrinks by deleting lines.
 
 # The switch to the caller, and what runs nothing as a caller.
-allow dcfs/_objs/syscalls/* setresuid | the syscalls::setresuid wrapper itself; its callers are gated by the wrapper's own ban
-allow dcfs/_objs/syscalls/* setresgid | the syscalls::setresgid wrapper itself; its callers are gated by the wrapper's own ban
-allow dcfs/_objs/syscalls/* setfsuid | the syscalls::setfsuid wrapper itself; its callers are gated by the wrapper's own ban
-allow dcfs/_objs/syscalls/* setfsgid | the syscalls::setfsgid wrapper itself; its callers are gated by the wrapper's own ban
-allow dcfs/_objs/syscalls/* umask | the syscalls::umask wrapper itself; its callers are gated by the wrapper's own ban
-allow dcfs/_objs/syscalls/* capset | the syscalls::capset wrapper itself; its callers are gated by the wrapper's own ban
-allow dcfs/_objs/syscalls/* unshare | the syscalls::unshare wrapper itself; its callers are gated by the wrapper's own ban
-allow dcfs/_objs/syscalls/* setns | the syscalls::setns wrapper itself; its callers are gated by the wrapper's own ban
+allow bedrock/_objs/syscalls/* setresuid | the syscalls::setresuid wrapper itself; its callers are gated by the wrapper's own ban
+allow bedrock/_objs/syscalls/* setresgid | the syscalls::setresgid wrapper itself; its callers are gated by the wrapper's own ban
+allow bedrock/_objs/syscalls/* setfsuid | the syscalls::setfsuid wrapper itself; its callers are gated by the wrapper's own ban
+allow bedrock/_objs/syscalls/* setfsgid | the syscalls::setfsgid wrapper itself; its callers are gated by the wrapper's own ban
+allow bedrock/_objs/syscalls/* umask | the syscalls::umask wrapper itself; its callers are gated by the wrapper's own ban
+allow bedrock/_objs/syscalls/* capset | the syscalls::capset wrapper itself; its callers are gated by the wrapper's own ban
+allow bedrock/_objs/syscalls/* unshare | the syscalls::unshare wrapper itself; its callers are gated by the wrapper's own ban
+allow bedrock/_objs/syscalls/* setns | the syscalls::setns wrapper itself; its callers are gated by the wrapper's own ban
 allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls8setfsuidEj | the switch itself
 allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls8setfsgidEj | the switch itself
 allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls9setgroups* | the switch itself
 allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls5umaskEj | the switch itself
 allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls6capset* | the switch itself
 allow dcfs/_objs/main/* _ZN4dcfs8syscalls5umaskEj via _ZN4dcfs*4MainE* | the daemon's own umask, once at its start, before it serves
-allow dcfs/_objs/subprocess/* _ZN4dcfs8syscalls9setgroups* via _ZN4dcfs*11SetIdentityE* | the child that RunProgram forks, before its exec: no thread that serves
-allow dcfs/_objs/subprocess/* _ZN4dcfs8syscalls24setresuid_of_this_thread* via _ZN4dcfs*11SetIdentityE* | the child that RunProgram forks, before its exec: no thread that serves
-allow dcfs/_objs/subprocess/* _ZN4dcfs8syscalls24setresgid_of_this_thread* via _ZN4dcfs*11SetIdentityE* | the child that RunProgram forks, before its exec: no thread that serves
+allow bedrock/_objs/subprocess/* _ZN4dcfs8syscalls9setgroups* via _ZN4dcfs*11SetIdentityE* | the child that RunProgram forks, before its exec: no thread that serves
+allow bedrock/_objs/subprocess/* _ZN4dcfs8syscalls24setresuid_of_this_thread* via _ZN4dcfs*11SetIdentityE* | the child that RunProgram forks, before its exec: no thread that serves
+allow bedrock/_objs/subprocess/* _ZN4dcfs8syscalls24setresgid_of_this_thread* via _ZN4dcfs*11SetIdentityE* | the child that RunProgram forks, before its exec: no thread that serves
 allow dcfs/_objs/clone_namespace/* _ZN4dcfs8syscalls7unshare* | a mount namespace, for a clone of SOURCE at the start (CLONE_FS copies the umask)
 allow dcfs/_objs/clone_namespace/* _ZN4dcfs8syscalls5setns* | into that mount namespace and back
 allow <runtime> _ZN4dcfs8syscalls9setresuid* | the wrapper's own definition: :syscalls is linked whole, and no object of the daemon calls it (a caller is refused by the ban); tests of the guest call it
@@ -210,16 +210,16 @@ allow <runtime> _ZN4dcfs8syscalls9setresgid* | the wrapper's own definition: :sy
 allow <runtime> _ZN4dcfs8syscalls5prctlILi24E* | the wrapper's own definition: :syscalls is linked whole, and no object of the daemon calls it (a caller is refused by the ban); tests of the guest call it
 
 # First party, startup only: "no paths after startup" permits these.
-allow dcfs/_objs/syscalls/* realpath | the syscalls::realpath wrapper itself; its callers are gated by the wrapper's own ban
-allow dcfs/_objs/syscalls/* getcwd | the syscalls::getcwd wrapper itself; its callers are gated by the wrapper's own ban
+allow bedrock/_objs/syscalls/* realpath | the syscalls::realpath wrapper itself; its callers are gated by the wrapper's own ban
+allow bedrock/_objs/syscalls/* getcwd | the syscalls::getcwd wrapper itself; its callers are gated by the wrapper's own ban
 allow dcfs/_objs/absolute_paths/* _ZN4dcfs8syscalls8realpath* | startup only: the wrapper makes SOURCE, MOUNTPOINT and the cache database absolute before it detaches (it has no working directory after)
 allow dcfs/_objs/remount/* _ZN4dcfs8syscalls8realpath* | startup only: the wrapper's remount canonicalizes MOUNTPOINT once before acting on it
 allow dcfs/_objs/syslog_sink/* _ZN4dcfs8syscalls8realpath* | startup only: SyslogSink::PlaceOf, called by the constructor alone, finds the directory of the logger's socket (/dev/log is a link under systemd) before the mount; a send opens the name in that directory's descriptor
 allow dcfs/_objs/syscalls_timerfd/* timerfd_create | the sync timer (russ, 2026-12-23: "Yes, I approve that one timer."): when a sync point begins, so that none wakes a sleeping disk; efficiency only, no row is cleared by time
-allow dcfs/_objs/syscalls_process/* execv | the umount.fuse.dcfs helper runs `umount -i` (step 15.6b) through syscalls::execv: the caller is that helper entry point, never the daemon; fsck.dcfs's checkers go through RunProgram's ExecPlan (the execve line below), and the rest of the callers are test and bench harness code
-allow dcfs/_objs/syscalls_process/* execve | syscalls::ExecPlan::Exec, the exec of the child RunProgram forks, which fsck.dcfs runs its checkers through (step 15.5), and the syscalls::execve wrapper, called by test and bench harness code that starts another program; the daemon itself never execs
-allow dcfs/_objs/subprocess/* environ | pass-through to a child's exec (russ, 2026-12-22): RunProgram copies the process's environment for the environment of a child, whose entries it does not read, and lays the caller's variables over it
-allow dcfs/_objs/syscalls_process/* posix_spawn* | the syscalls::posix_spawn wrapper, called by test and bench harness code that starts another program; the daemon never calls it
+allow bedrock/_objs/syscalls_process/* execv | the umount.fuse.dcfs helper runs `umount -i` (step 15.6b) through syscalls::execv: the caller is that helper entry point, never the daemon; fsck.dcfs's checkers go through RunProgram's ExecPlan (the execve line below), and the rest of the callers are test and bench harness code
+allow bedrock/_objs/syscalls_process/* execve | syscalls::ExecPlan::Exec, the exec of the child RunProgram forks, which fsck.dcfs runs its checkers through (step 15.5), and the syscalls::execve wrapper, called by test and bench harness code that starts another program; the daemon itself never execs
+allow bedrock/_objs/subprocess/* environ | pass-through to a child's exec (russ, 2026-12-22): RunProgram copies the process's environment for the environment of a child, whose entries it does not read, and lays the caller's variables over it
+allow bedrock/_objs/syscalls_process/* posix_spawn* | the syscalls::posix_spawn wrapper, called by test and bench harness code that starts another program; the daemon never calls it
 allow <runtime> _ZN4dcfs8syscalls6execve* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
 allow dcfs/_objs/umount_helper/* _ZN4dcfs8syscalls11posix_spawn* | the umount.fuse.dcfs helper starts `umount -i` (step 15.6b) through syscalls::posix_spawn, which returns a program that cannot be started as an error; the caller is that helper entry point, never the daemon
 allow dcfs/_objs/umount_helper/* _ZN4dcfs8syscalls8realpath* | startup only: the daemon canonicalizes MOUNTPOINT once, before the mount, to find its mountinfo line (CanonicalMountpoint); the umount.fuse helper resolves its target once, as the mountinfo line of a mount it was not given a canonical path for
@@ -227,8 +227,11 @@ allow dcfs/_objs/umount_helper/* _ZN4dcfs8syscalls8realpath* | startup only: the
 # First party, no intentional crashes: what the compiler and Abseil's headers
 # put into every object of ours (a function of ours that calls assert or
 # std::terminate stays a violation).
+allow bedrock/* __assert_fail via _ZN4absl* | as in the dcfs/ row below
 allow dcfs/* __assert_fail via _ZN4absl* | an assert inside an Abseil header function compiled into the object (the fastbuild does not define NDEBUG)
+allow bedrock/* __assert_fail via _ZNK4absl* | as in the dcfs/ row below
 allow dcfs/* __assert_fail via _ZNK4absl* | the same, in a const Abseil member function
+allow bedrock/* __assert_fail via _ZZN4absl* | as in the dcfs/ row below
 allow dcfs/* __assert_fail via _ZZN4absl* | the same, in a lambda inside an Abseil header function
 
 # Abseil: formatting and diagnostics internals.
@@ -244,7 +247,7 @@ allow abseil-cpp+/absl/synchronization/_objs/synchronization/* AbslInternalSleep
 allow abseil-cpp+/* snprintf | Abseil's own number, float, stack-trace and Mutex-debug formatting
 allow abseil-cpp+/* strerror_r | absl::base_internal::StrError
 allow abseil-cpp+/absl/strings/_objs/str_format_internal/parser* fprintf | the `#if defined(__clang__)` debug dump in str_format/constexpr_parser.h (clang only)
-allow dcfs/_objs/syscalls_process/* _Exit | the syscalls::_Exit wrapper itself; its callers are gated by the wrapper's own ban
+allow bedrock/_objs/syscalls_process/* _Exit | the syscalls::_Exit wrapper itself; its callers are gated by the wrapper's own ban
 allow dcfs/_objs/as_caller/* _ZN4dcfs8syscalls5_ExitEi via _ZN4dcfs12_GLOBAL__N_132ExitAfterFailedCredentialRestoreE* | the one intentional crash in dcfs: russ, 2026-12-17: "I permit this to be the only place in dcfs with an intentional crash"
 allow abseil-cpp+/* __assert_fail | Abseil's own asserts (the fastbuild does not define NDEBUG)
 allow abseil-cpp+/absl/base/_objs/throw_delegate/* abort | absl/base/throw_delegate.cc, ThrowStd* functions: upstream's ABSL_HAVE_EXCEPTIONS-disabled branches log fatally and abort instead of throwing; the global no-exceptions policy selects them, not a first-party abort
@@ -270,9 +273,9 @@ allow sqlite3+/* pthread_create | SQLite's optional sorter worker threads, off b
 
 # Pulled in by the C runtime for the allowed uses above.
 allow <runtime> _ZN4dcfs8syscalls13clock_gettimeEi | the wrapper is linked with syscalls.o for the tests; nothing in the daemon calls it (a caller is a violation)
-allow dcfs/_objs/syscalls/* clock_gettime | the wrappers themselves: clock_gettime for the tests, FileClockNow and FineClockNow
+allow bedrock/_objs/syscalls/* clock_gettime | the wrappers themselves: clock_gettime for the tests, FileClockNow and FineClockNow
 allow <runtime> _ZN4dcfs8syscalls9nanosleepERK8timespec | the syscalls::nanosleep wrapper is linked with syscalls.o for the tests and the benchmarks; nothing in the daemon calls it (a caller is a violation)
-allow dcfs/_objs/syscalls/* nanosleep | the syscalls::nanosleep wrapper itself, for the tests and the benchmarks
+allow bedrock/_objs/syscalls/* nanosleep | the syscalls::nanosleep wrapper itself, for the tests and the benchmarks
 allow <runtime> _ZN4dcfs8syscalls6getcwd* | the wrapper is linked with syscalls.o for the tests; nothing in the daemon calls it (a caller is a violation)
 allow <runtime> _ZN4absl*WithDeadline* | Abseil's Mutex::AwaitWithDeadline and LockSlowWithDeadline, and the real Clock's AwaitWithDeadline, linked in with absl::Mutex and absl::Clock; dcfs calls none (a caller is a violation)
 allow <runtime> sqlite3_busy_timeout | defined by the SQLite amalgamation (PRAGMA busy_timeout is built on it); dcfs sets none, and a reference from our code is a violation

@@ -17,7 +17,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "tools/base/environment.h"
 #include "tools/last_judged.h"
 #include "tools/process_runner.h"
@@ -42,7 +42,7 @@ std::string Flag(const std::vector<std::string_view> &args,
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  // The one place argv gets a length (dcfs/span_of.h).
+  // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> args(argv_span.begin() + 1, argv_span.end());
   auto environment = dcfs::ReadEnvironment();

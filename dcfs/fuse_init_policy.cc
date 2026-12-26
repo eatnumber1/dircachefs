@@ -6,8 +6,8 @@
 #include <utility>
 
 #include "absl/status/statusor.h"
+#include "bedrock/status.h"
 #include "dcfs/fuse_wire.h"
-#include "dcfs/status.h"
 
 namespace dcfs {
 namespace {

@@ -37,9 +37,9 @@ backing descriptor enters). There is no helper that is an exception:
 filesystem (the daemon's lock file in `/run/dcfs`, the fusectl
 directory) and never take a backing name. The split is enforced by the
 golden and a check: the backing functions are
-`//dcfs:backing_syscalls`
+`//bedrock:backing_syscalls`
 (`backing_syscalls.h`, `Backing*` in flat `dcfs`), the thin layer is
-`//dcfs:syscalls` (`syscalls.h`, open to every target), and
+`//bedrock:syscalls` (`syscalls.h`, open to every target), and
 `//tools:backing_syscalls_users_test` compares the targets that depend on
 the former with `dcfs/backing_syscalls_users.txt` (a new dependent is a
 reviewed edit; `dir_cache_fs` and `metadata_cache` are not on the list).

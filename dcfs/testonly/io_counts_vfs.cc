@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <span>
 
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "dcfs/testonly/io_counts.h"
 #include "dcfs/testonly/io_counts_internal.h"
 

@@ -10,7 +10,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/version.h"
 #include "gmock/gmock.h"

@@ -10,9 +10,9 @@
 // validation must reject the trace.
 
 #include "absl/status/status.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "dcfs/context.h"
-#include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/testonly/wrapper_calls.h"
 

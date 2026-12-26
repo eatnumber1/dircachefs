@@ -473,9 +473,9 @@ class UnorderedWalkTest(unittest.TestCase):
 
 
 DOOR_QUERY = (
-    diagnostic("dcfs/backing_syscalls.cc", 20, 10, "door-twin-call",
+    diagnostic("bedrock/backing_syscalls.cc", 20, 10, "door-twin-call",
                "door_twin_call", "  return syscalls::read(fd, buf, count);") +
-    diagnostic("dcfs/backing_syscalls.h", 30, 10, "door-twin-call",
+    diagnostic("bedrock/backing_syscalls.h", 30, 10, "door-twin-call",
                "door_twin_call",
                "  return syscalls::name_to_handle_at(dirfd,"))
 
@@ -514,7 +514,7 @@ class TwinListTest(unittest.TestCase):
         # regex over the header never saw it; its call is in the matcher's
         # output, so its twin must be in the list.
         text = DOOR_QUERY + diagnostic(
-            "dcfs/backing_syscalls.cc", 40, 10, "door-twin-call",
+            "bedrock/backing_syscalls.cc", 40, 10, "door-twin-call",
             "door_twin_call", "  return syscalls::fdatasync(fd);")
         problems = style_checks.twin_list_problems(self.QUERY,
                                                    self.called(text))
@@ -736,7 +736,7 @@ class FixtureTest(unittest.TestCase):
             a="match y, ours\n",
             b="let ex isExpansionInFileMatching(\"x\")\n"
               "match z, ours, unless(ex), unless(isExpansionInFileMatching"
-              "(\"(^|/)dcfs/syscalls[.]cc$\"))\n",
+              "(\"(^|/)bedrock/syscalls[.]cc$\"))\n",
             c="# a comment: isExpansionInFileMatching(\"x\")\n"
               "match q, ours, hasName(\"isExpansionInMainFile\")\n")
         self.assertEqual([], problems(**ok))
@@ -1122,7 +1122,7 @@ class CustomChecksTest(unittest.TestCase):
                          [tuple(f) for f in findings])
 
     def test_the_source_line_and_caret_of_a_door_call_and_a_walk_are_read(self):
-        text = (diagnostic("dcfs/backing_syscalls.cc", 20, 3,
+        text = (diagnostic("bedrock/backing_syscalls.cc", 20, 3,
                            "door-twin-call", "door_twin_call",
                            "  syscalls::read(fd, buf, 16);") +
                 diagnostic("dcfs/a.cc", 12, 30, "unordered-walk",

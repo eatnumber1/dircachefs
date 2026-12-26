@@ -62,7 +62,7 @@ bool VlogIsOn(void *absl_nonnull, int) { return false; }
 bool VlogIsOnAt(void *absl_nonnull, int, int) __asm__(
     "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii");
 bool VlogIsOnAt(void *absl_nonnull, int, int) { return false; }
-// A name (dcfs/escape.h), for a line.
+// A name (bedrock/escape.h), for a line.
 std::string EscapedName(std::string_view) __asm__(
     "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_"
     "traitsIcEEEE");

@@ -57,11 +57,11 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/mounts_below.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
 
 extern "C" {
 // The wrapped libc functions: the linker resolves these names.

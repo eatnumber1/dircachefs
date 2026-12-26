@@ -1,7 +1,7 @@
 // Known-good input of backing_access.query: descriptors passed on, moved and
 // asked whether they are valid, and the Wrap, Get and Release of another
 // class. BackingFd, FileDescriptor and BackingAccess stand in for
-// dcfs/backing_fd.h and dcfs/fd.h.
+// bedrock/backing_fd.h and bedrock/fd.h.
 #include <utility>
 
 namespace dcfs {

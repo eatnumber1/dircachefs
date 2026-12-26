@@ -35,10 +35,10 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
 #include "tools/base/environment.h"
 #include "tools/commit_subjects.h"
 #include "tools/commit_subjects_hook.h"
@@ -132,7 +132,7 @@ absl::StatusOr<int> Run(std::string_view mode, std::string_view path) {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  // The one place argv gets a length (dcfs/span_of.h).
+  // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   // The tool's `--workspace=DIR` first (the history gate runs it from the

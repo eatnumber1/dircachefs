@@ -21,7 +21,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "sqlite3.h"
 
 // The C sqlite3 API declares a type named `sqlite3` (see <sqlite3.h>) at

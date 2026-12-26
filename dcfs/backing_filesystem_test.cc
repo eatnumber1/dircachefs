@@ -9,8 +9,8 @@
 #include <string>
 #include <string_view>
 
+#include "bedrock/span_of.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/span_of.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

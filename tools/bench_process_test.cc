@@ -7,8 +7,8 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "bedrock/syscalls.h"
 #include "bench/process.h"
-#include "dcfs/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

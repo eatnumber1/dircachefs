@@ -27,7 +27,7 @@ are strictly reserved for things the type system cannot express:
 - *Subtle kernel / hardware caveats*: Traps, signal safety, or platform
   behaviors. `setfsuid(2)` reports no failure and returns the previous fsuid,
   so `fsuid()` passes -1 (which changes nothing) and reads the value back
-  (dcfs/syscalls.h); `setfsuid()` checks that read-back.
+  (bedrock/syscalls.h); `setfsuid()` checks that read-back.
 - *Permanent bug workarounds*: Workarounds for infrastructure defects citing
   permanent trackers. Where the defect is a filesystem's behavior with no
   tracker, say what it does and what dcfs does about it: ext4 casefold

@@ -91,6 +91,7 @@ cc_library(
             "*_bad.cc",
             "*_good.cc",
             "*_test.cc",
+            "*_paths/bedrock/*.cc",
             "*_paths/dcfs/*.cc",
             "testonly/*.cc",
             "testonly/*.h",
@@ -146,7 +147,7 @@ cc_binary(
     name = "matcher_fixture_argv_span",
     testonly = 1,
     srcs = ["char_pointer_string_exempt.cc"],
-    deps = ["//dcfs:span_of"],
+    deps = ["//bedrock:span_of"],
 )
 
 # The known-bad input whose main is in a header, a binary of its own so that no

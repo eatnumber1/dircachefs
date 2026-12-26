@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Two builds of the report over a small subset give the same bytes.
 
-The subset is //dcfs:syscalls and //dcfs:syscalls_process; the two reports are
-two ir_dups_report rules over the same modules, so each runs its own
+The subset is //bedrock:syscalls and //bedrock:syscalls_process; the two reports
+are two ir_dups_report rules over the same modules, so each runs its own
 llvm-link, llvm-sim and report action (the compiles are shared, which Bazel
 caches by their inputs).
 """

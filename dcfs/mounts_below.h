@@ -11,7 +11,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 
 // What dcfs reads of /proc/self/mountinfo at startup, before the mount:
 // whether SOURCE's own mount went read-only by itself (ForcedReadOnly), and

@@ -64,7 +64,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "dcfs/capability_set.h"
+#include "bedrock/capability_set.h"
 #include "dcfs/credentials.h"
 
 namespace dcfs {

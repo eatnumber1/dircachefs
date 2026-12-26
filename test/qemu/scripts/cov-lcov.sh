@@ -43,7 +43,7 @@ for o in "$@"; do
 done
 # The compiler records the paths relative to the execroot under
 # /proc/self/cwd (Bazel's compilation directory); the lcov files of the
-# source tree say `dcfs/status.cc`.
+# source tree say `bedrock/status.cc`.
 # The export goes to a file first: in a pipe to sed only sed's status counts
 # (no pipefail in sh), and a failed llvm-cov left an empty lcov and exit 0.
 # shellcheck disable=SC2086 # objects is a list of -object= words

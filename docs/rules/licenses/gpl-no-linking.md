@@ -48,19 +48,18 @@ compile time, never linked). GPL software that is used but not linked
 (xfstests, gawk) is declared in the table too, so the test fails if it ever
 becomes a link input.
 
-To declare a licence, add a line to the `decl` of `tools/licenses.json`: a label
-prefix (a repository, or a target or file of a repository that mixes
-licences) and the SPDX id, read exactly as
-`docs/licenses.md` reads it. The longest matching prefix wins. The blanket
-`@@//` PolyForm-Noncommercial-1.0.0 (russ, 2026-11-18,
-`docs/rules/licenses/spdx-licenses.md`) covers the GPL-derived first-party files
-(`third_party/e2fsprogs/mke2fs.conf`, the `third_party/*` patches,
-`dcfs/syscalls.h`'s `struct linux_dirent64`, per `docs/licenses.md`): they are
-not link inputs today, but one that becomes a link input resolves
-PolyForm-Noncommercial-1.0.0 unless it is declared specifically. A label that
-carries no linked code (build configuration, generated headers, a data
-dependency that is exec'd at runtime, not linked) goes in `exempt` with the
-reason.
+To declare a licence, add a line to the `decl` of `tools/licenses.json`: a
+label prefix (a repository, or a target or file of a repository that mixes
+licences) and the SPDX id, read exactly as `docs/licenses.md` reads it. The
+longest matching prefix wins. The blanket `@@//` PolyForm-Noncommercial-1.0.0
+(russ, 2026-11-18, `docs/rules/licenses/spdx-licenses.md`) covers the
+GPL-derived first-party files (`third_party/e2fsprogs/mke2fs.conf`, the
+`third_party/*` patches, `bedrock/syscalls.h`'s `struct linux_dirent64`, per
+`docs/licenses.md`): they are not link inputs today, but one that becomes a
+link input resolves PolyForm-Noncommercial-1.0.0 unless it is declared
+specifically. A label that carries no linked code (build configuration,
+generated headers, a data dependency that is exec'd at runtime, not linked)
+goes in `exempt` with the reason.
 
 **There is no ledger.** On 2026-11-18 russ ruled "Ignore GPL and LGPL static
 linking violations for now, but keep a ledger of them. We will need to address

@@ -15,8 +15,8 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
 
 namespace dcfs {
 

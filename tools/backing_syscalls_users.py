@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Who may depend on //dcfs:backing_syscalls (plan step 26.7).
+"""Who may depend on //bedrock:backing_syscalls (plan step 26.7).
 
 //dcfs:backing_syscalls_users (a genquery of the direct dependents of the
 backing-reaching wrappers) is compared with dcfs/backing_syscalls_users.txt,
@@ -11,7 +11,8 @@ reach the backing filesystem through syscalls).
 
 import difflib
 
-MESSAGE = ("a target that depends on //dcfs:backing_syscalls is a deliberate "
+MESSAGE = ("a target that depends on //bedrock:backing_syscalls is a "
+           "deliberate "
            "edit of dcfs/backing_syscalls_users.txt (docs/style.md 1.8: only "
            "backing, its lower layers, startup and tests may reach the "
            "backing filesystem through syscalls)")

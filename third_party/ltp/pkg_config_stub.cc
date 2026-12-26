@@ -13,7 +13,7 @@
 #include <span>
 #include <string_view>
 
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 
 int main(int argc, char **argv) {
   std::span<char *> args = dcfs::SpanOf(argv, static_cast<size_t>(argc));

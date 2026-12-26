@@ -21,7 +21,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/syscalls.h"
 #include "tools/script_test.h"
 
 namespace dcfs {

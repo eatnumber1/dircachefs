@@ -54,7 +54,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/source_location.h"
-#include "dcfs/escape.h"
+#include "bedrock/escape.h"
 // Ino, Lifetime and LifetimeStep are this interface's as much as the
 // lifetime table's; they live apart so that the table needs none of this
 // header's dependencies.
