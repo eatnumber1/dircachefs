@@ -2809,7 +2809,7 @@ wrapped_qemu_cc_test(
 # process's own namespace and /proc, no backing descriptor.
 cc_library(
     name = "clone_namespace",
-    # //test/qemu: kernel_facts_detached_mount_test makes its mount as dcfs does.
+    # //test/qemu: kernel_facts_detached_mount_test mounts as dcfs does.
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",

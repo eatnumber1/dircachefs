@@ -4837,7 +4837,7 @@ kernel_facts_test(
         "//bedrock:backing_syscalls",
         "//dcfs:clone_namespace",
         "//bedrock:fusectl",
-        "//dcfs:linux_uapi_fuse",
+        "//fusewire:linux_uapi_fuse",
         "//bedrock:proc_file",
         "//bedrock:span_of",
         "//bedrock:status",
