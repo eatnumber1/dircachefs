@@ -2855,6 +2855,7 @@ py_test(
         "$(rootpaths //tools/agents:style_findings)",
         "$(rootpaths //tools/base:style_findings)",
         "$(rootpaths //tools/fuse_extract:style_findings)",
+        "$(rootpaths //tools/licence_use:style_findings)",
         "$(rootpaths //tools/parser_proof:style_findings)",
         "$(rootpaths //tools/release:style_findings)",
         "$(rootpaths //third_party/debian:style_findings)",
@@ -2879,6 +2880,7 @@ py_test(
         "//tools/agents:style_findings",
         "//tools/base:style_findings",
         "//tools/fuse_extract:style_findings",
+        "//tools/licence_use:style_findings",
         "//tools/parser_proof:style_findings",
         "//tools/release:style_findings",
         "//third_party/debian:style_findings",
@@ -3045,6 +3047,7 @@ py_test(
         "$(locations //tools/base:all_cxx_sources)",
         "$(locations //tools/dedup:all_cxx_sources)",
         "$(locations //tools/fuse_extract:all_cxx_sources)",
+        "$(locations //tools/licence_use:all_cxx_sources)",
         "$(locations //tools/parser_proof:all_cxx_sources)",
         "$(locations //tools/release:all_cxx_sources)",
         "$(locations //tools/mutation:all_cxx_sources)",
@@ -3063,6 +3066,7 @@ py_test(
         "//tools/base:all_cxx_sources",
         "//tools/dedup:all_cxx_sources",
         "//tools/fuse_extract:all_cxx_sources",
+        "//tools/licence_use:all_cxx_sources",
         "//tools/parser_proof:all_cxx_sources",
         "//tools/release:all_cxx_sources",
         "//tools/mutation:all_cxx_sources",
@@ -3145,6 +3149,7 @@ filegroup(
 filegroup(
     name = "all_cpp_files",
     testonly = True,
+    visibility = ["//tools/licence_use:__pkg__"],
     srcs = TREE_CPP_FILES,
 )
 
@@ -4019,6 +4024,7 @@ cc_library(
     visibility = [
         "//test/qemu:__pkg__",
         "//tools/fuse_extract:__pkg__",
+        "//tools/licence_use:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/release:__pkg__",
     ],
@@ -5143,6 +5149,7 @@ TREE_CHECKS = [
     "//dcfs/testonly:cache_marks_test",
     "//tools/agents:bash_guard_test",
     "//tools/fuse_extract:reply_answers_test",
+    "//tools/licence_use:tree_test",
     "//tools:approved_macros_test",
     "//tools:backing_syscalls_users_test",
     "//tools:banned_symbols_self_check_test",
@@ -5227,6 +5234,7 @@ cc_library(
     name = "refusal",
     srcs = ["refusal.cc"],
     hdrs = ["refusal.h"],
+    visibility = ["//tools/licence_use:__pkg__"],
     deps = ["@absl//absl/strings"],
 )
 
@@ -5235,6 +5243,7 @@ cc_library(
     testonly = True,
     srcs = ["refusal_testonly.cc"],
     hdrs = ["refusal_testonly.h"],
+    visibility = ["//tools/licence_use:__pkg__"],
     deps = [
         ":refusal",
         "//dcfs:syscalls",

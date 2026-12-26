@@ -60,7 +60,10 @@ not link inputs today, but one that becomes a link input resolves
 PolyForm-Noncommercial-1.0.0 unless it is declared specifically. A label that
 carries no linked code (build configuration, generated headers, a data
 dependency that is exec'd at runtime, not linked) goes in `exempt` with the
-reason.
+reason. So does a header under the LGPL that is a target of its
+own, whose use
+[the LGPL's rule for headers](/docs/rules/licenses/lgpl-header-layouts.md)
+judges.
 
 **There is no ledger.** On 2026-11-18 russ ruled "Ignore GPL and LGPL static
 linking violations for now, but keep a ledger of them. We will need to address
