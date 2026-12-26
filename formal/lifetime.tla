@@ -231,7 +231,7 @@ AfterReset(s) ==
               !.lk = 0, !.rec = FALSE, !.wr = "no"]
 
 \* A removed record whose object has a name again (row F3004: a LINK of an
-\* O_TMPFILE file whose record failed, LinkRemoved's removed_.NoteNamed)
+\* O_TMPFILE file whose record failed, LinkRemoved's Removed::named)
 \* gives the nodeid its row back (ReinstateInode, RecordNamedRemoved): at a
 \* resolve of the name (Lookup), and, written_ gone with it, at the last
 \* FORGET and at DESTROY. A relinked object is a written file, always: it
@@ -463,7 +463,7 @@ Link(i, n) ==
 \* to n: the linkat succeeds for an I_LINKABLE object only. Then
 \* RecordRelinked gives it its row back (Reinstate) and the reply hands the
 \* nodeid out; or the record fails: the removed record stays and notes the
-\* name (removed_.NoteNamed), and the reply hands the nodeid out ("entry",
+\* name (Removed::named), and the reply hands the nodeid out ("entry",
 \* the row's last attributes with no timeout) or is EEXIST
 \* (LinkNotCompleted, no lookup counted). The kernel clears I_LINKABLE
 \* only on success (fs/namei.c:vfs_link), so after EEXIST the object,

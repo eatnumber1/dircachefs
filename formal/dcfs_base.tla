@@ -424,7 +424,7 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 \* reads it (StartTrusts). `rm`, whether F is a removed object
 \* (DirCacheFS::removed_: F has no row, the kernel still holds it;
 \* dcfs_atime.tla, "Removed F and the relink"); `nm`, whether that record
-\* notes a name a relink whose record failed gave F (removed_.NoteNamed);
+\* notes a name a relink whose record failed gave F (Removed::named);
 \* `rt`, how many times this run retired F (the bound on retirements);
 \* and two ghosts of the reach witnesses: `rlw`, a relink came with a
 \* writer open, and `chg`, F was read or written after a relink.

@@ -198,7 +198,7 @@ VARIABLES
              \* kernel's I_LINKABLE, the only state in which a LINK of an
              \* object with no name left can succeed
     rl       \* rl[o]: "unrec" while a removed record answers for o though a
-             \* LINK named it (its record failed: removed_.NoteNamed, no
+             \* LINK named it (its record failed: Removed::named, no
              \* row); and, a ghost for the reach witnesses, "linked" once a
              \* relink recorded it, "reinstated" once a later resolve gave
              \* the row back, "settled" once the last FORGET did; "none"
@@ -797,7 +797,7 @@ Relink(n, o) ==
 
 \* The same LINK of a removed object whose record fails after the linkat
 \* (RecordRelinked's error; DirCacheFS::LinkRemoved): the name holds o, the
-\* removed record stays and notes it (removed_.NoteNamed), no row (dA
+\* removed record stays and notes it (Removed::named), no row (dA
 \* unknown: the model's dA of an object with no name, which a setattr of
 \* the removed object may have set, stands for no row), written_ as it
 \* was. The reply is the row's last attributes with no timeout, or, for a

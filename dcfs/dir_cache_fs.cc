@@ -2421,7 +2421,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   // (SetAttr runs it with CAP_FSETID).
   if (TruncateKillsSuidgid(ctx_.filesystem, update)) update.kill_priv = true;
   if (auto it = removed_.Find(id); it != removed_.end()) {
-    return SetattrRemoved(req, id, it->second.fd, update, caller);
+    return SetattrRemoved(req, id, it->second, update, caller);
   }
 
   // Confirm this nodeid still has a row before changing anything (a
@@ -2533,7 +2533,7 @@ absl::Status DirCacheFS::AfterFailedSet(InodeId id, absl::Status set_status,
 }
 
 absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
-                                        const FileDescriptor &fd,
+                                        Removed &removed,
                                         const AttrUpdate &update,
                                         Credentials &caller) {
   // No phase 1 or 3: nothing about a removed object is cached, in the
@@ -2548,14 +2548,16 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
                                        before.attr.st, caller));
   BackingCall("SetAttrFd");
   bool changed = false;
-  absl::Status set = SetAttrFd(
-      caller, fd, update, InItsOwnNamespace(req, opts_.proc_dir), &changed);
+  absl::Status set =
+      SetAttrFd(caller, removed.fd, update,
+                InItsOwnNamespace(req, opts_.proc_dir), &changed);
   if (!set.ok()) {
     // As AfterFailedSet's.
     if (changed) DropKernelAttrs(std::to_array({id}), "Setattr");
     return set;
   }
-  if (SetsAtime(update)) removed_.DropAtimeStamp(id);
+  // The program's own time, or now: the source's is it.
+  if (SetsAtime(update)) removed.row.times = std::nullopt;
   absl::StatusOr<ReplyAttr> fresh = RequireAttrOrRemoved(id);
   absl::StatusOr<struct stat> st =
       fresh.ok() ? StatOf(*fresh) : absl::StatusOr<struct stat>(fresh.status());
@@ -3264,16 +3266,6 @@ void DirCacheFS::RemovedRecords::Keep(InodeId id, Removed removed) {
   table_.emplace(id, std::move(removed));
 }
 
-void DirCacheFS::RemovedRecords::NoteNamed(InodeId id) {
-  if (auto it = table_.find(id); it != table_.end()) it->second.named = true;
-}
-
-void DirCacheFS::RemovedRecords::DropAtimeStamp(InodeId id) {
-  if (auto it = table_.find(id); it != table_.end()) {
-    it->second.row.times = std::nullopt;
-  }
-}
-
 void DirCacheFS::RemovedRecords::Erase(InodeId id) {
   auto it = table_.find(id);
   if (it == table_.end()) return;
@@ -3474,7 +3466,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
     // The object has a name the cache does not know, and no row: a resolve
     // of the name, or else the record's last FORGET, gives the nodeid its
     // row back (row F1632; Removed::named).
-    removed_.NoteNamed(src);
+    removed->second.named = true;
   }
   // As Link's.
   DropKernelAttrs(std::to_array({newparent}), "Link");

@@ -969,7 +969,7 @@ FRelink ==
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* The LINK whose record fails after the linkat (LinkRemoved,
-\* removed_.NoteNamed): no row, the removed record notes the name.
+\* Removed::named): no row, the removed record notes the name.
 FRelinkFails ==
     /\ "frelink" \in Requests /\ mode = "up" /\ running = None
     /\ fm.rm /\ ~fm.nm

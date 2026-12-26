@@ -896,12 +896,6 @@ class DirCacheFS : private Bookkeeping {
   absl::Status AfterFailedSet(InodeId id, absl::Status set_status,
                               bool changed);
 
-  // Setattr of a removed object, `id`, through the descriptor
-  // its record holds, `fd`.
-  absl::Status SetattrRemoved(FuseRequest &req, InodeId id,
-                              const FileDescriptor &fd,
-                              const AttrUpdate &update, Credentials &caller);
-
   // See design.md "mmap after close" (held-fd workaround).
   //
   // FORGET reconciliation (steps 23.1, 23.6). With passthrough, a shared
@@ -1476,7 +1470,7 @@ class DirCacheFS : private Bookkeeping {
   // which also keeps the backing object alive exactly as the kernel's
   // reference would on a local filesystem. `row` is the deleted row, for
   // its nodeid generation and identity, and the access time dcfs keeps of a
-  // directory or symlink (WithStatx; until one is set: DropAtimeStamp), and
+  // directory or symlink (WithStatx; until one is set: SetattrRemoved), and
   // nothing else: the record caches no other attribute or xattr (every read
   // goes to `fd`), so a change through `fd` leaves nothing stale and needs no
   // unknown state (23.2).
@@ -1498,6 +1492,9 @@ class DirCacheFS : private Bookkeeping {
    public:
     using Table = absl::flat_hash_map<InodeId, Removed>;
     Table::const_iterator Find(InodeId id) const { return table_.find(id); }
+    // For a change of the record found: any but one of its object, which
+    // `identities_` follows (Keep).
+    Table::iterator Find(InodeId id) { return table_.find(id); }
     // The end() that Find() answers are compared with. There is no begin():
     // a walk of the records takes Ids().
     Table::const_iterator end() const { return table_.end(); }
@@ -1509,10 +1506,6 @@ class DirCacheFS : private Bookkeeping {
     size_t size() const { return table_.size(); }
     // Keeps `removed` as id's record, in place of any it had.
     void Keep(InodeId id, Removed removed);
-    // A LINK named id's object again, unrecorded (see Removed::named).
-    void NoteNamed(InodeId id);
-    // A program set the access time of id's object: the source's is it.
-    void DropAtimeStamp(InodeId id);
     // Lets id's record go, if it has one: closes its descriptor.
     void Erase(InodeId id);
     // Lets every record go, closing their descriptors in nodeid order
@@ -1525,6 +1518,10 @@ class DirCacheFS : private Bookkeeping {
     RemovedIdentities identities_;
   };
   RemovedRecords removed_;
+  // Setattr of a removed object, `id`, through the descriptor that its record
+  // holds, `removed`.
+  absl::Status SetattrRemoved(FuseRequest &req, InodeId id, Removed &removed,
+                              const AttrUpdate &update, Credentials &caller);
   // ForgetRecord's for a `named` record: gives `id` its row back
   // (RecordNamedRemoved, with `hold`) unless it has one; a failure is
   // logged at ERROR.

@@ -3,7 +3,7 @@
 (***************************************************************************)
 (* The code on main on the other road to a relinked row: the relink's      *)
 (* record fails after the linkat (LinkRemoved keeps the removed record,    *)
-(* removed_.NoteNamed), and the next resolve of the name gives the row     *)
+(* Removed::named), and the next resolve of the name gives the row         *)
 (* back through UpsertInode's holder, ReinstateInode, with attrs_valid = 1 *)
 (* (kSqlReinstateInode) and no written_ entry, whatever is open. The relink *)
 (* itself follows the rule here.                                           *)
