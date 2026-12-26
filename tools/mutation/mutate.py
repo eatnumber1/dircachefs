@@ -1939,7 +1939,8 @@ def run(args):
             results.append(r)
             print("[%d/%d] mutant %d %s:%d %s: %s (%.0fs)%s" % (
                 i, len(mutants), m["id"], m["file"], m["line"], m["op"],
-                status, r["seconds"], " by " + killer if killer else ""),
+                r["status"], r["seconds"],
+                " by " + killer if killer else ""),
                 file=sys.stderr)
             save()
         if deferred:

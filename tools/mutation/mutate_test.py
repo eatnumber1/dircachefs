@@ -1446,6 +1446,9 @@ sys.exit(3 if bad else 0)
         rc, got, _ = self.run_reach()
         self.assertEqual((got[1]["status"], got[1]["killer"]),
                          ("killed", "//dcfs:other_test"))
+        # Until then its line of the progress does not call it a survivor.
+        self.assertIn("never if: unconfirmed (", self.err)
+        self.assertNotIn("survived (", self.err)
 
     def test_survivors_are_confirmed_in_a_batch_and_say_how_large(self):
         specs = [(n, "never", "ok") for n in range(3)]
