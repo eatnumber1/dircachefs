@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The edge of dcfs for the proof of a rename (harness_rename.cc), as
-// removal_stubs.cc is for a removal, over two names (names_ghost.h). Each stub
+// The edge of dcfs for the proofs of a rename (harness_rename.cc) and of a
+// removal (harness_remove_child.cc), over two names (names_ghost.h). Each stub
 // is the contract of the function it is linked over: any answer that it may
 // give, failures included, and its change of the ghost.
 //
 // An NFS client may only rename a file that is open where its name is taken
 // (.nfsXXXX), and count its link still: here a name taken is a link less.
+#include <fcntl.h>
 #include <linux/stat.h>
 // RENAME_*: include-cleaner attributes them to this C header.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
@@ -349,7 +350,7 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &, InodeId parent,
   bool refused = g_names.asked && Either("refused-again");
   if (!g_names.asked && g_names.ends_at_a_lookup) {
     refused = Either("refused");
-    Assume(refused || at == 0);
+    Assume(refused || (at == 0 && !g_names.one_name));
   }
   if (refused) {
     return LookupResult{.kind = Kind::kRefused, .id = -1};
@@ -410,6 +411,12 @@ absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
   Check(NameOf(parent, name) == 0 && NameOf(newparent, newname) == 1,
         "phase-1-names");
   return BeginChangeOfNames(ctx, plan.changed.Span());
+}
+absl::StatusOr<Mutation> BeginRemove(Context &ctx, InodeId parent,
+                                     std::string_view name, InodeId child) {
+  Check(NameOf(parent, name) == 0 && child == g_names.holds[0],
+        "phase-1-names");
+  return BeginChangeOfNames(ctx, std::to_array({parent, child}));
 }
 // NOLINTBEGIN(readability-convert-member-functions-to-static): the class is
 // dcfs's own, whose members these are.
@@ -484,6 +491,26 @@ void ExchangeOrMove(unsigned flags) {
 
 // Phase 2. What the database says now is what a power cut leaves beside
 // whatever the syscall did.
+absl::Status UnlinkAt(Context &, const Credentials &, InodeId parent,
+                      std::string_view name, int flags) {
+  Object &removed = g_names.objects[kDestination];
+  Check(NameOf(parent, name) == 0, "unlink-name");
+  Check(flags == (removed.is_dir ? AT_REMOVEDIR : 0), "unlink-flags");
+  Check(g_names.transactions == 0 && g_names.in_flight, "unlink-early");
+  Check(!g_names.asked, "a-second-unlink");
+  g_names.asked = true;
+  RETURN_IF_ERROR(Opened(parent, g_names.not_opened));
+  g_names.done = !g_names.fails;
+  removed.counted_links = g_names.db.rows[kDestination].links;
+  if (g_names.done || g_names.changes_though_it_fails) {
+    g_names.holds[0] = 0;
+    Changes(g_names.directory[0]);
+    Changes(kDestination);
+    LoseALink();
+  }
+  if (!g_names.done) return AnyErrno();
+  return absl::OkStatus();
+}
 absl::Status RenameAt(Context &, const Credentials &, InodeId parent,
                       std::string_view name, InodeId newparent,
                       std::string_view newname, unsigned flags) {
@@ -540,6 +567,11 @@ RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
   CheckMayRead();
   size_t at = Place(id);
   Object &object = g_names.objects[at];
+  // An object that lost a name may have no other way to it than the descriptor.
+  bool exchange = (g_names.flags & RENAME_EXCHANGE) != 0;
+  bool lost_a_name = at == kDestination && !exchange;
+  Check(fd.has_value() || !lost_a_name || (!object.open && !object.held),
+        "statx-without-descriptor");
   if (fd.has_value()) {
     Check(object.open || object.held, "statx-descriptor");
     Check((static_cast<const void *>(&*fd) == &g_open.fd) == object.open,

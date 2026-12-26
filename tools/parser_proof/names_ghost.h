@@ -2,7 +2,8 @@
 // What the stubs of the calls of a request that changes names (names_stubs.cc)
 // keep for its harness: two names in one or two directories and the objects
 // that they lead to, as the backing filesystem has them and as the cache's
-// database says.
+// database says. A removal is of the first name, and of the object at
+// kDestination.
 #ifndef TOOLS_PARSER_PROOF_NAMES_GHOST_H_
 #define TOOLS_PARSER_PROOF_NAMES_GHOST_H_
 
@@ -37,7 +38,8 @@ struct Object {
   bool owned = false;
   bool dirty = false;
   bool dropped = false;
-  // Its row went because its handle reached nothing (removal_ghost.h).
+  // Its row went because its handle reached nothing, or another object
+  // (dcfs/backing.cc, ForgetStale), which says nothing of its links.
   bool forgotten = false;
   bool open = false;
   // Whether the kernel may store to it with no request (MayStoreUnseen).
@@ -81,6 +83,8 @@ struct Names {
   std::array<size_t, kNames> directory = {kOldDirectory, kNewDirectory};
   uint32_t flags = 0;
   bool renames_held = false;
+  // Whether the request is of the first name alone, a removal.
+  bool one_name = false;
   // Whether the request ends at a lookup: of a name that holds nothing or that
   // dcfs refuses, or of one that fails. In a run apart, for crux: the others
   // then have ids that it knows.

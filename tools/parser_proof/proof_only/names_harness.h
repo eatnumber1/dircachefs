@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What a harness of a request that changes names has beside the request
-// (harness_rename.cc): dcfs with the stubs under it (names_stubs.cc), and what
-// is to be true after any such request.
+// What the harnesses of the requests that change names share (harness_rename.cc
+// and harness_remove_child.cc): dcfs with the stubs under it (names_stubs.cc),
+// and what is to be true after any such request.
 #ifndef TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_
 #define TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_
 
@@ -123,6 +123,9 @@ inline void CheckObjectIsRecorded(const Object &object, const Row &row) {
     Check((row.known && row.fresh) || !object.owned || object.unread ||
               object.unseen,
           "attributes-not-recorded");
+    // Of one that may be written unseen, the links.
+    Check(row.links == object.links || !object.owned || object.unread,
+          "links-not-recorded");
     return;
   }
   // Not read, a file is known to be gone only by its row's count.
@@ -159,7 +162,7 @@ inline bool CheckAfter(const absl::Status &answer, bool takes_a_name) {
   }
   Check(!taken.kept || row_gone, "kept-with-a-row");
   if (!success || g_names.failed) return success;
-  for (size_t name = 0; name < kNames; ++name) {
+  for (size_t name = 0; name < (g_names.one_name ? 1 : kNames); ++name) {
     CheckNameIsRecorded(name);
   }
   for (size_t at = 0; at < kObjects; ++at) {
