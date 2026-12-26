@@ -86,11 +86,14 @@ absl::StatusOr<std::string> MountedType(std::string_view mountinfo,
   return mounted->fstype;
 }
 
-bool DcfsMountListed(std::string_view mountinfo, std::string_view source) {
+std::optional<std::string> DcfsMountPoint(std::string_view mountinfo,
+                                          std::string_view source) {
   // A line's fields up to the optional ones: mount ID, parent ID,
   // major:minor, root, mount point and mount options (proc_pid_mountinfo(5)
   // fields 1 to 6); after the optional ones, "-", the type and the source.
   constexpr size_t kFixedFields = 6;
+  constexpr size_t kMountPoint = 4;
+  std::optional<std::string> mount_point;
   for (std::string_view line :
        absl::StrSplit(mountinfo, '\n', absl::SkipEmpty())) {
     std::vector<std::string_view> fields =
@@ -99,12 +102,16 @@ bool DcfsMountListed(std::string_view mountinfo, std::string_view source) {
       if (fields[i] != "-") continue;
       if (fields[i + 1] == "fuse.dcfs" &&
           UnescapeMountinfoPath(fields[i + 2]) == source) {
-        return true;
+        mount_point = UnescapeMountinfoPath(fields[kMountPoint]);
       }
       break;
     }
   }
-  return false;
+  return mount_point;
+}
+
+bool DcfsMountListed(std::string_view mountinfo, std::string_view source) {
+  return DcfsMountPoint(mountinfo, source).has_value();
 }
 
 absl::StatusOr<std::string> CgroupProcsPath(std::string_view cost_cgroup) {

@@ -7,6 +7,7 @@
 // /proc/self/mountinfo say. No syscalls here.
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -44,6 +45,11 @@ absl::StatusOr<Backing> BackingOf(std::string_view backings,
 // mount point.
 absl::StatusOr<std::string> MountedType(std::string_view mountinfo,
                                         std::string_view dir);
+
+// The mount point of the last fuse.dcfs mount whose source is `source` in the
+// text of /proc/self/mountinfo, or nothing if it lists none.
+std::optional<std::string> DcfsMountPoint(std::string_view mountinfo,
+                                          std::string_view source);
 
 // Whether the text of /proc/self/mountinfo lists a fuse.dcfs mount whose
 // source is `source` (its daemon running or not).
