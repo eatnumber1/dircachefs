@@ -2550,8 +2550,8 @@ py_test(
 
 # Step 26.16: where a CI job's time went. Sums Bazel's JSON trace profile
 # (`--profile`) into fetch, @dcfs_llvm, third-party builds, our build, tests
-# and the critical path; .github/ci/profile.sh runs it (`bazel run
-# //tools:ci_profile -- ci-profile/*.json.gz`) into each job's summary.
+# and the critical path; the job `reports` of ci.yml runs it on the profiles of
+# a run's jobs, into its summary.
 py_library(
     name = "ci_profile_lib",
     srcs = ["ci_profile.py"],

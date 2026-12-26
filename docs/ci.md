@@ -20,7 +20,8 @@ and the two sanitizer suites:
 | `lock-drift` | weekly and on demand: re-resolves `tools/embeddings/requirements.in` and fails if the committed lock file changes | |
 | `sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): `idle_long_test`, pjdfstest and `bench_full_test` under ASan and UBSan, left out of the per-push sanitizer jobs | |
 | `xfstests-sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): the xfstests shards under ASan and UBSan on each backing file system | |
-| `badges` | main only: commits the README's badge JSON to the `badges` branch (`.github/ci/badges.sh`) | `coverage`, `reproducible`, `full`, `osv` |
+| `reports` | a table of each job's Bazel profile in the summary, and the badges' JSON | every job that uploads a profile or a badge's input |
+| `badges` | main only: commits the README's badge JSON to the `badges` branch (`.github/ci/badges.sh`) | `reports` |
 
 `full`, `asan` and `ubsan` run in parallel, nine runners in all (and the three
 of `xfstests`, whose 23 shards per file system (`XFSTESTS_SHARDS`,
@@ -105,13 +106,14 @@ shard; neither is done until a `cold` run measures the shards.
   `asan` and `ubsan` and each backing file system of `xfstests`. The test jobs
   add Bazel's compact execution log (`<job>.execlog.zst`; 0.9 MB for a warm
   small-tier run, not measured cold). The nightly mutation rotation starts a
-  Bazel per mutant and writes none. `tools/ci_profile.py`
-  (`bazel run //tools:ci_profile -- <profiles>`; unit tested) sums a profile
+  Bazel per mutant and writes none.
+  `bazel run //tools:ci_profile -- <profiles>` (unit tested) sums a profile
   into total wall, repository fetches, the `@dcfs_llvm` extraction, third-party
-  builds, dcfs's compile and link, test execution and the critical path, and
-  `.github/ci/profile.sh` appends that table to the job's summary, so a run
-  shows the breakdown without a download. To measure the cold path, dispatch
-  the workflow with `cold` set (above) and read the tables.
+  builds, dcfs's compile and link, test execution and the critical path. The
+  job `reports`, the last but one of a run, puts that table for every job in
+  its summary, so a run shows the breakdown without a download. To measure
+  the cold path, dispatch the workflow with `cold` set (above) and read the
+  tables.
 - **KVM.** `.github/ci/prepare.sh` makes `/dev/kvm` usable if the runner has
   one (public repositories' standard Linux runners do; private ones do
   not) and the tests log which accelerator they used. Without KVM the tests

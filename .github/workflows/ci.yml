@@ -12,9 +12,9 @@
 #
 # Profiles (step 26.16): every job that runs Bazel writes its JSON trace profile
 # (DCFS_CI_PROFILE, set per job below) and uploads it as the artifact
-# `bazel-profile-<job>[-<shard>]`; .github/ci/profile.sh puts the table of
-# tools/ci_profile.py (fetch, @dcfs_llvm, third-party builds, our build, tests,
-# critical path) in the job summary.
+# `bazel-profile-<job>[-<shard>]`; the job `reports` puts a table of each
+# (//tools:ci_profile: fetch, @dcfs_llvm, third-party builds, our build, tests,
+# critical path) in its summary.
 #
 # Developed with nektos/act before publication: see docs/ci.md and
 # third_party/act/README.md (`bazel run //third_party/act -- -j presubmit`).
@@ -536,9 +536,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -755,22 +752,13 @@ jobs:
         with:
           name: diff-coverage-judged
           path: diff-coverage-judged.txt
-      - name: Badge (coverage, step 26.28)
-        continue-on-error: true  # a badge never fails CI (step 26.28)
-        if: ${{ !cancelled() && hashFiles('ci-coverage/gate.txt') != '' }}
-        run: |
-          mkdir -p badges
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- coverage \
-            --input "$PWD/ci-coverage/gate.txt" \
-            --baseline "$PWD/dcfs/coverage_baseline.txt" \
-            --out "$PWD/badges/coverage.json"
-      - name: Upload the coverage badge
+      - name: Upload what the coverage badge is made of
         continue-on-error: true  # a badge never fails CI (step 26.28)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: badge-coverage
-          path: badges/coverage.json
+          name: badge-input-coverage
+          path: ci-coverage/gate.txt
           if-no-files-found: ignore
       - name: Upload the lcov report
         if: ${{ !cancelled() }}
@@ -782,9 +770,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -895,9 +880,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -962,33 +944,19 @@ jobs:
             bazel-repo-v2-
       - name: Reproducible build
         shell: bash
-        # The verdict line goes to a log for the badge step (26.28); the
+        # The verdict line goes to a log for the badge (26.28); the
         # pipe keeps the build's exit status.
         run: |
           set -o pipefail
           python3 -I tools/agents/bazel_gate.py bazel run //tools:reproducible_build 2>&1 | tee "$RUNNER_TEMP/reproducible.log"
-      - name: Badge (reproducible, step 26.28)
-        continue-on-error: true  # a badge never fails CI (step 26.28)
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p badges
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- reproducible \
-            --input "$RUNNER_TEMP/reproducible.log" \
-            --out "$PWD/badges/reproducible.json"
-      - name: Upload the reproducible badge
+      - name: Upload what the reproducible badge is made of
         continue-on-error: true  # a badge never fails CI (step 26.28)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: badge-reproducible
-          path: badges/reproducible.json
+          name: badge-input-reproducible
+          path: ${{ runner.temp }}/reproducible.log
           if-no-files-found: ignore
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        # The builds are inside the script, in two output bases; the badge
-        # step's `bazel run` (26.28) is the job's only Bazel at the repository
-        # root, so the host's python3 runs the profile tool instead.
-        run: ./.github/ci/profile.sh --python3
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1201,32 +1169,20 @@ jobs:
       - name: Test (shard ${{ matrix.shard }} of 3)
         id: test
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --sizes=large,enormous --shard=${{ matrix.shard }}/3
-      - name: Badge (TLC states, step 26.28; shard 0 holds //formal:large_test)
+      # The test's log is the only place TLC's summary is printed (a passing
+      # test's output is not in the job log). Only the shard that
+      # //formal:large_test is dealt to has it.
+      - name: Upload what the TLC badge is made of
         continue-on-error: true  # a badge never fails CI (step 26.28)
-        # The test's log is the only place TLC's summary is printed (a passing
-        # test's output is not in the job log). ci_test_driver --shard deals the
-        # sorted large and enormous targets out by index; //formal:large_test is
-        # index 1 of shard 0.
-        if: ${{ !cancelled() && matrix.shard == 0 }}
-        run: |
-          mkdir -p badges
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- tlc \
-            --input "$PWD/bazel-testlogs/formal/large_test/test.log" \
-            --out "$PWD/badges/tlc.json"
-      - name: Upload the TLC badge
-        continue-on-error: true  # a badge never fails CI (step 26.28)
-        if: ${{ !cancelled() && matrix.shard == 0 }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: badge-tlc
-          path: badges/tlc.json
+          name: badge-input-tlc
+          path: bazel-testlogs/formal/large_test/test.log
           if-no-files-found: ignore
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1340,9 +1296,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1444,9 +1397,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1556,9 +1506,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1666,9 +1613,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1786,7 +1730,7 @@ jobs:
             osv/shipped-debs.cdx.json
       # Step 26.28: the same two scans once more as JSON, for the badge. The
       # human-readable scans above are the gates; these never fail the job
-      # (continue-on-error), and the badge step reports a missing file.
+      # (continue-on-error), and the job `reports` says which file is missing.
       - name: Scan the shipped dependencies as JSON (badge)
         id: json-git
         continue-on-error: true
@@ -1821,23 +1765,15 @@ jobs:
             osv/shipped-debs.json
             -L
             osv/shipped-debs.cdx.json
-      - name: Badge (OSV, step 26.28)
-        continue-on-error: true  # a badge never fails CI (step 26.28)
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p badges
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- osv \
-            --input "$PWD/osv/shipped-git.json" \
-            --input "$PWD/osv/shipped-debs.json" \
-            --config "$PWD/osv-scanner.toml" \
-            --out "$PWD/badges/osv.json"
-      - name: Upload the OSV badge
+      - name: Upload what the OSV badge is made of
         continue-on-error: true  # a badge never fails CI (step 26.28)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: badge-osv
-          path: badges/osv.json
+          name: badge-input-osv
+          path: |
+            osv/shipped-git.json
+            osv/shipped-debs.json
           if-no-files-found: ignore
       - name: Scan the test-only dependencies (informational, never fails)
         id: testonly
@@ -2027,9 +1963,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2128,9 +2061,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2208,9 +2138,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2319,9 +2246,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2408,9 +2332,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2538,9 +2459,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2623,9 +2541,6 @@ jobs:
               ./.github/ci/collect-logs.sh formal-nightly
               exit "$status"
             }
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2707,9 +2622,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2794,9 +2706,6 @@ jobs:
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/profile.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2812,14 +2721,126 @@ jobs:
           path: ci-test-logs
           if-no-files-found: ignore
 
+  reports:
+    # What this run's jobs uploaded, made into the README's badges (step
+    # 26.28, badge-input-*) and a table per job of where its time went (step
+    # 26.16, bazel-profile-*). One job, so that the tools are built once and
+    # not in each producer; not in `badges`, whose token may write. An input
+    # that is not there costs its own badge or table only.
+    if: ${{ !cancelled() }}
+    needs:
+      - presubmit
+      - coverage
+      - static-analyzer
+      - reproducible
+      - full
+      - xfstests
+      - asan
+      - ubsan
+      - msan
+      - osv
+      - noisy
+      - sibylfs-weekly
+      - kernels-push
+      - kernels-nightly
+      - kernels-sanitizers-nightly
+      - manual-nightly
+      - formal-nightly
+      - sanitizers-weekly
+      - xfstests-sanitizers-weekly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (Bazelisk)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache (read-only)
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        id: llvmcache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
+      - name: Download the profiles
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: bazel-profile-*
+          path: bazel-profile
+      - name: Where the time went (job summary)
+        continue-on-error: true  # a table never fails CI
+        if: ${{ !cancelled() && hashFiles('bazel-profile/*/*.json.gz') != '' }}
+        run: >-
+          python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_profile --
+          "$GITHUB_WORKSPACE"/bazel-profile/*/*.json.gz >>"$GITHUB_STEP_SUMMARY"
+      - name: Download what the badges are made of
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          # Each into a directory of its name, also when there is only one.
+          pattern: badge-input-*
+          path: badge-input
+      - name: Make the badges' directory
+        run: mkdir -p badges
+      - name: Badge (coverage)
+        continue-on-error: true  # a badge never fails CI (step 26.28)
+        if: ${{ !cancelled() && hashFiles('badge-input/badge-input-coverage/gate.txt') != '' }}
+        run: >-
+          python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- coverage
+          --input "$GITHUB_WORKSPACE/badge-input/badge-input-coverage/gate.txt"
+          --baseline "$GITHUB_WORKSPACE/dcfs/coverage_baseline.txt"
+          --out "$GITHUB_WORKSPACE/badges/coverage.json"
+      - name: Badge (reproducible)
+        continue-on-error: true  # a badge never fails CI (step 26.28)
+        if: ${{ !cancelled() && hashFiles('badge-input/badge-input-reproducible/reproducible.log') != '' }}
+        run: >-
+          python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- reproducible
+          --input "$GITHUB_WORKSPACE/badge-input/badge-input-reproducible/reproducible.log"
+          --out "$GITHUB_WORKSPACE/badges/reproducible.json"
+      - name: Badge (tlc)
+        continue-on-error: true  # a badge never fails CI (step 26.28)
+        if: ${{ !cancelled() && hashFiles('badge-input/badge-input-tlc/test.log') != '' }}
+        run: >-
+          python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- tlc
+          --input "$GITHUB_WORKSPACE/badge-input/badge-input-tlc/test.log"
+          --out "$GITHUB_WORKSPACE/badges/tlc.json"
+      - name: Badge (osv)
+        continue-on-error: true  # a badge never fails CI (step 26.28)
+        if: ${{ !cancelled() && (hashFiles('badge-input/badge-input-osv/shipped-git.json') != '' || hashFiles('badge-input/badge-input-osv/shipped-debs.json') != '') }}
+        run: >-
+          python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- osv
+          --input "$GITHUB_WORKSPACE/badge-input/badge-input-osv/shipped-git.json"
+          --input "$GITHUB_WORKSPACE/badge-input/badge-input-osv/shipped-debs.json"
+          --config "$GITHUB_WORKSPACE/osv-scanner.toml"
+          --out "$GITHUB_WORKSPACE/badges/osv.json"
+      - name: Upload the badges
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: badge-json
+          path: badges
+          if-no-files-found: ignore
+
   badges:
-    # Step 26.28: the README's badges from this run's jobs (their badge-*
-    # artifacts) committed to the `badges` branch (.github/ci/badges.sh). Main
+    # Step 26.28: the README's badges from this run's jobs (the job
+    # `reports`) committed to the `badges` branch (.github/ci/badges.sh). Main
     # only: a branch's run must not move them. The one job with write access
     # to the repository; a producer that did not run leaves its badge as it
     # is. Other jobs are read-only (the workflow's `contents: read`).
-    if: ${{ always() && github.ref == 'refs/heads/main' && github.event.schedule != '11 8 * * *' }}
-    needs: [coverage, reproducible, full, osv]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event.schedule != '11 8 * * *' }}
+    needs: reports
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -2835,8 +2856,7 @@ jobs:
       - continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: badge-*
-          merge-multiple: true
+          name: badge-json
           path: badges-in
       - name: Commit the changed badges to the badges branch
         run: ./.github/ci/badges.sh "$GITHUB_RUN_ID" badges-in

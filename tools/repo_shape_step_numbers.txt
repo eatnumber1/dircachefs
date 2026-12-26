@@ -11,7 +11,6 @@
 .github/ci/noisy.sh 1
 .github/ci/osv.sh 1
 .github/ci/prepare.sh 2
-.github/ci/profile.sh 1
 dcfs/BUILD.bazel 36
 dcfs/asan_runtime_test.cc 1
 dcfs/backing.cc 8

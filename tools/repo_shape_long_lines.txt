@@ -87,7 +87,6 @@ formal/README.md 13
 formal/trace.bzl 4
 .github/ci/accelerator.sh 2
 .github/ci/collect-logs.sh 1
-.github/ci/profile.sh 1
 README.md 11
 test/qemu/BUILD.bazel 11
 test/qemu/cost_report_test.sh 13

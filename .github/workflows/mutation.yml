@@ -274,8 +274,6 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: src
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: mutation-rotation-shard-*
@@ -310,7 +308,7 @@ jobs:
       - name: Merge the shards and compare
         run: |
           mkdir -p merged
-          python3 src/tools/mutation/mutate.py rotation --group "$GROUP/7" \
+          python3 tools/mutation/mutate.py rotation --group "$GROUP/7" \
             --shards-dir shards --groups-dir groups \
             --previous-label "$(cat previous-label.txt 2>/dev/null || true)" \
             --merged-out merged/group.json --survivors-out survivors.txt \
@@ -332,24 +330,40 @@ jobs:
           if-no-files-found: ignore
       - name: Prepare the runner for the badge (Bazelisk)
         if: ${{ !cancelled() }}
-        working-directory: src
         run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - name: Badge (mutation, step 26.28)
         if: ${{ !cancelled() }}
         continue-on-error: true  # a badge never fails CI (step 26.28)
-        working-directory: src
         run: |
           mkdir -p badges
           python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- mutation \
             --input "$GITHUB_WORKSPACE/report.md" \
-            --out "$PWD/badges/mutation.json"
+            --out "$GITHUB_WORKSPACE/badges/mutation.json"
       - name: Upload the mutation badge
         if: ${{ !cancelled() }}
         continue-on-error: true  # a badge never fails CI (step 26.28)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: badge-mutation
-          path: src/badges/mutation.json
+          path: badges/mutation.json
 
   badges:
     # Step 26.28: the mutation badge committed to the `badges` branch

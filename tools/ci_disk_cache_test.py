@@ -2275,10 +2275,10 @@ class QuotaTest(unittest.TestCase):
     def test_every_job_that_runs_bazel_tests_restores_the_disk_cache(self):
         # The jobs without one have a cache of their own or build no test:
         # `kernels` builds the kernels only, `static-analyzer` and
-        # `reproducible` build in their own output bases, osv and lock-drift
-        # run no Bazel test.
+        # `reproducible` build in their own output bases, osv, lock-drift and
+        # reports run no Bazel test.
         own = {"kernels", "static-analyzer", "reproducible", "osv",
-               "lock-drift", "badges"}
+               "lock-drift", "badges", "reports"}
         text = read(WORKFLOWS[0])
         for job, body in job_texts(text).items():
             runs_bazel = re.search(
@@ -2358,6 +2358,54 @@ def llvm_restores_of_one_key(text):
             and "key: bazel-llvm-" in s["body"]
             and not re.search(r"restore-keys: \|\n +bazel-llvm-\n",
                               s["body"] + "\n")]
+
+
+def reports_problems(text):
+    """ci.yml's job `reports` alone runs the tools that make the badges and the
+    time tables: each is C++, and built in every job it cost every job the
+    build. It must wait for each job that uploads an input, or that input is
+    silently left out, and must not have the write access of `badges`."""
+    jobs = {j: code_lines(b) for j, b in job_texts(text).items()}
+    reports = jobs.get("reports")
+    if reports is None:
+        return ["no job reports"]
+    out = []
+    needs = re.search(r"^    needs:\n((?:      - .*\n)*)", reports, re.M)
+    waits = set(re.findall(r"- ([\w-]+)", needs.group(1))) if needs else set()
+    for job, body in jobs.items():
+        if job == "reports":
+            continue
+        if re.search(r"run //tools(/badges:badge_json|:ci_profile)", body):
+            out.append(f"job {job} builds a report tool")
+        if (re.search(r"name: (badge-input|bazel-profile)-", body)
+                and job not in waits):
+            out.append(f"reports does not wait for job {job}")
+    if "contents: write" in reports:
+        out.append("reports may write to the repository")
+    if "bazel" in jobs["badges"]:
+        out.append("job badges, which may write, runs Bazel")
+    return out
+
+
+class ReportsTest(unittest.TestCase):
+    def test_one_read_only_job_makes_every_report(self):
+        self.assertEqual(reports_problems(read(WORKFLOWS[0])), [])
+
+    def test_a_broken_reports_job_is_rejected(self):
+        text = read(WORKFLOWS[0])
+        run = "        run: exec bazel run //tools:ci_profile -- x\n"
+        for old, new, problem in (
+                ("      - asan\n", "", "reports does not wait for job asan"),
+                ("  asan:\n", "  asan:\n" + run,
+                 "job asan builds a report tool"),
+                ("  badges:\n", "  badges:\n        run: bazel info\n",
+                 "job badges, which may write, runs Bazel"),
+                ("  reports:\n", "  reports:\n      contents: write\n",
+                 "reports may write to the repository"),
+                ("  reports:\n", "  report:\n", "no job reports")):
+            self.assertIn(old, text)
+            self.assertEqual(reports_problems(text.replace(old, new, 1)),
+                             [problem])
 
 
 class LlvmRestoreTest(unittest.TestCase):
