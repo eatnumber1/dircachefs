@@ -546,6 +546,7 @@ add its row here.
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun` | the error side of starting /usr/bin/env, which fails only for a full process or descriptor table or a host without env(1); a program that env does not find is an exit status, which act_launcher_test covers |
 | `fusewire/proc_dir.cc` | `while (true) {` | ReadFileBeneath's loop, whose false side `true` has not; it is left only by its returns |
 | `fusewire/proc_dir.cc` | `return theirs.st_dev == user_namespace_dev_ &&` | the never-taken branch is another device: every namespace's inode is of the kernel's one nsfs, whose device number is one; the inode numbers, compared next, are tested both ways |
+| `tools/approved_macros_main.cc` | `ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());` | the glue of approved_macros: /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/sbom/sbom_main.cc` | `ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());` | the glue of sbom: /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/sbom/sbom_main.cc` | `ASSIGN_OR_RETURN(struct timespec now,` | clock_gettime(2) of CLOCK_REALTIME fails only for a bad pointer or an unknown clock |
 | `tools/sbom/fake_git.cc` | `ASSIGN_OR_RETURN(` | the fake git of sbom_tool_test: its own setup failing (its environment, or the pins it is given) fails the test that runs it; nothing injects that |
