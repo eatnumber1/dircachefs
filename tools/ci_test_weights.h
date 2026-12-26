@@ -3,10 +3,9 @@
 // 20 s or more) in presubmit of run 51925610261 (2026-12-26, the first at -O2),
 // or, if it is not run there, in run 51342403807; the mean of its sanitizer
 // times if over 300 s and twice the plain time: it decides how long those jobs
-// last. A model check of `full` takes the whole runner. style_checks_test
-// stands for clang-tidy: 8,220 s or more with every file linted anew, 0 with
-// none. The tests ci_driver_cases.cc names have no row, which its goldens would
-// move with. A wrong row costs balance, never a test. Sorted by label.
+// last. A model check of `full` takes the whole runner. The tests
+// ci_driver_cases.cc names have no row, which its goldens would move with. A
+// wrong row costs balance, never a test. Sorted by label.
 #ifndef DCFS_TOOLS_CI_TEST_WEIGHTS_H_
 #define DCFS_TOOLS_CI_TEST_WEIGHTS_H_
 
@@ -332,7 +331,6 @@ inline constexpr std::pair<std::string_view, int> kTestSeconds[] = {
     {"//test/qemu:uml_runner_hang_test", 141},
     {"//test/qemu:wipe_test", 597},
     {"//tools:history_gate_test", 508},
-    {"//tools:style_checks_test", 5000},
 };
 
 }  // namespace dcfs

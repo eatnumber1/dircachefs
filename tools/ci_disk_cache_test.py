@@ -344,7 +344,7 @@ def problems(text):
 
 # The saving steps of each workflow: ci.yml's presubmit and full (a push) and
 # manual-nightly (a night); mutation.yml's and the backfill's save none.
-SAVES = {"ci.yml": 3, "mutation.yml": 0,
+SAVES = {"ci.yml": 4, "mutation.yml": 0,
          "mutation-drop-branch-backfill.yml": 0}
 
 GOOD = """\
@@ -874,6 +874,7 @@ EXEMPT = {
     # The analyzer's test is a host binary that boots no guest: it needs no
     # kernel, and the job starts at once (StaticAnalyzerTest).
     "static-analyzer": "its one test boots no guest",
+    "clang-tidy": "its one test boots no guest",
     # The gate checks out each commit of the range and judges it by that
     # commit's own tree, whose kernels need not be this tree's.
     "history": "its gate builds the range's own commits",
@@ -1611,6 +1612,7 @@ INDEPENDENT_JOBS = {
     "static-analyzer": "github.event_name != 'schedule'",
     "history": "!cancelled() && (github.event_name == 'push' || "
                "github.event_name == 'pull_request')",
+    "clang-tidy": "github.event_name != 'schedule'",
 }
 
 
@@ -2182,7 +2184,7 @@ ARTIFACT_COMPRESSION = 0.5
 # (docs.github.com, "About billing for GitHub Actions", "Configuring the
 # retention period for GitHub Actions artifacts and logs": only the retention,
 # 1 to 90 days), so this is the declared bound; raising it is a decision.
-ARTIFACT_PER_PUSH_MAX_BYTES = 5 * 1000**3
+ARTIFACT_PER_PUSH_MAX_BYTES = 55 * 1000**3 // 10
 # Room for the next push's first save before the oldest entries go.
 MARGIN_BYTES = 1000**3
 
@@ -2256,8 +2258,8 @@ class QuotaTest(unittest.TestCase):
     def test_the_budget_counts_each_saving_step_once_per_leg(self):
         text = read(WORKFLOWS[0])
         # presubmit's 3 legs of 2 GiB (what the removed `fast` had, 3 GiB,
-        # went to them) and full's 3 legs of 1 GiB.
-        want = int((3 * 2 + 3 * 1) * 1024**3 * ARTIFACT_COMPRESSION)
+        # went to them), full's 3 legs of 1 GiB and clang-tidy's 1 GiB.
+        want = int((3 * 2 + 3 * 1 + 1) * 1024**3 * ARTIFACT_COMPRESSION)
         self.assertAlmostEqual(artifact_bytes(text, read(PREPARE[0])), want,
                                delta=8)
         # The nightly's artifact: one leg of prepare.sh's 4 GiB.
@@ -2438,7 +2440,7 @@ class FixedCachesTouchedTest(unittest.TestCase):
         self.assertEqual(pushless_saves(read(WORKFLOWS[0])), [])
         self.assertEqual(len([s for s in steps(read(WORKFLOWS[0]))
                               if s["name"] == "Save the Bazel disk cache"]),
-                         3)
+                         4)
 
     def test_no_cache_save_runs_on_a_pull_request(self):
         # A pull request's entry is scoped to its ref, so main never restores
@@ -3628,16 +3630,20 @@ class CoverageClangCacheTest(unittest.TestCase):
 # the tags that have a job of their own.
 BAZEL_SIZES = {"small", "medium", "large", "enormous"}
 OWN_JOB_TAGS = {"manual": "no job: run by name", "xfstests": "xfstests",
+                "clang_tidy": "clang-tidy",
                 "llvm_static_analyzer": "static-analyzer"}
 
 
 def driver_tags(source):
     """The tags the driver's whole-suite query leaves out, read from its
-    source: `manual|xfstests|` and the analyzer's tag (kStaticAnalyzerTag,
-    which analyzer_dependents.h defines as llvm_static_analyzer)."""
+    source: `manual|xfstests|`, clang-tidy's (kClangTidyTag) and the
+    analyzer's (kStaticAnalyzerTag, which analyzer_dependents.h defines as
+    llvm_static_analyzer)."""
     m = re.search(r"except attr\(tags, 'manual\|xfstests\|\",\s*"
-                  r"kStaticAnalyzerTag", source)
-    return ["manual", "xfstests", "llvm_static_analyzer"] if m else []
+                  r"kClangTidyTag, \"\|\", kStaticAnalyzerTag", source)
+    tidy = re.search(r'kClangTidyTag = "(\w+)"', source)
+    return (["manual", "xfstests", tidy.group(1), "llvm_static_analyzer"]
+            if m and tidy else [])
 
 
 def sizes_problems(text, driver_tags):
@@ -3948,9 +3954,9 @@ class DiskArtifactTest(unittest.TestCase):
             "ubsan", "msan", "noisy", "sibylfs-weekly", "kernels-push",
             "kernels-nightly", "kernels-sanitizers-nightly",
             "manual-nightly", "formal-nightly", "sanitizers-weekly",
-            "xfstests-sanitizers-weekly"]))
+            "xfstests-sanitizers-weekly", "clang-tidy"]))
         self.assertEqual(sorted({s["job"] for s in saves(text)}),
-                         ["full", "manual-nightly", "presubmit"])
+                         ["clang-tidy", "full", "manual-nightly", "presubmit"])
         for path in WORKFLOWS[1:]:
             self.assertEqual(
                 [s for s in steps(read(path)) if "bazel-disk-cache" in

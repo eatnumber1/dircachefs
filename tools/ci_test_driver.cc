@@ -92,6 +92,11 @@ constexpr std::string_view kSizeRanks[] = {"small", "medium", "large",
 // (tools/analyzer_dependents.h): only the `static-analyzer` job asks for it.
 constexpr std::string_view kStaticAnalyzerTag = kAnalyzerTag;
 
+// The tag of the test that runs clang-tidy over every file of ours. A changed
+// header lints hundreds of files anew, up to five hours of processor time, so
+// only the `clang-tidy` job asks for it.
+constexpr std::string_view kClangTidyTag = "clang_tidy";
+
 struct Options {
   std::string shard;
   std::string tag;
@@ -145,10 +150,11 @@ std::vector<std::string> SizeList(const Options &options) {
 // tagged `manual` run only when asked for by name (the
 // stress_random_test_*): `bazel test //...` skips them, and so must this. With
 // --tag only the tests with that tag; without, none tagged `xfstests` (they
-// are the `xfstests` job's). Never one tagged `llvm_static_analyzer` unless
-// that is the tag asked for. --include-manual with --tag keeps the tagged
-// tests that are `manual`, for a job whose tagged tests are manual by design
-// (the weekly sibylfs_full shards, which no `//...` may run).
+// are the `xfstests` job's) or `clang_tidy` (likewise). Never one tagged
+// `llvm_static_analyzer` unless that is the tag asked for. --include-manual
+// with --tag keeps the tagged tests that are `manual`, for a job whose tagged
+// tests are manual by design (the weekly sibylfs_full shards, which no `//...`
+// may run).
 std::string Query(const Options &options, std::string_view size) {
   if (options.tag == kStaticAnalyzerTag) {
     return absl::StrCat("attr(size, '^", size, "$', attr(tags, '", options.tag,
@@ -163,7 +169,8 @@ std::string Query(const Options &options, std::string_view size) {
   }
   return absl::StrCat("attr(size, '^", size,
                       "$', tests(//...)) except attr(tags, 'manual|xfstests|",
-                      kStaticAnalyzerTag, "', tests(//...))");
+                      kClangTidyTag, "|", kStaticAnalyzerTag,
+                      "', tests(//...))");
 }
 
 struct SuiteTest {

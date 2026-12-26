@@ -30,8 +30,9 @@
 # repository: "Quota"). Bazel's disk cache, the compiled files and the test
 # results, is a workflow artifact, which does not count towards those 10 GB:
 # every job restores it with .github/actions/disk-cache-restore and the jobs
-# that save it (`presubmit` and `full` per shard, `manual-nightly (plain)`) use
-# .github/actions/disk-cache-save, so there is one implementation of each. The
+# that save it (`presubmit` and `full` per shard, `clang-tidy`,
+# `manual-nightly (plain)`) use .github/actions/disk-cache-save, so there is
+# one implementation of each. The
 # disk cache is content addressed, so a pin change invalidates only the actions
 # whose inputs changed; a restore therefore takes the newest artifact of the
 # job's own shard (the shard's family when it has none), and the cache is saved
@@ -51,7 +52,7 @@
 # gives public repositories no storage quota for artifacts, only a retention of
 # 1 to 90 days (docs.github.com, "Configuring the retention period for GitHub
 # Actions artifacts and logs"), so the days bound the total, about
-# 4.8 GB for each push that reaches its saves (tools/ci_disk_cache_test.py).
+# 5.4 GB for each push that reaches its saves (tools/ci_disk_cache_test.py).
 # A restore unpacks as it downloads (no zip beside the tree) and the save
 # streams the zip, because a runner has ~14 GB free.
 #
@@ -915,6 +916,79 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
+
+  clang-tidy:
+    # The style checks (//tools:style_checks_test: clang-tidy and our matchers
+    # over every C++ file of ours), the one test tagged `clang_tidy`, which no
+    # shard runs (tools/ci_test_driver.cc). A changed header lints every file
+    # that includes it: 17,776 s of processor time in presubmit's shard 0 of run
+    # 51950273377, which took 115 minutes and had waited 32 for a runner; about
+    # 0 when nothing changed. It needs no kernel, so it starts at once.
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    # Twice the 75 minutes that those 17,776 s take on four processors.
+    timeout-minutes: 150
+    env:
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/clang-tidy.json.gz
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+        env:
+          DCFS_SAVED_DISK_CACHE_GIB: 1
+      - name: Restore the repository cache
+        id: repocache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        id: llvmcache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
+      - name: Restore the Bazel disk cache
+        id: cache
+        if: ${{ inputs.cold != true }}
+        uses: ./.github/actions/disk-cache-restore
+        with:
+          artifacts: bazel-disk-v2-clang-tidy
+          save: ${{ github.event_name == 'push' }}
+      - name: Test
+        id: test
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=presubmit --tag=clang_tidy
+      - name: Upload the Bazel profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bazel-profile-clang-tidy
+          path: ci-profile
+          if-no-files-found: ignore
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-logs-clang-tidy
+          path: ci-test-logs
+          if-no-files-found: ignore
+      - name: Save the Bazel disk cache
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        uses: ./.github/actions/disk-cache-save
+        with:
+          name: bazel-disk-v2-clang-tidy
+          epoch: ${{ steps.cache.outputs.epoch }}
 
   reproducible:
     # Step 26.12: two builds of main (the shipped binary) and dcfs.8 from two copies of the
@@ -2732,6 +2806,7 @@ jobs:
       - presubmit
       - coverage
       - static-analyzer
+      - clang-tidy
       - reproducible
       - full
       - xfstests

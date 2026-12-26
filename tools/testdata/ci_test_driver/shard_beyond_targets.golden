@@ -22,7 +22,7 @@ call:
   [tools/agents/bazel_gate.py]
   [bazel]
   [query]
-  [attr(size, \'^small$\', tests(//...)) except attr(tags, \'manual|xfstests|llvm_static_analyzer\', tests(//...))]
+  [attr(size, \'^small$\', tests(//...)) except attr(tags, \'manual|xfstests|clang_tidy|llvm_static_analyzer\', tests(//...))]
   [--output=label]
 call:
   [python3]
