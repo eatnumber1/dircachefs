@@ -7,8 +7,9 @@
 // the other: a target gives the test two disks of one filesystem type, filled
 // alike.
 //
-// The daemon refuses NFS as a source for now, so the other starts here are the
-// library's, in the order main.cc has them.
+// The starts that ask this are the library's, in the order main.cc has them:
+// the daemon refuses a soft mount, and here a request to a server that is away
+// has to fail.
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/magic.h>
@@ -17,6 +18,7 @@
 
 #include <cerrno>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -61,7 +63,9 @@ using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::AnyOf;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::SizeIs;
 
 // The two disks' mount points in the image: the test's own disk, which
 // EnterDebian mounts, and the second.
@@ -237,21 +241,21 @@ class NfsSourceTest : public Cthon04Test {
         .status();
   }
 
-  absl::Status StartTheDaemon() const {
+  absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> StartTheDaemon()
+      const {
     return DcfsMount::Start(
-               {.source = Outside(kNfs),
-                .mountpoint = Outside(kMnt),
-                .cache_db = absl::StrCat("/cache/daemon_", child_)})
-        .status();
+        {.source = Outside(kNfs),
+         .mountpoint = Outside(kMnt),
+         .cache_db = absl::StrCat("/cache/daemon_", child_)});
   }
 
-  // The daemon serves no NFS yet. It says so only of a mount that it could
-  // serve: with NFSv4.1 or later, hard (what else is in RefuseMountOptions its
-  // unit test has), of a client that sends the ids of users as numbers and
-  // takes no delegations of directories: Linux 7.3's does until it is told not
-  // to. Without /sys, here under an empty file system, it cannot know.
-  void ExpectTheDaemonToRefuse() const {
-    auto start = [this] { return StartTheDaemon(); };
+  // The daemon serves only a mount with NFSv4.1 or later, hard (what else is in
+  // RefuseMountOptions its unit test has), of a client that sends the ids of
+  // users as numbers and takes no delegations of directories: Linux 7.3's does
+  // until it is told not to. Without /sys, here under an empty file system, it
+  // cannot know.
+  void ExpectTheDaemonToServeOnlyWhatItCan() const {
+    auto start = [this] { return StartTheDaemon().status(); };
     if (version_ == NfsClientVersion::kV3) {
       EXPECT_THAT(start(), StatusIs(testing::_, HasSubstr("with vers=3:")));
       return;
@@ -273,9 +277,7 @@ class NfsSourceTest : public Cthon04Test {
     ASSERT_THAT(WriteStringToFile(kNumericIdsFile, "N"), IsOk());
     EXPECT_THAT(start(), StatusIs(testing::_, HasSubstr("write Y")));
     ASSERT_THAT(WriteStringToFile(kNumericIdsFile, "Y"), IsOk());
-    EXPECT_THAT(start(),
-                StatusIs(testing::_, HasSubstr("SOURCE is on NFS, which dcfs "
-                                               "does not support yet")));
+    ExpectItToServe();
     // Last, as the client keeps what the server lets root do.
     ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
                           "rw,fsid=0,no_subtree_check,root_squash",
@@ -287,6 +289,25 @@ class NfsSourceTest : public Cthon04Test {
       ASSERT_THAT(WriteStringToFile(kDirectoryDelegationsFile, *delegations),
                   IsOk());
     }
+  }
+
+  // A removed file that is open keeps its data, and its last close leaves
+  // nothing on the server: the daemon has all that takes.
+  void ExpectItToServe() const {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartTheDaemon());
+    ASSERT_THAT(Mkdir(absl::StrCat(Outside(kMnt), "/served")), IsOk());
+    std::string removed = absl::StrCat(Outside(kMnt), "/served/removed");
+    ASSERT_THAT(WriteStringToFile(removed, "data"), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor open,
+                         BackingOpenat(DirFd::kCwd, removed, O_RDONLY));
+    ASSERT_THAT(Remove(removed), IsOk());
+    std::string on_server = absl::StrCat(Outside(kThisDisk), "/served");
+    EXPECT_THAT(ListDirectory(on_server), IsOkAndHolds(SizeIs(1)));
+    EXPECT_THAT(ReadAllFromBacking(open), IsOkAndHolds("data"));
+    open = FileDescriptor();
+    EXPECT_THAT(mount->Unmount(), IsOk());
+    EXPECT_THAT(ListDirectory(on_server), IsOkAndHolds(IsEmpty()));
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, on_server, AT_REMOVEDIR), IsOk());
   }
 
   absl::StatusOr<sqlite3::Connection> OpenCache() const {
@@ -340,7 +361,7 @@ TEST_F(NfsSourceTest, ACacheOfAnotherExportOfTheSameFsidIsRefused) {
     ASSERT_THAT(ChangeApart(this_disk, other_disk), IsOk());
 
     ASSERT_THAT(Serve(kThisDisk, "hard"), IsOk());
-    ExpectTheDaemonToRefuse();
+    ExpectTheDaemonToServeOnlyWhatItCan();
     ASSERT_THAT(Unserve(kThisDisk), IsOk());
 
     ASSERT_THAT(Serve(kThisDisk), IsOk());

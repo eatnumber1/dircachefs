@@ -28,10 +28,6 @@ namespace dcfs {
 
 namespace {
 
-constexpr std::string_view kNoSupportYet =
-    " (dcfs does not support NFS yet in any case: README, \"Network "
-    "backings\")";
-
 // The value of the option `key` ("vers=") in `shown`, if it is there.
 std::optional<std::string_view> ValueOf(
     const std::vector<std::string_view> &shown, std::string_view key) {
@@ -52,8 +48,7 @@ absl::Status RefuseOption(std::string_view shown, std::string_view why,
                           std::string_view instead) {
   return FailedPreconditionErrorBuilder()
          << "SOURCE is on NFS, mounted with " << shown << ": " << why
-         << "; refusing to start: unmount SOURCE and mount it with " << instead
-         << kNoSupportYet;
+         << "; refusing to start: unmount SOURCE and mount it with " << instead;
 }
 
 }  // namespace
@@ -119,8 +114,7 @@ absl::Status RefuseIdsByName(const absl::StatusOr<std::string> &read) {
             "/etc/modprobe.d and the kernel's command line; then unmount every "
             "mount of that export or of a directory in it, those in containers "
             "too, and mount SOURCE again, as a mount keeps what the file said "
-            "when it was made"
-         << kNoSupportYet;
+            "when it was made";
 }
 
 absl::Status RemoveNobodysXattr(const FileDescriptor &directory) {
@@ -142,8 +136,7 @@ absl::Status RefuseSquashedRoot(const absl::Status &removal) {
          << removal
          << "): dcfs reads and writes as root; refusing to start: export "
             "SOURCE with no_root_squash and without all_squash (exports(5): "
-            "root_squash is the default), and mount it again"
-         << kNoSupportYet;
+            "root_squash is the default), and mount it again";
 }
 
 absl::Status RefuseDirectoryDelegations(const absl::StatusOr<std::string> &read,
@@ -161,7 +154,7 @@ absl::Status RefuseDirectoryDelegations(const absl::StatusOr<std::string> &read,
            << "SOURCE is on NFS, and dcfs cannot ask whether the NFS client "
               "takes delegations of directories, as there is no "
            << kModulesDirectory << " (" << modules
-           << "): mount sysfs on /sys and start again" << kNoSupportYet;
+           << "): mount sysfs on /sys and start again";
   }
   return FailedPreconditionErrorBuilder()
          << "SOURCE is on NFS, and " << kDirectoryDelegationsFile << " "
@@ -173,8 +166,7 @@ absl::Status RefuseDirectoryDelegations(const absl::StatusOr<std::string> &read,
             "nfsv4.directory_delegations=N to the kernel's command line); then "
             "unmount every mount of that export or of a directory in it, those "
             "in containers too, and mount SOURCE again, or start the machine "
-            "again, as a mount that was in use may have old names already"
-         << kNoSupportYet;
+            "again, as a mount that was in use may have old names already";
 }
 
 }  // namespace dcfs

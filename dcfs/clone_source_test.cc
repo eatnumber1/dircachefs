@@ -38,6 +38,7 @@
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/wrapper_calls.h"
+#include "dcfs/mounts_below.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -482,8 +483,13 @@ TEST(CloneSourceFaultTest, EachFailureComesBack) {
   ExpectEachComesBack(kCases, CloneSource);
 }
 
+absl::StatusOr<FileDescriptor> MountStatsOf(const FileDescriptor &source) {
+  ASSIGN_OR_RETURN(FileDescriptor held, syscalls::dup(source));
+  return OpenMountStats(HeldSourceMount(std::move(held)));
+}
+
 TEST(CloneSourceFaultTest, EachFailureOfTheMountStatsComesBack) {
-  ExpectEachComesBack(kMountStatsCases, OpenMountStats);
+  ExpectEachComesBack(kMountStatsCases, MountStatsOf);
 }
 
 // The file tells of the clone alone, now and later, and the caller is where it
@@ -493,7 +499,7 @@ TEST(CloneSourceTest, TheMountStatsAreOfTheCloneAlone) {
       FileDescriptor source,
       BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(Place before, Here());
-  ASSERT_OK_AND_ASSIGN(FileDescriptor stats, OpenMountStats(source));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor stats, MountStatsOf(source));
   EXPECT_THAT(Here(), IsOkAndHolds(before));
   auto mounts = [&]() -> absl::StatusOr<std::vector<std::string>> {
     ASSIGN_OR_RETURN(std::string text, ReadProcFile(stats));

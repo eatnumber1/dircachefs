@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <random>
@@ -25,8 +26,10 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
@@ -70,6 +73,9 @@
 #include "dcfs/fsck.h"
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/held_mounts.h"
+#include "dcfs/hidden_files.h"
+#include "dcfs/hidden_name_notes.h"
+#include "dcfs/hidden_names.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_context.h"
@@ -82,6 +88,7 @@
 #include "dcfs/nfs_client.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/remount.h"
+#include "dcfs/silly_renames.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/sqlite_files_at.h"
 #include "dcfs/startup_channel.h"
@@ -677,21 +684,72 @@ absl::Status TellTheWrapperItServes(StartupReporter &reporter) {
                    told.ToString(), "; the mount stays, dead, until umount")};
 }
 
-// Why SOURCE, which is on NFS, is not served: what has to change for it to be,
-// if anything does, and else that dcfs has no support for NFS yet. `root` is
-// SOURCE's root.
-absl::Status RefuseNfs(const HeldSourceMount &source,
-                       const FileDescriptor &root) {
+// Whether SOURCE, which is on NFS, can be served: if not, what has to change
+// for it to be. `root` is SOURCE's root.
+absl::Status CheckNfs(const HeldSourceMount &source,
+                      const FileDescriptor &root) {
   ASSIGN_OR_RETURN(std::string options, SuperblockOptions(source));
   RETURN_IF_ERROR(RefuseMountOptions(options));
   RETURN_IF_ERROR(RefuseDirectoryDelegations(
       ReadProcFile(kDirectoryDelegationsFile),
       BackingFstatat(DirFd::Cwd(), kModulesDirectory).status()));
   RETURN_IF_ERROR(RefuseIdsByName(ReadProcFile(kNumericIdsFile)));
-  RETURN_IF_ERROR(RefuseSquashedRoot(RemoveNobodysXattr(root)));
-  return UnimplementedErrorBuilder()
-         << "SOURCE is on NFS, which dcfs does not support yet (README, "
-            "\"Network backings\")";
+  return RefuseSquashedRoot(RemoveNobodysXattr(root));
+}
+
+// What dcfs keeps of the removed files of an NFS source, whose root is `root`,
+// and of their hidden names: with a database beside `cache_db`'s, which
+// outlives that one's deletion and is as sensitive.
+absl::StatusOr<HiddenFiles> OpenHiddenFiles(std::string_view cache_db,
+                                            const HeldSourceMount &source,
+                                            const FileDescriptor &root,
+                                            std::string_view boot_id) {
+  ASSIGN_OR_RETURN(struct stat backing_root, BackingFstat(root));
+  // cache_db is absolute (MakePathsAbsolute), so it has a '/'.
+  size_t name = cache_db.rfind('/') + 1;
+  std::string path = absl::StrCat(cache_db.substr(0, name),
+                                  HiddenNameNotesFor(cache_db.substr(name)));
+  RETURN_IF_ERROR(
+      OpenHardenedCacheFile(path, /*create=*/true, backing_root).status());
+  for (std::string_view suffix : {"-wal", "-shm"}) {
+    RETURN_IF_ERROR(OpenHardenedCacheFile(absl::StrCat(path, suffix),
+                                          /*create=*/false, backing_root)
+                        .status());
+  }
+  ASSIGN_OR_RETURN(sqlite3::Connection db,
+                   sqlite3::ConnectionFactory{.path = path}.Open());
+  RETURN_IF_ERROR(SqliteFilesAt::Reaches(db));
+  auto new_key = []() -> absl::StatusOr<HiddenNameKey> {
+    HiddenNameKey key;
+    RETURN_IF_ERROR(syscalls::getrandom(key.bytes));
+    return key;
+  };
+  ASSIGN_OR_RETURN(HiddenNameNotes notes,
+                   HiddenNameNotes::Open(std::move(db), new_key), _ << path);
+  ASSIGN_OR_RETURN(FileDescriptor mountstats, OpenMountStats(source));
+  ASSIGN_OR_RETURN(SillyRenames silly_renames,
+                   SillyRenames::Make(std::move(mountstats)));
+  return HiddenFiles(std::move(notes), boot_id, std::move(silly_renames));
+}
+
+// Adds to `connections` those of earlier runs of this boot that hid a file and
+// still live: a cache made anew since does not know them, and their programs
+// may have the files.
+absl::Status AddConnectionsOfHiddenFiles(
+    HiddenFiles &hidden_files, std::string_view boot_id,
+    const FileDescriptor &fusectl, std::vector<DeadConnection> &connections) {
+  ASSIGN_OR_RETURN(std::vector<NotedDirectory> noted,
+                   hidden_files.Directories());
+  absl::btree_set<uint32_t> numbers;
+  for (const NotedDirectory &directory : noted) {
+    if (directory.boot_id == boot_id) numbers.insert(directory.connection);
+  }
+  for (const DeadConnection &known : connections) numbers.erase(known.number);
+  absl::c_move(
+      LookAtHeldMounts(std::vector(numbers.begin(), numbers.end()), fusectl)
+          .live,
+      std::back_inserter(connections));
+  return absl::OkStatus();
 }
 
 // The daemon: everything after the wrapper has parsed and forked. Returns
@@ -768,9 +826,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   ctx.mountpoints.names.insert(options.mountpoints.begin(),
                                options.mountpoints.end());
   ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, source_fd));
-  if (root.source.kind == SourceIdentity::Kind::kNfs) {
-    return RefuseNfs(held_source, source_fd);
-  }
+  bool is_nfs = root.source.kind == SourceIdentity::Kind::kNfs;
+  if (is_nfs) RETURN_IF_ERROR(CheckNfs(held_source, source_fd));
   ASSIGN_OR_RETURN(auto mountpoints_on_backing,
                    CheckMountpointsOnBacking(ctx.filesystem, source_fd,
                                              options.mountpoints));
@@ -793,6 +850,12 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Context::dead_held), until DirCacheFS sees every such connection gone.
   ASSIGN_OR_RETURN(std::vector<DeadConnection> dead_connections,
                    LiveDeadConnections(db, fusectl));
+  if (is_nfs) {
+    ASSIGN_OR_RETURN(ctx.hidden_files, OpenHiddenFiles(cache_db, held_source,
+                                                       source_fd, boot_id));
+    RETURN_IF_ERROR(AddConnectionsOfHiddenFiles(*ctx.hidden_files, boot_id,
+                                                fusectl, dead_connections));
+  }
   RETURN_IF_ERROR(Startup(ctx, std::move(source_fd), boot_id, mount_id,
                           /*dead_connection_lives=*/!dead_connections.empty()));
   RETURN_IF_ERROR(NoteMountpointsInCache(ctx, mountpoints_on_backing));

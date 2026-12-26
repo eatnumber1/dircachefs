@@ -6,6 +6,7 @@
 
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
+#include "dcfs/mounts_below.h"
 
 namespace dcfs {
 
@@ -43,7 +44,7 @@ absl::StatusOr<SourceClones> CloneSourceToServe(const FileDescriptor &source);
 // at SOURCE's path later is taken for SOURCE's. SOURCE's clones above are in no
 // namespace, and so in no such file.
 // Pinned: NfsFactsTest.TheSillyRenameCountInANamespaceThatHoldsTheCloneAlone
-absl::StatusOr<FileDescriptor> OpenMountStats(const FileDescriptor &source);
+absl::StatusOr<FileDescriptor> OpenMountStats(const HeldSourceMount &source);
 
 }  // namespace dcfs
 

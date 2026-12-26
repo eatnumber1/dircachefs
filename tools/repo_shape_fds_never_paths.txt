@@ -27,7 +27,7 @@ dcfs/dir_cache_fs.cc | DirCacheFS::KeepForDeadConnections | startup only, before
 dcfs/main.cc | PrepareDaemon | startup: opens SOURCE and stats or makes dcfs.cache_db's directory before fuse_session_mount (the rule's item 1)
 dcfs/main.cc | OpenHardenedCacheFile | startup: opens dcfs.cache_db and its -wal and -shm files (the rule's item 1)
 dcfs/main.cc | ReadProcValue | startup: reads /proc/sys/kernel/random/boot_id (the rule's item 1) and /proc/sys/fs/nr_open (RaiseFileLimit)
-dcfs/main.cc | RefuseNfs | startup: RunDaemon refuses a SOURCE on NFS before it mounts: a stat of /sys/module, to tell a kernel without the NFS client's parameter from one whose /sys is not there
+dcfs/main.cc | CheckNfs | startup: RunDaemon looks before it mounts whether it can serve a SOURCE on NFS: a stat of /sys/module, to tell a kernel without the NFS client's parameter from one whose /sys is not there
 dcfs/main.cc | RequireDirectoryMountpoint | startup: the mount helper checks that MOUNTPOINT is a directory, before the daemon starts
 dcfs/absolute_paths.cc | MakePathsAbsolute | startup: the mount helper makes SOURCE, MOUNTPOINT and dcfs.cache_db absolute (realpath of the current directory) before the daemon starts
 dcfs/clone_namespace.cc | InPrivateMountNamespace | startup: PrepareDaemon's clone of SOURCE, before fuse_session_mount: opens its own mount namespace's /proc file, / and . to return to them (the rule's item 1)
@@ -42,7 +42,7 @@ dcfs/startup_channel.cc | DetachDaemon | startup: the forked daemon's chdir("/")
 dcfs/umount_helper.cc | OpenDaemonLockDir | startup: MountHelperMain makes and opens the lock directory /run/dcfs before fuse_session_mount, which the daemon reaches by descriptor after it
 dcfs/main.cc | OpenDaemonDirs | startup: MountHelperMain opens /dev/null before fuse_session_mount, which the daemon reaches by descriptor after it (AbortConnection)
 dcfs/main.cc | MountFuse | startup: the mount itself, which opens the FUSE device and mounts it at MOUNTPOINT by path (mount(2) takes no descriptor of the mount point), as libfuse's fuse_session_mount did until F440; the daemon reaches the device by descriptor after it
-dcfs/nfs_client.cc | RemoveNobodysXattr | at the start alone (RefuseNfs): /proc/self/fd/N of SOURCE's held root
+dcfs/nfs_client.cc | RemoveNobodysXattr | at the start alone (CheckNfs): /proc/self/fd/N of SOURCE's held root
 dcfs/backing.cc | ProcDir::Open | startup: OpenDaemonDirs opens /proc before fuse_session_mount, which the daemon reads by descriptor after it (its callers' credentials, its mount table and its start time)
 dcfs/backing.cc | WritebackWatch::Open | startup: RunDaemon opens and watches /proc/sys/vm's three writeback settings before fuse_session_mount; it reads them again through the held descriptors (row F1062)
 bedrock/proc_file.cc | ReadProcFile | startup: RefuseIfForcedReadOnly and BackingStackDepth read /proc/self/mountinfo before fuse_session_mount; helper: the umount helper and remount read it

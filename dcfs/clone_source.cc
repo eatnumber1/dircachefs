@@ -21,6 +21,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "dcfs/clone_namespace.h"
+#include "dcfs/mounts_below.h"
 
 namespace dcfs {
 namespace {
@@ -86,9 +87,9 @@ absl::StatusOr<FileDescriptor> CloneWith(const FileDescriptor &source,
 
 }  // namespace
 
-absl::StatusOr<FileDescriptor> OpenMountStats(const FileDescriptor &source) {
+absl::StatusOr<FileDescriptor> OpenMountStats(const HeldSourceMount &source) {
   return OpenMountStatsOf([&source](ReadFdLink read_link) {
-    return CloneFoundAgain(source, read_link);
+    return CloneFoundAgain(source.fd_, read_link);
   });
 }
 
