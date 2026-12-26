@@ -295,149 +295,14 @@ def stage_etc(root, hostname, users, shell='/bin/sh'):
     _symlink(root, 'etc/mtab', '/proc/self/mounts')
 
 
-MOUNT_WRAPPER = """#!/bin/sh
-# Installed by mkxfstests_rootfs.py (step 17.1), ahead of /bin/mount in PATH.
-#
-# xfstests mounts a FUSE file system with `mount -t fuse.dcfs OPTIONS DEV DIR`
-# (FSTYP=fuse, FUSE_SUBTYP=.dcfs), and a few tests mount it with the plain type
-# of FSTYP (`mount -t fuse DEV DIR`, which has no helper) or with options of
-# their own. dcfs needs a cache database for every mount (dcfs.cache_db, until
-# plan step 15.3's default) and the tests make device nodes and setuid
-# files, which work on a dcfs mount whose backing mount allows them (dcfs
-# mirrors the backing's nosuid, nodev and noexec, russ, 2026-12-21), so this
-# names the database after the source directory (guest/xfstests.sh), and
-# calls the helper that serves every FUSE mount of this guest.
-# dcfs refuses the options of a native mount, since it makes none (step 15.11),
-# and the guest's native mount is the script's (guest/xfstests.sh): nosuid
-# (generic tests mount with it) and the timestamp options (generic/003 and
-# 120 mount with access time ones, generic/622 with lazytime) are the
-# backing file system's, so this passes them, or relatime and diratime (what
-# it was made with) when the test gives none, to the helper
-# (guest/xfstests_mount_wrapper.cc), which mounts the backing file system
-# again with them before dcfs starts. `ro` is dcfs.ro, dcfs's own way to
-# mount read-only.
-type=""
-prev=""
-nosuid=""
-dev=""
-dir=""
-remount=0
-atime=relatime
-diratime=diratime
-lazytime=""
-# Options of a native mount, which dcfs refuses: kept out of its command line.
-native_opts="nosuid|noatime|relatime|strictatime|nodiratime|lazytime"
-for arg in "$@"; do
-	case "$prev" in
-	-t) type=$arg ;;
-	-o)
-		case ",$arg," in *,remount,*) remount=1 ;; esac
-		case ",$arg," in *,nosuid,*) nosuid=,nosuid ;; esac
-		for o in $(echo "$arg" | tr , ' '); do
-			case "$o" in
-			noatime | relatime | strictatime) atime=$o ;;
-			nodiratime) diratime=nodiratime ;;
-			lazytime) lazytime=,lazytime ;;
-			esac
-		done
-		;;
-	esac
-	case "$arg" in
-	-*) ;;
-	*)
-		if [ "$prev" != -t ] && [ "$prev" != -o ] && [ "$prev" != -O ]; then
-			dev=$dir
-			dir=$arg
-		fi
-		;;
-	esac
-	prev=$arg
-done
-case "$type" in
-fuse | fuse.dcfs | dcfs)
-	if [ "$remount" = 0 ] && [ -n "$dev" ]; then
-		n=$#
-		skip=0
-		while [ "$n" -gt 0 ]; do
-			a=$1
-			shift
-			n=$((n - 1))
-			if [ "$skip" = 1 ]; then
-				skip=0
-			elif [ "$a" = -t ]; then
-				skip=1
-			elif [ "$a" = -o ]; then
-				o=$(echo "$1" |
-					tr , '\\n' |
-					sed 's/^ro$/dcfs.ro/' |
-					grep -v -x -E "$native_opts" |
-					paste -s -d,)
-				shift
-				n=$((n - 1))
-				[ -n "$o" ] && set -- "$@" -o "$o"
-			else
-				set -- "$@" "$a"
-			fi
-		done
-		export DCFS_XFSTESTS_TIMES="$atime,$diratime$lazytime$nosuid"
-		# No retry and no wait for the previous daemon: umount(8) runs
-		# umount.fuse.dcfs (step 15.6b), which returns when the daemon has exited.
-		db=/cache/$(echo "${dev#/}" | tr / _).db
-		opts="dcfs.cache_db=$db"
-		exec /bin/mount -t fuse.dcfs -o "$opts" "$@"
-	fi
-	;;
-esac
-exec /bin/mount "$@"
-"""
+def stage_wrappers(root, wrappers):
+    """Installs each NAME=PATH of wrappers as /usr/local/bin/NAME.
 
-UMOUNT_WRAPPER = """#!/bin/sh
-# Installed by mkxfstests_rootfs.py (step 26.30), ahead of /bin/umount in PATH.
-#
-# xfstests unmounts a FUSE file system by what it mounted: `umount DEV`, where
-# DEV is the source of the mount. dcfs's source is a directory (step 15.11),
-# and umount(8) takes a path that is a directory for a mount point and
-# answers "not mounted" when none is, so this puts the mount point of the
-# dcfs mount whose source the argument is in its place. An argument that is a
-# mount point, or is not the source of a dcfs mount, goes to umount(8) as it is.
-# It runs `umount -c`, which finds the mount's type (fuse.dcfs) in mountinfo and
-# so runs umount.fuse.dcfs, which returns when the daemon has exited: a plain
-# `umount PATH` asks statfs(2), whose answer (fuse) has no helper here, and
-# would return while the daemon still holds its cache database (generic/097
-# mounted it again at once and was refused: "in use by another dcfs process").
-n=$#
-while [ "$n" -gt 0 ]; do
-	a=$1
-	shift
-	n=$((n - 1))
-	case "$a" in
-	/*)
-		mp=$(awk -v src="$a" '
-			$5 == src { target = 1 }
-			{
-				for (i = 6; i <= NF; i++) {
-					if ($i != "-") continue
-					if ($(i + 1) != "fuse.dcfs") continue
-					if ($(i + 2) == src) found = $5
-				}
-			}
-			END { if (!target) print found }' /proc/self/mountinfo)
-		[ -n "$mp" ] && a=$mp
-		;;
-	esac
-	set -- "$@" "$a"
-done
-exec /bin/umount -c "$@"
-"""
-
-
-def stage_wrappers(root):
-    for name, text in (('mount', MOUNT_WRAPPER), ('umount', UMOUNT_WRAPPER)):
-        dest = os.path.join(root, 'usr/local/bin', name)
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        with open(dest, 'w') as f:
-            f.write(text)
-        os.chmod(dest, 0o755)
+    That directory is before /bin in the PATH of xfstests' `check`.
+    """
+    for wrapper in wrappers:
+        name, path = wrapper.split('=', 1)
+        _put(root, 'usr/local/bin/' + name, path, 0o755)
 
 
 def stage_lists(root, files):
@@ -506,7 +371,7 @@ def build(args):
         stage_xfstests(root, args.xfstests, args.helpers)
         stage_etc(root, 'dcfs-xfstests', PASSWD, '/bin/bash')
         stage_lists(root, args.list)
-        stage_wrappers(root)
+        stage_wrappers(root, args.wrapper)
         _write_image(work, root, args, MOUNT_POINTS, 'dcfs-xfstests',
                      '6dcf5000-0000-4000-8000-000000000003',
                      '6dcf5000-0000-4000-8000-000000000004')
@@ -697,6 +562,8 @@ def make_parser():
     parser.add_argument('--xfstests', nargs='+')
     parser.add_argument('--helpers', nargs='+')
     parser.add_argument('--list', nargs='*', default=[])
+    parser.add_argument('--wrapper', action='append', default=[],
+                        metavar='NAME=PATH')
     parser.add_argument('--testfixture')
     parser.add_argument('--tcl-library', nargs='+')
     parser.add_argument('--tests', nargs='+')

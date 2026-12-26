@@ -9748,6 +9748,82 @@ cc_library(
     ],
 )
 
+# What the image's own mount and umount, before /bin's in the PATH of xfstests,
+# make of their arguments (guest/xfstests_mount_commands.h).
+cc_library(
+    name = "xfstests_mount_commands",
+    testonly = True,
+    srcs = ["guest/xfstests_mount_commands.cc"],
+    hdrs = ["guest/xfstests_mount_commands.h"],
+    deps = [
+        ":xfstests_mount_options",
+        "//dcfs:mount_dcfs",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "xfstests_mount_commands_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/xfstests_mount_commands_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":xfstests_mount_commands",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "xfstests_mount",
+    testonly = True,
+    srcs = ["guest/xfstests_mount_main.cc"],
+    features = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":xfstests_mount_commands",
+        "//bedrock:span_of",
+        "//bedrock:syscalls_process",
+        ":environment",
+        ":environment_of_this_process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "xfstests_umount",
+    testonly = True,
+    srcs = ["guest/xfstests_umount_main.cc"],
+    features = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":xfstests_mount_commands",
+        "//bedrock:span_of",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # The programs of a guest test's `rootfs`.
 cc_library(
     name = "rootfs_image",
@@ -9940,6 +10016,8 @@ genrule(
         "@xfstests//:scripts",
         "@xfstests//:aio-stress",
         ":helper_mount_fuse_dcfs",
+        ":xfstests_mount",
+        ":xfstests_umount",
     ] + [
         "@xfstests//:helper_" + name
         for name in XFSTESTS_HELPERS + XFSTESTS_VFS_HELPERS
@@ -9963,6 +10041,8 @@ genrule(
           "$(locations @xfstests//:helper_fssum) " +
           "$(location :helper_mount_fuse_dcfs) " +
           " ".join(["$(locations @xfstests//:helper_%s)" % name for name in XFSTESTS_HELPERS + XFSTESTS_VFS_HELPERS]) +
+          " --wrapper mount=$(location :xfstests_mount)" +
+          " --wrapper umount=$(location :xfstests_umount)" +
           " --list $(locations :xfstests_lists)",
     tools = [
         ":mkxfstests_rootfs",

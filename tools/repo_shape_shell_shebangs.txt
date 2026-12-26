@@ -11,7 +11,6 @@ test/qemu/guest/mount_dcfs.sh 1
 test/qemu/guest/mount_dcfs_systemd.sh 1
 test/qemu/guest/sibylfs_lib.sh 1
 test/qemu/run_qemu_verdict_cc_test.cc 3
-test/qemu/scripts/mkxfstests_rootfs.py 2
 third_party/linux/required_options.txt 1
 tools/mutation/mutate_test.py 2
 tools/mutation/mutate_tla_test.py 1
