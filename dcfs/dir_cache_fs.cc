@@ -485,7 +485,6 @@ void DirCacheFS::Destroy() {
   // (StartRun; formal/dcfs_steps.tla, StopEndsHold, StopKeepsF; design.md,
   // "mmap after close").
   EndPassthrough();
-  LeaveHiddenNames();
   EndOpensNoProgramHas();
   EndHoldsNothingCanStoreTo();
   RetryRefusedDeletes();
@@ -499,6 +498,7 @@ void DirCacheFS::Destroy() {
   StepLifetime(lookups_, DaemonLifetimes::Destroyed{});
   EraseInOrder(pins_);
   written_.Clear();
+  LeaveHiddenNames();
   // The lifetime model's Destroy (formal/lifetime.tla).
   // The sets this object keeps for the running mount (open_files_held_,
   // placeholders_, bad_time_warned_) go with it: DESTROY is the last request
@@ -1179,8 +1179,9 @@ void DirCacheFS::AskForNameOfClient(InodeId directory,
 
 void DirCacheFS::RemoveHiddenNames(uint64_t ino) {
   if (!ctx_.hidden_files.has_value()) return;
-  for (const NameInDirectory &name : ctx_.hidden_files->NamesOf(ino)) {
-    RemoveHiddenName({.ino = ino, .name = name});
+  for (NameInDirectory &name : ctx_.hidden_files->NamesOf(ino)) {
+    HiddenFiles::HiddenName hidden = {.ino = ino, .name = std::move(name)};
+    if (!ctx_.hidden_files->IsPrior(hidden)) RemoveHiddenName(hidden);
   }
 }
 
@@ -1264,8 +1265,12 @@ void DirCacheFS::LeaveHiddenNames() {
   if (!ctx_.hidden_files.has_value()) return;
   HiddenFiles &hidden_files = *ctx_.hidden_files;
   if (mount_gone_) {
+    // What dcfs itself has open the client would give a name of its own. No
+    // other descriptor of a file is left here.
+    EraseInOrder(open_files_);
+    EraseInOrder(backing_files_);
     for (const HiddenFiles::HiddenName &hidden : hidden_files.Names()) {
-      RemoveHiddenName(hidden);
+      if (!hidden_files.IsPrior(hidden)) RemoveHiddenName(hidden);
     }
   }
   for (InodeId directory : hidden_files.DirectoriesWithTimes()) {
@@ -3695,9 +3700,12 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   MutationReturned(mutation, unlinked, /*journaled=*/true);
   if (!unlinked.ok()) {
     mutation.End();
+    absl::Status answer = AnswerToFailedChange(
+        std::move(unlinked),
+        {{.directory = parent, .name = name, .is = child}});
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
     RefreshAfterFailure(std::to_array({parent}));
-    return absl::StatusBuilder(std::move(unlinked));
+    return answer;
   }
   NamesChanged({parent, child.id});
 
@@ -4044,10 +4052,14 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   MutationReturned(mutation, renamed, /*journaled=*/!plan->does_nothing);
   if (!renamed.ok()) {
     mutation.End();
+    absl::Status answer = AnswerToFailedChange(
+        std::move(renamed),
+        {{.directory = parent, .name = name, .is = src},
+         {.directory = newparent, .name = newname, .is = dst}});
     RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
     RETURN_IF_ERROR(ReresolveAfterFailure(newparent, newnames));
     RefreshAfterFailure(std::to_array({parent, newparent}));
-    return absl::StatusBuilder(std::move(renamed));
+    return answer;
   }
   // And that of a directory that was replaced goes with it.
   NamesChanged({parent, newparent, dst.id});
@@ -4109,12 +4121,36 @@ absl::StatusOr<LookupResult> DirCacheFS::ReresolveName(InodeId parent,
 
 bool DirCacheFS::MadeAllTheSame(InodeId parent, std::string_view name,
                                 const absl::Status &failed) {
-  if (!ctx_.hidden_files.has_value() || CarriedErrno(failed) == EEXIST) {
-    return false;
-  }
-  absl::StatusOr<bool> there = ServerHasName(ctx_, parent, name);
+  if (!ctx_.hidden_files.has_value()) return false;
+  // The kernel asks only for a name that it knows to be of no file.
+  bool exists = CarriedErrno(failed) == EEXIST;
+  absl::StatusOr<bool> there =
+      exists ? true : ServerHasName(ctx_, parent, name);
   LogIfFailed(there, "whether a name was made by a call that failed");
-  return there.value_or(false);
+  if (!there.value_or(true)) return false;
+  NamesChanged({parent});
+  DropKernelAttrs(std::to_array({parent}), "a name made by a failed call");
+  return !exists && there.ok();
+}
+
+absl::Status DirCacheFS::AnswerToFailedChange(
+    absl::Status failed, std::initializer_list<KernelEntry> entries) {
+  if (!ctx_.hidden_files.has_value()) return failed;
+  absl::Status answer = failed;
+  for (const KernelEntry &entry : entries) {
+    absl::StatusOr<bool> as_before =
+        ServerHasAsBefore(ctx_, entry.directory, entry.name, entry.is);
+    LogIfFailed(as_before, "whether a change of names that failed was made");
+    if (as_before.value_or(false)) continue;
+    LOG(WARNING) << "a change of " << EscapeBytes(entry.name)
+                 << " in directory " << entry.directory
+                 << " failed, and it was made or that is not known: " << failed;
+    NamesChanged({entry.directory});
+    DropKernelAttrs(std::to_array({entry.directory}),
+                    "a failed change of names");
+    answer = ErrnoToStatus(EINTR, "A change that may have been made failed");
+  }
+  return answer;
 }
 
 void DirCacheFS::RefreshAfterFailure(std::span<const InodeId> parents) {

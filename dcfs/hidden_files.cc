@@ -188,6 +188,22 @@ void HiddenFiles::KeepPrior(const HiddenName &hidden) {
   prior_.insert(hidden);
 }
 
+absl::btree_set<HiddenFiles::HiddenName> HiddenFiles::EndPrior() {
+  absl::btree_set<HiddenName> ended = std::exchange(prior_, {});
+  absl::erase_if(ended, [&](const HiddenName &prior) {
+    return absl::c_any_of(NamesOf(prior.ino), [&](const NameInDirectory &name) {
+      HiddenName hidden = {.ino = prior.ino, .name = name};
+      return !ended.contains(hidden) && !IsWaiting(hidden);
+    });
+  });
+  return ended;
+}
+
+bool HiddenFiles::IsWaiting(const HiddenName &hidden) const {
+  auto waiting = waiting_.find(hidden.name.directory);
+  return waiting != waiting_.end() && waiting->second.contains(hidden);
+}
+
 std::vector<HiddenFiles::HiddenName> HiddenFiles::WaitingIn(
     int64_t directory) const {
   auto names = waiting_.find(directory);
@@ -213,9 +229,11 @@ std::vector<int64_t> HiddenFiles::DirectoriesWithTimes() const {
   return directories;
 }
 
-void HiddenFiles::KeepTime(uint64_t ino, int64_t directory,
+bool HiddenFiles::KeepTime(uint64_t ino, int64_t directory,
                            absl::Time modified) {
-  times_.try_emplace(ino, Time{.directory = directory, .modified = modified});
+  return times_
+      .try_emplace(ino, Time{.directory = directory, .modified = modified})
+      .second;
 }
 
 std::optional<absl::Time> HiddenFiles::KeptTime(uint64_t ino) const {
@@ -254,7 +272,7 @@ void HiddenFiles::Forgotten(int64_t id) {
   auto ino = inos_.find(id);
   if (ino == inos_.end()) return;
   for (const NameInDirectory &name : NamesOf(ino->second)) {
-    Wait(ino->second, name);
+    if (!IsPrior({.ino = ino->second, .name = name})) Wait(ino->second, name);
   }
 }
 
