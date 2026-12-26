@@ -97,7 +97,6 @@ dcfs/backing.cc|PopulateDirectory|const_local_value|4
 dcfs/backing.cc|PopulateDirectory|pointer_without_nullability|2
 dcfs/backing.cc|ProbeChild|const_local_value|1
 dcfs/backing.cc|ProbeChild|pointer_without_nullability|1
-dcfs/backing.cc|ProcDir::ProcDir|pointer_without_nullability|1
 dcfs/backing.cc|ReadGeneration|const_local_value|1
 dcfs/backing.cc|ReadGeneration|pointer_without_nullability|1
 dcfs/backing.cc|ReadInotifyEvents|pointer_without_nullability|1
@@ -122,7 +121,7 @@ dcfs/backing.cc|ResolveName|pointer_without_nullability|1
 dcfs/backing.cc|StartRun|const_local_value|2
 dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
 dcfs/backing.cc|FindsTheCopy|optional_ref_argument|1
-dcfs/backing.h|<file scope>|pointer_without_nullability|8
+dcfs/backing.h|<file scope>|pointer_without_nullability|6
 dcfs/backing.h|<file scope>|optional_ref_argument|1
 dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|17
 dcfs/backing_fault_test.cc|FailThisSqliteCall|pointer_without_nullability|1

@@ -50,6 +50,14 @@ absl::StatusOr<bool> IsKernelThreadStat(std::string_view stat);
 // lies in the outside column's range of some line.
 absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id);
 
+// Whether `mountinfo`, the contents of a task's mountinfo file, lists an
+// overlayfs that is mounted with an id map: a line of the type "overlay" with
+// "idmapped" among its mount options (proc_pid_mountinfo(5)). It lists the
+// mounts of the task's mount namespace below the task's root, no others.
+// InvalidArgument for a line without those fields.
+// Pinned: BackingCallsFactsTest.MountinfoShowsAnIdMapToWhoeverReachesTheMount
+absl::StatusOr<bool> ListsIdmappedOverlay(std::string_view mountinfo);
+
 // Whether this process runs in the init user namespace: its
 // /proc/self/ns/user is the nsfs inode USER_NS_INIT_INO
 // (include/uapi/linux/nsfs.h:50 (Linux v7.3-rc7); PROC_USER_INIT_INO, the

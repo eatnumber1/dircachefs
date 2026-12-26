@@ -125,14 +125,6 @@ class HeldSourceMount {
   FileDescriptor fd_;
 };
 
-// Whether `mountinfo`, the contents of a task's mountinfo file, lists an
-// overlayfs that is mounted with an id map: a line of the type "overlay" with
-// "idmapped" among its mount options (proc_pid_mountinfo(5)). It lists the
-// mounts of the task's mount namespace below the task's root, no others.
-// InvalidArgument for a line without those fields.
-// Pinned: BackingCallsFactsTest.MountinfoShowsAnIdMapToWhoeverReachesTheMount
-absl::StatusOr<bool> ListsIdmappedOverlay(std::string_view mountinfo);
-
 }  // namespace dcfs
 
 #endif  // DCFS_MOUNTS_BELOW_H_

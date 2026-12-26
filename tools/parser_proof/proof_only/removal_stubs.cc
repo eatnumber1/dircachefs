@@ -31,6 +31,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
 #include "fusewire/fuse_request.h"
+#include "fusewire/proc_dir.h"
 #include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/removal_ghost.h"

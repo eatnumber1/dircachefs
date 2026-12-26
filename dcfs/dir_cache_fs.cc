@@ -77,6 +77,7 @@
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/kernel_cache.h"
+#include "fusewire/proc_dir.h"
 
 namespace dcfs {
 

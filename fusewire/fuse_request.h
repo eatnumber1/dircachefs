@@ -24,9 +24,9 @@
 #include "bedrock/credentials.h"
 #include "bedrock/proc_status.h"
 #include "bedrock/status.h"
-#include "dcfs/backing.h"
 #include "fusewire/fuse_init_policy.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/proc_dir.h"
 
 namespace dcfs {
 

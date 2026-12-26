@@ -20,7 +20,7 @@ dcfs/backing.cc|fs/ext4/fsync.c:ext4_fsync_journal|write|1
 dcfs/backing.cc|fs/super.c:sb_start_write|write|1
 dcfs/backing.cc|fs/attr.c fs/inode.c|write|1
 dcfs/backing.h|fs/fhandle.c|write|1
-dcfs/backing.h|fs/fuse/dev.c:fuse_dev_do_write|write|1
+fusewire/fuse_device.h|fs/fuse/dev.c:fuse_dev_do_write|write|1
 dcfs/backing.h|fs/ext4/ioctl.c:ext4_ioctl_setflags|write|1
 dcfs/backing.h|fs/btrfs/ioctl.c:btrfs_ioctl_shutdown fs/ext4/ioctl.c:ext4_ioctl_shutdown fs/xfs/xfs_ioctl.c:xfs_file_ioctl|write|1
 dcfs/backing_filesystem.cc|fs/ext4/ioctl.c:ext4_ioctl_checkpoint|write|1
@@ -76,8 +76,8 @@ dcfs/backing.cc|fs/fhandle.c:do_handle_to_path|identity|1
 dcfs/backing.cc|fs/btrfs/export.c:btrfs_get_dentry fs/fuse/inode.c:fuse_get_dentry|identity|1
 dcfs/backing.cc|fs/btrfs/inode.c:btrfs_update_time|identity|1
 dcfs/backing.h|fs/fhandle.c:do_handle_to_path fs/nfs/export.c|identity|1
-dcfs/backing.h|fs/proc/namespaces.c:proc_ns_get_link kernel/ptrace.c:__ptrace_may_access|identity|1
-dcfs/backing.h|kernel/capability.c:capable_wrt_inode_uidgid|identity|1
+fusewire/proc_dir.h|fs/proc/namespaces.c:proc_ns_get_link kernel/ptrace.c:__ptrace_may_access|identity|1
+fusewire/proc_dir.h|kernel/capability.c:capable_wrt_inode_uidgid|identity|1
 dcfs/backing_filesystem.cc|fs/ext4/super.c fs/ioctl.c fs/xfs/xfs_mount.c|identity|1
 dcfs/backing_filesystem.h|fs/nfs/inode.c|identity|1
 bedrock/credentials.h|fs/attr.c:setattr_should_drop_sgid fs/posix_acl.c:posix_acl_update_mode|identity|1
@@ -123,13 +123,13 @@ dcfs/backing.cc|fs/btrfs/super.c fs/ext4/super.c fs/xfs/xfs_super.c|other|1
 dcfs/backing.cc|block/blk-settings.c:blk_validate_limits|other|1
 dcfs/backing.cc|fs/fcntl.c|other|1
 dcfs/backing.cc|include/uapi/linux/capability.h|other|1
-dcfs/backing.cc|kernel/pid.c:alloc_pid|other|1
+fusewire/proc_dir.cc|kernel/pid.c:alloc_pid|other|1
 dcfs/backing.h|fs/fuse/backing.c:fuse_backing_open|other|1
-dcfs/backing.h|fs/fuse/dev.c:fuse_dev_do_read|other|1
+fusewire/fuse_device.h|fs/fuse/dev.c:fuse_dev_do_read|other|1
 dcfs/backing.h|fs/fuse/backing.c:fuse_backing_close|other|1
 dcfs/backing.h|fs/btrfs/ioctl.c:btrfs_ioctl_fitrim|other|1
 dcfs/backing.h|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
-dcfs/backing.h|fs/proc/base.c:tid_base_stuff|other|1
+fusewire/proc_dir.h|fs/proc/base.c:tid_base_stuff|other|1
 dcfs/backing_filesystem.cc|include/linux/exportfs.h:fid_type|other|1
 dcfs/backing_filesystem.h|fs/xattr.c:vfs_listxattr|other|1
 dcfs/backing_filesystem.h|fs/btrfs/xattr.c:btrfs_listxattr|other|1

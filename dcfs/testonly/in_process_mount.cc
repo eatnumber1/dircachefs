@@ -36,6 +36,7 @@
 #include "fusewire/fuse_mount.h"
 #include "fusewire/interrupts.h"
 #include "fusewire/kernel_cache.h"
+#include "fusewire/proc_dir.h"
 #include "fusewire/session_loop.h"
 
 namespace dcfs {

@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The FUSE layer: it reads /dev/fuse, decodes each request with code checked
 # against the kernel's source, hands it to a filesystem and encodes the answer.
-# It is to be a project of its own (row F3110): a target here may depend on
-# //bedrock, and on nothing of //dcfs but, until they are cut out of it,
-# //dcfs:backing's ProcDir and device calls and the helpers of the tests.
+# It is to be a project of its own (row F3110): no library here depends on a
+# C++ target outside //bedrock (//tools:fusewire_deps_test).
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
@@ -36,7 +35,7 @@ cc_library(
         "//tools/parser_proof:__pkg__",
     ],
     deps = [
-      "//dcfs:backing",
+      ":proc_dir",
       "//bedrock:capability_set",
       "//bedrock:credentials",
       ":fuse_init_policy",
@@ -232,7 +231,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["fuse_request_test.cc"],
     deps = [
-      "//dcfs:backing",
+      ":proc_dir",
       ":fuse_request",
       "//bedrock:span_of",
       ":fuse_wire",
@@ -256,7 +255,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["fuse_request_channel_test.cc"],
     deps = [
-      "//dcfs:backing",
+      ":proc_dir",
       "//bedrock:capability_set",
       "//bedrock:credentials",
       ":fuse_request",
@@ -393,7 +392,7 @@ cc_library(
     hdrs = ["session_loop.h"],
     deps = [
       "//bedrock:span_of",
-      "//dcfs:backing",
+      ":fuse_device",
       ":fuse_init_policy",
       ":fuse_request",
       ":fuse_wire",
@@ -417,6 +416,58 @@ cc_library(
       "@absl//absl/strings",
       "@absl//absl/time",
       "@absl//absl/types:optional_ref",
+    ],
+)
+
+# The calls on /dev/fuse: one read(2) a message, one writev(2) an answer.
+cc_library(
+    name = "fuse_device",
+    srcs = ["fuse_device.cc"],
+    hdrs = ["fuse_device.h"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "fuse_device_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fuse_device_test.cc"],
+    deps = [
+        ":fuse_device",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What /proc says of the thread that sent a request: its credentials, its
+# user namespace, its id maps and its mount table.
+cc_library(
+    name = "proc_dir",
+    srcs = ["proc_dir.cc"],
+    hdrs = ["proc_dir.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:proc_status",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
