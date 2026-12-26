@@ -551,8 +551,10 @@ absl::StatusOr<int> signalfd_read(const FileDescriptor &fd) {
   struct signalfd_siginfo info = {};
   ssize_t n = ::read(FdAccess::Get(fd), &info, sizeof(info));
   if (n == -1) return ErrnoToStatus(errno, "signalfd read");
-  // A signalfd reads whole structures only (fs/signalfd.c:signalfd_read,
+  // A signalfd reads whole structures only (fs/signalfd.c:signalfd_read_iter,
   // which fails a buffer smaller than one with EINVAL).
+  // Read, not pinned: a shorter read would be the error below, not a wrong
+  // signal.
   RET_CHECK_EQ(n, static_cast<ssize_t>(sizeof(info)));
   return static_cast<int>(info.ssi_signo);
 }
