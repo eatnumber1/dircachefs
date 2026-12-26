@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Gives this runner's Bazel the BuildBuddy key: it goes into ~/.bazelrc, where
+# .bazelrc's `--config=remote` expects it, and nowhere else (no log, no
+# argument, no environment of a later step). GitHub gives no secret to a pull
+# request from a fork, so a job that such a pull request starts must not use
+# this action: it fails without a key.
+name: Give Bazel the BuildBuddy key
+description: Writes the BuildBuddy key into ~/.bazelrc for --config=remote.
+inputs:
+  api-key:
+    description: The secret BUILDBUDDY_API_KEY.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Write the key into ~/.bazelrc
+      shell: bash
+      env:
+        KEY: ${{ inputs.api-key }}
+      run: |
+        printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${KEY:?the repository has no secret BUILDBUDDY_API_KEY (docs/ci.md, Landing)}" "common:remote --bes_header=x-buildbuddy-api-key=$KEY" >"$HOME/.bazelrc"
