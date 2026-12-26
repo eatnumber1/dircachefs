@@ -28,6 +28,7 @@
 | [Kill only your own processes](/docs/rules/process/kill-only-your-own.md) | `//tools/agents:bash_guard_test` |
 | [The main checkout is never dirty](/docs/rules/process/main-checkout-never-dirty.md) | `//tools:githooks_test` |
 | [No bazel run fast](/docs/rules/process/no-bazel-run-fast.md) | `//tools/agents:bash_guard_test` |
+| [No commit without its hook](/docs/rules/process/no-commit-no-verify.md) | `//tools/agents:bash_guard_test` |
 | [No direct test run](/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |
 | [No pipe bazel](/docs/rules/process/no-pipe-bazel.md) | `//tools/agents:bash_guard_test` |
 | [No reset hard dirty](/docs/rules/process/no-reset-hard-dirty.md) | `//tools/agents:bash_guard_test` |

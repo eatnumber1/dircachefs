@@ -597,6 +597,9 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
   `bazel run //tools:some_tool -- --bazel_flag=--config=fast`. [details](/docs/rules/process/no-bazel-run-fast.md)
 - Never `git reset --hard` on a tree with uncommitted changes to tracked files:
   commit or `git stash` first; bash_guard refuses it. [details](/docs/rules/process/no-reset-hard-dirty.md)
+- Never `git commit --no-verify` (or `-n`) or `git merge --no-verify`: change
+  the message to what the commit-msg hook asks for. Mechanization repairs a hook
+  that is wrong or broken. [details](/docs/rules/process/no-commit-no-verify.md)
 - Until Phase 6 lands: `bazel test //...` runs everything, about 30
   minutes for the full ext4/xfs/btrfs matrix; `bazel test //dcfs:...` or
   single targets during development; `--config=asan` at the end of each

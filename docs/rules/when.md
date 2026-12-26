@@ -8,6 +8,8 @@ the rules that say when they apply are here.
 
 - A test is red on main, or you are about to land:
   [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md)
+- The commit-msg hook refuses your commit:
+  [No commit without its hook](/docs/rules/process/no-commit-no-verify.md)
 - The disk is short of space or inodes, or you want to clean a Bazel output
   base: [Bazel output bases are Integration's to
   clean](/docs/rules/process/bazel-output-bases.md)

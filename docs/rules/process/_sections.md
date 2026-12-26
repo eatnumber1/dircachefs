@@ -41,6 +41,7 @@ process (its waves and file ownership table) is in `history.md`.
 <!-- rules: no-pipe-bazel -->
 <!-- rules: no-bazel-run-fast -->
 <!-- rules: no-reset-hard-dirty -->
+<!-- rules: no-commit-no-verify -->
 - Until Phase 6 lands: `bazel test //...` runs everything, about 30
   minutes for the full ext4/xfs/btrfs matrix; `bazel test //dcfs:...` or
   single targets during development; `--config=asan` at the end of each

@@ -35,8 +35,9 @@ ADMISSION = "rule-parallelism-and-budget"
 DIRECT_TEST = "rule-no-direct-test-run"
 KILL_OTHERS = "rule-kill-only-your-own"
 SED_IN_PLACE = "rule-no-sed-in-place"
+NO_VERIFY = "rule-no-commit-no-verify"
 ALL_RULES = [PKILL, MAIN_CHECKOUT, RUN_FAST, RESET_HARD, PIPE_BAZEL, ADMISSION,
-             DIRECT_TEST, KILL_OTHERS, SED_IN_PLACE]
+             DIRECT_TEST, KILL_OTHERS, SED_IN_PLACE, NO_VERIFY]
 GATE = "python3 -I tools/agents/bazel_gate.py "
 
 REAL = {}
@@ -190,6 +191,23 @@ REFUSED = [
     ("cat <<-\"E F\" >out\n\tit's\n\tE F\nsed -i s/a/b/ x.cc", SED_IN_PLACE),
     ("cat <<A - << \\B\n(\nA\n)\nB\nsed -i s/a/b/ x.cc", SED_IN_PLACE),
     ("cat <<EOF; sed -i s/a/b/ x.cc\nx\nEOF", SED_IN_PLACE),
+    # A commit without its hook, in each way git takes the option.
+    ("git commit --no-verify -m x", NO_VERIFY),
+    ("git commit -m x --no-verify", NO_VERIFY),
+    ("git commit --no-veri -m x", NO_VERIFY),
+    ("git commit -n -m x", NO_VERIFY),
+    ("git commit -anm x", NO_VERIFY),
+    ("git commit --amend -qn", NO_VERIFY),
+    ("git commit -S -n -m x", NO_VERIFY),
+    ("git commit -uno -n -m x", NO_VERIFY),
+    ("git commit --message x -n", NO_VERIFY),
+    ("git commit --message=x -n", NO_VERIFY),
+    ("git -C /abs -c user.name=x commit -n -F msg", NO_VERIFY),
+    ("git merge --no-verify topic", NO_VERIFY),
+    ("git add x && GIT_EDITOR=true timeout 5 git commit -n", NO_VERIFY),
+    ("bash -c 'git commit -n -m x'", NO_VERIFY),
+    ("echo x | xargs git commit -n -m", NO_VERIFY),
+    ("git commit -F - --no-verify <<'EOF'\nit's\nEOF", NO_VERIFY),
 ]
 
 # (command, dirty), run in the lane: all allowed.
@@ -290,6 +308,26 @@ ALLOWED = [
     ("find . -name sed -exec grep -i a {} +", False),
     ("find . -exec sed -n 1p {} \\; -iname x", False),
     ("cat <<EOF\nsed -i s/a/b/ x.cc\nEOF", False),
+    # A commit whose hook runs: the option's letters in a value, a path or
+    # another option.
+    ("git commit -m 'no --no-verify and no -n'", False),
+    ("git commit -m --no-verify", False),
+    ("git commit -m -n", False),
+    ("git commit -am -n", False),
+    ("git commit -mn", False),
+    ("git commit --message -n", False),
+    ("git commit --author -n -m x", False),
+    ("git commit -uno -m x", False),
+    ("git commit -Sn -m x", False),
+    ("git commit -m x -- -n", False),
+    ("git commit --no-edit --amend", False),
+    ("git commit --no-verbose -m x", False),
+    ("git commit --verify -m x", False),
+    # -n is another option elsewhere: no diffstat, a count, a dry run.
+    ("git merge -n topic", False),
+    ("git log -n 3 -- commit", False),
+    ("git clean -n", False),
+    ("echo git commit --no-verify", False),
 ]
 
 

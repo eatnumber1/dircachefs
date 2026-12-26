@@ -29,6 +29,8 @@ directory for the hook configuration.
                               (no other agent CLI between),
                               or a directory under its lane
     rule-no-sed-in-place      sed -i or --in-place
+    rule-no-commit-no-verify  git commit or git merge without the commit-msg
+                              hook: --no-verify, or commit's -n
 
 The command is split with shlex into simple commands and operators. It is a
 guard against a known mistake, not a shell parser: it refuses only what a rule
@@ -75,6 +77,7 @@ RULE_FILE = {
     "rule-no-direct-test-run": "docs/rules/process/no-direct-test-run.md",
     "rule-kill-only-your-own": "docs/rules/process/kill-only-your-own.md",
     "rule-no-sed-in-place": "docs/rules/agents/no-sed-in-place.md",
+    "rule-no-commit-no-verify": "docs/rules/process/no-commit-no-verify.md",
 }
 
 # What each rule asks of an agent, in one sentence, so an agent can learn the
@@ -113,6 +116,10 @@ RULE_SUMMARY = {
     "rule-no-sed-in-place":
         "Never `sed -i` or `--in-place`, not even as a no-op on /dev/null: "
         "edit with the Edit tool.",
+    "rule-no-commit-no-verify":
+        "Never `git commit --no-verify` (or `-n`) or `git merge "
+        "--no-verify`: the history gate runs the commit-msg hook's check "
+        "again; change the message to what it asks for.",
 }
 
 OPERATORS = {"&&", "||", ";", ";;", "|", "|&", "&", "\n", "(", ")"}
@@ -1047,6 +1054,25 @@ def edits_in_place(args):
     return False
 
 
+def commands_run_by(name, args, op_before):
+    """The commands that `sh -c`, `eval`, xargs and find -exec run."""
+    script = shell_script(name, args)
+    inner = list((parse(script) if script else None) or [])
+    if name in FEEDERS:
+        j = 0
+        while j < len(args) and args[j].startswith("-") and len(args[j]) > 1:
+            j += 2 if args[j] in FEEDERS[name] else 1
+        inner.append(Simple(args[j:], op_before))
+    elif name == "find":
+        for at, word in enumerate(args):
+            if word in FIND_EXEC:
+                run = args[at + 1:]
+                ends = [k for k, w in enumerate(run) if w in (";", "+")]
+                inner.append(Simple(run[:ends[0]] if ends else run,
+                                    op_before))
+    return inner
+
+
 def check_sed_in_place(simple):
     """rule-no-sed-in-place, also through xargs, find -exec, `sh -c` and
     `eval`: the permission check refuses the whole command with no reason."""
@@ -1054,21 +1080,7 @@ def check_sed_in_place(simple):
     if not words:
         return None
     name, args = os.path.basename(words[0]), words[1:]
-    script = shell_script(name, args)
-    inner = list((parse(script) if script else None) or [])
-    if name in FEEDERS:
-        j = 0
-        while j < len(args) and args[j].startswith("-") and len(args[j]) > 1:
-            j += 2 if args[j] in FEEDERS[name] else 1
-        inner.append(Simple(args[j:], simple.op_before))
-    elif name == "find":
-        for at, word in enumerate(args):
-            if word in FIND_EXEC:
-                run = args[at + 1:]
-                ends = [k for k, w in enumerate(run) if w in (";", "+")]
-                inner.append(Simple(run[:ends[0]] if ends else run,
-                                    simple.op_before))
-    for command in inner:
+    for command in commands_run_by(name, args, simple.op_before):
         found = check_sed_in_place(command)
         if found:
             return found
@@ -1181,6 +1193,65 @@ def check_reset_hard(simple, cwd, earlier, tree_is_dirty):
         directory,
         "commit them or `git stash` first (then `git reset --hard` is "
         "allowed).")
+
+
+# git commit's options that take the next word as their value (git-commit(1));
+# -S and -u take one only in the same word.
+COMMIT_SHORT_WITH_VALUE = "CcFmt"
+COMMIT_LONG_WITH_VALUE = {
+    "--author", "--cleanup", "--date", "--file", "--fixup", "--message",
+    "--pathspec-from-file", "--reedit-message", "--reuse-message", "--squash",
+    "--template", "--trailer",
+}
+
+
+def skips_commit_hook(subcommand, args):
+    """Whether the arguments of `git commit` or `git merge` hold --no-verify,
+    also shortened as far as git allows (--no-veri), or commit's -n, also in
+    a cluster (-an); merge's -n is --no-stat."""
+    i = 0
+    while i < len(args) and args[i] != "--":
+        arg = args[i]
+        i += 1
+        if arg.startswith("--"):
+            if arg.startswith("--no-veri") and "--no-verify".startswith(arg):
+                return True
+            i += arg in COMMIT_LONG_WITH_VALUE
+        elif arg.startswith("-"):
+            for at, letter in enumerate(arg[1:], 1):
+                if letter == "n" and subcommand == "commit":
+                    return True
+                if letter in COMMIT_SHORT_WITH_VALUE:
+                    i += at == len(arg) - 1  # its value is the next word
+                    break
+                if letter in "Su":
+                    break  # the rest of the word is its value
+    return False
+
+
+def check_commit_no_verify(simple):
+    """rule-no-commit-no-verify, also through `sh -c`, `eval` and xargs."""
+    words = real_command(simple.words)
+    if not words:
+        return None
+    name = os.path.basename(words[0])
+    for command in commands_run_by(name, words[1:], simple.op_before):
+        found = check_commit_no_verify(command)
+        if found:
+            return found
+    if name != "git":
+        return None
+    subcommand, args, _ = git_parts(Simple(words, simple.op_before), None)
+    if subcommand not in ("commit", "merge") or not skips_commit_hook(
+            subcommand, args):
+        return None
+    return refuse(
+        "rule-no-commit-no-verify",
+        "`git %s` here skips the commit-msg hook, whose check the "
+        "history gate runs again on the message." % subcommand,
+        "run it without --no-verify (or -n) and change the message to what "
+        "the hook asks for; a hook that is wrong or broken goes to "
+        "Mechanization.")
 
 
 def pipefail_after_set(words, pipefail):
@@ -1375,6 +1446,7 @@ def decide(hook, project_dir, home, tree_is_dirty, procs=None):
         refusals.append(check_direct_test(simple))
         refusals.append(check_kill(simple, procs, project_dir))
         refusals.append(check_sed_in_place(simple))
+        refusals.append(check_commit_no_verify(simple))
         if name == "cd":
             cwd = resolve_cd(simple, cwd, home)
         elif name in ("pkill", "pgrep"):
