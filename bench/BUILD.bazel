@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//tools:style_checks.bzl", "style_findings_here")
-load("//tools/dedup:ir.bzl", "ir_modules")
+load("//tools/dedup:functions.bzl", "defined_functions")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -91,13 +91,14 @@ cc_binary(
     ],
 )
 
-# The IR of the benchmark suite, for //tools/dedup:ir_dups
-# (docs/plan/notes/ir-dups-2026-11-02.md). The suite is `testonly` because it
-# links test helpers, but is production code for the report: this package's
-# only cc targets are these two, and neither is a test helper.
-ir_modules(
-    name = "ir_modules",
+# The functions of the benchmark suite, for //tools/dedup:similar_functions_all.
+# The suite is `testonly` because it links test helpers, but is production code
+# for the report: this package's only cc targets are these two, and neither is a
+# test helper.
+defined_functions(
+    name = "defined_functions",
     testonly = True,
+    tags = ["manual"],
     targets = [
         ":bench_lib",
         ":dcfs_bench",
