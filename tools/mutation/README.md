@@ -328,7 +328,8 @@ the next sweep can be judged against the last). `--survivors-out` and
   (given a number, it is the seeded sample's first N and the surplus is
   reported as "not run"; `--time-budget` does the same for the wall clock).
   Every shard makes the same selection (source order) and runs the K-th of
-  N contiguous id slices, so the slices tile it. A range that touches
+  N shards, which tile it: contiguous id slices of C++, every N-th id of
+  TLA+. A range that touches
   nothing in scope runs nothing. A base the checkout does not have means the
   tip against its parent (a new branch's all-zero base; the old tip of a
   force-push, on which `git diff` exits 128: CI run 39000396656, step 26.35).
