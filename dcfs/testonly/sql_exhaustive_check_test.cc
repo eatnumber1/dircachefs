@@ -268,6 +268,22 @@ TEST(SqlCheck, AcceptsAColumnThatVariesInOneScopeOnly) {
   EXPECT_THAT(ProblemsOf(entry), Not(Contains(HasSubstr("directories.epoch"))));
 }
 
+// Two columns that no scope varies both of: a fault that needs them both would
+// pass, and the report says so. It is no problem of the entry.
+TEST(SqlCheck, ReportsThePairsOfColumnsThatNeverVaryTogether) {
+  SqlEntry entry = EntryOf("IsDirComplete");
+  entry.vary = {"directories.epoch"};
+  entry.first = SqlScopeShape{.fixed = {"directories.epoch"}};
+  entry.second = SqlScopeShape{.fixed = {"directories.children_complete"}};
+  SqlEntryReport report = SqlCheckEntry(entry);
+  EXPECT_THAT(report.problems, IsEmpty());
+  EXPECT_THAT(
+      report.never_together,
+      ElementsAre("directories.children_complete and directories.epoch"));
+  entry.more_scopes.emplace_back();  // one that varies both
+  EXPECT_THAT(SqlCheckEntry(entry).never_together, IsEmpty());
+}
+
 TEST(SqlCheck, ReportsTwoMutantsOfOneName) {
   SqlEntry entry = EntryOf("IsDirComplete");
   entry.statements = {

@@ -2459,6 +2459,48 @@ void CheckScopes(const std::vector<Plan> &plans,
   }
 }
 
+// The columns, as table.column, that have more than one value in the rows of
+// the scope.
+absl::btree_set<std::string> ColumnsThatVary(const Plan &plan) {
+  absl::btree_map<std::string, SqlCell> first;
+  absl::btree_set<std::string> vary;
+  for (const Slot &slot : plan.slots) {
+    std::span<const std::string> names = plan.empty.at(slot.table).columns;
+    for (const SqlCells &row : slot.options) {
+      for (size_t c = 0; c < names.size(); ++c) {
+        std::string column = absl::StrCat(slot.table, ".", names[c]);
+        if (first.try_emplace(column, row[c]).first->second != row[c]) {
+          vary.insert(std::move(column));
+        }
+      }
+    }
+  }
+  return vary;
+}
+
+// SqlEntryReport::never_together.
+std::vector<std::string> PairsNeverTogether(const std::vector<Plan> &plans) {
+  std::vector<absl::btree_set<std::string>> scopes;
+  absl::btree_set<std::string> all;
+  scopes.reserve(plans.size());
+  for (const Plan &plan : plans) {
+    scopes.push_back(ColumnsThatVary(plan));
+    all.insert(scopes.back().begin(), scopes.back().end());
+  }
+  std::vector<std::string> pairs;
+  for (auto a = all.begin(); a != all.end(); ++a) {
+    for (auto b = std::next(a); b != all.end(); ++b) {
+      bool together = absl::c_any_of(scopes, [&](const auto &scope) {
+        return scope.contains(*a) && scope.contains(*b);
+      });
+      if (!together) {
+        pairs.push_back(absl::StrCat(*a, " and ", *b));
+      }
+    }
+  }
+  return pairs;
+}
+
 // The mutants of the part. The listed ones, which live to the end of every
 // scope and cost the most, are dealt one to a part, and the others after
 // them: no part has two of them while another has none.
@@ -2521,6 +2563,7 @@ absl::Status CheckEntry(const SqlEntry &entry, SqlPart part,
   if (baseline == Baseline::kChecked) {
     CheckPrepared(entry, prepared, report.problems);
     CheckScopeSize(entry, report);
+    report.never_together = PairsNeverTogether(plans);
   }
   for (const MutantRun &run : runs) {
     ++report.mutants;

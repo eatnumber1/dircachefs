@@ -27,6 +27,9 @@ class EntryTest : public testing::Test {
               << part_.count << " databases=" << report.databases
               << " mutants=" << report.mutants << "/" << report.mutants_total
               << " found=" << report.found;
+    for (const std::string &pair : report.never_together) {
+      LOG(INFO) << "SQLEXH " << entry.name << " never vary together: " << pair;
+    }
     // Every problem, whole: the matcher below prints the first few only.
     for (const std::string &problem : report.problems) {
       LOG(INFO) << "SQLEXH problem: " << problem;

@@ -359,6 +359,12 @@ struct SqlEntryReport {
   int found = 0;
   int mutants_total = 0;         // all of the entry's, whichever part runs them
   std::vector<std::string> ran;  // the names of the mutants this part ran
+  // The pairs of columns that each vary in some scope of the entry and never
+  // in the same one, by part 0: what the check cannot say of the two
+  // together. A report, no problem: a scope holds a column still on purpose.
+  // (Two columns of one scope may still be tied, by a CHECK or by an
+  // attribute tuple; it does not say so.)
+  std::vector<std::string> never_together;
 };
 
 // The value that stands for the row's own key in a column's line.
