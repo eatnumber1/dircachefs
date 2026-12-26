@@ -1196,6 +1196,35 @@ TEST(BringsOwnTests, OnlyASourceOutsideDcfsAndToolsDoes) {
   }
 }
 
+// The findings of diff_coverage_check.py: `FILE:LINE: WHAT` or `FILE: WHAT`.
+TEST(OpenProductFiles, AreThoseAFindingNames) {
+  std::vector<std::string> judged = {"dcfs/a.cc", "dcfs/a.cc.h", "dcfs/b.h",
+                                     "tools/widget.cc"};
+  EXPECT_THAT(
+      OpenProductFiles("dcfs/a.cc:3: branch 0.1 was never taken:   if (x) {\n"
+                       "tools/widget.cc:3: line has no hit: }\n"
+                       "diff_coverage: FAIL: 2 uncovered\n",
+                       judged),
+      ::testing::ElementsAre("dcfs/a.cc"));
+  EXPECT_THAT(
+      OpenProductFiles("dcfs/a.cc: no coverage record: no record\n"
+                       "dcfs/b.h:9: listed in docs/coverage.md: no way there\n",
+                       judged),
+      ::testing::ElementsAre("dcfs/a.cc"));
+}
+
+// A verdict that names none narrows nothing.
+TEST(OpenProductFiles, AreAllOfThemWhereNoFindingNamesOne) {
+  std::vector<std::string> judged = {"dcfs/a.cc", "dcfs/b.h",
+                                     "tools/widget.cc"};
+  for (std::string_view verdict : {"", "tools/widget.cc:3: line has no hit\n",
+                                   "in dcfs/a.cc:3 a branch\n"}) {
+    EXPECT_THAT(OpenProductFiles(verdict, judged),
+                ::testing::ElementsAre("dcfs/a.cc", "dcfs/b.h"))
+        << verdict;
+  }
+}
+
 TEST(RoundsOf, DcfssOwnTestsComeFirstAndTheOthersSecond) {
   CoverageRounds rounds =
       RoundsOf({"//dcfs:status_test", "//test/qemu:boot_test",

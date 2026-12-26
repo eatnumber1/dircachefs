@@ -81,6 +81,12 @@ bool IsDiffCoverageFile(std::string_view path);
 // rounds (RoundsOf).
 bool IsProductFile(std::string_view path);
 
+// Of `judged`, the files of dcfs/ that a finding of `verdict`, the output of
+// diff_coverage_check.py, names: `FILE:LINE: WHAT` or `FILE: WHAT`. All of them
+// if none does: a verdict this cannot read narrows nothing.
+std::vector<std::string> OpenProductFiles(
+    std::string_view verdict, const std::vector<std::string> &judged);
+
 // The tests that depend on files of dcfs/, in the order diff coverage measures
 // them: dcfs's own, and the others (nearly every guest test runs the daemon),
 // which run only if the first leave a changed line uncovered. What the first

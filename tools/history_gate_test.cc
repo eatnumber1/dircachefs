@@ -3116,7 +3116,9 @@ TEST_F(ProductCoverageTest,
        WithNoOtherGuestInTheRunTheFirstRoundsReportIsJudged) {
   Vars tests = Tests({{"DIFF_COVERAGE_EXIT", "1,2"},
                       {"FAKE_COVERAGE_DROPPED", "//test/qemu:a_e2e"}});
-  Expect(2, "gave no verdict (exit 2)", {base_, "HEAD"}, tests);
+  // What the check said of that report stands: it is not asked a second time.
+  Refuses("branch 0.1 was never taken", tests);
+  EXPECT_EQ(Count(Log(".diffcov"), "\n"), 1u) << Log(".diffcov");
   EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u) << Log(".coverage");
 }
 
@@ -3158,6 +3160,72 @@ TEST_F(ProductCoverageTest, AnyOtherFailureOfEitherRoundIsNoVerdict) {
   Refuses(
       "branch 0.1 was never taken",
       Tests({{"DIFF_COVERAGE_EXIT", "1"}, {"FAKE_COVERAGE_STATUS_2", "4"}}));
+}
+
+// A guest that depends on no file with an open line cannot close one: facts_e2e
+// holds b.h and not a.cc.
+class OpenFilesTest : public ProductCoverageTest {
+ protected:
+  static Vars Open(std::string_view files, std::string_view exits) {
+    return {{"FAKE_RDEPS",
+             "//dcfs:a.cc=//dcfs:a_test,//test/qemu:a_e2e "
+             "//dcfs:b.h=//dcfs:b_test,//test/qemu:a_e2e,"
+             "//test/qemu:facts_e2e"},
+            {"FAKE_COVERAGE_REPORT", "1"},
+            {"DIFF_COVERAGE_OPEN", std::string(files)},
+            {"DIFF_COVERAGE_EXIT", std::string(exits)}};
+  }
+};
+
+TEST_F(OpenFilesTest, OnlyGuestsThatDependOnAnOpenFileAreMeasured) {
+  Result run = Passes(Open("dcfs/a.cc", "1,0"));
+  EXPECT_THAT(run.out, HasSubstr("a changed line is open in dcfs/a.cc: 1 of "
+                                 "the 2 other tests can cover it"));
+  EXPECT_THAT(run.out, HasSubstr("measuring the 1 others"));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 2u) << Log(".coverage");
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //test/qemu:a_e2e\n"));
+}
+
+TEST_F(OpenFilesTest, WhatNoneOfThemCoversIsRefusedWithoutTheOthers) {
+  Result run = Refuses("dcfs/a.cc:3: branch 0.1 was never taken",
+                       Open("dcfs/a.cc", "1"));
+  EXPECT_EQ(Count(run.out, "was never taken"), 1u) << run.out;
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //test/qemu:a_e2e\n"));
+  EXPECT_THAT(Log(".coverage"), Not(HasSubstr("facts_e2e")));
+}
+
+// A guest's record can show a line of a header that no earlier one had: the
+// guests of that file are measured then, and none twice.
+TEST_F(OpenFilesTest, AFileThatOpensLaterBringsItsGuests) {
+  Passes(Open("dcfs/a.cc,dcfs/b.h", "1,1,0"));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 3u) << Log(".coverage");
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //test/qemu:a_e2e\n"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //test/qemu:facts_e2e\n"));
+  EXPECT_EQ(Log(".lcov"),
+            "SF:run-1\n--\nSF:run-1\nSF:run-2\n--\n"
+            "SF:run-1\nSF:run-2\nSF:run-3\n--\n");
+}
+
+// A line of a file that no target names is in no guest's program.
+TEST_F(OpenFilesTest, AFileNoTargetNamesBringsNone) {
+  Vars vars = Open("dcfs/b.h", "1");
+  vars.emplace_back("FAKE_UNDECLARED", "//dcfs:b.h");
+  Result run = Refuses("dcfs/b.h:3: branch 0.1 was never taken", vars);
+  EXPECT_THAT(run.out, HasSubstr("0 of the 1 other tests can cover it"));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u) << Log(".coverage");
+}
+
+TEST_F(OpenFilesTest, GuestsThatCannotBeAskedForAreNoVerdict) {
+  Vars vars = Open("dcfs/a.cc", "1,0");
+  vars.emplace_back("FAKE_QUERY_STATUS_2", "7");
+  Expect(2, "the tests of the files with an open line cannot be queried",
+         {base_, "HEAD"}, vars);
+}
+
+TEST_F(OpenFilesTest, ASigtermWhileTheyAreAskedForEndsTheGate) {
+  Vars vars = Open("dcfs/a.cc", "1,0");
+  vars.emplace_back("FAKE_QUERY_HANG_2", "1");
+  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"}, vars);
 }
 
 TEST_F(ProductCoverageTest, AReportThatCannotBeReadIsNoVerdict) {

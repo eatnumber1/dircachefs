@@ -898,6 +898,8 @@ class Gate {
   // The tests whose own sources the range changes or adds, of the second
   // round: the first of its batches (dcfs::CoverageBatches).
   std::vector<std::string> range_own_;
+  // The label of each changed file of dcfs/ that a Bazel target names.
+  absl::btree_map<std::string, std::string> product_labels_;
   bool SelectFile(const std::string &file,
                   const absl::btree_map<std::string, dcfs::AddedLines> &rows,
                   Selection *chosen);
@@ -1022,8 +1024,18 @@ class Gate {
                     std::string *absl_nonnull report,
                     BatchEnd *absl_nonnull end, bool *absl_nonnull refused,
                     std::string *absl_nonnull verdict);
+  bool TakeGuestsOfOpenFiles(const std::vector<std::string> &judged,
+                             const std::string &verdict,
+                             std::vector<std::string> *absl_nonnull others,
+                             std::vector<std::string> *absl_nonnull guests);
+  bool MeasureBatches(const std::vector<std::string> &judged,
+                      const std::vector<std::string> &run,
+                      CoveredSoFar *absl_nonnull covered,
+                      std::string *absl_nonnull report,
+                      BatchEnd *absl_nonnull end, bool *absl_nonnull refused,
+                      std::string *absl_nonnull verdict);
   bool SecondRound(const std::vector<std::string> &judged,
-                   const std::vector<std::string> &others,
+                   std::vector<std::string> others,
                    std::string *absl_nonnull report, bool *absl_nonnull refused,
                    std::string *absl_nonnull verdict);
   bool CheckDiffCoverage(const std::vector<std::string> &judged,
@@ -2455,57 +2467,120 @@ bool Gate::JoinBatchReport(const std::string &part,
   return true;
 }
 
-// The second round of a range that changes dcfs/, and the verdict on both. The
-// `others` CI's coverage run holds are measured in batches (BatchesOfRoundTwo),
-// each report added to those before it, until no changed line or branch of
-// dcfs/ is open. A report still refused for a line of dcfs/ has seen every
-// guest, so order and size never change the coverage verdict. A guest that
-// fails only in the coverage build, in a batch that is not run, does not refuse
-// the range: the gate's plain run and CI's nightly coverage job judge it.
-// `report` is empty when a test that failed has refused the range. False once
-// the gate ended.
-bool Gate::SecondRound(const std::vector<std::string> &judged,
-                       const std::vector<std::string> &others,
-                       std::string *absl_nonnull report,
-                       bool *absl_nonnull refused,
-                       std::string *absl_nonnull verdict) {
-  *refused = false;
-  verdict->clear();
-  std::vector<std::string> run;
-  std::vector<std::string> dropped;
-  if (!CoverageRunSet(others, &run, &dropped)) return false;
-  Say(
-      absl::StrCat("history gate: diff coverage: dcfs's own tests leave a "
-                   "changed line uncovered: measuring the ",
-                   run.size(), " others CI's coverage run holds"));
-  if (run.empty()) {
-    return report->empty() || JudgeCoverage(judged, *report, refused, verdict);
+// Moves to `guests` those of `others` that depend on a file of dcfs/ that
+// `verdict` leaves a line of open: no other test's program holds the line. A
+// file no target names has none. False once the gate ended.
+bool Gate::TakeGuestsOfOpenFiles(
+    const std::vector<std::string> &judged, const std::string &verdict,
+    std::vector<std::string> *absl_nonnull others,
+    std::vector<std::string> *absl_nonnull guests) {
+  guests->clear();
+  std::vector<std::string> open = dcfs::OpenProductFiles(verdict, judged);
+  auto product =
+      static_cast<size_t>(absl::c_count_if(judged, dcfs::IsProductFile));
+  if (open.size() == product) {
+    guests->swap(*others);
+    return true;
   }
-  CoveredSoFar covered;
-  if (!report->empty()) {
-    covered.text = ReadFile(*report);
-    covered.trouble = syscalls::unlink(*report);
+  std::vector<std::string> labels;
+  for (const std::string &file : open) {
+    auto label = product_labels_.find(file);
+    if (label != product_labels_.end()) labels.push_back(label->second);
   }
+  absl::StatusOr<std::string> found =
+      BazelOutput({"query", "--output=label",
+                   absl::StrCat("kind('.*_test rule', rdeps(//..., set(",
+                                absl::StrJoin(labels, " "), ")))")});
+  if (!found.ok()) {
+    if (SignalPending()) return Interrupted();
+    return Die(
+        absl::StrCat("the tests of the files with an open line cannot be "
+                     "queried: ",
+                     found.status().ToString()));
+  }
+  std::vector<std::string> lines = NonBlankLines(*found);
+  absl::btree_set<std::string> dependents(lines.begin(), lines.end());
+  size_t all = others->size();
+  auto taken = std::ranges::stable_partition(
+      *others, [&dependents](const std::string &test) {
+        return !dependents.contains(test);
+      });
+  guests->assign(taken.begin(), taken.end());
+  others->erase(taken.begin(), taken.end());
+  Say(absl::StrCat("history gate: diff coverage: a changed line is open in ",
+                   absl::StrJoin(open, ", "), ": ", guests->size(), " of the ",
+                   all, " other tests can cover it"));
+  return true;
+}
+
+// Measures `run` in batches (BatchesOfRoundTwo), each report added to those
+// before it, until no changed line or branch of dcfs/ is open: `end` says what
+// is left. False once the gate ended.
+bool Gate::MeasureBatches(const std::vector<std::string> &judged,
+                          const std::vector<std::string> &run,
+                          CoveredSoFar *absl_nonnull covered,
+                          std::string *absl_nonnull report,
+                          BatchEnd *absl_nonnull end,
+                          bool *absl_nonnull refused,
+                          std::string *absl_nonnull verdict) {
   std::vector<std::vector<std::string>> batches = BatchesOfRoundTwo(run);
   size_t measured = 0;
   for (size_t n = 0; n < batches.size(); ++n) {
     Say(absl::StrCat("history gate: diff coverage: batch ", n + 1, " of ",
                      batches.size(), ": ", batches[n].size(), " guests"));
-    BatchEnd end = BatchEnd::kProductOpen;
-    if (!MeasureBatch(judged, batches[n], &covered, report, &end, refused,
+    if (!MeasureBatch(judged, batches[n], covered, report, end, refused,
                       verdict)) {
       return false;
     }
     measured += batches[n].size();
-    if (end == BatchEnd::kTestFailed) return true;
-    if (end == BatchEnd::kProductOpen) continue;
-    if (measured < run.size()) {
+    if (*end == BatchEnd::kProductOpen) continue;
+    if (*end == BatchEnd::kProductClosed && measured < run.size()) {
       Say(absl::StrCat(
           "history gate: diff coverage: no changed line or "
           "branch of dcfs/ is open after batch ",
           n + 1, ": the other ", run.size() - measured, " guests are not run"));
     }
     return true;
+  }
+  return true;
+}
+
+// The second round of a range that changes dcfs/: `refused` and `verdict` are
+// the first's before it and those of both after it. Of the `others`, those that
+// can cover an open line are measured, until none of dcfs/ is open. What they
+// show can open a line of one more file, whose guests are measured then: a
+// report still refused has seen every guest that can cover the line. A guest
+// that fails only in the coverage build and is not run does not refuse the
+// range: the gate's plain run and CI's nightly coverage job judge it. `report`
+// is empty when a test that failed has refused it. False once the gate ended.
+bool Gate::SecondRound(const std::vector<std::string> &judged,
+                       std::vector<std::string> others,
+                       std::string *absl_nonnull report,
+                       bool *absl_nonnull refused,
+                       std::string *absl_nonnull verdict) {
+  CoveredSoFar covered;
+  if (!report->empty()) {
+    covered.text = ReadFile(*report);
+    covered.trouble = syscalls::unlink(*report);
+  }
+  BatchEnd end = BatchEnd::kProductOpen;
+  while (end == BatchEnd::kProductOpen) {
+    std::vector<std::string> guests;
+    if (!TakeGuestsOfOpenFiles(judged, *verdict, &others, &guests)) {
+      return false;
+    }
+    if (guests.empty()) return true;
+    std::vector<std::string> run;
+    std::vector<std::string> dropped;
+    if (!CoverageRunSet(guests, &run, &dropped)) return false;
+    Say(
+        absl::StrCat("history gate: diff coverage: dcfs's own tests leave a "
+                     "changed line uncovered: measuring the ",
+                     run.size(), " others CI's coverage run holds"));
+    if (!MeasureBatches(judged, run, &covered, report, &end, refused,
+                        verdict)) {
+      return false;
+    }
   }
   return true;
 }
@@ -2639,6 +2714,7 @@ bool Gate::SelectProductFile(const std::string &file,
     return true;
   }
   chosen->product.push_back(file);
+  product_labels_[file] = label;
   chosen->product_labels.push_back(std::move(label));
   return true;
 }

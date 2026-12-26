@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -99,6 +100,22 @@ std::vector<std::string> TestsThatCover(std::string_view file,
     }
   }
   return kept;
+}
+
+std::vector<std::string> OpenProductFiles(
+    std::string_view verdict, const std::vector<std::string> &judged) {
+  absl::btree_set<std::string_view> named;
+  for (std::string_view line : absl::StrSplit(verdict, '\n')) {
+    if (absl::StrContains(line, ": listed in docs/coverage.md: ")) continue;
+    named.insert(line.substr(0, line.find(':')));
+  }
+  std::vector<std::string> product;
+  absl::c_copy_if(judged, std::back_inserter(product), IsProductFile);
+  std::vector<std::string> open;
+  absl::c_copy_if(
+      product, std::back_inserter(open),
+      [&named](const std::string &file) { return named.contains(file); });
+  return open.empty() ? product : open;
 }
 
 CoverageRounds RoundsOf(const std::vector<std::string> &tests) {

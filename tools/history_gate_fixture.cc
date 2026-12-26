@@ -115,7 +115,8 @@ int Tool(std::string_view name, const Environment &environment,
 
 // The diff-coverage check: logs its arguments to $TREE_LOG.diffcov and the
 // variable of its target's own to $TREE_LOG.diffenv, and exits
-// $DIFF_COVERAGE_EXIT after a line of the message of a refusal.
+// $DIFF_COVERAGE_EXIT after a line of the message of a refusal, which names
+// $DIFF_COVERAGE_OPEN, or a file of tools/ without it.
 int DiffCoverageCheck(const Environment &environment,
                       const std::vector<std::string> &argv) {
   Append(Get(environment, "TREE_LOG") + ".diffcov",
@@ -143,7 +144,11 @@ int DiffCoverageCheck(const Environment &environment,
   int code =
       exits[std::min(std::max<size_t>(run, 1), exits.size()) - 1][0] - '0';
   if (code == 0) return 0;
-  absl::FPrintF(stdout, "tools/widget.cc:3: branch 0.1 was never taken\n");
+  // The files by run, as the exits.
+  std::vector<std::string> open = absl::StrSplit(
+      Get(environment, "DIFF_COVERAGE_OPEN", "tools/widget.cc"), ',');
+  absl::FPrintF(stdout, "%s:3: branch 0.1 was never taken\n",
+                open[std::min(std::max<size_t>(run, 1), open.size()) - 1]);
   return code;
 }
 
