@@ -2902,7 +2902,8 @@ TEST_F(DiffCoverageTest, ARedTestAndAnUncoveredLineAreRefusedByOneGate) {
 }
 
 // Coverage's server answers the queries of diff coverage, since the checkout's
-// other one is AFTER's.
+// other one is AFTER's. In a checkout that never ran coverage too, as here: the
+// analysis leaves no link to its output base.
 TEST_F(DiffCoverageTest, TheQueriesBesideTheTestsGoToCoveragesServer) {
   ChangeWidget();
   Passes(Dependents("//tools:widget_test"));
@@ -2910,18 +2911,21 @@ TEST_F(DiffCoverageTest, TheQueriesBesideTheTestsGoToCoveragesServer) {
   for (std::string_view line : absl::StrSplit(Log(".argv"), '\n')) {
     if (!absl::StrContains(line, "rdeps(//..., //tools:widget.cc)")) continue;
     ++queries;
-    EXPECT_THAT(line, HasSubstr(absl::StrCat("--output_base=", log_,
-                                             ".outputs query ")));
+    EXPECT_THAT(line,
+                HasSubstr("--output_base=/the/default/base-coverage query "));
   }
   EXPECT_EQ(queries, 1) << Log(".argv");
-  // An analysis that leaves no link names no server: no verdict, not a wait.
-  Remove({Path("bazel-coverage-out")});
-  Vars no_link =
-      Dependents("//tools:widget_test", {{"FAKE_ANALYSIS_NOLINK", "1"}});
-  Expect(2, "cannot be read: ", {base_, "HEAD"}, no_link);
-  // Nor does one that points elsewhere.
-  Run("ln", {"-s", "/nowhere", Path("bazel-coverage-out")});
-  Expect(2, "names no output base: /nowhere", {base_, "HEAD"}, no_link);
+}
+
+// Without the name of that server's output base there is no verdict, and
+// neither half starts.
+TEST_F(DiffCoverageTest, ADefaultBaseBazelCannotNameIsNoVerdict) {
+  ChangeWidget();
+  Expect(2, "the coverage run gave no verdict (INTERNAL: bazel exit 1",
+         {base_, "HEAD"},
+         Dependents("//tools:widget_test", {{"FAKE_INFO_STATUS", "1"}}));
+  EXPECT_EQ(Log(".analysis"), "");
+  EXPECT_EQ(AfterLog(), "");
 }
 
 // Either half with no verdict is no verdict of the gate. The coverage stages
@@ -4173,15 +4177,12 @@ TEST_F(DiffCoverageTest, ARunThatLeavesNoLinkToItsReportIsNoVerdict) {
 }
 
 // A link of an earlier run that cannot be removed (a directory stands where it
-// goes) might stay, and its report be judged as this run's: no verdict. (Beside
-// the tests the queries need the link first, and say so.)
+// goes) might stay, and its report be judged as this run's: no verdict.
 TEST_F(DiffCoverageTest, ALinkOfAnEarlierRunThatCannotBeRemovedIsNoVerdict) {
   ChangeWidget();
   Run("mkdir", {Path("bazel-coverage-out")});
-  Expect(2, "cannot be read: ", {base_, "HEAD"},
+  Expect(2, "of an earlier run cannot be removed from", {base_, "HEAD"},
          Dependents("//tools:widget_test"));
-  Expect(2, "of an earlier run cannot be removed from",
-         {"--before-tests", base_, "HEAD"}, Dependents("//tools:widget_test"));
   EXPECT_EQ(Log(".diffcov"), "") << "a report was judged";
 }
 
