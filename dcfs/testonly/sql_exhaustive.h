@@ -252,6 +252,7 @@ enum class SqlGroup {
   kRecover,
   kCoveredNew,
   kSweep,
+  kFailures,
   kCount
 };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);

@@ -4702,7 +4702,7 @@ bool IsOfKind(DirtyKind kind, int64_t needs, bool directory) {
     case DirtyKind::kOthers:
       return !directory && needs < kNeedsStays;
     case DirtyKind::kWritten:
-      return needs == static_cast<int64_t>(DirtyNeeds::kWritten);
+      return needs == kNeedsWritten;
     case DirtyKind::kAll:
       return needs < kNeedsStays;
   }
@@ -4998,6 +4998,165 @@ std::vector<SqlEntry> MakeSweepEntries() {
   return entries;
 }
 
+// ---------------------------------------------------------------------------
+// Failed writes: their marks at a run's start and at a failed syncfs, and the
+// rows a sync point clears.
+
+// ReviseNeeds: after a run that died, a written file's row is failed; over
+// another boot what needed more than the object needs the object, and no errno
+// is left of it. Another instance of the source has no errno to tell of. The
+// answer is the errnos nobody was told of, by inode, and how many they are.
+SqlOutcome NeedsRevised(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  LastRun last = static_cast<LastRun>(Number(args[0]));
+  bool same_instance = Number(args[1]) != 0;
+  absl::btree_map<int64_t, int64_t> untold;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    if (last == LastRun::kDied && row.Int("needs") == kNeedsWritten) {
+      row["needs"] = kNeedsFailed;
+    }
+    if (last == LastRun::kAnotherBoot && row.Int("needs") > kNeedsChanged) {
+      row["needs"] = kNeedsChanged;
+      row["untold"] = int64_t{0};
+    }
+    if (!same_instance) {
+      row["untold"] = int64_t{0};
+    }
+    if (row.Int("untold") != 0) {
+      untold[row.Int("inode")] = row.Int("untold");
+    }
+  }
+  for (const auto &[id, error] : untold) {
+    out.rows.push_back({id, error});
+  }
+  out.rows.push_back({static_cast<int64_t>(untold.size())});
+  return out;
+}
+
+// MarkWrittenFailed: every row of a written file is failed, whatever its
+// reason; and every inode held for writing has a mutation's row that is, made
+// now if there was none.
+SqlOutcome WrittenFilesFailed(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    if (row.Int("needs") == kNeedsWritten) {
+      row["needs"] = kNeedsFailed;
+    }
+  }
+  for (const SqlRow &hold : SqlRowsOf(out.after, "held_inodes")) {
+    if (hold.Int("written") == 0) {
+      continue;
+    }
+    std::optional<SqlRow> row =
+        RowOf(out.after, "dirty", "inode", hold.Int("inode"));
+    if (row.has_value()) {
+      (*row)["reason"] = std::string("mutation");
+      (*row)["needs"] = kNeedsFailed;
+    } else {
+      out.after.at("dirty").rows.push_back(
+          NewDirtyRow(hold.Int("inode"), "mutation", kNeedsFailed, 0));
+    }
+  }
+  return out;
+}
+
+constexpr int64_t kSeqAtTheClear = 2;  // no row's is later
+
+// ClearDirty, no mutation in flight or since: of the rows the snapshot saw,
+// those of the kept inodes stay, stamped past every seq there was; of the
+// others, those go that a syncfs is enough for. The answer is how many went.
+SqlOutcome SyncedRowsCleared(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::vector<int64_t> kept = IdsOf(args[0]);
+  int64_t snapshot = Number(args[1]);
+  int64_t cleared = SqlEraseIf(out.after, "dirty", [&](const SqlRow &row) {
+    return !absl::c_linear_search(kept, row.Int("inode")) &&
+           row.Int("seq") <= snapshot && row.Int("needs") < kNeedsWritten;
+  });
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    if (absl::c_linear_search(kept, row.Int("inode")) &&
+        row.Int("seq") <= snapshot) {
+      row["seq"] = kSeqAtTheClear + 1;
+    }
+  }
+  out.rows = {{cleared}};
+  return out;
+}
+
+// The entries of the failures group.
+std::vector<SqlEntry> MakeFailureEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(SqlEntry{
+      .name = "ReviseNeeds",
+      .group = SqlGroup::kFailures,
+      .tables = {"dirty"},
+      .statements = {kSqlMarkWrittenFailed, kSqlRebootedNeeds, kSqlForgetUntold,
+                     kSqlUntoldFailures, kSqlOldestDirty},
+      // How the last run ended ('b': LastRun's three), and whether the source
+      // is the same instance.
+      .arguments = "bd",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(ReviseNeeds(ctx, static_cast<LastRun>(Number(args[0])),
+                                    Number(args[1]) != 0));
+        std::vector<SqlCells> rows;
+        for (int64_t id : {kFirstRowId, kSecondRowId}) {
+          auto error = ctx.dirty.write_errors.find(id);
+          if (error != ctx.dirty.write_errors.end()) {
+            rows.push_back({id, int64_t{error->second.Untold()}});
+          }
+        }
+        // And how many there are, so that one of another inode is seen.
+        rows.push_back({static_cast<int64_t>(ctx.dirty.write_errors.size())});
+        return rows;
+      },
+      .spec = NeedsRevised,
+      // Two rows of every needs and errno; the reason and the seq, which these
+      // statements neither read nor write, vary in one row.
+      .first = SqlScopeShape{.fixed = {"dirty.reason", "dirty.seq"}},
+      .second = SqlScopeShape{.rows_max = 1},
+      .equivalent = Joined(
+          {Listed({"UPDATE dirty SET untold = 0 WHERE untold: drop conjunct "
+                   "after WHERE (untold ...)"},
+                  "a row with no untold errno is set to the 0 it has"),
+           OldestDirtyIgnored()}),
+      .ids = {kFirstRowId, kSecondRowId}});
+  entries.push_back(
+      SqlEntry{.name = "MarkWrittenFailed",
+               .group = SqlGroup::kFailures,
+               .tables = {"inodes", "held_inodes", "dirty"},
+               .statements = {kSqlMarkWrittenFailed, kSqlMarkHeldFailed,
+                              kSqlOldestDirty},
+               .arguments = "",
+               .function = [](Context &ctx, std::span<const SqlCell>)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ctx.dirty.seq = 0;  // a new row takes the next, kFirstSeq
+                 RETURN_IF_ERROR(MarkWrittenFailed(ctx));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WrittenFilesFailed,
+               .equivalent = OldestDirtyIgnored()});
+  entries.push_back(SqlEntry{
+      .name = "ClearDirty",
+      .group = SqlGroup::kFailures,
+      .tables = {"dirty"},
+      .statements = {kSqlKeepDirtyRow, kSqlClearSyncedDirty, kSqlOldestDirty},
+      // The inodes kept, and the snapshot's seq.
+      .arguments = "mb",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ctx.dirty.seq = static_cast<uint64_t>(kSeqAtTheClear);
+        SyncSnapshot synced = BeginSync(ctx);
+        synced.seq = static_cast<uint64_t>(Number(args[1]));
+        int64_t cleared = 0;
+        RETURN_IF_ERROR(ClearDirty(ctx, synced, IdsOf(args[0]), &cleared));
+        return std::vector<SqlCells>{{cleared}};
+      },
+      .spec = SyncedRowsCleared,
+      .equivalent = OldestDirtyIgnored()});
+  return entries;
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
@@ -5006,6 +5165,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeSweepEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeFailureEntries()) {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeXattrEntries()) {

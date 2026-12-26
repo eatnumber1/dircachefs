@@ -30,22 +30,6 @@ UPDATE inodes SET nlink = nlink - 1 WHERE id = ? AND nlink > 0
 | todo
 UPDATE dirty SET needs = ?1 WHERE inode = ?2 AND needs < ?1
 | todo
-UPDATE dirty SET needs = 1, untold = 0 WHERE needs > 1
-| todo
-UPDATE dirty SET needs = 3 WHERE needs = 2
-| todo
-INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 3
-FROM held_inodes WHERE written = 1 ON CONFLICT (inode) DO UPDATE SET reason =
-'mutation', needs = 3
-| todo
-SELECT inode, untold FROM dirty WHERE untold != 0
-| todo
-UPDATE dirty SET untold = 0 WHERE untold != 0
-| todo
-UPDATE dirty SET seq = ? WHERE inode = ? AND seq <= ?
-| todo
-DELETE FROM dirty WHERE seq <= ? AND needs < 2
-| todo
 DELETE FROM inodes WHERE id != ? AND nlink = 0 AND (mode & ?) != ? AND NOT
 EXISTS (SELECT 1 FROM dentries WHERE dentries.inode = inodes.id AND state =
 'present')
