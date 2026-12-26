@@ -18,27 +18,43 @@ term session : agent
 term worker : agent
 
 # Things.
+term 80 columns
 term another range : range
 term approval
+term argument
+term argument name
 term awaited process : process
+term awaited work
 term backing filesystem
+term backing syscall
+term bash
 term Bazel
 term Bazel server
 term Bazel target
 term behaviour
 term behaviour change
 term binary
+term block comment : comment
 term branch
 term bug
 term build
+term BUILD file
+term build rule
 term build step
+term bytes
+term C file : file
+term call
+term caller
+term cancellation test
 term change
 term check
 term checked-in code : code
 term checkout
+term clang-format
 term code
 term code change
 term command
+term command line
 term comment
 term commit
 term configuration
@@ -48,25 +64,37 @@ term coverage baseline
 term coverage run
 term crash
 term credential
+term data file
 term dcfs test
 term defect
 term deleted subject
+term dependency
+term dependency list
+term descriptor
 term design
+term destructive action
 term Docker daemon
 term Docker network
 term Docker prune
 term Docker volume
+term docstring
 term document
 term duplicate test
 term durable text
 term efficiency
 term error
 term event
+term exit code
+term explicit size
+term fact
 term failing test
 term failure
 term fallback
 term fast-forward
 term file
+term file handle
+term file name
+term filesystem
 term finding
 term fix
 term follow-up
@@ -75,12 +103,19 @@ term force
 term foreign container
 term foreign Docker image
 term foreign process
+term function
 term GPL header
 term guest
+term header comment : comment
 term history gate
+term host
+term host script
 term host test
+term hyphens
 term image
+term include block
 term installed credential
+term interruption
 term kernel
 term kind
 term KVM
@@ -92,9 +127,11 @@ term lifecycle event
 term limits
 term line
 term live lane
+term lower case
 term machine
 term main : branch
 term main checkout
+term matrix test
 term message
 term missing privilege
 term model
@@ -102,22 +139,34 @@ term name
 term new line
 term new tip
 term number
+term object
 term old procedure
+term order
 term orphan process
+term output
 term output base
 term parallel tool
 term pass
+term path
 term PID
 term pinned external source
 term polling loop
+term prefix
+term printed file name
 term privilege
 term procedure
 term process
 term product behaviour
 term production code
+term production file
+term protocol
 term pull request
+term purpose
+term Python module
+term Python test
 term range
 term reason
+term reformat commit
 term replacement
 term report
 term repository
@@ -129,7 +178,10 @@ term root
 term rule
 term ruling
 term run
+term scope
 term scratch script
+term script
+term script check
 term self-matching pattern
 term service
 term shipped binary
@@ -138,25 +190,37 @@ term short macro
 term shrink-only list
 term signal
 term single commit
+term single dependency
+term single syscall
+term slow operation
+term snake case
 term source
 term speed
 term SQL statement
+term startup
 term state
+term statement
+term statement cursor
 term string
 term suppression
 term surviving subject
 term symbol
 term tag
 term test
+term test hook
+term test-only code
+term test-only library
 term text
 term time
 term time bound
 term timeout
 term timer
 term tool
+term transaction
 term trusted lane
 term turn
 term ungated range
+term unobserved result
 term unsubsumed check : check
 term untracked-file check
 term upstream test
@@ -179,27 +243,36 @@ verb coordinate coordinates
 verb copy copies
 verb cover covers
 verb create creates
+verb defeat defeats
 verb delete deletes
 verb depend depends
+verb describe describes
 verb duplicate duplicates
 verb edit edits
+verb escape escapes
+verb exceed exceeds
 verb exist exists
 verb fail fails
 verb file files
 verb fit fits
 verb fix fixes
+verb follow follows
 verb forward forwards
 verb grow grows
 verb guard guards
 verb have has
+verb hold holds
 verb judge judges
 verb lack lacks
 verb land lands
+verb list lists
+verb load loads
 verb log logs
 verb loosen loosens
 verb lower lowers
 verb move moves
 verb name names
+verb narrate narrates
 verb need needs
 verb open opens
 verb patch patches
@@ -217,14 +290,17 @@ verb refuse refuses
 verb remove removes
 verb repeat repeats
 verb report reports
+verb return returns
 verb run runs
 verb select selects
 verb send sends
 verb signal signals
+verb sort sorts
 verb start starts
 verb state states
 verb stop stops
 verb subsume subsumes
+verb take takes
 verb treat treats
 verb trust trusts
 verb use uses
@@ -239,3 +315,4 @@ state degraded
 state first
 state irreproducible
 state once
+state twice

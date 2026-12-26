@@ -13,4 +13,9 @@ index_order: 290
 index_with: never-push
 ---
 
+Before an agent takes a destructive action, russ must approve the destructive
+action.
+
+<!-- background -->
+
 Confirm destructive actions first.

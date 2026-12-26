@@ -13,5 +13,9 @@ index_order: 20
 index_text: A protocol change updates the TLA+ model in the same change.
 ---
 
+When a commit changes the protocol, the commit must change the model.
+
+<!-- background -->
+
 **A protocol change updates the TLA+ model** in the same change
 (section 6).

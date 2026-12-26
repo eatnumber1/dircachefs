@@ -60,9 +60,8 @@ use it as design guidance rather than firm rules."
 - Format C and C++ with the repository's `.clang-format` (Google style, pointers
   as `int *p`) by `bazel run //tools:format`; //tools:format_test refuses an
   unformatted file. [details](/docs/rules/style/formatting-enforced.md)
-- **A mechanical reformat commit** (clang-format, shfmt) may use the `style:`
-  commit prefix (section 7) and is listed in `.git-blame-ignore-revs`
-  (orchestrator ruling, 2026-10-18).
+- A reformat commit may use the `style:` prefix. `.git-blame-ignore-revs` must
+  list each reformat commit. [details](/docs/rules/style/reformat-commit.md)
 - Fix a clang-tidy finding (//tools:style_checks_test) in the code; only where
   impossible `NOLINT(check)` with a reason, never of a `custom-` matcher; add no
   line to `tools/style_checks_allow.txt`. [details](/docs/rules/style/structural-style-checks.md)
@@ -158,9 +157,7 @@ use it as design guidance rather than firm rules."
   (2026-10-18): the `USER_NS_INIT_INO` definition in `bedrock/proc_status.cc`,
   written as an `#ifndef USER_NS_INIT_INO` block, because the 6.12 headers
   lack it and raising the minimum for one constant is not worth it.
-- Include blocks are what clang-format's Google style produces: own header,
-  C headers, C++ headers, then every other header in one sorted block
-  (`"absl/..."`, `"dcfs/..."`, `"fuse_lowlevel.h"`).
+- An include block must follow the order of clang-format. [details](/docs/rules/style/include-blocks.md)
 - A build must treat each warning as an error. A suppression must carry a
   comment. [details](/docs/rules/style/warnings-are-errors.md)
 - A warning is suppressed at the narrowest scope that works: no
@@ -202,8 +199,8 @@ use it as design guidance rather than firm rules."
 
 ### 1.2 Narrowing Google's rules
 
-- **`std::string_view`, `std::optional`**, not the `absl::` aliases (none
-  left in production code).
+- Code must use `std::string_view` instead of `absl::string_view`. Code must
+  use `std::optional` instead of `absl::optional`. [details](/docs/rules/style/std-optional-string-view.md)
 - **Function names**: every function is CamelCase (`SetXattr`), with the
   exceptions listed below. The first (russ, 2026-10-19: "Let's make the
   Syscalls interface use the man page naming convention."): the members
@@ -339,9 +336,8 @@ use it as design guidance rather than firm rules."
   interfaces** (russ, 2026-10-18). A fake or decorator implements the
   interface and holds what it wraps by reference, rather than deriving from
   a concrete class.
-- **Test-only code** goes in `*_test.cc` or `dcfs/testonly/` (BUILD
-  `default_testonly = 1`), never in a production file; production code has
-  no test hooks.
+- A production file must not contain test-only code. Production code must not
+  contain a test hook. [details](/docs/rules/style/test-only-code-location.md)
 - **A module** is `foo.h` + `foo.cc` + `foo_test.cc` and BUILD targets
   `foo` and `foo_test`; header-only modules have a test only if they have
   logic. Unpaired by design: `main.cc`, `errno.cc` (the errno table behind
@@ -389,8 +385,7 @@ use it as design guidance rather than firm rules."
 - Keep no address of an element of a `flat_hash_*` or `btree_*` table: it
   moves. Use `absl::flat_hash_map` mostly; `node_hash_*` only for stable keys
   too, with a comment saying why. [details](/docs/rules/style/hash-table-choice.md)
-- `TODO(topic): ...` names what the work waits for (4 uses, all
-  `TODO(coroutines)`).
+- A `TODO` comment must name the awaited work. [details](/docs/rules/style/todo-topic.md)
 - **`ReadOne` is for unique lookups only** (`metadata_cache.cc`): a primary
   or unique key, an aggregate, or `LIMIT 1`. It stops after the first row
   (no step to find the end: one statement step less per lookup, and
@@ -915,10 +910,8 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
   branch (1.10a). The one thing to get right is the wrapper's signature
   (section 1.5): a syscall that can fail must not be wrapped as if it
   could not.
-- **Comments are facts at the line that needs them** (rule). The header
-  says what the function does and the one non-obvious constraint (here:
-  fsgid and groups before fsuid, and why); it does not narrate the
-  statements.
+- A comment must state a fact at the line that needs the fact. A comment must
+  not narrate a statement. [details](/docs/rules/style/comments-are-facts.md)
 - **Prefer a `Status` consumed by the statement that makes it**
   (preference, not a rule; russ: "Sometimes you need to do something in
   between, but prefer other constructs if possible").
@@ -1020,9 +1013,8 @@ each.
   owns. An immutable, stateless function-local object (an
   `absl::NoDestructor` of a null object) is no shared state and is allowed; a
   mutable one is not (Main, 2026-12-23).
-- **No paths after startup.** Objects are reached by descriptor or file
-  handle (`FileHandle::Open`); a child is `openat(dir_fd, name, ...)`, never
-  a joined path. Only startup uses a path (SOURCE, the cache database).
+- After startup, dcfs must reach an object by a descriptor or a file handle.
+  After startup, dcfs must not use a path. [details](/docs/rules/style/no-paths-after-startup.md)
 - **Syscalls that can reach the backing filesystem, i.e. anything given a
   backing fd, file handle or name, are made only in `backing.cc`**, where
   the idle guarantees are reasoned about, and in the lower layers it is
@@ -1072,20 +1064,16 @@ each.
 - Lock a cache database only through `InstanceLock` (`dcfs/instance_lock.h`);
   the direct dependents of `//dcfs:syscalls_flock` are the list
   `dcfs/flock_users.txt`, and a new one is a reviewed edit. [details](/docs/rules/style/flock-gate.md)
-- **No transaction spans a backing syscall.** Backing I/O first, then one
-  short synchronous transaction (`ctx.db.Transaction(...)`); no statement
-  cursor held across a syscall; `AsCaller` wraps one syscall.
+- Code must not hold a transaction or a statement cursor during a backing
+  syscall. An `AsCaller` scope must contain a single syscall. [details](/docs/rules/style/no-txn-across-syscall.md)
 - **Tri-state records.** A record mirroring the backing filesystem is
   present, absent or unknown; a mutation sets it unknown before the
   backing syscall and present or absent after; a failure leaves it unknown.
-- **A protocol change updates the TLA+ model** in the same change
-  (section 6).
-- **Names are bytes**: `std::string`/`string_view`, `char *` only at the
-  syscall, SQLite and libfuse boundaries (1.2, "No `char *` for strings"),
-  `EscapeBytes` when printed, `memcmp` order.
-- **Requests are cancellable** (from phase 22): an operation over about
-  100 ms checks for interruption at safe points and has a cancellation
-  test.
+- When a commit changes the protocol, the commit must change the model. [details](/docs/rules/style/protocol-change-updates-model.md)
+- Code must treat a file name as bytes. Code must escape each printed file
+  name. [details](/docs/rules/style/names-are-bytes.md)
+- A slow operation must check for an interruption. A slow operation must have a
+  cancellation test. [details](/docs/rules/style/requests-cancellable.md)
 
 ### 1.9 Comments and documentation standards
 
@@ -1132,9 +1120,8 @@ the obvious what or how." Apply the core principles:
   Only document a method if it has non-obvious lifetime bindings
   (`ABSL_ATTRIBUTE_LIFETIME_BOUND`), transfer of ownership, side-effects, or
   concurrency preconditions.
-- **A comment in a lower layer says what its function does for any caller.**
-  Why a particular caller calls it is written at that caller (russ,
-  2026-10-17: "You stated exactly the reason why.").
+- The comment of a function must describe the function for each caller. The
+  comment of a call must state the reason for the call. [details](/docs/rules/style/comments-lower-layer.md)
 - When code exists for a reason, a comment must name the source of the reason. [details](/docs/rules/style/comments-name-source.md)
 - Cite a kernel file as path:symbol with the kernel version, never a line;
   a comment that cites one says `Pinned: Suite.Case` or
@@ -1188,7 +1175,8 @@ the obvious what or how." Apply the core principles:
   again when it does. Source: plan step 25.45 item 4, from the 2026-10-18
   analysis of the review-findings ledger (the entry's words, not russ's); it
   replaces the plan step this section once listed as a source.
-- `/* */` only for argument names (`/*is_dir=*/false`) and in `tools/*.c`.
+- Code may use a block comment only for an argument name. A C file may use a
+  block comment. [details](/docs/rules/style/block-comments-argument-names.md)
 - **Sync-point terms** (russ, 2026-10-18,
   "Sorry, what? fsync _is_ a sync point, just not a syncfs point."). `FSYNC`
   and `FSYNCDIR` are sync points, "a file's sync point", and run no syncfs;
@@ -1240,8 +1228,7 @@ the obvious what or how." Apply the core principles:
   - **A table over an if-chain** where a table fits (the `SWAPS` and
     `REPLACEMENTS` dictionaries of `tools/mutation/operators.py`), and one
     object built once over variants (the first rule).
-- `Status` returns with `RETURN_IF_ERROR` are the normal shape of error
-  handling and are not what this rule is about (section 1.6).
+- Code may return a `Status` with `RETURN_IF_ERROR`. [details](/docs/rules/style/branching-not-error-handling.md)
 - **One way to do each thing** (an agent's rule; russ, 2026-12-22: "you came up
   with it, but I agree with the rule"; written on 2026-10-10, after russ asked
   about a duplicate mechanism in backing.cc's xattr writes, which kept a `/proc`
@@ -1678,19 +1665,17 @@ counts attempts without one. [details](/docs/rules/style/no-retry-loops.md)
 - Each build step, tool, image and test must be a Bazel target. A check must
   not contain a fallback outside Bazel. The untracked-file check may contain a
   fallback outside Bazel. [details](/docs/rules/style/everything-through-bazel.md)
-- Targets are `snake_case` after the file stem (`metadata_cache`,
-  `metadata_cache_test`); a matrix test generates `<name>_ext4`, `_xfs`,
-  `_btrfs`. Load rules explicitly (`dcfs/BUILD.bazel:1-3`). `testonly = 1`
-  on test-only libraries.
+- The name of a Bazel target must use snake case. The name of a matrix test
+  must name the filesystem. A BUILD file must load each build rule. A test-only
+  library must carry `testonly`. [details](/docs/rules/style/bazel-target-names.md)
 - Comment a target when its name and attributes do not say why it exists
   (about 64 of 149 targets have a comment). Always
   comment a non-obvious flag (`copts = ["-O2"]`, `dcfs/BUILD.bazel:119-121`),
   a `-Wl,--wrap`, and a list shared by several targets (`MAIN_DEPS`). An
   obvious `cc_library` needs none; a comment names no plan step
   ([1.9](/docs/rules/style/no-step-numbers-in-comments.md)).
-- Dependency lists: one per line, sorted (`:local`, `//`, `@`), elements
-  indented 4 spaces (buildifier's format; no check runs buildifier yet,
-  `//tools:format_test` covers C/C++ only).
+- An author must sort each dependency list. A line of a dependency list must
+  contain a single dependency. [details](/docs/rules/style/bazel-dependency-lists.md)
 - `third_party/<name>/` holds only what we write for a pin (BUILD overlay,
   patches, config, lock files) and a `README.md` with a "Pin" section
   (version, URL, sha256, how the sha256 was obtained, date) and an
@@ -1747,10 +1732,8 @@ file" exception (russ, 2026-10-17: "the Google Shell Style Guide says two
 spaces."). A tab-indented file is converted, in one commit, by
 `shfmt -i 2` in 7.6b. Our additions and narrowings:
 
-- **Host-side scripts are bash**: `#!/bin/bash`, then `set -euo pipefail`
-  (our narrowing; the guide only says to use `set` flags sparingly). 7 do
-  today (`.github/ci/*`).
-  Lines are wrapped at 80 columns.
+- A host script must use bash. A line of a host script must not exceed 80
+  columns. A host script must start with `set -euo pipefail`. [details](/docs/rules/style/host-scripts-bash.md)
 - **One documented deviation: scripts that run inside the busybox guest**
   (`test/qemu/guest/*`, `guest/init`) are POSIX `sh` (`#!/bin/sh`: no
   `[[`, arrays, `local` or `function`; `[ ]`, `$(...)`), because the guest
@@ -1769,8 +1752,8 @@ spaces."). A tab-indented file is converted, in one commit, by
   that is significantly simpler: "Don't overcomplicate it too much." The
   full port of the guest scripts is a later phase, timed at the
   orchestrator's choice.
-- A comment right after the shebang says what the script does and how it
-  runs (63 of 63 scripts). Check names are lower case with hyphens.
+- The header comment of a script must state the purpose of the script. The name
+  of a script check must use lower case and hyphens. [details](/docs/rules/style/script-header-comment.md)
 - **A guest script converts to `shfmt -i 2` in its own style** (orchestrator
   ruling, 2026-10-18): the conversion is committed before new lines are added
   to the script, and no new line is tab-indented. The conversion is a
@@ -1792,12 +1775,12 @@ spaces."). A tab-indented file is converted, in one commit, by
   tests, listed in `tools/repo_shape_python_files.txt` ([Python is
   frozen](/docs/rules/style/freeze-python.md)). Python 3.12 from the hermetic
   `rules_python` toolchain, standard library only.
-- A module docstring says what the file does and its plan step
-  (`tools/sbom/sbom.py:1`); `argparse` for a command line; `main(argv)`
-  returns the exit code, called as `sys.exit(main(sys.argv[1:]))`.
-- Tests are `unittest` classes in `<name>_test.py`, built as `py_test` with
-  an explicit `size`, data passed as `$(location ...)` arguments
-  (`tools/sbom/BUILD.bazel`). They run on the host.
+- The docstring of a Python module must state the purpose of the Python module.
+  A Python module must read a command line with `argparse`. The `main` function
+  of a Python module must return the exit code. [details](/docs/rules/style/python-modules.md)
+- A Python test must use `unittest`. A Python test must have an explicit size.
+  A Python test must read the path of each data file from an argument. A Python
+  test must run on the host. [details](/docs/rules/style/python-tests.md)
 - **Tests inject the environment and the clock as parameters**
   (orchestrator's ruling, 2026-10-16): `def f(environ=os.environ)`, a
   `now` argument; `mock.patch` only for what cannot be injected (the

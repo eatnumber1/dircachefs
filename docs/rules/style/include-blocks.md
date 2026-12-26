@@ -13,6 +13,10 @@ index_order: 920
 index_with: adl-hooks-hidden-friends
 ---
 
+An include block must follow the order of clang-format.
+
+<!-- background -->
+
 Include blocks are what clang-format's Google style produces: own header,
 C headers, C++ headers, then every other header in one sorted block
 (`"absl/..."`, `"dcfs/..."`, `"fuse_lowlevel.h"`).

@@ -13,5 +13,9 @@ index_order: 440
 index_with: backing-syscalls-only-in-backing
 ---
 
+Code may return a `Status` with `RETURN_IF_ERROR`.
+
+<!-- background -->
+
 `Status` returns with `RETURN_IF_ERROR` are the normal shape of error
 handling and are not what this rule is about (section 1.6).

@@ -288,14 +288,16 @@ route those by hand. [details](/docs/rules/process/every-bazel-client-through-th
 
 ## Standing instructions from russ (as of 2026-10-05)
 
-- Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (the
-  kernel patch's test suite, shared with reviewers) unless asked.
+- An agent must not change `~/Sources/linux` without the approval of russ. An
+  agent must not change `~/Sources/fuse-generation-qemu` without the approval
+  of russ. [details](/docs/rules/process/dont-modify-linux.md)
 - Only Integration may push main. Only Integration may publish. Integration
   must push main by fast-forward. Only Integration or a cloud thread may push a
   branch. Integration must not push a branch by force. Integration must not push
   a tag without the approval of russ. A cloud thread must not push the branch of
   another session. A cloud thread must not open a pull request. [details](/docs/rules/process/never-push.md)
-- Confirm destructive actions first.
+- Before an agent takes a destructive action, russ must approve the destructive
+  action. [details](/docs/rules/process/confirm-destructive.md)
 - An agent must not use a foreign container. An agent must not change a foreign
   Docker image, Docker volume or Docker network. An agent must not run a Docker
   prune. An agent must not change the configuration of the Docker daemon. [details](/docs/rules/process/docker-is-production.md)
@@ -303,9 +305,10 @@ route those by hand. [details](/docs/rules/process/every-bazel-client-through-th
 ## Rules for every agent
 
 What every agent that works a step does, wherever its brief is silent:
-- If the same build or test error defeats you twice, stop and report.
-- Never report a result you did not observe: quote what you ran and what it
-  printed.
+- When an error defeats an agent twice, the agent must stop the work. When an
+  error defeats an agent twice, the agent must report the error. [details](/docs/rules/process/two-failures-stop.md)
+- An agent must not report an unobserved result. A report must quote the
+  command and the output. [details](/docs/rules/process/report-only-observed.md)
 
 **Before an agent proposes to remove, widen or change a restriction (a rule, a
 hook's refusal, a permission, a guard or a check), it finds the mechanism that

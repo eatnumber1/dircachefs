@@ -13,4 +13,9 @@ index_order: 980
 index_with: adl-hooks-hidden-friends
 ---
 
+Code may use a block comment only for an argument name. A C file may use a
+block comment.
+
+<!-- background -->
+
 `/* */` only for argument names (`/*is_dir=*/false`) and in `tools/*.c`.

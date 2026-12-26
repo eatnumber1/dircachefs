@@ -13,5 +13,9 @@ index_order: 910
 index_with: adl-hooks-hidden-friends
 ---
 
+A `TODO` comment must name the awaited work.
+
+<!-- background -->
+
 `TODO(topic): ...` names what the work waits for (4 uses, all
 `TODO(coroutines)`).
