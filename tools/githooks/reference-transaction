@@ -52,7 +52,7 @@ fi
 # `git merge --ff-only` updates the work tree and the index before main
 # (measured with git 2.43.0), so a refused fast-forward leaves NEW's files
 # staged on OLD. A reset would also throw away whatever else is in the
-# checkout, and that may be someone's work, so the advice is AGENTS.md's:
+# checkout, and that may be someone's work, so the advice is docs/rules/process/landing.md's:
 # `git stash` it all, check that it is only the change, drop it.
 refuse() {
   echo "reference-transaction: refused to move main: $*" >&2

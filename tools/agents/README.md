@@ -8,7 +8,7 @@ depends on them. The old process tooling (foreman, review verdicts, merge
 queue, `merge_lane`, test-first proof, dashboard) was deleted on 2026-12-10,
 when russ dropped that process; the admission queue, caps and landing locks
 of `bazel_gate.py` went on 2026-12-19. What lands a change now is
-`history_gate` (`AGENTS.md`, "How a change lands" item 5), which runs every
+`history_gate` (`AGENTS.md`, "How a range lands"), which runs every
 test of the tree at the tip through Bazel. The pre-merge tier (`premerge.py`,
 its record and its diff-coverage step) was deleted on 2026-12-19 too (russ:
 "Delete it"): nothing read the record.
@@ -186,7 +186,7 @@ the one-line fix.
 
 The hook also returns one reminder as nonblocking context before a command
 that runs `kill` or `pkill` (`kill_reminder`): stop a process only by its
-exact, checked PID (`AGENTS.md`, "What protects the machine", item 4). This
+exact, checked PID (`AGENTS.md`, "Kill only your own processes"). This
 uses stdout JSON with
 `hookSpecificOutput.hookEventName: PreToolUse` and `additionalContext`,
 without a permission decision, per Claude Code's

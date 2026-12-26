@@ -266,7 +266,7 @@ class GitHooksTest(unittest.TestCase):
 
     def test_dirty_checkout_without_a_record_is_told_to_stash(self):
         # The record check refuses first; its advice must not throw the
-        # dirt away either (AGENTS.md: `git stash`, check, drop).
+        # dirt away either (landing.md: `git stash`, check, drop).
         old, new = self.main_with_a_passed_branch()
         (self.repo / ".git/dcfs-history-gate/passed" /
          ("%s..%s" % (old, new))).unlink()

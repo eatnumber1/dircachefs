@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, style-review]
 strength: rule
+purpose: A check holds where a sentence and a reviewer do not (russ, 2026-10-09: "Mechanical invariant enforcement is more valuable.").
+who: [everyone]
+applies_when: You propose or change a rule.
 section: 1.1
 order: 140
 layout: bullet

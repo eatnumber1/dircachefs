@@ -50,6 +50,8 @@ the rules that say when they apply are here.
   [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
 - You need a script that changes the repository, or want to change tools/agents:
   [Repository tools](/docs/rules/process/repository-tools.md)
+- You propose or change a rule:
+  [Mechanize every rule you can](/docs/rules/style/mechanize-rules.md)
 - You run a command in a lane:
   [Run in your lane](/docs/rules/agents/cd-into-lane.md)
 - You see a compiler or clang-tidy warning, or want to suppress one:
@@ -64,6 +66,8 @@ the rules that say when they apply are here.
   [No polling loops](/docs/rules/agents/no-polling-loops.md)
 - You want to add a rule, a check or a tool:
   [Little process](/docs/rules/process/little-process.md)
+- You write a commit message:
+  [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)
 - You write a wait, a timeout, a sleep or a retry, or a design that assumes a
   delay: [No timers](/docs/rules/style/no-timers.md)
 - Your change adds code, deletes tests or moves the coverage numbers:

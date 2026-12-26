@@ -1494,7 +1494,7 @@ def git_tree_is_dirty(path):
 
 # What kill and pkill commands are answered with, as context to the agent.
 KILL_REMINDER = ("Stop a process only by its exact, checked PID (AGENTS.md, "
-                 "\"What protects the machine\", item 4).")
+                 "\"Kill only your own processes\").")
 
 # Python options that take a separate value argument, so the value is not
 # the script (python(1): -W, -X, --check-hash-based-pycs).

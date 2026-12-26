@@ -1672,6 +1672,39 @@ cc_binary(
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/flags:parse",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# AGENTS.md is what its template and the rule files make.
+cc_test(
+    name = "agents_md_current_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["agents_md_main.cc"],
+    args = [
+        "check",
+        "$(rootpath //:AGENTS.md)",
+        "$(rootpath //:docs/rules/_agents.md)",
+        "$(rootpaths //:rules)",
+    ],
+    data = [
+        "//:AGENTS.md",
+        "//:docs/rules/_agents.md",
+        "//:rules",
+    ],
+    deps = [
+        ":agents_md_lib",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",

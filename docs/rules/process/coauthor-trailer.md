@@ -4,6 +4,9 @@ kind: local
 mechanized: none
 audience: [author, orchestrator]
 strength: rule
+purpose: A reader can tell which model wrote a commit.
+who: [everyone]
+applies_when: You write a commit message.
 section: coauthor-trailer
 order: 10
 layout: bullet

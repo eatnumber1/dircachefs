@@ -7,7 +7,7 @@ seconds (NFS4Client.listen, which every COMPOUND waits through, and
 DeferredData.wait, which connect() waits with for the polling thread)
 and then raises RPCTimeout. Whether a server answers within a bound is
 a time bound, and the differential's verdict may not rest on one
-(AGENTS.md, "What protects the product", 6): a reply is an event, and
+(AGENTS.md, "No timers"): a reply is an event, and
 the hang guard is the Bazel test timeout. The 4.0 NFS4Client
 (nfs4lib.py) passes no timeout, so the default is the whole client's.
 

@@ -29,6 +29,7 @@ exports_files([
     "docs/manual.md",  # //man:dcfs_8, //dcfs/testonly:cache_marks_test
     "docs/plan/notes/clang-tidy-inventory-2026-10-23.md",  # //tools:clang_tidy_inventory_test
     "docs/rules/licenses/lgpl-header-layouts.md",  # //tools/licence_use:policy_test
+    "docs/rules/_agents.md",  # //tools:agents_md_current_test
     "docs/rules/style/commit-body.md",  # //tools:commit_subjects_rules_test (F1618)
     "docs/rules/style/commit-subject.md",  # //tools:commit_subjects_rules_test (F1618)
     "docs/rules/unconverted.txt",  # //tools:rule_files_test

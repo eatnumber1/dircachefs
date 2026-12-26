@@ -1584,7 +1584,7 @@ class MainEntryTest(unittest.TestCase):
 class KillReminderTest(unittest.TestCase):
 
     REMINDER = ("Stop a process only by its exact, checked PID (AGENTS.md, "
-                "\"What protects the machine\", item 4).")
+                "\"Kill only your own processes\").")
 
     def test_the_reminder_is_the_rule_and_where_it_is_written(self):
         self.assertEqual(self.REMINDER,

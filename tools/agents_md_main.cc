@@ -3,6 +3,9 @@
 // (tools/agents_md.h):
 //
 //   agents_md TEMPLATE FILE...
+//   agents_md check PAGE TEMPLATE FILE...
+//
+// `check` prints nothing, and fails unless the file PAGE is that page.
 #include <fcntl.h>
 
 #include <span>
@@ -13,6 +16,7 @@
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/flags/parse.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
@@ -33,7 +37,7 @@ absl::StatusOr<std::string> ReadFile(std::string_view path) {
 absl::StatusOr<std::string> Page(std::span<const std::string> arguments) {
   if (arguments.empty()) {
     return dcfs::InvalidArgumentErrorBuilder()
-           << "usage: agents_md TEMPLATE FILE...";
+           << "usage: agents_md [check PAGE] TEMPLATE FILE...";
   }
   ASSIGN_OR_RETURN(std::string template_text, ReadFile(arguments[0]));
   absl::btree_map<std::string, std::string> files;
@@ -41,6 +45,28 @@ absl::StatusOr<std::string> Page(std::span<const std::string> arguments) {
     ASSIGN_OR_RETURN(files[path], ReadFile(path));
   }
   return dcfs::AgentsPage(template_text, files);
+}
+
+// Whether the file at `path` holds `page`.
+absl::Status CheckCurrent(const std::string &path, std::string_view page) {
+  ASSIGN_OR_RETURN(std::string current, ReadFile(path));
+  if (current == page) return absl::OkStatus();
+  return dcfs::FailedPreconditionErrorBuilder()
+         << path << " is not the page its template and the rule files make; "
+         << "fix: change the rule file or docs/rules/_agents.md, then write "
+         << "what `bazel-bin/tools/agents_md docs/rules/_agents.md "
+         << "$(git ls-files ':(glob)docs/rules/*/[!_]*.md')` prints to "
+         << path;
+}
+
+absl::Status Run(std::span<const std::string> arguments) {
+  if (arguments.size() > 1 && arguments[0] == "check") {
+    ASSIGN_OR_RETURN(std::string page, Page(arguments.subspan(2)));
+    return CheckCurrent(arguments[1], page);
+  }
+  ASSIGN_OR_RETURN(std::string page, Page(arguments));
+  absl::PrintF("%s", page);
+  return absl::OkStatus();
 }
 
 }  // namespace
@@ -53,12 +79,10 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   for (std::string_view argument : absl::ParseCommandLine(argc, argv)) {
     arguments.emplace_back(argument);
   }
-  absl::StatusOr<std::string> page =
-      Page(std::span<const std::string>(arguments).subspan(1));
-  if (!page.ok()) {
-    absl::FPrintF(stderr, "agents_md: %s\n", page.status().ToString());
+  absl::Status status = Run(std::span<const std::string>(arguments).subspan(1));
+  if (!status.ok()) {
+    absl::FPrintF(stderr, "agents_md: %s\n", status.ToString());
     return 1;
   }
-  absl::PrintF("%s", *page);
   return 0;
 }

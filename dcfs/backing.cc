@@ -1632,8 +1632,8 @@ namespace {
 // Whether a line about what dcfs could not cache or read may be logged now,
 // `last` being when the last one was: "at most one such line per minute for the
 // whole daemon" (docs/rules/design/error-worse-than-miss.md). A clock decides
-// log volume here, never what is served (AGENTS.md, "What protects the
-// product", item 6).
+// log volume here, never what is served
+// (docs/rules/style/no-timers.md).
 bool MayWarnAgain(Context &ctx, absl::Time &last) {
   constexpr absl::Duration kUncachedWarningInterval = absl::Minutes(1);
   ClockReading now = ctx.now();

@@ -212,7 +212,7 @@ CI runs on pushes to main, on pull requests and on a weekly schedule
 (`ci.yml`, `on:`). What gates a change is the history gate that runs on
 russ's machine before main moves (`AGENTS.md`, "How a change lands"); CI is
 the check of what got pushed, and a red run on a merged commit is fixed
-first (`AGENTS.md`, "What protects the product", item 5). In this document
+first (`AGENTS.md`, "A broken main"). In this document
 "gate" means what turns that gate or a CI run red. `--config=fast` runs none
 of the main protocol configurations of the model: every one is medium or
 large.
@@ -1176,24 +1176,24 @@ These are rules, enforced partly by tooling and partly by review, from
 `AGENTS.md`, `docs/style.md` and `docs/plan/process.md`.
 
 - **Test first.** Every bug fix and behaviour change starts with a test that
-  fails on the current code (`AGENTS.md`, "What protects the product", item 1;
+  fails on the current code (`AGENTS.md`, "Test first";
   `docs/style.md` section 7). Where a bug cannot be reproduced
   deterministically (coroutine-only interleavings, a real power loss), the
   closest honest test is written and its limits stated (`docs/design.md`,
   "Test-first"). This is a rule checked by review; no tool verifies that a
   test failed first (russ, 2026-12-14, deleted the gate's proof).
 - **Never weaken a test** to make it faster or to make it pass (`AGENTS.md`,
-  "What protects the product", item 4). Gates that could rot into vacuous passes
+  "Test weakening"). Gates that could rot into vacuous passes
   carry self-checks (above).
 - **One review of a code change.** One reader reads the diff once and
   reports defects in behaviour or in tests, and checks that each behaviour
   change has a test that fails without it; a fix is read by itself
-  (`AGENTS.md`, "How a change lands", item 2). Docs, the plan and follow-up
+  (`AGENTS.md`, "One review"). Docs, the plan and follow-up
   rows are not reviewed. The ledgers of older reviews are under
   `docs/plan/review-findings/` and `docs/plan/audits/`.
 - **A history gate before main moves.** It judges the range once: the range
   checks, then every test of the tree at the tip through Bazel, a cached pass
-  counting; the weakening check stays (`AGENTS.md`, item 5). It does not prove
+  counting; the weakening check stays (`docs/rules/process/landing.md`). It does not prove
   test-first: that is the review's question (russ, 2026-12-14).
 - **The model is kept in step with the code.** A protocol change updates the
   TLA+ model in the same change
