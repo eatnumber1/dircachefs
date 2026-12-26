@@ -247,6 +247,9 @@ add its row here.
 | `tools/parser_proof/verdict_main.cc` | `(no coverage record)` | the main of the proof and canary tests, which the sanitizer and coverage builds skip; verdict.cc, which it calls, is covered by verdict_unit_test |
 | `tools/fuse_extract/extract_main.cc` | `(no coverage record)` | the program the rows genrules run on the executor over a kernel's prepared tree; it links Clang, so no instrumented binary links it. table_check_test compares what it prints, byte for byte |
 | `tools/fuse_extract/table_regen.cc` | `(no coverage record)` | the one-command regeneration of the checked-in table (`bazel run`): no test runs it; table_check_test fails with its command when a file is stale, and compares the result |
+| `tools/licence_use/header_uses_main.cc` | `(no coverage record)` | the program the `header_uses` rule runs on the executor for each source; it hands its arguments to WriteHeaderUses in `tools/licence_use/header_uses.cc`, which header_uses_test covers, and prints its error |
+| `tools/licence_use/fixtures/approved_use.cc` | `(no coverage record)` | a source that //tools/licence_use:tree_test has read by the check, as text: no test binary links it, and nothing runs it |
+| `tools/licence_use/fixtures/refused_use.cc` | `(no coverage record)` | as approved_use.cc: the use that the check refuses |
 | `tools/stage.cc` | `BackingOpenat(cwd, map, O_WRONLY));` | the helper opens the uid_map of a process it has just seen unshare, as root with the privilege over it; a refusal is the trial's, which says so and makes the launcher stage on the disk (the stage_main_test case for no /dev/shm covers that path of the trial) |
 | `tools/stage.cc` | `BackingWrite(fd, kIdentityMap.data(),` | write(2) of a short line to a map file that the kernel takes whole or refuses with an error |
 | `tools/stage.cc` | `if (wrote != kIdentityMap.size()) return InternalErrorBuilder() << "short";` | a short write of that line does not happen (see above) |

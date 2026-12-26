@@ -53,9 +53,12 @@ packed `struct xfs_fid64`, `fs/xfs/xfs_export.h:xfs_fid64`, which
 `name_to_handle_at(2)` returns. A value a trixie -dev package ships is
 no such value: the xfs bulkstat definitions (`XFS_IOC_FSBULKSTAT_SINGLE`,
 `struct xfs_bstat`, `struct xfs_fsop_bulkreq`) are in `xfs/xfs_fs.h` of
-xfslibs-dev, so step 14.2 pins xfslibs-dev into the sysroot and includes it
-for them. That header's `xfs_fid_t` is the `XFS_IOC_PATH_TO_HANDLE` format,
-not the layout of an exported handle, and does not decode one. Such a value or
+xfslibs-dev, and dcfs includes the same file from the pinned xfsprogs archive
+(`@xfsprogs//:xfs_fs_header`), not from the sysroot, where the GPL headers
+beside it would come too
+([what may be used of it](/docs/rules/licenses/lgpl-header-layouts.md)). That
+header's `xfs_fid_t` is the `XFS_IOC_PATH_TO_HANDLE` format, not the layout
+of an exported handle, and does not decode one. Such a value or
 layout may be defined once (a repo_shape check that one header alone defines
 these names is row F1095; until it lands, review applies it), cited where it
 is defined as

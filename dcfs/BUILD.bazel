@@ -100,6 +100,7 @@ cc_binary(
     # //tools:shipped_glibc_test reads the shipped binary's dynamic dependencies.
     visibility = [
         "//tools:__pkg__",
+        "//tools/licence_use:__pkg__",
         "//tools/release:__pkg__",  # the release bundle ships it
     ],
     deps = MAIN_PRODUCTION_DEPS,
@@ -4044,7 +4045,10 @@ genquery(
 shipped_sources(
     name = "shipped_sources",
     binaries = [":main"],
-    visibility = ["//tools:__pkg__"],
+    visibility = [
+        "//tools:__pkg__",
+        "//tools/licence_use:__pkg__",
+    ],
 )
 
 # ASan's C++ runtime must be linked (alloc-dealloc-mismatch and the other

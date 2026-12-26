@@ -36,6 +36,7 @@ TEST_ROOT_PACKAGES = [
     "tools/diff_coverage",
     "tools/embeddings",
     "tools/fuse_extract",
+    "tools/licence_use",
     "tools/parser_proof",
     "tools/mutation",
     "tools/release",

@@ -1,0 +1,238 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:host_only.bzl", "NOT_SANITIZER_COMPATIBLE")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+load("//tools/licence_use:header_uses.bzl", "header_uses")
+
+tree_files()
+
+# layering_check stays off here for the reason //tools/fuse_extract gives: the
+# wrappers of Clang's libraries export no headers of their own.
+package(features = ["-layering_check"])
+
+# docs/rules/licenses/lgpl-header-layouts.md: what the shipped binary may use of
+# a header under the LGPL, and the checks that it uses nothing else.
+cc_library(
+    name = "notice",
+    srcs = ["notice.cc"],
+    hdrs = ["notice.h"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_test(
+    name = "notice_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["notice_test.cc"],
+    deps = [
+        ":notice",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "header_uses_lib",
+    testonly = 1,
+    srcs = ["header_uses.cc"],
+    hdrs = ["header_uses.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":notice",
+        "//bedrock/testonly:files",
+        "//bedrock:status",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "header_uses_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["header_uses_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":header_uses_lib",
+        "//bedrock/testonly:files",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# testonly: only the build's own checks run it (//tools:SHIPPED_BINARIES).
+cc_binary(
+    name = "header_uses",
+    testonly = 1,
+    srcs = ["header_uses_main.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":header_uses_lib",
+        "//bedrock:span_of",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+cc_library(
+    name = "policy",
+    srcs = ["policy.cc"],
+    hdrs = ["policy.h"],
+    deps = [
+        ":notice",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "policy_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["policy_test.cc"],
+    data = ["//:docs/rules/licenses/lgpl-header-layouts.md"],
+    deps = [
+        ":policy",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The empty __user of xfsprogs' <xfs/xfs.h>, which <xfs/xfs_fs.h> needs.
+_USER = ["-D__user="]
+
+cc_library(
+    name = "approved_use",
+    testonly = 1,
+    srcs = [
+        "fixtures/approved_use.cc",
+        "fixtures/xfs_fs_header.h",
+    ],
+    hdrs = ["fixtures/approved_use.h"],
+    copts = _USER,
+    deps = ["@xfsprogs//:xfs_fs_header"],
+)
+
+cc_library(
+    name = "refused_use",
+    testonly = 1,
+    srcs = [
+        "fixtures/xfs_fs_header.h",
+        "fixtures/refused_use.cc",
+    ],
+    hdrs = ["fixtures/refused_use.h"],
+    copts = _USER,
+    deps = ["@xfsprogs//:xfs_fs_header"],
+)
+
+# The one binary that is published.
+header_uses(
+    name = "shipped",
+    testonly = 1,
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    targets = ["//dcfs:main"],
+)
+
+header_uses(
+    name = "approved_fixture",
+    testonly = 1,
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    targets = [":approved_use"],
+)
+
+header_uses(
+    name = "refused_fixture",
+    testonly = 1,
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    targets = [":refused_use"],
+)
+
+cc_test(
+    name = "tree_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tree_test.cc"],
+    data = [
+        ":approved_fixture",
+        ":refused_fixture",
+        ":shipped",
+        "//:MODULE.bazel",
+        "//dcfs:shipped_sources",
+        "//tools:all_cpp_files",
+        "@xfsprogs//:libxfs/xfs_fs.h",
+    ],
+    env = {
+        "APPROVED_FIXTURE": "$(rootpath :approved_fixture)",
+        "CPP_FILES": "$(rootpaths //tools:all_cpp_files)",
+        "HEADER": "$(rootpath @xfsprogs//:libxfs/xfs_fs.h)",
+        "MODULE": "$(rootpath //:MODULE.bazel)",
+        "REFUSED_FIXTURE": "$(rootpath :refused_fixture)",
+        "SHIPPED": "$(rootpath :shipped)",
+        "SOURCES": "$(rootpath //dcfs:shipped_sources)",
+    },
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":policy",
+        "//bedrock/testonly:files",
+        "//tools:refusal",
+        "//tools:test_environment",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()

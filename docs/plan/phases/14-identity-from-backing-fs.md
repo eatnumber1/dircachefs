@@ -95,10 +95,9 @@ called 14.3 "today" in 14.9 was wrong (fixed below).
 generation from backing handles; build an "any generation" handle from an inode
 number; xfs bulkstat helper. Unit tests. The xfs bulkstat definitions
 (`XFS_IOC_FSBULKSTAT_SINGLE`, `struct xfs_bstat`, `struct xfs_fsop_bulkreq`)
-come from `xfs/xfs_fs.h` of trixie's xfslibs-dev, which this step pins into the
-sysroot (MODULE.bazel's `sysroot_debs`, with any package its headers include)
-and includes. The handle layouts are kernel-internal: `FILEID_*` and
-`struct fid`'s `i32`, `include/linux/exportfs.h:fid`, btrfs's
+come from `xfs/xfs_fs.h` of the pinned xfsprogs (`@xfsprogs//:xfs_fs_header`),
+used as `docs/rules/licenses/lgpl-header-layouts.md` says. The handle layouts
+are kernel-internal: `FILEID_*` and `struct fid`'s `i32`, `include/linux/exportfs.h:fid`, btrfs's
 `struct btrfs_fid` and `BTRFS_FID_SIZE_*`, and xfs's `struct xfs_fid64` and
 `XFS_FILEID_TYPE_64FLAG`, `fs/xfs/xfs_export.h:xfs_fid64` (not `xfs_fs.h`'s
 `xfs_fid_t`, which is the `XFS_IOC_PATH_TO_HANDLE` format), each read at Linux

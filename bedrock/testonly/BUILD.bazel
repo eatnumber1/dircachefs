@@ -64,6 +64,7 @@ cc_library(
         "//tools/agents:__pkg__",
         "//tools/base:__pkg__",
         "//tools/fuse_extract:__pkg__",
+        "//tools/licence_use:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/release:__pkg__",
     ],
