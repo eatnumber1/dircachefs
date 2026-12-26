@@ -7571,6 +7571,44 @@ qemu_cc_test(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
+# A handle reaches its object after the cache is deleted
+# (guest/handles_after_wipe_test.cc), on each filesystem whose inode numbers and
+# generations dcfs makes its own handles of.
+[qemu_cc_test(
+    name = "handles_after_wipe_test_" + fstype,
+    size = "small",
+    srcs = ["guest/handles_after_wipe_test.cc"],
+    # The checking build, which writes the counters WipeWorld waits on.
+    dcfs = "//dcfs:main_static_checked",
+    disks = [
+        ("vdb", fstype, "320M"),
+        ("vdc", fstype, "320M"),
+    ],
+    mem = MEM_BIG_MODULES,
+    modules = ["dm_flakey"],
+    # testutil: barrier and waitcount wait on the daemon's counters file.
+    data = ["//tools/base:testutil"],
+    deps = [
+        ":exported_handle",
+        ":forget_harness",
+        ":fsync_facts",
+        ":guest",
+        ":wipe_world",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
+
 # What the scenario of forget_harness_test does not have
 # (guest/forget_cases_test.cc), on btrfs, which alone has placeholders.
 qemu_cc_test(

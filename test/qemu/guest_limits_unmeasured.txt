@@ -26,6 +26,9 @@
 //test/qemu:fault_ace_mixed_long_test_btrfs
 //test/qemu:fault_ace_mixed_long_test_ext4
 //test/qemu:fault_ace_mixed_long_test_xfs
+//test/qemu:handles_after_wipe_test_btrfs
+//test/qemu:handles_after_wipe_test_ext4
+//test/qemu:handles_after_wipe_test_xfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test
 //test/qemu:kernel_bug_ext4_casefold_tune_test
 //test/qemu:kernel_facts_reclaim_test

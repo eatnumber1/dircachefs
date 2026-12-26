@@ -41,12 +41,10 @@
 #     non-read-only open with EROFS) works through NFS too: a write
 #     succeeds, lands on the backing file, and reads back correctly both
 #     from the backing path and back through NFS.
-#   - nfs-db-wipe-estale: the one case that does *not* survive (see
-#     README.md's "Identity model" again): closes and reopens the handle,
-#     stops dcfs, wipes the cache database, starts a cold dcfs, and reads
-#     from the pre-wipe fd -- this must fail, and specifically with ESTALE
-#     ("Stale file handle"), not merely "some error". A brand new mount and
-#     `cat` afterwards must still work fine against the cold cache.
+#   - nfs-db-wipe-handle-survives: opens a file over NFS, stops dcfs, deletes
+#     the cache database, starts a cold dcfs, and reads from the same fd: the
+#     handle is the backing's inode number and generation, so the content
+#     comes. A brand new mount and `cat` afterwards work too.
 #
 # Run as /tests/nfs.sh (chrooted; see guest/init) when booted with
 # dcfs_test=nfs.sh; prints one "TEST ... PASS/FAIL" line per check and
@@ -616,13 +614,10 @@ NFS_BIND_MOUNTED=0
 exportfs -u 127.0.0.1:"$EXPORT_BIND" 2>/dev/null || true
 umount "$EXPORT_BIND" 2>/dev/null || true
 
-# --- nfs-db-wipe-estale: the one case that does NOT survive -----------------
+# --- nfs-db-wipe-handle-survives --------------------------------------------
 
-nfs_op_count() { awk -v op="$1:" -v mnt=" on $NFS " '/^device /{f=index($0,mnt)}
-	f && $1 == op {print $2}' /proc/self/mountstats; }
 exec 3<"$NFS/a.txt"
 FD3_OPEN=1
-confirms=$(nfs_op_count SETCLIENTID_CONFIRM)
 
 stop_daemon
 # dcfs never unmounts itself: its mount, dead, is unmounted here, lazily
@@ -658,38 +653,13 @@ else
 fi
 
 if [ "$MOUNTED" -eq 1 ]; then
-	# drop_caches here is load-bearing, not just cache-warmth hygiene: the
-	# NFS client's own attribute/dentry cache can otherwise keep serving
-	# this fd's pre-wipe content without ever sending a fresh request the
-	# server would have to re-resolve against the (now cold) daemon --
-	# which would hide exactly the property this check exists to
-	# demonstrate. Dropping it forces a real round trip.
-
-	# A failed reclaim of a.txt leaves its open context bad; the read then
-	# fails ESTALE if it revalidates with a GETATTR, else EBADF
-	# (fs/nfs/inode.c __nfs_revalidate_inode, pagelist.c nfs_page_create).
-	# Opening a file never opened here (file_0.txt) waits for the state
-	# manager, so recovery is done: nfs4_do_open ->
-	# nfs4_client_recover_expired_lease -> nfs4_wait_clnt_recover
-	# (fs/nfs/nfs4state.c). The ESTALE is required as error = -116.
+	# Drops what the client knows of the file, so that the read asks the
+	# server, and the server the new daemon.
 	drop_caches
-	cat "$NFS/file_0.txt" >/dev/null 2>&1
-	confirms=$(($(nfs_op_count SETCLIENTID_CONFIRM) - confirms))
-	reads=$(nfs_op_count READ) io=$(sectors_read vdb) broken=
-	getattrs=$(nfs_op_count GETATTR)
-	cat <&3 2>/tmp/stale.err
+	got=$(cat <&3 2>/tmp/wiped.err)
 	exec 3<&-; FD3_OPEN=0
-	[ "$confirms" -eq 1 ] || broken="$broken confirms+$confirms(want 1)"
-	dmesg | grep -q "recovery failed for open file /a.txt, error = -116" ||
-		broken="$broken no-error=-116-line"
-	grep -q "$([ "$(nfs_op_count GETATTR)" -gt "$getattrs" ] &&
-		echo Stale || echo Bad)" /tmp/stale.err ||
-		broken="$broken wrong-errno"
-	[ "$(nfs_op_count READ)" -eq "$reads" ] || broken="$broken READ-sent"
-	[ -z "$broken" ] && pass nfs-db-wipe-estale ||
-		fail nfs-db-wipe-estale "not held:$broken ($(cat /tmp/stale.err))"
-	[ "$(sectors_read vdb)" = "$io" ] && pass nfs-db-wipe-no-backing-io ||
-		fail nfs-db-wipe-no-backing-io "vdb sectors read changed"
+	[ "$got" = "$A_CONTENT" ] && pass nfs-db-wipe-handle-survives ||
+		fail nfs-db-wipe-handle-survives "got '$got' ($(cat /tmp/wiped.err))"
 
 	umount "$NFS" 2>/dev/null || true
 	NFS_MOUNTED=0
@@ -708,7 +678,7 @@ if [ "$MOUNTED" -eq 1 ]; then
 		cat /tmp/nfs_remount.err
 	fi
 else
-	fail nfs-db-wipe-estale "daemon did not come back up"
+	fail nfs-db-wipe-handle-survives "daemon did not come back up"
 	fail nfs-remount-after-wipe "daemon did not come back up"
 	fail nfs-fresh-read-after-wipe "daemon did not come back up"
 fi

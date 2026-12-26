@@ -334,6 +334,9 @@
 //dcfs:dir_cache_fs_test_bin
 //dcfs:dir_cache_fs_wrappers_test_bin
 //test/qemu:wipe_fault_test_bin
+//test/qemu:handles_after_wipe_test_btrfs_bin
+//test/qemu:handles_after_wipe_test_ext4_bin
+//test/qemu:handles_after_wipe_test_xfs_bin
 //test/qemu:wipe_test_btrfs_bin
 //test/qemu:wipe_test_ext4_bin
 //test/qemu:wipe_test_xfs_bin

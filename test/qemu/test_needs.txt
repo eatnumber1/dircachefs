@@ -500,6 +500,14 @@
 //test/qemu:generic_sync_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:generic_sync_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:generic_sync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:handles_after_wipe_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:handles_after_wipe_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:handles_after_wipe_test_btrfs | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:handles_after_wipe_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:handles_after_wipe_test_ext4 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:handles_after_wipe_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:handles_after_wipe_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:handles_after_wipe_test_xfs | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:idle_long_test_uml | io_counters | guest/idle.sh:141 reads /proc/diskstats for the backing-idle and counters-live verdicts
