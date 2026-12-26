@@ -111,6 +111,7 @@ REPORT_ONLY = frozenset({"door_twin_call"})
 # The matchers (tools/style_matchers/<rule>.query), each with a known-bad and
 # a known-good fixture.
 MATCHER_RULES = (
+    "absent_value_default",
     "adl_hook_not_hidden",
     "backing_access",
     "banned_std",
@@ -746,6 +747,11 @@ def format_line(key, count):
 # What to do about a finding of a matcher, and the rule file that says why:
 # {matcher: (fix, rule file)}. A matcher not here is read in its query file.
 MATCHER_FIXES = {
+    "absent_value_default": (
+        "say that the value is absent: fail the test, or return an error or "
+        "the optional itself; parse with absl::SimpleAtoi and ask its "
+        "answer. A missing value is no 0",
+        "docs/rules/style/failure-handled.md"),
     "adl_hook_not_hidden": (
         "define the hook inside its class as a hidden friend (`friend void "
         "swap(T &, T &) {...}`), in the class's namespace; not at namespace "
@@ -1101,6 +1107,9 @@ DOOR_LAYER_MATCHERS = frozenset({"door_twin_call"})
 # (the befriended class), not on the match itself: it still says `ours` for
 # the match, and the condition is not a filter that skips trees.
 DECLARATION_LOCATION_MATCHERS = frozenset({"friend_of_testonly"})
+# A matcher whose rule is for test code alone, by russ's word (F4076): its path
+# filter is that scope. It says `ours` as well.
+TEST_CODE_MATCHERS = frozenset({"absent_value_default"})
 # What narrows the files a matcher reports in. The pinned clang-query takes
 # (checked by //tools:style_matchers_test, forms/forms.query): `m` and `l` for
 # `match` and `let`; leading blanks; a `#` as a comment anywhere outside a
@@ -1300,7 +1309,8 @@ def path_filter_problems(query_texts):
     (a location matcher, or a `let` that holds one, outside an even number of
     `unless(`) except through `ours`, and each says `ours`. Exemptions
     (`unless(isExpansionInFileMatching(...))`) are fine. The Backing*-layer
-    matchers have a scope of their own, named in DOOR_LAYER_MATCHERS."""
+    matchers have a scope of their own, named in DOOR_LAYER_MATCHERS, and so
+    has a rule for test code alone (TEST_CODE_MATCHERS)."""
     problems = []
     lets = {}
     names = sorted(query_texts, key=lambda n: (n != "00_functions", n))
@@ -1318,7 +1328,8 @@ def path_filter_problems(query_texts):
             elif word in MATCH_WORDS:
                 includes, _ = _effects(rest, lets)
                 if includes and name not in (DOOR_LAYER_MATCHERS |
-                                             DECLARATION_LOCATION_MATCHERS):
+                                             DECLARATION_LOCATION_MATCHERS |
+                                             TEST_CODE_MATCHERS):
                     problems.append(
                         "%s: a path filter of its own narrows what the "
                         "matcher reports in: say `ours`, the trees of OURS"

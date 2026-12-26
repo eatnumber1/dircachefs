@@ -152,6 +152,10 @@ Each function takes the root of a source tree and returns a list of problems
   docs/rules/), outside code, fences and double quotes, except the known
   lines counted per file in tools/repo_shape_first_person.txt, a list that
   only shrinks (step 25.45);
+- shell_absent_defaults: no shell file under test/qemu/ reads an absent value
+  as 0 or as nothing (`|| echo 0`, `n=$(count) || n=0`, `${n:-0}`, awk's
+  `print n + 0`), except the lines counted per file in tools/repo_shape_shell_absent_defaults.txt, a list
+  that only shrinks (F4076);
 - waiting_loops: in Python, shell and C++ (*.py, *.sh, *.sh.tpl,
   the guest `init`, *.c, *.cc, *.h), a loop that sleeps or counts attempts is
   a timer or a retry budget (docs/style.md 1.11 and 1.12) and is reported
@@ -642,6 +646,48 @@ def guest_shell_lines(root):
         "test/qemu/guest/guest.h), not in the script; the shell of "
         "test/qemu/ only shrinks",
         lambda path: THIN_GLUE_RULE)
+
+
+SHELL_ABSENT_DEFAULTS_LIST = (
+    "tools", "repo_shape_shell_absent_defaults.txt")
+# A value that a shell script makes up when the real one is absent: `|| echo 0`
+# (or an empty echo), `n=$(count) || n=0` (the same name on both sides: `[ ... ]
+# || ok=0` is a verdict), `${n:-0}` and `${n:=0}`, and awk's `print n + 0`,
+# which is 0 for a variable that no line set.
+SHELL_ABSENT_DEFAULT_RE = re.compile(
+    r"\|\|[ \t]*echo(?:[ \t]+(?:0|\"0?\"|'0?'))?[ \t]*(?=$|[;)`}&|])"
+    r"|\b(\w+)=\$\(.*\)[ \t]*\|\|[ \t]*\1="
+    r"|:[-=]0\}"
+    r"|\bprintf?\b.*\+ ?0(?![\w.])")
+
+
+def count_shell_absent_defaults(text):
+    """The lines of a shell script, comments left out, that read an absent
+    value as 0 or as nothing."""
+    return sum(1 for line in text.splitlines()
+               if not line.lstrip().startswith("#")
+               and SHELL_ABSENT_DEFAULT_RE.search(line))
+
+
+def shell_absent_defaults(root):
+    """The shell of test/qemu/ reads no absent value as 0: a check that a
+    count stayed at 0 would pass without having measured anything. The lines of
+    the day the check was switched on are counted per file in
+    tools/repo_shape_shell_absent_defaults.txt, a list that only shrinks
+    (F4076; tools/style_matchers/absent_value_default.query is the same for
+    the C++ of the tests)."""
+    actual = {}
+    for path in test_qemu_shell_files(root):
+        count = count_shell_absent_defaults(read(root, *path.split("/")))
+        if count:
+            actual[path] = count
+    return compare_counts(
+        actual, known_counts(root, SHELL_ABSENT_DEFAULTS_LIST),
+        "/".join(SHELL_ABSENT_DEFAULTS_LIST),
+        "default(s) for an absent value",
+        "let the script fail when the value is absent (`testutil count FILE "
+        "KEY || exit 1` for a counter of the daemon)",
+        lambda path: "docs/rules/style/failure-handled.md")
 
 
 SHELL_FILES_LIST = ("tools", "repo_shape_shell_files.txt")
@@ -7451,7 +7497,7 @@ LOCAL_CHECKS = (approved_binaries, ascii_only, shell_in_the_tree)
 # (step 25.51).
 CHECKS = (
     third_party_readmes, guest_scripts_used, guest_sleeps, no_new_guest_shell,
-    guest_shell_lines, shell_in_the_tree, new_guest_script_thin_glue,
+    guest_shell_lines, shell_absent_defaults, shell_in_the_tree, new_guest_script_thin_glue,
     fixed_arrays, absl_prefixed_status_macros, nodiscard_on_status,
     project_prefix, disabled_checks_listed, no_test_only_comments,
     no_testonly_friends, spdx_licenses, long_lines, split_code_spans,

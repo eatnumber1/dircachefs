@@ -1,0 +1,22 @@
+# The lines of a shell file under test/qemu/ that read an absent value as 0 or
+# as nothing (tools/repo_shape.py, shell_absent_defaults): `path count`. The
+# list only shrinks: let the script fail when the value is absent.
+# shrink-only: count
+test/qemu/guest/cost_lib.sh 1
+test/qemu/guest/crash.sh 1
+test/qemu/guest/fault_ace.sh 1
+test/qemu/guest/fault_dcfs_lib.sh 1
+test/qemu/guest/fault_lib.sh 2
+test/qemu/guest/init 1
+test/qemu/guest/lib.sh 3
+test/qemu/guest/lifecycle.sh 1
+test/qemu/guest/mount_dcfs.sh 2
+test/qemu/guest/mount_dcfs_systemd.sh 4
+test/qemu/guest/nfs_backing.sh 2
+test/qemu/guest/readdir_boundary.sh 1
+test/qemu/guest/sqlite_durability.sh 1
+test/qemu/guest/sqlite_durability_lib.sh 1
+test/qemu/guest/strace_lib.sh 3
+test/qemu/guest/xfstests.sh 5
+test/qemu/scripts/check-lcov.sh 1
+test/qemu/scripts/run-qemu.sh 4

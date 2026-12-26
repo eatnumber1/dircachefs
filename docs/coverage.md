@@ -493,6 +493,8 @@ add its row here.
 | `tools/style_matchers/failure_dropped_good.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/pointer_without_nullability_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/status_uninitialized_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy's matchers in style_checks_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/absent_value_default_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/absent_value_default_good.cc` | `(no coverage record)` | the fixture is input of clang-tidy in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 
 ## Known coverage artifacts
 

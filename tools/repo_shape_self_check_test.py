@@ -210,6 +210,7 @@ def good_tree(root):
           "# known\ntest/qemu/guest/legacy.sh 2 | polls a pid\n")
     write(root, "test/qemu/guest/legacy.sh", "sleep 1\n\tsleep 0.1\n")
     write(root, "tools/repo_shape_waiting_loops.txt", "# known\n")
+    write(root, "tools/repo_shape_shell_absent_defaults.txt", "# known\n")
     write(root, "tools/repo_shape_fixed_arrays.txt",
           "# known\ndcfs/known.cc 1 | a fixture reason\n")
     write(root, "dcfs/known.cc",
@@ -976,6 +977,52 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
             0, repo_shape.count_sleeps(
                 'echo hi # sleep 2\nsleeping 5\n'
                 'grep "disk sleep)" f\n'))
+
+    def test_a_shell_default_for_an_absent_value_is_reported(self):
+        for line in (
+                "n=$(cat f || echo 0)",
+                "n=$(cat f) || echo '0'",
+                'text=$(cat f || echo "")',
+                '[ "${n:-0}" -gt 0 ]',
+                ': "${n:=0}"',
+                'BASE=$(testutil reclaim-counters) || BASE="0 0"',
+                '\tHANDLE=$(handle "$F") || HANDLE=""',
+                "awk '{ n = $2 } END { print n + 0 }' f",
+                "\tEND { print a + 0, b+0 }' f",
+                "\tprintf \"%d\", v + 0 }' f"):
+            with self.subTest(line):
+                self.assertEqual(
+                    1, repo_shape.count_shell_absent_defaults(line + "\n"))
+
+    def test_a_shell_line_that_invents_no_value_is_not_reported(self):
+        for line in (
+                "# n=$(cat f || echo 0)",
+                "echo 0 >/proc/sys/vm/swappiness",
+                "cat f || fail read 'no f'",
+                '[ "$a" = b ] || ok=0',
+                "n=$(count) || failed=1",
+                '[ -n "${n:-}" ]',
+                "size=${SIZE:-64}",
+                "awk '{ print n + 1 }' f",
+                "end=$((start + 01))",
+                "mode=${mode:-0755}"):
+            with self.subTest(line):
+                self.assertEqual(
+                    0, repo_shape.count_shell_absent_defaults(line + "\n"))
+
+    def test_the_known_shell_defaults_only_shrink(self):
+        write(self.root, "tools/repo_shape_shell_absent_defaults.txt",
+              "# known\ntest/qemu/guest/legacy.sh 1\n")
+        problems = repo_shape.shell_absent_defaults(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists 1 for test/qemu/guest/legacy.sh, which has 0",
+                      problems[0])
+        write(self.root, "test/qemu/guest/legacy.sh",
+              "a=${a:-0}\nb=${b:-0}\n")
+        problems = repo_shape.shell_absent_defaults(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("has 2 default(s) for an absent value, 1 known",
+                      problems[0])
 
     def test_name_outside_the_limitations_section_does_not_count(self):
         write(self.root, "README.md",
@@ -5422,6 +5469,8 @@ MUTATIONS = {
         root, "test/qemu/guest/orphan.sh"),
     "guest_sleeps": lambda root: write(
         root, "test/qemu/guest/new.sh", "sleep 1\n"),
+    "shell_absent_defaults": lambda root: write(
+        root, "test/qemu/guest/new.sh", "n=$(count) || echo 0\n"),
     "no_new_guest_shell": lambda root: write(root, "test/qemu/new.sh"),
     "shell_in_the_tree": lambda root: write(root, "tools/new_tool.sh"),
     "guest_shell_lines": lambda root: write(
