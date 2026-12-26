@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the stubs of an open and a release (open_stubs.cc) keep for their
+// harness: the descriptors and the registration that dcfs has, the rows of the
+// one inode, and the reply.
+#ifndef TOOLS_PARSER_PROOF_OPEN_GHOST_H_
+#define TOOLS_PARSER_PROOF_OPEN_GHOST_H_
+
+#include <cstdint>
+
+#include "absl/base/nullability.h"
+
+namespace dcfs {
+
+// What dcfs holds of the kernel's: a descriptor or a registration that is lost
+// or given back twice is wrong.
+struct KernelHeld {
+  // The open descriptors, a bit for the number of each, and the next number.
+  uint32_t fds = 0;
+  int next_fd = 0;
+  // How many are open.
+  int open = 0;
+  // Whether the inode's file is registered for passthrough.
+  bool registered = false;
+};
+
+struct OpenGhost {
+  int64_t id = 0;
+  // Whether each call succeeds: while the harness makes the state before.
+  bool all_succeed = false;
+  KernelHeld kernel;
+
+  // The inode's row in `inodes` (a failed open by handle may find the object
+  // gone, and the row goes), and in `held_inodes`.
+  bool exists = false;
+  bool held = false;
+  // Whether the mark of the writes to come is in the database, and whether the
+  // kernel's cached attributes were dropped after it.
+  bool marked = false;
+  bool dropped = false;
+  bool marked_when_dropped = false;
+  // Whether the mark was refused.
+  bool phase_1_failed = false;
+
+  // The reply: how many, and what it said.
+  int replies = 0;
+  uint64_t handle = 0;
+  bool with_backing_id = false;
+};
+// The stubs' own state is named proof_, which the module keeps (crux.bzl).
+extern OpenGhost g_open __asm__("proof_open_ghost");
+
+// Whether this call fails.
+bool OpenFails(const void *absl_nonnull name);
+
+}  // namespace dcfs
+
+#endif  // TOOLS_PARSER_PROOF_OPEN_GHOST_H_
