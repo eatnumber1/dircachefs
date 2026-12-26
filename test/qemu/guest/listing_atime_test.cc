@@ -110,11 +110,13 @@ absl::StatusOr<std::string> PartsThatMove(const std::string &dir) {
                    BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
   std::string moved;
   for (ssize_t got = 1; got > 0;) {
-    RETURN_IF_ERROR(NextTick().status());
     if (moved.size() == 1) {
+      // The first part's access time may be a fine one, and a change in the
+      // next tick be stamped before it: then no access time is due.
+      RETURN_IF_ERROR(WaitOutEveryStamp());
       RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), dir, 0700, 0));
-      RETURN_IF_ERROR(NextTick().status());
     }
+    RETURN_IF_ERROR(NextTick().status());
     ASSIGN_OR_RETURN(Times before, TimesOf(dir));
     std::array<char, kRoom> records{};
     ASSIGN_OR_RETURN(got,
