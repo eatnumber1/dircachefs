@@ -5646,7 +5646,7 @@ def xfstests_slow_shards(root):
 # (scripts/run-qemu.sh: the limit less the smaller of 60 s and a quarter of
 # it); a `_uml` test has the same share: uml_runner takes its limit from
 # the same rule (test/qemu/sysrq_dump.h, GuestLimitSeconds).
-GUEST_LIMIT_BUILDS = ("plain", "asan", "ubsan", "coverage")
+GUEST_LIMIT_BUILDS = ("plain", "asan", "ubsan", "msan", "coverage")
 BAZEL_CLASS_SECONDS = {"short": 60, "moderate": 300, "long": 900,
                        "eternal": 3600}
 
@@ -5677,8 +5677,8 @@ def guest_limit_table(root):
             "line, with nothing after the comma, so it is not checked: %r" % (
                 label.group(1) if label else "?", line.strip()),
             "write the row in that form, six fields, the build (plain, "
-            "asan, ubsan or coverage) last; a comment goes on a line of its "
-            "own", rule))
+            "asan, ubsan, msan or coverage) last; a comment goes on a line of "
+            "its own", rule))
     block = re.search(r"^UNMEASURED = \[\n(.*?)^\]", text, re.M | re.S)
     unmeasured = set(re.findall(r'^    "(//[^"]+)",$',
                                 block.group(1) if block else "", re.M))
@@ -5699,7 +5699,8 @@ def guest_limit_table(root):
         if build not in GUEST_LIMIT_BUILDS:
             problems.append(problem(
                 bzl, "%s names the build %s for its longest run, which is "
-                "none of plain, asan, ubsan and coverage" % (label, build),
+                "none of plain, asan, ubsan, msan and coverage" % (label,
+                build),
                 "name the build that gave the longest run", rule))
         if label in unmeasured:
             problems.append(problem(
