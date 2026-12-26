@@ -22,6 +22,9 @@ namespace dcfs {
 inline constexpr int kBurstFiles = 24;
 inline constexpr int kSmallBurstFiles = 8;
 inline constexpr size_t kFileBytes = 4096;
+// A burst treats its files in groups of four: one is chmodded, one renamed,
+// one unlinked, one given an xattr.
+inline constexpr size_t kGroup = 4;
 
 // A user's `ls -lR` of `root`: readdir, lstat and listxattr of every entry,
 // readlink of a symlink. No file's data is read.

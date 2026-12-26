@@ -43,9 +43,7 @@ constexpr int64_t kIdleStepSeconds = 25 * kSecondsPerHour;
 constexpr int kDirs = 4;
 constexpr int kFilesPerDir = 10;
 constexpr int kSubFiles = 3;
-// A burst treats its files in groups of four: one is chmodded, one renamed,
-// one unlinked, one given an xattr.
-constexpr size_t kGroup = 4;
+// Which file of each group (kGroup) a burst does what to.
 constexpr size_t kChmodAt = 0;
 constexpr size_t kRenameAt = 1;
 constexpr size_t kUnlinkAt = 2;

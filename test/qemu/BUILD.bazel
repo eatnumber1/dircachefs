@@ -1458,6 +1458,7 @@ cc_library(
     srcs = ["guest/nfsd_delegations.cc"],
     hdrs = ["guest/nfsd_delegations.h"],
     deps = [
+        ":fsync_facts",
         ":tracefs",
         "//bedrock:backing_syscalls",
         "//bedrock:status",

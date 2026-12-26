@@ -22,6 +22,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/testonly/files.h"
+#include "test/qemu/guest/fsync_facts.h"
 #include "test/qemu/guest/tracefs.h"
 
 namespace dcfs {
@@ -115,6 +116,12 @@ absl::StatusOr<absl::btree_set<uint64_t>> RegularFilesHeld(
     }
   }
   return held;
+}
+
+absl::StatusOr<bool> NfsdDelegatesAWriteOnlyOpen() {
+  constexpr int kMajor = 6;
+  constexpr int kMinor = 17;
+  return KernelIsAtLeast(kMajor, kMinor);
 }
 
 absl::Status NoteRecalls() {

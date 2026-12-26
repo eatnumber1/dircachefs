@@ -340,7 +340,8 @@ class Scenario {
   absl::Status StartMount();
   absl::Status Forget();
   static absl::Status ExplainLeft(const absl::Status &left);
-  absl::Status CheckDelegations(const absl::btree_set<uint64_t> &held);
+  absl::Status CheckDelegations(const absl::btree_set<uint64_t> &held,
+                                size_t undelegated);
   static absl::Status DropUntilStable();
   absl::Status PinFiles();
   static absl::StatusOr<std::vector<std::string>> RegularFiles(
@@ -543,8 +544,10 @@ absl::Status DropEverythingButNfsd() {
 // The postcondition of a drop, read from nfsd and not inferred from the end of
 // the loop: nfsd lists a delegation of exactly the files in `held` (by the
 // export's inode number: dcfs's own descriptors, and the NFS mount's device),
-// whatever its access, and of no other. The mismatch names what the list says.
-absl::Status Scenario::CheckDelegations(const absl::btree_set<uint64_t> &held) {
+// whatever its access, but for `undelegated` of them, and of no other. The
+// mismatch names what the list says.
+absl::Status Scenario::CheckDelegations(const absl::btree_set<uint64_t> &held,
+                                        size_t undelegated) {
   ASSIGN_OR_RETURN(std::vector<Delegation> delegations, Delegations());
   absl::btree_set<uint64_t> listed;
   std::vector<std::string> extra;
@@ -560,11 +563,12 @@ absl::Status Scenario::CheckDelegations(const absl::btree_set<uint64_t> &held) {
   }
   size_t missing = 0;
   for (uint64_t inode : held) missing += listed.contains(inode) ? 0 : 1;
-  if (!extra.empty() || missing != 0) {
+  if (!extra.empty() || missing != undelegated) {
     return InternalErrorBuilder()
            << "after the drop nfsd lists " << extra.size()
            << " delegations that dcfs does not hold, and does not list "
-           << missing << " files it holds: " << absl::StrJoin(extra, ", ");
+           << missing << " files it holds, where " << undelegated
+           << " are expected: " << absl::StrJoin(extra, ", ");
   }
   return absl::OkStatus();
 }
@@ -595,7 +599,7 @@ absl::Status Scenario::Forget() {
            << " descriptors, " << descriptors_unwritten_
            << " with no file written";
   }
-  absl::Status left = CheckDelegations(/*held=*/{});
+  absl::Status left = CheckDelegations(/*held=*/{}, /*undelegated=*/0);
   return left.ok() ? left : ExplainLeft(left);
 }
 
@@ -738,7 +742,11 @@ absl::Status Scenario::Run() {
         RETURN_IF_ERROR(DropUntilStable());
         ASSIGN_OR_RETURN(absl::btree_set<uint64_t> held,
                          RegularFilesHeld(Outside(kNfs)));
-        return CheckDelegations(held);
+        // dcfs holds each by a descriptor that only writes. Of the files of
+        // the burst it also opens one of each group to read, to set its xattr.
+        ASSIGN_OR_RETURN(bool delegated, NfsdDelegatesAWriteOnlyOpen());
+        constexpr size_t kAlsoRead = kBurstFiles / kGroup;
+        return CheckDelegations(held, delegated ? 0 : held.size() - kAlsoRead);
       },
       false));
   RETURN_IF_ERROR(walk("walk-after-reclaim"));
@@ -830,7 +838,8 @@ class SpinupRatchetNfsTest : public Cthon04Test {
 
 // The rows of the table this kernel is judged by: Linux 7.3's server grants
 // every write delegation with timestamps and its client holds directory
-// delegations, so the windows of a forget differ (the table's header).
+// delegations, so the windows of a forget differ (the table's header). Before
+// Linux 6.17 the server delegates none of the files dcfs writes.
 absl::StatusOr<std::string> PlatformOfKernel() {
   ASSIGN_OR_RETURN(std::string release,
                    ReadFileToString("/proc/sys/kernel/osrelease"));
@@ -838,6 +847,8 @@ absl::StatusOr<std::string> PlatformOfKernel() {
   if (!absl::SimpleAtoi(release.substr(0, release.find('.')), &major)) {
     return InternalErrorBuilder() << "unreadable kernel release: " << release;
   }
+  ASSIGN_OR_RETURN(bool delegated, NfsdDelegatesAWriteOnlyOpen());
+  if (!delegated) return "qemu-nfs-6_12";
   constexpr int kTimestampsFrom = 7;
   return major >= kTimestampsFrom ? "qemu-nfs-7_3" : "qemu-nfs";
 }

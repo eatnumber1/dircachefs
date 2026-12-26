@@ -463,9 +463,17 @@ void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
               IsOk());
   ASSERT_THAT(NoRecallYet(), IsOk());
   EXPECT_EQ(ModeOf(OnServer("widened")), "640");
-  EXPECT_EQ(ModeOf(Natively("widened")), "600");
   EXPECT_THAT(Fares(listed, Natively("widened")), StartsWith("read=ok"));
-  EXPECT_THAT(Fares(listed, Through("widened")), StartsWith("read=EACCES"));
+  ASSERT_OK_AND_ASSIGN(bool delegated, NfsdDelegatesAWriteOnlyOpen());
+  if (delegated) {
+    EXPECT_EQ(ModeOf(Natively("widened")), "600");
+    EXPECT_THAT(Fares(listed, Through("widened")), StartsWith("read=EACCES"));
+  } else {
+    // The client has no delegation of the file, so it asks for the mode too
+    // (fs/nfs/nfs4proc.c:nfs4_bitmap_copy_adjust, Linux v6.12).
+    EXPECT_EQ(ModeOf(Natively("widened")), "640");
+    ExpectTheSame("widened", " with a list");
+  }
   ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Through("widened"), 0640, 0),
               IsOk());
   ExpectTheSame("widened", " after a chmod to 0640");

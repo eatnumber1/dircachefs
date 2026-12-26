@@ -105,8 +105,8 @@ struct ParsedRow {
   Row row;
 };
 
-constexpr std::array<std::string_view, 4> kPlatforms = {
-    "uml-tt", "qemu", "qemu-nfs", "qemu-nfs-7_3"};
+constexpr std::array<std::string_view, 5> kPlatforms = {
+    "uml-tt", "qemu", "qemu-nfs", "qemu-nfs-6_12", "qemu-nfs-7_3"};
 constexpr std::array<std::string_view, 3> kFilesystems = {"ext4", "xfs",
                                                           "btrfs"};
 constexpr std::array<std::string_view, 3> kAtimes = {"relatime", "noatime",

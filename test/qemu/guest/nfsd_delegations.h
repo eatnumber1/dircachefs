@@ -48,6 +48,11 @@ absl::StatusOr<std::vector<Delegation>> ListDelegationsButRoot(
 absl::StatusOr<absl::btree_set<uint64_t>> RegularFilesHeld(
     std::string_view mount);
 
+// Whether nfsd gives a write delegation for an open that only writes: from
+// Linux 6.17 (fs/nfsd/nfs4state.c:nfs4_set_delegation, commit e7a8ebc305f2).
+// Before, it gives one only for an open that reads as well.
+absl::StatusOr<bool> NfsdDelegatesAWriteOnlyOpen();
+
 // Has the kernel note each recall of a delegation from now on, which nfsd makes
 // when something else uses the file or directory in a way that conflicts
 // (fs/nfsd/nfs4state.c:nfsd_break_deleg_cb). To be called when nfsd runs.

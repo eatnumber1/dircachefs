@@ -3282,6 +3282,10 @@ list leaves directories out. The platform `qemu-nfs-7_3` of the table has
 the rows, the same in 10 runs and in 10 more with a pause of 6 s before
 `forget-after-write` (a measurement, not a part of the test). They record
 a wake-up of the export's disk that is not accepted yet (row F4071).
+Before 6.17 nfsd gives no delegation for an open that only writes, and dcfs
+holds a written file by such a descriptor: `forget-after-burst` returns the 6
+of the files it also opened to read, for an xattr, and all else is as on 6.18
+(platform `qemu-nfs-6_12`).
 
 ## Benchmarks
 
