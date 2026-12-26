@@ -1024,11 +1024,8 @@ std::optional<std::string> Slurp(const std::string &path) {
 // The text of the file a variable names; the test fails if it is not read.
 std::string ReadFile(std::string_view variable) {
   std::optional<std::string> text = Slurp(dcfs::RequiredVariable(variable));
-  if (!text.has_value()) {
-    ADD_FAILURE() << variable << " is not read";
-    return "";
-  }
-  return *std::move(text);
+  EXPECT_TRUE(text.has_value()) << variable << " is not read";
+  return text.has_value() ? *std::move(text) : "";
 }
 
 // The tab-separated status of a follow-up row starts with `open` while the
