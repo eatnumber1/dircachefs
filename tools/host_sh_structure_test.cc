@@ -220,12 +220,10 @@ struct NotRead {
   std::vector<std::string_view> lines;
 };
 
-// 7 entries:
+// 5 entries:
 // - run_qemu_verdict_test.sh passes boot.sh, casefold_tune_oops.sh and
 //   mount_dcfs_systemd.sh to run-qemu.sh as the guest test to run (in the
 //   guest), and names lib.sh in a message about its OOM pattern;
-// - kernel_mode_test.sh writes noisy_kernel.sh and quiet_kernel.sh into canned
-//   kernel command lines (dcfs_test=): they run in the guest;
 // - mkinitramfs_test.sh writes a file of its own, $WORK/names.sh.
 const std::vector<NotRead> &KnownNotRead() {
   static const absl::NoDestructor<std::vector<NotRead>> kEntries(std::vector<
@@ -259,18 +257,6 @@ const std::vector<NotRead> &KnownNotRead() {
            {
                R"sh([ -n "$OOM_INIT" ] && [ "$OOM_INIT" = "$OOM_LIB" ] || fail "lib.sh's OOM pattern differs from guest/init's")sh",
                R"sh(echo "PASS: guest/lib.sh's OOM pattern is guest/init's")sh",
-           }},
-      {.host = "test/qemu/kernel_mode_test.sh",
-       .guest = "noisy_kernel.sh",
-       .lines =
-           {
-               R"sh(tree "$WORK/noisy" 500 3000 0 100 2 "console=ttyS0 dcfs_accel=kvm dcfs_test=noisy_kernel.sh dcfs_noisy=1")sh",
-           }},
-      {.host = "test/qemu/kernel_mode_test.sh",
-       .guest = "quiet_kernel.sh",
-       .lines =
-           {
-               R"sh(tree "$WORK/quiet" 0 8640000 0 100 1 "console=ttyS0 dcfs_accel=kvm dcfs_test=quiet_kernel.sh")sh",
            }},
       {.host = "test/qemu/mkinitramfs_test.sh",
        .guest = "names.sh",

@@ -120,7 +120,6 @@ test/qemu/guest/help.sh 1
 test/qemu/guest/idle.sh 3
 test/qemu/guest/invariant_checks_on.sh 2
 test/qemu/guest/kernel_bug_repro.sh 2
-test/qemu/guest/kernel_mode_lib.sh 4
 test/qemu/guest/lib.sh 6
 test/qemu/guest/lifecycle.sh 7
 test/qemu/guest/memory.sh 2
@@ -129,9 +128,7 @@ test/qemu/guest/mount_dcfs_systemd.sh 82
 test/qemu/guest/names_random.sh 2
 test/qemu/guest/nfs_backing.sh 3
 test/qemu/guest/nfs.sh 3
-test/qemu/guest/noisy_kernel.sh 1
 test/qemu/guest/power.sh 1
-test/qemu/guest/quiet_kernel.sh 4
 test/qemu/guest/ramdisk_lib.sh 3
 test/qemu/guest/ram_disks_lib.sh 4
 test/qemu/guest/ram_disks.sh 9
@@ -147,7 +144,6 @@ test/qemu/guest/stress_lib.sh 1
 test/qemu/guest/stress.sh 6
 test/qemu/guest/write.sh 4
 test/qemu/identity_oracle_test.sh 11
-test/qemu/kernel_mode_test.sh 1
 test/qemu/mkinitramfs_test.sh 13
 test/qemu/qemu_cc_test.bzl 2
 test/qemu/qemu_test.bzl 7

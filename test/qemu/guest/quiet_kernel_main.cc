@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // /bin/quiet_kernel: guest/init runs it in a quiet guest (not under
 // dcfs_noisy=1) before any test: the sysctls that take the kernel's
-// spontaneous writeback and reclaim away (guest/quiet_kernel.sh reads them
+// spontaneous writeback and reclaim away (quiet_kernel_test.cc reads them
 // back), and on a kernel older than 6.18 every disk's share of the writeback
 // threshold (guest.h, ReserveDiskWriteback). Says what it could not set, as
 // init did; a failure changes no verdict by itself.

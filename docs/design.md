@@ -6626,7 +6626,7 @@ trees and reads the files back). `__wb_calc_thresh` adds it to the disk's
 share, and `__bdi_set_min_ratio` keeps the sum of all bdis under 100 percent,
 so the 40 leaves room for the 50 that `kernel_facts_sync_calls_test` gives the
 FUSE mount, and two disks have 20 percent each, 383 of a QEMU guest's 1916
-background pages, above the 256 that `quiet_kernel.sh` dirties. On the kernels
+background pages, above the 256 that `quiet_kernel_test` dirties. On the kernels
 with the floor no bdi is touched: a share there gives nothing, and every
 minimum takes from the proportional part of all the other bdis
 (`__wb_calc_thresh` scales it by 100 minus their sum). A bdi that is not a

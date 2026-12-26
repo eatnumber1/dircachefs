@@ -638,7 +638,6 @@ absl::btree_set<std::string> SourcedFunctions(const std::string &script) {
           {"run_qemu_verdict_test.sh", "GUEST_INIT"},
           {"cost_report_test.sh", "COST_LIB"},
           {"identity_oracle_test.sh", "FAULT_LIB"},
-          {"kernel_mode_test.sh", "KERNEL_MODE_LIB"},
           {"ram_disks_lib_test.sh", "RAM_DISKS_LIB"},
       });
   auto library = (*kLibraries).find(BaseName(script));

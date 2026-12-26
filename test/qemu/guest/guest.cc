@@ -500,7 +500,7 @@ constexpr uint64_t kBdiRatioScale = 10000;
 // chosen: the kernel refuses a sum of 100 percent or more, so the disks share
 // two fifths: kernel_facts_sync_calls_test's 50 for the FUSE mount still fits,
 // and each of two disks has 20 percent, 383 of the 1916 pages of the QEMU
-// guest's background threshold, above the 256 pages quiet_kernel.sh dirties.
+// guest's background threshold, above the 256 pages quiet_kernel_test dirties.
 constexpr uint64_t kReservedPercent = 40;
 
 // The "major:minor" of each disk of /sys/block with a size, in name order: a

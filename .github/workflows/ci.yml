@@ -2001,7 +2001,7 @@ jobs:
         # A noisy run whose guests were quiet would report nothing and mean
         # nothing: this target passes only when the guest has two vCPUs, the
         # kernel's own writeback sysctls and dcfs_noisy=1 on its command line
-        # (test/qemu/guest/noisy_kernel.sh).
+        # (test/qemu/guest/noisy_kernel_test.cc).
         run: >-
           python3 -I tools/agents/bazel_gate.py bazel test $DCFS_NOISY_CONFIG --test_env=DCFS_NOISY=1
           --test_output=errors --nocache_test_results

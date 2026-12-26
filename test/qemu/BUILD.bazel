@@ -2921,34 +2921,78 @@ qemu_test(
     size = "small",
 )
 
-# Step 26.14: the quiet kernel: guest/init's sysctls (no periodic writeback,
-# no cache pressure), one vCPU by default, and that a dirty page waits for a
-# sync -- see guest/quiet_kernel.sh and README.md, "A quiet kernel".
-# Tagged quiet-only: under DCFS_NOISY=1 (step 26.14e) it fails by design, so
-# the noisy job runs with --test_tag_filters=-quiet-only and noisy_kernel_test
-# is its inverse.
-qemu_test(
-    name = "quiet_kernel_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/quiet_kernel.sh",
-    size = "small",
-    tags = ["quiet-only"],
+# The two kernel modes of a guest (guest/kernel_mode.h): each accepts a guest
+# in it and refuses any other, over canned /proc trees.
+cc_library(
+    name = "kernel_mode",
+    testonly = 1,
+    srcs = ["guest/kernel_mode.cc"],
+    hdrs = ["guest/kernel_mode.h"],
+    deps = [
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
 )
 
-# Step 26.14e: the inverse, the noisy run's self-check (guest/noisy_kernel.sh):
-# passes only with DCFS_NOISY=1, which the target sets itself (the noisy job
-# of CI passes the same through --test_env), and fails without it.
-# manual: the push gate (the quiet default) must not run it; the daily suite
-# does, and the failing direction is exercised by kernel_mode_test (canned
-# trees) and by running quiet_kernel_test (README.md, "A noisy run").
-qemu_test(
+cc_test(
+    name = "kernel_mode_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/kernel_mode_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":kernel_mode",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The quiet kernel (README.md, "A quiet kernel"): guest/init's sysctls, one vCPU
+# by default, and a dirty page that waits for a sync. Tagged quiet-only: under
+# DCFS_NOISY=1 it fails by design, so the noisy job runs with
+# --test_tag_filters=-quiet-only.
+qemu_cc_test(
+    name = "quiet_kernel_test",
+    size = "small",
+    srcs = ["guest/quiet_kernel_test.cc"],
+    disks = [("vdb", "ext4", "64M")],
+    tags = ["quiet-only"],
+    deps = [
+        ":guest",
+        ":kernel_mode",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+# Its inverse, the noisy run's self-check: passes only with DCFS_NOISY=1, which
+# the target sets itself (the noisy job of CI passes the same through
+# --test_env). manual: the push gate (the quiet default) must not run it; the
+# daily suite does (README.md, "A noisy run").
+qemu_cc_test(
     name = "noisy_kernel_test",
+    size = "small",
+    srcs = ["guest/noisy_kernel_test.cc"],
     env = {"DCFS_NOISY": "1"},
-    guest_script = "guest/noisy_kernel.sh",
     kernel_series = "it checks that the noisy run took effect (the command " +
                     "line and sysctls it sets), not a kernel's behaviour",
-    size = "small",
     tags = ["manual"],
+    deps = [
+        ":kernel_mode",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 26.33: every shell script the guests run (guest/*.sh, guest/init) parses
@@ -2961,18 +3005,6 @@ host_sh_test(
     args = ["$(location //test/env:busybox)"] +
            ["$(location %s)" % f for f in GUEST_SHELL_SCRIPTS],
     data = ["//test/env:busybox"] + GUEST_SHELL_SCRIPTS,
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-# Step 26.14e: the check that tells a quiet guest from a noisy one
-# (guest/kernel_mode_lib.sh), over canned /proc trees in both directions.
-host_sh_test(
-    name = "kernel_mode_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["kernel_mode_test.sh"],
-    args = ["$(location guest/kernel_mode_lib.sh)"],
-    data = ["guest/kernel_mode_lib.sh"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -8407,7 +8439,6 @@ filegroup(
         "coverage_pipeline_test.sh",
         "guest_syntax_test.sh",
         "identity_oracle_test.sh",
-        "kernel_mode_test.sh",
         "mkinitramfs_test.sh",
         "ram_disks_lib_test.sh",
         "run_qemu_cost_test.sh",
@@ -8454,7 +8485,6 @@ filegroup(
     srcs = [
         "guest/cost_lib.sh",
         "guest/fault_lib.sh",
-        "guest/kernel_mode_lib.sh",
         "guest/ram_disks_lib.sh",
         "guest/strace_lib.sh",
     ],
@@ -8475,7 +8505,6 @@ cc_test(
         "guest/cost_lib.sh",
         "guest/fault_lib.sh",
         "guest/init",
-        "guest/kernel_mode_lib.sh",
         "guest/ram_disks_lib.sh",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
@@ -8485,7 +8514,6 @@ cc_test(
         "COST_LIB": "$(rootpath guest/cost_lib.sh)",
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "FAULT_LIB": "$(rootpath guest/fault_lib.sh)",
-        "KERNEL_MODE_LIB": "$(rootpath guest/kernel_mode_lib.sh)",
         "GUEST_INIT": "$(rootpath guest/init)",
         "RAM_DISKS_LIB": "$(rootpath guest/ram_disks_lib.sh)",
         "SHEBANG_CASES": "$(rootpath testdata/machine_shebang_cases.tsv)",

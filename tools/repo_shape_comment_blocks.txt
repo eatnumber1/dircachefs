@@ -57,10 +57,8 @@ test/qemu/guest/mount_dcfs_systemd.sh 1
 test/qemu/guest/names.sh 1
 test/qemu/guest/nfs.sh 3
 test/qemu/guest/nfs_backing.sh 1
-test/qemu/guest/noisy_kernel.sh 1
 test/qemu/guest/passthrough.sh 2
 test/qemu/guest/power.sh 1
-test/qemu/guest/quiet_kernel.sh 1
 test/qemu/guest/readdir_boundary.sh 2
 test/qemu/guest/readonly.sh 1
 test/qemu/guest/release_leak.sh 1

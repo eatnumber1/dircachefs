@@ -49,7 +49,7 @@ dcfs/ubsan_runtime_test.cc 1
 dcfs/umount_helper.h 1
 formal/BUILD.bazel 49
 fusewire/fuse_request_channel_test.cc 1
-test/qemu/BUILD.bazel 95
+test/qemu/BUILD.bazel 91
 test/qemu/cost_report_test.sh 1
 test/qemu/coverage_pipeline_test.sh 2
 test/qemu/crash_states.c 1
@@ -80,17 +80,14 @@ test/qemu/guest/handles.sh 1
 test/qemu/guest/idle.sh 2
 test/qemu/guest/invariant_checks_on.sh 1
 test/qemu/guest/kernel_bug_repro.sh 1
-test/qemu/guest/kernel_mode_lib.sh 1
 test/qemu/guest/lib.sh 6
 test/qemu/guest/lifecycle.sh 1
 test/qemu/guest/memory.sh 1
 test/qemu/guest/mount_dcfs.sh 5
 test/qemu/guest/mount_dcfs_systemd.sh 5
 test/qemu/guest/nfs.sh 4
-test/qemu/guest/noisy_kernel.sh 1
 test/qemu/guest/passthrough.sh 4
 test/qemu/guest/power.sh 1
-test/qemu/guest/quiet_kernel.sh 2
 test/qemu/guest/ram_disks.sh 1
 test/qemu/guest/ram_disks_lib.sh 1
 test/qemu/guest/ramdisk_lib.sh 1
@@ -114,7 +111,6 @@ test/qemu/guest/systemd_install.sh 1
 test/qemu/guest/systemd_run.sh 1
 test/qemu/guest/write.sh 8
 test/qemu/guest_syntax_test.sh 1
-test/qemu/kernel_mode_test.sh 1
 test/qemu/mkinitramfs_test.sh 1
 test/qemu/modules.bzl 1
 test/qemu/qemu_cc_test.bzl 1
