@@ -96,7 +96,8 @@
 //
 // Group 3, at TIP, once groups 1 and 2 passed:
 //   - every test of //tools (kToolTests; not in CI's modes), but for the few
-//     that Bazel never caches (tagged external), which are left to AFTER. They
+//     that Bazel never caches (tagged external) and those that need an action
+//     of minutes (tagged slow-build), which are left to AFTER. They
 //     are quick and refuse many ranges, so one that fails, or does not build,
 //     ends the gate at once, and the coverage stages with it. They run beside
 //     these, on the server of AFTER, which then finds them in Bazel's cache: a
@@ -1637,8 +1638,9 @@ std::vector<std::string> Gate::AfterFlags(
   } else if (mode == "tools") {
     // What no test needs is AFTER's to build.
     use.emplace_back("--build_tests_only");
-    // Bazel never caches these: AFTER would run them a second time.
-    use.emplace_back("--test_tag_filters=-external");
+    // Bazel never caches the external ones: AFTER would run them a second time.
+    // One tagged slow-build waits minutes for an action: beside AFTER's others.
+    use.emplace_back("--test_tag_filters=-external,-slow-build");
     if (!local_) {
       use.emplace_back("--remote_download_outputs=minimal");
       use.emplace_back(kAfterJobs);
