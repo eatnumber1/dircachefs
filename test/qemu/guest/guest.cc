@@ -203,8 +203,14 @@ absl::StatusOr<std::string> InChild(
   return DecodeChildMessage(got);
 }
 
-DcfsMount::DcfsMount(MountSpec spec, pid_t pid, std::string log_path)
-    : spec_(std::move(spec)), pid_(pid), log_path_(std::move(log_path)) {}
+DcfsMount::DcfsMount(MountSpec spec, pid_t pid, std::string log_path,
+                     FileDescriptor log_reader)
+    : spec_(std::move(spec)),
+      pid_(pid),
+      log_path_(std::move(log_path)),
+      log_reader_(std::move(log_reader)) {}
+
+absl::Status DcfsMount::CloseLog() { return log_reader_.Close(); }
 
 // NOLINTNEXTLINE(bugprone-exception-escape): dcfs does not use exceptions
 DcfsMount::~DcfsMount() {
@@ -259,10 +265,20 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
   absl::Cleanup remove_log = [&log_path] {
     syscalls::unlink(log_path).IgnoreError();
   };
+  // With log_to_socket the daemon's output goes to a socket whose other end
+  // this object keeps (CloseLog); the file stays empty.
+  FileDescriptor log_reader;
+  FileDescriptor log_writer;
+  if (spec.log_to_socket) {
+    ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+    log_reader = std::move(ends.first);
+    log_writer = std::move(ends.second);
+  }
+  const FileDescriptor &daemon_output = spec.log_to_socket ? log_writer : log;
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) {
-    if (!syscalls::dup2(log, STDOUT_FILENO).ok() ||
-        !syscalls::dup2(log, STDERR_FILENO).ok() ||
+    if (!syscalls::dup2(daemon_output, STDOUT_FILENO).ok() ||
+        !syscalls::dup2(daemon_output, STDERR_FILENO).ok() ||
         (!spec.root.empty() &&
          (!syscalls::chroot(spec.root).ok() || !syscalls::chdir("/").ok()))) {
       syscalls::_exit(kExitSetupFailed);
@@ -271,8 +287,8 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
     syscalls::_exit(kExitExecFailed);
   }
   std::move(remove_log).Cancel();
-  return std::unique_ptr<DcfsMount>(
-      new DcfsMount(std::move(spec), pid, std::move(log_path)));
+  return std::unique_ptr<DcfsMount>(new DcfsMount(
+      std::move(spec), pid, std::move(log_path), std::move(log_reader)));
 }
 
 absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Start(

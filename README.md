@@ -1204,7 +1204,8 @@ the backing filesystem was unmounted and mounted again, reads the entries of
 the list again instead, as after a crash (below): their changes may never
 have reached the backing disk.
 
-`SIGTERM`, `SIGINT` or `SIGHUP` do the same,
+`SIGTERM`, `SIGINT` or `SIGHUP` do the same (a second one while dcfs
+finishes is held until dcfs exits: `SIGKILL` ends it),
 but dcfs never unmounts itself: the mount stays, dead
 (`Transport endpoint is not connected`), until you unmount it
 (`umount -l MOUNTPOINT` if it is busy), and dcfs logs that it left it.

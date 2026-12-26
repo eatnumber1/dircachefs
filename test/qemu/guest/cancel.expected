@@ -17,19 +17,19 @@ plain | find-sigkill-reads | count | 6
 plain | full-listing-reads | count | 1394
 plain | disk0-read | runs | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | runs | 68
-plain | disk1-read | bytes | 3886080
+plain | disk1-read | runs | 79
+plain | disk1-read | bytes | 4160512
 plain | disk2-read | runs | 465
 plain | disk2-read | bytes | 7448576
-plain | disk1-write | runs | 64
-plain | disk1-write | bytes | 4378624
-plain | disk1-flush | runs | 30
+plain | disk1-write | runs | 85
+plain | disk1-write | bytes | 8187904
+plain | disk1-flush | runs | 41
 plain | disk1-flush | bytes | 0
 plain | disk2-write | runs | 1326
 plain | disk2-write | bytes | 200507392
 plain | disk2-flush | runs | 53
 plain | disk2-flush | bytes | 0
-plain | clock-at-end | ns | 1700000008445166827
+plain | clock-at-end | ns | 1700000008535166827
 plain | rng-at-end | hash | 7768011932355628542
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 2, vdc)
@@ -40,7 +40,7 @@ max | disk2-flush | runs | 53
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
 # test's daemon starts), exact in the plain build.
-cost | daemon | backing_calls | 5
+cost | daemon | backing_calls | 20190
 cost | daemon | cache_durable_points | 0
 cost | daemon | durable_transactions | 3
 cost | daemon | io_backing_read_bytes | 24
@@ -49,11 +49,16 @@ cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 1
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 4236
-cost | daemon | io_cache_read_calls | 5
+cost | daemon | io_cache_read_bytes | 9113740
+cost | daemon | io_cache_read_calls | 2229
 cost | daemon | io_cache_resize_calls | 1
 cost | daemon | io_cache_sync_calls | 7
-cost | daemon | io_cache_write_bytes | 128252
-cost | daemon | io_cache_write_calls | 64
-cost | daemon | steps | 59
-cost | daemon | transactions | 8
+cost | daemon | io_cache_write_bytes | 3906292
+cost | daemon | io_cache_write_calls | 1898
+cost | daemon | requests_GETATTR | 1
+cost | daemon | requests_LOOKUP | 9
+cost | daemon | requests_OPENDIR | 4
+cost | daemon | requests_READDIRPLUS | 202
+cost | daemon | requests_RELEASEDIR | 4
+cost | daemon | steps | 393230
+cost | daemon | transactions | 15

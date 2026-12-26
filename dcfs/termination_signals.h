@@ -12,8 +12,11 @@
 //   handler (TerminationFlag::signals) are blocked on its thread and read
 //   from a signalfd instead; the handlers serve the time before (a signal
 //   ends the start's wait for an earlier daemon's lock: umount_helper.cc's
-//   LockOldFile, whose flock then fails with EINTR) and after (a signal
-//   pending when the loop restores the mask).
+//   LockOldFile, whose flock then fails with EINTR) and the instant after
+//   the loop (a signal pending when the loop restores the mask runs the
+//   handler once). RunDaemon then blocks them again to the process's exit
+//   (dcfs/main.cc, row F3201): a signal in the shutdown interrupts no call
+//   of it and cannot end dcfs before it marks the shutdown clean.
 // - SIGPIPE gets a handler that does nothing, not SIG_IGN: a SIGPIPE then
 //   ends a wait with EINTR (session_loop_test's
 //   AnotherSignalsEintrEndsOnlyTheWait) instead of killing the daemon, which

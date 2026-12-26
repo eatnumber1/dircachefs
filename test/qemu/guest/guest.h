@@ -24,6 +24,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/types/optional_ref.h"
+#include "dcfs/fd.h"
 
 namespace dcfs {
 
@@ -72,6 +73,11 @@ struct MountSpec {
   // syslog) and exits once it serves. Only under a `run_under` tracer that
   // follows forks (strace -f), whose pid lives as long as the daemon does.
   bool foreground = true;
+  // The daemon's stdout and stderr are a socket whose other end the DcfsMount
+  // keeps, unread, until CloseLog(): then its later log lines are writes to a
+  // socket with no reader (EPIPE, and SIGPIPE), as when `dcfs | tee` loses
+  // its tee. Log() then reads nothing.
+  bool log_to_socket = false;
 };
 
 // Where guest/init puts the dcfs binary of a `qemu_cc_test` with `dcfs = True`
@@ -148,11 +154,15 @@ class DcfsMount {
   // error if the daemon is already gone.
   absl::Status Crash();
 
+  // Closes this end of the daemon's log socket (MountSpec::log_to_socket).
+  absl::Status CloseLog();
+
   // What the daemon wrote to stdout and stderr so far.
   absl::StatusOr<std::string> Log() const;
 
  private:
-  DcfsMount(MountSpec spec, pid_t pid, std::string log_path);
+  DcfsMount(MountSpec spec, pid_t pid, std::string log_path,
+            FileDescriptor log_reader);
 
   static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> Spawn(
       MountSpec spec);
@@ -163,6 +173,7 @@ class DcfsMount {
   MountSpec spec_;
   std::optional<pid_t> pid_;  // empty once reaped
   std::string log_path_;
+  FileDescriptor log_reader_;
 };
 
 // Stats the root of the topmost mount on `mountpoint`, an absolute path, and

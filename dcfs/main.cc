@@ -3,6 +3,10 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 
+// include-cleaner attributes SIG_BLOCK to <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header.
+#include <signal.h>
+
 #include <algorithm>
 #include <cerrno>
 #include <cstddef>
@@ -813,9 +817,9 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // for an earlier daemon's lock (LockOldFile's flock fails with EINTR once
   // the handler has run: no SA_RESTART), and one that comes after the loop
   // is merely marked. While the loop runs, those given a handler are
-  // blocked and read from its signalfd instead (SessionLoop::Run). Put back to
-  // SIG_DFL at the session's end, as libfuse's were, or when a start that
-  // fails before it returns.
+  // blocked and read from its signalfd instead (SessionLoop::Run); after it
+  // they are blocked to the exit. Put back to SIG_DFL then, or when a start
+  // that fails before it returns.
   TerminationFlag termination;
   std::optional<TerminationSignals> handlers =
       TerminationSignals::Install(termination);
@@ -950,7 +954,16 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // gets no clean shutdown (DiscardIfPoisoned).
   fs.EndPassthrough();
   AbortConnection(device, request.dirs.dev_null);
-  handlers.reset();
+  // Blocked from here to the exit, so that no termination signal ends dcfs, or
+  // interrupts a call, before the clean-shutdown mark (row F3201; the
+  // reasoning is in docs/design.md). One that came since Run gave the mask
+  // back ran the handler, whose flag nothing reads. The handlers stay until
+  // RunDaemon returns for SIGPIPE's sake: it is not blocked, and its default
+  // action would end the stop at a log line whose reader is gone.
+  // pthread_sigmask(3) cannot fail here (EINVAL and EFAULT only); if it did,
+  // the stop would run as it does without the block.
+  LogIfFailed(syscalls::pthread_sigmask(SIG_BLOCK, termination.signals()),
+              "a signal in the shutdown can end dcfs before it is clean");
   // Whether the mount itself is gone, or only its connection
   // (dcfs/superblock_probe.h): asked only once the device said ENODEV. After
   // a signal the mount is there.

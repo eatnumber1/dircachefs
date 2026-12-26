@@ -4228,7 +4228,13 @@ unmount and a failed fsync of the cache's WAL. While the loop runs
 as on every other, and read from a signalfd that its every poll watches;
 an ignored one is not blocked, since the kernel never ignores a blocked
 signal. The handlers serve only the start (a signal ends the wait for an
-earlier daemon's lock) and the time after the loop.
+earlier daemon's lock) and the instant after the loop. From there to the
+exit `RunDaemon` blocks them again: a signal in the stop (a second
+`SIGTERM`, the reboot's after an `umount(2)`) stays pending, interrupts no
+call and cannot end dcfs before the clean-shutdown mark. `SIGKILL` ends
+a stop that hangs (on a log write to a full pipe, say). `SIGPIPE`'s
+handler, which does nothing, stays too: a log line written after the
+reader of the log is gone does not kill the stop.
 A signal during a request interrupts none of its syscalls: the request is
 answered, and the next poll reports the signal. The loop then reads no
 further request, even one that poll reported with it; a request already
@@ -4241,9 +4247,8 @@ fuse_abort_conn, Linux v7.3-rc7). Then, in order (`RunDaemon`):
    caller of the mount that needs the daemon gets `ENOTCONN`; what the
    kernel cached still answers, below); if the device said `ENODEV`, ask
    whether the mount's superblock is gone (`SuperblockProbe::Gone`);
-   remove the signal handlers and close the
-   device's descriptor (by then a `/dev/null`, which took its number so
-   that no file opened meanwhile could).
+   close the device's descriptor (by then a `/dev/null`, which took its
+   number so that no file opened meanwhile could).
    dcfs does not unmount (below): the mount stays, dead, until the
    administrator's `umount`, said at INFO, or at ERROR if dcfs never
    served it. Then, as late as it can, run
