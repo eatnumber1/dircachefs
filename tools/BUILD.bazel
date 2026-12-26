@@ -2538,19 +2538,64 @@ py_test(
 # Step 26.14e: the summary of the noisy CI job (.github/ci/noisy.sh): the tests
 # that failed or were flaky in a run of `--runs_per_test=3` under the noisy
 # kernel, from Bazel's build event file; findings, not failures.
-py_library(
+cc_library(
     name = "noisy_report_lib",
-    srcs = ["noisy_report.py"],
-    imports = ["."],
+    testonly = True,
+    srcs = ["noisy_report.cc"],
+    hdrs = ["noisy_report.h"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@simdjson",
+    ],
 )
 
-py_test(
+cc_binary(
+    name = "noisy_report",
+    testonly = True,
+    srcs = ["noisy_report_main.cc"],
+    deps = [
+        ":noisy_report_lib",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
     name = "noisy_report_test",
     size = "small",
     timeout = "short",
-    srcs = ["noisy_report_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":noisy_report_lib"],
+    srcs = ["noisy_report_test.cc"],
+    data = [":noisy_report"],
+    env = {"NOISY_REPORT": "$(rootpath :noisy_report)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":noisy_report_lib",
+        ":script_test",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # What a line of a test's log says about its verdict (verdict_lines.h), for

@@ -405,7 +405,7 @@ the mixed-fault sequences (below); the ASan share of the small and medium
 tiers, three runs each; six runners, about two hours (the estimates and how
 they were made are in the job's comment in `ci.yml`). A failed test is a
 finding, not a red push: nothing needs the job, `noisy.sh` exits 0 when
-tests failed, and `tools/noisy_report.py` puts a table of the failed and
+tests failed, and `tools/noisy_report.h` puts a table of the failed and
 flaky tests in the job summary and their logs in the
 `noisy-report-<suite>-<shard>` artifact. Each finding becomes a
 deterministic test first (pin the interleaving with the harness's holds or a

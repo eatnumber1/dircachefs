@@ -1903,7 +1903,7 @@ jobs:
     # reproduces it, never by a run that is green again (russ, 2026-12-24: "It
     # can stay. Every failure in it needs a deterministic test added that
     # reproduces it"). It reports a table of the
-    # failed and flaky tests in the job summary (tools/noisy_report.py) and
+    # failed and flaky tests in the job summary (tools/noisy_report.h) and
     # the artifact `noisy-report-<suite>-<shard>` holding their logs and guest
     # consoles. The job fails when it itself broke: the setup, a build, or the
     # self-check, which requires that a guest really is noisy under the knob

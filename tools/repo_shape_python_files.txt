@@ -110,8 +110,6 @@ tools/mutation/operators.py
 tools/mutation/operators_test.py
 tools/mutation/tla_operators.py
 tools/mutation/tla_operators_test.py
-tools/noisy_report.py
-tools/noisy_report_test.py
 tools/pinned_guides.py
 tools/pinned_guides_test.py
 tools/repo_shape.py
@@ -182,7 +180,6 @@ tools/totw_citations_test.py
 //tools:google_stubs
 //tools:google_stubs_lib
 //tools:gpl_link_lib
-//tools:noisy_report_lib
 //tools:pinned_guides_fixture
 //tools:pinned_guides_lib
 //tools:repo_shape_lib
