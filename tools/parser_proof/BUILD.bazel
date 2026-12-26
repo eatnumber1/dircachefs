@@ -1934,6 +1934,312 @@ call_proof(
     ],
 )
 
+# An open and a release (open_stubs.cc).
+cc_library(
+    name = "open_ghost",
+    hdrs = ["open_ghost.h"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+cc_library(
+    name = "open_stubs",
+    srcs = [
+        "proof_only/open_stubs.cc",
+        "proof_only/small_table_stub.cc",
+    ],
+    deps = [
+        ":io_ghost",
+        ":open_ghost",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:raw_hash_set",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+OPEN_DEPS = [
+    "//dcfs:protocol_events",
+    ":open_ghost",
+    "//dcfs:context",
+    "//dcfs:dir_cache_fs",
+    "//dcfs:sqlite",
+    "//fusewire:fuse_request",
+    "//fusewire:kernel_cache",
+    "@absl//absl/random",
+    "@absl//absl/time",
+]
+
+# The symbols that log_stubs.cc and open_stubs' files define.
+OPEN_STUBS = [
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferI" +
+    "LNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIc" +
+    "EEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10WarningTa" +
+    "gE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_stri" +
+    "ng_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basic_st" +
+    "ringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
+    "_ZN4absl12lts_2026081718container_internal24PrepareInsertSmallNonSooER" +
+    "NS1_12CommonFieldsERKNS1_15PolicyFunctionsENS0_11FunctionRefIFmmEEE",
+    "_ZN4dcfs10DirCacheFS10RefuseStubERNS_11FuseRequestElNSt3__117basic_str" +
+    "ing_viewIcNS3_11char_traitsIcEEEEi",
+    "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_11FuseRequestEli",
+    "_ZN4dcfs10DirCacheFS20RequireAttrOrRemovedEl",
+    "_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17In" +
+    "terruptionPointEEE",
+    "_ZN4dcfs11BeginWritesERNS_7ContextElRKNS_16SideEffectXattrsE",
+    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcE" +
+    "EEE",
+    "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
+    "_ZN4dcfs11FuseRequest9ReplyOpenERKNS_9OpenReplyE",
+    "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
+    "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
+    "edsES5_",
+    "_ZN4dcfs14MarkSyncFailedERNS_7ContextEli",
+    "_ZN4dcfs15MarkWrittenHeldERNS_7ContextEl",
+    "_ZN4dcfs15OpenNodeToServeERNS_7ContextEli",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
+    "_ZN4dcfs6IsHeldERNS_7ContextEl",
+    "_ZN4dcfs6StatFdERKNS_14FileDescriptorE",
+    "_ZN4dcfs7EndHoldERNS_7ContextEl",
+    "_ZN4dcfs7IoctlFdERKNS_14FileDescriptorEjNSt3__117basic_string_viewIcNS" +
+    "3_11char_traitsIcEEEEm",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+    "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8MarkHeldERNS_7ContextElNS_7sqlite310DurabilityE",
+    "_ZN4dcfs8Mutation3EndEv",
+    "_ZN4dcfs8MutationC1EOS0_",
+    "_ZN4dcfs8MutationC2EOS0_",
+    "_ZN4dcfs8MutationD1Ev",
+    "_ZN4dcfs8MutationD2Ev",
+    "_ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi",
+    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE",
+    "_ZN4dcfs9BackingId8RegisterERKNS_14FileDescriptorES3_",
+    "_ZN4dcfs9BackingIdD1Ev",
+    "_ZN4dcfs9EndWritesERNS_7ContextEl",
+    "_ZN4dcfs9HoldInodeERNS_7ContextEl",
+]
+
+call_proof(
+    name = "open_first",
+    source = "proof_only/harness_open_file.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["OTHERS=false"],
+    stubs = [
+        ":log_stubs",
+        ":open_stubs",
+    ],
+    replaced = OPEN_STUBS,
+    deps = OPEN_DEPS,
+    plants = [
+        (
+            "entry_left",
+            "entry",
+            "        backing_files_.erase(backing_it);\n" +
+            "        if (held_here)",
+            "        if (held_here)",
+        ),
+        (
+            "failed_open_kept",
+            "failed-registration",
+            "  if (--file.refs > 0) return;\n" +
+            "  backing_files_.erase(id);\n",
+            "  if (file.refs > 0) return;\n" +
+            "  backing_files_.erase(id);\n",
+        ),
+        (
+            "refused_writers_hold_left",
+            "open-files",
+            "        if (held_here) open_files_held_.erase(id);\n",
+            "",
+        ),
+        (
+            "older_hold_ended",
+            "open-files",
+            "  if (!held_here) return;\n",
+            "  if (!held_here && row == HoldRow::kMaybeWritten) return;\n",
+        ),
+        (
+            "failed_hold_ignored",
+            "granted-without-a-hold",
+            "      RETURN_IF_ERROR(HoldInode(ctx_, id));\n" +
+            "    }\n" +
+            "    backing_it",
+            "      HoldInode(ctx_, id).IgnoreError();\n" +
+            "    }\n" +
+            "    backing_it",
+        ),
+        (
+            "hold_not_this_opens",
+            "failed-opens-hold",
+            "      GiveBackFailedOpen(id, writable, held_here, " +
+            "HoldRow::kNotWritten);",
+            "      GiveBackFailedOpen(id, writable, held_here, " +
+            "HoldRow::kMaybeWritten);",
+        ),
+        (
+            "handle_of_a_reader",
+            "the-handles-file",
+            "  uint64_t handle = next_handle_++;\n" +
+            "  open_files_.emplace(\n" +
+            "      handle, OpenFile{.ino = id,\n" +
+            "                       .writable = writable,",
+            "  uint64_t handle = next_handle_++;\n" +
+            "  open_files_.emplace(\n" +
+            "      handle, OpenFile{.ino = id,\n" +
+            "                       .writable = shared,",
+        ),
+        (
+            "not_a_written_file",
+            "not-a-written-file",
+            "  written_.Add(id);\n" +
+            "  return absl::OkStatus();",
+            "  return absl::OkStatus();",
+        ),
+        (
+            "written_before_the_mark",
+            "failed-written-file",
+            "  RETURN_IF_ERROR(BeginWrites(ctx_, id,\n" +
+            "                              SideEffectXattrs{.changed = " +
+            "kXattrsRemovedByWrite,",
+            "  written_.Add(id);\n" +
+            "  RETURN_IF_ERROR(BeginWrites(ctx_, id,\n" +
+            "                              SideEffectXattrs{.changed = " +
+            "kXattrsRemovedByWrite,",
+        ),
+        (
+            "kernels_attributes_kept",
+            "dropped-before-the-mark",
+            "    DropKernelAttrs(std::to_array({id}), \"Open\");\n",
+            "",
+        ),
+        (
+            "failed_mark_ignored",
+            "not-marked",
+            "    if (absl::Status status = BeginWriting(id); !status.ok()) " +
+            "{\n" +
+            "      // The open is failing",
+            "    if (absl::Status status = BeginWriting(id); !status.ok() " +
+            "&& shared) {\n" +
+            "      // The open is failing",
+        ),
+        (
+            "failed_writer_left",
+            "open-for-write",
+            "EndFailedWriter(id, file);\n" +
+            "  // Others'",
+            "file.DropWriterState();\n" +
+            "  // Others'",
+        ),
+        (
+            "handle_before_the_mark",
+            "failed-opens-handle",
+            "    CountWriter(id, backing_it->second);\n",
+            "    CountWriter(id, backing_it->second);\n" +
+            "    open_files_.emplace(next_handle_, OpenFile{.ino = id});\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "open_beside_others",
+    source = "proof_only/harness_open_file.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["OTHERS=true"],
+    stubs = [
+        ":log_stubs",
+        ":open_stubs",
+    ],
+    replaced = OPEN_STUBS,
+    deps = OPEN_DEPS,
+    plants = [
+        (
+            "not_counted",
+            "refs",
+            "  backing_it->second.refs++;",
+            "  if (!shared) backing_it->second.refs++;",
+        ),
+        (
+            "writer_not_counted",
+            "writable-refs",
+            "    CountWriter(id, backing_it->second);\n",
+            "    if (!shared) CountWriter(id, backing_it->second);\n",
+        ),
+        (
+            "failed_open_counted",
+            "failed-open-counted",
+            "  if (--file.refs > 0) return;",
+            "  if (file.refs > 0) return;",
+        ),
+        (
+            "write_descriptor_left",
+            "write-descriptor",
+            "  EndWriting(id, /*stored=*/true);\n" +
+            "  file.DropWriterState();\n" +
+            "}",
+            "  EndWriting(id, /*stored=*/!file.capability_removed);\n" +
+            "}",
+        ),
+        (
+            "descriptor_lost",
+            "descriptors",
+            "  if (goes.has_value() && ctx_.filesystem.flushes_at_close) {",
+            "  if (goes.has_value()) std::move(*goes).Leak();\n" +
+            "  if (goes.has_value() && ctx_.filesystem.flushes_at_close) {",
+        ),
+        (
+            "missing_hold_not_written",
+            "granted-without-a-hold",
+            "    if (!writable) RETURN_IF_ERROR(ReconcileHold(id));\n",
+            "",
+        ),
+        (
+            "registration_not_told",
+            "reply-registration",
+            "  std::optional<int32_t> backing_id = " +
+            "IdOf(backing_it->second);",
+            "  std::optional<int32_t> backing_id =\n" +
+            "      shared ? std::nullopt : IdOf(backing_it->second);",
+        ),
+        (
+            "another_handle",
+            "no-handle",
+            "  opened.fh = handle;\n" +
+            "\n" +
+            "  return req.ReplyOpen(opened);\n" +
+            "}\n" +
+            "\n" +
+            "namespace {",
+            "  opened.fh = next_handle_;\n" +
+            "\n" +
+            "  return req.ReplyOpen(opened);\n" +
+            "}\n" +
+            "\n" +
+            "namespace {",
+        ),
+    ],
+)
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,

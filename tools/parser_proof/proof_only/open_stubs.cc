@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The edge of dcfs for the proof of its counts of open files
+// (harness_open_file.cc): the descriptors, the registration for passthrough,
+// the metadata cache and the reply. Each stub is the contract of the function
+// it is linked over: any answer that it may give, failures included, and its
+// change of the ghost (open_ghost.h).
+
+#include <linux/stat.h>
+#include <sys/stat.h>
+
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/interruption_point.h"
+#include "dcfs/metadata_cache.h"
+#include "dcfs/sqlite.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/fuse_wire.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/open_ghost.h"
+
+namespace dcfs {
+
+OpenGhost g_open;
+
+bool OpenFails(const void *absl_nonnull name) {
+  return !g_open.all_succeed && Either(name);
+}
+
+namespace {
+
+// A status's code as it lies in memory (absl/status/status.h).
+constexpr uintptr_t Inlined(int code) {
+  return (static_cast<uintptr_t>(code) << 2) + 1;
+}
+
+}  // namespace
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
+// are given by `__asm__`.
+
+// absl::StatusOr<FileDescriptor> as it lies in memory. (The destructor has it
+// returned as that is: in memory, not in registers.)
+struct RawFd {
+  uintptr_t status = 0;
+  int fd = -1;
+  RawFd() = default;
+  RawFd(const RawFd &) = default;
+  RawFd(RawFd &&) = default;
+  RawFd &operator=(const RawFd &) = default;
+  RawFd &operator=(RawFd &&) = default;
+  // NOLINTNEXTLINE(modernize-use-equals-default): it must not be trivial.
+  ~RawFd() {}
+};
+
+namespace {
+
+RawFd NewFd(const void *absl_nonnull name) {
+  RawFd raw;
+  raw.status = Inlined(0);
+  if (OpenFails(name)) {
+    raw.status = Inlined(AnyErrno().raw_code());
+    return raw;
+  }
+  raw.fd = g_open.kernel.next_fd++;
+  ++g_open.kernel.open;
+  g_open.kernel.fds |= uint32_t{1} << static_cast<unsigned>(raw.fd);
+  return raw;
+}
+
+void CheckIsOpen(int fd) {
+  Check(fd >= 0 && fd < g_open.kernel.next_fd &&
+            ((g_open.kernel.fds >> static_cast<unsigned>(fd)) & 1) != 0,
+        "descriptor-not-open");
+}
+
+// A handle that answers ESTALE may show that the object is gone: its row goes
+// (ForgetIfGone, ForgetStale), and its hold's row with it.
+void MayForget() {
+  if (!Either("forgotten")) return;
+  g_open.exists = false;
+  g_open.held = false;
+}
+
+}  // namespace
+
+RawFd OpenByHandle(Context &, InodeId id,
+                   int) __asm__("_ZN4dcfs15OpenNodeToServeERNS_7ContextEli");
+RawFd OpenByHandle(Context &, InodeId id, int) {
+  Check(id == g_open.id, "open-inode");
+  RawFd raw = NewFd("open-by-handle");
+  if (raw.fd < 0) MayForget();
+  return raw;
+}
+RawFd Reopen(const int &fd,
+             int) __asm__("_ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi");
+RawFd Reopen(const int &fd, int) {
+  CheckIsOpen(fd);
+  return NewFd("reopen");
+}
+// Its argument stops owning the number (bedrock/syscalls.h).
+absl::Status CloseFd(int &fd) __asm__(
+    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE");
+absl::Status CloseFd(int &fd) {
+  CheckIsOpen(fd);
+  --g_open.kernel.open;
+  g_open.kernel.fds &= ~(uint32_t{1} << static_cast<unsigned>(fd));
+  fd = -1;
+  if (OpenFails("close")) return AnyErrno();
+  return absl::OkStatus();
+}
+
+// absl::StatusOr<BackingId> as it lies in memory.
+struct RawId {
+  const void *absl_nullable device = nullptr;
+  int32_t value = 0;
+  bool moved_from = false;
+};
+struct RawRegistration {
+  uintptr_t status = 0;
+  RawId id;
+  RawRegistration() = default;
+  RawRegistration(const RawRegistration &) = default;
+  RawRegistration(RawRegistration &&) = default;
+  RawRegistration &operator=(const RawRegistration &) = default;
+  RawRegistration &operator=(RawRegistration &&) = default;
+  // NOLINTNEXTLINE(modernize-use-equals-default): it must not be trivial.
+  ~RawRegistration() {}
+};
+constexpr int32_t kBackingId = 5;
+RawRegistration
+Register(const void *absl_nonnull device, const int &fd) __asm__(
+    "_ZN4dcfs9BackingId8RegisterERKNS_14FileDescriptorES3_");
+RawRegistration Register(const void *absl_nonnull device, const int &fd) {
+  CheckIsOpen(fd);
+  // The kernel has one for an inode while that is open.
+  // Pinned: FusePassthroughFactsTest.AnInodeHasOneRegistrationWhileItIsOpen
+  Check(!g_open.kernel.registered, "a-second-registration");
+  RawRegistration raw;
+  raw.status = Inlined(0);
+  raw.id = {.device = device, .value = kBackingId};
+  if (Either("register")) {
+    raw.status = Inlined(AnyErrno().raw_code());
+  } else {
+    g_open.kernel.registered = true;
+  }
+  return raw;
+}
+void Unregister(const RawId &id) __asm__("_ZN4dcfs9BackingIdD1Ev");
+void Unregister(const RawId &id) {
+  if (id.moved_from) return;
+  Check(g_open.kernel.registered, "a-second-end-of-the-registration");
+  g_open.kernel.registered = false;
+}
+
+// BEGIN or SAVEPOINT, `body`, and COMMIT or RELEASE.
+absl::Status
+OpenTransaction(sqlite3::Connection &, absl::FunctionRef<absl::Status()> body, sqlite3::Durability) __asm__(
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
+    "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
+absl::Status OpenTransaction(sqlite3::Connection &,
+                             absl::FunctionRef<absl::Status()> body,
+                             sqlite3::Durability) {
+  if (OpenFails("begin")) return AnyErrno();
+  bool held = g_open.held;
+  absl::Status status = body();
+  if (status.ok() && !OpenFails("commit")) return status;
+  g_open.held = held;
+  return status.ok() ? AnyErrno() : status;
+}
+
+// What the server says of the caller's rights (DirCacheFS::AskAsCaller).
+absl::Status AskServer(void *absl_nonnull, FuseRequest &, InodeId, int) __asm__(
+    "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_11FuseRequestEli");
+absl::Status AskServer(void *absl_nonnull, FuseRequest &, InodeId, int) {
+  if (!OpenFails("ask")) return absl::OkStatus();
+  MayForget();
+  return AnyErrno();
+}
+
+// A boundary stub's answer: no file's.
+absl::Status
+Refuse(void *absl_nonnull, FuseRequest &, InodeId, std::string_view, int) __asm__(
+    "_ZN4dcfs10DirCacheFS10RefuseStubERNS_11FuseRequestElNSt3__117basic_"
+    "string_viewIcNS3_11char_traitsIcEEEEi");
+absl::Status Refuse(void *absl_nonnull, FuseRequest &, InodeId,
+                    std::string_view, int) {
+  Check(false, "refused-as-a-stub");
+  return absl::OkStatus();
+}
+
+// The file's attributes: any mode, so that a directory's is among them.
+struct RawAttr {
+  uintptr_t status;
+  ReplyAttr value;
+};
+namespace {
+RawAttr AnyAttr(const void *absl_nonnull name) {
+  RawAttr raw = {.status = Inlined(0), .value = {}};
+  raw.value.attr.st.st_mode = Either("is-a-directory") ? S_IFDIR : S_IFREG;
+  if (OpenFails(name)) raw.status = Inlined(AnyErrno().raw_code());
+  return raw;
+}
+}  // namespace
+// (`void *`: DirCacheFS, whose members these are.)
+RawAttr RowOf(void *absl_nonnull,
+              InodeId) __asm__("_ZN4dcfs10DirCacheFS20RequireAttrOrRemovedEl");
+RawAttr RowOf(void *absl_nonnull, InodeId) { return AnyAttr("no-row"); }
+RawAttr
+FreshOf(void *absl_nonnull, InodeId, const ReplyAttr &, std::optional<InterruptionPoint>) __asm__(
+    "_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17"
+    "InterruptionPointEEE");
+RawAttr FreshOf(void *absl_nonnull, InodeId, const ReplyAttr &,
+                std::optional<InterruptionPoint>) {
+  RawAttr raw = AnyAttr("not-read");
+  if (raw.status != Inlined(0)) MayForget();
+  return raw;
+}
+
+struct RawStatx {
+  uintptr_t status;
+  struct statx value;
+};
+RawStatx OpenStatx(const int &fd) __asm__(
+    "_ZN4dcfs6StatFdERKNS_14FileDescriptorE");
+RawStatx OpenStatx(const int &fd) {
+  CheckIsOpen(fd);
+  RawStatx raw = {.status = Inlined(0), .value = {}};
+  if (Either("statx")) raw.status = Inlined(AnyErrno().raw_code());
+  return raw;
+}
+// NOLINTEND(misc-use-internal-linkage)
+
+absl::Status CheckInterrupted(Context &, InterruptionPoint) {
+  if (OpenFails("interrupted")) return ErrnoToStatus(EINTR, "");
+  return absl::OkStatus();
+}
+
+// Nothing, and no error, for an inode with no row.
+absl::Status HoldInode(Context &, InodeId id) {
+  Check(id == g_open.id, "hold-inode");
+  if (OpenFails("hold")) return AnyErrno();
+  g_open.held = g_open.exists;
+  return absl::OkStatus();
+}
+absl::StatusOr<bool> IsHeld(Context &, InodeId) {
+  if (OpenFails("is-held")) return AnyErrno();
+  return g_open.held;
+}
+absl::Status MarkHeld(Context &ctx, InodeId id, sqlite3::Durability) {
+  return HoldInode(ctx, id);
+}
+absl::Status MarkWrittenHeld(Context &ctx, InodeId id) {
+  return HoldInode(ctx, id);
+}
+absl::Status EndHold(Context &, InodeId) {
+  if (OpenFails("end-hold")) return AnyErrno();
+  g_open.held = false;
+  return absl::OkStatus();
+}
+
+// A writable open's phase 1: all of it, or nothing.
+absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
+                                     const SideEffectXattrs &) {
+  Check(id == g_open.id, "writes-inode");
+  if (OpenFails("phase-1")) {
+    g_open.phase_1_failed = true;
+    return AnyErrno();
+  }
+  g_open.marked = true;
+  g_open.held = g_open.exists;
+  return BeginMutation(
+      ctx, {}, [] { return absl::OkStatus(); }, DirtyNeeds::kWritten);
+}
+absl::StatusOr<Mutation> BeginMutation(Context &ctx, std::span<const InodeId>,
+                                       absl::FunctionRef<absl::Status()>,
+                                       DirtyNeeds, std::span<const InodeId>) {
+  return Mutation(&ctx);
+}
+// NOLINTBEGIN(readability-convert-member-functions-to-static): the class is
+// dcfs's own, whose members these are.
+Mutation::Mutation(Mutation &&other) noexcept : ctx_(other.ctx_) {}
+Mutation::~Mutation() = default;
+void Mutation::End() {}
+
+absl::Status FuseRequest::ReplyOpen(const OpenReply &open) {
+  ++g_open.replies;
+  g_open.handle = open.fh;
+  g_open.with_backing_id = open.backing_id.has_value();
+  if (open.backing_id.has_value()) {
+    Check(*open.backing_id == kBackingId, "reply-backing-id");
+  }
+  if (OpenFails("reply")) return AnyErrno();
+  return absl::OkStatus();
+}
+absl::Status FuseRequest::ReplyErrno(int) {
+  ++g_open.replies;
+  if (OpenFails("reply")) return AnyErrno();
+  return absl::OkStatus();
+}
+// NOLINTEND(readability-convert-member-functions-to-static)
+
+uint64_t SampleWriteError(const Context &, InodeId) { return 0; }
+// Sync state is no part of this.
+absl::Status MarkSyncFailed(Context &, InodeId, int) {
+  if (OpenFails("mark-sync-failed")) return AnyErrno();
+  return absl::OkStatus();
+}
+// The flags of the file, for the message of a refusal.
+absl::StatusOr<std::string> IoctlFd(const FileDescriptor &, unsigned int,
+                                    std::string_view, size_t) {
+  if (OpenFails("ioctl")) return AnyErrno();
+  using std::string_literals::operator""s;
+  return Either("immutable") ? "\x10\0\0\0"s : "\0\0\0\0"s;
+}
+void EndWrites(Context &, InodeId id) {
+  Check(id == g_open.id, "end-writes-inode");
+}
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the name.
+// The rest of a line (log_stubs.cc).
+void *absl_nonnull
+LogChars(void *absl_nonnull message, const char *absl_nonnull const &) __asm__(
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_");
+void *absl_nonnull LogChars(void *absl_nonnull message,
+                            const char *absl_nonnull const &) {
+  return message;
+}
+
+// A static of a function, made once: there is one thread.
+int GuardAcquireOnce(const uint8_t *absl_nonnull guard) __asm__(
+    "__cxa_guard_acquire");
+int GuardAcquireOnce(const uint8_t *absl_nonnull guard) {
+  return *guard == 0 ? 1 : 0;
+}
+void GuardReleaseOnce(uint8_t *absl_nonnull guard) __asm__(
+    "__cxa_guard_release");
+void GuardReleaseOnce(uint8_t *absl_nonnull guard) { *guard = 1; }
+
+// The seed of a hash table's order, which no result of a table depends on.
+uint8_t TableSeed() __asm__(
+    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv");
+uint8_t TableSeed() { return 0; }
+// NOLINTEND(misc-use-internal-linkage)
+
+}  // namespace dcfs
