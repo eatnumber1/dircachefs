@@ -565,7 +565,6 @@ dcfs/smoke_test.cc|TEST|misc-use-internal-linkage|1
 dcfs/sqlite.cc|ApplyOpenPragmas|const_local_value|1
 dcfs/sqlite.cc|Connection::Get|pointer_without_nullability|1
 dcfs/sqlite.cc|Connection::RunTransaction|happy_path_nested|1
-dcfs/sqlite.cc|ObserverOf|pointer_without_nullability|2
 dcfs/sqlite.cc|Statement::Get|pointer_without_nullability|1
 dcfs/sqlite.cc|Statement::Step|const_local_value|2
 dcfs/sqlite.cc|Statement::Step|pointer_without_nullability|2

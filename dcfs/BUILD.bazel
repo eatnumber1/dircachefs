@@ -284,6 +284,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["sqlite_test.cc"],
     deps = [
+      ":protocol_events",
       ":ret_check",
       ":sqlite",
       ":status",

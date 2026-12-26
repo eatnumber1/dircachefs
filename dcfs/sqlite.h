@@ -201,7 +201,11 @@ class Statement {
   Statement &operator=(const Statement &) = delete;
 
  private:
-  explicit Statement(sqlite3_stmt &stmt);
+  // `observer`: Connection::observer()'s.
+  Statement(sqlite3_stmt &stmt, ProtocolEvents *absl_nullable const &observer);
+
+  // Of a Statement() with no statement.
+  static constexpr ProtocolEvents *absl_nullable kNoObserver = nullptr;
 
   // Builds the absl::Status for a failing sqlite3_* return code `rc`
   // produced against this statement, pulling the detailed message from the
@@ -219,6 +223,7 @@ class Statement {
   absl::Status OutOfRange(int index, int64_t value) const;
 
   sqlite3_stmt *absl_nullable stmt_ = nullptr;
+  ProtocolEvents *absl_nullable const *absl_nonnull observer_ = &kNoObserver;
 };
 
 // A single SQLite connection. Move-only: exactly one Connection should own a
@@ -285,11 +290,12 @@ class Connection {
   // The testonly observer's cost counters (dcfs/protocol_events.h,
   // ProtocolEvents::SqliteStep and SqliteTransaction; step 26.4b): every
   // statement stepped on this connection and every outermost transaction
-  // begun is reported to `observer` (null: none). Kept on the sqlite3
-  // handle (sqlite3_set_clientdata), so it follows a moved Connection and
-  // reaches statements prepared outside the cache. Context's Observe sets
-  // it.
+  // begun is reported to `observer` (null: none), also a statement prepared
+  // before this call or outside the cache. Context's Observe sets it.
   void set_observer(ProtocolEvents *absl_nullable observer);
+  // Where the observer is kept: it stays there when the Connection moves, for
+  // the statements, none of which outlives the Connection.
+  ProtocolEvents *absl_nullable const &observer() const { return *observer_; }
 
   // The clean shutdown's WAL checkpoint (sqlite3_wal_checkpoint_v2,
   // SQLITE_CHECKPOINT_TRUNCATE): copies every frame into the database file
@@ -388,6 +394,8 @@ class Connection {
   absl::StatusOr<uint32_t> DataVersion() const;
 
   ::sqlite3 *absl_nullable db_ = nullptr;
+  std::unique_ptr<ProtocolEvents *absl_nullable> absl_nonnull observer_ =
+      std::make_unique<ProtocolEvents *>(nullptr);
   // Owns every Statement handed out by Prepared(). unique_ptr so that
   // pointers returned by Prepared() stay valid across map rehashes.
   absl::flat_hash_map<std::string, std::unique_ptr<Statement>> statement_cache_;

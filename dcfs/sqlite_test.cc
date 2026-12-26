@@ -28,6 +28,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -45,6 +46,7 @@ using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::SizeIs;
 
 std::string TestTmpFile(std::string_view name) {
   const char *tmpdir = std::getenv("TEST_TMPDIR");
@@ -208,6 +210,36 @@ TEST(ConnectionTest, CommittedSinceDurableFollowsAMove) {
   ASSERT_THAT(conn.MakeDurable(), IsOk());
   Connection moved = std::move(conn);
   EXPECT_THAT(moved.CommittedSinceDurable(), IsOkAndHolds(false));
+}
+
+// The statements a connection steps.
+class StepLog final : public ProtocolEvents {
+ public:
+  void SqliteStep(std::string_view sql) override { steps_.emplace_back(sql); }
+  const std::vector<std::string> &steps() const { return steps_; }
+
+ private:
+  std::vector<std::string> steps_ = {};
+};
+
+// The observer hears statements prepared before it was set, in the cache and
+// outside it, and after the connection moved, until it is taken away.
+TEST(ConnectionTest, TheObserverHearsStatementsPreparedBeforeIt) {
+  constexpr std::string_view kCached = "SELECT 1";
+  constexpr std::string_view kOutside = "SELECT 2";
+  ASSERT_OK_AND_ASSIGN(Connection conn, OpenMemory());
+  ASSERT_OK_AND_ASSIGN(Statement outside, Statement::Prepare(conn, kOutside));
+  ASSERT_OK_AND_ASSIGN(Statement * cached, conn.Prepared(kCached));
+  StepLog log;
+  conn.set_observer(&log);
+  EXPECT_THAT(cached->Step(), IsOkAndHolds(true));
+  EXPECT_THAT(outside.Step(), IsOkAndHolds(true));
+  Connection moved = std::move(conn);
+  EXPECT_THAT(cached->Step(), IsOkAndHolds(false));
+  EXPECT_THAT(log.steps(), ElementsAre(kCached, kOutside, kCached));
+  moved.set_observer(nullptr);
+  EXPECT_THAT(outside.Step(), IsOkAndHolds(false));
+  EXPECT_THAT(log.steps(), SizeIs(3));
 }
 
 // LeaveWalAsFound keeps a log that a crash left through a Close, and ends with

@@ -188,7 +188,9 @@ OutOfMemoryWatch::~OutOfMemoryWatch() {
 
 // --- Statement --------------------------------------------------------
 
-Statement::Statement(sqlite3_stmt &stmt) : stmt_(&stmt) {}
+Statement::Statement(sqlite3_stmt &stmt,
+                     ProtocolEvents *absl_nullable const &observer)
+    : stmt_(&stmt), observer_(&observer) {}
 
 Statement::Statement(Statement &&o) noexcept : Statement() {
   *this = std::move(o);
@@ -197,6 +199,7 @@ Statement::Statement(Statement &&o) noexcept : Statement() {
 Statement &Statement::operator=(Statement &&o) noexcept {
   using std::swap;
   swap(stmt_, o.stmt_);
+  swap(observer_, o.observer_);
   return *this;
 }
 
@@ -227,7 +230,7 @@ absl::StatusOr<Statement> Statement::Prepare(Connection &db,
     return InvalidArgumentErrorBuilder()
            << "Extra SQL text after first statement: " << tail;
   }
-  return Statement(*stmt);
+  return Statement(*stmt, db.observer());
 }
 
 absl::Status Statement::StatusFromRc(int rc) const {
@@ -301,24 +304,9 @@ bool Statement::ColumnIsNull(int index) {
   return sqlite3_column_type(stmt_, index) == SQLITE_NULL;
 }
 
-namespace {
-
-// The sqlite3_set_clientdata key of a connection's observer. Aligned to the 32
-// bytes that glibc's AVX2 strcmp loads at once: each statement compares it, and
-// near the end of a page, where the linker may put it, that takes more steps.
-alignas(32) constexpr char kObserverKey[] = "dcfs.observer";
-
-ProtocolEvents *ObserverOf(::sqlite3 *db) {
-  return db == nullptr ? nullptr
-                       : static_cast<ProtocolEvents *>(
-                             sqlite3_get_clientdata(db, kObserverKey));
-}
-
-}  // namespace
-
 absl::StatusOr<bool> Statement::Step() {
   VLOG(3) << "sqlite3_step: " << ExpandedSql();
-  if (ProtocolEvents *observer = ObserverOf(sqlite3_db_handle(stmt_))) {
+  if (ProtocolEvents *observer = *observer_) {
     observer->SqliteStep(Sql());
   }
   int rc = sqlite3_step(stmt_);
@@ -388,6 +376,7 @@ Connection::Connection(Connection &&o) noexcept : Connection() {
 Connection &Connection::operator=(Connection &&o) noexcept {
   using std::swap;
   swap(db_, o.db_);
+  swap(observer_, o.observer_);
   swap(statement_cache_, o.statement_cache_);
   swap(savepoint_depth_, o.savepoint_depth_);
   swap(sync_transaction_, o.sync_transaction_);
@@ -428,6 +417,7 @@ absl::Status Connection::Close() {
     return LastErrorStatus();
   }
   db_ = nullptr;
+  *observer_ = nullptr;
   return absl::OkStatus();
 }
 
@@ -619,7 +609,7 @@ absl::Status Connection::RunTransaction(
     absl::FunctionRef<absl::Status()> body) {
   int depth = savepoint_depth_;
   if (depth == 0) {
-    if (ProtocolEvents *observer = ObserverOf(db_)) {
+    if (ProtocolEvents *observer = *observer_) {
       observer->SqliteTransaction(sync_transaction_);
     }
     RETURN_IF_ERROR(Exec("BEGIN IMMEDIATE"));
@@ -702,7 +692,7 @@ int64_t Connection::LastInsertRowId() const {
 int64_t Connection::Changes() const { return sqlite3_changes64(db_); }
 
 void Connection::set_observer(ProtocolEvents *observer) {
-  sqlite3_set_clientdata(db_, kObserverKey, observer, nullptr);
+  *observer_ = observer;
 }
 
 bool Connection::InTransaction() const {

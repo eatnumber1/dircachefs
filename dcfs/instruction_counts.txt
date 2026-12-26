@@ -8,15 +8,15 @@
 # Rewrite with the command the failure prints.
 # shrink-only: count prefix=op/
 # op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION
-op/lookup 2289451
-op/getattr 1129998
-op/create 50978583
-op/write4k 9304263
+op/lookup 2277062
+op/getattr 1123198
+op/create 50629855
+op/write4k 9240013
 op/fsync 191378
-op/readdir100 162302675
-op/rename 59726196
-op/unlink 44379027
-op/release 7565953
+op/readdir100 161493567
+op/rename 59413752
+op/unlink 44159286
+op/release 7492452
 fn/lookup	402672	sqlite3VdbeExec
 fn/lookup	105000	sqlite3_column_int64
 fn/lookup	83573	free
@@ -28,12 +28,12 @@ fn/lookup	48400	__pthread_mutex_unlock_usercnt
 fn/lookup	45810	sqlite3VdbeSerialGet
 fn/lookup	44400	btreeBeginTrans
 fn/lookup	39031	__memcpy_avx_unaligned_erms
+fn/lookup	37444	__memcmp_avx2_movbe
 fn/lookup	37200	unixShmLock
 fn/lookup	36400	sqlite3Malloc
 fn/lookup	35200	allocateCursor
 fn/lookup	35101	sqlite3BtreeIndexMoveto
 fn/lookup	33200	releaseMemArray
-fn/lookup	32633	__memcmp_avx2_movbe
 fn/lookup	31500	getPageNormal
 fn/lookup	29400	sqlite3_column_type
 fn/lookup	27700	sqlite3VdbeHalt
@@ -62,10 +62,10 @@ fn/create	3826806	__memset_avx2_unaligned_erms
 fn/create	3746022	walChecksumBytes
 fn/create	1871776	pthread_mutex_lock
 fn/create	1700808	free
-fn/create	1530375	__memcpy_avx_unaligned_erms
+fn/create	1531308	__memcpy_avx_unaligned_erms
 fn/create	1317568	sqlite3Malloc
 fn/create	1286846	__pthread_mutex_unlock_usercnt
-fn/create	1053305	malloc
+fn/create	1053344	malloc
 fn/create	1044534	_int_malloc
 fn/create	636248	memjrnlWrite
 fn/create	606025	sqlite3BtreeInsert
@@ -85,13 +85,13 @@ fn/write4k	318553	free
 fn/write4k	224400	__pthread_mutex_unlock_usercnt
 fn/write4k	208000	sqlite3Malloc
 fn/write4k	195737	malloc
-fn/write4k	179014	__memcpy_avx_unaligned_erms
+fn/write4k	180214	__memcpy_avx_unaligned_erms
 fn/write4k	169194	_int_malloc
 fn/write4k	164500	absl::lts_20260817::ByChar::Find(std::__1::basic_string_view<char, std::__1::char_traits<char> >, unsigned long) const
 fn/write4k	128000	sqlite3BtreeInsert
 fn/write4k	117839	sqlite3BtreeIndexMoveto
 fn/write4k	114300	sqlite3VdbeRecordCompareWithSkip
-fn/write4k	103700	__memchr_avx2
+fn/write4k	103800	__memchr_avx2
 fn/write4k	101100	btreeBeginTrans
 fn/write4k	95300	sqlite3_step
 fn/write4k	91100	sqlite3_reset
@@ -119,11 +119,11 @@ fn/fsync	4500	dcfs::(anonymous namespace)::DecodeBody(dcfs::(anonymous namespace
 fn/fsync	4200	dcfs::FuseRequest::ReplyErrno(int)
 fn/readdir100	29838800	sqlite3VdbeExec
 fn/readdir100	11745000	sqlite3_column_int64
-fn/readdir100	8269606	_int_malloc
+fn/readdir100	8269618	_int_malloc
 fn/readdir100	5098800	sqlite3RunParser
-fn/readdir100	4827000	sqlite3VdbeSerialGet
+fn/readdir100	4827600	sqlite3VdbeSerialGet
 fn/readdir100	4236800	pthread_mutex_lock
-fn/readdir100	4115548	__memcpy_avx_unaligned_erms
+fn/readdir100	4113568	__memcpy_avx_unaligned_erms
 fn/readdir100	4106212	free
 fn/readdir100	3592800	yy_reduce
 fn/readdir100	3473600	resolveExprStep
@@ -137,17 +137,17 @@ fn/readdir100	2016300	sqlite3DbNNFreeNN
 fn/readdir100	1958600	sqlite3GetToken
 fn/readdir100	1611600	dcfs::(anonymous namespace)::DecodeAttr(dcfs::sqlite3::Statement&, int, dcfs::CachedAttr&)
 fn/readdir100	1487400	sqlite3VdbeIdxRowid
-fn/rename	7585870	sqlite3VdbeExec
+fn/rename	7586204	sqlite3VdbeExec
 fn/rename	6798297	__memset_avx2_unaligned_erms
 fn/rename	3039268	walChecksumBytes
 fn/rename	2325088	pthread_mutex_lock
 fn/rename	2017478	free
 fn/rename	1618069	sqlite3Malloc
-fn/rename	1600327	__memcpy_avx_unaligned_erms
+fn/rename	1600433	__memcpy_avx_unaligned_erms
 fn/rename	1598498	__pthread_mutex_unlock_usercnt
 fn/rename	1475349	_int_malloc
 fn/rename	1462582	sqlite3VdbeRecordCompareWithSkip
-fn/rename	1244187	malloc
+fn/rename	1244205	malloc
 fn/rename	956370	sqlite3BtreeIndexMoveto
 fn/rename	861732	sqlite3BtreeInsert
 fn/rename	631924	memjrnlWrite
@@ -157,27 +157,27 @@ fn/rename	560052	sqlite3MemMalloc
 fn/rename	515044	walIndexAppend
 fn/rename	510559	sqlite3BtreeTableMoveto
 fn/rename	497200	sqlite3_step
-fn/unlink	5853987	sqlite3VdbeExec
-fn/unlink	4733849	__memset_avx2_unaligned_erms
-fn/unlink	2407028	walChecksumBytes
+fn/unlink	5854052	sqlite3VdbeExec
+fn/unlink	4733968	__memset_avx2_unaligned_erms
+fn/unlink	2397996	walChecksumBytes
 fn/unlink	1684128	pthread_mutex_lock
-fn/unlink	1504122	_int_malloc
-fn/unlink	1483564	free
+fn/unlink	1510033	_int_malloc
+fn/unlink	1483509	free
 fn/unlink	1171215	sqlite3Malloc
 fn/unlink	1157838	__pthread_mutex_unlock_usercnt
-fn/unlink	921479	__memcpy_avx_unaligned_erms
-fn/unlink	919749	malloc
-fn/unlink	870087	sqlite3VdbeRecordCompareWithSkip
+fn/unlink	921976	__memcpy_avx_unaligned_erms
+fn/unlink	919767	malloc
+fn/unlink	870071	sqlite3VdbeRecordCompareWithSkip
 fn/unlink	708543	sqlite3BtreeIndexMoveto
 fn/unlink	574400	sqlite3VdbeHalt
-fn/unlink	485549	walIndexAppend
+fn/unlink	486837	walIndexAppend
 fn/unlink	473600	allocateCursor
 fn/unlink	445250	sqlite3BtreeInsert
 fn/unlink	410000	sqlite3_column_int64
 fn/unlink	405378	sqlite3MemMalloc
 fn/unlink	395600	releaseMemArray
 fn/unlink	372200	btreeCursor
-fn/release	1286634	sqlite3VdbeExec
+fn/release	1286598	sqlite3VdbeExec
 fn/release	451600	walChecksumBytes
 fn/release	270240	pthread_mutex_lock
 fn/release	233124	free
@@ -185,7 +185,7 @@ fn/release	185790	__pthread_mutex_unlock_usercnt
 fn/release	168989	sqlite3BtreeTableMoveto
 fn/release	165412	sqlite3Malloc
 fn/release	164465	__memcpy_avx_unaligned_erms
-fn/release	140537	malloc
+fn/release	140543	malloc
 fn/release	123300	btreeBeginTrans
 fn/release	121600	walIndexAppend
 fn/release	115200	unixShmLock
@@ -193,7 +193,7 @@ fn/release	109600	sqlite3_step
 fn/release	109200	sqlite3VdbeHalt
 fn/release	101506	sqlite3_reset
 fn/release	100000	sqlite3_column_int64
-fn/release	94940	sqlite3VdbeSerialGet
+fn/release	94976	sqlite3VdbeSerialGet
 fn/release	91200	releaseMemArray
 fn/release	90348	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_20260817::container_internal::FlatHashMapPolicy<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, st...
 fn/release	85500	getPageNormal
