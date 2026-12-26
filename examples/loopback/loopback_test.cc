@@ -138,6 +138,18 @@ TEST_F(LoopbackTest, ALargeDirectoryListsEveryName) {
   EXPECT_EQ(names.size(), kFiles);
 }
 
+// More files than the guest lets a process hold open (1024, or 4096 if it
+// asks): the kernel remembers them all.
+TEST_F(LoopbackTest, AsManyFilesAsTheKernelRemembersAreServed) {
+  constexpr int kFiles = 5000;
+  for (int i = 0; i < kFiles; ++i) {
+    ASSERT_THAT(WriteFile(Mount(absl::StrCat(i)), ""), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                       dcfs::ListDirectory(Mount("")));
+  EXPECT_EQ(names.size(), kFiles);
+}
+
 TEST_F(LoopbackTest, NamesMoveAndGo) {
   ASSERT_THAT(dcfs::Mkdir(Mount("dir")), IsOk());
   ASSERT_THAT(WriteFile(Mount("dir/old"), "kept"), IsOk());

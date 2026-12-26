@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <linux/limits.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
+#include <sys/resource.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -29,6 +30,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "bedrock/fork_split.h"
@@ -641,12 +643,30 @@ absl::Status GoToBackground() {
       .status();
 }
 
+// Lets this process hold open as many files as the kernel lets anyone
+// (fs.nr_open): Nodes has a descriptor for every object the kernel remembers,
+// and those are as many as its memory has room for.
+absl::Status RaiseFileLimit() {
+  ASSIGN_OR_RETURN(FileDescriptor file, syscalls::open("/proc/sys/fs/nr_open",
+                                                       O_RDONLY | O_CLOEXEC));
+  constexpr size_t kNumberSize = 32;  // more than the digits of any number
+  std::array<char, kNumberSize> text = {};
+  ASSIGN_OR_RETURN(size_t size, syscalls::read(file, text.data(), text.size()));
+  rlim_t files = 0;
+  if (!absl::SimpleAtoi(std::string_view(text.data(), size), &files)) {
+    return dcfs::InternalErrorBuilder() << "fs.nr_open is not a number";
+  }
+  return syscalls::setrlimit(RLIMIT_NOFILE,
+                             {.rlim_cur = files, .rlim_max = files});
+}
+
 }  // namespace
 
 absl::Status Serve(const MountRequest &request) {
   if ((request.flags & MS_REMOUNT) != 0) {
     return CallMount(request, /*data=*/"");
   }
+  RETURN_IF_ERROR(RaiseFileLimit());
   ASSIGN_OR_RETURN(
       FileDescriptor root,
       syscalls::open(request.source, O_PATH | O_DIRECTORY | O_CLOEXEC));
