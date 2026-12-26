@@ -56,9 +56,12 @@ TEST_F(DataErrorFactsTest,
                          BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
     constexpr size_t kPage = 4096;
     std::string data(kPage, 'x');
+    // The disk fails before there is anything to write: Linux v6.12 may write
+    // a page back at once (mm/page-writeback.c:wb_over_bg_thresh; the share of
+    // a disk that wrote little is 0, which v6.18 bounds from below).
+    ASSERT_THAT(FailWrites(), IsOk());
     ASSERT_THAT(BackingPwrite(file, data.data(), data.size(), 0),
                 absl_testing::IsOkAndHolds(data.size()));
-    ASSERT_THAT(FailWrites(), IsOk());
     auto step = [&](std::string_view what, const absl::Status &status) {
       steps.push_back(absl::StrCat(what, ": ", Result(status)));
     };

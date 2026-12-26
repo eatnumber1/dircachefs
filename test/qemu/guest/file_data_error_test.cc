@@ -115,9 +115,10 @@ TEST_F(FileDataErrorFactsTest,
       ASSERT_OK_AND_ASSIGN(FileDescriptor pusher,
                            BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
       std::string data(kPage, 'x');
+      // The disk fails first: see data_error_fsync_test.cc.
+      ASSERT_THAT(FailWrites(), IsOk());
       ASSERT_THAT(BackingPwrite(before, data.data(), data.size(), 0),
                   absl_testing::IsOkAndHolds(data.size()));
-      ASSERT_THAT(FailWrites(), IsOk());
       auto step = [&](std::string_view what, const absl::Status &status) {
         steps.push_back(absl::StrCat(what, ": ", Result(status)));
       };
