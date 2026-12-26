@@ -30,6 +30,6 @@ and whether it is modified, and so is every `.c` file of ours under
 `tools/` and `test/qemu/` and every `.c`, `.cc` and `.h` file under
 `third_party/`. `tools/repo_shape.py`
 fails on one with no row and on an `unmodified` copy whose sha256 is not
-the recorded one; `format.py` and the SPDX check skip the `unmodified`
+the recorded one; `//tools:format` and the SPDX check skip the `unmodified`
 copies and read the rest. To change a copy, mark its row `modified` in the
 same commit: it is then ours, test first, with every check (plan 25.63).

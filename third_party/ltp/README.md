@@ -53,8 +53,8 @@ What is here:
   `:pkg_config` tool from `pkg_config_stub.cc`. The release tarball has no
   pkg-config and configure fails fatally when none is on PATH (below).
   The stub is format-checked by
-  `tools/format_test.py:FormatTest.test_every_tracked_c_and_cxx_file_is_formatted`:
-  `tools/format.py:tracked_files` includes it, and
+  `//tools:format_test`:
+  `tools/format.h:TrackedFilesToFormat` includes it, and
   `tools/carried_copies.txt` marks it `ours`, not an exempt unmodified copy.
   It is not clang-tidy-checked by `tools/BUILD.bazel:style_checks_test`:
   that target's `style_findings` inputs do not include `//third_party/ltp`.

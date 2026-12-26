@@ -84,21 +84,36 @@ sh_binary(
     srcs = ["smoke_readonly.sh"],
 )
 
-# ---- Step 7.6a: the C and C++ format, with the pinned clang-format -----------
+# ---- The C and C++ format, with the pinned clang-format ------------------
 
-# `bazel run //tools:format` rewrites in place what differs from main;
-# `bazel run //tools:format -- --check` only reports (format.py).
-py_library(
+cc_library(
     name = "format_lib",
-    srcs = ["format.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":repo_shape_lib"],
+    testonly = True,
+    srcs = ["format.cc"],
+    hdrs = ["format.h"],
+    deps = [
+        ":command_runner",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
 )
 
-py_binary(
+# `bazel run //tools:format` rewrites in place what differs from main;
+# `bazel run //tools:format -- --check` only reports.
+cc_binary(
     name = "format",
-    srcs = ["format.py"],
+    testonly = True,
+    srcs = ["format_main.cc"],
     args = [
         "--clang-format=$(rootpath @dcfs_llvm//:bin/clang-format)",
         "--style=$(rootpath //:.clang-format)",
@@ -108,36 +123,73 @@ py_binary(
         "@dcfs_llvm//:bin/clang-format",
         "@dcfs_llvm//:runtime_libs",
     ],
-    main = "format.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":format_lib"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":format_lib",
+        ":process_runner",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:environment",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
 # Every tracked C and C++ file is formatted. The files are the test's declared
 # data (:all_cpp_files, the tracked ones: //tools:tree_files_test says so), and
-# so is the manifest of carried copies, the one other file the list reads.
-py_test(
+# so is the list of carried copies, the one other file the check reads.
+cc_test(
     name = "format_test",
     size = "small",
     timeout = "moderate",
-    srcs = ["format_test.py"],
-    args = [
-        "anchor=$(location //:tree_build)",
-        "clang_format=$(rootpath @dcfs_llvm//:bin/clang-format)",
-        "style=$(rootpath //:.clang-format)",
-    ],
+    srcs = ["format_test.cc"],
     data = [
         ":all_cpp_files",
         ":carried_copies.txt",
+        ":format",
         "//:.clang-format",
-        "//:tree_build",
         "@dcfs_llvm//:bin/clang-format",
         "@dcfs_llvm//:runtime_libs",
     ],
-    env = {"CPP_FILES": "$(rootpaths :all_cpp_files)"},
-    main = "format_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":format_lib"],
+    env = {
+        "CLANG_FORMAT": "$(rootpath @dcfs_llvm//:bin/clang-format)",
+        "CPP_FILES": "$(rootpaths :all_cpp_files)",
+        "FORMAT": "$(rootpath :format)",
+        "STYLE": "$(rootpath //:.clang-format)",
+        # git reads no configuration but this, commits as nobody, and starts no
+        # maintenance in the background, which could outlive the test.
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "t@example.com",
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "maintenance.auto",
+        "GIT_CONFIG_VALUE_0": "false",
+        "GIT_CONFIG_KEY_1": "gc.auto",
+        "GIT_CONFIG_VALUE_1": "0",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":command_runner",
+        ":format_lib",
+        ":process_runner",
+        ":script_test",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # ---- Step 26.8: banned symbols in the shipped binary --------------------
