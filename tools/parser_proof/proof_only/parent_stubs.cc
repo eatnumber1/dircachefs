@@ -36,6 +36,7 @@
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/proof/crucible.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
@@ -43,7 +44,6 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/sqlite.h"
-#include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/parent_ghost.h"
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/diff_coverage/diff_coverage.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -37,7 +38,9 @@ constexpr size_t kBranchFields = 4;
 constexpr std::string_view kSection = "Exempt changed lines";
 constexpr std::string_view kNoRecord = "(no coverage record)";
 constexpr std::string_view kKernelBugs = "tools/kernel_bugs/";
-constexpr std::string_view kProofOnly = "tools/parser_proof/proof_only/";
+// What only proofs use: no program runs it.
+constexpr std::array<std::string_view, 2> kProofOnly = {
+    "bedrock/proof/proof_only/", "tools/parser_proof/proof_only/"};
 
 // The first `count` of the comma-separated numbers `fields` of a line. A branch
 // of a block that never ran has the count "-", which is 0.
@@ -119,9 +122,10 @@ class Judgement {
   void JudgeUnknownFile(const std::string &file,
                         std::span<const ChangedLine> lines) {
     std::optional<std::string> reason = ReasonFor(file, kNoRecord);
-    if (!reason && file.starts_with(kProofOnly)) {
-      reason = absl::StrCat("a source only proofs run (", kProofOnly,
-                            "): no program runs it");
+    if (!reason && absl::c_any_of(kProofOnly, [&](std::string_view directory) {
+          return file.starts_with(directory);
+        })) {
+      reason = "a source only proofs run: no program runs it";
     }
     if (!reason) reason = ReasonForAll(file, lines);
     if (reason) {

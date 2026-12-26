@@ -29,10 +29,10 @@
 #include "bedrock/capability_set.h"
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
+#include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/io_ghost.h"
 
 namespace dcfs {

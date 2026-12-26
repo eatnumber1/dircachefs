@@ -19,9 +19,9 @@
 #include <utility>
 
 #include "absl/time/time.h"
+#include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
 #include "fusewire/fuse_wire.h"
-#include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/harness_common.h"
 
 namespace dcfs {

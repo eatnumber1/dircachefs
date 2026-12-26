@@ -3,8 +3,8 @@
 // values). Their symbols are C's, so each declaration names its symbol with
 // `__asm__`, and the function has a name of ours; a text, which the tool reads
 // as a C string, is a `const void *`.
-#ifndef TOOLS_PARSER_PROOF_CRUCIBLE_H_
-#define TOOLS_PARSER_PROOF_CRUCIBLE_H_
+#ifndef DCFS_BEDROCK_PROOF_CRUCIBLE_H_
+#define DCFS_BEDROCK_PROOF_CRUCIBLE_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -25,4 +25,4 @@ int64_t CrucibleInt64(const void *absl_nonnull name) __asm__(
 
 }  // namespace dcfs
 
-#endif  // TOOLS_PARSER_PROOF_CRUCIBLE_H_
+#endif  // DCFS_BEDROCK_PROOF_CRUCIBLE_H_

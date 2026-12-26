@@ -11,7 +11,7 @@
 #include <string_view>
 #include <utility>
 
-#include "tools/parser_proof/crucible.h"
+#include "bedrock/proof/crucible.h"
 
 namespace dcfs {
 

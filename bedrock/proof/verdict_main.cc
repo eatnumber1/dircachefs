@@ -10,9 +10,9 @@
 #include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
+#include "bedrock/proof/verdict.h"
 #include "bedrock/span_of.h"
 #include "bedrock/testonly/files.h"
-#include "tools/parser_proof/verdict.h"
 
 namespace {
 

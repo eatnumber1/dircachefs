@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // LOG and VLOG for the proofs of functions that go on after a line: nothing is
 // written. A line says what was done, and nothing decides by it. (`void *` is
-// absl's object for the message, whose header is absl's own; what io_stubs.cc
-// has of it is not repeated.)
+// absl's object for the message, whose header is absl's own; what
+// tools/parser_proof's io_stubs.cc has of it is not repeated.)
 #include <cstdint>
 #include <string>
 #include <string_view>

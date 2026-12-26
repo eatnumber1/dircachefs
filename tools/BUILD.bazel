@@ -683,6 +683,7 @@ genquery(
     expression = "filter('^//(?!bedrock[:/])', " +
                  "kind('cc_.* rule|system_header rule', " +
                  "deps(//bedrock:style_findings + " +
+                 "//bedrock/proof:style_findings + " +
                  "//bedrock/testonly:style_findings)))",
     opts = [
         "--output=label",
@@ -691,6 +692,7 @@ genquery(
     scope = [
         "//bedrock:style_findings",
         "//fusewire:style_findings",
+        "//bedrock/proof:style_findings",
         "//bedrock/testonly:style_findings",
         "//fusewire/testonly:style_findings",
     ],
@@ -3758,6 +3760,7 @@ cc_test(
         "$(rootpaths //bedrock:style_findings)",
         "$(rootpaths //fusewire:style_findings)",
         "$(rootpaths //dcfs/testonly:style_findings)",
+        "$(rootpaths //bedrock/proof:style_findings)",
         "$(rootpaths //bedrock/testonly:style_findings)",
         "$(rootpaths //fusewire/testonly:style_findings)",
         "$(rootpaths //test/qemu:style_findings)",
@@ -3799,6 +3802,7 @@ cc_test(
         "//bedrock:style_findings",
         "//fusewire:style_findings",
         "//dcfs/testonly:style_findings",
+        "//bedrock/proof:style_findings",
         "//bedrock/testonly:style_findings",
         "//fusewire/testonly:style_findings",
         "//examples/loopback:style_findings",
@@ -3980,6 +3984,7 @@ cc_binary(
 
 # The sources that :approved_macros_test scans.
 _CXX_SOURCES = [
+    "//bedrock/proof:all_cxx_sources",
     "//bedrock/testonly:all_cxx_sources",
     "//bedrock:all_cxx_sources",
     "//bench:all_cxx_sources",

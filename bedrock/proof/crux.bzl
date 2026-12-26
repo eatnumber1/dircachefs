@@ -4,7 +4,7 @@
 Two actions, both plain genrules so that the verdict is a build output Bazel
 caches by its inputs: `crux_module` turns the linked bitcode into the module
 crux-llvm reads, and `crux_run` runs the tool on it. The verdict is read, and
-judged, by verdict_test.cc.
+judged, by verdict_main.cc.
 """
 
 CRUX = "@crux_llvm//:crux-llvm-0.12-ubuntu-24.04-X64"
@@ -175,12 +175,12 @@ def crux_run(
         # The whole output goes beside the kept one, in the sandbox, where no
         # rule declares it.
         cmd = (out + run + " > $$OUT.full 2>&1; status=$$?; " +
-               "$(location //tools/parser_proof:verdict_keep) keep " +
+               "$(location //bedrock/proof:verdict_keep) keep " +
                "$$OUT.full " + keep + " > $$OUT; exit $$status")
     native.genrule(
         name = name,
         testonly = 1 if keep else None,
-        tools = ["//tools/parser_proof:verdict_keep"] if keep else [],
+        tools = ["//bedrock/proof:verdict_keep"] if keep else [],
         srcs = [
             module,
             "@crux_llvm//:all",

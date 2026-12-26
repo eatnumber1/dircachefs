@@ -13,28 +13,10 @@ its harness over the stubs of the calls (io_stubs.cc), with the paths merged.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
-load(":bitcode.bzl", "bitcode", "replaced_names")
+load("//bedrock/proof:bitcode.bzl", "bitcode", "replaced_names")
+load("//bedrock/proof:crux.bzl", "crux_module", "crux_run", "heap_name")
+load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
-load(":crux.bzl", "crux_module", "crux_run", "heap_name")
-
-def _plant_impl(ctx):
-    out = ctx.actions.declare_file(ctx.label.name + ".cc")
-    ctx.actions.expand_template(
-        template = ctx.file.src,
-        output = out,
-        substitutions = ctx.attr.substitutions,
-    )
-    return [DefaultInfo(files = depset([out]))]
-
-# `src` with each key of `substitutions` replaced by its value. A key that is
-# not in `src` plants nothing, and the canary of it is red.
-plant_source = rule(
-    implementation = _plant_impl,
-    attrs = {
-        "src": attr.label(allow_single_file = True),
-        "substitutions": attr.string_dict(),
-    },
-)
 
 def _defines(name_max):
     return ["NAME_MAX_LEN=%d" % name_max]
@@ -46,7 +28,7 @@ def _harness(name, source, defines, overrides, deps = [], keep = None):
         hdrs = ["harness_common.h"],
         local_defines = defines,
         deps = [
-            ":crucible",
+            "//bedrock/proof:crucible",
             ":expectations",
             ":row_shapes_lib",
             "//fusewire:fuse_wire",
@@ -61,7 +43,7 @@ def _harness(name, source, defines, overrides, deps = [], keep = None):
     bitcode(
         name = name + "_bc",
         dep = ":" + name + "_lib",
-        overrides = [":stubs"] + overrides,
+        overrides = ["//bedrock/proof:stubs"] + overrides,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     crux_module(name + "_module", ":" + name + "_bc")
@@ -95,7 +77,7 @@ def proof_shape(
         timeout = "short",
         args = ["valid", "$(rootpath :%s_crux.txt)" % name],
         data = [":" + name + "_crux.txt"],
-        deps = [":verdict_main_lib"],
+        deps = ["//bedrock/proof:verdict_main_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     if vacuity:
@@ -118,7 +100,7 @@ def proof_shape(
                     "vacuity-" + side,
                 ],
                 data = [":" + vacuous + "_crux.txt"],
-                deps = [":verdict_main_lib"],
+                deps = ["//bedrock/proof:verdict_main_lib"],
                 target_compatible_with = HOST_ONLY_COMPATIBLE,
             )
 
@@ -170,19 +152,7 @@ def canary(
         args = [mode, "$(rootpath :%s_crux.txt)" % name] +
                ([what] if what else []),
         data = [":" + name + "_crux.txt"],
-        deps = [":verdict_main_lib"],
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
-    )
-
-def verdict_test(name, run, args):
-    """Judges the output of the crux_run of `run` (verdict_main's arguments)."""
-    cc_test(
-        name = name,
-        size = "small",
-        timeout = "short",
-        args = [args[0], "$(rootpath :%s_crux.txt)" % run] + args[1:],
-        data = [":" + run + "_crux.txt"],
-        deps = [":verdict_main_lib"],
+        deps = ["//bedrock/proof:verdict_main_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
@@ -218,7 +188,7 @@ def call_run(
     bitcode(
         name = name + "_bc",
         dep = ":" + name + "_lib",
-        overrides = [":stubs", ":io_stubs"] + stubs,
+        overrides = ["//bedrock/proof:stubs", ":io_stubs"] + stubs,
         only_needed = True,
         last = last,
         not_inlined = not_inlined,
@@ -253,7 +223,8 @@ def call_proof(
     for each of `plants`, a break in `src` (a file of //dcfs) that crux must
     find: its name, what the disproved check is named, the text and what is put
     in its place; and `NAME_replaced_names_test`: the stubs replace of dcfs's
-    code what replaced_names.txt says, and nothing else.
+    code what replaced_names.txt and the engine's stubs_replaced_names.txt say,
+    and nothing else.
 
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
     the symbols that those define. `last` are the ones that replace a stub of
@@ -281,11 +252,16 @@ def call_proof(
         name = name + "_replaced_names_test",
         size = "small",
         timeout = "short",
-        data = [":" + name + "_replaced.txt", "replaced_names.txt"],
+        data = [
+            ":" + name + "_replaced.txt",
+            "replaced_names.txt",
+            "//bedrock/proof:stubs_replaced_names.txt",
+        ],
         env = {
             "BESIDE": " ".join(replaced),
             "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
-            "WRITTEN": "$(rootpath replaced_names.txt)",
+            "WRITTEN": "$(rootpath replaced_names.txt) " +
+                       "$(rootpath //bedrock/proof:stubs_replaced_names.txt)",
         },
         deps = [":replaced_names_test_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,

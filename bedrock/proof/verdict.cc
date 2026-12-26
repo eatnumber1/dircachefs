@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "tools/parser_proof/verdict.h"
+#include "bedrock/proof/verdict.h"
 
 #include <algorithm>
 #include <array>

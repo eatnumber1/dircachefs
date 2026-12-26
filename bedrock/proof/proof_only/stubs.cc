@@ -19,9 +19,9 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
-#include "tools/parser_proof/crucible.h"
 
 namespace dcfs {
 namespace {

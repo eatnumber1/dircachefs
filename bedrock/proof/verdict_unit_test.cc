@@ -6,8 +6,8 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
+#include "bedrock/proof/verdict.h"
 #include "gtest/gtest.h"
-#include "tools/parser_proof/verdict.h"
 
 namespace dcfs {
 namespace {

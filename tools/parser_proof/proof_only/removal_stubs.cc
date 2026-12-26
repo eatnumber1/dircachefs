@@ -24,6 +24,7 @@
 #include "absl/types/optional_ref.h"
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
+#include "bedrock/proof/crucible.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
@@ -32,7 +33,6 @@
 #include "dcfs/sqlite.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/proc_dir.h"
-#include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/removal_ghost.h"
 

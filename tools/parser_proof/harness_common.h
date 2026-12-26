@@ -19,9 +19,9 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
 #include "fusewire/fuse_wire.h"
-#include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/expectations.h"
 
 namespace dcfs {

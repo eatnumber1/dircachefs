@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the stubs of a proof replace is what is written down
-// (replaced_names.txt): `REPLACED` names the file of the symbols that both the
-// stubs and dcfs's code define (proofs.bzl, call_proof), `WRITTEN` the list,
-// and `BESIDE` what this proof replaces beside it, by spaces.
+// (replaced_names.txt, and the engine's
+// bedrock/proof/stubs_replaced_names.txt): `REPLACED` names the file of the
+// symbols that both the stubs and dcfs's code define (proofs.bzl, call_proof),
+// `WRITTEN` the lists, by spaces, and `BESIDE` what this proof replaces beside
+// them, by spaces.
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,9 +40,13 @@ std::vector<std::string> NamesOfList(std::string_view text) {
 TEST(ReplacedNamesTest, WhatTheStubsReplaceIsWrittenDown) {
   ASSERT_OK_AND_ASSIGN(std::string replaced,
                        ReadFileToString(RequiredVariable("REPLACED")));
-  ASSERT_OK_AND_ASSIGN(std::string list,
-                       ReadFileToString(RequiredVariable("WRITTEN")));
-  std::vector<std::string> written = NamesOfList(list);
+  std::vector<std::string> written;
+  for (const std::string &path : Names(RequiredVariable("WRITTEN"))) {
+    ASSERT_OK_AND_ASSIGN(std::string list, ReadFileToString(path));
+    for (std::string &name : NamesOfList(list)) {
+      written.push_back(std::move(name));
+    }
+  }
   for (std::string &name : Names(RequiredVariable("BESIDE"))) {
     written.push_back(std::move(name));
   }

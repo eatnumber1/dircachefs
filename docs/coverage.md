@@ -230,12 +230,12 @@ under `dcfs/`) is listed by the text `(no coverage record)`. A changed file
 with no record is also listed when rows match every one of its changed lines,
 as a line row lists a changed line of a file that has a record; one changed
 line no row matches leaves the file unlisted. A changed `.cc` under
-`tools/parser_proof/proof_only/` (the harnesses and stubs that only crux-llvm
-runs on bitcode) with no record needs no row: it is listed by its directory,
-and one that has a record is judged by it. A row without a
-reason is an error, and so is a table that is missing. The rows of "Gaps that
-cannot be covered" above are prose: when a change touches one of those lines,
-add its row here.
+`bedrock/proof/proof_only/` or `tools/parser_proof/proof_only/` (the harnesses
+and stubs that only crux-llvm runs on bitcode) with no record needs no row: it
+is listed by its directory, and one that has a record is judged by it. A row
+without a reason is an error, and so is a table that is missing. The rows of
+"Gaps that cannot be covered" above are prose: when a change touches one of
+those lines, add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
@@ -250,7 +250,7 @@ add its row here.
 | `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(auto count, Records(dir, buffer));` | the error side of a getdents64 on a directory just opened and being read by the one reader; the open is covered by the unreadable-directory case, and a read that fails after it does not happen on a local directory |
 | `tools/directories.cc` | `ASSIGN_OR_RETURN(count,` | the error side of a getdents64 on a directory just opened and being read by the one reader; the open is covered |
 | `tools/parser_proof/table_header_gen.cc` | `(no coverage record)` | the program the `row_shapes` and `reply_rules` genrules run to write row_shapes.h and reply_rules.h from the table; it is a few lines over row_shapes_text.cc and reply_rules_text.cc, which their own tests cover, and every proof builds with its output |
-| `tools/parser_proof/verdict_main.cc` | `(no coverage record)` | the main of the proof and canary tests, which the sanitizer and coverage builds skip; verdict.cc, which it calls, is covered by verdict_unit_test |
+| `bedrock/proof/verdict_main.cc` | `(no coverage record)` | the main of the proof and canary tests, which the sanitizer and coverage builds skip; verdict.cc, which it calls, is covered by verdict_unit_test |
 | `tools/fuse_extract/extract_main.cc` | `(no coverage record)` | the program the rows genrules run on the executor over a kernel's prepared tree; it links Clang, so no instrumented binary links it. table_check_test compares what it prints, byte for byte |
 | `tools/fuse_extract/table_regen.cc` | `(no coverage record)` | the one-command regeneration of the checked-in table (`bazel run`): no test runs it; table_check_test fails with its command when a file is stale, and compares the result |
 | `tools/licence_use/fixtures/approved_use.cc` | `(no coverage record)` | a source that //tools/licence_use:tree_test has read by the check, as text: no test binary links it, and nothing runs it |

@@ -17,9 +17,9 @@
 #include <limits>
 #include <optional>
 
+#include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
 #include "fusewire/fuse_wire.h"
-#include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/harness_common.h"
 #include "tools/parser_proof/reply_rules.h"
 

@@ -10,6 +10,7 @@
 # x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//bedrock/proof:verdict_test.bzl", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -21,34 +22,12 @@ load(
     "canary",
     "heap_canaries",
     "proof_shape",
-    "verdict_test",
 )
 load(":text_proofs.bzl", "text_proof")
 
 tree_files()
 
 package(default_testonly = True)
-
-# What the proofs trust besides crux-llvm and Z3, in one file (its header
-# says why none of it can hide a wrong accept or refuse).
-cc_library(
-    name = "stubs",
-    srcs = ["proof_only/stubs.cc"],
-    deps = [
-        ":crucible",
-        "//bedrock:span_of",
-        "//bedrock:status",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status",
-    ],
-)
-
-# The calls crux-llvm gives a program of its own (crucible.h).
-cc_library(
-    name = "crucible",
-    hdrs = ["crucible.h"],
-    deps = ["@absl//absl/base:nullability"],
-)
 
 # The expectation of each decoded request (expectations.h), for the proofs.
 cc_library(
@@ -163,62 +142,6 @@ cc_binary(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
-    ],
-)
-
-# What the verdict of a run is (verdict.h), and its test on canned outputs.
-cc_library(
-    name = "verdict",
-    srcs = ["verdict.cc"],
-    hdrs = ["verdict.h"],
-    deps = [
-        "@absl//absl/strings",
-    ],
-)
-
-# The main of the proof and canary tests: judges a crux output by the arguments.
-cc_library(
-    name = "verdict_main_lib",
-    testonly = True,
-    srcs = ["verdict_main.cc"],
-    alwayslink = True,
-    deps = [
-        ":verdict",
-        "//bedrock:span_of",
-        "//bedrock/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-# The lines of a crux output that the verdict reads, for a canary whose run
-# prints its whole memory (crux.bzl, crux_run's keep).
-cc_binary(
-    name = "verdict_keep",
-    testonly = True,
-    srcs = ["verdict_main.cc"],
-    visibility = ["//tools/parser_proof:__pkg__"],
-    deps = [
-        ":verdict",
-        "//bedrock:span_of",
-        "//bedrock/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-cc_test(
-    name = "verdict_unit_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["verdict_unit_test.cc"],
-    deps = [
-        ":verdict",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
     ],
 )
 
@@ -917,7 +840,7 @@ cc_library(
     name = "io_stubs",
     srcs = ["proof_only/io_stubs.cc"],
     deps = [
-        ":crucible",
+        "//bedrock/proof:crucible",
         ":io_ghost",
         "//bedrock:backing_syscalls",
         "//bedrock:capability_set",
@@ -1225,12 +1148,6 @@ call_proof(
 
 # A removal (removal_stubs.cc).
 cc_library(
-    name = "log_stubs",
-    srcs = ["proof_only/log_stubs.cc"],
-    deps = ["@absl//absl/base:nullability"],
-)
-
-cc_library(
     name = "removal_ghost",
     hdrs = ["removal_ghost.h"],
     deps = ["//dcfs:metadata_cache"],
@@ -1240,7 +1157,7 @@ cc_library(
     name = "removal_stubs",
     srcs = ["proof_only/removal_stubs.cc"],
     deps = [
-        ":crucible",
+        "//bedrock/proof:crucible",
         ":io_ghost",
         ":removal_ghost",
         "//dcfs:backing",
@@ -1345,7 +1262,7 @@ call_proof(
     source = "proof_only/harness_remove_child.cc",
     src = "dir_cache_fs.cc",
     stubs = [
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":removal_stubs",
     ],
     replaced = REMOVAL_STUBS,
@@ -1470,7 +1387,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["RMDIR"],
     stubs = [
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":removal_stubs",
     ],
     replaced = REMOVAL_STUBS,
@@ -1573,7 +1490,7 @@ call_proof(
     source = "proof_only/harness_release_record.cc",
     src = "backing.cc",
     stubs = [
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":release_stubs",
     ],
     replaced = RELEASE_STUBS,
@@ -1841,7 +1758,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     stubs = [
         ":hold_stubs",
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
     ],
     deps = RELEASE_DEPS + [
         "//dcfs:dir_cache_fs",
@@ -1979,7 +1896,7 @@ call_proof(
 cc_library(
     name = "text_harness",
     hdrs = ["text_harness.h"],
-    deps = [":crucible"],
+    deps = ["//bedrock/proof:crucible"],
 )
 
 text_proof(
@@ -2962,7 +2879,7 @@ call_proof(
     src = "backing.cc",
     stubs = [
         ":durable_stubs",
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
     ],
     replaced = DURABLE_STUBS,
     deps = DURABLE_DEPS,
@@ -3160,7 +3077,7 @@ call_proof(
     defines = ["ASK"],
     stubs = [
         ":durable_stubs",
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
     ],
     replaced = DURABLE_STUBS,
     deps = DURABLE_DEPS,
@@ -3210,7 +3127,7 @@ call_proof(
     defines = ["COMMIT"],
     stubs = [
         ":durable_stubs",
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
     ],
     replaced = DURABLE_STUBS,
     deps = DURABLE_DEPS,
@@ -3258,7 +3175,7 @@ call_proof(
     defines = ["UNHEARD"],
     stubs = [
         ":durable_stubs",
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
     ],
     replaced = DURABLE_STUBS,
     deps = DURABLE_DEPS,
@@ -3320,7 +3237,7 @@ call_proof(
     src = "backing.cc",
     stubs = [
         ":durable_stubs",
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":first_start_stubs",
     ],
     replaced = DURABLE_STUBS + FIRST_START_STUBS,
@@ -3572,7 +3489,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=false"],
     stubs = [
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":open_stubs",
     ],
     replaced = OPEN_STUBS,
@@ -3693,7 +3610,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=true"],
     stubs = [
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":open_stubs",
     ],
     replaced = OPEN_STUBS,
@@ -3789,7 +3706,7 @@ call_proof(
     source = "proof_only/harness_release_file.cc",
     src = "dir_cache_fs.cc",
     stubs = [
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":open_stubs",
         ":release_file_stubs",
     ],
@@ -4005,7 +3922,7 @@ call_proof(
     defines = ["GIVES=kLess"],
     stubs = [
         ":forget_stubs",
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":open_stubs",
     ],
     replaced = OPEN_STUBS + FORGET_STUBS,
@@ -4038,7 +3955,7 @@ call_proof(
     defines = ["GIVES=kAll"],
     stubs = [
         ":forget_stubs",
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":open_stubs",
     ],
     replaced = OPEN_STUBS + FORGET_STUBS,
@@ -4171,7 +4088,7 @@ call_proof(
     defines = ["GIVES=kTooMany"],
     stubs = [
         ":forget_stubs",
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":open_stubs",
     ],
     replaced = OPEN_STUBS + FORGET_STUBS,
@@ -4199,7 +4116,7 @@ call_proof(
     defines = ["GIVES=kUncounted"],
     stubs = [
         ":forget_stubs",
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":open_stubs",
     ],
     replaced = OPEN_STUBS + FORGET_STUBS,
@@ -4230,7 +4147,7 @@ call_proof(
     defines = ["GIVES=kTheRestAgain"],
     stubs = [
         ":forget_stubs",
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":open_stubs",
     ],
     replaced = OPEN_STUBS + FORGET_STUBS,
@@ -4457,7 +4374,7 @@ call_proof(
     source = "proof_only/harness_sync_file.cc",
     src = "sync_point.cc",
     stubs = [
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":sync_object_stubs",
         ":sync_point_stubs",
     ],
@@ -4892,7 +4809,7 @@ cc_library(
     name = "identity_stubs",
     srcs = ["proof_only/identity_stubs.cc"],
     deps = [
-        ":crucible",
+        "//bedrock/proof:crucible",
         ":identity_ghost",
         ":io_ghost",
         ":names_ghost",
@@ -5125,8 +5042,8 @@ OPEN_NODE_PLANTS = {
         ] + defines,
         stubs = [
             ":identity_stubs",
-            ":log_stubs",
             ":plain_stubs",
+            "//bedrock/proof:log_stubs",
         ],
         replaced = OPEN_NODE_STUBS,
         deps = OPEN_NODE_DEPS,
@@ -5169,7 +5086,7 @@ cc_library(
     name = "parent_stubs",
     srcs = ["proof_only/parent_stubs.cc"],
     deps = [
-        ":crucible",
+        "//bedrock/proof:crucible",
         ":io_ghost",
         ":parent_ghost",
         "//bedrock:backing_syscalls",
@@ -5373,7 +5290,7 @@ call_proof(
     source = "proof_only/harness_parent_of.cc",
     src = "backing.cc",
     stubs = [
-        ":log_stubs",
+        "//bedrock/proof:log_stubs",
         ":parent_stubs",
         ":plain_stubs",
     ],

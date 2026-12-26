@@ -19,9 +19,9 @@
 #include <span>
 #include <string_view>
 
+#include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
 #include "fusewire/fuse_wire.h"
-#include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/harness_common.h"
 #ifdef PLUS
 #include <sys/types.h>

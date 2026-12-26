@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Proving a function by crux-llvm on its bitcode, for any package: the bitcode
+# of a library (bitcode.bzl), the tool's run (crux.bzl), the verdict on its
+# output and a planted break (verdict_test.bzl), and the stubs every proof
+# needs. What is proved is in the package of the proofs. crux-llvm and Z3 are
+# prebuilt tools of the tests (MODULE.bazel, with hashes); they run on Linux
+# x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
+package(default_testonly = True)
+
+# The symbols that proof_only/stubs.cc replaces.
+exports_files(
+    ["stubs_replaced_names.txt"],
+    visibility = [
+        "//fusewire:__subpackages__",
+        "//tools:__subpackages__",
+    ],
+)
+
+# What the proofs trust besides crux-llvm and Z3, in one file (its header
+# says why none of it can hide a wrong accept or refuse).
+cc_library(
+    name = "stubs",
+    srcs = ["proof_only/stubs.cc"],
+    visibility = [
+        "//fusewire:__subpackages__",
+        "//tools:__subpackages__",
+    ],
+    deps = [
+        ":crucible",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+# The calls crux-llvm gives a program of its own (crucible.h).
+cc_library(
+    name = "crucible",
+    hdrs = ["crucible.h"],
+    visibility = [
+        "//fusewire:__subpackages__",
+        "//tools:__subpackages__",
+    ],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+# What the verdict of a run is (verdict.h), and its test on canned outputs.
+cc_library(
+    name = "verdict",
+    srcs = ["verdict.cc"],
+    hdrs = ["verdict.h"],
+    deps = [
+        "@absl//absl/strings",
+    ],
+)
+
+# The main of the proof and canary tests: judges a crux output by the arguments.
+cc_library(
+    name = "verdict_main_lib",
+    testonly = True,
+    srcs = ["verdict_main.cc"],
+    alwayslink = True,
+    visibility = [
+        "//fusewire:__subpackages__",
+        "//tools:__subpackages__",
+    ],
+    deps = [
+        ":verdict",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The lines of a crux output that the verdict reads, for a canary whose run
+# prints its whole memory (crux.bzl, crux_run's keep).
+cc_binary(
+    name = "verdict_keep",
+    testonly = True,
+    srcs = ["verdict_main.cc"],
+    visibility = [
+        "//fusewire:__subpackages__",
+        "//tools:__subpackages__",
+    ],
+    deps = [
+        ":verdict",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "verdict_unit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["verdict_unit_test.cc"],
+    deps = [
+        ":verdict",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A line of the log, for a function that goes on after it (log_stubs.cc).
+cc_library(
+    name = "log_stubs",
+    srcs = ["proof_only/log_stubs.cc"],
+    visibility = [
+        "//fusewire:__subpackages__",
+        "//tools:__subpackages__",
+    ],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+# Every C++ source of this package, for //tools:approved_macros_test;
+# tools/repo_shape.py checks that no package with C++ lacks this group.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph
+# (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual ones. Last of the tests: it takes the targets declared above it.
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()

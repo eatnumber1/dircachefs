@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef TOOLS_PARSER_PROOF_VERDICT_H_
-#define TOOLS_PARSER_PROOF_VERDICT_H_
+#ifndef DCFS_BEDROCK_PROOF_VERDICT_H_
+#define DCFS_BEDROCK_PROOF_VERDICT_H_
 
 #include <string>
 #include <string_view>
@@ -42,4 +42,4 @@ std::string KeepScanned(std::string_view text, std::string_view what);
 
 }  // namespace dcfs
 
-#endif  // TOOLS_PARSER_PROOF_VERDICT_H_
+#endif  // DCFS_BEDROCK_PROOF_VERDICT_H_

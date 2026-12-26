@@ -13,9 +13,9 @@
 #include <span>
 #include <string_view>
 
+#include "bedrock/proof/crucible.h"
 #include "fusewire/fuse_wire.h"
 #include "tools/fuse_extract/decoder_reference.h"
-#include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/expectations.h"
 #include "tools/parser_proof/harness_common.h"
 
