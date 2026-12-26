@@ -2067,6 +2067,40 @@ text_proof(
     ]
 ]
 
+text_proof(
+    name = "mount_path",
+    source = "proof_only/harness_mount_path.cc",
+    defines = ["MOST_BYTES=9"],
+    lib = "//dcfs:mounts_below",
+    src = "//dcfs:mounts_below.cc",
+    plants = [
+        (
+            "a_read_past_the_end",
+            "memory",
+            "if (field[i] == '\\\\' && i + 3 < field.size() &&",
+            "if (field[i] == '\\\\' && i + 3 <= field.size() &&",
+        ),
+        (
+            "a_digit_read_twice",
+            "path-length",
+            "      i += 4;\n",
+            "      i += 3;\n",
+        ),
+        (
+            "digits_swapped",
+            "path-bytes",
+            "(field[i + 1] - '0') * 64 + (field[i + 2] - '0') * 8 +",
+            "(field[i + 2] - '0') * 64 + (field[i + 1] - '0') * 8 +",
+        ),
+        (
+            "the_last_digit_lost",
+            "path-round-trip",
+            "                  (field[i + 3] - '0');\n",
+            "                  0;\n",
+        ),
+    ],
+)
+
 # The reads of xattrs (xattr_stubs.cc).
 cc_library(
     name = "xattr_ghost",
