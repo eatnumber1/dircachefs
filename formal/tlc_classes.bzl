@@ -304,6 +304,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_sync_clears_before_return_test": "small",  # 106
     "known_bug_sync_born_row_on_file_fsync_dir_failed_test": "small",  # 100
     "known_bug_sync_born_row_on_file_fsync_test": "small",  # 87
+    "known_bug_sync_clears_file_in_flight_test": "small",  # 68
     "known_bug_sync_by_file_fsync_test": "small",  # 265
     "known_bug_sync_clears_without_step_test": "small",  # 111
     "known_bug_sync_during_mutation_test": "small",  # 2,223
@@ -362,7 +363,10 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_cache_learns_at_commit_test": "default",  # 296,414
     "premise_cached_mode_current_test": "small",  # 992
     "premise_clear_only_after_sync_file_test": "small",  # 374
+    "premise_clear_only_after_sync_in_flight_test": "small",  # 34
+    "premise_clear_only_after_sync_name_test": "small",  # 39
     "premise_clear_only_after_sync_test": "small",  # 806
+    "premise_dead_row_unknown_mapping_test": "small",  # 5,861
     "premise_complete_never_hides_test": "small",  # 18,382
     "premise_crash_refines_test": "small",  # 1,557
     "premise_dirty_before_change_attrs_test": "small",  # 11

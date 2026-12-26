@@ -632,7 +632,7 @@ T_SyncClearDirty ==
 \* The cache's durable point (step 25.28b): the periodic sync point's, or
 \* an FSYNC's or FSYNCDIR's (requests the traces do not show).
 T_CacheDurable ==
-    /\ Ev("cache_durable") /\ CacheDurable /\ Matches(E, {})
+    /\ Ev("cache_durable") /\ MakeCacheDurable /\ Matches(E, {})
 
 \* An interruption point found the request interrupted (FUSE_INTERRUPT):
 \* it replies EINTR, ending a mutation past phase 1 without phase 3. The

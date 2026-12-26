@@ -382,26 +382,27 @@ UnsyncedPart(part(_)) == \E i \in 1..Len(bSeq) : part(bSeq[i]) # part(bCur)
 \* no record of F is left for the mark to cover, so F's clauses leave it
 \* out. Only FRetire, with "fretire": dcfs_atime.tla.)
 FRetires == ~fm.rm /\ fm'.rm
+FMarkGoes ==
+    /\ dbCur.fRow /\ dbCur.fDirty # "no" /\ dbCur'.fDirty = "no"
+    /\ ~FRetires
+FMutationMarkGoes ==
+    /\ dbCur.fRow /\ dbCur.fDirty = "mut" /\ dbCur'.fDirty # "mut"
+    /\ ~FRetires
 ClearOnlyAfterSync ==
     [][~CrashStep =>
          /\ dbCur.dirty /\ ~dbCur'.dirty =>
               ~UnsyncedPart(CoverPartD) /\ inflight = 0
          /\ dbCur.edirty /\ ~dbCur'.edirty =>
               ~UnsyncedPart(CoverPartE) /\ ge.inflight = 0
-         /\ dbCur.fRow /\ dbCur.fDirty = "mut" /\ dbCur'.fDirty # "mut"
-            /\ ~FRetires =>
+         /\ FMarkGoes \/ FMutationMarkGoes =>
               /\ ~UnsyncedPart(CoverPartF) \/ DeadUnadopted
                  \/ WrittenHeld(dbCur')
-              /\ ~UnsyncedPart(FNamePartF)
               /\ fm.inflight = 0
-         /\ dbCur.fRow /\ dbCur.fDirty # "no" /\ dbCur'.fDirty = "no"
-            /\ ~FRetires =>
-              /\ ~UnsyncedPart(CoverPartF) \/ DeadUnadopted
-                 \/ WrittenHeld(dbCur')
-              /\ \/ /\ ~UnsyncedPart(AtimePartF) \/ DeadUnadopted
-                    /\ fm.opens = 0
-                 \/ (dbCur'.fHeldMark /\ ~dbCur'.fValid)
-              /\ fm.inflight = 0
+         /\ FMutationMarkGoes => ~UnsyncedPart(FNamePartF)
+         /\ FMarkGoes =>
+              \/ /\ ~UnsyncedPart(AtimePartF) \/ DeadUnadopted
+                 /\ fm.opens = 0
+              \/ (dbCur'.fHeldMark /\ ~dbCur'.fValid)
       ]_vars
 
 \* (iii) Recovery forgets everything a dirty inode's records hold: D's
