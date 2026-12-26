@@ -380,6 +380,8 @@ constexpr int kSignalStatusBase = 128;
 // A program that could not be run, as a shell reports it (bash(1), "Exit
 // Status").
 constexpr int kNotRun = 127;
+// What a shell adds to the number of the signal that ended a program.
+constexpr int kKilledBySignal = 128;
 // The environment variables the gate hands to the gate that judges.
 constexpr char kJudgeVariable[] = "HISTORY_GATE_JUDGE";
 constexpr char kHeadVariable[] = "HISTORY_GATE_HEAD";
@@ -710,10 +712,28 @@ class Gate {
         git.ok() ? dcfs::RunProgram(*git, args, dcfs::Capture::kStdout)
                  : absl::StatusOr<dcfs::ProgramRun>(git.status());
     if (run.ok()) {
-      return {.code = WEXITSTATUS(run->wait_status),
+      int status = run->wait_status;
+      return {.code = WIFEXITED(status) ? WEXITSTATUS(status)
+                                        : kKilledBySignal + WTERMSIG(status),
               .out = std::move(run->output)};
     }
     return {};
+  }
+
+  // The output of a git whose silence would read as an answer (a clean
+  // checkout, a range of no commits), without the space at its ends. False if
+  // it failed, which is no verdict.
+  bool GitText(const std::vector<std::string> &args,
+               std::string *absl_nonnull text) {
+    GitResult run = Git(args);
+    if (run.code != 0) {
+      if (SignalPending()) return Interrupted();
+      return Die(absl::StrCat("`git ", absl::StrJoin(args, " "),
+                              "` failed (exit ", run.code,
+                              "); fix: run the gate again"));
+    }
+    *text = Trimmed(run.out);
+    return true;
   }
 
   std::optional<std::string> RevParse(std::string_view what) const {
@@ -1242,7 +1262,9 @@ bool Gate::Prepare() {
   if (!syscalls::chdir(wt_).ok()) {
     return Die(absl::StrCat("cannot enter ", wt_));
   }
-  if (!Git({"status", "--porcelain"}).out.empty()) {
+  std::string changed;
+  if (!GitText({"status", "--porcelain"}, &changed)) return false;
+  if (!changed.empty()) {
     return Die(absl::StrCat("the checkout ", wt_,
                             " is not clean; fix: commit "
                             "or stash what it holds (untracked files count), "
@@ -1251,8 +1273,11 @@ bool Gate::Prepare() {
   head_ = Env(kHeadVariable);
   if (head_.empty()) {
     GitResult symbolic = Git({"symbolic-ref", "-q", "HEAD"});
-    head_ = Trimmed(symbolic.code == 0 ? symbolic.out
-                                       : Git({"rev-parse", "HEAD"}).out);
+    if (symbolic.code == 0) {
+      head_ = Trimmed(symbolic.out);
+    } else if (!GitText({"rev-parse", "HEAD"}, &head_)) {
+      return false;
+    }
   }
   absl::StatusOr<std::string> scratch = syscalls::mkdtemp(
       absl::StrCat(kScratchRoot, "/", dcfs::kScratchPrefix, "XXXXXX"));
@@ -1858,7 +1883,8 @@ bool Gate::AfterRun(std::string_view mode,
 bool Gate::AtTip() {
   if (!Checkout(tip_)) return false;
   // A judged run's leftovers would be read in place of TIP's tree.
-  std::string leftovers = Git({"status", "--porcelain"}).out;
+  std::string leftovers;
+  if (!GitText({"status", "--porcelain"}, &leftovers)) return false;
   if (!leftovers.empty()) {
     return Die(absl::StrCat(
         "the checkout ", wt_, " is not clean at ", Short(tip_), " (",
@@ -1874,8 +1900,12 @@ bool Gate::AtTip() {
 // verdict, whether it passed or failed. (A change that was undone before the
 // run's end is not seen.)
 bool Gate::StillTip() {
-  std::string head(absl::StripAsciiWhitespace(Git({"rev-parse", "HEAD"}).out));
-  std::string changed = Git({"status", "--porcelain"}).out;
+  std::string head;
+  std::string changed;
+  if (!GitText({"rev-parse", "HEAD"}, &head) ||
+      !GitText({"status", "--porcelain"}, &changed)) {
+    return false;
+  }
   if (head == tip_ && changed.empty()) return true;
   return Die(absl::StrCat(
       "the tree changed under the gate: ", wt_, " was at ", Short(tip_),
@@ -1926,7 +1956,9 @@ bool Gate::CheckRange() {
                                "again"));
   }
   std::string range = absl::StrCat(base_, "..", tip_);
-  if (!Git({"rev-list", "--min-parents=2", range}).out.empty()) {
+  std::string merges;
+  if (!GitText({"rev-list", "--min-parents=2", range}, &merges)) return false;
+  if (!merges.empty()) {
     // CI's --pushed judges a range that already landed: only russ can fix it.
     std::string_view fix =
         mode_ == "--pushed"
@@ -1934,10 +1966,11 @@ bool Gate::CheckRange() {
             : "rebase the lane on main, which keeps no merge (AGENTS.md)";
     return Refuse(absl::StrCat(range, " has a merge commit; fix: ", fix));
   }
-  commits_ = SplitLines(Git({"rev-list", "--reverse", range}).out);
-  common_ = Trimmed(
-      Git({"rev-parse", "--path-format=absolute", "--git-common-dir"}).out);
-  return true;
+  std::string commits;
+  if (!GitText({"rev-list", "--reverse", range}, &commits)) return false;
+  commits_ = SplitLines(commits);
+  return GitText({"rev-parse", "--path-format=absolute", "--git-common-dir"},
+                 &common_);
 }
 
 // The file of Bazel's profile of the AFTER run MODE, beside the log.

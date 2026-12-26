@@ -45,6 +45,10 @@ constexpr int kManyVerdicts = 35;
 constexpr int kSighupExit = 129;
 constexpr int kSigintExit = 130;
 constexpr int kSigtermExit = 143;
+// Of a git that GitFailingWhen has fail.
+constexpr int kGitFailed = 128;
+// Of a program that SIGKILL ended (128 + 9).
+constexpr int kSigkillExit = 137;
 
 using ::absl_testing::IsOk;
 using ::testing::Eq;
@@ -2198,6 +2202,102 @@ TEST_F(BuiltCheckTest, ATipThatCannotBeCheckedOutAgainIsNoVerdict) {
 TEST_F(BuiltCheckTest, AFileThatAQueryLeavesInTheCheckoutIsNoVerdict) {
   Expect(2, "the tree changed under the gate", {fakebase_, "HEAD"},
          Judged({{"FAKE_QUERY_STRAY", "README.md"}}));
+}
+
+// A git that fails has no output, which would read as a clean checkout or as a
+// range of no commits: whichever of them fails, there is no verdict.
+class FailingGitTest : public HistoryGateTest {
+ protected:
+  // The gate of a good range, whose git fails when `condition` holds, ends
+  // with no verdict and names `command` (BASE and TIP in it are the range's)
+  // and `exit`.
+  void ExpectNoVerdict(std::string_view condition, std::string_view command,
+                       int exit = kGitFailed) {
+    Branch("good", base_);
+    Change("docs", [&] { Append("README.md", "more\n"); });
+    ForgetLogs();
+    std::string named =
+        absl::StrReplaceAll(command, {{"BASE", base_}, {"TIP", Rev("HEAD")}});
+    Expect(2,
+           absl::StrCat("history gate: `git ", named, "` failed (exit ", exit,
+                        "); fix: run the gate again"),
+           {base_, "HEAD"}, GitFailingWhen(condition));
+  }
+};
+
+TEST_F(FailingGitTest, OfTheStatusAtTheStart) {
+  ExpectNoVerdict("'status' in sys.argv", "status --porcelain");
+}
+
+TEST_F(FailingGitTest, OfTheStatusAfterTheTests) {
+  ExpectNoVerdict(
+      absl::StrCat("'status' in sys.argv and os.path.exists('", log_, "')"),
+      "status --porcelain");
+}
+
+TEST_F(FailingGitTest, OfTheHeadAfterTheTests) {
+  ExpectNoVerdict(absl::StrCat("sys.argv[1:] == ['rev-parse', 'HEAD'] and "
+                               "os.path.exists('",
+                               log_, "')"),
+                  "rev-parse HEAD");
+}
+
+TEST_F(FailingGitTest, OfTheSearchForMergeCommits) {
+  ExpectNoVerdict("'--min-parents=2' in sys.argv",
+                  "rev-list --min-parents=2 BASE..TIP");
+}
+
+TEST_F(FailingGitTest, OfTheListOfCommits) {
+  ExpectNoVerdict("'--reverse' in sys.argv", "rev-list --reverse BASE..TIP");
+}
+
+// The first look at TIP's checkout, before anything runs there.
+TEST_F(FailingGitTest, OfTheStatusOfTheCheckoutAtTip) {
+  std::string head =
+      absl::StrCat(Trim(Git({"rev-parse", "--absolute-git-dir"})), "/HEAD");
+  Branch("good", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Expect(
+      2, "history gate: `git status --porcelain` failed (exit 128)",
+      {base_, "HEAD"},
+      GitFailingWhen(absl::StrCat("'status' in sys.argv and open('", head,
+                                  "').read().strip() == '", Rev("HEAD"), "'")));
+  EXPECT_EQ(Log(), "") << "a tree that nobody looked at was tested";
+}
+
+TEST_F(FailingGitTest, ThatIsNotThereIsNoVerdict) {
+  std::string empty = absl::StrCat(root_, "/empty");
+  Run("mkdir", {empty});
+  Expect(2, "no commit HEAD", {base_, "HEAD"}, {{"PATH", empty}});
+}
+
+TEST_F(FailingGitTest, OfADetachedHeadAtTheStart) {
+  Git({"checkout", "-q", "--detach", base_});
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Expect(2, "history gate: `git rev-parse HEAD` failed (exit 128)",
+         {base_, Rev("HEAD")},
+         GitFailingWhen("sys.argv[1:] == ['rev-parse', 'HEAD']"));
+}
+
+// The signal that ends the gate may end its git too: that is the signal's end
+// and not a git to run again.
+TEST_F(FailingGitTest, WithASignalToTheGateIsTheSignalsEnd) {
+  Branch("good", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Result run = Gate({base_, "HEAD"},
+                    GitFailingWhen(absl::StrCat(
+                        "'status' in sys.argv and os.path.exists('", log_,
+                        "') and os.kill(os.getppid(), 15) is None")));
+  EXPECT_EQ(run.code, kSigtermExit) << run.out;
+  EXPECT_THAT(run.out, Not(HasSubstr("run the gate again")));
+}
+
+// One that a signal kills has no exit status, which is not exit 0.
+TEST_F(FailingGitTest, KilledByASignal) {
+  ExpectNoVerdict("'status' in sys.argv and os.kill(os.getpid(), 9) is None",
+                  "status --porcelain", kSigkillExit);
 }
 
 // The hook: nothing is guarded until the checkout opts in.
