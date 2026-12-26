@@ -19,6 +19,13 @@ dual-license those as GPL and polyform, and then prove dcfs against the
 stand-ins"). They include nothing else of the repository, and nothing of
 Abseil, so that the first proof has no code that the GPL does not go with.
 
+`linked_licences_kernel_test` here and `linked_licences_of_proofs_dcfs_test` in
+`tools/parser_proof` read the source files linked into every module of their
+package. The first fails on a file of dcfs beside the kernel's code, the second
+on a file under the GPL alone beside dcfs's. A new package of proofs calls
+`linked_licences_tests` (`tools/parser_proof/linked_licences.bzl`) too. A
+module of the kernel's code is private to this package.
+
 ## What is proved
 
 The seven calls of a switch to the caller and back: `setfsuid`, `setfsgid`,

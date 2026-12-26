@@ -6,6 +6,7 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
+load("//tools/parser_proof:linked_licences.bzl", "linked_licences_tests")
 load(":kernel_bitcode.bzl", "kernel_bitcode")
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
 
@@ -171,6 +172,9 @@ stand_in_canary(
     kernel = ":kernel_that_gives_no_capability_back",
     what = "as-the-stand-in",
 )
+
+# No code of dcfs is linked with the kernel's.
+linked_licences_tests(name = "linked_licences")
 
 filegroup(
     name = "all_cxx_sources",

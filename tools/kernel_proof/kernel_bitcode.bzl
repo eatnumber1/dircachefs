@@ -10,6 +10,7 @@ the glue's definitions over the kernel's.
 
 load("//bedrock/proof:crux.bzl", "TARGETS")
 load("//third_party/linux:linux.bzl", "linux_kernel")
+load("//tools/parser_proof:linked_licences.bzl", "KERNEL_CODE")
 
 # The calls (kernel/), the capability rules (security/), the boot task that
 # makes them (init/, fs/), and what those call.
@@ -120,6 +121,7 @@ def kernel_bitcode(name, tarball, patch, plant = None):
                " --override=" + text % "glue" +
                " | sed -E " + _REWRITE +
                " | $(location @dcfs_llvm//:bin/llvm-as) -o $@"),
+        tags = [KERNEL_CODE],
         target_compatible_with = TARGETS,
         tools = [
             "@dcfs_llvm//:bin/llvm-as",

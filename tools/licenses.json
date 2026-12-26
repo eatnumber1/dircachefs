@@ -30,6 +30,7 @@
     "@@//tools/kernel_proof:": "GPL-2.0-only",
     "@@//tools/kernel_proof:credential_calls": "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0",
     "@@//tools/kernel_proof:credential_calls_header": "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0",
+    "@@+http_archive+llvm-raw": "Apache-2.0 WITH LLVM-exception",
     "@@+http_file+lkl_archive": "GPL-2.0-only",
     "@@gawk+": "GPL-3.0-or-later"
   },
