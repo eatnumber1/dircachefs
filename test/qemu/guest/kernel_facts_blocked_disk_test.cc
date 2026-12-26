@@ -61,6 +61,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::SizeIs;
 
 // The caller's exit status.
 constexpr int kCallWorked = 20;
@@ -470,6 +471,62 @@ class BlockedCallTest : public BlockedDiskTest {
  protected:
   void SetUp() override {}
 
+  // On `disk`, a `fstype`, with a directory's blocks in memory and the disk
+  // held: a listing of it is answered, while an open of a file in it by its
+  // handle, which reads no name, waits for the file's inode.
+  void ExpectAListingWaitsForNoInode(std::string_view disk,
+                                     std::string_view fstype) {
+    UseDisk(disk, fstype);
+    if (HasFatalFailure()) return;
+    std::string dir = absl::StrCat(mount_point_, "/listed");
+    // Between the inodes of the directory and of its last file: more than
+    // ext4 and btrfs read ahead. ext4 takes 32 blocks of 16 inodes
+    // (fs/ext4/super.c, inode_readahead_blks). A listing on btrfs takes those
+    // of the 33 leaves after each one it reads that lie within 64 KiB of it on
+    // the disk (fs/btrfs/ctree.c:reada_for_search, Linux v6.18). A leaf is
+    // 16 KiB and holds these files' contents (max_inline, 2048 bytes), so 8
+    // files at most: 75 leaves lie between.
+    constexpr int kFilesBetween = 600;
+    constexpr size_t kFileBytes = 2000;
+    std::string contents(kFileBytes, 'b');
+    ASSERT_THAT(Mount(), IsOk());
+    ASSERT_THAT(MakeDirectory(dir), IsOk());
+    for (int i = 0; i < kFilesBetween; ++i) {
+      ASSERT_THAT(WriteStringToFile(absl::StrCat(dir, "/", i), contents),
+                  IsOk());
+    }
+    ASSERT_THAT(WriteStringToFile(absl::StrCat(dir, "/last"), "l"), IsOk());
+    // As in MakeTargets. New files, whatever ran on the disk before: their
+    // directory is.
+    ASSERT_THAT(MakeDirectory(absl::StrCat(mount_point_, "/later")), IsOk());
+    ASSERT_THAT(MakeOtherFiles("later/"), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileHandle handle, HandleOf(dir, "last"));
+    ASSERT_THAT(Unmount(), IsOk());
+    ASSERT_THAT(Mount(), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor root,
+        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+    ASSERT_THAT(WriteStringToFile("/proc/sys/vm/drop_caches", "3\n"), IsOk());
+    ASSERT_THAT(ListDirectory(dir), IsOkAndHolds(SizeIs(kFilesBetween + 1)));
+
+    ASSERT_THAT(dm_->Suspend(), IsOk());
+    ASSERT_OK_AND_ASSIGN(Caller lists, StartCaller(/*handles=*/false, [&] {
+                           return ListDirectory(dir).status();
+                         }));
+    caller_pid_ = lists.pid;
+    EXPECT_THAT(StateOf(lists.pid), IsOkAndHolds('Z')) << "it has its answer";
+    ExpectCallerWorked(lists);
+    ASSERT_THAT(dm_->Suspend(), IsOk());
+    ASSERT_OK_AND_ASSIGN(Caller opens, StartCaller(/*handles=*/false, [&] {
+                           return handle.OpenOn(root, O_PATH).status();
+                         }));
+    caller_pid_ = opens.pid;
+    EXPECT_THAT(StateOf(opens.pid), IsOkAndHolds('D')) << "no inode in memory";
+    ExpectCallerWorked(opens);
+    ASSERT_THAT(root.Close(), IsOk());
+    ASSERT_THAT(Unmount(), IsOk());
+  }
+
   // Each call of blocked_calls_ on `disk`, a `fstype`, with everything but the
   // file system's root uncached and the disk held.
   void ExpectNoneInterrupted(std::string_view disk, std::string_view fstype) {
@@ -484,11 +541,21 @@ class BlockedCallTest : public BlockedDiskTest {
   }
 
  private:
+  // Lets the disk go and waits for the end of `caller`, whose call worked.
+  void ExpectCallerWorked(const Caller &caller) {
+    ASSERT_THAT(dm_->Resume(), IsOk());
+    int status = 0;
+    ASSERT_THAT(syscalls::waitpid(caller.pid, &status, 0), IsOk());
+    caller_pid_ = 0;
+    ASSERT_TRUE(WIFEXITED(status)) << DescribeWaitStatus(status);
+    EXPECT_EQ(WEXITSTATUS(status), kCallWorked);
+  }
+
   std::string DirOf(const BlockedCall &call) const {
     return absl::StrCat(mount_point_, "/", call.name);
   }
 
-  absl::Status MakeOtherFiles(std::string_view prefix) {
+  absl::Status MakeOtherFiles(std::string_view prefix) const {
     // chosen: a leaf of 16 KiB holds some 40 files, and an inode chunk of xfs
     // 64.
     constexpr int kFiles = 400;
@@ -497,6 +564,13 @@ class BlockedCallTest : public BlockedDiskTest {
           WriteStringToFile(absl::StrCat(mount_point_, "/", prefix, i), "o"));
     }
     return absl::OkStatus();
+  }
+
+  static absl::StatusOr<FileHandle> HandleOf(const std::string &dir,
+                                             std::string_view name) {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+    return FileHandle::FromDirEntry(fd, name);
   }
 
   // One directory for each call, far from both ends of btrfs's one tree of
@@ -521,11 +595,7 @@ class BlockedCallTest : public BlockedDiskTest {
   // call on a descriptor needs, and the disk held.
   absl::StatusOr<CallTarget> HoldTheDisk(const BlockedCall &call) {
     RETURN_IF_ERROR(Mount());
-    ASSIGN_OR_RETURN(
-        FileDescriptor dir,
-        BackingOpenat(DirFd::Cwd(), DirOf(call), O_RDONLY | O_DIRECTORY));
-    ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromDirEntry(dir, "f"));
-    RETURN_IF_ERROR(dir.Close());
+    ASSIGN_OR_RETURN(FileHandle handle, HandleOf(DirOf(call), "f"));
     RETURN_IF_ERROR(Unmount());
     RETURN_IF_ERROR(Mount());
     ASSIGN_OR_RETURN(
@@ -594,6 +664,18 @@ TEST_F(BlockedCallTest, NoCallIsInterruptedByAHandledSignalOnXfs) {
 }
 TEST_F(BlockedCallTest, NoCallIsInterruptedByAHandledSignalOnBtrfs) {
   ExpectNoneInterrupted("sdc", "btrfs");
+}
+
+// getdents64 says a file's name, inode number and type from the directory
+// alone, so a file whose inode cannot be read is listed like any other.
+TEST_F(BlockedCallTest, AListingWaitsForNoInodeOnExt4) {
+  ExpectAListingWaitsForNoInode("sda", "ext4");
+}
+TEST_F(BlockedCallTest, AListingWaitsForNoInodeOnXfs) {
+  ExpectAListingWaitsForNoInode("sdb", "xfs");
+}
+TEST_F(BlockedCallTest, AListingWaitsForNoInodeOnBtrfs) {
+  ExpectAListingWaitsForNoInode("sdc", "btrfs");
 }
 
 }  // namespace

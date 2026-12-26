@@ -53,6 +53,8 @@
 #include <fcntl.h>
 #include <linux/stat.h>
 
+#include <array>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -67,6 +69,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -117,6 +120,24 @@ absl::Status StatRepeatedly(const FileDescriptor &fd, int rounds,
     }
   }
   return absl::OkStatus();
+}
+
+// A directory removed while a descriptor on it is held: getdents64 of it gives
+// neither "." and ".." nor an end, but ENOENT (fs/readdir.c:iterate_dir).
+TEST(HeldDescriptorFactsTest, AHeldDirectoryThatWasRemovedIsENOENT) {
+  std::string dir = absl::StrCat(TestTmp(), "/removed");
+  ASSERT_THAT(Mkdir(dir), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor held,
+      BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR), IsOk());
+  // chosen: room for a record; the call fails before it writes any.
+  constexpr size_t kRecordBytes = 1024;
+  std::array<char, kRecordBytes> records = {};
+  EXPECT_EQ(
+      StatusToErrno(
+          BackingGetdents64(held, records.data(), records.size()).status()),
+      ENOENT);
 }
 
 TEST(HeldDescriptorFactsTest, FstatAndStatxOfAHeldFileReadNothing) {

@@ -4091,6 +4091,7 @@ cc_library(
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:status",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -5012,6 +5013,7 @@ kernel_facts_test(
         ":guest",
         ":observed",
         "//dcfs:backing_syscalls",
+        "//dcfs:dirents",
         "//dcfs:fuse_wire",
         "//dcfs:linux_uapi_fuse",
         "//dcfs:span_of",

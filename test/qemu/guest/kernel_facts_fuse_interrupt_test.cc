@@ -1116,6 +1116,83 @@ TEST(KernelFactsFuseInterruptTest,
   }
 }
 
+// The program below: it reads directory `dir` to its end, where the second
+// getdents64 is the one the test interrupts.
+absl::Status ReadInterruptedOnce(const std::string &dir) {
+  RETURN_IF_ERROR(syscalls::sigaction(SIGUSR1, CatchOne));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  std::array<char, kPage> buffer = {};
+  ASSIGN_OR_RETURN(auto first,
+                   BackingGetdents64(fd, buffer.data(), buffer.size()));
+  absl::Status second =
+      BackingGetdents64(fd, buffer.data(), buffer.size()).status();
+  ASSIGN_OR_RETURN(auto third,
+                   BackingGetdents64(fd, buffer.data(), buffer.size()));
+  if (first == 0 || second.ok() || StatusToErrno(second) != EINTR ||
+      third != 0) {
+    return InternalErrorBuilder() << "not entries, EINTR and the end";
+  }
+  return absl::OkStatus();
+}
+
+// A READDIR that is the device's next message once every other one before it
+// is answered; not answered itself.
+struct HeldReaddir {
+  std::string message;
+  uint64_t unique = 0;
+  uint64_t offset = 0;
+};
+
+absl::StatusOr<HeldReaddir> NextReaddir(RawFuse &fuse) {
+  while (std::optional<std::string> message = fuse.Next()) {
+    ASSIGN_OR_RETURN(DecodedRequest request,
+                     DecodeDeviceMessage(std::span<const char>(*message),
+                                         SessionState::kInitialized));
+    if (const auto *read = std::get_if<ReaddirRequest>(&request.body)) {
+      uint64_t unique = request.header.unique;
+      uint64_t offset = read->offset;
+      return HeldReaddir{
+          .message = *std::move(message), .unique = unique, .offset = offset};
+    }
+    fuse.Take(*std::move(message));
+  }
+  return InternalErrorBuilder() << "the connection ended before a READDIR";
+}
+
+// A signal reaches a listing as it does any request, and an answer of EINTR is
+// the result of that getdents64 alone: the descriptor keeps its place, and the
+// next getdents64 asks from there again.
+TEST(KernelFactsFuseInterruptTest, AnEintrAnswerToAReaddirLeavesThePlace) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("eintr_readdir", {}));
+  if (std::optional<std::string> init = fuse->Next()) {
+    fuse->Take(*std::move(init));
+  }
+  ASSERT_OK_AND_ASSIGN(pid_t pid, syscalls::fork());
+  if (pid == 0) {
+    ExitUnlessOk(ReadInterruptedOnce(fuse->In("d")));
+    syscalls::_exit(0);
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
+  ASSERT_OK_AND_ASSIGN(HeldReaddir first, NextReaddir(*fuse));
+  EXPECT_EQ(first.offset, 0u);
+  fuse->Take(std::move(first.message));
+
+  ASSERT_OK_AND_ASSIGN(HeldReaddir second, NextReaddir(*fuse));
+  EXPECT_GT(second.offset, 0u);
+  ASSERT_THAT(syscalls::pidfd_send_signal(pidfd, SIGUSR1), IsOk());
+  ExpectInterruptOf(*fuse, second.unique);
+  fuse->Fail(second.unique, ReplyError::Of<EINTR>());
+
+  ASSERT_OK_AND_ASSIGN(HeldReaddir third, NextReaddir(*fuse));
+  EXPECT_EQ(third.offset, second.offset);
+  fuse->Take(std::move(third.message));
+  int status = WaitForEnd(pid);
+  ASSERT_TRUE(WIFEXITED(status)) << DescribeWaitStatus(status);
+  EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
 // The pid a request carries is the caller's thread id in the pid namespace of
 // the process that mounted (fs/fuse/req.c: pid_nr_ns(task_pid(current),
 // fc->pid_ns); fs/fuse/inode.c takes fc->pid_ns from the mounting task). A

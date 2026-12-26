@@ -4559,8 +4559,8 @@ absl::Status DirCacheFS::ResolveForListing(
   if (!resolves.ok()) {
     // The directory's own failure: the backing's listing gives no name either.
     // One that is gone has no row any more: ENOENT, as getdents64 says of it
-    // (fs/readdir.c:iterate_dir, Linux v7.3. Read, not pinned: if that changes,
-    // this is another error than the backing's).
+    // (fs/readdir.c:iterate_dir, Linux v7.3).
+    // Pinned: HeldDescriptorFactsTest.AHeldDirectoryThatWasRemovedIsENOENT
     RETURN_IF_ERROR(GetAttr(ctx_, dir).status());
     return std::move(resolves).status();
   }

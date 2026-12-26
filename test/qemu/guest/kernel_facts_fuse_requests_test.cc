@@ -16,6 +16,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <ctime>
 #include <iostream>
 #include <memory>
@@ -28,6 +29,7 @@
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -35,6 +37,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
@@ -54,6 +57,11 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
+using ::testing::Not;
+using ::testing::Pair;
 
 // The modes the tests ask for, and the values they set.
 constexpr mode_t kMknodMode = 0640;
@@ -543,6 +551,86 @@ TEST(KernelFactsFuseRequestsTest, ADirectoryIsReadByReaddirplusWhenGranted) {
   EXPECT_EQ(reads.front().second.offset, 0u);
   EXPECT_GT(reads.front().second.size, 0u);
   EXPECT_EQ(reads[1].second.offset, 2u);
+}
+
+// The size of one record of a name of one byte: 19 bytes before the name, its
+// NUL, rounded up to 8 (fs/readdir.c:filldir64).
+constexpr size_t kOneByteNameRecord = 24;
+
+// Where a directory is read from next is the offset of the last entry that the
+// program got, not of the last one in the reply (which had both), and the
+// offset the program sets with lseek: the server is asked from there.
+TEST(KernelFactsFuseRequestsTest, ADirectoryIsReadFromWhereTheProgramIs) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("offsets", {}));
+  std::array<char, kOneByteNameRecord> buffer = {};
+  ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
+    ASSIGN_OR_RETURN(
+        FileDescriptor dir,
+        BackingOpenat(DirFd::Cwd(), fuse->In("d"), O_RDONLY | O_DIRECTORY));
+    auto read = [&] {
+      return BackingGetdents64(dir, buffer.data(), buffer.size()).status();
+    };
+    RETURN_IF_ERROR(read());
+    RETURN_IF_ERROR(read());
+    RETURN_IF_ERROR(BackingLseek(dir, 0, SEEK_SET).status());
+    RETURN_IF_ERROR(read());
+    RETURN_IF_ERROR(BackingLseek(dir, 2, SEEK_SET).status());
+    return read();
+  }),
+              IsOk());
+  std::vector<uint64_t> offsets;
+  for (const auto &[header, read] : FindAll<ReaddirRequest>(fuse->Decoded())) {
+    offsets.push_back(read.offset);
+  }
+  EXPECT_THAT(offsets, ElementsAre(0, 1, 0, 2));
+}
+
+// A READDIRPLUS entry with node id 0 (which the server gives a and b) is listed
+// with its inode number and type, and nothing is known of it after that: its
+// first use is a LOOKUP, whose answer the program gets. No FORGET is sent of
+// it: the entry is no lookup.
+TEST(KernelFactsFuseRequestsTest, AnEntryWithNoNodeIdIsAskedForWhenUsed) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("no_node_id", {.readdirplus = true}));
+  std::array<char, kPage> buffer = {};
+  absl::btree_map<std::string, uint64_t> listed;
+  ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
+    ASSIGN_OR_RETURN(
+        FileDescriptor dir,
+        BackingOpenat(DirFd::Cwd(), fuse->In("d"), O_RDONLY | O_DIRECTORY));
+    ASSIGN_OR_RETURN(auto n,
+                     BackingGetdents64(dir, buffer.data(), buffer.size()));
+    return ForEachDirent(
+        std::span<const char>(buffer).first(static_cast<size_t>(n)),
+        [&](uint64_t ino, std::string_view name) { listed[name] = ino; });
+  }),
+              IsOk());
+  EXPECT_THAT(listed, ElementsAre(Pair("a", kFirstEntryIno),
+                                  Pair("b", kFirstEntryIno + 1)));
+  EXPECT_THAT(FindAll<ReaddirplusRequest>(fuse->Decoded()), Not(IsEmpty()));
+  // A DT_* value is the S_IFMT bits of the mode, shifted (dcfs/fuse_wire.cc).
+  constexpr int kTypeShift = 12;
+  constexpr size_t kTypeAt = offsetof(syscalls::linux_dirent64, d_type);
+  EXPECT_EQ(buffer[kTypeAt], S_IFREG >> kTypeShift);
+  EXPECT_EQ(buffer[kOneByteNameRecord + kTypeAt], S_IFREG >> kTypeShift);
+  auto lookups_of_a = [&] {
+    std::vector<uint64_t> parents;
+    for (const auto &[header, lookup] :
+         FindAll<LookupRequest>(fuse->Decoded())) {
+      if (lookup.name == "a") parents.push_back(header.nodeid);
+    }
+    return parents;
+  };
+  EXPECT_THAT(lookups_of_a(), IsEmpty());
+
+  EXPECT_THAT(fuse->Serve([&] {
+    return BackingFstatat(DirFd::Cwd(), fuse->In("d/a"), 0).status();
+  }),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(lookups_of_a(), ElementsAre(kDir));
+  EXPECT_THAT(FindAll<ForgetRequest>(fuse->Decoded()), IsEmpty());
+  EXPECT_THAT(FindAll<BatchForgetRequest>(fuse->Decoded()), IsEmpty());
 }
 
 // ---------------------------------------------------------------------------
