@@ -150,8 +150,12 @@ STAYING_FAMILIES = {
 
 # Targets of a general family that a landing runs all the same, as "family:file
 # system": generic/585 on btrfs is a past case of dcfs's (FAMILIES.tsv, R13),
-# which only that file system caught.
-LANDING_EXCEPTIONS = ["xfstests_generic_585_test:btrfs"]
+# which only that file system caught; and only btrfs takes a negative offset of
+# lseek(2) for the start, a branch of DirCacheFS::Lseek of its own.
+LANDING_EXCEPTIONS = [
+    "sparse_copy_declined_test:btrfs",
+    "xfstests_generic_585_test:btrfs",
+]
 
 # NIGHTLY: a manual family (long or heavy): no landing runs it, every night
 # runs it on all of them.
