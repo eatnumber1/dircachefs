@@ -3009,6 +3009,51 @@ file it had open for writing may have been written on through the dead
 mount after the crash, unseen (`known_bugs/carry_touched_row`,
 `known_bugs/crash_rows_carried`).
 
+### What a first find costs with a mountpoint name
+
+Without a name in `dcfs.mountpoints` a first find leaves nothing dirty. With
+one, each object that it records is marked dirty (`FirstRecordNeeds`; the
+README says why), so the find is paid for twice more: at the sync point after
+it, and at any start that recovers the marks. Counted in guests after a find of
+2,000 files, which leaves 2,021 marks:
+
+| Backing | The sync point | The marks after it |
+|---|---|---|
+| xfs | an `fsync` of each object: 2,021, with 2,002 flushes of the disk, and as many commits of the cache | cleared |
+| btrfs | 2,000 calls that together are one commit: 2 flushes | cleared |
+| ext4 with a journal | one `syncfs`, and no flush, as nothing was dirty | stay |
+
+On ext4 a mark goes only when a later change through dcfs has been committed:
+that commit proves the ones before it, and a find makes none. On ext4 without a
+journal, and on a filesystem dcfs has no choices for, no sync point before the
+next boot clears such a mark.
+
+A start reads again what is still marked, unless it trusts the last run: any
+other boot, and any other mount of SOURCE, makes it recover, not a power loss
+alone, and after a crash of the daemon it recovers what that run marked
+(`StartRun`). It clears no mark, and what an earlier run left makes no sync
+point run (`SetDriving`). So the marks that outlived the find's own sync point
+are read again at each boot, until something is changed through dcfs: always on
+ext4, and on xfs and btrfs if a reboot came before that sync point.
+
+**Such a start reads in the order of the backing's inode numbers**
+(`OrderByPlace`), first the rows that a change marked and then those of an
+access time alone. The ids of the cache are in the order in which the names were
+found, which on a disk is no order of the inodes. Read requests of a start after
+a find of 100,000 files in 1,000 directories, which begin more than 1 MiB from
+the end of the one before, with the files made directory by directory, and with
+them made in all directories in turn:
+
+| Backing | In the order of the ids | In that of the inode numbers |
+|---|---|---|
+| ext4 | 835, 1,038 | 21, 21 |
+| xfs | 2,044, 3,824 | 93, 96 |
+| btrfs | 599, 1,882 | 471, 473 |
+
+It reads as many bytes in both orders. The order is for the disk alone: where an
+inode number says nothing of the place, it is as good as any other, and nothing
+rests on it.
+
 ## Concurrency, today and with coroutines
 
 ### Today
@@ -3767,7 +3812,9 @@ directory by its handle, it may look for its name in the parent, through the
 mount that is asked. So dcfs opens a directory's handle on that clone first,
 and on the serving clone after it, when the name is known
 (`FileHandle::Open`; a link or a rename takes no two mounts). So the backing
-filesystem's access time does not move.
+filesystem's access time does not move. (What is below a mountpoint name is
+another matter: nothing is recorded of it, so a listing goes through the
+serving clone, and a readlink stamps the source.)
 dcfs applies the backing mount's rule
 (`Context::atime`, from its `statvfs` flags at startup: relatime, the
 default: if the cached access time is not after the modification or change
