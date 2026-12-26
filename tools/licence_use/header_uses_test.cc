@@ -14,12 +14,15 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "clang/Frontend/FrontendAction.h"
 #include "clang/Serialization/PCHContainerOperations.h"
 #include "clang/Tooling/Tooling.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/test_environment.h"
 
 namespace dcfs {
 namespace {
@@ -280,6 +283,26 @@ TEST_F(WriteHeaderUsesTest, ASourceThatCannotBeReadIsAnError) {
 TEST_F(WriteHeaderUsesTest, TooFewArgumentsGiveTheUsage) {
   EXPECT_THAT(WriteHeaderUses(std::vector<std::string>{"rows", "clang"}),
               StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("usage")));
+}
+
+// The program (header_uses_main.cc), as the build runs it.
+TEST_F(WriteHeaderUsesTest, TheProgramWritesTheRowsOrSaysWhatFailed) {
+  std::string program = RequiredVariable("HEADER_USES");
+  std::string source = Path("use.cc");
+  ASSERT_THAT(WriteStringToFile(source, "#include <lib.h>\n"), IsOk());
+  std::vector<std::string> argv = {"header_uses", Path("program_rows"),
+                                   "/no/clang",   source,
+                                   "-I",          ::testing::TempDir()};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram(program, argv, Capture::kOutput));
+  EXPECT_EQ(run.wait_status, 0) << run.output;
+  EXPECT_THAT(ReadFileToString(Path("program_rows")),
+              IsOkAndHolds(HasSubstr("includes | lgpl | ")));
+
+  argv.resize(2);
+  ASSERT_OK_AND_ASSIGN(run, RunProgram(program, argv, Capture::kOutput));
+  EXPECT_NE(run.wait_status, 0);
+  EXPECT_THAT(run.output, HasSubstr("usage: header_uses OUTPUT "));
 }
 
 }  // namespace
