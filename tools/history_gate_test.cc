@@ -1134,6 +1134,18 @@ TEST_F(HistoryGateTest, AFailingToolTestEndsTheGateAndItsCoverage) {
   EXPECT_EQ(AfterLog(), "") << "AFTER ran after a test of //tools failed";
 }
 
+// A run of these tests that Bazel could not make is no verdict, and AFTER does
+// not start.
+TEST_F(HistoryGateTest, AToolTestRunThatCannotRunIsNoVerdict) {
+  Branch("no_tool_verdict", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Expect(2, "the tests gave no verdict", {base_, "HEAD"},
+         {{"FAKE_VERDICTS", "//tools/...=FAILED"}, {"TREE_STATUS", "2"}});
+  EXPECT_THAT(Log(), HasSubstr("//tools/..."));
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran without the tests of //tools";
+}
+
 // The range can break the build of these tests: that is a refusal, with the
 // target that broke, and no failure to judge.
 TEST_F(HistoryGateTest, AToolThatDoesNotBuildIsRefusedBeforeAfter) {
