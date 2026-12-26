@@ -25,27 +25,14 @@
 // - the caller gets the statx's answer whenever there is one, and the
 //   protocol's event says what was recorded.
 //
-// Assumed, by reading dcfs: a file that is kept, and has a row in `inodes`, has
-// its hold's row (formal/dcfs_atime.tla, HeldMarkExact).
-// - Context::dead_held is the inodes that had one at the start (StartRun), and
-//   while an inode is there nothing deletes it.
-// - Each open that is granted wrote the row or found it (HoldInode,
-//   ReconcileHold, BeginWrites), and the inode is in
-//   DirCacheFS::open_files_held_ from there to its last release. Meanwhile
-//   ReconcileHold, CheckDeadConnections and DESTROY keep the row;
-//   ReconcileWritten and RecordNamedRow end it at a last FORGET, which the
-//   kernel sends for no open file.
-// - A row that went with the inode's comes back with it (ReinstateInode, in one
-//   transaction), and no other inode gets the id (AUTOINCREMENT).
-// - An inode in Context::unmarked_holds is no exception. ReconcileHold puts it
-//   there when it could not write a missing row, or could not read whether
-//   there is one. A written file's row is there, so only that read can fail.
-//   (The tests of unmarked_holds delete the row by hand first.)
+// A kept file has its hold's row (formal/dcfs_atime.tla, HeldMarkExact), but
+// that is not assumed: of one that lost it the same is proved, and that this
+// release writes none.
 //
-// Not covered: a kept file that lost its hold's row all the same; that each
-// stub is what its function does, SameAttrs with them; the fields of the statx
-// that the stubs do not compare; the callers (DirCacheFS::EndLastOpen), which
-// give `written` and take the inode out of Context::open_files before.
+// Not covered: that each stub is what its function does, SameAttrs with them;
+// the fields of the statx that the stubs do not compare; the callers
+// (DirCacheFS::EndLastOpen), which give `written` and take the inode out of
+// Context::open_files before.
 
 #include <linux/stat.h>
 
@@ -186,11 +173,7 @@ void Prove() {
   g_release.dead = dead_id == g_release.id;
   g_release.unseen = writable_id == g_release.id || open_id == g_release.id ||
                      g_release.dead || g_release.written;
-  // HeldMarkExact (the file's comment says why it holds, with an inode in
-  // Context::unmarked_holds too).
-  if (g_release.exists && (g_release.dead || g_release.written)) {
-    Assume(g_release.rows.held);
-  }
+  g_release.had_hold = g_release.rows.held;
   ReleasedRows before = g_release.rows;
 
   FileDescriptor fd;

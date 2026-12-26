@@ -1774,6 +1774,178 @@ call_proof(
     ],
 )
 
+# The end of a file's last open (hold_stubs.cc).
+cc_library(
+    name = "hold_stubs",
+    srcs = [
+        "proof_only/hold_stubs.cc",
+        "proof_only/release_stubs.cc",
+        "proof_only/written_table_stub.cc",
+    ],
+    deps = [
+        ":io_ghost",
+        ":release_ghost",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbols that hold_stubs.cc defines beside those.
+HOLD_STUBS = [
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_",
+    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
+    "_ZN4dcfs15MarkWrittenHeldERNS_7ContextEl",
+    "_ZN4dcfs6IsHeldERNS_7ContextEl",
+    "_ZN4dcfs8MarkHeldERNS_7ContextElNS_7sqlite310DurabilityE",
+]
+
+call_proof(
+    name = "end_last_open",
+    source = "proof_only/harness_end_last_open.cc",
+    src = "dir_cache_fs.cc",
+    stubs = [
+        ":hold_stubs",
+        ":log_stubs",
+    ],
+    deps = RELEASE_DEPS + [
+        "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
+    ],
+    replaced = RELEASE_STUBS + HOLD_STUBS,
+    plants = [
+        (
+            "held_during_the_record",
+            "failed-end-changed-rows",
+            "  open_files_held_.erase(id);\n" +
+            "  if (writes) {",
+            "  if (writes) {\n" +
+            "    open_files_held_.erase(id);",
+        ),
+        (
+            "failed_record_not_held",
+            "hold-row",
+            "      // next start (cache::RecoverDirty) if no release " +
+            "records first.\n" +
+            "      open_files_held_.insert(id);\n",
+            "      // next start (cache::RecoverDirty) if no release " +
+            "records first.\n",
+        ),
+        (
+            "written_file_as_another",
+            "hold-lost",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
+            "IsWrittenFile(id),\n" +
+            "                                                xattrs, " +
+            "&released);",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
+            "false,\n" +
+            "                                                xattrs, " +
+            "&released);",
+        ),
+        (
+            "xattrs_always",
+            "xattrs-not-wanted",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
+            "IsWrittenFile(id),\n" +
+            "                                                xattrs, " +
+            "&released);",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
+            "IsWrittenFile(id),\n" +
+            "                                                xattrs || " +
+            "!writes, &released);",
+        ),
+        (
+            "statx_kept_back",
+            "released",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
+            "IsWrittenFile(id),\n" +
+            "                                                xattrs, " +
+            "&released);",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
+            "IsWrittenFile(id),\n" +
+            "                                                xattrs, " +
+            "nullptr);",
+        ),
+        (
+            "a_writer_left",
+            "current",
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
+            "IsWrittenFile(id),",
+            "    open_for_write_.insert(id);\n" +
+            "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
+            "IsWrittenFile(id),",
+        ),
+        (
+            "unmarked_left",
+            "unmarked-left",
+            "    if (!open_files_held_.contains(id) && " +
+            "unmarked_holds_.erase(id) == 1) {",
+            "    if (!open_files_held_.contains(id) && " +
+            "unmarked_holds_.contains(id)) {",
+        ),
+        (
+            "writers_unmarked_left",
+            "unmarked-left",
+            "  } else if (unmarked_holds_.erase(id) == 1) {",
+            "  } else if (unmarked_holds_.contains(id)) {",
+        ),
+        (
+            "unmarked_lost",
+            "unmarked-lost",
+            "    if (!open_files_held_.contains(id) && " +
+            "unmarked_holds_.erase(id) == 1) {",
+            "    if (unmarked_holds_.erase(id) == 1) {",
+        ),
+        (
+            "no_sync_point",
+            "no-sync-point-for-the-row",
+            "unmarked_holds_.erase(id) == 1) {\n" +
+            "      NoteMutationRow(ctx_);\n" +
+            "    }",
+            "unmarked_holds_.erase(id) == 1) {\n" +
+            "    }",
+        ),
+        (
+            "noted_unread",
+            "noted",
+            "  if (released.stx_mask != 0) {\n" +
+            "    written_.NoteReleased(",
+            "  if (released.stx_mask != 0 || writes) {\n" +
+            "    written_.NoteReleased(",
+        ),
+        (
+            "noted_nothing",
+            "noted-the-statx",
+            "    written_.NoteReleased(id, " +
+            "WrittenFiles::StoreFields::Of(released));\n" +
+            "  }\n" +
+            "}\n" +
+            "\n" +
+            "void DirCacheFS::HoldUntilForget(",
+            "    written_.NoteReleased(id, WrittenFiles::StoreFields());\n" +
+            "  }\n" +
+            "}\n" +
+            "\n" +
+            "void DirCacheFS::HoldUntilForget(",
+        ),
+        (
+            "written_hold_not_wanted",
+            "hold-lost",
+            "      open_files_held_.contains(id) || written || " +
+            "ctx_.dead_held.contains(id);",
+            "      open_files_held_.contains(id) || " +
+            "ctx_.dead_held.contains(id);",
+        ),
+    ],
+)
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,

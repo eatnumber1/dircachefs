@@ -38,6 +38,8 @@ struct ReleaseGhost {
   // Whether a read of that row failed.
   bool row_unread = false;
   ReleasedRows rows;
+  // Whether it had one in `held_inodes` when the release began.
+  bool had_hold = false;
   // Whether the held row has a copy of the attributes, and whether the statx
   // is equal to it.
   bool copied = false;
