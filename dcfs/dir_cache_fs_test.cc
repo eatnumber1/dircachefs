@@ -3930,6 +3930,7 @@ TEST_F(DirCacheFSTest, MkdirDuringASyncPointKeepsItsDirtyRows) {
   ASSERT_TRUE(mkdir.has_value()) << "the hook did not run";
   ASSERT_EQ(mkdir->first.error, 0);
   EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(false));
+  EXPECT_EQ(point.cleared(), 0);
   EXPECT_THAT(Dirty(),
               UnorderedElementsAre(kRootInode, first_id, mkdir->second));
 
@@ -37031,6 +37032,23 @@ TEST_F(SyncPointTest, AStepLooksAtABoundedNumberOfRows) {
   EXPECT_THAT(Dirty(), IsEmpty());
 }
 
+// ... but one step passes many that wait: a step for each would keep the daemon
+// busy after every request.
+TEST_F(SyncPointTest, AStepPassesManyRowsThatWait) {
+  constexpr int kMany = 20;  // Chosen: more than the looks of a step.
+  for (int i = 0; i < kMany; ++i) MakeOldFileAt(Path(absl::StrCat("f", i)));
+  Start();
+  for (int i = 0; i < kMany; ++i) {
+    ASSERT_EQ(Chmod(Look(absl::StrCat("f", i)), 0600).error, 0);
+  }
+  SyncPoint point = PointOfAll();
+  MadeDir("younger");
+  Watch();
+  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(false));
+  EXPECT_THAT(TakeSynced(), IsEmpty());
+  EXPECT_THAT(Dirty(), SizeIs(kMany + 2));
+}
+
 // A row that outlived its inode stands for nothing.
 TEST_F(SyncPointTest, ARowWithNoInodeGoesWithNoFsync) {
   Start();
@@ -38519,6 +38537,25 @@ TEST_F(Ext4SyncPointTest, AFileWhoseDataIsNotWrittenIsMarked) {
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
 }
 
+// One that cannot be opened to be written out is in no commit either, though
+// its fsync has told of nothing: a proof of the commit is none of its data.
+TEST_F(Ext4SyncPointTest, AFileThatCannotBeOpenedKeepsItsRow) {
+  MakeOldFile();
+  StartOnExt4();
+  InodeId f = Written("f");
+  MadeDir("d");
+  TakeCalls();
+  OpenByHandleFailures() = {EMFILE};
+  SyncPoint point = Committed();
+  ASSERT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_THAT(GetErrnoFromStatus(point.object_failure()), IsOkAndHolds(EMFILE));
+  EXPECT_THAT(TakeCalls(), ElementsAre("fsync")) << "its data is not written";
+  MadeDir("proof");
+  ASSERT_TRUE(point.Proved(ctx_));
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
+}
+
 // On a mount that may keep times in memory (lazytime, or dcfs cannot read
 // whether it does) no commit has a time that changed alone: every file with a
 // row has its own fsync, and one that is not due keeps its row, wherever in the
@@ -38543,6 +38580,44 @@ TEST_F(Ext4SyncPointTest, WhereTimesStayInMemoryEveryFileHasItsFsync) {
   ASSERT_THAT(EndPoint(ctx_, point), IsOk());
   EXPECT_THAT(NeedsOf(read), Needs(DirtyNeeds::kChanged));
   EXPECT_THAT(NeedsOf(changed), IsOkAndHolds(std::nullopt));
+}
+
+// What the commit covers, however young, waits for the proof and drives no
+// other point, nor does a file that no point may clear.
+TEST_F(Ext4SyncPointTest, WhatTheCommitCoversIsNotLeft) {
+  for (std::string_view name : {"f", "g", "open"}) MakeOldFileAt(Path(name));
+  StartOnExt4();
+  Written("f");
+  InodeId being_written = Look("open");
+  auto [open, fh] = Open(being_written, O_WRONLY);
+  ASSERT_EQ(open.error, 0);
+  uint64_t old = ctx_.dirty.seq;
+  InodeId g = Look("g");
+  ASSERT_EQ(Chmod(g, kOwnerOnly).error, 0);
+  SyncPoint point({.mutation = old, .atime = old});
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  ASSERT_TRUE(point.AwaitsProof());
+  ASSERT_OK_AND_ASSIGN(OldestDirty left, point.Left(ctx_));
+  EXPECT_EQ(left.mutation, 0);
+  EXPECT_EQ(left.atime, 0);
+  ASSERT_EQ(Release(being_written, fh).error, 0);
+}
+
+// An access time that is left waits as access times do, not as a change.
+TEST_F(Ext4SyncPointTest, AnAccessTimeIsLeftAsOne) {
+  MakeOldFile();
+  StartOnExt4();
+  InodeId f = Look("f");
+  MadeDir("d");
+  uint64_t old = ctx_.dirty.seq;
+  SyncPoint first({.mutation = old, .atime = old});
+  ASSERT_THAT(EndPoint(ctx_, first), IsOk());
+  ASSERT_THAT(MarkAtimeDirty(ctx_, f), IsOk());
+  SyncPoint idle({.mutation = old, .atime = old}, &first);
+  ASSERT_THAT(EndPoint(ctx_, idle), IsOk());
+  ASSERT_OK_AND_ASSIGN(OldestDirty left, idle.Left(ctx_));
+  EXPECT_EQ(left.mutation, 0);
+  EXPECT_GT(left.atime, old);
 }
 
 // A row that is made while the point runs drives the next.

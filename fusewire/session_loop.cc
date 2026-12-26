@@ -32,7 +32,6 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "absl/types/optional_ref.h"
 #include "bedrock/fd.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
@@ -73,16 +72,9 @@ bool SaysConnectionGone(int errnum) {
   return errnum == ENODEV || errnum == ECONNABORTED;
 }
 
-// `fd` to poll if it is set and valid (AddOnReadable), else none: poll then
-// ignores the entry.
 // chosen: room for /dev/fuse, main.cc's four extras and the termination
 // signals without a heap allocation.
 constexpr size_t kInlinePolled = 6;
-
-absl::optional_ref<const FileDescriptor> Pollable(const FileDescriptor *fd) {
-  if (fd == nullptr || !fd->valid()) return std::nullopt;
-  return *fd;
-}
 
 // A read of `n` bytes: a message, or no message of the kernel's when it is
 // shorter than a header (the kernel hands out whole messages:
@@ -171,11 +163,8 @@ absl::Status SessionLoop::Run() {
       RETURN_IF_ERROR(ServeReadyExtras());
       RETURN_IF_ERROR(CheckEnd());
     }
-    ASSIGN_OR_RETURN(bool device_open, ServeNext());
+    RETURN_IF_ERROR(ServeNext());
     RETURN_IF_ERROR(CheckEnd());
-    // ServeNext reads, and so finds the device gone, only with nothing
-    // queued.
-    if (!device_open) return NothingLeftUnanswered();
   }
 }
 
@@ -193,12 +182,12 @@ absl::Status SessionLoop::CheckEnd() {
   return end_check_ ? end_check_() : absl::OkStatus();
 }
 
-absl::StatusOr<bool> SessionLoop::ServeNext() {
+absl::Status SessionLoop::ServeNext() {
   if (!queued_.empty()) {
     std::string next = std::move(queued_.front());
     queued_.pop_front();
     ServeMessage(next);
-    return true;
+    return absl::OkStatus();
   }
   absl::StatusOr<size_t> read = source_.Read(buffer_);
   if (!read.ok()) {
@@ -206,13 +195,13 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
     // As libfuse took ENODEV.
     if (SaysConnectionGone(errnum)) {
       device_gone_ = true;
-      return false;
+      return absl::OkStatus();
     }
     switch (errnum) {
       // What the poll saw readable was taken back (SetNonBlocking): Run
       // polls again, which waits for the next message.
       case EAGAIN:
-        return true;
+        return absl::OkStatus();
       // Any other ends the loop with it. None is known: no read of the
       // device returns ENOENT, which libfuse read again, nor EINTR: the one
       // wait a signal interrupts is the wait for a request, and with O_NONBLOCK
@@ -230,7 +219,7 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
   std::span<const char> message = std::span(buffer_).first(*read);
   absl::StatusOr<RequestHeader> header = DecodeRequestHeader(message);
   ServeMessage(message);
-  if (!header.ok() || header->opcode != FUSE_INIT) return true;
+  if (!header.ok() || header->opcode != FUSE_INIT) return absl::OkStatus();
   // An INIT that left the session awaiting one ends it with EPROTO, as
   // libfuse's loop ended on its refusal (its do_init's se->error): one
   // AnswerInit refused, or one the decoder refused and Refuse answered
@@ -242,7 +231,7 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
     return ProducedErrnoToStatus(EPROTO, "The kernel's FUSE_INIT was refused");
   }
   if (on_init_) RETURN_IF_ERROR(std::exchange(on_init_, nullptr)());
-  return true;
+  return absl::OkStatus();
 }
 
 void SessionLoop::ServeMessage(std::span<const char> message) {
@@ -419,30 +408,23 @@ absl::Status SessionLoop::GoOnWithWork() {
 
 absl::StatusOr<bool> SessionLoop::WaitForRequest() {
   // The only wait for a message: the device is non-blocking (SetNonBlocking).
-  return PollAndServeExtras(
-      /*with_device=*/true,
-      work_left_ ? absl::ZeroDuration() : absl::InfiniteDuration());
+  return PollAndServeExtras(work_left_ ? absl::ZeroDuration()
+                                       : absl::InfiniteDuration());
 }
 
 absl::Status SessionLoop::ServeReadyExtras() {
-  return PollAndServeExtras(/*with_device=*/false, absl::ZeroDuration())
-      .status();
+  return PollAndServeExtras(absl::ZeroDuration()).status();
 }
 
-absl::StatusOr<bool> SessionLoop::PollAndServeExtras(bool with_device,
-                                                     absl::Duration timeout) {
-  // /dev/fuse first (an entry with no descriptor, ignored, without it),
-  // then the extras.
+absl::StatusOr<bool> SessionLoop::PollAndServeExtras(absl::Duration timeout) {
+  // /dev/fuse first, then the extras.
   absl::InlinedVector<syscalls::PollEntry, kInlinePolled> fds = {
-      {.fd = with_device
-                 ? absl::optional_ref<const FileDescriptor>(source_.fd())
-                 : std::nullopt,
-       .events = POLLIN}};
+      {.fd = source_.fd(), .events = POLLIN}};
   for (const Extra &extra : extras_) {
-    fds.push_back({.fd = Pollable(extra.fd), .events = POLLIN});
+    fds.push_back({.fd = *extra.fd, .events = POLLIN});
   }
   // The termination signals, last (Run).
-  fds.push_back({.fd = Pollable(&signals_), .events = POLLIN});
+  fds.push_back({.fd = signals_, .events = POLLIN});
   absl::StatusOr<int> ready = syscalls::poll(fds, timeout);
   // A signal with a handler that runs on this thread (SIGPIPE's, which does
   // nothing: bedrock/termination_signals.h) before anything was ready: nothing
@@ -478,9 +460,7 @@ bool SessionLoop::Ended() const { return termination_.IsSet() || device_gone_; }
 
 void SessionLoop::Begin(uint64_t unique) { serving_.push_back(unique); }
 
-void SessionLoop::End() {
-  if (!serving_.empty()) serving_.pop_back();
-}
+void SessionLoop::End() { serving_.pop_back(); }
 
 bool SessionLoop::Interrupted() {
   if (serving_.empty()) return false;
@@ -559,9 +539,8 @@ std::optional<std::span<const char>> SessionLoop::ReadToDrain() {
     if (SaysConnectionGone(StatusToErrno(read.status()))) device_gone_ = true;
     return std::nullopt;
   }
-  // A read shorter than a header ends the drain alone too, as libfuse's EIO
-  // did (CheckWhole says why none comes).
-  if (!CheckWhole(*read).ok()) return std::nullopt;
+  // (One shorter than a header, which none is (CheckWhole), is dropped in its
+  // turn: ServeMessage.)
   return std::span(drain_buffer_).first(*read);
 }
 

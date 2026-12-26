@@ -251,8 +251,8 @@ absl::StatusOr<short> poll(const FileDescriptor &fd, short events,
                            int timeout_ms);
 
 // One descriptor of a poll(2) of several: the events to wait for, and, after
-// the call, the ones that happened. An `fd` with no value is ignored, as poll
-// does a negative number.
+// the call, the ones that happened. An `fd` with no value, or an invalid
+// one, is ignored, as poll does a negative number.
 struct PollEntry {
   absl::optional_ref<const FileDescriptor> fd;
   int16_t events = 0;
