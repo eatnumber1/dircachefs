@@ -319,15 +319,16 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
 
   The gate runs in three groups. Group 1 (the tools built at BASE, the commit
   subjects, the baseline, `weakens_tool` and `grows_tool`) runs whole, says
-  every refusal and ends the gate if there is one, in a minute or two. Group
-  2 (the run set, which finds a test that no longer runs at TIP and
-  `weakens_tool` alone cannot see; the analyzer's dependents; the named tree
-  checks) says each refusal whole, text and fix, the moment it is known
+  every refusal and ends the gate if there is one, in a minute or two. Group 2
+  (the analyzer's dependents; the named tree checks; the run set, which finds a
+  test that no longer runs at TIP and `weakens_tool` alone cannot see) says each
+  refusal whole, text and fix, the moment it is known
   (`history gate: REFUSED so far: ...`), goes on to its end and then ends a
   landing with all of them once more, and a line that says that the build, the
   coverage and the tests were NOT judged. The coverage stages (the analysis of
   the tree under coverage; diff coverage, both rounds for `dcfs/`) and group 3
-  (the formal models, AFTER) run only when the others passed.
+  (every test of `//tools`, the formal models, AFTER) run side by side, only
+  when the others passed; a test of `//tools` that fails ends both at once.
   `--before-tests` runs groups 1 and 2, the build of every target and the
   coverage stages with the gate's own code, so the answer is the gate's, and
   goes on to the coverage after a refusal of group 2, so that it has every

@@ -346,13 +346,14 @@ os.execv(")py",
     return ReadOrEmpty(absl::StrCat(log_, suffix));
   }
 
-  // The test runs of Log() other than the named tree checks, which group 2
-  // runs before its coverage stages: the runs of AFTER itself.
+  // The test runs of Log() other than the named tree checks and the tests of
+  // //tools, which come before the others: the runs of AFTER itself.
   std::string AfterLog() {
     std::string kept;
     for (std::string_view line :
          absl::StrSplit(Log(), '\n', absl::SkipEmpty())) {
-      if (!absl::StrContains(line, "//tools:repo_shape_test")) {
+      if (!absl::StrContains(line, "//tools:repo_shape_test") &&
+          !absl::StrContains(line, "//tools/...")) {
         absl::StrAppend(&kept, line, "\n");
       }
     }
@@ -650,6 +651,9 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
         "totw_citations_test"}) {
     absl::StrAppend(&want, " //tools:", target);
   }
+  absl::StrAppend(&want, "\n", prefix,
+                  " --build_tests_only --test_tag_filters=-external ",
+                  kRemoteDownload, " -- //tools/...");
   // The flags of the two parts sit between the common ones and the targets.
   // Each run also has a profile of its own (EachRunKeepsABazelProfile...),
   // whose name differs from run to run.
@@ -709,15 +713,16 @@ TEST_F(HistoryGateTest, TheCheapGroupEndsTheGateBeforeTheRunSet) {
 }
 
 // The stages of group 2 come in the order that brings the verdicts soonest:
-// the run set, the analyzer's dependents, the tree checks; the analysis of the
-// tree and AFTER come after them all, side by side.
+// the analyzer's dependents, the tree checks, the run set; the analysis of the
+// tree and the tests, those of //tools first, come after them all, side by
+// side.
 TEST_F(HistoryGateTest, GroupTwoRunsTheTreeChecksBeforeTheCoverageStages) {
   Branch("order", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
   Result run = Passes();
-  std::vector<std::string> stages = {
-      "time: run set ", "time: analyzer dependents ", "time: tree checks "};
+  std::vector<std::string> stages = {"time: analyzer dependents ",
+                                     "time: tree checks ", "time: run set "};
   size_t at = 0;
   for (const std::string &stage : stages) {
     size_t found = run.out.find(stage, at);
@@ -725,10 +730,10 @@ TEST_F(HistoryGateTest, GroupTwoRunsTheTreeChecksBeforeTheCoverageStages) {
         << stage << " is out of order in " << run.out;
     at = found;
   }
-  for (std::string_view half :
-       {"time: coverage analysis ", "time: AFTER remote part "}) {
+  for (std::string_view half : {"time: coverage analysis ", "time: tool tests ",
+                                "time: AFTER remote part "}) {
     EXPECT_NE(run.out.find(half, at), std::string::npos)
-        << half << " does not follow the tree checks in " << run.out;
+        << half << " does not follow the run set in " << run.out;
   }
   EXPECT_THAT(run.out, Not(HasSubstr("time: tree build ")))
       << "the tree was built apart from AFTER, which builds it";
@@ -1069,7 +1074,7 @@ TEST_F(HistoryGateTest, TheTreeChecksRunFirstAndOnce) {
   ForgetLogs();
   Passes();
   EXPECT_EQ(Log(".order"),
-            "bazel //tools:repo_shape_test\n"
+            "bazel //tools:repo_shape_test\nbazel //tools/...\n"
             "bazel //x:every_test\nbazel //x:every_test\n")
       << "the tree checks did not run once, first";
   EXPECT_EQ(Count(Log(), " -- //tools:repo_shape_test"), 1u)
@@ -1104,6 +1109,40 @@ TEST_F(HistoryGateTest, ALibraryNoTestDependsOnThatDoesNotBuildIsRefused) {
   EXPECT_THAT(run.out, HasSubstr("the build of //... fails at"));
   EXPECT_THAT(run.out, HasSubstr("//broken:lib"));
   EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
+}
+
+// The tests of //tools are quick and refuse many ranges: one that fails ends
+// the gate, and the coverage stages beside it, which would never end here.
+TEST_F(HistoryGateTest, AFailingToolTestEndsTheGateAndItsCoverage) {
+  Branch("red_tool_test", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  std::string fifo = absl::StrCat(root_, "/analysis_fifo");
+  Run("mkfifo", {fifo});
+  ForgetLogs();
+  Result run = Expect(1, "history gate: REFUSED: AFTER: //tools/... fails at",
+                      {base_, "HEAD"},
+                      {{"FAKE_VERDICTS", "//tools/...=FAILED"},
+                       {"TREE_STATUS", "3"},
+                       {"FAKE_ANALYSIS_HANG", "1"},
+                       {"FIXTURE_FIFO", fifo}});
+  EXPECT_THAT(run.out, HasSubstr("history gate: NOT judged, since"));
+  EXPECT_THAT(run.out, HasSubstr("history gate: time: tool tests "));
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran after a test of //tools failed";
+}
+
+// The range can break the build of these tests: that is a refusal, with the
+// target that broke, and no failure to judge.
+TEST_F(HistoryGateTest, AToolThatDoesNotBuildIsRefusedBeforeAfter) {
+  Branch("broken_tool", base_);
+  Change("a tool that does not compile",
+         [&] { Put("tools/broken.cc", "#error does not compile\n"); });
+  ForgetLogs();
+  Result run = Expect(1,
+                      "history gate: REFUSED so far: the build of //... "
+                      "fails at",
+                      {base_, "HEAD"});
+  EXPECT_THAT(run.out, HasSubstr("//tools:broken"));
+  EXPECT_EQ(AfterLog(), "") << "AFTER ran after the build failed";
 }
 
 // With no AFTER beside the coverage stages (--before-tests), a target that does
@@ -1499,7 +1538,7 @@ TEST_F(FakeBazelBuildsTest, TheToolsAreBuiltAtBaseAndThePassIsRecorded) {
   EXPECT_EQ(absl::StrJoin(lines, "\n"),
             "commit_subjects remote\ngated_files_tool remote\n"
             "grows_tool remote\nhistory_gate remote\n"
-            "test\ntest\ntest\n"
+            "test\ntest\ntest\ntest\n"
             "weakens_tool remote");
 }
 
@@ -1859,9 +1898,10 @@ TEST_F(FakeBazelBuildsTest, ARecordedPassRanTheNamedTreeChecks) {
          {"--record-in", absl::StrCat(root_, "/main"), fakebase_, "HEAD"},
          Built());
   ASSERT_TRUE(Recorded(absl::StrCat(root_, "/main"), fakebase_));
-  // Three test runs: the named tree checks, then AFTER's remote and local parts
+  // Four test runs: the named tree checks, the tests of //tools, then AFTER's
+  // remote and local parts
   // (TheToolsAreBuiltAtBaseAndThePassIsRecorded lists them).
-  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 3u);
+  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 4u);
 }
 
 TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {
@@ -2116,7 +2156,7 @@ TEST_F(BuiltCheckTest, EveryTestRunIsAtTheTipOnceTheCheckIsBuilt) {
   std::vector<std::string> heads =
       absl::StrSplit(ReadOrEmpty(absl::StrCat(root_, "/fake.testhead")), '\n',
                      absl::SkipEmpty());
-  EXPECT_THAT(heads, ::testing::SizeIs(3));
+  EXPECT_THAT(heads, ::testing::SizeIs(4));
   EXPECT_THAT(heads, ::testing::Each(Eq(tip_)));
 }
 
@@ -2422,10 +2462,11 @@ TEST_F(SplitAfterTest, EachRunKeepsABazelProfileBesideTheLogAndNamesIt) {
         line.substr(at + std::string_view("--profile=").size());
     profiles.emplace_back(rest.substr(0, rest.find(' ')));
   }
-  // The tree checks, the remote part and the local part: three runs, three
-  // files, each beside the log and each named.
+  // The tree checks, the tests of //tools, the remote part and the local part:
+  // four runs, four files, each beside the log and each named.
   EXPECT_THAT(profiles,
               UnorderedElementsAre(absl::StrCat(log, ".checks.profile.gz"),
+                                   absl::StrCat(log, ".tools.profile.gz"),
                                    absl::StrCat(log, ".remote.profile.gz"),
                                    absl::StrCat(log, ".local.profile.gz")))
       << Log(".env");
@@ -2522,7 +2563,7 @@ TEST_F(SplitAfterTest, ALocalRunIsNotSplit) {
   Expect(0, "PASSED", {"--local", base_, "HEAD"});
   std::string env = Log(".env");
   EXPECT_EQ(CountLines(env, "every_test"), 1u);
-  EXPECT_THAT(env, Not(HasSubstr("test_tag_filters")));
+  EXPECT_THAT(env, Not(HasSubstr("no-remote-exec")));
 }
 
 // The gate shows what a reader needs, not a line per test: all of Bazel's
@@ -3944,7 +3985,8 @@ TEST_F(DiffCoverageTest, ALinkOfAnEarlierRunThatCannotBeRemovedIsNoVerdict) {
 
 // A PATH whose only python3 is one that removes itself once a query (`label
 // kind(`, the first, or `label let t`, the second) has been asked: the gate
-// resolves python3 for each run, so the run after it finds none.
+// resolves python3 for each run, so the run after it finds none. With
+// --before-tests, since of two halves either could find none first.
 class VanishingPythonTest : public DiffCoverageTest {
  protected:
   Vars VanishesAfter(std::string_view query, std::string_view command = "") {
@@ -3987,20 +4029,21 @@ TEST_F(VanishingPythonTest, TestsThatCannotBeQueriedTwiceAreNoVerdict) {
   Expect(2,
          "the tests that CI's coverage run holds cannot be listed at TIP "
          "(NOT_FOUND",
-         {base_, "HEAD"}, VanishesAfter("label kind("));
+         {"--before-tests", base_, "HEAD"}, VanishesAfter("label kind("));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
 TEST_F(VanishingPythonTest, ACoverageListingThatCannotStartIsNoVerdict) {
   ChangeWidget();
-  Expect(2, "cannot list the tests at ", {base_, "HEAD"},
+  Expect(2, "cannot list the tests at ", {"--before-tests", base_, "HEAD"},
          VanishesAfter("label let t"));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
 TEST_F(VanishingPythonTest, ACoverageRunThatCannotStartIsNoVerdict) {
   ChangeWidget();
-  Expect(2, "the coverage run gave no verdict (NOT_FOUND", {base_, "HEAD"},
+  Expect(2, "the coverage run gave no verdict (NOT_FOUND",
+         {"--before-tests", base_, "HEAD"},
          VanishesAfter("--build_event_json_file", "coverage"));
   EXPECT_EQ(Log(".coverage"), "");
 }
@@ -5468,6 +5511,19 @@ TEST_F(RunSetTest, ATipThatCannotBeCheckedOutAfterBaseIsNoVerdict) {
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", tip)));
 }
 
+// The tree checks ran at TIP: a BASE that cannot be checked out after them is
+// never listed from TIP's tree, which would lose no test.
+TEST_F(RunSetTest, ABaseThatCannotBeCheckedOutAfterTheTreeChecksIsNoVerdict) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Result run =
+      Expect(2, absl::StrCat("cannot check out ", base_), {base_, "HEAD"},
+             GitFailingWhen(
+                 absl::StrCat("'checkout' in sys.argv and sys.argv[-1] == '",
+                              base_, "' and os.path.exists('", log_, "')")));
+  EXPECT_THAT(run.out, HasSubstr("time: tree checks "));
+  EXPECT_EQ(Log(".runset"), "") << "a tree that is not BASE's was listed";
+}
+
 // The listing leaves a file at TIP alone: the stages after it would read it in
 // place of TIP's tree, so none of them runs.
 TEST_F(RunSetTest, AFileTheListingLeavesAtTipIsNoVerdict) {
@@ -5478,7 +5534,7 @@ TEST_F(RunSetTest, AFileTheListingLeavesAtTipIsNoVerdict) {
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("is not clean at ", ShortId(tip),
                                               " (?? left_by_listing); fix: ")));
   EXPECT_THAT(run.out, HasSubstr("history gate: time: range checks "));
-  EXPECT_EQ(Log(".analyzer"), "");
+  EXPECT_EQ(AfterLog(), "");
   EXPECT_EQ(Log(".analysis"), "");
 }
 

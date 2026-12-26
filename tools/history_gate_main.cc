@@ -47,17 +47,17 @@
 // Only --before-tests goes on to the coverage stages. A stage with
 // no verdict (exit 2) ends the gate at once, as does a tree that the tree
 // checks cannot build:
-//   - the run set: a test that AFTER would run at BASE and does not at TIP is
-//     refused unless a `Weakens:` entry names it and gives a reason that holds
-//     (TIP's list of tests is kept as soon as this comparison finds nothing
-//     lost, see RunSetStage);
 //   - the untagged targets that depend on the static analyzer's library
 //     (tools/analyzer_dependents.h, F4024), as CI's test driver refuses them:
 //     one to three `bazel query` calls at TIP, on every range and in CI's modes
 //     too;
 //   - the named tree checks of kAfterExtra, at TIP (not in CI's modes, see
 //     below): they need no build of the product, and one that fails is a
-//     refusal, with all their failures.
+//     refusal, with all their failures;
+//   - the run set: a test that AFTER would run at BASE and does not at TIP is
+//     refused unless a `Weakens:` entry names it and gives a reason that holds
+//     (TIP's list of tests is kept as soon as this comparison finds nothing
+//     lost, see RunSetStage).
 //
 // The coverage stages and group 3 then run side by side, since each has a Bazel
 // server of its own (BothHalves): the first in a process forked for them, whose
@@ -93,6 +93,12 @@
 //     modes, see below.
 //
 // Group 3, at TIP, once groups 1 and 2 passed:
+//   - every test of //tools (kToolTests; not in CI's modes), but for the few
+//     that Bazel never caches (tagged external), which are left to AFTER. They
+//     are quick and refuse many ranges, so one that fails, or does not build,
+//     ends the gate at once, and the coverage stages with it. They run beside
+//     these, on the server of AFTER, which then finds them in Bazel's cache: a
+//     range that passes hardly waits for them;
 //   - the manual formal model checks the range affects (FormalModels): the
 //     manual tests that depend on a .tla or .cfg under formal/ the range
 //     changed (every manual one if a BUILD file or .bzl under formal/, a file
@@ -301,6 +307,11 @@ constexpr auto kAfterExtra = std::to_array<std::string_view>(
      "//tools:style_checks_test", "//tools:repo_shape_self_check_test",
      "//tools:gpl_link_test", "//tools:google_stubs_current_test",
      "//tools:test_scope_test", "//tools:totw_citations_test"});
+// The tests of //tools, which run before the others: no list of those a range
+// reaches, since Bazel serves the others from its cache. On 2026-12-26
+// each took 40 s at most, but for the gate's own test (105 s), and they had
+// refused 5 of the 14 gates that ended so in a day, after 374 to 2117 s.
+constexpr char kToolTests[] = "//tools/...";
 // The tools the gate builds at BASE, and the tool of the range checks that
 // refuses with exit 3 (the others refuse with 1).
 constexpr auto kBuiltTools = std::to_array<std::string_view>(
@@ -915,7 +926,8 @@ class Gate {
   bool BeforeCoverage();
   bool CoverageStages();
   bool CoverageAlone();
-  bool EndAtGroup2();
+  bool EndEarly();
+  bool ToolTests();
   bool TestStages();
   // The process that runs the coverage stages beside the tests.
   struct CoverageChild {
@@ -1073,6 +1085,7 @@ class Gate {
   std::int64_t secs_local_ = 0;
   std::int64_t secs_checks_ = 0;
   std::int64_t secs_build_ = 0;
+  std::int64_t secs_tools_ = 0;
   bool ran_remote_ = false;
   bool ran_local_ = false;
 };
@@ -1542,7 +1555,8 @@ void Gate::RefuseFailures() {
 // The flags of one AFTER run. MODE is `whole` (the flags as given), `remote`
 // (only the tests that run on BuildBuddy), `local` (only the no-remote-exec
 // tests, which Bazel exits 4 for when there are none: nothing to run),
-// `checks` (the named tree checks, not timed as a part) or `build` (no test:
+// `checks` (the named tree checks, not timed as a part), `tools` (the tests of
+// //tools, nor are they) or `build` (no test:
 // the targets are built as `remote` or `whole` builds them).
 std::vector<std::string> Gate::AfterFlags(
     std::string_view mode, const std::vector<std::string> &build_flags) const {
@@ -1555,6 +1569,15 @@ std::vector<std::string> Gate::AfterFlags(
     // they stay on BuildBuddy, and a failing test's log still comes down.
     use.emplace_back("--remote_download_outputs=minimal");
     use.emplace_back(kAfterJobs);
+  } else if (mode == "tools") {
+    // What no test needs is AFTER's to build.
+    use.emplace_back("--build_tests_only");
+    // Bazel never caches these: AFTER would run them a second time.
+    use.emplace_back("--test_tag_filters=-external");
+    if (!local_) {
+      use.emplace_back("--remote_download_outputs=minimal");
+      use.emplace_back(kAfterJobs);
+    }
   } else if (mode == "local") {
     use.emplace_back("--test_tag_filters=no-remote-exec");
   } else if (mode == "build") {
@@ -1725,6 +1748,8 @@ void Gate::TakeTime(std::string_view mode, std::int64_t seconds,
     secs_checks_ += seconds;
   } else if (mode == "build") {
     secs_build_ += seconds;
+  } else if (mode == "tools") {
+    secs_tools_ += seconds;
   } else {
     secs_local_ += seconds;
     outs_local_.push_back(output);
@@ -1746,8 +1771,8 @@ bool Gate::TakeExit(std::string_view mode, int code, const std::string &output,
                     const std::string &no_verdict, bool builds) {
   if (code == 0) return true;
   // Bazel exits 1 for a build that failed, whichever tests failed too (it
-  // names both): only the run given `//...` can fail the range's build; in
-  // another, exit 1 is a fetch or a sandbox that failed.
+  // names both): only a run given `//...` or `//tools/...` can fail the range's
+  // build; in another, exit 1 is a fetch or a sandbox that failed.
   if (code == kBazelBuildFailed && builds) {
     if (!NoKey(output)) return false;
     if (TakeBuildFailures(output)) {
@@ -1807,7 +1832,9 @@ bool Gate::AfterRun(std::string_view mode,
   if (!StillTip()) return false;
   TakeTime(mode, Monotonic() - started, output);
   return TakeExit(mode, run->exit_code, output, no_verdict,
-                  absl::c_linear_search(targets, "//..."));
+                  absl::c_any_of(targets, [](std::string_view target) {
+                    return absl::EndsWith(target, "/...");
+                  }));
 }
 
 bool Gate::AtTip() {
@@ -1929,7 +1956,7 @@ bool Gate::OpenLog(const std::vector<std::string> &modes) {
 std::vector<std::string> Gate::LogModes() const {
   std::string first_mode = local_ ? "whole" : "remote";
   if (before_tests_) return {"checks", "build"};
-  std::vector<std::string> modes = {"checks", first_mode};
+  std::vector<std::string> modes = {"checks", "tools", first_mode};
   if (SplitRun()) modes.emplace_back("local");
   return modes;
 }
@@ -3490,21 +3517,23 @@ bool Gate::TakeCoverageSet(int code, const std::string &output) {
   return true;
 }
 
-// Group 2 (the header): the run set, the analyzer's dependents and the tree
-// checks. A refusal is said whole when it is found and the group goes on, so
+// Group 2 (the header): the analyzer's dependents, the tree checks and the run
+// set. A refusal is said whole when it is found and the group goes on, so
 // that the session has every refusal of it.
 bool Gate::Group2() {
-  if (!RunSetStage()) return false;
-  ReportNew();
-  // Every stage from here reads the tree at TIP, and none leaves another
-  // commit checked out: BuildAtBase puts TIP back, and the stages that run
-  // tests only run them. The analyzer's dependents are a query or three, the
-  // tree checks a minute or two.
+  // The quickest first: the analyzer's dependents are a query or three, the
+  // tree checks and the run set a minute or so each, and the tree checks
+  // refuse more ranges.
   if (!AtTip() || !AnalyzerDependents()) return false;
   ReportNew();
   if (!TreeChecks()) return false;
   ReportNew();
-  return true;
+  if (!RunSetStage()) return false;
+  ReportNew();
+  // Every stage from here reads the tree at TIP, and none leaves another
+  // commit checked out: BuildAtBase puts TIP back, and the stages that run
+  // tests only run them.
+  return AtTip();
 }
 
 // The analysis of the tree under coverage, CI's coverage set and diff coverage.
@@ -3541,9 +3570,22 @@ bool Gate::CoverageAlone() {
   return false;
 }
 
-// Group 3: the models, the kernel variants and the tests. False once there is
-// no verdict; a refusal is in refusals_.
+// The tests of //tools at TIP, ahead of the others (the header). False if one
+// refused the range, which ends the gate, or once there is no verdict.
+bool Gate::ToolTests() {
+  if (!mode_.empty()) return true;
+  if (!AfterRun("tools", {kToolTests})) return false;
+  StageTime("tool tests", secs_tools_);
+  if (failures_.empty()) return true;
+  RefuseFailures();
+  return EndEarly();
+}
+
+// Group 3: the tests of //tools, the models, the kernel variants and the tests.
+// False once there is no verdict or a test of //tools refused; any other
+// refusal is in refusals_.
 bool Gate::TestStages() {
+  if (!ToolTests()) return false;
   if (!FormalModels() || !KernelVariants()) return false;
   bool done = After();
   KeepVariantsLine();
@@ -3587,7 +3629,8 @@ bool Gate::QueryOnCoverageServer() {
 // its own, and the longer one is what they take. The range passes only if both
 // do. A refusal of one lets the other go on, so that the session has the red
 // tests and the uncovered lines of one gate; a half with no verdict ends the
-// gate when the tests are it, and is waited for when the coverage is.
+// gate when the tests are it, and is waited for when the coverage is. A test of
+// //tools that fails ends both.
 bool Gate::BothHalves() {
   pid_t gate = syscalls::getpid();
   absl::StatusOr<CoverageChild> child = StartCoverage();
@@ -4032,7 +4075,8 @@ void Gate::KeepList(const std::string &repo) {
 
 // BASE's tests: from its kept list, or by analysing BASE.
 bool Gate::ListBase(absl::btree_set<std::string> *absl_nonnull tests) {
-  return UseKeptList(tests) || (ReadRoots(base_) && ListRun(base_, tests));
+  return UseKeptList(tests) ||
+         (Checkout(base_) && ReadRoots(base_) && ListRun(base_, tests));
 }
 
 // TIP's list is kept as soon as it has been compared with BASE's and no test
@@ -4182,9 +4226,10 @@ bool Gate::BeforeCoverage() {
          BuildCoverageTools();
 }
 
-// Ends a landing that group 2 has refused: its refusals once more, and what
+// Ends a landing that group 2 or a test of //tools has refused: the refusals
+// once more, and what
 // was not judged, so that nobody takes them for all there is.
-bool Gate::EndAtGroup2() {
+bool Gate::EndEarly() {
   Warn(absl::StrCat(
       "history gate: NOT judged, since the checks above refuse the range: its "
       "build, its coverage and its tests; for the build and the coverage run "
@@ -4198,7 +4243,7 @@ bool Gate::EndAtGroup2() {
 bool Gate::Judge() {
   if (!BeforeCoverage()) return false;
   bool alone = !mode_.empty();
-  if (!alone && !refusals_.empty()) return EndAtGroup2();
+  if (!alone && !refusals_.empty()) return EndEarly();
   if (alone && !CoverageAlone()) return false;
   if (alone ? !TestStages() : !BothHalves()) return false;
   StageTime("total", SinceStart());
