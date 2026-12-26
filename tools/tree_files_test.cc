@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The files handed to the tree checks are the files git tracks: the declared
 // lists (tools/tree_files.bzl) against `git ls-files` of the real checkout, so
-// a package missing from them or an untracked file in a glob fails. The one
+// a package missing from them or an untracked file in a glob fails. modules/ is
+// left out: each module there is a Bazel module of its own. The one
 // check that asks git: `external` and local. The lists are the variables
 // BUILD_FILES, CPP_FILES, GUEST_FILES (test/qemu/guest), PROTO_FILES,
 // QUERY_FILES (tools/style_matchers/*.query), RULE_FILES and DOC_FILES; and
@@ -22,9 +23,9 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/test_environment.h"
@@ -32,12 +33,14 @@
 namespace dcfs {
 namespace {
 
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 
 constexpr std::string_view kRulesDirectory = "docs/rules/";
 constexpr std::string_view kGuestDirectory = "test/qemu/guest/";
 constexpr std::string_view kMatcherDirectory = "tools/style_matchers/";
+constexpr std::string_view kModulesDirectory = "modules/";
 constexpr std::string_view kFormatIgnore = ".clang-format-ignore";
 
 std::string Env(std::string_view name) { return RequiredVariable(name); }
@@ -297,6 +300,17 @@ struct Lists {
   absl::btree_set<std::string> tracked;
 };
 
+// The paths that `git ls-files` printed, but those of the modules of their own
+// (.bazelignore): they are in none of this module's packages.
+absl::btree_set<std::string> TrackedPaths(std::string_view output) {
+  absl::btree_set<std::string> paths;
+  for (std::string_view path :
+       absl::StrSplit(output, '\n', absl::SkipEmpty())) {
+    if (!absl::StartsWith(path, kModulesDirectory)) paths.emplace(path);
+  }
+  return paths;
+}
+
 // Asks git in the checkout, where the process stays.
 absl::StatusOr<ProgramRun> AskGit() {
   ASSIGN_OR_RETURN(std::string module, syscalls::realpath(Env("MODULE_BAZEL")));
@@ -316,11 +330,7 @@ Lists ReadLists() {
       .git = AskGit(),
       .tracked = {},
   };
-  if (!lists.git.ok()) return lists;
-  for (std::string_view path :
-       absl::StrSplit(lists.git->output, '\n', absl::SkipEmpty())) {
-    lists.tracked.emplace(path);
-  }
+  if (lists.git.ok()) lists.tracked = TrackedPaths(lists.git->output);
   return lists;
 }
 
@@ -346,6 +356,12 @@ class TreeFilesTest : public ::testing::Test {
     return chosen;
   }
 };
+
+TEST(TrackedPathsTest, AModuleOfItsOwnIsLeftOut) {
+  EXPECT_THAT(TrackedPaths("modules/example/BUILD.bazel\nmodules/README.md\n"
+                           "modules.cc\ntools/modules/a.cc\n"),
+              ElementsAre("modules.cc", "tools/modules/a.cc"));
+}
 
 TEST(DifferencesTest, EqualListsReportNothing) {
   EXPECT_THAT(Differences({"a", "b"}, {"b", "a"}, kPackageFix), IsEmpty());
@@ -381,6 +397,15 @@ TEST(DifferencesTest, BothKindsAreReportedAndOrderAndRepeatsDoNotMatter) {
           "(tools/tree_files.bzl)",
           "x: declared and not tracked; fix: git add the file, or delete "
           "it (tools/tree_files.bzl)"));
+}
+
+// Bazel's //... leaves out what TrackedPaths does. ReadLists went to the
+// checkout.
+TEST_F(TreeFilesTest, BazelIgnoresTheModulesOfTheirOwn) {
+  absl::StatusOr<std::string> ignored = ReadFileToString(".bazelignore");
+  ASSERT_THAT(ignored, absl_testing::IsOk());
+  std::vector<std::string> lines = absl::StrSplit(*ignored, '\n');
+  EXPECT_THAT(lines, Contains(absl::StripSuffix(kModulesDirectory, "/")));
 }
 
 TEST_F(TreeFilesTest, EveryBuildFileIsDeclared) {

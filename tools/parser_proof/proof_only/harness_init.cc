@@ -13,9 +13,9 @@
 #include <cstdint>
 
 #include "absl/status/statusor.h"
-#include "dcfs/fuse_init_policy.h"
-#include "dcfs/fuse_wire.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
+#include "fusewire/fuse_init_policy.h"
+#include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/harness_common.h"
 
@@ -82,7 +82,8 @@ void CheckLimits(const fuse_init_out &out, uint32_t page_size) {
 }
 
 void CheckAnswer(const InitChoice &choice, const InitOffer &offer,
-                 uint32_t backing_depth, uint32_t page_size) {
+                 uint32_t backing_depth, uint32_t page_size,
+                 SymlinkRereads rereads) {
   auto body = EncodeInit(choice.grants, choice.limits);
   static_assert(sizeof(body) == sizeof(fuse_init_out));
   auto out = Load<fuse_init_out>(body);
@@ -100,6 +101,10 @@ void CheckAnswer(const InitChoice &choice, const InitOffer &offer,
   uint32_t depth =
       offered && backing_depth < kMaxStackDepth ? backing_depth + 1 : 0;
   Check(PassthroughDepth(out) == depth, "passthrough");
+  bool keeps = (read & FUSE_CACHE_SYMLINKS) != 0;
+  Check(keeps == (rereads == SymlinkRereads::kKernel &&
+                  (offer.flags & FUSE_CACHE_SYMLINKS) != 0),
+        "symlinks");
   Check(out.max_readahead == offer.max_readahead, "max-readahead");
   CheckLimits(out, page_size);
 }
@@ -128,10 +133,14 @@ int main() {
                page_size % kSmallestPage == 0);
   auto depth = static_cast<uint32_t>(dcfs::CrucibleInt64("depth"));
   dcfs::Assume(depth <= dcfs::kMaxStackDepth);
+  dcfs::SymlinkRereads rereads = dcfs::CrucibleInt64("rereads") == 0
+                                     ? dcfs::SymlinkRereads::kKernel
+                                     : dcfs::SymlinkRereads::kDcfs;
   // Trusted, not proved: that DirCacheFS::Init asks with the machine's page
-  // size and the backing's depth, and that SessionLoop sends these bytes.
+  // size, the backing's depth and its rule for access times, and that
+  // SessionLoop sends these bytes.
   absl::StatusOr<dcfs::InitChoice> choice =
-      dcfs::ChooseInit(offer, depth, page_size);
+      dcfs::ChooseInit(offer, depth, page_size, rereads);
   bool serves = (offer.flags & dcfs::kRequired) == dcfs::kRequired;
   dcfs::Check(choice.ok() == serves, "verdict");
 #ifdef VACUITY_REFUSE
@@ -140,6 +149,8 @@ int main() {
 #ifdef VACUITY_ACCEPT
   dcfs::Check(!choice.ok(), "vacuity-accept");
 #endif
-  if (choice.ok()) dcfs::CheckAnswer(*choice, offer, depth, page_size);
+  if (choice.ok()) {
+    dcfs::CheckAnswer(*choice, offer, depth, page_size, rereads);
+  }
   return 0;
 }

@@ -45,7 +45,7 @@ struct SpawnResult {
 // cannot be entered or opened) or of reading its output or waiting for it.
 // The test links no more of dcfs than this: a host test does not link the
 // kernel layer (//tools:repo_shape_test), so this is posix_spawn(3) through
-// //dcfs:syscalls_process and nothing of the daemon.
+// //bedrock:syscalls_process and nothing of the daemon.
 absl::StatusOr<SpawnResult> Spawn(std::string_view path,
                                   std::span<const std::string> argv,
                                   const SpawnOptions &options = {});

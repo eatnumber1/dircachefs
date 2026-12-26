@@ -15,12 +15,12 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -65,8 +65,8 @@ TEST(TraceFaultDriverTest, LookupsForgetsARefusedOpenAndAnEntryAgain) {
     ASSERT_OK_AND_ASSIGN(FileDescriptor read_write,
                          syscalls::open(Mnt("d/g"), O_RDWR | O_CREAT, kMode));
     ASSERT_THAT(SetFlags(read_write, FS_IMMUTABLE_FL), IsOk());
-    // EPERM from dcfs's re-check of a writable open on a shared read-write
-    // descriptor; a fault that blinds it lets the open through.
+    // EPERM from the backing, which dcfs asks at each writable open; a fault
+    // that hides the refusal lets the open through.
     syscalls::open(Mnt("d/g"), O_WRONLY).IgnoreError();
     ASSERT_THAT(SetFlags(read_write, 0), IsOk());
   }

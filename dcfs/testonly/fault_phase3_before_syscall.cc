@@ -10,9 +10,9 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 

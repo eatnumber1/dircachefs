@@ -15,8 +15,8 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
 #include "test/qemu/time_travel_controller.h"
 #include "test/qemu/unix_time_travel_link.h"
 #include "test/qemu/unix_vhost_user_link.h"

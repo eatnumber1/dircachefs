@@ -79,7 +79,9 @@ rename sync 1
 rename sql_stmts 66
 rename sql_txns 4
 
-write backing 8
+# F3096: 8 before; the close of the open that asks the backing whether the
+# file may be written, now that the shared descriptor is O_RDONLY.
+write backing 9
 write procfd 4
 write sync 1
 write sql_stmts 66

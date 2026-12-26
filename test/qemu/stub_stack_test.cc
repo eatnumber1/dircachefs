@@ -31,7 +31,7 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/syscalls_process.h"
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
 

@@ -25,7 +25,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iostream>
 #include <memory>
 #include <span>
 #include <string>
@@ -44,18 +43,18 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/fsync_facts.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/kernel_release.h"
 
 namespace dcfs {
 namespace {
@@ -199,7 +198,7 @@ absl::StatusOr<std::string> UseOverlay(std::string_view name,
   absl::Status mounted =
       BackingMount("overlay", merged, "overlay", 0, options.c_str());
   if (!mounted.ok()) {
-    std::cout << "MEASURE kernel: " << OverlayfsLog() << "\n";
+    absl::PrintF("MEASURE kernel: %s\n", OverlayfsLog());
     return absl::StrCat("mount ", Outcome(mounted));
   }
   ASSIGN_OR_RETURN(
@@ -274,7 +273,7 @@ absl::StatusOr<std::string> SetFlagsThroughOverlay(std::string_view name,
   std::string lower_a = Path(lower, "a");
   RETURN_IF_ERROR(WriteFile(lower_a, "lower\n"));
   RETURN_IF_ERROR(
-      BackingFchownat(DirFd::Cwd(), lower_a, kAliceUid, kAliceGid, 0));
+      BackingFchownat(DirFd::kCwd, lower_a, kAliceUid, kAliceGid, 0));
   RETURN_IF_ERROR(syscalls::chmod(lower_a, 0644));
   RETURN_IF_ERROR(AddFlag(lower_a, FS_NOATIME_FL));
   std::string options =
@@ -282,7 +281,7 @@ absl::StatusOr<std::string> SetFlagsThroughOverlay(std::string_view name,
   absl::Status mounted =
       BackingMount("overlay", merged, "overlay", 0, options.c_str());
   if (!mounted.ok()) {
-    std::cout << "MEASURE kernel: " << OverlayfsLog() << "\n";
+    absl::PrintF("MEASURE kernel: %s\n", OverlayfsLog());
     return absl::StrCat("mount ", Outcome(mounted));
   }
   std::string upper_a =
@@ -383,10 +382,9 @@ class OverlayOverDcfsTest : public ::testing::Test {
           std::string dcfs_result,
           UseOverlay(absl::StrCat(prefix, user.name, "_dcfs"), through,
                      user.uid, user.caps, lower_xattrs));
-      std::cout << "MEASURE " << on_dcfs << " " << user.name
-                << " native: " << native_result << "\n"
-                << "MEASURE " << on_dcfs << " " << user.name
-                << " dcfs: " << dcfs_result << "\n";
+      absl::PrintF("MEASURE %s %s native: %s\nMEASURE %s %s dcfs: %s\n",
+                   on_dcfs, user.name, native_result, on_dcfs, user.name,
+                   dcfs_result);
       // Each user's own copy-up and rename work on the disk, so the
       // comparison below covers both.
       EXPECT_THAT(native_result,
@@ -469,9 +467,8 @@ TEST_F(OverlayOverDcfsTest, AnUpperOnDcfsTakesFileFlagsAsOnTheDisk) {
         std::string dcfs_result,
         SetFlagsThroughOverlay(absl::StrCat("flags_", user.name, "_dcfs"),
                                through, user.uid, user.caps));
-    std::cout << "MEASURE flags " << user.name << " native: " << native_result
-              << "\nMEASURE flags " << user.name << " dcfs: " << dcfs_result
-              << "\n";
+    absl::PrintF("MEASURE flags %s native: %s\nMEASURE flags %s dcfs: %s\n",
+                 user.name, native_result, user.name, dcfs_result);
     EXPECT_EQ(native_result,
               "copy-up ok flags=A; chattr +d ok flags=Ad; "
               "chattr +j EPERM flags=Ad");
@@ -505,7 +502,7 @@ absl::StatusOr<std::string> ChownThroughOverlay(std::string_view name,
         std::pair<std::string_view, uid_t>("hers-up", kAliceUid)}) {
     std::string path = Path(lower, file);
     RETURN_IF_ERROR(WriteFile(path, "lower\n"));
-    RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, owner, owner, 0));
+    RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, path, owner, owner, 0));
     RETURN_IF_ERROR(syscalls::chmod(path, 04755));
   }
   std::string options =
@@ -514,14 +511,13 @@ absl::StatusOr<std::string> ChownThroughOverlay(std::string_view name,
       BackingMount("overlay", merged, "overlay", 0, options.c_str()));
   if (!map.empty()) {
     ASSIGN_OR_RETURN(FileDescriptor userns, UserNamespaceWithMap(map));
-    ASSIGN_OR_RETURN(
-        FileDescriptor tree,
-        syscalls::open_tree(DirFd::Cwd(), merged, OPEN_TREE_CLONE));
+    ASSIGN_OR_RETURN(FileDescriptor tree,
+                     syscalls::open_tree(DirFd::kCwd, merged, OPEN_TREE_CLONE));
     RETURN_IF_ERROR(BackingUmount2(merged, 0));
     if (absl::Status mapped = IdmapDetachedMount(tree, userns); !mapped.ok()) {
       return absl::StrCat("not idmapped: ", Outcome(mapped));
     }
-    RETURN_IF_ERROR(syscalls::move_mount(tree, "", DirFd::Cwd(), merged,
+    RETURN_IF_ERROR(syscalls::move_mount(tree, "", DirFd::kCwd, merged,
                                          MOVE_MOUNT_F_EMPTY_PATH));
   }
   RETURN_IF_ERROR(syscalls::chmod(Path(merged, "hers-up"), 04755));
@@ -540,7 +536,7 @@ absl::StatusOr<std::string> ChownThroughOverlay(std::string_view name,
     return absl::OkStatus();
   };
   auto chown_nothing = [](const std::string &path) {
-    return BackingFchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+    return BackingFchownat(DirFd::kCwd, path, static_cast<uid_t>(-1),
                            static_cast<gid_t>(-1), 0);
   };
   RETURN_IF_ERROR(step("mine", chown_nothing, merged));
@@ -559,7 +555,7 @@ absl::StatusOr<std::string> ChownThroughOverlay(std::string_view name,
   std::string beside = Path(outside, "beside");
   RETURN_IF_ERROR(WriteFile(beside, "beside\n"));
   RETURN_IF_ERROR(
-      BackingFchownat(DirFd::Cwd(), beside, kAliceUid, kAliceUid, 0));
+      BackingFchownat(DirFd::kCwd, beside, kAliceUid, kAliceUid, 0));
   RETURN_IF_ERROR(syscalls::chmod(beside, 04755));
   RETURN_IF_ERROR(step("beside", chown_nothing, outside));
   RETURN_IF_ERROR(BackingUmount2(merged, 0));

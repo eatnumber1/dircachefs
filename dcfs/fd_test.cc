@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -17,10 +17,10 @@
 #include "absl/log/scoped_mock_log.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd_raw.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd_raw.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -52,7 +52,7 @@ int OpenTmpdir() {
   const char *tmpdir = std::getenv("TEST_TMPDIR");
   CHECK(tmpdir != nullptr);
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), tmpdir, O_PATH | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, tmpdir, O_PATH | O_DIRECTORY);
   CHECK_OK(fd);
   return FdAccess::Release(std::move(*fd));
 }

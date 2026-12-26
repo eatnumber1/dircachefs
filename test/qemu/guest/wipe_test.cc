@@ -39,11 +39,11 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/testonly/forget_list.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -122,7 +122,7 @@ INSTANTIATE_TEST_SUITE_P(
 
 std::string AtimeOf(const std::string &path) {
   absl::StatusOr<struct statx> x = BackingStatx(
-      DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW | kStatForceSync, STATX_ATIME);
+      DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW | kStatForceSync, STATX_ATIME);
   if (!x.ok()) return absl::StrCat(x.status());
   return absl::StrCat(x->stx_atime.tv_sec, ".", x->stx_atime.tv_nsec);
 }
@@ -183,7 +183,7 @@ TEST_F(WipePinTest, H1AFileHandleIsStaleAfterTheCacheIsDeleted) {
 // one that deleted it. btrfs alone has placeholders.
 TEST_F(WipePinTest, H1bAPlaceholdersHandleIsStaleAfterTheCacheIsDeleted) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor disk,
-                       BackingOpenat(DirFd::Cwd(), work_, O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, work_, O_RDONLY));
   ASSERT_OK_AND_ASSIGN(struct statfs fs, BackingFstatfs(disk));
   if (!std::cmp_equal(fs.f_type, BTRFS_SUPER_MAGIC)) {
     GTEST_SKIP() << "needs btrfs subvolumes";
@@ -222,7 +222,7 @@ TEST_F(WipePinTest, H2TheStampedAccessTimeOfADirectoryGoesWithTheCache) {
     ASSERT_THAT(WriteStringToFile(world->Mount("d/a"), "a"), IsOk());
     auto list = [&]() -> absl::Status {
       ASSIGN_OR_RETURN(FileDescriptor dir,
-                       BackingOpenat(DirFd::Cwd(), world->Mount("d"),
+                       BackingOpenat(DirFd::kCwd, world->Mount("d"),
                                      O_RDONLY | O_DIRECTORY));
       return NamesFrom(dir, kListBufferBytes, true).status();
     };
@@ -281,13 +281,13 @@ TEST_F(WipePinTest, H3APositionInAListingIsNotKeptByTheCache) {
       ASSERT_THAT(WriteStringToFile(
                       world->Mount(absl::StrCat("d/n", kFirstName - i)), "x"),
                   IsOk());
-      ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), gap, 0), IsOk());
+      ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, gap, 0), IsOk());
     }
     std::vector<off_t> cookies;
     std::vector<std::vector<std::string>> before;
     for (size_t bytes : kFirstReadBytes) {
       ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
-                           BackingOpenat(DirFd::Cwd(), world->Mount("d"),
+                           BackingOpenat(DirFd::kCwd, world->Mount("d"),
                                          O_RDONLY | O_DIRECTORY));
       ASSERT_THAT(NamesFrom(dir, bytes, false), IsOk());
       ASSERT_OK_AND_ASSIGN(off_t cookie, BackingLseek(dir, 0, SEEK_CUR));
@@ -299,7 +299,7 @@ TEST_F(WipePinTest, H3APositionInAListingIsNotKeptByTheCache) {
     ASSERT_THAT(world->Restart(StopHow::kInOrder, wipe), IsOk());
     for (size_t i = 0; i < cookies.size(); ++i) {
       ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
-                           BackingOpenat(DirFd::Cwd(), world->Mount("d"),
+                           BackingOpenat(DirFd::kCwd, world->Mount("d"),
                                          O_RDONLY | O_DIRECTORY));
       ASSERT_THAT(BackingLseek(dir, cookies[i], SEEK_SET), IsOk());
       ASSERT_OK_AND_ASSIGN(std::vector<std::string> rest,
@@ -341,13 +341,12 @@ TEST_F(WipePinTest, H6AFileHeldThroughAKilledDaemonIsUnknownToANewCache) {
   for (bool wipe : {false, true}) {
     ASSERT_OK_AND_ASSIGN(std::unique_ptr<WipeWorld> world, World(wipe));
     ASSERT_THAT(WriteStringToFile(world->Mount("f"), kHeld), IsOk());
-    ASSERT_OK_AND_ASSIGN(
-        FileDescriptor held,
-        BackingOpenat(DirFd::Cwd(), world->Mount("f"), O_RDWR));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                         BackingOpenat(DirFd::kCwd, world->Mount("f"), O_RDWR));
     ASSERT_THAT(world->Restart(StopHow::kKilled, wipe), IsOk());
     auto size_now = [&]() -> off_t {
       absl::StatusOr<struct statx> x =
-          BackingStatx(DirFd::Cwd(), world->Mount("f"),
+          BackingStatx(DirFd::kCwd, world->Mount("f"),
                        AT_SYMLINK_NOFOLLOW | kStatForceSync, STATX_SIZE);
       return x.ok() ? static_cast<off_t>(x->stx_size) : -1;
     };

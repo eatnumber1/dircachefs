@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 
 #include <array>
 #include <cstddef>

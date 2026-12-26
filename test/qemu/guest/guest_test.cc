@@ -41,16 +41,16 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
@@ -205,7 +205,7 @@ TEST(SnapshotTest, OneLinePerEntryWithTheContentsOfFiles) {
   ASSERT_THAT(Mkdir(dir), IsOk());
   ASSERT_THAT(syscalls::mkdir(absl::StrCat(dir, "/d"), 0700), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(dir, "/d/f"), "abc"), IsOk());
-  ASSERT_THAT(BackingSymlinkat("d/f", DirFd::Cwd(), absl::StrCat(dir, "/l")),
+  ASSERT_THAT(BackingSymlinkat("d/f", DirFd::kCwd, absl::StrCat(dir, "/l")),
               IsOk());
   EXPECT_THAT(Snapshot(dir),
               IsOkAndHolds(ElementsAre("./d d 4096 700 2",
@@ -325,7 +325,7 @@ absl::Status StatTopmostRootAsksTheServer(std::string_view mountpoint,
   RETURN_IF_ERROR(
       BackingMount("none", "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
   ASSIGN_OR_RETURN(FileDescriptor device,
-                   BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                   BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   RETURN_IF_ERROR(
       BackingMount("stat-root", mountpoint, "fuse", 0, data.c_str()));

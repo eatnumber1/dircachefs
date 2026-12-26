@@ -883,10 +883,6 @@ inline constexpr std::string_view kSqlMigrateSelectMetaSchemaVersion =
     "SELECT value FROM meta WHERE key = 'schema_version'";
 
 // SQL statements prepared by dcfs/fsck.cc.
-inline constexpr std::string_view kSqlFsckInspectDirty =
-    "SELECT inode, inode NOT IN (SELECT id FROM inodes) "
-    "FROM dirty ORDER BY inode";
-
 // The flags, of every column that holds one, that are neither 0 nor 1 (and a
 // dirty row's reason that is none of its three), each a line that names its
 // table, column, row and value (a NULL is integrity_check's to find: every
@@ -1068,7 +1064,6 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlListHeldMounts,
     kSqlAddHeldMount,
     kSqlRemoveHeldMount,
-    kSqlFsckInspectDirty,
     kSqlFsckDamagedFlags,
 };
 

@@ -4,8 +4,8 @@
 #include <string_view>
 
 #include "absl/types/source_location.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/testonly/files.h"
 
 namespace dcfs {
 

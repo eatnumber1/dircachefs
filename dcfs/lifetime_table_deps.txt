@@ -5,6 +5,6 @@
 # (dcfs/lifetime_table.h). A dependency that keeps that promise may be
 # added, so the list may grow. FORMAT: one label a line
 # shrink-only: no
+//bedrock:status
 //dcfs:lifetime
 //dcfs:lifetime_table
-//dcfs:status

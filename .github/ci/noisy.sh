@@ -11,7 +11,7 @@
 # guest two vCPUs; README.md, "A noisy run") and without the tests that are
 # quiet by definition (tag quiet-only). At most two guests run at a time (two
 # vCPUs each on a four-core runner). Bazel's build event file is summarized by
-# tools/noisy_report.py into the job summary, and the logs of every test that
+# tools/noisy_report.h into the job summary, and the logs of every test that
 # failed or was flaky are copied to noisy-report/logs/NAME for upload.
 #
 # Then tools/noisy_verdicts.cc compares each test's runs (those of
@@ -66,11 +66,15 @@ else
 		-- "${common[@]}" "${args[@]}" || status=$?
 fi
 
+# The logs of the tests above. Read before the `bazel run`s below, which build
+# in another configuration than a sanitizer's tests and so repoint the link.
+testlogs="$(readlink -f bazel-testlogs)"
+
 # Nothing was tested (a shard with nothing in it): no event file, no report.
 if [ -f "$bep" ]; then
-	python3 tools/noisy_report.py --name "$name" --bep "$bep" \
-		--testlogs "$(readlink -f bazel-testlogs)" \
-		--logs-out "$PWD/noisy-report/logs/$name" >>"${GITHUB_STEP_SUMMARY:-/dev/stdout}" ||
+	"${BAZEL[@]}" run //tools:noisy_report -- --name="$name" --bep="$bep" \
+		--testlogs="$testlogs" \
+		--logs_out="$PWD/noisy-report/logs/$name" >>"${GITHUB_STEP_SUMMARY:-/dev/stdout}" ||
 		status=$?
 fi
 
@@ -78,7 +82,6 @@ fi
 # races, and its cache key does not say what it will do. Split it into a test
 # per interleaving (test/qemu/README.md, "A noisy run").
 differ=0
-testlogs="$(readlink -f bazel-testlogs)"
 # Only an invocation that ran its tests more than once has runs to compare.
 # It reads every run_* directory under bazel-testlogs, not only this
 # invocation's: CI starts from a fresh output base, but a local run in a

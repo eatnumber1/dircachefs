@@ -30,16 +30,16 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/escape.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/escape.h"
+#include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "dcfs/mount_dcfs.h"
-#include "dcfs/proc_file.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
 #include "dcfs/syscalls_flock.h"
-#include "dcfs/syscalls_process.h"
 
 namespace dcfs {
 namespace {
@@ -345,7 +345,7 @@ absl::StatusOr<FileDescriptor> OpenDaemonLockDir(std::string_view dir) {
   if (!made.ok() && StatusToErrno(made) != EEXIST) {
     return absl::StatusBuilder(made) << "creating " << dir;
   }
-  return BackingOpenat(DirFd::Cwd(), dir, O_PATH | O_DIRECTORY);
+  return BackingOpenat(DirFd::kCwd, dir, O_PATH | O_DIRECTORY);
 }
 
 absl::StatusOr<std::string> ReadMountinfoAt(const FileDescriptor &proc) {

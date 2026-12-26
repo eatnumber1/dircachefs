@@ -4,7 +4,7 @@
 
 // The earlier mounts of a cache database that still live (row F1630): its
 // held_mounts rows (schema.sql), each looked up in dcfs's own fusectl mount
-// (dcfs/fusectl.h). Through a file a program holds open on such a mount it
+// (bedrock/fusectl.h). Through a file a program holds open on such a mount it
 // can change the source with no daemon to see it. A cache that knows of the
 // mount keeps the files it may change unknown; a new cache would not, so
 // nothing replaces a database while one lives: not a start over a cache of
@@ -18,8 +18,8 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "dcfs/fd.h"
-#include "dcfs/fusectl.h"
+#include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
 #include "dcfs/sqlite.h"
 
 namespace dcfs {

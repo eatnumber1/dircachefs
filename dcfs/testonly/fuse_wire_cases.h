@@ -12,7 +12,7 @@
 #include <variant>
 #include <vector>
 
-#include "dcfs/fuse_wire.h"
+#include "fusewire/fuse_wire.h"
 
 namespace dcfs {
 

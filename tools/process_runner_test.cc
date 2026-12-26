@@ -12,10 +12,10 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"
@@ -97,7 +97,7 @@ class ResolveTest : public ::testing::Test {
   // Makes `dir_/name` a file with `mode`.
   void MakeFile(const std::string &name, mode_t mode) {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), dir_ + "/" + name,
+                         BackingOpenat(DirFd::kCwd, dir_ + "/" + name,
                                        O_CREAT | O_WRONLY, mode));
     ASSERT_THAT(BackingFchmod(fd, mode), IsOk());
   }
@@ -120,9 +120,9 @@ TEST_F(ResolveTest, ANameWithASlashIsReturnedAsGiven) {
 }
 
 TEST_F(ResolveTest, AFileThatIsNotExecutableIsSkipped) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir_ + "/a", kExecutableMode),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir_ + "/a", kExecutableMode),
               IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir_ + "/b", kExecutableMode),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir_ + "/b", kExecutableMode),
               IsOk());
   MakeFile("a/prog", kDataMode);
   MakeFile("b/prog", kExecutableMode);
@@ -132,11 +132,11 @@ TEST_F(ResolveTest, AFileThatIsNotExecutableIsSkipped) {
 }
 
 TEST_F(ResolveTest, ADirectoryOfThatNameIsSkipped) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir_ + "/a", kExecutableMode),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir_ + "/a", kExecutableMode),
               IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir_ + "/a/prog", kExecutableMode),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir_ + "/a/prog", kExecutableMode),
               IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir_ + "/b", kExecutableMode),
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir_ + "/b", kExecutableMode),
               IsOk());
   MakeFile("b/prog", kExecutableMode);
   ASSERT_OK_AND_ASSIGN(std::string found,

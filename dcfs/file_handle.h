@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 #include "dcfs/mount_fds.h"
 
 namespace dcfs {
@@ -26,6 +26,7 @@ namespace dcfs {
 // before any handle is opened (formal/ident.tla, RootChecked). A btrfs
 // subvolume's tree id is in the bytes (fs/btrfs/export.c:btrfs_encode_fh,
 // Linux v6.18).
+// Pinned: SubvolFactsTest.ASubvolumeRootsHandleIsInode256OfItsTree
 struct FileHandle {
   int handle_type = 0;  // struct file_handle::handle_type
   std::vector<uint8_t>

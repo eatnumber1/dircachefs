@@ -13,15 +13,15 @@
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/escape.h"
+#include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
-#include "dcfs/escape.h"
-#include "dcfs/fd.h"
 #include "dcfs/mount_dcfs.h"
-#include "dcfs/proc_file.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
 
 namespace dcfs {
 namespace {
@@ -29,6 +29,7 @@ namespace {
 // Makes the superblock of the mount `root` is the root of read-write and
 // leaves every mount's own flags as they are (vfs_cmd_reconfigure runs
 // reconfigure_super alone, fs/fsopen.c, Linux v7.3-rc7).
+// Pinned: RemountFactsTest.AReconfigureLeavesTheMountsFlagAndSetattrClearsIt
 absl::Status SuperblockReadWrite(const FileDescriptor &root) {
   ASSIGN_OR_RETURN(FileDescriptor context,
                    syscalls::fspick(root, "", FSPICK_EMPTY_PATH));
@@ -66,7 +67,7 @@ absl::Status RemountDcfs(std::string_view mountpoint, bool read_only) {
   // promise a durability no daemon is there to give).
   ASSIGN_OR_RETURN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), canonical, O_RDONLY | O_DIRECTORY),
+      BackingOpenat(DirFd::kCwd, canonical, O_RDONLY | O_DIRECTORY),
       _ << "Cannot remount " << EscapeBytes(canonical)
         << " read-only: cannot open its root");
   // The flip first, as natively (formal/app_sync.tla, RemountFlip then
@@ -129,6 +130,7 @@ absl::Status RemountSyncFailed(std::string_view mountpoint,
   // ENOTCONN once the connection is gone; ECONNABORTED for a request the
   // daemon's end aborted while it waited (end_requests, fs/fuse/dev.c, Linux
   // v7.3-rc7).
+  // Pinned: FusectlFactsTest.AnAbortedConnectionTakesNoReplyAndReadsEnodev
   if (int err = StatusToErrno(revert->root);
       err == ENOTCONN || err == ECONNABORTED) {
     return failed << "it is as it was before, but its daemon has ended ("

@@ -18,10 +18,11 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/files.h"
+#include "test/qemu/guest/kernel_release.h"
 #include "test/qemu/guest/tracefs.h"
 
 namespace dcfs {
@@ -92,7 +93,7 @@ absl::StatusOr<std::vector<Delegation>> ListDelegationsButRoot(
     std::string_view clients_dir, std::string_view export_dir) {
   ASSIGN_OR_RETURN(std::vector<Delegation> all, ListDelegations(clients_dir));
   ASSIGN_OR_RETURN(struct stat root,
-                   BackingFstatat(DirFd::Cwd(), std::string(export_dir), 0));
+                   BackingFstatat(DirFd::kCwd, std::string(export_dir), 0));
   std::vector<Delegation> files;
   for (Delegation &d : all) {
     if (d.inode != root.st_ino) files.push_back(std::move(d));
@@ -103,18 +104,24 @@ absl::StatusOr<std::vector<Delegation>> ListDelegationsButRoot(
 absl::StatusOr<absl::btree_set<uint64_t>> RegularFilesHeld(
     std::string_view mount) {
   ASSIGN_OR_RETURN(struct stat nfs,
-                   BackingFstatat(DirFd::Cwd(), std::string(mount), 0));
+                   BackingFstatat(DirFd::kCwd, std::string(mount), 0));
   ASSIGN_OR_RETURN(std::vector<std::string> descriptors,
                    ListDirectory("/proc/self/fd"));
   absl::btree_set<uint64_t> held;
   for (const std::string &fd : descriptors) {
     absl::StatusOr<struct stat> st =
-        BackingFstatat(DirFd::Cwd(), absl::StrCat("/proc/self/fd/", fd), 0);
+        BackingFstatat(DirFd::kCwd, absl::StrCat("/proc/self/fd/", fd), 0);
     if (st.ok() && S_ISREG(st->st_mode) && st->st_dev == nfs.st_dev) {
       held.insert(st->st_ino);
     }
   }
   return held;
+}
+
+absl::StatusOr<bool> NfsdDelegatesAWriteOnlyOpen() {
+  constexpr int kMajor = 6;
+  constexpr int kMinor = 17;
+  return KernelIsAtLeast(kMajor, kMinor);
 }
 
 absl::Status NoteRecalls() {

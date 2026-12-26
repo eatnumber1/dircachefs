@@ -17,11 +17,11 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/files.h"
 
 namespace dcfs {
 namespace {
@@ -78,7 +78,7 @@ std::string BaseName(std::string_view header) {
 absl::StatusOr<int> ExtractProfiles(const std::string &tar_path,
                                     const std::string &directory) {
   ASSIGN_OR_RETURN(FileDescriptor in,
-                   BackingOpenat(DirFd::Cwd(), tar_path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, tar_path, O_RDONLY));
   int extracted = 0;
   while (true) {
     ASSIGN_OR_RETURN(std::string header, ReadUpTo(in, kBlock));
@@ -188,7 +188,7 @@ absl::Status CollectCoverage(const CoverageCollection &collection) {
                   "instrumented process exited normally)\n",
                   count.status().ToString());
   }
-  BackingUnlinkat(DirFd::Cwd(), collection.disk, 0).IgnoreError();
+  BackingUnlinkat(DirFd::kCwd, collection.disk, 0).IgnoreError();
 
   std::string out = absl::StrCat(collection.coverage_dir, "/",
                                  CoverageFileName(collection.name));

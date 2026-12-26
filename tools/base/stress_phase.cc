@@ -10,8 +10,8 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/files.h"
 
 namespace {
 

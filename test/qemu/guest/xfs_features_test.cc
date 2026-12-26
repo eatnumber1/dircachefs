@@ -11,9 +11,9 @@
 #include <cstdint>
 #include <span>
 
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {
@@ -43,7 +43,7 @@ uint32_t BigEndian32(std::span<const unsigned char> bytes) {
 TEST(XfsFeaturesTest, TheDiskHasExchangeRangeAndParentPointers) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor disk,
-      BackingOpenat(DirFd::Cwd(), "/dev/vdb", O_RDONLY | O_CLOEXEC, 0));
+      BackingOpenat(DirFd::kCwd, "/dev/vdb", O_RDONLY | O_CLOEXEC, 0));
   std::array<unsigned char, kSuperblockBytes> superblock = {};
   ASSERT_OK_AND_ASSIGN(
       size_t got, BackingPread(disk, superblock.data(), superblock.size(), 0));

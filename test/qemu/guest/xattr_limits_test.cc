@@ -22,10 +22,10 @@
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -77,13 +77,13 @@ class XattrLimitsTest : public ::testing::Test {
     State().src =
         absl::StrCat(absl::StripSuffix(::testing::TempDir(), "/"), "/src");
     State().mnt = "/mnt";  // guest/init made it, and /cache
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), State().backing_dir, kDirMode),
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, State().backing_dir, kDirMode),
                 IsOk());
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), State().src, kDirMode), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, State().src, kDirMode), IsOk());
 
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor src_fd,
-        BackingOpenat(DirFd::Cwd(), State().src, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, State().src, O_RDONLY | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(struct statfs stfs, BackingFstatfs(src_fd));
     fstype_ = static_cast<uint64_t>(stfs.f_type);
     // The expectations below are per backing: a run on any other

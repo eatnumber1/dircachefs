@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A shared writable mapping of a dcfs file whose descriptor is closed (row
-// F3014) maps the backing file (fs/fuse/passthrough.c:fuse_passthrough_mmap,
+// A shared writable mapping of a passthrough file, as dcfs's are, whose
+// descriptor is closed (row F3014), maps the backing file
+// (fs/fuse/passthrough.c:fuse_passthrough_mmap,
 // fs/backing-file.c:backing_file_mmap), which holds the FUSE file's path:
 // what is done through it reaches the backing file with no request. dcfs
 // keeps such a file's attributes and security.capability unknown until the
@@ -66,12 +67,14 @@
 //    names. The test kernels build neither (tinyconfig and
 //    test/qemu/need_kernel_config.txt), so nothing here exercises it.
 
-// Each case maps a file through dcfs, kills the daemon and detaches the dead
-// mount, does one thing through the mapping from a task without CAP_FSETID,
-// and compares the backing directory's names and the file's size, mode and
-// xattrs with what they were; on each tested kernel and filesystem.
+// Each case maps a file through a passthrough mount of the test's own
+// (raw_fuse.h), ends the server and detaches the dead mount, does one thing
+// through the mapping from a task without CAP_FSETID, and compares the backing
+// directory's names and the file's size, mode and xattrs with what they were;
+// on each tested kernel and filesystem.
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/fuse.h>
 #include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
 #include <unistd.h>
@@ -98,19 +101,20 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "dcfs/testonly/capabilities.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/syscalls_extra.h"
+#include "fusewire/fuse_wire.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/raw_fuse.h"
 #include "test/qemu/guest/timestamps.h"
 
 namespace dcfs {
@@ -118,6 +122,8 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::AnyOf;
+using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 
 constexpr std::string_view kCapability = "security.capability";
@@ -165,13 +171,13 @@ struct Seen {
 absl::StatusOr<Seen> Look(std::string_view dir) {
   Seen seen;
   ASSIGN_OR_RETURN(seen.names, ListDirectory(dir));
-  ASSIGN_OR_RETURN(struct stat dir_st, BackingFstatat(DirFd::Cwd(), dir));
+  ASSIGN_OR_RETURN(struct stat dir_st, BackingFstatat(DirFd::kCwd, dir));
   seen.dir = absl::StrFormat("mode %o size %d mtime %d.%09d ctime %d.%09d",
                              dir_st.st_mode, dir_st.st_size,
                              dir_st.st_mtim.tv_sec, dir_st.st_mtim.tv_nsec,
                              dir_st.st_ctim.tv_sec, dir_st.st_ctim.tv_nsec);
   std::string file = Path(dir, "f");
-  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), file));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, file));
   seen.size = st.st_size;
   seen.mode = absl::StrFormat("%o", st.st_mode & kModeBits);
   std::string list(kXattrBuffer, '\0');
@@ -188,8 +194,8 @@ absl::StatusOr<Seen> Look(std::string_view dir) {
   return seen;
 }
 
-// A file mapped through a dcfs mount whose daemon was killed and whose dead
-// mount is detached: `src` is the backing directory, `addr` the mapping of
+// A file mapped through a FUSE mount whose server died and whose dead mount is
+// detached: `src` is the backing directory, `addr` the mapping of
 // the file's first kPages pages, `length` its bytes.
 struct Mapped {
   std::string src;
@@ -199,13 +205,11 @@ struct Mapped {
 
 // `f` in a new backing directory `tag`: kPages pages of 'x', setuid and
 // setgid (mode 6755), a capability and a user xattr; a second file `g`.
-// Mapped `map_pages` pages long through dcfs, its descriptor closed.
+// Mapped `map_pages` pages long by passthrough, its descriptor closed.
 absl::StatusOr<Mapped> MapOnADeadMount(std::string_view tag,
                                        size_t map_pages = kPages) {
   Mapped mapped{.src = Path(TestTmp(), absl::StrCat(tag, "_src"))};
-  std::string mnt = Path(TestTmp(), absl::StrCat(tag, "_mnt"));
   RETURN_IF_ERROR(Mkdir(mapped.src));
-  RETURN_IF_ERROR(Mkdir(mnt));
   std::string file = Path(mapped.src, "f");
   RETURN_IF_ERROR(
       WriteStringToFile(file, std::string(kPages * PageSize(), 'x')));
@@ -217,20 +221,20 @@ absl::StatusOr<Mapped> MapOnADeadMount(std::string_view tag,
   // The directory's times are compared after a case: aged, a change of the
   // directory then shows in them, within a clock tick of its making or not.
   RETURN_IF_ERROR(AgeTheDirectory(mapped.src));
-  ASSIGN_OR_RETURN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start({.source = mapped.src,
-                        .mountpoint = mnt,
-                        .cache_db = absl::StrCat("/cache/", tag, ".db")}));
+  ASSIGN_OR_RETURN(std::unique_ptr<RawFuse> server,
+                   MountMirror(absl::StrCat(tag, "_mnt"), mapped.src));
   mapped.length = map_pages * PageSize();
-  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(Path(mnt, "f"), O_RDWR));
-  ASSIGN_OR_RETURN(mapped.addr,
-                   syscalls::mmap(nullptr, mapped.length,
-                                  PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
-  RETURN_IF_ERROR(fd.Close());
-  RETURN_IF_ERROR(daemon->Kill());
-  RETURN_IF_ERROR(daemon->Reap().status());
-  RETURN_IF_ERROR(BackingUmount2(mnt, MNT_DETACH));
+  ASSIGN_OR_RETURN(mapped.addr, server->Serve([&]() -> absl::StatusOr<void *> {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     syscalls::open(server->In("f"), O_RDWR));
+    ASSIGN_OR_RETURN(void *addr,
+                     syscalls::mmap(nullptr, mapped.length,
+                                    PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
+    RETURN_IF_ERROR(fd.Close());
+    return addr;
+  }));
+  RETURN_IF_ERROR(server->Die());
+  RETURN_IF_ERROR(BackingUmount2(server->mountpoint(), MNT_DETACH));
   return mapped;
 }
 
@@ -406,51 +410,58 @@ TEST(MappingFactsTest, AStorePastTheEndFaults) {
   EXPECT_THAT(syscalls::munmap(mapped.addr, mapped.length), IsOk());
 }
 
+// The opcodes of the requests that `server` has read since `from`.
+std::vector<uint32_t> OpcodesSince(const RawFuse &server, size_t from) {
+  std::vector<uint32_t> opcodes;
+  for (const DecodedRequest &request : server.Decoded(from)) {
+    opcodes.push_back(request.header.opcode);
+  }
+  return opcodes;
+}
+
 // While the mapping lives no FORGET of the file comes, even after
 // drop_caches: the backing file holds the FUSE dentry, which
 // fs/dcache.c:dentry_lru_isolate does not free, so
 // fs/fuse/inode.c:fuse_evict_inode never runs. munmap sends nothing: the
 // mapping's file is the backing file (remove_vma's fput). Unmapped, the next
-// drop forgets it: the counter sees a FORGET when one comes. (The daemon
-// serves on one thread, which QueuedForgetsRead's bound needs.)
+// drop forgets it.
 TEST(MappingFactsTest, NoForgetWhileTheMappingLivesAndMunmapSendsNothing) {
   std::string src = Path(TestTmp(), "forget_src");
-  std::string mnt = Path(TestTmp(), "forget_mnt");
   ASSERT_THAT(Mkdir(src), IsOk());
-  ASSERT_THAT(Mkdir(mnt), IsOk());
   ASSERT_THAT(WriteStringToFile(Path(src, "f"), "test-data\n"), IsOk());
-  std::string counters = Path(TestTmp(), "forget_counters");
-  ASSERT_THAT(CountInto(counters), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start(
-          {.source = src, .mountpoint = mnt, .cache_db = "/cache/forget.db"}));
-  ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
-  DaemonCounters served{.counters = counters, .mount = mnt, .pid = pid};
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> server,
+                       MountMirror("forget_mnt", src));
   size_t length = PageSize();
-  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       syscalls::open(Path(mnt, "f"), O_RDWR));
-  ASSERT_OK_AND_ASSIGN(void *mapping,
-                       syscalls::mmap(nullptr, length, PROT_READ | PROT_WRITE,
-                                      MAP_SHARED, fd, 0));
-  ASSERT_THAT(fd.Close(), IsOk());
-  ASSERT_THAT(WaitForReleases(served), IsOk());
-  ASSERT_OK_AND_ASSIGN(int64_t held, LookupNodes(served));
+  ASSERT_OK_AND_ASSIGN(
+      void *mapping, server->Serve([&]() -> absl::StatusOr<void *> {
+        ASSIGN_OR_RETURN(FileDescriptor fd,
+                         syscalls::open(server->In("f"), O_RDWR));
+        ASSIGN_OR_RETURN(void *addr,
+                         syscalls::mmap(nullptr, length, PROT_READ | PROT_WRITE,
+                                        MAP_SHARED, fd, 0));
+        RETURN_IF_ERROR(fd.Close());
+        RETURN_IF_ERROR(Barrier(*server));
+        return addr;
+      }));
 
+  size_t mapped = server->LogSize();
   ASSERT_THAT(DropCaches(src), IsOk());
-  ASSERT_THAT(QueuedForgetsRead(served), IsOk());
-  EXPECT_THAT(LookupNodes(served), IsOkAndHolds(held)) << "mapped: no FORGET";
+  server->ReadQueued();
+  EXPECT_THAT(OpcodesSince(*server, mapped), IsEmpty()) << "mapped: no FORGET";
 
-  absl::StatusOr<Costs> unmapped =
-      CostsOf(served, [&] { return syscalls::munmap(mapping, length); });
-  ASSERT_THAT(unmapped, IsOk());
-  EXPECT_THAT(WithoutForgets(*unmapped), IsEmpty()) << "munmap sends nothing";
+  size_t unmapped = server->LogSize();
+  ASSERT_THAT(server->Serve([&] { return syscalls::munmap(mapping, length); }),
+              IsOk());
+  server->ReadQueued();
+  EXPECT_THAT(OpcodesSince(*server, unmapped), IsEmpty())
+      << "munmap sends nothing";
 
+  size_t dropped = server->LogSize();
   ASSERT_THAT(DropCaches(src), IsOk());
-  ASSERT_THAT(QueuedForgetsRead(served), IsOk());
-  EXPECT_THAT(LookupNodes(served), IsOkAndHolds(held - 1))
+  server->ReadQueued();
+  EXPECT_THAT(OpcodesSince(*server, dropped),
+              ElementsAre(AnyOf(FUSE_FORGET, FUSE_BATCH_FORGET)))
       << "unmapped: the next drop forgets it";
-  EXPECT_THAT(daemon->Unmount(), IsOk());
 }
 
 }  // namespace

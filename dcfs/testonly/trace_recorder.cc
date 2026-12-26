@@ -29,17 +29,17 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/escape.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"
+#include "bedrock/status.h"
 #include "dcfs/context.h"
-#include "dcfs/escape.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/status.h"
 #include "dcfs/testonly/life_lines.h"
 #include "dcfs/testonly/trace_names.h"
 
@@ -2027,7 +2027,7 @@ const char *ModeOf(int flags) {
 
 std::string FdJson(const SharedFd &fd) {
   using WriteFd = SharedFd::WriteFd;
-  const char *sfd = !fd.held ? "none" : fd.writable ? "rw" : "ro";
+  const char *sfd = fd.held ? "ro" : "none";
   const char *wfd = fd.write_fd == WriteFd::kNone    ? "none"
                     : fd.write_fd == WriteFd::kPlain ? "plain"
                                                      : "append";
@@ -2290,10 +2290,10 @@ void TraceRecorder::StartDaemonProcess(Context &ctx,
   // chosen: 0700 and 0600, owner-only: test files the root daemon keeps.
   constexpr mode_t kDirMode = 0700;
   constexpr mode_t kFileMode = 0600;
-  absl::Status made = BackingMkdirat(DirFd::Cwd(), daemon.run_dir, kDirMode);
+  absl::Status made = BackingMkdirat(DirFd::kCwd, daemon.run_dir, kDirMode);
   CHECK(made.ok() || ErrnoOf(made) == EEXIST) << made;
   absl::StatusOr<FileDescriptor> counter = BackingOpenat(
-      DirFd::Cwd(), absl::StrCat(daemon.run_dir, "/", RunCounterName(path)),
+      DirFd::kCwd, absl::StrCat(daemon.run_dir, "/", RunCounterName(path)),
       O_RDWR | O_CREAT, kFileMode);
   CHECK_OK(counter.status());
   // chosen: room for any int64_t in decimal (at most 20 digits).

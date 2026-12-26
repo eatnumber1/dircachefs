@@ -37,12 +37,12 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "tools/process_runner.h"
 
 namespace dcfs {

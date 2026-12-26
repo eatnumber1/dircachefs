@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The requests the kernel sends over /dev/fuse, as bytes, decoded by
-// //dcfs:fuse_wire (the server is test/qemu/guest/raw_fuse.h). Each test
+// //fusewire:fuse_wire (the server is test/qemu/guest/raw_fuse.h). Each test
 // makes the syscalls that send some opcodes and checks that
 // DecodeDeviceMessage gives back the fields the syscalls named. Linux
 // v7.3-rc7, and v6.18 and v6.12 where a test says so.
@@ -21,7 +21,6 @@
 #include <cstdio>
 #include <ctime>
 #include <future>
-#include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -39,19 +38,20 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/fuse_wire.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/testonly/fuse_init_offers.h"
+#include "fusewire/fuse_wire.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/observed.h"
@@ -174,9 +174,9 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOfAFileAreDecodedAsSent) {
   std::array<char, kSmall> buffer = {};
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd, fuse->Serve([&]() -> absl::StatusOr<FileDescriptor> {
-        RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), file).status());
+        RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd, file).status());
         ASSIGN_OR_RETURN(FileDescriptor opened,
-                         BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+                         BackingOpenat(DirFd::kCwd, file, O_RDWR));
         RETURN_IF_ERROR(Barrier(*fuse));
         return opened;
       }));
@@ -232,13 +232,13 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOfAFileAreDecodedAsSent) {
               .status());
       RETURN_IF_ERROR(BackingFsync(owned));
       RETURN_IF_ERROR(BackingFdatasync(owned));
-      RETURN_IF_ERROR(BackingFallocate(owned, 0, 0, kPage));
+      RETURN_IF_ERROR(BackingFallocate(owned, 0, 0, kFusePage));
       RETURN_IF_ERROR(BackingLseek(owned, 0, kSeekData).status());
       RETURN_IF_ERROR(BackingFtruncate(owned, kTruncateTo));
     }
-    RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), file, kPrivateMode, 0));
-    RETURN_IF_ERROR(BackingUtimensat(DirFd::Cwd(), file, times, 0));
-    RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), file, kNewUid, kNewGid, 0));
+    RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, file, kPrivateMode, 0));
+    RETURN_IF_ERROR(BackingUtimensat(DirFd::kCwd, file, times, 0));
+    RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, file, kNewUid, kNewGid, 0));
     return Barrier(*fuse);
   }),
               IsOk());
@@ -283,7 +283,7 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOfAFileAreDecodedAsSent) {
   auto [fallocate_header, fallocate] = Find<FallocateRequest>(all, "FALLOCATE");
   EXPECT_EQ(fallocate.fh, kFileHandle + kFile);
   EXPECT_EQ(fallocate.offset, 0u);
-  EXPECT_EQ(fallocate.length, kPage);
+  EXPECT_EQ(fallocate.length, kFusePage);
   EXPECT_EQ(fallocate.mode, 0u);
 
   auto [lseek_header, lseek] = Find<LseekRequest>(all, "LSEEK");
@@ -347,6 +347,64 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOfAFileAreDecodedAsSent) {
 // The requests that make or change names
 // ---------------------------------------------------------------------------
 
+// A server that grants FUSE_CACHE_SYMLINKS is asked for a symlink's target
+// once, and then the kernel answers from its page cache; one that doesn't is
+// asked by each readlink(2), and once for each symlink that a walk follows
+// (fs/fuse/dir.c:fuse_get_link). What only looks at a symlink asks for no
+// target.
+TEST(KernelFactsFuseRequestsTest, ATargetIsAskedForAgainUnlessKept) {
+  for (bool keeps : {false, true}) {
+    SCOPED_TRACE(keeps);
+    ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<RawFuse> fuse,
+        RawFuse::Mount(absl::StrCat("symlinks_", keeps),
+                       {.dcfs_policy = true, .cache_symlinks = keeps}));
+    // How many targets the kernel asks for while `action` runs.
+    auto asked = [&](auto action) -> absl::StatusOr<size_t> {
+      size_t before = fuse->LogSize();
+      RETURN_IF_ERROR(fuse->Serve([&]() -> absl::Status {
+        RETURN_IF_ERROR(action());
+        return Barrier(*fuse);
+      }));
+      return FindAll<ReadlinkRequest>(fuse->Decoded(before)).size();
+    };
+    auto look = [&]() -> absl::Status {
+      RETURN_IF_ERROR(
+          BackingFstatat(DirFd::kCwd, fuse->In("l"), AT_SYMLINK_NOFOLLOW)
+              .status());
+      return BackingOpenat(DirFd::kCwd, fuse->In("l"), O_PATH | O_NOFOLLOW)
+          .status();
+    };
+    auto read = [&]() -> absl::Status {
+      std::array<char, kLinkBuffer> target = {};
+      return BackingReadlinkat(DirFd::kCwd, fuse->In("l"), target.data(),
+                               target.size())
+          .status();
+    };
+    // Through two symlinks: one to the directory, and one in it to a name that
+    // isn't there.
+    auto walk = [&]() -> absl::Status {
+      EXPECT_EQ(
+          StatusToErrno(BackingFstatat(DirFd::kCwd, fuse->In("to_d/to_none"), 0)
+                            .status()),
+          ENOENT);
+      return absl::OkStatus();
+    };
+    ASSERT_THAT(
+        asked([&]() -> absl::Status {
+          RETURN_IF_ERROR(BackingSymlinkat("d", DirFd::kCwd, fuse->In("to_d")));
+          return BackingSymlinkat("none", DirFd::kCwd, fuse->In("d/to_none"));
+        }),
+        IsOkAndHolds(0));
+    EXPECT_THAT(asked(look), IsOkAndHolds(0));
+    EXPECT_THAT(asked(read), IsOkAndHolds(1));
+    EXPECT_THAT(asked(read), IsOkAndHolds(keeps ? 0 : 1));
+    EXPECT_THAT(asked(look), IsOkAndHolds(0));
+    EXPECT_THAT(asked(walk), IsOkAndHolds(2));
+    EXPECT_THAT(asked(walk), IsOkAndHolds(keeps ? 0 : 2));
+  }
+}
+
 // The OPEN of an execve(2) carries the kernel's own flag for it
 // (include/linux/fs.h:__FMODE_EXEC), which an open(2) that asks for it does not
 // (fs/open.c:build_open_how).
@@ -358,9 +416,9 @@ TEST(KernelFactsFuseRequestsTest, OnlyTheOpenOfAnExecSaysThatItIsOne) {
   size_t before = fuse->LogSize();
   // The file is no program: the execve fails once it has read it.
   EXPECT_THAT(fuse->Serve([&]() -> absl::Status {
-    RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), file, kDirMode, 0));
+    RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, file, kDirMode, 0));
     RETURN_IF_ERROR(
-        BackingOpenat(DirFd::Cwd(), file, O_RDONLY | kForExec).status());
+        BackingOpenat(DirFd::kCwd, file, O_RDONLY | kForExec).status());
     std::vector<std::string> argv = {file};
     EXPECT_EQ(StatusToErrno(syscalls::execve(file, argv, {})), ENOEXEC);
     return Barrier(*fuse);
@@ -384,32 +442,31 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOnNamesAreDecodedAsSent) {
   };
   std::array<char, kLinkBuffer> target_buffer = {};
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
-    RETURN_IF_ERROR(BackingMknodat(DirFd::Cwd(), fuse->In("n1"),
+    RETURN_IF_ERROR(BackingMknodat(DirFd::kCwd, fuse->In("n1"),
                                    S_IFCHR | kMknodMode,
                                    makedev(kNullMajor, kNullMinor)));
-    RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), fuse->In("dd"), kMkdirAsked));
-    RETURN_IF_ERROR(BackingSymlinkat("tt", DirFd::Cwd(), fuse->In("ln")));
-    RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), fuse->In("f"), DirFd::Cwd(),
+    RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, fuse->In("dd"), kMkdirAsked));
+    RETURN_IF_ERROR(BackingSymlinkat("tt", DirFd::kCwd, fuse->In("ln")));
+    RETURN_IF_ERROR(BackingLinkat(DirFd::kCwd, fuse->In("f"), DirFd::kCwd,
                                   fuse->In("h"), 0));
-    RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), fuse->In("n1"), DirFd::Cwd(),
+    RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, fuse->In("n1"), DirFd::kCwd,
                                      fuse->In("n2"), 0));
-    RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), fuse->In("n2"), DirFd::Cwd(),
+    RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, fuse->In("n2"), DirFd::kCwd,
                                      fuse->In("n3"), kRenameNoreplace));
-    RETURN_IF_ERROR(BackingReadlinkat(DirFd::Cwd(), fuse->In("l"),
+    RETURN_IF_ERROR(BackingReadlinkat(DirFd::kCwd, fuse->In("l"),
                                       target_buffer.data(),
                                       target_buffer.size())
                         .status());
-    RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), fuse->In("n3"), 0));
-    RETURN_IF_ERROR(
-        BackingUnlinkat(DirFd::Cwd(), fuse->In("dd"), AT_REMOVEDIR));
+    RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, fuse->In("n3"), 0));
+    RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, fuse->In("dd"), AT_REMOVEDIR));
     {
       ASSIGN_OR_RETURN(FileDescriptor created,
-                       BackingOpenat(DirFd::Cwd(), fuse->In("c1"),
+                       BackingOpenat(DirFd::kCwd, fuse->In("c1"),
                                      O_WRONLY | O_CREAT | O_EXCL, kFileMode));
     }
     {
       ASSIGN_OR_RETURN(FileDescriptor unnamed,
-                       BackingOpenat(DirFd::Cwd(), fuse->mountpoint(),
+                       BackingOpenat(DirFd::kCwd, fuse->mountpoint(),
                                      O_TMPFILE | O_RDWR, kPrivateMode));
     }
     // chdir asks for permission to search the directory: ACCESS. The
@@ -502,8 +559,8 @@ absl::Status ReadADirectory(RawFuse &fuse) {
   {
     ASSIGN_OR_RETURN(
         FileDescriptor dir,
-        BackingOpenat(DirFd::Cwd(), fuse.In("d"), O_RDONLY | O_DIRECTORY));
-    std::array<char, kPage> buffer = {};
+        BackingOpenat(DirFd::kCwd, fuse.In("d"), O_RDONLY | O_DIRECTORY));
+    std::array<char, kFusePage> buffer = {};
     while (true) {
       ASSIGN_OR_RETURN(auto n,
                        BackingGetdents64(dir, buffer.data(), buffer.size()));
@@ -572,7 +629,7 @@ TEST(KernelFactsFuseRequestsTest, ADirectoryIsReadFromWhereTheProgramIs) {
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
     ASSIGN_OR_RETURN(
         FileDescriptor dir,
-        BackingOpenat(DirFd::Cwd(), fuse->In("d"), O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, fuse->In("d"), O_RDONLY | O_DIRECTORY));
     auto read = [&] {
       return BackingGetdents64(dir, buffer.data(), buffer.size()).status();
     };
@@ -598,12 +655,12 @@ TEST(KernelFactsFuseRequestsTest, ADirectoryIsReadFromWhereTheProgramIs) {
 TEST(KernelFactsFuseRequestsTest, AnEntryWithNoNodeIdIsAskedForWhenUsed) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("no_node_id", {.readdirplus = true}));
-  std::array<char, kPage> buffer = {};
+  std::array<char, kFusePage> buffer = {};
   absl::btree_map<std::string, uint64_t> listed;
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
     ASSIGN_OR_RETURN(
         FileDescriptor dir,
-        BackingOpenat(DirFd::Cwd(), fuse->In("d"), O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, fuse->In("d"), O_RDONLY | O_DIRECTORY));
     ASSIGN_OR_RETURN(auto n,
                      BackingGetdents64(dir, buffer.data(), buffer.size()));
     return ForEachDirent(
@@ -614,7 +671,8 @@ TEST(KernelFactsFuseRequestsTest, AnEntryWithNoNodeIdIsAskedForWhenUsed) {
   EXPECT_THAT(listed, ElementsAre(Pair("a", kFirstEntryIno),
                                   Pair("b", kFirstEntryIno + 1)));
   EXPECT_THAT(FindAll<ReaddirplusRequest>(fuse->Decoded()), Not(IsEmpty()));
-  // A DT_* value is the S_IFMT bits of the mode, shifted (dcfs/fuse_wire.cc).
+  // A DT_* value is the S_IFMT bits of the mode, shifted
+  // (fusewire/fuse_wire.cc).
   constexpr int kTypeShift = 12;
   constexpr size_t kTypeAt = offsetof(syscalls::linux_dirent64, d_type);
   EXPECT_EQ(buffer[kTypeAt], S_IFREG >> kTypeShift);
@@ -630,7 +688,7 @@ TEST(KernelFactsFuseRequestsTest, AnEntryWithNoNodeIdIsAskedForWhenUsed) {
   EXPECT_THAT(lookups_of_a(), IsEmpty());
 
   EXPECT_THAT(fuse->Serve([&] {
-    return BackingFstatat(DirFd::Cwd(), fuse->In("d/a"), 0).status();
+    return BackingFstatat(DirFd::kCwd, fuse->In("d/a"), 0).status();
   }),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(lookups_of_a(), ElementsAre(kDir));
@@ -715,7 +773,7 @@ TEST(KernelFactsFuseRequestsTest, AnIoctlWithAndWithoutInputIsDecodedAsSent) {
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
     {
       ASSIGN_OR_RETURN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), file, O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, file, O_RDONLY));
       int flags = FS_NOATIME_FL;
       RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status());
     }
@@ -753,13 +811,13 @@ TEST(KernelFactsFuseRequestsTest, ACopyIsDecodedWhicheverWidthTheKernelSends) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("copy_requests", {}));
   constexpr off_t kFrom = 0;
-  constexpr off_t kTo = kPage;
+  constexpr off_t kTo = kFusePage;
   constexpr size_t kLength = 1000;
   auto copy = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor from,
-                     BackingOpenat(DirFd::Cwd(), fuse->In("f"), O_RDONLY));
+                     BackingOpenat(DirFd::kCwd, fuse->In("f"), O_RDONLY));
     ASSIGN_OR_RETURN(FileDescriptor to,
-                     BackingOpenat(DirFd::Cwd(), fuse->In("g"), O_RDWR));
+                     BackingOpenat(DirFd::kCwd, fuse->In("g"), O_RDWR));
     ASSIGN_OR_RETURN(size_t copied,
                      BackingCopyFileRange(from, kFrom, to, kTo, kLength, 0));
     if (copied != kLength) return absl::DataLossError("a short copy");
@@ -801,6 +859,39 @@ TEST(KernelFactsFuseRequestsTest, ACopyIsDecodedWhicheverWidthTheKernelSends) {
   }
 }
 
+// A copy answered EOPNOTSUPP is made by the kernel, with WRITEs, and the next
+// copy is asked for again: only ENOSYS turns the request off for the mount
+// (fs/fuse/file.c:fuse_copy_file_range and __fuse_copy_file_range, Linux
+// v7.3-rc7).
+TEST(KernelFactsFuseRequestsTest, ADeclinedCopyIsTheKernels) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("declined_copies", {}));
+  constexpr size_t kLength = 1000;
+  constexpr int kCopies = 2;
+  fuse->DeclineCopies();
+  auto copy = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor from,
+                     BackingOpenat(DirFd::kCwd, fuse->In("f"), O_RDONLY));
+    ASSIGN_OR_RETURN(FileDescriptor to,
+                     BackingOpenat(DirFd::kCwd, fuse->In("g"), O_RDWR));
+    for (int i = 0; i < kCopies; ++i) {
+      ASSIGN_OR_RETURN(size_t copied, BackingCopyFileRange(
+                                          from, 0, to, kFusePage, kLength, 0));
+      if (copied != kLength) return InternalErrorBuilder() << "a short copy";
+    }
+    return absl::OkStatus();
+  };
+  ASSERT_THAT(fuse->Serve(copy), IsOk());
+  std::vector<DecodedRequest> all = fuse->Decoded();
+  EXPECT_THAT(FindAll<CopyFileRangeRequest>(all), ::testing::SizeIs(kCopies));
+  size_t written = 0;
+  for (const auto &[header, write] : FindAll<WriteRequest>(all)) {
+    EXPECT_EQ(header.nodeid, kOtherFile);
+    written += write.data.size();
+  }
+  EXPECT_EQ(written, kCopies * kLength);
+}
+
 // ---------------------------------------------------------------------------
 // FORGET and BATCH_FORGET
 // ---------------------------------------------------------------------------
@@ -819,7 +910,7 @@ TEST(KernelFactsFuseRequestsTest, OneForgetIsAForgetAndSeveralAreABatch) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("forget_requests", {}));
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
-    RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), fuse->In("g")).status());
+    RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd, fuse->In("g")).status());
     return Barrier(*fuse);
   }),
               IsOk());
@@ -835,7 +926,7 @@ TEST(KernelFactsFuseRequestsTest, OneForgetIsAForgetAndSeveralAreABatch) {
     for (std::string_view name : {"f", "d", "l"}) {
       // lstat: the symlink's target names nothing.
       RETURN_IF_ERROR(
-          BackingFstatat(DirFd::Cwd(), fuse->In(name), AT_SYMLINK_NOFOLLOW)
+          BackingFstatat(DirFd::kCwd, fuse->In(name), AT_SYMLINK_NOFOLLOW)
               .status());
     }
     return Barrier(*fuse);
@@ -866,8 +957,8 @@ TEST(KernelFactsFuseRequestsTest, ARequestOvertakesAForgetQueuedBeforeIt) {
                        RawFuse::Mount("overtaken_forget", {}));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held, fuse->Serve([&]() -> absl::StatusOr<FileDescriptor> {
-        RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), fuse->In("g")).status());
-        return BackingOpenat(DirFd::Cwd(), fuse->In("d"),
+        RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd, fuse->In("g")).status());
+        return BackingOpenat(DirFd::kCwd, fuse->In("d"),
                              O_RDONLY | O_DIRECTORY);
       }));
   size_t before = fuse->LogSize();
@@ -905,13 +996,13 @@ TEST(KernelFactsFuseRequestsTest, ARemovedFileIsForgottenOnceNoProgramHasIt) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("forget_of_removed", {}));
   auto unlink = [&](std::string_view name) {
-    return BackingUnlinkat(DirFd::Cwd(), fuse->In(name), 0);
+    return BackingUnlinkat(DirFd::kCwd, fuse->In(name), 0);
   };
   ASSERT_THAT(fuse->Serve([&] { return unlink("f"); }), IsOk());
   EXPECT_EQ(ForgetsOf(*fuse, kFile, 0), 1u);
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor held, fuse->Serve([&] {
-    return BackingOpenat(DirFd::Cwd(), fuse->In("g"), O_PATH);
+    return BackingOpenat(DirFd::kCwd, fuse->In("g"), O_PATH);
   }));
   ASSERT_THAT(fuse->Serve([&] { return unlink("g"); }), IsOk());
   EXPECT_EQ(ForgetsOf(*fuse, kOtherFile, 0), 0u);
@@ -943,7 +1034,7 @@ TEST(KernelFactsFuseRequestsTest, AnRmdirComesBeforeTheForgetOfTheLastFile) {
   fuse->AddFiles(kDir, 1, "x");
   std::string file = fuse->In("d/x000");
   ASSERT_OK_AND_ASSIGN(struct stat removed, fuse->Serve([&] {
-    return BackingFstatat(DirFd::Cwd(), file);
+    return BackingFstatat(DirFd::kCwd, file);
   }));
 
   size_t before = fuse->LogSize();
@@ -951,7 +1042,7 @@ TEST(KernelFactsFuseRequestsTest, AnRmdirComesBeforeTheForgetOfTheLastFile) {
       std::async(std::launch::async, [&]() -> absl::Status {
         RETURN_IF_ERROR(
             syscalls::sched_setscheduler(0, SCHED_FIFO, kUnlinkPriority));
-        return BackingUnlinkat(DirFd::Cwd(), file, 0);
+        return BackingUnlinkat(DirFd::kCwd, file, 0);
       });
   std::optional<std::string> unlink = fuse->Next();
   if (!unlink.has_value()) FAIL() << "the connection ended before the UNLINK";
@@ -962,7 +1053,7 @@ TEST(KernelFactsFuseRequestsTest, AnRmdirComesBeforeTheForgetOfTheLastFile) {
   std::future<absl::Status> rmdir = std::async(std::launch::async, [&] {
     raised.set_value(
         syscalls::sched_setscheduler(0, SCHED_FIFO, kRmdirPriority));
-    return BackingUnlinkat(DirFd::Cwd(), fuse->In("d"), AT_REMOVEDIR);
+    return BackingUnlinkat(DirFd::kCwd, fuse->In("d"), AT_REMOVEDIR);
   });
   // The other thread goes on to its lock before this one runs again.
   EXPECT_THAT(raised.get_future().get(), IsOk());
@@ -997,14 +1088,14 @@ TEST(KernelFactsFuseRequestsTest, AGenerationTellsTwoInodesApart) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("generations", {}));
   ASSERT_OK_AND_ASSIGN(FileDescriptor held, fuse->Serve([&] {
-    return BackingOpenat(DirFd::Cwd(), fuse->In("d"), O_PATH | O_DIRECTORY);
+    return BackingOpenat(DirFd::kCwd, fuse->In("d"), O_PATH | O_DIRECTORY);
   }));
   auto stat_held = [&] { return BackingFstat(held).status(); };
   ASSERT_THAT(fuse->Serve(stat_held), IsOk());
 
   constexpr uint64_t kAnotherGeneration = 2;
   fuse->ReuseNode(kDir, kAnotherGeneration, "e");
-  auto stat_new = [&] { return BackingFstatat(DirFd::Cwd(), fuse->In("e")); };
+  auto stat_new = [&] { return BackingFstatat(DirFd::kCwd, fuse->In("e")); };
   ASSERT_OK_AND_ASSIGN(struct stat made, fuse->Serve(stat_new));
   EXPECT_EQ(made.st_ino, kDir);
   absl::Status old = fuse->Serve(stat_held);
@@ -1052,13 +1143,12 @@ class ObservedShapesEnvironment : public ::testing::Environment {
     // run: a run that failed, or ran only some of the tests, may have sent
     // fewer requests, and its block must not become the table.
     const ::testing::UnitTest &unit = *::testing::UnitTest::GetInstance();
-    std::cout << kBlockBegin << " " << release << " "
-              << Verdict(unit.Failed(),
+    absl::PrintF("%s %s %s\n", kBlockBegin, release,
+                 Verdict(unit.Failed(),
                          unit.test_to_run_count() - unit.skipped_test_count(),
-                         unit.total_test_count(), init_problem)
-              << "\n";
-    for (const std::string &key : observed) std::cout << key << "\n";
-    std::cout << kBlockEnd << "\n";
+                         unit.total_test_count(), init_problem));
+    for (const std::string &key : observed) absl::PrintF("%s\n", key);
+    absl::PrintF("%s\n", kBlockEnd);
     EXPECT_TRUE(init_problem.empty()) << init_problem;
     absl::StatusOr<std::string> text = ReadFileToString(kShapesTable);
     if (!text.ok()) {

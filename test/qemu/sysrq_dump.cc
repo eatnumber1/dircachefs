@@ -33,12 +33,12 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/proc_file.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "re2/re2.h"
 #include "test/qemu/deadlock_verdict.h"
 #include "test/qemu/qemu_monitor.h"
@@ -526,7 +526,7 @@ absl::StatusOr<std::optional<size_t>> CutOffset(
 absl::Status Rewrite(const std::string &path, std::string_view text) {
   std::string beside = absl::StrCat(path, ".judged");
   absl::StatusOr<FileDescriptor> file = BackingOpenat(
-      DirFd::Cwd(), beside, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
+      DirFd::kCwd, beside, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
   if (!file.ok()) return file.status();
   while (!text.empty()) {
     absl::StatusOr<size_t> written =
@@ -537,7 +537,7 @@ absl::Status Rewrite(const std::string &path, std::string_view text) {
     }
     text.remove_prefix(*written);
   }
-  return BackingRenameat2(DirFd::Cwd(), beside, DirFd::Cwd(), path, 0);
+  return BackingRenameat2(DirFd::kCwd, beside, DirFd::kCwd, path, 0);
 }
 
 // CutLogAtLimit for a guest that ended by itself after `timed_out` was noted.

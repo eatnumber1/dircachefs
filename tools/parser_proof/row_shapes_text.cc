@@ -17,7 +17,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/status.h"
+#include "bedrock/status.h"
 #include "tools/fuse_extract/decoder_reference.h"
 
 namespace dcfs {

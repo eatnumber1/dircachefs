@@ -25,12 +25,12 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
@@ -49,7 +49,7 @@ constexpr uint32_t kProject = 7;
 constexpr uint32_t kOtherProject = 8;
 
 absl::StatusOr<FileDescriptor> OpenDirectory(const std::string &path) {
-  return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+  return BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY);
 }
 
 // Whether what is made in a directory gets its project.
@@ -67,7 +67,7 @@ absl::Status SetProject(const std::string &directory, uint32_t project,
 
 absl::StatusOr<uint32_t> ProjectOf(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   struct fsxattr attr = {};
   RETURN_IF_ERROR(BackingIoctl<FS_IOC_FSGETXATTR>(fd, &attr).status());
   return attr.fsx_projid;
@@ -87,15 +87,15 @@ absl::StatusOr<int> MoveAnOpenFileUp(const std::string &parent) {
   std::string from = absl::StrCat(parent, "/d/f");
   std::string to = absl::StrCat(parent, "/f");
   ASSIGN_OR_RETURN(FileDescriptor held,
-                   BackingOpenat(DirFd::Cwd(), from, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, from, O_RDONLY));
   int error =
-      StatusToErrno(BackingRenameat2(DirFd::Cwd(), from, DirFd::Cwd(), to, 0));
+      StatusToErrno(BackingRenameat2(DirFd::kCwd, from, DirFd::kCwd, to, 0));
   EXPECT_THAT(ReadFileToString(error == 0 ? to : from),
               IsOkAndHolds("content"));
   EXPECT_THAT(ReadAllFrom(held), IsOkAndHolds("content"));
   // Else the unlink could be one more rename (ExpectAnOpenFileStays).
   RETURN_IF_ERROR(held.Close());
-  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), error == 0 ? to : from, 0));
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, error == 0 ? to : from, 0));
   return error;
 }
 
@@ -148,8 +148,7 @@ class NfsParentTest : public testing::Test {
   void TearDown() override {
     if (client_mounted_) {
       EXPECT_THAT(InDebian({"/bin/umount", "-f", std::string(kMount)}), IsOk());
-      EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Client(), AT_REMOVEDIR),
-                  IsOk());
+      EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Client(), AT_REMOVEDIR), IsOk());
     }
     if (disk_mounted_) {
       EXPECT_THAT(InDebian({"/usr/sbin/exportfs", "-u",
@@ -159,8 +158,7 @@ class NfsParentTest : public testing::Test {
       // Detached: nfsd keeps references to what it served, as cthon04_test.h's
       // StopNfsd says.
       EXPECT_THAT(BackingUmount2(Server(), MNT_DETACH), IsOk());
-      EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Server(), AT_REMOVEDIR),
-                  IsOk());
+      EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Server(), AT_REMOVEDIR), IsOk());
     }
   }
 
@@ -235,10 +233,10 @@ class NfsParentTest : public testing::Test {
     ASSERT_THAT(MakeOlderFile(absl::StrCat(Server(), "/stays")), IsOk());
     std::string file = absl::StrCat(Client(), "/stays/d/f");
     ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                         BackingOpenat(DirFd::Cwd(), file, O_RDONLY));
-    EXPECT_EQ(StatusToErrno(BackingUnlinkat(DirFd::Cwd(), file, 0)), EXDEV);
+                         BackingOpenat(DirFd::kCwd, file, O_RDONLY));
+    EXPECT_EQ(StatusToErrno(BackingUnlinkat(DirFd::kCwd, file, 0)), EXDEV);
     ASSERT_THAT(held.Close(), IsOk());
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), file, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, file, 0), IsOk());
   }
 
   static std::string Server() { return Outside(kExport); }
@@ -273,11 +271,11 @@ TEST_F(NfsParentTest, NoFileLeavesABtrfsSubvolume) {
   // subvolume is of the parent's device.
   ASSERT_OK_AND_ASSIGN(
       struct statx parent_stx,
-      BackingStatx(DirFd::Cwd(), absl::StrCat(Client(), "/p_nfs"), 0,
+      BackingStatx(DirFd::kCwd, absl::StrCat(Client(), "/p_nfs"), 0,
                    STATX_BASIC_STATS));
   ASSERT_OK_AND_ASSIGN(
       struct statx d_stx,
-      BackingStatx(DirFd::Cwd(), absl::StrCat(Client(), "/p_nfs/d"), 0,
+      BackingStatx(DirFd::kCwd, absl::StrCat(Client(), "/p_nfs/d"), 0,
                    STATX_BASIC_STATS));
   EXPECT_EQ(parent_stx.stx_dev_minor, d_stx.stx_dev_minor);
   EXPECT_EQ(d_stx.stx_attributes & STATX_ATTR_MOUNT_ROOT, 0u);

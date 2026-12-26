@@ -42,7 +42,7 @@ added`, so each function adds only what the reader above it cannot know.
 A syscall failure names the call and the arguments that identify the
 object: `openat(%d, <name>)` (`syscalls.cc:39`); a bare name when every
 argument is a descriptor (`"fstat"`). A name, symlink target or xattr name
-from the backing filesystem goes through `EscapeBytes` (`dcfs/escape.h`)
+from the backing filesystem goes through `EscapeBytes` (`bedrock/escape.h`)
 in every message and log line (`backing.cc:387`; `docs/design.md`, "File
 names are bytes"). Paths dcfs builds (`/proc/self/fd/N`) and flag values
 are text.

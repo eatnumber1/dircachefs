@@ -17,17 +17,17 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/file_clock.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
-#include "dcfs/fd.h"
-#include "dcfs/file_clock.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/in_process_mount.h"
-#include "dcfs/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -52,7 +52,7 @@ TEST(ClockFailsTest, WhatNeedsNoTimeIsServedAndWhatDoesFails) {
       InProcessMount::Start(source, mnt, absl::StrCat(TestTmp(), "/cache.db")));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), mnt, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+      BackingOpenat(DirFd::kCwd, mnt, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   ASSERT_THAT(BackingIoctl<kDcfsIocSync>(root), IsOk());
 
   // chosen: an errno that nothing else here gives.

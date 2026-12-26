@@ -22,12 +22,12 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/flight_recorder.h"
@@ -79,7 +79,7 @@ TEST(FlightRecorderKillTest, AHungTaskIsInTheFileOfAKilledRun) {
     // A name that did not take would leave the file without the event, as a
     // flake would: the child ends at once instead (the parent still holds the
     // pair's other end, so its read then waits for the test's time limit).
-    auto comm = BackingOpenat(DirFd::Cwd(), "/proc/self/comm", O_WRONLY);
+    auto comm = BackingOpenat(DirFd::kCwd, "/proc/self/comm", O_WRONLY);
     if (!comm.ok() ||
         !BackingWrite(*comm, kFlightHungComm.data(), kFlightHungComm.size())
              .ok()) {

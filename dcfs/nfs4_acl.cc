@@ -23,8 +23,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
 
 namespace dcfs {
 namespace {

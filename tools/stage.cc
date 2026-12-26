@@ -50,15 +50,15 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/files.h"
-#include "tools/base/environment.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/environment.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
 
 namespace dcfs {
 namespace {
@@ -98,7 +98,7 @@ absl::Status Refusal(std::string_view what, std::string_view fix) {
 
 absl::StatusOr<struct stat> StageOperations::Stat(std::string_view path,
                                                   int flags) const {
-  return BackingFstatat(DirFd::Cwd(), path, flags);
+  return BackingFstatat(DirFd::kCwd, path, flags);
 }
 
 absl::StatusOr<std::string> StageOperations::RealPath(
@@ -113,7 +113,7 @@ absl::StatusOr<std::string> StageOperations::MakeTemporaryDirectory(
 
 absl::Status StageOperations::MakeDirectory(std::string_view path,
                                             mode_t mode) const {
-  return BackingMkdirat(DirFd::Cwd(), path, mode);
+  return BackingMkdirat(DirFd::kCwd, path, mode);
 }
 
 absl::StatusOr<std::vector<std::string>> StageOperations::List(
@@ -126,24 +126,24 @@ absl::StatusOr<std::string> StageOperations::ReadLink(
   absl::FixedArray<char> target(PATH_MAX);
   ASSIGN_OR_RETURN(
       size_t size,
-      BackingReadlinkat(DirFd::Cwd(), path, target.data(), target.size()));
+      BackingReadlinkat(DirFd::kCwd, path, target.data(), target.size()));
   return std::string(target.data(), size);
 }
 
 absl::Status StageOperations::SymLink(std::string_view target,
                                       std::string_view path) const {
-  return BackingSymlinkat(target, DirFd::Cwd(), path);
+  return BackingSymlinkat(target, DirFd::kCwd, path);
 }
 
 absl::Status StageOperations::Link(std::string_view from,
                                    std::string_view to) const {
-  return BackingLinkat(DirFd::Cwd(), from, DirFd::Cwd(), to, AT_SYMLINK_FOLLOW);
+  return BackingLinkat(DirFd::kCwd, from, DirFd::kCwd, to, AT_SYMLINK_FOLLOW);
 }
 
 absl::StatusOr<FileDescriptor> StageOperations::Open(std::string_view path,
                                                      int flags,
                                                      mode_t mode) const {
-  return BackingOpenat(DirFd::Cwd(), path, flags, mode);
+  return BackingOpenat(DirFd::kCwd, path, flags, mode);
 }
 
 absl::Status StageOperations::Copy(const FileDescriptor &from,
@@ -168,12 +168,12 @@ absl::Status StageOperations::SetMode(const FileDescriptor &file,
 
 absl::Status StageOperations::SetModeOf(std::string_view path,
                                         mode_t mode) const {
-  return BackingFchmodat(DirFd::Cwd(), path, mode, 0);
+  return BackingFchmodat(DirFd::kCwd, path, mode, 0);
 }
 
 absl::Status StageOperations::Chown(std::string_view path, uid_t uid,
                                     gid_t gid) const {
-  return BackingFchownat(DirFd::Cwd(), path, uid, gid, AT_SYMLINK_NOFOLLOW);
+  return BackingFchownat(DirFd::kCwd, path, uid, gid, AT_SYMLINK_NOFOLLOW);
 }
 
 absl::StatusOr<FileDescriptor> StageOperations::OpenDirectory(
@@ -427,11 +427,11 @@ absl::Status RemoveTree(std::string_view path,
   // The root is opened from a parent that is not the user's, with no symlink
   // followed at its end.
   ASSIGN_OR_RETURN(FileDescriptor root,
-                   operations.OpenDirectory(DirFd::Cwd(), path));
+                   operations.OpenDirectory(DirFd::kCwd, path));
   ASSIGN_OR_RETURN(struct stat self, operations.StatOpen(root));
   Own own = {.device = self.st_dev, .owner = self.st_uid};
   if (staged_user.has_value()) own.staged = staged_user->uid;
-  return RemoveDirectory(operations, root, DirFd::Cwd(), path, 1, own);
+  return RemoveDirectory(operations, root, DirFd::kCwd, path, 1, own);
 }
 
 namespace {
@@ -671,7 +671,7 @@ absl::Status OfStep(std::string_view step, const absl::Status &status) {
 // then writes the maps of the launcher's pid, which only a process of the
 // namespace outside it, with the privilege over it, may.
 absl::Status WriteIdentityMaps(pid_t target) {
-  DirFd cwd = DirFd::Cwd();
+  DirFd cwd = DirFd::kCwd;
   for (std::string_view name : {"uid_map", "gid_map"}) {
     std::string map = absl::StrCat("/proc/", target, "/", name);
     ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(cwd, map, O_WRONLY));
@@ -740,7 +740,7 @@ absl::StatusOr<NamespaceRoot> BuildNamespace(const StageOperations &operations,
   if (!dirs.ok()) return undone(OfStep("make the store's directory", dirs));
   std::string source(execroot);
   absl::StatusOr<FileDescriptor> opened =
-      BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, source, O_RDONLY | O_DIRECTORY);
   if (!opened.ok()) return undone(OfStep("open the execroot", opened.status()));
   absl::StatusOr<struct statvfs> vfs = BackingFstatvfs(*opened);
   if (!vfs.ok()) return undone(OfStep("statvfs of the execroot", vfs.status()));
@@ -798,7 +798,7 @@ absl::Status StageOperations::LeaveNamespace(const NamespaceRoot &root) const {
   // Anything of the test left in the namespace keeps what it holds, as it
   // does on the disk; the mounts are gone from the tree at once.
   result.Update(BackingUmount2(root.root, MNT_DETACH));
-  result.Update(RemoveAt(DirFd::Cwd(), root.root, AT_REMOVEDIR));
+  result.Update(RemoveAt(DirFd::kCwd, root.root, AT_REMOVEDIR));
   return result;
 }
 

@@ -53,11 +53,11 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/exported_handle.h"
@@ -132,7 +132,7 @@ class HandleBytesTest : public testing::Test {
     ASSERT_THAT(Mkdir(mount_point_), IsOk());
     ASSERT_THAT(BackingMount(kDisk, mount_point_, kFstypeName, 0, ""), IsOk());
     mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(mount_, BackingOpenat(DirFd::Cwd(), mount_point_,
+    ASSERT_OK_AND_ASSIGN(mount_, BackingOpenat(DirFd::kCwd, mount_point_,
                                                O_RDONLY | O_DIRECTORY));
   }
 
@@ -155,7 +155,7 @@ class HandleBytesTest : public testing::Test {
   // The generation the object reports itself: FS_IOC_GETVERSION.
   static absl::StatusOr<uint32_t> Version(const std::string &path) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                     BackingOpenat(DirFd::kCwd, path, O_RDONLY));
     uint32_t generation = 0;
     RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETVERSION>(fd, &generation).status());
     return generation;
@@ -163,7 +163,7 @@ class HandleBytesTest : public testing::Test {
 
   static absl::StatusOr<uint64_t> Ino(const std::string &path) {
     ASSIGN_OR_RETURN(struct statx stx,
-                     BackingStatx(DirFd::Cwd(), path, 0, STATX_INO));
+                     BackingStatx(DirFd::kCwd, path, 0, STATX_INO));
     return stx.stx_ino;
   }
 

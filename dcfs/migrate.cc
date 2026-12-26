@@ -22,15 +22,15 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
+#include "bedrock/escape.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "dcfs/device_id.h"
-#include "dcfs/escape.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/ret_check.h"
 #include "dcfs/schema.h"
-#include "dcfs/span_of.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/status.h"
 #include "dcfs/time_convert.h"
 #include "sqlite3.h"
 
@@ -493,6 +493,7 @@ absl::StatusOr<std::optional<uint64_t>> GetMountId(sqlite3::Connection &db) {
   // Stored as SQLite's signed 64-bit INTEGER: a unique mount id starts at
   // 2^31 and counts up by one per mount (fs/namespace.c:mnt_alloc_id), far
   // below 2^63.
+  // Pinned: MountIdFactsTest.EachMountOfTheDeviceHasANewLargerId
   return ReadCacheState<std::optional<uint64_t>>(
       db, kSqlGetMountId, [](sqlite3::Statement &row) {
         std::optional<int64_t> id = row.Column<std::optional<int64_t>>(0);

@@ -12,10 +12,10 @@
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "third_party/pynfs/pynfs_files.h"
@@ -52,7 +52,7 @@ TEST(ReadPynfsTestList, ReadsTheCheckedInShape) {
 }
 
 TEST(ReadPynfsTestList, ReadsALineLongerThanOneRead) {
-  // Two of dcfs/subprocess.cc:ReadAll's 4096-byte reads.
+  // Two of bedrock/subprocess.cc:ReadAll's 4096-byte reads.
   std::string code(8192, 'L');
   std::string path = TestPath("long");
   WriteFile(path, absl::StrCat(code, "\n"));
@@ -121,7 +121,7 @@ PynfsOutcome Result(PynfsClass outcome, std::string_view msg) {
 }
 
 TEST(ReadPynfsBaseline, ReadsAMessageLongerThanOneRead) {
-  // Two of dcfs/subprocess.cc:ReadAll's 4096-byte reads.
+  // Two of bedrock/subprocess.cc:ReadAll's 4096-byte reads.
   std::string message(8192, 'm');
   std::string path = TestPath("long_baseline");
   WriteFile(path, absl::StrCat("LOCK1 40 FAILURE FAILURE ", message,

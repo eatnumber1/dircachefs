@@ -27,8 +27,8 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/span_of.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls_process.h"
 #include "test/qemu/null_terminated_span.h"
 
 namespace {
@@ -87,7 +87,7 @@ void Append(const Environment &environment, const std::string &file,
   std::string path = ValueOf(environment, "WORK") + "/" + file;
   FILE *out = fopen(path.c_str(), "a");
   if (out == nullptr) _exit(EX_SOFTWARE);
-  static_cast<void>(fprintf(out, "%s\n", line.c_str()));
+  absl::FPrintF(out, "%s\n", line);
   static_cast<void>(fclose(out));
 }
 
@@ -119,8 +119,8 @@ int Strace(const Environment &environment,
     }
   }
   std::string work = ValueOf(environment, "WORK");
-  static_cast<void>(snprintf(g_terminated_file, sizeof(g_terminated_file),
-                             "%s/terminated", work.c_str()));
+  absl::SNPrintF(g_terminated_file, sizeof(g_terminated_file), "%s/terminated",
+                 work);
   static_cast<void>(signal(SIGTERM, OnTerm));
   std::optional<std::string_view> mode = environment.Get("FAKE_MODE");
   if (mode == std::string_view("refuse")) {
@@ -137,9 +137,8 @@ int Strace(const Environment &environment,
   }
   WaitForLine(environment, "ATTACH_FIFO");
   std::string daemon_pid = ValueOf(environment, "DAEMON_PID");
-  static_cast<void>(fprintf(stderr,
-                            "strace: Process %s attached with 3 threads\n",
-                            daemon_pid.c_str()));
+  absl::FPrintF(stderr, "strace: Process %s attached with 3 threads\n",
+                daemon_pid);
   static_cast<void>(fflush(stderr));
   WaitForLine(environment, "HOLD_FIFO");
   return 0;
@@ -159,7 +158,7 @@ int Pidof(const Environment &environment) {
   std::ifstream in(ValueOf(environment, "WORK") + "/pid");
   int pid = 0;
   if (!(in >> pid) || kill(pid, 0) != 0) return 1;
-  static_cast<void>(printf("%d\n", pid));
+  absl::PrintF("%d\n", pid);
   return 0;
 }
 
@@ -227,7 +226,6 @@ int main(int argc, char **argv, char **envp) {
   if (name == "pidof") return Pidof(environment);
   if (name == "tar") return Tar(environment);
   if (name == "testutil") return Testutil(environment, arguments);
-  static_cast<void>(
-      fprintf(stderr, "fake_tools: no fake for %s\n", name.c_str()));
+  absl::FPrintF(stderr, "fake_tools: no fake for %s\n", name);
   return kCommandNotRunnable;
 }

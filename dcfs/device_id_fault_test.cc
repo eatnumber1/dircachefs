@@ -29,11 +29,11 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/device_id.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -150,7 +150,7 @@ class DeviceIdFaultTest : public ::testing::Test {
   // `path`.
   static absl::StatusOr<SourceIdentity> IdOf(const char *path) {
     absl::StatusOr<FileDescriptor> fd =
-        BackingOpenat(DirFd::Cwd(), path, O_PATH);
+        BackingOpenat(DirFd::kCwd, path, O_PATH);
     if (!fd.ok()) return fd.status();
     absl::StatusOr<IdentifiedSource> source = IdentifySource(*fd);
     if (!source.ok()) return source.status();
@@ -250,7 +250,7 @@ TEST_F(DeviceIdFaultTest, AnObjectThatCannotBeReopenedReportsTheReopenError) {
   const char *tmpdir = std::getenv("TEST_TMPDIR");
   ASSERT_NE(tmpdir, nullptr);
   std::string sock = std::string(tmpdir) + "/sock";
-  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), sock, S_IFSOCK | 0600, 0), IsOk());
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, sock, S_IFSOCK | 0600, 0), IsOk());
   absl::StatusOr<SourceIdentity> id = IdOf(sock.c_str());
   ASSERT_FALSE(id.ok());
   EXPECT_EQ(StatusToErrno(id.status()), ENXIO);

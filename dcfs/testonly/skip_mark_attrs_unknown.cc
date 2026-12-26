@@ -16,7 +16,7 @@
 
 #include "absl/strings/str_replace.h"
 #include "absl/strings/string_view.h"
-#include "dcfs/testonly/wrapper_calls.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "sqlite3.h"
 
 extern "C" {

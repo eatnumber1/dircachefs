@@ -20,13 +20,13 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_fd.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/backing_syscalls_hooks_test_fakes.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
-#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -423,7 +423,7 @@ TEST_F(HooksTest, OpenatOfABackingDirFdReachesTheThinOpenat) {
   EXPECT_THAT(BackingOpenat(thin, "x"), StatusIs(absl::StatusCode::kAborted));
   EXPECT_THAT(syscalls::openat(BackingDirFd(backing), "x"),
               StatusIs(absl::StatusCode::kAborted));
-  EXPECT_THAT(syscalls::openat(BackingDirFd::Cwd(), "/x"),
+  EXPECT_THAT(syscalls::openat(BackingDirFd::kCwd, "/x"),
               StatusIs(absl::StatusCode::kAborted));
 }
 
@@ -433,7 +433,7 @@ TEST_F(HooksTest, Renameat2OfTwoBackingDirFdsReachesTheThinRenameat2) {
   EXPECT_THAT(BackingRenameat2(thin, "x", thin, "y", 0),
               StatusIs(absl::StatusCode::kAborted));
   EXPECT_THAT(syscalls::renameat2(BackingDirFd(backing), "x",
-                                  BackingDirFd::Cwd(), "/y", 0),
+                                  BackingDirFd::kCwd, "/y", 0),
               StatusIs(absl::StatusCode::kAborted));
 }
 

@@ -21,12 +21,12 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/exit_status.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -58,7 +58,7 @@ std::string CacheFile(std::string_view suffix, std::string_view poisoned = "") {
 }
 
 bool Exists(const std::string &path) {
-  return BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW).ok();
+  return BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW).ok();
 }
 
 TEST(PoisonCacheTest, AFailedWalFsyncEndsTheDaemonAndTheNextStartIsFresh) {
@@ -91,7 +91,7 @@ TEST(PoisonCacheTest, AFailedWalFsyncEndsTheDaemonAndTheNextStartIsFresh) {
   // point fsyncs the WAL.
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), absl::StrCat(kMnt, "/f"), O_RDONLY));
+      BackingOpenat(DirFd::kCwd, absl::StrCat(kMnt, "/f"), O_RDONLY));
   ASSERT_THAT(WriteFile(absl::StrCat(kHoldDir, "/fail_wal_fsync")), IsOk());
 
   absl::Status synced = BackingFsync(held);
@@ -113,7 +113,7 @@ TEST(PoisonCacheTest, AFailedWalFsyncEndsTheDaemonAndTheNextStartIsFresh) {
   ASSERT_TRUE(WIFEXITED(wait_status)) << wait_status << log;
   EXPECT_EQ(WEXITSTATUS(wait_status), kMountExitFailure) << log;
   EXPECT_THAT(log, HasSubstr(CacheFile("", ".poisoned")));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(),
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd,
                               absl::StrCat(kHoldDir, "/fail_wal_fsync"), 0),
               IsOk());
   for (std::string_view suffix : kSuffixes) {

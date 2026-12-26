@@ -14,16 +14,16 @@
 #include "absl/functional/overload.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/fuse_request.h"
-#include "dcfs/fuse_wire.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/fuse_wire.h"
 
 namespace dcfs {
 namespace {
@@ -79,7 +79,7 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
   uint64_t backing_before = ctx.backing_calls;
   ctx.first_backing_call = {};
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
-  // The request interruption points ask about (dcfs/interrupts.h).
+  // The request interruption points ask about (fusewire/interrupts.h).
   ctx.interrupts->Begin(in.request.header.unique);
   {
     RequestScope scope(*ctx.events, ctx, request);

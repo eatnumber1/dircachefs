@@ -269,15 +269,15 @@ Source: [`.clang-tidy`](../.clang-tidy),
 - **Suppressions.** A `NOLINT`, `NOLINTNEXTLINE` or `NOLINTBEGIN` must name
   its check in parentheses and carry a reason at the site; a bare one, a
   wildcard, or a check name with no reason fails the test
-  (`suppression_problems` in `tools/style_checks.py`, step 25.30). A `git
-  grep` for `NOLINT` (fixture directory excluded) finds 59 lines. 31 are the checker's
-  own code and test strings (`tools/style_checks*.py`, `.bzl`). The other 28
-  are in C++ and make 18 suppressions: 9 `NOLINTBEGIN`/`NOLINTEND` pairs in
+  (`suppression_problems` in `tools/style_checks.py`, step 25.30). A `git grep`
+  for `NOLINT` (fixture directory excluded) finds 59 lines. 31 are the checker's
+  own code and test strings (`tools/style_checks*.py`, `.bzl`). The other 28 are
+  in C++ and make 18 suppressions: 9 `NOLINTBEGIN`/`NOLINTEND` pairs in
   `dcfs/testonly/` (link-time fakes that need external linkage), 4 in
   `test/qemu/guest/guest.cc`, 1 in `dcfs/dir_cache_fs_test.cc:529`, 3 in the
-  macro in `dcfs/ret_check.h:119-144` and 1 in `dcfs/testonly/process.cc:4`.
-  One more line (`ret_check.h:114`) is prose naming them. No production
-  `.cc` file has one.
+  macro in `bedrock/ret_check.h:119-144` and 1 in
+  `bedrock/testonly/process.cc:4`. One more line (`ret_check.h:114`) is prose
+  naming them. No production `.cc` file has one.
 
 ### The clang-query matchers
 
@@ -292,6 +292,7 @@ with the `docs/style.md` section it enforces, and each has a `_bad.cc` and a
 
 | Matcher | Rule | State |
 |---|---|---|
+| `banned_libc` | no `atoi`, `strto*`, `sscanf`, `strcpy`, `strcat`, `strtok` (style 1.2) | enforced; no allowlist entries |
 | `banned_std` | no `std::function`, `std::unordered_*`, `std::chrono` (style 1.2) | enforced; no allowlist entries now |
 | `iterator_pair_algorithm` | `absl::c_sort(v)`, not `std::sort(v.begin(), v.end())` (1.2) | enforced; no allowlist entries now |
 | `dcfs_qualified_inside_dcfs` | no `dcfs::` qualifier inside `namespace dcfs` (1.3); replaced a regex that guessed the namespace | enforced; zero sites |
@@ -406,7 +407,7 @@ test calls separately:
 | 7 | `no_testonly_friends` | a production class that declares a class template or free function of a test file as a friend, by name (the `friend_of_testonly` matcher judges classes, from the AST) | none |
 | 8 | `fixed_arrays` | a local buffer sized once as `std::vector<T> v(n);` or `std::string s(n, '\0');` instead of `absl::FixedArray` (style 1.2, step 25.12) | `tools/repo_shape_fixed_arrays.txt`: 1 entry (a vector that is a caller's `Credentials::groups`, resized after construction) |
 | 9 | `project_prefix` | an identifier beginning `Dcfs` + capital in `dcfs/` (the namespace says it, style 1.3, step 25.14) | none |
-| 10 | `absl_prefixed_status_macros` | `ABSL_RETURN_IF_ERROR` / `ABSL_ASSIGN_OR_RETURN`; use the short names from `//dcfs:status` (style 1.6, step 25.17) | `tools/repo_shape_absl_macros.txt`: empty |
+| 10 | `absl_prefixed_status_macros` | `ABSL_RETURN_IF_ERROR` / `ABSL_ASSIGN_OR_RETURN`; use the short names from `//bedrock:status` (style 1.6, step 25.17) | `tools/repo_shape_absl_macros.txt`: empty |
 | 11 | `nodiscard_on_status` | `[[nodiscard]]` before `absl::Status` or `StatusOr`, which are must-use already (step 25.17) | none |
 | 12 | `spdx_licenses` | a source file with no `SPDX-License-Identifier` on line 1, a licence not in `tools/licenses_allowed.txt`, or a file whose licence is not PolyForm-Noncommercial-1.0.0 (ours) and is not listed in `tools/third_party_files.txt` (copyleft only if test-only) | `tools/third_party_files.txt` (files that are not under PolyForm-Noncommercial-1.0.0, with reasons) |
 
@@ -508,7 +509,7 @@ The conventions are `docs/style.md` 1.5 to 1.7. Their enforcement is mixed.
 
 | Convention | Mechanism today |
 |---|---|
-| Errors are built with `StatusBuilder` helpers (`InternalErrorBuilder() << ...`), not `absl::XError(StrCat(...))`; the helpers live in `dcfs/status.h` | review; step 25.1 converted 41 constructors and 5 direct builder sites at that time; no matcher or regex checks it now |
+| Errors are built with `StatusBuilder` helpers (`InternalErrorBuilder() << ...`), not `absl::XError(StrCat(...))`; the helpers live in `bedrock/status.h` | review; step 25.1 converted 41 constructors and 5 direct builder sites at that time; no matcher or regex checks it now |
 | An errno becomes a Status through `dcfs::ErrnoToStatus` (a forwarded errno) or `ProducedErrnoToStatus` (an errno dcfs chose), never `absl::ErrnoToStatus` directly | syscalls go through wrappers (section 8), which call `ErrnoToStatus`; the direct use is not separately checked |
 | The short propagation macros `RETURN_IF_ERROR`, `ASSIGN_OR_RETURN` | enforced: repo_shape rule 10, empty allowlist |
 | `[[nodiscard]]` is not written on `Status` returns | enforced: repo_shape rule 11 |
@@ -538,9 +539,9 @@ can prove which code reaches the backing filesystem:
 
 | Library | Header (lines) | Contains |
 |---|---|---|
-| `//dcfs:syscalls` | `syscalls.h` | the thin layer: process-local and by-path calls, and the calls that can reach the backing filesystem, which only their `Backing*` twins call (25.57) |
-| `//dcfs:backing_syscalls` | `backing_syscalls.h` | the `Backing*` twins of the calls that can reach the backing filesystem; each calls `BackingDoor` first |
-| `//dcfs:syscalls_process` | `syscalls_process.h` (32) | process control |
+| `//bedrock:syscalls` | `syscalls.h` | the thin layer: process-local and by-path calls, and the calls that can reach the backing filesystem, which only their `Backing*` twins call (25.57) |
+| `//bedrock:backing_syscalls` | `backing_syscalls.h` | the `Backing*` twins of the calls that can reach the backing filesystem; each calls `BackingDoor` first |
+| `//bedrock:syscalls_process` | `syscalls_process.h` (32) | process control |
 
 How the rules about it are held:
 
@@ -556,10 +557,10 @@ How the rules about it are held:
   752c573), replaced by the matcher in F1572.
 - **Only the backing layer reaches the backing filesystem.**
   `//dcfs:backing_syscalls_users` is a `genquery` of the direct dependents of
-  `//dcfs:backing_syscalls`, compared with the golden
+  `//bedrock:backing_syscalls`, compared with the golden
   `dcfs/backing_syscalls_users.txt` by `//tools:backing_syscalls_users_test`.
   A new dependent needs a deliberate, reviewed edit to the golden, with a
-  comment saying which syscalls it uses. The thin layer `//dcfs:syscalls`
+  comment saying which syscalls it uses. The thin layer `//bedrock:syscalls`
   holds the same calls without a door and any target may depend on it, so the
   `thin_syscall_twin` check (a clang-query matcher with a shrink-only list of
   sites, `tools/thin_syscall_twin_sites.txt`) refuses a call of a thin
@@ -622,7 +623,7 @@ Short, because it is largely infrastructure.
 - **Reproducible builds.** CI job `reproducible` builds `main` and the
   man page twice, from two copies of the repository at different paths, in two
   output bases with no disk cache, and requires byte-identical results
-  (`tools/reproducible_build.sh`, `tools/repro_compare.py`,
+  (`tools/reproducible_build.sh`, `tools/repro_compare.cc`,
   `//tools:repro_compare_self_check_test`; step 26.12).
 - **What the daemon links is a golden.** `//dcfs:linked_deps` writes the
   external repositories behind `//dcfs:main`;

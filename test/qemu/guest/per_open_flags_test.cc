@@ -23,6 +23,7 @@
 // (tools/style_checks_test.py) rejects a use of the struct without it.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <linux/falloc.h>
 #include <linux/fs.h>
 #include <linux/magic.h>
 #include <linux/mman.h>
@@ -47,14 +48,16 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/span_of.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/process.h"
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -77,10 +80,12 @@ absl::StatusOr<bool> HasDirtyPages(std::string_view path) {
 }
 
 // Where a scenario runs: `dir` is a directory of the backing dcfs serves (or
-// of the mount), `real` the same directory on the test disk's filesystem.
+// of the mount), `real` the same directory on the test disk's filesystem, and
+// `backing` the same directory of the backing, not through dcfs.
 struct Where {
   std::string dir;
   std::string real;
+  std::string backing;
 };
 
 // The steps of the O_DIRECT scenario, on the open `fd` of the file `name`:
@@ -112,7 +117,7 @@ absl::StatusOr<std::vector<std::string>> DirectIoSteps(const Where &where,
     // wait is set, Linux v6.18), so no ordered extent of the write is still
     // live when the read runs.
     ASSIGN_OR_RETURN(FileDescriptor fs,
-                     BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY));
+                     BackingOpenat(DirFd::kCwd, TestTmp(), O_RDONLY));
     RETURN_IF_ERROR(BackingSyncfs(fs));
   }
   steps.push_back(absl::StrCat(
@@ -168,7 +173,7 @@ absl::StatusOr<std::vector<std::string>> NocowDirectIo(const Where &where) {
   {
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), Path(where.real, kName), O_RDONLY));
+        BackingOpenat(DirFd::kCwd, Path(where.real, kName), O_RDONLY));
     int flags = FS_NOCOW_FL;
     RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status());
   }
@@ -254,10 +259,10 @@ absl::StatusOr<std::vector<std::string>> Noatime(const Where &where) {
   // Linux v7.3-rc7), so times set on `real` behind it would leave a native
   // read on the declined path's overlay moving nothing.
   RETURN_IF_ERROR(
-      BackingUtimensat(DirFd::Cwd(), Path(where.dir, kName), times, 0));
+      BackingUtimensat(DirFd::kCwd, Path(where.dir, kName), times, 0));
   auto atime = [&]() -> absl::StatusOr<int64_t> {
     ASSIGN_OR_RETURN(struct stat st,
-                     BackingFstatat(DirFd::Cwd(), Path(where.real, kName)));
+                     BackingFstatat(DirFd::kCwd, Path(where.real, kName)));
     return st.st_atim.tv_sec;
   };
   std::vector<std::string> steps;
@@ -331,6 +336,169 @@ absl::StatusOr<std::vector<std::string>> RunningProgram(const Where &where) {
   return steps;
 }
 
+enum class IoPath { kPassthrough, kDeclined };
+
+// Runs the copy of busybox at `path` as true(1), and says how it ended, or why
+// it did not start (posix_spawn(3): an error of the exec is the call's).
+absl::StatusOr<std::string> Run(const std::string &path) {
+  std::vector<std::string> argv = {"true"};
+  absl::StatusOr<pid_t> pid = syscalls::posix_spawn(path, {}, argv, {});
+  if (!pid.ok()) return Outcome(pid.status());
+  int wait_status = 0;
+  RETURN_IF_ERROR(syscalls::waitpid(*pid, &wait_status, 0).status());
+  return DescribeWaitStatus(wait_status);
+}
+
+constexpr mode_t kExecutable = 0755;
+
+// Closes `writer`. Without passthrough dcfs's own descriptor is all that says
+// that a program writes the file, and it goes at the RELEASE, which close(2)
+// does not wait for: a statfs, which dcfs is always asked and answers after it,
+// waits. With passthrough nothing is waited for.
+absl::Status CloseWriter(const Where &where, IoPath path,
+                         FileDescriptor &writer) {
+  RETURN_IF_ERROR(writer.Close());
+  if (path == IoPath::kPassthrough) return absl::OkStatus();
+  return syscalls::statfs(where.dir).status();
+}
+
+// A program run from the backing, not through dcfs, while its file is open
+// through `where.dir`: only an open for writing keeps it from starting
+// (fs/open.c:do_dentry_open's get_write_access, fs/exec.c's
+// exe_file_deny_write_access, Linux v7.3-rc7), and one of two copies of the
+// writer's descriptor is enough.
+absl::StatusOr<std::vector<std::string>> RunWhileOpen(const Where &where,
+                                                      IoPath io_path) {
+  constexpr std::string_view kName = "run";
+  std::string program = Path(where.backing, kName);
+  ASSIGN_OR_RETURN(std::string busybox, ReadFileToString("/bin/busybox"));
+  RETURN_IF_ERROR(WriteFile(program, busybox));
+  RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, program, kExecutable, 0));
+  std::string path = Path(where.dir, kName);
+  std::vector<std::string> steps;
+  auto run = [&](std::string_view when) -> absl::Status {
+    ASSIGN_OR_RETURN(std::string ended, Run(program));
+    steps.push_back(absl::StrCat(when, ": ", ended));
+    return absl::OkStatus();
+  };
+  ASSIGN_OR_RETURN(FileDescriptor reader, syscalls::open(path, O_RDONLY));
+  RETURN_IF_ERROR(run("a reader"));
+  ASSIGN_OR_RETURN(FileDescriptor writer, syscalls::open(path, O_RDWR));
+  RETURN_IF_ERROR(run("and a writer"));
+  {
+    ASSIGN_OR_RETURN(FileDescriptor copy, syscalls::dup(writer));
+    RETURN_IF_ERROR(copy.Close());
+  }
+  RETURN_IF_ERROR(run("a copy of the writer closed"));
+  // What the kernel writes, and what dcfs writes for the program, after it.
+  steps.push_back(
+      absl::StrCat("write: ", Outcome(BackingPwrite(writer, "\177", 1, 0))));
+  steps.push_back(absl::StrCat(
+      "fallocate: ",
+      Outcome(BackingFallocate(writer, FALLOC_FL_KEEP_SIZE,
+                               static_cast<off_t>(busybox.size()), kPage))));
+  RETURN_IF_ERROR(run("after them"));
+  RETURN_IF_ERROR(CloseWriter(where, io_path, writer));
+  RETURN_IF_ERROR(run("the writer closed"));
+  // A file whose first open is the writer's.
+  RETURN_IF_ERROR(CloseWriter(where, io_path, reader));
+  ASSIGN_OR_RETURN(writer, syscalls::open(path, O_WRONLY));
+  RETURN_IF_ERROR(run("a writer first"));
+  ASSIGN_OR_RETURN(reader, syscalls::open(path, O_RDONLY));
+  RETURN_IF_ERROR(CloseWriter(where, io_path, writer));
+  RETURN_IF_ERROR(run("its reader left"));
+  return steps;
+}
+
+// A program written through `where.dir`, to a file made by O_CREAT and to one
+// made by O_TMPFILE and then named, that is run from the backing once its
+// writer has closed it, while a reader still has it open.
+absl::StatusOr<std::vector<std::string>> RunOnceWritten(const Where &where,
+                                                        IoPath io_path) {
+  ASSIGN_OR_RETURN(std::string busybox, ReadFileToString("/bin/busybox"));
+  std::vector<std::string> steps;
+  for (bool unnamed : {false, true}) {
+    std::string_view name = unnamed ? "tmpfile" : "created";
+    std::string path = Path(where.dir, name);
+    ASSIGN_OR_RETURN(
+        FileDescriptor writer,
+        unnamed ? syscalls::open(where.dir, O_TMPFILE | O_RDWR, kExecutable)
+                : syscalls::open(path, O_CREAT | O_EXCL | O_RDWR, kExecutable));
+    ASSIGN_OR_RETURN(size_t wrote,
+                     BackingPwrite(writer, busybox.data(), busybox.size(), 0));
+    steps.push_back(
+        absl::StrCat(name, " whole: ", YesNo(wrote == busybox.size())));
+    if (unnamed) {
+      RETURN_IF_ERROR(BackingLinkat(DirFd::kCwd, ProcFdPath(writer),
+                                    DirFd::kCwd, path, AT_SYMLINK_FOLLOW));
+    }
+    ASSIGN_OR_RETURN(FileDescriptor reader, syscalls::open(path, O_RDONLY));
+    std::string program = Path(where.backing, name);
+    ASSIGN_OR_RETURN(std::string while_written, Run(program));
+    RETURN_IF_ERROR(CloseWriter(where, io_path, writer));
+    ASSIGN_OR_RETURN(std::string after, Run(program));
+    steps.push_back(absl::StrCat("while written: ", while_written));
+    steps.push_back(absl::StrCat("after: ", after));
+  }
+  return steps;
+}
+
+// What dcfs does for a program (fallocate, copy_file_range) on a file that
+// became append-only, then immutable, after the program had opened it for
+// writing. The open keeps its rights, so an append-only file still takes a
+// preallocation and a copy (fs/open.c:vfs_fallocate, fs/read_write.c:
+// generic_copy_file_checks, Linux v7.3-rc7), where a new open for writing
+// without O_APPEND is refused (fs/namei.c:may_open); an immutable one takes
+// nothing.
+absl::StatusOr<std::vector<std::string>> FlagsSetSinceTheOpen(
+    const Where &where) {
+  std::string path = Path(where.dir, "flags");
+  std::string source = Path(where.dir, "source");
+  RETURN_IF_ERROR(WriteFile(path, std::string(2 * kPage, 'a')));
+  RETURN_IF_ERROR(WriteFile(source, std::string(kPage, 'b')));
+  ASSIGN_OR_RETURN(FileDescriptor writer, syscalls::open(path, O_RDWR));
+  ASSIGN_OR_RETURN(FileDescriptor from, syscalls::open(source, O_RDONLY));
+  int flags = 0;
+  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(writer, &flags).status());
+  absl::Cleanup clear = [&] {
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(writer, &flags), IsOk());
+  };
+  struct Case {
+    std::string_view name;
+    int flag;
+  };
+  constexpr Case kCases[] = {{.name = "append-only", .flag = FS_APPEND_FL},
+                             {.name = "immutable", .flag = FS_IMMUTABLE_FL}};
+  struct Mode {
+    std::string_view name;
+    int mode;
+  };
+  constexpr Mode kModes[] = {
+      {.name = "allocate", .mode = 0},
+      {.name = "allocate, size kept", .mode = FALLOC_FL_KEEP_SIZE},
+      {.name = "punch", .mode = FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE},
+      {.name = "zero", .mode = FALLOC_FL_ZERO_RANGE},
+  };
+  std::vector<std::string> steps;
+  for (const Case &c : kCases) {
+    int with = flags | c.flag;
+    RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(writer, &with).status());
+    steps.push_back(absl::StrCat(
+        c.name,
+        ", a new open: ", Outcome(syscalls::open(path, O_WRONLY).status())));
+    for (const Mode &m : kModes) {
+      steps.push_back(absl::StrCat(
+          m.name, ": ", Outcome(BackingFallocate(writer, m.mode, 0, kPage))));
+    }
+    steps.push_back(absl::StrCat(
+        "copy: ", Outcome(BackingCopyFileRange(from, 0, writer, 0, kPage, 0))));
+    char byte = 0;
+    ASSIGN_OR_RETURN(size_t got, BackingPread(writer, &byte, 1, 0));
+    steps.push_back(absl::StrCat("holds: ", std::string_view(&byte, got)));
+  }
+  return steps;
+}
+
 // One aligned page written to a new file, by an open or a write flag that asks
 // for a synchronous write or by neither, and whether the backing file then has
 // a dirty page: a synchronous write has written its data back before it
@@ -366,8 +534,6 @@ absl::StatusOr<std::vector<std::string>> SyncWrites(const Where &where) {
   return steps;
 }
 
-enum class IoPath { kPassthrough, kDeclined };
-
 // A backing for `path` under `root`, dcfs mounted over it, and where a
 // scenario runs natively and through the mount.
 class Served {
@@ -394,10 +560,14 @@ class Served {
                                        .cache_db = absl::StrCat(root, ".db"),
                                        // INFO and up: the passthrough line.
                                        .flags = {"stderrthreshold=0"}}));
-    return std::unique_ptr<Served>(new Served(
-        {.dir = Path(source, "native"), .real = Path(real, "native")},
-        {.dir = Path(mnt, "served"), .real = Path(real, "served")},
-        std::move(mount)));
+    return std::unique_ptr<Served>(
+        new Served({.dir = Path(source, "native"),
+                    .real = Path(real, "native"),
+                    .backing = Path(source, "native")},
+                   {.dir = Path(mnt, "served"),
+                    .real = Path(real, "served"),
+                    .backing = Path(source, "served")},
+                   std::move(mount)));
   }
 
   const Where &native() const { return native_; }
@@ -538,6 +708,33 @@ class PerOpenFlagsTest : public ::testing::Test {
                             "plain read: 1", "access time moved: yes"));
   }
 
+  static void ExpectRunsUnlessWritten(IoPath path) {
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
+                         Differential(path, "run", [&](const Where &where) {
+                           return RunWhileOpen(where, path);
+                         }));
+    EXPECT_THAT(native, ElementsAre("a reader: exited with status 0",
+                                    "and a writer: -1 ETXTBSY",
+                                    "a copy of the writer closed: -1 ETXTBSY",
+                                    "write: 1", "fallocate: 0",
+                                    "after them: -1 ETXTBSY",
+                                    "the writer closed: exited with status 0",
+                                    "a writer first: -1 ETXTBSY",
+                                    "its reader left: exited with status 0"));
+  }
+
+  static void ExpectRunsOnceWritten(IoPath path) {
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
+                         Differential(path, "written", [&](const Where &where) {
+                           return RunOnceWritten(where, path);
+                         }));
+    EXPECT_THAT(native,
+                ElementsAre("created whole: yes", "while written: -1 ETXTBSY",
+                            "after: exited with status 0", "tmpfile whole: yes",
+                            "while written: -1 ETXTBSY",
+                            "after: exited with status 0"));
+  }
+
   static void ExpectSyncWritesWrittenBack(IoPath path) {
     // "Setting this to zero disables periodic writeback altogether"
     // (Documentation/admin-guide/sysctl/vm.rst, dirty_writeback_centisecs),
@@ -614,6 +811,37 @@ TEST_F(PerOpenFlagsTest, AFileWhoseProgramRunsFromTheBackingIsRead) {
       Differential(IoPath::kPassthrough, "running", RunningProgram));
   EXPECT_THAT(native, ElementsAre("read: 1, E", "open for writing: -1 ETXTBSY",
                                   "write: 1", "read: 1, x"));
+}
+
+TEST_F(PerOpenFlagsTest, AProgramRunsFromTheBackingUnlessWrittenPassthrough) {
+  ExpectRunsUnlessWritten(IoPath::kPassthrough);
+}
+
+TEST_F(PerOpenFlagsTest, AProgramRunsFromTheBackingUnlessWrittenDeclined) {
+  ExpectRunsUnlessWritten(IoPath::kDeclined);
+}
+
+TEST_F(PerOpenFlagsTest, AProgramRunsFromTheBackingOnceWrittenPassthrough) {
+  ExpectRunsOnceWritten(IoPath::kPassthrough);
+}
+
+TEST_F(PerOpenFlagsTest, AProgramRunsFromTheBackingOnceWrittenDeclined) {
+  ExpectRunsOnceWritten(IoPath::kDeclined);
+}
+
+// (Not on the declined path: the flags are then an overlayfs's to answer for.)
+TEST_F(PerOpenFlagsTest, AnOpenKeepsItsRightsWhenTheFlagsChange) {
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> native,
+      Differential(IoPath::kPassthrough, "flags", FlagsSetSinceTheOpen));
+  EXPECT_THAT(
+      native,
+      ElementsAre("append-only, a new open: -1 EPERM", "allocate: 0",
+                  "allocate, size kept: 0", "punch: -1 EPERM", "zero: -1 EPERM",
+                  "copy: 4096", "holds: b", "immutable, a new open: -1 EPERM",
+                  "allocate: -1 EPERM", "allocate, size kept: -1 EPERM",
+                  "punch: -1 EPERM", "zero: -1 EPERM", "copy: -1 EPERM",
+                  "holds: b"));
 }
 
 TEST_F(PerOpenFlagsTest, SyncWritesAreWrittenBackBeforeTheyReturnPassthrough) {

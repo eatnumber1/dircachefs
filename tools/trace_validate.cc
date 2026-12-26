@@ -38,9 +38,9 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/testonly/trace_names.h"
 #include "re2/re2.h"
 

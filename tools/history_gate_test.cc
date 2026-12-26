@@ -26,7 +26,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"
@@ -45,6 +45,10 @@ constexpr int kManyVerdicts = 35;
 constexpr int kSighupExit = 129;
 constexpr int kSigintExit = 130;
 constexpr int kSigtermExit = 143;
+// Of a git that GitFailingWhen has fail.
+constexpr int kGitFailed = 128;
+// Of a program that SIGKILL ended (128 + 9).
+constexpr int kSigkillExit = 137;
 
 using ::absl_testing::IsOk;
 using ::testing::Eq;
@@ -2198,6 +2202,156 @@ TEST_F(BuiltCheckTest, ATipThatCannotBeCheckedOutAgainIsNoVerdict) {
 TEST_F(BuiltCheckTest, AFileThatAQueryLeavesInTheCheckoutIsNoVerdict) {
   Expect(2, "the tree changed under the gate", {fakebase_, "HEAD"},
          Judged({{"FAKE_QUERY_STRAY", "README.md"}}));
+}
+
+// A git that fails has no output, which would read as a clean checkout or as a
+// range of no commits: whichever of them fails, there is no verdict.
+class FailingGitTest : public HistoryGateTest {
+ protected:
+  // The gate of a good range, whose git fails when `condition` holds, ends
+  // with no verdict and names `command` (BASE and TIP in it are the range's)
+  // and `exit`.
+  void ExpectNoVerdict(std::string_view condition, std::string_view command,
+                       int exit = kGitFailed) {
+    Branch("good", base_);
+    Change("docs", [&] { Append("README.md", "more\n"); });
+    ForgetLogs();
+    std::string named =
+        absl::StrReplaceAll(command, {{"BASE", base_}, {"TIP", Rev("HEAD")}});
+    Expect(2,
+           absl::StrCat("history gate: `git ", named, "` failed (exit ", exit,
+                        "); fix: run the gate again"),
+           {base_, "HEAD"}, GitFailingWhen(condition));
+  }
+};
+
+TEST_F(FailingGitTest, OfTheStatusAtTheStart) {
+  ExpectNoVerdict("'status' in sys.argv", "status --porcelain");
+}
+
+TEST_F(FailingGitTest, OfTheStatusAfterTheTests) {
+  ExpectNoVerdict(
+      absl::StrCat("'status' in sys.argv and os.path.exists('", log_, "')"),
+      "status --porcelain");
+}
+
+TEST_F(FailingGitTest, OfTheHeadAfterTheTests) {
+  ExpectNoVerdict(absl::StrCat("sys.argv[1:] == ['rev-parse', 'HEAD'] and "
+                               "os.path.exists('",
+                               log_, "')"),
+                  "rev-parse HEAD");
+}
+
+TEST_F(FailingGitTest, OfTheSearchForMergeCommits) {
+  ExpectNoVerdict("'--min-parents=2' in sys.argv",
+                  "rev-list --min-parents=2 BASE..TIP");
+}
+
+TEST_F(FailingGitTest, OfTheListOfCommits) {
+  ExpectNoVerdict("'--reverse' in sys.argv", "rev-list --reverse BASE..TIP");
+}
+
+// The first look at TIP's checkout, before anything runs there.
+TEST_F(FailingGitTest, OfTheStatusOfTheCheckoutAtTip) {
+  std::string head =
+      absl::StrCat(Trim(Git({"rev-parse", "--absolute-git-dir"})), "/HEAD");
+  Branch("good", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Expect(
+      2, "history gate: `git status --porcelain` failed (exit 128)",
+      {base_, "HEAD"},
+      GitFailingWhen(absl::StrCat("'status' in sys.argv and open('", head,
+                                  "').read().strip() == '", Rev("HEAD"), "'")));
+  EXPECT_EQ(Log(), "") << "a tree that nobody looked at was tested";
+}
+
+TEST_F(FailingGitTest, ThatIsNotThereIsNoVerdict) {
+  std::string empty = absl::StrCat(root_, "/empty");
+  Run("mkdir", {empty});
+  Expect(2, "no commit HEAD", {base_, "HEAD"}, {{"PATH", empty}});
+}
+
+TEST_F(FailingGitTest, OfADetachedHeadAtTheStart) {
+  Git({"checkout", "-q", "--detach", base_});
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Expect(2, "history gate: `git rev-parse HEAD` failed (exit 128)",
+         {base_, Rev("HEAD")},
+         GitFailingWhen("sys.argv[1:] == ['rev-parse', 'HEAD']"));
+}
+
+// The signal that ends the gate may end its git too: that is the signal's end
+// and not a git to run again.
+TEST_F(FailingGitTest, WithASignalToTheGateIsTheSignalsEnd) {
+  Branch("good", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Result run = Gate({base_, "HEAD"},
+                    GitFailingWhen(absl::StrCat(
+                        "'status' in sys.argv and os.path.exists('", log_,
+                        "') and os.kill(os.getppid(), 15) is None")));
+  EXPECT_EQ(run.code, kSigtermExit) << run.out;
+  EXPECT_THAT(run.out, Not(HasSubstr("run the gate again")));
+}
+
+// One that a signal kills has no exit status, which is not exit 0.
+TEST_F(FailingGitTest, KilledByASignal) {
+  ExpectNoVerdict("'status' in sys.argv and os.kill(os.getpid(), 9) is None",
+                  "status --porcelain", kSigkillExit);
+}
+
+// While a gate runs, a file in its checkout's git directory says so, with the
+// gate's process and its range; a gate that ends takes it away.
+class RunningMarkTest : public HistoryGateTest {
+ protected:
+  std::string Mark() {
+    return absl::StrCat(Trim(Git({"rev-parse", "--absolute-git-dir"})),
+                        "/dcfs-gate-running");
+  }
+  std::string Seen() const { return absl::StrCat(root_, "/seen"); }
+  // A git that copies the mark, and the gate's process beside it, once the
+  // tests have run.
+  Vars GitThatLooks() {
+    return GitFailingWhen(
+        absl::StrCat("'status' in sys.argv and os.path.exists('", log_,
+                     "') and open('", Seen(),
+                     "', 'w').write('%d\\n' % os.getppid() + "
+                     "open('",
+                     Mark(), "').read()) < 0"));
+  }
+};
+
+TEST_F(RunningMarkTest, NamesTheProcessAndTheRangeWhileTheGateRuns) {
+  Branch("good", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Expect(0, "PASSED", {base_, "HEAD"}, GitThatLooks());
+  std::vector<std::string> seen =
+      absl::StrSplit(ReadOrEmpty(Seen()), absl::MaxSplits('\n', 1));
+  ASSERT_EQ(seen.size(), 2) << "no look at the mark";
+  EXPECT_EQ(seen[1], absl::StrCat("pid ", seen[0], "\nrange ", base_, "..",
+                                  Rev("HEAD"), "\n"));
+  EXPECT_EQ(ReadOrEmpty(Mark()), "") << "the mark outlives the gate";
+}
+
+TEST_F(RunningMarkTest, GoesWithARefusedGateToo) {
+  Branch("refused", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Vars looks = GitThatLooks();
+  looks.emplace_back("TREE_FAIL", "//tools:x_test");
+  looks.emplace_back("TREE_STATUS", "3");
+  EXPECT_EQ(Gate({base_, "HEAD"}, looks).code, 1);
+  EXPECT_THAT(ReadOrEmpty(Seen()), HasSubstr("\nrange "));
+  EXPECT_EQ(ReadOrEmpty(Mark()), "");
+}
+
+// A mark that cannot be written costs the gate nothing but the mark.
+TEST_F(RunningMarkTest, ThatCannotBeWrittenStopsNoGate) {
+  Branch("good", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Run("mkdir", {Mark()});
+  Expect(0, "PASSED", {base_, "HEAD"});
 }
 
 // The hook: nothing is guarded until the checkout opts in.
@@ -6241,7 +6395,7 @@ class KernelVariantsTest : public HistoryGateTest {
       Put("test/qemu/kernel_not_on.txt", "# rows\n");
       Put("test/README.md", "docs\n");
       Put("dcfs/testonly/BUILD.bazel", "# helpers\n");
-      Put("dcfs/testonly/files.h", "// files\n");
+      Put("bedrock/testonly/files.h", "// files\n");
     });
     variants_base_ = Rev("HEAD");
     Forget();
@@ -7084,16 +7238,20 @@ class CpuGroupTest : public HistoryGateTest {
     return std::string(rest.substr(0, rest.find(' ')));
   }
 
-  // The call that puts `pids` into the scope `scope` with `weight`.
+  // The call that puts `pids` into the scope `scope` with `weight`: the
+  // landing's beside the slice of the lanes, the one after it inside.
   static std::string Call(const std::string &gate, std::string_view scope,
                           const std::vector<std::string> &pids, int weight) {
+    bool after = scope == "dcfs-after";
+    std::string_view slice = after ? " Slice s app-dcfs_lanes.slice" : "";
     return absl::StrCat(
         "ppid=", gate,
         " --user --quiet --timeout=10 call org.freedesktop.systemd1 "
         "/org/freedesktop/systemd1 org.freedesktop.systemd1.Manager "
         "StartTransientUnit ssa(sv)a(sa(sv)) ",
-        scope, "-", gate, ".scope fail 2 PIDs au ", pids.size(), " ",
-        absl::StrJoin(pids, " "), " CPUWeight t ", weight, " 0");
+        scope, "-", gate, ".scope fail ", after ? "3" : "2", " PIDs au ",
+        pids.size(), " ", absl::StrJoin(pids, " "), " CPUWeight t ", weight,
+        slice, " 0");
   }
 
   std::vector<std::string> servers_;
@@ -7119,7 +7277,7 @@ TEST_F(CpuGroupTest, TheLandingMovesItselfAndBothServersAndThenThemOut) {
   std::string gate = GateOf(calls[0]);
   EXPECT_NE(gate, "");
   EXPECT_EQ(calls[0],
-            Call(gate, "dcfs-landing", {gate, Pid(out), Pid(coverage)}, 1000));
+            Call(gate, "dcfs-landing", {gate, Pid(out), Pid(coverage)}, 300));
   EXPECT_EQ(calls[1], Call(gate, "dcfs-after", {Pid(out), Pid(coverage)}, 100));
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
                            "history gate: CPU group dcfs-landing-", gate,
@@ -7158,7 +7316,7 @@ TEST_F(CpuGroupTest, StartedBelowTheTopItMovesTheServersToo) {
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 2u) << absl::StrJoin(calls, "\n");
   std::string gate = GateOf(calls[0]);
-  EXPECT_EQ(calls[0], Call(gate, "dcfs-landing", {gate, Pid(out)}, 1000));
+  EXPECT_EQ(calls[0], Call(gate, "dcfs-landing", {gate, Pid(out)}, 300));
 }
 
 TEST_F(CpuGroupTest, AServerOfAnotherCheckoutIsLeftAlone) {
@@ -7167,7 +7325,7 @@ TEST_F(CpuGroupTest, AServerOfAnotherCheckoutIsLeftAlone) {
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 1u) << absl::StrJoin(calls, "\n");
   EXPECT_EQ(calls[0],
-            Call(GateOf(calls[0]), "dcfs-landing", {GateOf(calls[0])}, 1000));
+            Call(GateOf(calls[0]), "dcfs-landing", {GateOf(calls[0])}, 300));
 }
 
 // A lane with no link, a link that names no output base, a base with no pid
@@ -7189,7 +7347,7 @@ TEST_F(CpuGroupTest, WithNoServerItMovesOnlyItself) {
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 4u) << absl::StrJoin(calls, "\n");
   for (const std::string &call : calls) {
-    EXPECT_EQ(call, Call(GateOf(call), "dcfs-landing", {GateOf(call)}, 1000));
+    EXPECT_EQ(call, Call(GateOf(call), "dcfs-landing", {GateOf(call)}, 300));
   }
 }
 

@@ -6,7 +6,7 @@
 # analyse anew every target of its package and every target above those, and
 # these are under 2,688 targets outside //tools (2026-12-24).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
+load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -81,10 +81,10 @@ cc_library(
     srcs = ["nfs_stock_trace.cc"],
     hdrs = ["nfs_stock_trace.h"],
     deps = [
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:files",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -109,13 +109,13 @@ wrapped_qemu_cc_test(
     ],
     modules = ["nfsv4"],
     deps = [
-        "//dcfs/testonly:wrapper_calls",
+        "//bedrock/testonly:wrapper_calls",
         ":nfs_stock_trace",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
@@ -135,8 +135,8 @@ qemu_cc_test(
     srcs = ["nfs_stock_trace_no_client_test.cc"],
     deps = [
         ":nfs_stock_trace",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest",
@@ -150,8 +150,8 @@ cc_library(
     srcs = ["stress_phase.cc"],
     hdrs = ["stress_phase.h"],
     deps = [
-        "//dcfs:status",
-        "//dcfs/testonly:files",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status:status",
         "@absl//absl/status:status_macros",
@@ -165,9 +165,9 @@ qemu_cc_test(
     srcs = ["stress_phase_test.cc"],
     deps = [
         ":stress_phase",
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -197,25 +197,6 @@ cc_library(
     visibility = ["//test/qemu:__pkg__"],
 )
 
-cc_library(
-    name = "environment",
-    srcs = ["environment.cc"],
-    hdrs = ["environment.h"],
-    visibility = [
-        "//dcfs/testonly:__pkg__",  # wrapper_calls: GTEST_TOTAL_SHARDS
-        "//third_party/linux:__pkg__",
-        "//tools:__pkg__",
-        "//tools/fuse_extract:__pkg__",  # table_regen: the workspace
-    ],
-    deps = [
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
 
 # Our C++ here: tools/repo_shape.py wants this group in every package with C++.
 filegroup(

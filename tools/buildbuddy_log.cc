@@ -27,8 +27,8 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
 
 namespace dcfs {
 namespace {

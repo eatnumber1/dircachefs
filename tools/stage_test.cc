@@ -41,13 +41,13 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/test_environment.h"
@@ -103,7 +103,7 @@ absl::Status Write(const std::string &path, std::string_view text,
                    mode_t mode = kFileMode) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, mode));
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_TRUNC, mode));
   RETURN_IF_ERROR(BackingFchmod(fd, mode));
   return BackingWrite(fd, text.data(), text.size()).status();
 }
@@ -426,22 +426,22 @@ TEST_F(StageTest, EachFileIsAnAbsoluteLinkToAHardLinkOfTheFile) {
   ASSERT_OK_AND_ASSIGN(Staged staged,
                        Stage(runfiles_, parent(), StageOperations()));
   std::string farm_file = staged.runfiles + "/_main/data.txt";
-  ASSERT_OK_AND_ASSIGN(struct stat link, BackingFstatat(DirFd::Cwd(), farm_file,
+  ASSERT_OK_AND_ASSIGN(struct stat link, BackingFstatat(DirFd::kCwd, farm_file,
                                                         AT_SYMLINK_NOFOLLOW));
   EXPECT_TRUE(S_ISLNK(link.st_mode));
   absl::FixedArray<char> target(PATH_MAX);
   ASSERT_OK_AND_ASSIGN(
       size_t size,
-      BackingReadlinkat(DirFd::Cwd(), farm_file, target.data(), target.size()));
+      BackingReadlinkat(DirFd::kCwd, farm_file, target.data(), target.size()));
   std::string where(target.data(), size);
   EXPECT_THAT(where, StartsWith(staged.root + "/execroot/_main/"));
   EXPECT_THAT(staged.runfiles,
               StartsWith(staged.root + "/sandbox/processwrapper-sandbox/"));
   // The link's target is the original's own inode.
   ASSERT_OK_AND_ASSIGN(struct stat original,
-                       BackingFstatat(DirFd::Cwd(), workspace_ + "/data.txt"));
+                       BackingFstatat(DirFd::kCwd, workspace_ + "/data.txt"));
   ASSERT_OK_AND_ASSIGN(struct stat through,
-                       BackingFstatat(DirFd::Cwd(), farm_file));
+                       BackingFstatat(DirFd::kCwd, farm_file));
   EXPECT_EQ(through.st_ino, original.st_ino);
   EXPECT_EQ(through.st_dev, original.st_dev);
   EXPECT_EQ(staged.counts.copied, 0);
@@ -472,7 +472,7 @@ TEST_F(StageTest, ASymlinkToADirectoryIsADirectoryOfTheFarm) {
                        Stage(runfiles_, parent(), StageOperations()));
   ASSERT_OK_AND_ASSIGN(
       struct stat dir,
-      BackingFstatat(DirFd::Cwd(), staged.runfiles + "/_main/linked",
+      BackingFstatat(DirFd::kCwd, staged.runfiles + "/_main/linked",
                      AT_SYMLINK_NOFOLLOW));
   EXPECT_TRUE(S_ISDIR(dir.st_mode));
   ASSERT_OK_AND_ASSIGN(
@@ -493,7 +493,7 @@ TEST_F(StageTest, ASymlinkThatReachesNothingStaysAsItWas) {
     absl::FixedArray<char> target(PATH_MAX);
     ASSERT_OK_AND_ASSIGN(
         size_t size,
-        BackingReadlinkat(DirFd::Cwd(),
+        BackingReadlinkat(DirFd::kCwd,
                           absl::StrCat(staged.runfiles, "/_main/", name),
                           target.data(), target.size()));
     EXPECT_EQ(std::string(target.data(), size), where) << name;
@@ -512,9 +512,9 @@ TEST_F(StageTest, ASymlinkBackToAnAncestorIsRefusedAndLeavesNothing) {
 }
 
 TEST_F(StageTest, AFileThatIsNeitherFileNorDirectoryIsRefused) {
-  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), workspace_ + "/fifo",
-                             S_IFIFO | kFileMode, 0),
-              IsOk());
+  ASSERT_THAT(
+      BackingMknodat(DirFd::kCwd, workspace_ + "/fifo", S_IFIFO | kFileMode, 0),
+      IsOk());
   absl::StatusOr<Staged> staged = Stage(runfiles_, parent(), StageOperations());
   ASSERT_FALSE(staged.ok());
   EXPECT_THAT(
@@ -563,14 +563,14 @@ TEST_F(StageTest, AFileThatCannotBeLinkedIsCopiedReadOnly) {
   EXPECT_EQ(staged.counts.linked, 0);
   ASSERT_OK_AND_ASSIGN(
       struct stat data,
-      BackingFstatat(DirFd::Cwd(), staged.runfiles + "/_main/data.txt"));
+      BackingFstatat(DirFd::kCwd, staged.runfiles + "/_main/data.txt"));
   ASSERT_OK_AND_ASSIGN(
       struct stat tool,
-      BackingFstatat(DirFd::Cwd(), staged.runfiles + "/_main/tool"));
+      BackingFstatat(DirFd::kCwd, staged.runfiles + "/_main/tool"));
   EXPECT_EQ(data.st_mode & kModeBits, kReadOnlyMode);
   EXPECT_EQ(tool.st_mode & kModeBits, kReadOnlyExecutableMode);
   ASSERT_OK_AND_ASSIGN(struct stat original,
-                       BackingFstatat(DirFd::Cwd(), workspace_ + "/data.txt"));
+                       BackingFstatat(DirFd::kCwd, workspace_ + "/data.txt"));
   EXPECT_NE(data.st_ino, original.st_ino);
   ASSERT_OK_AND_ASSIGN(std::string text,
                        ReadFileToString(staged.runfiles + "/_main/data.txt"));
@@ -626,7 +626,7 @@ TEST_F(StageTest, AModeThatCannotBeSetDoesNotKeepATreeThatIsRemoved) {
   ASSERT_THAT(MakeDirectory(dir_ + "/plain"), IsOk());
   EXPECT_THAT(RemoveTree(dir_ + "/plain", operations), IsOk());
   EXPECT_FALSE(
-      BackingFstatat(DirFd::Cwd(), dir_ + "/plain", AT_SYMLINK_NOFOLLOW).ok());
+      BackingFstatat(DirFd::kCwd, dir_ + "/plain", AT_SYMLINK_NOFOLLOW).ok());
 }
 
 TEST_F(StageTest, ATreeWithReadOnlyDirectoriesIsRemoved) {
@@ -637,7 +637,7 @@ TEST_F(StageTest, ATreeWithReadOnlyDirectoriesIsRemoved) {
   ASSERT_THAT(syscalls::chmod(top + "/inner", kFrozenDirectoryMode), IsOk());
   ASSERT_THAT(syscalls::chmod(top, kFrozenDirectoryMode), IsOk());
   EXPECT_THAT(RemoveTree(top, StageOperations()), IsOk());
-  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), top, AT_SYMLINK_NOFOLLOW).ok());
+  EXPECT_FALSE(BackingFstatat(DirFd::kCwd, top, AT_SYMLINK_NOFOLLOW).ok());
 }
 
 // A directory that another process replaces by a symlink after it was seen to
@@ -656,19 +656,19 @@ TEST_F(StageTest, ADirectoryReplacedByASymlinkWhileRemovingIsNotFollowed) {
   operations.after_stat = [&](std::string_view name) {
     // Once: after the swap, the entry is a symlink and no longer a directory.
     absl::StatusOr<struct stat> now =
-        BackingFstatat(DirFd::Cwd(), tree + "/swapped", AT_SYMLINK_NOFOLLOW);
+        BackingFstatat(DirFd::kCwd, tree + "/swapped", AT_SYMLINK_NOFOLLOW);
     if (name != "swapped" || !now.ok() || !S_ISDIR(now->st_mode)) return;
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), tree + "/swapped", AT_REMOVEDIR),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, tree + "/swapped", AT_REMOVEDIR),
                 IsOk());
     EXPECT_THAT(syscalls::symlink(victim, tree + "/swapped"), IsOk());
   };
   EXPECT_THAT(RemoveTree(tree, operations), IsOk());
   EXPECT_THAT(operations.examined(), ::testing::Contains("swapped"));
-  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), tree, AT_SYMLINK_NOFOLLOW).ok());
-  ASSERT_OK_AND_ASSIGN(struct stat dir, BackingFstatat(DirFd::Cwd(), victim));
+  EXPECT_FALSE(BackingFstatat(DirFd::kCwd, tree, AT_SYMLINK_NOFOLLOW).ok());
+  ASSERT_OK_AND_ASSIGN(struct stat dir, BackingFstatat(DirFd::kCwd, victim));
   EXPECT_EQ(dir.st_mode & kModeBits, kFrozenDirectoryMode);
   ASSERT_OK_AND_ASSIGN(struct stat file,
-                       BackingFstatat(DirFd::Cwd(), victim + "/file"));
+                       BackingFstatat(DirFd::kCwd, victim + "/file"));
   EXPECT_EQ(file.st_mode & kModeBits, kVictimMode);
   ASSERT_THAT(syscalls::chmod(victim, kExecutableMode), IsOk());
 }
@@ -693,12 +693,11 @@ TEST_F(StageTest, ADirectoryThatIsNotTheTreesOwnIsLeftAloneAndReported) {
     EXPECT_THAT(removed.ToString(), HasSubstr("foreign")) << owner;
     EXPECT_THAT(removed.ToString(), HasSubstr("is not the staged tree's"))
         << owner;
-    ASSERT_OK_AND_ASSIGN(struct stat dir,
-                         BackingFstatat(DirFd::Cwd(), foreign));
+    ASSERT_OK_AND_ASSIGN(struct stat dir, BackingFstatat(DirFd::kCwd, foreign));
     EXPECT_EQ(dir.st_mode & kModeBits, kFrozenDirectoryMode) << owner;
-    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), foreign + "/kept"), IsOk())
+    EXPECT_THAT(BackingFstatat(DirFd::kCwd, foreign + "/kept"), IsOk())
         << owner;
-    EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), tree + "/own").ok()) << owner;
+    EXPECT_FALSE(BackingFstatat(DirFd::kCwd, tree + "/own").ok()) << owner;
     ASSERT_THAT(syscalls::chmod(foreign, kExecutableMode), IsOk());
     RemoveAll(tree);
   }
@@ -726,21 +725,21 @@ TEST_F(StageTest, ADirectoryReplacedByAFileWhileRemovingIsRemovedAsAFile) {
   FakeOperations operations;
   operations.after_stat = [&](std::string_view name) {
     absl::StatusOr<struct stat> now =
-        BackingFstatat(DirFd::Cwd(), tree + "/swapped", AT_SYMLINK_NOFOLLOW);
+        BackingFstatat(DirFd::kCwd, tree + "/swapped", AT_SYMLINK_NOFOLLOW);
     if (name != "swapped" || !now.ok() || !S_ISDIR(now->st_mode)) return;
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), tree + "/swapped", AT_REMOVEDIR),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, tree + "/swapped", AT_REMOVEDIR),
                 IsOk());
     EXPECT_THAT(Write(tree + "/swapped", "file"), IsOk());
   };
   EXPECT_THAT(RemoveTree(tree, operations), IsOk());
-  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), tree, AT_SYMLINK_NOFOLLOW).ok());
+  EXPECT_FALSE(BackingFstatat(DirFd::kCwd, tree, AT_SYMLINK_NOFOLLOW).ok());
 }
 
 // Directories nested by name, one below the other, each held open only to
 // make the next: `depth` of them, with names of `width` bytes.
 absl::Status Nest(const std::string &top, int depth, size_t width) {
   ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), top, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, top, O_RDONLY | O_DIRECTORY));
   for (int level = 0; level < depth; ++level) {
     std::string name(width, 'd');
     RETURN_IF_ERROR(BackingMkdirat(DirFd(at), name, kExecutableMode));
@@ -760,7 +759,7 @@ TEST_F(StageTest, ATreeDeeperThanAPathMayBeIsRemoved) {
   ASSERT_THAT(Nest(top, kLevels, kNameBytes), IsOk());
   ASSERT_GT(kLevels * (kNameBytes + 1), static_cast<size_t>(PATH_MAX));
   EXPECT_THAT(RemoveTree(top, StageOperations()), IsOk());
-  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), top, AT_SYMLINK_NOFOLLOW).ok());
+  EXPECT_FALSE(BackingFstatat(DirFd::kCwd, top, AT_SYMLINK_NOFOLLOW).ok());
 }
 
 // What a test could nest without end is not followed without end: a tree
@@ -772,7 +771,7 @@ TEST_F(StageTest, ATreeNestedWithoutEndIsNotFollowedWithoutEnd) {
   absl::Status removed = RemoveTree(top, StageOperations());
   EXPECT_FALSE(removed.ok());
   EXPECT_THAT(removed.ToString(), HasSubstr("nested more than"));
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), top, AT_SYMLINK_NOFOLLOW), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, top, AT_SYMLINK_NOFOLLOW), IsOk());
 }
 
 TEST_F(StageTest, RemovingWhatIsNotThereFails) {
@@ -1298,7 +1297,7 @@ class RunLauncherTest : public ::testing::Test {
     ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, limit), IsOk());
     // The table full, as far as the limit lets it be.
     auto open_null = [] {
-      return BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
+      return BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY);
     };
     for (absl::StatusOr<FileDescriptor> opened = open_null(); opened.ok();
          opened = open_null()) {
@@ -1528,7 +1527,7 @@ TEST_F(SweepTest, AFailedStepOfARemovalIsAnError) {
                        .cleanup_failed = true};
     // A removal that says it went well has left nothing.
     if (outcome.status.ok() &&
-        BackingFstatat(DirFd::Cwd(), top, AT_SYMLINK_NOFOLLOW).ok()) {
+        BackingFstatat(DirFd::kCwd, top, AT_SYMLINK_NOFOLLOW).ok()) {
       outcome.status = absl::InternalError("the tree stays");
     }
     RemoveAll(top);

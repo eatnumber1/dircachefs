@@ -15,9 +15,9 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
 
 namespace dcfs {
 namespace {
@@ -34,8 +34,8 @@ std::string InstanceDir(std::string_view instance) {
 }  // namespace
 
 absl::Status Write(std::string_view path, std::string_view text) {
-  ASSIGN_OR_RETURN(auto fd, BackingOpenat(DirFd::Cwd(), path,
-                                          O_WRONLY | O_TRUNC, kFileMode));
+  ASSIGN_OR_RETURN(
+      auto fd, BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_TRUNC, kFileMode));
   RETURN_IF_ERROR(BackingWrite(fd, text.data(), text.size()).status())
       << " to " << path << ": " << text;
   return absl::OkStatus();
@@ -56,7 +56,7 @@ std::string TracefsPath(std::string_view instance, std::string_view name) {
 // The guest's init mounts sysfs, not tracefs (tools/base/nfs_stock_trace.cc has
 // the same step).
 absl::Status EnsureTracefs() {
-  auto st = BackingFstatat(DirFd::Cwd(), absl::StrCat(kTracing, "/instances"));
+  auto st = BackingFstatat(DirFd::kCwd, absl::StrCat(kTracing, "/instances"));
   if (st.ok()) return absl::OkStatus();
   if (!absl::IsNotFound(st.status())) return st.status();
   return BackingMount("tracefs", kTracing, "tracefs", 0, nullptr);
@@ -66,18 +66,18 @@ void RemoveInstance(std::string_view instance) {
   // rmdir removes an instance and disables its events
   // (Documentation/trace/ftrace.rst, "Instances", Linux v6.18.59); none is
   // there on the first run.
-  (void)BackingUnlinkat(DirFd::Cwd(), InstanceDir(instance), AT_REMOVEDIR);
+  (void)BackingUnlinkat(DirFd::kCwd, InstanceDir(instance), AT_REMOVEDIR);
 }
 
 absl::Status NewInstance(std::string_view instance) {
   RETURN_IF_ERROR(EnsureTracefs());
   RemoveInstance(instance);
-  return BackingMkdirat(DirFd::Cwd(), InstanceDir(instance), kDirMode);
+  return BackingMkdirat(DirFd::kCwd, InstanceDir(instance), kDirMode);
 }
 
 absl::Status TraceLines::Open(std::string_view instance) {
   ASSIGN_OR_RETURN(
-      pipe_, BackingOpenat(DirFd::Cwd(), TracefsPath(instance, "trace_pipe"),
+      pipe_, BackingOpenat(DirFd::kCwd, TracefsPath(instance, "trace_pipe"),
                            O_RDONLY));
   return absl::OkStatus();
 }

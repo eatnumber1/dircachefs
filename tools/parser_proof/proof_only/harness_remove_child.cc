@@ -24,10 +24,10 @@
 #include "absl/time/time.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/fuse_request.h"
-#include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/kernel_cache.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/removal_ghost.h"
 

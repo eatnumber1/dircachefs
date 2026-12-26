@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # clang-tidy configuration (plan step 25.21; step 7.5's check set, russ,
 # 2026-10-10). //tools:style_checks_test runs the pinned LLVM's clang-tidy
-# with this file over our C++ (dcfs/, bench/, tools/) with the build's own
+# with this file over our C++ (dcfs/, bench/, examples/, tools/) with the build's own
 # flags, as Bazel actions (tools/style_checks.bzl). A finding is an error;
 # the findings that existed when a check was switched on are listed in
 # tools/style_checks_allow.txt (file, function, check), a list that only
@@ -117,7 +117,7 @@ Checks: >
   -cppcoreguidelines-noexcept-swap,
   -cppcoreguidelines-use-default-member-init
 WarningsAsErrors: '*'
-HeaderFilterRegex: '^(\./)?(dcfs|tools|bench|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/'
+HeaderFilterRegex: '^(\./)?(bedrock|dcfs|fusewire|tools|bench|examples|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/'
 CheckOptions:
   readability-function-cognitive-complexity.Threshold: 15
   # A failure that can happen is handled (docs/rules/style/failure-handled.md):

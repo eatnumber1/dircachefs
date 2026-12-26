@@ -37,6 +37,7 @@
 | [Abseil container algorithms](/docs/rules/style/absl-container-algorithms.md) | `style_matcher:iterator_pair_algorithm` |
 | [ADL hooks are hidden friends](/docs/rules/style/adl-hooks-hidden-friends.md) | `style_matcher:adl_hook_not_hidden` |
 | [ASCII only](/docs/rules/style/ascii-only.md) | `repo_shape:ascii_only` |
+| [Banned libc string functions](/docs/rules/style/banned-libc-strings.md) | `style_matcher:banned_libc` |
 | [Banned std names](/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
 | [Carried third-party code](/docs/rules/style/carried-third-party.md) | `repo_shape:carried_copies` |
 | [Context first](/docs/rules/style/context-first.md) | `style_matcher:context_not_first` |

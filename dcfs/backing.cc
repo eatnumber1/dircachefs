@@ -59,37 +59,37 @@
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "absl/types/source_location.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/capability_set.h"
+#include "bedrock/clock_reading.h"
+#include "bedrock/credentials.h"
+#include "bedrock/dirents.h"
+#include "bedrock/escape.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "bedrock/ioctl_requests.h"           // IWYU pragma: keep
+#include "bedrock/proc_status.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/termination_signals.h"
 #include "dcfs/as_caller.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/capability_set.h"
-#include "dcfs/clock_reading.h"
 #include "dcfs/context.h"
-#include "dcfs/credentials.h"
 #include "dcfs/device_id.h"
-#include "dcfs/dirents.h"
-#include "dcfs/escape.h"
-#include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/fuse_wire.h"
 #include "dcfs/interruption_point.h"
-#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
-#include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_flags.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/nfs4_acl.h"
-#include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/span_of.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/status.h"
 #include "dcfs/subvolume.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/termination_signals.h"
 #include "dcfs/time_convert.h"
 #include "dcfs/written_files.h"
+#include "fusewire/fuse_wire.h"
 
 namespace dcfs {
 namespace {
@@ -1436,7 +1436,7 @@ void LearnAtimeFlag(Context &ctx, InodeId id, const FileDescriptor &fd) {
   absl::Status asked = BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status();
   int err = ErrnoOf(asked);
   ctx.owner_is_mapped.erase(id);
-  // (A filesystem without these flags: CheckFlagsAllowWriting's errnos.)
+  // (Those of a filesystem without these flags are no failure.)
   if (err != ENOTTY && err != EOPNOTSUPP && err != EINVAL) {
     WarnUncached(ctx, id, asked,
                  "could not read the flags of a directory, whose access time a "

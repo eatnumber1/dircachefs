@@ -5,30 +5,26 @@
 #include <linux/fs.h>  // FIBMAP
 #include <linux/magic.h>
 #include <sys/statfs.h>
-#include <sys/utsname.h>
 
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep (FIBMAP's)
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/dm_device.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (FIBMAP's)
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/dm_device.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -48,20 +44,6 @@ constexpr std::string_view kDropsWrites = "/dev/vdc 0 0 1 1 drop_writes";
 std::string Result(const absl::Status &status) {
   if (status.ok()) return "ok";
   return ErrnoToErrorName(StatusToErrno(status));
-}
-
-absl::StatusOr<bool> KernelIsAtLeast(int major, int minor) {
-  ASSIGN_OR_RETURN(struct utsname uts, syscalls::uname());
-  std::vector<std::string_view> parts =
-      absl::StrSplit(uts.release, absl::ByAnyChar(".-"));
-  int running_major = 0;
-  int running_minor = 0;
-  if (parts.size() < 2 || !absl::SimpleAtoi(parts[0], &running_major) ||
-      !absl::SimpleAtoi(parts[1], &running_minor)) {
-    return absl::InternalError(absl::StrCat("kernel release ", uts.release));
-  }
-  return running_major > major ||
-         (running_major == major && running_minor >= minor);
 }
 
 absl::StatusOr<std::string> VariantFilesystem() {
@@ -122,7 +104,7 @@ absl::Status FailingDiskTest::FailWrites() {
 absl::StatusOr<DiskRange> FailingDiskTest::BlockOf(const std::string &path) {
   constexpr uint64_t kSector = 512;
   ASSIGN_OR_RETURN(FileDescriptor file,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   ASSIGN_OR_RETURN(struct statfs fs, syscalls::statfs(path));
   // In: the file's first block; out: the filesystem's, 0 for a hole.
   int block = 0;

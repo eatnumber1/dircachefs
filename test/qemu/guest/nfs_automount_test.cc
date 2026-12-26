@@ -16,17 +16,17 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/backing.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
-#include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mountpoints.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -61,7 +61,7 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor opened,
-      BackingOpenat(DirFd::Cwd(), Outside(kNfs), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Outside(kNfs), O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(SourceClones clones, CloneSourceToServe(opened));
   FileDescriptor root = std::move(clones.serving);
   ASSERT_OK_AND_ASSIGN(

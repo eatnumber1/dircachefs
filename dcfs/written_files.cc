@@ -10,8 +10,8 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/types/optional_ref.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
 
 namespace dcfs {
 

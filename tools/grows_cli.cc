@@ -7,7 +7,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/syscalls.h"
 #include "tools/command_runner.h"
 #include "tools/grows.h"
 

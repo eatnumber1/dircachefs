@@ -17,7 +17,8 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "dcfs/span_of.h"
+#include "absl/strings/str_format.h"
+#include "bedrock/span_of.h"
 #include "test/qemu/guest/sibylfs_report.h"
 #include "test/qemu/guest/sibylfs_report_files.h"
 
@@ -34,7 +35,7 @@ constexpr size_t kListedArg = 5;
 constexpr size_t kExpectedArg = 6;
 
 int Fail(const std::string &what) {
-  static_cast<void>(std::fprintf(stderr, "sibylfs_report: %s\n", what.c_str()));
+  absl::FPrintF(stderr, "sibylfs_report: %s\n", what);
   return kUsage;
 }
 
@@ -42,7 +43,7 @@ int Listed(std::string_view path) {
   absl::StatusOr<std::string> file = dcfs::ReadOrEmpty(path);
   if (!file.ok()) return Fail(file.status().ToString());
   for (const std::string &script : dcfs::ListedScripts(*file)) {
-    std::printf("%s\n", script.c_str());
+    absl::PrintF("%s\n", script);
   }
   return 0;
 }
@@ -55,7 +56,7 @@ int Report(const std::vector<std::string_view> &args) {
       args[kExpectedArg]);
   if (!report.ok()) return Fail(report.status().ToString());
   for (const std::string &line : report->lines) {
-    std::printf("%s\n", line.c_str());
+    absl::PrintF("%s\n", line);
   }
   if (std::fflush(stdout) == EOF) return Fail("cannot write the report");
   return dcfs::SibylfsExitStatus(report);

@@ -29,13 +29,13 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/stage.h"
@@ -63,12 +63,12 @@ std::string BuiltRunfile() {
 TEST(StageParityTest, ARunfileIsASymlinkToAnAbsolutePath) {
   ASSERT_OK_AND_ASSIGN(
       struct stat link,
-      BackingFstatat(DirFd::Cwd(), RunfilesFile(), AT_SYMLINK_NOFOLLOW));
+      BackingFstatat(DirFd::kCwd, RunfilesFile(), AT_SYMLINK_NOFOLLOW));
   EXPECT_TRUE(S_ISLNK(link.st_mode));
   absl::FixedArray<char> target(PATH_MAX);
-  ASSERT_OK_AND_ASSIGN(size_t size,
-                       BackingReadlinkat(DirFd::Cwd(), RunfilesFile(),
-                                         target.data(), target.size()));
+  ASSERT_OK_AND_ASSIGN(
+      size_t size, BackingReadlinkat(DirFd::kCwd, RunfilesFile(), target.data(),
+                                     target.size()));
   EXPECT_THAT(std::string(target.data(), size), StartsWith("/"));
 }
 
@@ -78,7 +78,7 @@ TEST(StageParityTest, ARunfileIsASymlinkToAnAbsolutePath) {
 // write it, so a source file is not asserted of.
 TEST(StageParityTest, ABuiltRunfileCannotBeOpenedForWriting) {
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), BuiltRunfile(), O_WRONLY);
+      BackingOpenat(DirFd::kCwd, BuiltRunfile(), O_WRONLY);
   ASSERT_FALSE(fd.ok());
   EXPECT_EQ(StatusToErrno(fd.status()), EACCES);
 }
@@ -91,9 +91,9 @@ TEST(StageParityTest, AFileCanBeCreatedAndRemovedInTheRunfilesDirectory) {
       RequiredVariable("TEST_SRCDIR") + "/_main/tools/created";
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), created, O_WRONLY | O_CREAT | O_EXCL,
+      BackingOpenat(DirFd::kCwd, created, O_WRONLY | O_CREAT | O_EXCL,
                     kPrivateMode));
-  EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), created, 0), IsOk());
+  EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, created, 0), IsOk());
 }
 
 TEST(StageParityTest, TheUserIsNotRootAndIsCisWhenTheLauncherStagedTheTree) {
@@ -183,7 +183,7 @@ TEST(StageParityTest, ATestCanMakeAUserNamespaceOfItsOwn) {
 
 TEST(StageParityTest, TheTemporaryDirectoryIsWritable) {
   EXPECT_THAT(
-      BackingOpenat(DirFd::Cwd(), RequiredVariable("TEST_TMPDIR") + "/written",
+      BackingOpenat(DirFd::kCwd, RequiredVariable("TEST_TMPDIR") + "/written",
                     O_WRONLY | O_CREAT, kPrivateMode),
       IsOk());
 }
@@ -193,12 +193,12 @@ TEST(StageParityTest, TheTemporaryDirectoryIsWritable) {
 // It changes the tree, so it is the last of the tests.
 TEST(StageParityTest, ASymlinkOfTheTreeCanBeReplaced) {
   absl::FixedArray<char> target(PATH_MAX);
-  ASSERT_OK_AND_ASSIGN(size_t size,
-                       BackingReadlinkat(DirFd::Cwd(), BuiltRunfile(),
-                                         target.data(), target.size()));
+  ASSERT_OK_AND_ASSIGN(
+      size_t size, BackingReadlinkat(DirFd::kCwd, BuiltRunfile(), target.data(),
+                                     target.size()));
   std::string where(target.data(), size);
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), BuiltRunfile(), 0), IsOk());
-  EXPECT_THAT(BackingSymlinkat(where, DirFd::Cwd(), BuiltRunfile()), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, BuiltRunfile(), 0), IsOk());
+  EXPECT_THAT(BackingSymlinkat(where, DirFd::kCwd, BuiltRunfile()), IsOk());
 }
 
 }  // namespace

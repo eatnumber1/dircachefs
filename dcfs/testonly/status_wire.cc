@@ -18,8 +18,8 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
 
 namespace dcfs {
 namespace {

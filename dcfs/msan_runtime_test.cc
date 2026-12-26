@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "absl/status/status_matchers.h"
-#include "dcfs/span_of.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls_process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -53,7 +53,7 @@ TEST(MsanRuntimeTest, TheCxxLibraryIsInstrumented) {
 
 // A child that reports and then leaves by _exit(0) fails its test: with
 // halt_on_error=0 a report would fail a process only at exit(), and a child
-// that ends by _exit or a signal (dcfs/testonly/process.cc) would pass. A
+// that ends by _exit or a signal (bedrock/testonly/process.cc) would pass. A
 // report ends the process at once, with the runtime's exit code.
 TEST(MsanRuntimeTest, AReportEndsAChildThatWouldLeaveByExit) {
   auto pid = dcfs::syscalls::fork();

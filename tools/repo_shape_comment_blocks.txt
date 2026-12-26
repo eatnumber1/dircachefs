@@ -8,7 +8,7 @@
 .github/ci/noisy.sh 1
 .github/ci/osv.sh 1
 .github/ci/prepare.sh 2
-.github/ci/profile.sh 1
+bedrock/escape.h 1
 bench/dcfs_bench.cc 1
 dcfs/BUILD.bazel 2
 dcfs/backing.cc 7
@@ -17,7 +17,6 @@ dcfs/device_id_test.cc 1
 dcfs/dir_cache_fs.cc 5
 dcfs/dir_cache_fs.h 7
 dcfs/dir_cache_fs_test.cc 4
-dcfs/escape.h 1
 dcfs/file_handle.h 1
 dcfs/main.cc 1
 dcfs/metadata_cache.cc 2

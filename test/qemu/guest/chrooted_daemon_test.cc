@@ -19,10 +19,10 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/elf_interpreter.h"
@@ -62,7 +62,7 @@ TEST(ChrootedDaemonTest, ADaemonChrootedAtAPlainDirectoryServes) {
   ASSERT_EQ(dynamic, kDaemonIsDynamic);
   std::string copy = absl::StrCat(root, kDcfsBinary);
   ASSERT_THAT(WriteFile(copy, binary), IsOk());
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), copy, 0755, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, copy, 0755, 0), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(root, "/src/file"), "served"), IsOk());
   std::vector<std::string> mounted;
   absl::Cleanup unmount = [&mounted] {
@@ -85,7 +85,7 @@ TEST(ChrootedDaemonTest, ADaemonChrootedAtAPlainDirectoryServes) {
                 IsOk());
     mounted.push_back(absl::StrCat(root, "/usr"));
     for (std::string_view lib : {"/lib", "/lib64"}) {
-      ASSERT_THAT(BackingSymlinkat(absl::StrCat("usr", lib), DirFd::Cwd(),
+      ASSERT_THAT(BackingSymlinkat(absl::StrCat("usr", lib), DirFd::kCwd,
                                    absl::StrCat(root, lib)),
                   IsOk());
     }
@@ -106,13 +106,13 @@ TEST(ChrootedDaemonTest, ADaemonChrootedAtAPlainDirectoryServes) {
   // mode and its times all the same: the root is the daemon's, not on the way
   // that the caller took.
   ASSERT_THAT(Mkdir(absl::StrCat(root, "/mnt/dir")), IsOk());
-  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), absl::StrCat(root, "/mnt/fifo"),
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, absl::StrCat(root, "/mnt/fifo"),
                              S_IFIFO | 0644, 0),
               IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor mnt,
-                       BackingOpenat(DirFd::Cwd(), absl::StrCat(root, "/mnt"),
+                       BackingOpenat(DirFd::kCwd, absl::StrCat(root, "/mnt"),
                                      O_RDONLY | O_DIRECTORY));
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), root, S_IRWXU, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, root, S_IRWXU, 0), IsOk());
   constexpr uid_t kOwner = 1000;
   constexpr mode_t kMode = 0750;
   Identity owner = {.uid = kOwner, .gid = kOwner, .groups = {kOwner}};
@@ -131,7 +131,7 @@ TEST(ChrootedDaemonTest, ADaemonChrootedAtAPlainDirectoryServes) {
                 IsOkAndHolds("changed"));
     ASSERT_OK_AND_ASSIGN(
         struct stat st,
-        BackingFstatat(DirFd::Cwd(), absl::StrCat(root, "/src/", name)));
+        BackingFstatat(DirFd::kCwd, absl::StrCat(root, "/src/", name)));
     EXPECT_EQ(st.st_mode & ALLPERMS, kMode);
     EXPECT_EQ(st.st_mtim.tv_sec, 2);
   }

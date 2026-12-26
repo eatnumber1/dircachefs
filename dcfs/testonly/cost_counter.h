@@ -49,8 +49,8 @@
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/optional_ref.h"
+#include "bedrock/fd.h"
 #include "dcfs/context.h"
-#include "dcfs/fd.h"
 #include "dcfs/protocol_events.h"
 
 namespace dcfs {

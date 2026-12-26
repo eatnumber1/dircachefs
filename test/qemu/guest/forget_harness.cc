@@ -44,23 +44,23 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/ret_check.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/forget_list.h"
 #include "dcfs/testonly/in_process_mount.h"
-#include "dcfs/testonly/process.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -176,7 +176,7 @@ std::vector<uint8_t> BytesOf(std::string_view text) {
 absl::Status WriteFile(const std::string &path, std::string_view data,
                        int more_flags) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path,
+                   BackingOpenat(DirFd::kCwd, path,
                                  O_WRONLY | O_CREAT | more_flags, kFileMode));
   size_t done = 0;
   while (done < data.size()) {
@@ -193,15 +193,15 @@ absl::Status SetXattr(const std::string &path, std::string_view name,
 }
 
 absl::Status SyncOf(Side &side) {
-  ASSIGN_OR_RETURN(FileDescriptor root, BackingOpenat(DirFd::Cwd(), side.root,
+  ASSIGN_OR_RETURN(FileDescriptor root, BackingOpenat(DirFd::kCwd, side.root,
                                                       O_RDONLY | O_DIRECTORY));
   absl::Status synced = side.mount ? BackingIoctl<kDcfsIocSync>(root).status()
                                    : BackingSyncfs(root);
   RETURN_IF_ERROR(synced);
   if (side.mount) return side.clean_moment();
   // The change that proves the commit, on the mount's side; the same here.
-  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), PathOf(side, "z"), kDirMode));
-  return BackingUnlinkat(DirFd::Cwd(), PathOf(side, "z"), AT_REMOVEDIR);
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, PathOf(side, "z"), kDirMode));
+  return BackingUnlinkat(DirFd::kCwd, PathOf(side, "z"), AT_REMOVEDIR);
 }
 
 // The scenario: 24 steps, with the objects held open from some of them.
@@ -213,7 +213,7 @@ std::vector<Step> MakeSteps() {
   };
   add(
       [](Side &s) -> absl::Status {
-        return BackingMkdirat(DirFd::Cwd(), PathOf(s, "d"), kDirMode);
+        return BackingMkdirat(DirFd::kCwd, PathOf(s, "d"), kDirMode);
       },
       Hold{.which = 'd', .rel = "d", .flags = O_RDONLY | O_DIRECTORY});
   add(
@@ -227,31 +227,31 @@ std::vector<Step> MakeSteps() {
     RETURN_IF_ERROR(WriteFile(PathOf(s, "d/b"), "bee", O_TRUNC));
     RETURN_IF_ERROR(WriteFile(PathOf(s, "d/u"), "you", O_TRUNC));
     RETURN_IF_ERROR(SetXattr(PathOf(s, "d/u"), "user.u", "uu"));
-    RETURN_IF_ERROR(BackingSymlinkat("u", DirFd::Cwd(), PathOf(s, "d/v")));
-    return BackingMkdirat(DirFd::Cwd(), PathOf(s, "d/w"), kDirMode);
+    RETURN_IF_ERROR(BackingSymlinkat("u", DirFd::kCwd, PathOf(s, "d/v")));
+    return BackingMkdirat(DirFd::kCwd, PathOf(s, "d/w"), kDirMode);
   });
   add([](Side &s) -> absl::Status {
     return SetXattr(PathOf(s, "d/a"), "user.k", "v1");
   });
   add(
       [](Side &s) -> absl::Status {
-        return BackingSymlinkat("a", DirFd::Cwd(), PathOf(s, "d/l"));
+        return BackingSymlinkat("a", DirFd::kCwd, PathOf(s, "d/l"));
       },
       Hold{.which = 's', .rel = "d/l", .flags = O_PATH | O_NOFOLLOW});
   add([](Side &s) -> absl::Status {
-    return BackingLinkat(DirFd::Cwd(), PathOf(s, "d/a"), DirFd::Cwd(),
+    return BackingLinkat(DirFd::kCwd, PathOf(s, "d/a"), DirFd::kCwd,
                          PathOf(s, "d/h"), 0);
   });
   add([](Side &s) -> absl::Status { return SyncOf(s); });
   add(
       [](Side &s) -> absl::Status {
-        return BackingRenameat2(DirFd::Cwd(), PathOf(s, "d/b"), DirFd::Cwd(),
+        return BackingRenameat2(DirFd::kCwd, PathOf(s, "d/b"), DirFd::kCwd,
                                 PathOf(s, "d/c"), 0);
       },
       Hold{.which = 'c', .rel = "d/c", .flags = O_RDONLY});
   add(
       [](Side &s) -> absl::Status {
-        return BackingMkdirat(DirFd::Cwd(), PathOf(s, "d/e"), kDirMode);
+        return BackingMkdirat(DirFd::kCwd, PathOf(s, "d/e"), kDirMode);
       },
       Hold{.which = 'p', .rel = "d/e", .flags = O_PATH | O_DIRECTORY});
   add([](Side &s) -> absl::Status {
@@ -263,11 +263,11 @@ std::vector<Step> MakeSteps() {
     return WriteFile(PathOf(s, "d/a"), "!", O_APPEND);
   });
   add([](Side &s) -> absl::Status {
-    return BackingRenameat2(DirFd::Cwd(), PathOf(s, "d/e"), DirFd::Cwd(),
+    return BackingRenameat2(DirFd::kCwd, PathOf(s, "d/e"), DirFd::kCwd,
                             PathOf(s, "d/f"), 0);
   });
   add([](Side &s) -> absl::Status {
-    return BackingUnlinkat(DirFd::Cwd(), PathOf(s, "d/c"), 0);
+    return BackingUnlinkat(DirFd::kCwd, PathOf(s, "d/c"), 0);
   });
   add([](Side &s) -> absl::Status { return SyncOf(s); });
   add(
@@ -276,7 +276,7 @@ std::vector<Step> MakeSteps() {
       },
       Hold{.which = 'g', .rel = "d/g", .flags = O_RDONLY});
   add([](Side &s) -> absl::Status {
-    return BackingRenameat2(DirFd::Cwd(), PathOf(s, "d/g"), DirFd::Cwd(),
+    return BackingRenameat2(DirFd::kCwd, PathOf(s, "d/g"), DirFd::kCwd,
                             PathOf(s, "d/g2"), 0);
   });
   add([](Side &s) -> absl::Status {
@@ -284,25 +284,25 @@ std::vector<Step> MakeSteps() {
     return SetXattr(PathOf(s, "d/a"), "user.k2", "v2");
   });
   add([](Side &s) -> absl::Status {
-    return BackingUnlinkat(DirFd::Cwd(), PathOf(s, "d/f"), AT_REMOVEDIR);
+    return BackingUnlinkat(DirFd::kCwd, PathOf(s, "d/f"), AT_REMOVEDIR);
   });
   add([](Side &s) -> absl::Status {
-    return BackingUnlinkat(DirFd::Cwd(), PathOf(s, "d/a"), 0);
+    return BackingUnlinkat(DirFd::kCwd, PathOf(s, "d/a"), 0);
   });
   add([](Side &s) -> absl::Status { return SyncOf(s); });
   add([](Side &s) -> absl::Status {
-    RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), PathOf(s, "x"), kDirMode));
-    return BackingRenameat2(DirFd::Cwd(), PathOf(s, "d/g2"), DirFd::Cwd(),
+    RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, PathOf(s, "x"), kDirMode));
+    return BackingRenameat2(DirFd::kCwd, PathOf(s, "d/g2"), DirFd::kCwd,
                             PathOf(s, "x/g2"), 0);
   });
   add(
       [](Side &s) -> absl::Status {
-        return BackingSymlinkat("b", DirFd::Cwd(), PathOf(s, "d/m"));
+        return BackingSymlinkat("b", DirFd::kCwd, PathOf(s, "d/m"));
       },
       Hold{.which = 'n', .rel = "d/m", .flags = O_PATH | O_NOFOLLOW});
   add([](Side &s) -> absl::Status {
-    RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), PathOf(s, "d/l"), 0));
-    return BackingUnlinkat(DirFd::Cwd(), PathOf(s, "d/m"), 0);
+    RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, PathOf(s, "d/l"), 0));
+    return BackingUnlinkat(DirFd::kCwd, PathOf(s, "d/m"), 0);
   });
   return steps;
 }
@@ -334,7 +334,7 @@ FileDescriptor *absl_nonnull HeldSlot(Side &side, char which) {
 absl::Status OpenHold(Side &side, const Hold &hold) {
   ASSIGN_OR_RETURN(
       *HeldSlot(side, hold.which),
-      BackingOpenat(DirFd::Cwd(), PathOf(side, hold.rel), hold.flags));
+      BackingOpenat(DirFd::kCwd, PathOf(side, hold.rel), hold.flags));
   return absl::OkStatus();
 }
 
@@ -463,7 +463,7 @@ absl::btree_map<std::string, Seen> StatPhase(const Side &side) {
   constexpr int kNoFollow = AT_SYMLINK_NOFOLLOW | kForceSync;
   for (std::string_view name : kNames) {
     seen[std::string(name)] = SeenOf(
-        BackingStatx(DirFd::Cwd(), PathOf(side, name), kNoFollow, kStatMask));
+        BackingStatx(DirFd::kCwd, PathOf(side, name), kNoFollow, kStatMask));
   }
   for (const auto &[label, held] : HeldOf(side)) {
     const FileDescriptor &fd = held;
@@ -510,7 +510,7 @@ std::string Contents(const absl::StatusOr<std::string> &text) {
 
 absl::StatusOr<std::string> ReadPath(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   return ReadAllFromBacking(fd);
 }
 
@@ -567,7 +567,7 @@ std::string XattrsOfFd(const FileDescriptor &fd) {
 // directory, the target of a link.
 std::string ReadName(const std::string &path) {
   absl::StatusOr<struct statx> x = BackingStatx(
-      DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW | kForceSync, kStatMask);
+      DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW | kForceSync, kStatMask);
   if (!x.ok()) return absl::StrCat("-", ErrText(x.status()));
   if (S_ISREG(x->stx_mode)) {
     return absl::StrCat("data=", Contents(ReadPath(path)),
@@ -579,7 +579,7 @@ std::string ReadName(const std::string &path) {
   if (!S_ISLNK(x->stx_mode)) return "-";
   std::vector<char> buf(kListBytes);
   absl::StatusOr<size_t> n =
-      BackingReadlinkat(DirFd::Cwd(), path, buf.data(), buf.size());
+      BackingReadlinkat(DirFd::kCwd, path, buf.data(), buf.size());
   return absl::StrCat(
       "link=", n.ok() ? std::string(buf.data(), *n) : ErrText(n.status()));
 }
@@ -643,7 +643,7 @@ absl::btree_map<std::string, std::string> NativeAnswers(
 absl::Status DropCaches() {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY));
+      BackingOpenat(DirFd::kCwd, "/proc/sys/vm/drop_caches", O_WRONLY));
   return BackingWrite(fd, "3", 1).status();
 }
 
@@ -927,8 +927,8 @@ using AtimesByName = absl::btree_map<std::string, std::pair<int64_t, int64_t>>;
 // The change that proves a periodic sync point's commit, and that the plain
 // directory makes too: a directory made and removed.
 absl::Status ProveCommit(const Side &side) {
-  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), PathOf(side, "z"), kDirMode));
-  return BackingUnlinkat(DirFd::Cwd(), PathOf(side, "z"), AT_REMOVEDIR);
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, PathOf(side, "z"), kDirMode));
+  return BackingUnlinkat(DirFd::kCwd, PathOf(side, "z"), AT_REMOVEDIR);
 }
 
 // Whether the atime of a directory or symlink moved since the answer `before`
@@ -1014,7 +1014,7 @@ absl::Status RecordNativeIn(const std::string &root, int point, bool clean,
       std::array<struct timespec, 2> times = {
           {{.tv_sec = at.first, .tv_nsec = at.second},
            {.tv_sec = 0, .tv_nsec = UTIME_OMIT}}};
-      RETURN_IF_ERROR(BackingUtimensat(DirFd::Cwd(), PathOf(side, name),
+      RETURN_IF_ERROR(BackingUtimensat(DirFd::kCwd, PathOf(side, name),
                                        times.data(), AT_SYMLINK_NOFOLLOW));
     }
     RETURN_IF_ERROR(WaitOutEveryStamp());
@@ -1555,7 +1555,7 @@ class DaemonSession {
   absl::Status WipeCache() {
     for (std::string_view suffix : {"", "-wal", "-shm"}) {
       absl::Status removed = BackingUnlinkat(
-          DirFd::Cwd(), absl::StrCat(world_, "/cache.db", suffix), 0);
+          DirFd::kCwd, absl::StrCat(world_, "/cache.db", suffix), 0);
       if (!removed.ok() && !absl::IsNotFound(removed)) return removed;
     }
     return absl::OkStatus();
@@ -1563,7 +1563,7 @@ class DaemonSession {
 
   absl::Status StartDaemon() {
     absl::Status removed =
-        BackingUnlinkat(DirFd::Cwd(), absl::StrCat(world_, "/counters"), 0);
+        BackingUnlinkat(DirFd::kCwd, absl::StrCat(world_, "/counters"), 0);
     if (!removed.ok() && !absl::IsNotFound(removed)) return removed;
     RETURN_IF_ERROR(CountInto(absl::StrCat(world_, "/counters")));
     double begun = Seconds();
@@ -1819,7 +1819,7 @@ absl::StatusOr<RunReport> ForgetHarness::RunPowerLossAt(
   constexpr mode_t kOwnerOnly = 0600;
   for (std::string_view suffix : {"", "-wal", "-shm"}) {
     absl::Status owned = BackingFchmodat(
-        DirFd::Cwd(), absl::StrCat(aside, "/cache.db", suffix), kOwnerOnly, 0);
+        DirFd::kCwd, absl::StrCat(aside, "/cache.db", suffix), kOwnerOnly, 0);
     if (!owned.ok() && !absl::IsNotFound(owned)) return owned;
   }
   RETURN_IF_ERROR(power.boot());

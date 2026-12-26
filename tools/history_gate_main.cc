@@ -212,10 +212,11 @@
 // CPU group (default mode only): so that a landing is not starved by the
 // dozen Bazel commands of this machine, the gate asks the user's systemd once
 // (`busctl`, StartTransientUnit) for a scope dcfs-landing-PID.scope, weight
-// 1000, holding itself and the lane's running Bazel servers (the output bases
+// 300, holding itself and the lane's running Bazel servers (the output bases
 // of the links bazel-out and bazel-coverage-out, by Bazel's pid file, and only
 // a server whose working directory is the checkout). Whatever ends the gate,
-// the servers still alive then go to dcfs-after-PID.scope, weight 100. A call
+// the servers still alive then go to dcfs-after-PID.scope, weight 100, in the
+// slice where tools/agents/bazel_gate.py starts every lane's client. A call
 // that fails is one line, and no verdict reads it. The gate of BASE, which it
 // hands over to, is told by HISTORY_GATE_SCOPE and asks for none.
 
@@ -276,16 +277,16 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/environment.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "tools/analyzer_dependents.h"
-#include "tools/base/environment.h"
 #include "tools/command_runner.h"
 #include "tools/gate_child.h"
 #include "tools/history_gate.h"
@@ -380,6 +381,10 @@ constexpr int kSignalStatusBase = 128;
 // A program that could not be run, as a shell reports it (bash(1), "Exit
 // Status").
 constexpr int kNotRun = 127;
+// What a shell adds to the number of the signal that ended a program.
+constexpr int kKilledBySignal = 128;
+// The file in a checkout's git directory while a gate runs there.
+constexpr char kRunningMark[] = "dcfs-gate-running";
 // The environment variables the gate hands to the gate that judges.
 constexpr char kJudgeVariable[] = "HISTORY_GATE_JUDGE";
 constexpr char kHeadVariable[] = "HISTORY_GATE_HEAD";
@@ -391,12 +396,15 @@ constexpr char kToolsVariable[] = "HISTORY_GATE_TOOLS";
 constexpr char kScopeVariable[] = "HISTORY_GATE_SCOPE";
 // The CPU weights of the landing's group and of the one the lane's servers
 // leave it for (systemd.resource-control(5): 1 to 10000, 100 the default).
-// Both are in user@UID.service, which weighs as much as all of the sessions'
-// work together. The second is no less than the default: beside a landing of
-// another lane it leaves a server a twentieth of the machine, about what each
-// of a dozen busy lanes gets, where a tenth of it would starve the lane.
-constexpr int kLandingCpuWeight = 1000;
+// The landing's is in the user manager's app.slice beside the slice of all
+// lanes, whose weight is the default: a landing gets three quarters of what
+// the two use and the lanes a quarter. At 1000 the lanes would get an
+// eleventh, and Bazel's client kills a server that does not answer for 20 s
+// (measured with Bazel 9.2.0; --connect_timeout_secs does not change it).
+constexpr int kLandingCpuWeight = 300;
 constexpr int kAfterCpuWeight = 100;
+// The slice of the lanes (tools/agents/bazel_gate.py, lanes_slice).
+constexpr std::string_view kLanesSlice = "app-dcfs_lanes.slice";
 // Where Bazel writes the pid of its server, under the output base.
 constexpr char kServerPidFile[] = "/server/server.pid.txt";
 constexpr char kBeforeTestsFlag[] = "--before-tests";
@@ -668,7 +676,8 @@ class Gate {
   Gate(Gate &&) = delete;
   Gate &operator=(Gate &&) = delete;
 
-  // Ends the run: HEAD back where it was, and the scratch directory removed.
+  // Ends the run: HEAD back where it was, and the scratch directory and the
+  // mark of a running gate removed.
   ~Gate() {
     if (!head_.empty()) {
       std::string_view name = head_;
@@ -685,6 +694,10 @@ class Gate {
         dcfs::LogIfFailed(dcfs::RunProgram(*rm, argv, dcfs::Capture::kNothing),
                           "the scratch directory stays");
       }
+    }
+    if (!mark_.empty()) {
+      dcfs::LogIfFailed(dcfs::OkIfErrno(syscalls::unlink(mark_), ENOENT),
+                        "the mark of a gate that has ended stays");
     }
   }
 
@@ -710,10 +723,28 @@ class Gate {
         git.ok() ? dcfs::RunProgram(*git, args, dcfs::Capture::kStdout)
                  : absl::StatusOr<dcfs::ProgramRun>(git.status());
     if (run.ok()) {
-      return {.code = WEXITSTATUS(run->wait_status),
+      int status = run->wait_status;
+      return {.code = WIFEXITED(status) ? WEXITSTATUS(status)
+                                        : kKilledBySignal + WTERMSIG(status),
               .out = std::move(run->output)};
     }
     return {};
+  }
+
+  // The output of a git whose silence would read as an answer (a clean
+  // checkout, a range of no commits), without the space at its ends. False if
+  // it failed, which is no verdict.
+  bool GitText(const std::vector<std::string> &args,
+               std::string *absl_nonnull text) {
+    GitResult run = Git(args);
+    if (run.code != 0) {
+      if (SignalPending()) return Interrupted();
+      return Die(absl::StrCat("`git ", absl::StrJoin(args, " "),
+                              "` failed (exit ", run.code,
+                              "); fix: run the gate again"));
+    }
+    *text = Trimmed(run.out);
+    return true;
   }
 
   std::optional<std::string> RevParse(std::string_view what) const {
@@ -813,7 +844,7 @@ class Gate {
   bool EnterCpuGroup();
   void LeaveCpuGroup();
   absl::Status StartScope(std::string_view name, std::span<const pid_t> pids,
-                          int cpu_weight);
+                          int cpu_weight, std::string_view slice);
   bool Judge();
   bool JudgeBeforeTests();
   bool CheckTheRange();
@@ -881,6 +912,7 @@ class Gate {
                        std::string_view no_verdict, std::string *output,
                        int *code);
   void WriteScratchOwner() const;
+  void MarkRunning();
   void RemoveStaleScratch() const;
   bool FormalModels();
   bool FormalQuery(std::string *expression);
@@ -1046,6 +1078,9 @@ class Gate {
       targets_;
   std::string common_;
   std::string head_;
+  // The file that says a gate runs in this checkout; empty in the process of
+  // the coverage stages.
+  std::string mark_;
   std::string scratch_;
   std::string tools_;
   // What env(1) is given for each tool the gate built (ScriptEnvironment).
@@ -1242,7 +1277,9 @@ bool Gate::Prepare() {
   if (!syscalls::chdir(wt_).ok()) {
     return Die(absl::StrCat("cannot enter ", wt_));
   }
-  if (!Git({"status", "--porcelain"}).out.empty()) {
+  std::string changed;
+  if (!GitText({"status", "--porcelain"}, &changed)) return false;
+  if (!changed.empty()) {
     return Die(absl::StrCat("the checkout ", wt_,
                             " is not clean; fix: commit "
                             "or stash what it holds (untracked files count), "
@@ -1251,8 +1288,11 @@ bool Gate::Prepare() {
   head_ = Env(kHeadVariable);
   if (head_.empty()) {
     GitResult symbolic = Git({"symbolic-ref", "-q", "HEAD"});
-    head_ = Trimmed(symbolic.code == 0 ? symbolic.out
-                                       : Git({"rev-parse", "HEAD"}).out);
+    if (symbolic.code == 0) {
+      head_ = Trimmed(symbolic.out);
+    } else if (!GitText({"rev-parse", "HEAD"}, &head_)) {
+      return false;
+    }
   }
   absl::StatusOr<std::string> scratch = syscalls::mkdtemp(
       absl::StrCat(kScratchRoot, "/", dcfs::kScratchPrefix, "XXXXXX"));
@@ -1263,6 +1303,7 @@ bool Gate::Prepare() {
   scratch_ = *scratch;
   WriteScratchOwner();
   RemoveStaleScratch();
+  MarkRunning();
   if (!Checkout(base_)) return false;
   CopyAgents();
   tools_ = Env(kToolsVariable);
@@ -1858,7 +1899,8 @@ bool Gate::AfterRun(std::string_view mode,
 bool Gate::AtTip() {
   if (!Checkout(tip_)) return false;
   // A judged run's leftovers would be read in place of TIP's tree.
-  std::string leftovers = Git({"status", "--porcelain"}).out;
+  std::string leftovers;
+  if (!GitText({"status", "--porcelain"}, &leftovers)) return false;
   if (!leftovers.empty()) {
     return Die(absl::StrCat(
         "the checkout ", wt_, " is not clean at ", Short(tip_), " (",
@@ -1874,8 +1916,12 @@ bool Gate::AtTip() {
 // verdict, whether it passed or failed. (A change that was undone before the
 // run's end is not seen.)
 bool Gate::StillTip() {
-  std::string head(absl::StripAsciiWhitespace(Git({"rev-parse", "HEAD"}).out));
-  std::string changed = Git({"status", "--porcelain"}).out;
+  std::string head;
+  std::string changed;
+  if (!GitText({"rev-parse", "HEAD"}, &head) ||
+      !GitText({"status", "--porcelain"}, &changed)) {
+    return false;
+  }
   if (head == tip_ && changed.empty()) return true;
   return Die(absl::StrCat(
       "the tree changed under the gate: ", wt_, " was at ", Short(tip_),
@@ -1926,7 +1972,9 @@ bool Gate::CheckRange() {
                                "again"));
   }
   std::string range = absl::StrCat(base_, "..", tip_);
-  if (!Git({"rev-list", "--min-parents=2", range}).out.empty()) {
+  std::string merges;
+  if (!GitText({"rev-list", "--min-parents=2", range}, &merges)) return false;
+  if (!merges.empty()) {
     // CI's --pushed judges a range that already landed: only russ can fix it.
     std::string_view fix =
         mode_ == "--pushed"
@@ -1934,10 +1982,11 @@ bool Gate::CheckRange() {
             : "rebase the lane on main, which keeps no merge (AGENTS.md)";
     return Refuse(absl::StrCat(range, " has a merge commit; fix: ", fix));
   }
-  commits_ = SplitLines(Git({"rev-list", "--reverse", range}).out);
-  common_ = Trimmed(
-      Git({"rev-parse", "--path-format=absolute", "--git-common-dir"}).out);
-  return true;
+  std::string commits;
+  if (!GitText({"rev-list", "--reverse", range}, &commits)) return false;
+  commits_ = SplitLines(commits);
+  return GitText({"rev-parse", "--path-format=absolute", "--git-common-dir"},
+                 &common_);
 }
 
 // The file of Bazel's profile of the AFTER run MODE, beside the log.
@@ -3691,6 +3740,7 @@ absl::StatusOr<Gate::CoverageChild> Gate::StartCoverage() {
 bool Gate::RunAsCoverageChild(pid_t gate) {
   head_.clear();
   scope_.clear();
+  mark_.clear();
   dcfs::LogIfFailed(syscalls::prctl<PR_SET_PDEATHSIG>(SIGTERM),
                     "the coverage stages outlive a gate that is killed");
   beside_tests_ = true;
@@ -3969,7 +4019,7 @@ absl::StatusOr<std::vector<std::string>> NamesIn(std::string_view path) {
   std::vector<std::string> names;
   ASSIGN_OR_RETURN(
       dcfs::FileDescriptor dir,
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
   // chosen: 32 KiB, room for many entries per call; the loop reads to the end.
   constexpr size_t kBufferBytes = 32768;
   absl::FixedArray<char> buffer(kBufferBytes);
@@ -3986,7 +4036,7 @@ absl::StatusOr<std::vector<std::string>> NamesIn(std::string_view path) {
 absl::StatusOr<std::string> ReadUnlinkedFile(const std::string &path) {
   ASSIGN_OR_RETURN(
       dcfs::FileDescriptor file,
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path, O_RDONLY | O_NOFOLLOW));
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, path, O_RDONLY | O_NOFOLLOW));
   return dcfs::ReadAll(file);
 }
 
@@ -4009,6 +4059,21 @@ void Gate::WriteScratchOwner() const {
       "the scratch directory stays for ever if this gate is killed");
 }
 
+// Says in the checkout's git directory that a gate runs here, for anybody who
+// enters the checkout: work in it would void the verdict (StillTip). A gate
+// that is killed leaves the file, so one whose process is gone says nothing.
+void Gate::MarkRunning() {
+  GitResult found = Git({"rev-parse", "--absolute-git-dir"});
+  std::string mark = absl::StrCat(Trimmed(found.out), "/", kRunningMark);
+  absl::Status written =
+      WriteFile(mark,
+                absl::StrCat("pid ", syscalls::getpid(), "\nrange ", base_,
+                             "..", tip_, "\n"),
+                kFileMode);
+  dcfs::LogIfFailed(written, "nothing says that a gate runs in this checkout");
+  if (written.ok()) mark_ = std::move(mark);
+}
+
 // A gate that is killed leaves its scratch directory behind (88 of them had
 // piled up in /tmp on 2026-12-24): at its start a gate removes the directories
 // of that name that ScratchIsStale names, with `rm -rf`, which never follows a
@@ -4026,8 +4091,7 @@ void Gate::RemoveStaleScratch() const {
       continue;
     }
     absl::StatusOr<bool> stale = dcfs::ScratchIsStale(
-        dcfs::BackingFstatat(dcfs::DirFd::Cwd(), directory,
-                             AT_SYMLINK_NOFOLLOW),
+        dcfs::BackingFstatat(dcfs::DirFd::kCwd, directory, AT_SYMLINK_NOFOLLOW),
         syscalls::getuid(),
         [&] {
           return ReadUnlinkedFile(
@@ -4400,7 +4464,8 @@ bool Gate::Handover() {
 // the move is done, which is no matter. A signal that arrives meanwhile ends
 // the call (RunWatched); the caller looks for it.
 absl::Status Gate::StartScope(std::string_view name,
-                              std::span<const pid_t> pids, int cpu_weight) {
+                              std::span<const pid_t> pids, int cpu_weight,
+                              std::string_view slice) {
   // With HISTORY_GATE_TOOLS the self-check's own busctl, never the real one.
   ASSIGN_OR_RETURN(
       std::string busctl,
@@ -4415,7 +4480,7 @@ absl::Status Gate::StartScope(std::string_view name,
        OrDefault(Env("DBUS_SESSION_BUS_ADDRESS"),
                  absl::StrCat("unix:path=", runtime, "/bus"))}};
   std::vector<std::string> argv =
-      dcfs::TransientScopeArguments(name, pids, cpu_weight);
+      dcfs::TransientScopeArguments(name, pids, cpu_weight, slice);
   argv.insert(argv.begin(), "busctl");
   Said said;
   ASSIGN_OR_RETURN(dcfs::ChildResult run,
@@ -4442,7 +4507,7 @@ bool Gate::EnterCpuGroup() {
   std::vector<pid_t> pids = {syscalls::getpid()};
   std::vector<pid_t> servers = LaneServers(lane_);
   pids.insert(pids.end(), servers.begin(), servers.end());
-  absl::Status moved = StartScope(scope_, pids, kLandingCpuWeight);
+  absl::Status moved = StartScope(scope_, pids, kLandingCpuWeight, "");
   if (SignalPending()) return Interrupted();
   Say(moved.ok()
           ? absl::StrCat("history gate: CPU group ", scope_,
@@ -4460,7 +4525,7 @@ void Gate::LeaveCpuGroup() {
   std::vector<pid_t> servers = LaneServers(lane_);
   if (servers.empty()) return;
   std::string after = absl::StrCat("dcfs-after-", syscalls::getpid(), ".scope");
-  absl::Status moved = StartScope(after, servers, kAfterCpuWeight);
+  absl::Status moved = StartScope(after, servers, kAfterCpuWeight, kLanesSlice);
   // Silent when it went well: the verdict is the last word of the log.
   if (moved.ok()) return;
   Say(absl::StrCat("history gate: no CPU group of its own: ", moved));
@@ -4519,7 +4584,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   Gate gate(*std::move(environment), *std::move(signals));
-  // The one place argv gets a length (dcfs/span_of.h).
+  // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   return gate.Run(
       std::vector<std::string>(argv_span.begin() + 1, argv_span.end()));

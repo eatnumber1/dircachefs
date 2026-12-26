@@ -2,7 +2,7 @@
 // A FUSE server of the test's own on /dev/fuse (no libfuse, no dcfs), for the
 // guest tests that pin what the kernel sends: it serves a small tree, answers
 // each request so that the syscall of the test returns, and keeps every
-// message it reads, which //dcfs:fuse_wire then decodes. The golden request
+// message it reads, which //fusewire:fuse_wire then decodes. The golden request
 // bytes of docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 4, are
 // the kernel's own, never typed. Every wait is for an event, never a time.
 #ifndef TEST_QEMU_GUEST_RAW_FUSE_H_
@@ -41,13 +41,15 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/fuse_wire.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "bedrock/ioctl_requests.h"           // IWYU pragma: keep
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/files.h"
+#include "fusewire/fuse_wire.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fuse_read_buffer.h"
 #include "test/qemu/guest/guest.h"
@@ -74,7 +76,7 @@ inline constexpr uint64_t kCreatedHandle = 3000;
 // the buffer it reads with (fs/fuse/dev.c:fuse_dev_do_read).
 inline constexpr uint32_t kMaxWrite = uint32_t{128} * 1024;
 inline constexpr size_t kReadBuffer = size_t{256} * 1024;
-inline constexpr uint32_t kPage = 4096;
+inline constexpr uint32_t kFusePage = 4096;
 inline constexpr std::string_view kXattrValue = "v";
 inline constexpr std::string_view kXattrList = std::string_view("user.k\0", 7);
 // The permission bits (S_IRWXUGO | S_ISUID | S_ISGID | S_ISVTX) and the modes
@@ -92,7 +94,7 @@ inline struct stat StatOf(uint64_t ino, mode_t mode, uint64_t size) {
   st.st_mode = mode;
   st.st_nlink = S_ISDIR(mode) ? 2 : 1;
   st.st_size = static_cast<off_t>(size);
-  st.st_blksize = kPage;
+  st.st_blksize = kFusePage;
   return st;
 }
 
@@ -142,9 +144,23 @@ class RawFuse {
     // FUSE_PASSTHROUGH: the server may register backing files
     // (FUSE_DEV_IOC_BACKING_OPEN) and answer an OPEN with one's id.
     bool passthrough = false;
+    // With `passthrough`: how many filesystems may lie on one another, the
+    // FUSE one included (fs/fuse/backing.c:fuse_backing_open's ELOOP).
+    uint32_t max_stack_depth = 1;
     // FUSE_ASYNC_READ, which dcfs grants: a readahead does not wait for its
     // reply.
     bool async_read = false;
+    // FUSE_CACHE_SYMLINKS: the kernel keeps the target of a symlink.
+    bool cache_symlinks = false;
+    // FUSE_POSIX_ACL: the kernel keeps the ACLs it reads in the inode.
+    bool posix_acl = false;
+    // The mount option default_permissions: the kernel checks each access.
+    bool default_permissions = false;
+    // FUSE_HANDLE_KILLPRIV_V2: a write that must clear the set-id bits sends a
+    // SETATTR at once, no GETATTR before it (fs/fuse/dir.c:fuse_setattr).
+    bool handle_killpriv_v2 = false;
+    // The attributes a GETATTR replies have an infinite timeout.
+    bool getattr_lasts = false;
   };
   // How a LOOKUP of "." answers in place of the node itself (see
   // AnswerDotWith).
@@ -161,6 +177,9 @@ class RawFuse {
         FileDescriptor device,
         BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR | O_NONBLOCK));
     std::string data = FuseMountData(device);
+    if (options.default_permissions) {
+      absl::StrAppend(&data, ",default_permissions,allow_other");
+    }
     RETURN_IF_ERROR(
         BackingMount(source.c_str(), mountpoint, "fuse", 0, data.c_str()));
     ASSIGN_OR_RETURN(FuseReadBuffer buffer,
@@ -187,6 +206,43 @@ class RawFuse {
   // The id of the thread the last Serve ran its action on: the pid the
   // action's requests carry.
   pid_t caller_thread() const { return caller_thread_; }
+
+  // From now on the root's names are those of the directory `source` now,
+  // each with the attributes of the object it names there, and an open of a
+  // file is by passthrough: the file is registered at its first open and the
+  // registration ended after its last RELEASE, as dcfs does (a file the
+  // kernel refuses to register for its depth, ELOOP, is served as "f" is).
+  // For before the first Serve.
+  absl::Status Mirror(std::string_view source) {
+    nodes_ = {{kRoot, nodes_[kRoot]}};
+    names_.clear();
+    ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(source));
+    for (std::string &name : names) {
+      ASSIGN_OR_RETURN(
+          FileDescriptor path,
+          BackingOpenat(DirFd::Cwd(), absl::StrCat(source, "/", name),
+                        O_PATH | O_NOFOLLOW));
+      uint64_t id = MakeNode(0);
+      mirrored_[id] = {.path = std::move(path)};
+      names_[{kRoot, std::move(name)}] = id;
+    }
+    return absl::OkStatus();
+  }
+
+  // Ends every registration that an open still has, as a daemon that stops in
+  // order does.
+  absl::Status EndRegistrations() {
+    for (auto &[id, file] : mirrored_) RETURN_IF_ERROR(EndRegistration(file));
+    return absl::OkStatus();
+  }
+
+  // The server's death: the close of the device, which this process alone may
+  // hold, aborts the connection (fs/fuse/dev.c:fuse_dev_release). Its
+  // registrations and its mount stay; the test unmounts it.
+  absl::Status Die() {
+    unmounted_ = true;
+    return device_.Close();
+  }
 
   // Unmounts, answering what the kernel sends meanwhile.
   absl::Status Unmount() {
@@ -220,6 +276,8 @@ class RawFuse {
   // Makes the next request COPY_FILE_RANGE_64 answered ENOSYS, as a server
   // that does not know it (the kernel then asks with COPY_FILE_RANGE).
   void RefuseWideCopyOnce() { refuse_wide_copy_ = true; }
+  // From now on every copy is answered EOPNOTSUPP.
+  void DeclineCopies() { decline_copies_ = true; }
 
   // Calls `act` when the next request of `opcode` is to be answered, once: true
   // if it has answered it (Send, Fail), false for the server's own answer.
@@ -276,6 +334,17 @@ class RawFuse {
     }
     caller_thread_ = thread.get();
     return result.get();
+  }
+
+  // Reads and answers what is queued now, waiting for nothing: a FORGET above
+  // all, which a kernel may let later requests overtake (fs/fuse/dev.c:
+  // fuse_dev_do_read's forget_batch), so that a Barrier does not show it.
+  void ReadQueued() {
+    while (true) {
+      auto ready = syscalls::poll(device_, POLLIN, 0);
+      EXPECT_THAT(ready, ::absl_testing::IsOk());
+      if (!ready.ok() || *ready == 0 || !ReadAndAnswer()) return;
+    }
   }
 
   // Reads one message, waiting for it: poll, then a read that may find none
@@ -347,7 +416,7 @@ class RawFuse {
   // The reply of a STATFS.
   void SendStatfs(uint64_t unique) {
     struct statvfs stats = {};
-    stats.f_bsize = kPage;
+    stats.f_bsize = kFusePage;
     Send(unique, EncodeStatfs(stats));
   }
   void Fail(uint64_t unique, ReplyError error) {
@@ -403,10 +472,63 @@ class RawFuse {
     return id;
   }
 
+  // An object of the mirrored directory.
+  struct Mirrored {
+    FileDescriptor path;                               // O_PATH
+    std::optional<int32_t> backing_id = std::nullopt;  // while registered
+    int opens = 0;
+  };
+
+  absl::Status Register(Mirrored &file) {
+    ASSIGN_OR_RETURN(FileDescriptor opened,
+                     syscalls::open(ProcFdPath(file.path), O_RDWR));
+    absl::StatusOr<int> id =
+        BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device_, opened);
+    if (!id.ok() && StatusToErrno(id.status()) == ELOOP) {
+      return absl::OkStatus();
+    }
+    RETURN_IF_ERROR(id.status());
+    file.backing_id = *id;
+    return absl::OkStatus();
+  }
+  absl::Status EndRegistration(Mirrored &file) {
+    std::optional<int32_t> id = std::exchange(file.backing_id, std::nullopt);
+    if (!id.has_value()) return absl::OkStatus();
+    auto number = static_cast<uint32_t>(*id);
+    return BackingIoctl<FUSE_DEV_IOC_BACKING_CLOSE>(device_, &number).status();
+  }
+
+  // The backing id an OPEN of node `id` is answered with, if any.
+  std::optional<int32_t> OpenedBy(uint64_t id) {
+    auto it = mirrored_.find(id);
+    if (it == mirrored_.end()) return std::nullopt;
+    if (it->second.opens++ == 0) {
+      EXPECT_THAT(Register(it->second), ::absl_testing::IsOk());
+    }
+    return it->second.backing_id;
+  }
+  void Released(uint64_t id) {
+    auto it = mirrored_.find(id);
+    if (it == mirrored_.end() || --it->second.opens > 0) return;
+    EXPECT_THAT(EndRegistration(it->second), ::absl_testing::IsOk());
+  }
+
+  // Node `id`'s attributes: a mirrored object's are its own now.
+  const struct stat &AttrOf(uint64_t id) {
+    struct stat &st = nodes_[id].st;
+    if (auto it = mirrored_.find(id); it != mirrored_.end()) {
+      absl::StatusOr<struct stat> now = BackingFstat(it->second.path);
+      EXPECT_THAT(now, ::absl_testing::IsOk());
+      if (now.ok()) st = *now;
+      st.st_ino = id;
+    }
+    return st;
+  }
+
   EntryReply EntryOf(uint64_t id) {
     return {.nodeid = id,
             .generation = nodes_[id].generation,
-            .attr = nodes_[id].st,
+            .attr = AttrOf(id),
             .entry_timeout = absl::InfiniteDuration(),
             .attr_timeout = options_.dcfs_policy ? absl::InfiniteDuration()
                                                  : absl::ZeroDuration()};
@@ -479,6 +601,10 @@ class RawFuse {
         grants.Grant(InitFlag::kDoReaddirplus);
       }
       if (s.options_.dcfs_policy) grants.Grant(InitFlag::kReaddirplusAuto);
+      if (s.options_.posix_acl) grants.Grant(InitFlag::kPosixAcl);
+      if (s.options_.handle_killpriv_v2) {
+        grants.Grant(InitFlag::kHandleKillprivV2);
+      }
       if (s.options_.export_support) grants.Grant(InitFlag::kExportSupport);
       if (s.options_.passthrough) {
         // The upper half of the flags counts only with INIT_EXT.
@@ -486,6 +612,7 @@ class RawFuse {
         grants.Grant(InitFlag::kPassthrough);
       }
       if (s.options_.async_read) grants.Grant(InitFlag::kAsyncRead);
+      if (s.options_.cache_symlinks) grants.Grant(InitFlag::kCacheSymlinks);
       InitRepliesSent &sent = ObservedInitReplies();
       sent.lowest_minor = std::min(sent.lowest_minor, kFuseProtocolMinor);
       sent.granted_flags |= grants.flags();
@@ -494,7 +621,9 @@ class RawFuse {
                         {.max_readahead = r.offer.max_readahead,
                          .max_write = kMaxWrite,
                          .time_gran = 1,
-                         .max_stack_depth = s.options_.passthrough ? 1u : 0u}));
+                         .max_stack_depth = s.options_.passthrough
+                                                ? s.options_.max_stack_depth
+                                                : 0u}));
     }
     void operator()(const DestroyRequest &) { s.Send(h.unique, ""); }
     void operator()(const LookupRequest &r) {
@@ -520,7 +649,10 @@ class RawFuse {
         s.Fail(h.unique, ReplyError::Of<ENOENT>());
         return;
       }
-      s.Send(h.unique, EncodeAttr(it->second.st, absl::ZeroDuration()));
+      s.Send(h.unique,
+             EncodeAttr(s.AttrOf(h.nodeid), s.options_.getattr_lasts
+                                                ? absl::InfiniteDuration()
+                                                : absl::ZeroDuration()));
     }
     void operator()(const SetattrRequest &r) {
       auto it = s.nodes_.find(h.nodeid);
@@ -580,7 +712,7 @@ class RawFuse {
     }
     void operator()(const OpenRequest &) {
       s.Send(h.unique, EncodeOpen({.fh = kFileHandle + h.nodeid,
-                                   .backing_id = std::nullopt}));
+                                   .backing_id = s.OpenedBy(h.nodeid)}));
     }
     void operator()(const OpendirRequest &) {
       s.Send(h.unique, EncodeOpen({.fh = kDirHandle + h.nodeid,
@@ -600,7 +732,10 @@ class RawFuse {
       s.Send(h.unique, EncodeWritten(static_cast<uint32_t>(r.data.size())));
     }
     void operator()(const StatfsRequest &) { s.SendStatfs(h.unique); }
-    void operator()(const ReleaseRequest &) { s.Send(h.unique, ""); }
+    void operator()(const ReleaseRequest &) {
+      s.Released(h.nodeid);
+      s.Send(h.unique, "");
+    }
     void operator()(const ReleasedirRequest &) { s.Send(h.unique, ""); }
     void operator()(const FsyncRequest &) { s.Send(h.unique, ""); }
     void operator()(const FsyncdirRequest &) { s.Send(h.unique, ""); }
@@ -647,6 +782,8 @@ class RawFuse {
       if (r.width == CopyWidth::kWide && s.refuse_wide_copy_) {
         s.refuse_wide_copy_ = false;
         s.Fail(h.unique, ReplyError::Of<ENOSYS>());
+      } else if (s.decline_copies_) {
+        s.Fail(h.unique, ReplyError::Of<EOPNOTSUPP>());
       } else {
         s.Send(h.unique, EncodeCopied(r.width, r.length));
       }
@@ -700,17 +837,19 @@ class RawFuse {
   };
 
   const std::string mountpoint_;
-  const FileDescriptor device_;
+  FileDescriptor device_;
   FuseReadBuffer buffer_;
   const Options options_;
   bool unmounted_ = false;
   bool refuse_wide_copy_ = false;
   Intercept on_next_;
+  bool decline_copies_ = false;
   pid_t caller_thread_ = 0;
   SessionState state_ = SessionState::kAwaitingInit;
   absl::btree_map<uint64_t, Node> nodes_;
   absl::btree_map<std::pair<uint64_t, std::string>, uint64_t> names_;
   absl::btree_map<uint64_t, DotAnswer> dot_;
+  absl::btree_map<uint64_t, Mirrored> mirrored_;
   uint64_t next_node_ = kFirstMade;
   // Every message read; a deque, so that a decoded request's names stay put.
   std::deque<std::string> log_;
@@ -763,6 +902,25 @@ inline absl::Status Barrier(const RawFuse &fuse) {
       FileDescriptor root,
       BackingOpenat(DirFd::Cwd(), fuse.mountpoint(), O_PATH | O_DIRECTORY));
   return BackingFstatfs(root).status();
+}
+
+// A mount of the directory `source` at TEST_TMPDIR's `name`, served by the test
+// alone as dcfs serves one: its files by passthrough (RawFuse::Mirror), with
+// `options` besides. Its connection is initialized.
+inline absl::StatusOr<std::unique_ptr<RawFuse>> MountMirror(
+    std::string_view name, std::string_view source,
+    RawFuse::Options options = {}) {
+  options.dcfs_policy = true;
+  options.passthrough = true;
+  options.default_permissions = true;
+  options.posix_acl = true;
+  options.handle_killpriv_v2 = true;
+  options.getattr_lasts = true;
+  ASSIGN_OR_RETURN(std::unique_ptr<RawFuse> fuse,
+                   RawFuse::Mount(name, options));
+  RETURN_IF_ERROR(fuse->Mirror(source));
+  RETURN_IF_ERROR(fuse->Serve([&fuse] { return Barrier(*fuse); }));
+  return fuse;
 }
 
 }  // namespace dcfs

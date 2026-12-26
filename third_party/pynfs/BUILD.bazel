@@ -12,7 +12,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIB
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
-load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
+load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 
 tree_files()
 
@@ -23,7 +23,7 @@ cc_library(
     srcs = ["pynfs_tests.cc"],
     hdrs = ["pynfs_tests.h"],
     deps = [
-        "//dcfs:status",
+        "//bedrock:status",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -41,8 +41,8 @@ cc_library(
     hdrs = ["pynfs_files.h"],
     deps = [
         ":pynfs_tests",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
     ],
@@ -68,14 +68,14 @@ cc_binary(
     deps = [
         ":pynfs_files",
         ":pynfs_tests",
-        "//dcfs:span_of",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "//dcfs/testonly:error_lines",
-        "//dcfs/testonly:files",
-        "//dcfs/testonly:process",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
@@ -98,7 +98,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":pynfs_tests",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -115,9 +115,9 @@ qemu_cc_test(
     deps = [
         ":pynfs_files",
         ":pynfs_tests",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -148,17 +148,17 @@ wrapped_qemu_cc_test(
         "-Wl,--wrap=_ZN4dcfs10RunCommandERKNSt3__16vectorINS0_12basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEENS5_IS7_EEEE",
     ],
     deps = [
-        "//dcfs/testonly:wrapper_calls",
+        "//bedrock/testonly:wrapper_calls",
         ":pynfs_files",
         ":pynfs_tests",
-        "//dcfs:span_of",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "//dcfs/testonly:error_lines",
-        "//dcfs/testonly:files",
-        "//dcfs/testonly:process",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",

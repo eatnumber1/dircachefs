@@ -3,20 +3,26 @@
 // had none yet (fs/namei.c:vfs_link: a link count of 0 without I_LINKABLE is
 // ENOENT; Linux v6.12, v6.18 and v7.3). dcfs takes every relinked file for one
 // that was born with a writable open (dcfs/metadata_cache.cc:ReinstateInode),
-// which only that makes true. Natively on ext4, xfs and btrfs, no dcfs.
+// which only that makes true. And by which call a user without capabilities can
+// link a file that root's descriptor names. Natively on ext4, xfs and btrfs, no
+// dcfs.
 #include <fcntl.h>
+#include <sys/stat.h>
 
 #include <cerrno>
 #include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -25,8 +31,10 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 
 constexpr mode_t kMode = 0600;
+constexpr mode_t kDirMode = 0755;
 
 // A disk by its LUN: the kernel's own names differ from boot to boot.
 struct Disk {
@@ -47,7 +55,7 @@ class RelinkFactsTest : public testing::TestWithParam<Disk> {
   void TearDown() override {
     if (!mounted_) return;
     EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mount_point_, AT_REMOVEDIR),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, mount_point_, AT_REMOVEDIR),
                 IsOk());
   }
 
@@ -57,12 +65,12 @@ class RelinkFactsTest : public testing::TestWithParam<Disk> {
   // The two ways to name an open file for linkat(2): its /proc link, and the
   // descriptor itself.
   absl::Status LinkByProc(const FileDescriptor &fd, std::string_view name) {
-    return BackingLinkat(DirFd::Cwd(), ProcFdPath(fd), DirFd::Cwd(), In(name),
+    return BackingLinkat(DirFd::kCwd, ProcFdPath(fd), DirFd::kCwd, In(name),
                          AT_SYMLINK_FOLLOW);
   }
   absl::Status LinkByDescriptor(const FileDescriptor &fd,
                                 std::string_view name) {
-    return BackingLinkat(fd, "", DirFd::Cwd(), In(name), AT_EMPTY_PATH);
+    return BackingLinkat(fd, "", DirFd::kCwd, In(name), AT_EMPTY_PATH);
   }
   void ExpectNoNameFor(const FileDescriptor &fd) {
     absl::Status by_proc = LinkByProc(fd, "again");
@@ -93,11 +101,11 @@ TEST_P(RelinkFactsTest, AFileWhoseLastNameWentGetsNoOther) {
     SCOPED_TRACE(flags);
     ASSERT_THAT(WriteFile(In("f"), "x"), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), In("f"), flags));
+                         BackingOpenat(DirFd::kCwd, In("f"), flags));
     ASSERT_THAT(LinkByProc(fd, "by_proc"), IsOk());
     ASSERT_THAT(LinkByDescriptor(fd, "by_descriptor"), IsOk());
     for (std::string_view name : {"f", "by_proc", "by_descriptor"}) {
-      ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), In(name), 0), IsOk());
+      ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, In(name), 0), IsOk());
     }
     ExpectNoNameFor(fd);
   }
@@ -108,12 +116,12 @@ TEST_P(RelinkFactsTest, AFileWhoseLastNameWentGetsNoOther) {
 TEST_P(RelinkFactsTest, ATmpfileGetsItsFirstNameWithNoWriterLeft) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor writer,
-      BackingOpenat(DirFd::Cwd(), mount_point_, O_TMPFILE | O_RDWR, kMode));
+      BackingOpenat(DirFd::kCwd, mount_point_, O_TMPFILE | O_RDWR, kMode));
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), ProcFdPath(writer), O_PATH));
+                       BackingOpenat(DirFd::kCwd, ProcFdPath(writer), O_PATH));
   writer = FileDescriptor();
   ASSERT_THAT(LinkByProc(fd, "first"), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), In("first"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, In("first"), 0), IsOk());
   ExpectNoNameFor(fd);
 }
 
@@ -123,19 +131,76 @@ TEST_P(RelinkFactsTest, ATmpfileGetsItsFirstNameWithNoWriterLeft) {
 TEST_P(RelinkFactsTest, ATmpfileGetsItsFirstNameAndNoneAfterIt) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), mount_point_, O_TMPFILE | O_RDWR, kMode));
+      BackingOpenat(DirFd::kCwd, mount_point_, O_TMPFILE | O_RDWR, kMode));
   ASSERT_THAT(LinkByProc(fd, "first"), IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), In("first"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, In("first"), 0), IsOk());
   ExpectNoNameFor(fd);
 
   absl::Status read_only =
-      BackingOpenat(DirFd::Cwd(), mount_point_, O_TMPFILE | O_RDONLY, kMode)
+      BackingOpenat(DirFd::kCwd, mount_point_, O_TMPFILE | O_RDONLY, kMode)
           .status();
   EXPECT_EQ(StatusToErrno(read_only), EINVAL) << read_only;
   ASSERT_OK_AND_ASSIGN(FileDescriptor exclusive,
-                       BackingOpenat(DirFd::Cwd(), mount_point_,
+                       BackingOpenat(DirFd::kCwd, mount_point_,
                                      O_TMPFILE | O_EXCL | O_RDWR, kMode));
   ExpectNoNameFor(exclusive);
+}
+
+// A daemon that opened the descriptor as root and has taken on a user's
+// filesystem ids for the call. AT_EMPTY_PATH asks for the very credentials that
+// opened the descriptor, or CAP_DAC_READ_SEARCH (fs/namei.c:path_init), which
+// the switch takes out. The /proc link asks for neither: a process may follow
+// its own (fs/proc/fd.c:proc_fd_permission), whoever it acts as (Linux v6.12,
+// v6.18 and v7.3).
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RelinkFactsTest, AUserLinksWhatRootOpenedByItsProcLinkAlone) {
+  ASSERT_THAT(WriteFile(In("f"), "x"), IsOk());
+  ASSERT_THAT(BackingSymlinkat("nowhere", DirFd::kCwd, In("s")), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, In("alices"), kDirMode), IsOk());
+  for (std::string_view name : {"f", "s", "alices"}) {
+    ASSERT_THAT(BackingFchownat(DirFd::kCwd, In(name), kAliceUid, kAliceGid,
+                                AT_SYMLINK_NOFOLLOW),
+                IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, BackingOpenat(DirFd::kCwd, In("f"),
+                                                          O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor symlink,
+      BackingOpenat(DirFd::kCwd, In("s"), O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor writer,
+      BackingOpenat(DirFd::kCwd, mount_point_, O_TMPFILE | O_RDWR, kMode));
+  ASSERT_THAT(BackingFchownat(writer, "", kAliceUid, kAliceGid, AT_EMPTY_PATH),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor tmpfile,
+                       BackingOpenat(DirFd::kCwd, ProcFdPath(writer), O_PATH));
+  auto errno_name = [](const absl::Status &status) {
+    return status.ok() ? "ok" : ErrnoToErrorName(StatusToErrno(status));
+  };
+  auto link_both_ways =
+      [&](const FileDescriptor &fd,
+          std::string_view name) -> absl::StatusOr<std::string> {
+    return InChild([&]() -> absl::StatusOr<std::string> {
+      RETURN_IF_ERROR(syscalls::setfsgid(kAliceGid));
+      RETURN_IF_ERROR(syscalls::setgroups({}));
+      RETURN_IF_ERROR(syscalls::setfsuid(kAliceUid));
+      std::string in_alices = absl::StrCat("alices/", name);
+      std::string by_descriptor = errno_name(LinkByDescriptor(fd, in_alices));
+      return absl::StrCat("descriptor ", by_descriptor, ", proc ",
+                          errno_name(LinkByProc(fd, in_alices)));
+    });
+  };
+  EXPECT_THAT(link_both_ways(file, "f"),
+              IsOkAndHolds("descriptor ENOENT, proc ok"));
+  EXPECT_THAT(link_both_ways(symlink, "s"),
+              IsOkAndHolds("descriptor ENOENT, proc ok"));
+  EXPECT_THAT(link_both_ways(tmpfile, "tmpfile"),
+              IsOkAndHolds("descriptor ENOENT, proc ok"));
+  // The link is of the symlink itself, not of what it names.
+  ASSERT_OK_AND_ASSIGN(
+      struct stat linked,
+      BackingFstatat(DirFd::kCwd, In("alices/s"), AT_SYMLINK_NOFOLLOW));
+  EXPECT_TRUE(S_ISLNK(linked.st_mode));
 }
 
 }  // namespace

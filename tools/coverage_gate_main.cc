@@ -20,11 +20,11 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
 #include "tools/coverage_gate.h"
 
 namespace {
@@ -44,7 +44,7 @@ absl::Status AppendText(const std::string &path, std::string_view text) {
   // 0644: a report for the steps after this one to read.
   constexpr auto kMode = 0644;
   ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
-                   dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path,
+                   dcfs::BackingOpenat(dcfs::DirFd::kCwd, path,
                                        O_WRONLY | O_CREAT | O_APPEND, kMode));
   while (!text.empty()) {
     ASSIGN_OR_RETURN(size_t written,

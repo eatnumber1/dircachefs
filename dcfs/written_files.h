@@ -13,7 +13,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/types/optional_ref.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 
 namespace dcfs {
 
@@ -29,10 +29,12 @@ class WrittenFiles {
   // What a mapping may change of a file and a statx shows: its stores the
   // size (not past EOF, but the file may have been truncated or written
   // before), the blocks, mtime and ctime, and MADV_REMOVE's punch the set-id
-  // bits of the mode too (kernel_facts_mapping_test); and the access time,
-  // which the FORGET records with them, and which remap_file_pages(2) of a
-  // mapping moves after the close: it maps the file again (mm/mmap.c, and
-  // the file system's mmap calls file_accessed; row F3026).
+  // bits of the mode too; and the access time, which the FORGET records with
+  // them, and which remap_file_pages(2) of a mapping moves after the close: it
+  // maps the file again (mm/mmap.c; its mmap calls file_accessed; row F3026).
+  // Pinned: MappingFactsTest.AStoreChangesTheDataAndTheTimesOnly
+  // Pinned: MappingFactsTest.RemoveRemovesTheCapabilityAndTheSetidBits
+  // Pinned: MappingAtimeFactsTest.AMmapStampsTheAtimeAndAFaultAfterTheCloseDoesNot
   struct StoreFields {
     uint16_t mode = 0;
     uint64_t size = 0;

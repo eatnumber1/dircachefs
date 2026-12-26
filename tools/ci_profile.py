@@ -37,7 +37,7 @@ import os
 import re
 import sys
 
-OURS = ("dcfs", "tools", "bench", "test")
+OURS = ("bedrock", "dcfs", "fusewire", "tools", "bench", "examples", "test")
 LLVM_REPO = "dcfs_llvm"
 _EXTERNAL = re.compile(r"(^|/)external/")
 

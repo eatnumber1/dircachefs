@@ -24,12 +24,11 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "bench/process.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/span_of.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/span_of.h"
+#include "bedrock/testonly/files.h"
 
 namespace dcfs {
 namespace {
@@ -55,15 +54,10 @@ constexpr size_t kDmAlign = 8;
 constexpr size_t kIoctlBufBytes = 16384;
 // chosen: the delay target's parameter string ("<device> 0 <ms>") fits.
 constexpr size_t kParamsBytes = 256;
-// chosen: room for "/dev/dm-N" with a 10-digit minor.
-constexpr size_t kNodeNameBytes = 64;
-// chosen: wait up to 5 s for the node (100 polls, 50 ms apart), for devtmpfs.
-constexpr int kNodePolls = 100;
-constexpr int64_t kNodePollMicros = 50'000;
 
 absl::StatusOr<FileDescriptor> OpenControl() {
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
+      BackingOpenat(DirFd::kCwd, "/dev/mapper/control", O_RDWR);
   if (fd.ok()) return *std::move(fd);
   // devtmpfs makes the node for the misc device on its own; this is the
   // fallback for a guest where it did not.
@@ -77,12 +71,12 @@ absl::StatusOr<FileDescriptor> OpenControl() {
     unsigned minor = 0;
     if (fields.size() != 2 || !absl::SimpleAtoi(fields[0], &minor)) continue;
     if (fields[1] == "device-mapper") {
-      BackingMkdirat(DirFd::Cwd(), "/dev/mapper", kDirMode).IgnoreError();
+      BackingMkdirat(DirFd::kCwd, "/dev/mapper", kDirMode).IgnoreError();
       absl::Status made =
-          BackingMknodat(DirFd::Cwd(), "/dev/mapper/control",
+          BackingMknodat(DirFd::kCwd, "/dev/mapper/control",
                          S_IFCHR | kNodeMode, makedev(kMiscMajor, minor));
       if (!made.ok()) return made;
-      return BackingOpenat(DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
+      return BackingOpenat(DirFd::kCwd, "/dev/mapper/control", O_RDWR);
     }
   }
   return fd.status();
@@ -106,8 +100,8 @@ void Init(DmBuffer &buffer, const std::string &name) {
   absl::SNPrintF(buffer.io.name, sizeof buffer.io.name, "%s", name);
 }
 
-bool Exists(const char *path) {
-  return BackingFstatat(DirFd::Cwd(), path).ok();
+bool Exists(const std::string &path) {
+  return BackingFstatat(DirFd::kCwd, path).ok();
 }
 
 // Reports a failed step on stderr; true when `rc` is ok.
@@ -126,7 +120,7 @@ std::string CreateDelayDevice(const std::string &name,
   uint64_t bytes = 0;
   {
     absl::StatusOr<FileDescriptor> dev =
-        BackingOpenat(DirFd::Cwd(), device, O_RDONLY);
+        BackingOpenat(DirFd::kCwd, device, O_RDONLY);
     if (!Check(dev, ("open " + device).c_str())) return "";
     if (!Check(BackingIoctl<BLKGETSIZE64>(*dev, &bytes),
                ("BLKGETSIZE64 " + device).c_str())) {
@@ -175,13 +169,12 @@ std::string CreateDelayDevice(const std::string &name,
   }
   std::move(*control_fd).Close().IgnoreError();
 
-  char node[kNodeNameBytes];
-  snprintf(node, sizeof node, "/dev/dm-%u", minor(dev));
-  for (int i = 0; i < kNodePolls && !Exists(node); ++i) {
-    BenchSleepMicros(kNodePollMicros);
-  }
+  std::string node = absl::StrFormat("/dev/dm-%u", minor(dev));
+  // devtmpfs has made the node by now, if /dev is one: DM_TABLE_LOAD added the
+  // disk (drivers/md/dm.c:dm_setup_md_queue, Linux v7.3-rc7), which waits for
+  // the node (drivers/base/devtmpfs.c:devtmpfs_submit_req, Linux v7.3-rc7).
   if (!Exists(node)) {
-    BackingMknodat(DirFd::Cwd(), node, S_IFBLK | kNodeMode, dev).IgnoreError();
+    BackingMknodat(DirFd::kCwd, node, S_IFBLK | kNodeMode, dev).IgnoreError();
   }
   return node;
 }

@@ -1,0 +1,154 @@
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+# Continuous integration
+
+`.github/workflows/ci.yml` runs the whole suite on GitHub Actions
+(`ubuntu-24.04` runners) in the jobs below, the tiers of `test/qemu/README.md`
+and the two sanitizer suites:
+
+| Job | Runs | Needs |
+|---|---|---|
+| `presubmit` | `bazel test --config=presubmit //...` (small and medium), in 3 shards | `kernels` |
+| `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `kernels` |
+| `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `kernels` |
+| `history` | the history gate (`//tools:history_gate`) over the pushed range, built at the range's start: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |
+| `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `kernels` |
+| `xfstests` | xfstests' generic tests against dcfs (`bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
+| `asan` | `bazel test --config=asan` over every tier, in 3 shards | `kernels` |
+| `ubsan` | `bazel test --config=ubsan` over every tier, in 3 shards | `kernels` |
+| `noisy` | weekly (and `workflow_dispatch` with `noisy`): the suite with the quiet kernel's sysctls at the kernel's defaults and two vCPUs per guest, small and medium tests three times each, plus the mixed-fault sequences' long tail; failures are findings in the job summary, not a red run, but a test whose runs print different verdicts fails the job (`test/qemu/README.md`, "A noisy run") | |
+| `osv` | the dependency scan ([OSV-Scanner](../tools/sbom/README.md#what-the-scan-covers)); also weekly | |
+| `lock-drift` | weekly and on demand: re-resolves `tools/embeddings/requirements.in` and fails if the committed lock file changes | |
+| `sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): `idle_long_test`, pjdfstest and `bench_full_test` under ASan and UBSan, left out of the per-push sanitizer jobs | |
+| `xfstests-sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): the xfstests shards under ASan and UBSan on each backing file system | |
+| `reports` | a table of each job's Bazel profile in the summary, and the badges' JSON | every job that uploads a profile or a badge's input |
+| `badges` | main only: commits the README's badge JSON to the `badges` branch (`.github/ci/badges.sh`) | `reports` |
+
+`full`, `asan` and `ubsan` run in parallel, nine runners in all (and the three
+of `xfstests`, whose 23 shards per file system (`XFSTESTS_SHARDS`,
+`test/qemu/BUILD.bazel`) would roughly double them: `ci_test_driver` leaves the
+tag `xfstests` out of their partitions, and the shards are incompatible with
+the sanitizers; test/qemu/README.md, "xfstests (Phase 17)"), each with its own
+cache key and a time limit (180 minutes; `asan` 240), so no suite's length
+bounds the others. A shard is a deterministic partition of the suite's test
+targets (`bazel run //tools:ci_test_driver -- --shard=I/N`: the tests of
+`tools/ci_test_weights.h` by their seconds, the others by a hash of their
+label, so an added test moves few others to a shard whose cache lacks them;
+`//tools:ci_test_driver_test`), passed to Bazel as explicit targets, so the
+test-result cache applies per shard. The sanitizer shards skip the host-only
+tests (`HOST_ONLY_COMPATIBLE`, `test/qemu/README.md`), which leaves 215 test
+targets (2026-10-17:
+`bazel run //tools:ci_test_driver -- --config=asan --shard=I/3 --list`), 72, 72
+and 71 per shard. `full`'s 56 large and enormous targets are 19, 19 and 18 per
+shard (small and medium are `presubmit`'s). The same command without
+`--config=asan` prints which targets a shard holds.
+
+`presubmit` is three shards because one job did not fit its limit: run
+49463938087 (2026-12-15) had 1458 of its 1487 tests done when the 150 minute
+limit cancelled it (and a cancelled job saves no cache, so the next push
+starts as cold). It spent 3 minutes setting up and about 46 building before
+the tests flowed, then ran 13.2 tests a minute at two test jobs: 105 minutes
+for the last 1383, so a single job needs about 160. A shard has a third of
+the tests (about 496 targets each, within 6% of each other in measured
+time): about 86 minutes, 91 with the cache saves, for 3 runners, 258 runner
+minutes against the 160 of one job.
+
+Expected wall time per shard (2026-10-08, for the shards as dealt then: the
+serial sum of the targets' measured times on a shared 4-core machine at two
+test jobs, divided by 1.5 for the runner running two guests at a time; the
+sanitizer builds are cold in every run: fetch 24 min and build 20 min, measured
+on GitHub): `full` 46, 52 and 55 min of tests serial, so 31, 35 and 37 min, 80
+min with the cold part; `asan` 61, 62 and 46 min serial, 2.5 to 3 times under
+ASan except the ACE and kill tests of step 11.2, which take the same under ASan
+as plain (`fault_ace_fs_test_xfs`: 227 s under ASan, 199-247 s plain), so
+89-105, 96-114 and 71-84 min, and 116-159 min with the cold part, against a
+limit of 240 min; `ubsan` about 1.5 times plain, 60 min and 105 with the cold
+part, limit 180. ACE target a (568 s plain, 182 sequences) is the longest
+single test of its shard after `bench_full` (761 s) and `idle_long` (691 s).
+Each shard uploads `test-logs-<job>-<shard>` on failure. Dealing by index
+modulo 3 balances the counts, not the time: a fourth `asan` shard would cut its
+wall to about 120 min at the price of another cold 45 min of runner time, but a
+cost-weighted deal (a file of measured times) would balance better than another
+shard; neither is done until a `cold` run measures the shards.
+
+- **Caches.** Bazel's disk cache, repository cache and Bazelisk's download
+  are restored and saved with `actions/cache`, even when tests fail (the
+  kernel build takes half an hour). The disk cache is content addressed, so
+  a pin change invalidates only the actions whose inputs changed; the keys
+  end in the commit and fall back to the newest entry of the same job. The
+  repository cache (the downloaded archives) has its own key, the hash of
+  `MODULE.bazel.lock`; the extracted repositories (13 GB) are never saved,
+  except the extracted LLVM toolchain (`@dcfs_llvm`, 0.58 GB compressed),
+  whose unpacking took 3 to 8 minutes per job: it has its own key (the hash
+  of `MODULE.bazel`, the lock file, `.bazelversion` and `third_party/llvm/*`),
+  is saved on a miss only, and a stale entry is refetched, never trusted
+  (Bazel checks the repository's marker).
+  The coverage, reproducible and mutation jobs save no disk cache.
+  Pilot: the nightly `manual-nightly (plain)` job also keeps its disk cache
+  (compiled files and test results) in a workflow artifact, which does not
+  count towards those 10 GB: after its tests it uploads what was new or used
+  (3 days, never from a pull request or a cancelled job), and the next run
+  unpacks the newest artifact of a run of this repository on `main`
+  (push, schedule or dispatch) and no other, on top of the actions/cache
+  restore. The `cold` input skips both. See `tools/disk_cache_artifact.h`.
+- **Cold runs.** Caches are evicted (10 GB per repository, seven days idle)
+  and a lock-file change starts from nothing, so every job's limit covers
+  the cold path. Measured on this 4-core machine at load 18 (2026-10-07):
+  fetching every repository with empty caches took 24 minutes (2.4 GB
+  downloaded, 13 GB extracted, the LLVM tarball being 1.9 GB of it), the C++
+  build about 20 minutes, a `//dcfs:main` build alone 6 to 10; the
+  limits in `ci.yml` are twice those estimates, with the estimate and its
+  date beside each. `workflow_dispatch` has a `cold` input: with it every
+  job restores and saves no cache, to run the cold path on purpose.
+- **Where the time goes.** Every job that runs Bazel at length writes its JSON
+  trace profile (`--profile`) and uploads it, success or failure, as the
+  `bazel-profile-<job>[-<shard>]` artifact: `coverage`, `osv` (its fetch),
+  `reproducible` (one profile per build), each shard of `presubmit`, `full`,
+  `asan` and `ubsan` and each backing file system of `xfstests`. The test jobs
+  add Bazel's compact execution log (`<job>.execlog.zst`; 0.9 MB for a warm
+  small-tier run, not measured cold). The nightly mutation rotation starts a
+  Bazel per mutant and writes none.
+  `bazel run //tools:ci_profile -- <profiles>` (unit tested) sums a profile
+  into total wall, repository fetches, the `@dcfs_llvm` extraction, third-party
+  builds, dcfs's compile and link, test execution and the critical path. The
+  job `reports`, the last but one of a run, puts that table for every job in
+  its summary, so a run shows the breakdown without a download. To measure
+  the cold path, dispatch the workflow with `cold` set (above) and read the
+  tables.
+- **KVM.** `.github/ci/prepare.sh` makes `/dev/kvm` usable if the runner has
+  one (public repositories' standard Linux runners do; private ones do
+  not) and the tests log which accelerator they used. Without KVM the tests
+  run under TCG: `bazel test` gets longer timeouts (`--test_timeout`:
+  7200 s for each of short, moderate, long, eternal: the classes are
+  KVM's and TCG is unmeasured, so each keeps the old ceiling, and the
+  guest's share follows; Phase 5.1 measured pjdfstest
+  on ext4 at 3502 s) and pjdfstest runs on
+  ext4 only (about 3500 s per filesystem under TCG, and xfs and btrfs have
+  the other tests' variants); `.github/ci/prepare.sh` sets the timeouts and
+  `ci_test_driver` leaves those two out.
+- **Failures** upload every test's `test.log`, `test.xml` and `test.outputs/`
+  (the guest's serial console) as the `test-logs-<job>` artifact.
+- **Kernels.** Every test boots the project's own kernel (`//test/env:kernel`,
+  series 6.18, built from kernel.org's release by `//third_party/linux`); the
+  tests that need the minimum supported kernel run on `//test/env:kernel_6_12`
+  (`test/env/BUILD.bazel`, `docs/design.md`, "Test against the minimum
+  supported kernel").
+- **Host tools.** `.github/ci/prepare.sh` installs the packages of
+  [Host requirements](../README.md#host-requirements) explicitly and the pinned
+  Bazelisk (sha256-checked).
+
+## Running CI locally with act
+
+The workflow is developed with [nektos/act](https://github.com/nektos/act),
+which runs its jobs in containers that resemble GitHub's runners, so it can
+be iterated on before anything is pushed. `act` and the runner image are
+pinned (`third_party/act/README.md`):
+
+```bash
+bazel run //third_party/act -- -j presubmit   # also full
+```
+
+The job container gets `/dev/kvm`, so the QEMU tests run there as on a
+hosted runner. Because the container has only what a fresh runner has, a
+build or test that quietly depends on this machine's tools fails there:
+running the `full` job under `act` is how the host requirements above were
+found. Run it again after adding a tool or a test.

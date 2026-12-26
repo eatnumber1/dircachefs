@@ -11,9 +11,9 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -710,7 +710,7 @@ TEST(BdiNameTest, NonBtrfsIsMajorMinor) {
 TEST(BdiNameTest, BtrfsReadsTheBdiSymlinkAndFailsClosedWithoutOne) {
   std::string sysfs = absl::StrCat(TestTmp(), "/btrfs_sysfs");
   absl::Cleanup cleanup = [sysfs] { RemoveAll(sysfs); };
-  EXPECT_THAT(BackingMkdirat(DirFd::Cwd(), sysfs, 0755), IsOk());
+  EXPECT_THAT(BackingMkdirat(DirFd::kCwd, sysfs, 0755), IsOk());
   EXPECT_THAT(
       BdiName(SyncFilesystem::kBtrfs, 253, 16, sysfs),
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("BDI")));
@@ -720,16 +720,15 @@ TEST(BdiNameTest, BtrfsReadsTheBdiSymlinkAndFailsClosedWithoutOne) {
   // features is a plain directory, not a filesystem
   // (fs/btrfs/sysfs.c:2707, btrfs_init_sysfs, Linux v6.18).
   EXPECT_THAT(
-      BackingMkdirat(DirFd::Cwd(), absl::StrCat(sysfs, "/features"), 0755),
+      BackingMkdirat(DirFd::kCwd, absl::StrCat(sysfs, "/features"), 0755),
       IsOk());
   std::string uuid = "5a3f95c7-0000-0000-0000-000000000000";
-  EXPECT_THAT(
-      BackingMkdirat(DirFd::Cwd(), absl::StrCat(sysfs, "/", uuid), 0755),
-      IsOk());
+  EXPECT_THAT(BackingMkdirat(DirFd::kCwd, absl::StrCat(sysfs, "/", uuid), 0755),
+              IsOk());
   EXPECT_THAT(
       BdiName(SyncFilesystem::kBtrfs, 253, 16, sysfs),
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("BDI")));
-  EXPECT_THAT(BackingSymlinkat("/sys/class/bdi/btrfs-3", DirFd::Cwd(),
+  EXPECT_THAT(BackingSymlinkat("/sys/class/bdi/btrfs-3", DirFd::kCwd,
                                absl::StrCat(sysfs, "/", uuid, "/bdi")),
               IsOk());
   EXPECT_THAT(BdiName(SyncFilesystem::kBtrfs, 253, 16, sysfs),

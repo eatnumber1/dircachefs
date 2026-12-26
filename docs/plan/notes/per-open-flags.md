@@ -15,7 +15,8 @@ and reads and writes go `fs/fuse/file.c:fuse_file_read_iter` and
 `fuse_file_write_iter` to `fs/backing-file.c:backing_file_read_iter` and
 `backing_file_write_iter`. dcfs's shared descriptor (`BackingFile::fd`,
 `dcfs/dir_cache_fs.h`) only names the object at registration
-(`DirCacheFS::MakeBackingFile`); no read or write goes through it.
+(`DirCacheFS::MakeBackingFile`); no read or write goes through it, and it is
+`O_RDONLY` whatever the opens ask (F3096).
 
 The **declined** path is an open with no backing id: the kernel refused the
 registration (ELOOP for a backing stacked too deep, `fs/fuse/backing.c` and
@@ -100,7 +101,7 @@ script); `guest` `X.cc` `Suite.Test` is that test in `test/qemu/guest/X.cc`
 
 | Flag | Passthrough | Declined | Test |
 |---|---|---|---|
-| `O_RDONLY`, `O_WRONLY`, `O_RDWR` | kernel (`fs/namei.c:may_open`); the backing file has the caller's mode; dcfs refuses an immutable or append-only file at open (`DirCacheFS::OpenInode`) | kernel and the same `OpenInode`; dcfs serves the I/O on its shared descriptor, `O_RDWR` unless the backing refused that (`DirCacheFS::MakeBackingFile`) | unit `DirCacheFSTest.WritableOpenOfAnImmutableFileIsRefused`, `DirCacheFSTest.WritableOpenOfAnAppendOnlyFileNeedsOAppend`; guest `write.sh` |
+| `O_RDONLY`, `O_WRONLY`, `O_RDWR` | kernel (`fs/namei.c:may_open`); the backing file has the caller's mode; dcfs refuses an immutable or append-only file at open (`DirCacheFS::OpenInode`) | kernel and the same `OpenInode`; dcfs reads through its shared descriptor, `O_RDONLY`, and writes through the write descriptor beside it (`DirCacheFS::ReopenToWrite`) | unit `DirCacheFSTest.WritableOpenOfAnImmutableFileIsRefused`, `DirCacheFSTest.WritableOpenOfAnAppendOnlyFileNeedsOAppend`; guest `write.sh` |
 | `O_APPEND` | the backing file has it and `IOCB_APPEND` is forwarded: the backing filesystem appends | kernel: `fs/read_write.c:generic_write_checks_count` sets the offset to the FUSE inode's size, and dcfs writes there, except when the descriptor appends itself (fact 8): an append-only file's `write_fd`, or the open's own descriptor with `O_APPEND` for `O_DIRECT` or `O_NOATIME` (`DirCacheFS::IoFd`) | unit `DirCacheFSTest.AnAppendingWriterKeepsTheFirstWritersFd`; guest `write.sh` `write-append-echo` (passthrough); `per_open_flags_test` `ODirectAppendBySetflBehavesLikeTheBackingDeclined` (declined, with `O_DIRECT`) |
 | `O_ASYNC` | no effect: only `fs/fcntl.c:setfl` and `fs/file_table.c:__fput` read it, and only to call an `f_op->fasync` neither file has | the same | none |
 | `O_CLOEXEC` | kernel: stripped by `build_open_flags`, a descriptor flag | the same | none needed (FUSE never sees it) |
@@ -114,7 +115,7 @@ script); `guest` `X.cc` `Suite.Test` is that test in `test/qemu/guest/X.cc`
 | `O_NOFOLLOW` | kernel (`build_open_flags`, `fs/namei.c:may_open`) | the same | none needed |
 | `O_NONBLOCK` | no effect on a regular file's I/O (`include/linux/fs.h:iocb_flags` maps no flag from it); at open it makes a lease break non-blocking (`include/linux/filelock.h:break_lease`) | the same at open; dcfs's own reopens add it (`DirCacheFS::OpenInode`) | none |
 | `O_PATH` | kernel: no FUSE open | the same | guest `removed_test.cc` `RemovedTest.AnUnlinkedOpathFileAnswersAsTheBackingDoes` |
-| `O_TMPFILE` | kernel, then FUSE_TMPFILE (`fs/fuse/dir.c:fuse_tmpfile`) to `DirCacheFS::Tmpfile`; the kernel's backing file has the caller's flags | dcfs's shared descriptor has only `O_RDWR` and `O_EXCL` from them (`dcfs/backing.cc:TmpfileAt`); the request flags (fact 4) still reach `Read` and `Write`, so `O_DIRECT` and `O_NOATIME` are served as for any open | unit `DirCacheFSTest.TmpfileLinkedIntoANameIsACreate`; guest `copy.sh` |
+| `O_TMPFILE` | kernel, then FUSE_TMPFILE (`fs/fuse/dir.c:fuse_tmpfile`) to `DirCacheFS::Tmpfile`; the kernel's backing file has the caller's flags | the descriptor dcfs makes it with, and keeps to write through, has only `O_RDWR` and `O_EXCL` from them (`dcfs/backing.cc:TmpfileAt`); the request flags (fact 4) still reach `Read` and `Write`, so `O_DIRECT` and `O_NOATIME` are served as for any open | unit `DirCacheFSTest.TmpfileLinkedIntoANameIsACreate`; guest `copy.sh` |
 | `O_TRUNC` | kernel: a SETATTR after the open (fact 3; `fs/namei.c:handle_truncate`) | the same | guest `write.sh` `write-truncate-open` |
 
 ## RWF_* flags

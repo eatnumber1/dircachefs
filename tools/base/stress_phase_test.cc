@@ -12,10 +12,10 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -31,7 +31,7 @@ absl::Status WriteFile(const std::string &path, std::string_view bytes) {
   // chosen: owner-only fixture files; the verdict does not depend on mode.
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
   ASSIGN_OR_RETURN(size_t written,
                    BackingWrite(fd, bytes.data(), bytes.size()));
   if (written != bytes.size()) {
@@ -55,7 +55,7 @@ TEST(StressFilesTest, RejectsShortFixtureWrites) {
   // would fail every later test that writes more.
   absl::Status restored = syscalls::setrlimit(RLIMIT_FSIZE, *saved);
   EXPECT_THAT(got, absl_testing::StatusIs(absl::StatusCode::kInternal));
-  auto st = BackingFstatat(DirFd::Cwd(), path);
+  auto st = BackingFstatat(DirFd::kCwd, path);
   ASSERT_THAT(st, absl_testing::IsOk());
   EXPECT_EQ(st->st_size, tight.rlim_cur);
   EXPECT_THAT(restored, absl_testing::IsOk());

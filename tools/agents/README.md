@@ -87,26 +87,29 @@ What `main` does, in order:
    defeat it.
 3. It installs handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT, and starts the
    client with the arguments as given (startup options, command, `run --`
-   program arguments). A signal that comes before the client is bound waits and
-   is sent to it; one that comes after is forwarded. The gate returns the
-   client's status (128+N for a client killed by signal N). A `bazel run` that
-   names no `--script_path` of its own gets one, before its `--`: the client
-   builds and writes a script, and the gate runs the script as its own child.
-   Bazel 9's client, run plain, goes on to exec the program with no check for
-   a signal after its build, and its handler only cancels the server, so a
-   signal there would be swallowed and the program would run on; the cancel
-   of a CI step reaches `tools/ci_test_driver` through the gate (db7042c84,
-   5d438d0e7). The rule: a SIGINT, SIGTERM, SIGHUP or SIGQUIT reaches the
-   program, or the program never runs and the gate exits 128+N. A signal from
-   the start until the program may start (during the build, after the build
-   client exited, or one the client swallowed) cancels the program; one while
-   the program starts waits and is sent to it; one while it runs is forwarded.
-   Only one that comes after the program exited is lost: the program ran, and
-   the status is the program's. Python runs the handler in the gate's main
-   thread between two bytecodes; the gate drops the exited build client, ends
-   the build phase, then reads the cancels, so each signal is read as a cancel
-   there or waits for the program. A `run` with a `--script_path` of its own is
-   a build, and the gate runs no program.
+   program arguments), at nice 10 and, where a user's systemd runs, in the CPU
+   group the lanes share (`app-dcfs_lanes.slice`, beside a landing's own group);
+   the Bazel server it starts keeps both; a run's program has neither. A signal
+   that comes before the client is bound waits and is sent to it; one that comes
+   after is forwarded.
+   The gate returns the client's status (128+N for a client killed by signal N).
+   A `bazel run` that names no `--script_path` of its own gets one, before its
+   `--`: the client builds and writes a script, and the gate runs the script as
+   its own child. Bazel 9's client, run plain, goes on to exec the program with
+   no check for a signal after its build, and its handler only cancels the
+   server, so a signal there would be swallowed and the program would run on;
+   the cancel of a CI step reaches `tools/ci_test_driver` through the gate
+   (db7042c84, 5d438d0e7). The rule: a SIGINT, SIGTERM, SIGHUP or SIGQUIT
+   reaches the program, or the program never runs and the gate exits 128+N. A
+   signal from the start until the program may start (during the build, after
+   the build client exited, or one the client swallowed) cancels the program;
+   one while the program starts waits and is sent to it; one while it runs is
+   forwarded. Only one that comes after the program exited is lost: the program
+   ran, and the status is the program's. Python runs the handler in the gate's
+   main thread between two bytecodes; the gate drops the exited build client,
+   ends the build phase, then reads the cancels, so each signal is read as a
+   cancel there or waits for the program. A `run` with a `--script_path` of its
+   own is a build, and the gate runs no program.
 
    With a launcher that swallows the four signals and does not exec its client
    (bazelisk 1.25.0 was seen to swallow SIGTERM), the wrapper can send only to

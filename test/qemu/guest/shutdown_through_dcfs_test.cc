@@ -38,12 +38,12 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -181,7 +181,7 @@ TEST_F(ShutdownThroughDcfsTest, AStopThroughDcfsActsAsOnTheBacking) {
     ASSERT_EQ(Result(syscalls::stat(Served("before")).status()), "ok");
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mnt_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mnt_, O_RDONLY | O_DIRECTORY));
     if (!has_shutdown_) {
       EXPECT_EQ(Stop(root, c.flag), "ENOTTY") << release_;
       EXPECT_THAT(WriteFile(absl::StrCat(source, "/native")), IsOk())
@@ -247,7 +247,7 @@ TEST_F(ShutdownThroughDcfsTest, ACallerWithoutCapSysAdminStopsNothing) {
         RETURN_IF_ERROR(DropMyCapability(CAP_SYS_ADMIN));
         ASSIGN_OR_RETURN(
             FileDescriptor root,
-            BackingOpenat(DirFd::Cwd(), mnt_, O_RDONLY | O_DIRECTORY));
+            BackingOpenat(DirFd::kCwd, mnt_, O_RDONLY | O_DIRECTORY));
         return Stop(root, kShutdownNologflush);
       });
   ASSERT_THAT(answer, IsOk());

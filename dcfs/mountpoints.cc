@@ -18,16 +18,16 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/escape.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
-#include "dcfs/escape.h"
-#include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_dcfs.h"
-#include "dcfs/status.h"
 
 namespace dcfs {
 
@@ -41,6 +41,7 @@ absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
   for (const std::string &name : names) {
     // Not by O_DIRECTORY, which has an NFS client mount what the server has
     // there (fs/namei.c:follow_automount, Linux v6.18).
+    // Pinned: NfsFactsTest.ACloneOfAnNfsMountAndOfItsAutomountedChild
     absl::StatusOr<FileDescriptor> dir =
         BackingOpenat(source_fd, name, O_PATH | O_NOFOLLOW);
     absl::StatusOr<struct statx> read =

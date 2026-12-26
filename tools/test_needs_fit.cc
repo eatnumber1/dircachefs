@@ -7,8 +7,8 @@
 // (the XML of //tools:test_graph, which holds the manual tests too, the needs
 // file, and the file to write, one label on a line, sorted).
 #include <cstddef>
+#include <cstdio>
 #include <fstream>
-#include <iostream>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -16,7 +16,8 @@
 #include <string_view>
 #include <vector>
 
-#include "dcfs/span_of.h"
+#include "absl/strings/str_format.h"
+#include "bedrock/span_of.h"
 #include "tools/guest_test_graph.h"
 #include "tools/refusal.h"
 #include "tools/test_needs_rows.h"
@@ -33,13 +34,13 @@ constexpr int kOutputArgument = 3;
 std::optional<std::string> Slurp(const std::string &path) {
   std::ifstream in(path);
   if (!in) {
-    std::cerr << "test_needs_fit: cannot read " << path << "\n";
+    absl::FPrintF(stderr, "test_needs_fit: cannot read %s\n", path);
     return std::nullopt;
   }
   std::string text((std::istreambuf_iterator<char>(in)),
                    std::istreambuf_iterator<char>());
   if (text.empty()) {
-    std::cerr << "test_needs_fit: " << path << " is empty\n";
+    absl::FPrintF(stderr, "test_needs_fit: %s is empty\n", path);
     return std::nullopt;
   }
   return text;
@@ -48,11 +49,12 @@ std::optional<std::string> Slurp(const std::string &path) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  // The one place argv gets a length (dcfs/span_of.h).
+  // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   if (argc != kArgumentCount) {
-    std::cerr << "usage: test_needs_fit TEST_GRAPH TEST_NEEDS OUTPUT\n";
+    absl::FPrintF(stderr,
+                  "usage: test_needs_fit TEST_GRAPH TEST_NEEDS OUTPUT\n");
     return 2;
   }
   auto graph = Slurp(std::string(args[1]));
@@ -62,7 +64,7 @@ int main(int argc, char **argv) {
   std::vector<dcfs::Refusal> problems;
   auto rows =
       dcfs::WithVariantRows(rules, dcfs::ParseNeedRows(*needs, &problems));
-  std::cerr << dcfs::Report(problems);
+  absl::FPrintF(stderr, "%s", dcfs::Report(problems));
   if (!problems.empty()) return 1;
   std::ofstream out{std::string(args[kOutputArgument])};
   for (const std::string &label : dcfs::FitsAsItIs(rules, rows)) {

@@ -12,7 +12,7 @@
 
 #include <asm-generic/errno.h>
 
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 // include-cleaner attributes the CLOCK_ ids to this header, not <ctime>.
 #include <bits/time.h>
 #include <fcntl.h>
@@ -46,14 +46,14 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -106,7 +106,7 @@ absl::StatusOr<Handle> HandleOf(std::string_view path) {
   Handle handle;
   int mount_id = 0;
   RETURN_IF_ERROR(
-      BackingNameToHandleAt(DirFd::Cwd(), path, handle.get(), mount_id));
+      BackingNameToHandleAt(DirFd::kCwd, path, handle.get(), mount_id));
   return handle;
 }
 
@@ -139,7 +139,7 @@ absl::StatusOr<SubvolumeIdentity> FuseIdentityOf(std::string_view path) {
 // shows is derived from.
 absl::StatusOr<btrfs_ioctl_get_subvol_info_args> InfoOf(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   btrfs_ioctl_get_subvol_info_args info = {};
   RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(fd, &info).status());
   return info;
@@ -166,7 +166,7 @@ absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
   btrfs_ioctl_vol_args args = {};
   SetName(args, name);
   ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status();
 }
 
@@ -176,7 +176,7 @@ absl::Status DeleteSubvolume(std::string_view dir, std::string_view name) {
   btrfs_ioctl_vol_args args = {};
   SetName(args, name);
   ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   return BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(at, &args).status();
 }
 
@@ -187,9 +187,9 @@ absl::Status MakeSnapshot(std::string_view source, std::string_view dir,
   btrfs_ioctl_vol_args_v2 args = {};
   SetName(args, name);
   ASSIGN_OR_RETURN(FileDescriptor from,
-                   BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, source, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
                                                 {.args = args, .named = from})
       .status();
@@ -224,7 +224,7 @@ absl::Status AddInos(std::span<const char> records,
 absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> DirentInos(
     std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
   absl::flat_hash_map<std::string, uint64_t> inos;
   // chosen: room for every entry these tests make in one call; the loop
   // reads to the end, so any size gives the same map.
@@ -239,7 +239,7 @@ absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> DirentInos(
 }
 
 absl::StatusOr<struct stat> StatOf(std::string_view path) {
-  return BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+  return BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
 }
 
 int StatErrno(std::string_view path) {
@@ -286,7 +286,7 @@ class SubvolumeTest : public ::testing::Test {
     ASSERT_THAT(Mkdir(Src("d")), IsOk());
     ASSERT_THAT(MakeSubvolume(Src(), "sv"), IsOk());
     ASSERT_THAT(WriteFile(Src("sv/inner"), "inner"), IsOk());
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Src("sv"), 0705, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Src("sv"), 0705, 0), IsOk());
 
     ASSERT_THAT(StartDaemon(), IsOk());
     if (start() == Start::kWarm) {
@@ -364,7 +364,7 @@ class SubvolumeTest : public ::testing::Test {
     mount_.reset();
     for (std::string_view suffix : {"", "-wal", "-shm"}) {
       absl::Status gone =
-          BackingUnlinkat(DirFd::Cwd(), absl::StrCat(db_, suffix), 0);
+          BackingUnlinkat(DirFd::kCwd, absl::StrCat(db_, suffix), 0);
       if (!gone.ok() && StatusToErrno(gone) != ENOENT) return gone;
     }
     return StartDaemon();
@@ -375,7 +375,7 @@ class SubvolumeTest : public ::testing::Test {
   absl::StatusOr<FileDescriptor> OpenByHandle(const Handle &handle) const {
     ASSIGN_OR_RETURN(
         FileDescriptor mount,
-        BackingOpenat(DirFd::Cwd(), cached_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, cached_, O_RDONLY | O_DIRECTORY));
     return BackingOpenByHandleAt(mount, handle.get(), O_PATH);
   }
   int OpenByHandleErrno(const Handle &handle) const {
@@ -441,26 +441,26 @@ void SubvolumeTest::ListedAndStatedWithItsDerivedIdentity() {
 void SubvolumeTest::RefusedInside() {
   EXPECT_EQ(StatusToErrno(ListDirectory(Cached("sv")).status()), ENOTSUP);
   EXPECT_EQ(StatErrno(Cached("sv/inner")), ENOTSUP);
-  EXPECT_EQ(StatusToErrno(BackingOpenat(DirFd::Cwd(), Cached("sv/new"),
+  EXPECT_EQ(StatusToErrno(BackingOpenat(DirFd::kCwd, Cached("sv/new"),
                                         O_CREAT | O_EXCL | O_WRONLY, 0644)
                               .status()),
             ENOTSUP);
   EXPECT_EQ(
-      StatusToErrno(BackingMkdirat(DirFd::Cwd(), Cached("sv/newdir"), 0755)),
+      StatusToErrno(BackingMkdirat(DirFd::kCwd, Cached("sv/newdir"), 0755)),
       ENOTSUP);
-  EXPECT_EQ(StatusToErrno(BackingLinkat(DirFd::Cwd(), Cached("f"), DirFd::Cwd(),
+  EXPECT_EQ(StatusToErrno(BackingLinkat(DirFd::kCwd, Cached("f"), DirFd::kCwd,
                                         Cached("sv/f"), 0)),
             ENOTSUP);
-  EXPECT_EQ(StatusToErrno(BackingRenameat2(DirFd::Cwd(), Cached("f"),
-                                           DirFd::Cwd(), Cached("sv/f"), 0)),
+  EXPECT_EQ(StatusToErrno(BackingRenameat2(DirFd::kCwd, Cached("f"),
+                                           DirFd::kCwd, Cached("sv/f"), 0)),
             ENOTSUP);
-  EXPECT_EQ(StatusToErrno(BackingRenameat2(DirFd::Cwd(), Cached("sv"),
-                                           DirFd::Cwd(), Cached("moved"), 0)),
+  EXPECT_EQ(StatusToErrno(BackingRenameat2(DirFd::kCwd, Cached("sv"),
+                                           DirFd::kCwd, Cached("moved"), 0)),
             EXDEV);
   EXPECT_EQ(
-      StatusToErrno(BackingUnlinkat(DirFd::Cwd(), Cached("sv"), AT_REMOVEDIR)),
+      StatusToErrno(BackingUnlinkat(DirFd::kCwd, Cached("sv"), AT_REMOVEDIR)),
       EBUSY);
-  EXPECT_EQ(StatusToErrno(BackingFchmodat(DirFd::Cwd(), Cached("sv"), 0700, 0)),
+  EXPECT_EQ(StatusToErrno(BackingFchmodat(DirFd::kCwd, Cached("sv"), 0700, 0)),
             ENOTSUP);
 
   for (std::string_view gone : {"sv/new", "sv/newdir", "sv/f", "moved"}) {
@@ -506,7 +506,7 @@ void SubvolumeTest::HandleDecodesToTheStubAfterRestart() {
   ASSERT_THAT(Restart(), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount,
-      BackingOpenat(DirFd::Cwd(), cached_, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, cached_, O_RDONLY | O_DIRECTORY));
   EXPECT_EQ(StatusToErrno(
                 BackingOpenByHandleAt(mount, handle.get(), O_RDONLY).status()),
             EOPNOTSUPP);
@@ -530,7 +530,7 @@ void SubvolumeTest::ASnapshotsPlaceholderIsAStub() {
   EXPECT_EQ(fuse.nodeid, stub.st_ino);
   EXPECT_NE(fuse.generation, 0U);
   EXPECT_EQ(
-      StatusToErrno(BackingMkdirat(DirFd::Cwd(), Cached("s1/n/newdir"), 0755)),
+      StatusToErrno(BackingMkdirat(DirFd::kCwd, Cached("s1/n/newdir"), 0755)),
       ENOTSUP);
 }
 
@@ -565,7 +565,7 @@ void SubvolumeTest::APlaceholdersHandleIsStaleAfterAWipe() {
   EXPECT_EQ(other.nodeid, before.nodeid);
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount,
-      BackingOpenat(DirFd::Cwd(), cached_, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, cached_, O_RDONLY | O_DIRECTORY));
   EXPECT_EQ(StatusToErrno(
                 BackingOpenByHandleAt(mount, handle.get(), O_RDONLY).status()),
             ESTALE);
@@ -640,9 +640,9 @@ void SubvolumeTest::HandleOutsideSourceIsRefused() {
 // ident_decode_outside_source).
 void SubvolumeTest::HandleOfASubvolumeMovedOutIsStale() {
   ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(Cached("sv")));
-  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Src("sv"), DirFd::Cwd(),
-                               InBase("moved"), 0),
-              IsOk());
+  ASSERT_THAT(
+      BackingRenameat2(DirFd::kCwd, Src("sv"), DirFd::kCwd, InBase("moved"), 0),
+      IsOk());
   ASSERT_THAT(DropCaches(Src()), IsOk());
   EXPECT_EQ(OpenByHandleErrno(handle), ESTALE);
 }
@@ -698,7 +698,7 @@ void SubvolumeTest::ASubvolumeMadeAgainAtItsNameIsSeen() {
   mount_.reset();
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor src,
-      BackingOpenat(DirFd::Cwd(), Src(), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Src(), O_RDONLY | O_DIRECTORY));
   btrfs_ioctl_vol_args args = {};
   SetName(args, "sv");
   ASSERT_THAT(BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(src, &args), IsOk());
@@ -748,7 +748,7 @@ void SubvolumeTest::ADeletedSubvolumeIsGoneAtTheNextStat() {
       << "the pin";
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor src,
-      BackingOpenat(DirFd::Cwd(), Src(), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Src(), O_RDONLY | O_DIRECTORY));
   btrfs_ioctl_vol_args args = {};
   SetName(args, "sv");
   ASSERT_THAT(BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(src, &args), IsOk());
@@ -808,7 +808,7 @@ void SubvolumeTest::ASubvolumeMadeWhileRunningIsSeen() {
 void SubvolumeTest::ADeletedSubvolumeIsStaleThenUnlisted() {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), Cached("sv"), O_PATH | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Cached("sv"), O_PATH | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(auto before, DirentInos(cached_));
   ASSERT_TRUE(before.contains("sv"));
   ASSERT_THAT(DeleteSubvolume(Src(), "sv"), IsOk());
@@ -828,14 +828,14 @@ void SubvolumeTest::ADeletedSubvolumeIsStaleThenUnlisted() {
 void SubvolumeTest::APlaceholderIsMadeAsTheBackingMakesIt() {
   ASSERT_OK_AND_ASSIGN(struct stat first, StatOf(Cached("s1/n")));
   ASSERT_NE(first.st_uid, kNobody);
-  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Cached("s1"), kNobody, kNobody,
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, Cached("s1"), kNobody, kNobody,
                               AT_SYMLINK_NOFOLLOW),
               IsOk());
   // chosen: an atime no clock gives now.
   constexpr struct timespec kAtime = {.tv_sec = 1000000000, .tv_nsec = 7};
   std::array<struct timespec, 2> times = {kAtime,
                                           {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Cached("s1"), times.data(),
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, Cached("s1"), times.data(),
                                AT_SYMLINK_NOFOLLOW),
               IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat native, StatOf(Src("s1/n")));
@@ -846,7 +846,7 @@ void SubvolumeTest::APlaceholderIsMadeAsTheBackingMakesIt() {
                          return StatOf(Cached("s1/n")).status();
                        }));
   EXPECT_THAT(costs, Not(Contains(Key(kBackingCalls)))) << "a disk read";
-  // The clock of files' times, which dcfs's own are of (dcfs/file_clock.h).
+  // The clock of files' times, which dcfs's own are of (bedrock/file_clock.h).
   ASSERT_OK_AND_ASSIGN(struct timespec start,
                        syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
   ASSERT_OK_AND_ASSIGN(struct stat served, StatOf(Cached("s1/n")));
@@ -868,7 +868,7 @@ void SubvolumeTest::APlaceholderIsMadeAsTheBackingMakesIt() {
   // No birth time, as the backing's statx reports none
   // (APlaceholderIsMadeAnewAtEachInstantiation).
   ASSERT_OK_AND_ASSIGN(struct statx with_btime,
-                       BackingStatx(DirFd::Cwd(), Cached("s1/n"),
+                       BackingStatx(DirFd::kCwd, Cached("s1/n"),
                                     AT_SYMLINK_NOFOLLOW, STATX_BTIME));
   EXPECT_EQ(with_btime.stx_mask & STATX_BTIME, 0U);
 }
@@ -880,13 +880,13 @@ void SubvolumeTest::APlaceholderIsMadeAsTheBackingMakesIt() {
 void SubvolumeTest::AHeldPlaceholderKeepsItsInstance() {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      BackingOpenat(DirFd::Cwd(), Cached("s1/n"), O_PATH | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Cached("s1/n"), O_PATH | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor native_held,
-      BackingOpenat(DirFd::Cwd(), Src("s1/n"), O_PATH | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Src("s1/n"), O_PATH | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(struct stat before, BackingFstat(held));
   ASSERT_NE(before.st_uid, kNobody);
-  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Cached("s1"), kNobody, kNobody,
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, Cached("s1"), kNobody, kNobody,
                               AT_SYMLINK_NOFOLLOW),
               IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat native, BackingFstat(native_held));

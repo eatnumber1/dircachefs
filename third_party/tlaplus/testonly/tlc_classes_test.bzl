@@ -59,23 +59,28 @@ _classes_test = unittest.make(_classes_impl)
 
 def _settings_impl(ctx):
     env = analysistest.begin(ctx)
-    actions = [
-        a
-        for a in analysistest.target_actions(env)
-        if a.mnemonic == "TemplateExpand"
+
+    # The options file of tools/tlc_test_runner.h.
+    options = [
+        line
+        for action in analysistest.target_actions(env)
+        if action.mnemonic == "FileWrite" and
+           action.outputs.to_list()[0].basename.endswith(".options")
+        for line in action.content.splitlines()
     ]
-    asserts.equals(env, 1, len(actions))
-    substitutions = actions[0].substitutions
-    asserts.equals(env, ctx.attr.workers, substitutions["@@WORKERS@@"])
-    asserts.equals(env, ctx.attr.xmx, substitutions["@@XMX@@"])
+
+    # Where Bazel puts the pinned JDK and jar is not this test's business.
+    asserts.equals(
+        env,
+        ["java", "jar"],
+        [line.split("=")[0] for line in options[:2]],
+    )
+    asserts.equals(env, ctx.attr.options, options[2:])
     return analysistest.end(env)
 
 _settings_test = analysistest.make(
     _settings_impl,
-    attrs = {
-        "workers": attr.string(mandatory = True),
-        "xmx": attr.string(mandatory = True),
-    },
+    attrs = {"options": attr.string_list(mandatory = True)},
 )
 
 def _unknown_class_impl(ctx):
@@ -102,24 +107,55 @@ def tlc_classes_test(name):
         "config": "testdata/fixture.cfg",
         "tags": ["manual"],
     }
+    testdata = native.package_name() + "/testdata/"
+    inputs = [
+        "spec=" + testdata + "fixture.tla",
+        "config=" + testdata + "fixture.cfg",
+    ]
+
+    # Every attribute reaches the runner: a check whose option is lost would
+    # pass whatever TLC did.
+    checks = {
+        "srcs": ["testdata/fixture.tla"],
+        "coverage": "testdata/fixture.cfg",
+        "expect_distinct_states": 42,
+        "expect_output": ["one line", "a=b"],
+        "expect_violation": "Invariant Inv is violated",
+        "tlc_args": ["-coverage", "1"],
+    }
+    check_options = [
+        "srcs=" + testdata + "fixture.tla",
+        "tlc_args=-coverage",
+        "tlc_args=1",
+        "expect_output=one line",
+        "expect_output=a=b",
+        "expect_violation=Invariant Inv is violated",
+        "expect_distinct_states=42",
+        "coverage=" + testdata + "fixture.cfg",
+    ]
     tests = []
-    for label, resources, workers, expected_workers, xmx in [
-        ("small", "small", None, "1", "512m"),
-        ("default", "default", None, "3", "1g"),
-        ("largest", "largest", None, "4", "3g"),
-        ("override", "default", 1, "1", "1g"),
+    for label, resources, workers, attributes, options in [
+        ("small", "small", None, checks, ["workers=1", "xmx=512m"] + check_options),
+        ("default", "default", None, {}, ["workers=3", "xmx=1g"]),
+        (
+            "largest",
+            "largest",
+            None,
+            {"expect_deadlock": True},
+            ["workers=4", "xmx=3g", "expect_deadlock=true"],
+        ),
+        ("override", "default", 1, {}, ["workers=1", "xmx=1g"]),
     ]:
         tlc_test(
             name = "%s_%s_fixture" % (name, label),
             resources = resources,
             workers = workers,
-            **fixture_args
+            **(fixture_args | attributes)
         )
         _settings_test(
             name = "%s_%s_test" % (name, label),
             target_under_test = ":%s_%s_fixture" % (name, label),
-            workers = expected_workers,
-            xmx = xmx,
+            options = inputs + options,
             size = "small",
         )
         tests.append(":%s_%s_test" % (name, label))

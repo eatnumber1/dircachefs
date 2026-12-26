@@ -28,12 +28,13 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "test/qemu/null_terminated_span.h"
 #include "test/qemu/uml_boot_marker.h"
 #include "test/qemu/uml_start.h"
@@ -59,7 +60,7 @@ absl::StatusOr<std::string> ReadCmdline() {
 std::string RandomBytes() {
   std::string bytes(kRandomBytes, '\0');
   absl::StatusOr<dcfs::FileDescriptor> fd =
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), "/dev/urandom", O_RDONLY);
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, "/dev/urandom", O_RDONLY);
   if (!fd.ok()) {
     absl::FPrintF(stderr, "uml_guest: /dev/urandom: %v\n", fd.status());
     return bytes;
@@ -113,8 +114,7 @@ int PowerOff() {
   // jumps over its time without waiting for the host). Not a tty: no wait.
   tcdrain(STDOUT_FILENO);
   sync();
-  reboot(RB_POWER_OFF);
-  std::perror("reboot");
+  absl::FPrintF(stderr, "reboot: %v\n", dcfs::Reboot(RB_POWER_OFF));
   return 1;
 }
 
@@ -206,8 +206,10 @@ int Init(std::vector<std::string> args,
   // other.
   std::string_view marker = dcfs::kUmlBootMarker;
   std::string line = std::string(marker) + "\n";
-  if (write(1, line.data(), line.size()) < 0) {
-    std::perror("uml_guest: marker");
+  absl::StatusOr<std::size_t> written = dcfs::BackingWrite(
+      dcfs::BorrowedFd(STDOUT_FILENO).get(), line.data(), line.size());
+  if (!written.ok()) {
+    absl::FPrintF(stderr, "uml_guest: marker: %v\n", written.status());
   }
   Mount("devtmpfs", "/dev");
   Mount("proc", "/proc");

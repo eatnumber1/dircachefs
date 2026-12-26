@@ -322,6 +322,13 @@ and `StartupPurge`; switch `guest/lib.sh` and every QEMU test to
 (namespaces, root, failure paths).
 **15.3 Instance identity, cache path, fsid; mount source = spec.** Owner:
 Sonnet.
+Cache path dropped 2026-12-26 (Product's decision; russ asked to "either
+finish or delete that work"): there is no `dcfs.cache_dir` and no default
+path, and each mount names its database with `dcfs.cache_db`. A name derived
+from the filesystem's UUID would give a replaced source a new empty cache
+without a word, where a named database is refused as another filesystem's; a
+cloned filesystem has the same UUID, and NFS has none. The derived `fsid` is
+not built and not decided here.
 **15.4 Stubs** (after Phase 14 (Identity from the backing filesystem)): stubs, ENOTSUP/EXDEV,
 non-directory boundaries. (The bind form's recorded mount points and
 reverting stale ones were dropped with the bind form, 15.9, 2026-10-10.)

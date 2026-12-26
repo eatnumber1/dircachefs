@@ -2,12 +2,12 @@
 #include "bench/helper.h"
 
 #include <cstdint>
-#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/strings/str_format.h"
 #include "bench/dm_delay.h"
 #include "bench/flags.h"
 #include "bench/tree.h"
@@ -39,7 +39,7 @@ std::optional<int> RunBenchHelper(const std::vector<std::string_view> &argv) {
         CreateDelayDevice(std::string(argv[kHelperFirstArg]),
                           std::string(argv[kHelperSecondArg]), delay_ms);
     if (node.empty()) return 1;
-    printf("%s\n", node.c_str());
+    absl::PrintF("%s\n", node);
     return 0;
   }
   return std::nullopt;

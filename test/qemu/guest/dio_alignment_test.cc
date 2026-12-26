@@ -32,14 +32,15 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/proc_file.h"
-#include "dcfs/span_of.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/proc_file.h"
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -133,8 +134,8 @@ absl::StatusOr<Sectors> DiskSectors() {
 // statx(2), 0 when it reports none (an O_TMPFILE the file system cannot make,
 // or STATX_DIOALIGN left out of the answer).
 uint32_t StatxAlignment(std::string_view mount) {
-  absl::StatusOr<FileDescriptor> tmp = BackingOpenat(
-      DirFd::Cwd(), mount, O_TMPFILE | O_RDWR | O_EXCL, kFileMode);
+  absl::StatusOr<FileDescriptor> tmp =
+      BackingOpenat(DirFd::kCwd, mount, O_TMPFILE | O_RDWR | O_EXCL, kFileMode);
   if (!tmp.ok()) return 0;
   absl::StatusOr<struct statx> stx =
       BackingStatx(*tmp, "", AT_EMPTY_PATH, STATX_DIOALIGN);
@@ -262,7 +263,7 @@ absl::StatusOr<Sectors> Measured(std::string_view dir, std::string_view file,
   ASSIGN_OR_RETURN(Sectors before, DiskSectors());
   RETURN_IF_ERROR(Job(file, alignment));
   ASSIGN_OR_RETURN(FileDescriptor fs,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY));
   RETURN_IF_ERROR(BackingSyncfs(fs));
   ASSIGN_OR_RETURN(Sectors after, DiskSectors());
   return Sectors{.read = after.read - before.read,
@@ -299,7 +300,7 @@ TEST(DioAlignmentTest, DcfsDoesTheSameDirectIoAsTheBackingOnBtrfs) {
   ASSERT_OK_AND_ASSIGN(
       Sectors served,
       Measured(served_source, absl::StrCat(mnt, "/job"), served_alignment));
-  std::printf(
+  absl::PrintF(
       "DIO-ALIGNMENT native: read=%lu written=%lu sectors; dcfs: "
       "read=%lu written=%lu sectors\n",
       natively.read, natively.written, served.read, served.written);

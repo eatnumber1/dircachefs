@@ -7,7 +7,7 @@
 // once), and the guest's deadlock detector (guest/deadlock.h) does not look
 // at a time-travel guest (README.md, "Deadlock detector").
 #include "absl/status/status.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/syscalls_process.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {

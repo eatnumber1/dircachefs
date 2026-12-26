@@ -11,10 +11,10 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
-#include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -48,23 +48,27 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
+#include "bedrock/proc_file.h"
+#include "bedrock/proc_status.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/termination_signals.h"
 #include "dcfs/absolute_paths.h"
 #include "dcfs/backing.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/cache_fs_regime.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/fd.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fuse_dispatch.h"
-#include "dcfs/fuse_mount.h"
-#include "dcfs/fusectl.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/instance_lock.h"
-#include "dcfs/interrupts.h"
-#include "dcfs/kernel_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_context.h"
 #include "dcfs/mount_dcfs.h"
@@ -74,24 +78,20 @@
 #include "dcfs/mountpoints.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/nfs_client.h"
-#include "dcfs/proc_file.h"
-#include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/remount.h"
-#include "dcfs/session_loop.h"
-#include "dcfs/span_of.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/sqlite_files_at.h"
 #include "dcfs/startup_channel.h"
-#include "dcfs/status.h"
 #include "dcfs/superblock_probe.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
 #include "dcfs/syscalls_timerfd.h"
 #include "dcfs/syslog_sink.h"
-#include "dcfs/termination_signals.h"
 #include "dcfs/umount_helper.h"
 #include "dcfs/version.h"
+#include "fusewire/fuse_mount.h"
+#include "fusewire/interrupts.h"
+#include "fusewire/kernel_cache.h"
+#include "fusewire/session_loop.h"
 
 namespace dcfs {
 namespace {
@@ -99,7 +99,7 @@ namespace {
 // A command-line mistake of the plain `dcfs` binary (everything else is
 // started as mount.dcfs): the usage message, then the error.
 absl::Status UsageError(std::string_view message) {
-  std::cerr << absl::ProgramUsageMessage() << "\n";
+  absl::FPrintF(stderr, "%s\n", absl::ProgramUsageMessage());
   return InvalidArgumentErrorBuilder() << message;
 }
 
@@ -296,8 +296,8 @@ absl::StatusOr<DaemonDirs> OpenDaemonDirs() {
 // device's only descriptor (no clone_fd: SessionLoop is single-threaded; no
 // io_uring: Init does not grant FUSE_OVER_IO_URING; the kernel holds none
 // past the mount), and its release aborts the connection (Linux 7.3-rc7,
-// fs/fuse/dev.c:fuse_dev_release). CloseDevice closes the /dev/null after
-// the session's end.
+// fs/fuse/dev.c:fuse_dev_release). CloseDevice closes the /dev/null at the end.
+// Pinned: DeadMountFactsTest.CachedNamesAndAttributesAnswerTheRestIsENOTCONN
 void AbortConnection(const FileDescriptor &device,
                      const FileDescriptor &dev_null) {
   if (absl::Status replaced = syscalls::dup2(dev_null, device);
@@ -307,7 +307,7 @@ void AbortConnection(const FileDescriptor &device,
   }
 }
 
-// The mount (dcfs/fuse_mount.h): opens the FUSE device and mounts it at
+// The mount (fusewire/fuse_mount.h): opens the FUSE device and mounts it at
 // `mountpoint`, a directory, with the source `source` (SOURCE as written:
 // mountinfo's source field), the mountflags `flags` (MountFlagWord) and
 // FuseMountData of `options`. Returns the device, which serves the mount's
@@ -594,7 +594,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
 // number, the minor of its mount's device ("0:N" in `mountinfo`'s line at
 // `canonical`, the mount point as mountinfo names it: TopmostMountEntry).
 // Returns the number. The row is this run's from then on: a dead connection
-// of an earlier run never has a live run's number (dcfs/fusectl.h,
+// of an earlier run never has a live run's number (bedrock/fusectl.h,
 // ConnectionLives), and this run looks only at the ones its start found.
 absl::StatusOr<uint32_t> RecordHeldMount(sqlite3::Connection &db,
                                          std::string_view mountinfo,
@@ -698,7 +698,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   const HelperArgs &args = request.args;
   const HelperOptions &options = request.options;
   if (!options.cache_db.has_value()) {
-    // Step 15.3 derives a default from the instance identity.
     return MarkUsageError(InvalidArgumentErrorBuilder()
                           << "dcfs.cache_db is required (the cache "
                              "database's path)");
@@ -716,7 +715,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
             << " foreground=" << options.foreground;
 
   // Held for the whole run and never unmounted: the descriptor's close at
-  // exit drops the detached mount (dcfs/fusectl.h). Made first, so that a
+  // exit drops the detached mount (bedrock/fusectl.h). Made first, so that a
   // start that cannot make it leaves nothing (russ, 2026-12-19, row F1630:
   // "We should fail to start if fusectl is not mounted").
   ASSIGN_OR_RETURN(FileDescriptor fusectl, MountFusectl());
@@ -810,7 +809,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   if (!dead_connections.empty()) {
     fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
   }
-  // The mount's data (dcfs/fuse_mount.h): dcfs's own options, then
+  // The mount's data (fusewire/fuse_mount.h): dcfs's own options, then
   // dcfs.context's label. What the kernel shows for the mount (mountinfo,
   // df, findmnt) is the spec as written, with the type fuse.dcfs.
   std::vector<std::string> fuse_options = opts.mount_options;
@@ -892,11 +891,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   SuperblockProbe superblock = SuperblockProbe::Of(*held);
 
   // The session loop, draining /dev/fuse at an interruption point so that a
-  // request sees its own FUSE_INTERRUPT (dcfs/session_loop.h). The wrapper
+  // request sees its own FUSE_INTERRUPT (fusewire/session_loop.h). The wrapper
   // waiting for this daemon is told when the kernel's FUSE_INIT has been
   // answered: from then on dcfs is serving.
   // dcfs reads the device, decodes and serves every message, and writes
-  // the replies (dcfs/session_loop.h). The device's descriptor, held here,
+  // the replies (fusewire/session_loop.h). The device's descriptor, held here,
   // also registers passthrough backing files.
   fs.set_device(device);
   DeviceMessageSource messages(device);
@@ -1191,7 +1190,7 @@ int MountHelperMain(std::span<const std::string> words) {
     return 1;
   }
   if (args->version) {
-    std::cout << "mount.dcfs (dcfs " << kVersion << ")" << '\n';
+    absl::PrintF("mount.dcfs (dcfs %s)\n", kVersion);
     return 0;
   }
   absl::StatusOr<HelperOptions> options = SplitHelperOptions(args->options);
@@ -1221,7 +1220,7 @@ int UmountHelperMain(std::span<const std::string> words) {
                                          : absl::LogSeverityAtLeast::kWarning);
   if (args->verbose) absl::EnableLogPrefix(false);
   if (args->version) {
-    std::cout << "umount.fuse.dcfs (dcfs " << kVersion << ")" << '\n';
+    absl::PrintF("umount.fuse.dcfs (dcfs %s)\n", kVersion);
     return 0;
   }
   absl::Status done = UmountAndWait(*args);

@@ -12,7 +12,7 @@
 #include <sys/types.h>
 
 #include "absl/status/status.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/syscalls_process.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {

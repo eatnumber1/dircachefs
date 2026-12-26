@@ -86,15 +86,16 @@ class StyleMatchersTest(unittest.TestCase):
                 regex, name + ".query has no Backing*-layer file regex; "
                 "fix: give it an isExpansionInFileMatching(...) filter "
                 "naming the backing_syscalls files")
-            for path in ("dcfs/backing_syscalls.cc", "dcfs/backing_syscalls.h",
-                         "./dcfs/backing_syscalls.cc",
-                         "/x/execroot/_main/dcfs/backing_syscalls.cc"):
+            for path in ("bedrock/backing_syscalls.cc",
+                         "bedrock/backing_syscalls.h",
+                         "./bedrock/backing_syscalls.cc",
+                         "/x/execroot/_main/bedrock/backing_syscalls.cc"):
                 self.assertTrue(re.search(regex.group(1), path),
                                 "%s misses %s; fix: widen its file regex in "
                                 "tools/style_matchers/%s.query"
                                 % (name, path, name))
             for path in ("dcfs/backing.cc", "dcfs/backing_syscalls_test.cc",
-                         "dcfs/syscalls.cc"):
+                         "bedrock/syscalls.cc"):
                 self.assertFalse(re.search(regex.group(1), path),
                                  "%s matches %s; fix: narrow its file regex in "
                                 "tools/style_matchers/%s.query"
@@ -111,21 +112,21 @@ class StyleMatchersTest(unittest.TestCase):
         self.assertTrue(regex, "char_pointer_string.query has no exit regex; "
                         "fix: give it an isExpansionInFileMatching(...) "
                         "regex naming the exit files")
-        for path in ("dcfs/syscalls.cc", "dcfs/syscalls_flock.cc",
-                     "dcfs/syscalls_process.cc", "dcfs/sqlite.cc",
+        for path in ("bedrock/syscalls.cc", "dcfs/syscalls_flock.cc",
+                     "bedrock/syscalls_process.cc", "dcfs/sqlite.cc",
                      "dcfs/sqlite_files_at.cc",
-                     "dcfs/fuse_request.cc", "./dcfs/syscalls.cc",
+                     "fusewire/fuse_request.cc", "./bedrock/syscalls.cc",
                      "/x/execroot/_main/dcfs/sqlite.cc"):
             self.assertTrue(re.search(regex.group(1), path),
                             "the exit regex misses " + path +
                             "; fix: widen the exit regex in "
                             "tools/style_matchers/char_pointer_string.query")
-        for path in ("dcfs/syscalls.h", "dcfs/syscalls_flock.h",
-                     "dcfs/syscalls_process.h", "dcfs/sqlite.h",
-                     "dcfs/fuse_request.h", "dcfs/backing_syscalls.cc",
-                     "dcfs/backing_syscalls.h", "dcfs/fuse_ops.cc",
+        for path in ("bedrock/syscalls.h", "dcfs/syscalls_flock.h",
+                     "bedrock/syscalls_process.h", "dcfs/sqlite.h",
+                     "fusewire/fuse_request.h", "bedrock/backing_syscalls.cc",
+                     "bedrock/backing_syscalls.h", "dcfs/fuse_ops.cc",
                      "dcfs/syscalls_test.cc", "dcfs/syscalls_process_test.cc",
-                     "dcfs/sqlite_test.cc", "dcfs/fuse_request_test.cc",
+                     "dcfs/sqlite_test.cc", "fusewire/fuse_request_test.cc",
                      "dcfs/sqlite_files_at.h", "dcfs/sqlite_files_at_test.cc",
                      "dcfs/main.cc", "bench/syscalls.cc"):
             self.assertFalse(re.search(regex.group(1), path),
@@ -164,24 +165,26 @@ class StyleMatchersTest(unittest.TestCase):
         self.assertTrue(regex, "raw_syscall.query has no wrapper-file regex; "
                         "fix: give it a let rawWrapperFile "
                         "unless(isExpansionInFileMatching(...)) regex")
-        for path in ("dcfs/syscalls.cc", "dcfs/syscalls.h",
-                     "dcfs/syscalls_process.cc", "dcfs/syscalls_process.h",
+        for path in ("bedrock/syscalls.cc", "bedrock/syscalls.h",
+                     "bedrock/syscalls_process.cc",
+                     "bedrock/syscalls_process.h",
                      "dcfs/syscalls_flock.cc", "dcfs/syscalls_flock.h",
-                     "dcfs/testonly/syscalls_extra.cc",
-                     "dcfs/testonly/syscalls_extra.h",
+                     "bedrock/testonly/syscalls_extra.cc",
+                     "bedrock/testonly/syscalls_extra.h",
                      "tools/banned_symbols_fixture.cc",
-                     "./dcfs/syscalls.cc",
-                     "/buildbuddy-execroot/dcfs/syscalls.cc",
+                     "./bedrock/syscalls.cc",
+                     "/buildbuddy-execroot/bedrock/syscalls.cc",
                      "/x/execroot/_main/dcfs/syscalls_flock.h"):
             self.assertTrue(re.search(regex.group(1), path),
                             "the wrapper regex misses " + path +
                             "; fix: widen the rawWrapperFile regex in "
                             "tools/style_matchers/raw_syscall.query")
-        for path in ("dcfs/backing_syscalls.h", "dcfs/backing_syscalls.cc",
+        for path in ("bedrock/backing_syscalls.h",
+                     "bedrock/backing_syscalls.cc",
                      "dcfs/syscalls_test.cc", "dcfs/syscalls_extra.cc",
                      "dcfs/testonly/syscalls_extra_test.cc",
                      "dcfs/testonly/files.cc", "test/qemu/syscalls.cc",
-                     "test/qemu/dcfs/syscalls.cc", "x/dcfs/syscalls.cc",
+                     "test/qemu/bedrock/syscalls.cc", "x/bedrock/syscalls.cc",
                      "third_party/y/dcfs/syscalls_flock.h",
                      "/home/u/dcfs/testonly/syscalls_extra.cc",
                      "dcfs/fake_syscalls.cc", "tools/banned_symbols_fixture.h",

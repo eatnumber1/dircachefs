@@ -31,10 +31,10 @@
 #include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/fuse_init_policy.h"
-#include "dcfs/fuse_wire.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "fusewire/fuse_init_policy.h"
+#include "fusewire/fuse_wire.h"
 #include "gtest/gtest.h"
 #include "tools/fuse_extract/decoder_reference.h"
 
@@ -364,11 +364,11 @@ bool Serves(uint32_t opcode) {
 // The INIT flags dcfs grants a kernel that offers every one.
 uint64_t Granted() {
   constexpr uint32_t kPageSize = 4096;
-  absl::StatusOr<InitChoice> choice =
-      ChooseInit({.major = kFuseProtocolMajor,
-                  .minor = kFuseProtocolMinor,
-                  .flags = ~uint64_t{0}},
-                 /*max_backing_stack_depth=*/0, kPageSize);
+  absl::StatusOr<InitChoice> choice = ChooseInit(
+      {.major = kFuseProtocolMajor,
+       .minor = kFuseProtocolMinor,
+       .flags = ~uint64_t{0}},
+      /*max_backing_stack_depth=*/0, kPageSize, SymlinkRereads::kKernel);
   EXPECT_TRUE(choice.ok());
   return choice.ok() ? choice->grants.flags() : 0;
 }

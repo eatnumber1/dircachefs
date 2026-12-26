@@ -77,7 +77,7 @@ import re
 
 import approved_macros
 
-OURS = re.compile(r"^(dcfs|tools|bench|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
+OURS = re.compile(r"^(bedrock|dcfs|fusewire|tools|bench|examples|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
 FILE_SCOPE = "<file scope>"
 FUNCTION_RULE = "function"
 # The check whose allowlist rows hold the measured value, not a count
@@ -91,7 +91,7 @@ DOOR_CALL_RULE = "door_twin_call"
 UNORDERED_RULE = "unordered_walk"
 # The tree whose walks are counted: the matcher reports in every tree of OURS
 # (its path filter is `ours`, like every matcher's); only dcfs/ is judged.
-UNORDERED_SCOPE = "dcfs/"
+UNORDERED_SCOPE = ("bedrock/", "dcfs/", "fusewire/")
 UNORDERED_ALLOWLIST = "tools/unordered_walk_sites.txt"
 UNORDERED_FIX = ("walk a sorted copy (a vector: for (id : SortedKeys(table))), "
                  "or, where the order cannot escape, add a line with its "
@@ -114,6 +114,7 @@ MATCHER_RULES = (
     "absent_value_default",
     "adl_hook_not_hidden",
     "backing_access",
+    "banned_libc",
     "banned_std",
     "capturing_mutating_lambda",
     "char_pointer_string",
@@ -783,7 +784,7 @@ MATCHER_FIXES = {
         "docs/rules/style/program-output.md"),
     "status_without_builder": (
         "build the status with dcfs::ErrnoToStatus (a failed call) or a "
-        "builder of dcfs/status.h (InternalErrorBuilder() and its kin), not "
+        "builder of bedrock/status.h (InternalErrorBuilder() and its kin), not "
         "absl::ErrnoToStatus or an absl::...Error function",
         "docs/rules/style/statusbuilder.md"),
     "static_new_state": (
@@ -812,8 +813,14 @@ MATCHER_FIXES = {
         "docs/rules/style/exhaustive-switches.md"),
     "backing_access": (
         "call the Backing* function; a BackingFd is unwrapped only through "
-        "BackingAccess, in its holders (dcfs/backing_fd.h)",
+        "BackingAccess, in its holders (bedrock/backing_fd.h)",
         "docs/rules/style/ownership.md"),
+    "banned_libc": (
+        "parse with absl::SimpleAtoi, SimpleAtod or SimpleHexAtoi for ato*, "
+        "strto* and sscanf, and ask the answer; join with absl::StrCat or "
+        "StrAppend for strcpy and strcat; split with absl::StrSplit for "
+        "strtok",
+        "docs/rules/style/banned-libc-strings.md"),
     "banned_std": (
         "use absl::AnyInvocable or absl::FunctionRef for std::function; "
         "for std::unordered_*, std::map and std::set (multi forms too) "
@@ -835,7 +842,7 @@ MATCHER_FIXES = {
     "char_pointer_string": (
         "use std::string for an owned string and std::string_view for an "
         "unowned one; convert from char * at once at an entry point and "
-        "back only at an exit such as dcfs/syscalls.h",
+        "back only at an exit such as bedrock/syscalls.h",
         "docs/rules/style/no-char-pointer-strings.md"),
     "check_in_production": (
         "return a Status (RET_CHECK for an invariant, a static Create for "
@@ -885,12 +892,12 @@ MATCHER_FIXES = {
         "docs/rules/style/pointer-nullability.md"),
     "raw_fd_access": (
         "keep the FileDescriptor and pass it on; take its int only inside "
-        "the syscall layer (dcfs/fd.*, syscalls*)",
+        "the syscall layer (bedrock/fd.*, syscalls*)",
         "docs/rules/style/ownership.md"),
     "raw_syscall": (
         "call the syscalls:: wrapper (Backing* for a backing file, "
-        "dcfs/testonly/files.h in a test); add a missing wrapper to "
-        "dcfs/syscalls.h, do not work around it",
+        "bedrock/testonly/files.h in a test); add a missing wrapper to "
+        "bedrock/syscalls.h, do not work around it",
         "docs/rules/style/no-raw-syscalls.md"),
     "status_dropped": (
         "return the failed Status or put it whole into the message, as "
@@ -1021,7 +1028,7 @@ FIXTURE_RE = re.compile(
 # so its HIT lines are the whole report and a file without any marks is the
 # matcher's silence there.
 PATHS_FIXTURE_RE = re.compile(
-    r"^(?:.*/)?(?P<rule>[a-z_]+)_paths/dcfs/(?:testonly/)?[a-z_]+\.cc$")
+    r"^(?:.*/)?(?P<rule>[a-z_]+)_paths/(?:bedrock|dcfs|dcfs/testonly)/[a-z_]+\.cc$")
 
 
 def fixture_problems(findings, sources):

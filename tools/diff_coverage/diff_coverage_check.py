@@ -49,7 +49,7 @@ import sys
 
 import coverage_diff
 
-DEFAULT_PREFIXES = ("dcfs/", "bench/", "tools/")
+DEFAULT_PREFIXES = ("bedrock/", "dcfs/", "fusewire/", "bench/", "tools/")
 CODE_SUFFIXES = (".cc", ".h", ".c")
 # The reproducers of kernel bugs (casefold_helper.c, handle_helper.c) are
 # run by hand against a kernel, or by manual guest tests that expect the

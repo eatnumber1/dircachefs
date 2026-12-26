@@ -13,7 +13,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "test/qemu/flight_check_main.h"
 #include "test/qemu/flight_recorder_check.h"
 

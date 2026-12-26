@@ -52,11 +52,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/glob_match.h"
 #include "gmock/gmock.h"
@@ -381,7 +381,7 @@ absl::StatusOr<std::string> CopyFileRangeOutcome(std::string_view path) {
       syscalls::open(absl::StrCat(path, ".source"), O_RDONLY);
   if (!src.ok()) return Outcome(src.status());
 
-  // dcfs/backing_syscalls.h:CopyFileRange copies up to len bytes at explicit
+  // bedrock/backing_syscalls.h:CopyFileRange copies up to len bytes at explicit
   // offsets without moving either descriptor's offset.
   return Outcome(
       BackingCopyFileRange(*src, 0, *dst, 0, kCopySourceData.size(), 0)
@@ -409,8 +409,8 @@ absl::StatusOr<std::string> OTruncOutcome(std::string_view path) {
 // and so reaches dcfs as the SETATTR that sets nothing (docs/design.md, "Caller
 // credentials"); a case with chown_uid changes the owner instead.
 absl::StatusOr<std::string> ChownOutcome(std::string_view path, uid_t uid) {
-  return Outcome(BackingFchownat(DirFd::Cwd(), path, uid,
-                                 static_cast<gid_t>(-1), AT_SYMLINK_NOFOLLOW));
+  return Outcome(BackingFchownat(DirFd::kCwd, path, uid, static_cast<gid_t>(-1),
+                                 AT_SYMLINK_NOFOLLOW));
 }
 
 // The setacl cases' operation: the caller sets the access ACL
@@ -993,11 +993,11 @@ absl::Status MakeCaseFile(const SetidCaseSpec &c, std::string_view path,
     // The source is not under test: root owns it and every caller can read it.
     std::string source = absl::StrCat(path, ".source");
     RETURN_IF_ERROR(WriteFile(source, kCopySourceData));
-    RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), source, 0, 0, 0));
+    RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, source, 0, 0, 0));
     RETURN_IF_ERROR(syscalls::chmod(source, 0644));
   }
   RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
-  RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, owner, kSharedGroup, 0));
+  RETURN_IF_ERROR(BackingFchownat(DirFd::kCwd, path, owner, kSharedGroup, 0));
   return syscalls::chmod(
       path, c.setup == SetidSetupKind::kChmodWhileHeld ? kNoSetidMode : c.mode);
 }

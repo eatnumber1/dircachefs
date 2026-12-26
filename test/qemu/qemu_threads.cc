@@ -25,10 +25,10 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/proc_file.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
 
 namespace dcfs {
 namespace {
@@ -83,7 +83,7 @@ void ParseSchedstat(std::string_view text, QemuThread &thread) {
 // The tids of the task directory `tasks`, in numeric order.
 absl::StatusOr<std::vector<pid_t>> ListTids(std::string_view tasks) {
   absl::StatusOr<FileDescriptor> dir =
-      BackingOpenat(DirFd::Cwd(), tasks, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, tasks, O_RDONLY | O_DIRECTORY);
   if (!dir.ok()) return dir.status();
   std::vector<pid_t> tids;
   constexpr size_t kBufferBytes = 8192;

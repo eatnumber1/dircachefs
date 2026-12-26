@@ -9,7 +9,7 @@
 #include <span>
 
 #include "absl/status/status.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 
 namespace dcfs {
 

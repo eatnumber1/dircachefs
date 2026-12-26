@@ -23,12 +23,31 @@
 # record a wake-up of the export's disk that is not accepted yet (row F4071):
 # if the same writes through plain NFS do not do it, it is a defect of dcfs
 # and the rows go with the mend.
+# The platform `qemu-nfs-6_12` is the same before Linux 6.17, whose server gives
+# no delegation for an open that only writes: the client has fewer to return.
 # FORMAT, one row for each kind of request of each spinning window, in sorted
 # order: `PLATFORM.FS.ATIME.WINDOW.KIND COUNT`, KIND one of reads, writes,
 # flushes, discards, COUNT above 0 (1 for `qemu`), then optionally
 # ` | reason`. A row that rises, or is new, needs a `Grows:` line, kind by
 # kind.
 # shrink-only: count
+qemu-nfs-6_12.ext4.relatime.w01-mount-fresh.nfs-ACCESS 1
+qemu-nfs-6_12.ext4.relatime.w01-mount-fresh.nfs-GETATTR 3
+qemu-nfs-6_12.ext4.relatime.w01-mount-fresh.nfs-GETXATTR 1
+qemu-nfs-6_12.ext4.relatime.w01-mount-fresh.nfs-LISTXATTRS 1
+qemu-nfs-6_12.ext4.relatime.w01-mount-fresh.nfs-STATFS 10
+qemu-nfs-6_12.ext4.relatime.w03-forget.nfs-ACCESS 1
+qemu-nfs-6_12.ext4.relatime.w08-reclaim-pinned.nfs-ACCESS 1
+qemu-nfs-6_12.ext4.relatime.w11-forget-after-burst.nfs-ACCESS 1
+qemu-nfs-6_12.ext4.relatime.w11-forget-after-burst.nfs-DELEGRETURN 6
+qemu-nfs-6_12.ext4.relatime.w16-forget-after-write.nfs-ACCESS 1
+qemu-nfs-6_12.ext4.relatime.w16-forget-after-write.nfs-DELEGRETURN 26
+qemu-nfs-6_12.ext4.relatime.w19-forget-after-day.nfs-ACCESS 1
+qemu-nfs-6_12.ext4.relatime.w22-start.nfs-ACCESS 1
+qemu-nfs-6_12.ext4.relatime.w22-start.nfs-GETATTR 3
+qemu-nfs-6_12.ext4.relatime.w22-start.nfs-GETXATTR 1
+qemu-nfs-6_12.ext4.relatime.w22-start.nfs-LISTXATTRS 1
+qemu-nfs-6_12.ext4.relatime.w22-start.nfs-STATFS 9
 qemu-nfs-7_3.ext4.relatime.w01-mount-fresh.nfs-ACCESS 1
 qemu-nfs-7_3.ext4.relatime.w01-mount-fresh.nfs-GETXATTR 1
 qemu-nfs-7_3.ext4.relatime.w01-mount-fresh.nfs-LISTXATTRS 1

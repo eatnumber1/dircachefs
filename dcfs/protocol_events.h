@@ -54,7 +54,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/source_location.h"
-#include "dcfs/escape.h"
+#include "bedrock/escape.h"
 // Ino, Lifetime and LifetimeStep are this interface's as much as the
 // lifetime table's; they live apart so that the table needs none of this
 // header's dependencies.
@@ -289,8 +289,7 @@ struct NameProbe {
 struct SharedFd {
   enum class WriteFd { kNone, kPlain, kAppend };
   bool held = false;                  // some open of the file is outstanding
-  bool writable = false;              // the shared descriptor was opened O_RDWR
-  WriteFd write_fd = WriteFd::kNone;  // the write fd beside a read-only one
+  WriteFd write_fd = WriteFd::kNone;  // the write fd beside it, if one is kept
   int refs = 0;                       // the outstanding opens
   int writable_refs = 0;              // ... that may write
 };
@@ -399,7 +398,7 @@ inline constexpr int kNotReplied = -1;
 // ProtocolEvents::BackingCall's `what` for a call on a pinned subvolume
 // root: its statx (DirCacheFS::PinnedRootStat) and its handle's reopen
 // (CheckPinLive). The pin keeps the root and its inode in memory,
-// so neither reads the disk (kernel_facts_btrfs_subvol_test's
+// so neither reads the disk (kernel_facts_btrfs_subvol_reads_test's
 // DecodingAPinnedRootsHandleReadsNothingAndSeesItsEnd).
 inline constexpr std::string_view kPinnedRootCall = "PinnedRootCall";
 

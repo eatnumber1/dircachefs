@@ -17,9 +17,9 @@
 
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The wrappers the flight recorder needs (uname, pthread_sigmask, signalfd and
 // pidfd_send_signal) and the daemon's signal handlers need (sigaction) of
-// dcfs/syscalls.h, which dcfs/syscalls_test.cc has the others of.
+// bedrock/syscalls.h, which dcfs/syscalls_test.cc has the others of.
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
@@ -24,13 +24,13 @@
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status_matchers.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -149,7 +149,7 @@ TEST(SyscallsWrapperTest, SignalfdReadTakesOnePendingSignal) {
   EXPECT_THAT(syscalls::poll(fd, POLLIN, 0), IsOkAndHolds(0));
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor write_only,
-                       BackingOpenat(DirFd::Cwd(), "/dev/null", O_WRONLY));
+                       BackingOpenat(DirFd::kCwd, "/dev/null", O_WRONLY));
   EXPECT_EQ(StatusToErrno(syscalls::signalfd_read(write_only).status()), EBADF);
   ASSERT_OK_AND_ASSIGN(FileDescriptor counter, syscalls::eventfd(1));
   EXPECT_FALSE(syscalls::signalfd_read(counter).ok());

@@ -180,12 +180,12 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/testonly/in_process_mount.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -215,7 +215,7 @@ struct ExportTree {
 absl::StatusOr<ExportTree> ExportInodes() {
   ExportTree tree;
   ASSIGN_OR_RETURN(struct stat root,
-                   BackingFstatat(DirFd::Cwd(), Outside(kExport), 0));
+                   BackingFstatat(DirFd::kCwd, Outside(kExport), 0));
   tree.directories.insert(root.st_ino);
   std::vector<std::string> pending = {Outside(kExport)};
   while (!pending.empty()) {
@@ -225,7 +225,7 @@ absl::StatusOr<ExportTree> ExportInodes() {
     for (const std::string &name : names) {
       std::string path = absl::StrCat(dir, "/", name);
       ASSIGN_OR_RETURN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+                       BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
       tree.paths[st.st_ino] = path;
       if (S_ISDIR(st.st_mode)) {
         tree.directories.insert(st.st_ino);
@@ -340,7 +340,8 @@ class Scenario {
   absl::Status StartMount();
   absl::Status Forget();
   static absl::Status ExplainLeft(const absl::Status &left);
-  absl::Status CheckDelegations(const absl::btree_set<uint64_t> &held);
+  absl::Status CheckDelegations(const absl::btree_set<uint64_t> &held,
+                                size_t undelegated);
   static absl::Status DropUntilStable();
   absl::Status PinFiles();
   static absl::StatusOr<std::vector<std::string>> RegularFiles(
@@ -375,9 +376,8 @@ class Scenario {
 // The client's dirty data and attributes sent to the server: the export's
 // quiescence only sees what the server has.
 absl::Status Scenario::SyncClient() {
-  ASSIGN_OR_RETURN(
-      FileDescriptor dir,
-      BackingOpenat(DirFd::Cwd(), Outside(kNfs), O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::kCwd, Outside(kNfs),
+                                                     O_RDONLY | O_DIRECTORY));
   return BackingSyncfs(dir);
 }
 
@@ -448,7 +448,7 @@ absl::Status Scenario::CheckColdReads() {
   RETURN_IF_ERROR(disk_.FlushBuffers());
   RETURN_IF_ERROR(DropEverythingButNfsd());
   ASSIGN_OR_RETURN(Seen before, disk_.Read());
-  RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(),
+  RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd,
                                  absl::StrCat(Outside(kNfs), "/d1/f5"),
                                  AT_SYMLINK_NOFOLLOW)
                       .status());
@@ -544,8 +544,10 @@ absl::Status DropEverythingButNfsd() {
 // The postcondition of a drop, read from nfsd and not inferred from the end of
 // the loop: nfsd lists a delegation of exactly the files in `held` (by the
 // export's inode number: dcfs's own descriptors, and the NFS mount's device),
-// whatever its access, and of no other. The mismatch names what the list says.
-absl::Status Scenario::CheckDelegations(const absl::btree_set<uint64_t> &held) {
+// whatever its access, but for `undelegated` of them, and of no other. The
+// mismatch names what the list says.
+absl::Status Scenario::CheckDelegations(const absl::btree_set<uint64_t> &held,
+                                        size_t undelegated) {
   ASSIGN_OR_RETURN(std::vector<Delegation> delegations, Delegations());
   absl::btree_set<uint64_t> listed;
   std::vector<std::string> extra;
@@ -561,11 +563,12 @@ absl::Status Scenario::CheckDelegations(const absl::btree_set<uint64_t> &held) {
   }
   size_t missing = 0;
   for (uint64_t inode : held) missing += listed.contains(inode) ? 0 : 1;
-  if (!extra.empty() || missing != 0) {
+  if (!extra.empty() || missing != undelegated) {
     return InternalErrorBuilder()
            << "after the drop nfsd lists " << extra.size()
            << " delegations that dcfs does not hold, and does not list "
-           << missing << " files it holds: " << absl::StrJoin(extra, ", ");
+           << missing << " files it holds, where " << undelegated
+           << " are expected: " << absl::StrJoin(extra, ", ");
   }
   return absl::OkStatus();
 }
@@ -596,7 +599,7 @@ absl::Status Scenario::Forget() {
            << " descriptors, " << descriptors_unwritten_
            << " with no file written";
   }
-  absl::Status left = CheckDelegations(/*held=*/{});
+  absl::Status left = CheckDelegations(/*held=*/{}, /*undelegated=*/0);
   return left.ok() ? left : ExplainLeft(left);
 }
 
@@ -639,7 +642,7 @@ absl::StatusOr<std::vector<std::string>> Scenario::RegularFiles(
     for (const std::string &name : names) {
       std::string path = absl::StrCat(dir, "/", name);
       ASSIGN_OR_RETURN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+                       BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
       if (S_ISDIR(st.st_mode)) {
         directories.push_back(std::move(path));
       } else if (S_ISREG(st.st_mode)) {
@@ -660,7 +663,7 @@ absl::Status Scenario::PinFiles() {
   ASSIGN_OR_RETURN(std::vector<std::string> files, RegularFiles(Through("")));
   for (const std::string &path : files) {
     ASSIGN_OR_RETURN(FileDescriptor pin,
-                     BackingOpenat(DirFd::Cwd(), path, O_PATH | O_CLOEXEC));
+                     BackingOpenat(DirFd::kCwd, path, O_PATH | O_CLOEXEC));
     user_pins_.push_back(std::move(pin));
   }
   return absl::OkStatus();
@@ -675,7 +678,7 @@ absl::Status Scenario::WriteAndClose() {
     std::string temporary = absl::StrCat(name, ".tmp");
     RETURN_IF_ERROR(WriteFile(temporary, content));
     RETURN_IF_ERROR(
-        BackingRenameat2(DirFd::Cwd(), temporary, DirFd::Cwd(), name, 0));
+        BackingRenameat2(DirFd::kCwd, temporary, DirFd::kCwd, name, 0));
   }
   return absl::OkStatus();
 }
@@ -739,7 +742,11 @@ absl::Status Scenario::Run() {
         RETURN_IF_ERROR(DropUntilStable());
         ASSIGN_OR_RETURN(absl::btree_set<uint64_t> held,
                          RegularFilesHeld(Outside(kNfs)));
-        return CheckDelegations(held);
+        // dcfs holds each by a descriptor that only writes. Of the files of
+        // the burst it also opens one of each group to read, to set its xattr.
+        ASSIGN_OR_RETURN(bool delegated, NfsdDelegatesAWriteOnlyOpen());
+        constexpr size_t kAlsoRead = kBurstFiles / kGroup;
+        return CheckDelegations(held, delegated ? 0 : held.size() - kAlsoRead);
       },
       false));
   RETURN_IF_ERROR(walk("walk-after-reclaim"));
@@ -754,7 +761,7 @@ absl::Status Scenario::Run() {
       Window("write-and-close", kAwake, [] { return WriteAndClose(); }));
   RETURN_IF_ERROR(Window("sync-point", kAwake, []() -> absl::Status {
     RETURN_IF_ERROR(StepClock());
-    return BackingFstatat(DirFd::Cwd(), Through(""), 0).status();
+    return BackingFstatat(DirFd::kCwd, Through(""), 0).status();
   }));
   // A walk before the forget: what a walk costs after the sync point is its
   // own, not the forget's.
@@ -831,7 +838,8 @@ class SpinupRatchetNfsTest : public Cthon04Test {
 
 // The rows of the table this kernel is judged by: Linux 7.3's server grants
 // every write delegation with timestamps and its client holds directory
-// delegations, so the windows of a forget differ (the table's header).
+// delegations, so the windows of a forget differ (the table's header). Before
+// Linux 6.17 the server delegates none of the files dcfs writes.
 absl::StatusOr<std::string> PlatformOfKernel() {
   ASSIGN_OR_RETURN(std::string release,
                    ReadFileToString("/proc/sys/kernel/osrelease"));
@@ -839,6 +847,8 @@ absl::StatusOr<std::string> PlatformOfKernel() {
   if (!absl::SimpleAtoi(release.substr(0, release.find('.')), &major)) {
     return InternalErrorBuilder() << "unreadable kernel release: " << release;
   }
+  ASSIGN_OR_RETURN(bool delegated, NfsdDelegatesAWriteOnlyOpen());
+  if (!delegated) return "qemu-nfs-6_12";
   constexpr int kTimestampsFrom = 7;
   return major >= kTimestampsFrom ? "qemu-nfs-7_3" : "qemu-nfs";
 }

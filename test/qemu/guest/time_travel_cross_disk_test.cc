@@ -13,8 +13,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
-#include <iostream>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -26,13 +26,14 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/fd.h"
-#include "dcfs/proc_file.h"
-#include "dcfs/span_of.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/time_travel_disk.h"
@@ -111,8 +112,8 @@ TEST(TimeTravelCrossDiskTest, TheCompletionOrderFollowsTheRuleAcrossDisks) {
   ASSERT_EQ(events.size(), kRequests);
   EXPECT_EQ(events[0].result, static_cast<std::int64_t>(kRequestBytes));
   EXPECT_EQ(events[1].result, static_cast<std::int64_t>(kRequestBytes));
-  std::cout << "CROSS-DISK " << (events[0].tag == kFirstDiskTag ? "vda" : "vdb")
-            << " write completed first\n";
+  absl::PrintF("CROSS-DISK %s write completed first\n",
+               events[0].tag == kFirstDiskTag ? "vda" : "vdb");
   EXPECT_EQ(events[0].tag, second_first ? kSecondDiskTag : kFirstDiskTag);
 }
 

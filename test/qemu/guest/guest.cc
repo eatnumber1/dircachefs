@@ -25,6 +25,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -50,16 +51,16 @@
 #include "absl/strings/substitute.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/escape.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/ret_check.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/escape.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/ret_check.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/testonly/status_wire.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/flush_devices.h"
@@ -102,8 +103,8 @@ char TypeLetter(mode_t mode) {
 
 enum class MountWait { kMounted, kDaemonExited };
 
-// Whether a dcfs mount at `mountpoint` is in the table that `mounts` (an
-// open /proc/self/mounts) reads, or the process `pidfd` is of exits first.
+// Whether a mount of type `type` at `mountpoint` is in the table that `mounts`
+// (an open /proc/self/mounts) reads, or the process `pidfd` is of exits first.
 // The type is matched too: the mount point may be a mount already. The
 // daemon's exit is the event to wait on, not a timer. poll(2) on
 // /proc/self/mounts reports POLLPRI|POLLERR when the mount table changed since
@@ -111,9 +112,10 @@ enum class MountWait { kMounted, kDaemonExited };
 // open records the table's event count, fs/proc_namespace.c:272).
 absl::StatusOr<MountWait> WaitForMount(const FileDescriptor &mounts,
                                        const FileDescriptor &pidfd,
-                                       std::string_view mountpoint) {
+                                       std::string_view mountpoint,
+                                       std::string_view type) {
   // proc_pid_mounts(5): the spec, the mount point, the type.
-  std::string needle = absl::StrCat(" ", mountpoint, " fuse.dcfs ");
+  std::string needle = absl::StrCat(" ", mountpoint, " ", type, " ");
   for (;;) {
     RETURN_IF_ERROR(BackingLseek(mounts, 0, SEEK_SET).status());
     ASSIGN_OR_RETURN(std::string table, ReadAllFromBacking(mounts));
@@ -260,6 +262,12 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
   std::string program =
       spec.run_under.empty() ? std::string(kDcfsBinary) : spec.run_under[0];
 
+  return Spawn(std::move(spec), program, argv);
+}
+
+absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
+    MountSpec spec, const std::string &program,
+    std::span<const std::string> argv) {
   std::string log_path = "/tmp/dcfs-XXXXXX";
   ASSIGN_OR_RETURN(FileDescriptor log, syscalls::mkstemp(log_path));
   absl::Cleanup remove_log = [&log_path] {
@@ -300,10 +308,29 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Start(
   ASSIGN_OR_RETURN(FileDescriptor mounts,
                    syscalls::open("/proc/self/mounts", O_RDONLY));
   ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> daemon, Spawn(std::move(spec)));
+  return AwaitServing(std::move(daemon), mounts, "fuse.dcfs");
+}
+
+absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::StartProgram(
+    const std::string &program, const std::vector<std::string> &argv,
+    std::string_view type, std::string mountpoint) {
+  // Opened before the daemon starts, as in Start().
+  ASSIGN_OR_RETURN(FileDescriptor mounts,
+                   syscalls::open("/proc/self/mounts", O_RDONLY));
+  MountSpec spec;
+  spec.mountpoint = std::move(mountpoint);
+  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> daemon,
+                   Spawn(std::move(spec), program, argv));
+  return AwaitServing(std::move(daemon), mounts, type);
+}
+
+absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::AwaitServing(
+    std::unique_ptr<DcfsMount> absl_nonnull daemon,
+    const FileDescriptor &mounts, std::string_view type) {
   ASSIGN_OR_RETURN(pid_t pid, daemon->Running());
   ASSIGN_OR_RETURN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
   ASSIGN_OR_RETURN(MountWait waited,
-                   WaitForMount(mounts, pidfd, daemon->spec_.mountpoint));
+                   WaitForMount(mounts, pidfd, daemon->spec_.mountpoint, type));
   if (waited == MountWait::kMounted) {
     // The mount is in the table before the daemon serves it, from
     // fs/fuse/inode.c:fuse_fill_super, which sends FUSE_INIT without waiting
@@ -570,7 +597,7 @@ absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir) {
   lines.reserve(paths.size());
   for (const std::string &path : paths) {
     ASSIGN_OR_RETURN(struct stat st,
-                     BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+                     BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
     std::string line = absl::Substitute(
         "./$0 $1 $2 $3 $4",
         EscapeBytes(absl::StripPrefix(path, absl::StrCat(dir, "/"))),
@@ -636,7 +663,7 @@ absl::StatusOr<uint64_t> CostCgroupReadRequests(std::string_view device) {
 }
 
 absl::Status DropCaches(std::string_view backing_dir) {
-  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::Cwd(), backing_dir,
+  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::kCwd, backing_dir,
                                                      O_RDONLY | O_DIRECTORY));
   RETURN_IF_ERROR(BackingSyncfs(dir));
   return DropKernelCaches();
@@ -655,7 +682,7 @@ absl::Status FlushBlockDeviceBuffers() {
   };
   for (const std::string &path : DevicesToFlush(mountinfo, is_device_mapper)) {
     ASSIGN_OR_RETURN(FileDescriptor device,
-                     BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                     BackingOpenat(DirFd::kCwd, path, O_RDONLY));
     RETURN_IF_ERROR(BackingIoctl<BLKFLSBUF>(device, 0).status());
   }
   return absl::OkStatus();
@@ -665,7 +692,7 @@ absl::Status DropKernelCaches() {
   RETURN_IF_ERROR(FlushBlockDeviceBuffers());
   ASSIGN_OR_RETURN(
       FileDescriptor caches,
-      BackingOpenat(DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY));
+      BackingOpenat(DirFd::kCwd, "/proc/sys/vm/drop_caches", O_WRONLY));
   return BackingWrite(caches, "3", 1).status();
 }
 
@@ -679,7 +706,7 @@ absl::Status DropKernelCaches() {
 // device after the drop calls next.
 absl::Status DropCachesQuiesced(std::string_view backing_dir) {
   RETURN_IF_ERROR(DropCaches(backing_dir));
-  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::Cwd(), backing_dir,
+  ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::kCwd, backing_dir,
                                                      O_RDONLY | O_DIRECTORY));
   // A filesystem that cannot freeze (the shell ignores the same) has no
   // deferred work to drain; one that froze must thaw.

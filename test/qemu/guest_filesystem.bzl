@@ -12,7 +12,7 @@ load(
     "guest_filesystem_refusal",
 )
 
-def guest_filesystem(name, daemons, images):
+def guest_filesystem(name, daemons, images = {}):
     """Describes a file system to the guest test macros.
 
     Args:
@@ -24,6 +24,7 @@ def guest_filesystem(name, daemons, images):
         images: the e2e initramfs's label by build: one for each of `daemons`,
             and, where the file system has them, "none" (a stand-in for the
             daemon) and "sanitized" (the plain daemon under ASan and UBSan).
+            With no image at all, only qemu_cc_test can test it.
 
     Returns:
         The struct, for `fs`.

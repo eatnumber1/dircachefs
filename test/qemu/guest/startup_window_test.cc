@@ -40,17 +40,17 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/mount_dcfs.h"
-#include "dcfs/proc_file.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/cache_rows.h"
-#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -102,12 +102,11 @@ class HeldStart {
     constexpr mode_t kFifoMode = 0600;
     for (std::string_view leaf : {"event", "gate"}) {
       RETURN_IF_ERROR(
-          BackingMknodat(DirFd::Cwd(), File(leaf), S_IFIFO | kFifoMode, 0));
+          BackingMknodat(DirFd::kCwd, File(leaf), S_IFIFO | kFifoMode, 0));
     }
     // O_RDWR: neither open waits for the daemon.
-    ASSIGN_OR_RETURN(event_,
-                     BackingOpenat(DirFd::Cwd(), File("event"), O_RDWR));
-    ASSIGN_OR_RETURN(gate_, BackingOpenat(DirFd::Cwd(), File("gate"), O_RDWR));
+    ASSIGN_OR_RETURN(event_, BackingOpenat(DirFd::kCwd, File("event"), O_RDWR));
+    ASSIGN_OR_RETURN(gate_, BackingOpenat(DirFd::kCwd, File("gate"), O_RDWR));
     // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has no other thread
     if (::setenv("DCFS_HOLD_DIR", hold_dir_.c_str(), 1) != 0) {
       return absl::InternalError("setenv DCFS_HOLD_DIR");
@@ -161,7 +160,7 @@ class HeldStart {
   // Lets the daemon go on from its hold, armed or not.
   absl::Status Release(bool stay_armed) {
     if (!stay_armed) {
-      RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), File("armed"), 0));
+      RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, File("armed"), 0));
     }
     char go = 'g';
     return BackingWrite(gate_, &go, 1).status();
@@ -320,7 +319,7 @@ TEST(StartupWindowTest, AStartThatCannotMountFusectlRefusesAndLeavesNothing) {
   EXPECT_THAT(run.output, HasSubstr("mounts fusectl for itself")) << run.output;
   EXPECT_THAT(ReadMountinfo(), absl_testing::IsOkAndHolds(before));
   EXPECT_THAT(LockDirNames(), IsEmpty());
-  EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), fail, 0), IsOk());
+  EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, fail, 0), IsOk());
 }
 
 // A start that cannot say which mount of the backing it serves
@@ -359,7 +358,7 @@ TEST(StartupWindowTest, AStartThatFailsAtItsRecoveryRefusesAndLeavesNothing) {
   std::string armed = absl::StrCat(hold_dir, "/fail_mount_id");
   ASSERT_THAT(WriteFile(armed), IsOk());
   refuses("hold_hooks: fail_mount_id");
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), armed, 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, armed, 0), IsOk());
   serves();
   ASSERT_THAT(ExecOnCache(cache, "DROP TABLE dirty"), IsOk());
   refuses("no such table");
@@ -461,7 +460,7 @@ TEST(StartupWindowTest, ADaemonThatCannotTellALiveWrapperItServesEnds) {
   EXPECT_THAT(DeviceAtMnt(),
               absl_testing::IsOkAndHolds(testing::Ne(std::nullopt)));
   EXPECT_THAT(BackingUmount2(kMnt, 0), IsOk());
-  EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), fail, 0), IsOk());
+  EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, fail, 0), IsOk());
 }
 
 // A wrapper that is gone when the daemon would tell it (EPIPE) does not stop

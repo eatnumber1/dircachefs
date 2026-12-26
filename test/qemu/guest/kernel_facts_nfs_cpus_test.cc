@@ -25,12 +25,12 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
@@ -157,8 +157,8 @@ absl::StatusOr<bool> UnlinkOnCpu0(const std::string &nfs,
   RETURN_IF_ERROR(PinToCpu(0));
   ASSIGN_OR_RETURN(uint64_t before, SillyRenames(nfs));
   ASSIGN_OR_RETURN(FileDescriptor held,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
-  RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), path, 0));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
+  RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, path, 0));
   handoff.really_asked = true;
   RETURN_IF_ERROR(syscalls::eventfd_write(handoff.asked, 1));
   RETURN_IF_ERROR(WaitForEventfd(handoff.answered));

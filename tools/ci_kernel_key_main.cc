@@ -14,15 +14,15 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/span_of.h"
-#include "tools/base/environment.h"
+#include "bedrock/environment.h"
+#include "bedrock/span_of.h"
 #include "tools/ci_kernel_key.h"
 
 // The standard library throws only on allocation failure, which this tool does
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  // The one place argv gets a length (dcfs/span_of.h).
+  // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   auto environment = dcfs::ReadEnvironment();

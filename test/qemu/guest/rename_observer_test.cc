@@ -21,11 +21,11 @@
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -123,9 +123,9 @@ void RunScenario(std::string_view side, std::string_view root) {
     for (int round = 0; round < kRounds; ++round) {
       phase.arrive_and_wait();
       writer_result.Update(
-          BackingRenameat2(DirFd::Cwd(), b, DirFd::Cwd(), a, RENAME_EXCHANGE));
+          BackingRenameat2(DirFd::kCwd, b, DirFd::kCwd, a, RENAME_EXCHANGE));
       writer_result.Update(
-          BackingRenameat2(DirFd::Cwd(), a, DirFd::Cwd(), b, RENAME_EXCHANGE));
+          BackingRenameat2(DirFd::kCwd, a, DirFd::kCwd, b, RENAME_EXCHANGE));
       phase.arrive_and_wait();
       phase.arrive_and_wait();
     }

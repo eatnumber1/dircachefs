@@ -4,7 +4,7 @@ load("//tools:tree_files.bzl", "tree_files")
 tree_files()
 
 # The pinned header (MODULE.bazel, linux_uapi_fuse_h) under the name a C
-# program includes it by. //dcfs:linux_uapi_fuse is the library over it (a
+# program includes it by. //fusewire:linux_uapi_fuse is the library over it (a
 # cc_library here would need the style checks' aspect, which has nothing of
 # ours to read in this package), so that `#include <linux/fuse.h>` in a
 # target that depends on it finds it before the sysroot's older copy
@@ -14,13 +14,13 @@ genrule(
     srcs = ["@linux_uapi_fuse_h//file"],
     outs = ["include/linux/fuse.h"],
     cmd = "cp $< $@",
-    visibility = ["//dcfs:__pkg__"],
+    visibility = ["//fusewire:__pkg__"],
 )
 
 # include/uapi/linux/fuse.h of each kernel the repository builds, read out of
 # its pinned tarball (MODULE.bazel, linux_*_tarball) and not vendored, so that
-# a kernel bump re-checks itself: //dcfs:fuse_layout_test compares the
-# table of what dcfs takes from the header (dcfs/fuse_layout_facts.inc) as
+# a kernel bump re-checks itself: //fusewire:fuse_layout_test compares the
+# table of what dcfs takes from the header (fusewire/fuse_layout_facts.inc) as
 # compiled against each of them. The tools are
 # the kernel build's (third_party/linux/linux.bzl): Debian's tar, which finds
 # its xz beside it.
@@ -41,7 +41,7 @@ tar -xJOf $(location @linux_%s_tarball//file) --occurrence=1 \\
         "//third_party/debian:trixie_host_tree",
         "//third_party/debian:xz",
     ],
-    visibility = ["//dcfs:__pkg__"],
+    visibility = ["//fusewire:__pkg__"],
 ) for series, release in [
     ("6_12", "6.12.122"),
     ("6_18", "6.18.68"),
@@ -53,7 +53,7 @@ tar -xJOf $(location @linux_%s_tarball//file) --occurrence=1 \\
 # build where a kernel bump (MODULE.bazel, linux_latest_tarball) leaves it
 # behind. A later kernel whose header differs from the pin is a pin bump
 # (README.md, "Updating the pin"). The output is read by
-# //dcfs:fuse_layout_facts_latest, so that the build of it runs this.
+# //fusewire:fuse_layout_facts_latest, so that the build of it runs this.
 genrule(
     name = "pin_is_newest_kernel",
     srcs = [
@@ -77,5 +77,5 @@ echo "// The vendored fuse.h is the newest built kernel's." > $@
         "//third_party/debian:cmp",
         "//third_party/debian:trixie_host_tree",
     ],
-    visibility = ["//dcfs:__pkg__"],
+    visibility = ["//fusewire:__pkg__"],
 )

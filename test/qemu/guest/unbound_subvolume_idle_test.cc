@@ -23,13 +23,13 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
-#include "dcfs/testonly/process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
+#include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -51,7 +51,7 @@ void SetName(Args &args, std::string_view name) {
 }
 
 absl::StatusOr<FileDescriptor> OpenDirectory(std::string_view path) {
-  return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+  return BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY);
 }
 
 // An empty subvolume `name` in the directory `dir`
@@ -201,7 +201,7 @@ class UnboundSubvolumeIdleTest : public ::testing::Test {
   absl::Status StatAll(const std::vector<std::string> &paths) const {
     for (const std::string &path : paths) {
       RETURN_IF_ERROR(
-          BackingFstatat(DirFd::Cwd(), Cached(path), AT_SYMLINK_NOFOLLOW)
+          BackingFstatat(DirFd::kCwd, Cached(path), AT_SYMLINK_NOFOLLOW)
               .status());
     }
     return absl::OkStatus();
@@ -251,7 +251,7 @@ class UnboundSubvolumeIdleTest : public ::testing::Test {
 // reads its inode.
 TEST_F(UnboundSubvolumeIdleTest, TheCounterSeesAReadOfTheDisk) {
   ASSERT_OK_AND_ASSIGN(uint64_t reads, ReadsAfterDrop([&]() -> absl::Status {
-                         return BackingFstatat(DirFd::Cwd(),
+                         return BackingFstatat(DirFd::kCwd,
                                                Src("plain/p0/file-39"),
                                                AT_SYMLINK_NOFOLLOW)
                              .status();

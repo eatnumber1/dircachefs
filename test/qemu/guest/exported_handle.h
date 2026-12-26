@@ -17,8 +17,8 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 
 namespace dcfs {
 
@@ -35,7 +35,7 @@ class ExportedHandle {
     ExportedHandle handle;
     handle.get().handle_bytes = kMaxHandleBytes;
     int mount_id = 0;
-    RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::Cwd(), path, handle.get(),
+    RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::kCwd, path, handle.get(),
                                           mount_id, flags));
     return handle;
   }

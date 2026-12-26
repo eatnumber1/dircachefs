@@ -13,10 +13,10 @@
 #include "absl/container/fixed_array.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
 #include "dcfs/mount_fds.h"
-#include "dcfs/span_of.h"
 
 namespace dcfs {
 namespace {

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // BenchRssBytes (bench/process.h) reads the VmRSS line of /proc/PID/status
 // (proc(5): "VmRSS:", then blanks, a number, " kB"): a running process, this
-// one, has a resident set above 0.
+// one, has a resident set above 0. And BenchDcfsProcess::Start ends when
+// the daemon does.
 #include <string_view>
 
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "bedrock/syscalls.h"
 #include "bench/process.h"
-#include "dcfs/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -44,6 +47,18 @@ TEST(BenchRssFromStatusTest, ALineWithNoNumberIsSaidAndReadsAsNone) {
 TEST(BenchRssFromStatusTest, NoVmRssLineIsNone) {
   EXPECT_EQ(BenchRssFromStatus("Name:\tdcfs\nVmSize:\t10 kB\n", 7), 0u);
   EXPECT_EQ(BenchRssFromStatus("", 7), 0u);
+}
+
+// A daemon that cannot be run mounts nothing. Its exit ends the wait, which has
+// no limit of time, and it is reaped.
+TEST(WaitMountedTest, ADaemonThatExitsFirstIsAnError) {
+  BenchDcfsProcess daemon;
+  EXPECT_THAT(daemon.Start("/nonexistent/dcfs", "/nonexistent/src",
+                           "/nonexistent/db", "/nonexistent/mnt", {}),
+              absl_testing::StatusIs(
+                  absl::StatusCode::kInternal,
+                  testing::HasSubstr("dcfs exited before /nonexistent/mnt")));
+  EXPECT_EQ(daemon.pid(), -1);
 }
 
 }  // namespace

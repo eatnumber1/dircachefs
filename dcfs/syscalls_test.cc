@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/syscalls.h"
+#include "bedrock/syscalls.h"
 
-#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
-#include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
+#include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "bedrock/ioctl_requests.h"           // IWYU pragma: keep
 
 // include-cleaner attributes ENOTBLK to this header, not <cerrno>.
 #include <asm-generic/errno-base.h>
@@ -65,17 +65,17 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/syscalls_flock.h"
-#include "dcfs/syscalls_process.h"
 #include "dcfs/syscalls_timerfd.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
-#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -92,7 +92,7 @@ class SyscallsTest : public ::testing::Test {
     const char *tmpdir = std::getenv("TEST_TMPDIR");
     ASSERT_NE(tmpdir, nullptr);
     ASSERT_OK_AND_ASSIGN(
-        tmpdir_, BackingOpenat(DirFd::Cwd(), tmpdir, O_PATH | O_DIRECTORY));
+        tmpdir_, BackingOpenat(DirFd::kCwd, tmpdir, O_PATH | O_DIRECTORY));
 
     // Create a test file
     ASSERT_OK_AND_ASSIGN(
@@ -419,7 +419,7 @@ TEST_F(SyscallsTest, StatxAndFstat) {
 TEST(SyscallsTmpfsTest, IoctlOnTmpfsIsEnottyWithTheErrnoPayload) {
   std::string path = "/tmp/dcfs_syscalls_test_tmpfs_XXXXXX";
   ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::mkstemp(path));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, path, 0), IsOk());
 
   uint32_t generation = 0;
   auto gen = BackingIoctl<FS_IOC_GETVERSION>(file, &generation);
@@ -435,7 +435,7 @@ TEST(SyscallsTmpfsTest, IoctlOnTmpfsIsEnottyWithTheErrnoPayload) {
 TEST(SyscallsTmpfsTest, ARefusedTypedIoctlNamesItsRequest) {
   std::string path = "/tmp/dcfs_syscalls_test_named_XXXXXX";
   ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::mkstemp(path));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, path, 0), IsOk());
 
   uint32_t generation = 0;
   absl::StatusOr<int> version =
@@ -504,7 +504,7 @@ TEST_F(SyscallsTest, NameToHandleAtRoundTrip) {
   // rejects O_PATH descriptors with EBADF -- tmpdir_ is O_PATH (see
   // SetUp), so a separate real fd is needed here.
   auto real_tmpdir_fd =
-      BackingOpenat(DirFd::Cwd(), ProcFdPath(tmpdir_), O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, ProcFdPath(tmpdir_), O_RDONLY | O_DIRECTORY);
   ASSERT_THAT(real_tmpdir_fd, IsOk());
   auto reopened_fd = BackingOpenByHandleAt(*real_tmpdir_fd, *handle, O_RDONLY);
   ASSERT_THAT(reopened_fd, IsOk());
@@ -559,14 +559,14 @@ TEST_F(SyscallsTest, PathXattrCallsOnAProcFdPath) {
 
 TEST_F(SyscallsTest, FchmodatAndUtimensatOnAProcFdPath) {
   const std::string path = ProcFdPath(file_);
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), path, 0640, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, path, 0640, 0), IsOk());
   auto st = BackingFstat(file_);
   ASSERT_THAT(st, IsOk());
   EXPECT_EQ(st->st_mode & 07777, 0640u);
 
   const struct timespec times[2] = {{.tv_sec = 1000, .tv_nsec = 0},
                                     {.tv_sec = 2000, .tv_nsec = 0}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), path, times, 0), IsOk());
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, path, times, 0), IsOk());
   st = BackingFstat(file_);
   ASSERT_THAT(st, IsOk());
   EXPECT_EQ(st->st_atim.tv_sec, 1000);
@@ -593,7 +593,7 @@ TEST_F(SyscallsTest, MkdtempAndMkstempMakeFreshNames) {
   ASSERT_OK_AND_ASSIGN(std::string made,
                        syscalls::mkdtemp(dir + "/dtemp_XXXXXX"));
   EXPECT_NE(made, dir + "/dtemp_XXXXXX");
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), made), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, made), IsOk());
   std::string pattern = dir + "/ftemp_XXXXXX";
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::mkstemp(pattern));
   EXPECT_NE(pattern, dir + "/ftemp_XXXXXX");
@@ -703,13 +703,13 @@ TEST_F(SyscallsTest, DupIsCloexecAndSameFile) {
 // (fsconfig's EINVAL: fs/fsopen.c, Linux v7.3-rc7).
 TEST(SyscallsMountApiTest, RefusalsCarryTheErrnoAndTheCall) {
   absl::StatusOr<FileDescriptor> picked =
-      syscalls::fspick(DirFd::Cwd(), "/no/such/mount", 0);
+      syscalls::fspick(DirFd::kCwd, "/no/such/mount", 0);
   EXPECT_EQ(StatusToErrno(picked.status()), ENOENT);
   EXPECT_THAT(picked, absl_testing::StatusIs(::testing::_,
                                              ::testing::HasSubstr("fspick")));
   std::string path = "/tmp/dcfs_syscalls_test_fsconfig_XXXXXX";
   ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::mkstemp(path));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, path, 0), IsOk());
   absl::Status keyless = syscalls::fsconfig(file, FSCONFIG_CMD_RECONFIGURE);
   EXPECT_EQ(StatusToErrno(keyless), EINVAL);
   EXPECT_THAT(keyless, absl_testing::StatusIs(
@@ -812,7 +812,7 @@ TEST(SyscallsCredentialsTest, PrctlParentDeathSignalRefusesWhatIsNoSignal) {
 absl::StatusOr<ino_t> NamespaceOfThread() {
   ASSIGN_OR_RETURN(
       FileDescriptor ns,
-      BackingOpenat(DirFd::Cwd(), "/proc/thread-self/ns/mnt", O_RDONLY));
+      BackingOpenat(DirFd::kCwd, "/proc/thread-self/ns/mnt", O_RDONLY));
   ASSIGN_OR_RETURN(struct stat st, BackingFstat(ns));
   return st.st_ino;
 }
@@ -827,8 +827,7 @@ TEST(SyscallsMountTest, SetnsEntersTheMountNamespaceOfTheDescriptor) {
       FileDescriptor ns,
       std::async(std::launch::async, []() -> absl::StatusOr<FileDescriptor> {
         RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
-        return BackingOpenat(DirFd::Cwd(), "/proc/thread-self/ns/mnt",
-                             O_RDONLY);
+        return BackingOpenat(DirFd::kCwd, "/proc/thread-self/ns/mnt", O_RDONLY);
       }).get());
   ASSERT_OK_AND_ASSIGN(struct stat of_ns, BackingFstat(ns));
   ASSERT_OK_AND_ASSIGN(ino_t original, NamespaceOfThread());
@@ -848,7 +847,7 @@ TEST(SyscallsMountTest, SetnsEntersTheMountNamespaceOfTheDescriptor) {
 // (kernel/nsproxy.c:setns, Linux v6.18).
 TEST(SyscallsMountTest, SetnsOfADescriptorOfNoNamespaceIsEinval) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
-                       BackingOpenat(DirFd::Cwd(), "/", O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, "/", O_RDONLY));
   absl::Status entered = syscalls::setns(dir, CLONE_NEWNS);
   EXPECT_EQ(StatusToErrno(entered), EINVAL);
   EXPECT_THAT(entered, StatusIs(::testing::_, ::testing::HasSubstr("setns(")));
@@ -856,10 +855,9 @@ TEST(SyscallsMountTest, SetnsOfADescriptorOfNoNamespaceIsEinval) {
 
 TEST(SyscallsMountTest, OpenTreeReturnsTheDescriptorOfTheMountAtThePath) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor tree,
-                       syscalls::open_tree(DirFd::Cwd(), "/tmp", 0));
+                       syscalls::open_tree(DirFd::kCwd, "/tmp", 0));
   ASSERT_OK_AND_ASSIGN(struct stat of_tree, BackingFstat(tree));
-  ASSERT_OK_AND_ASSIGN(struct stat of_dir,
-                       BackingFstatat(DirFd::Cwd(), "/tmp"));
+  ASSERT_OK_AND_ASSIGN(struct stat of_dir, BackingFstatat(DirFd::kCwd, "/tmp"));
   EXPECT_EQ(of_tree.st_dev, of_dir.st_dev);
   EXPECT_EQ(of_tree.st_ino, of_dir.st_ino);
   // OPEN_TREE_CLOEXEC is O_CLOEXEC (fs/namespace.c:vfs_open_tree, Linux
@@ -869,7 +867,7 @@ TEST(SyscallsMountTest, OpenTreeReturnsTheDescriptorOfTheMountAtThePath) {
 
 TEST(SyscallsMountTest, OpenTreeOfAMissingPathIsItsErrnoNamingTheCall) {
   absl::StatusOr<FileDescriptor> tree =
-      syscalls::open_tree(DirFd::Cwd(), "/tmp/no such directory", 0);
+      syscalls::open_tree(DirFd::kCwd, "/tmp/no such directory", 0);
   EXPECT_EQ(StatusToErrno(tree.status()), ENOENT);
   EXPECT_THAT(tree, StatusIs(::testing::_, ::testing::HasSubstr("open_tree(")));
 }
@@ -897,7 +895,7 @@ TEST(SyscallsMountTest, QuotactlWithNoSpecialIsEnodevForAnyCommandButSync) {
 TEST(SyscallsMountTest, MountSetattrMakesACloneOfTheMountPrivate) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
+      syscalls::open_tree(DirFd::kCwd, "/tmp", OPEN_TREE_CLONE));
   EXPECT_THAT(syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
                                       {.attr_set = 0,
                                        .attr_clr = 0,
@@ -943,7 +941,7 @@ TEST(SyscallsMountTest,
   EXPECT_THAT(unknown, StatusIs(::testing::_, ::testing::HasSubstr("fsopen(")));
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
-                       BackingOpenat(DirFd::Cwd(), "/", O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, "/", O_RDONLY));
   absl::Status config = syscalls::fsconfig(dir, FSCONFIG_CMD_CREATE);
   EXPECT_EQ(StatusToErrno(config), EINVAL);
   EXPECT_THAT(config,
@@ -964,11 +962,11 @@ TEST(SyscallsMountTest, MoveMountAttachesACloneOnADirectory) {
                        MakeTempDirectory("/tmp", "move_mount"));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
+      syscalls::open_tree(DirFd::kCwd, "/tmp", OPEN_TREE_CLONE));
   ASSERT_OK_AND_ASSIGN(struct statx of_clone,
                        BackingStatx(clone, "", AT_EMPTY_PATH, STATX_MNT_ID));
 
-  ASSERT_THAT(syscalls::move_mount(clone, "", DirFd::Cwd(), target,
+  ASSERT_THAT(syscalls::move_mount(clone, "", DirFd::kCwd, target,
                                    MOVE_MOUNT_F_EMPTY_PATH),
               IsOk());
   // Whatever fails below, the clone of /tmp leaves `target` (EINVAL: the
@@ -977,11 +975,11 @@ TEST(SyscallsMountTest, MoveMountAttachesACloneOnADirectory) {
   absl::Cleanup unmount = [&target] {
     EXPECT_THAT(StatusToErrno(BackingUmount2(target, MNT_DETACH)),
                 ::testing::AnyOf(0, EINVAL));
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), target, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, target, AT_REMOVEDIR), IsOk());
   };
 
   ASSERT_OK_AND_ASSIGN(struct statx of_target,
-                       BackingStatx(DirFd::Cwd(), target, 0, STATX_MNT_ID));
+                       BackingStatx(DirFd::kCwd, target, 0, STATX_MNT_ID));
   EXPECT_EQ(of_target.stx_mnt_id, of_clone.stx_mnt_id);
   // The open clone is a reference to the mount, which umount2 counts.
   ASSERT_THAT(syscalls::close(std::move(clone)), IsOk());
@@ -993,8 +991,8 @@ TEST(SyscallsMountTest, MoveMountAttachesACloneOnADirectory) {
 TEST(SyscallsMountTest, MoveMountOfAnEmptyPathIsItsErrnoNamingTheCall) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
-  absl::Status moved = syscalls::move_mount(clone, "", DirFd::Cwd(), "/tmp", 0);
+      syscalls::open_tree(DirFd::kCwd, "/tmp", OPEN_TREE_CLONE));
+  absl::Status moved = syscalls::move_mount(clone, "", DirFd::kCwd, "/tmp", 0);
   EXPECT_EQ(StatusToErrno(moved), ENOENT);
   EXPECT_THAT(moved,
               StatusIs(::testing::_, ::testing::HasSubstr("move_mount(")));
@@ -1005,7 +1003,7 @@ TEST(SyscallsMountTest, MoveMountOfAnEmptyPathIsItsErrnoNamingTheCall) {
 TEST(SyscallsMountTest, MountSetattrOfTwoPropagationTypesIsEinval) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
+      syscalls::open_tree(DirFd::kCwd, "/tmp", OPEN_TREE_CLONE));
   absl::Status set =
       syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
                               {.attr_set = 0,
@@ -1103,12 +1101,11 @@ TEST(SyscallsWrapperTest, ChdirAndGetuid) {
 // of a missing path is ENOENT.
 TEST(SyscallsWrapperTest, FchdirAndChroot) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                       BackingOpenat(DirFd::Cwd(), "/", O_PATH));
+                       BackingOpenat(DirFd::kCwd, "/", O_PATH));
   EXPECT_THAT(syscalls::fchdir(root), IsOk());
   EXPECT_THAT(syscalls::getcwd(), IsOkAndHolds("/"));
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor file,
-      BackingOpenat(DirFd::Cwd(), "/proc/self/stat", O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       BackingOpenat(DirFd::kCwd, "/proc/self/stat", O_RDONLY));
   EXPECT_EQ(StatusToErrno(syscalls::fchdir(file)), ENOTDIR);
   EXPECT_THAT(syscalls::chroot("."), IsOk());
   EXPECT_THAT(syscalls::getcwd(), IsOkAndHolds("/"));

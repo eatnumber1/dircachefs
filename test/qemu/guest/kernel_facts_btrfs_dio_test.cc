@@ -52,11 +52,11 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -118,7 +118,7 @@ bool BouncesChecksummedDirectWrites(std::string_view release) {
 // Linux v6.18).
 absl::StatusOr<uint64_t> Ino(std::string_view path) {
   ASSIGN_OR_RETURN(struct stat st,
-                   BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+                   BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
   return st.st_ino;
 }
 
@@ -200,7 +200,7 @@ TEST_F(BtrfsDioFactsTest, ADirectWriteToANocowFileAddsADirectOrderedExtent) {
   }
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, path, O_RDONLY));
     int flags = FS_NOCOW_FL;
     ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags), IsOk());
   }

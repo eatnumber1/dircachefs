@@ -13,9 +13,9 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/test_environment.h"
@@ -123,7 +123,7 @@ class ScriptTest : public ::testing::Test {
     guest_ = absl::StrCat(root_, "/test/qemu/guest");
     for (const std::string &dir : {absl::StrCat(root_, "/test"),
                                    absl::StrCat(root_, "/test/qemu"), guest_}) {
-      ASSERT_THAT(dcfs::BackingMkdirat(DirFd::Cwd(), dir, kDirectoryMode),
+      ASSERT_THAT(dcfs::BackingMkdirat(DirFd::kCwd, dir, kDirectoryMode),
                   absl_testing::IsOk());
     }
     ASSERT_THAT(dcfs::WriteStringToFile(

@@ -9,14 +9,17 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/ci_runners.h"
 #include "tools/guest_test_graph.h"
 #include "tools/test_environment.h"
 
@@ -143,19 +146,13 @@ std::string KernelLabelOf(std::string_view kernel) {
                           : absl::StrCat("//test/env:kernel_", kernel);
 }
 
-// The world of the planted graphs: the three kernels, and a CI that runs on
-// a nightly schedule the manual guest tests with a kernel's tag.
+// The world of the planted graphs: the three kernels, and a night that runs
+// the manual targets of Native().
 KernelPinWorld World() {
   KernelPinWorld world;
   world.dcfs = {std::string(kDcfs)};
   world.kernels = {.names = {"6_18", "6_12", "latest"}, .default_name = "6_18"};
-  world.ci =
-      "on:\n  schedule:\n    - cron: \"11 8 * * *\"\n"
-      "jobs:\n  kernels-nightly:\n"
-      "    if: ${{ github.event.schedule == '11 8 * * *' }}\n"
-      "    steps:\n      - name: a step\n"
-      "        run: go --tag=dcfs-kernel-6-12 --tag=dcfs-kernel-7-3 "
-      "--include-manual\n";
+  world.run_every_night = {"//t:x_test_6_12", "//t:x_test_latest"};
   return world;
 }
 
@@ -244,9 +241,9 @@ TEST(KernelPinProblems, ATargetWithoutDcfsBesideOneWithItIsEnough) {
 }
 
 TEST(KernelPinProblems, AManualTargetNoJobRunsDoesNotCountAsRunning) {
-  Rules rules = Native();
-  rules["//t:x_test_6_12"].tags = {"manual"};  // not tagged for the night
-  EXPECT_THAT(KernelPinProblems(Pin(), Defined(), rules, World()),
+  KernelPinWorld world = World();
+  world.run_every_night.erase("//t:x_test_6_12");
+  EXPECT_THAT(KernelPinProblems(Pin(), Defined(), Native(), world),
               ElementsAre(AllOf(HasSubstr("6_12"), HasSubstr("every night"),
                                 HasSubstr("fix: "))));
 }
@@ -330,6 +327,43 @@ TEST(KernelPinProblems, ANativeTargetWithoutAFilterBesideOneWithIsEnough) {
 
 // The real tree.
 
+// The manual tests of `rules` that a job of the workflow `ci` runs every
+// night: what KernelPinWorld::run_every_night asks for.
+absl::btree_set<std::string> ManualTestsOfTheNight(const Rules &rules,
+                                                   std::string_view ci,
+                                                   const Suites &suites) {
+  absl::btree_set<std::string> labels;
+  for (const auto &[label, rule] : rules) {
+    if (absl::EndsWith(rule.kind, "_test") &&
+        absl::c_linear_search(rule.tags, "manual") &&
+        !RunnerOf(label, rule, ci, suites, /*nightly=*/true).empty()) {
+      labels.insert(label);
+    }
+  }
+  return labels;
+}
+
+TEST(ManualTestsOfTheNight, AreThoseANightlyJobSelectsByTagOrSuite) {
+  constexpr std::string_view kCi =
+      "on:\n  schedule:\n    - cron: \"11 8 * * *\"\n"
+      "    - cron: \"0 4 * * 0\"\n"
+      "jobs:\n  kernels-nightly:\n"
+      "    if: ${{ github.event.schedule == '11 8 * * *' }}\n"
+      "    steps:\n      - name: a step\n"
+      "        run: go --tag=dcfs-kernel-6-12 --include-manual //t:daily\n"
+      "  kernels-weekly:\n"
+      "    if: ${{ github.event.schedule == '0 4 * * 0' }}\n"
+      "    steps:\n      - name: a step\n"
+      "        run: go --tag=dcfs-kernel-7-3 --include-manual\n";
+  Rules rules = Native();
+  rules["//t:in_a_suite"] = MakeRule("cc_test", {}, {"manual"});
+  rules["//t:of_nobody"] = MakeRule("cc_test", {}, {"manual"});
+  // The weekly job's target and the one that is not manual are left out.
+  EXPECT_THAT(
+      ManualTestsOfTheNight(rules, kCi, {{"//t:daily", {"//t:in_a_suite"}}}),
+      ElementsAre("//t:in_a_suite", "//t:x_test_6_12"));
+}
+
 std::string Slurp(std::string_view variable) {
   absl::StatusOr<std::string> text =
       ReadFileToString(RequiredVariable(variable));
@@ -345,8 +379,10 @@ TEST(IsProductSource, IsASourceOfDcfsThatIsNoTestAndNoTestonly) {
   EXPECT_TRUE(IsProductSource("dcfs/schema.sql"));
   EXPECT_FALSE(IsProductSource("dcfs/released_schemas/schema_v21.sql"));
   EXPECT_TRUE(IsProductSource("dcfs/a.h"));
+  EXPECT_TRUE(IsProductSource("bedrock/a.cc"));
+  EXPECT_TRUE(IsProductSource("fusewire/a.cc"));
   EXPECT_FALSE(IsProductSource("dcfs/a_test.cc"));
-  EXPECT_FALSE(IsProductSource("dcfs/testonly/files.h"));
+  EXPECT_FALSE(IsProductSource("bedrock/testonly/files.h"));
   EXPECT_FALSE(IsProductSource("test/qemu/guest/a.cc"));
   EXPECT_FALSE(IsProductSource("dcfs/BUILD.bazel"));
 }
@@ -378,7 +414,7 @@ TEST(RealTree, EveryPinnedCaseExistsAndRunsWithoutDcfsOnEveryKernel) {
     world.kernels.names.emplace_back(name);
   }
   world.kernels.default_name = RequiredVariable("DEFAULT_KERNEL");
-  world.ci = Slurp("CI_YML");
+  Suites suites;
   for (std::string_view word : absl::StrSplit(RequiredVariable("SUITE_TESTS"),
                                               ' ', absl::SkipEmpty())) {
     std::pair<std::string_view, std::string_view> pair =
@@ -388,12 +424,13 @@ TEST(RealTree, EveryPinnedCaseExistsAndRunsWithoutDcfsOnEveryKernel) {
     ASSERT_TRUE(tests.ok()) << pair.second << ": " << tests.status();
     for (std::string_view test :
          absl::StrSplit(*tests, '\n', absl::SkipEmpty())) {
-      world.suites[std::string(pair.first)].insert(std::string(test));
+      suites[std::string(pair.first)].insert(std::string(test));
     }
   }
   EXPECT_THAT(world.kernels.names, SizeIs(3));
   EXPECT_THAT(pins, ::testing::Not(IsEmpty()));
   Rules rules = ReadGuestGraph(Slurp("TEST_GRAPH"));
+  world.run_every_night = ManualTestsOfTheNight(rules, Slurp("CI_YML"), suites);
   EXPECT_THAT(KernelPinProblems(pins, defined, rules, world), IsEmpty());
 }
 

@@ -8,8 +8,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <initializer_list>
-#include <iostream>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,9 +17,10 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/span_of.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "absl/strings/str_format.h"
+#include "bedrock/span_of.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
@@ -461,8 +462,8 @@ TEST(ObservedShapesFileTest, HasTheThreePinnedKernelsInSortedForm) {
   for (const auto &[release, keys] : table) {
     EXPECT_FALSE(keys.empty()) << release;
   }
-  std::cout << "keys the kernels do not all send:\n"
-            << KernelDifferences(table) << "\n";
+  absl::PrintF("keys the kernels do not all send:\n%s\n",
+               KernelDifferences(table));
 }
 
 }  // namespace

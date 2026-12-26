@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 
 #include <fcntl.h>
 #include <linux/btrfs.h>
@@ -22,13 +22,13 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
-#include "dcfs/testonly/process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
+#include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -157,13 +157,13 @@ TEST(IdmapDetachedMountTest, TheCloneShowsTheMappedOwners) {
   constexpr uid_t kRootOutside = 1000;
   ASSERT_OK_AND_ASSIGN(std::string dir, MakeTempDirectory("/tmp", "idmap"));
   absl::Cleanup remove = [&dir] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, dir, AT_REMOVEDIR), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor userns,
                        UserNamespaceMappingRootTo(kRootOutside));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
+      syscalls::open_tree(DirFd::kCwd, "/tmp", OPEN_TREE_CLONE));
 
   ASSERT_THAT(IdmapDetachedMount(clone, userns), IsOk());
   ASSERT_OK_AND_ASSIGN(

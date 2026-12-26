@@ -191,20 +191,21 @@ test. The gate cannot normalize it: a guest's `CALIBRATION` line is in the
 test log, which `--test_output=errors` does not print for a passing test.
 
 A landing started by hand gives itself, and the Bazel servers of its lane, a
-CPU group of its own while it runs (`dcfs-landing-PID.scope`, weight 1000, one
+CPU group of its own while it runs (`dcfs-landing-PID.scope`, weight 300, one
 `busctl` call to the user's systemd), so that the dozen other Bazel commands of
 this machine do not starve it; when it ends, the servers that live on go to a
-group of weight 100. With the same three commits at a load of 70 to 90 the run
-set took 67 s instead of 295 s, the coverage analysis 236 s instead of 360 s
-and the diff coverage 304 s instead of 499 s (2026-12-24). It changes speed
-only: a call that fails is one line, and no verdict reads it. CI's modes ask
-for none (`tools/history_gate_main.cc`, "CPU group").
+group of weight 100 in the slice all lanes share. With the same three commits
+at a load of 70 to 90 the run set took 67 s instead of 295 s, the coverage
+analysis 236 s instead of 360 s and the diff coverage 304 s instead of 499 s
+(2026-12-24, with weight 1000). It changes speed only: a call that fails is one
+line, and no verdict reads it. CI's modes ask for none
+(`tools/history_gate_main.cc`, "CPU group").
 
 | Where | What runs | Source |
 |---|---|---|
 | Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--config=presubmit` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
 | Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
-| CI (GitHub Actions) | every job, per push and weekly, with what each runs and needs | `README.md`, "Continuous integration"; `.github/workflows/ci.yml` |
+| CI (GitHub Actions) | every job, per push and weekly, with what each runs and needs | `docs/ci.md`; `.github/workflows/ci.yml` |
 | Mutation rotation | a seventh of all mutants a night | `mutation.yml` |
 | By name only | the `manual` targets: `bazel query 'attr(tags, manual, tests(//...))'` | |
 
@@ -368,7 +369,7 @@ mechanical check.
 invocations in 288 files under `dcfs/`, `test/`, `bench/` and `tools/` on
 that day (`git grep -E '^\s*(TEST|TEST_F|TEST_P)\('`). They run in guests as
 `qemu_cc_test`, or as `wrapped_qemu_cc_test` where a link-time fake is in the
-binary (`dcfs/testonly/wrapper_calls.bzl`). The large `dir_cache_fs_test.cc`
+binary (`test/qemu/wrapper_calls.bzl`). The large `dir_cache_fs_test.cc`
 is split by `--gtest_filter` into the trace, fault sweep, interrupt sweep,
 slope and crash-during-recovery targets in `dcfs/BUILD.bazel`; the same
 filters also split off `FailedRestoreTest`.
@@ -393,7 +394,7 @@ no other test; the wrapped symbols are in the `linkopts` of the targets in
 targets, `name_to_handle_at`, `open_by_handle_at`, `statx`, `syncfs` and the
 calls through which `backing.cc` reaches the backing). A wrapped target
 declares what its run covers (`wrappers = "suite"`, `"scenario"` or `"off"`),
-and `dcfs/testonly/wrapper_calls.h` fails the run when a wrapper that should
+and `bedrock/testonly/wrapper_calls.h` fails the run when a wrapper that should
 fire never did, so a fault branch cannot go unexercised unseen
 (`//tools:wrap_binds_tree_test`). Each wrapped call aborts the harness if a
 transaction or statement cursor is open (`NoTransactionAt`,
@@ -937,7 +938,7 @@ MemorySanitizer (`--config=msan`) finds a read of memory nothing initialised:
 the guest's own tests under it, with an instrumented libc++ built from
 llvm-project's source (`third_party/libcxx_msan/README.md`), and the syscall
 layer saying what the kernel wrote through the calls MSan does not intercept
-(`dcfs/msan.h`). Its reports are not
+(`bedrock/msan.h`). Its reports are not
 symbolized in the guest (no `llvm-symbolizer` there): they name module and
 offset, which the host symbolizes against the binary the build made.
 The image's copy of a program has no debug sections (the BUILD rules that
@@ -1107,7 +1108,7 @@ with a self-check (`run_qemu_cost_test`, `strace_lib_test`,
 | FUSE requests by opcode per user-level operation | `request_budgets.txt`; `request_counts_test` | e.g. `ls -l` of 100 entries | none |
 | Guest cost totals | none (reports on the COST and COST-DAEMON lines) | the disks' counts, the checked daemon's counters and the daemon's syscalls per file | none held: the request stream the kernel sends varies between identical runs; per-request costs are pinned exactly by `dcfs/transaction_counts.txt` |
 | Slopes | `//dcfs:dir_cache_fs_slope_test` | SQLite statement steps, transactions, durable WAL fsyncs and backing syscalls of each operation class at N = 100 and 1000, bounded by `a*N + b` (`kSlopeBounds` in `dcfs/dir_cache_fs_test.cc`) | the bound |
-| Instructions of each operation | `dcfs/instruction_counts.txt`; `//dcfs:instruction_counts_test_uml` | the instructions the request loop runs for 100 each of lookup, getattr, create, 4 KiB write, fsync, readdir of 100, rename, unlink and release, counted by callgrind in a UML guest with time travel, of the `-c opt` build (dcfs, SQLite, Abseil and libc; not the test's own hooks, which are taken out by name, and any other test code in the loop fails the test); the same binary gives the same counts in every run, over layouts and host CPUs | `kInstructionPolicyPercent` (1%) above (explain the work) or below (lower the pin); a policy, not noise. The pins file is a ratchet (`# shrink-only: count prefix=op/`): a pin that rises needs a `Grows:` trailer |
+| Instructions of each operation | `dcfs/instruction_counts.txt`; `//dcfs:instruction_counts_test_uml` | the instructions the request loop runs for 100 each of lookup, getattr, create, 4 KiB write, fsync, readdir of 100, rename, unlink, release and readlink, counted by callgrind in a UML guest with time travel, of the `-c opt` build (dcfs, SQLite, Abseil and libc; not the test's own hooks, which are taken out by name, and any other test code in the loop fails the test); the same binary gives the same counts in every run, over layouts and host CPUs | `kInstructionPolicyPercent` (1%) above (explain the work) or below (lower the pin); a policy, not noise. The pins file is a ratchet (`# shrink-only: count prefix=op/`): a pin that rises needs a `Grows:` trailer |
 
 Reading the table honestly:
 

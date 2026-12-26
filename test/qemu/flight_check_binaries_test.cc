@@ -20,7 +20,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/subprocess.h"
+#include "bedrock/subprocess.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/flight_decoder_test_helpers.h"

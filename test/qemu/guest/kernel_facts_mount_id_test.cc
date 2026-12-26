@@ -41,11 +41,11 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -104,7 +104,7 @@ class MountIdFactsTest : public ::testing::Test {
     RETURN_IF_ERROR(BackingMount(
         "/dev/vdc", mount_point_, "ext4", 0,
         "commit=3600,noinit_itable,no_prefetch_block_bitmaps,nodiscard"));
-    return BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY);
+    return BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY);
   }
 
   std::string mount_point_;
@@ -125,6 +125,11 @@ TEST_F(MountIdFactsTest, EachMountOfTheDeviceHasANewLargerId) {
   for (size_t i = 1; i < ids.size(); ++i) {
     EXPECT_GT(ids[i], ids[i - 1]) << "cycle " << i;
   }
+  // They count up from 2^31 (fs/namespace.c:mnt_alloc_id), so a boot's stay
+  // far below the 2^63 of a signed integer.
+  constexpr uint64_t kFirst = uint64_t{1} << 31;
+  EXPECT_GE(ids.front(), kFirst);
+  EXPECT_LT(ids.back(), 2 * kFirst);
 }
 
 // An open descriptor keeps its mount's id: a remount keeps the mount, and
@@ -143,7 +148,7 @@ TEST_F(MountIdFactsTest, ARemountKeepsTheIdAndABindMountHasAnother) {
       IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor bound,
-      BackingOpenat(DirFd::Cwd(), bind, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, bind, O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(MountId(bound), IsOkAndHolds(Ne(id)));
   EXPECT_THAT(MountId(root), IsOkAndHolds(id));
   bound = FileDescriptor();

@@ -16,12 +16,12 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -67,7 +67,7 @@ TEST(UnixSocketFactsTest, ADatagramSocketConnectsAgainToANewPeer) {
                        syscalls::mkdtemp("/dev/unix-socket-XXXXXX"));
   std::string path = absl::StrCat(dir, "/log");
   ASSERT_OK_AND_ASSIGN(FileDescriptor directory,
-                       BackingOpenat(DirFd::Cwd(), dir, O_PATH));
+                       BackingOpenat(DirFd::kCwd, dir, O_PATH));
   ASSERT_OK_AND_ASSIGN(FileDescriptor peer,
                        syscalls::socket(AF_UNIX, SOCK_DGRAM, 0));
   ASSERT_THAT(Bind(peer, path), IsOk());
@@ -92,7 +92,7 @@ TEST(UnixSocketFactsTest, ADatagramSocketConnectsAgainToANewPeer) {
   }
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor drop,
-      BackingOpenat(DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY));
+      BackingOpenat(DirFd::kCwd, "/proc/sys/vm/drop_caches", O_WRONLY));
   ASSERT_THAT(BackingWrite(drop, "3", 1), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor name,
                        syscalls::openat2(directory, "log", O_PATH,

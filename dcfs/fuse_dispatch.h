@@ -4,9 +4,9 @@
 
 #include "absl/status/statusor.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/fuse_init_policy.h"
-#include "dcfs/fuse_request.h"
-#include "dcfs/fuse_wire.h"
+#include "fusewire/fuse_init_policy.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/fuse_wire.h"
 
 namespace dcfs {
 

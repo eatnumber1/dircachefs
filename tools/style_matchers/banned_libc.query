@@ -1,0 +1,8 @@
+# docs/style.md 1.2 (rule-banned-libc-strings): the string functions of libc
+# that Abseil has a substitute for are banned everywhere, tests included:
+# absl::SimpleAtoi, SimpleAtof, SimpleAtod and SimpleHexAtoi for the ato*,
+# strto* and *scanf families; absl::StrCat and StrAppend for strcpy, strcat
+# and their kin; absl::StrSplit for strtok and strsep. The printf family is
+# program_output's. Any use of the name is a finding, also one that takes its
+# address. The rest of <cstring> (strlen, memcpy) is not here.
+match declRefExpr(ours, to(functionDecl(hasAnyName("::atoi", "::atol", "::atoll", "::atof", "::strtol", "::strtoll", "::strtoul", "::strtoull", "::strtoimax", "::strtoumax", "::strtof", "::strtod", "::strtold", "::sscanf", "::fscanf", "::scanf", "::vsscanf", "::vfscanf", "::vscanf", "::strcpy", "::strncpy", "::stpcpy", "::stpncpy", "::strcat", "::strncat", "::strtok", "::strtok_r", "::strsep")))).bind("banned_libc")

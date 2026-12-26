@@ -22,10 +22,14 @@ is removed or tracked. Commits are unaffected.
 # Every package with a BUILD.bazel file ("" is the root package).
 TREE_PACKAGES = [
     "",
+    "bedrock",
+    "bedrock/testonly",
     "bench",
     "dcfs",
     "dcfs/testonly",
     "docs/plan/followups",
+    "examples/loopback",
+    "fusewire",
     "formal",
     "formal/spec_check",
     "man",
@@ -72,7 +76,6 @@ TREE_PACKAGES = [
     "tools/kernel_bugs/btrfs_failed_inode_read",
     "tools/kernel_bugs/ext4_casefold_tune",
     "tools/licence_use",
-    "tools/man",
     "tools/parser_proof",
     "tools/mutation",
     "tools/release",

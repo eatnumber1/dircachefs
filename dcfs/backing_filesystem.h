@@ -16,7 +16,7 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/subvolume.h"  // IWYU pragma: export
 
@@ -60,18 +60,22 @@ enum class SyncScheme {
   // xfs: the same, and after each the filesystem is asked whether it has shut
   // down (CheckStillRunning): a directory's fsync then returns 0 all the same
   // (fs/xfs/xfs_file.c:xfs_dir_fsync, Linux v6.18).
+  // Pinned: XfsLogFailureFactsTest.ADirectoryFsyncAnswersZeroAfterASyncfsFailed
   kEachObjectAndAsk,
   // btrfs: one commit of the whole filesystem (BTRFS_IOC_START_SYNC and
   // _WAIT_SYNC), and an fsync of each written file, whose size may join a
   // transaction only after its data is written; then START_SYNC again, which
   // alone tells whether the filesystem had failed (fs/btrfs/transaction.c,
   // Linux v6.12, v6.18, v7.3-rc7).
+  // Pinned: BtrfsAbortFactsTest.StartSyncAndStatvfsSayStoppedWaitSyncDoesNot
   kOneCommit,
   // ext4 with a journal: the written files' data, and one fsync of the root,
   // which commits all there is; but its 0 says nothing over a journal that
   // aborted while idle, which only a later change that must start a journal
   // handle finds out (fs/ext4/ext4_jbd2.c:ext4_journal_check_start). The rows
   // wait for the next one of dcfs's own (Context::dirty.proved_at).
+  // Pinned: AppendFactsTest.TheRootsFsyncKeepsTheAppendWithDioreadNolock
+  // Pinned: Ext4AbortFactsTest.OnlyThreeKindsOfChangeReturnZeroTheFirstTime
   kOneCommitProvedLater,
 };
 
@@ -97,13 +101,15 @@ struct BackingFilesystem {
   std::optional<uint64_t> empty_subvolume_dir_ino = std::nullopt;
 
   // Whether the kernel answers, from memory alone, an open for reading, a
-  // write lease and a statx of an inode a descriptor pins
-  // (kernel_facts_lease_test, TheQuestionReadsNothingAndMovesNoAccessTime).
-  // Generically not known to, and dcfs's stop, which must wait for nothing,
-  // then makes none of them. A network file system asks its server, which may
-  // be away, for as long as it is: NFS at the open (fs/nfs/nfs4proc.c:
-  // nfs4_run_open_task's rpc_wait_for_completion_task), at the statx
-  // (fs/nfs/inode.c:nfs_getattr) and at the close (nfs4_do_close), Linux v6.18.
+  // write lease and a statx of an inode a descriptor pins (local ones do:
+  // LeaseFactsTest.TheQuestionReadsNothingAndMovesNoAccessTime). Generically
+  // not known to, and dcfs's stop, which must wait for nothing, then makes none
+  // of them. A network file system asks its server, which may be away, for as
+  // long as it is: NFS at the open (fs/nfs/nfs4proc.c: nfs4_run_open_task's
+  // rpc_wait_for_completion_task), at the statx (fs/nfs/inode.c:nfs_getattr)
+  // and at the close (nfs4_do_close), Linux v6.18.
+  // Read, not pinned: if NFS did answer from memory, the stop would only leave
+  // unasked what it could ask
   bool inode_answers_from_memory = false;
 
   // Whether a close(2) of a file that was written does something on the
@@ -113,6 +119,12 @@ struct BackingFilesystem {
   // dcfs then closes a descriptor of its own for the program's; ext4, xfs,
   // btrfs and tmpfs have no such operation.
   bool flushes_at_close = true;
+
+  // Whether a file may be append-only or immutable (FS_APPEND_FL and
+  // FS_IMMUTABLE_FL), which refuses opens for writing that its mode allows.
+  // Generically it may. An NFS client has no such flags: it sets neither
+  // S_APPEND nor S_IMMUTABLE (fs/nfs, Linux v6.12, v6.18, v7.3-rc7).
+  bool has_inode_flags = true;
 
   // Whether FS_IOC_GETVERSION gives an inode's generation. Generically asked,
   // and unknown where it is no request of the filesystem's; an NFS client has
@@ -127,6 +139,7 @@ struct BackingFilesystem {
   // no list (fs/nfsd/nfs4acl.c:nfsd4_get_nfs4_acl, Linux v6.18). The filesystem
   // lists the same ones for every object but a symlink (Context::
   // derived_xattr_names).
+  // Pinned: NfsFactsTest.EveryObjectButASymlinkListsTheAcl
   std::string_view derived_xattrs = {};
 
   // Whether the flags of the source's mount say how a read moves an access time
@@ -137,20 +150,21 @@ struct BackingFilesystem {
   // Whether the attributes of a directory's children come with their names, if
   // the names read last are looked up before the next are read: an NFS client
   // asks for both only then (fs/nfs/dir.c:nfs_use_readdirplus, Linux v6.12 and
-  // v6.18), and else each lookup is a request (kernel_facts_nfs_test,
-  // TheCallsOfAColdListingOfManyNames). On a disk, whose directory and inodes
-  // are apart, each turn is a seek or two, so generically the names are read
-  // first, all of them.
+  // v6.18), and else each lookup is a request. On a disk, whose
+  // directory and inodes are apart, each turn is a seek or two, so generically
+  // the names are read first, all of them.
+  // Pinned: NfsFactsTest.TheCallsOfAColdListingOfManyNames
   bool attributes_come_with_names = false;
 
   // Whether the removal of a name of a file that a descriptor holds, dcfs's own
-  // O_PATH one too, only renames it, to be removed with a later request that
-  // nobody waits for: an NFS client's .nfsXXXX (fs/nfs/dir.c:nfs_unlink and
-  // nfs_rename, Linux v6.12 and v6.18). The link count and the directory's
-  // times that dcfs reads after the removal are then not the last
-  // (nfs_removal_test), so it takes no descriptor before one, and lets go of a
-  // written file's (DirCacheFS::HoldForRemoval), and what else refers to the
-  // object by the kernel gets ESTALE.
+  // O_PATH one too, only renames it, for a later request nobody waits for to
+  // remove: an NFS client's .nfsXXXX (fs/nfs/dir.c:nfs_unlink and nfs_rename,
+  // Linux v6.12 and v6.18). The link count and the directory's times read after
+  // the removal are then not the last (nfs_removal_test), so dcfs takes no
+  // descriptor before one, and lets go of a written file's (DirCacheFS::
+  // HoldForRemoval); what else refers to the object gets ESTALE.
+  // Pinned: NfsFactsTest.AnUnlinkBesideAHeldNameRenamesAndTheParentChangesAtTheClose
+  // Pinned: NfsFactsTest.ARenameOverAFileThatIsHeld
   bool removal_renames_held_files = false;
 
   // Whether the server decides who gets in by an NFSv4 ACL, which the client
@@ -193,13 +207,13 @@ void AskHowToSync(int64_t f_type, const FileDescriptor &fd,
 
 // The btrfs handle of the root directory of the subvolume whose tree id is
 // `tree_id`: objectid 256 (BTRFS_FIRST_FREE_OBJECTID) and generation 0, which
-// fs/btrfs/export.c:btrfs_get_dentry does not check
-// (kernel_facts_btrfs_subvol_test's B4). The layout is
+// fs/btrfs/export.c:btrfs_get_dentry does not check. The layout is
 // include/linux/exportfs.h's fid_type FILEID_BTRFS_WITHOUT_PARENT (0x4d, not
 // UAPI) and the first 20 bytes of fs/btrfs/export.h:struct btrfs_fid (packed,
 // native byte order; btrfs_encode_fh, BTRFS_FID_SIZE_NON_CONNECTABLE, v6.18).
 // On any other file system the handle names no object, and the kernel
 // answers ESTALE.
+// Pinned: SubvolFactsTest.ASubvolumeRootsHandleIsInode256OfItsTree
 FileHandle SubvolumeRootHandle(uint64_t tree_id);
 
 // How the file system whose statfs(2) f_type is `f_type` identifies itself:
@@ -239,9 +253,9 @@ absl::StatusOr<BtrfsIdentity> GetBtrfsIdentity(const FileDescriptor &fd);
 // The tree id and uuid of the btrfs subvolume `fd` (which may be O_PATH) is
 // in, from BTRFS_IOC_GET_SUBVOL_INFO (fs/btrfs/ioctl.c:
 // btrfs_ioctl_get_subvol_info, Linux v6.18). ENOTTY for an inode on another
-// filesystem, and for a snapshot's placeholder of a nested subvolume
-// (kernel_facts_btrfs_subvol_test's
-// ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume).
+// filesystem, and for a snapshot's placeholder of a nested subvolume.
+// Pinned: SubvolFactsTest.GetSubvolInfoNamesTheTreeUuidAndWhereItIsLinked
+// Pinned: SubvolFactsTest.ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume
 absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd);
 
 // SyncScheme::kOneCommit's two calls. StartFilesystemCommit starts a commit of
@@ -251,6 +265,7 @@ absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd);
 // (fs/btrfs/transaction.c:start_transaction, Linux v6.18), but for a commit
 // that fails while it looks for it: only the 0 of one begun later says that all
 // before it succeeded.
+// Pinned: BtrfsAbortFactsTest.StartSyncAndStatvfsSayStoppedWaitSyncDoesNot
 absl::StatusOr<uint64_t> StartFilesystemCommit(const FileDescriptor &fd);
 absl::Status WaitFilesystemCommit(const FileDescriptor &fd,
                                   uint64_t transaction);

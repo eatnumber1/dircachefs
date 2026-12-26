@@ -26,13 +26,13 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/files.h"
-#include "tools/base/environment.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/environment.h"
+#include "bedrock/fd.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
 
 namespace {
 
@@ -50,7 +50,7 @@ absl::Status Run() {
   constexpr auto kMode = 0644;
   ASSIGN_OR_RETURN(
       dcfs::FileDescriptor record,
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), directory + "/curl.record",
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, directory + "/curl.record",
                           O_WRONLY | O_CREAT | O_APPEND, kMode));
   std::string entry = absl::StrCat(
       "ARGV\n", absl::StrReplaceAll(arguments, {{std::string(1, '\0'), "\n"}}),

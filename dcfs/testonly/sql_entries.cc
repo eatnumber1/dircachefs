@@ -44,7 +44,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
-#include "dcfs/clock_reading.h"
+#include "bedrock/clock_reading.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"

@@ -14,17 +14,13 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "dcfs/testonly/dm_device.h"
+#include "bedrock/testonly/dm_device.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {
 
 // "ok", or the errno's name.
 std::string Result(const absl::Status &status);
-
-// Whether the running kernel is Linux `major`.`minor` or later, by uname(2)'s
-// release.
-absl::StatusOr<bool> KernelIsAtLeast(int major, int minor);
 
 // The variant's filesystem ("ext4", "xfs" or "btrfs"): vdb's, where TestTmp()
 // lives, which vdc shares.

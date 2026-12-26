@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#ifndef BEDROCK_PROC_FILE_H_
+#define BEDROCK_PROC_FILE_H_
+
+#include <string>
+#include <string_view>
+
+#include "absl/status/statusor.h"
+
+namespace dcfs {
+
+// The whole text of the procfs or sysfs file at `path`
+// (/proc/self/mountinfo, /proc/<pid>/task/<tid>/status,
+// /sys/dev/block/M:N/uevent), read to its end. procfs makes each one
+// as it is read; nothing on the backing filesystem is touched.
+absl::StatusOr<std::string> ReadProcFile(std::string_view path);
+
+// The mount table of this process's mount namespace (proc_pid_mountinfo(5)),
+// whole.
+absl::StatusOr<std::string> ReadMountinfo();
+
+}  // namespace dcfs
+
+#endif  // BEDROCK_PROC_FILE_H_

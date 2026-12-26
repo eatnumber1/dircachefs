@@ -13,16 +13,16 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
 
 namespace dcfs {
 
 absl::StatusOr<FileDescriptor> CloneOf(std::string_view path,
                                        unsigned int flags) {
   ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), path, O_PATH | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, path, O_PATH | O_DIRECTORY));
   return syscalls::open_tree(at, "", OPEN_TREE_CLONE | AT_EMPTY_PATH | flags);
 }
 
@@ -47,7 +47,7 @@ absl::StatusOr<FileDescriptor> NewNamespace(bool make_private) {
                  RETURN_IF_ERROR(BackingMount(nullptr, "/", nullptr,
                                               MS_REC | MS_PRIVATE, nullptr));
                }
-               return BackingOpenat(DirFd::Cwd(), "/proc/thread-self/ns/mnt",
+               return BackingOpenat(DirFd::kCwd, "/proc/thread-self/ns/mnt",
                                     O_RDONLY);
              })
       .get();

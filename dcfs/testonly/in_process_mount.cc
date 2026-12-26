@@ -17,26 +17,26 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/file_clock.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/termination_signals.h"
 #include "dcfs/backing.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/fd.h"
-#include "dcfs/file_clock.h"
 #include "dcfs/fuse_dispatch.h"
-#include "dcfs/fuse_mount.h"
-#include "dcfs/interrupts.h"
-#include "dcfs/kernel_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/session_loop.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/termination_signals.h"
 #include "dcfs/testonly/seeded_bitgen.h"
+#include "fusewire/fuse_mount.h"
+#include "fusewire/interrupts.h"
+#include "fusewire/kernel_cache.h"
+#include "fusewire/session_loop.h"
 
 namespace dcfs {
 namespace {
@@ -105,8 +105,8 @@ absl::Status Serve(SourceClones clones, const std::string &mountpoint,
                  .backing_stack_depth = {},
                  .proc_dir = proc},
                 ctx.dirty.moved_at);
-  ASSIGN_OR_RETURN(
-      device, BackingOpenat(DirFd::Cwd(), kFuseDevice, O_RDWR | O_CLOEXEC));
+  ASSIGN_OR_RETURN(device,
+                   BackingOpenat(DirFd::kCwd, kFuseDevice, O_RDWR | O_CLOEXEC));
   std::string data = FuseMountData(options, syscalls::FuseDeviceOption(device),
                                    syscalls::getuid(), syscalls::getgid());
   std::string type(kFuseMountType);
@@ -141,7 +141,7 @@ absl::StatusOr<std::unique_ptr<InProcessMount>> InProcessMount::Start(
   // meanwhile (F3191).
   ASSIGN_OR_RETURN(
       FileDescriptor opened,
-      BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+      BackingOpenat(DirFd::kCwd, source, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened));
   std::unique_ptr<InProcessMount> mount(
       new InProcessMount(std::move(mountpoint)));

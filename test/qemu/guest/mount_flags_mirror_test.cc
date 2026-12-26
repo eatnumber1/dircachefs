@@ -32,13 +32,13 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/proc_file.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -554,7 +554,7 @@ TEST(MountFlagsMirrorTest, ALooserRequestIsRefusedByName) {
                   testing::_,
                   testing::AllOf(testing::HasSubstr("suid is refused"),
                                  testing::HasSubstr("exited with status 1 "))));
-  EXPECT_EQ(StatusToErrno(BackingFstatat(DirFd::Cwd(),
+  EXPECT_EQ(StatusToErrno(BackingFstatat(DirFd::kCwd,
                                          absl::StrCat(TestTmp(), "/loose.db"))
                               .status()),
             ENOENT);

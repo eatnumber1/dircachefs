@@ -60,6 +60,8 @@ struct SubvolumeIdentity {
 // create_pending_snapshot, Linux v6.18: generate_random_guid), so the fold is
 // uniform: one made again on a tree id gets the old generation with chance
 // 2^-32 (formal/limitations/ident_subvol_generation_collision.cfg).
+// Pinned: SubvolFactsTest.ASnapshotHasAFreshUuidAndItsSourcesAsParentUuid
+// Pinned: SubvolFactsTest.ASubvolumeMadeWhileTheCloneIsHeldShowsWithANewTreeId
 uint32_t SubvolumeGeneration(const SubvolumeUuid &uuid);
 
 // chosen: any nonzero value; the fold of an all-zero uuid. Below SOURCE,
@@ -87,6 +89,7 @@ absl::StatusOr<SubvolumeIdentity> DeriveSubvolumeIdentity(
 // directory's dentry to the other (fs/dcache.c:__d_unalias, Linux v6.18). The
 // first's attributes are made from its parent's at each reply, as btrfs makes
 // them (DirCacheFS::PlaceholderAttr); the second's are what its probe read.
+// Pinned: SubvolFactsTest.ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume
 struct Placeholder {
   friend bool operator==(const Placeholder &, const Placeholder &) = default;
 };

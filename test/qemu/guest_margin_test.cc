@@ -11,9 +11,10 @@
 #include "test/qemu/guest_margin.h"
 
 #include <cstddef>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
+#include <ios>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -25,6 +26,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "gtest/gtest.h"
@@ -69,11 +71,12 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
                                &floor_mb));
 
   MarginReport report = CheckMargins(*guests, *sizes, kOverheads, floor_mb);
-  std::cout << report.rows.size() << " guests, the nearest first (floor "
-            << floor_mb << " MB; files = pages the root tmpfs takes, of what "
-            << "it may hold; sizes in 1e6 bytes):\n";
+  absl::PrintF(
+      "%d guests, the nearest first (floor %g MB; files = pages the root tmpfs "
+      "takes, of what it may hold; sizes in 1e6 bytes):\n",
+      report.rows.size(), floor_mb);
   for (const MarginRow &row : report.rows) {
-    std::cout << FormatMarginRow(row) << "\n";
+    absl::PrintF("%s\n", FormatMarginRow(row));
   }
   for (const std::string &failure : report.failures) {
     ADD_FAILURE() << failure;

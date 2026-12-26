@@ -23,11 +23,11 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/testonly/io_counts.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -109,10 +109,10 @@ constexpr std::string_view kNotCounted[] = {
     "BackingIoctl",
 };
 
-// The functions that dcfs/backing_syscalls.h declares.
+// The functions that bedrock/backing_syscalls.h declares.
 absl::StatusOr<absl::btree_set<std::string>> Declared() {
   ASSIGN_OR_RETURN(std::string header,
-                   ReadFileToString("dcfs/backing_syscalls.h"));
+                   ReadFileToString("bedrock/backing_syscalls.h"));
   absl::btree_set<std::string> names;
   for (std::string_view line : absl::StrSplit(header, '\n')) {
     if (absl::StrContains(line, "//")) continue;

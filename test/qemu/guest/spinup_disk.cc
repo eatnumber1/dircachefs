@@ -21,12 +21,12 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/files.h"
 #include "test/qemu/guest/spinup_ratchet_judge.h"
 
 namespace dcfs {
@@ -113,7 +113,7 @@ absl::Status BackingDisk::Remount() {
 // (FlushBuffersAtStart).
 absl::Status BackingDisk::FlushBuffers() {
   ASSIGN_OR_RETURN(FileDescriptor disk,
-                   BackingOpenat(DirFd::Cwd(), device_, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, device_, O_RDONLY));
   return BackingIoctl<BLKFLSBUF>(disk, 0).status();
 }
 
@@ -157,7 +157,7 @@ absl::StatusOr<Seen> BackingDisk::Read() {
 absl::Status BackingDisk::Quiesce() {
   if (mounted_) {
     ASSIGN_OR_RETURN(FileDescriptor dir,
-                     BackingOpenat(DirFd::Cwd(), dir_, O_RDONLY | O_DIRECTORY));
+                     BackingOpenat(DirFd::kCwd, dir_, O_RDONLY | O_DIRECTORY));
     RETURN_IF_ERROR(BackingSyncfs(dir));
     // ext4, xfs and btrfs all freeze, and this runs as root: a failed freeze
     // or thaw is an error, not a quiescence that skipped its second half.

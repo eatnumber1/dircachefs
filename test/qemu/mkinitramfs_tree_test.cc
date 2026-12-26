@@ -18,10 +18,10 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -55,7 +55,7 @@ std::string HostTool(std::string_view name) {
     if (end == std::string::npos) end = path.size();
     std::string candidate = absl::StrCat(
         std::string_view(path).substr(begin, end - begin), "/", name);
-    if (BackingFstatat(DirFd::Cwd(), candidate).ok()) return candidate;
+    if (BackingFstatat(DirFd::kCwd, candidate).ok()) return candidate;
     begin = end + 1;
   }
   return "";
@@ -69,7 +69,7 @@ class MkinitramfsTreeTest : public testing::Test {
     for (std::string_view tool : kTools) {
       std::string path = HostTool(tool);
       ASSERT_FALSE(path.empty()) << "the host has no " << tool;
-      ASSERT_THAT(BackingSymlinkat(path, DirFd::Cwd(),
+      ASSERT_THAT(BackingSymlinkat(path, DirFd::kCwd,
                                    absl::StrCat(work_, "/tools/", tool)),
                   IsOk());
     }

@@ -38,9 +38,9 @@ no call is excused.
 **A failure that can happen is handled** (russ, to Product, 2026-12-25: "I'd
 like a rule, with a mechanical check, that if a function's type signature
 allows failure, then failure is handled"). The occasion was `coarse_realtime`
-in `dcfs/syscalls.cc`: first `clock_gettime(...).value_or(timespec{})`, which
-dropped a status, then a bare `::clock_gettime(...)`, which drops an int; both
-answer 1970 without a word.
+in `bedrock/syscalls.cc`: first `clock_gettime(...).value_or(timespec{})`,
+which dropped a status, then a bare `::clock_gettime(...)`, which drops an
+int; both answer 1970 without a word.
 
 The one exception (russ, the same day): "Actually, there's one case that I'll
 allow zero error handling. If you can prove (e.g. with crux or exhaustively)

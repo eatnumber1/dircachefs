@@ -27,11 +27,11 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/escape.h"
-#include "dcfs/fd.h"
-#include "dcfs/proc_file.h"
-#include "dcfs/status.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/escape.h"
+#include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
+#include "bedrock/status.h"
 
 namespace dcfs {
 
@@ -371,7 +371,7 @@ absl::StatusOr<StackDepth> BackingStackDepth(const HeldSourceMount &source) {
         // fs/stat.c:vfs_getattr_nosec) names another object: unknown.
         ASSIGN_OR_RETURN(
             struct statx layer,
-            BackingStatx(DirFd::Cwd(), path, AT_NO_AUTOMOUNT, STATX_MNT_ID));
+            BackingStatx(DirFd::kCwd, path, AT_NO_AUTOMOUNT, STATX_MNT_ID));
         if ((layer.stx_attributes & STATX_ATTR_AUTOMOUNT) != 0) {
           return FailedPreconditionErrorBuilder()
                  << "an automount point not mounted";

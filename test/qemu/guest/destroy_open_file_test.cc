@@ -11,7 +11,6 @@
 // and v6.18), so the files stay open here.
 #include <fcntl.h>
 #include <linux/capability.h>
-#include <linux/fs.h>
 // include-cleaner looks for the SIG* macros in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <signal.h>
@@ -47,20 +46,20 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
-#include "dcfs/fd.h"
-#include "dcfs/fusectl.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
 
@@ -115,8 +114,8 @@ TEST(DestroyWithOpenFileTest, TheShutdownWithAWriterLeftIsNotClean) {
   // The written file's attributes are read again, not served from DESTROY's
   // moment: the write after it is in them.
   ASSERT_OK_AND_ASSIGN(struct stat served,
-                       BackingFstatat(DirFd::Cwd(), absl::StrCat(mnt, "/w")));
-  ASSERT_OK_AND_ASSIGN(struct stat stored, BackingFstatat(DirFd::Cwd(), w));
+                       BackingFstatat(DirFd::kCwd, absl::StrCat(mnt, "/w")));
+  ASSERT_OK_AND_ASSIGN(struct stat stored, BackingFstatat(DirFd::kCwd, w));
   EXPECT_EQ(served.st_size, 12);
   EXPECT_EQ(served.st_mtim.tv_sec, stored.st_mtim.tv_sec);
   EXPECT_EQ(served.st_mtim.tv_nsec, stored.st_mtim.tv_nsec);
@@ -143,12 +142,12 @@ std::string Capability(std::string_view path) {
 
 // fusectl at /sys/fs/fuse/connections, the administrator's; guest/init
 // does not mount it, as a machine without systemd may not. dcfs's start
-// does not read it: it mounts fusectl for itself (dcfs/fusectl.h).
+// does not read it: it mounts fusectl for itself (bedrock/fusectl.h).
 constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
 
 absl::StatusOr<bool> FusectlMountedAtSys() {
   absl::StatusOr<FileDescriptor> dir =
-      BackingOpenat(DirFd::Cwd(), kFusectl, O_PATH | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, kFusectl, O_PATH | O_DIRECTORY);
   if (!dir.ok() && StatusToErrno(dir.status()) == ENOENT) return false;
   RETURN_IF_ERROR(dir.status());
   ASSIGN_OR_RETURN(struct statfs fs, BackingFstatfs(*dir));
@@ -225,7 +224,7 @@ TEST(DestroyWithOpenFileTest, TheAccessTimeOfAReadBeforeItIsKept) {
   // so that relatime moves it at the read (fs/inode.c:relatime_need_update).
   struct timespec times[2] = {{.tv_sec = 1, .tv_nsec = 0},
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), f, times, 0), IsOk());
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, f, times, 0), IsOk());
   MountSpec spec = {.source = src, .mountpoint = mnt, .cache_db = cache};
 
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
@@ -235,7 +234,7 @@ TEST(DestroyWithOpenFileTest, TheAccessTimeOfAReadBeforeItIsKept) {
                        syscalls::open(absl::StrCat(mnt, "/f"), O_RDONLY));
   char byte = 0;
   ASSERT_THAT(BackingRead(reader, &byte, 1), IsOkAndHolds(1));
-  ASSERT_OK_AND_ASSIGN(struct stat after_read, BackingFstatat(DirFd::Cwd(), f));
+  ASSERT_OK_AND_ASSIGN(struct stat after_read, BackingFstatat(DirFd::kCwd, f));
   ASSERT_GT(after_read.st_atim.tv_sec, 1) << "the read moved no access time";
   ASSERT_THAT(syscalls::kill(pid, SIGTERM), IsOk());
   ASSERT_OK_AND_ASSIGN(int wait_status, daemon->Reap());
@@ -247,8 +246,8 @@ TEST(DestroyWithOpenFileTest, TheAccessTimeOfAReadBeforeItIsKept) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
                        DcfsMount::Start(spec));
   ASSERT_OK_AND_ASSIGN(struct stat served,
-                       BackingFstatat(DirFd::Cwd(), absl::StrCat(mnt, "/f")));
-  ASSERT_OK_AND_ASSIGN(struct stat stored, BackingFstatat(DirFd::Cwd(), f));
+                       BackingFstatat(DirFd::kCwd, absl::StrCat(mnt, "/f")));
+  ASSERT_OK_AND_ASSIGN(struct stat stored, BackingFstatat(DirFd::kCwd, f));
   EXPECT_EQ(served.st_atim.tv_sec, stored.st_atim.tv_sec);
   EXPECT_EQ(served.st_atim.tv_nsec, stored.st_atim.tv_nsec);
   EXPECT_THAT(again->Unmount(), IsOk());
@@ -321,19 +320,19 @@ void ExpectTheDeadWriterKept(Stop stop) {
   EXPECT_TRUE(absl::StrContains(log, absl::StrCat("1 ", kKept))) << log;
   std::string served_w = absl::StrCat(mnt, "/w");
   ASSERT_OK_AND_ASSIGN(struct stat before,
-                       BackingFstatat(DirFd::Cwd(), served_w));
+                       BackingFstatat(DirFd::kCwd, served_w));
   EXPECT_EQ(before.st_size, 2);
   // The write the dead mount still passes through, then what dcfs serves.
   ASSERT_THAT(BackingPwrite(writer, "cdef", 4, 2), IsOkAndHolds(4));
   ASSERT_OK_AND_ASSIGN(struct stat after,
-                       BackingFstatat(DirFd::Cwd(), served_w));
+                       BackingFstatat(DirFd::kCwd, served_w));
   EXPECT_EQ(after.st_size, 6);
   // The last close takes the dead connection away (its superblock dies
   // with the detached mount's last hold: kernel_facts_fusectl_test); the
   // stat after it is a wake-up that sees it.
   EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   ASSERT_OK_AND_ASSIGN(struct stat closed,
-                       BackingFstatat(DirFd::Cwd(), served_w));
+                       BackingFstatat(DirFd::kCwd, served_w));
   EXPECT_EQ(closed.st_size, 6);
   ASSERT_THAT(WaitForDeadConnectionsGone(counters, *again), IsOk());
   ASSERT_OK_AND_ASSIGN(log, again->Log());
@@ -350,7 +349,7 @@ void ExpectTheDeadWriterKept(Stop stop) {
   EXPECT_FALSE(absl::StrContains(log, kKept)) << log;
   EXPECT_FALSE(absl::StrContains(log, "did not shut down cleanly")) << log;
   ASSERT_OK_AND_ASSIGN(struct stat third_stat,
-                       BackingFstatat(DirFd::Cwd(), served_w));
+                       BackingFstatat(DirFd::kCwd, served_w));
   EXPECT_EQ(third_stat.st_size, 6);
   EXPECT_THAT(third->Unmount(), IsOk());
 }
@@ -380,7 +379,7 @@ TEST(DeadWriterTest, AReaderIsKeptUntilItGoes) {
   // so that relatime moves it at the read (fs/inode.c:relatime_need_update).
   struct timespec times[2] = {{.tv_sec = 1, .tv_nsec = 0},
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), r, times, 0), IsOk());
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, r, times, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
                        DcfsMount::Start(spec));
   ASSERT_OK_AND_ASSIGN(
@@ -397,20 +396,20 @@ TEST(DeadWriterTest, AReaderIsKeptUntilItGoes) {
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
   EXPECT_TRUE(absl::StrContains(log, absl::StrCat("1 ", kKept))) << log;
   std::string served_r = absl::StrCat(spec.mountpoint, "/r");
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), served_r), IsOk());
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, served_r), IsOk());
   // Through the dead mount: a read.
   char byte = 0;
   ASSERT_THAT(BackingPread(reader, &byte, 1, 0), IsOkAndHolds(1));
-  ASSERT_OK_AND_ASSIGN(struct stat backing_r, BackingFstatat(DirFd::Cwd(), r));
+  ASSERT_OK_AND_ASSIGN(struct stat backing_r, BackingFstatat(DirFd::kCwd, r));
   ASSERT_GT(backing_r.st_atim.tv_sec, 1) << "the read moved no access time";
   ASSERT_OK_AND_ASSIGN(struct stat served,
-                       BackingFstatat(DirFd::Cwd(), served_r));
+                       BackingFstatat(DirFd::kCwd, served_r));
   EXPECT_EQ(served.st_atim.tv_sec, backing_r.st_atim.tv_sec);
   EXPECT_EQ(served.st_atim.tv_nsec, backing_r.st_atim.tv_nsec);
 
   // The dead mount's last hold goes; the stat after it is a wake-up.
   EXPECT_THAT(reader.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), served_r), IsOk());
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, served_r), IsOk());
   ASSERT_THAT(WaitForDeadConnectionsGone(counters, *again), IsOk());
   EXPECT_THAT(again->Unmount(), IsOk());
 }
@@ -478,7 +477,7 @@ absl::StatusOr<std::vector<std::string>> FusectlDescriptors(pid_t pid) {
 // so the new start's mount makes every directory again with a new inode
 // number (kernel_facts_fusectl_test,
 // ARemountedFusectlRenumbersALiveConnection), and the dead connection is
-// still judged alive, by its number (dcfs/fusectl.h, ConnectionLives).
+// still judged alive, by its number (bedrock/fusectl.h, ConnectionLives).
 // The daemon's fusectl mount is in no mount table.
 TEST(DeadWriterTest, WithoutFusectlAtSysTheStartStillKeeps) {
   ASSERT_THAT(UnmountFusectlAtSys(), IsOk());
@@ -581,13 +580,13 @@ absl::Status CloseAndWaitForRelease(FileDescriptor &fd,
 absl::StatusOr<size_t> DaemonFdsOn(const DcfsMount &mount,
                                    const std::string &path) {
   ASSIGN_OR_RETURN(pid_t pid, mount.Running());
-  ASSIGN_OR_RETURN(struct stat want, BackingFstatat(DirFd::Cwd(), path));
+  ASSIGN_OR_RETURN(struct stat want, BackingFstatat(DirFd::kCwd, path));
   std::string fd_dir = absl::StrCat("/proc/", pid, "/fd");
   ASSIGN_OR_RETURN(std::vector<std::string> fds, ListDirectory(fd_dir));
   size_t on = 0;
   for (const std::string &fd : fds) {
     absl::StatusOr<struct stat> st =
-        BackingFstatat(DirFd::Cwd(), absl::StrCat(fd_dir, "/", fd));
+        BackingFstatat(DirFd::kCwd, absl::StrCat(fd_dir, "/", fd));
     // Closed since the listing: none of `path`'s, which the daemon holds
     // still while the test waits.
     if (absl::IsNotFound(st.status())) continue;
@@ -610,7 +609,7 @@ MountSpec DeadWriterSpec(std::string_view tag) {
 absl::Status IoctlSync(const std::string &path, const std::string &counters,
                        const DcfsMount &daemon) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   RETURN_IF_ERROR(BackingIoctl<kDcfsIocSync>(fd).status());
   return CloseAndWaitForRelease(fd, counters, daemon);
 }
@@ -667,14 +666,14 @@ void ExpectTheMapping(Stop stop, bool sync, std::string_view tag) {
                        DcfsMount::Start(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
   EXPECT_TRUE(absl::StrContains(log, absl::StrCat("1 ", kKept))) << log;
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), served_m), IsOk());
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, served_m), IsOk());
   // Through the dead mount: a store with its msync.
   static_cast<char *>(mapping)[0] = 'M';
   ASSERT_THAT(syscalls::msync(mapping, length, MS_SYNC), IsOk());
   EXPECT_THAT(ReadFileToString(m), IsOkAndHolds("Mapped"));
-  ASSERT_OK_AND_ASSIGN(struct stat backing, BackingFstatat(DirFd::Cwd(), m));
+  ASSERT_OK_AND_ASSIGN(struct stat backing, BackingFstatat(DirFd::kCwd, m));
   ASSERT_OK_AND_ASSIGN(struct stat served,
-                       BackingFstatat(DirFd::Cwd(), served_m));
+                       BackingFstatat(DirFd::kCwd, served_m));
   EXPECT_EQ(served.st_mtim.tv_sec, backing.st_mtim.tv_sec);
   EXPECT_EQ(served.st_mtim.tv_nsec, backing.st_mtim.tv_nsec);
   std::move(unmap).Invoke();
@@ -709,7 +708,7 @@ constexpr size_t kXattrBuffer = 64;
 // security.capability (present if `capability`, else absent); with `stat`,
 // its stat first.
 absl::Status LookAt(const std::string &file, bool stat, bool capability) {
-  if (stat) RETURN_IF_ERROR(BackingFstatat(DirFd::Cwd(), file).status());
+  if (stat) RETURN_IF_ERROR(BackingFstatat(DirFd::kCwd, file).status());
   std::array<char, kXattrBuffer> list{};
   RETURN_IF_ERROR(BackingListxattr(file, list.data(), list.size()).status());
   std::array<char, kXattrBuffer> value{};
@@ -899,7 +898,7 @@ TEST(DeadWriterTest, ALookupAfterACrashDoesNotRecordTheCapability) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
                        DcfsMount::Start(spec));
   std::string served = absl::StrCat(spec.mountpoint, "/c");
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), served), IsOk());
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, served), IsOk());
   ASSERT_THAT(BackingPwrite(writer, "x", 1, 0), IsOkAndHolds(1));
   ASSERT_EQ(Capability(c), "ENODATA");
   EXPECT_EQ(Capability(served), "ENODATA");
@@ -947,50 +946,39 @@ TEST(DeadWriterTest, AnOwnReleaseLeavesTheFileKept) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor own, syscalls::open(served, O_WRONLY));
   ASSERT_THAT(CloseAndWaitForRelease(own, counters, *again), IsOk());
   ASSERT_THAT(BackingPwrite(writer, "cdef", 4, 2), IsOkAndHolds(4));
-  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), served));
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::kCwd, served));
   EXPECT_EQ(st.st_size, 6);
   EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
-// chattr +a (`on`) or -a of `path` on the backing filesystem.
-absl::Status SetAppendOnly(const std::string &path, bool on) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
-  int flags = 0;
-  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
-  flags = on ? (flags | FS_APPEND_FL) : (flags & ~FS_APPEND_FL);
-  return BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status();
-}
-
-// D4: that release drops this run's writer state all the same. On an
-// append-only file the shared backing descriptor is read-only (O_RDWR is
-// refused), so a writable open of this run gets a descriptor of its own
-// (BackingFile::write_fd), which goes when its last writable open is
-// released, while a reader keeps the shared backing file.
+// D4: that release drops this run's writer state all the same. Without
+// passthrough (an overlayfs over an overlayfs: backing_probes.h, Overlay) a
+// writable open of this run has dcfs keep a descriptor that writes
+// (BackingFile::write_fd) beside the shared read-only one. It goes when the
+// file's last writable open is released, while a reader keeps the shared
+// backing file.
 TEST(DeadWriterTest, AnOwnReleaseClosesItsWriteDescriptor) {
   ASSERT_THAT(MountFusectlAtSys(), IsOk());
   MountSpec spec = DeadWriterSpec("d4");
   std::string counters = "/tmp/d4-counters";
+  std::string root = absl::StrCat(TestTmp(), "/d4_overlays");
+  std::string base = absl::StrCat(root, "/base");
+  ASSERT_THAT(Mkdir(root), IsOk());
+  ASSERT_THAT(Mkdir(base), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string one, Overlay(root, "one", base));
+  ASSERT_OK_AND_ASSIGN(spec.source, Overlay(root, "two", one));
   std::string w = absl::StrCat(spec.source, "/w");
-  ASSERT_THAT(Mkdir(spec.source), IsOk());
   ASSERT_THAT(WriteStringToFile(w, "ab"), IsOk());
-  ASSERT_THAT(SetAppendOnly(w, true), IsOk());
-  // Whatever fails below: the next test's backing file is writable.
-  absl::Cleanup writable = [&w] {
-    EXPECT_THAT(SetAppendOnly(w, false), IsOk());
-  };
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor writer,
-      LeaveAWriter(spec, "w", O_WRONLY | O_APPEND, Stop::kDestroy));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                       LeaveAWriter(spec, "w", O_WRONLY, Stop::kDestroy));
   ASSERT_THAT(CountInto(counters), IsOk());
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
                        DcfsMount::Start(spec));
   std::string served = absl::StrCat(spec.mountpoint, "/w");
   ASSERT_OK_AND_ASSIGN(FileDescriptor reader, syscalls::open(served, O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor own,
-                       syscalls::open(served, O_WRONLY | O_APPEND));
-  // The shared descriptor (read-only) and this run's write descriptor.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor own, syscalls::open(served, O_WRONLY));
+  // The shared descriptor and this run's write descriptor.
   ASSERT_THAT(DaemonFdsOn(*again, w), IsOkAndHolds(2));
   ASSERT_THAT(CloseAndWaitForRelease(own, counters, *again), IsOk());
   EXPECT_THAT(DaemonFdsOn(*again, w), IsOkAndHolds(1));
@@ -1033,7 +1021,7 @@ TEST(DeadWriterTest, TheStopKeepsAKeptFilesRow) {
                        DcfsMount::Start(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, third->Log());
   EXPECT_FALSE(absl::StrContains(log, kKept)) << log;
-  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), served));
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::kCwd, served));
   EXPECT_EQ(st.st_size, 6);
   EXPECT_THAT(third->Unmount(), IsOk());
 }
@@ -1099,7 +1087,7 @@ absl::StatusOr<uint64_t> BlockedMask(std::string_view status) {
 // thread of the daemon can take it instead: the thread that serves blocks
 // them for the loop (SessionLoop::Run), and dcfs makes no other thread. A
 // thread that did not block them could take the signal through the
-// daemon's handler (dcfs/termination_signals.h) and the loop would never
+// daemon's handler (bedrock/termination_signals.h) and the loop would never
 // learn of it. Lists every task of the running daemon with its name, and
 // requires `tasks` of them.
 void ExpectTheTasksBlockTheSignals(pid_t pid, size_t tasks) {

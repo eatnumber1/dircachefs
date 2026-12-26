@@ -3,8 +3,8 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/base/nfs_stock_trace.h"
@@ -30,7 +30,7 @@ class NfsStockTraceNoClientTest : public testing::Test {
 // This guest's kernel has no NFS client, so tracefs has none of its events: arm
 // must fail rather than leave a capture that stays empty.
 TEST_F(NfsStockTraceNoClientTest, ArmFailsWhenTheClientEventsAreMissing) {
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), kFirstEventDir),
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, kFirstEventDir),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(RunNfsStockTrace("arm"), 1);
 }
@@ -38,9 +38,9 @@ TEST_F(NfsStockTraceNoClientTest, ArmFailsWhenTheClientEventsAreMissing) {
 TEST_F(NfsStockTraceNoClientTest, DisarmRemovesTheInstanceAFailedArmLeft) {
   ASSERT_EQ(RunNfsStockTrace("arm"), 1);
   // Arm made the instance before it met the missing event.
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), kInstance), IsOk());
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, kInstance), IsOk());
   ASSERT_EQ(RunNfsStockTrace("disarm"), 0);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), kInstance),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, kInstance),
               StatusIs(absl::StatusCode::kNotFound));
 }
 

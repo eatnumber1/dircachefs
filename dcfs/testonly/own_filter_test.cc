@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/testonly/own_filter.h"
+#include "bedrock/testonly/own_filter.h"
 
 #include <optional>
 #include <string>
@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "dcfs/subprocess.h"
+#include "bedrock/subprocess.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

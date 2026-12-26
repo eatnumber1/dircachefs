@@ -65,7 +65,6 @@ env * sqlite3+/sqlite3.c | russ, 2026-12-10 | getenv in the os_win aSyscall tabl
 option dcfs.ro | russ, 2026-12-10 | mounts read-only
 option dcfs.foreground | russ, 2026-12-10 | the daemon stays in the foreground
 option dcfs.cache_db | russ, 2026-12-10 | the path of the cache database
-option dcfs.cache_dir | russ, 2026-12-10 | parsed only to refuse it (unimplemented, plan step 15.3)
 option dcfs.allow_other | russ, 2026-12-10 | parsed only to refuse it (dcfs always allows other users)
 option dcfs.context | russ, 2026-12-21 ("Ok to context= as the one approved setting, and refusing the other three.") | the SELinux label of the dcfs mount, the kernel's `context=`, accepted only where SELinux is the active security module; the one libfuse mount option a user may still give (russ, 2026-12-21: "We should get rid of the pass-through and just have a dcfs.context=.")
 option nosuid | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | mount(8)'s generic flag, asked of the dcfs mount as a request that can only make it stricter than the backing mount

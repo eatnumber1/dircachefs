@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/testonly/syscalls_extra.h"
 
 #include <fcntl.h>
 #include <linux/mman.h>
@@ -23,14 +23,14 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -96,7 +96,7 @@ void *SecondByteOf(void *mapping) {
 TEST(SyscallsExtraTest, MadviseMprotectMremapAndRemapFilePages) {
   size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
   ASSERT_OK_AND_ASSIGN(FileDescriptor zero,
-                       BackingOpenat(DirFd::Cwd(), "/dev/zero", O_RDWR));
+                       BackingOpenat(DirFd::kCwd, "/dev/zero", O_RDWR));
   ASSERT_OK_AND_ASSIGN(void *mapped,
                        syscalls::mmap(nullptr, 2 * page, PROT_READ | PROT_WRITE,
                                       MAP_PRIVATE, zero, 0));

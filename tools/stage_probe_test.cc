@@ -19,13 +19,13 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "tools/base/environment.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/environment.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "tools/stage.h"
 
 namespace dcfs {
@@ -51,7 +51,7 @@ absl::Status Write(std::string_view path, std::string_view argv0, int argc) {
   constexpr mode_t kMode = 0644;
   ASSIGN_OR_RETURN(
       FileDescriptor out,
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, kMode));
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_TRUNC, kMode));
   std::string text =
       absl::StrCat("argv0=", argv0, "\nargc=", argc, "\ncwd=", directory,
                    "\nuid=", syscalls::getuid(), "\neuid=", syscalls::geteuid(),
@@ -65,10 +65,10 @@ absl::Status Write(std::string_view path, std::string_view argv0, int argc) {
 // opens for writing: it ends only by a signal.
 absl::Status Wait(std::string_view ready, std::string_view hold) {
   ASSIGN_OR_RETURN(FileDescriptor told,
-                   BackingOpenat(DirFd::Cwd(), ready, O_WRONLY));
+                   BackingOpenat(DirFd::kCwd, ready, O_WRONLY));
   constexpr std::string_view kText = "x";
   RETURN_IF_ERROR(BackingWrite(told, kText.data(), kText.size()).status());
-  return BackingOpenat(DirFd::Cwd(), hold, O_RDONLY).status();
+  return BackingOpenat(DirFd::kCwd, hold, O_RDONLY).status();
 }
 
 }  // namespace
@@ -78,7 +78,7 @@ absl::Status Wait(std::string_view ready, std::string_view hold) {
 // does not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  // The one place argv gets a length (dcfs/span_of.h).
+  // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   if (argc < 2) return 2;

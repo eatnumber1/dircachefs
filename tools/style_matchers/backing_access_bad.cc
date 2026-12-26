@@ -2,7 +2,7 @@
 // outside the files that hold BackingAccess, by a call, through an alias, as
 // a function pointer, as the argument of a template and by a
 // using-declaration. BackingFd, FileDescriptor and BackingAccess here stand
-// in for dcfs/backing_fd.h and dcfs/fd.h; the matcher names the real classes.
+// in for bedrock/backing_fd.h and bedrock/fd.h; the matcher names the real classes.
 #include <utility>
 
 namespace dcfs {

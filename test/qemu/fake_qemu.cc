@@ -24,10 +24,10 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/testonly/files.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 
@@ -109,7 +109,7 @@ bool WriteCoverageTar(const std::string &tar,
           : std::string(image->substr(word.size()));
   absl::StatusOr<std::string> bytes = dcfs::ReadFileToString(tar);
   absl::StatusOr<dcfs::FileDescriptor> disk =
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path, O_WRONLY);
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, path, O_WRONLY);
   return bytes.ok() && disk.ok() &&
          dcfs::BackingPwrite(*disk, bytes->data(), bytes->size(), 0).ok();
 }
@@ -132,7 +132,7 @@ int main(int argc, char **argv) {
   std::span<char *> rest = argv_span.subspan(1);
   std::vector<std::string_view> args(rest.begin(), rest.end());
   if (!args.empty() && args[0] == "--version") {
-    std::puts("fake qemu 0");
+    absl::PrintF("fake qemu 0\n");
     return 0;
   }
   absl::StatusOr<dcfs::Environment> environment =

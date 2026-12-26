@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The style checks over some files or targets, for the inner loop.
 
-`bazel run //tools:style_check -- dcfs/backing.cc dcfs/backing.h //dcfs:status`
+`bazel run //tools:style_check -- dcfs/backing.cc //bedrock:status`
 
 (`style_check.py gen-config OUT TIDY QUERY...` is the other mode: the build
 action of //tools/style_matchers:tidy_config.)

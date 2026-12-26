@@ -14,7 +14,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

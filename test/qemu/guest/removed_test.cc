@@ -32,12 +32,12 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -102,7 +102,7 @@ std::vector<uint8_t> Bytes(std::string_view text) {
 }
 
 absl::Status Rmdir(const std::string &path) {
-  return BackingUnlinkat(DirFd::Cwd(), path, AT_REMOVEDIR);
+  return BackingUnlinkat(DirFd::kCwd, path, AT_REMOVEDIR);
 }
 
 absl::Status RemoveCwd(const std::string &dir) {
@@ -215,11 +215,11 @@ absl::StatusOr<std::string> OpathUnlinkedMutate(const std::string &path) {
   absl::StrAppend(&out,
                   Step("truncate", BackingTruncate(proc, kTruncatedBytes)));
   absl::StrAppend(
-      &out, Step("chmod", BackingFchmodat(DirFd::Cwd(), proc, kChmodMode, 0)));
+      &out, Step("chmod", BackingFchmodat(DirFd::kCwd, proc, kChmodMode, 0)));
   absl::StrAppend(
       &out, Step("chown",
-                 BackingFchownat(DirFd::Cwd(), proc, kAliceUid, kAliceGid, 0)));
-  absl::StrAppend(&out, Step("utimens", BackingUtimensat(DirFd::Cwd(), proc,
+                 BackingFchownat(DirFd::kCwd, proc, kAliceUid, kAliceGid, 0)));
+  absl::StrAppend(&out, Step("utimens", BackingUtimensat(DirFd::kCwd, proc,
                                                          times.data(), 0)));
   absl::StrAppend(&out, Step("setxattr", BackingSetxattr(proc, "user.dcfs",
                                                          Bytes("v2"), 0)));
@@ -244,11 +244,11 @@ absl::StatusOr<std::string> RemovedCwdMutate(const std::string &dir) {
   std::array<struct timespec, 2> times = MutateTimes();
   std::string out = "cwd";
   absl::StrAppend(
-      &out, Step("chmod", BackingFchmodat(DirFd::Cwd(), ".", kChmodMode, 0)));
+      &out, Step("chmod", BackingFchmodat(DirFd::kCwd, ".", kChmodMode, 0)));
   absl::StrAppend(
       &out, Step("chown",
-                 BackingFchownat(DirFd::Cwd(), ".", kAliceUid, kAliceGid, 0)));
-  absl::StrAppend(&out, Step("utimens", BackingUtimensat(DirFd::Cwd(), ".",
+                 BackingFchownat(DirFd::kCwd, ".", kAliceUid, kAliceGid, 0)));
+  absl::StrAppend(&out, Step("utimens", BackingUtimensat(DirFd::kCwd, ".",
                                                          times.data(), 0)));
   absl::StrAppend(&out, Step("setxattr", BackingSetxattr(".", "user.dcfs",
                                                          Bytes("v3"), 0)));
@@ -267,7 +267,7 @@ absl::StatusOr<std::string> RemovedLink(const std::string &path) {
   ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));
   RETURN_IF_ERROR(S_ISDIR(st.st_mode) ? Rmdir(path) : syscalls::unlink(path));
   absl::Status link =
-      BackingLinkat(DirFd::Cwd(), ProcFdPath(fd), DirFd::Cwd(),
+      BackingLinkat(DirFd::kCwd, ProcFdPath(fd), DirFd::kCwd,
                     absl::StrCat(path, ".back"), AT_SYMLINK_FOLLOW);
   return link.ok() ? "link=ok" : absl::StrCat("link=", ErrText(link));
 }
@@ -280,8 +280,8 @@ absl::StatusOr<std::string> TmpfileLink(const std::string &dir,
                    syscalls::open(ProcFdPath(file), O_PATH));
   RETURN_IF_ERROR(file.Close());
   std::string path = absl::StrCat(dir, "/", name);
-  absl::Status link = BackingLinkat(DirFd::Cwd(), ProcFdPath(opath),
-                                    DirFd::Cwd(), path, AT_SYMLINK_FOLLOW);
+  absl::Status link = BackingLinkat(DirFd::kCwd, ProcFdPath(opath), DirFd::kCwd,
+                                    path, AT_SYMLINK_FOLLOW);
   if (!link.ok()) return absl::StrCat("link=", ErrText(link));
   absl::StatusOr<struct stat> st = syscalls::stat(path);
   if (!st.ok()) return absl::StrCat("link=ok stat=", ErrText(st.status()));
@@ -532,10 +532,10 @@ TEST_F(RemovedTest, TheKernelNeverForgetsMoreLookupsThanDcfsCounted) {
   ASSERT_THAT(Mkdir(Mnt("tree/a/b")), IsOk());
   ASSERT_THAT(WriteFile(Mnt("tree/a/f1")), IsOk());
   ASSERT_THAT(WriteFile(Mnt("tree/a/b/f2")), IsOk());
-  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Mnt("tree/a/f1"), DirFd::Cwd(),
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Mnt("tree/a/f1"), DirFd::kCwd,
                             Mnt("tree/a/b/f1link"), 0),
               IsOk());
-  ASSERT_THAT(BackingSymlinkat("f1", DirFd::Cwd(), Mnt("tree/a/sym")), IsOk());
+  ASSERT_THAT(BackingSymlinkat("f1", DirFd::kCwd, Mnt("tree/a/sym")), IsOk());
   ASSERT_THAT(Snapshot(kMnt), IsOk());
   ASSERT_THAT(DropCaches(), IsOk());
   ASSERT_THAT(Snapshot(kMnt), IsOk());

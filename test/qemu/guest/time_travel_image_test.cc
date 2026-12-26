@@ -2,11 +2,13 @@
 // The disk image of a seeded `time-travel=ext` guest (row F1540): uml_runner
 // pins an ext4's UUID to the seed and the disk's letter (uml_images.h,
 // UmlSeededUuid), so the file system the guest mounted on vda has that UUID,
-// whichever run made the image. FS_IOC_GETFSUUID (through IdentifySource) is
-// asked of the mount root and compared with the UUID of the seed on the
-// kernel's command line.
+// whichever run made the image. FS_IOC_GETFSUUID is asked of the mount
+// root and compared with the UUID of the seed on the kernel's command line.
 #include <fcntl.h>
+#include <linux/fs.h>
 
+#include <algorithm>
+#include <array>
 #include <string>
 #include <string_view>
 
@@ -17,11 +19,11 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/device_id.h"
-#include "dcfs/fd.h"
-#include "dcfs/proc_file.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/proc_file.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gtest/gtest.h"
 #include "test/qemu/seeded_uuid.h"
 
@@ -45,19 +47,24 @@ absl::StatusOr<std::string> SeedOfTheCommandLine() {
   return absl::NotFoundError("no dcfs_seed= word on the command line");
 }
 
-// The UUID's digits: lower case hex, no dashes.
-std::string UuidDigits(const SourceIdentity &id) {
-  return absl::BytesToHexString(std::string_view(
-      reinterpret_cast<const char *>(id.uuid.data()), id.uuid.size()));
+// The digits of the UUID of the file system `fd` is on: lower case hex, no
+// dashes, two for each byte the kernel gives.
+absl::StatusOr<std::string> UuidDigits(const FileDescriptor &fd) {
+  struct fsuuid2 uuid = {};
+  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFSUUID>(fd, &uuid).status());
+  std::array<char, sizeof(uuid.uuid)> bytes{};
+  std::ranges::copy(uuid.uuid, bytes.begin());
+  return absl::BytesToHexString(
+      std::string_view(bytes.data(), bytes.size()).substr(0, uuid.len));
 }
 
 TEST(TimeTravelImageTest, ASeededExt4HasTheUuidOfItsSeed) {
   ASSERT_OK_AND_ASSIGN(std::string seed, SeedOfTheCommandLine());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), kRoot, O_RDONLY | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(IdentifiedSource source, IdentifySource(root));
-  EXPECT_EQ(UuidDigits(source.identity),
+      BackingOpenat(DirFd::kCwd, kRoot, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(std::string digits, UuidDigits(root));
+  EXPECT_EQ(digits,
             absl::StrReplaceAll(UmlSeededUuid(seed, kFirstDiskLetter, "uuid"),
                                 {{"-", ""}}));
 }

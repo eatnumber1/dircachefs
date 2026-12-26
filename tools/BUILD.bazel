@@ -45,7 +45,7 @@ load(
 load("//tools:wrap_binaries.bzl", "wrap_manifest")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
-load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
+load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 
 tree_files()
 
@@ -331,6 +331,8 @@ SHIPPED_BINARIES = [
     "//tools:history_gate",
     "//tools:install_hooks",
     "//tools:last_judged",
+    "//tools:man_source",
+    "//tools:repro_compare",
     "//tools:repro_date_fixture",
     "//tools:trim_disk_cache",
     "//tools:unchanged_lines",
@@ -490,7 +492,7 @@ cc_test(
         ":command_runner",
         ":process_runner",
         ":test_environment",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -502,7 +504,7 @@ cc_test(
 # ---- Step 26.7: who may depend on the backing-reaching syscalls ---------
 
 # //dcfs:backing_syscalls_users (the direct dependents of
-# //dcfs:backing_syscalls) against dcfs/backing_syscalls_users.txt: the
+# //bedrock:backing_syscalls) against dcfs/backing_syscalls_users.txt: the
 # layering rule of docs/style.md 1.8 as a golden of the build graph.
 py_library(
     name = "backing_syscalls_users_lib",
@@ -549,6 +551,44 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# Every C++ target of this repository outside //bedrock that a target of
+# //bedrock depends on; :bedrock_deps_test wants none.
+# //bedrock:style_findings names every C++ target of the package
+# (style_findings_here), so a new one is judged unasked.
+genquery(
+    name = "bedrock_deps",
+    expression = "filter('^//(?!bedrock[:/])', " +
+                 "kind('cc_.* rule|system_header rule', " +
+                 "deps(//bedrock:style_findings + " +
+                 "//bedrock/testonly:style_findings)))",
+    opts = [
+        "--output=label",
+        "--noimplicit_deps",
+    ],
+    scope = [
+        "//bedrock:style_findings",
+        "//fusewire:style_findings",
+        "//bedrock/testonly:style_findings",
+    ],
+)
+
+cc_test(
+    name = "bedrock_deps_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["bedrock_deps_test.cc"],
+    data = [":bedrock_deps"],
+    env = {"BEDROCK_DEPS": "$(rootpath :bedrock_deps)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # //dcfs:lifetime_table_deps (the rules the lifetime table depends on,
 # Abseil's left out) against dcfs/lifetime_table_deps.txt: the table makes no
 # system call, opens no database and reads no clock.
@@ -568,15 +608,15 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":test_environment",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
 
-# //dcfs:fd_raw_users (the direct dependents of //dcfs:fd_raw, the passkey of
+# //dcfs:fd_raw_users (the direct dependents of //bedrock:fd_raw, the passkey of
 # FileDescriptor's number) against dcfs/fd_raw_users.txt.
 py_test(
     name = "fd_raw_users_test",
@@ -772,9 +812,9 @@ py_test(
         "//:docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md",
         "//:rule_files",
         "//:tree_build",
-        "//dcfs:backing_syscalls.h",
+        "//bedrock:backing_syscalls.h",
         "//dcfs:shipped_deps.txt",
-        "//dcfs:syscalls.h",
+        "//bedrock:syscalls.h",
         "//third_party/debian:debs.lock",
         "//third_party/debian:trixie_guest.lock",
         "//third_party/debian:trixie_host.lock",
@@ -936,12 +976,12 @@ cc_binary(
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//tools/base:environment",
+        "//bedrock:environment",
         ":process_runner",
-        "//dcfs:span_of",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -980,7 +1020,7 @@ cc_library(
         "//third_party/linux:__pkg__",
     ],
     deps = [
-        "//dcfs:status",
+        "//bedrock:status",
         "//test/qemu:spawn",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -998,8 +1038,8 @@ cc_library(
     deps = [
         ":command_runner",
         ":refusal",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1016,7 +1056,7 @@ cc_library(
         ":command_runner",
         ":commit_subjects_lib",
         ":refusal",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:status",
         "@absl//absl/status:statusor",
@@ -1034,7 +1074,7 @@ cc_test(
         ":command_runner",
         ":commit_subjects_hook",
         ":script_test",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -1053,13 +1093,13 @@ cc_binary(
     deps = [
         ":commit_subjects_hook",
         ":commit_subjects_lib",
-        "//tools/base:environment",
+        "//bedrock:environment",
         ":process_runner",
         ":refusal",
-        "//dcfs:backing_syscalls",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status:status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -1099,8 +1139,8 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":process_runner",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -1115,10 +1155,10 @@ cc_binary(
     srcs = ["ci_kernel_key_main.cc"],
     deps = [
         ":ci_kernel_key_lib",
-        "//tools/base:environment",
+        "//bedrock:environment",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
-        "//dcfs:span_of",
+        "//bedrock:span_of",
     ],
 )
 
@@ -1134,8 +1174,8 @@ cc_test(
         "@absl//absl/container:btree",
         ":ci_kernel_key_lib",
         ":script_test",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -1166,14 +1206,14 @@ cc_binary(
     name = "last_judged",
     srcs = ["last_judged_main.cc"],
     deps = [
-        "//tools/base:environment",
+        "//bedrock:environment",
         ":last_judged_lib",
         ":process_runner",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "//dcfs:span_of",
+        "//bedrock:span_of",
     ],
 )
 
@@ -1204,7 +1244,7 @@ cc_library(
     hdrs = ["disk_cache_artifact.h"],
     deps = [
         ":command_runner",
-        "//dcfs:status",
+        "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1216,7 +1256,7 @@ cc_binary(
     name = "disk_cache_artifact",
     srcs = ["disk_cache_artifact_main.cc"],
     deps = [
-        "//tools/base:environment",
+        "//bedrock:environment",
         ":disk_cache_artifact_lib",
         ":process_runner",
         "@absl//absl/status:statusor",
@@ -1253,7 +1293,7 @@ cc_test(
     env = {"COMMIT_SUBJECTS": "$(rootpath :commit_subjects)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         ":script_test",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -1271,8 +1311,8 @@ cc_library(
     hdrs = ["buildbuddy_log.h"],
     deps = [
         "@absl//absl/container:btree",
-        "//dcfs:status",
-        "//dcfs:subprocess",
+        "//bedrock:status",
+        "//bedrock:subprocess",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -1287,11 +1327,11 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":buildbuddy_log_lib",
-        "//tools/base:environment",
+        "//bedrock:environment",
         ":process_runner",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -1306,12 +1346,12 @@ cc_binary(
     testonly = True,
     srcs = ["fake_curl.cc"],
     deps = [
-        "//tools/base:environment",
-        "//dcfs:backing_syscalls",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
-        "//dcfs/testonly:files",
+        "//bedrock:environment",
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:files",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -1332,9 +1372,9 @@ cc_test(
     deps = [
         ":buildbuddy_log_lib",
         ":test_environment",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -1402,8 +1442,8 @@ cc_test(
     deps = [
         ":history_gate_lib",
         ":test_environment",
-        "//dcfs:status",
-        "//dcfs/testonly:files",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
@@ -1422,11 +1462,11 @@ cc_library(
     hdrs = ["gate_child.h"],
     deps = [
         ":process_runner",
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -1444,8 +1484,8 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":gate_child",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -1475,12 +1515,12 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         "@absl//absl/container:btree",
-        "//tools/base:environment",
+        "//bedrock:environment",
         ":process_runner",
         ":unchanged_lines_lib",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -1505,7 +1545,7 @@ cc_test(
         ":process_runner",
         ":script_test",
         ":unchanged_lines_lib",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1521,19 +1561,19 @@ cc_binary(
     deps = [
         ":analyzer_dependents",
         ":command_runner",
-        "//tools/base:environment",
+        "//bedrock:environment",
         ":gate_child",
         ":history_gate_lib",
         ":process_runner",
         ":unchanged_lines_lib",
         ":weakens_lines",
-        "//dcfs:backing_syscalls",
-        "//dcfs:dirents",
-        "//dcfs:span_of",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
+        "//bedrock:backing_syscalls",
+        "//bedrock:dirents",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
@@ -1564,13 +1604,13 @@ cc_binary(
     testonly = True,
     srcs = ["history_gate_fixture.cc"],
     deps = [
-        "//tools/base:environment",
-        "//dcfs:backing_syscalls",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
-        "//dcfs/testonly:files",
+        "//bedrock:environment",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -1625,7 +1665,7 @@ cc_test(
         ":history_gate_fixtures",
         ":process_runner",
         ":script_test",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -1647,7 +1687,7 @@ cc_test(
     env = {"COLLECT_LOGS_SH": "$(rootpath //:.github/ci/collect-logs.sh)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         ":script_test",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -1672,9 +1712,9 @@ cc_library(
     srcs = ["trim_disk_cache.cc"],
     hdrs = ["trim_disk_cache.h"],
     deps = [
-        "//dcfs:backing_syscalls",
-        "//dcfs:dirents",
-        "//dcfs:syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock:dirents",
+        "//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:fixed_array",
         "@absl//absl/container:flat_hash_map",
@@ -1694,7 +1734,7 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "//dcfs:span_of",
+        "//bedrock:span_of",
     ],
 )
 
@@ -1710,9 +1750,9 @@ cc_test(
     deps = [
         ":script_test",
         ":trim_disk_cache_lib",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1811,7 +1851,7 @@ cc_library(
     deps = [
         "@absl//absl/container:btree",
         ":analyzer_dependents",
-        "//dcfs:status",
+        "//bedrock:status",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -1827,10 +1867,10 @@ cc_library(
         "@absl//absl/container:btree",
         ":ci_driver",
         ":process_runner",
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -1848,13 +1888,13 @@ cc_binary(
     deps = [
         ":ci_system_host",
         ":ci_driver",
-        "//dcfs:span_of",
-        "//dcfs:syscalls",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "//tools/base:environment",
+        "//bedrock:environment",
     ],
 )
 
@@ -1873,13 +1913,13 @@ cc_binary(
     deps = [
         ":ci_system_host",
         ":ci_driver",
-        "//dcfs:span_of",
-        "//dcfs:syscalls",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "//tools/base:environment",
+        "//bedrock:environment",
     ],
 )
 
@@ -1896,9 +1936,9 @@ cc_binary(
     }),
     linkstatic = True,
     deps = [
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
     ],
@@ -1919,11 +1959,11 @@ qemu_cc_test(
     deps = [
         ":command_runner",
         ":process_runner",
-        "//dcfs:backing_syscalls",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -1957,10 +1997,10 @@ qemu_cc_test(
         ":ci_driver",
         ":ci_driver_cases",
         ":ci_system_host",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -1994,7 +2034,7 @@ cc_test(
     env = {"INFO": "$(rootpath :cc_toolchain_info)"},
     deps = [
         ":script_test",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -2021,9 +2061,9 @@ cc_test(
     },
     deps = [
         ":script_test",
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -2125,8 +2165,9 @@ cc_binary(
     testonly = True,
     deps = [
         ":toolchain_hermetic",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -2238,25 +2279,141 @@ cc_test(
     ],
 )
 
+# ---- The source of the man page -------------------------------------------
+
+# The markdown of dcfs(8), from README.md (man/BUILD.bazel runs it).
+cc_library(
+    name = "man_source_lib",
+    srcs = ["man_source.cc"],
+    hdrs = ["man_source.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "man_source",
+    srcs = ["man_source_main.cc"],
+    visibility = ["//man:__pkg__"],
+    deps = [
+        ":man_source_lib",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "man_source_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["man_source_test.cc"],
+    data = [":man_source"],
+    env = {"MAN_SOURCE": "$(rootpath :man_source)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":man_source_lib",
+        ":script_test",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The generated page has its sections and options (//man:dcfs_8).
+cc_test(
+    name = "man_page_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["man_page_test.cc"],
+    data = ["//man:dcfs_8_plain"],
+    env = {"PAGE": "$(rootpath //man:dcfs_8_plain)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+# The flags of dcfs, the options of mount.dcfs and the README agree.
+cc_test(
+    name = "flags_consistency_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["flags_consistency_test.cc"],
+    data = [
+        "//:README.md",
+        "//dcfs:main.cc",
+        "//dcfs:mount_dcfs.cc",
+    ],
+    env = {
+        "MAIN_CC": "$(rootpath //dcfs:main.cc)",
+        "MOUNT_DCFS_CC": "$(rootpath //dcfs:mount_dcfs.cc)",
+        "README": "$(rootpath //:README.md)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
 # ---- Step 26.12: reproducible build -------------------------------------
 
 # The gate itself is `bazel run //tools:reproducible_build` (CI runs it): it
 # builds the release bundle (//tools/release:bundle: the shipped //dcfs:main
 # optimized and stripped, //man:dcfs.8 and the rest) in two output bases
-# and compares them with repro_compare.py. Since 7.1b the glibc, the headers
+# and compares them with :repro_compare. Since 7.1b the glibc, the headers
 # and the compiler's libraries are pinned (@dcfs_llvm); the host's glibc,
 # which runs clang and lld, is what is left of the host (two hosts: not yet
 # measured). It cannot be a `bazel test` (it starts Bazel).
-py_library(
+cc_library(
     name = "repro_compare_lib",
-    srcs = ["repro_compare.py"],
-    imports = ["."],
+    srcs = ["repro_compare.cc"],
+    hdrs = ["repro_compare.h"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
 )
 
-py_binary(
+cc_binary(
     name = "repro_compare",
-    srcs = ["repro_compare.py"],
-    main = "repro_compare.py",
+    srcs = ["repro_compare_main.cc"],
+    deps = [
+        ":repro_compare_lib",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
 sh_binary(
@@ -2278,19 +2435,38 @@ cc_binary(
         "repro_date_fixture.cc",
         ":repro_date_stamp",
     ],
+    deps = [
+        "@absl//absl/strings:str_format",
+    ],
 )
 
 # Self-check (26.1 rule): the comparison accepts identical files and rejects
 # two builds of a program that embeds the date, naming the differing string.
-py_test(
+cc_test(
     name = "repro_compare_self_check_test",
     size = "small",
     timeout = "short",
-    srcs = ["repro_compare_self_check_test.py"],
-    args = ["$(location :repro_date_fixture)"],
-    data = [":repro_date_fixture"],
-    deps = [":repro_compare_lib"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    srcs = ["repro_compare_self_check_test.cc"],
+    data = [
+        ":repro_compare",
+        ":repro_date_fixture",
+    ],
+    env = {
+        "REPRO_COMPARE": "$(rootpath :repro_compare)",
+        "REPRO_DATE_FIXTURE": "$(rootpath :repro_date_fixture)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":repro_compare_lib",
+        ":script_test",
+        ":test_environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
 )
 
 # ---- Step 8.1: the coverage gate ----------------------------------------
@@ -2303,7 +2479,7 @@ cc_library(
     srcs = ["coverage_gate.cc"],
     hdrs = ["coverage_gate.h"],
     deps = [
-        "//dcfs:status",
+        "//bedrock:status",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -2317,10 +2493,10 @@ cc_binary(
     srcs = ["coverage_gate_main.cc"],
     deps = [
         ":coverage_gate",
-        "//dcfs:backing_syscalls",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -2339,7 +2515,7 @@ cc_test(
     deps = [
         ":coverage_gate",
         ":script_test",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -2379,8 +2555,8 @@ py_test(
 
 # Step 26.16: where a CI job's time went. Sums Bazel's JSON trace profile
 # (`--profile`) into fetch, @dcfs_llvm, third-party builds, our build, tests
-# and the critical path; .github/ci/profile.sh runs it (`bazel run
-# //tools:ci_profile -- ci-profile/*.json.gz`) into each job's summary.
+# and the critical path; the job `reports` of ci.yml runs it on the profiles of
+# a run's jobs, into its summary.
 py_library(
     name = "ci_profile_lib",
     srcs = ["ci_profile.py"],
@@ -2415,19 +2591,64 @@ py_test(
 # Step 26.14e: the summary of the noisy CI job (.github/ci/noisy.sh): the tests
 # that failed or were flaky in a run of `--runs_per_test=3` under the noisy
 # kernel, from Bazel's build event file; findings, not failures.
-py_library(
+cc_library(
     name = "noisy_report_lib",
-    srcs = ["noisy_report.py"],
-    imports = ["."],
+    testonly = True,
+    srcs = ["noisy_report.cc"],
+    hdrs = ["noisy_report.h"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@simdjson",
+    ],
 )
 
-py_test(
+cc_binary(
+    name = "noisy_report",
+    testonly = True,
+    srcs = ["noisy_report_main.cc"],
+    deps = [
+        ":noisy_report_lib",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
     name = "noisy_report_test",
     size = "small",
     timeout = "short",
-    srcs = ["noisy_report_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":noisy_report_lib"],
+    srcs = ["noisy_report_test.cc"],
+    data = [":noisy_report"],
+    env = {"NOISY_REPORT": "$(rootpath :noisy_report)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":noisy_report_lib",
+        ":script_test",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # What a line of a test's log says about its verdict (verdict_lines.h), for
@@ -2463,7 +2684,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":verdict_lines",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -2480,7 +2701,7 @@ cc_binary(
         ":noisy_verdicts_lib",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
-        "//dcfs:span_of",
+        "//bedrock:span_of",
     ],
 )
 
@@ -2505,7 +2726,7 @@ cc_test(
         "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -2539,7 +2760,7 @@ cc_test(
         "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -2549,7 +2770,8 @@ cc_test(
 )
 
 # What runs a test on its own, read from the workflow and the test graph:
-# shared by unrun_exact_pins_test and supported_filesystems_test.
+# shared by unrun_exact_pins_test, supported_filesystems_test and
+# kernel_pins_test.
 cc_library(
     name = "ci_runners",
     testonly = 1,
@@ -2595,7 +2817,7 @@ cc_test(
         ":ci_runners",
         ":guest_test_graph",
         ":test_environment",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status:statusor",
@@ -2612,7 +2834,6 @@ cc_library(
     srcs = ["kernel_pins.cc"],
     hdrs = ["kernel_pins.h"],
     deps = [
-        ":ci_runners",
         ":guest_test_graph",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -2632,6 +2853,8 @@ cc_test(
         ":test_graph",
         "//:.github/workflows/ci.yml",
         "//dcfs:all_cxx_sources",
+        "//bedrock:all_cxx_sources",
+        "//fusewire:all_cxx_sources",
         "//dcfs:schema.sql",
         "//test/qemu:all_cxx_sources",
     ] + [
@@ -2645,6 +2868,7 @@ cc_test(
         "KERNEL_NAMES": " ".join(KERNEL_RELEASES.keys()),
         "PRODUCT_SOURCES": (
             "$(rootpaths //dcfs:all_cxx_sources) " +
+            "$(rootpaths //bedrock:all_cxx_sources) " +
             "$(rootpath //dcfs:schema.sql)"
         ),
         "SUITE_TESTS": " ".join([
@@ -2654,15 +2878,19 @@ cc_test(
         "TEST_GRAPH": "$(rootpath :test_graph)",
         "TEST_SOURCES": (
             "$(rootpaths //test/qemu:all_cxx_sources) " +
-            "$(rootpaths //dcfs:all_cxx_sources)"
+            "$(rootpaths //dcfs:all_cxx_sources) " +
+            "$(rootpaths //bedrock:all_cxx_sources) " +
+            "$(rootpaths //fusewire:all_cxx_sources)"
         ),
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":ci_runners",
         ":guest_test_graph",
         ":kernel_pins",
         ":test_environment",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -2690,7 +2918,7 @@ cc_test(
     deps = [
         ":noisy_verdicts_lib",
         ":script_test",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -2724,7 +2952,9 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "//bench:bench_lib",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -2742,7 +2972,7 @@ cc_test(
     deps = [
         ":script_test",
         "//bench:bench_lib",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -2761,7 +2991,7 @@ cc_test(
     deps = [
         ":script_test",
         "//bench:bench_lib",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@googletest//:gtest",
@@ -2781,6 +3011,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":script_test",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -2849,9 +3080,13 @@ py_test(
         "macros=$(rootpath approved_macros.txt)",
         "tidy_config=$(rootpath //:.clang-tidy)",
         "$(rootpaths //dcfs:style_findings)",
+        "$(rootpaths //bedrock:style_findings)",
+        "$(rootpaths //fusewire:style_findings)",
         "$(rootpaths //dcfs/testonly:style_findings)",
+        "$(rootpaths //bedrock/testonly:style_findings)",
         "$(rootpaths //test/qemu:style_findings)",
         "$(rootpaths //bench:style_findings)",
+        "$(rootpaths //examples/loopback:style_findings)",
         "$(rootpaths //tools/agents:style_findings)",
         "$(rootpaths //tools/base:style_findings)",
         "$(rootpaths //tools/fuse_extract:style_findings)",
@@ -2875,7 +3110,11 @@ py_test(
         "//tools/style_matchers:matchers",
         "//bench:style_findings",
         "//dcfs:style_findings",
+        "//bedrock:style_findings",
+        "//fusewire:style_findings",
         "//dcfs/testonly:style_findings",
+        "//bedrock/testonly:style_findings",
+        "//examples/loopback:style_findings",
         "//test/qemu:style_findings",
         "//tools/agents:style_findings",
         "//tools/base:style_findings",
@@ -3017,7 +3256,7 @@ py_test(
 # deliberately bad macros, are not scanned), for :approved_macros_test.
 filegroup(
     name = "all_cxx_sources",
-    srcs = glob(["*.cc", "*.h"]),
+    srcs = glob(["**/*.cc", "**/*.h"]),
 )
 
 py_library(
@@ -3042,7 +3281,11 @@ py_test(
         "$(rootpath style_checks.bzl)",
         "$(locations //bench:all_cxx_sources)",
         "$(locations //dcfs:all_cxx_sources)",
+        "$(locations //bedrock:all_cxx_sources)",
+        "$(locations //fusewire:all_cxx_sources)",
         "$(locations //dcfs/testonly:all_cxx_sources)",
+        "$(locations //bedrock/testonly:all_cxx_sources)",
+        "$(locations //examples/loopback:all_cxx_sources)",
         "$(locations //test/qemu:all_cxx_sources)",
         "$(locations //tools/base:all_cxx_sources)",
         "$(locations //tools/dedup:all_cxx_sources)",
@@ -3061,7 +3304,11 @@ py_test(
         "//:.clang-tidy",
         "//bench:all_cxx_sources",
         "//dcfs:all_cxx_sources",
+        "//bedrock:all_cxx_sources",
+        "//fusewire:all_cxx_sources",
         "//dcfs/testonly:all_cxx_sources",
+        "//bedrock/testonly:all_cxx_sources",
+        "//examples/loopback:all_cxx_sources",
         "//test/qemu:all_cxx_sources",
         "//tools/base:all_cxx_sources",
         "//tools/dedup:all_cxx_sources",
@@ -3121,7 +3368,11 @@ py_binary(
         ":style_findings",
         "//bench:style_findings",
         "//dcfs:style_findings",
+        "//bedrock:style_findings",
+        "//fusewire:style_findings",
         "//dcfs/testonly:style_findings",
+        "//bedrock/testonly:style_findings",
+        "//examples/loopback:style_findings",
         "//test/qemu:style_findings",
         "@dcfs_llvm//:bin/clang-format",
         "@dcfs_llvm//:bin/clang-tidy",
@@ -3211,12 +3462,12 @@ cc_test(
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":test_environment",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -3245,8 +3496,8 @@ cc_test(
         ":command_runner",
         ":process_runner",
         ":test_environment",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -3352,7 +3603,7 @@ cc_test(
         ":ci_runners",
         ":guest_test_graph",
         ":test_environment",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
@@ -3527,7 +3778,7 @@ WRAP_BINARIES = [
     "//dcfs:main_static_traced_fault_generation_moves",
     "//dcfs:main_static_traced_fault_recheck_blind",
     "//dcfs:mount_holders_test_bin",
-    "//dcfs:session_loop_test_bin",
+    "//fusewire:session_loop_test_bin",
     "//dcfs:sqlite_durable_test_bin",
     "//dcfs:startup_channel_fault_test_bin",
     "//dcfs:subprocess_test_bin",
@@ -3558,7 +3809,7 @@ WRAP_BINARIES = [
 ]
 
 # The binaries whose wrappers do not count their firings
-# (dcfs/testonly/wrapper_calls.h), and why: every other binary of the list
+# (bedrock/testonly/wrapper_calls.h), and why: every other binary of the list
 # must define __dcfs_wrapper_calls_X for each --wrap=X, and fails its run
 # when a wrapper never fires.
 UNCOUNTED_WRAP_BINARIES = {
@@ -3633,8 +3884,8 @@ cc_test(
         "BUILD.bazel",
         "wrap_binaries.bzl",
         "wrap_binds.h",
-        "//dcfs/testonly:wrapper_calls.bzl",
-        "//dcfs/testonly:wrapper_calls.h",
+        "//test/qemu:wrapper_calls.bzl",
+        "//bedrock/testonly:wrapper_calls.h",
     ],
     deps = [
         ":refusal",
@@ -3673,7 +3924,7 @@ cc_test(
         ":refusal",
         ":test_environment",
         ":wrap_binds",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -3757,7 +4008,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":test_environment",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -3773,7 +4024,7 @@ cc_library(
     hdrs = ["guest_test_graph.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -3848,7 +4099,7 @@ cc_test(
         "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -4000,7 +4251,7 @@ cc_test(
     deps = [
         "@absl//absl/container:btree",
         ":grows",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         ":guest_test_graph",
         ":known_bug_tests",
         ":refusal",
@@ -4015,7 +4266,7 @@ cc_test(
     ],
 )
 
-# A variable of a test's own environment (tools/base/environment.h under it).
+# A variable of a test's own environment (bedrock/environment.h under it).
 cc_library(
     name = "test_environment",
     testonly = True,
@@ -4030,7 +4281,7 @@ cc_library(
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//tools/base:environment",
+        "//bedrock:environment",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status:statusor",
         "@googletest//:gtest",
@@ -4065,9 +4316,9 @@ cc_test(
         "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:files",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -4115,7 +4366,8 @@ cc_binary(
         ":refusal",
         ":test_needs_rows",
         "@absl//absl/strings",
-        "//dcfs:span_of",
+        "@absl//absl/strings:str_format",
+        "//bedrock:span_of",
     ],
 )
 
@@ -4204,9 +4456,9 @@ cc_test(
         ":test_environment",
         ":test_needs_rows",
         ":test_needs_vocabulary",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:files",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
         "//test/qemu:uml_verdict_lib",
         "//third_party/linux:need_fragment_lib",
         "@absl//absl/algorithm:container",
@@ -4244,9 +4496,9 @@ cc_library(
     ],
     deps = [
         ":command_runner",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -4262,9 +4514,9 @@ qemu_cc_test(
     deps = [
         ":process_runner",
         ":command_runner",
-        "//dcfs:syscalls",
-        "//dcfs:backing_syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock:syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -4299,9 +4551,9 @@ cc_binary(
     srcs = ["weakens_input_keys_gen_main.cc"],
     deps = [
         ":weakens_input_keys_gen_lib",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -4330,7 +4582,7 @@ cc_test(
     srcs = ["weakens_input_keys_gen_test.cc"],
     deps = [
         ":weakens_input_keys_gen_lib",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -4353,9 +4605,9 @@ cc_binary(
     linkstatic = True,
     deps = [
         ":weakens_input_keys_gen_lib",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -4370,9 +4622,9 @@ qemu_cc_test(
     cov_objects = [":weakens_input_keys_gen_static"],
     data = [":weakens_input_keys_gen_static"],
     deps = [
-        "//dcfs:backing_syscalls",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -4425,7 +4677,7 @@ cc_library(
         ":test_needs_vocabulary",
         ":weakens_input_keys",
         ":weakens_lines",
-        "//dcfs:status",
+        "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
@@ -4448,8 +4700,8 @@ cc_binary(
     deps = [
         ":process_runner",
         ":weakens",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
@@ -4472,7 +4724,7 @@ cc_test(
         ":test_needs_vocabulary",
         ":weakens",
         ":weakens_input_keys",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
@@ -4499,8 +4751,8 @@ cc_binary(
     deps = [
         ":process_runner",
         ":weakens",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
@@ -4521,11 +4773,11 @@ qemu_cc_test(
     deps = [
         ":process_runner",
         ":command_runner",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:backing_syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -4545,7 +4797,7 @@ cc_library(
     hdrs = ["gated_files.h"],
     deps = [
         ":command_runner",
-        "//dcfs:status",
+        "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -4562,7 +4814,7 @@ cc_library(
     deps = [
         ":gated_files",
         ":command_runner",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -4575,7 +4827,7 @@ cc_binary(
     name = "gated_files_tool",
     srcs = ["gated_files_main.cc"],
     deps = [
-        "//tools/base:environment",
+        "//bedrock:environment",
         ":gated_files_cli",
         ":process_runner",
         "@absl//absl/container:flat_hash_map",
@@ -4598,10 +4850,10 @@ qemu_cc_test(
         ":gated_files",
         ":gated_files_cli",
         ":command_runner",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -4623,7 +4875,7 @@ cc_library(
     hdrs = ["grows.h"],
     deps = [
         ":command_runner",
-        "//dcfs:status",
+        "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
@@ -4641,7 +4893,7 @@ cc_library(
     deps = [
         ":command_runner",
         ":grows",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -4657,8 +4909,8 @@ cc_binary(
     deps = [
         ":grows_cli",
         ":process_runner",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
@@ -4685,8 +4937,8 @@ cc_binary(
     deps = [
         ":grows_cli",
         ":process_runner",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/flags:usage",
@@ -4707,11 +4959,11 @@ qemu_cc_test(
     deps = [
         ":command_runner",
         ":process_runner",
-        "//dcfs:backing_syscalls",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -4731,7 +4983,7 @@ qemu_cc_test(
         ":command_runner",
         ":grows",
         ":grows_cli",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -4761,7 +5013,7 @@ cc_library(
     hdrs = ["graph_diff.h"],
     deps = [
         ":graph_attributes",
-        "//dcfs:status",
+        "//bedrock:status",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -4801,8 +5053,8 @@ cc_library(
     hdrs = ["graph_diff_cli.h"],
     deps = [
         ":graph_diff",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -4854,9 +5106,9 @@ qemu_cc_test(
     deps = [
         ":command_runner",
         ":process_runner",
-        "//dcfs:backing_syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs:syscalls",
+        "//bedrock:backing_syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -4877,7 +5129,7 @@ cc_test(
     deps = [
         ":graph_diff_cli",
         ":test_environment",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -4913,7 +5165,7 @@ cc_test(
     deps = [
         ":graph_diff",
         ":test_environment",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/base:no_destructor",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -4932,9 +5184,9 @@ cc_library(
     srcs = ["trace_validate.cc"],
     hdrs = ["trace_validate.h"],
     deps = [
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs/testonly:files",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
         "//dcfs/testonly:trace_names",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -4956,10 +5208,10 @@ cc_binary(
     visibility = ["//formal:__pkg__"],
     deps = [
         ":trace_validate",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:files",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -4975,8 +5227,8 @@ qemu_cc_test(
     srcs = ["trace_validate_test.cc"],
     deps = [
         ":trace_validate",
-        "//dcfs:subprocess",
-        "//dcfs/testonly:files",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
         "@absl//absl/base:no_destructor",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -4985,6 +5237,180 @@ qemu_cc_test(
         "@absl//absl/synchronization",
         "@googletest//:gtest",
         "@re2//:re2",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# ---- TLC and the TLA+ tools' Java programs ---------------------------------
+
+# The link options of a program that hundreds of tests have in their cache key:
+# what it does not use of //bedrock:syscalls and the rest is left out, and so
+# are the symbols, whose order moves with them, so the program's bytes change
+# only when code it runs does. Not in the instrumented builds: a sanitizer's
+# report needs the symbols, and a coverage record its own sections.
+_ONLY_USED_CODE = select({
+    "//tools/build_settings:coverage_build": [],
+    "//tools/build_settings:asan_build": [],
+    "//tools/build_settings:ubsan_build": [],
+    "//tools/build_settings:msan_build": [],
+    "//conditions:default": [
+        "-Wl,--gc-sections",
+        "-Wl,--strip-all",
+    ],
+})
+
+# What a tlc_test runs (//third_party/tlaplus:tlc.bzl): the verdict on TLC's
+# output, and the program that runs TLC.
+cc_library(
+    name = "tlc_test_runner",
+    testonly = True,
+    srcs = ["tlc_test_runner.cc"],
+    hdrs = ["tlc_test_runner.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2//:re2",
+    ],
+)
+
+cc_binary(
+    name = "tlc_test_tool",
+    testonly = True,
+    srcs = ["tlc_test_main.cc"],
+    linkopts = _ONLY_USED_CODE,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":script_test",
+        ":tlc_test_runner",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The program a tla_java_tool is.
+cc_library(
+    name = "java_tool",
+    testonly = True,
+    srcs = ["java_tool.cc"],
+    hdrs = ["java_tool.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "java_tool_launcher",
+    testonly = True,
+    srcs = ["java_tool_main.cc"],
+    linkopts = _ONLY_USED_CODE,
+    visibility = ["//third_party/tlaplus:__pkg__"],
+    deps = [
+        ":java_tool",
+        ":script_test",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Stands in for java in the two tests below.
+cc_binary(
+    name = "fake_java",
+    testonly = True,
+    srcs = ["testonly/fake_java_main.cc"],
+    deps = [
+        ":script_test",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "tlc_test_runner_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tlc_test_runner_test.cc"],
+    data = [
+        ":fake_java",
+        ":tlc_test_tool",
+    ],
+    env = {
+        "FAKE_JAVA": "$(rootpath :fake_java)",
+        "TLC_TEST_TOOL": "$(rootpath :tlc_test_tool)",
+    },
+    deps = [
+        ":script_test",
+        ":tlc_test_runner",
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "java_tool_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["java_tool_test.cc"],
+    data = [
+        ":fake_java",
+        ":java_tool_launcher",
+    ],
+    env = {
+        "FAKE_JAVA": "$(rootpath :fake_java)",
+        "JAVA_TOOL": "$(rootpath :java_tool_launcher)",
+    },
+    deps = [
+        ":java_tool",
+        ":script_test",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4999,7 +5425,7 @@ cc_library(
     srcs = ["atime_survey.cc"],
     hdrs = ["atime_survey.h"],
     deps = [
-        "//dcfs:status",
+        "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
@@ -5014,9 +5440,9 @@ cc_binary(
     srcs = ["atime_survey_main.cc"],
     deps = [
         ":atime_survey",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/flags:parse",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -5040,9 +5466,9 @@ cc_binary(
     linkstatic = True,
     deps = [
         ":atime_survey",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "@absl//absl/flags:parse",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -5061,9 +5487,9 @@ qemu_cc_test(
     deps = [
         ":process_runner",
         ":command_runner",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -5082,7 +5508,7 @@ cc_test(
     srcs = ["atime_survey_test.cc"],
     deps = [
         ":atime_survey",
-        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -5154,6 +5580,7 @@ TREE_CHECKS = [
     "//tools:backing_syscalls_users_test",
     "//tools:banned_symbols_self_check_test",
     "//tools:banned_symbols_test",
+    "//tools:bedrock_deps_test",
     "//tools:cache_trust_test",
     "//tools:fd_raw_users_test",
     "//tools:flock_users_test",
@@ -5249,7 +5676,7 @@ cc_library(
     visibility = ["//tools/licence_use:__pkg__"],
     deps = [
         ":refusal",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "@absl//absl/status:statusor",
         "@googletest//:gtest",
     ],
@@ -5326,7 +5753,7 @@ cc_test(
         ":refusal",
         ":test_environment",
         ":tree_checks_lib",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -5336,21 +5763,21 @@ cc_test(
 
 # ---- The launcher that stages a test's runfiles as CI does (stage.h) --------
 # Test infrastructure: testonly, so that it is no shipped binary
-# (SHIPPED_BINARIES) and may use dcfs/testonly/files.h.
+# (SHIPPED_BINARIES) and may use bedrock/testonly/files.h.
 cc_library(
     name = "stage_lib",
     testonly = True,
     srcs = ["stage.cc"],
     hdrs = ["stage.h"],
     deps = [
-        "//tools/base:environment",
-        "//dcfs:backing_syscalls",
-        "//dcfs:dirents",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
-        "//dcfs/testonly:files",
+        "//bedrock:environment",
+        "//bedrock:backing_syscalls",
+        "//bedrock:dirents",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:files",
         "@absl//absl/container:fixed_array",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -5375,13 +5802,13 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     srcs = ["stage_probe_test.cc"],
     deps = [
-        "//tools/base:environment",
+        "//bedrock:environment",
         ":stage_lib",
-        "//dcfs:backing_syscalls",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -5398,15 +5825,15 @@ cc_test(
     data = [":stage_probe"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//dcfs:subprocess",
+        "//bedrock:subprocess",
         "@absl//absl/container:btree",
         ":stage_lib",
         ":test_environment",
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "@absl//absl/container:fixed_array",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/functional:any_invocable",
@@ -5429,10 +5856,10 @@ cc_binary(
     srcs = ["stage_main.cc"],
     # Every remote test has this binary in its cache key (.bazelrc,
     # --run_under), so its bytes change only when code it runs does: what it
-    # does not use of //dcfs:syscalls and the rest is left out, and so are the
-    # symbols, whose order moves with them.
-    # Not in the instrumented builds: a sanitizer's report needs the symbols,
-    # and a coverage record its own sections.
+    # does not use of //bedrock:syscalls and the rest is left out, and so are
+    # the symbols, whose order moves with them. Not in the instrumented builds:
+    # a sanitizer's report needs the symbols, and a coverage record its own
+    # sections.
     linkopts = select({
         "//tools/build_settings:coverage_build": [],
         "//tools/build_settings:asan_build": [],
@@ -5491,13 +5918,13 @@ cc_test(
     }),
     linkstatic = True,
     deps = [
-        "//tools/base:environment",
+        "//bedrock:environment",
         ":stage_lib",
-        "//dcfs:backing_syscalls",
-        "//dcfs:span_of",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -5521,14 +5948,14 @@ qemu_cc_test(
         ":command_runner",
         ":process_runner",
         ":stage_lib",
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "@absl//absl/time",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -5553,12 +5980,12 @@ cc_test(
     deps = [
         ":stage_lib",
         ":test_environment",
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "@absl//absl/container:fixed_array",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",

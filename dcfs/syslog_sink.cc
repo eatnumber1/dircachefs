@@ -24,10 +24,10 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 
 namespace dcfs {
 namespace {
@@ -98,7 +98,7 @@ absl::StatusOr<SyslogSink::Place> SyslogSink::PlaceOf(std::string_view path) {
   size_t name = at.rfind('/') + 1;
   ASSIGN_OR_RETURN(
       FileDescriptor directory,
-      syscalls::openat(DirFd::Cwd(), at.substr(0, name), O_PATH | O_DIRECTORY));
+      syscalls::openat(DirFd::kCwd, at.substr(0, name), O_PATH | O_DIRECTORY));
   ASSIGN_OR_RETURN(struct statfs fs, syscalls::fstatfs(directory));
   if (fs.f_type != TMPFS_MAGIC) {
     return FailedPreconditionErrorBuilder()

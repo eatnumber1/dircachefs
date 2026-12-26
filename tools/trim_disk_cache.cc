@@ -22,9 +22,9 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
 
 namespace dcfs {
 namespace {
@@ -151,7 +151,7 @@ struct DiskFile {
 // is not there has none.
 absl::StatusOr<std::vector<std::string>> ListNames(const std::string &path) {
   absl::StatusOr<FileDescriptor> dir =
-      BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY);
   if (absl::IsNotFound(dir.status())) return std::vector<std::string>();
   RETURN_IF_ERROR(dir.status());
   std::vector<std::string> names;
@@ -179,7 +179,7 @@ absl::Status Scan(const std::string &root, std::vector<DiskFile> &files) {
     for (const std::string &name : names) {
       std::string path = absl::StrCat(directory, "/", name);
       ASSIGN_OR_RETURN(struct stat info,
-                       BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+                       BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
       if (S_ISDIR(info.st_mode)) {
         pending.push_back(std::move(path));
       } else if (S_ISREG(info.st_mode)) {
@@ -204,7 +204,7 @@ std::string HashOfName(const std::string &path) {
 
 absl::StatusOr<std::string> ReadFileAt(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   // chosen: 64 KiB per read; the contents read do not depend on it.
   constexpr size_t kChunkBytes = 65536;
   std::string contents;
@@ -406,14 +406,14 @@ absl::StatusOr<TrimDiskCacheReport> TrimDiskCache(std::string_view directory,
   Select(actions, cache, max_bytes, report, kept_hashes, dropped);
 
   for (const Action *action : dropped) {
-    RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), action->entry.path, 0));
+    RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, action->entry.path, 0));
     ++report.removed_actions;
     ++report.removed_files;
   }
   for (const auto &[hash, files] : cache.blobs()) {
     if (kept_hashes.contains(hash)) continue;
     for (const DiskFile &file : files) {
-      RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), file.path, 0));
+      RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, file.path, 0));
       ++report.removed_files;
     }
   }
@@ -439,7 +439,7 @@ absl::Status DropUnusedEntries(std::vector<DiskFile> &entries,
       hashes = std::move(action.hashes);
     }
     if (!keep) {
-      RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), path, 0));
+      RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, path, 0));
       ++report.removed_actions;
       ++report.removed_files;
       continue;
@@ -466,7 +466,7 @@ absl::Status DropUnusedBlobs(const Cache &cache, int64_t epoch_seconds,
         report.kept_bytes += file.bytes;
         continue;
       }
-      RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), file.path, 0));
+      RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, file.path, 0));
       ++report.removed_files;
     }
   }

@@ -387,7 +387,7 @@ def qemu_cc_test(
         srcs = srcs,
         deps = deps + [
             label
-            for label in ["//dcfs/testonly:own_filter"]
+            for label in ["//bedrock/testonly:own_filter"]
             if label not in deps
         ],
         linkstatic = True,

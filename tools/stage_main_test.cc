@@ -35,14 +35,14 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/stage.h"
@@ -81,7 +81,7 @@ class StageMainTest : public ::testing::Test {
     RemoveAll(kBase);
     // The guest has no /dev/shm, where the launcher makes the root of a
     // namespace (an executor has it); devtmpfs, like it, is memory.
-    absl::Status shm = BackingMkdirat(DirFd::Cwd(), "/dev/shm", kSharedMode);
+    absl::Status shm = BackingMkdirat(DirFd::kCwd, "/dev/shm", kSharedMode);
     ASSERT_TRUE(shm.ok() || StatusToErrno(shm) == EEXIST) << shm;
     workspace_ = absl::StrCat(runfiles_, "/_main");
     for (const std::string &path :
@@ -90,7 +90,7 @@ class StageMainTest : public ::testing::Test {
           absl::StrCat(kBase, "/bazel-out/k8-fastbuild/bin"),
           absl::StrCat(kBase, "/bazel-out/k8-fastbuild/bin/t.runfiles"),
           workspace_, absl::StrCat(kBase, "/parent"), tmpdir_}) {
-      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), path, kDirectoryMode), IsOk());
+      ASSERT_THAT(BackingMkdirat(DirFd::kCwd, path, kDirectoryMode), IsOk());
     }
     ASSERT_THAT(syscalls::chmod(tmpdir_, 0700), IsOk());
     ASSERT_THAT(syscalls::symlink(kProbe, workspace_ + "/probe"), IsOk());
@@ -198,14 +198,14 @@ TEST_F(StageMainTest, ATestRunsStagedAsCisUserAndItsExitCodeIsTheLaunchers) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> left,
                        ListDirectory(absl::StrCat(kBase, "/parent")));
   EXPECT_THAT(left, ElementsAre("tmp"));
-  ASSERT_OK_AND_ASSIGN(struct stat dir, BackingFstatat(DirFd::Cwd(), tmpdir_));
+  ASSERT_OK_AND_ASSIGN(struct stat dir, BackingFstatat(DirFd::kCwd, tmpdir_));
   EXPECT_EQ(dir.st_uid, kCiUser.uid);
 }
 
 // With no /dev/shm to make the namespace's root in, the launcher stages on the
 // disk as it did, and says in its line which step failed and why.
 TEST_F(StageMainTest, ANamespaceThatCannotBeHadFallsBackToTheDiskAndSaysWhy) {
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), "/dev/shm", AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, "/dev/shm", AT_REMOVEDIR), IsOk());
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        Launch(TestEnvironment(), {"./probe", report_, "7"}));
   ASSERT_TRUE(WIFEXITED(run.wait_status)) << run.output;
@@ -222,9 +222,9 @@ TEST_F(StageMainTest, ANamespaceThatCannotBeHadFallsBackToTheDiskAndSaysWhy) {
 // A tree that cannot be staged in the namespace is refused as on the disk, and
 // the namespace's root does not stay in /dev/shm.
 TEST_F(StageMainTest, ATreeItCannotStageInTheNamespaceLeavesNothingInDevShm) {
-  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), workspace_ + "/fifo",
-                             S_IFIFO | kFifoMode, 0),
-              IsOk());
+  ASSERT_THAT(
+      BackingMknodat(DirFd::kCwd, workspace_ + "/fifo", S_IFIFO | kFifoMode, 0),
+      IsOk());
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        Launch(TestEnvironment(), {"./probe", report_}));
   ASSERT_TRUE(WIFEXITED(run.wait_status)) << run.output;
@@ -259,13 +259,13 @@ TEST_F(StageMainTest, ASignalToTheLauncherReachesTheTestAndTheTreeIsRemoved) {
   std::string ready = absl::StrCat(kBase, "/ready");
   std::string hold = absl::StrCat(kBase, "/hold");
   for (const std::string &fifo : {ready, hold}) {
-    ASSERT_THAT(BackingMknodat(DirFd::Cwd(), fifo, S_IFIFO | kFifoMode, 0),
+    ASSERT_THAT(BackingMknodat(DirFd::kCwd, fifo, S_IFIFO | kFifoMode, 0),
                 IsOk());
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), fifo, kFifoMode, 0), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::kCwd, fifo, kFifoMode, 0), IsOk());
   }
   // Read-write, so that opening it waits for no writer.
   ASSERT_OK_AND_ASSIGN(FileDescriptor told,
-                       BackingOpenat(DirFd::Cwd(), ready, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, ready, O_RDWR));
   ASSERT_OK_AND_ASSIGN(
       pid_t launcher, StartLauncher({"./probe", report_, "wait", ready, hold}));
   ASSERT_OK_AND_ASSIGN(FileDescriptor launcher_fd,

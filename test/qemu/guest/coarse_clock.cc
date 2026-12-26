@@ -14,7 +14,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/time/time.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/syscalls.h"
 
 namespace dcfs {
 

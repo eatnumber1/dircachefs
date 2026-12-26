@@ -41,13 +41,13 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/device_id.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -124,7 +124,7 @@ class CommitEvents {
  public:
   absl::Status Open() {
     ASSIGN_OR_RETURN(
-        pipe_, BackingOpenat(DirFd::Cwd(), TracefsPath(kInstance, "trace_pipe"),
+        pipe_, BackingOpenat(DirFd::kCwd, TracefsPath(kInstance, "trace_pipe"),
                              O_RDONLY));
     return absl::OkStatus();
   }
@@ -177,7 +177,7 @@ class BtrfsCommitFactsTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(TestTmp()));
     ASSERT_EQ(static_cast<uint32_t>(fs.f_type), BTRFS_SUPER_MAGIC);
     ASSERT_OK_AND_ASSIGN(
-        root_, BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+        root_, BackingOpenat(DirFd::kCwd, TestTmp(), O_RDONLY | O_DIRECTORY));
   }
 
   void TearDown() override {

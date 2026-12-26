@@ -11,7 +11,7 @@
 /osv/
 # Python bytecode (hermetic Python and host runs alike).
 __pycache__/
-# CI Bazel profiles (.github/ci/profile.sh).
+# CI Bazel profiles (DCFS_CI_PROFILE in ci.yml).
 /ci-profile/
 # A contributor's own OpenCode instructions (.opencode/opencode.jsonc).
 /*.local.md

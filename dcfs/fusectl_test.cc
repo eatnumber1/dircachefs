@@ -5,7 +5,7 @@
 // call's, said with why dcfs needs the mount (main.cc refuses to start with
 // it), and the descriptors made before the failure are closed.
 
-#include "dcfs/fusectl.h"
+#include "bedrock/fusectl.h"
 
 #include <fcntl.h>
 #include <linux/stat.h>
@@ -25,13 +25,13 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/wrapper_calls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -188,12 +188,12 @@ struct OwnConnection {
 absl::StatusOr<OwnConnection> MountOwnConnection(
     const std::string &mountpoint) {
   ASSIGN_OR_RETURN(FileDescriptor device,
-                   BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                   BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   RETURN_IF_ERROR(
       BackingMount("fusectl-test", mountpoint, "fuse", 0, data.c_str()));
   ASSIGN_OR_RETURN(struct statx root,
-                   BackingStatx(DirFd::Cwd(), mountpoint, AT_STATX_DONT_SYNC,
+                   BackingStatx(DirFd::kCwd, mountpoint, AT_STATX_DONT_SYNC,
                                 STATX_BASIC_STATS));
   return OwnConnection{.device = std::move(device),
                        .number = root.stx_dev_minor};

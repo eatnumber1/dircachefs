@@ -19,9 +19,10 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/span_of.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
+#include "absl/strings/str_format.h"
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/host_tools_link.h"
@@ -36,7 +37,7 @@ constexpr int kNotRunExit = 127;
 constexpr std::string_view kLinkParent = "/tmp/dcfs-host-tools-";
 
 int Fail(const std::string &message, int code) {
-  (void)std::fprintf(stderr, "host_sh_launcher: %s\n", message.c_str());
+  absl::FPrintF(stderr, "host_sh_launcher: %s\n", message);
   return code;
 }
 

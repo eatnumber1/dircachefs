@@ -22,9 +22,9 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/files.h"
 
 namespace dcfs {
 namespace {
@@ -43,7 +43,7 @@ constexpr std::size_t kStartAfterName = 19;
 // by its one read, or it is too long to want.
 absl::StatusOr<std::string> ReadProcFile(std::string_view path) {
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), path, O_RDONLY);
+      BackingOpenat(DirFd::kCwd, path, O_RDONLY);
   if (!fd.ok()) return fd.status();
   std::string text(kHostProcReadBytes, '\0');
   absl::StatusOr<std::size_t> got = BackingRead(*fd, text.data(), text.size());

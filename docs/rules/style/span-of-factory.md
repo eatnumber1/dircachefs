@@ -14,13 +14,13 @@ index_with: std-optional-string-view
 ---
 
 A pointer and a count from outside (argv, kernel, libc, SQLite) become a
-span only through `dcfs::SpanOf` (`dcfs/span_of.h`), the one home of the
+span only through `dcfs::SpanOf` (`bedrock/span_of.h`), the one home of the
 unsafe_buffer_usage pragma.
 
 <!-- background -->
 
 **-Wunsafe-buffer-usage goes on with -Weverything (step 7.3), and the one
-place that silences it is `dcfs/span_of.h`.** russ, 2026-12-22, asked whether the exemption may be
+place that silences it is `bedrock/span_of.h`.** russ, 2026-12-22, asked whether the exemption may be
 used for turning a pointer and a count into a span and nowhere else:
 "Yes, using a factory function like your example." The factory is for a
 pointer and a count we are given (main's argv, a buffer the kernel or libc

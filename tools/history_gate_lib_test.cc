@@ -23,8 +23,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/history_gate.h"
@@ -1167,10 +1167,12 @@ TEST(IsDiffCoverageFile, IsASourceOrHeaderOfToolsIncludingTheGuestHelpers) {
 // dcfs's own files are judged as CI judges them, in two rounds of tests.
 TEST(IsDiffCoverageFile, IsASourceOrHeaderOfDcfs) {
   EXPECT_TRUE(IsDiffCoverageFile("dcfs/main.cc"));
-  EXPECT_TRUE(IsDiffCoverageFile("dcfs/testonly/files.h"));
+  EXPECT_TRUE(IsDiffCoverageFile("bedrock/testonly/files.h"));
   EXPECT_FALSE(IsDiffCoverageFile("dcfs/schema.sql"));
   EXPECT_FALSE(IsDiffCoverageFile("dcfsx/main.cc"));
   EXPECT_TRUE(IsProductFile("dcfs/main.cc"));
+  EXPECT_TRUE(IsProductFile("bedrock/syscalls.cc"));
+  EXPECT_TRUE(IsProductFile("fusewire/fuse_wire.cc"));
   EXPECT_FALSE(IsProductFile("tools/dcfs/main.cc"));
 }
 
@@ -1182,6 +1184,7 @@ TEST(BringsOwnTests, OnlyASourceOutsideDcfsAndToolsDoes) {
   EXPECT_TRUE(BringsOwnTests("test/qemu/guest/atime.sh"));
   EXPECT_TRUE(BringsOwnTests("bench/bench.cc"));
   EXPECT_FALSE(BringsOwnTests("dcfs/main.cc"));
+  EXPECT_FALSE(BringsOwnTests("fusewire/fuse_wire.cc"));
   EXPECT_FALSE(BringsOwnTests("tools/widget.cc"));
   EXPECT_TRUE(BringsOwnTests("test/qemu/waitexit.c"));
   EXPECT_TRUE(BringsOwnTests("dcfsx/main.cc"));
@@ -1194,11 +1197,13 @@ TEST(BringsOwnTests, OnlyASourceOutsideDcfsAndToolsDoes) {
 }
 
 TEST(RoundsOf, DcfssOwnTestsComeFirstAndTheOthersSecond) {
-  CoverageRounds rounds = RoundsOf(
-      {"//dcfs:status_test", "//test/qemu:boot_test",
-       "//dcfs/testonly:files_test", "//dcfsx:a_test", "//tools:b_test"});
+  CoverageRounds rounds =
+      RoundsOf({"//dcfs:status_test", "//test/qemu:boot_test",
+                "//dcfs/testonly:files_test", "//dcfsx:a_test",
+                "//fusewire:fuse_wire_test", "//tools:b_test"});
   EXPECT_THAT(rounds.own, ::testing::ElementsAre("//dcfs:status_test",
-                                                 "//dcfs/testonly:files_test"));
+                                                 "//dcfs/testonly:files_test",
+                                                 "//fusewire:fuse_wire_test"));
   EXPECT_THAT(rounds.others,
               ::testing::ElementsAre("//test/qemu:boot_test", "//dcfsx:a_test",
                                      "//tools:b_test"));
@@ -1323,6 +1328,19 @@ TEST(OutputBaseOfLink, ALinkToAnythingElseHasNone) {
   EXPECT_EQ(OutputBaseOfLink(""), std::nullopt);
 }
 
+TEST(TransientScopeArguments, NameTheSliceOfTheScopeWhenItHasOne) {
+  constexpr pid_t kServer = 11;
+  constexpr int kWeight = 100;
+  std::vector<pid_t> pids = {kServer};
+  std::vector<std::string> arguments = TransientScopeArguments(
+      "dcfs-after-7.scope", pids, kWeight, "app-dcfs_lanes.slice");
+  EXPECT_THAT(
+      std::vector<std::string>(arguments.begin() + 9, arguments.end()),
+      ::testing::ElementsAre("dcfs-after-7.scope", "fail", "3", "PIDs", "au",
+                             "1", "11", "CPUWeight", "t", "100", "Slice", "s",
+                             "app-dcfs_lanes.slice", "0"));
+}
+
 TEST(TransientScopeArguments, StartATransientScopeOfTheProcesses) {
   constexpr pid_t kGate = 7;
   constexpr pid_t kServer = 11;
@@ -1330,7 +1348,7 @@ TEST(TransientScopeArguments, StartATransientScopeOfTheProcesses) {
   constexpr int kWeight = 1000;
   std::vector<pid_t> pids = {kGate, kServer, kCoverageServer};
   EXPECT_THAT(
-      TransientScopeArguments("dcfs-landing-7.scope", pids, kWeight),
+      TransientScopeArguments("dcfs-landing-7.scope", pids, kWeight, ""),
       ::testing::ElementsAre(
           "--user", "--quiet", "--timeout=10", "call",
           "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
@@ -1556,7 +1574,7 @@ TEST(IsVariantSourceTest, TestSourcesAndDataCountAndBuildFilesDoNot) {
   for (std::string_view path :
        {"test/qemu/foo_test.cc", "test/env/x.h", "test/qemu/guest/a.sh",
         "test/qemu/spinup_ratchet.txt", "dcfs/testonly/files.cc",
-        "dcfs/testonly/files.h", "test/c/helper.c"}) {
+        "bedrock/testonly/files.h", "test/c/helper.c"}) {
     EXPECT_TRUE(IsVariantSource(path)) << path;
   }
   for (std::string_view path :

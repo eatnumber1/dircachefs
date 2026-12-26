@@ -17,8 +17,8 @@
 #include <limits>
 #include <optional>
 
-#include "dcfs/fuse_wire.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
+#include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/harness_common.h"
 #include "tools/parser_proof/reply_rules.h"

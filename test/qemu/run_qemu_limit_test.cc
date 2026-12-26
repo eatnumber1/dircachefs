@@ -16,7 +16,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/testonly/files.h"
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
 #include "test/qemu/spawn.h"

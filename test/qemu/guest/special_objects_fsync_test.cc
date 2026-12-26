@@ -19,9 +19,9 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -43,18 +43,18 @@ std::string Result(const absl::Status &status) {
 // ENXIO". An open that works is followed by its fsync.
 std::string Tries(const std::string &path) {
   absl::StatusOr<FileDescriptor> by_path =
-      BackingOpenat(DirFd::Cwd(), path, O_PATH | O_NOFOLLOW);
+      BackingOpenat(DirFd::kCwd, path, O_PATH | O_NOFOLLOW);
   if (!by_path.ok()) return Result(by_path.status());
   std::string tries =
       absl::StrCat("O_PATH: fsync ", Result(BackingFsync(*by_path)));
   absl::StatusOr<FileDescriptor> opened =
-      BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   absl::StrAppend(
       &tries, "; open: ",
       opened.ok() ? absl::StrCat("ok, fsync ", Result(BackingFsync(*opened)))
                   : Result(opened.status()));
   absl::StatusOr<FileDescriptor> reopened =
-      BackingOpenat(DirFd::Cwd(), ProcFdPath(*by_path), O_RDONLY | O_NONBLOCK);
+      BackingOpenat(DirFd::kCwd, ProcFdPath(*by_path), O_RDONLY | O_NONBLOCK);
   absl::StrAppend(&tries, "; reopen through /proc: ",
                   reopened.ok() ? absl::StrCat("ok, fsync ",
                                                Result(BackingFsync(*reopened)))

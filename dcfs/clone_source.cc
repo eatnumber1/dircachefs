@@ -16,11 +16,11 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/clone_namespace.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
 
 namespace dcfs {
 namespace {
@@ -40,7 +40,7 @@ absl::StatusOr<FileDescriptor> CloneInNewNamespace(
       std::string path,
       read_link(std::string_view(fd_path).substr(fd_path.rfind('/') + 1)));
   ASSIGN_OR_RETURN(FileDescriptor copy,
-                   BackingOpenat(DirFd::Cwd(), path, O_PATH | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, path, O_PATH | O_DIRECTORY));
   ASSIGN_OR_RETURN(struct stat held, BackingFstat(source));
   ASSIGN_OR_RETURN(struct stat found, BackingFstat(copy));
   if (found.st_dev != held.st_dev || found.st_ino != held.st_ino) {
@@ -53,6 +53,7 @@ absl::StatusOr<FileDescriptor> CloneInNewNamespace(
   // mount's. The whole f_flag is compared: on one superblock (equal st_dev)
   // only the per-mount bits can differ (fs/statfs.c:flags_by_mnt, Linux
   // v6.18), so every per-mount flag counts, those added later too.
+  // Pinned: CloneFactsTest.TheCloneHasTheSourcesMountFlagsAtCloneTime
   ASSIGN_OR_RETURN(struct statvfs held_mount, BackingFstatvfs(source));
   ASSIGN_OR_RETURN(struct statvfs found_mount, BackingFstatvfs(copy));
   if (held_mount.f_flag != found_mount.f_flag) {

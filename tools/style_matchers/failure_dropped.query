@@ -10,7 +10,7 @@
 # Reported, each as failure_dropped: a failure that [[nodiscard]] lets pass.
 #  - `.IgnoreError()` of an absl::Status or StatusOr, `std::ignore = ...`, and
 #    a cast to void (`(void)X`, `static_cast<void>(X)`, `void(X)`) of one: use
-#    LogIfFailed(X, "what is lost") (dcfs/status.h);
+#    LogIfFailed(X, "what is lost") (bedrock/status.h);
 #  - `.value_or(...)` of a StatusOr, which turns a failure into a default with
 #    no word: log what is lost, then take the default. So it is not reported
 #    of a variable that a statement of the same block, or of one around it,

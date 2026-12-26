@@ -17,13 +17,13 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/dm_device.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/dm_device.h"
 #include "dcfs/testonly/in_process_mount.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -63,7 +63,7 @@ TEST_F(NfsSyncTest, ASyncThatDcfsPromisesHearsOfARefusedCommit) {
   std::string served = Outside(absl::StrCat(kSrc, "/f"));
   ASSERT_THAT(WriteFile(served, "of one page"), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor on_server,
-                       BackingOpenat(DirFd::Cwd(), served, O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, served, O_RDONLY));
   ASSERT_THAT(BackingFsync(on_server), IsOk());
   ASSERT_THAT(StartServer(NfsVersion::kV4), IsOk());
   ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
@@ -79,13 +79,13 @@ TEST_F(NfsSyncTest, ASyncThatDcfsPromisesHearsOfARefusedCommit) {
       InProcessMount::Start(Outside(kNfs), Outside(kMnt), "/cache/dcfs.db"));
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor natively,
-                       BackingOpenat(DirFd::Cwd(), Outside(kNfs), O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, Outside(kNfs), O_RDONLY));
   std::string file = absl::StrCat(kMnt, "/f");
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), Outside(file), O_RDWR));
+                       BackingOpenat(DirFd::kCwd, Outside(file), O_RDWR));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor on_client,
-      BackingOpenat(DirFd::Cwd(), Outside(absl::StrCat(kNfs, "/f")), O_RDONLY));
+      BackingOpenat(DirFd::kCwd, Outside(absl::StrCat(kNfs, "/f")), O_RDONLY));
   EXPECT_THAT(FailTheCommitUnder(
                   server, served, fd, on_client,
                   [&fd] { return BackingIoctl<kDcfsIocSync>(fd).status(); }),

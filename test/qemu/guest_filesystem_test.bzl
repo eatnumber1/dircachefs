@@ -52,6 +52,11 @@ def _build_refusal_impl(ctx):
         None,
         fs_build_refusal("other", "plain", _PLAIN_ONLY.images),
     )
+    asserts.true(
+        env,
+        "has no plain image, only none;" in
+        fs_build_refusal("other", "plain", {}),
+    )
     return unittest.end(env)
 
 def _description_refusal_impl(ctx):
@@ -89,6 +94,11 @@ def _description_refusal_impl(ctx):
         env,
         None,
         guest_filesystem_refusal("other", {"plain": "//a:b"}, {"plain": ":i"}),
+    )
+    asserts.equals(
+        env,
+        None,
+        guest_filesystem_refusal("other", {"plain": "//a:b"}, {}),
     )
     return unittest.end(env)
 

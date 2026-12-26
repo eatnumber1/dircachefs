@@ -26,11 +26,11 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fsync_facts.h"
@@ -62,7 +62,7 @@ class Ext4NoJournalFactsTest : public FailingDiskTest {
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(FailingDiskTest::SetUp());
     ASSERT_OK_AND_ASSIGN(FileDescriptor vdc,
-                         BackingOpenat(DirFd::Cwd(), "/dev/vdc", O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, "/dev/vdc", O_RDONLY));
     std::string magic(kExt4Magic.size(), '\0');
     ASSERT_OK_AND_ASSIGN(
         size_t n, BackingPread(vdc, magic.data(), magic.size(), kMagicOffset));
@@ -96,7 +96,7 @@ TEST_F(Ext4NoJournalFactsTest, WhatFsyncOfAFileAndOfItsDirectoryKeepOverACut) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     for (std::string_view dir : kDirectories) {
       ASSERT_THAT(Mkdir(In(dir)), IsOk());
     }
@@ -113,9 +113,9 @@ TEST_F(Ext4NoJournalFactsTest, WhatFsyncOfAFileAndOfItsDirectoryKeepOverACut) {
       kept.push_back(std::move(fd));
     }
     ASSERT_OK_AND_ASSIGN(FileDescriptor by_dir_dir,
-                         BackingOpenat(DirFd::Cwd(), In("by_dir"), O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, In("by_dir"), O_RDONLY));
     ASSERT_OK_AND_ASSIGN(FileDescriptor by_both_dir,
-                         BackingOpenat(DirFd::Cwd(), In("by_both"), O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, In("by_both"), O_RDONLY));
     ASSERT_EQ(Result(BackingFsync(kept[0])), "ok");
     ASSERT_EQ(Result(BackingFsync(by_dir_dir)), "ok");
     ASSERT_EQ(Result(BackingFsync(kept[2])), "ok");
@@ -151,13 +151,13 @@ TEST_F(Ext4NoJournalFactsTest, AFailedWriteIsReportedOncePerDescription) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     ASSERT_THAT(Mkdir(In("d")), IsOk());
     ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
     ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
-                         BackingOpenat(DirFd::Cwd(), In("d"), O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, In("d"), O_RDONLY));
     ASSERT_OK_AND_ASSIGN(FileDescriptor other,
-                         BackingOpenat(DirFd::Cwd(), In("d"), O_RDONLY));
+                         BackingOpenat(DirFd::kCwd, In("d"), O_RDONLY));
     ASSERT_THAT(WriteFile(In("d/f"), "x"), IsOk());
     ASSERT_THAT(FailWrites(), IsOk());
     auto step = [&](std::string_view what, const absl::Status &status) {

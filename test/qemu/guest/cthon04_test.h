@@ -40,23 +40,22 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/testonly/error_lines.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
+#include "test/qemu/guest/rootfs_image.h"
 
 namespace dcfs {
 
@@ -197,10 +196,10 @@ inline absl::StatusOr<std::unique_ptr<Background> absl_nonnull> StartRpcbind() {
   std::string outside = Outside(kNotification);
   ASSIGN_OR_RETURN(FileDescriptor socket, BoundUnixDatagramSocket(outside));
   absl::Cleanup remove_socket = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), outside, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, outside, 0), IsOk());
   };
   // rpcbind notifies after dropping to _rpc, so it needs write permission.
-  RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), outside, 0666, 0));
+  RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, outside, 0666, 0));
 
   ASSIGN_OR_RETURN(
       auto rpcbind,
@@ -209,18 +208,6 @@ inline absl::StatusOr<std::unique_ptr<Background> absl_nonnull> StartRpcbind() {
                          "/sbin/rpcbind", "-f"}));
   RETURN_IF_ERROR(rpcbind->AwaitReady(socket));
   return rpcbind;
-}
-
-// The device of the Debian image: run-qemu.sh --rootfs attaches it and names
-// it as dcfs_rootfs= on the kernel command line.
-inline absl::StatusOr<std::string> RootfsDevice() {
-  ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
-  for (std::string_view word :
-       absl::StrSplit(cmdline, absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
-    if (absl::ConsumePrefix(&word, "dcfs_rootfs=")) return std::string(word);
-  }
-  return NotFoundErrorBuilder()
-         << "No dcfs_rootfs= on the kernel command line: " << cmdline;
 }
 
 // Mounts the Debian image at kDebian as guest/init's dcfs_rootfs= branch does
@@ -232,7 +219,7 @@ inline absl::Status EnterDebian() {
   ASSIGN_OR_RETURN(std::string device, RootfsDevice());
   RETURN_IF_ERROR(Mkdir(kDebian));
   absl::Cleanup remove_root = [] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), kDebian, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, kDebian, AT_REMOVEDIR), IsOk());
   };
 
   RETURN_IF_ERROR(BackingMount(device.c_str(), kDebian, "ext4", 0, nullptr));
@@ -260,19 +247,19 @@ inline absl::Status EnterDebian() {
 
   RETURN_IF_ERROR(Mkdir(Outside(kSrc)));
   absl::Cleanup remove_src = [] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside(kSrc), AT_REMOVEDIR),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Outside(kSrc), AT_REMOVEDIR),
                 IsOk());
   };
 
   RETURN_IF_ERROR(Mkdir(Outside(kMnt)));
   absl::Cleanup remove_mnt = [] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside(kMnt), AT_REMOVEDIR),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Outside(kMnt), AT_REMOVEDIR),
                 IsOk());
   };
 
   RETURN_IF_ERROR(Mkdir(Outside(kNfs)));
   absl::Cleanup remove_nfs = [] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside(kNfs), AT_REMOVEDIR),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Outside(kNfs), AT_REMOVEDIR),
                 IsOk());
   };
 
@@ -286,7 +273,7 @@ inline absl::Status EnterDebian() {
   RETURN_IF_ERROR(Mkdir(test_dir));
   // This is in the backing, so remove it before undoing the src bind.
   absl::Cleanup remove_test_dir = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), test_dir, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, test_dir, AT_REMOVEDIR), IsOk());
   };
 
   RETURN_IF_ERROR(RunCommand({"/bin/ip", "link", "set", "lo", "up"}));
@@ -319,10 +306,10 @@ inline absl::Status AddRpcUser() {
   constexpr std::string_view kLine = "_rpc:x:100:65534::/:/bin/false\n";
   constexpr mode_t kPasswdMode = 0644;  // passwd(5)'s, world-readable
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), Outside("/etc/passwd"),
+                   BackingOpenat(DirFd::kCwd, Outside("/etc/passwd"),
                                  O_WRONLY | O_CREAT | O_EXCL, kPasswdMode));
   absl::Cleanup remove_passwd = [] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside("/etc/passwd"), 0),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Outside("/etc/passwd"), 0),
                 IsOk());
   };
 
@@ -476,7 +463,7 @@ class Cthon04Test : public testing::Test {
                            int lease_seconds = kDefaultLeaseSeconds) {
     RETURN_IF_ERROR(AddRpcUser());
     absl::Cleanup remove_passwd = [] {
-      EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside("/etc/passwd"), 0),
+      EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Outside("/etc/passwd"), 0),
                   IsOk());
     };
 
@@ -489,7 +476,7 @@ class Cthon04Test : public testing::Test {
     RETURN_IF_ERROR(Mkdir(Outside(kRpcPipefs)));
     absl::Cleanup remove_pipefs = [] {
       EXPECT_THAT(
-          BackingUnlinkat(DirFd::Cwd(), Outside(kRpcPipefs), AT_REMOVEDIR),
+          BackingUnlinkat(DirFd::kCwd, Outside(kRpcPipefs), AT_REMOVEDIR),
           IsOk());
     };
 

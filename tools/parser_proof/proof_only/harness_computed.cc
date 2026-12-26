@@ -19,8 +19,8 @@
 #include <utility>
 
 #include "absl/time/time.h"
-#include "dcfs/fuse_wire.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
+#include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/harness_common.h"
 

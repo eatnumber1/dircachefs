@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/backing_fd.h"
+#include "bedrock/backing_fd.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -14,9 +14,9 @@
 #include <utility>
 
 #include "absl/status/status_matchers.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/backing_adopt.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -90,7 +90,7 @@ TEST(BackingDirFdTest, IsMadeFromABackingFdAndNothingElse) {
   static_assert(!std::is_default_constructible_v<BackingDirFd>);
 }
 
-// The thin calls of dcfs/syscalls.h do not accept a backing descriptor, so a
+// The thin calls of bedrock/syscalls.h do not accept a backing descriptor, so a
 // raw call on one does not compile. Each check asks whether the thin
 // function can be called with the argument; the one on a FileDescriptor (or
 // DirFd) shows that the check would be true if the call were viable. The
@@ -210,7 +210,7 @@ TEST(BackingFdTest, MoveAssignmentFromAnLvalueLeavesNothingBehind) {
 
 TEST(BackingDirFdTest, CwdBorrowsNothingAndAFdIsBorrowed) {
   static_assert(BackingDirFd::kCwd.descriptor() == nullptr);
-  EXPECT_EQ(BackingDirFd::Cwd().descriptor(), nullptr);
+  EXPECT_EQ(BackingDirFd::kCwd.descriptor(), nullptr);
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   BackingFd fd = AdoptBacking(std::move(pair.first));

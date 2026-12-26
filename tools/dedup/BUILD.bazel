@@ -130,6 +130,8 @@ ir_dups_report(
     modules = [
         "//bench:ir_modules",
         "//dcfs:ir_modules",
+        "//bedrock:ir_modules",
+        "//fusewire:ir_modules",
     ],
 )
 

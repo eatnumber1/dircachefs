@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/syscalls_process.h"
+#include "bedrock/syscalls_process.h"
 
 #include <bits/types/struct_sched_param.h>
 #include <fcntl.h>
@@ -28,12 +28,12 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -261,7 +261,7 @@ TEST(SyscallsProcessTest, PosixSpawnDup2CopiesTheCallersDescriptor) {
   constexpr mode_t kOutputMode = 0600;
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor file,
-      BackingOpenat(DirFd::Cwd(), output, O_WRONLY | O_CREAT | O_TRUNC,
+      BackingOpenat(DirFd::kCwd, output, O_WRONLY | O_CREAT | O_TRUNC,
                     kOutputMode));
   EXPECT_EQ(SpawnShellExitStatus("echo copied",
                                  {syscalls::SpawnAction::Dup2(
@@ -297,9 +297,9 @@ TEST(SyscallsProcessTest, PosixSpawnDup2OfAnInvalidDescriptorIsEbadf) {
 
 TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {
   absl::StatusOr<FileDescriptor> a =
-      BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
+      BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY);
   absl::StatusOr<FileDescriptor> b =
-      BackingOpenat(DirFd::Cwd(), "/dev/zero", O_RDONLY);
+      BackingOpenat(DirFd::kCwd, "/dev/zero", O_RDONLY);
   ASSERT_THAT(a, IsOk());
   ASSERT_THAT(b, IsOk());
   ASSERT_THAT(syscalls::dup2(*a, DescriptorNumber(*b)), IsOk());
@@ -313,9 +313,9 @@ TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {
 // an empty target (no number) is EBADF.
 TEST(SyscallsProcessTest, Dup2OntoAHeldDescriptorReplacesWhatItRefersTo) {
   absl::StatusOr<FileDescriptor> a =
-      BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
+      BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY);
   absl::StatusOr<FileDescriptor> b =
-      BackingOpenat(DirFd::Cwd(), "/dev/zero", O_RDONLY);
+      BackingOpenat(DirFd::kCwd, "/dev/zero", O_RDONLY);
   ASSERT_THAT(a, IsOk());
   ASSERT_THAT(b, IsOk());
   ASSERT_THAT(syscalls::dup2(*a, *b), IsOk());
@@ -389,6 +389,24 @@ TEST(SyscallsProcessTest, SchedSetaffinityOfSelfIsOk) {
   EXPECT_THAT(syscalls::sched_setaffinity(0, mask), IsOk());
 }
 
+TEST(SyscallsProcessTest, SchedGetaffinityIsWhatWasSet) {
+  constexpr size_t kWords = sizeof(cpu_set_t) / sizeof(uint64_t);
+  using Words = std::array<uint64_t, kWords>;
+  constexpr Words kFirstCpu = {1};
+  ASSERT_THAT(
+      syscalls::sched_setaffinity(0, std::bit_cast<cpu_set_t>(kFirstCpu)),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(cpu_set_t mask, syscalls::sched_getaffinity(0));
+  EXPECT_EQ(std::bit_cast<Words>(mask), kFirstCpu);
+}
+
+TEST(SyscallsProcessTest, SchedGetaffinityOfNoProcessIsEsrch) {
+  // chosen: above the largest pid_max, so no process has it (proc(5)).
+  constexpr pid_t kNoProcess = 1 << 30;
+  EXPECT_EQ(StatusToErrno(syscalls::sched_getaffinity(kNoProcess).status()),
+            ESRCH);
+}
+
 TEST(SyscallsProcessTest, SchedSetaffinityWithAnEmptyMaskIsEinval) {
   cpu_set_t mask = {};
   absl::Status rc = syscalls::sched_setaffinity(0, mask);
@@ -452,6 +470,28 @@ TEST(SyscallsProcessTest, ConnectReachesABoundSocketAndKeepsErrors) {
                        syscalls::socket(AF_UNIX, SOCK_DGRAM, 0));
   ASSERT_THAT(syscalls::bind(bound, generic, length), IsOk());
   EXPECT_THAT(syscalls::connect(sender, generic, length), IsOk());
+}
+
+// What was sent before the reader's shutdown is still read, then the end; a
+// later send fails.
+TEST(SyscallsProcessTest, ShutdownOfTheReaderKeepsWhatWasSent) {
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  auto &[reader, sender] = pair;
+  std::string_view sent = "before";
+  ASSERT_THAT(syscalls::send(sender, sent.data(), sent.size(), MSG_NOSIGNAL),
+              IsOkAndHolds(sent.size()));
+  ASSERT_THAT(syscalls::shutdown(reader, SHUT_RD), IsOk());
+  EXPECT_EQ(StatusToErrno(
+                syscalls::send(sender, sent.data(), 1, MSG_NOSIGNAL).status()),
+            EPIPE);
+  std::string got(sent.size() + 1, ' ');
+  EXPECT_THAT(BackingRead(reader, got.data(), got.size()),
+              IsOkAndHolds(sent.size()));
+  EXPECT_THAT(got, testing::StartsWith(sent));
+  EXPECT_THAT(BackingRead(reader, got.data(), got.size()), IsOkAndHolds(0u));
+  // SHUT_RDWR is the last of them (sys/socket.h).
+  EXPECT_EQ(StatusToErrno(syscalls::shutdown(reader, SHUT_RDWR + 1)), EINVAL);
 }
 
 }  // namespace

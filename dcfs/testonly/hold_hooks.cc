@@ -26,7 +26,7 @@
 //
 // While `$DCFS_HOLD_DIR/fail_fsopen` exists, syscalls::fsopen fails with
 // EPERM, as it does for a daemon without CAP_SYS_ADMIN, so that the start's
-// own fusectl mount (dcfs/fusectl.h) fails (startup_window_test).
+// own fusectl mount (bedrock/fusectl.h) fails (startup_window_test).
 //
 // While `$DCFS_HOLD_DIR/fail_ready_send` exists, a send with no MSG_DONTWAIT
 // (the startup channel's: the syslog sink's has it) fails with EBADF, so that
@@ -57,11 +57,11 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/mounts_below.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
 
 extern "C" {
 // The wrapped libc functions: the linker resolves these names.
@@ -204,7 +204,7 @@ bool IsCountersDir(DirFd dir) {
   std::string counters = Env("DCFS_COUNTERS_DIR");
   if (fd == nullptr || counters.empty()) return false;
   absl::StatusOr<struct stat> held = BackingFstat(*fd);
-  absl::StatusOr<struct stat> named = BackingFstatat(DirFd::Cwd(), counters);
+  absl::StatusOr<struct stat> named = BackingFstatat(DirFd::kCwd, counters);
   return held.ok() && named.ok() && held->st_dev == named->st_dev &&
          held->st_ino == named->st_ino;
 }

@@ -58,16 +58,16 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/proc_file.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/mount_dcfs.h"
-#include "dcfs/proc_file.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -358,7 +358,7 @@ absl::StatusOr<std::vector<std::string>> NoAppendSession(
   std::string backing_path = Path(backing_dir, name);
   RETURN_IF_ERROR(WriteStringToFile(Path(dir, name), kBefore));
   ASSIGN_OR_RETURN(FileDescriptor raw,
-                   BackingOpenat(DirFd::Cwd(), backing_path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, backing_path, O_RDONLY));
   int flags = 0;
   RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(raw, &flags).status());
   // The flags as they were, so that the test's directory can be removed;
@@ -374,7 +374,7 @@ absl::StatusOr<std::vector<std::string>> NoAppendSession(
   }
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), Path(dir, name), O_WRONLY | O_APPEND));
+      BackingOpenat(DirFd::kCwd, Path(dir, name), O_WRONLY | O_APPEND));
   std::vector<std::string> steps;
   auto contents = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(std::string got, ReadFileToString(backing_path));

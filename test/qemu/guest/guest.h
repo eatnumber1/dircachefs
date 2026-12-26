@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,7 +25,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/types/optional_ref.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 
 namespace dcfs {
 
@@ -112,6 +113,13 @@ class DcfsMount {
   static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> Start(
       MountSpec spec);
 
+  // The same for the daemon of another file system: starts `program` with
+  // `argv`, which must mount a file system of type `type` (as the mount table
+  // names it, "fuse.<subtype>") on `mountpoint` and stay in the foreground.
+  static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> StartProgram(
+      const std::string &program, const std::vector<std::string> &argv,
+      std::string_view type, std::string mountpoint);
+
   // A mount that was not Unmount()ed or Crash()ed has its daemon killed and
   // reaped, so a failed test leaves no process behind.
   ~DcfsMount();
@@ -166,6 +174,15 @@ class DcfsMount {
 
   static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> Spawn(
       MountSpec spec);
+  static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> Spawn(
+      MountSpec spec, const std::string &program,
+      std::span<const std::string> argv);
+  // Returns `daemon` once it answers on its mountpoint, where a mount of type
+  // `type` appears. `mounts` is the open mount table, opened before the daemon
+  // was started.
+  static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> AwaitServing(
+      std::unique_ptr<DcfsMount> absl_nonnull daemon,
+      const FileDescriptor &mounts, std::string_view type);
   // The error for a daemon that ended as `wait_status` says `when`, with its
   // log.
   absl::Status DaemonEnded(int wait_status, std::string_view when) const;

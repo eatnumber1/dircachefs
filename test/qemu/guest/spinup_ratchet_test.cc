@@ -153,16 +153,16 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -332,7 +332,7 @@ absl::Status Scenario::CheckColdReads() {
   RETURN_IF_ERROR(DropCaches(true));
   ASSIGN_OR_RETURN(Seen before_inode, backing_.Read());
   RETURN_IF_ERROR(
-      BackingFstatat(DirFd::Cwd(), kInode, AT_SYMLINK_NOFOLLOW).status());
+      BackingFstatat(DirFd::kCwd, kInode, AT_SYMLINK_NOFOLLOW).status());
   ASSIGN_OR_RETURN(Seen after_inode, backing_.Read());
   uint64_t data_reads = Minus(after_data, before_data).reads;
   uint64_t inode_reads = Minus(after_inode, before_inode).reads;
@@ -342,12 +342,10 @@ absl::Status Scenario::CheckColdReads() {
   ASSIGN_OR_RETURN(Seen before_walk, backing_.Read());
   RETURN_IF_ERROR(Walk("/src/d2"));
   ASSIGN_OR_RETURN(Seen after_walk, backing_.Read());
-  std::printf(
-      "SPINUP-COLDREAD file data reads %llu, inode stat reads %llu, walk of "
-      "a directory reads %llu\n",
-      static_cast<unsigned long long>(data_reads),
-      static_cast<unsigned long long>(inode_reads),
-      static_cast<unsigned long long>(Minus(after_walk, before_walk).reads));
+  absl::PrintF(
+      "SPINUP-COLDREAD file data reads %d, inode stat reads %d, walk of a "
+      "directory reads %d\n",
+      data_reads, inode_reads, Minus(after_walk, before_walk).reads);
   if (data_reads == 0 || inode_reads == 0) {
     return absl::InternalError(absl::StrCat(
         "this platform's counters did not see a cold read (data ", data_reads,
@@ -667,7 +665,7 @@ absl::Status Scenario::Run() {
         what, kind,
         []() -> absl::Status {
           RETURN_IF_ERROR(StepClock());
-          return BackingFstatat(DirFd::Cwd(), kMnt, 0).status();
+          return BackingFstatat(DirFd::kCwd, kMnt, 0).status();
         },
         true);
   };
@@ -682,7 +680,7 @@ absl::Status Scenario::Run() {
           std::string temporary = absl::StrCat(name, ".tmp");
           RETURN_IF_ERROR(WriteFile(temporary, content));
           RETURN_IF_ERROR(
-              BackingRenameat2(DirFd::Cwd(), temporary, DirFd::Cwd(), name, 0));
+              BackingRenameat2(DirFd::kCwd, temporary, DirFd::kCwd, name, 0));
         }
         return absl::OkStatus();
       },

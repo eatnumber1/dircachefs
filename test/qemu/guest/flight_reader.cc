@@ -19,10 +19,10 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/files.h"
 #include "test/qemu/flight_stream.h"
 #include "test/qemu/guest/tracefs.h"
 
@@ -54,7 +54,7 @@ absl::Status WriteFrame(const FileDescriptor &out, std::string_view frame) {
 // number on Linux, is "no more data now"; a read of 0 bytes is the same.
 absl::Status DrainCpuPipe(std::string_view pipe_path, int cpu,
                           const FileDescriptor &out, FlightDrainStats *stats) {
-  ASSIGN_OR_RETURN(FileDescriptor pipe, BackingOpenat(DirFd::Cwd(), pipe_path,
+  ASSIGN_OR_RETURN(FileDescriptor pipe, BackingOpenat(DirFd::kCwd, pipe_path,
                                                       O_RDONLY | O_NONBLOCK));
   absl::FixedArray<char> buf(kReadBytes);
   while (true) {

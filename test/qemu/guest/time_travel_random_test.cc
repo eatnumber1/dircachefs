@@ -21,8 +21,8 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/proc_file.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/proc_file.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/time_travel_disk.h"
@@ -77,6 +77,9 @@ TEST(TimeTravelRandomTest, AMountedExt4WorksAtTheSameGuestTimes) {
       last = stat;
       ++changes;
     }
+    // cannot signal: nothing tells of a change of the disk's counters. The
+    // interval, of guest time, bounds how late one is seen, the same in each
+    // run.
     ASSERT_THAT(SleepNanoseconds(kWatchStepNs), IsOk());
   }
   EXPECT_GE(changes, 1);

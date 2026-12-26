@@ -138,7 +138,7 @@ struct HelperOptions {
   MountFlagRequest mount_flags;
   bool foreground = false;  // dcfs.foreground
   bool remount = false;     // the remount option: only the dcfs mount changes
-  // dcfs.cache_db (step 15.3 derives a default from the instance identity).
+  // dcfs.cache_db: the cache database, which a mount must name.
   std::optional<std::string> cache_db;
   // dcfs.context: the SELinux label of the dcfs mount (the kernel's
   // `context=`), a first mount only.
@@ -155,8 +155,7 @@ struct HelperOptions {
 
 // InvalidArgument for an unknown `dcfs.` option, a missing or bad value, and
 // for native options the mount cannot honor (dcfs makes no underlying mount,
-// a remount does not change it: `ro` there is `dcfs.ro`); Unimplemented for
-// dcfs.cache_dir (step 15.3).
+// a remount does not change it: `ro` there is `dcfs.ro`).
 absl::StatusOr<HelperOptions> SplitHelperOptions(
     std::span<const std::string> options);
 

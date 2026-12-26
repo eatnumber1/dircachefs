@@ -29,10 +29,10 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
@@ -73,12 +73,12 @@ absl::Status MountExt4(const FaultDisk &disk, std::string_view dir) {
 
 absl::Status SyncFilesystem(std::string_view dir) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   return BackingSyncfs(fd);
 }
 
 bool Exists(std::string_view path) {
-  return BackingFstatat(DirFd::Cwd(), path, 0).ok();
+  return BackingFstatat(DirFd::kCwd, path, 0).ok();
 }
 
 std::string HoldFile(std::string_view leaf) {
@@ -97,20 +97,20 @@ class RenameCrashTest : public ::testing::Test {
     Mkdir(kMnt).IgnoreError();
     Mkdir(kHoldDir).IgnoreError();
     for (std::string_view leaf : {"armed", "event", "gate"}) {
-      BackingUnlinkat(DirFd::Cwd(), HoldFile(leaf), 0).IgnoreError();
+      BackingUnlinkat(DirFd::kCwd, HoldFile(leaf), 0).IgnoreError();
     }
     for (std::string_view leaf : {"event", "gate"}) {
       ASSERT_THAT(
-          BackingMknodat(DirFd::Cwd(), HoldFile(leaf), S_IFIFO | kFifoMode, 0),
+          BackingMknodat(DirFd::kCwd, HoldFile(leaf), S_IFIFO | kFifoMode, 0),
           IsOk());
     }
 
     // O_RDWR, so that neither open waits for the daemon and the FIFO never
     // reports EOF while the test is here.
-    ASSERT_OK_AND_ASSIGN(
-        event_, BackingOpenat(DirFd::Cwd(), HoldFile("event"), O_RDWR));
+    ASSERT_OK_AND_ASSIGN(event_,
+                         BackingOpenat(DirFd::kCwd, HoldFile("event"), O_RDWR));
     ASSERT_OK_AND_ASSIGN(gate_,
-                         BackingOpenat(DirFd::Cwd(), HoldFile("gate"), O_RDWR));
+                         BackingOpenat(DirFd::kCwd, HoldFile("gate"), O_RDWR));
 
     // The daemon inherits these; the test has no other thread yet.
     // NOLINTBEGIN(concurrency-mt-unsafe): single-threaded until CutDuring
@@ -205,7 +205,7 @@ class RenameCrashTest : public ::testing::Test {
   // The restart: the disks keep only what reached them, the daemon starts
   // again unarmed, and the tree it serves is the backing filesystem's.
   void RecoverAndCompare() {
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), HoldFile("armed"), 0), IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, HoldFile("armed"), 0), IsOk());
     // Plain unmounts: a lazy one would leave the old in-memory filesystem
     // alive if anything still held it, and the remount would find the state
     // from before the cut, so a lost phase 1 could look present.
@@ -237,15 +237,15 @@ class RenameCrashTest : public ::testing::Test {
     ASSERT_THAT(StartDaemon(tag), IsOk());
     // Looks the names up, so the rename itself starts from a warm cache.
     ASSERT_THAT(
-        BackingFstatat(DirFd::Cwd(), absl::StrCat(served, "/d1/dir/a"), 0),
+        BackingFstatat(DirFd::kCwd, absl::StrCat(served, "/d1/dir/a"), 0),
         IsOk());
     // What the cache learned is on its disk, so that a phase 1 that is not
     // durable leaves the restart a cache that still has the old names.
     ASSERT_THAT(SyncFilesystem(kCacheDir), IsOk());
 
     CutDuring(where, absl::StrCat(base, "/d2/dir"), [&served] {
-      BackingRenameat2(DirFd::Cwd(), absl::StrCat(served, "/d1/dir"),
-                       DirFd::Cwd(), absl::StrCat(served, "/d2/dir"), 0)
+      BackingRenameat2(DirFd::kCwd, absl::StrCat(served, "/d1/dir"),
+                       DirFd::kCwd, absl::StrCat(served, "/d2/dir"), 0)
           .IgnoreError();
     });
     if (HasFatalFailure()) return;

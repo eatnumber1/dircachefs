@@ -776,6 +776,86 @@ class SupervisorTest(unittest.TestCase):
         self.assertEqual(child.stdout.readline().strip(), "x")
         self.assertEqual(child.wait(), 3)
 
+    def test_the_client_runs_at_nice_10_and_a_runs_program_does_not(self):
+        # The server and its actions have the client's priority. What starts
+        # the test may have lowered it already: from 10 on, it stays.
+        own = os.getpriority(os.PRIO_PROCESS, 0)
+        write = ("import os\nopen(%r, 'w').write(str("
+                 "os.getpriority(os.PRIO_PROCESS, 0)))\n")
+        client = self.root / "client"
+        program = self.root / "program"
+        executable = self.fake_run(write % str(program),
+                                   client_prefix=write % str(client))
+        self.assertEqual(self.run_main(executable, "run", "//x"), 0)
+        self.assertEqual(int(client.read_text(encoding="utf-8")),
+                         max(own, 10))
+        self.assertEqual(int(program.read_text(encoding="utf-8")), own)
+        self.assertEqual(os.getpriority(os.PRIO_PROCESS, 0), own)
+
+    def lanes_slice(self, cgroup, runtime_file="systemd/private"):
+        """The words before the client, for a caller in `cgroup`."""
+        (self.root / "cgroup").write_text(cgroup, encoding="utf-8")
+        private = self.root / runtime_file
+        private.parent.mkdir(exist_ok=True)
+        private.touch()
+        return self.gate.lanes_slice(
+            str(self.root), str(self.root), self.root / "cgroup")
+
+    def fake_systemd_run(self):
+        # As systemd-run --scope does, it becomes the command after `--`.
+        program = self.root / "systemd-run"
+        program.write_text(
+            "#!/usr/bin/python3\nimport os, sys\n"
+            "at = sys.argv.index('--')\n"
+            "asked = [os.environ['XDG_RUNTIME_DIR']] + sys.argv[1:at]\n"
+            "open(%r, 'w').write(' '.join(asked))\n"
+            "os.execv(sys.argv[at + 1], sys.argv[at + 1:])\n"
+            % str(self.root / "asked"), encoding="utf-8")
+        program.chmod(0o755)
+        return program
+
+    def test_the_client_is_started_in_the_slice_of_the_lanes(self):
+        # The server keeps the group its client is born in, so that the CPU
+        # weight of a landing's group counts against it.
+        self.fake_systemd_run()
+        executable = self.fake_client(
+            "import os, sys\n"
+            "open(%r, 'w').write('%%d %%s' %% (os.getpid(), sys.argv[1:]))\n"
+            "sys.exit(7)\n" % str(self.root / "client"))
+        words = self.lanes_slice("0::/user.slice/session-1.scope\n")
+        started = []
+        real = subprocess.Popen
+
+        def popen(*args, **kwargs):
+            started.append(real(*args, **kwargs))
+            return started[-1]
+
+        with mock.patch.object(self.gate, "lanes_slice",
+                               return_value=words), \
+                mock.patch.object(self.gate.subprocess, "Popen", popen):
+            self.assertEqual(self.run_main(executable, "test", "//x"), 7)
+        self.assertEqual(
+            (self.root / "asked").read_text(encoding="utf-8"),
+            "%s --user --scope --quiet --collect "
+            "--slice=app-dcfs_lanes.slice" % self.root)
+        # The client is the process the wrapper started, which it signals.
+        self.assertEqual((self.root / "client").read_text(encoding="utf-8"),
+                         "%d ['test', '//x']" % started[0].pid)
+
+    def test_a_client_of_a_landing_stays_in_the_landings_group(self):
+        self.fake_systemd_run()
+        self.assertEqual(self.lanes_slice(
+            "0::/user.slice/app.slice/dcfs-landing-7.scope\n"), [])
+
+    def test_without_a_user_manager_the_client_is_started_as_it_is(self):
+        # A runner of CI, a container, a test in Bazel's sandbox.
+        self.fake_systemd_run()
+        self.assertEqual(
+            self.lanes_slice("0::/\n", runtime_file="systemd/other"), [])
+
+    def test_without_systemd_run_the_client_is_started_as_it_is(self):
+        self.assertEqual(self.lanes_slice("0::/session-1.scope\n"), [])
+
     def test_a_signal_during_the_program_of_a_run_reaches_the_program(self):
         # tools/ci_test_driver relies on this: a step timeout signals the
         # top process, the gate, and the program must hear it.

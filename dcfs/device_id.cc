@@ -19,12 +19,12 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
 #include "dcfs/backing_filesystem.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
 #include "dcfs/ioctl_allowing_o_path.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
 #include "dcfs/subvolume.h"
 
 namespace dcfs {

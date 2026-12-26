@@ -32,11 +32,11 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/fusectl.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
+#include "bedrock/syscalls.h"
 
 namespace dcfs {
 namespace {
@@ -75,7 +75,7 @@ volatile uint64_t calibration_sink = 0;
 // The whole of the file at `path`; empty if it cannot be opened or read.
 std::string ReadFile(std::string_view path) {
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), path, O_RDONLY);
+      BackingOpenat(DirFd::kCwd, path, O_RDONLY);
   std::string contents;
   if (!fd.ok()) return contents;
   char buf[kReadChunkBytes];
@@ -126,7 +126,7 @@ int64_t Number(const absl::btree_map<std::string, std::string> &fields,
 absl::StatusOr<std::vector<std::string>> Entries(std::string_view dir) {
   std::vector<std::string> names;
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY);
   if (!fd.ok()) return fd.status();
   std::vector<char> buf(kDirentBytes);
   while (true) {
@@ -182,7 +182,7 @@ bool HoldsDevFuse(std::string_view proc, const std::string &pid) {
   for (const std::string &fd :
        Entries(fds).value_or(std::vector<std::string>())) {
     absl::StatusOr<size_t> n = BackingReadlinkat(
-        DirFd::Cwd(), absl::StrCat(fds, "/", fd), target.data(), target.size());
+        DirFd::kCwd, absl::StrCat(fds, "/", fd), target.data(), target.size());
     if (n.ok() && *n < target.size() &&
         absl::EndsWith(std::string_view(target.data(), *n), kDevFuse)) {
       return true;
@@ -313,14 +313,14 @@ std::string MemLine(const MemPeaks &peaks) {
 
 int64_t RamdisksKib(std::string_view root, std::string_view ramdisks) {
   absl::StatusOr<struct stat> on_ramdisks =
-      BackingFstatat(DirFd::Cwd(), ramdisks);
-  absl::StatusOr<struct stat> on_root = BackingFstatat(DirFd::Cwd(), root);
+      BackingFstatat(DirFd::kCwd, ramdisks);
+  absl::StatusOr<struct stat> on_root = BackingFstatat(DirFd::kCwd, root);
   if (!on_ramdisks.ok() || !on_root.ok() ||
       on_ramdisks->st_dev == on_root->st_dev) {
     return 0;
   }
   absl::StatusOr<FileDescriptor> dir =
-      BackingOpenat(DirFd::Cwd(), ramdisks, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, ramdisks, O_RDONLY | O_DIRECTORY);
   if (!dir.ok()) return 0;
   absl::StatusOr<struct statvfs> fs = BackingFstatvfs(*dir);
   if (!fs.ok()) return 0;
@@ -439,12 +439,12 @@ void Publish(std::string_view out, std::string_view line) {
   std::string beside = absl::StrCat(out, ".new");
   {
     absl::StatusOr<FileDescriptor> fd = BackingOpenat(
-        DirFd::Cwd(), beside, O_WRONLY | O_CREAT | O_TRUNC, kLineMode);
+        DirFd::kCwd, beside, O_WRONLY | O_CREAT | O_TRUNC, kLineMode);
     // A line that is not there whole (no memory left for it) is not put in
     // the place of the last whole one.
     if (!fd.ok() || !WriteFully(*fd, line)) return;
   }
-  BackingRenameat2(DirFd::Cwd(), beside, DirFd::Cwd(), out, 0).IgnoreError();
+  BackingRenameat2(DirFd::kCwd, beside, DirFd::kCwd, out, 0).IgnoreError();
 }
 
 SamplerFlags ParseFlags(const std::vector<std::string_view> &args) {
@@ -483,7 +483,7 @@ bool HoldsFusectl(std::string_view proc, int64_t pid) {
   for (const std::string &fd :
        Entries(fds).value_or(std::vector<std::string>())) {
     absl::StatusOr<FileDescriptor> held = BackingOpenat(
-        DirFd::Cwd(), absl::StrCat(fds, "/", fd), O_RDONLY | O_DIRECTORY);
+        DirFd::kCwd, absl::StrCat(fds, "/", fd), O_RDONLY | O_DIRECTORY);
     // A descriptor that cannot be opened (a process that exited meanwhile)
     // is not fusectl.
     if (held.ok() && FilesystemType(*held) == kFusectlSuperMagic) return true;

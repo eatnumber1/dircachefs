@@ -31,17 +31,17 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
 #include "absl/time/time.h"
+#include "bedrock/escape.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "dcfs/context.h"
-#include "dcfs/escape.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/span_of.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/status.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/time_convert.h"
 #include "sqlite3.h"  // SQLITE_CORRUPT, for ReadTime's corrupt row
@@ -1018,6 +1018,8 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   // attributes are unknown until its last FORGET reconciles them
   // (RelinkKeepsUnknown), and its row is a mutation's dirty row, as a
   // created object's is (formal/dcfs.tla's "frelink").
+  // Pinned: RelinkFactsTest.AFileWhoseLastNameWentGetsNoOther
+  // Pinned: RelinkFactsTest.ATmpfileGetsItsFirstNameAndNoneAfterIt
   RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
   InodeId ids[] = {id};
   RETURN_IF_ERROR(MarkDirty(ctx, ids, DirtyNeeds::kWritten));
@@ -1028,6 +1030,7 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   // of /proc/self/fd/N, which sends no OPEN, can link it. Committed with
   // the row, so no crash leaves one without the other; NoteRowBack puts
   // the inode in written_ once this commits.
+  // Pinned: LeaseFactsTest.ASharedMappingIsRefusedUntilItGoes
   if (hold == ReinstatedHold::kNone) return absl::OkStatus();
   RETURN_IF_ERROR(MarkWrittenHeld(ctx, id));
   // Written from here on (MayBePunched), before written_ has it: so that

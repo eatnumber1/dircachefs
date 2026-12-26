@@ -26,12 +26,12 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {
@@ -58,16 +58,16 @@ constexpr size_t kFirstLineBytes = 6;
 
 // Creates the directory `path` unless it is there.
 void MakeDirectory(const std::string &path) {
-  if (!BackingFstatat(DirFd::Cwd(), path).ok()) {
-    ASSERT_TRUE(BackingMkdirat(DirFd::Cwd(), path, kDirMode).ok()) << path;
+  if (!BackingFstatat(DirFd::kCwd, path).ok()) {
+    ASSERT_TRUE(BackingMkdirat(DirFd::kCwd, path, kDirMode).ok()) << path;
   }
 }
 
 // Writes `content` to `path`, creating its directories.
 void WriteText(const std::string &path, const std::string &content) {
   MakeDirectory(path.substr(0, path.rfind('/')));
-  absl::StatusOr<FileDescriptor> fd = BackingOpenat(
-      DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
+  absl::StatusOr<FileDescriptor> fd =
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
   ASSERT_TRUE(fd.ok()) << path << ": " << fd.status();
   ASSERT_TRUE(BackingWrite(*fd, content.data(), content.size()).ok());
 }
@@ -153,7 +153,7 @@ class MemSamplerTest : public testing::Test {
   void HoldsFile(int pid, const std::string &target) {
     std::string fds = proc_ + "/" + absl::StrCat(pid) + "/fd";
     MakeDirectory(fds);
-    ASSERT_TRUE(BackingSymlinkat(target, DirFd::Cwd(),
+    ASSERT_TRUE(BackingSymlinkat(target, DirFd::kCwd,
                                  fds + "/" + absl::StrCat(next_fd_++))
                     .ok());
   }
@@ -477,14 +477,14 @@ TEST_F(MemSamplerTest, EachLineIsANewWholeFile) {
   std::string out = proc_ + "/memstat";
   Publish(out, "first\n");
   absl::StatusOr<FileDescriptor> held =
-      BackingOpenat(DirFd::Cwd(), out, O_RDONLY);
+      BackingOpenat(DirFd::kCwd, out, O_RDONLY);
   ASSERT_TRUE(held.ok()) << held.status();  // a reader that opened the first
   Publish(out, "second\n");
   absl::StatusOr<std::string> line = ReadAllFromBacking(*held);
   ASSERT_TRUE(line.ok()) << line.status();
   EXPECT_EQ(*line, "first\n");  // not truncated under the reader
   EXPECT_EQ(ReadText(out), "second\n");
-  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), out + ".new").ok());
+  EXPECT_FALSE(BackingFstatat(DirFd::kCwd, out + ".new").ok());
 }
 
 // The tests' made-up counts of a guest at one minute and at the next.
@@ -613,7 +613,7 @@ TEST_F(MemSamplerTest, AnAnnounceThatCannotBeWrittenIsReported) {
 TEST_F(MemSamplerTest, AnAnnounceThatCannotBeFlushedEndsTheProgram) {
   std::string out = proc_ + "/memstat";
   absl::StatusOr<FileDescriptor> full =
-      BackingOpenat(DirFd::Cwd(), "/dev/full", O_WRONLY);
+      BackingOpenat(DirFd::kCwd, "/dev/full", O_WRONLY);
   ASSERT_TRUE(full.ok()) << full.status();
   absl::StatusOr<pid_t> child = syscalls::fork();
   ASSERT_TRUE(child.ok()) << child.status();

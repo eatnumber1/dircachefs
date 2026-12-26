@@ -9,9 +9,9 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -25,7 +25,7 @@ using ::testing::SizeIs;
 
 // Any valid, harmless fd works: MountFds never dereferences it.
 absl::StatusOr<FileDescriptor> OpenPlaceholderFd() {
-  return BackingOpenat(DirFd::Cwd(), "/", O_PATH);
+  return BackingOpenat(DirFd::kCwd, "/", O_PATH);
 }
 
 // Before the start sets it there is none to open a handle through, and none

@@ -21,10 +21,10 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
-#include "dcfs/span_of.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 
 namespace dcfs {
 namespace {

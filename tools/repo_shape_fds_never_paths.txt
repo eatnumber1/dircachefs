@@ -1,5 +1,5 @@
 # The functions of the shipped sources that may call a wrapper of
-# dcfs/syscalls.h or dcfs/backing_syscalls.h resolving a path from the
+# bedrock/syscalls.h or bedrock/backing_syscalls.h resolving a path from the
 # current directory or from / (tools/repo_shape.py, fds_never_paths;
 # docs/rules/design/fds-never-paths.md: after startup the daemon holds no
 # path). The list only shrinks: a function that no longer calls one is
@@ -35,7 +35,7 @@ dcfs/clone_namespace.cc | InNewNamespace | startup: in a mount namespace of its 
 dcfs/clone_source.cc | CloneInNewNamespace | startup: in a mount namespace of its own, before fuse_session_mount, opens SOURCE again by the path /proc/self/fd shows for it (the rule's item 1)
 dcfs/clone_namespace.cc | ReturnTo | startup: chroot(".") back to the root the caller had, before fuse_session_mount (the rule's item 1)
 dcfs/mounts_below.cc | BackingStackDepth | startup: PrepareDaemon reads the stack depth of SOURCE's layers (statx of each layer's path in mountinfo) before fuse_session_mount
-dcfs/proc_status.cc | InInitUserNamespace | startup: RequireInitUserNamespace refuses to start outside the init user namespace (a stat of /proc/self/ns/user)
+bedrock/proc_status.cc | InInitUserNamespace | startup: RequireInitUserNamespace refuses to start outside the init user namespace (a stat of /proc/self/ns/user)
 dcfs/startup_channel.cc | DetachDaemon | startup: the forked daemon's chdir("/") and stdio on /dev/null, before fuse_session_mount
 dcfs/umount_helper.cc | OpenDaemonLockDir | startup: MountHelperMain makes and opens the lock directory /run/dcfs before fuse_session_mount, which the daemon reaches by descriptor after it
 dcfs/main.cc | OpenDaemonDirs | startup: MountHelperMain opens /dev/null before fuse_session_mount, which the daemon reaches by descriptor after it (AbortConnection)
@@ -43,7 +43,7 @@ dcfs/main.cc | MountFuse | startup: the mount itself, which opens the FUSE devic
 dcfs/nfs_client.cc | RemoveNobodysXattr | at the start alone (RefuseNfs): /proc/self/fd/N of SOURCE's held root
 dcfs/backing.cc | ProcDir::Open | startup: OpenDaemonDirs opens /proc before fuse_session_mount, which the daemon reads by descriptor after it (its callers' credentials, its mount table and its start time)
 dcfs/backing.cc | WritebackWatch::Open | startup: RunDaemon opens and watches /proc/sys/vm's three writeback settings before fuse_session_mount; it reads them again through the held descriptors (row F1062)
-dcfs/proc_file.cc | ReadProcFile | startup: RefuseIfForcedReadOnly and BackingStackDepth read /proc/self/mountinfo before fuse_session_mount; helper: the umount helper and remount read it
+bedrock/proc_file.cc | ReadProcFile | startup: RefuseIfForcedReadOnly and BackingStackDepth read /proc/self/mountinfo before fuse_session_mount; helper: the umount helper and remount read it
 dcfs/syslog_sink.cc | SyslogSink::PlaceOf | startup: DaemonMain makes the daemon's log sink before fuse_session_mount: realpath of /dev/log and an open of its directory, which the daemon reaches by descriptor after it
 dcfs/umount_helper.cc | CanonicalMountpoint | startup: RunDaemon takes how mountinfo will name MOUNTPOINT before fuse_session_mount
 #

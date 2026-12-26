@@ -64,7 +64,9 @@ std::string_view LabelOf(std::string_view line) {
 }  // namespace
 
 bool IsProductFile(std::string_view path) {
-  return absl::StartsWith(path, "dcfs/");
+  return absl::StartsWith(path, "dcfs/") ||
+         absl::StartsWith(path, "bedrock/") ||
+         absl::StartsWith(path, "fusewire/");
 }
 
 bool BringsOwnTests(std::string_view path) {
@@ -102,8 +104,9 @@ std::vector<std::string> TestsThatCover(std::string_view file,
 CoverageRounds RoundsOf(const std::vector<std::string> &tests) {
   CoverageRounds rounds;
   for (const std::string &test : tests) {
-    bool own =
-        absl::StartsWith(test, "//dcfs:") || absl::StartsWith(test, "//dcfs/");
+    bool own = absl::StartsWith(test, "//dcfs:") ||
+               absl::StartsWith(test, "//dcfs/") ||
+               absl::StartsWith(test, "//fusewire:");
     (own ? rounds.own : rounds.others).push_back(test);
   }
   return rounds;
@@ -1346,7 +1349,8 @@ std::optional<std::string> OutputBaseOfLink(std::string_view target) {
 
 std::vector<std::string> TransientScopeArguments(std::string_view name,
                                                  std::span<const pid_t> pids,
-                                                 int cpu_weight) {
+                                                 int cpu_weight,
+                                                 std::string_view slice) {
   // How long busctl waits for the reply: the call returns before the move is
   // done, and a user manager that does not answer must not hold the gate.
   std::vector<std::string> arguments = {"--user",
@@ -1360,15 +1364,22 @@ std::vector<std::string> TransientScopeArguments(std::string_view name,
                                         "ssa(sv)a(sa(sv))",
                                         std::string(name),
                                         "fail",
-                                        "2",
+                                        slice.empty() ? "2" : "3",
                                         "PIDs",
                                         "au",
                                         absl::StrCat(pids.size())};
   for (pid_t pid : pids) arguments.push_back(absl::StrCat(pid));
-  for (const std::string &word : {std::string("CPUWeight"), std::string("t"),
-                                  absl::StrCat(cpu_weight), std::string("0")}) {
+  for (const std::string &word :
+       {std::string("CPUWeight"), std::string("t"), absl::StrCat(cpu_weight)}) {
     arguments.push_back(word);
   }
+  if (!slice.empty()) {
+    for (std::string_view word :
+         {std::string_view("Slice"), std::string_view("s"), slice}) {
+      arguments.emplace_back(word);
+    }
+  }
+  arguments.emplace_back("0");
   return arguments;
 }
 
@@ -1456,6 +1467,7 @@ std::vector<std::string> ListsToPrune(
 
 bool IsVariantSource(std::string_view path) {
   if (!absl::StartsWith(path, "test/") &&
+      !absl::StartsWith(path, "bedrock/testonly/") &&
       !absl::StartsWith(path, "dcfs/testonly/")) {
     return false;
   }

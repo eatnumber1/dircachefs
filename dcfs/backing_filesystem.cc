@@ -24,11 +24,11 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/file_handle.h"
 #include "dcfs/ioctl_allowing_o_path.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/subvolume.h"
 
 namespace dcfs {
@@ -127,6 +127,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       break;
     case NFS_SUPER_MAGIC:
       fs.has_generations = false;
+      fs.has_inode_flags = false;
       fs.derived_xattrs = "system.nfs4_";
       fs.mount_flags_rule_atime = false;
       fs.attributes_come_with_names = true;

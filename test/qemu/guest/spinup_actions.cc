@@ -24,12 +24,12 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -43,9 +43,7 @@ constexpr int64_t kIdleStepSeconds = 25 * kSecondsPerHour;
 constexpr int kDirs = 4;
 constexpr int kFilesPerDir = 10;
 constexpr int kSubFiles = 3;
-// A burst treats its files in groups of four: one is chmodded, one renamed,
-// one unlinked, one given an xattr.
-constexpr size_t kGroup = 4;
+// Which file of each group (kGroup) a burst does what to.
 constexpr size_t kChmodAt = 0;
 constexpr size_t kRenameAt = 1;
 constexpr size_t kUnlinkAt = 2;
@@ -103,11 +101,11 @@ absl::Status Walk(std::string_view root) {
     for (const std::string &name : names) {
       std::string path = absl::StrCat(dir, "/", name);
       ASSIGN_OR_RETURN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+                       BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
       std::array<char, kListBytes> list{};
       if (S_ISLNK(st.st_mode)) {
         RETURN_IF_ERROR(
-            BackingReadlinkat(DirFd::Cwd(), path, list.data(), list.size())
+            BackingReadlinkat(DirFd::kCwd, path, list.data(), list.size())
                 .status());
         continue;
       }
@@ -133,11 +131,11 @@ absl::Status Burst(std::string_view mnt, std::string_view prefix, int files) {
   constexpr std::array<uint8_t, 1> kValue = {'1'};
   for (size_t at = 0; at + kGroup <= made.size(); at += kGroup) {
     RETURN_IF_ERROR(
-        BackingFchmodat(DirFd::Cwd(), made[at + kChmodAt], kPrivateMode, 0));
+        BackingFchmodat(DirFd::kCwd, made[at + kChmodAt], kPrivateMode, 0));
     std::string renamed = absl::StrCat(made[at + kRenameAt], "r");
-    RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), made[at + kRenameAt],
-                                     DirFd::Cwd(), renamed, 0));
-    RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), made[at + kUnlinkAt], 0));
+    RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, made[at + kRenameAt],
+                                     DirFd::kCwd, renamed, 0));
+    RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, made[at + kUnlinkAt], 0));
     RETURN_IF_ERROR(BackingSetxattr(made[at + kXattrAt], kXattr, kValue, 0));
   }
   return absl::OkStatus();
@@ -161,7 +159,7 @@ absl::Status Populate(std::string_view backing) {
       RETURN_IF_ERROR(WriteFile(absl::StrCat(path, "/sub/s", file), content));
     }
     RETURN_IF_ERROR(
-        BackingSymlinkat("f0", DirFd::Cwd(), absl::StrCat(path, "/link")));
+        BackingSymlinkat("f0", DirFd::kCwd, absl::StrCat(path, "/link")));
   }
   return absl::OkStatus();
 }

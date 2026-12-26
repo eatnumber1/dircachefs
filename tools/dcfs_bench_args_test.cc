@@ -2,6 +2,7 @@
 // The command line of bench/dcfs_bench: a number that is not one is a usage
 // error (exit status 2, before anything is made or mounted), for its flags and
 // for the arguments of its helper subcommands. DCFS_BENCH is the binary.
+// And what it says when a tree cannot be made or dcfs does not mount.
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -62,6 +64,39 @@ TEST(DcfsBenchArgsTest, TheDelayMustBeAnIntThatFits) {
     EXPECT_EQ(outcome.exit_code, kUsageStatus) << delay;
     EXPECT_THAT(outcome.output, HasSubstr(std::string(delay))) << delay;
   }
+}
+
+TEST(DcfsBenchTreeTest, ADirectoryThatCannotBeMadeIsNamed) {
+  ASSERT_OK_AND_ASSIGN(std::string root, ScriptNewDirectory("no_directory"));
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(root, "/deep"), "a file\n"), IsOk());
+  ScriptOutcome outcome = RunBench({"mktree", root, "1", "0"});
+  EXPECT_EQ(outcome.exit_code, 1);
+  EXPECT_THAT(outcome.output, HasSubstr("mkdir deep/l1: "));
+}
+
+TEST(DcfsBenchTreeTest, AFileThatCannotBeMadeIsNamed) {
+  ASSERT_OK_AND_ASSIGN(std::string root, ScriptNewDirectory("no_file"));
+  // A directory stands where the first entry goes.
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(root, "/t/000/00/f00/inside"), ""),
+              IsOk());
+  ScriptOutcome outcome = RunBench({"mktree", root, "1", "0"});
+  EXPECT_EQ(outcome.exit_code, 1);
+  EXPECT_THAT(outcome.output, HasSubstr("create t/000/00/f00: "));
+}
+
+TEST(DcfsBenchStartTest, ADcfsThatDoesNotMountFailsTheRunAndIsNamed) {
+  ASSERT_OK_AND_ASSIGN(std::string root, ScriptNewDirectory("no_mount"));
+  for (std::string_view name : {"src", "mnt", "cache"}) {
+    ASSERT_THAT(ScriptWriteFile(absl::StrCat(root, "/", name, "/kept"), ""),
+                IsOk());
+  }
+  ScriptOutcome outcome = RunBench(
+      {"--dcfs=/nonexistent/dcfs", absl::StrCat("--src=", root, "/src"),
+       absl::StrCat("--mnt_dir=", root, "/mnt"),
+       absl::StrCat("--cache_dir=", root, "/cache"), "--entries=1", "--big=0"});
+  EXPECT_EQ(outcome.exit_code, 1);
+  EXPECT_THAT(outcome.output, HasSubstr("dcfs dcfs did not mount"));
+  EXPECT_THAT(outcome.output, HasSubstr("dcfs exited before "));
 }
 
 }  // namespace

@@ -3,11 +3,11 @@
 // writes repro_date_stamp.h with `date`): what a build that does not redact
 // __DATE__ and __TIME__ (toolchains_llvm does, -D__DATE__="redacted") would
 // have, for //tools:repro_compare_self_check_test.
-#include <iostream>
 
+#include "absl/strings/str_format.h"
 #include "tools/repro_date_stamp.h"
 
 int main() {
-  std::cout << kBuilt << "\n";
+  absl::PrintF("%s\n", kBuilt);
   return 0;
 }

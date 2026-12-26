@@ -6,8 +6,8 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/syscalls.h"
 #include "dcfs/mount_dcfs.h"
-#include "dcfs/syscalls.h"
 
 namespace dcfs {
 

@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <span>
 
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "tools/parser_proof/crucible.h"
 #include "tools/parser_proof/expectations.h"
 #include "tools/parser_proof/harness_common.h"

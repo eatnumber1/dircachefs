@@ -13,7 +13,7 @@
 #include "absl/status/status_builder.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/status.h"
+#include "bedrock/status.h"
 #include "test/qemu/flight_decoder.h"
 
 namespace dcfs {

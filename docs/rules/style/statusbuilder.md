@@ -13,8 +13,9 @@ index_order: 360
 index_with: error-handling-one-page
 ---
 
-A status is built with `dcfs::ErrnoToStatus` or a builder of `dcfs/status.h`,
-never `absl::ErrnoToStatus` or an `absl::...Error` (russ: not `StrCat`).
+A status is built with `dcfs::ErrnoToStatus` or a builder of
+`bedrock/status.h`, never `absl::ErrnoToStatus` or an `absl::...Error` (russ:
+not `StrCat`).
 
 <!-- background -->
 
@@ -26,8 +27,9 @@ never `absl::ErrnoToStatus` or an `absl::...Error` (russ: not `StrCat`).
    and `StatusToErrno` read (`status.h:15-19`). An error the kernel should
    see as a given errno is built the same way (`ErrnoToStatus(ENOTDIR,
    "the source is not a directory")`, `backing.cc:462`).
-2. Any other new error: a builder helper from `dcfs/status.h`. Abseil has no
-   `absl::InternalErrorBuilder` and the like, so `dcfs/status.h` provides
+2. Any other new error: a builder helper from `bedrock/status.h`. Abseil has
+   no
+   `absl::InternalErrorBuilder` and the like, so `bedrock/status.h` provides
    `InternalErrorBuilder()`, `FailedPreconditionErrorBuilder()`,
    `NotFoundErrorBuilder()`, `InvalidArgumentErrorBuilder()`,
    `AbortedErrorBuilder()`, `UnimplementedErrorBuilder()`,

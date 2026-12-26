@@ -5,7 +5,7 @@ Why: `.github/workflows/ci.yml` is developed and checked locally with
 GitHub, and `act` is also the detector for host dependencies: its job
 container has only what a fresh GitHub runner has, so a build or test that
 quietly depends on a tool or library of this machine (as QEMU's host zlib
-and the host mke2fs did in Phase 4) fails there. See "CI" in `/README.md`.
+and the host mke2fs did in Phase 4) fails there. See `/docs/ci.md`.
 
 ## Pins
 

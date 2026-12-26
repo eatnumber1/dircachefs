@@ -51,7 +51,7 @@ if [ -s "$report" ]; then
 	.github/ci/filter_lcov.sh "$report" >ci-coverage/coverage.lcov
 	# status.cc is run only by a plain host cc_test (//dcfs:status_test): hits
 	# here prove host tests' profiles reach the report (.bazelrc, `coverage`).
-	test/qemu/scripts/check-lcov.sh ci-coverage/coverage.lcov dcfs/status.cc
+	test/qemu/scripts/check-lcov.sh ci-coverage/coverage.lcov bedrock/status.cc
 	test/qemu/scripts/check-lcov.sh ci-coverage/coverage.lcov dcfs/metadata_cache.cc
 	# main.cc runs only in the end-to-end tests: hits here prove the whole
 	# guest -> coverage disk -> lcov path, not only the unit tests'.

@@ -4,7 +4,7 @@
 // no signal ends it, a deadly one included; it acts once the disk answers. A
 // getdents64 with a signal pending stops after its first entry
 // (fs/readdir.c:filldir64), never with EINTR. The disks are under a
-// device-mapper device the test suspends (dcfs/testonly/dm_device.h), the
+// device-mapper device the test suspends (bedrock/testonly/dm_device.h), the
 // caches dropped first. The caller is SCHED_FIFO on the one CPU the test is
 // pinned to, so it has blocked in the read before the test runs on. Linux
 // v7.3-rc7; v6.18 and v6.12 the same.
@@ -40,18 +40,18 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/dm_device.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/dm_device.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -128,7 +128,7 @@ int64_t CountDirents(std::span<const char> records) {
   ExitUnlessOk(syscalls::sched_setscheduler(0, SCHED_FIFO, kFifoPriority));
   ExitUnlessOk(syscalls::sigaction(SIGUSR1, CatchOne));
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY);
   ExitUnlessOk(fd.status());
   constexpr char kByte = 'o';
   BackingWrite(ready, &kByte, sizeof(kByte)).IgnoreError();
@@ -360,7 +360,7 @@ TEST_F(BlockedDiskTest, NoSignalEndsAStatWaitingForTheDisk) {
     SCOPED_TRACE(c.name);
     ASSERT_THAT(HoldTheDiskUncached(), IsOk());
     ASSERT_OK_AND_ASSIGN(Caller caller, StartCaller(c.handles, [&] {
-                           return BackingStatx(DirFd::Cwd(), File(), 0,
+                           return BackingStatx(DirFd::kCwd, File(), 0,
                                                STATX_BASIC_STATS)
                                .status();
                          }));
@@ -426,22 +426,22 @@ constexpr std::string_view kXattr = "user.a";
 constexpr size_t kXattrRoom = 256;
 
 absl::Status OpenIt(const CallTarget &t) {
-  return BackingOpenat(DirFd::Cwd(), absl::StrCat(t.dir, "/f"), O_RDONLY)
+  return BackingOpenat(DirFd::kCwd, absl::StrCat(t.dir, "/f"), O_RDONLY)
       .status();
 }
 absl::Status OpenByHandle(const CallTarget &t) {
   return t.handle.OpenOn(t.opened, O_PATH).status();
 }
 absl::Status StatIt(const CallTarget &t) {
-  return BackingStatx(DirFd::Cwd(), absl::StrCat(t.dir, "/f"), 0,
+  return BackingStatx(DirFd::kCwd, absl::StrCat(t.dir, "/f"), 0,
                       STATX_BASIC_STATS)
       .status();
 }
 absl::Status UnlinkIt(const CallTarget &t) {
-  return BackingUnlinkat(DirFd::Cwd(), absl::StrCat(t.dir, "/f"), 0);
+  return BackingUnlinkat(DirFd::kCwd, absl::StrCat(t.dir, "/f"), 0);
 }
 absl::Status RenameIt(const CallTarget &t) {
-  return BackingRenameat2(DirFd::Cwd(), absl::StrCat(t.dir, "/f"), DirFd::Cwd(),
+  return BackingRenameat2(DirFd::kCwd, absl::StrCat(t.dir, "/f"), DirFd::kCwd,
                           absl::StrCat(t.dir, "/g"), 0);
 }
 absl::Status MakeDirectoryThere(const CallTarget &t) {
@@ -505,7 +505,7 @@ class BlockedCallTest : public BlockedDiskTest {
     ASSERT_THAT(Mount(), IsOk());
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     ASSERT_THAT(WriteStringToFile("/proc/sys/vm/drop_caches", "3\n"), IsOk());
     ASSERT_THAT(ListDirectory(dir), IsOkAndHolds(SizeIs(kFilesBetween + 1)));
 
@@ -569,7 +569,7 @@ class BlockedCallTest : public BlockedDiskTest {
   static absl::StatusOr<FileHandle> HandleOf(const std::string &dir,
                                              std::string_view name) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
-                     BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                     BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
     return FileHandle::FromDirEntry(fd, name);
   }
 
@@ -600,11 +600,11 @@ class BlockedCallTest : public BlockedDiskTest {
     RETURN_IF_ERROR(Mount());
     ASSIGN_OR_RETURN(
         FileDescriptor opened,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     if (call.on_written_file) {
       ASSIGN_OR_RETURN(
           opened,
-          BackingOpenat(DirFd::Cwd(), absl::StrCat(DirOf(call), "/f"), O_RDWR));
+          BackingOpenat(DirFd::kCwd, absl::StrCat(DirOf(call), "/f"), O_RDWR));
       constexpr char kByte = 'w';
       RETURN_IF_ERROR(BackingWrite(opened, &kByte, sizeof(kByte)).status());
     }

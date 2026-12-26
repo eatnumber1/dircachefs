@@ -11,11 +11,11 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 
 namespace dcfs {
 
@@ -37,7 +37,7 @@ absl::Status IoctlAllowingOPath(const FileDescriptor &fd,
   std::string proc_path = ProcFdPath(fd);
   ASSIGN_OR_RETURN(
       FileDescriptor reopened,
-      BackingOpenat(DirFd::Cwd(), proc_path, O_RDONLY | O_NONBLOCK | O_NOCTTY));
+      BackingOpenat(DirFd::kCwd, proc_path, O_RDONLY | O_NONBLOCK | O_NOCTTY));
   return BackingIoctl<kRequest>(reopened, arg).status();
 }
 

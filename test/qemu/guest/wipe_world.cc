@@ -18,14 +18,14 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
-#include "dcfs/testonly/process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
+#include "bedrock/testonly/process.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/forget_harness.h"
@@ -35,7 +35,7 @@ namespace dcfs {
 namespace {
 
 absl::Status RemoveIfThere(const std::string &path) {
-  absl::Status removed = BackingUnlinkat(DirFd::Cwd(), path, 0);
+  absl::Status removed = BackingUnlinkat(DirFd::kCwd, path, 0);
   return absl::IsNotFound(removed) ? absl::OkStatus() : removed;
 }
 
@@ -50,13 +50,13 @@ absl::StatusOr<Handle> Handle::Of(const std::string &path) {
   handle.get().handle_bytes = kMaxHandleBytes;
   int mount_id = 0;
   RETURN_IF_ERROR(
-      BackingNameToHandleAt(DirFd::Cwd(), path, handle.get(), mount_id));
+      BackingNameToHandleAt(DirFd::kCwd, path, handle.get(), mount_id));
   return handle;
 }
 
 int Handle::OpenOn(const std::string &mount) const {
   absl::StatusOr<FileDescriptor> root =
-      BackingOpenat(DirFd::Cwd(), mount, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, mount, O_RDONLY | O_DIRECTORY);
   if (!root.ok()) return StatusToErrno(root.status());
   return StatusToErrno(BackingOpenByHandleAt(*root, get(), O_RDONLY).status());
 }
@@ -72,9 +72,9 @@ absl::Status MakeSourceWithPlaceholders(const std::string &dir) {
   constexpr std::string_view kName = "src";
   kName.copy(args.name, sizeof(args.name) - 1);
   ASSIGN_OR_RETURN(FileDescriptor from,
-                   BackingOpenat(DirFd::Cwd(), origin, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, origin, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
   return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
                                                 {.args = args, .named = from})
       .status();

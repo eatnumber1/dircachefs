@@ -38,15 +38,15 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
+#include "bedrock/testonly/syscalls_extra.h"
 
 namespace {
 
@@ -78,7 +78,7 @@ absl::Status MakeDirectory(std::string_view path) {
 absl::StatusOr<dcfs::FileDescriptor> OpenConsole() {
   RETURN_IF_ERROR(MakeDirectory("/dev"));
   absl::Status made = dcfs::syscalls::mknodat(
-      dcfs::DirFd::Cwd(), "/dev/console", S_IFCHR | kConsoleMode,
+      dcfs::DirFd::kCwd, "/dev/console", S_IFCHR | kConsoleMode,
       makedev(kConsoleMajor, kConsoleMinor));
   if (!IsErrno(made, EEXIST)) RETURN_IF_ERROR(made);
   ASSIGN_OR_RETURN(dcfs::FileDescriptor console,
@@ -464,7 +464,7 @@ int main() {
   if (!console.ok()) return 1;
   absl::StatusOr<utsname> name = dcfs::syscalls::uname();
   if (!name.ok()) {
-    std::printf("uname: %s\n", name.status().ToString().c_str());
+    absl::PrintF("uname: %v\n", name.status());
     return 1;
   }
   absl::PrintF("QEMU-BOOT-RELEASE [%s]\n", name->release);
@@ -487,10 +487,10 @@ int main() {
     absl::PrintF("QEMU-BOOT-NEED-%s [%s]\n", need.name,
                  status.ok() ? "works" : status.ToString());
   }
-  std::printf("QEMU-BOOT-USERSPACE\n");
+  absl::PrintF("QEMU-BOOT-USERSPACE\n");
   (void)std::fflush(stdout);
   dcfs::syscalls::sync();
   absl::Status rebooted = dcfs::Reboot(RB_AUTOBOOT);
-  std::printf("reboot: %s\n", rebooted.ToString().c_str());
+  absl::PrintF("reboot: %v\n", rebooted);
   return 1;
 }

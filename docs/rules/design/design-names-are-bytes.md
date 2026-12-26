@@ -28,7 +28,7 @@ WTF-8 form).
 - **Printing.** A name must never reach a log line, an error message or
   any other text raw: a name can contain a newline (forging a log line),
   terminal control characters, or invalid UTF-8. `EscapeBytes`
-  (`dcfs/escape.h`) is the one escaping for logs and error text: printable
+  (`bedrock/escape.h`) is the one escaping for logs and error text: printable
   ASCII stays, `\`, `"`, newline, carriage return and tab get a backslash
   escape, and every other byte becomes `\xNN`. `UnescapeBytes` is its exact
   inverse. Every call site that prints a name, a symlink target or an xattr

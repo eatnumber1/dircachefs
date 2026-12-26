@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# A complete file system tested by this repository's harness, to start another
+# one from (examples/loopback/loopback.h).
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+load(":filesystem.bzl", "LOOPBACK")
+
+tree_files()
+
+package(features = ["layering_check"])
+
+# testonly: an example to read and to test, which no dcfs package ships.
+cc_binary(
+    name = "loopback",
+    testonly = True,
+    srcs = [
+        "loopback.cc",
+        "loopback.h",
+        "main.cc",
+        "mount_request.cc",
+        "mount_request.h",
+    ],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//bedrock:fork_split",
+        "//fusewire:fuse_init_policy",
+        "//fusewire:fuse_mount",
+        "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
+        "//fusewire:session_loop",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock:termination_signals",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/cleanup",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:node_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+    ],
+)
+
+qemu_cc_test(
+    name = "loopback_test",
+    size = "small",
+    srcs = ["loopback_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    fs = LOOPBACK,
+    deps = [
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//test/qemu:guest",
+        "//test/qemu:spawn",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The POSIX suite, a guest for each of its shards.
+qemu_cc_test(
+    name = "pjdfstest_test",
+    size = "medium",
+    srcs = ["pjdfstest_test.cc"],
+    data = [
+        "pjdfstest.failures",
+        "//test/qemu:guest/pjdfstest.checks",
+        "//test/qemu:guest/pjdfstest.shards",
+        "//test/qemu:pjdfstest_tests",
+        "//test/qemu:stripped_pjdfstest/pjdfstest",
+    ],
+    dcfs = True,
+    disks = [("vdb", "ext4", "512M")],
+    fs = LOOPBACK,
+    shard_count = 5,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//test/qemu:guest",
+        "//test/qemu:pjdfstest",
+        "//test/qemu:spawn",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What //tools:approved_macros_test scans.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob(["*.cc", "*.h"]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of this package, for the scope of //tools:test_graph.
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual ones. Last of the tests: it takes the targets declared above it.
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()

@@ -70,22 +70,22 @@
 #include "absl/strings/str_split.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
-#include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "bedrock/ioctl_requests.h"           // IWYU pragma: keep
+#include "bedrock/ret_check.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/dm_device.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/nfs4_acl.h"
 #include "dcfs/nfs_client.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/dm_device.h"
-#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
@@ -2313,11 +2313,17 @@ TEST_F(NfsFactsTest, TheSillyRenameCountInANamespaceThatHoldsTheCloneAlone) {
 // immutable there: EPERM) still made the silly rename, so the syscall fails
 // and the count has risen, and the target's name is gone from the directory
 // with a .nfs name in its place. A reader of the count must read it after a
-// failed removal too.
+// failed removal too. That is also what a client leaves that loses its power
+// between its two requests, and for ever: the .nfs name is a link like any
+// other to the server, which counts it in what the file's other name says.
 TEST_F(NfsFactsTest, ARenameThatFailsAtTheServerStillSillyRenamedTheTarget) {
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
   std::string d = absl::StrCat(nfs, "/d");
   ASSERT_THAT(MakeFiles(d, {"keep", "f", "g"}), IsOk());
+  std::string other = absl::StrCat(ServerDir(), "/other");
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), absl::StrCat(ServerDir(), "/d/f"),
+                            DirFd::Cwd(), other, 0),
+              IsOk());
   // The server's own flag on the source: its rename is refused there.
   std::string server_g = absl::StrCat(ServerDir(), "/d/g");
   ASSERT_OK_AND_ASSIGN(FileDescriptor flagged,
@@ -2338,6 +2344,9 @@ TEST_F(NfsFactsTest, ARenameThatFailsAtTheServerStillSillyRenamedTheTarget) {
   Pin("silly.failing_rename.count", absl::StrCat("+", after - before), "+1");
   ASSERT_OK_AND_ASSIGN(std::string listed, Listing(d));
   Pin("silly.failing_rename.names", listed, ".nfs*,g,keep");
+  ASSERT_OK_AND_ASSIGN(struct statx at_server, Fresh(other));
+  Pin("silly.failing_rename.links_at_the_server",
+      absl::StrCat(at_server.stx_nlink), "2");
   Pin("silly.failing_rename.held_file_reads",
       Describe(ReopenAndRead(holder.fd)), "OK");
   ASSERT_THAT(ReleaseHolder(holder), IsOk());
@@ -3857,6 +3866,52 @@ TEST_F(NfsFactsTest, TheWaitForARemovalFindsAnEarlierRemoval) {
   ASSERT_OK_AND_ASSIGN(NfsRemovalWatch late, NfsRemovalWatch::Of(dir));
   ASSERT_THAT(late.WaitForRemoval("a"), IsOk());
   ASSERT_THAT(late.WaitForRemoval("b"), IsOk());
+}
+
+// A request for the file's pages keeps the dentry that it was made on, also
+// once no program has the file (fs/nfs/pagelist.c:nfs_page_create takes the
+// open's context, and fs/nfs/inode.c:alloc_nfs_open_context a reference to the
+// dentry): here a store through a mapping that is gone, which nothing has
+// written yet. A removal then makes a .nfs name that no program and no
+// descriptor accounts for, and the client removes it once the request ends.
+TEST_F(NfsFactsTest, AWriteOfNobodysKeepsARemovedName) {
+  constexpr std::string_view kWriteback =
+      "/proc/sys/vm/dirty_writeback_centisecs";
+  ASSERT_OK_AND_ASSIGN(std::string was, ReadFileToString(kWriteback));
+  absl::Cleanup restore = [&] {
+    EXPECT_THAT(WriteStringToFile(kWriteback, was), IsOk());
+  };
+  ASSERT_THAT(WriteStringToFile(kWriteback, "0"), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string d = absl::StrCat(nfs, "/d");
+  ASSERT_THAT(MakeFiles(d, {"keep", "f"}), IsOk());
+  std::string path = absl::StrCat(d, "/f");
+  std::string at_server = absl::StrCat(ServerDir(), "/d");
+  ASSERT_OK_AND_ASSIGN(NfsRemovalWatch removals,
+                       NfsRemovalWatch::Of(at_server));
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+    ASSERT_OK_AND_ASSIGN(Mapping mapping,
+                         Mapping::Of(fd, kPage, PROT_READ | PROT_WRITE));
+    ASSERT_THAT(fd.Close(), IsOk());
+    mapping.Data()[0] = 'x';
+  }
+  ASSERT_OK_AND_ASSIGN(uint64_t before, SillyRenames(nfs));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t after, SillyRenames(nfs));
+  Pin("silly.nobodys_write.count", absl::StrCat("+", after - before), "+1");
+  // The request ends, and with it the reference.
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor root,
+      BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingSyncfs(root), IsOk());
+  ASSERT_OK_AND_ASSIGN(Names left, SplitNames(at_server));
+  for (const std::string &name : left.silly) {
+    ASSERT_THAT(removals.WaitForRemoval(name), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::string listed, Listing(at_server));
+  Pin("silly.nobodys_write.names_in_the_end", listed, "keep");
 }
 
 // M10, the file after the server has let go: the program's passthrough open

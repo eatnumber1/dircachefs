@@ -2,25 +2,8 @@
 # The TLA+ tools: see README.md. The jar itself is @tla2tools//file
 # (MODULE.bazel); tlc.bzl defines tlc_test.
 
-load("@rules_python//python:py_test.bzl", "py_test")
 load(":testonly/refusals_test.bzl", "tlc_refusals_test_suite")
 load(":testonly/tlc_classes_test.bzl", "tlc_classes_test")
-
-exports_files([
-    "tla_java_tool.sh.tpl",
-    "tlc_test_runner.sh.tpl",
-])
-
-
-# Step 12.28: the runner template, expanded with a fake java.
-py_test(
-    name = "tlc_test_runner_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["tlc_test_runner_test.py"],
-    args = ["$(location tlc_test_runner.sh.tpl)"],
-    data = ["tlc_test_runner.sh.tpl"],
-)
 
 # The resource classes' tags, workers and heap limit, and an unknown class
 # failing.

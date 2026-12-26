@@ -13,8 +13,8 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -24,7 +24,7 @@ absl::Status AgeTheDirectory(std::string_view path) {
   struct timespec old[2] = {{.tv_sec = kOld, .tv_nsec = 0},
                             {.tv_sec = kOld, .tv_nsec = 0}};
   ASSIGN_OR_RETURN(FileDescriptor dir,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
   return BackingFutimens(dir, old);
 }
 
@@ -36,13 +36,13 @@ absl::Status WaitForTheClockPast(std::string_view dir,
     RETURN_IF_ERROR(WriteFile(scratch));
     ASSIGN_OR_RETURN(
         struct statx stamped,
-        BackingStatx(DirFd::Cwd(), scratch, AT_SYMLINK_NOFOLLOW, STATX_CTIME));
+        BackingStatx(DirFd::kCwd, scratch, AT_SYMLINK_NOFOLLOW, STATX_CTIME));
     if (std::pair<int64_t, int64_t>(stamped.stx_ctime.tv_sec,
                                     stamped.stx_ctime.tv_nsec) > past) {
       break;
     }
   }
-  return BackingUnlinkat(DirFd::Cwd(), scratch, 0);
+  return BackingUnlinkat(DirFd::kCwd, scratch, 0);
 }
 
 }  // namespace dcfs

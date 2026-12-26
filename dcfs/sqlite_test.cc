@@ -26,12 +26,12 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ret_check.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/ret_check.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -155,14 +155,14 @@ TEST(ConnectionTest, CheckpointTruncatesWal) {
 
   std::string wal_path = absl::StrCat(path, "-wal");
   ASSERT_OK_AND_ASSIGN(struct stat before_stat,
-                       BackingFstatat(DirFd::Cwd(), wal_path));
+                       BackingFstatat(DirFd::kCwd, wal_path));
   EXPECT_GT(before_stat.st_size, 0)
       << "expected a nonempty -wal file before checkpointing";
 
   ASSERT_THAT(conn.Checkpoint(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(struct stat after_stat,
-                       BackingFstatat(DirFd::Cwd(), wal_path));
+                       BackingFstatat(DirFd::kCwd, wal_path));
   EXPECT_EQ(after_stat.st_size, 0);
 
   // The data committed before the checkpoint must still be there.
@@ -255,8 +255,7 @@ TEST(ConnectionTest, TheLogFoundStaysUntilTheFirstCheckpoint) {
     ASSERT_THAT(crashed.LeaveWalAsFound(), IsOk());
     ASSERT_THAT(crashed.Close(), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(struct stat left,
-                       BackingFstatat(DirFd::Cwd(), wal_path));
+  ASSERT_OK_AND_ASSIGN(struct stat left, BackingFstatat(DirFd::kCwd, wal_path));
   ASSERT_GT(left.st_size, 0);
 
   ASSERT_OK_AND_ASSIGN(Connection conn, factory.Open());
@@ -264,7 +263,7 @@ TEST(ConnectionTest, TheLogFoundStaysUntilTheFirstCheckpoint) {
   ASSERT_THAT(conn.Checkpoint(), IsOk());
   ASSERT_THAT(conn.Exec("INSERT INTO t VALUES (1)"), IsOk());
   ASSERT_THAT(conn.Close(), IsOk());
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), wal_path),
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, wal_path),
               StatusIs(absl::StatusCode::kNotFound));
 }
 

@@ -22,9 +22,9 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/deadlock.h"
@@ -41,7 +41,7 @@ absl::Status WriteMarkers(int cpu) {
   RETURN_IF_ERROR(PinToCpu(cpu));
   ASSIGN_OR_RETURN(
       FileDescriptor marker,
-      BackingOpenat(DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY));
+      BackingOpenat(DirFd::kCwd, TracefsPath("trace_marker"), O_WRONLY));
   for (int i = 0; i < kFlightMarkersPerCpu; ++i) {
     std::string text = absl::StrFormat("flight-cpu%d-%06d\n", cpu, i);
     RETURN_IF_ERROR(BackingWrite(marker, text.data(), text.size()).status());

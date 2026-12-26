@@ -1,0 +1,223 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The helpers every package's tests stand on: files, processes, the wrappers
+# of system calls only tests make, and the counters of link-time fakes. They
+# depend on //bedrock and on nothing else of this repository
+# (//tools:bedrock_deps_test).
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
+package(default_testonly = 1)
+
+exports_files(["wrapper_calls.h"])  # //tools:wrap_binds_test
+
+# The one ASSERT_OK_AND_ASSIGN for every test (the pinned Abseil has none).
+cc_library(
+    name = "assert_ok_and_assign",
+    testonly = 1,
+    hdrs = ["assert_ok_and_assign.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//examples/loopback:__pkg__",
+        "//fusewire:__pkg__",
+        "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
+        "//third_party/linux:__pkg__",
+        "//third_party/pynfs:__pkg__",
+        "//tools:__pkg__",
+        "//tools/base:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
+    deps = [
+        "//bedrock:concat",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+    ],
+)
+
+# File helpers for tests, over the syscalls:: wrappers; and dm_device.h, a
+# device-mapper device a test makes and switches the table of, over the
+# control device's ioctls (a cc test's guest has no dmsetup).
+cc_library(
+    name = "files",
+    testonly = 1,
+    hdrs = [
+        "dm_device.h",
+        "files.h",
+        "ioctl_named_requests.h",
+    ],
+    visibility = [
+        "//bench:__pkg__",
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//examples/loopback:__pkg__",
+        "//fusewire:__pkg__",
+        "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
+        "//third_party/linux:__pkg__",
+        "//third_party/pynfs:__pkg__",
+        "//tools:__pkg__",
+        "//tools/agents:__pkg__",
+        "//tools/base:__pkg__",
+        "//tools/fuse_extract:__pkg__",
+        "//tools/licence_use:__pkg__",
+        "//tools/parser_proof:__pkg__",
+        "//tools/release:__pkg__",
+    ],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:dirents",
+        "//bedrock:fd_raw",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# F1560: linked into every qemu_cc_test binary (qemu_cc_test.bzl): a
+# `bazel test --test_filter` that the target's own --gtest_filter would
+# override fails the run instead of running other cases.
+cc_library(
+    name = "own_filter",
+    testonly = 1,
+    srcs = ["own_filter.cc"],
+    hdrs = ["own_filter.h"],
+    alwayslink = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:environment",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/log:check",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+# Running a command from a test, over the syscalls:: wrappers (no shell).
+cc_library(
+    name = "process",
+    testonly = 1,
+    srcs = ["process.cc"],
+    hdrs = ["process.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//fusewire:__pkg__",
+        "//test/qemu:__pkg__",
+        "//third_party/pynfs:__pkg__",
+    ],
+    deps = [
+        ":files",
+        "//bedrock:backing_syscalls",
+        "//bedrock:ret_check",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The wrappers of the system calls only tests make; the raw_syscall matcher
+# (tools/style_matchers) leaves syscalls_extra.cc out as it does
+# bedrock/syscalls.cc.
+cc_library(
+    name = "syscalls_extra",
+    testonly = 1,
+    srcs = ["syscalls_extra.cc"],
+    hdrs = ["syscalls_extra.h"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
+        "//third_party/linux:__pkg__",
+    ],
+    deps = [
+        ":files",
+        "//bedrock:escape",
+        "//bedrock:fd_raw",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# A thread whose /proc shows a given filesystem uid, without or with
+# CAP_FSETID.
+cc_library(
+    name = "thread_at_fsuid",
+    testonly = 1,
+    hdrs = ["thread_at_fsuid.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//fusewire:__pkg__",
+    ],
+    deps = [
+        "//bedrock:syscalls",
+        "@absl//absl/log:check",
+        "@absl//absl/status:statusor",
+        "@absl//absl/synchronization",
+    ],
+)
+
+# The call counters of the link-time wrappers of a test binary, and the
+# environment that fails a run in which a wrapper was never called (see
+# wrapper_calls.h, F1546).
+cc_library(
+    name = "wrapper_calls",
+    testonly = 1,
+    srcs = ["wrapper_calls.cc"],
+    hdrs = ["wrapper_calls.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
+        "//fusewire:__pkg__",
+        "//test/qemu:__pkg__",
+        "//third_party/pynfs:__pkg__",
+        "//tools:__pkg__",
+        "//tools/base:__pkg__",
+    ],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:environment",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/log:check",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+# Every C++ source of this package, for //tools:approved_macros_test;
+# tools/repo_shape.py checks that no package with C++ lacks this group.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "*.cc",
+        "*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()

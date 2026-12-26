@@ -26,11 +26,11 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -104,7 +104,7 @@ struct Where {
 };
 
 absl::StatusOr<ino_t> InodeNumber(std::string_view path) {
-  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), path));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, path));
   return st.st_ino;
 }
 
@@ -113,7 +113,7 @@ absl::StatusOr<ino_t> InodeNumber(std::string_view path) {
 absl::StatusOr<HandleOpen> OpenByHandleAfter(Change change, KernelCaches caches,
                                              const Where &where) {
   std::string a = absl::StrCat(where.dir, "/a");
-  RETURN_IF_ERROR(BackingMknodat(DirFd::Cwd(), a, kFileMode, 0));
+  RETURN_IF_ERROR(BackingMknodat(DirFd::kCwd, a, kFileMode, 0));
   ASSIGN_OR_RETURN(ino_t seen, InodeNumber(a));
   ASSIGN_OR_RETURN(ino_t on_backing,
                    InodeNumber(absl::StrCat(where.backing_dir, "/a")));
@@ -122,20 +122,20 @@ absl::StatusOr<HandleOpen> OpenByHandleAfter(Change change, KernelCaches caches,
   auto *handle = reinterpret_cast<file_handle *>(storage.data());
   handle->handle_bytes = kMaxHandleBytes;
   int mount_id = 0;
-  RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::Cwd(), a, *handle, mount_id));
+  RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::kCwd, a, *handle, mount_id));
   switch (change) {
     case Change::kRemoval:
-      RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), a, 0));
+      RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, a, 0));
       break;
     case Change::kRename:
-      RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), a, DirFd::Cwd(),
+      RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, a, DirFd::kCwd,
                                        absl::StrCat(where.dir, "/c"), 0));
       break;
     case Change::kInodeNumberReuse: {
-      RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), a, 0));
+      RETURN_IF_ERROR(BackingUnlinkat(DirFd::kCwd, a, 0));
       RETURN_IF_ERROR(where.freed());
       std::string b = absl::StrCat(where.dir, "/b");
-      RETURN_IF_ERROR(BackingMknodat(DirFd::Cwd(), b, kFileMode, 0));
+      RETURN_IF_ERROR(BackingMknodat(DirFd::kCwd, b, kFileMode, 0));
       ASSIGN_OR_RETURN(ino_t reused,
                        InodeNumber(absl::StrCat(where.backing_dir, "/b")));
       // The case is about a reused number: without one it shows nothing.
@@ -182,7 +182,7 @@ absl::StatusOr<HandleOpen> ThroughDcfs(const Case &c, const std::string &name) {
   {
     ASSIGN_OR_RETURN(
         FileDescriptor mount_fd,
-        BackingOpenat(DirFd::Cwd(), spec.mountpoint, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, spec.mountpoint, O_RDONLY | O_DIRECTORY));
     ASSIGN_OR_RETURN(
         opened,
         OpenByHandleAfter(c.change, c.caches,
@@ -201,7 +201,7 @@ absl::StatusOr<HandleOpen> Natively(const Case &c, const std::string &name) {
   RETURN_IF_ERROR(Mkdir(dir));
   ASSIGN_OR_RETURN(
       FileDescriptor mount_fd,
-      BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, TestTmp(), O_RDONLY | O_DIRECTORY));
   return OpenByHandleAfter(
       c.change, c.caches,
       {.dir = dir, .backing_dir = dir, .mount_fd = &mount_fd, .freed = [] {

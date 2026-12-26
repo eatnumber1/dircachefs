@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests of the helper that runs a program and reads its output, over the
 // programs the guest has (busybox's).
-#include "dcfs/subprocess.h"
+#include "bedrock/subprocess.h"
 
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
@@ -39,13 +39,14 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/wrapper_calls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -90,7 +91,7 @@ std::string_view g_signal_fifo;
 void ReleaseTheChild() {
   // Opens when the child opens the fifo to read.
   absl::StatusOr<dcfs::FileDescriptor> fifo =
-      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), g_signal_fifo, O_WRONLY);
+      dcfs::BackingOpenat(dcfs::DirFd::kCwd, g_signal_fifo, O_WRONLY);
   constexpr std::string_view kLine = "go\n";
   if (fifo.ok()) {
     EXPECT_THAT(dcfs::BackingWrite(*fifo, kLine.data(), kLine.size()),
@@ -289,6 +290,93 @@ TEST(RunProgramTest, OutputLargerThanAPipeBufferIsAllRead) {
       ProgramRun run,
       RunSh("head -c 300000 /dev/zero | tr '\\000' x", Capture::kStdout));
   EXPECT_EQ(run.output.size(), 300000u);
+}
+
+// The child ends only when its first line has reached the caller, who then
+// writes to the FIFO the child waits on.
+TEST(RunProgramTest, OutputReachesTheCallerWhileTheChildRuns) {
+  std::string fifo = absl::StrCat(testing::TempDir(), "/seen.fifo");
+  std::vector<std::string> argv = {
+      "sh", "-c", R"(mkfifo "$0"; echo first; cat "$0")", fifo};
+  std::string seen;
+  std::vector<absl::Status> written;  // what the write to the FIFO returned
+  auto on_output = [&](std::string_view piece) {
+    seen.append(piece);
+    if (seen == "first\n") {
+      written.push_back(WriteStringToFile(fifo, "second\n"));
+    }
+  };
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kStdout, {.on_output = on_output}));
+  EXPECT_THAT(written, testing::ElementsAre(IsOk()));
+  EXPECT_EQ(run.output, "first\nsecond\n");
+  EXPECT_EQ(seen, run.output);
+}
+
+// The program leaves another behind that has its output, as a mount leaves a
+// daemon: that one waits on the FIFO, which only this test opens again, after
+// RunProgram has returned.
+TEST(RunProgramTest, OutputCanEndWithTheChild) {
+  std::string fifo = absl::StrCat(testing::TempDir(), "/left.fifo");
+  std::vector<std::string> argv = {
+      "sh", "-c", R"(mkfifo "$0"; cat "$0" & echo said; exit 3)", fifo};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram("/bin/sh", argv, Capture::kStdout,
+                                  {.output_ends_with_child = true}));
+  EXPECT_EQ(run.output, "said\n");
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 3);
+  EXPECT_THAT(WriteStringToFile(fifo, ""), IsOk());
+}
+
+// All that the child wrote is there, however late it is read: the first piece
+// is not taken before the child has ended (the FIFO has no writer then).
+TEST(RunProgramTest, NoOutputIsLostWhenTheChildEnds) {
+  std::string fifo = absl::StrCat(testing::TempDir(), "/end.fifo");
+  // chosen: many reads of RunProgram, and less than the socket holds, since
+  // nothing reads it meanwhile.
+  constexpr size_t kBytes = 50000;
+  std::vector<std::string> argv = {
+      "sh", "-c",
+      R"(mkfifo "$0"; echo; exec 3>"$0"; head -c "$1" /dev/zero; exit 0)", fifo,
+      absl::StrCat(kBytes)};
+  bool waited = false;
+  auto wait_for_the_end = [&](std::string_view) {
+    if (std::exchange(waited, true)) return;
+    EXPECT_THAT(ReadFileToString(fifo), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram("/bin/sh", argv, Capture::kStdout,
+                                  {.on_output = wait_for_the_end,
+                                   .output_ends_with_child = true}));
+  EXPECT_EQ(run.output.size(), kBytes + 1);
+}
+
+// Nor does RunProgram go on for as long as the process left behind writes.
+TEST(RunProgramTest, OutputEndsWithTheChildThoughAnotherStillWrites) {
+  std::vector<std::string> argv = {"sh", "-c", "cat /dev/zero & exit 3"};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram("/bin/sh", argv, Capture::kStdout,
+                                  {.output_ends_with_child = true}));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 3);
+}
+
+// The process left behind has the input too (by way of 3, as a shell gives a
+// background command /dev/null for 0), and reads none of it.
+TEST(RunProgramTest, InputEndsWithTheChildToo) {
+  std::string fifo = absl::StrCat(testing::TempDir(), "/input.fifo");
+  std::vector<std::string> argv = {
+      "sh", "-c", R"(mkfifo "$0"; exec 3<&0; cat "$0" <&3 3<&- & exit 3)",
+      fifo};
+  // chosen: more than the socket holds.
+  constexpr size_t kInputBytes = 1048576;
+  std::string input(kInputBytes, 'x');
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kNothing,
+                 {.input = input, .output_ends_with_child = true}));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 3);
+  EXPECT_THAT(WriteStringToFile(fifo, ""), IsOk());
 }
 
 TEST(RunProgramTest, AProgramThatCannotBeExecutedExits127) {
@@ -745,7 +833,7 @@ TEST(RunProgramTest, APollThatFailsWhileForwardingStillWaitsForTheChild) {
 // The run of `script` with the descriptor table full as far as the limit lets
 // it be, so that the pidfd for the child has no room (EMFILE).
 absl::StatusOr<ProgramRun> RunWithNoRoomForAPidfd(
-    const std::string &script, const FileDescriptor &signals) {
+    const std::string &script, const ProgramSetting &setting) {
   absl::StatusOr<struct rlimit> before = syscalls::getrlimit(RLIMIT_NOFILE);
   if (!before.ok()) return before.status();
   // chosen: a limit the guest's open descriptors are well below.
@@ -755,13 +843,15 @@ absl::StatusOr<ProgramRun> RunWithNoRoomForAPidfd(
   RETURN_IF_ERROR(syscalls::setrlimit(RLIMIT_NOFILE, limit));
   std::vector<FileDescriptor> filling;
   auto open_null = [] {
-    return BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
+    return BackingOpenat(DirFd::kCwd, "/dev/null", O_RDONLY);
   };
   for (absl::StatusOr<FileDescriptor> opened = open_null(); opened.ok();
        opened = open_null()) {
     filling.push_back(*std::move(opened));
   }
-  absl::StatusOr<ProgramRun> run = RunSh(script, Capture::kNothing, &signals);
+  std::vector<std::string> argv = {"sh", "-c", script};
+  absl::StatusOr<ProgramRun> run =
+      RunProgram("/bin/sh", argv, Capture::kNothing, setting);
   filling.clear();
   RETURN_IF_ERROR(syscalls::setrlimit(RLIMIT_NOFILE, *before));
   return run;
@@ -771,8 +861,17 @@ absl::StatusOr<ProgramRun> RunWithNoRoomForAPidfd(
 // left to run unsignalled, and waited for.
 TEST(RunProgramTest, ADescriptorThatCannotBeOpenedForTheChildFailsTheRun) {
   BlockedSigterm sigterm;
-  absl::StatusOr<ProgramRun> run =
-      RunWithNoRoomForAPidfd("exec sleep 1000", *sigterm.signals());
+  absl::StatusOr<ProgramRun> run = RunWithNoRoomForAPidfd(
+      "exec sleep 1000", {.forwarded_signals = sigterm.signals()});
+  ASSERT_FALSE(run.ok());
+  EXPECT_EQ(StatusToErrno(run.status()), EMFILE);
+  ExpectNoChildLeft();
+}
+
+// Nor is one whose end is the output's, which nothing would read.
+TEST(RunProgramTest, ADescriptorThatCannotBeOpenedForTheEndFailsTheRun) {
+  absl::StatusOr<ProgramRun> run = RunWithNoRoomForAPidfd(
+      "exec sleep 1000", {.output_ends_with_child = true});
   ASSERT_FALSE(run.ok());
   EXPECT_EQ(StatusToErrno(run.status()), EMFILE);
   ExpectNoChildLeft();
@@ -784,8 +883,8 @@ TEST(RunProgramTest, ADescriptorThatCannotBeOpenedForTheChildFailsTheRun) {
 TEST(RunProgramTest, AChildThatCannotBeKilledEitherIsWaitedForUntilItEnds) {
   BlockedSigterm sigterm;
   g_kill_error = EPERM;
-  absl::StatusOr<ProgramRun> run =
-      RunWithNoRoomForAPidfd("exit 5", *sigterm.signals());
+  absl::StatusOr<ProgramRun> run = RunWithNoRoomForAPidfd(
+      "exit 5", {.forwarded_signals = sigterm.signals()});
   g_kill_error = 0;
   ASSERT_FALSE(run.ok());
   EXPECT_EQ(StatusToErrno(run.status()), EMFILE);
@@ -853,8 +952,8 @@ absl::StatusOr<std::string> MakeFifo(const std::string &name) {
   constexpr mode_t kFifoMode = 0666;
   std::string path = "/tmp/" + name;
   UnlinkIfThere(path);
-  RETURN_IF_ERROR(BackingMknodat(DirFd::Cwd(), path, S_IFIFO | kFifoMode, 0));
-  RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), path, kFifoMode, 0));
+  RETURN_IF_ERROR(BackingMknodat(DirFd::kCwd, path, S_IFIFO | kFifoMode, 0));
+  RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, path, kFifoMode, 0));
   return path;
 }
 
@@ -1012,7 +1111,7 @@ TEST_F(DieWithCallerTest, TheChildIsKilledWhenTheCallerIsKilled) {
   UnlinkIfThere(survived_);
   // Read-write, so that opening it waits for no writer.
   ASSERT_OK_AND_ASSIGN(FileDescriptor reading,
-                       BackingOpenat(DirFd::Cwd(), pid_fifo_, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, pid_fifo_, O_RDWR));
   ASSERT_OK_AND_ASSIGN(pid_t caller, syscalls::fork());
   if (caller == 0) {
     bool ran = RunProgram("/bin/sh",
@@ -1044,7 +1143,7 @@ TEST_F(DieWithCallerTest, TheChildIsKilledWhenTheCallerIsKilled) {
   // Read-write, so that opening it waits for no reader, and kept open while
   // the program may read: what is written stays in the fifo.
   ASSERT_OK_AND_ASSIGN(FileDescriptor go,
-                       BackingOpenat(DirFd::Cwd(), go_fifo_, O_RDWR));
+                       BackingOpenat(DirFd::kCwd, go_fifo_, O_RDWR));
   constexpr std::string_view kGo = "go\n";
   ASSERT_THAT(BackingWrite(go, kGo.data(), kGo.size()), IsOk());
   absl::StatusOr<FileDescriptor> pidfd = syscalls::pidfd_open(program);
@@ -1055,7 +1154,7 @@ TEST_F(DieWithCallerTest, TheChildIsKilledWhenTheCallerIsKilled) {
   } else {
     EXPECT_EQ(StatusToErrno(pidfd.status()), ESRCH);
   }
-  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), survived_).ok());
+  EXPECT_FALSE(BackingFstatat(DirFd::kCwd, survived_).ok());
 }
 
 TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {

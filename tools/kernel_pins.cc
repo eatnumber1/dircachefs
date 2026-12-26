@@ -19,7 +19,6 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "tools/ci_runners.h"
 #include "tools/guest_test_graph.h"
 
 namespace dcfs {
@@ -146,9 +145,8 @@ struct KernelVerdict {
 // Whether a landing or every night runs the target.
 bool RunsOnItsOwn(const std::string &label, const GuestRule &rule,
                   const KernelPinWorld &world) {
-  if (!absl::c_linear_search(rule.tags, "manual")) return true;
-  return !RunnerOf(label, rule, world.ci, world.suites, /*nightly=*/true)
-              .empty();
+  return !absl::c_linear_search(rule.tags, "manual") ||
+         world.run_every_night.contains(label);
 }
 
 std::string Reason(const KernelVerdict &verdict) {
@@ -310,7 +308,9 @@ std::vector<PinnedCase> PinnedCasesOf(std::string_view path,
 }
 
 bool IsProductSource(std::string_view path) {
-  return absl::StartsWith(path, "dcfs/") &&
+  return (absl::StartsWith(path, "dcfs/") ||
+          absl::StartsWith(path, "bedrock/") ||
+          absl::StartsWith(path, "fusewire/")) &&
          (absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h") ||
           absl::EndsWith(path, ".sql")) &&
          !absl::EndsWith(path, "_test.cc") &&

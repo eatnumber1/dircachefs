@@ -28,14 +28,14 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -121,8 +121,8 @@ absl::Status UseNames() {
   RETURN_IF_ERROR(syscalls::symlink("file", At("dir/symlink")));
   RETURN_IF_ERROR(syscalls::readlink(At("dir/symlink")).status());
   RETURN_IF_ERROR(
-      BackingMknodat(DirFd::Cwd(), At("dir/fifo"), S_IFIFO | kMode, 0));
-  RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), At("dir/file"), DirFd::Cwd(),
+      BackingMknodat(DirFd::kCwd, At("dir/fifo"), S_IFIFO | kMode, 0));
+  RETURN_IF_ERROR(BackingLinkat(DirFd::kCwd, At("dir/file"), DirFd::kCwd,
                                 At("dir/link"), 0));
   RETURN_IF_ERROR(syscalls::rename(At("dir/link"), At("dir/renamed")));
   RETURN_IF_ERROR(syscalls::unlink(At("dir/renamed")));
@@ -170,7 +170,7 @@ absl::Status UseHandles() {
   RETURN_IF_ERROR(BackingFsync(dir));
   ASSIGN_OR_RETURN(FileDescriptor unnamed,
                    syscalls::open(At("dir"), O_TMPFILE | O_RDWR, kMode));
-  return BackingLinkat(unnamed, "", DirFd::Cwd(), At("dir/named"),
+  return BackingLinkat(unnamed, "", DirFd::kCwd, At("dir/named"),
                        AT_EMPTY_PATH);
 }
 

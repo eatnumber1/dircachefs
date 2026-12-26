@@ -1,13 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
 # dcfs(8), generated from README.md by the pinned pandoc (step 15.0;
-# third_party/pandoc/README.md). tools/man/extract_sections.py fails the
+# third_party/pandoc/README.md). //tools:man_source fails the
 # build if a named README section no longer exists.
 #
 # TODO(Phase 24): add a `groff -man -ww -z` render check once groff is
@@ -19,7 +17,7 @@ genrule(
         "//dcfs:version.h",
     ],
     outs = ["dcfs.8.md"],
-    cmd = "$(location //tools/man:extract_sections) $(location //:README.md) " +
+    cmd = "$(location //tools:man_source) $(location //:README.md) " +
           "$(location //dcfs:version.h) Usage Options Flags Example " +
           "Remounting Logging 'The bind form and the native bind recipe' " +
           "'Instances, trees and boundaries' 'Running under systemd' " +
@@ -29,7 +27,7 @@ genrule(
           "'Wiping the cache of one instance' " +
           "'After an out-of-band change' 'Upgrading dcfs' " +
           "'What the log messages mean' Limitations > $@",
-    tools = ["//tools/man:extract_sections"],
+    tools = ["//tools:man_source"],
 )
 
 genrule(
@@ -46,66 +44,14 @@ filegroup(
     srcs = [":dcfs_8"],
 )
 
-# The page read back by pandoc, as plain text, for the test below.
+# The page read back by pandoc, as plain text, for //tools:man_page_test.
 genrule(
     name = "dcfs_8_plain",
     srcs = [":dcfs_8"],
     outs = ["dcfs.8.txt"],
     cmd = "$(location @pandoc//:bin/pandoc) -f man -t plain --columns=200 $< -o $@",
     tools = ["@pandoc//:bin/pandoc"],
-)
-
-py_test(
-    name = "dcfs_8_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["dcfs_8_test.py"],
-    args = ["$(location :dcfs_8_plain)"],
-    data = [":dcfs_8_plain"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-py_test(
-    name = "flags_consistency_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["flags_consistency_test.py"],
-    args = [
-        "$(location //dcfs:main.cc)",
-        "$(location //:README.md)",
-        "$(location //dcfs:mount_dcfs.cc)",
-    ],
-    data = [
-        "//:README.md",
-        "//dcfs:main.cc",
-        "//dcfs:mount_dcfs.cc",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-# Step 26.1: self-check of dcfs_8_test: runs the real dcfs_8_test.py over
-# canned pages missing a section and a flag.
-py_test(
-    name = "dcfs_8_test_self_check",
-    size = "small",
-    timeout = "short",
-    srcs = ["dcfs_8_test_self_check.py"],
-    args = ["$(location dcfs_8_test.py)"],
-    data = ["dcfs_8_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-# Step 26.1: self-check of flags_consistency_test: runs the real
-# flags_consistency_test.py over canned main.cc/README/mount_dcfs.cc sets,
-# each missing what one of its checks asks for.
-py_test(
-    name = "flags_consistency_test_self_check",
-    size = "small",
-    timeout = "short",
-    srcs = ["flags_consistency_test_self_check.py"],
-    args = ["$(location flags_consistency_test.py)"],
-    data = ["flags_consistency_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//tools:__pkg__"],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).

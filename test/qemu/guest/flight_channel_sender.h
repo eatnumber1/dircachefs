@@ -23,9 +23,9 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "test/qemu/flight_channel_pattern.h"
 
 namespace dcfs {
@@ -34,7 +34,7 @@ namespace dcfs {
 inline constexpr std::string_view kFlightPort = "/dev/hvc0";
 
 inline absl::StatusOr<FileDescriptor> OpenFlightPort() {
-  ASSIGN_OR_RETURN(FileDescriptor port, BackingOpenat(DirFd::Cwd(), kFlightPort,
+  ASSIGN_OR_RETURN(FileDescriptor port, BackingOpenat(DirFd::kCwd, kFlightPort,
                                                       O_WRONLY | O_NOCTTY, 0));
   struct termios tio = {};
   RETURN_IF_ERROR(BackingIoctl<TCGETS>(port, &tio).status());

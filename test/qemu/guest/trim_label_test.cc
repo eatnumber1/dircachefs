@@ -32,11 +32,11 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -125,7 +125,7 @@ class TrimLabelTest : public ::testing::Test {
   }
 
   static absl::StatusOr<FileDescriptor> Open(std::string_view dir) {
-    return BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    return BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   }
 
   // `fn` run as alice (no capabilities) on a descriptor of `dir`.
@@ -190,7 +190,7 @@ TEST_F(TrimLabelTest, FstrimOnTheMountTrimsAsNatively) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor file,
-      BackingOpenat(DirFd::Cwd(), Path(kMnt, "f"), O_RDONLY | O_CLOEXEC));
+      BackingOpenat(DirFd::kCwd, Path(kMnt, "f"), O_RDONLY | O_CLOEXEC));
   EXPECT_THAT(Fitrim(file, kWholeRange), IsOk());
 }
 

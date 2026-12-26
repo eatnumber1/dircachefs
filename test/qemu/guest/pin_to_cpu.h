@@ -13,7 +13,7 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/syscalls_process.h"
+#include "bedrock/syscalls_process.h"
 
 namespace dcfs {
 

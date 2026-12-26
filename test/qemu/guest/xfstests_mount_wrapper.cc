@@ -27,7 +27,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iostream>
+#include <cstdio>
 #include <span>
 #include <string>
 #include <string_view>
@@ -37,12 +37,13 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/files.h"
+#include "absl/strings/str_format.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
 #include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/guest/xfstests_mount_options.h"
 
@@ -69,9 +70,10 @@ absl::Status RemountBacking(std::string_view source) {
                    UnmountVerdict(BackingUmount2(backing.dir, 0),
                                   DcfsMountListed(mountinfo, source), backing));
   if (!unmounted) {
-    std::cerr << "mount.fuse.dcfs (xfstests_mount_wrapper): left "
-              << backing.dir << " alone: busy, and a fuse.dcfs mount of "
-              << source << " is listed\n";
+    absl::FPrintF(stderr,
+                  "mount.fuse.dcfs (xfstests_mount_wrapper): left %s alone: "
+                  "busy, and a fuse.dcfs mount of %s is listed\n",
+                  backing.dir, source);
     return absl::OkStatus();
   }
   // The unmount ended the mount; a superblock held another way (a detached
@@ -83,7 +85,7 @@ absl::Status RemountBacking(std::string_view source) {
   // so the open fails with EBUSY while one is left. Its descriptor closes at
   // once: the mount must claim the device itself.
   absl::Status claim =
-      BackingOpenat(DirFd::Cwd(), backing.device, O_RDONLY | O_EXCL | O_CLOEXEC)
+      BackingOpenat(DirFd::kCwd, backing.device, O_RDONLY | O_EXCL | O_CLOEXEC)
           .status();
   // Mounted again whatever the verdict, so that a refused mount leaves the
   // backing in place for the tests after it.
@@ -110,6 +112,7 @@ int main(int argc, char **argv) {
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string> args(argv_span.begin(), argv_span.end());
   absl::Status status = dcfs::Run(args);
-  std::cerr << "mount.fuse.dcfs (xfstests_mount_wrapper): " << status << "\n";
+  absl::FPrintF(stderr, "mount.fuse.dcfs (xfstests_mount_wrapper): %v\n",
+                status);
   return 1;
 }

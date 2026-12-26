@@ -20,8 +20,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/span_of.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/span_of.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/testonly/lifetime_walk.h"
 
 namespace {

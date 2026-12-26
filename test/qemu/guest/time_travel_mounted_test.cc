@@ -25,11 +25,11 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/proc_file.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/proc_file.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/time_travel_disk.h"
@@ -63,7 +63,7 @@ TEST(TimeTravelMountedTest, WhatMkfsDrewAtRandomIsTheSameInEveryBoot) {
   constexpr std::string_view kRoot = "/tmp/test_tmpdir";
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), kRoot, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, kRoot, O_RDONLY | O_DIRECTORY));
   std::uint32_t generation = 0;
   absl::StatusOr<int> version =
       BackingIoctl<FS_IOC_GETVERSION>(root, &generation);
@@ -99,7 +99,7 @@ TEST(TimeTravelMountedTest, AMountedDiskTakesTheSameTimeForTheSameWork) {
   for (int file = 0; file < kFiles; ++file) {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), absl::StrCat(kRoot, "/f", file),
+        BackingOpenat(DirFd::kCwd, absl::StrCat(kRoot, "/f", file),
                       O_WRONLY | O_CREAT | O_EXCL, kFileMode));
     ASSERT_THAT(BackingWrite(fd, block.data(), block.size()), IsOk());
     ASSERT_THAT(BackingFsync(fd), IsOk());
@@ -109,7 +109,7 @@ TEST(TimeTravelMountedTest, AMountedDiskTakesTheSameTimeForTheSameWork) {
   }
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), kRoot, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, kRoot, O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(BackingSyncfs(root), IsOk());
   ASSERT_OK_AND_ASSIGN(std::int64_t end, GuestNanoseconds());
   ASSERT_OK_AND_ASSIGN(std::string stat, OneLine("/sys/block/vda/stat"));
@@ -128,6 +128,9 @@ TEST(TimeTravelMountedTest, AMountedDiskWorksAtTheSameGuestTimes) {
       last = stat;
       ++changes;
     }
+    // cannot signal: nothing tells of a change of the disk's counters. The
+    // interval, of guest time, bounds how late one is seen, the same in each
+    // run.
     ASSERT_THAT(SleepNanoseconds(kWatchStepNs), IsOk());
   }
   EXPECT_GE(changes, 1);

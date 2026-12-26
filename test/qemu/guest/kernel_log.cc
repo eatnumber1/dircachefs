@@ -6,7 +6,7 @@
 
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "dcfs/testonly/syscalls_extra.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "test/qemu/guest/kernel_oops.h"
 
 namespace dcfs {

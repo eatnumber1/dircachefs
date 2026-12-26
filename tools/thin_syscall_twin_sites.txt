@@ -1,5 +1,5 @@
 # The calls of a thin dcfs::syscalls function that has a
-# Backing* twin (dcfs/backing_syscalls.h), made on dcfs's own descriptors,
+# Backing* twin (bedrock/backing_syscalls.h), made on dcfs's own descriptors,
 # which are not the backing filesystem's: a pipe, a socket, a procfs file.
 # Everything else goes through the twin
 # (docs/style.md 1.6b, the thin_syscall_twin check). Same format as
@@ -10,10 +10,10 @@
 # The list only shrinks: a new site is fixed (call the Backing* twin), never
 # added here, and a line whose site is gone must be deleted.
 # shrink-only: bar-count
-dcfs/proc_file.cc|ReadProcFile|thin_syscall_twin|1
+bedrock/proc_file.cc|ReadProcFile|thin_syscall_twin|1
 dcfs/startup_channel.cc|ReadReport|thin_syscall_twin|1
-dcfs/subprocess.cc|ReadAll|thin_syscall_twin|1
-dcfs/subprocess.cc|ReadSome|thin_syscall_twin|1
+bedrock/subprocess.cc|ReadAll|thin_syscall_twin|1
+bedrock/subprocess.cc|ReadSome|thin_syscall_twin|1
 # syslog_sink.cc opens and looks at the directory of the logger's socket (/dev or /run).
 dcfs/syslog_sink.cc|SyslogSink::PlaceOf|thin_syscall_twin|2
 # kernel_written_test.cc reads the thin getdents64 of a procfs directory: the annotation it checks is in the thin function.

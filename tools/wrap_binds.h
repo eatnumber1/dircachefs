@@ -6,7 +6,7 @@
 // linked binary: __wrap_X must be defined and X must be in the binary (the
 // real function, defined, or in a dynamic link, imported).
 
-// A counted binary (dcfs/testonly/wrapper_calls.h) must also define a
+// A counted binary (bedrock/testonly/wrapper_calls.h) must also define a
 // __dcfs_wrapper_calls_X for each wrap, so that a wrapper that never fires
 // fails its test, and a __dcfs_check_declared_<mode>, which says its target
 // declared what that check covers, and have been made by wrapped_qemu_cc_test

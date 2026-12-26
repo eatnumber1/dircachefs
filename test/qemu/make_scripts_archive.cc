@@ -25,15 +25,16 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
 #include "test/qemu/guest_closure.h"
 
 namespace {
 
 int Fail(const std::string &what) {
-  (void)std::fprintf(stderr, "make_scripts_archive: %s\n", what.c_str());
+  absl::FPrintF(stderr, "make_scripts_archive: %s\n", what);
   return 1;
 }
 

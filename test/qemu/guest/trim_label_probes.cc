@@ -18,10 +18,10 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
 
 namespace dcfs {
 
@@ -53,7 +53,7 @@ absl::Status TakeDiscardAway(std::string_view disk) {
   std::string path =
       absl::StrCat("/sys/block/", disk, "/queue/discard_max_bytes");
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CLOEXEC));
+                   BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CLOEXEC));
   ASSIGN_OR_RETURN(size_t written, BackingWrite(fd, "0", 1));
   if (written != 1) {
     return absl::InternalError(absl::StrCat("short write to ", path));
@@ -78,7 +78,7 @@ absl::Status MountDisk(std::string_view device, std::string_view fstype,
                        std::string_view dir, std::string_view options) {
   // chosen: a mount point anyone may search.
   constexpr mode_t kMountPointMode = 0755;
-  if (absl::Status made = BackingMkdirat(DirFd::Cwd(), dir, kMountPointMode);
+  if (absl::Status made = BackingMkdirat(DirFd::kCwd, dir, kMountPointMode);
       !made.ok() && StatusToErrno(made) != EEXIST) {
     return made;
   }

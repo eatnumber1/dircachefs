@@ -30,12 +30,12 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/wrapper_calls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -162,7 +162,7 @@ int FixtureFile(std::string_view path) {
 
 // External linkage and asm names are required by ld --wrap, as in
 // dcfs/testonly/recover_dirty_fails_once.cc:WrapRecoverDirty. The ABI names
-// match dcfs/subprocess.h:RunProgram and testonly/process.h:RunCommand.
+// match bedrock/subprocess.h:RunProgram and testonly/process.h:RunCommand.
 // NOLINTBEGIN(misc-use-internal-linkage)
 absl::StatusOr<ProgramRun>
 WrapRunProgram(std::string_view path, std::span<const std::string> argv, Capture capture, const ProgramSetting &setting) asm(

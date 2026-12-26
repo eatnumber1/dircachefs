@@ -7,7 +7,7 @@ docs/abseil-utilities.md 2
 docs/conformance.md 2
 docs/design.md 11
 docs/licenses.md 1
-docs/maintainability.md 4
+docs/maintainability.md 3
 docs/plan/audits/crash.md 1
 docs/plan/audits/races.md 3
 docs/plan/audits/style.md 9
@@ -50,7 +50,7 @@ docs/plan/review-fixes.md 2
 docs/style.md 17
 docs/testing.md 1
 formal/README.md 3
-README.md 10
+README.md 8
 test/qemu/README.md 22
 tools/mutation/README.md 5
 tools/sbom/README.md 1

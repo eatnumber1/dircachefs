@@ -26,15 +26,15 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/context.h"
-#include "dcfs/fd.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/forget_list.h"
 #include "dcfs/testonly/in_process_mount.h"
 #include "gmock/gmock.h"
@@ -110,7 +110,7 @@ std::string StatText(const absl::StatusOr<struct statx> &x) {
 
 std::string StatOfPath(const std::string &path) {
   return StatText(BackingStatx(
-      DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW | kForceSync, STATX_BASIC_STATS));
+      DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW | kForceSync, STATX_BASIC_STATS));
 }
 
 std::string StatOfFd(const FileDescriptor &fd) {
@@ -200,7 +200,7 @@ TEST_F(ForgetCasesTest, TheRowOfAHeldInodeGoneMakesItsDescriptorStale) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor held,
-        BackingOpenat(DirFd::Cwd(), Mount("held"), O_PATH | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, Mount("held"), O_PATH | O_DIRECTORY));
     ASSERT_THAT(Settle(0), IsOk());
     ASSERT_OK_AND_ASSIGN(RowKey free_row, RowOf("free"));
     ASSERT_OK_AND_ASSIGN(RowKey held_row, RowOf("held"));
@@ -253,7 +253,7 @@ TEST_F(ForgetCasesTest, TheCopyOfAHeldFileForgottenCostsADirtyRowOnly) {
     ASSERT_EQ(StatOfPath(Mount(name)), StatOfPath(Source(name)));
     {
       ASSERT_OK_AND_ASSIGN(FileDescriptor open,
-                           BackingOpenat(DirFd::Cwd(), Mount(name), O_RDONLY));
+                           BackingOpenat(DirFd::kCwd, Mount(name), O_RDONLY));
       mount_->progress().AwaitIdleHolding(1);
       EXPECT_THAT(Cell("SELECT copied FROM held_inodes"), IsOkAndHolds("1"));
       if (name != "kept") {
@@ -263,7 +263,7 @@ TEST_F(ForgetCasesTest, TheCopyOfAHeldFileForgottenCostsADirtyRowOnly) {
       }
       EXPECT_EQ(StatOfFd(open), StatOfPath(Source(name))) << "while open";
       if (name == "changed") {
-        ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Mount(name), kOtherMode, 0),
+        ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Mount(name), kOtherMode, 0),
                     IsOk());
         EXPECT_EQ(StatOfFd(open), StatOfPath(Source(name))) << "changed";
       }
@@ -289,7 +289,7 @@ TEST_F(ForgetCasesTest, TheLastPlaceholderForgottenGivesAnIdOutTwice) {
   ASSERT_THAT(Serve(), IsOk());
   auto ino_of = [](const std::string &path) -> uint64_t {
     absl::StatusOr<struct statx> x = BackingStatx(
-        DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW | kForceSync, STATX_INO);
+        DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW | kForceSync, STATX_INO);
     return x.ok() ? x->stx_ino : 0;
   };
   // Nothing holds it: the rows below s1 are gone with s1's.
@@ -313,7 +313,7 @@ TEST_F(ForgetCasesTest, TheLastPlaceholderForgottenGivesAnIdOutTwice) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor held,
-        BackingOpenat(DirFd::Cwd(), Mount("s1/n"), O_PATH | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, Mount("s1/n"), O_PATH | O_DIRECTORY));
     uint64_t held_ino = ino_of(Mount("s1/n"));
     ASSERT_THAT(Settle(0), IsOk());
     // Until the number is the held one's again, the next is another.

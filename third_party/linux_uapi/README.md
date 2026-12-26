@@ -2,7 +2,7 @@
 
 Why: dcfs speaks the FUSE protocol itself (row F440;
 `docs/plan/notes/own-fuse-protocol-2026-12-19.md`, section 2.1), and
-`//dcfs:fuse_wire` reads and writes the structs of
+`//fusewire:fuse_wire` reads and writes the structs of
 `include/uapi/linux/fuse.h`. The sysroot's copy (`linux-libc-dev` 6.12.107,
 protocol 7.41) lacks `FUSE_COPY_FILE_RANGE_64` (7.45), which the 6.18 and
 newer kernels send, and the FUSE over io_uring structs (7.42); libfuse's copy
@@ -12,12 +12,12 @@ by an edit of this pin, never as a side effect of moving the latest kernel
 (`@linux_latest_tarball`).
 
 What is here: `BUILD.bazel`, whose `:fuse_h` puts the pinned file at
-`include/linux/fuse.h`; `//dcfs:linux_uapi_fuse` is the library over it, with
-`include` on the includer's include path, so `#include <linux/fuse.h>` in a
-target that depends on it finds this copy before the sysroot's. Both define
-the guard `_LINUX_FUSE_H`, so a translation unit that includes the sysroot's
-first gets the older one: `dcfs/fuse_wire.cc` checks
-`FUSE_KERNEL_MINOR_VERSION` with a `static_assert`.
+`include/linux/fuse.h`; `//fusewire:linux_uapi_fuse` is the library over it,
+with `include` on the includer's include path, so `#include <linux/fuse.h>` in a
+target that depends on it finds this copy before the sysroot's. Both define the
+guard `_LINUX_FUSE_H`, so a translation unit that includes the sysroot's first
+gets the older one: `fusewire/fuse_wire.cc` checks `FUSE_KERNEL_MINOR_VERSION`
+with a `static_assert`.
 
 ## Licence
 
@@ -43,15 +43,15 @@ licence header and copyright notice kept.
 
 ## Checked against the kernels
 
-`//dcfs:fuse_layout_test` compares what `dcfs/fuse_layout_facts.inc` lists
-(the structs, fields, opcodes and flags `//dcfs:fuse_wire` uses) in this
-header with the same facts in the `include/uapi/linux/fuse.h` of each kernel
-the repository builds, read out of its pinned tarball
-(`:fuse_h_6_12`, `:fuse_h_6_18`, `:fuse_h_latest`). A kernel bump so
-re-checks itself. `:pin_is_newest_kernel` fails the build if this header is
-not byte for byte the newest built kernel's: they are the same file today
-(v7.3 and v7.3.9, protocol 7.46), and a bump of the latest kernel to a
-changed header is a bump of this pin.
+`//fusewire:fuse_layout_test` compares what `fusewire/fuse_layout_facts.inc`
+lists (the structs, fields, opcodes and flags `//fusewire:fuse_wire` uses) in
+this header with the same facts in the `include/uapi/linux/fuse.h` of each
+kernel the repository builds, read out of its pinned tarball (`:fuse_h_6_12`,
+`:fuse_h_6_18`, `:fuse_h_latest`). A kernel bump so re-checks itself.
+`:pin_is_newest_kernel` fails the build if this header is not byte for byte the
+newest built kernel's: they are the same file today (v7.3 and v7.3.9, protocol
+7.46), and a bump of the latest kernel to a changed header is a bump of this
+pin.
 
 ## Updating the pin
 
@@ -62,5 +62,6 @@ changed header is a bump of this pin.
    `sha256sum` it) in `MODULE.bazel`, and the version here and in
    `docs/rules/licenses/_sections.md` (then `bazel run //tools:rules_gen --
    --write`); check that line 1 still states the same licence.
-3. Raise the `static_assert` in `dcfs/fuse_wire.cc` to the new minor and run
-   `//dcfs:fuse_wire_test` and the guest tests that use `//dcfs:fuse_wire`.
+3. Raise the `static_assert` in `fusewire/fuse_wire.cc` to the new minor and run
+   `//fusewire:fuse_wire_test` and the guest tests that use
+   `//fusewire:fuse_wire`.

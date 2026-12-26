@@ -34,7 +34,7 @@ What that asks of the FUSE protocol code:
 - **A struct that grew at its end is read by the part dcfs knows.** The
   kernel can send a longer struct whatever minor dcfs named, so where the
   struct ends the request, bytes after it are ignored
-  (`ArgReader::LastStruct` in `dcfs/fuse_wire.cc`; `fuse_wire_test`'s
+  (`ArgReader::LastStruct` in `fusewire/fuse_wire.cc`; `fuse_wire_test`'s
   `ALongerHeaderWithNothingAfterItIsReadByItsPrefix`). Where a name or
   data follows the struct, the size stays exact: a longer struct there
   would break every server, so the kernel makes it depend on the minor

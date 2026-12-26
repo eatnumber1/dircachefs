@@ -20,9 +20,9 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -183,7 +183,7 @@ TEST(CacheFsRegimeTest, ACacheOnAnotherDcfsWarnsAndRuns) {
   EXPECT_THAT(CompareTrees(outer_src, kMnt), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(kMnt, "/dir/b"), "beta"), IsOk());
   EXPECT_THAT(CompareTrees(outer_src, kMnt), IsOk());
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), absl::StrCat(outer_src, "/dir/b")),
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, absl::StrCat(outer_src, "/dir/b")),
               IsOk());
   ASSERT_THAT(outer->Unmount(), IsOk());
 

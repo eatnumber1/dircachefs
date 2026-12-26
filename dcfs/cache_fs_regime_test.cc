@@ -8,7 +8,7 @@
 
 #include "absl/base/log_severity.h"
 #include "absl/log/scoped_mock_log.h"
-#include "dcfs/fd.h"
+#include "bedrock/fd.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

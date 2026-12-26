@@ -405,7 +405,7 @@ the mixed-fault sequences (below); the ASan share of the small and medium
 tiers, three runs each; six runners, about two hours (the estimates and how
 they were made are in the job's comment in `ci.yml`). A failed test is a
 finding, not a red push: nothing needs the job, `noisy.sh` exits 0 when
-tests failed, and `tools/noisy_report.py` puts a table of the failed and
+tests failed, and `tools/noisy_report.h` puts a table of the failed and
 flaky tests in the job summary and their logs in the
 `noisy-report-<suite>-<shard>` artifact. Each finding becomes a
 deterministic test first (pin the interleaving with the harness's holds or a
@@ -830,7 +830,7 @@ redzones and allocator metadata. The unchanged-code backing OOM reported
 `qemu_cc_test(dcfs=True)` has both the GoogleTest process and the daemon
 (`guest/guest.cc`, `DcfsMount::Spawn` forks and execs it). Ordinary unit
 guests have only the former. dcfs serves requests on `SessionLoop::Run`'s
-calling thread (`dcfs/session_loop.cc`), not a libfuse worker pool: do not
+calling thread (`fusewire/session_loop.cc`), not a libfuse worker pool: do not
 multiply its thread-local quarantine by a hypothetical worker count. Small
 forked helpers and the allocator's live data still use the working-set
 allowance, not a guaranteed full quarantine for every short-lived process.
@@ -1182,7 +1182,7 @@ source-based coverage and collects it from the guests:
   keeps each test's profiles under `test.outputs/profraw/`;
   `--test_env=DCFS_FORCE_CPUS=<n>` overrides the vCPU count.
 
-- A fork must not return in both processes (`dcfs/fork_split.h`): the two
+- A fork must not return in both processes (`bedrock/fork_split.h`): the two
   processes share the counters, a function entered once and left twice breaks
   the flow conservation llvm-cov derives counts from, and a branch gets a
   negative count (4294967295 and its sums, `docs/coverage.md`, step 26.14f).
@@ -1226,8 +1226,8 @@ gate is disabled.
 | the script selection (a misspelled, empty or out-of-range one is refused; the shards cover the suite) and `no_out_of_band` (the shared out-of-band check of `guest/lib.sh`) | `//test/qemu:sibylfs_lib_test` (the real `guest/sibylfs_lib.sh` and `guest/lib.sh` under the guest's busybox over canned input) |
 | the SibylFS wrapper's verdicts (accepted, rejected, no verdict), the tools end to end (a real run accepted, the same trace doctored rejected) and the account commands `fs_test_posix` runs (12.18b) | `//test/qemu:sibylfs_selftest_test` (a guest: the real tools need root) |
 | required kernel options | `//third_party/linux:qemu_6_18_config_test` |
-| dcfs_8_test (man page sections/flags) | `//man:dcfs_8_test_self_check` (runs the real `dcfs_8_test.py`) |
-| flags_consistency_test (README/main.cc match) | `//man:flags_consistency_test_self_check` (runs the real `flags_consistency_test.py`) |
+| man_page_test (man page sections/flags) | its own cases over canned pages |
+| flags_consistency_test (README/main.cc match) | its own cases over canned files |
 | sbom_test (pins have SBOM entries) | `//tools/sbom:sbom_test` (test_every_pin_has_an_entry, test_pins_json_entry_removed_fails) |
 | ownership_test (Debian image root ownership) | `//third_party/debian:mkrootfs_test` (its `--skip-ownership` control image must be user-owned, the real one root-owned) |
 | rootfs_invariant_test (Debian rootfs matches tar) | `//third_party/debian:rootfs_invariant_self_check` (imports the real `header_problems`) |
@@ -3282,6 +3282,10 @@ list leaves directories out. The platform `qemu-nfs-7_3` of the table has
 the rows, the same in 10 runs and in 10 more with a pause of 6 s before
 `forget-after-write` (a measurement, not a part of the test). They record
 a wake-up of the export's disk that is not accepted yet (row F4071).
+Before 6.17 nfsd gives no delegation for an open that only writes, and dcfs
+holds a written file by such a descriptor: `forget-after-burst` returns the 6
+of the files it also opened to read, for an xattr, and all else is as on 6.18
+(platform `qemu-nfs-6_12`).
 
 ## Benchmarks
 
@@ -3400,7 +3404,7 @@ still refused.
   `resize_calls`, in the checking daemon only (plain build). The daemon
   reads and writes backing file data with pread and pwrite (`ReadFile` and
   `WriteFile`, dcfs/backing.cc); its read, write, readv and writev
-  (`BackingRead` and the like, dcfs/backing_syscalls.cc) serve the FUSE
+  (`BackingRead` and the like, bedrock/backing_syscalls.cc) serve the FUSE
   device and the inotify and signal descriptors, and counting at that door
   would count the device as the backing, so they are not counted: a change
   of backing data from pread to read would move no `io_` row, and not
@@ -3925,7 +3929,7 @@ moved static, or another file in the initramfs, except one open residual in
 the asan build (below). To check that, boot images that differ only in
 layout, none of which changes what the guest does: (1) a 150000-byte
 `[[gnu::used, gnu::retain]] static const char kProbe[150000] = {1};` at the
-end of `dcfs/subprocess.cc`; (2) the same, 4096 bytes, at the end of
+end of `bedrock/subprocess.cc`; (2) the same, 4096 bytes, at the end of
 `dcfs/main.cc`; (3) a comment line of 4000 bytes at the end of `guest/init`.
 (Not `DCFS_COUNTERS_DIR` moved to `/run/cost-counters`, the old third probe:
 it puts files on the rootfs instead of tmpfs, so the guest takes one random

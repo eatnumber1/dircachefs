@@ -20,8 +20,8 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 
 // The format, as Linux v6.18 reads it: the superblock at 64 KiB
 // (fs/btrfs/disk-io.h:BTRFS_SUPER_INFO_OFFSET); logical addresses mapped to
@@ -263,7 +263,7 @@ class Disk {
 absl::Status EditRootItem(std::string_view device, uint64_t tree_id,
                           absl::FunctionRef<void(btrfs_root_item &)> edit) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), device, O_RDWR));
+                   BackingOpenat(DirFd::kCwd, device, O_RDWR));
   Disk disk(std::move(fd));
   RETURN_IF_ERROR(disk.ReadSuperblock());
   RETURN_IF_ERROR(disk.ReadChunkTree());

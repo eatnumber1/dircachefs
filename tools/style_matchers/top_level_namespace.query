@@ -10,6 +10,7 @@
 # nested_dcfs_namespace.query judges. Nor the empty `namespace absl {}`
 # that ABSL_FLAG and ABSL_DECLARE_FLAG expand to where they are used
 # (ABSL_FLAG_IMPL, ABSL_DECLARE_FLAG_INTERNAL): nobody wrote it; a
-# `namespace absl` written by hand is a finding. Existing findings are in
+# `namespace absl` written by hand is a finding. Nor anything in examples/,
+# whose file systems are not dcfs. Existing findings are in
 # tools/style_checks_allow.txt, which only shrinks.
-match namespaceDecl(unless(isAnonymous()), unless(hasAncestor(namespaceDecl())), unless(hasName("::dcfs")), unless(allOf(hasName("::absl"), anyOf(isExpandedFromMacro("ABSL_FLAG_IMPL"), isExpandedFromMacro("ABSL_DECLARE_FLAG_INTERNAL")))), ours).bind("top_level_namespace")
+match namespaceDecl(unless(isAnonymous()), unless(hasAncestor(namespaceDecl())), unless(hasName("::dcfs")), unless(allOf(hasName("::absl"), anyOf(isExpandedFromMacro("ABSL_FLAG_IMPL"), isExpandedFromMacro("ABSL_DECLARE_FLAG_INTERNAL")))), ours, unless(isExpansionInFileMatching("(^|/)examples/"))).bind("top_level_namespace")

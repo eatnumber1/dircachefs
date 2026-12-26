@@ -14,12 +14,12 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"
@@ -51,7 +51,7 @@ constexpr std::string_view kAddedList(kAddedListText,
 absl::Status WriteExecutable(const std::string &path, std::string_view text) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_CREAT | O_TRUNC | O_WRONLY,
+      BackingOpenat(DirFd::kCwd, path, O_CREAT | O_TRUNC | O_WRONLY,
                     kExecutableMode));
   RETURN_IF_ERROR(BackingWrite(fd, text.data(), text.size()).status());
   return BackingFchmod(fd, kExecutableMode);
@@ -59,7 +59,7 @@ absl::Status WriteExecutable(const std::string &path, std::string_view text) {
 
 absl::StatusOr<std::string> ReadFile(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   return ReadAll(fd);
 }
 
@@ -71,7 +71,7 @@ absl::Status FakeGit(std::string_view command) {
   ASSIGN_OR_RETURN(std::string cwd, syscalls::getcwd());
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), kCalls, O_CREAT | O_APPEND | O_WRONLY,
+      BackingOpenat(DirFd::kCwd, kCalls, O_CREAT | O_APPEND | O_WRONLY,
                     kExecutableMode));
   std::string call = absl::StrCat("git ", command, " (in ", cwd, ")\n");
   RETURN_IF_ERROR(BackingWrite(fd, call.data(), call.size()).status());
@@ -94,10 +94,9 @@ class MainTest : public ::testing::Test {
  protected:
   void SetUp() override {
     // The directories may remain from an earlier case in this guest.
-    BackingMkdirat(DirFd::Cwd(), kFakeBin, kExecutableMode).IgnoreError();
-    BackingMkdirat(DirFd::Cwd(), kWorkspace, kExecutableMode).IgnoreError();
-    BackingMkdirat(DirFd::Cwd(), kOtherWorkspace, kExecutableMode)
-        .IgnoreError();
+    BackingMkdirat(DirFd::kCwd, kFakeBin, kExecutableMode).IgnoreError();
+    BackingMkdirat(DirFd::kCwd, kWorkspace, kExecutableMode).IgnoreError();
+    BackingMkdirat(DirFd::kCwd, kOtherWorkspace, kExecutableMode).IgnoreError();
     syscalls::unlink(kCalls).IgnoreError();
     syscalls::unlink(kGitFails).IgnoreError();
     std::string git = absl::StrCat(kFakeBin, "/git");
@@ -215,7 +214,7 @@ TEST_F(MainTest, AFailingGitIsNoVerdictNeverAPass) {
 // The fake git shares the test executable so the guest needs no interpreter.
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc escapes.
 int main(int argc, char **argv) {
-  // The one place argv gets a length (dcfs/span_of.h).
+  // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string> args(argv_span.begin(), argv_span.end());
   if (args.front() == "git") {

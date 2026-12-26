@@ -99,22 +99,22 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/proc_file.h"
+#include "bedrock/proc_status.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/dm_device.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/backing_filesystem.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/proc_file.h"
-#include "dcfs/proc_status.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
 #include "dcfs/syscalls_flock.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
-#include "dcfs/testonly/dm_device.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -326,7 +326,7 @@ class ScratchMount {
   ~ScratchMount() {
     if (dir_.empty()) return;
     (void)BackingUmount2(dir_, 0);
-    (void)BackingUnlinkat(DirFd::Cwd(), dir_, AT_REMOVEDIR);
+    (void)BackingUnlinkat(DirFd::kCwd, dir_, AT_REMOVEDIR);
   }
 
   const std::string &dir() const { return dir_; }
@@ -338,14 +338,14 @@ class ScratchMount {
       const std::string &source, std::optional<std::string_view> fstype,
       bool bind, std::string_view tag) {
     std::string dir = absl::StrCat("/tmp/", tag, "_", syscalls::getpid());
-    RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), dir, 0755));
+    RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, dir, 0755));
     std::string type;  // Passed only when `fstype` is set.
     if (fstype.has_value()) type = *fstype;
     absl::Status mounted =
         BackingMount(source.c_str(), dir, fstype ? type.c_str() : nullptr,
                      bind ? MS_BIND : 0, nullptr);
     if (!mounted.ok()) {
-      (void)BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR);
+      (void)BackingUnlinkat(DirFd::kCwd, dir, AT_REMOVEDIR);
       return mounted;
     }
     return ScratchMount(std::move(dir));
@@ -656,7 +656,7 @@ TEST(SetidFactsTest, NoChangeGivesAFileACapability) {
              });
            }},
           {"chown", [](std::string_view p) {
-             return BackingFchownat(DirFd::Cwd(), p, kAliceUid, kAliceGid, 0);
+             return BackingFchownat(DirFd::kCwd, p, kAliceUid, kAliceGid, 0);
            }}};
   // btrfs has no collapse: btrfs_fallocate refuses every mode but
   // KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE with EOPNOTSUPP
@@ -682,7 +682,7 @@ TEST(SetidFactsTest, NoChangeGivesAFileACapability) {
 TEST(SetidFactsTest, ARootChownOfNothingClearsSetuidAndSetgidByTheGroupRule) {
   auto chown_nothing = [](const std::string &path) {
     return [path] {
-      return BackingFchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+      return BackingFchownat(DirFd::kCwd, path, static_cast<uid_t>(-1),
                              static_cast<gid_t>(-1), 0);
     };
   };
@@ -709,7 +709,7 @@ TEST(SetidFactsTest, ANonOwnersChownOfNothingOfASetidFileFails) {
     ASSERT_THAT(MakeFile(path, 0, 2000, mode), IsOk());
     EXPECT_EQ(ResultAs(
                   [&] {
-                    return BackingFchownat(DirFd::Cwd(), path,
+                    return BackingFchownat(DirFd::kCwd, path,
                                            static_cast<uid_t>(-1),
                                            static_cast<gid_t>(-1), 0);
                   },
@@ -742,7 +742,7 @@ TEST(SetidFactsTest, AChownOfNothingAtBobsFsuidWithCapFsetidKeepsSetgid) {
             ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
             sets.effective.Add(CAP_FSETID);
             RETURN_IF_ERROR(syscalls::capset(sets));
-            return BackingFchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+            return BackingFchownat(DirFd::kCwd, path, static_cast<uid_t>(-1),
                                    static_cast<gid_t>(-1), 0);
           },
           std::nullopt),
@@ -858,7 +858,7 @@ TEST(SetidFactsTest, AnAccessAclClearsSetgidOutsideTheGroupWithoutCapFsetid) {
 // The user namespace and /proc
 //
 // mount.dcfs refuses a child user namespace by /proc/self/ns/user's inode
-// (dcfs/proc_status.h's InInitUserNamespace, USER_NS_INIT_INO,
+// (bedrock/proc_status.h's InInitUserNamespace, USER_NS_INIT_INO,
 // include/uapi/linux/nsfs.h:50); NS_GET_PARENT cannot tell, since it fails
 // with EPERM in every user namespace (fs/nsfs.c:235-238 calls ns_get_owner,
 // kernel/user_namespace.c:1377-1393, which refuses any owner outside the
@@ -919,6 +919,83 @@ TEST(ProcFactsTest, AStatusFileIsAnyonesButANamespaceLinkNeedsPtrace) {
   EXPECT_EQ(ResultWithout(CAP_SYS_PTRACE,
                           [&] { return syscalls::stat(ns).status(); }),
             "EACCES");
+}
+
+// ---------------------------------------------------------------------------
+// Who may open a file for writing, and what an open file keeps
+//
+// What dcfs's opens for writing of the backing's file rest on
+// (DirCacheFS::OpenToWrite, KeepsWriteFd). Linux v7.3-rc7.
+// ---------------------------------------------------------------------------
+
+constexpr mode_t kProgramMode = 0755;
+
+// An open file that may write keeps the kernel from starting a program of the
+// file (fs/exec.c:do_open_execat's exe_file_deny_write_access against
+// include/linux/fs.h:get_write_access), whoever has it open and whether it has
+// written; one that only reads does not. The file is no program in any format,
+// which the kernel finds out after that: ENOEXEC.
+TEST(WritableOpenFactsTest, NoProgramStartsFromAFileOpenForWriting) {
+  std::string path = Path(Native(), "started");
+  ASSERT_THAT(WriteFile(path, "x"), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, path, kProgramMode, 0), IsOk());
+  auto start = [&] {
+    std::vector<std::string> argv = {path};
+    return Result(syscalls::posix_spawn(path, {}, argv, {}).status());
+  };
+  EXPECT_EQ(start(), "ENOEXEC");
+  for (int flags : {O_WRONLY, O_RDWR}) {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor writer, syscalls::open(path, flags));
+    EXPECT_EQ(start(), "ETXTBSY") << flags;
+    ASSERT_THAT(writer.Close(), IsOk());
+    EXPECT_EQ(start(), "ENOEXEC") << flags;
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader, syscalls::open(path, O_RDONLY));
+  EXPECT_EQ(start(), "ENOEXEC");
+}
+
+// Access mode 3 asks for the permission to read and to write, and gives an
+// open file neither (include/linux/fs.h:OPEN_FMODE).
+TEST(WritableOpenFactsTest, AnOpenOfModeThreeNeitherReadsNorWrites) {
+  std::string path = Path(Native(), "mode_three");
+  ASSERT_THAT(WriteFile(path, "x"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::open(path, O_ACCMODE));
+  char byte = 0;
+  EXPECT_EQ(Result(BackingPread(file, &byte, 1, 0).status()), "EBADF");
+  EXPECT_EQ(Result(BackingPwrite(file, "y", 1, 0).status()), "EBADF");
+}
+
+// A flag set since a file was opened for writing refuses new opens
+// (fs/namei.c:may_open): append-only those without O_APPEND, immutable each.
+// The open there was goes on: of an append-only file it still preallocates
+// (fs/open.c:vfs_fallocate looks at no O_APPEND) and takes a copy
+// (fs/read_write.c:generic_copy_file_checks); of an immutable one it does
+// neither.
+TEST(WritableOpenFactsTest, AnOpenKeepsItsRightsWhenTheFlagsChange) {
+  std::string path = Path(Native(), "flags_since");
+  std::string source = Path(Native(), "flags_since_source");
+  ASSERT_THAT(WriteFile(path, std::string(kPage, 'a')), IsOk());
+  ASSERT_THAT(WriteFile(source, std::string(kPage, 'b')), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor from, syscalls::open(source, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer, syscalls::open(path, O_RDWR));
+  int flags = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(writer, &flags), IsOk());
+  absl::Cleanup clear = [&] {
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(writer, &flags), IsOk());
+  };
+  auto results = [&](int flag) -> absl::StatusOr<std::vector<std::string>> {
+    int with = flags | flag;
+    RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(writer, &with).status());
+    return std::vector<std::string>{
+        Result(syscalls::open(path, O_WRONLY).status()),
+        Result(syscalls::open(path, O_WRONLY | O_APPEND).status()),
+        Result(BackingFallocate(writer, 0, 0, 2 * kPage)),
+        Result(BackingCopyFileRange(from, 0, writer, 0, kPage, 0).status())};
+  };
+  EXPECT_THAT(results(FS_APPEND_FL),
+              IsOkAndHolds(ElementsAre("EPERM", "ok", "ok", "ok")));
+  EXPECT_THAT(results(FS_IMMUTABLE_FL),
+              IsOkAndHolds(ElementsAre("EPERM", "EPERM", "EPERM", "EPERM")));
 }
 
 // ---------------------------------------------------------------------------
@@ -1071,7 +1148,7 @@ absl::StatusOr<bool> VariantIsXfs() {
 // Fails unless vdc is readable and has `magic` at `offset` of its superblock.
 void ExpectVdcMagic(off_t offset, std::string_view magic) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), "/dev/vdc", O_RDONLY));
+                       BackingOpenat(DirFd::kCwd, "/dev/vdc", O_RDONLY));
   std::string buf(magic.size(), '\0');
   ASSERT_OK_AND_ASSIGN(size_t n,
                        BackingPread(fd, buf.data(), buf.size(), offset));
@@ -1097,7 +1174,7 @@ class StoppedExt4FactsTest : public ::testing::Test {
         BackingMount("/dev/vdc", mount_point_, "ext4", 0, "errors=remount-ro"),
         IsOk());
     mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::Cwd(), mount_point_,
+    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::kCwd, mount_point_,
                                               O_RDONLY | O_DIRECTORY));
   }
 
@@ -1178,7 +1255,7 @@ class ShutDownXfsFactsTest : public ::testing::Test {
     ASSERT_THAT(BackingMount("/dev/vdc", mount_point_, "xfs", 0, nullptr),
                 IsOk());
     mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::Cwd(), mount_point_,
+    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::kCwd, mount_point_,
                                               O_RDONLY | O_DIRECTORY));
   }
 
@@ -1232,7 +1309,7 @@ TEST_F(ShutDownXfsFactsTest, SyncfsFails) {
 //   clears it once, in sync_blockdev (fs/sync.c:sync_filesystem, via
 //   mm/filemap.c:filemap_check_errors).
 // The ext4 is the test's own (test/qemu/BUILD.bazel, kernel_facts_test_ext4
-// and _btrfs: vdc, under a device-mapper device, dcfs/testonly/dm_device.h,
+// and _btrfs: vdc, under a device-mapper device, bedrock/testonly/dm_device.h,
 // whose table the test switches between linear and a dm-flakey that fails
 // every write). The xfs variant has no ext4 on vdc, and skips these.
 // ---------------------------------------------------------------------------
@@ -1314,7 +1391,7 @@ TEST_F(AbortedJournalFactsTest, AnIdleExt4ReportsSuccessOverALostChange) {
     // Declared after the cleanup, so closed before the unmount.
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
     // Whatever the mount wrote is committed: the change is all the next
     // commit holds.
     ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
@@ -1442,7 +1519,7 @@ TEST_F(AbortedJournalFactsTest, WritesAfterTheAbortAreRefused) {
       // Declared after the cleanup, so closed before the unmount.
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor root,
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
       ASSERT_THAT(WriteFile(file, ""), IsOk());
       ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
       ASSERT_THAT(Mkdir(Path(mount_point_, absl::StrCat("lost", pass))),
@@ -1527,13 +1604,13 @@ TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
       // Declared after the cleanup, so closed before the unmount.
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor other,
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
       {
         // The first run's description, declared after the cleanup, so closed
         // before the unmount.
         ASSERT_OK_AND_ASSIGN(
             FileDescriptor root,
-            BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+            BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
         ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
         ASSERT_THAT(Mkdir(lost), IsOk());  // metadata only
         ASSERT_THAT(dm_->Switch("flakey", kFailsWrites), IsOk());
@@ -1550,7 +1627,7 @@ TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
       // The next run's description, opened after the error.
       ASSERT_OK_AND_ASSIGN(
           FileDescriptor root,
-          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+          BackingOpenat(DirFd::kCwd, mount_point_, O_RDONLY | O_DIRECTORY));
       steps.push_back(absl::StrCat("the next run: ",
                                    RecordedSince(at_mount, SysfsDirectory())));
       steps.push_back(
@@ -1617,10 +1694,10 @@ TEST(FuseDeviceFactsTest, AReplyWithNoPendingRequestFailsWithEnoent) {
   std::string mnt = Path(TestTmp(), "device_mnt");
   ASSERT_THAT(Mkdir(mnt), IsOk());
   absl::Cleanup remove_mnt = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mnt, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, mnt, AT_REMOVEDIR), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor device,
-                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                       BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   ASSERT_THAT(BackingMount("device-fact", mnt, "fuse", 0, data.c_str()),
               IsOk());
@@ -1647,11 +1724,11 @@ TEST(FuseDeviceFactsTest, AKilledCallersUnreadRequestLeavesTheDevice) {
   std::string mnt = Path(TestTmp(), "withdrawn_mnt");
   ASSERT_THAT(Mkdir(mnt), IsOk());
   absl::Cleanup remove_mnt = [&] {
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mnt, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, mnt, AT_REMOVEDIR), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor device,
-      BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR | O_NONBLOCK));
+      BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR | O_NONBLOCK));
   std::string data = FuseMountData(device);
   ASSERT_THAT(BackingMount("withdrawn-fact", mnt, "fuse", 0, data.c_str()),
               IsOk());
@@ -1849,7 +1926,7 @@ class RecordingFuseServer {
       RecordingGrants grants = {}) {
     RETURN_IF_ERROR(Mkdir(mountpoint));
     ASSIGN_OR_RETURN(FileDescriptor device,
-                     BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                     BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
     std::string data = absl::StrCat(FuseMountData(device), options);
     RETURN_IF_ERROR(
         BackingMount("recording-fact", mountpoint, "fuse", 0, data.c_str()));
@@ -1872,7 +1949,7 @@ class RecordingFuseServer {
     serving_.join();
     // What the server recorded after the test's last Take(): a failure.
     for (const std::string &record : Take()) ADD_FAILURE() << record;
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mountpoint_, AT_REMOVEDIR),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, mountpoint_, AT_REMOVEDIR),
                 IsOk());
   }
 
@@ -2654,8 +2731,8 @@ TEST(FuseCheckedCapabilityFactsTest, AChownWithoutCapChownStaysLocal) {
   std::string file = server->File();
   // The served file is root's (RecordingFuseServer::AttrOf).
   auto give_to_alice = [&] {
-    return BackingFchownat(DirFd::Cwd(), file, kAliceUid,
-                           static_cast<gid_t>(-1), 0);
+    return BackingFchownat(DirFd::kCwd, file, kAliceUid, static_cast<gid_t>(-1),
+                           0);
   };
   // Every checked record (an empty part matches all): the killpriv probe,
   // then, for root alone, the SETATTR.
@@ -2676,7 +2753,7 @@ TEST(FuseCheckedCapabilityFactsTest, ADeviceWithoutCapMknodStaysLocal) {
                            Path(TestTmp(), "checked_mknod"), kAsDcfsMounts));
   auto make = [&](std::string_view name, dev_t dev) {
     return [&server, name, dev] {
-      return BackingMknodat(DirFd::Cwd(), server->InRoot(name),
+      return BackingMknodat(DirFd::kCwd, server->InRoot(name),
                             S_IFCHR | S_IRUSR | S_IWUSR, dev);
     };
   };
@@ -2965,7 +3042,7 @@ TEST(ProcFactsTest, AKernelThreadIsMarkedAndAUserThreadIsNot) {
                                " Kthread:0"));
 }
 
-// RunProgram (dcfs/subprocess.cc) sends a child its input with MSG_DONTWAIT
+// RunProgram (bedrock/subprocess.cc) sends a child its input with MSG_DONTWAIT
 // after poll reports POLLOUT, and does not handle EAGAIN or EINTR from that
 // send. The fact it relies on: on an AF_UNIX stream socket, POLLOUT is
 // unix_writable (net/unix/af_unix.c), the socket's allocated memory times four
@@ -3012,7 +3089,7 @@ TEST(UnixSocketFactsTest, ASendAfterPolloutOfMoreThanTheRoomSendsPartOfIt) {
   EXPECT_LT(sent, big.size());
 }
 
-// The other wakeup of RunProgram's send (dcfs/subprocess.cc, SendSome): poll
+// The other wakeup of RunProgram's send (bedrock/subprocess.cc, SendSome): poll
 // reports POLLHUP and no POLLOUT when the child has gone while the sender's
 // buffer is full. unix_release_sock (net/unix/af_unix.c) sets SHUTDOWN_MASK on
 // the peer's socket, and unix_stream_sendmsg checks SEND_SHUTDOWN, answering

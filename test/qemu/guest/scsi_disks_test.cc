@@ -19,9 +19,9 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -35,7 +35,7 @@ using ::testing::Eq;
 // The size in bytes of the block device at `path`.
 absl::StatusOr<uint64_t> SizeOfDevice(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   ASSIGN_OR_RETURN(off_t size, BackingLseek(fd, 0, SEEK_END));
   return static_cast<uint64_t>(size);
 }

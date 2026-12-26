@@ -41,14 +41,14 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -151,7 +151,7 @@ absl::Status SetMtime(std::string_view path, time_t seconds,
                       int64_t nanoseconds) {
   struct timespec times[2] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
                               {.tv_sec = seconds, .tv_nsec = nanoseconds}};
-  return BackingUtimensat(DirFd::Cwd(), path, times, AT_SYMLINK_NOFOLLOW);
+  return BackingUtimensat(DirFd::kCwd, path, times, AT_SYMLINK_NOFOLLOW);
 }
 
 absl::Status SetXattr(std::string_view path, std::string_view name,
@@ -189,7 +189,7 @@ absl::StatusOr<std::string> DescribeOne(std::string_view path,
                                         std::string_view rel, struct stat &st) {
   // chosen: the longest target a symlink can have (limits.h PATH_MAX).
   constexpr size_t kLinkTargetBytes = 4096;
-  ASSIGN_OR_RETURN(st, BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+  ASSIGN_OR_RETURN(st, BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
   std::string line = absl::StrCat(
       rel.empty() ? "." : rel, " mode=", absl::Hex(st.st_mode),
       " uid=", st.st_uid, " gid=", st.st_gid, " nlink=", st.st_nlink,
@@ -201,7 +201,7 @@ absl::StatusOr<std::string> DescribeOne(std::string_view path,
                     absl::HashOf(contents));
   } else if (S_ISLNK(st.st_mode)) {
     std::string target(kLinkTargetBytes, '\0');
-    ASSIGN_OR_RETURN(size_t n, BackingReadlinkat(DirFd::Cwd(), path,
+    ASSIGN_OR_RETURN(size_t n, BackingReadlinkat(DirFd::kCwd, path,
                                                  target.data(), target.size()));
     absl::StrAppend(&line, " target=", target.substr(0, n));
   }
@@ -453,7 +453,7 @@ class SnapraidLayoutTest : public testing::Test {
     disk.never_held_devices.clear();
     ASSIGN_OR_RETURN(
         struct stat ignored,
-        BackingFstatat(DirFd::Cwd(), disk.RawIn(kIgnoredSubvolume)));
+        BackingFstatat(DirFd::kCwd, disk.RawIn(kIgnoredSubvolume)));
     disk.never_held_devices.insert(ignored.st_dev);
     for (const std::string &name : names) {
       ASSIGN_OR_RETURN(
@@ -463,7 +463,7 @@ class SnapraidLayoutTest : public testing::Test {
       ASSIGN_OR_RETURN(
           struct stat st,
           BackingFstatat(
-              DirFd::Cwd(),
+              DirFd::kCwd,
               absl::StrCat(disk.RawIn(kSnapshotDirectory), "/", name)));
       disk.never_held_devices.insert(st.st_dev);
     }
@@ -514,7 +514,7 @@ class SnapraidLayoutTest : public testing::Test {
     ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(fds));
     for (const std::string &fd : names) {
       std::string link = absl::StrCat(fds, "/", fd);
-      absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), link);
+      absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, link);
       // A descriptor dcfs closes during the walk is skipped.
       if (!st.ok() && StatusToErrno(st.status()) == ENOENT) continue;
       RETURN_IF_ERROR(st.status());
@@ -586,7 +586,7 @@ absl::Status Make(std::string_view path, std::string_view contents,
 }
 
 absl::StatusOr<struct stat> Stat(std::string_view path) {
-  return BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+  return BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
 }
 
 TEST_F(SnapraidLayoutTest, RunsAsOnTheFileServer) {
@@ -601,8 +601,8 @@ TEST_F(SnapraidLayoutTest, RunsAsOnTheFileServer) {
   ASSERT_THAT(Mkdir(d1.CachedIn("docs")), IsOk());
   ASSERT_THAT(Mkdir(d1.CachedIn("docs/sub")), IsOk());
   ASSERT_THAT(Make(d1.CachedIn("docs/a.txt"), a_contents, 0), IsOk());
-  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), d1.CachedIn("docs/a.txt"),
-                            DirFd::Cwd(), d1.CachedIn("docs/a.link"), 0),
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, d1.CachedIn("docs/a.txt"), DirFd::kCwd,
+                            d1.CachedIn("docs/a.link"), 0),
               IsOk());
   ASSERT_THAT(Make(d1.CachedIn("docs/b.txt"), "hello\n", 0), IsOk());
   ASSERT_THAT(
@@ -611,7 +611,7 @@ TEST_F(SnapraidLayoutTest, RunsAsOnTheFileServer) {
   ASSERT_THAT(Make(d1.CachedIn("docs/empty"), "", 0), IsOk());
   ASSERT_THAT(Make(d1.CachedIn("docs/sub/c.bin"), Pattern(kSubBytes, 3), 7),
               IsOk());
-  ASSERT_THAT(BackingSymlinkat("a.txt", DirFd::Cwd(), d1.CachedIn("docs/sym")),
+  ASSERT_THAT(BackingSymlinkat("a.txt", DirFd::kCwd, d1.CachedIn("docs/sym")),
               IsOk());
   ASSERT_THAT(Mkdir(d2.CachedIn("movies")), IsOk());
   ASSERT_THAT(Make(d2.CachedIn("movies/m1.bin"), m1_contents, 0), IsOk());
@@ -673,9 +673,9 @@ TEST_F(SnapraidLayoutTest, RunsAsOnTheFileServer) {
   // paths restores them, with the same contents, times and link count.
   ASSERT_OK_AND_ASSIGN(struct stat a_before, Stat(d1.CachedIn("docs/a.txt")));
   ASSERT_EQ(a_before.st_nlink, 2u);
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), d1.CachedIn("docs/a.txt"), 0),
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, d1.CachedIn("docs/a.txt"), 0),
               IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), d1.CachedIn("docs/a.link"), 0),
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, d1.CachedIn("docs/a.link"), 0),
               IsOk());
   ASSERT_NO_FATAL_FAILURE(ExpectDcfsServesWhatRawHas("deleted"));
   ASSERT_NO_FATAL_FAILURE(ExpectThroughDcfs({"fix", "-m"}, 0));

@@ -31,14 +31,14 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/file_handle.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/in_process_mount.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -57,7 +57,7 @@ using ::absl_testing::IsOkAndHolds;
 // What a stat of `path` tells that a removal changes.
 std::string Stat(const std::string &path) {
   absl::StatusOr<struct statx> stx =
-      BackingStatx(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS);
+      BackingStatx(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS);
   if (!stx.ok()) return stx.status().ToString();
   return absl::StrFormat("nlink=%d size=%d mtime=%d.%09d ctime=%d.%09d",
                          stx->stx_nlink, stx->stx_size, stx->stx_mtime.tv_sec,
@@ -161,10 +161,10 @@ class NfsRemovalTest : public Cthon04Test {
 void NfsRemovalTest::ExpectUnlinksAsTheServer() {
   for (mode_t type : {mode_t{S_IFREG}, mode_t{S_IFIFO}}) {
     SCOPED_TRACE(type == S_IFREG ? "a file" : "a FIFO");
-    ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Through("a"), type | 0644, 0),
+    ASSERT_THAT(BackingMknodat(DirFd::kCwd, Through("a"), type | 0644, 0),
                 IsOk());
     for (std::string_view name : {"b", "c", "e"}) {
-      ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Through("a"), DirFd::Cwd(),
+      ASSERT_THAT(BackingLinkat(DirFd::kCwd, Through("a"), DirFd::kCwd,
                                 Through(name), 0),
                   IsOk());
       ExpectTheServers("a", "after a link");
@@ -172,14 +172,14 @@ void NfsRemovalTest::ExpectUnlinksAsTheServer() {
     ASSERT_OK_AND_ASSIGN(int64_t renames, NfsClientCalls("RENAME"));
     ASSERT_OK_AND_ASSIGN(int64_t removes, NfsClientCalls("REMOVE"));
     for (std::string_view name : {"a", "e", "c"}) {
-      ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through(name), 0), IsOk());
+      ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through(name), 0), IsOk());
       std::string when = absl::StrCat("after the removal of ", name);
       ExpectTheServers("b", when);
       ExpectTheServers("", when);
     }
     EXPECT_THAT(Names(), IsOkAndHolds(testing::ElementsAre("b")));
     // The last name, and nothing of the file after it.
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("b"), 0), IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("b"), 0), IsOk());
     ExpectTheServers("", "after the last removal");
     EXPECT_THAT(Names(), IsOkAndHolds(testing::IsEmpty()));
     // One request for each, no rename.
@@ -191,22 +191,22 @@ void NfsRemovalTest::ExpectUnlinksAsTheServer() {
 void NfsRemovalTest::ExpectRenamesAsTheServer() {
   for (std::string_view name : {"old", "new", "over"}) {
     // Not by an open for writing, after which dcfs holds the file.
-    ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Through(name), S_IFREG | 0644, 0),
+    ASSERT_THAT(BackingMknodat(DirFd::kCwd, Through(name), S_IFREG | 0644, 0),
                 IsOk());
   }
-  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Through("old"), DirFd::Cwd(),
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Through("old"), DirFd::kCwd,
                             Through("old2"), 0),
               IsOk());
   ExpectTheServers("new", "before");
   ExpectTheServers("over", "before");
   ASSERT_OK_AND_ASSIGN(int64_t renames, NfsClientCalls("RENAME"));
   // Over one of two names, and over an only one.
-  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Through("new"), DirFd::Cwd(),
+  ASSERT_THAT(BackingRenameat2(DirFd::kCwd, Through("new"), DirFd::kCwd,
                                Through("old2"), 0),
               IsOk());
   ExpectTheServers("old", "after a rename over its other name");
   ExpectTheServers("", "after a rename over one of two names");
-  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Through("old2"), DirFd::Cwd(),
+  ASSERT_THAT(BackingRenameat2(DirFd::kCwd, Through("old2"), DirFd::kCwd,
                                Through("over"), 0),
               IsOk());
   ExpectTheServers("over", "after a rename over it");
@@ -218,7 +218,7 @@ void NfsRemovalTest::ExpectRenamesAsTheServer() {
 // An xattr that is not there, of a file whose xattrs dcfs knows, is what the
 // client says of it.
 void NfsRemovalTest::ExpectNoXattrAsTheClient() {
-  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Through("f"), S_IFREG | 0644, 0),
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, Through("f"), S_IFREG | 0644, 0),
               IsOk());
   for (std::string_view name :
        {"user.none", "trusted.none", "security.capability"}) {
@@ -228,7 +228,7 @@ void NfsRemovalTest::ExpectNoXattrAsTheClient() {
     EXPECT_EQ(ask(Through("f")), ask(absl::StrCat(Outside(kNfs), "/d/f")))
         << name;
   }
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("f"), 0), IsOk());
 }
 
 // Files that were open for writing, and are closed, go as any other: one
@@ -241,29 +241,29 @@ void NfsRemovalTest::ExpectWrittenFilesAsTheServer() {
   ASSERT_THAT(Mkdir(Through("sub")), IsOk());
   for (std::string_view text : {"", "text"}) {  // `touch`, and a write
     ASSERT_THAT(write("sub/x", text), IsOk());
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("sub/x"), 0), IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("sub/x"), 0), IsOk());
     ExpectTheServers("sub", absl::StrCat("after '", text, "' went"));
   }
-  EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("sub"), AT_REMOVEDIR),
+  EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Through("sub"), AT_REMOVEDIR),
               IsOk());
   ExpectTheServers("", "after the directory went");
 
   // One of two names, and a rename over a written file.
   ASSERT_THAT(write("one", "one"), IsOk());
-  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Through("one"), DirFd::Cwd(),
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Through("one"), DirFd::kCwd,
                             Through("two"), 0),
               IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("two"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("two"), 0), IsOk());
   ExpectTheClients("one", "after its other name went");
   EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames));
   ASSERT_THAT(write("over", "over"), IsOk());
-  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Through("one"), DirFd::Cwd(),
+  ASSERT_THAT(BackingRenameat2(DirFd::kCwd, Through("one"), DirFd::kCwd,
                                Through("over"), 0),
               IsOk());
   EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames + 1));
   ExpectTheClients("over", "after a rename over it");
   ExpectTheServers("", "after a rename over a written file");
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("over"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("over"), 0), IsOk());
 }
 
 // A file that a program writes to as its name goes, its only one or not: the
@@ -272,22 +272,22 @@ void NfsRemovalTest::ExpectNothingLeftOfFilesRemovedWhileOpen() {
   for (bool other_name : {false, true}) {
     ASSERT_THAT(Mkdir(Through("sub")), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), Through("sub/x"),
+                         BackingOpenat(DirFd::kCwd, Through("sub/x"),
                                        O_WRONLY | O_CREAT | O_CLOEXEC, 0644));
     if (other_name) {
-      ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Through("sub/x"), DirFd::Cwd(),
+      ASSERT_THAT(BackingLinkat(DirFd::kCwd, Through("sub/x"), DirFd::kCwd,
                                 Through("other"), 0),
                   IsOk());
     }
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("sub/x"), 0), IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("sub/x"), 0), IsOk());
     EXPECT_THAT(BackingPwrite(fd, "text", 4, 0), IsOkAndHolds(4));
     ASSERT_THAT(fd.Close(), IsOk());
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("sub"), AT_REMOVEDIR),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Through("sub"), AT_REMOVEDIR),
                 IsOk())
         << (other_name ? "one of two names" : "the only name");
   }
   EXPECT_THAT(Stat(Through("other")), testing::HasSubstr("size=4"));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("other"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("other"), 0), IsOk());
 }
 
 // The same of a file that a program has mapped, and closed: the mapping keeps a
@@ -298,38 +298,38 @@ void NfsRemovalTest::ExpectNothingLeftOfAFileRemovedWhileMapped() {
   constexpr size_t kLength = 4;
   ASSERT_THAT(Mkdir(Through("sub")), IsOk());
   ASSERT_THAT(WriteFile(Through("sub/x"), "text"), IsOk());
-  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Through("sub/x"), DirFd::Cwd(),
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Through("sub/x"), DirFd::kCwd,
                             Through("new_name"), 0),
               IsOk());
   void *address = nullptr;
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        BackingOpenat(DirFd::Cwd(), Through("sub/x"), O_RDWR | O_CLOEXEC));
+        BackingOpenat(DirFd::kCwd, Through("sub/x"), O_RDWR | O_CLOEXEC));
     ASSERT_OK_AND_ASSIGN(address, syscalls::mmap(nullptr, kLength, PROT_READ,
                                                  MAP_SHARED, fd, 0));
   }
   absl::Cleanup unmap = [&] {
     EXPECT_THAT(syscalls::munmap(address, kLength), IsOk());
   };
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("sub/x"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("sub/x"), 0), IsOk());
   EXPECT_THAT(ListDirectory(OnServer("sub")),
               IsOkAndHolds(testing::ElementsAre(testing::StartsWith(".nfs"))));
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor again,
-        BackingOpenat(DirFd::Cwd(), Through("new_name"), O_WRONLY | O_CLOEXEC));
+        BackingOpenat(DirFd::kCwd, Through("new_name"), O_WRONLY | O_CLOEXEC));
   }
   std::move(unmap).Invoke();
-  EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("sub"), AT_REMOVEDIR),
+  EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Through("sub"), AT_REMOVEDIR),
               IsOk());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("new_name"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("new_name"), 0), IsOk());
 }
 
 // chattr +i (`on`) or -i of `path`.
 absl::Status SetImmutable(const std::string &path, bool on) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_CLOEXEC));
   int flags = 0;
   RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
   flags = on ? (flags | FS_IMMUTABLE_FL) : (flags & ~FS_IMMUTABLE_FL);
@@ -343,7 +343,7 @@ void NfsRemovalTest::ExpectAFileThatCannotBeRemovedToStay() {
   ASSERT_THAT(Mkdir(Through("sub")), IsOk());
   ASSERT_THAT(WriteFile(Through("sub/x"), "text"), IsOk());
   ASSERT_THAT(SetImmutable(OnServer("sub"), true), IsOk());
-  absl::Status removed = BackingUnlinkat(DirFd::Cwd(), Through("sub/x"), 0);
+  absl::Status removed = BackingUnlinkat(DirFd::kCwd, Through("sub/x"), 0);
   ASSERT_THAT(SetImmutable(OnServer("sub"), false), IsOk());
   EXPECT_EQ(StatusToErrno(removed), EPERM) << removed;
   ExpectTheClients("sub/x", "after a removal that the server refused");
@@ -351,8 +351,8 @@ void NfsRemovalTest::ExpectAFileThatCannotBeRemovedToStay() {
   ExpectTheClients("sub/x", "after another write");
   ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
   ExpectTheClients("sub/x", "after the kernel forgot it");
-  EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("sub/x"), 0), IsOk());
-  EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("sub"), AT_REMOVEDIR),
+  EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Through("sub/x"), 0), IsOk());
+  EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Through("sub"), AT_REMOVEDIR),
               IsOk());
 }
 
@@ -386,7 +386,7 @@ void NfsRemovalTest::ExpectForgottenFilesToBeKnown() {
   // The kernel hands the daemon at least two FORGETs for each other request
   // (fs/fuse/dev.c:fuse_dev_do_read), so this many see all of them served.
   ASSERT_OK_AND_ASSIGN(FileDescriptor mount,
-                       BackingOpenat(DirFd::Cwd(), Outside(kMnt),
+                       BackingOpenat(DirFd::kCwd, Outside(kMnt),
                                      O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   for (int i = 0; i < kFiles; ++i) {
     ASSERT_THAT(BackingFstatfs(mount), IsOk());
@@ -412,14 +412,14 @@ void NfsRemovalTest::ExpectForgottenFilesToBeKnown() {
 // dcfs hears nothing. Once it does, this has to say so.
 void NfsRemovalTest::ExpectAnEarlyTimeAfterAnOpenFile() {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), Through("open"),
+                       BackingOpenat(DirFd::kCwd, Through("open"),
                                      O_WRONLY | O_CREAT | O_CLOEXEC, 0644));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> before, Names());
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Through("open"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("open"), 0), IsOk());
   EXPECT_THAT(Names(),
               IsOkAndHolds(testing::Contains(testing::StartsWith(".nfs"))));
   ASSERT_OK_AND_ASSIGN(struct stat renamed,
-                       BackingFstatat(DirFd::Cwd(), OnServer("")));
+                       BackingFstatat(DirFd::kCwd, OnServer("")));
   ExpectTheServers("", "after an open file was renamed");
   ASSERT_THAT(WaitForTheClockPast(Outside(kClock), renamed.st_mtim), IsOk());
   ASSERT_THAT(fd.Close(), IsOk());
@@ -462,7 +462,7 @@ absl::StatusOr<std::string> SeenOfAnOpenFile(const Removal &removal,
   RETURN_IF_ERROR(DropCaches(Outside(kSrc)));
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), absl::StrCat(path, removal.opened),
+      BackingOpenat(DirFd::kCwd, absl::StrCat(path, removal.opened),
                     O_RDONLY | O_CLOEXEC));
   ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(fd));
   std::string seen;
@@ -486,7 +486,7 @@ absl::StatusOr<std::string> SeenOfAnOpenFile(const Removal &removal,
   }
   // The file is gone, and its handle says so.
   ASSIGN_OR_RETURN(FileDescriptor mount,
-                   BackingOpenat(DirFd::Cwd(), path.substr(0, path.find("/d/")),
+                   BackingOpenat(DirFd::kCwd, path.substr(0, path.find("/d/")),
                                  O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   absl::StrAppend(&seen, "errno ",
                   StatusToErrno(handle.OpenOn(mount, O_RDONLY).status()));
@@ -498,25 +498,25 @@ absl::StatusOr<std::string> SeenOfAnOpenFile(const Removal &removal,
 void NfsRemovalTest::ExpectOpenFilesToStay() {
   auto nothing = [](const std::string &) { return absl::OkStatus(); };
   auto unlink = [](const std::string &path) {
-    return BackingUnlinkat(DirFd::Cwd(), path, 0);
+    return BackingUnlinkat(DirFd::kCwd, path, 0);
   };
   auto unlink_other = [](const std::string &path) {
-    return BackingUnlinkat(DirFd::Cwd(), absl::StrCat(path, ".2"), 0);
+    return BackingUnlinkat(DirFd::kCwd, absl::StrCat(path, ".2"), 0);
   };
   auto link_other = [](const std::string &path) {
-    return BackingLinkat(DirFd::Cwd(), path, DirFd::Cwd(),
+    return BackingLinkat(DirFd::kCwd, path, DirFd::kCwd,
                          absl::StrCat(path, ".2"), 0);
   };
   auto rename = [](const std::string &path) {
-    return BackingRenameat2(DirFd::Cwd(), path, DirFd::Cwd(),
+    return BackingRenameat2(DirFd::kCwd, path, DirFd::kCwd,
                             absl::StrCat(path, ".2"), 0);
   };
   auto make_other = [](const std::string &path) {
     return WriteFile(absl::StrCat(path, ".2"), "other");
   };
   auto replace = [](const std::string &path) {
-    return BackingRenameat2(DirFd::Cwd(), absl::StrCat(path, ".2"),
-                            DirFd::Cwd(), path, 0);
+    return BackingRenameat2(DirFd::kCwd, absl::StrCat(path, ".2"), DirFd::kCwd,
+                            path, 0);
   };
   Removal removals[] = {
       {.name = "unlinked", .prepare = nothing, .steps = {unlink}},
@@ -562,22 +562,22 @@ void NfsRemovalTest::ExpectAnotherNamesDirectoryToWait() {
     ASSERT_THAT(Mkdir(first), IsOk());
     ASSERT_THAT(Mkdir(second), IsOk());
     ASSERT_THAT(WriteFile(absl::StrCat(first, "/a"), "text"), IsOk());
-    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), absl::StrCat(first, "/a"),
-                              DirFd::Cwd(), absl::StrCat(second, "/b"), 0),
+    ASSERT_THAT(BackingLinkat(DirFd::kCwd, absl::StrCat(first, "/a"),
+                              DirFd::kCwd, absl::StrCat(second, "/b"), 0),
                 IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         BackingOpenat(DirFd::Cwd(), absl::StrCat(second, "/b"),
+                         BackingOpenat(DirFd::kCwd, absl::StrCat(second, "/b"),
                                        O_RDONLY | O_CLOEXEC));
-    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(first, "/a"), 0),
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(first, "/a"), 0),
                 IsOk());
-    absl::Status removed = BackingUnlinkat(DirFd::Cwd(), first, AT_REMOVEDIR);
+    absl::Status removed = BackingUnlinkat(DirFd::kCwd, first, AT_REMOVEDIR);
     if (path == natively) {
       EXPECT_THAT(removed, IsOk());
       continue;
     }
     EXPECT_EQ(StatusToErrno(removed), ENOTEMPTY);
     ASSERT_THAT(fd.Close(), IsOk());
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), first, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, first, AT_REMOVEDIR), IsOk());
   }
 }
 
@@ -612,7 +612,7 @@ void NfsRemovalTest::ExpectAnOpenToAskLittle() {
     std::vector<int64_t> asked;
     for (int i = 0; i < kListedFiles; ++i) {
       int64_t before = Questions();
-      EXPECT_THAT(BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/", i),
+      EXPECT_THAT(BackingOpenat(DirFd::kCwd, absl::StrCat(dir, "/", i),
                                 O_RDONLY | O_CLOEXEC),
                   IsOk());
       if (i > 0) asked.push_back(Questions() - before);

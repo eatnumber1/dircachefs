@@ -12,9 +12,9 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
-#include <iostream>
 #include <optional>
 #include <span>
 #include <string>
@@ -29,20 +29,21 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/escape.h"
-#include "dcfs/fd.h"
-#include "dcfs/fusectl.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/escape.h"
+#include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
 #include "dcfs/version.h"
 #include "sqlite3.h"
 
@@ -234,28 +235,17 @@ Finding Inspect(const std::string &path) {
                                 absl::StrJoin(*flags, ", ")));
   }
 
-  // One pass over the dirty set: how many rows, and the first few that name
-  // an inode which does not exist.
-  size_t dirty = 0;
-  std::vector<std::string> missing;
+  // Only counted: a row may outlive its inode (schema.sql, dirty).
+  int64_t dirty = 0;
   absl::Status read = [&]() -> absl::Status {
-    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                     db.Prepared(kSqlFsckInspectDirty));
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlCountDirty));
     return stmt->ForEachRow([&](sqlite3::Statement &row) {
-      ++dirty;
-      if (row.Column<int>(1) != 0 && missing.size() < kMostNamed) {
-        missing.push_back(row.Column<std::string>(0));
-      }
+      dirty = row.Column<int64_t>(0);
       return absl::OkStatus();
     });
   }();
   if (!read.ok()) {
     return Failed("dirty set unreadable", read);
-  }
-  if (!missing.empty()) {
-    return Corrupt(
-        absl::StrCat("the dirty set names inodes that do not exist (",
-                     absl::StrJoin(missing, ", "), ")"));
   }
   absl::StatusOr<bool> clean = GetCleanShutdown(db);
   if (!clean.ok()) {
@@ -424,7 +414,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   CacheReport report;
   const std::string shown = EscapeBytes(path);
   absl::StatusOr<FileDescriptor> opened =
-      BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_NOFOLLOW);
+      BackingOpenat(DirFd::kCwd, path, O_RDWR | O_NOFOLLOW);
   if (!opened.ok()) {
     if (StatusToErrno(opened.status()) == ENOENT) {
       report.lines.push_back(absl::StrCat("no cache database at ", shown,
@@ -453,7 +443,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   }
 
   Finding found = Judge(path, (*instance_lock)->file(),
-                        BackingOpenat(DirFd::Cwd(), absl::StrCat(path, "-wal"),
+                        BackingOpenat(DirFd::kCwd, absl::StrCat(path, "-wal"),
                                       O_RDONLY | O_NOFOLLOW));
   switch (found.kind) {
     case Finding::Kind::kOk:
@@ -501,7 +491,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   // anything, but the record of its earlier mounts (WhyNotDeleted).
   for (const char *suffix : {"", "-wal", "-shm"}) {
     absl::Status removed =
-        BackingUnlinkat(DirFd::Cwd(), absl::StrCat(path, suffix), 0);
+        BackingUnlinkat(DirFd::kCwd, absl::StrCat(path, suffix), 0);
     if (!removed.ok() && StatusToErrno(removed) != ENOENT) {
       report.status = kFsckOperational;
       report.lines.push_back(absl::StrCat("cannot delete the corrupt cache ",
@@ -524,7 +514,7 @@ int FsckMain(std::span<const std::string> words) {
     return kFsckUsage;
   }
   if (args->version) {
-    std::cout << "fsck.dcfs (dcfs " << kVersion << ")" << '\n';
+    absl::PrintF("fsck.dcfs (dcfs %s)\n", kVersion);
     return kFsckOk;
   }
 
@@ -550,8 +540,8 @@ int FsckMain(std::span<const std::string> words) {
 
   int status = kFsckOk;
   // 1. The backing filesystem.
-  std::cout << EscapeBytes(args->device)
-            << ": dcfs serves a directory: there is no device to check" << '\n';
+  absl::PrintF("%s: dcfs serves a directory: there is no device to check\n",
+               EscapeBytes(args->device));
 
   // 2. The cache database.
   if (!split->cache_db.has_value()) {
@@ -561,8 +551,8 @@ int FsckMain(std::span<const std::string> words) {
   }
   const CacheReport cache = CheckCacheDatabase(*split->cache_db, args->mode);
   for (const std::string &line : cache.lines) {
-    (cache.status == kFsckOk ? std::cout : std::cerr)
-        << "fsck.dcfs: " << line << '\n';
+    absl::FPrintF(cache.status == kFsckOk ? stdout : stderr, "fsck.dcfs: %s\n",
+                  line);
   }
   return CombineFsckStatus(status, cache.status);
 }

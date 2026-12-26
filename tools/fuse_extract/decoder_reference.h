@@ -3,7 +3,7 @@
 // A reference reading of a derived row's `in=` field: the shape of the
 // arguments a request carries, and where each part of a message lies if the
 // message fits it. It is the other side of decoder_check_test's comparison
-// with dcfs/fuse_wire.cc, so it shares no code with it and none with the
+// with fusewire/fuse_wire.cc, so it shares no code with it and none with the
 // extractor's row parser (wire_key.h): it reads the field's text itself.
 
 // The rules are those of the table's grammar and of

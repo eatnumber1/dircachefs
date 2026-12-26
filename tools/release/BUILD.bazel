@@ -63,9 +63,9 @@ cc_binary(
     srcs = ["bundle_main.cc"],
     deps = [
         ":notices",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "//dcfs:version",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -161,7 +161,7 @@ cc_test(
     },
     deps = [
         ":notices",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "//tools:test_environment",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -192,9 +192,9 @@ cc_test(
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [
         ":versions",
-        "//dcfs:syscalls",
+        "//bedrock:syscalls",
         "//dcfs:version",
-        "//dcfs/testonly:files",
+        "//bedrock/testonly:files",
         "//tools:command_runner",
         "//tools:process_runner",
         "//tools:shipped_glibc",

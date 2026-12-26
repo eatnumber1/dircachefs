@@ -18,11 +18,11 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -43,8 +43,8 @@ class MountsBelowTest : public ::testing::Test {
     ASSERT_NE(tmpdir, nullptr);
     std::string templ = absl::StrCat(tmpdir, "/mounts_below_XXXXXX");
     ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("plain"), 0755), IsOk());
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mnt"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("plain"), 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mnt"), 0755), IsOk());
   }
 
   void TearDown() override {
@@ -134,7 +134,7 @@ TEST_F(MountsBelowTest, ForcedReadOnlyReadsTheMountOfADescriptor) {
               IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), Path("plain"), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Path("plain"), O_RDONLY | O_DIRECTORY));
   HeldSourceMount held(std::move(fd));
   EXPECT_THAT(ForcedReadOnly(held), IsOkAndHolds(false));
   ASSERT_THAT(BackingMount("tmpfs", Path("mnt"), "tmpfs",
@@ -151,7 +151,7 @@ TEST_F(MountsBelowTest, SuperblockOptionsAreThoseOfTheDescriptorsMount) {
   mounted_ = true;
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), Path("mnt"), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Path("mnt"), O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(SuperblockOptions(HeldSourceMount(std::move(fd))),
               IsOkAndHolds(HasSubstr("size=64k")));
 }
@@ -162,7 +162,7 @@ TEST_F(MountsBelowTest, SuperblockOptionsThatCannotBeReadAreAnError) {
             EBADF);
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), Path("mnt"), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Path("mnt"), O_RDONLY | O_DIRECTORY));
   HeldSourceMount held(std::move(fd));
   ASSERT_THAT(BackingMount("tmpfs", "/proc", "tmpfs", 0, nullptr), IsOk());
   absl::Status without_proc = SuperblockOptions(held).status();
@@ -175,7 +175,7 @@ TEST_F(MountsBelowTest, SuperblockOptionsThatCannotBeReadAreAnError) {
 // tells a remounted backing by it: StartRun).
 TEST_F(MountsBelowTest, SourceMountIdTellsOneMountFromAnother) {
   auto id_of = [&](std::string_view rel) -> absl::StatusOr<uint64_t> {
-    ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(DirFd::Cwd(), Path(rel),
+    ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(DirFd::kCwd, Path(rel),
                                                       O_RDONLY | O_DIRECTORY));
     return SourceMountId(HeldSourceMount(std::move(fd)));
   };
@@ -408,7 +408,7 @@ TEST_F(MountsBelowTest, BackingStackDepthFollowsRealOverlays) {
   for (std::string_view dir : {"base", "one", "one_upper", "one_work", "two",
                                "two_upper", "two_work"}) {
     ASSERT_THAT(
-        BackingMkdirat(DirFd::Cwd(), Path(absl::StrCat("mnt/", dir)), 0755),
+        BackingMkdirat(DirFd::kCwd, Path(absl::StrCat("mnt/", dir)), 0755),
         IsOk());
   }
   auto overlay = [&](std::string_view name, std::string_view lower) {
@@ -420,7 +420,7 @@ TEST_F(MountsBelowTest, BackingStackDepthFollowsRealOverlays) {
                         0, options.c_str());
   };
   auto depth_at = [&](std::string_view rel) -> absl::StatusOr<StackDepth> {
-    ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(DirFd::Cwd(), Path(rel),
+    ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(DirFd::kCwd, Path(rel),
                                                       O_RDONLY | O_DIRECTORY));
     return BackingStackDepth(HeldSourceMount(std::move(fd)));
   };
@@ -440,7 +440,7 @@ TEST_F(MountsBelowTest, BackingStackDepthOfLayersGoneFromView) {
   mounted_ = true;
   for (std::string_view dir : {"base", "upper", "work"}) {
     ASSERT_THAT(
-        BackingMkdirat(DirFd::Cwd(), Path(absl::StrCat("mnt/", dir)), 0755),
+        BackingMkdirat(DirFd::kCwd, Path(absl::StrCat("mnt/", dir)), 0755),
         IsOk());
   }
   std::string options = absl::StrCat("lowerdir=", Path("mnt/base"),
@@ -453,7 +453,7 @@ TEST_F(MountsBelowTest, BackingStackDepthOfLayersGoneFromView) {
   mounted_ = false;
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), Path("plain"), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, Path("plain"), O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(BackingStackDepth(HeldSourceMount(std::move(fd))),
               IsOkAndHolds(AtLeast(1)));
   EXPECT_THAT(BackingUmount2(Path("plain"), MNT_DETACH), IsOk());

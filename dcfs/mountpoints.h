@@ -12,9 +12,9 @@
 #include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "bedrock/fd.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
-#include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 
 namespace dcfs {

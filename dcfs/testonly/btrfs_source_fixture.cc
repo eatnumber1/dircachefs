@@ -2,7 +2,7 @@
 #include "dcfs/testonly/btrfs_source_fixture.h"
 
 #include "absl/status/status_matchers.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "gmock/gmock.h"

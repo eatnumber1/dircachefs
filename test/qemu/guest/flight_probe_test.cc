@@ -26,10 +26,10 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/tracefs.h"
@@ -146,14 +146,14 @@ absl::StatusOr<std::string> TraceOneRename(std::string_view probe,
   RETURN_IF_ERROR(Write(TracefsPath("tracing_on"), "1"));
   std::string root = "/tmp/flight_probe_rename";
   RemoveAll(root);
-  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), root, kDirMode));
-  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), root + "/from_dir", kDirMode));
-  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), root + "/to_dir", kDirMode));
-  ASSIGN_OR_RETURN(auto file, BackingOpenat(DirFd::Cwd(), root + "/from_dir/f",
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, root, kDirMode));
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, root + "/from_dir", kDirMode));
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::kCwd, root + "/to_dir", kDirMode));
+  ASSIGN_OR_RETURN(auto file, BackingOpenat(DirFd::kCwd, root + "/from_dir/f",
                                             O_CREAT | O_WRONLY, kFileMode));
   (void)file;
-  RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), root + "/from_dir/f",
-                                   DirFd::Cwd(), root + "/to_dir/f", 0));
+  RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, root + "/from_dir/f",
+                                   DirFd::kCwd, root + "/to_dir/f", 0));
   RETURN_IF_ERROR(Write(TracefsPath("tracing_on"), "0"));
   return ReadFileToString(TracefsPath("trace"));
 }

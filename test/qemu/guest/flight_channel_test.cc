@@ -12,13 +12,13 @@
 
 #include <bits/time.h>
 
-#include <cstdio>
 #include <ctime>
 
 #include "absl/status/status_matchers.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "absl/strings/str_format.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/flight_channel_pattern.h"
@@ -42,7 +42,7 @@ TEST(FlightChannelTest, ThePatternReachesTheHostByteForByte) {
   double seconds =
       static_cast<double>(end.tv_sec - start.tv_sec) +
       (static_cast<double>(end.tv_nsec - start.tv_nsec) / kNanosPerSecond);
-  std::printf(
+  absl::PrintF(
       "FLIGHT-CHANNEL bytes=%zu seconds=%.3f kib_per_second=%.0f\n",
       kFlightPatternBytes, seconds,
       static_cast<double>(kFlightPatternBytes) / kBytesPerKib / seconds);

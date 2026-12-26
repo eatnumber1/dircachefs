@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The calls qemu_test, qemu_test_matrix and qemu_cc_test refuse.
+"""The calls qemu_test, qemu_test_matrix, qemu_cc_test and
+wrapped_qemu_cc_test refuse.
 
 Each *_refusal function returns the refusal message, or None for an acceptable
 call; the macros pass it to fail(). A fail() in a macro cannot be caught by
@@ -93,7 +94,7 @@ def guest_filesystem_refusal(name, daemons, images):
             "test/qemu/guest_filesystem.bzl, \"guest_filesystem: daemons\"",
         )
     for build in daemons:
-        if build not in images:
+        if images and build not in images:
             return refusal(
                 "guest_filesystem(%s): images has no \"%s\"" % (name, build),
                 "give every build of daemons an image, or drop the daemon",
@@ -108,7 +109,7 @@ def fs_build_refusal(name, build, images):
             "the file system %s has no %s image, only %s" % (
                 name,
                 build,
-                ", ".join(sorted(images)),
+                ", ".join(sorted(images)) or "none",
             ),
             "name a build it has, or give it that image in images",
             "test/qemu/guest_filesystem.bzl, \"guest_filesystem: images\"",
@@ -1542,3 +1543,13 @@ def kernel_missing_refusal(
                 "test/qemu/kernel_variants.bzl",
             )
     return None
+
+def wrappers_refusal(name, wrappers):
+    """Why wrapped_qemu_cc_test(name) refuses `wrappers`, or None."""
+    if wrappers in ["suite", "scenario", "off"]:
+        return None
+    return refusal(
+        "%s: wrappers is suite, scenario or off: %s" % (name, wrappers),
+        "set wrappers to \"suite\", \"scenario\" or \"off\"",
+        "test/qemu/wrapper_calls.bzl, \"wrapped_qemu_cc_test: wrappers\"",
+    )

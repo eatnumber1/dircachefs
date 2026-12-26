@@ -103,8 +103,8 @@
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
+#include "bedrock/fd.h"
 #include "dcfs/context.h"
-#include "dcfs/fd.h"
 #include "dcfs/protocol_events.h"
 
 namespace dcfs {

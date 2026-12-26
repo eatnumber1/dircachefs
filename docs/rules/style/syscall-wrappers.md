@@ -43,7 +43,7 @@ hidden friend at `dcfs` scope. Two documented irregulars: `dup` is
 and `linux_dirent64` is a type (glibc has no `struct linux_dirent64`; the
 layout is from `man 2 getdents`), not a wrapper. The process-control wrappers
 (`fork`, `execv`, `waitpid`, `kill`, `dup2`, `_exit`) are in
-`dcfs/syscalls_process.h`, a separate library for `bench/` and the
+`bedrock/syscalls_process.h`, a separate library for `bench/` and the
 `mount.dcfs` wrapper's daemon fork, the umount helper and fsck.dcfs,
 the only one `tools/banned_symbols.txt` lets reference `execv`. `flock` is
 alone in `dcfs/syscalls_flock.h` (step 26.46). Why four libraries (25.57):
@@ -62,8 +62,8 @@ without dcfs's libraries; and `syscalls_flock.h` is its own target so that
 code to `//dcfs:instance_lock` and the umount helper's lock files (1.8).
 
 A wrapper whose descriptor or directory argument is on the backing filesystem
-also has an overload of the same name in `dcfs/backing_syscalls.h` taking
-`BackingFd` or `BackingDirFd` (`dcfs/backing_fd.h`); the thin functions of
+also has an overload of the same name in `bedrock/backing_syscalls.h` taking
+`BackingFd` or `BackingDirFd` (`bedrock/backing_fd.h`); the thin functions of
 `syscalls.h` do not accept those types, so a backing call reaches the
 overload. The typed overloads in that header are where fault injection and
 tracing live: each is one thin call, and the hooks are link-time wraps of its

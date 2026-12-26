@@ -12,9 +12,10 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
+#include "absl/strings/str_format.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
 
 namespace dcfs {
 namespace {
@@ -23,9 +24,6 @@ namespace {
 // entries per directory, and 100 directories under each top-level one).
 constexpr uint64_t kEntriesPerDir = 100;
 constexpr uint64_t kDirsPerTop = 100;
-// chosen: longer than any path these functions print ("t/999/99/f99" is 12
-// bytes); snprintf truncates anything longer.
-constexpr size_t kPathBufBytes = 64;
 // The modes of a new directory and file under the usual umask 022 (umask(2):
 // 0777 & ~022 = 0755 and 0666 & ~022 = 0644).
 constexpr mode_t kDirMode = 0755;
@@ -34,19 +32,12 @@ constexpr mode_t kFileMode = 0644;
 }  // namespace
 
 std::string BenchEntryPath(uint64_t i) {
-  char buf[kPathBufBytes];
-  snprintf(buf, sizeof buf, "t/%03u/%02u/f%02u",
-           static_cast<unsigned>(i / (kEntriesPerDir * kDirsPerTop)),
-           static_cast<unsigned>((i / kEntriesPerDir) % kDirsPerTop),
-           static_cast<unsigned>(i % kEntriesPerDir));
-  return buf;
+  return absl::StrFormat(
+      "t/%03u/%02u/f%02u", i / (kEntriesPerDir * kDirsPerTop),
+      (i / kEntriesPerDir) % kDirsPerTop, i % kEntriesPerDir);
 }
 
-std::string BenchBigPath(uint64_t j) {
-  char buf[kPathBufBytes];
-  snprintf(buf, sizeof buf, "big/f%06u", static_cast<unsigned>(j));
-  return buf;
-}
+std::string BenchBigPath(uint64_t j) { return absl::StrFormat("big/f%06u", j); }
 
 namespace {
 
@@ -60,7 +51,7 @@ bool MkdirP(const FileDescriptor &rootfd, const std::string &rel) {
     if (!cur.empty()) {
       absl::Status made = BackingMkdirat(rootfd, cur, kDirMode);
       if (!made.ok() && StatusToErrno(made) != EEXIST) {
-        fprintf(stderr, "mkdir %s: %s\n", cur.c_str(), made.ToString().c_str());
+        absl::FPrintF(stderr, "mkdir %s: %s\n", cur, made.ToString());
         return false;
       }
     }
@@ -73,8 +64,7 @@ bool WriteFile(const FileDescriptor &rootfd, const std::string &rel) {
   absl::StatusOr<FileDescriptor> fd =
       BackingOpenat(rootfd, rel, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
   if (!fd.ok()) {
-    fprintf(stderr, "create %s: %s\n", rel.c_str(),
-            fd.status().ToString().c_str());
+    absl::FPrintF(stderr, "create %s: %s\n", rel, fd.status().ToString());
     return false;
   }
   std::array<char, kBenchFileBytes> data{};
@@ -82,9 +72,8 @@ bool WriteFile(const FileDescriptor &rootfd, const std::string &rel) {
   absl::StatusOr<size_t> n = BackingWrite(*fd, data.data(), data.size());
   const bool ok = n.ok() && *n == data.size();
   if (!ok) {
-    fprintf(stderr, "write %s: wrote %zu of %zu bytes: %s\n", rel.c_str(),
-            n.ok() ? *n : size_t{0}, data.size(),
-            n.status().ToString().c_str());
+    absl::FPrintF(stderr, "write %s: wrote %zu of %zu bytes: %s\n", rel,
+                  n.ok() ? *n : size_t{0}, data.size(), n.status().ToString());
   }
   return ok;
 }
@@ -93,10 +82,9 @@ bool WriteFile(const FileDescriptor &rootfd, const std::string &rel) {
 
 bool MakeBenchTree(const std::string &root, uint64_t entries, uint64_t big) {
   absl::StatusOr<FileDescriptor> root_fd =
-      BackingOpenat(DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, root, O_RDONLY | O_DIRECTORY);
   if (!root_fd.ok()) {
-    fprintf(stderr, "open %s: %s\n", root.c_str(),
-            root_fd.status().ToString().c_str());
+    absl::FPrintF(stderr, "open %s: %s\n", root, root_fd.status().ToString());
     return false;
   }
   const FileDescriptor &rootfd = *root_fd;

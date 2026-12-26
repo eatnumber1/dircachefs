@@ -15,8 +15,8 @@
 #include "absl/functional/overload.h"
 #include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/fuse_wire.h"
 #include "dcfs/testonly/fuse_init_offers.h"
+#include "fusewire/fuse_wire.h"
 
 namespace dcfs {
 namespace {

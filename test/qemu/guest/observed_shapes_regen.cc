@@ -6,7 +6,6 @@
 // table made from a stale, filtered or failed log fails the gate. The tool's
 // refusals (RegeneratedTable) are a convenience; it does not look at a log's
 // age.
-#include <iostream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,7 +14,8 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/testonly/files.h"
+#include "absl/strings/str_format.h"
+#include "bedrock/testonly/files.h"
 #include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/guest/observed.h"
 
@@ -53,7 +53,7 @@ absl::Status Regenerate() {
 int main() {
   absl::Status status = dcfs::Regenerate();
   if (!status.ok()) {
-    std::cerr << status << "\n";
+    absl::FPrintF(stderr, "%v\n", status);
     return 1;
   }
   return 0;

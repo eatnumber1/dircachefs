@@ -9,10 +9,6 @@ formal/dcfs_modules_test.py
 formal/spec_check/spec_check.py
 formal/spec_check/spec_check_self_check_test.py
 formal/spec_check/spec_check_test.py
-man/dcfs_8_test.py
-man/dcfs_8_test_self_check.py
-man/flags_consistency_test.py
-man/flags_consistency_test_self_check.py
 test/qemu/scripts/mkfstools.py
 test/qemu/scripts/mkfstools_test.py
 test/qemu/scripts/mkxfstests_rootfs.py
@@ -37,7 +33,6 @@ third_party/sqlite_src/lists_test.py
 third_party/sqlite_src/testfixture_test.py
 third_party/tcl/lists_test.py
 third_party/tcl/tclsh_test.py
-third_party/tlaplus/tlc_test_runner_test.py
 tools/agents/bash_guard.py
 tools/agents/bash_guard_adversary_test.py
 tools/agents/bash_guard_test.py
@@ -102,7 +97,6 @@ tools/google_stubs_test.py
 tools/gpl_link.py
 tools/gpl_link_self_check_test.py
 tools/gpl_link_test.py
-tools/man/extract_sections.py
 tools/mutation/arid.py
 tools/mutation/mutate.py
 tools/mutation/mutate_test.py
@@ -111,15 +105,11 @@ tools/mutation/operators.py
 tools/mutation/operators_test.py
 tools/mutation/tla_operators.py
 tools/mutation/tla_operators_test.py
-tools/noisy_report.py
-tools/noisy_report_test.py
 tools/pinned_guides.py
 tools/pinned_guides_test.py
 tools/repo_shape.py
 tools/repo_shape_self_check_test.py
 tools/repo_shape_test.py
-tools/repro_compare.py
-tools/repro_compare_self_check_test.py
 tools/rules_gen.py
 tools/rules_gen_test.py
 tools/sbom/sbom.py
@@ -165,7 +155,6 @@ tools/totw_citations_test.py
 //tools/diff_coverage:check
 //tools/diff_coverage:diff_coverage_lib
 //tools/embeddings:lib
-//tools/man:extract_sections
 //tools/mutation:mutate
 //tools/mutation:mutate_lib
 //tools/sbom:sbom
@@ -186,12 +175,9 @@ tools/totw_citations_test.py
 //tools:google_stubs
 //tools:google_stubs_lib
 //tools:gpl_link_lib
-//tools:noisy_report_lib
 //tools:pinned_guides_fixture
 //tools:pinned_guides_lib
 //tools:repo_shape_lib
-//tools:repro_compare
-//tools:repro_compare_lib
 //tools:rules_gen
 //tools:rules_gen_lib
 //tools:shipped_deps_lib

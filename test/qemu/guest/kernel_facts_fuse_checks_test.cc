@@ -39,13 +39,13 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/synchronization/mutex.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fuse_read_buffer.h"
@@ -105,7 +105,7 @@ class Server {
     std::string mountpoint = absl::StrCat(TestTmp(), "/", name);
     RETURN_IF_ERROR(Mkdir(mountpoint));
     ASSIGN_OR_RETURN(FileDescriptor device,
-                     BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                     BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
     std::string data =
         absl::StrCat(FuseMountData(device), ",default_permissions,allow_other");
     RETURN_IF_ERROR(
@@ -135,7 +135,7 @@ class Server {
     }
     EXPECT_THAT(BackingUmount2(mountpoint_, 0), IsOk());
     serving_.join();
-    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mountpoint_, AT_REMOVEDIR),
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, mountpoint_, AT_REMOVEDIR),
                 IsOk());
   }
   Server(const Server &) = delete;
@@ -433,10 +433,10 @@ TEST(FuseSetattrFactsTest, OnlyAChmodSendsAMode) {
   constexpr off_t kShorter = 4;
   constexpr auto kSame = static_cast<uid_t>(-1);
   auto open = [](const std::string &file, int flags) {
-    return BackingOpenat(DirFd::Cwd(), file, O_WRONLY | flags);
+    return BackingOpenat(DirFd::kCwd, file, O_WRONLY | flags);
   };
   EXPECT_EQ(SetattrsOf([&](const std::string &file) {
-              return BackingFchmodat(DirFd::Cwd(), file, kAsked, 0);
+              return BackingFchmodat(DirFd::kCwd, file, kAsked, 0);
             }),
             "ok: SETATTR mode");
   EXPECT_EQ(SetattrsOf([&](const std::string &file) -> absl::Status {
@@ -463,11 +463,11 @@ TEST(FuseSetattrFactsTest, OnlyAChmodSendsAMode) {
             }),
             "ok: SETATTR size kill_suidgid");
   EXPECT_EQ(SetattrsOf([&](const std::string &file) {
-              return BackingFchownat(DirFd::Cwd(), file, kSame, kAliceGid, 0);
+              return BackingFchownat(DirFd::kCwd, file, kSame, kAliceGid, 0);
             }),
             "ok: SETATTR gid kill_suidgid");
   EXPECT_EQ(SetattrsOf([&](const std::string &file) {
-              return BackingFchownat(DirFd::Cwd(), file, kSame,
+              return BackingFchownat(DirFd::kCwd, file, kSame,
                                      static_cast<gid_t>(-1), 0);
             }),
             "ok: SETATTR");
@@ -483,9 +483,9 @@ TEST(FuseSetattrFactsTest, AChownThatClearsSetuidIsNotAskedOfTheCaller) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<Server> server, Server::Mount("chowns"));
   std::string native = absl::StrCat(TestTmp(), "/chowns-native");
   ASSERT_THAT(WriteFile(native), IsOk());
-  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), native, kAliceUid, kAliceGid, 0),
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, native, kAliceUid, kAliceGid, 0),
               IsOk());
-  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), native, kSetidMode, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, native, kSetidMode, 0), IsOk());
   auto chown_holding = [](const std::string &file, uid_t to,
                           std::span<const int> held) {
     return InChild([&]() -> absl::StatusOr<std::string> {
@@ -496,7 +496,7 @@ TEST(FuseSetattrFactsTest, AChownThatClearsSetuidIsNotAskedOfTheCaller) {
       }
       RETURN_IF_ERROR(syscalls::capset(sets));
       return Outcome(
-          BackingFchownat(DirFd::Cwd(), file, to, static_cast<gid_t>(-1), 0));
+          BackingFchownat(DirFd::kCwd, file, to, static_cast<gid_t>(-1), 0));
     });
   };
   std::string served = server->In("f");
@@ -522,12 +522,12 @@ TEST(FuseSetattrFactsTest, AChmodIsJudgedByTheOwnerHeldAndNothingIsAsked) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<Server> server, Server::Mount("judged"));
   std::string file = server->In("f");
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), file, O_PATH));
+                       BackingOpenat(DirFd::kCwd, file, O_PATH));
   auto chmod_by = [&](uid_t uid) {
     server->Take();
     return InChild(
         [&]() -> absl::StatusOr<std::string> {
-          return Outcome(BackingFchmodat(DirFd::Cwd(), file, S_IRUSR, 0));
+          return Outcome(BackingFchmodat(DirFd::kCwd, file, S_IRUSR, 0));
         },
         Identity{.uid = uid, .gid = kBobGid, .groups = {}});
   };
@@ -561,7 +561,7 @@ std::string MkdirOverAMount(const Answers &answers) {
   std::string outcome = Outcome(Mkdir(dir));
   EXPECT_THAT((*server)->Take(), testing::Contains("LOOKUP d"));
   (*server)->Set({});
-  if (!BackingFstatat(DirFd::Cwd(), absl::StrCat(dir, kOnTop), 0).ok()) {
+  if (!BackingFstatat(DirFd::kCwd, absl::StrCat(dir, kOnTop), 0).ok()) {
     return absl::StrCat(outcome, ", detached");
   }
   EXPECT_THAT(BackingUmount2(dir, 0), IsOk());
@@ -607,7 +607,7 @@ std::string Twice(std::string_view request, int error,
 
 TEST(FuseEnosysFactsTest, AnOpAnsweredEnosysIsAskedForNoMore) {
   auto open = [](const std::string &file) {
-    return BackingOpenat(DirFd::Cwd(), file, O_RDWR);
+    return BackingOpenat(DirFd::kCwd, file, O_RDWR);
   };
   auto fsync = [&](const std::string &file) -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor fd, open(file));
@@ -646,12 +646,12 @@ TEST(FusePermissionFactsTest, AWalkAsksForAttributesWhoseTimeoutHasEnded) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<Server> server, Server::Mount("walk"));
   std::string below = server->In("d/x");
   auto walk = [&] {
-    return StatusToErrno(BackingFstatat(DirFd::Cwd(), below).status());
+    return StatusToErrno(BackingFstatat(DirFd::kCwd, below).status());
   };
   // The control: with a timeout that lasts, only the name is asked for.
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor dir,
-      BackingOpenat(DirFd::Cwd(), server->In("d"), O_PATH | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, server->In("d"), O_PATH | O_DIRECTORY));
   server->Take();
   EXPECT_EQ(walk(), ENOENT);
   EXPECT_THAT(server->Take(), ElementsAre("LOOKUP x"));

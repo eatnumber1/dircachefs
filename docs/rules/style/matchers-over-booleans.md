@@ -23,7 +23,7 @@ the whole value and the expectation: `EXPECT_THAT(LinkDentry(ctx_, dir,
 `EXPECT_TRUE(s.ok())` shows `false`. The status matchers exist today:
 `absl/status/status_matchers.h` (21 files include it; `IsOk()`,
 `IsOkAndHolds` and `StatusIs` are used about 900, 460 and 130 times) and
-`dcfs/testonly/assert_ok_and_assign.h`, which adds `ASSERT_OK_AND_ASSIGN`
+`bedrock/testonly/assert_ok_and_assign.h`, which adds `ASSERT_OK_AND_ASSIGN`
 (the pinned Abseil has none). Three `EXPECT_TRUE(x.ok())` remain, for 7.5
 to convert. Shell guest tests do the same by hand: a FAIL line prints the
 observed and the expected value (`fail "$1-mnt" "backing reads: vdb $b_vdb

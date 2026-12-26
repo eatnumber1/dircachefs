@@ -28,10 +28,10 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/status.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/mount_flags.h"
 #include "dcfs/mounts_below.h"
-#include "dcfs/status.h"
 
 namespace dcfs {
 namespace {
@@ -507,11 +507,6 @@ absl::Status ScanDcfsOption(OptionScan &scan, const std::string &option) {
     ASSIGN_OR_RETURN(split.foreground, ParseBoolOption(option, nv.value));
   } else if (nv.name == "cache_db") {
     ASSIGN_OR_RETURN(split.cache_db, CacheDbPath(option, nv.value));
-  } else if (nv.name == "cache_dir") {
-    return UnimplementedErrorBuilder()
-           << "Option " << option
-           << " needs the instance identity (plan step 15.3); name the "
-              "database with dcfs.cache_db for now";
   } else if (nv.name == "context") {
     ASSIGN_OR_RETURN(split.context, ContextLabel(option, nv.value));
   } else if (nv.name == "mountpoints") {

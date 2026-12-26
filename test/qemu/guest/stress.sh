@@ -148,22 +148,21 @@ t0=$(date +%s)
 rc=$?
 t1=$(date +%s)
 echo "stress.sh: fsx exit $rc in $((t1 - t0))s: $(tail -1 /tmp/fsx.out)"
-echo "stress.sh: fsx disabled:"
-fsx_disabled /tmp/fsx.out
 fsx_verdict fsx-completed /tmp/fsx.out "$FSX_OPS"
 # What dcfs lacks today, measured on ext4, xfs and btrfs alike: fsx turns a
 # feature off when its first use fails with an error that says "not here".
 # No ioctl (clone and dedupe range, which fsx also finds the backing
-# filesystems have), no RWF_DONTCACHE, and only the fallocate modes dcfs
-# forwards (keep size, punch hole and zero range work; collapse, insert,
-# unshare and write-zeroes do not); atomic writes need O_DIRECT, which fsx
-# only uses with -Z. An entry leaving this list means dcfs gained the feature
-# and fsx now tests it.
+# filesystems have, and XFS's exchange range), no RWF_DONTCACHE, and only the
+# fallocate modes dcfs forwards (keep size, punch hole and zero range work;
+# collapse, insert, unshare and write-zeroes do not); atomic writes need
+# O_DIRECT, which fsx only uses with -Z. An entry leaving this list means dcfs
+# gained the feature and fsx now tests it.
 cat >/tmp/fsx-expected.txt <<'LIST'
 atomic writes need O_DIRECT (-Z)
 filesystem does not support clone range
 filesystem does not support dedupe range
 filesystem does not support dontcache IO
+filesystem does not support exchange range
 filesystem does not support fallocate mode FALLOC_FL_COLLAPSE_RANGE
 filesystem does not support fallocate mode FALLOC_FL_INSERT_RANGE
 filesystem does not support fallocate mode FALLOC_FL_UNSHARE_RANGE

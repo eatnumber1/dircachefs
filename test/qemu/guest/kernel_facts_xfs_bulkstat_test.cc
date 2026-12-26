@@ -47,13 +47,13 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/exported_handle.h"
@@ -114,7 +114,7 @@ class XfsBulkstatTest : public testing::Test {
     ASSERT_THAT(Mkdir(mount_point_), IsOk());
     ASSERT_THAT(BackingMount(kDisk, mount_point_, "xfs", 0, ""), IsOk());
     mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::Cwd(), mount_point_,
+    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::kCwd, mount_point_,
                                               O_RDONLY | O_DIRECTORY));
   }
 
@@ -135,7 +135,7 @@ class XfsBulkstatTest : public testing::Test {
   static absl::StatusOr<Named> HandleOf(const std::string &path) {
     ASSIGN_OR_RETURN(ExportedHandle handle, ExportedHandle::Of(path));
     ASSIGN_OR_RETURN(struct statx stx,
-                     BackingStatx(DirFd::Cwd(), path, 0, STATX_INO));
+                     BackingStatx(DirFd::kCwd, path, 0, STATX_INO));
     size_t at =
         handle.type() == kFileidIno32Gen ? kGenerationAt32 : kGenerationAt64;
     return Named{.ino = stx.stx_ino,
@@ -149,7 +149,7 @@ class XfsBulkstatTest : public testing::Test {
     ASSERT_THAT(BackingUmount2(mount_point_, 0), IsOk());
     ASSERT_THAT(BackingMount(kDisk, mount_point_, "xfs", 0, options.c_str()),
                 IsOk());
-    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::Cwd(), mount_point_,
+    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::kCwd, mount_point_,
                                               O_RDONLY | O_DIRECTORY));
   }
 
@@ -172,8 +172,8 @@ TEST_F(XfsBulkstatTest,
   ASSERT_THAT(WriteFile(In("held"), "x"), IsOk());
   ASSERT_OK_AND_ASSIGN(Named named, HandleOf(In("held")));
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), In("held"), O_RDONLY));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), In("held"), 0), IsOk());
+                       BackingOpenat(DirFd::kCwd, In("held"), O_RDONLY));
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, In("held"), 0), IsOk());
   ASSERT_OK_AND_ASSIGN(Bulkstat got, BulkstatOf(root_, named.ino));
   EXPECT_EQ(got.ino, named.ino);
   EXPECT_EQ(got.generation, named.generation);
@@ -189,7 +189,7 @@ TEST_F(XfsBulkstatTest,
 TEST_F(XfsBulkstatTest, AFreedInodeIsAnErrorAndNotAnotherInode) {
   ASSERT_THAT(WriteFile(In("freed"), "x"), IsOk());
   ASSERT_OK_AND_ASSIGN(Named named, HandleOf(In("freed")));
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), In("freed"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, In("freed"), 0), IsOk());
   Remount();
   absl::StatusOr<Bulkstat> got = BulkstatOf(root_, named.ino);
   ASSERT_FALSE(got.ok()) << "ino " << got->ino;
@@ -239,7 +239,7 @@ TEST_F(XfsBulkstatTest, AnIdmappedMountRefusesIt) {
                        UserNamespaceMappingRootTo(kRootOutside));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
-      syscalls::open_tree(DirFd::Cwd(), mount_point_, OPEN_TREE_CLONE));
+      syscalls::open_tree(DirFd::kCwd, mount_point_, OPEN_TREE_CLONE));
   ASSERT_THAT(IdmapDetachedMount(clone, userns), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor in_clone,
                        BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY));

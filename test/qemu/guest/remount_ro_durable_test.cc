@@ -41,15 +41,15 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fault_disk.h"
@@ -116,7 +116,7 @@ absl::Status RunHelper(std::string_view options) {
 // Whether the mount at `path` is read-only.
 absl::StatusOr<bool> ReadOnly(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(fd));
   return (vfs.f_flag & ST_RDONLY) != 0;
 }
@@ -126,7 +126,7 @@ absl::Status IoctlSync(std::string_view path, const Identity &as) {
   return InChild(
              [path]() -> absl::StatusOr<std::string> {
                ASSIGN_OR_RETURN(FileDescriptor fd,
-                                BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                                BackingOpenat(DirFd::kCwd, path, O_RDONLY));
                RETURN_IF_ERROR(BackingIoctl<kDcfsIocSync>(fd).status());
                return "";
              },
@@ -144,7 +144,7 @@ struct Options {
 absl::StatusOr<Options> MountOptions(std::string_view path) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), "/proc/self/mountinfo", O_RDONLY));
+      BackingOpenat(DirFd::kCwd, "/proc/self/mountinfo", O_RDONLY));
   ASSIGN_OR_RETURN(std::string mountinfo, ReadAllFromBacking(fd));
   // Mount point and options: the fifth and sixth fields.
   constexpr size_t kMountPoint = 4;
@@ -163,7 +163,7 @@ absl::StatusOr<Options> MountOptions(std::string_view path) {
 
 absl::StatusOr<std::string> Contents(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   return ReadAllFromBacking(fd);
 }
 
@@ -248,7 +248,7 @@ class RemountReadOnlyDurableTest : public ::testing::Test {
 
   static void ExpectWritten() {
     absl::StatusOr<struct stat> d =
-        BackingFstatat(DirFd::Cwd(), Backing(""), AT_SYMLINK_NOFOLLOW);
+        BackingFstatat(DirFd::kCwd, Backing(""), AT_SYMLINK_NOFOLLOW);
     ASSERT_THAT(d.status(), IsOk()) << "the directory made through dcfs";
     EXPECT_TRUE(S_ISDIR(d->st_mode));
     EXPECT_THAT(Contents(Backing("/f")), IsOkAndHolds(std::string(kData)));

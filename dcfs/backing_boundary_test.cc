@@ -24,17 +24,17 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
-#include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
-#include "dcfs/status.h"
 #include "dcfs/subvolume.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/btrfs_source_fixture.h"
 #include "gmock/gmock.h"
@@ -136,7 +136,7 @@ TEST_F(BoundaryTest, BoundaryIsListedAsItsStub) {
   EXPECT_EQ(stub.name, "boundary");
   EXPECT_EQ(stub.parent, kRootInode);
   ASSERT_OK_AND_ASSIGN(struct stat root,
-                       BackingFstatat(DirFd::Cwd(), Path("boundary")));
+                       BackingFstatat(DirFd::kCwd, Path("boundary")));
   EXPECT_EQ(stub.attr.st.st_mode, root.st_mode);
   EXPECT_EQ(stub.attr.st.st_ino, static_cast<uint64_t>(listed.id));
   EXPECT_EQ(stub.attr.fuse_gen, Boundary().generation);
@@ -204,7 +204,7 @@ TEST_F(BoundaryTest, ASubvolumeBelowTheSourceIsFoundByItsTreeId) {
   ASSERT_OK_AND_ASSIGN(FoundSubvolume found, Find(id));
   EXPECT_EQ(found.identity, Boundary());
   ASSERT_OK_AND_ASSIGN(struct stat root,
-                       BackingFstatat(DirFd::Cwd(), Path("boundary")));
+                       BackingFstatat(DirFd::kCwd, Path("boundary")));
   EXPECT_EQ(found.attr.attr.st.st_ino, Boundary().nodeid);
   EXPECT_EQ(found.attr.attr.st.st_mode, root.st_mode);
   EXPECT_EQ(found.attr.attr.st.st_uid, root.st_uid);
@@ -221,7 +221,7 @@ TEST_F(BoundaryTest, ASubvolumeInADirectoryHasThatDirectoryForParent) {
   ASSERT_OK_AND_ASSIGN(InodeId parent, Parent(id));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, parent));
   ASSERT_OK_AND_ASSIGN(struct stat st,
-                       BackingFstatat(DirFd::Cwd(), Path("dir")));
+                       BackingFstatat(DirFd::kCwd, Path("dir")));
   EXPECT_EQ(attr.backing_ino, st.st_ino);
 }
 

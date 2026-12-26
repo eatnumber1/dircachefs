@@ -52,15 +52,15 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/aligned_buffer.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -138,7 +138,7 @@ absl::Status WriteDurably(const std::string &path, int flags,
                           std::string_view data) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | flags, 0644));
+      BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT | flags, 0644));
   size_t done = 0;
   std::string_view rest = data.substr(0, kBytes);
   while (!rest.empty()) {
@@ -153,7 +153,7 @@ absl::Status WriteDurably(const std::string &path, int flags,
 // The file's bytes, read with O_DIRECT so that they come from the disk.
 absl::StatusOr<AlignedBuffer> ReadFromDisk(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECT));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECT));
   AlignedBuffer buf = MakeAlignedBuffer(kBytes);
   std::span<char> bytes = SpanOf(buf.get(), kBytes);
   size_t done = 0;
@@ -170,8 +170,8 @@ absl::StatusOr<AlignedBuffer> ReadFromDisk(const std::string &path) {
 // the writer's context (O_DIRECT) and one that the page cache writes back, are
 // durable and intact while the virtio ring's allocations fail.
 TEST(FailslabFactsTest, AWriteToTheDiskCompletesIntactWhileAllocationsFail) {
-  std::string direct = Path(TestTmp(), "direct");
-  std::string buffered = Path(TestTmp(), "buffered");
+  std::string direct = absl::StrCat(TestTmp(), "/direct");
+  std::string buffered = absl::StrCat(TestTmp(), "/buffered");
   AlignedBuffer pattern = MakeAlignedBuffer(kBytes);
   // The buffered file's bytes differ from the direct one's by a shift, so that
   // one file's content cannot stand in for the other's.

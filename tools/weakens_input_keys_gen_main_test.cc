@@ -12,9 +12,9 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/subprocess.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/subprocess.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -31,7 +31,7 @@ constexpr mode_t kFileMode = 0644;
 
 absl::Status Write(const std::string &path, std::string_view text) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path,
+                   BackingOpenat(DirFd::kCwd, path,
                                  O_CREAT | O_TRUNC | O_WRONLY, kFileMode));
   return BackingWrite(fd, text.data(), text.size()).status();
 }

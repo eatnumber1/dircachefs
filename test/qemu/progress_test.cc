@@ -4,16 +4,26 @@
 
 #include "tools/base/progress.h"
 
+#include <stdio_ext.h>
+#include <unistd.h>
+
 #include <cstddef>
+#include <cstdio>
 #include <ctime>
-#include <iostream>
 #include <string>
 #include <string_view>
 
+#include "absl/status/status_matchers.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace {
+
+using ::absl_testing::IsOk;
 
 // chosen: a realtime clock reading in the window the test was written in
 // (2025-10-30), so the line's seconds have their usual ten digits.
@@ -72,9 +82,18 @@ TEST(TestutilProgressTest, SeveralCallsPrintSeveralLinesInOrder) {
 }
 
 TEST(TestutilProgressTest, FailedStdoutIsExitStatusOne) {
-  std::cout.setstate(std::ios_base::badbit);
+  // Nothing can be written to an inotify descriptor: it is open for reading.
+  dcfs::BorrowedFd out(STDOUT_FILENO);
+  ASSERT_OK_AND_ASSIGN(dcfs::FileDescriptor saved,
+                       dcfs::syscalls::dup(out.get()));
+  ASSERT_OK_AND_ASSIGN(dcfs::FileDescriptor read_only,
+                       dcfs::syscalls::inotify_init1(0));
+  ASSERT_THAT(dcfs::syscalls::dup2(read_only, STDOUT_FILENO), IsOk());
   int rc = TestutilProgress("t", 1, "a", 1);
-  std::cout.clear();
+  // The line that could not be written must not follow on the real stdout.
+  __fpurge(stdout);
+  std::clearerr(stdout);
+  ASSERT_THAT(dcfs::syscalls::dup2(saved, STDOUT_FILENO), IsOk());
   EXPECT_EQ(rc, 1);
 }
 

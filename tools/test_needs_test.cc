@@ -38,9 +38,9 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/uml_verdict.h"
@@ -387,8 +387,8 @@ std::string NeedOfRead(const std::string &read) {
 // shows no need in the library itself, so a test that links it does not read
 // it (a call of Bpf in the test's own source is the evidence).
 bool IsWrapperFile(const std::string &file) {
-  return file == "//dcfs/testonly:syscalls_extra.cc" ||
-         file == "//dcfs/testonly:syscalls_extra.h";
+  return file == "//bedrock/testonly:syscalls_extra.cc" ||
+         file == "//bedrock/testonly:syscalls_extra.h";
 }
 
 // What a check reads the tests' own files with, each file once.

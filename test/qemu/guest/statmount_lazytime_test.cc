@@ -19,9 +19,9 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/syscalls.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -52,7 +52,7 @@ absl::StatusOr<bool> ShowsLazytime(const std::string &options) {
   {
     ASSIGN_OR_RETURN(
         FileDescriptor root,
-        BackingOpenat(DirFd::Cwd(), mount_point, O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, mount_point, O_RDONLY | O_DIRECTORY));
     absl::StatusOr<uint64_t> id = MountId(root);
     if (!id.ok()) {
       shown = id.status();

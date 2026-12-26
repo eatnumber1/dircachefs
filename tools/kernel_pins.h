@@ -16,7 +16,6 @@
 
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
-#include "tools/ci_runners.h"
 #include "tools/guest_test_graph.h"
 
 namespace dcfs {
@@ -56,8 +55,9 @@ struct KernelPinWorld {
   // reach.
   absl::btree_set<std::string> dcfs;
   Kernels kernels;
-  std::string ci;  // the workflow, for what runs a manual target
-  Suites suites;
+  // The labels of the manual tests something runs every night: a target that
+  // is manual and not among them runs neither before a landing nor nightly.
+  absl::btree_set<std::string> run_every_night;
 };
 
 // The labels of tools/kernel_fact_dcfs.txt (one per line, `#` comments).

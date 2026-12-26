@@ -12,18 +12,18 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/backing.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/clone_source.h"
-#include "dcfs/fd.h"
 #include "dcfs/interruption_point.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
-#include "dcfs/status.h"
 #include "dcfs/subvolume.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "gmock/gmock.h"
 
@@ -61,7 +61,7 @@ class BtrfsSourceTest : public BackingTest {
   }
 
   static absl::StatusOr<FileDescriptor> OpenDirectory(std::string_view path) {
-    return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+    return BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY);
   }
 
   // Makes the subvolume `name` in the directory `dir`; returns the stub dcfs
@@ -80,7 +80,7 @@ class BtrfsSourceTest : public BackingTest {
   // The identity dcfs derives for "boundary".
   SubvolumeIdentity Boundary() {
     absl::StatusOr<FileDescriptor> fd =
-        BackingOpenat(DirFd::Cwd(), Path("boundary"), O_PATH);
+        BackingOpenat(DirFd::kCwd, Path("boundary"), O_PATH);
     EXPECT_THAT(fd, ::absl_testing::IsOk());
     absl::StatusOr<SubvolumeInfo> info = GetSubvolumeInfo(*fd);
     EXPECT_THAT(info, ::absl_testing::IsOk());

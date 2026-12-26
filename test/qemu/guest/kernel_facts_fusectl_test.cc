@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What a fusectl mount of dcfs's own shows of a dead dcfs mount's FUSE
-// connection (row F1630, option 1; dcfs/fusectl.h): the facts the start's
-// "is the dead connection still there" rests on. There is one fusectl
+// What a detached fusectl mount, as dcfs makes one, shows of a dead FUSE
+// mount's connection (row F1630, option 1; bedrock/fusectl.h): the facts the
+// start's "is the dead connection still there" rests on. There is one fusectl
 // superblock (fs/fuse/control.c:fuse_control_sb); a connection's directory
 // goes only when its FUSE superblock is killed (fs/fuse/inode.c:
 // fuse_sb_destroy, fuse_conn_destroy, fuse_ctl_remove_conn), not at abort.
@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
@@ -46,6 +47,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -55,16 +57,17 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/synchronization/notification.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/dirents.h"
-#include "dcfs/fd.h"
-#include "dcfs/fusectl.h"
-#include "dcfs/span_of.h"
-#include "dcfs/status.h"
-#include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
+#include "bedrock/fd.h"
+#include "bedrock/fusectl.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "fusewire/fuse_wire.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/deadlock.h"
@@ -80,6 +83,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::testing::Contains;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::SizeIs;
 
 // Where an administrator mounts fusectl (Documentation/filesystems/fuse.rst).
 constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
@@ -94,8 +98,10 @@ constexpr size_t kDirentBuffer = 4096;
 // __simple_recursive_removal's fsnotify_delete; fs/fuse/control.c at v6.17).
 // v6.12 to v6.16 drop the dentries with d_invalidate and dput: no event, so
 // on 6.12 dcfs must look again at its own wake-ups.
-constexpr int kEventMajor = 6;
-constexpr int kEventMinor = 17;
+constexpr std::pair<int, int> kRemovalIsAnEvent = {6, 17};
+// The first kernel that takes no notification on an aborted connection
+// (fs/fuse/dev.c:fuse_dev_do_write).
+constexpr std::pair<int, int> kNoNotifyOnceAborted = {7, 2};
 
 std::string Result(const absl::Status &status) {
   if (status.ok()) return "ok";
@@ -108,7 +114,7 @@ std::string Path(std::string_view dir, std::string_view name) {
 
 absl::StatusOr<bool> FusectlMountedAtSys() {
   absl::StatusOr<FileDescriptor> dir =
-      BackingOpenat(DirFd::Cwd(), kFusectl, O_PATH | O_DIRECTORY);
+      BackingOpenat(DirFd::kCwd, kFusectl, O_PATH | O_DIRECTORY);
   if (!dir.ok() && StatusToErrno(dir.status()) == ENOENT) return false;
   RETURN_IF_ERROR(dir.status());
   ASSIGN_OR_RETURN(struct statfs fs, BackingFstatfs(*dir));
@@ -127,7 +133,7 @@ absl::Status UnmountFusectlAtSys() {
   return BackingUmount2(kFusectl, 0);
 }
 
-// fusectl, mounted detached as dcfs mounts it for itself (dcfs/fusectl.h).
+// fusectl, mounted detached as dcfs mounts it for itself (bedrock/fusectl.h).
 absl::StatusOr<FileDescriptor> DetachedFusectl() {
   ASSIGN_OR_RETURN(FileDescriptor context, syscalls::fsopen("fusectl", 0));
   RETURN_IF_ERROR(syscalls::fsconfig(context, FSCONFIG_CMD_CREATE));
@@ -158,14 +164,17 @@ absl::StatusOr<std::vector<std::string>> Names(const FileDescriptor &mount) {
 // device (fs/fuse/control.c:fuse_ctl_add_conn names it by fc->dev, the
 // superblock's s_dev).
 absl::StatusOr<std::string> ConnectionOf(std::string_view mnt) {
-  ASSIGN_OR_RETURN(struct stat root, BackingFstatat(DirFd::Cwd(), mnt));
+  // AT_STATX_DONT_SYNC: the root answers from its inode, with no request
+  // (fs/fuse/dir.c:fuse_update_get_attr).
+  ASSIGN_OR_RETURN(
+      struct statx root,
+      BackingStatx(DirFd::kCwd, mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
   // An anonymous device: major 0 (fs/super.c:get_anon_bdev). The probe's
   // special file has the number st_dev gives, which is what the daemon reads.
-  if (major(root.st_dev) != 0) {
-    return absl::InternalError(
-        absl::StrCat("st_dev major ", major(root.st_dev)));
+  if (root.stx_dev_major != 0) {
+    return InternalErrorBuilder() << "st_dev major " << root.stx_dev_major;
   }
-  return absl::StrCat(minor(root.st_dev));
+  return absl::StrCat(root.stx_dev_minor);
 }
 
 // "ok" while the connection `name`'s directory is in the fusectl mount
@@ -174,19 +183,17 @@ std::string Lives(const FileDescriptor &fusectl, std::string_view name) {
   return Result(BackingFstatat(fusectl, name).status());
 }
 
-// Whether the running kernel sends IN_DELETE when a connection goes.
-absl::StatusOr<bool> RemovalIsAnEvent() {
+// Whether the running kernel is `at_least` (major and minor version) or later.
+absl::StatusOr<bool> KernelIs(std::pair<int, int> at_least) {
   ASSIGN_OR_RETURN(struct utsname names, syscalls::uname());
   std::vector<std::string_view> parts =
       absl::StrSplit(names.release, absl::MaxSplits('.', 2));
-  int major = 0;
-  int minor_version = 0;
-  if (parts.size() < 2 || !absl::SimpleAtoi(parts[0], &major) ||
-      !absl::SimpleAtoi(parts[1], &minor_version)) {
-    return absl::InternalError(absl::StrCat("release ", names.release));
+  std::pair<int, int> running;
+  if (parts.size() < 2 || !absl::SimpleAtoi(parts[0], &running.first) ||
+      !absl::SimpleAtoi(parts[1], &running.second)) {
+    return InternalErrorBuilder() << "release " << names.release;
   }
-  return std::make_pair(major, minor_version) >=
-         std::make_pair(kEventMajor, kEventMinor);
+  return running >= at_least;
 }
 
 // An inotify descriptor watching the root of `fusectl` for entries that go.
@@ -224,7 +231,7 @@ absl::StatusOr<std::vector<std::string>> Drain(const FileDescriptor &notify) {
 
 // The events the going of connection `name` queues on this kernel.
 absl::StatusOr<std::vector<std::string>> GoneEvents(std::string_view name) {
-  ASSIGN_OR_RETURN(bool event, RemovalIsAnEvent());
+  ASSIGN_OR_RETURN(bool event, KernelIs(kRemovalIsAnEvent));
   if (!event) return std::vector<std::string>();
   return std::vector<std::string>{absl::StrCat("delete ", name)};
 }
@@ -287,13 +294,13 @@ class BareMount {
  public:
   static absl::StatusOr<std::unique_ptr<BareMount>> Make(std::string mnt) {
     ASSIGN_OR_RETURN(FileDescriptor device,
-                     BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                     BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
     std::string data = FuseMountData(device);
     RETURN_IF_ERROR(BackingMount("bare", mnt, "fuse", 0, data.c_str()));
     // AT_STATX_DONT_SYNC: the root answers from its inode, with no request.
     ASSIGN_OR_RETURN(
         struct statx root,
-        BackingStatx(DirFd::Cwd(), mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
+        BackingStatx(DirFd::kCwd, mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
     if (root.stx_dev_major != 0) {
       return absl::InternalError(
           absl::StrCat("st_dev major ", root.stx_dev_major));
@@ -377,14 +384,17 @@ class BareMount {
 // the mount at `mnt`, which it unmounts (in its namespace) when told.
 class Child {
  public:
-  // Forks the child and returns once it holds its namespace and is waiting.
-  static absl::StatusOr<Child> InOwnNamespace(const std::string &mnt) {
+  // Forks the child of `fuse`'s mount and returns once it holds its namespace
+  // and is waiting. It closes its copy of the device, which would keep the
+  // connection from its abort.
+  static absl::StatusOr<Child> InOwnNamespace(RawFuse &fuse) {
     ASSIGN_OR_RETURN(auto sockets,
                      syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
     ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
     if (pid == 0) {
       sockets.first.Close().IgnoreError();
-      RunChild(sockets.second, mnt);
+      if (!fuse.Die().ok()) syscalls::_exit(1);
+      RunChild(sockets.second, fuse.mountpoint());
     }
     // Each side closes the other's end, so that a death is an end of file.
     RETURN_IF_ERROR(sockets.second.Close());
@@ -459,21 +469,10 @@ TEST(FusectlFactsTest, ADetachedMountListsTheSameConnections) {
   ASSERT_THAT(UnmountFusectlAtSys(), IsOk());
   std::string src = Path(TestTmp(), "same_src");
   ASSERT_THAT(Mkdir(src), IsOk());
-  std::vector<std::string> mnts;
-  for (std::string_view tag : {"a", "b", "c"}) {
-    mnts.push_back(Path(TestTmp(), absl::StrCat("same_mnt_", tag)));
-    ASSERT_THAT(Mkdir(mnts.back()), IsOk());
-  }
-  auto start = [&](size_t i) {
-    return DcfsMount::Start(
-        {.source = src,
-         .mountpoint = mnts[i],
-         .cache_db = absl::StrCat("/cache/same_", i, ".db")});
-  };
-
   // Made before the fusectl mount.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> a, start(0));
-  ASSERT_OK_AND_ASSIGN(std::string a_conn, ConnectionOf(mnts[0]));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> a,
+                       MountMirror("same_mnt_a", src));
+  ASSERT_OK_AND_ASSIGN(std::string a_conn, ConnectionOf(a->mountpoint()));
   ASSERT_OK_AND_ASSIGN(std::string mountinfo_before,
                        ReadFileToString("/proc/self/mountinfo"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl, DetachedFusectl());
@@ -487,8 +486,9 @@ TEST(FusectlFactsTest, ADetachedMountListsTheSameConnections) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor notify, WatchRemovals(fusectl));
 
   // Made after it.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> b, start(1));
-  ASSERT_OK_AND_ASSIGN(std::string b_conn, ConnectionOf(mnts[1]));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> b,
+                       MountMirror("same_mnt_b", src));
+  ASSERT_OK_AND_ASSIGN(std::string b_conn, ConnectionOf(b->mountpoint()));
   EXPECT_THAT(Names(fusectl), IsOkAndHolds(Contains(b_conn)));
 
   // The same superblock at /sys/fs/fuse/connections: the same names.
@@ -497,15 +497,16 @@ TEST(FusectlFactsTest, ADetachedMountListsTheSameConnections) {
                        ListDirectory(kFusectl));
   EXPECT_THAT(Names(fusectl), IsOkAndHolds(at_sys));
   ASSERT_OK_AND_ASSIGN(struct stat sys_root,
-                       BackingFstatat(DirFd::Cwd(), kFusectl));
+                       BackingFstatat(DirFd::kCwd, kFusectl));
   ASSERT_OK_AND_ASSIGN(struct stat own_root, BackingFstat(fusectl));
   EXPECT_EQ(own_root.st_dev, sys_root.st_dev);
 
   // With /sys/fs/fuse/connections unmounted again, the detached mount alone
   // keeps the superblock, and a new connection is added to it.
   ASSERT_THAT(UnmountFusectlAtSys(), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> c, start(2));
-  ASSERT_OK_AND_ASSIGN(std::string c_conn, ConnectionOf(mnts[2]));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> c,
+                       MountMirror("same_mnt_c", src));
+  ASSERT_OK_AND_ASSIGN(std::string c_conn, ConnectionOf(c->mountpoint()));
   EXPECT_THAT(Names(fusectl), IsOkAndHolds(Contains(c_conn)));
 
   // A clean unmount removes the connection's directory.
@@ -527,23 +528,21 @@ TEST(FusectlFactsTest, ADetachedMountListsTheSameConnections) {
 // mount.
 TEST(FusectlFactsTest, AReusedNumberIsANewDirectory) {
   std::string src = Path(TestTmp(), "reuse_src");
-  std::string mnt = Path(TestTmp(), "reuse_mnt");
   ASSERT_THAT(Mkdir(src), IsOk());
-  ASSERT_THAT(Mkdir(mnt), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl, DetachedFusectl());
-  MountSpec spec = {
-      .source = src, .mountpoint = mnt, .cache_db = "/cache/reuse.db"};
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> first,
-                       DcfsMount::Start(spec));
-  ASSERT_OK_AND_ASSIGN(std::string first_conn, ConnectionOf(mnt));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> first,
+                       MountMirror("reuse_first", src));
+  ASSERT_OK_AND_ASSIGN(std::string first_conn,
+                       ConnectionOf(first->mountpoint()));
   ASSERT_OK_AND_ASSIGN(struct stat first_dir,
                        BackingFstatat(fusectl, first_conn));
   ASSERT_THAT(first->Unmount(), IsOk());
   ASSERT_EQ(Lives(fusectl, first_conn), "ENOENT");
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> second,
-                       DcfsMount::Start(spec));
-  ASSERT_OK_AND_ASSIGN(std::string second_conn, ConnectionOf(mnt));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> second,
+                       MountMirror("reuse_second", src));
+  ASSERT_OK_AND_ASSIGN(std::string second_conn,
+                       ConnectionOf(second->mountpoint()));
   EXPECT_EQ(second_conn, first_conn);
   ASSERT_OK_AND_ASSIGN(struct stat second_dir,
                        BackingFstatat(fusectl, second_conn));
@@ -570,7 +569,7 @@ TEST(FusectlFactsTest, TheSamplerHoldsNoFusectl) {
 // keeps its inode number; after the last has gone the next mount's
 // fuse_ctl_fill_super makes it again with a new one (fuse_ctl_add_dentry:
 // new_inode, get_next_ino; Linux v6.12, v6.18, v7.3-rc7): the number names
-// a connection only within a held mount's life (dcfs/fusectl.h,
+// a connection only within a held mount's life (bedrock/fusectl.h,
 // ConnectionLives). The connection is the test's own, on /dev/fuse with no
 // daemon; nothing else holds fusectl (no dcfs, nothing at /sys).
 TEST(FusectlFactsTest, ARemountedFusectlRenumbersALiveConnection) {
@@ -578,14 +577,14 @@ TEST(FusectlFactsTest, ARemountedFusectlRenumbersALiveConnection) {
   std::string mnt = Path(TestTmp(), "renumber_mnt");
   ASSERT_THAT(Mkdir(mnt), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor device,
-                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                       BackingOpenat(DirFd::kCwd, "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   ASSERT_THAT(BackingMount("renumber", mnt, "fuse", 0, data.c_str()), IsOk());
   // AT_STATX_DONT_SYNC: the root answers from its inode, with no request
   // (fs/fuse/dir.c:fuse_update_get_attr), which nothing would serve.
   ASSERT_OK_AND_ASSIGN(
       struct statx root,
-      BackingStatx(DirFd::Cwd(), mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
+      BackingStatx(DirFd::kCwd, mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
   std::string conn = absl::StrCat(root.stx_dev_minor);
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor first, DetachedFusectl());
@@ -605,6 +604,30 @@ TEST(FusectlFactsTest, ARemountedFusectlRenumbersALiveConnection) {
   EXPECT_NE(remade.st_ino, held.st_ino) << "made again after the last mount";
   ASSERT_THAT(device.Close(), IsOk());
   EXPECT_THAT(BackingUmount2(mnt, 0), IsOk());
+}
+
+// The minor of the device that /proc/self/maps names for the mapping at
+// `address`: a line is "START-END PERMS OFFSET MAJOR:MINOR INODE PATH", in
+// hexadecimal up to the inode (Documentation/filesystems/proc.rst).
+absl::StatusOr<uint32_t> DeviceMappedAt(const void *absl_nonnull address) {
+  ASSIGN_OR_RETURN(std::string maps, ReadFileToString("/proc/self/maps"));
+  std::string start =
+      absl::StrCat(absl::Hex(std::bit_cast<uintptr_t>(address)), "-");
+  for (std::string_view line : absl::StrSplit(maps, '\n')) {
+    if (!line.starts_with(start)) continue;
+    std::vector<std::string_view> fields =
+        absl::StrSplit(line, ' ', absl::SkipEmpty());
+    constexpr size_t kDevice = 3;
+    constexpr std::string_view kAnonymous = "00:";
+    uint32_t minor_number = 0;
+    if (fields.size() > kDevice && fields[kDevice].starts_with(kAnonymous) &&
+        absl::SimpleHexAtoi(fields[kDevice].substr(kAnonymous.size()),
+                            &minor_number)) {
+      return minor_number;
+    }
+    return InternalErrorBuilder() << "maps line " << line;
+  }
+  return NotFoundErrorBuilder() << "no mapping at " << start;
 }
 
 // How a dead mount's last hold on its superblock goes.
@@ -635,34 +658,31 @@ enum class Hold {
   kOpenTree,
 };
 
-// How the daemon left the mount: killed (the connection aborted, no
-// DESTROY) or stopped by SIGTERM (dcfs aborts the connection itself,
-// main.cc:AbortConnection).
+// How the server left the mount: dead (its passthrough registrations stay with
+// the connection) or stopped, its registrations ended first, as dcfs does at a
+// SIGTERM (DirCacheFS::EndPassthrough). The connection is aborted either way.
 enum class Stop { kKill, kTerm };
 
-// The connection of a dcfs mount whose daemon `stop` ended lives exactly as
+// The connection of a mount whose server `stop` ended lives exactly as
 // long as `hold`, seen through a detached fusectl mount, and its going is
 // an event from Linux 6.17 on and none before.
 void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
   std::string tag =
       absl::StrCat(static_cast<int>(hold), "_", static_cast<int>(stop));
   std::string src = Path(TestTmp(), absl::StrCat("held_src_", tag));
-  std::string mnt = Path(TestTmp(), absl::StrCat("held_mnt_", tag));
   ASSERT_THAT(Mkdir(src), IsOk());
-  ASSERT_THAT(Mkdir(mnt), IsOk());
   ASSERT_THAT(MakeFile(Path(src, "f")), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl, DetachedFusectl());
-  ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = mnt,
-                        .cache_db = absl::StrCat("/cache/held_", tag, ".db")}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> server,
+                       MountMirror(absl::StrCat("held_mnt_", tag), src));
+  std::string mnt = server->mountpoint();
   ASSERT_OK_AND_ASSIGN(std::string conn, ConnectionOf(mnt));
   ASSERT_EQ(Lives(fusectl, conn), "ok");
   ASSERT_OK_AND_ASSIGN(FileDescriptor notify, WatchRemovals(fusectl));
 
-  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
-                       syscalls::open(Path(mnt, "f"), O_RDWR));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, server->Serve([&mnt] {
+    return syscalls::open(Path(mnt, "f"), O_RDWR);
+  }));
   void *mapping = nullptr;
   size_t length = 0;
   if (hold == Hold::kMapping) {
@@ -674,10 +694,14 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
                                         MAP_SHARED, file, 0));
   }
   // The mapping holds the backing file, not the descriptor (fs/fuse/
-  // passthrough.c:fuse_passthrough_mmap). A close while the daemon lives is
+  // passthrough.c:fuse_passthrough_mmap). A close while the server lives is
   // answered (FUSE_FLUSH, FUSE_RELEASE).
   if (hold != Hold::kOpenDetached && hold != Hold::kClosedFirst) {
-    EXPECT_THAT(file.Close(), IsOk());
+    EXPECT_THAT(server->Serve([&]() -> absl::Status {
+      RETURN_IF_ERROR(file.Close());
+      return Barrier(*server);
+    }),
+                IsOk());
   }
   std::string bound = Path(TestTmp(), absl::StrCat("held_bound_", tag));
   std::unique_ptr<FileDescriptor> tree;
@@ -691,21 +715,22 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
       break;
     case Hold::kCwd: {
       absl::StatusOr<FileDescriptor> cwd =
-          BackingOpenat(DirFd::Cwd(), ".", O_PATH | O_DIRECTORY);
+          BackingOpenat(DirFd::kCwd, ".", O_PATH | O_DIRECTORY);
       ASSERT_THAT(cwd, IsOk());
       home = std::make_unique<FileDescriptor>(*std::move(cwd));
-      ASSERT_THAT(syscalls::chdir(mnt), IsOk());
+      ASSERT_THAT(server->Serve([&mnt] { return syscalls::chdir(mnt); }),
+                  IsOk());
       break;
     }
     case Hold::kNamespace: {
-      absl::StatusOr<Child> child = Child::InOwnNamespace(mnt);
+      absl::StatusOr<Child> child = Child::InOwnNamespace(*server);
       ASSERT_THAT(child, IsOk());
       other_namespace = std::make_unique<Child>(*std::move(child));
       break;
     }
     case Hold::kOpenTree: {
       absl::StatusOr<FileDescriptor> clone =
-          syscalls::open_tree(DirFd::Cwd(), mnt, OPEN_TREE_CLONE);
+          syscalls::open_tree(DirFd::kCwd, mnt, OPEN_TREE_CLONE);
       ASSERT_THAT(clone, IsOk());
       tree = std::make_unique<FileDescriptor>(*std::move(clone));
       break;
@@ -717,15 +742,10 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
   ASSERT_TRUE(absl::SimpleAtoi(conn, &connection_number));
   ASSERT_OK_AND_ASSIGN(SuperProbe probe, SuperProbe::Make(connection_number));
   ASSERT_EQ(probe.Ask(), "ENOSYS");
-  if (stop == Stop::kKill) {
-    ASSERT_THAT(daemon->Kill(), IsOk());
-  } else {
-    ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
-    ASSERT_THAT(syscalls::kill(pid, SIGTERM), IsOk());
-  }
-  EXPECT_THAT(daemon->Reap(), IsOk());
-  EXPECT_EQ(Lives(fusectl, conn), "ok") << "after the daemon's end";
-  EXPECT_EQ(probe.Ask(), "ENOSYS") << "after the daemon's end";
+  if (stop == Stop::kTerm) ASSERT_THAT(server->EndRegistrations(), IsOk());
+  ASSERT_THAT(server->Die(), IsOk());
+  EXPECT_EQ(Lives(fusectl, conn), "ok") << "after the server's end";
+  EXPECT_EQ(probe.Ask(), "ENOSYS") << "after the server's end";
 
   switch (hold) {
     case Hold::kAttached:
@@ -753,6 +773,8 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
       EXPECT_THAT(ReadFileToString(Path(src, "f")),
                   IsOkAndHolds("Xest-data\n"));
       EXPECT_EQ(Lives(fusectl, conn), "ok") << "after the write";
+      EXPECT_THAT(DeviceMappedAt(mapping), IsOkAndHolds(connection_number))
+          << "the mapping still names the dead mount's device";
       EXPECT_THAT(Drain(notify), IsOkAndHolds(IsEmpty()));
       EXPECT_THAT(syscalls::munmap(mapping, length), IsOk());
       break;
@@ -834,36 +856,32 @@ TEST(FusectlFactsTest, OpenTreeCloneAfterATerm) {
 // its access time (fs/fuse/passthrough.c:fuse_passthrough_read_iter: no
 // connection check), and invalidates the FUSE inode's access time
 // (fuse_file_accessed, fs/fuse/dir.c:fuse_invalidate_atime): a stat that
-// answered from the kernel's cache before the read needs the daemon after it.
+// answered from the kernel's cache before the read needs the server after it.
 TEST(FusectlFactsTest, APassthroughReadOnADeadMountMovesTheBackingAtime) {
   std::string src = Path(TestTmp(), "atime_src");
-  std::string mnt = Path(TestTmp(), "atime_mnt");
   ASSERT_THAT(Mkdir(src), IsOk());
-  ASSERT_THAT(Mkdir(mnt), IsOk());
   std::string f = Path(src, "f");
   ASSERT_THAT(MakeFile(f), IsOk());
   // chosen: one second after the epoch, older than the modification time,
   // so that relatime moves it at the read (fs/inode.c:relatime_need_update).
   struct timespec times[2] = {{.tv_sec = 1, .tv_nsec = 0},
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), f, times, 0), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start(
-          {.source = src, .mountpoint = mnt, .cache_db = "/cache/atime.db"}));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
-                       syscalls::open(Path(mnt, "f"), O_RDONLY));
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), Path(mnt, "f")), IsOk());
-  ASSERT_THAT(daemon->Kill(), IsOk());
-  EXPECT_THAT(daemon->Reap(), IsOk());
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, f, times, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> server,
+                       MountMirror("atime_mnt", src));
+  std::string mnt = server->mountpoint();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader, server->Serve([&mnt] {
+    return syscalls::open(Path(mnt, "f"), O_RDONLY);
+  }));
+  ASSERT_THAT(server->Die(), IsOk());
 
-  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), Path(mnt, "f")).status()), "ok")
+  EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, Path(mnt, "f")).status()), "ok")
       << "before the read";
   char byte = 0;
   EXPECT_THAT(BackingPread(reader, &byte, 1, 0), IsOkAndHolds(1));
-  ASSERT_OK_AND_ASSIGN(struct stat backing, BackingFstatat(DirFd::Cwd(), f));
+  ASSERT_OK_AND_ASSIGN(struct stat backing, BackingFstatat(DirFd::kCwd, f));
   EXPECT_GT(backing.st_atim.tv_sec, 1);
-  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), Path(mnt, "f")).status()),
+  EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, Path(mnt, "f")).status()),
             "ENOTCONN")
       << "after the read";
   EXPECT_EQ(Result(reader.Close()), "ENOTCONN");
@@ -935,18 +953,18 @@ void ExpectAnAbortLeavesTheMount(AbortBy how) {
     ASSERT_THAT(MountFusectlAtSys(), IsOk());
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor abort_file,
-        BackingOpenat(DirFd::Cwd(), Path(Path(kFusectl, bare->conn()), "abort"),
+        BackingOpenat(DirFd::kCwd, Path(Path(kFusectl, bare->conn()), "abort"),
                       O_WRONLY));
     ASSERT_THAT(BackingWrite(abort_file, "1", 1), IsOkAndHolds(1));
   } else {
-    ASSERT_OK_AND_ASSIGN(
-        holder, BackingOpenat(DirFd::Cwd(), mnt, O_PATH | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(holder,
+                         BackingOpenat(DirFd::kCwd, mnt, O_PATH | O_DIRECTORY));
     EXPECT_EQ(Result(BackingUmount2(mnt, MNT_FORCE)), "EBUSY");
   }
   const StopSight &sight = bare->Join();
-  // The same errno as kill_sb's: fc->aborted, which makes it ECONNABORTED,
-  // is set by the abort file only when the mount has the abort_err option
-  // (fs/fuse/control.c:fuse_conn_abort_write), which dcfs does not give.
+  // The same errno as kill_sb's. The abort file makes it ECONNABORTED only
+  // for a server that was granted FUSE_ABORT_ERROR at INIT (fs/fuse/control.c:
+  // fuse_conn_abort_write's abort_err), which dcfs does not ask for.
   EXPECT_EQ(sight.read_result, "ENODEV");
   EXPECT_EQ(sight.lookup_at_once, "ok");
   EXPECT_EQ(sight.barrier, "ENOSYS") << "the barrier returned: it is alive";
@@ -965,6 +983,71 @@ TEST(FusectlFactsTest, TheAbortFileLeavesTheDirectoryAndTheBarrierReturns) {
 
 TEST(FusectlFactsTest, AForcedUnmountLeavesTheDirectoryAndTheBarrierReturns) {
   ExpectAnAbortLeavesTheMount(AbortBy::kForcedUnmount);
+}
+
+// What a server's writes to the device of a connection got once it had aborted
+// it itself, each an errno's name or "ok".
+struct AbortedWrites {
+  std::string abort;
+  std::string reply;
+  std::string notification;
+};
+
+// Aborts connection `conn` of `fuse` through fusectl, then replies to the
+// request `unique` that the server has in hand and sends a notification.
+AbortedWrites AbortThenWrite(const RawFuse &fuse, std::string_view conn,
+                             uint64_t unique) {
+  auto write = [&fuse](std::string_view bytes) {
+    return Result(
+        BackingWrite(fuse.device(), bytes.data(), bytes.size()).status());
+  };
+  std::string abort =
+      Result(WriteStringToFile(Path(Path(kFusectl, conn), "abort"), "1"));
+  WireBytes<kFuseOutHeaderSize> reply =
+      EncodeErrorReply(unique, ReplyError::Of<EIO>());
+  WireBytes<kFuseInvalInodeSize> notification =
+      EncodeInvalInode(kFile, /*offset=*/-1, /*length=*/0);
+  return {.abort = std::move(abort),
+          .reply = write(std::string_view(reply.data(), reply.size())),
+          .notification = write(
+              std::string_view(notification.data(), notification.size()))};
+}
+
+// An abort through fusectl while the server has a request in hand, on an
+// initialized connection whose server was not granted FUSE_ABORT_ERROR, as
+// dcfs's. The reply is ENOENT, as one that names no request
+// (fs/fuse/dev.c:fuse_dev_do_write), and a notification EINVAL from Linux 7.2
+// on and taken before; the caller gets ECONNABORTED (fuse_abort_conn,
+// fuse_chan_abort at v7.3-rc7), a later one ENOTCONN, and the next read of the
+// device is ENODEV (fuse_dev_do_read), as after an unmount.
+TEST(FusectlFactsTest, AnAbortedConnectionTakesNoReplyAndReadsEnodev) {
+  ASSERT_THAT(MountFusectlAtSys(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("aborted_mnt", {}));
+  ASSERT_THAT(
+      fuse->Serve([&] { return BackingFstatat(DirFd::kCwd, fuse->In("f")); }),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string conn, ConnectionOf(fuse->mountpoint()));
+  std::vector<AbortedWrites> written;
+  fuse->OnNext(FUSE_STATFS, [&](const RequestHeader &header) {
+    written.push_back(AbortThenWrite(*fuse, conn, header.unique));
+    return true;
+  });
+  EXPECT_EQ(Result(fuse->Serve([&] { return Barrier(*fuse); })),
+            "ECONNABORTED");
+  ASSERT_THAT(written, SizeIs(1));
+  EXPECT_EQ(written[0].abort, "ok");
+  EXPECT_EQ(written[0].reply, "ENOENT");
+  ASSERT_OK_AND_ASSIGN(bool refused, KernelIs(kNoNotifyOnceAborted));
+  EXPECT_EQ(written[0].notification, refused ? "EINVAL" : "ok");
+  EXPECT_EQ(Result(Barrier(*fuse)), "ENOTCONN");
+  std::array<char, kReadBuffer> buffer = {};
+  EXPECT_EQ(
+      Result(
+          BackingRead(fuse->device(), buffer.data(), buffer.size()).status()),
+      "ENODEV");
+  ASSERT_THAT(fuse->Unmount(), IsOk());
+  ASSERT_THAT(UnmountFusectlAtSys(), IsOk());
 }
 
 // The counters of the guest's disk, the one TEST_TMPDIR is on
@@ -1028,9 +1111,9 @@ TEST(FusectlFactsTest, TheProbeDoesNoIoOnTheDisk) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<BareMount> bare, BareMount::Make(mnt));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor disk,
-      BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::kCwd, TestTmp(), O_RDONLY | O_DIRECTORY));
   // The guest's disk (disks of the target) is among the devices compared.
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), "/sys/block/vdb"), IsOk());
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, "/sys/block/vdb"), IsOk());
   ASSERT_THAT(BackingSyncfs(disk), IsOk());
   ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> before, AllDiskCounters());
   for (int i = 0; i < kProbes; ++i) {
@@ -1109,7 +1192,7 @@ absl::StatusOr<MappedPage> MapFirstPage(RawFuse &other) {
   absl::Status served = other.Serve([&other, &mapped]() -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor opened,
                      syscalls::open(other.In("f"), O_RDONLY));
-    ASSIGN_OR_RETURN(void *page, syscalls::mmap(nullptr, kPage, PROT_READ,
+    ASSIGN_OR_RETURN(void *page, syscalls::mmap(nullptr, kFusePage, PROT_READ,
                                                 MAP_PRIVATE, opened, 0));
     mapped.emplace(MappedPage{.file = std::move(opened), .page = page});
     return absl::OkStatus();
@@ -1120,7 +1203,7 @@ absl::StatusOr<MappedPage> MapFirstPage(RawFuse &other) {
 
 absl::Status UnmapFirstPage(RawFuse &other, MappedPage mapped) {
   return other.Serve([&mapped]() -> absl::Status {
-    RETURN_IF_ERROR(syscalls::munmap(mapped.page, kPage));
+    RETURN_IF_ERROR(syscalls::munmap(mapped.page, kFusePage));
     return mapped.file.Close();
   });
 }

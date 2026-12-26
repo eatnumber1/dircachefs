@@ -10,8 +10,10 @@ when a package defines tests and is not listed here.
 TEST_ROOT_PACKAGES = [
     "dcfs",
     "dcfs/testonly",
+    "examples/loopback",
     "formal",
     "formal/spec_check",
+    "fusewire",
     "man",
     "test/qemu",
     "third_party/abseil_tips",

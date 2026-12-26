@@ -28,11 +28,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/flight_decoder.h"
@@ -142,7 +142,7 @@ absl::Status WriteMarkers(int cpu, int count) {
 
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      BackingOpenat(DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY, 0));
+      BackingOpenat(DirFd::kCwd, TracefsPath("trace_marker"), O_WRONLY, 0));
 
   for (int i = 0; i < count; ++i) {
     std::string marker = absl::StrFormat("flight-cpu%d-%06d\n", cpu, i);
@@ -161,7 +161,7 @@ absl::StatusOr<CpuDrainResult> DrainCpu(int cpu) {
   std::string path =
       TracefsPath(absl::StrCat("per_cpu/cpu", cpu, "/trace_pipe_raw"));
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_NONBLOCK, 0));
+                   BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_NONBLOCK, 0));
 
   absl::FixedArray<char> buf(kPageSize);
   while (true) {

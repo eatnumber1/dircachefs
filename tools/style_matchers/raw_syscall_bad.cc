@@ -99,7 +99,7 @@ absl::Time Clock() {
 }
 
 // A libc function our own file declares: glibc declares capget in no header,
-// so dcfs/syscalls.cc declares it itself. The declaration is the first step of
+// so bedrock/syscalls.cc declares it itself. The declaration is the first step of
 // a bypass, and a call of it is a raw syscall whoever declared it.
 extern "C" int capget(void *header, void *data);  // HIT
 

@@ -11,7 +11,8 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "absl/strings/str_split.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -277,8 +278,19 @@ TEST_F(NoisyVerdictsCommandTest, ItExitsTwoAndSaysUsageOnBadArguments) {
 TEST(NoisyJob, NoisyShRunsTheCheckAndFailsTheJobOnADifference) {
   ASSERT_OK_AND_ASSIGN(std::string script,
                        ScriptReadFile(ScriptPathFromEnv("NOISY_SH")));
-  EXPECT_THAT(script, HasSubstr("//tools:noisy_verdicts"));
-  EXPECT_THAT(script, HasSubstr("--testlogs=\"$testlogs\""));
+  // Where bazel-testlogs points is read before either `bazel run`, which may
+  // repoint it, and never again.
+  std::vector<std::string_view> around_read =
+      absl::StrSplit(script, "readlink -f bazel-testlogs");
+  ASSERT_EQ(around_read.size(), 2U);
+  EXPECT_THAT(around_read[0], Not(HasSubstr("run //tools:noisy_")));
+  EXPECT_THAT(around_read[1],
+              HasSubstr("run //tools:noisy_report -- --name=\"$name\" "
+                        "--bep=\"$bep\" \\\n\t\t--testlogs=\"$testlogs\" "
+                        "\\\n\t\t--logs_out="));
+  EXPECT_THAT(
+      around_read[1],
+      HasSubstr("run //tools:noisy_verdicts -- --testlogs=\"$testlogs\""));
   EXPECT_THAT(script, HasSubstr("differ=1"));
   EXPECT_THAT(script, HasSubstr("exit \"$differ\""));
   ASSERT_OK_AND_ASSIGN(std::string ci,

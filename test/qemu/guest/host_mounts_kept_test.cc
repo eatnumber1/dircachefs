@@ -25,10 +25,10 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
-#include "dcfs/status.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -45,7 +45,7 @@ constexpr std::string_view kMnt = "/mnt";
 // the caller's comparison then reports.
 uint64_t MountIdOf(const std::string &path) {
   absl::StatusOr<struct statx> stx =
-      BackingStatx(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, STATX_MNT_ID);
+      BackingStatx(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW, STATX_MNT_ID);
   EXPECT_THAT(stx, IsOk()) << path;
   return stx.ok() ? stx->stx_mnt_id : 0;
 }
@@ -72,8 +72,7 @@ TEST(HostMountsKeptTest, ANameTheHostMountsOnIsNeitherRemovedNorMoved) {
       DcfsMount::Start({.source = src,
                         .mountpoint = std::string(kMnt),
                         .cache_db = absl::StrCat(TestTmp(), "/dcfs.db")}));
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), absl::StrCat(kMnt, "/seen")),
-              IsOk());
+  ASSERT_THAT(BackingFstatat(DirFd::kCwd, absl::StrCat(kMnt, "/seen")), IsOk());
 
   std::vector<std::string> host_mounts;
   absl::Cleanup unmount = [&host_mounts] {
@@ -95,16 +94,16 @@ TEST(HostMountsKeptTest, ANameTheHostMountsOnIsNeitherRemovedNorMoved) {
 
   for (std::string_view dir : {"seen", "unseen"}) {
     std::string served = absl::StrCat(kMnt, "/", dir);
-    EXPECT_EQ(ErrnoOf(BackingUnlinkat(DirFd::Cwd(), served, AT_REMOVEDIR)),
+    EXPECT_EQ(ErrnoOf(BackingUnlinkat(DirFd::kCwd, served, AT_REMOVEDIR)),
               EBUSY)
         << "rmdir " << served;
-    EXPECT_EQ(ErrnoOf(BackingRenameat2(DirFd::Cwd(), served, DirFd::Cwd(),
+    EXPECT_EQ(ErrnoOf(BackingRenameat2(DirFd::kCwd, served, DirFd::kCwd,
                                        absl::StrCat(served, ".moved"), 0)),
               EBUSY)
         << "rename " << served;
   }
   EXPECT_EQ(
-      ErrnoOf(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(kMnt, "/bound"), 0)),
+      ErrnoOf(BackingUnlinkat(DirFd::kCwd, absl::StrCat(kMnt, "/bound"), 0)),
       EBUSY)
       << "unlink " << kMnt << "/bound";
 

@@ -25,7 +25,7 @@
     "@@+http_archive+pynfs": "GPL-2.0",
     "@@+http_file+linux_uapi_fuse_h": "BSD-2-Clause",
     "@@//third_party/linux_uapi:": "BSD-2-Clause",
-    "@@//dcfs:linux_uapi_fuse": "BSD-2-Clause",
+    "@@//fusewire:linux_uapi_fuse": "BSD-2-Clause",
     "@@gawk+": "GPL-3.0-or-later"
   },
   "exempt": {

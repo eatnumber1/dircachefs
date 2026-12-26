@@ -9,9 +9,9 @@
 #include <variant>
 #include <vector>
 
-#include "dcfs/fuse_init_policy.h"
-#include "dcfs/fuse_wire.h"
-#include "dcfs/span_of.h"
+#include "bedrock/span_of.h"
+#include "fusewire/fuse_init_policy.h"
+#include "fusewire/fuse_wire.h"
 
 namespace dcfs {
 
@@ -38,7 +38,8 @@ uint64_t GrantedFlags() {
   InitChoice choice = ChooseInit({.major = kFuseProtocolMajor,
                                   .minor = kFuseProtocolMinor,
                                   .flags = ~uint64_t{0}},
-                                 /*max_backing_stack_depth=*/0, kPageSize)
+                                 /*max_backing_stack_depth=*/0, kPageSize,
+                                 SymlinkRereads::kKernel)
                           .value();
   return choice.grants.flags();
 }

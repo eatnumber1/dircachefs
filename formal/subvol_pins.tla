@@ -203,7 +203,8 @@ Served(s, v) ==
 \* A pinned root is checked live before it answers (russ, 2026-12-15,
 \* "Check on each stat, accept residue"): its handle reopens, from memory,
 \* while the subvolume lives (CheckPinLive; kernel_facts_btrfs_
-\* subvol_test's DecodingAPinnedRootsHandleReadsNothingAndSeesItsEnd).
+\* subvol_reads_test's
+\* DecodingAPinnedRootsHandleReadsNothingAndSeesItsEnd).
 PinLive(s) == life[s] = "alive" \/ BugNoLivenessCheck
 
 \* The attributes of a reply for s, whose row is at m, and its pin after

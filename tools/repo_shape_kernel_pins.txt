@@ -11,7 +11,6 @@
 # new, whatever left in the same commit (tools/repo_shape.py,
 # kernel_fact_pins).
 # shrink-only: bar-count
-dcfs/backing.cc|security/commoncap.c:cap_task_fix_setuid|write|1
 dcfs/backing.cc|kernel/groups.c kernel/sys.c|write|1
 dcfs/backing.cc|fs/fuse/dev.c:fuse_copy_args fs/fuse/file.c:fuse_get_user_pages|write|1
 dcfs/backing.cc|fs/fuse/file.c:fuse_write_flags include/linux/fs.h|write|1
@@ -25,29 +24,20 @@ dcfs/backing.h|fs/fuse/dev.c:fuse_dev_do_write|write|1
 dcfs/backing.h|fs/ext4/ioctl.c:ext4_ioctl_setflags|write|1
 dcfs/backing.h|fs/btrfs/ioctl.c:btrfs_ioctl_shutdown fs/ext4/ioctl.c:ext4_ioctl_shutdown fs/xfs/xfs_ioctl.c:xfs_file_ioctl|write|1
 dcfs/backing_filesystem.cc|fs/ext4/ioctl.c:ext4_ioctl_checkpoint|write|1
-dcfs/backing_filesystem.h|fs/xfs/xfs_file.c:xfs_dir_fsync|write|1
-dcfs/backing_filesystem.h|fs/btrfs/transaction.c|write|1
-dcfs/backing_filesystem.h|fs/ext4/ext4_jbd2.c:ext4_journal_check_start|write|1
 dcfs/backing_filesystem.h|fs/f2fs/super.c|write|1
-dcfs/backing_filesystem.h|fs/nfs/inode.c:nfs_getattr fs/nfs/nfs4proc.c|write|1
-dcfs/backing_filesystem.h|fs/btrfs/transaction.c:start_transaction|write|1
-dcfs/backing_syscalls.cc|fs/sync.c mm/filemap.c:file_fdatawait_range|write|1
-dcfs/backing_syscalls.h|fs/open.c:build_open_flags|write|1
 dcfs/cache_fs_regime.cc|fs/ext4/super.c:_ext4_show_options|write|1
 dcfs/cache_fs_regime.cc|fs/ext4/super.c:_ext4_show_options fs/ext4/sysfs.c:ext4_register_sysfs|write|1
 dcfs/context.h|fs/fs-writeback.c:wb_check_old_data_flush mm/page-writeback.c:dirty_writeback_interval|write|1
 dcfs/context.h|mm/page-writeback.c:dirty_expire_interval|write|1
 dcfs/context.h|fs/fs-writeback.c:dirtytime_expire_interval fs/fs-writeback.c:queue_io|write|1
-dcfs/credentials.h|kernel/capability.c|write|1
+bedrock/credentials.h|kernel/capability.c|write|1
 dcfs/dcfs_ioctl.h|Documentation/userspace-api/ioctl/ioctl-number.rst|write|1
 dcfs/dir_cache_fs.cc|fs/attr.c:setattr_prepare fs/inode.c fs/nfsd/vfs.c:__nfsd_setattr fs/open.c fs/posix_acl.c|write|1
 dcfs/dir_cache_fs.cc|Documentation/filesystems/vfs.rst fs/ext4/page-io.c|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c|write|2
-dcfs/dir_cache_fs.cc|fs/open.c:do_dentry_open|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/passthrough.c:fuse_passthrough_open|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/file.c:fuse_open fs/fuse/passthrough.c|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/file.c|write|2
-dcfs/dir_cache_fs.cc|fs/nfs/nfs4file.c:nfs4_file_flush|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/file.c:fuse_vma_close|write|1
 dcfs/dir_cache_fs.cc|fs/read_write.c:vfs_copy_file_range|write|1
 dcfs/dir_cache_fs.cc|fs/xfs/xfs_file.c:xfs_file_remap_range|write|1
@@ -56,48 +46,26 @@ dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c:fuse_do_ioctl|write|1
 dcfs/dir_cache_fs.cc|fs/overlayfs/inode.c:ovl_fileattr_set|write|1
 dcfs/dir_cache_fs.cc|fs/open.c:build_open_flags|write|1
 dcfs/dir_cache_fs.h|fs/btrfs/inode.c:btrfs_del_inode_from_root|write|1
-dcfs/dir_cache_fs.h|fs/fcntl.c:setfl|write|1
-dcfs/dir_cache_fs.h|fs/fuse/file.c:fuse_cache_write_iter|write|1
-dcfs/dir_cache_fs.h|fs/fuse/passthrough.c:fuse_passthrough_open|write|1
-dcfs/file_handle.h|fs/btrfs/export.c:btrfs_encode_fh|write|1
-dcfs/fuse_init_policy.h|fs/fuse/dev.c:fuse_dev_do_read|write|1
-dcfs/fuse_request.cc|fs/fuse/dev.c|write|1
-dcfs/fuse_request.cc|fs/inode.c:inode_owner_or_capable kernel/capability.c|write|1
-dcfs/fuse_request.h|fs/fuse/dev.c:fuse_dev_do_write|write|1
-dcfs/fuse_wire.cc|fs/fuse/dev.c:fuse_dev_do_write|write|1
-dcfs/fuse_wire.h|include/uapi/linux/fuse.h|write|1
-dcfs/fuse_wire.h|fs/fuse/dev.c:fuse_dev_do_write|write|2
-dcfs/fuse_wire.h|fs/fuse/dev.c|write|1
-dcfs/fuse_wire.h|fs/fuse/dev.c:fuse_dev_do_write fs/fuse/dev.c:fuse_read_forget|write|1
-dcfs/interrupts.h|fs/fuse/dev.c|write|1
-dcfs/ioctl_requests.h|fs/btrfs/ioctl.c:btrfs_ioctl_shutdown fs/ext4/ioctl.c:ext4_ioctl_shutdown fs/xfs/xfs_ioctl.c:xfs_file_ioctl include/uapi/linux/fs.h|write|1
-dcfs/ioctl_requests.h|include/uapi/linux/fs.h|write|1
+fusewire/fuse_init_policy.h|fs/fuse/dev.c:fuse_dev_do_read|write|1
+fusewire/fuse_request.cc|fs/inode.c:inode_owner_or_capable kernel/capability.c|write|1
+fusewire/fuse_wire.h|include/uapi/linux/fuse.h|write|1
+fusewire/fuse_wire.h|fs/fuse/dev.c:fuse_dev_do_write|write|2
+fusewire/fuse_wire.h|fs/fuse/dev.c|write|1
 dcfs/main.cc|drivers/char/mem.c fs/fuse/dev.c|write|1
-dcfs/metadata_cache.cc|fs/namei.c:vfs_link|write|1
-dcfs/metadata_cache.cc|fs/backing-file.c:backing_file_mmap|write|1
 dcfs/mount_dcfs.cc|fs/proc_namespace.c|write|1
 dcfs/mount_holders.cc|fs/nfs/inode.c|write|1
-dcfs/mount_holders.h|fs/fuse/dir.c:fuse_update_get_attr fs/proc/task_mmu.c:show_map_vma|write|1
-dcfs/proc_status.cc|fs/proc/array.c|write|1
-dcfs/remount.cc|fs/fsopen.c|write|1
+bedrock/proc_status.cc|fs/proc/array.c|write|1
 dcfs/remount.cc|fs/fuse/inode.c|write|1
 dcfs/remount.cc|fs/namespace.c|write|1
 dcfs/schema.sql|fs/fuse/inode.c:fuse_ctl_add_conn|write|1
-dcfs/session_loop.cc|fs/fuse/dev.c:fuse_dev_do_read|write|1
-dcfs/session_loop.cc|fs/fuse/dev.c:fuse_dev_do_write|write|1
-dcfs/session_loop.h|fs/fuse/inode.c:fuse_reverse_inval_inode fs/fuse/notify.c:fuse_notify_inval_inode|write|1
+fusewire/session_loop.cc|fs/fuse/dev.c:fuse_dev_do_write|write|1
 dcfs/sql_statements.h|fs/fat/inode.c:fat_read_root|write|1
-dcfs/sqlite.cc|Documentation/filesystems/vfs.rst fs/ext4/page-io.c|write|1
 dcfs/startup_channel.cc|kernel/signal.c:do_notify_parent kernel/signal.c:flush_signal_handlers|write|1
-dcfs/subprocess.cc|net/core/sock.c net/unix/af_unix.c|write|1
 dcfs/sync_point.cc|fs/btrfs/extent_io.c:end_bbio_data_write|write|1
-dcfs/syscalls.h|include/linux/dirent.h|write|1
-dcfs/syscalls.h|fs/sync.c:ksys_sync_file_range|write|1
-dcfs/syscalls.h|fs/namespace.c:statmount_sb_basic|write|1
-dcfs/termination_signals.h|kernel/signal.c:sig_ignored|write|1
-dcfs/termination_signals.h|kernel/signal.c:flush_signal_handlers|write|1
-dcfs/write_error.h|fs/nfs/nfs4file.c:nfs4_file_flush|write|1
-dcfs/written_files.h|mm/mmap.c|write|1
+bedrock/syscalls.h|include/linux/dirent.h|write|1
+bedrock/syscalls.h|fs/sync.c:ksys_sync_file_range|write|1
+bedrock/termination_signals.h|kernel/signal.c:sig_ignored|write|1
+bedrock/termination_signals.h|kernel/signal.c:flush_signal_handlers|write|1
 dcfs/backing.cc|fs/kernfs/inode.c fs/kernfs/symlink.c fs/namei.c fs/proc/base.c fs/proc/self.c|identity|1
 dcfs/backing.cc|fs/nfs/inode.c:nfs_fhget|identity|1
 dcfs/backing.cc|fs/fat/inode.c:fat_read_root|identity|1
@@ -111,15 +79,8 @@ dcfs/backing.h|fs/fhandle.c:do_handle_to_path fs/nfs/export.c|identity|1
 dcfs/backing.h|fs/proc/namespaces.c:proc_ns_get_link kernel/ptrace.c:__ptrace_may_access|identity|1
 dcfs/backing.h|kernel/capability.c:capable_wrt_inode_uidgid|identity|1
 dcfs/backing_filesystem.cc|fs/ext4/super.c fs/ioctl.c fs/xfs/xfs_mount.c|identity|1
-dcfs/backing_filesystem.h|fs/nfsd/nfs4acl.c:nfsd4_get_nfs4_acl|identity|1
 dcfs/backing_filesystem.h|fs/nfs/inode.c|identity|1
-dcfs/backing_filesystem.h|fs/nfs/dir.c:nfs_use_readdirplus|identity|1
-dcfs/backing_filesystem.h|fs/nfs/dir.c:nfs_unlink|identity|1
-dcfs/backing_filesystem.h|fs/btrfs/export.c:btrfs_get_dentry fs/btrfs/export.h:struct include/linux/exportfs.h|identity|1
-dcfs/backing_filesystem.h|fs/btrfs/ioctl.c|identity|1
-dcfs/backing_syscalls.h|fs/notify/inotify/inotify_user.c|identity|1
-dcfs/backing_syscalls.h|fs/d_path.c fs/proc/base.c:do_proc_readlink|identity|1
-dcfs/credentials.h|fs/attr.c:setattr_should_drop_sgid fs/posix_acl.c:posix_acl_update_mode|identity|1
+bedrock/credentials.h|fs/attr.c:setattr_should_drop_sgid fs/posix_acl.c:posix_acl_update_mode|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c|identity|1
 dcfs/dir_cache_fs.cc|fs/btrfs/inode.c:new_simple_dir|identity|1
 dcfs/dir_cache_fs.cc|fs/inode.c:inode_init_always_gfp|identity|1
@@ -139,40 +100,26 @@ dcfs/dir_cache_fs.cc|fs/fuse/xattr.c:fuse_setxattr|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_atomic_open fs/namei.c:lookup_open|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c:fuse_fileattr_set|identity|1
 dcfs/dir_cache_fs.h|fs/fuse/file.c:fuse_lseek|identity|1
-dcfs/dir_cache_fs.h|fs/btrfs/inode.c|identity|1
 dcfs/dir_cache_fs.h|fs/fuse/inode.c:fuse_conn_destroy|identity|1
-dcfs/dir_cache_fs.h|fs/fuse/backing.c fs/fuse/iomode.c|identity|1
 dcfs/dir_cache_fs.h|fs/fuse/dir.c|identity|1
-dcfs/fuse_request.cc|kernel/capability.c:capable_wrt_inode_uidgid|identity|1
-dcfs/fuse_wire.h|fs/fuse/inode.c:process_init_reply|identity|1
-dcfs/fuse_wire.h|fs/fuse/inode.c:fuse_reverse_inval_inode|identity|1
-dcfs/fuse_wire.h|fs/fuse/inode.c:process_init_limits|identity|1
-dcfs/fusectl.cc|fs/fuse/control.c:fuse_control_sb|identity|1
-dcfs/fusectl.h|fs/fuse/inode.c:fuse_init fs/super.c:mount_capable|identity|1
-dcfs/fusectl.h|fs/fuse/control.c:fuse_ctl_add_conn|identity|1
-dcfs/kernel_cache.h|fs/file_attr.c:vfs_fileattr_set fs/fuse/ioctl.c:fuse_fileattr_set|identity|1
+fusewire/fuse_request.cc|kernel/capability.c:capable_wrt_inode_uidgid|identity|1
+fusewire/fuse_wire.h|fs/fuse/inode.c:process_init_limits|identity|1
+bedrock/fusectl.h|fs/fuse/inode.c:fuse_init fs/super.c:mount_capable|identity|1
+fusewire/kernel_cache.h|fs/file_attr.c:vfs_fileattr_set fs/fuse/ioctl.c:fuse_fileattr_set|identity|1
 dcfs/metadata_cache.h|fs/ext4/ext4.h fs/fuse/dir.c fs/stat.c|identity|1
-dcfs/migrate.cc|fs/namespace.c:mnt_alloc_id|identity|1
 dcfs/mount_dcfs.cc|fs/proc_namespace.c|identity|2
-dcfs/mount_fds.h|fs/fhandle.c:get_path_from_fd|identity|1
 dcfs/mounts_below.cc|fs/fuse/inode.c:fuse_new_init fs/fuse/inode.c:process_init_reply fs/proc_namespace.c:show_type|identity|1
 dcfs/mounts_below.cc|fs/proc_namespace.c:show_mountinfo|identity|1
 dcfs/mounts_below.cc|fs/stat.c:vfs_statx_path|identity|1
 dcfs/mounts_below.cc|fs/ecryptfs/main.c:ecryptfs_get_tree fs/overlayfs/params.c:ovl_mount_dir_noesc fs/stat.c:vfs_getattr_nosec|identity|1
-dcfs/proc_status.h|include/uapi/linux/nsfs.h|identity|1
-dcfs/session_loop.cc|kernel/signal.c:sig_ignored|identity|1
-dcfs/session_loop.cc|fs/fuse/inode.c:fuse_conn_destroy|identity|1
-dcfs/session_loop.cc|fs/fuse/inode.c:fuse_reverse_inval_inode|identity|2
+fusewire/session_loop.cc|kernel/signal.c:sig_ignored|identity|1
+fusewire/session_loop.cc|fs/fuse/inode.c:fuse_conn_destroy|identity|1
 dcfs/startup_channel.cc|net/unix/af_unix.c:unix_release_sock|identity|1
-dcfs/subvolume.h|fs/btrfs/ioctl.c:create_subvol fs/btrfs/transaction.c|identity|1
 dcfs/subvolume.h|include/uapi/linux/btrfs_tree.h|identity|1
-dcfs/subvolume.h|fs/btrfs/inode.c:new_simple_dir fs/dcache.c:__d_unalias|identity|1
 dcfs/superblock_probe.cc|block/bdev.c:lookup_bdev|identity|1
-dcfs/syscalls.h|fs/namei.c|identity|1
-dcfs/syscalls.h|fs/quota/quota.c:quotactl_block fs/super.c:user_get_super|identity|1
-dcfs/syscalls.h|fs/fuse/inode.c|identity|1
-dcfs/termination_signals.cc|kernel/signal.c:sig_ignored|identity|1
-dcfs/backing.cc|security/commoncap.c:cap_task_fix_setuid|other|1
+bedrock/syscalls.h|fs/namei.c|identity|1
+bedrock/syscalls.h|fs/fuse/inode.c|identity|1
+bedrock/termination_signals.cc|kernel/signal.c:sig_ignored|identity|1
 dcfs/backing.cc|fs/btrfs/super.c fs/ext4/super.c fs/xfs/xfs_super.c|other|1
 dcfs/backing.cc|block/blk-settings.c:blk_validate_limits|other|1
 dcfs/backing.cc|fs/fcntl.c|other|1
@@ -190,37 +137,20 @@ dcfs/backing_filesystem.h|fs/btrfs/xattr.c:btrfs_listxattr|other|1
 dcfs/backing_filesystem.h|fs/ext2/xattr_trusted.c:ext2_xattr_trusted_list fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list fs/xattr.c:simple_xattr_list fs/xfs/xfs_xattr.c:xfs_xattr_put_listent mm/shmem.c:shmem_listxattr|other|1
 dcfs/cache_fs_regime.cc|drivers/base/core.c:dev_uevent|other|1
 dcfs/cache_fs_regime.h|drivers/base/core.c:device_get_devnode fs/super.c:setup_bdev_super|other|1
-dcfs/capability_set.h|include/linux/capability.h|other|1
-dcfs/clone_namespace.cc|fs/namespace.c:mntns_install|other|2
-dcfs/clone_namespace.cc|fs/pnode.c:change_mnt_propagation|other|1
-dcfs/clone_source.cc|fs/statfs.c:flags_by_mnt|other|1
-dcfs/credentials.h|include/linux/capability.h:CAP_FS_SET security/commoncap.c:cap_task_fix_setuid|other|1
+bedrock/capability_set.h|include/linux/capability.h|other|1
 dcfs/dir_cache_fs.cc|include/uapi/linux/fuse.h|other|1
 dcfs/dir_cache_fs.cc|fs/overlayfs/file.c:ovl_mmap|other|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c|other|2
 dcfs/dir_cache_fs.cc|fs/stat.c:generic_fillattr|other|1
 dcfs/dir_cache_fs.cc|include/uapi/linux/xattr.h|other|1
 dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
-dcfs/dir_cache_fs.h|fs/fuse/passthrough.c:fuse_passthrough_open|other|1
-dcfs/dir_cache_fs.h|fs/fuse/backing.c:fuse_backing_open|other|1
-dcfs/fuse_layout_facts_6_12.cc|include/uapi/linux/fuse.h|other|1
-dcfs/fuse_layout_facts_6_18.cc|include/uapi/linux/fuse.h|other|1
-dcfs/fuse_layout_facts_latest.cc|include/uapi/linux/fuse.h|other|1
-dcfs/fuse_request.cc|fs/fuse/req.c|other|1
-dcfs/fuse_request.cc|fs/attr.c|other|1
-dcfs/fuse_request.h|fs/fuse/dev.c:request_wait_answer|other|1
-dcfs/fuse_request.h|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
-dcfs/fuse_wire.cc|include/uapi/linux/fuse.h|other|1
-dcfs/fuse_wire.cc|fs/fuse/dir.c:fuse_create_open|other|1
-dcfs/fuse_wire.h|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
-dcfs/fuse_wire.h|fs/fuse/dev.c:fuse_read_interrupt|other|1
-dcfs/fuse_wire.h|include/uapi/linux/fuse.h|other|1
-dcfs/fusectl.cc|fs/super.c:get_anon_bdev|other|1
-dcfs/fusectl.h|fs/fuse/control.c:fuse_control_sb|other|1
-dcfs/fusectl.h|fs/fuse/control.c:FUSE_CTL_SUPER_MAGIC|other|1
-dcfs/ioctl_fuse_backing_open.h|fs/fuse/backing.c:fuse_backing_open|other|1
-dcfs/ioctl_fuse_backing_open.h|fs/fuse/backing.c:fuse_backing_close|other|1
-dcfs/main.cc|fs/fuse/dev.c:fuse_dev_release|other|1
+fusewire/fuse_layout_facts_6_12.cc|include/uapi/linux/fuse.h|other|1
+fusewire/fuse_layout_facts_6_18.cc|include/uapi/linux/fuse.h|other|1
+fusewire/fuse_layout_facts_latest.cc|include/uapi/linux/fuse.h|other|1
+fusewire/fuse_request.h|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
+fusewire/fuse_wire.cc|include/uapi/linux/fuse.h|other|1
+fusewire/fuse_wire.h|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
+fusewire/fuse_wire.h|include/uapi/linux/fuse.h|other|1
 dcfs/main.cc|fs/exec.c:do_execveat_common|other|1
 dcfs/mount_context.h|security/selinux/hooks.c|other|1
 dcfs/mount_dcfs.cc|fs/namespace.c|other|1
@@ -229,19 +159,13 @@ dcfs/mount_dcfs.cc|fs/fs_context.c|other|1
 dcfs/mount_dcfs.cc|kernel/exit.c|other|1
 dcfs/mount_holders.cc|fs/proc/task_mmu.c:m_start|other|1
 dcfs/mount_holders.cc|fs/proc_namespace.c:mounts_open_common|other|1
-dcfs/mountpoints.cc|fs/namei.c:follow_automount|other|1
 dcfs/mounts_below.cc|fs/overlayfs/params.c:ovl_unescape|other|1
 dcfs/mounts_below.cc|fs/overlayfs/params.c:ovl_kern_path fs/overlayfs/params.c:ovl_parse_param_split_lowerdirs fs/overlayfs/params.c:ovl_show_options fs/overlayfs/super.c:ovl_get_workdir include/linux/seq_file.h:seq_show_option|other|1
-dcfs/proc_status.h|fs/proc/array.c|other|1
-dcfs/remount.cc|fs/fuse/dev.c|other|1
-dcfs/session_loop.cc|fs/fuse/dev.c:fuse_remove_pending_req|other|1
-dcfs/session_loop.cc|fs/fuse/dev.c:fuse_dev_do_read|other|2
-dcfs/session_loop.cc|fs/fuse/dev.c|other|1
-dcfs/session_loop.cc|fs/fuse/dev.c:fuse_copy_args|other|1
-dcfs/session_loop.cc|include/uapi/linux/fuse.h|other|1
+bedrock/proc_status.h|fs/proc/array.c|other|1
+fusewire/session_loop.cc|fs/fuse/dev.c:fuse_dev_do_read|other|1
+fusewire/session_loop.cc|fs/fuse/dev.c|other|1
+fusewire/session_loop.cc|include/uapi/linux/fuse.h|other|1
 dcfs/subvolume.h|include/uapi/linux/btrfs.h|other|1
 dcfs/superblock_probe.h|fs/super.c:user_get_super|other|1
-dcfs/syscalls.cc|fs/namespace.c:wants_mount_setattr|other|1
-dcfs/syscalls.h|kernel/capability.c|other|1
-dcfs/syscalls.h|mm/process_vm_access.c:process_vm_rw_core|other|1
-dcfs/syscalls_process.h|kernel/pid.c|other|1
+bedrock/syscalls.cc|fs/namespace.c:wants_mount_setattr|other|1
+bedrock/syscalls_process.h|kernel/pid.c|other|1

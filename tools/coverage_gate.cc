@@ -18,7 +18,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/status.h"
+#include "bedrock/status.h"
 
 namespace dcfs {
 namespace {
@@ -95,7 +95,9 @@ std::string_view ScopeOf(std::string_view file) {
       absl::StrContains(file, "/testonly/")) {
     return "";
   }
-  if (absl::StartsWith(file, "dcfs/") && absl::EndsWith(file, ".cc")) {
+  if ((absl::StartsWith(file, "bedrock/") || absl::StartsWith(file, "dcfs/") ||
+       absl::StartsWith(file, "fusewire/")) &&
+      absl::EndsWith(file, ".cc")) {
     return "dcfs";
   }
   if (absl::StartsWith(file, "bench/")) return "bench";
