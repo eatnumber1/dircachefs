@@ -56,7 +56,7 @@ sed 's|^SF:/proc/self/cwd/|SF:|' "$raw/export.lcov" >"$out"
 # counters (docs/coverage.md, "Known coverage artifacts"): a branch is printed
 # as 4294967295, a line as 2^64-1. Refuse such a test's report here, naming
 # the lines, instead of leaving it to be summed into the combined report
-# (where 2^32-1 plus a real count looks like a count; tools/coverage_gate.sh
+# (where 2^32-1 plus a real count looks like a count; tools/coverage_gate.cc
 # is the last line of defence). Step 26.14f: a function that returns in two
 # processes (a fork) does this.
 artifacts=$(awk '

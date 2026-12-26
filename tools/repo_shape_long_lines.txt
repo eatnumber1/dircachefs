@@ -87,7 +87,6 @@ formal/README.md 13
 formal/trace.bzl 4
 .github/ci/accelerator.sh 2
 .github/ci/collect-logs.sh 1
-.github/ci/coverage.sh 1
 .github/ci/profile.sh 1
 README.md 15
 test/qemu/BUILD.bazel 11
@@ -177,8 +176,6 @@ tools/ci_profile.py 2
 tools/ci_profile_testdata/expected.md 1
 tools/ci_profile_test.py 6
 tools/coverage_diff.py 1
-tools/coverage_gate_self_check_test.sh 1
-tools/coverage_gate.sh 9
 tools/kernel_bugs/btrfs_failed_inode_read/README.md 2
 tools/kernel_bugs/ext4_casefold_tune/README.md 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1
@@ -193,4 +190,3 @@ tools/sbom/sbom.py 1
 tools/sbom/sbom_test.py 5
 tools/style_checks.bzl 6
 tools/style_fix.py 2
-tools/toolchain_test.sh 1

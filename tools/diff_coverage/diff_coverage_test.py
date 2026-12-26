@@ -145,7 +145,7 @@ class GateTest(unittest.TestCase):
         # Since --experimental_generate_llvm_lcov, Bazel's report carries a
         # record for every instrumented source, test sources included, with
         # real line counts; a test line the coverage run did not execute is
-        # not a finding, as coverage_gate.sh leaves test sources out too.
+        # not a finding, as coverage_gate.cc leaves test sources out too.
         changed = {
             "dcfs/widget_test.cc": [(3, "  helper();")],
             "dcfs/testonly/fake.cc": [(4, "  return 0;")],

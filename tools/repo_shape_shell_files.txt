@@ -20,13 +20,9 @@ third_party/debian/scripts/version_check.sh
 third_party/e2fsprogs/mke2fs_conf_test.sh
 third_party/tlaplus/tla_java_tool.sh.tpl
 third_party/tlaplus/tlc_test_runner.sh.tpl
-tools/coverage_gate.sh
-tools/coverage_gate_self_check_test.sh
 tools/githooks/commit-msg
 tools/githooks/reference-transaction
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh
 tools/reproducible_build.sh
 tools/smoke_readonly.sh
-tools/toolchain_self_check_test.sh
-tools/toolchain_test.sh

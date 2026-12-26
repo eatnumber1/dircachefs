@@ -169,7 +169,7 @@ build --linkopt -Wl,--fatal-warnings
   google_benchmark's `-Wno-thread-safety-analysis`).
 - The toolchain is a pinned LLVM 22.1.8 with a pinned Debian sysroot
   (`BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1`); a host compiler is never used, and
-  `//tools:toolchain_test`, `toolchain_hermetic_test` and their self-checks
+  `//tools:toolchain_test`, `toolchain_hermetic_test` and its self-check
   check that.
 - Sanitizer configurations exist (`--config=asan`, `--config=ubsan`, with
   `-fno-sanitize-recover=all`) and run as CI jobs `asan` and `ubsan`; the
@@ -616,7 +616,7 @@ Short, because it is largely infrastructure.
   rewritten silently.
 - **Hermetic toolchain.** LLVM 22.1.8 and a Debian sysroot are fetched and
   pinned (`third_party/llvm`); `//tools:toolchain_test`,
-  `toolchain_hermetic_test` and their self-checks verify there is no host
+  `toolchain_hermetic_test` and its self-check verify there is no host
   compiler, libc or header in the build. The host still provides a glibc able
   to run clang, bash, and a few utilities (`docs/plan/README.md`, step 7.1b).
 - **Reproducible builds.** CI job `reproducible` builds `main` and the
@@ -786,12 +786,12 @@ question is only whether they keep untested or dead code out.
 
 - **Coverage.** Source-based clang coverage is measured over `dcfs/`,
   `bench/` and `tools/`, merged across the QEMU guests (step 7.2,
-  `.bazelrc`). CI job `coverage` runs `tools/coverage_gate.sh` (with
+  `.bazelrc`). CI job `coverage` runs `//tools:coverage_gate_tool` (with
   `--config=presubmit`, so the small and medium tiers only) against the
   committed baseline `dcfs/coverage_baseline.txt` (97.27 % lines, 83.97 %
   branches today). **The gate covers `dcfs/*.cc` only:** headers, `bench/`
-  and `tools/` are printed, not gated (`tools/coverage_gate.sh`, lines 7-8
-  and 55-58). The gate fails below the baseline on either number and
+  and `tools/` are printed, not gated (`ScopeOf` in
+  `tools/coverage_gate.cc`). The gate fails below the baseline on either number and
   reports a rise; the
   baseline only moves up by policy (`AGENTS.md`). Gaps that cannot be covered
   are listed with reasons in `docs/coverage.md`. **The limit:** the gate is on

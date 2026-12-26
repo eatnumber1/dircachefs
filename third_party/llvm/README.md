@@ -183,7 +183,7 @@ unpacked `bin/ld.lld` to see what else it needs. After a new LLVM or a new
 `KNOWN_NEEDED` what the new `toolchains_llvm` refers to), then build
 everything: a file the list leaves out shows up as a missing input or a
 dangling link. Change the version in
-`tools/toolchain_test.sh` and `tools/toolchain_fixtures/llvm_22.txt`, and
+`tools/toolchain_test.cc` and `tools/toolchain_fixtures/llvm_22.txt`, and
 `toolchain_runtime` in `tools/sbom/pins.json` (version, tag and the commit
 `git ls-remote` gives for the peeled tag). Then run the hermeticity build
 above, `--config=asan //dcfs/...` and `bazel build --config=ubsan //...`.

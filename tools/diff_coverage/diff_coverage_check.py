@@ -10,7 +10,7 @@ people run is diff_coverage_run.py, which finds both itself.
 AGENTS.md: new code arrives fully covered. The coverage gate compares only
 the total with the baseline, so a new uncovered branch passes while the total
 stays above it. This check reads Bazel's combined lcov (`bazel coverage`:
-DA and BRDA records, as tools/coverage_gate.sh reads it) and the changed
+DA and BRDA records, as tools/coverage_gate.cc reads it) and the changed
 lines of a commit range (`git diff -U0 FIRST^ LAST`), and names every added
 or touched line with no hit, and every branch of such a line that was never
 taken, unless docs/coverage.md lists it with a reason.
@@ -201,7 +201,7 @@ def load_exemptions(text):
 
 def is_test_source(name):
     """A test source or a test-only helper: what coverage measures is the
-    code under test, so these are never judged (as coverage_gate.sh)."""
+    code under test, so these are never judged (as coverage_gate.cc)."""
     return name.endswith("_test.cc") or "/testonly/" in name
 
 

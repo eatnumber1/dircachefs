@@ -1696,7 +1696,7 @@ the gate below runs only there. The baseline (small and medium tiers) is
 `dcfs/coverage_baseline.txt`: today 97.69% of the lines and 85.16% of the
 branches of `dcfs/*.cc`.
 
-The gate (step 8.1, `tools/coverage_gate.sh`, run by `.github/ci/coverage.sh`
+The gate (`//tools:coverage_gate_tool`, run by `.github/ci/coverage.sh`
 in the CI coverage job only, not in the local tiers): `dcfs/*.cc` line and
 branch coverage of the published report must not fall below the committed
 baseline `dcfs/coverage_baseline.txt` (`lines 97.69` and `branches 85.16` today,
@@ -1710,7 +1710,7 @@ coverage-baseline check) refuses a change of the baseline at merge that
 lowers a value or raises one to anything but a cited run.
 `bench/` and `tools/` (`fhtest.c` and `testutil.c` are test helpers) are
 printed, not gated. Self-check:
-`//tools:coverage_gate_self_check_test` runs the gate over canned lcovs below,
+`//tools:coverage_gate_test` runs the gate over canned lcovs below,
 equal to, within tolerance of and above a canned baseline (above passes with
 the note).
 

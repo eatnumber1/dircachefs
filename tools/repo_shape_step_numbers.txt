@@ -7,7 +7,7 @@
 
 .github/ci/badges.sh 1
 .github/ci/collect-logs.sh 1
-.github/ci/coverage.sh 4
+.github/ci/coverage.sh 3
 .github/ci/noisy.sh 1
 .github/ci/osv.sh 1
 .github/ci/prepare.sh 2
@@ -146,8 +146,6 @@ tools/BUILD.bazel 21
 tools/badges/BUILD.bazel 1
 tools/banned_symbols_fixture.cc 2
 tools/base/testutil.c 11
-tools/coverage_gate.sh 1
-tools/coverage_gate_self_check_test.sh 2
 tools/gated_files.h 1
 tools/kernel_bugs/BUILD.bazel 1
 tools/kernel_bugs/btrfs_failed_inode_read/BUILD.bazel 1
@@ -162,5 +160,3 @@ tools/repo_shape_self_check_test.py 1
 tools/reproducible_build.sh 3
 tools/sbom/BUILD.bazel 1
 tools/smoke_readonly.sh 1
-tools/toolchain_self_check_test.sh 1
-tools/toolchain_test.sh 1

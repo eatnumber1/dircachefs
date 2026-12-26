@@ -54,17 +54,6 @@ tree_files()
 # back while other packages wait.
 package(features = ["layering_check"])
 
-# The scripts of host_sh_tests and the scripts they run: read by
-# //test/qemu:host_script_commands_test.
-exports_files(
-    [
-        "coverage_gate_self_check_test.sh",
-        "toolchain_self_check_test.sh",
-        "toolchain_test.sh",
-    ],
-    visibility = ["//test/qemu:__pkg__"],
-)
-
 # The names of the libc and syscall functions whose result is a failure,
 # read by the generated clang-tidy configuration (failure_dropped.query).
 exports_files(
@@ -331,6 +320,7 @@ SHIPPED_BINARIES = [
     "//tools:buildbuddy_log",
     "//tools:ci_kernel_key",
     "//tools:ci_test_driver",
+    "//tools:coverage_gate_tool",
     "//tools:disk_cache_artifact",
     "//tools:commit_subjects",
     "//tools/base:fhtest",
@@ -1987,14 +1977,25 @@ genrule(
     toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
 )
 
-host_sh_test(
+cc_test(
     name = "toolchain_test",
     size = "small",
     timeout = "short",
-    srcs = ["toolchain_test.sh"],
-    args = ["$(location :cc_toolchain_info)"],
-    data = [":cc_toolchain_info"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    srcs = ["toolchain_test.cc"],
+    data = [
+        "toolchain_fixtures/gcc.txt",
+        "toolchain_fixtures/llvm_22.txt",
+        "toolchain_fixtures/llvm_23.txt",
+        ":cc_toolchain_info",
+    ],
+    env = {"INFO": "$(rootpath :cc_toolchain_info)"},
+    deps = [
+        ":script_test",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 7.1b: what the toolchain finds outside the workspace: the C library
@@ -2200,23 +2201,6 @@ cc_test(
     ],
 )
 
-# Self-check of toolchain_test: it must reject a host gcc and a clang of
-# another version (tools/toolchain_fixtures/; the version one moves with the pin).
-host_sh_test(
-    name = "toolchain_self_check_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["toolchain_self_check_test.sh"],
-    args = [
-        "$(location :toolchain_test.sh)",
-        "tools/toolchain_fixtures",
-    ],
-    data = [
-        "toolchain_test.sh",
-    ] + glob(["toolchain_fixtures/*.txt"]),
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
 # ---- Step 26.12: reproducible build -------------------------------------
 
 # The gate itself is `bazel run //tools:reproducible_build` (CI runs it): it
@@ -2277,20 +2261,56 @@ py_test(
 # Run by .github/ci/coverage.sh on the published lcov against
 # dcfs/coverage_baseline.txt (README.md, "Coverage"). Self-check: the gate over
 # canned lcovs below, equal to, within tolerance of and above a canned baseline.
-exports_files(["coverage_gate.sh"])
+cc_library(
+    name = "coverage_gate",
+    srcs = ["coverage_gate.cc"],
+    hdrs = ["coverage_gate.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
 
-host_sh_test(
-    name = "coverage_gate_self_check_test",
+cc_binary(
+    name = "coverage_gate_tool",
+    srcs = ["coverage_gate_main.cc"],
+    deps = [
+        ":coverage_gate",
+        "//dcfs:backing_syscalls",
+        "//dcfs:span_of",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "coverage_gate_test",
     size = "small",
     timeout = "short",
-    srcs = ["coverage_gate_self_check_test.sh"],
-    args = [
-        "$(rootpath coverage_gate.sh)",
-        "tools/coverage_gate_fixtures",
+    srcs = ["coverage_gate_test.cc"],
+    data = [":coverage_gate_tool"] + glob(["coverage_gate_fixtures/*"]),
+    env = {"COVERAGE_GATE_TOOL": "$(rootpath :coverage_gate_tool)"},
+    deps = [
+        ":coverage_gate",
+        ":script_test",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
-    data = [
-        "coverage_gate.sh",
-    ] + glob(["coverage_gate_fixtures/*"]),
 )
 
 # ---- Step 26.14: coverage determinism ----------------------------------

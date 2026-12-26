@@ -959,7 +959,7 @@ from the guests (`test/qemu/README.md`, "Coverage"; `docs/coverage.md`).
 Profiles are written in continuous mode so that a daemon killed mid-exit still
 leaves a complete profile, and counters are atomic.
 
-**The gate** (`tools/coverage_gate.sh`, CI job `coverage`): line and branch
+**The gate** (`//tools:coverage_gate_tool`, CI job `coverage`): line and branch
 coverage of `dcfs/*.cc` must not fall below the committed baseline
 `dcfs/coverage_baseline.txt`:
 
@@ -970,10 +970,10 @@ coverage of `dcfs/*.cc` must not fall below the committed baseline
 
 The baseline can only rise (russ, 2026-10-11: "You must not lower the coverage
 baseline. That's why it exists. Only ever increase it."). Any fall below the
-baseline, at two decimals, fails the job (`tools/coverage_gate.sh`); the 0.1
+baseline, at two decimals, fails the job (`tools/coverage_gate.cc`); the 0.1
 tolerance applies only to the note that a rise of 0.1 or more prints, naming the
 new baseline. The note does not fail the job. The gate is self-checked
-(`//tools:coverage_gate_self_check_test`) and fails on any branch count of 2^31
+(`//tools:coverage_gate_test`) and fails on any branch count of 3 * 2^30
 or more, which is a tooling artifact, not a count. The baseline began at 92.40%
 lines and 73.30% branches (step 8.1). Once, by hand, two `bazel coverage` runs
 of one commit were compared to measure the determinism the quiet kernel buys

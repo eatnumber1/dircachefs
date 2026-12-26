@@ -5,8 +5,8 @@
 # checks that the combined lcov report really has coverage in it (a harness
 # that silently stopped shipping profiles must not publish an empty report)
 # and copies it to ci-coverage/, which the workflow uploads. Then the gate
-# (step 8.1, tools/coverage_gate.sh): dcfs/*.cc lines and branches must match
-# dcfs/coverage_baseline.txt (not below it, and not 0.1 or more above it).
+# (tools/coverage_gate.h): dcfs/*.cc lines and branches must not be below
+# dcfs/coverage_baseline.txt.
 set -euo pipefail
 # Every Bazel client goes through the gate (tools/agents/README.md,
 # "bazel_gate"; ci_test_driver says why it runs on a CI runner).
@@ -27,6 +27,11 @@ if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 		--experimental_profile_include_primary_output
 		"--execution_log_compact_file=${DCFS_CI_PROFILE%.json.gz}.execlog.zst")
 fi
+# The gate's command, built and set aside before the tests: at the end the
+# runner is too full to build, and the coverage build shares bazel-bin.
+"${BAZEL[@]}" build //tools:coverage_gate_tool
+gate_tool="$(mktemp -d)/coverage_gate_tool"
+cp bazel-bin/tools/coverage_gate_tool "$gate_tool"
 status=0
 # Only what the tests need: `//...` also built the style findings and the IR
 # reports, which no test of this run reads and presubmit's first shard builds
@@ -52,12 +57,12 @@ if [ -s "$report" ]; then
 	# guest -> coverage disk -> lcov path, not only the unit tests'.
 	test/qemu/scripts/check-lcov.sh ci-coverage/coverage.lcov dcfs/main.cc
 	# The gate (step 8.1): dcfs/*.cc lines and branches against the committed
-	# baseline; it also fails when coverage rose by 0.1 or more, so that the
-	# baseline is raised in the commit that raised the coverage. A failure
+	# baseline; a rise of 0.1 or more adds a note to the job summary. A failure
 	# here fails the job, but the report above is already published.
 	# Its output also goes to ci-coverage/gate.txt: the badge step (26.28)
 	# reads the dcfs line from there.
-	tools/coverage_gate.sh ci-coverage/coverage.lcov dcfs/coverage_baseline.txt | tee ci-coverage/gate.txt || status=1
+	"$gate_tool" ci-coverage/coverage.lcov dcfs/coverage_baseline.txt \
+		${GITHUB_STEP_SUMMARY:+"$GITHUB_STEP_SUMMARY"} | tee ci-coverage/gate.txt || status=1
 else
 	echo "coverage.sh: no combined report at $report" >&2
 	status=1

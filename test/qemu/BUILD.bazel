@@ -7891,9 +7891,6 @@ filegroup(
         "//third_party/debian:scripts/ownership_test.sh",
         "//third_party/debian:scripts/version_check.sh",
         "//third_party/e2fsprogs:mke2fs_conf_test.sh",
-        "//tools:coverage_gate_self_check_test.sh",
-        "//tools:toolchain_self_check_test.sh",
-        "//tools:toolchain_test.sh",
         "cost_report_test.sh",
         "coverage_pipeline_test.sh",
         "guest_syntax_test.sh",
@@ -7934,7 +7931,6 @@ filegroup(
         "scripts/mkinitramfs.sh",
         "scripts/xfstests-notrun.sh",
         "//third_party/debian:scripts/lock_debs.sh",
-        "//tools:coverage_gate.sh",
     ],
     visibility = ["//tools:__pkg__"],  # host_sh_structure_test: it is complete
 )

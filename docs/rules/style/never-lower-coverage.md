@@ -1,7 +1,7 @@
 ---
 id: rule-never-lower-coverage
 kind: local
-mechanized: [//tools/diff_coverage:diff_coverage_test, //tools:coverage_gate_self_check_test, //tools:gated_files_test, //tools:history_gate_test]
+mechanized: [//tools/diff_coverage:diff_coverage_test, //tools:coverage_gate_test, //tools:gated_files_test, //tools:history_gate_test]
 audience: [author, style-review, correctness]
 strength: rule
 purpose: russ, 2026-10-11: "You must not lower the coverage baseline. That's why it exists. Only ever increase it."

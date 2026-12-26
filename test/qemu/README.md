@@ -1177,7 +1177,7 @@ source-based coverage and collects it from the guests:
 - Counter increments are atomic (`-fprofile-update=atomic` in `.bazelrc`): all
   the daemons of one test share one profile file per binary, so a plain
   increment loses updates and llvm-cov then prints a branch count of 4294967295
-  (`docs/coverage.md`, "Known coverage artifacts"; `tools/coverage_gate.sh`
+  (`docs/coverage.md`, "Known coverage artifacts"; `tools/coverage_gate.cc`
   fails on such a count). `bazel coverage --test_env=DCFS_KEEP_PROFRAW=1`
   keeps each test's profiles under `test.outputs/profraw/`;
   `--test_env=DCFS_FORCE_CPUS=<n>` overrides the vCPU count.
@@ -1231,13 +1231,13 @@ gate is disabled.
 | sbom_test (pins have SBOM entries) | `//tools/sbom:sbom_test` (test_every_pin_has_an_entry, test_pins_json_entry_removed_fails) |
 | ownership_test (Debian image root ownership) | `//third_party/debian:mkrootfs_test` (its `--skip-ownership` control image must be user-owned, the real one root-owned) |
 | rootfs_invariant_test (Debian rootfs matches tar) | `//third_party/debian:rootfs_invariant_self_check` (imports the real `header_problems`) |
-| the C++ toolchain is the pinned clang (7.1) | `//tools:toolchain_self_check_test` (the checker over a gcc and a wrong-version clang info file must fail) |
+| the C++ toolchain is the pinned clang (7.1) | `//tools:toolchain_test` (its own cases: a gcc and a wrong-version clang info file must be rejected) |
 | the coverage report has coverage in it (7.2) | `//test/qemu:coverage_pipeline_test` (an instrumented fixture: the function that ran has hits, the one that did not shows 0 hits; an empty lcov, a missing source and a covered function claimed uncovered are rejected by `check-lcov.sh`) |
 | the toolchain takes nothing from the host but glibc's runtime (7.1b: include list, C library files, configuration file, loaded libraries) | `//tools:toolchain_hermetic_self_check_test` (the real checker over a good probe and one probe per leak: a host include directory, a host `libc.a`, a host `libxml2` loaded, a second configuration file) |
 | the LLVM unpacking keeps what `toolchains_llvm` needs (7.1b skip list) | `//third_party/llvm:extract_test` (the real `extract.py` over a release-shaped archive: nothing the template or its tool list names is skipped, what is skipped is not written, no written link dangles, a wrong prefix fails; with `clangd` back in the skip list it fails naming it) |
 | a dynamic guest binary's libraries come from the sysroot (7.1b) | `//test/qemu:mkinitramfs_test` (libc and the interpreter equal the sysroot's; a failing readelf and a library missing from the sysroot fail the script) |
 | the shipped outputs are reproducible (26.12) | `//tools:repro_compare_self_check_test` (the comparison over a binary that embeds the build date: identical files pass, two builds at different times fail and the report names the date string); the gate is `bazel run //tools:reproducible_build` (CI job `reproducible`) |
-| `dcfs/*.cc` coverage does not fall below the committed baseline (8.1; a rise passes with a note naming the new baseline) | `//tools:coverage_gate_self_check_test` (the real gate over canned lcovs: below fails with the numbers, equal and within 0.1 pass, 0.1 above passes with the note) |
+| `dcfs/*.cc` coverage does not fall below the committed baseline (8.1; a rise passes with a note naming the new baseline) | `//tools:coverage_gate_test` (the real gate over canned lcovs: below fails with the numbers, equal and within 0.1 pass, 0.1 above passes with the note) |
 | every line and branch a change adds or touches has a hit in the coverage report or is listed in `docs/coverage.md` (25.39a) | `//tools/diff_coverage:diff_coverage_test` (the real check over an lcov file and diffs: an uncovered new branch, line, dead block and unknown new file refused naming file and line; a covered change, a listed line, a deletion and an untouched uncovered line accepted) |
 | banned symbols in `//dcfs:main_static` (26.8; the crash symbols since 25.9b) | `//tools:banned_symbols_self_check_test` (the real checker and deny list over a program that calls `realpath`; an allow line's `via` silences only the functions it names, and never a reference from data) |
 | the ASan build reports and dies (C++ runtime linked, 7.1) | `//dcfs:asan_runtime_test` (only under `--config=asan`: alloc-dealloc-mismatch must kill the process) |
