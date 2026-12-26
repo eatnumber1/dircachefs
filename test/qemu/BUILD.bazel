@@ -9087,28 +9087,61 @@ tla_trace_test(
     unit = True,
 )
 
-# Step 26.17: the per-test cost lines of an xfstests shard (guest/xfstests.sh:
-# wall time, the daemon's CPU, the disks' I/O) of a dcfs run and of a native run
-# side by side, so that 17.3 can say where the slow tests spend their time.
-py_library(
+# The per-test cost lines of an xfstests shard (guest/xfstests.sh: wall time,
+# the daemon's CPU, the disks' I/O) of a dcfs run and of a native run side by
+# side, which says where the slow tests spend their time.
+cc_library(
+    name = "xfstests_costs_lib",
+    srcs = ["xfstests_costs.cc"],
+    hdrs = ["xfstests_costs.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2",
+    ],
+)
+
+cc_binary(
     name = "xfstests_costs",
-    srcs = ["scripts/xfstests_costs.py"],
-    imports = ["scripts"],
+    testonly = True,
+    srcs = ["xfstests_costs_main.cc"],
+    deps = [
+        ":xfstests_costs_lib",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
-py_binary(
-    name = "xfstests_costs_bin",
-    srcs = ["scripts/xfstests_costs.py"],
-    main = "scripts/xfstests_costs.py",
-)
-
-py_test(
+cc_test(
     name = "xfstests_costs_test",
     size = "small",
-    srcs = ["scripts/xfstests_costs_test.py"],
-    main = "scripts/xfstests_costs_test.py",
-    deps = [":xfstests_costs"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    srcs = ["xfstests_costs_test.cc"],
+    data = [":xfstests_costs"],
+    env = {"XFSTESTS_COSTS": "$(rootpath :xfstests_costs)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":xfstests_costs_lib",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 26.17: scripts/xfstests-notrun.sh reads the results line in its new form.
