@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The escapes by example. That every text of up to three bytes escapes to
+// printable forms and back is proved: //tools/parser_proof:escape_3_bytes.
 #include "bedrock/escape.h"
 
 #include <optional>
@@ -13,17 +15,6 @@ namespace {
 
 using ::testing::Eq;
 using ::testing::Optional;
-
-std::string HexForMessage(std::string_view bytes) {
-  static constexpr std::string_view kDigits = "0123456789abcdef";
-  std::string out;
-  for (char byte : bytes) {
-    auto c = static_cast<unsigned char>(byte);
-    out += kDigits[c >> 4];
-    out += kDigits[c & 15U];
-  }
-  return out;
-}
 
 TEST(EscapeBytesTest, PlainTextIsUnchanged) {
   EXPECT_EQ(EscapeBytes(""), "");
@@ -72,45 +63,6 @@ TEST(UnescapeBytesTest, RejectsMalformedInput) {
   EXPECT_EQ(UnescapeBytes("\""), std::nullopt);
   // Upper-case hex digits are not what the escaper emits either.
   EXPECT_EQ(UnescapeBytes("\\xFF"), std::nullopt);
-}
-
-// Every byte string of length 0 to 3: the escape is printable ASCII on one
-// line, and unescaping gives the bytes back.
-TEST(EscapeBytesTest, ExhaustiveRoundTripUpToLengthThree) {
-  // Plain ifs, not ASSERT_*: 16.7 million strings, and an unoptimized build.
-  bool ok = true;
-  std::string escaped, back;
-  auto check = [&](std::string_view bytes) {
-    escaped.clear();
-    AppendEscapedBytes(bytes, escaped);
-    bool printable = true;
-    // As a signed char, a byte from 0x80 is below 0x20.
-    for (char c : escaped) {
-      if (c < 0x20 || c > 0x7e) printable = false;
-    }
-    back.clear();
-    if (!printable || !AppendUnescapedBytes(escaped, back) || back != bytes) {
-      if (ok) {
-        ADD_FAILURE() << "does not round-trip: " << HexForMessage(bytes)
-                      << " escapes to " << escaped;
-      }
-      ok = false;
-    }
-  };
-  check("");
-  char buf[3];
-  for (int a = 0; a < 256; ++a) {
-    buf[0] = static_cast<char>(a);
-    check(std::string_view(buf, 1));
-    for (int b = 0; b < 256; ++b) {
-      buf[1] = static_cast<char>(b);
-      check(std::string_view(buf, 2));
-      for (int c = 0; c < 256; ++c) {
-        buf[2] = static_cast<char>(c);
-        check(std::string_view(buf, 3));
-      }
-    }
-  }
 }
 
 }  // namespace

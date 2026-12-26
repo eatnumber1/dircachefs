@@ -155,9 +155,6 @@ cc_library(
     visibility = ["//visibility:public"],
     hdrs = ["escape.h"],
     srcs = ["escape.cc"],
-    # Optimized even in a fastbuild: the exhaustive test below calls it 33
-    # million times and the unit-test guest gives a test 60 seconds.
-    copts = ["-O2"],
 )
 
 # The passkey of FileDescriptor's raw int (fd_raw.h): only the syscall layer

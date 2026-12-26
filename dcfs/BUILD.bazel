@@ -420,12 +420,9 @@ wrapped_qemu_cc_test(
 
 cc_test(
     name = "escape_test",
-    # Exhaustive over all byte strings up to length 3 (16.7 million), about
-    # 17 s even optimized: a presubmit test, not a constant one.
-    size = "medium",
-    timeout = "moderate",
+    size = "small",
+    timeout = "short",
     srcs = ["escape_test.cc"],
-    copts = ["-O2"],
     deps = [
       "//bedrock:escape",
       "@googletest//:gtest_main",
