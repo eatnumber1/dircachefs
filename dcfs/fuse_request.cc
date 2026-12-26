@@ -42,13 +42,13 @@ namespace {
 // The status of a failed write of a reply, of errno `error_number`. The
 // kernel's write of a reply fails with ENOENT when the connection was
 // aborted, or no request it read has the reply's unique id
-// (fs/fuse/dev.c:fuse_dev_do_write, Linux v6.18). libfuse 3.18.2 took it as
-// "interrupted", but the kernel waits out an interrupted request the daemon
-// has read (fs/fuse/dev.c:request_wait_answer).
+// (fs/fuse/dev.c:fuse_dev_do_write, Linux v6.18): not an interrupt, which the
+// kernel waits out once the daemon has read the request (request_wait_answer).
 // It is no failure of dcfs, so it is not marked as produced by it (the handler
 // logs only what ProducedByDcfs says), but why the kernel stopped waiting is
 // open (F605), so it is logged below ERROR.
 // Pinned: FuseDeviceFactsTest.AReplyWithNoPendingRequestFailsWithEnoent
+// Pinned: FusectlFactsTest.AnAbortedConnectionTakesNoReplyAndReadsEnodev
 absl::Status ReplyOutcomeToStatus(int error_number, std::string_view message) {
   if (error_number != ENOENT) {
     return ProducedErrnoToStatus(error_number, message);

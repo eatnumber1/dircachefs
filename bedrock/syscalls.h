@@ -660,6 +660,7 @@ absl::Status umount2(std::string_view target, int flags);
 // number" on Linux 6.12 and 6.18: a stale dying one listed ahead of a live
 // one with the number answers ENODEV for it. Read ENODEV as gone only after
 // ENOSYS (alive, no quota operations) from the same file once it existed.
+// Pinned: FusectlFactsTest.TheProbeWaitsForAPlainUnmountsTeardown
 absl::Status quotactl(int cmd, std::optional<std::string_view> special, int id,
                       void *addr);
 

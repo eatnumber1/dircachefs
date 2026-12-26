@@ -193,19 +193,22 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
       // polls again, which waits for the next message.
       case EAGAIN:
         return true;
-      // The connection is gone: an unmount (fs/fuse/dev.c:fuse_dev_do_read,
-      // Linux v7.3-rc7), as libfuse took it.
+      // The connection is gone, as libfuse took it: an unmount, or an abort
+      // through fusectl, which reads ECONNABORTED only where the server was
+      // granted FUSE_ABORT_ERROR, as dcfs is not (fs/fuse/dev.c:
+      // fuse_dev_do_read, Linux v7.3-rc7).
+      // Pinned: FusectlFactsTest.TheProbeWaitsForAPlainUnmountsTeardown
+      // Pinned: FusectlFactsTest.AnAbortedConnectionTakesNoReplyAndReadsEnodev
       case ENODEV:
         device_gone_ = true;
         return false;
-      // Any other ends the loop with it: ECONNABORTED, the connection
-      // aborted through fusectl (the same function). None else is known:
-      // no read of the device returns ENOENT, which libfuse read again, nor
-      // EINTR: the one wait a signal interrupts is the wait for a request,
-      // and with O_NONBLOCK fuse_dev_do_read returns EAGAIN before it
-      // (fs/fuse/dev.c, Linux v6.12 and v7.3). The device is non-blocking
-      // whoever opened it (libfuse's mount, dcfs's from slice f): Run sets
-      // O_NONBLOCK before its first read (SetNonBlocking, pinned by
+      // Any other ends the loop with it. None is known: no read of the
+      // device returns ENOENT, which libfuse read again, nor EINTR: the one
+      // wait a signal interrupts is the wait for a request, and with O_NONBLOCK
+      // fuse_dev_do_read returns EAGAIN before it (fs/fuse/dev.c, Linux v6.12
+      // and v7.3). The device is non-blocking whoever opened it (libfuse's
+      // mount, dcfs's from slice f): Run sets O_NONBLOCK before its first read
+      // (SetNonBlocking, pinned by
       // SessionLoopDrainTest.ReadsTheDeviceNonBlocking), and the daemon
       // reads it only inside Run (a drain runs inside a request Run serves).
       default:

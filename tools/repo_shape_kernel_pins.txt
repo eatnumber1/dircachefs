@@ -25,7 +25,6 @@ dcfs/backing.h|fs/ext4/ioctl.c:ext4_ioctl_setflags|write|1
 dcfs/backing.h|fs/btrfs/ioctl.c:btrfs_ioctl_shutdown fs/ext4/ioctl.c:ext4_ioctl_shutdown fs/xfs/xfs_ioctl.c:xfs_file_ioctl|write|1
 dcfs/backing_filesystem.cc|fs/ext4/ioctl.c:ext4_ioctl_checkpoint|write|1
 dcfs/backing_filesystem.h|fs/f2fs/super.c|write|1
-dcfs/backing_filesystem.h|fs/nfs/inode.c:nfs_getattr fs/nfs/nfs4proc.c|write|1
 dcfs/cache_fs_regime.cc|fs/ext4/super.c:_ext4_show_options|write|1
 dcfs/cache_fs_regime.cc|fs/ext4/super.c:_ext4_show_options fs/ext4/sysfs.c:ext4_register_sysfs|write|1
 dcfs/context.h|fs/fs-writeback.c:wb_check_old_data_flush mm/page-writeback.c:dirty_writeback_interval|write|1
@@ -53,10 +52,8 @@ dcfs/fuse_wire.h|include/uapi/linux/fuse.h|write|1
 dcfs/fuse_wire.h|fs/fuse/dev.c:fuse_dev_do_write|write|2
 dcfs/fuse_wire.h|fs/fuse/dev.c|write|1
 dcfs/main.cc|drivers/char/mem.c fs/fuse/dev.c|write|1
-dcfs/metadata_cache.cc|fs/backing-file.c:backing_file_mmap|write|1
 dcfs/mount_dcfs.cc|fs/proc_namespace.c|write|1
 dcfs/mount_holders.cc|fs/nfs/inode.c|write|1
-dcfs/mount_holders.h|fs/fuse/dir.c:fuse_update_get_attr fs/proc/task_mmu.c:show_map_vma|write|1
 dcfs/proc_status.cc|fs/proc/array.c|write|1
 dcfs/remount.cc|fs/fuse/inode.c|write|1
 dcfs/remount.cc|fs/namespace.c|write|1
@@ -69,7 +66,6 @@ bedrock/syscalls.h|include/linux/dirent.h|write|1
 bedrock/syscalls.h|fs/sync.c:ksys_sync_file_range|write|1
 dcfs/termination_signals.h|kernel/signal.c:sig_ignored|write|1
 dcfs/termination_signals.h|kernel/signal.c:flush_signal_handlers|write|1
-dcfs/written_files.h|mm/mmap.c|write|1
 dcfs/backing.cc|fs/kernfs/inode.c fs/kernfs/symlink.c fs/namei.c fs/proc/base.c fs/proc/self.c|identity|1
 dcfs/backing.cc|fs/nfs/inode.c:nfs_fhget|identity|1
 dcfs/backing.cc|fs/fat/inode.c:fat_read_root|identity|1
@@ -108,9 +104,7 @@ dcfs/dir_cache_fs.h|fs/fuse/inode.c:fuse_conn_destroy|identity|1
 dcfs/dir_cache_fs.h|fs/fuse/dir.c|identity|1
 dcfs/fuse_request.cc|kernel/capability.c:capable_wrt_inode_uidgid|identity|1
 dcfs/fuse_wire.h|fs/fuse/inode.c:process_init_limits|identity|1
-dcfs/fusectl.cc|fs/fuse/control.c:fuse_control_sb|identity|1
 dcfs/fusectl.h|fs/fuse/inode.c:fuse_init fs/super.c:mount_capable|identity|1
-dcfs/fusectl.h|fs/fuse/control.c:fuse_ctl_add_conn|identity|1
 dcfs/kernel_cache.h|fs/file_attr.c:vfs_fileattr_set fs/fuse/ioctl.c:fuse_fileattr_set|identity|1
 dcfs/metadata_cache.h|fs/ext4/ext4.h fs/fuse/dir.c fs/stat.c|identity|1
 dcfs/mount_dcfs.cc|fs/proc_namespace.c|identity|2
@@ -124,7 +118,6 @@ dcfs/startup_channel.cc|net/unix/af_unix.c:unix_release_sock|identity|1
 dcfs/subvolume.h|include/uapi/linux/btrfs_tree.h|identity|1
 dcfs/superblock_probe.cc|block/bdev.c:lookup_bdev|identity|1
 bedrock/syscalls.h|fs/namei.c|identity|1
-bedrock/syscalls.h|fs/quota/quota.c:quotactl_block fs/super.c:user_get_super|identity|1
 bedrock/syscalls.h|fs/fuse/inode.c|identity|1
 dcfs/termination_signals.cc|kernel/signal.c:sig_ignored|identity|1
 dcfs/backing.cc|fs/btrfs/super.c fs/ext4/super.c fs/xfs/xfs_super.c|other|1
@@ -158,10 +151,6 @@ dcfs/fuse_request.h|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
 dcfs/fuse_wire.cc|include/uapi/linux/fuse.h|other|1
 dcfs/fuse_wire.h|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
 dcfs/fuse_wire.h|include/uapi/linux/fuse.h|other|1
-dcfs/fusectl.cc|fs/super.c:get_anon_bdev|other|1
-dcfs/fusectl.h|fs/fuse/control.c:fuse_control_sb|other|1
-dcfs/fusectl.h|fs/fuse/control.c:FUSE_CTL_SUPER_MAGIC|other|1
-dcfs/main.cc|fs/fuse/dev.c:fuse_dev_release|other|1
 dcfs/main.cc|fs/exec.c:do_execveat_common|other|1
 dcfs/mount_context.h|security/selinux/hooks.c|other|1
 dcfs/mount_dcfs.cc|fs/namespace.c|other|1
@@ -173,8 +162,7 @@ dcfs/mount_holders.cc|fs/proc_namespace.c:mounts_open_common|other|1
 dcfs/mounts_below.cc|fs/overlayfs/params.c:ovl_unescape|other|1
 dcfs/mounts_below.cc|fs/overlayfs/params.c:ovl_kern_path fs/overlayfs/params.c:ovl_parse_param_split_lowerdirs fs/overlayfs/params.c:ovl_show_options fs/overlayfs/super.c:ovl_get_workdir include/linux/seq_file.h:seq_show_option|other|1
 dcfs/proc_status.h|fs/proc/array.c|other|1
-dcfs/remount.cc|fs/fuse/dev.c|other|1
-dcfs/session_loop.cc|fs/fuse/dev.c:fuse_dev_do_read|other|2
+dcfs/session_loop.cc|fs/fuse/dev.c:fuse_dev_do_read|other|1
 dcfs/session_loop.cc|fs/fuse/dev.c|other|1
 dcfs/session_loop.cc|include/uapi/linux/fuse.h|other|1
 dcfs/subvolume.h|include/uapi/linux/btrfs.h|other|1

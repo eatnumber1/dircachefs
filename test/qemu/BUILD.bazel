@@ -5450,47 +5450,56 @@ kernel_facts_test(
     ],
 )
 
-# What the kernel does with a file still open on a dcfs mount whose daemon is
-# gone (guest/kernel_facts_dead_mount_test.cc, F1555): passthrough writes go
-# on; the writer can be found (fdinfo's mount id, flags and inode, the handle
-# through /proc/self/fd) after a SIGKILL or a SIGTERM and after `umount -l`;
+# What the kernel does with a file still open on a passthrough mount whose
+# server is gone (guest/kernel_facts_dead_mount_test.cc, F1555), without dcfs:
+# writes go on; the writer can be found (fdinfo's mount id, flags and inode,
+# the handle through /proc/self/fd), also after `umount -l`;
 # its last close is a close event of the backing file. On 6.12, 6.18 and the
 # latest kernel.
 kernel_facts_test(
     name = "kernel_facts_dead_mount_test",
     size = "small",
-    srcs = ["guest/kernel_facts_dead_mount_test.cc"],
-    dcfs = True,
+    srcs = [
+        "guest/kernel_facts_dead_mount_test.cc",
+        "guest/raw_fuse.h",
+    ],
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":fuse_read_buffer",
         ":guest",
+        ":observed",
         "//bedrock:backing_syscalls",
+        "//dcfs:fuse_wire",
+        "//dcfs:linux_uapi_fuse",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
-        "//bedrock:syscalls_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:capabilities",
         "//dcfs/testonly:files",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 )
 
-# What dcfs's own detached fusectl mount shows of a dead dcfs mount's FUSE
-# connection (guest/kernel_facts_fusectl_test.cc, F1630): the same
-# connections as /sys/fs/fuse/connections; a connection's directory lives
-# while the dead mount is attached, a file on it is open or a mapping of one
-# is mapped, and goes with the last of them; its going is an IN_DELETE from
-# Linux 6.17 on and no event on 6.12; a passthrough read through a dead
-# mount moves the backing atime. On 6.12, 6.18 and the latest kernel. The
-# guest's sampler never mounts fusectl here (no_sampler_fusectl): a second
-# holder of the one superblock would make the remount half of
-# ARemountedFusectlRenumbersALiveConnection depend on timing (F3023, F4019).
+# What a detached fusectl mount, as dcfs makes one, shows of a dead
+# passthrough mount's FUSE connection (guest/kernel_facts_fusectl_test.cc,
+# F1630), without dcfs: the same connections as /sys/fs/fuse/connections; a
+# connection's directory lives while the dead mount is attached, a file on it
+# is open or a mapping of one is mapped, and goes with the last of them; its
+# going is an IN_DELETE from Linux 6.17 on and no event on 6.12; a passthrough
+# read through a dead mount moves the backing atime. The guest's sampler never
+# mounts fusectl here (no_sampler_fusectl): a second holder of the superblock
+# would make ARemountedFusectlRenumbersALiveConnection depend on timing (F3023,
+# F4019).
 kernel_facts_test(
     name = "kernel_facts_fusectl_test",
     size = "small",
@@ -5498,7 +5507,6 @@ kernel_facts_test(
         "guest/kernel_facts_fusectl_test.cc",
         "guest/raw_fuse.h",
     ],
-    dcfs = True,
     no_sampler_fusectl = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
@@ -5519,6 +5527,7 @@ kernel_facts_test(
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/log",
@@ -5533,8 +5542,8 @@ kernel_facts_test(
     ],
 )
 
-# What the kernel does with a shared writable mapping of a dcfs file whose
-# descriptor is closed (guest/kernel_facts_mapping_test.cc, F3014): every
+# What the kernel does with a shared writable mapping of a passthrough file
+# whose descriptor is closed (guest/kernel_facts_mapping_test.cc, F3014): every
 # path a mapping reaches the file by, and what each changes (a store the
 # data and times, MADV_REMOVE the capability and the set-id bits too, none
 # a name, the size or another xattr); no FORGET of the file while it is
@@ -5543,13 +5552,19 @@ kernel_facts_test(
 cc_library(
     name = "kernel_facts_mapping_lib",
     testonly = 1,
-    srcs = ["guest/kernel_facts_mapping_test.cc"],
+    srcs = [
+        "guest/kernel_facts_mapping_test.cc",
+        "guest/raw_fuse.h",
+    ],
     alwayslink = True,
     deps = [
         ":timestamps",
-        ":daemon_costs",
+        ":fuse_read_buffer",
         ":guest",
+        ":observed",
         "//bedrock:backing_syscalls",
+        "//dcfs:fuse_wire",
+        "//dcfs:linux_uapi_fuse",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
@@ -5557,7 +5572,9 @@ cc_library(
         "//dcfs/testonly:capabilities",
         "//dcfs/testonly:files",
         "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -5565,6 +5582,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
         "@googletest//:gtest",
     ],
 )
@@ -5576,26 +5594,37 @@ cc_library(
 cc_library(
     name = "kernel_facts_lease_lib",
     testonly = 1,
-    srcs = ["guest/kernel_facts_lease_test.cc"],
+    srcs = [
+        "guest/kernel_facts_lease_test.cc",
+        "guest/raw_fuse.h",
+    ],
     alwayslink = True,
     deps = [
         ":backing_probes",
-        "//dcfs/testonly:process",
-        ":daemon_costs",
+        ":fuse_read_buffer",
         ":guest",
+        ":observed",
         "//bedrock:backing_syscalls",
+        "//dcfs:fuse_wire",
+        "//dcfs:linux_uapi_fuse",
+        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//dcfs:termination_signals",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@googletest//:gtest",
     ],
 )
@@ -5604,9 +5633,6 @@ cc_library(
     name = "kernel_facts_lease_test_" + fstype,
     size = "small",
     srcs = [],
-    dcfs = True,
-    # testutil: the barriers wait on the daemon's counters file.
-    data = ["//tools/base:testutil"],
     disks = [("vdb", fstype, "320M")],
     deps = [
         ":kernel_facts_lease_lib",
@@ -5661,9 +5687,6 @@ cc_library(
     name = "kernel_facts_mapping_test_" + fstype,
     size = "small",
     srcs = [],
-    dcfs = True,
-    # testutil: the barriers wait on the daemon's counters file.
-    data = ["//tools/base:testutil"],
     disks = [("vdb", fstype, "320M")],
     deps = [
         ":kernel_facts_mapping_lib",

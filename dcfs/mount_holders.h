@@ -17,6 +17,8 @@
 // still has the mount lists it in /proc/PID/mountinfo, in decimal. The mount
 // is named by its connection's number (held_mounts.h): the minor of the
 // device 0:N.
+// Pinned: FindTheWriterTest.AfterAKill
+// Pinned: FusectlFactsTest.MappingAfterUmountLAfterAKill
 //
 // Nothing here fails the refusal that asks: what cannot be read is counted
 // and said, and a program that exits meanwhile is no loss.

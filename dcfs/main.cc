@@ -296,8 +296,8 @@ absl::StatusOr<DaemonDirs> OpenDaemonDirs() {
 // device's only descriptor (no clone_fd: SessionLoop is single-threaded; no
 // io_uring: Init does not grant FUSE_OVER_IO_URING; the kernel holds none
 // past the mount), and its release aborts the connection (Linux 7.3-rc7,
-// fs/fuse/dev.c:fuse_dev_release). CloseDevice closes the /dev/null after
-// the session's end.
+// fs/fuse/dev.c:fuse_dev_release). CloseDevice closes the /dev/null at the end.
+// Pinned: DeadMountFactsTest.CachedNamesAndAttributesAnswerTheRestIsENOTCONN
 void AbortConnection(const FileDescriptor &device,
                      const FileDescriptor &dev_null) {
   if (absl::Status replaced = syscalls::dup2(dev_null, device);

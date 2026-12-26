@@ -208,12 +208,12 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // takes no lock a request being served holds (fc->killsb shared,
   // fi->lock; no i_rwsem: fs/fuse/notify.c:fuse_notify_inval_inode,
   // fs/fuse/inode.c:fuse_reverse_inval_inode (Linux v7.3-rc7)), so it may be
-  // sent from inside the handler of a request on `ino` (docs/design.md,
-  // "Ioctls"). An inode the kernel does not hold has nothing cached to drop:
-  // OK. Fails with the write's errno; from a request's handler, EINVAL from
-  // an aborted connection is the one cause.
+  // sent from a handler of a request on `ino`. An inode the kernel does not
+  // hold: OK. Fails with the write's errno; from a request's handler, only
+  // with EINVAL, of an aborted connection, from Linux 7.2 on.
   // Pinned: FuseInvalInodeFactsTest.ItIsTakenWhileARequestOnTheInodeIsServed
   // Pinned: FuseInvalInodeFactsTest.AnInodeNotHeldIsEnoent
+  // Pinned: FusectlFactsTest.AnAbortedConnectionTakesNoReplyAndReadsEnodev
   absl::Status DropAttributes(uint64_t ino) override;
 
  private:

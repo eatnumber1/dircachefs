@@ -71,6 +71,7 @@ bool ConnectionLives(const FileDescriptor &fusectl,
   // This run's mount got the number, which a live superblock never shares
   // (fs/super.c:get_anon_bdev hands out free minors only): the connection
   // had died.
+  // Pinned: FindTheWriterTest.AfterAKill
   if (own == connection.number) return false;
   absl::StatusOr<struct stat> dir =
       BackingFstatat(fusectl, absl::StrCat(connection.number));
@@ -81,7 +82,9 @@ bool ConnectionLives(const FileDescriptor &fusectl,
   // (fuse_ctl_add_dentry: new_inode, get_next_ino; Linux v6.12, v7.3-rc7).
   // This run's mount has pinned the superblock since the start read the
   // number, so another number means a new directory: a new connection got
-  // the number (kernel_facts_fusectl_test, AReusedNumberIsANewDirectory).
+  // the number.
+  // Pinned: FusectlFactsTest.ARemountedFusectlRenumbersALiveConnection
+  // Pinned: FusectlFactsTest.AReusedNumberIsANewDirectory
   return !connection.directory.has_value() ||
          dir->st_ino == *connection.directory;
 }

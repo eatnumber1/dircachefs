@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What the kernel does with a file still open on a dcfs mount whose daemon is
-// gone (F1555): a SIGKILL (the connection aborted, no DESTROY) or a SIGTERM
-// (DESTROY), then perhaps `umount -l`. A passthrough write needs no daemon, so
+// What the kernel does with a file still open on a FUSE mount whose server is
+// gone (F1555): dead (the connection aborted, no DESTROY) or stopped in order,
+// then perhaps `umount -l`. The server is the test's own (raw_fuse.h), with
+// passthrough, as dcfs's mount. A passthrough write needs no daemon, so
 // a writer goes on changing the backing file; these facts are what a later
 // dcfs can learn of such a writer: where it is (/proc's fdinfo, the file's
 // mount id and handle) and when it is gone (the close events of the backing
@@ -43,13 +44,13 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "bedrock/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {
@@ -245,34 +246,30 @@ absl::StatusOr<std::vector<std::string>> Drain(
   }
 }
 
-// With the daemon gone, a passthrough write still reaches the backing file
+// With the server gone, a passthrough write still reaches the backing file
 // (fs/fuse/file.c:fuse_file_write_iter, fs/fuse/passthrough.c:
 // fuse_passthrough_write_iter: no connection check); on a file with a
 // capability the dead mount's ENOTCONN counts as no capability
 // (security/commoncap.c:cap_inode_need_killpriv), so the backing filesystem
 // removes it alone; a setuid bit a caller without CAP_FSETID must clear is a
 // SETATTR the dead mount refuses (fs/attr.c:setattr_should_drop_suidgid).
-TEST(DeadMountFactsTest, PassthroughWritesGoOnWithoutTheDaemon) {
+TEST(DeadMountFactsTest, PassthroughWritesGoOnWithoutTheServer) {
   std::string src = Path(TestTmp(), "dead_src");
-  std::string mnt = Path(TestTmp(), "dead_mnt");
   ASSERT_THAT(Mkdir(src), IsOk());
-  ASSERT_THAT(Mkdir(mnt), IsOk());
   ASSERT_THAT(MakeFile(Path(src, "plain"), 0644), IsOk());
   ASSERT_THAT(MakeFile(Path(src, "cap"), 0644), IsOk());
   ASSERT_THAT(MakeFile(Path(src, "setuid"), 04755), IsOk());
   ASSERT_THAT(SetFileCapability(Path(src, "cap")), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start(
-          {.source = src, .mountpoint = mnt, .cache_db = "/cache/dead.db"}));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor plain,
-                       syscalls::open(Path(mnt, "plain"), O_WRONLY));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor cap,
-                       syscalls::open(Path(mnt, "cap"), O_WRONLY));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor setuid,
-                       syscalls::open(Path(mnt, "setuid"), O_WRONLY));
-  ASSERT_THAT(daemon->Kill(), IsOk());
-  EXPECT_THAT(daemon->Reap(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> server,
+                       MountMirror("dead_mnt", src));
+  auto open = [&server](std::string_view name) {
+    return server->Serve(
+        [&] { return syscalls::open(server->In(name), O_WRONLY); });
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor plain, open("plain"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor cap, open("cap"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor setuid, open("setuid"));
+  ASSERT_THAT(server->Die(), IsOk());
 
   EXPECT_EQ(Result(BackingPwrite(plain, "x\n", 2, 0).status()), "ok");
   EXPECT_THAT(ReadFileToString(Path(src, "plain")),
@@ -295,42 +292,43 @@ TEST(DeadMountFactsTest, PassthroughWritesGoOnWithoutTheDaemon) {
   for (FileDescriptor *fd : {&plain, &cap, &setuid}) {
     EXPECT_EQ(Result(fd->Close()), "ENOTCONN");
   }
-  EXPECT_THAT(BackingUmount2(mnt, 0), IsOk());
+  EXPECT_THAT(BackingUmount2(server->mountpoint(), 0), IsOk());
 }
 
-// What a dead mount still answers (F1625): dcfs's timeouts never end, and the
-// abort invalidates nothing (fs/fuse/dev.c:fuse_abort_conn, fuse_chan_abort
-// at v7.3-rc7), so a cached name (fs/fuse/dir.c:fuse_dentry_revalidate), a
-// missing name (a nodeid 0 reply: fuse_lookup_name) and cached attributes
-// (fuse_update_get_attr) answer, and so does a passthrough read
-// (fs/fuse/passthrough.c:fuse_passthrough_read_iter). What needs a request
-// gets -ENOTCONN (fs/fuse/dev.c:fuse_get_req tests `connected`): a new name,
-// an open, a readdir and a statfs.
+// What a dead mount still answers (F1625) of names and attributes replied with
+// timeouts that never end, as dcfs's: the abort invalidates nothing
+// (fs/fuse/dev.c:fuse_abort_conn, fuse_chan_abort at v7.3-rc7), so a cached
+// name (fs/fuse/dir.c:fuse_dentry_revalidate), a missing name (a nodeid 0
+// reply: fuse_lookup_name) and cached attributes (fuse_update_get_attr)
+// answer, and so does a passthrough read (fs/fuse/passthrough.c:
+// fuse_passthrough_read_iter). What needs a request gets -ENOTCONN
+// (fs/fuse/dev.c:fuse_get_req tests `connected`): a new name, an open, a
+// readdir and a statfs.
 TEST(DeadMountFactsTest, CachedNamesAndAttributesAnswerTheRestIsENOTCONN) {
   std::string src = Path(TestTmp(), "cached_src");
-  std::string mnt = Path(TestTmp(), "cached_mnt");
   ASSERT_THAT(Mkdir(src), IsOk());
-  ASSERT_THAT(Mkdir(mnt), IsOk());
   ASSERT_THAT(Mkdir(Path(src, "dir")), IsOk());
   ASSERT_THAT(MakeFile(Path(src, "seen"), 0644), IsOk());
   ASSERT_THAT(MakeFile(Path(src, "unseen"), 0644), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start(
-          {.source = src, .mountpoint = mnt, .cache_db = "/cache/cached.db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> server,
+                       MountMirror("cached_mnt", src));
+  std::string mnt = server->mountpoint();
+  auto stat_of = [&mnt](std::string_view name) {
+    return BackingFstatat(DirFd::kCwd, Path(mnt, name));
+  };
   ASSERT_OK_AND_ASSIGN(struct stat before,
-                       BackingFstatat(DirFd::kCwd, Path(mnt, "seen")));
-  EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, Path(mnt, "missing")).status()),
+                       server->Serve([&] { return stat_of("seen"); }));
+  EXPECT_EQ(Result(server->Serve([&] { return stat_of("missing"); }).status()),
             "ENOENT");
-  ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
-                       syscalls::open(Path(mnt, "seen"), O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor dir,
-      BackingOpenat(DirFd::kCwd, Path(mnt, "dir"), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader, server->Serve([&] {
+    return syscalls::open(Path(mnt, "seen"), O_RDONLY);
+  }));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir, server->Serve([&] {
+    return BackingOpenat(DirFd::kCwd, Path(mnt, "dir"), O_RDONLY | O_DIRECTORY);
+  }));
   ASSERT_OK_AND_ASSIGN(FileDescriptor root,
                        BackingOpenat(DirFd::kCwd, mnt, O_PATH | O_DIRECTORY));
-  ASSERT_THAT(daemon->Kill(), IsOk());
-  EXPECT_THAT(daemon->Reap(), IsOk());
+  ASSERT_THAT(server->Die(), IsOk());
 
   // Answered from the kernel's cache.
   ASSERT_OK_AND_ASSIGN(struct stat after,
@@ -344,7 +342,7 @@ TEST(DeadMountFactsTest, CachedNamesAndAttributesAnswerTheRestIsENOTCONN) {
   EXPECT_THAT(BackingPread(reader, data.data(), data.size(), 0),
               IsOkAndHolds(before.st_size));
 
-  // Needing the daemon.
+  // Needing the server.
   EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, Path(mnt, "unseen")).status()),
             "ENOTCONN");
   EXPECT_EQ(Result(syscalls::open(Path(mnt, "seen"), O_RDONLY).status()),
@@ -357,68 +355,73 @@ TEST(DeadMountFactsTest, CachedNamesAndAttributesAnswerTheRestIsENOTCONN) {
   EXPECT_THAT(BackingUmount2(mnt, MNT_DETACH), IsOk());
 }
 
-// How the daemon of the dead mount left it: killed (the connection aborted,
-// no DESTROY) or stopped (DESTROY).
+// How the server of the dead mount left it: dead (its passthrough
+// registrations stay with the connection) or stopped, its registrations ended
+// first, as dcfs does at a SIGTERM (DirCacheFS::EndPassthrough).
 enum class Stop { kKill, kTerm };
 
 // A file open on the dead mount can be found and its end seen. Its fdinfo
-// keeps the dead mount's id, its open flags and the inode number dcfs
-// replied, after the daemon is gone and after `umount -l`; its handle,
-// through /proc/self/fd, is the one dcfs gave (its nodeid: fs/fuse/inode.c:
-// fuse_encode_fh, no request); a new dcfs on the mountpoint has another
-// mount id. The last close of the file closes its passthrough backing file
+// keeps the dead mount's id, its open flags and the inode number the
+// server replied, after it is gone and after `umount -l`; its handle,
+// through /proc/self/fd, is the one it had (its nodeid: fs/fuse/inode.c:
+// fuse_encode_fh, no request); a new mount has another mount id. The last close
+// of the file closes its passthrough backing file
 // (fs/fuse/passthrough.c:fuse_passthrough_release), whose close event the
 // backing file's inotify watch gets (fs/file_table.c:__fput, fsnotify_close:
 // a backing file is FMODE_NONOTIFY_PERM, not FMODE_NONOTIFY).
 void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
   std::string tag = stop == Stop::kKill ? "kill" : "term";
   std::string src = Path(TestTmp(), absl::StrCat("find_src_", tag));
-  std::string mnt = Path(TestTmp(), absl::StrCat("find_mnt_", tag));
   ASSERT_THAT(Mkdir(src), IsOk());
-  ASSERT_THAT(Mkdir(mnt), IsOk());
   ASSERT_THAT(MakeFile(Path(src, "w"), 0644), IsOk());
   ASSERT_THAT(MakeFile(Path(src, "r"), 0644), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = mnt,
-                        .cache_db = absl::StrCat("/cache/find_", tag, ".db")}));
-  ASSERT_OK_AND_ASSIGN(MountIds dcfs_ids, MountIdsOf(mnt));
+  // An export server's inodes have handles.
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> server,
+                       MountMirror(absl::StrCat("find_mnt_", tag), src,
+                                   {.export_support = true}));
+  std::string mnt = server->mountpoint();
+  ASSERT_OK_AND_ASSIGN(MountIds dead_ids, MountIdsOf(mnt));
   // The FUSE connection's directory in fusectl: named by the minor of the
   // mount's device (fs/fuse/control.c:fuse_ctl_add_conn names it by
   // fc->dev, the superblock's s_dev, Linux v6.18).
   ASSERT_THAT(MountFusectl(), IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat mount_root,
-                       BackingFstatat(DirFd::kCwd, mnt));
+  ASSERT_OK_AND_ASSIGN(struct stat mount_root, server->Serve([&] {
+    return BackingFstatat(DirFd::kCwd, mnt);
+  }));
   std::string connection =
       Path(kFusectl, absl::StrCat(minor(mount_root.st_dev)));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
-                       syscalls::open(Path(mnt, "w"), O_WRONLY));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
-                       syscalls::open(Path(mnt, "r"), O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(struct stat served, BackingFstat(writer));
-  ASSERT_OK_AND_ASSIGN(std::string handle, HandleOf(Path(mnt, "w")));
-  if (stop == Stop::kKill) {
-    ASSERT_THAT(daemon->Kill(), IsOk());
-  } else {
-    ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
-    ASSERT_THAT(syscalls::kill(pid, SIGTERM), IsOk());
-  }
-  EXPECT_THAT(daemon->Reap(), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer, server->Serve([&] {
+    return syscalls::open(Path(mnt, "w"), O_WRONLY);
+  }));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader, server->Serve([&] {
+    return syscalls::open(Path(mnt, "r"), O_RDONLY);
+  }));
+  ASSERT_OK_AND_ASSIGN(struct stat served,
+                       server->Serve([&] { return BackingFstat(writer); }));
+  ASSERT_OK_AND_ASSIGN(std::string handle,
+                       server->Serve([&] { return HandleOf(Path(mnt, "w")); }));
+  if (stop == Stop::kTerm) ASSERT_THAT(server->EndRegistrations(), IsOk());
+  ASSERT_THAT(server->Die(), IsOk());
 
   auto expect_found = [&](std::string_view when) {
     SCOPED_TRACE(when);
     ASSERT_OK_AND_ASSIGN(FdInfo w, ReadFdInfo(writer));
     EXPECT_EQ(w.flags & O_ACCMODE, O_WRONLY);
-    EXPECT_EQ(static_cast<uint64_t>(w.mnt_id), dcfs_ids.old_id);
+    EXPECT_EQ(static_cast<uint64_t>(w.mnt_id), dead_ids.old_id);
     EXPECT_EQ(w.ino, served.st_ino);
     ASSERT_OK_AND_ASSIGN(FdInfo r, ReadFdInfo(reader));
     EXPECT_EQ(r.flags & O_ACCMODE, O_RDONLY);
-    EXPECT_EQ(static_cast<uint64_t>(r.mnt_id), dcfs_ids.old_id);
+    EXPECT_EQ(static_cast<uint64_t>(r.mnt_id), dead_ids.old_id);
     EXPECT_THAT(HandleOf(ProcFdPath(writer)), IsOkAndHolds(handle));
     ASSERT_OK_AND_ASSIGN(MountIds ids, MountIdsOf(ProcFdPath(writer)));
-    EXPECT_EQ(ids.old_id, dcfs_ids.old_id);
-    EXPECT_EQ(ids.unique, dcfs_ids.unique);
+    EXPECT_EQ(ids.old_id, dead_ids.old_id);
+    EXPECT_EQ(ids.unique, dead_ids.unique);
+    // The device too, with no request.
+    ASSERT_OK_AND_ASSIGN(struct statx device,
+                         BackingStatx(DirFd::kCwd, ProcFdPath(writer),
+                                      AT_STATX_DONT_SYNC, /*mask=*/0));
+    EXPECT_EQ(device.stx_dev_major, 0u);
+    EXPECT_EQ(device.stx_dev_minor, minor(mount_root.st_dev));
   };
   expect_found("dead mount");
   // The open files pin the superblock, and its connection's directory with
@@ -428,19 +431,15 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
   expect_found("after umount -l");
   EXPECT_THAT(BackingFstatat(DirFd::kCwd, connection), IsOk());
 
-  // Another cache, so that this dcfs keeps no file for the dead
-  // connection: the facts below are the kernel's alone.
-  ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> again,
-      DcfsMount::Start(
-          {.source = src,
-           .mountpoint = mnt,
-           .cache_db = absl::StrCat("/cache/find_", tag, "_again.db")}));
-  ASSERT_OK_AND_ASSIGN(MountIds new_ids, MountIdsOf(mnt));
-  EXPECT_NE(new_ids.old_id, dcfs_ids.old_id);
-  EXPECT_NE(new_ids.unique, dcfs_ids.unique);
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> again,
+                       MountMirror(absl::StrCat("find_again_", tag), src));
+  ASSERT_OK_AND_ASSIGN(MountIds new_ids, MountIdsOf(again->mountpoint()));
+  EXPECT_NE(new_ids.old_id, dead_ids.old_id);
+  EXPECT_NE(new_ids.unique, dead_ids.unique);
   // While the old superblock lives, its number is not handed out again.
-  ASSERT_OK_AND_ASSIGN(struct stat new_root, BackingFstatat(DirFd::kCwd, mnt));
+  ASSERT_OK_AND_ASSIGN(struct stat new_root, again->Serve([&] {
+    return BackingFstatat(DirFd::kCwd, again->mountpoint());
+  }));
   EXPECT_NE(minor(new_root.st_dev), minor(mount_root.st_dev));
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor notify,
@@ -453,22 +452,11 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
   }
   EXPECT_THAT(Drain(notify, names), IsOkAndHolds(IsEmpty()));
   EXPECT_EQ(Result(writer.Close()), "ENOTCONN");
-  // The writer's own passthrough backing file. A stopping daemon ended its
-  // registrations (DirCacheFS::EndPassthrough), so the open file had the last
-  // reference to the registered one (O_RDONLY, whoever opens the file:
-  // fs/fuse/iomode.c:fuse_inode_uncached_io_end), which went in the close too.
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> at_writer,
-                       Drain(notify, names));
-  if (stop == Stop::kKill) {
-    EXPECT_THAT(at_writer, ElementsAre("close_write w"));
-  } else {
-    EXPECT_THAT(at_writer,
-                UnorderedElementsAre("close_write w", "close_nowrite w"));
-  }
+  EXPECT_THAT(Drain(notify, names), IsOkAndHolds(ElementsAre("close_write w")));
   EXPECT_EQ(Result(reader.Close()), "ENOTCONN");
   // The reader's passthrough backing file first, in the close itself. The
   // reader's was the dead mount's last reference: its superblock goes, and
-  // with each inode the backing file the daemon registered for it (O_RDONLY:
+  // with each inode the backing file the server registered for it (O_RDWR:
   // fs/fuse/inode.c:fuse_free_inode, fs/fuse/backing.c:fuse_backing_put).
   // That close comes after an RCU grace period, from the delayed fput
   // (fs/file_table.c:fput), so whether it is queued yet is not pinned.
@@ -479,17 +467,19 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
     EXPECT_EQ(at_reader.front(), "close_nowrite r")
         << absl::StrJoin(at_reader, ", ");
   } else {
-    // The reader's own and the registered one, as the writer's above; two like
-    // events in a row are one in the queue
-    // (fs/notify/inotify/inotify_fsnotify.c:inotify_merge, Linux v7.3-rc7).
-    EXPECT_THAT(at_reader, ElementsAre("close_nowrite r"));
+    // A server that stops ended its registrations, so the open files had the
+    // last references to the registered ones
+    // (fs/fuse/iomode.c:fuse_inode_uncached_io_end), and each went in its
+    // file's close.
+    EXPECT_THAT(at_reader,
+                UnorderedElementsAre("close_write r", "close_nowrite r"));
   }
   // That last reference gone, the superblock is killed in the close itself
   // (the detached mount's last mntput runs cleanup_mnt as task work before
   // the close returns), and the connection's directory with it.
   EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, connection).status()), "ENOENT");
   for (size_t i = 1; stop == Stop::kKill && i < at_reader.size(); ++i) {
-    EXPECT_THAT(at_reader[i], AnyOf("close_nowrite r", "close_nowrite w"))
+    EXPECT_THAT(at_reader[i], AnyOf("close_write r", "close_write w"))
         << absl::StrJoin(at_reader, ", ");
   }
   EXPECT_THAT(again->Unmount(), IsOk());

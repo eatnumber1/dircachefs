@@ -101,13 +101,15 @@ struct BackingFilesystem {
   std::optional<uint64_t> empty_subvolume_dir_ino = std::nullopt;
 
   // Whether the kernel answers, from memory alone, an open for reading, a
-  // write lease and a statx of an inode a descriptor pins
-  // (kernel_facts_lease_test, TheQuestionReadsNothingAndMovesNoAccessTime).
-  // Generically not known to, and dcfs's stop, which must wait for nothing,
-  // then makes none of them. A network file system asks its server, which may
-  // be away, for as long as it is: NFS at the open (fs/nfs/nfs4proc.c:
-  // nfs4_run_open_task's rpc_wait_for_completion_task), at the statx
-  // (fs/nfs/inode.c:nfs_getattr) and at the close (nfs4_do_close), Linux v6.18.
+  // write lease and a statx of an inode a descriptor pins (local ones do:
+  // LeaseFactsTest.TheQuestionReadsNothingAndMovesNoAccessTime). Generically
+  // not known to, and dcfs's stop, which must wait for nothing, then makes none
+  // of them. A network file system asks its server, which may be away, for as
+  // long as it is: NFS at the open (fs/nfs/nfs4proc.c: nfs4_run_open_task's
+  // rpc_wait_for_completion_task), at the statx (fs/nfs/inode.c:nfs_getattr)
+  // and at the close (nfs4_do_close), Linux v6.18.
+  // Read, not pinned: if NFS did answer from memory, the stop would only leave
+  // unasked what it could ask
   bool inode_answers_from_memory = false;
 
   // Whether a close(2) of a file that was written does something on the

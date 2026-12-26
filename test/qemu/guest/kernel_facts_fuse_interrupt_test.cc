@@ -1122,7 +1122,7 @@ absl::Status ReadInterruptedOnce(const std::string &dir) {
   RETURN_IF_ERROR(syscalls::sigaction(SIGUSR1, CatchOne));
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
-  std::array<char, kPage> buffer = {};
+  std::array<char, kFusePage> buffer = {};
   ASSIGN_OR_RETURN(auto first,
                    BackingGetdents64(fd, buffer.data(), buffer.size()));
   absl::Status second =

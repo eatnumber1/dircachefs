@@ -130,6 +130,7 @@ absl::Status RemountSyncFailed(std::string_view mountpoint,
   // ENOTCONN once the connection is gone; ECONNABORTED for a request the
   // daemon's end aborted while it waited (end_requests, fs/fuse/dev.c, Linux
   // v7.3-rc7).
+  // Pinned: FusectlFactsTest.AnAbortedConnectionTakesNoReplyAndReadsEnodev
   if (int err = StatusToErrno(revert->root);
       err == ENOTCONN || err == ECONNABORTED) {
     return failed << "it is as it was before, but its daemon has ended ("

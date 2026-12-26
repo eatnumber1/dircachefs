@@ -232,7 +232,7 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOfAFileAreDecodedAsSent) {
               .status());
       RETURN_IF_ERROR(BackingFsync(owned));
       RETURN_IF_ERROR(BackingFdatasync(owned));
-      RETURN_IF_ERROR(BackingFallocate(owned, 0, 0, kPage));
+      RETURN_IF_ERROR(BackingFallocate(owned, 0, 0, kFusePage));
       RETURN_IF_ERROR(BackingLseek(owned, 0, kSeekData).status());
       RETURN_IF_ERROR(BackingFtruncate(owned, kTruncateTo));
     }
@@ -283,7 +283,7 @@ TEST(KernelFactsFuseRequestsTest, TheRequestsOfAFileAreDecodedAsSent) {
   auto [fallocate_header, fallocate] = Find<FallocateRequest>(all, "FALLOCATE");
   EXPECT_EQ(fallocate.fh, kFileHandle + kFile);
   EXPECT_EQ(fallocate.offset, 0u);
-  EXPECT_EQ(fallocate.length, kPage);
+  EXPECT_EQ(fallocate.length, kFusePage);
   EXPECT_EQ(fallocate.mode, 0u);
 
   auto [lseek_header, lseek] = Find<LseekRequest>(all, "LSEEK");
@@ -560,7 +560,7 @@ absl::Status ReadADirectory(RawFuse &fuse) {
     ASSIGN_OR_RETURN(
         FileDescriptor dir,
         BackingOpenat(DirFd::kCwd, fuse.In("d"), O_RDONLY | O_DIRECTORY));
-    std::array<char, kPage> buffer = {};
+    std::array<char, kFusePage> buffer = {};
     while (true) {
       ASSIGN_OR_RETURN(auto n,
                        BackingGetdents64(dir, buffer.data(), buffer.size()));
@@ -655,7 +655,7 @@ TEST(KernelFactsFuseRequestsTest, ADirectoryIsReadFromWhereTheProgramIs) {
 TEST(KernelFactsFuseRequestsTest, AnEntryWithNoNodeIdIsAskedForWhenUsed) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("no_node_id", {.readdirplus = true}));
-  std::array<char, kPage> buffer = {};
+  std::array<char, kFusePage> buffer = {};
   absl::btree_map<std::string, uint64_t> listed;
   ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
     ASSIGN_OR_RETURN(
@@ -810,7 +810,7 @@ TEST(KernelFactsFuseRequestsTest, ACopyIsDecodedWhicheverWidthTheKernelSends) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                        RawFuse::Mount("copy_requests", {}));
   constexpr off_t kFrom = 0;
-  constexpr off_t kTo = kPage;
+  constexpr off_t kTo = kFusePage;
   constexpr size_t kLength = 1000;
   auto copy = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor from,
@@ -874,8 +874,8 @@ TEST(KernelFactsFuseRequestsTest, ADeclinedCopyIsTheKernels) {
     ASSIGN_OR_RETURN(FileDescriptor to,
                      BackingOpenat(DirFd::kCwd, fuse->In("g"), O_RDWR));
     for (int i = 0; i < kCopies; ++i) {
-      ASSIGN_OR_RETURN(size_t copied,
-                       BackingCopyFileRange(from, 0, to, kPage, kLength, 0));
+      ASSIGN_OR_RETURN(size_t copied, BackingCopyFileRange(
+                                          from, 0, to, kFusePage, kLength, 0));
       if (copied != kLength) return InternalErrorBuilder() << "a short copy";
     }
     return absl::OkStatus();

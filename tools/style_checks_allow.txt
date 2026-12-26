@@ -1055,16 +1055,13 @@ test/qemu/guest/kernel_facts_fusectl_test.cc|<file scope>|cppcoreguidelines-use-
 test/qemu/guest/kernel_facts_fusectl_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|AnswerInitFrom|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|ExpectTheConnectionLivesWhileHeld|switch_exhaustive|1
-test/qemu/guest/kernel_facts_fusectl_test.cc|ConnectionOf|status_without_builder|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|DiskCounters|status_without_builder|2
 test/qemu/guest/kernel_facts_fusectl_test.cc|InOwnNamespace|status_without_builder|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|Make|status_without_builder|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|Receive|status_without_builder|1
-test/qemu/guest/kernel_facts_fusectl_test.cc|RemovalIsAnEvent|status_without_builder|1
 test/qemu/guest/kernel_facts_fusectl_test.cc|Unmount|status_without_builder|1
 test/qemu/guest/kernel_facts_held_fd_test.cc|MakeSyncedFile|status_without_builder|1
 test/qemu/guest/kernel_facts_held_fd_test.cc|StatRepeatedly|status_without_builder|1
-test/qemu/guest/kernel_facts_lease_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_mapping_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_mount_id_test.cc|MountId|status_without_builder|1
 test/qemu/guest/kernel_facts_mount_id_test.cc|Requests|status_without_builder|1

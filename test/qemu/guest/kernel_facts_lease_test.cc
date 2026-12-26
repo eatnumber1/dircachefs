@@ -21,7 +21,7 @@
 //    backing_file_open), whatever the mapping's kind or protection. A fork's
 //    copy holds it too.
 
-//  - Without passthrough the mapping holds the FUSE file, so the daemon gets
+//  - Without passthrough the mapping holds the FUSE file, so the server gets
 //    no RELEASE while it lives (fs/fuse/file.c:fuse_cache_mmap, fuse_release).
 //  - The count is down when close(2) or munmap(2) has returned, and when a
 //    parent's wait(2) says the program has ended: the backing file's fput
@@ -57,7 +57,9 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
+#include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -68,16 +70,16 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "dcfs/fuse_wire.h"
 #include "dcfs/termination_signals.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
-#include "dcfs/testonly/process.h"
 #include "dcfs/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
-#include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {
@@ -102,77 +104,89 @@ absl::StatusOr<std::string> AskForLease(const FileDescriptor &path_fd) {
   return ErrnoToErrorName(StatusToErrno(leased));
 }
 
-// A backing file "f" of one page behind a dcfs mount, and an O_PATH
-// descriptor of it, as dcfs holds one.
+// A backing file "f" of one page behind a passthrough mount that the test
+// serves (raw_fuse.h), and an O_PATH descriptor of it, as dcfs holds one.
 class LeaseFactsTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    dir_ = absl::StrCat(
-        TestTmp(), "/",
-        ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    name_ = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    dir_ = absl::StrCat(TestTmp(), "/", name_);
     ASSERT_THAT(Mkdir(dir_), IsOk());
-    ASSERT_NO_FATAL_FAILURE(Serve(absl::StrCat(dir_, "/src")));
-  }
-
-  void Serve(const std::string &source) {
+    std::string source = absl::StrCat(dir_, "/src");
     ASSERT_THAT(Mkdir(source), IsOk());
     ASSERT_THAT(ServeMade(source), IsOk());
   }
+
+  // Serves the directory `source` in place of what was served before.
   absl::Status ServeMade(const std::string &source) {
-    mnt_ = absl::StrCat(source, "_mnt");
-    RETURN_IF_ERROR(Mkdir(mnt_));
+    server_.reset();
     std::string file = absl::StrCat(source, "/f");
     RETURN_IF_ERROR(WriteStringToFile(file, std::string(PageSize(), 'x')));
     ASSIGN_OR_RETURN(path_fd_, syscalls::open(file, O_PATH));
-    served_.counters = absl::StrCat(source, "_counters");
-    RETURN_IF_ERROR(CountInto(served_.counters));
-    ASSIGN_OR_RETURN(
-        daemon_, DcfsMount::Start({.source = source,
-                                   .mountpoint = mnt_,
-                                   .cache_db = absl::StrCat(source, ".db")}));
-    ASSIGN_OR_RETURN(served_.pid, daemon_->Running());
-    served_.mount = mnt_;
+    // A source may be an overlayfs, as dcfs's.
+    ASSIGN_OR_RETURN(server_,
+                     MountMirror(absl::StrCat(name_, "_mnt", ++mounts_), source,
+                                 {.max_stack_depth = 2}));
     return absl::OkStatus();
   }
 
-  absl::StatusOr<FileDescriptor> OpenServed(int flags) const {
-    return syscalls::open(absl::StrCat(mnt_, "/f"), flags);
+  absl::StatusOr<FileDescriptor> OpenServed(int flags) {
+    return server_->Serve(
+        [&] { return syscalls::open(server_->In("f"), flags); });
+  }
+  // Closes `fd`; the server has answered the RELEASE, if that was the last
+  // use, and so holds nothing open of the file.
+  absl::Status CloseServed(FileDescriptor &fd) {
+    return server_->Serve([&]() -> absl::Status {
+      RETURN_IF_ERROR(fd.Close());
+      return Barrier(*server_);
+    });
   }
 
-  // Maps the served file, opened with `open_flags`, and closes it; the
-  // daemon has ended the RELEASE, and so holds nothing open of it.
+  // Maps the served file, opened with `open_flags`, and closes it as
+  // CloseServed does.
   absl::StatusOr<void *> MapAndClose(int open_flags, int prot, int kind) {
     ASSIGN_OR_RETURN(FileDescriptor fd, OpenServed(open_flags));
     ASSIGN_OR_RETURN(void *mapping,
                      syscalls::mmap(nullptr, PageSize(), prot, kind, fd, 0));
-    RETURN_IF_ERROR(fd.Close());
-    RETURN_IF_ERROR(WaitForReleases(served_));
+    RETURN_IF_ERROR(CloseServed(fd));
     return mapping;
   }
 
-  absl::Status StopByTerm() {
-    RETURN_IF_ERROR(
-        RunCommand({"/bin/kill", "-TERM", absl::StrCat(served_.pid)}));
-    return daemon_->Reap().status();
+  // The server ends its registrations and then itself, as dcfs does at a
+  // SIGTERM (DirCacheFS::EndPassthrough).
+  absl::Status StopInOrder() {
+    RETURN_IF_ERROR(server_->EndRegistrations());
+    return server_->Die();
   }
 
+  // How many RELEASEs the server has read.
+  int Releases() const {
+    int releases = 0;
+    for (const DecodedRequest &request : server_->Decoded()) {
+      if (std::holds_alternative<ReleaseRequest>(request.body)) ++releases;
+    }
+    return releases;
+  }
+
+  std::string name_;
   std::string dir_;
-  std::string mnt_;
   FileDescriptor path_fd_;
-  DaemonCounters served_;
-  std::unique_ptr<DcfsMount> daemon_;
+  // Null only while SetUp or ServeMade mounts.
+  absl_nullable std::unique_ptr<RawFuse> server_;
+  int mounts_ = 0;
 };
 
 // A shared writable mapping counts from its open to its munmap: with the
-// file closed, the daemon stopped by a signal, the dead mount lazily
+// file closed, the server stopped in order, the dead mount lazily
 // unmounted. After the munmap the lease is granted.
 TEST_F(LeaseFactsTest, ASharedMappingIsRefusedUntilItGoes) {
   ASSERT_OK_AND_ASSIGN(void *mapping,
                        MapAndClose(O_RDWR, PROT_READ | PROT_WRITE, MAP_SHARED));
   EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("EAGAIN")) << "closed";
-  ASSERT_THAT(StopByTerm(), IsOk());
+  ASSERT_THAT(StopInOrder(), IsOk());
   EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("EAGAIN")) << "stopped";
-  ASSERT_THAT(BackingUmount2(mnt_, MNT_DETACH), IsOk());
+  ASSERT_THAT(BackingUmount2(server_->mountpoint(), MNT_DETACH), IsOk());
   EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("EAGAIN")) << "detached";
   static_cast<char *>(mapping)[0] = 'S';
   ASSERT_THAT(syscalls::munmap(mapping, PageSize()), IsOk());
@@ -235,16 +249,15 @@ TEST_F(LeaseFactsTest, EveryMappingIsRefused) {
   }
 }
 
-// An open file counts, of each access mode, and a daemon's own; an O_PATH
-// one does not (the daemon's held descriptor is one).
+// An open file counts, of each access mode, and a server's own; an O_PATH
+// one does not (the server's held descriptor is one).
 TEST_F(LeaseFactsTest, AnOpenFileIsRefusedAndAnOPathOneIsNot) {
   EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("granted"));
   for (int flags : {O_RDONLY, O_WRONLY, O_RDWR}) {
     SCOPED_TRACE(flags);
     ASSERT_OK_AND_ASSIGN(FileDescriptor open, OpenServed(flags));
     EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("EAGAIN"));
-    ASSERT_THAT(open.Close(), IsOk());
-    ASSERT_THAT(WaitForReleases(served_), IsOk());
+    ASSERT_THAT(CloseServed(open), IsOk());
     EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("granted"));
   }
 }
@@ -275,35 +288,34 @@ TEST_F(LeaseFactsTest, NothingLagsAfterAMunmapOrAnExit) {
   }
 }
 
-// A file still open when the daemon ends is refused until its close on the
+// A file still open when the server ends is refused until its close on the
 // dead mount, and then granted. The connection has a reference of its own to
-// the file the daemon registered for it (fs/fuse/backing.c:
+// the file the server registered for it (fs/fuse/backing.c:
 // fuse_backing_open's fb->file), which counts as an open one until the
-// daemon's FUSE_DEV_IOC_BACKING_CLOSE or the connection's end, so the daemon
+// server's FUSE_DEV_IOC_BACKING_CLOSE or the connection's end, so dcfs
 // ends the registration before it asks (DirCacheFS::EndPassthrough); the
 // program's open is a file of its own (fuse_passthrough_open's
 // backing_file_open), and holds fb too (the FUSE inode's), from before it
 // counts until its release.
-TEST_F(LeaseFactsTest, AFileOpenAtTheDaemonsEndIsRefusedUntilItsClose) {
+TEST_F(LeaseFactsTest, AFileOpenAtTheServersEndIsRefusedUntilItsClose) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor kept, OpenServed(O_RDWR));
-  ASSERT_THAT(StopByTerm(), IsOk());
+  ASSERT_THAT(StopInOrder(), IsOk());
   EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("EAGAIN"));
   // ENOTCONN is the dead mount's own answer to the flush.
   EXPECT_THAT(kept.Close(), Not(IsOk()));
   EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("granted"));
-  ASSERT_THAT(BackingUmount2(mnt_, MNT_DETACH), IsOk());
+  ASSERT_THAT(BackingUmount2(server_->mountpoint(), MNT_DETACH), IsOk());
 }
 
-// A daemon that was killed ended no registration, and the lease is refused
+// A server that died ended no registration, and the lease is refused
 // after the file's close too, though no program has it open: what
 // EndPassthrough is for.
 TEST_F(LeaseFactsTest, ARegistrationLeftBehindIsRefusedAfterTheCloseToo) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor kept, OpenServed(O_RDONLY));
-  ASSERT_THAT(daemon_->Kill(), IsOk());
-  ASSERT_THAT(daemon_->Reap(), IsOk());
+  ASSERT_THAT(server_->Die(), IsOk());
   EXPECT_THAT(kept.Close(), Not(IsOk()));
   EXPECT_THAT(AskForLease(path_fd_), IsOkAndHolds("EAGAIN"));
-  ASSERT_THAT(BackingUmount2(mnt_, MNT_DETACH), IsOk());
+  ASSERT_THAT(BackingUmount2(server_->mountpoint(), MNT_DETACH), IsOk());
 }
 
 // With its inode in memory through the O_PATH descriptor, the open, the lease
@@ -352,11 +364,11 @@ TEST_F(LeaseFactsTest, AnOpenMeanwhileIsToldToWaitAndTheHolderGoesOn) {
 // the file. So dcfs does not ask there (DirCacheFS::
 // EndHoldsNothingCanStoreTo).
 TEST_F(LeaseFactsTest, OverAnOverlayfsAMappingIsNotCounted) {
-  ASSERT_THAT(daemon_->Unmount(), IsOk());
   std::string base = absl::StrCat(dir_, "/base");
   ASSERT_THAT(Mkdir(base), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string source, Overlay(dir_, "one", base));
   absl::Cleanup unmount_source = [this, &source] {
+    server_.reset();
     path_fd_ = FileDescriptor();
     EXPECT_THAT(BackingUmount2(source, 0), IsOk());
   };
@@ -369,14 +381,12 @@ TEST_F(LeaseFactsTest, OverAnOverlayfsAMappingIsNotCounted) {
                        ReadFileToString(absl::StrCat(source, "/f")));
   EXPECT_EQ(now[0], 'S');
   ASSERT_THAT(syscalls::munmap(mapping, PageSize()), IsOk());
-  EXPECT_THAT(daemon_->Unmount(), IsOk());
 }
 
 // Without passthrough (a backing two overlayfs deep) a mapping is of the
-// FUSE file, whose pages the daemon writes: the daemon gets no RELEASE while
+// FUSE file, whose pages the server writes: the server gets no RELEASE while
 // it lives, so such a file is open to it, and never asked about.
 TEST_F(LeaseFactsTest, WithoutPassthroughAMappingKeepsTheFileOpen) {
-  ASSERT_THAT(daemon_->Unmount(), IsOk());
   std::string base = absl::StrCat(dir_, "/base");
   ASSERT_THAT(Mkdir(base), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string lower, Overlay(dir_, "one", base));
@@ -385,6 +395,7 @@ TEST_F(LeaseFactsTest, WithoutPassthroughAMappingKeepsTheFileOpen) {
   };
   ASSERT_OK_AND_ASSIGN(std::string source, Overlay(dir_, "two", lower));
   absl::Cleanup unmount_source = [this, &source] {
+    server_.reset();
     path_fd_ = FileDescriptor();
     EXPECT_THAT(BackingUmount2(source, 0), IsOk());
   };
@@ -393,14 +404,15 @@ TEST_F(LeaseFactsTest, WithoutPassthroughAMappingKeepsTheFileOpen) {
   ASSERT_OK_AND_ASSIGN(
       void *mapping, syscalls::mmap(nullptr, PageSize(), PROT_READ | PROT_WRITE,
                                     MAP_SHARED, fd, 0));
-  ASSERT_OK_AND_ASSIGN(int64_t releases, Counter(served_, "ended.RELEASE"));
-  ASSERT_THAT(fd.Close(), IsOk());
-  // The barrier in Counter is a request sent after the close returned.
-  EXPECT_THAT(Counter(served_, "ended.RELEASE"), IsOkAndHolds(releases));
-  ASSERT_THAT(syscalls::munmap(mapping, PageSize()), IsOk());
-  EXPECT_THAT(WaitForReleases(served_), IsOk());
-  EXPECT_THAT(Counter(served_, "ended.RELEASE"), IsOkAndHolds(releases + 1));
-  EXPECT_THAT(daemon_->Unmount(), IsOk());
+  int releases = Releases();
+  ASSERT_THAT(CloseServed(fd), IsOk());
+  EXPECT_EQ(Releases(), releases);
+  ASSERT_THAT(server_->Serve([&]() -> absl::Status {
+    RETURN_IF_ERROR(syscalls::munmap(mapping, PageSize()));
+    return Barrier(*server_);
+  }),
+              IsOk());
+  EXPECT_EQ(Releases(), releases + 1);
 }
 
 }  // namespace
