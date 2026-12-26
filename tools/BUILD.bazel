@@ -226,76 +226,132 @@ py_library(
     imports = ["."],
 )
 
-# The gate: fails when the shipped //dcfs:main, or a library it links,
-# references a symbol in banned_symbols.txt that no `allow` line covers (the
-# pinned clang's llvm-nm, step 7.1). The allow lines describe a build with -O0
+cc_library(
+    name = "banned_symbols",
+    testonly = True,
+    srcs = ["banned_symbols.cc"],
+    hdrs = ["banned_symbols.h"],
+    deps = [
+        ":command_runner",
+        "//bedrock:status",
+        "//dcfs/testonly:glob_match",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+# The archives of the toolchain that a binary may link; their members are not
+# among the linked_objects.
+_TOOLCHAIN_ARCHIVES = [
+    "@dcfs_llvm//:lib/clang/22/lib/x86_64-unknown-linux-gnu/libclang_rt.builtins.a",
+    "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++.a",
+    "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++abi.a",
+    "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++experimental.a",
+    "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libunwind.a",
+]
+
+# Fails when the shipped //dcfs:main, or a library it links, references a
+# symbol in banned_symbols.txt that no `allow` line covers, and when the check
+# finds nothing in the fixture. The allow lines describe a build with -O0
 # (first_party_objects.bzl): an optimized one folds calls, e.g. printf to puts,
 # and some lines would match nothing. Incompatible with --config=asan/ubsan:
 # the static runtime defines interceptors named like the banned symbols, and
 # the binary is dynamic.
-py_test(
+cc_test(
     name = "banned_symbols_test",
     size = "small",
     timeout = "moderate",
-    srcs = ["banned_symbols_test.py"],
-    args = [
-        "nm=$(rootpath @dcfs_llvm//:bin/llvm-nm)",
-        "objdump=$(rootpath @dcfs_llvm//:bin/llvm-objdump)",
-        "deny_list=$(location banned_symbols.txt)",
-        "objects=$(location :main_objects)",
-        "binary=$(location :main_unoptimized)",
-        "settings=$(location approved_settings.txt)",
-        "readobj=$(rootpath @dcfs_llvm//:bin/llvm-readobj)",
-        "archive=$(rootpath @dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++.a)",
-        "archive=$(rootpath @dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++abi.a)",
-        "archive=$(rootpath @dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++experimental.a)",
-        "archive=$(rootpath @dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libunwind.a)",
-        "archive=$(rootpath @dcfs_llvm//:lib/clang/22/lib/x86_64-unknown-linux-gnu/libclang_rt.builtins.a)",
-    ],
+    srcs = ["banned_symbols_test.cc"],
     data = [
-        "@dcfs_llvm//:bin/llvm-readobj",
-        "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++.a",
-        "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++abi.a",
-        "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++experimental.a",
-        "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libunwind.a",
-        "@dcfs_llvm//:lib/clang/22/lib/x86_64-unknown-linux-gnu/libclang_rt.builtins.a",
         "approved_settings.txt",
         "banned_symbols.txt",
         ":main_objects",
         ":main_unoptimized",
         "@dcfs_llvm//:bin/llvm-nm",
         "@dcfs_llvm//:bin/llvm-objdump",
+        "@dcfs_llvm//:bin/llvm-readobj",
         "@dcfs_llvm//:runtime_libs",
-    ],
+    ] + _TOOLCHAIN_ARCHIVES,
+    env = {
+        "ARCHIVES": " ".join([
+            "$(rootpath %s)" % archive
+            for archive in _TOOLCHAIN_ARCHIVES
+        ]),
+        "BINARY": "$(rootpath :main_unoptimized)",
+        "BINARY_OBJECTS": "$(rootpath :main_objects)",
+        "DENY_LIST": "$(rootpath banned_symbols.txt)",
+        "NM": "$(rootpath @dcfs_llvm//:bin/llvm-nm)",
+        "OBJDUMP": "$(rootpath @dcfs_llvm//:bin/llvm-objdump)",
+        "READOBJ": "$(rootpath @dcfs_llvm//:bin/llvm-readobj)",
+        "SETTINGS": "$(rootpath approved_settings.txt)",
+    },
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
-    deps = [":banned_symbols_lib"],
+    deps = [
+        ":banned_symbols",
+        ":process_runner",
+        ":test_environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//dcfs/testonly:glob_match",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
-# Self-check of the gate (26.1): the same checker and the real deny list over
-# a binary that calls realpath must fail and name the symbol and its rule,
-# an allow line must silence exactly its origin and symbol, and one with
-# `via` exactly the functions it names.
-py_test(
+# Self-check of the gate: over a binary that calls realpath, and over
+# lists that are wrong. It says nothing of the shipped binary, so it runs in
+# the builds that instrument it too.
+cc_test(
     name = "banned_symbols_self_check_test",
     size = "small",
-    srcs = ["banned_symbols_self_check_test.py"],
-    args = [
-        "nm=$(rootpath @dcfs_llvm//:bin/llvm-nm)",
-        "objdump=$(rootpath @dcfs_llvm//:bin/llvm-objdump)",
-        "deny_list=$(location banned_symbols.txt)",
-        "objects=$(location :banned_symbols_fixture_objects)",
-        "binary=$(location :banned_symbols_fixture)",
-    ],
+    timeout = "moderate",
+    srcs = ["banned_symbols_self_check_test.cc"],
     data = [
         "banned_symbols.txt",
         ":banned_symbols_fixture",
         ":banned_symbols_fixture_objects",
         "@dcfs_llvm//:bin/llvm-nm",
         "@dcfs_llvm//:bin/llvm-objdump",
+        "@dcfs_llvm//:bin/llvm-readobj",
         "@dcfs_llvm//:runtime_libs",
+    ] + _TOOLCHAIN_ARCHIVES,
+    env = {
+        "ARCHIVES": " ".join([
+            "$(rootpath %s)" % archive
+            for archive in _TOOLCHAIN_ARCHIVES
+        ]),
+        "DENY_LIST": "$(rootpath banned_symbols.txt)",
+        "FIXTURE": "$(rootpath :banned_symbols_fixture)",
+        "FIXTURE_OBJECTS": "$(rootpath :banned_symbols_fixture_objects)",
+        "NM": "$(rootpath @dcfs_llvm//:bin/llvm-nm)",
+        "OBJDUMP": "$(rootpath @dcfs_llvm//:bin/llvm-objdump)",
+        "READOBJ": "$(rootpath @dcfs_llvm//:bin/llvm-readobj)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":banned_symbols",
+        ":command_runner",
+        ":process_runner",
+        ":test_environment",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
-    target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
-    deps = [":banned_symbols_lib"],
 )
 
 # ---- Step 26.9: the shipped dependency golden ---------------------------
@@ -303,63 +359,60 @@ py_test(
 # The external repositories of the shipped binaries, reduced from the same
 # genquery the SBOM test reads (//dcfs:linked_deps; tools/sbom/README.md), as
 # a list (dcfs/shipped_deps.txt) that only a deliberate edit changes.
-py_library(
-    name = "shipped_deps_lib",
-    srcs = ["shipped_deps.py"],
-    imports = ["."],
-    deps = ["//tools/sbom:sbom_lib"],
-)
-
-py_test(
+cc_test(
     name = "shipped_deps_test",
     size = "small",
-    srcs = ["shipped_deps_test.py"],
-    args = [
-        "graph=$(location //dcfs:linked_deps)",
-        "golden=$(location //dcfs:shipped_deps.txt)",
-    ],
+    timeout = "short",
+    srcs = ["shipped_deps_test.cc"],
     data = [
         "//dcfs:linked_deps",
         "//dcfs:shipped_deps.txt",
     ],
-    deps = [":shipped_deps_lib"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-# Self-check of the golden (26.1): a golden with one line removed must fail.
-py_test(
-    name = "shipped_deps_self_check_test",
-    size = "small",
-    srcs = ["shipped_deps_self_check_test.py"],
-    args = [
-        "graph=$(location //dcfs:linked_deps)",
-        "golden=$(location //dcfs:shipped_deps.txt)",
+    env = {
+        "GRAPH": "$(rootpath //dcfs:linked_deps)",
+        "SHIPPED_DEPS": "$(rootpath //dcfs:shipped_deps.txt)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools/sbom:sboms",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
-    data = [
-        "//dcfs:linked_deps",
-        "//dcfs:shipped_deps.txt",
-    ],
-    deps = [":shipped_deps_lib"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 # ---- F419: no AGPL, GPL or LGPL in the shipped binaries ----
 
-# The declaration table of tools/gpl_link_test.py: every external repository
+# The declaration table of :gpl_link_test: every external repository
 # or target declares the licence of the code it carries (docs/licenses.md is
 # what the ids are read as).
 exports_files([
     "licenses.json",
 ])
 
-py_library(
+cc_library(
     name = "gpl_link_lib",
-    srcs = ["gpl_link.py"],
-    imports = ["."],
+    srcs = ["gpl_link.cc"],
+    hdrs = ["gpl_link.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+        "@simdjson",
+    ],
 )
 
 # The cc_binaries that are not testonly, as the tree walk of
-# tools/gpl_link.py reads them. The walk is the truth: //tools:gpl_link_test
+# tools/gpl_link.cc reads them. The walk is the truth: //tools:gpl_link_test
 # fails when this list and the walk disagree, so a new shipped binary is
 # walked (and a retired one is not) without an edit to this list going
 # unnoticed.
@@ -418,48 +471,39 @@ _PER_BINARY_INPUTS = {
     for b, expression in _LINK_INPUTS_EXPR.items()
 ]
 
-# The walk: every label of the link_inputs_* genqueries resolves to a declared
-# licence in :licenses.json, and no declared AGPL, GPL or LGPL id (the kernel
-# UAPI id apart) is linked; and
-# SHIPPED_BINARIES matches the cc_binary rules that are not testonly (a walk
-# of the BUILD files, which are the test's declared data: :all_build_files).
-py_test(
+# Every label of the link_inputs_* genqueries has a declared licence in
+# :licenses.json that may be linked, and SHIPPED_BINARIES is the cc_binary
+# rules of the BUILD files that are not testonly.
+cc_test(
     name = "gpl_link_test",
     size = "small",
-    timeout = "moderate",
-    srcs = ["gpl_link_test.py"],
-    args = [
-        "table=$(location //tools:licenses.json)",
-        "build_binaries=" + ",".join(SHIPPED_BINARIES),
-        "anchor=$(location //:tree_build)",
-    ] + [
-        "inputs=%s|$(location :%s)" % (b, name)
-        for b, name in _PER_BINARY_INPUTS.items()
-    ],
-    data = [
-        "//tools:licenses.json",
-        ":all_build_files",
-        "//:tree_build",
-    ] + [":" + name for name in _PER_BINARY_INPUTS.values()],
-    deps = [":gpl_link_lib"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-# Self-check of the GPL-no-linking walk (26.1): the resolver against the real
-# table. Written before the resolver exists (test-first).
-py_test(
-    name = "gpl_link_self_check_test",
-    size = "small",
     timeout = "short",
-    srcs = ["gpl_link_self_check_test.py"],
-    args = [
-        "table=$(location //tools:licenses.json)",
-    ],
+    srcs = ["gpl_link_test.cc"],
     data = [
-        "//tools:licenses.json",
+        ":all_build_files",
+        ":licenses.json",
+    ] + [":" + name for name in _PER_BINARY_INPUTS.values()],
+    env = {
+        "BUILD_FILES": "$(rootpaths :all_build_files)",
+        "INPUTS": " ".join([
+            "$(rootpath :%s)" % name
+            for name in _PER_BINARY_INPUTS.values()
+        ]),
+        "LICENSES": "$(rootpath :licenses.json)",
+        "SHIPPED_BINARIES": " ".join(SHIPPED_BINARIES),
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":gpl_link_lib",
+        ":test_environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
-    deps = [":gpl_link_lib"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 # F1627: every shipped binary (SHIPPED_BINARIES) names libc.so.6 and only
@@ -784,7 +828,6 @@ py_library(
     deps = [
         ":banned_symbols_lib",
         ":rules_gen_lib",
-        ":shipped_deps_lib",
         # style_findings_last reads style_checks.OURS, the paths it judges.
         ":style_checks_lib",
         "//tools/agents:followups_lib",
@@ -2475,6 +2518,7 @@ cc_library(
     visibility = ["//tools/sbom:__pkg__"],
     deps = [
         "//bedrock:status",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -5978,7 +6022,6 @@ TREE_CHECKS = [
     "//tools/fuse_extract:reply_answers_test",
     "//tools:approved_macros_test",
     "//tools:backing_syscalls_users_test",
-    "//tools:banned_symbols_self_check_test",
     "//tools:banned_symbols_test",
     "//tools:bedrock_deps_test",
     "//tools:fusewire_deps_test",
@@ -6006,7 +6049,6 @@ TREE_CHECKS = [
     "//tools/release:notices_test",
     "//tools/sbom:sbom_test",
     "//tools/sbom:sbom_tool_test",
-    "//tools:shipped_deps_self_check_test",
     "//tools:shipped_deps_test",
     "//tools:shipped_sources_test",
     "//tools:style_check_test",

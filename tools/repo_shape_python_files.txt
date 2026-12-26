@@ -31,8 +31,6 @@ tools/agents/gate_adversary.py
 tools/agents/gate_adversary_test.py
 tools/approved_macros.py
 tools/banned_symbols.py
-tools/banned_symbols_self_check_test.py
-tools/banned_symbols_test.py
 tools/ci_diff_coverage_test.py
 tools/ci_disk_cache_test.py
 tools/coverage_diff.py
@@ -48,9 +46,6 @@ tools/google_section.py
 tools/google_stubs.py
 tools/google_stubs_current_test.py
 tools/google_stubs_test.py
-tools/gpl_link.py
-tools/gpl_link_self_check_test.py
-tools/gpl_link_test.py
 tools/mutation/arid.py
 tools/mutation/mutate.py
 tools/mutation/mutate_test.py
@@ -67,9 +62,6 @@ tools/repo_shape_test.py
 tools/rules_gen.py
 tools/rules_gen_test.py
 tools/sbom/sbom.py
-tools/shipped_deps.py
-tools/shipped_deps_self_check_test.py
-tools/shipped_deps_test.py
 tools/style_check.py
 tools/style_check_test.py
 tools/style_checks.py
@@ -104,13 +96,11 @@ tools/testonly/pinned_guides_fixture.py
 //tools:google_section_lib
 //tools:google_stubs
 //tools:google_stubs_lib
-//tools:gpl_link_lib
 //tools:pinned_guides_fixture
 //tools:pinned_guides_lib
 //tools:repo_shape_lib
 //tools:rules_gen
 //tools:rules_gen_lib
-//tools:shipped_deps_lib
 //tools:style_check
 //tools:style_check_lib
 //tools:style_checks_lib

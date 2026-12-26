@@ -532,13 +532,21 @@ add its row here.
 | `tools/toolchain_hermetic_filter.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(std::string here, dcfs::syscalls::getcwd());` | getcwd(2) fails only in a directory that has been removed; the launcher starts in the repository or in its runfiles |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun` | the error side of starting /usr/bin/env, which fails only for a full process or descriptor table or a host without env(1); a program that env does not find is an exit status, which act_launcher_test covers |
+<<<<<<< HEAD
 | `tools/approved_macros_main.cc` | `ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());` | the glue of approved_macros: /proc/self/environ unreadable does not happen on a Linux that has /proc |
+=======
+>>>>>>> 060da7b5b (fixup! tools/sbom: the SBOMs and the scan's inputs are C++)
 | `tools/sbom/sbom_main.cc` | `ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());` | the glue of sbom: /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/sbom/sbom_main.cc` | `ASSIGN_OR_RETURN(struct timespec now,` | clock_gettime(2) of CLOCK_REALTIME fails only for a bad pointer or an unknown clock |
 | `tools/sbom/fake_git.cc` | `ASSIGN_OR_RETURN(` | the fake git of sbom_tool_test: its own setup failing (its environment, or the pins it is given) fails the test that runs it; nothing injects that |
 | `tools/sbom/sbom.cc` | `builder.view().get(quoted) != simdjson::SUCCESS) {` | a string_builder that holds valid UTF-8 has no view only when it could not allocate; text that is not UTF-8 is tested |
 | `tools/sbom/sbom.h` | `const DebianPackage &) = default;` | the report counts no false result of this defaulted comparison, though sbom_test compares packages that differ in each of the four fields |
 | `tools/module_file.cc` | `while (true) {` | the false branch of an infinite loop does not exist (each reads tokens until it returns at the end of the call or of the text) |
+<<<<<<< HEAD
+| `tools/gpl_link.cc` | `switch (license.verdict) {` | the switch names every LicenseVerdict, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside them |
+| `tools/banned_symbols.cc` | `if (!via.has_value() \|\| !GlobMatches(*via, function)) continue;` | UseWholeLines has returned already if one of the lines has no `via`; the test of it is there for the read of the optional behind it |
+=======
+>>>>>>> 060da7b5b (fixup! tools/sbom: the SBOMs and the scan's inputs are C++)
 | `tools/tlc_test_main.cc` | `dcfs::syscalls::getcwd());` | getcwd(2) fails only in a directory that has been removed; the runner starts in the runfiles that hold its options file, which it has just read |
 | `tools/tlc_test_main.cc` | `dcfs::syscalls::sched_getaffinity(0));` | sched_getaffinity(2) of the caller fails only for a mask smaller than the kernel's, on a machine of more than 1024 CPUs |
 
