@@ -1,0 +1,1 @@
+F4080	2026-12-25	Mechanization	after the wipe test, measured on a few families first	An end step for the guest test families: stop dcfs, delete the cache, start, and compare the whole tree with the source. Measure its price on a few families before proposing it for all.	open
