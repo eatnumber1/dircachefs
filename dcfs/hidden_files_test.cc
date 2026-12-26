@@ -2,13 +2,16 @@
 #include "dcfs/hidden_files.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/sqlite.h"
@@ -21,7 +24,10 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::ElementsAre;
+using ::testing::Field;
 using ::testing::IsEmpty;
+using ::testing::Not;
+using ::testing::Optional;
 
 constexpr uint32_t kConnection = 7;
 
@@ -69,15 +75,76 @@ TEST(HiddenFilesTest, MakesANameThatItKnowsAndNotesItsDirectory) {
   HiddenNameFile file = {.ino = 1,
                          .handle = {.handle_type = 1, .bytes = {1}},
                          .directory = {.handle_type = 1, .bytes = {2}}};
+  constexpr int64_t kId = 9;
   EXPECT_THAT(files.Note(file.directory, sqlite3::Durability::kNormal), IsOk());
-  std::string name = files.Make(file, /*directory=*/2, /*random=*/1);
+  std::string name = files.Make(file, kId, /*directory=*/2, /*random=*/1);
   EXPECT_TRUE(IsHiddenName(files.key(), name, file));
   EXPECT_THAT(files.NamesOf(1), ElementsAre(In(2, name)));
+  EXPECT_THAT(files.WaitingIn(2), IsEmpty());
+  files.Forgotten(kId);
+  EXPECT_THAT(files.WaitingIn(2), ElementsAre(HiddenFiles::HiddenName{
+                                      .ino = 1, .name = In(2, name)}));
+  EXPECT_THAT(files.WaitingIn(1), IsEmpty());
+  files.Remove(1, In(2, name));
+  EXPECT_THAT(files.WaitingIn(2), IsEmpty());
   EXPECT_THAT(
       files.Directories(),
       IsOkAndHolds(ElementsAre(NotedDirectory{.directory = file.directory,
                                               .boot_id = "boot",
                                               .connection = kConnection})));
+}
+
+TEST(HiddenFilesTest, DoubtsANameUntilItIsSettledOrGone) {
+  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
+  for (std::string name : {"a", "b"}) {
+    files.Add(1, In(1, name));
+    files.Doubt(1, In(1, name));
+  }
+  files.EndDoubt(1, In(1, "a"));
+  files.EndDoubt(2, In(1, "a"));
+  EXPECT_THAT(files.DoubtedOf(1), ElementsAre(In(1, "b")));
+  files.Remove(1, In(1, "b"));
+  EXPECT_THAT(files.DoubtedOf(1), IsEmpty());
+  EXPECT_EQ(files.LinksOf(1), 1u);
+}
+
+// The first time that is kept is that of the program's last change.
+TEST(HiddenFilesTest, KeepsTheFirstTimeUntilAProgramsChange) {
+  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
+  constexpr absl::Time kFirst = absl::FromUnixSeconds(1);
+  constexpr uint64_t kIno = 7;
+  constexpr uint64_t kOtherIno = 8;
+  EXPECT_EQ(files.KeptTime(kIno), std::nullopt);
+  files.KeepTime(kIno, /*directory=*/1, kFirst);
+  files.KeepTime(kIno, /*directory=*/1, absl::FromUnixSeconds(2));
+  files.KeepTime(kOtherIno, /*directory=*/2, kFirst);
+  EXPECT_EQ(files.KeptTime(kIno), kFirst);
+  EXPECT_THAT(files.DirectoriesWithTimes(), ElementsAre(1, 2));
+  files.DropTime(/*directory=*/1);
+  EXPECT_EQ(files.KeptTime(kIno), std::nullopt);
+  EXPECT_EQ(files.KeptTime(kOtherIno), kFirst);
+  files.DropTimeOf(kOtherIno);
+  EXPECT_EQ(files.KeptTime(kOtherIno), std::nullopt);
+}
+
+TEST(HiddenFilesTest, RemembersANameThatIsToComeBack) {
+  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
+  FileHandle directory = {.handle_type = 1, .bytes = {2}};
+  auto is_of = [](uint64_t ino) {
+    return Optional(Field(&HiddenFiles::Unreturned::ino, ino));
+  };
+  EXPECT_EQ(files.unreturned(), std::nullopt);
+  EXPECT_THAT(
+      files.Take({.name = In(2, "a"), .hidden_name = "h", .ino = 1}, directory),
+      IsOk());
+  EXPECT_THAT(files.unreturned(), is_of(1));
+  // One at a time.
+  EXPECT_THAT(
+      files.Take({.name = In(2, "b"), .hidden_name = "i", .ino = 2}, directory),
+      Not(IsOk()));
+  EXPECT_THAT(files.unreturned(), is_of(1));
+  EXPECT_THAT(files.GiveBack(), IsOk());
+  EXPECT_EQ(files.unreturned(), std::nullopt);
 }
 
 TEST(HiddenFilesTest, KnowsByWhichNamesAFileWasOpened) {

@@ -1031,21 +1031,75 @@ absl::Status UnlinkAt(Context &ctx, const Credentials &caller, InodeId parent,
 bool MayUnlinkPlainly(const HiddenFiles &hidden_files, InodeId parent,
                       std::string_view name, const CachedAttr &child,
                       InodeId id);
+// A file that is about to lose a name.
+struct FileLosingName {
+  InodeId id = 0;
+  // Its row, and that of the name's directory, from before phase 1.
+  CachedAttr before;
+  CachedAttr directory;
+  bool is_open = false;
+};
 // Else it is renamed to a hidden name, as `caller`. False if that cannot be
 // done and `name` is there still: the unlinkat then does what it may. An error
 // if it is not known what has become of the name.
 absl::StatusOr<bool> HideAt(Context &ctx, HiddenFiles &hidden_files,
                             const Credentials &caller, InodeId parent,
-                            std::string_view name, InodeId child);
+                            std::string_view name, const FileLosingName &file);
 // The file with the inode number `ino` on the dentry of a hidden name of it
 // (rule 1), O_PATH.
 absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx,
                                           const HiddenFiles &hidden_files,
                                           uint64_t ino);
+// Gives back a name that a rename took from its file and could not return
+// (rule 4), whichever directory it is in, or the one in `dir`. An error if the
+// server does not answer: what needs the directory fails too, and is told of no
+// name that it is not there.
+absl::Status SettleTakenName(Context &ctx, HiddenFiles &hidden_files);
+absl::Status SettleNamesIn(Context &ctx, InodeId dir);
 // Removes the hidden name `name` of the file `ino`, as dcfs itself. After an
 // error the name is still known.
 absl::Status RemoveHiddenAt(Context &ctx, HiddenFiles &hidden_files,
                             uint64_t ino, const NameInDirectory &name);
+// The hidden names in directory `dir`, or nullopt if the server has another
+// name there.
+absl::StatusOr<std::optional<std::vector<HiddenFiles::HiddenName>>>
+OnlyHiddenNamesIn(Context &ctx, InodeId dir);
+// Renames the hidden name `hidden` to one in directory `to`, as dcfs itself
+// (rule 14). After an error it is where it was, or that is not known.
+absl::Status MoveHiddenTo(Context &ctx, HiddenFiles &hidden_files,
+                          const HiddenFiles::HiddenName &hidden, InodeId to);
+// Before that, or another change of dcfs's own: keeps the directory's
+// modification time, which StatFd gives back before it tells of it (rule 7).
+// `before` is its row from before phase 1.
+absl::Status KeepTimeOf(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
+                        const CachedAttr &before);
+
+// A start's, after Startup: gives back the name that a run before this one took
+// from its file (rule 4), and takes in the hidden names that such runs left in
+// the directories that they noted (rules 5 and 8). One of this boot may be of a
+// file that a program has (HiddenFiles::KeepPrior). After an error a program
+// could be told a wrong link count, so the start fails.
+absl::Status FindHiddenNamesOfEarlierRuns(Context &ctx,
+                                          HiddenFiles &hidden_files,
+                                          std::string_view boot_id);
+// Whether the file of `hidden` has a name that programs are told of.
+absl::StatusOr<bool> HasShownName(Context &ctx,
+                                  const HiddenFiles::HiddenName &hidden);
+
+// What a rename moves, and to where.
+struct RenamedNames {
+  InodeId parent = 0;
+  std::string_view name;
+  InodeId newparent = 0;
+  std::string_view newname;
+};
+// RenameAt, without flags, over the name of `file` where the server forgets a
+// file with its last name (rule 4): it has a hidden name after, unless it has
+// another, or the server refuses that. If a program may have it open by the
+// name, it loses that first, for a moment.
+absl::Status ReplaceAt(Context &ctx, HiddenFiles &hidden_files,
+                       const Credentials &caller, const RenamedNames &names,
+                       const FileLosingName &file);
 
 // renameat2(2) of `parent`/`name` to `newparent`/`newname`, with both
 // parents opened O_RDONLY|O_DIRECTORY via OpenNode, as `caller` (as
@@ -1125,8 +1179,7 @@ absl::StatusOr<bool> PinGone(Context &ctx, const FileHandle &handle);
 
 // statx of `fd` (the attributes RefreshAttrs would record), its hidden links
 // not counted.
-absl::StatusOr<struct statx> StatFd(const Context &ctx,
-                                    const FileDescriptor &fd);
+absl::StatusOr<struct statx> StatFd(Context &ctx, const FileDescriptor &fd);
 // Xattr `name` of `fd`'s object, and the names of its xattrs, for a client's
 // getxattr(2) or listxattr(2) that offers `size` bytes (as ReadXattrSized and
 // ListXattrsSized): nullopt if `name` is absent.

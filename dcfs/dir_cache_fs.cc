@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <cstring>  // strerrorname_np
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <span>
@@ -467,6 +468,7 @@ void DirCacheFS::Destroy() {
   // (StartRun; formal/dcfs_steps.tla, StopEndsHold, StopKeepsF; design.md,
   // "mmap after close").
   EndPassthrough();
+  LeaveHiddenNames();
   EndOpensNoProgramHas();
   EndHoldsNothingCanStoreTo();
   RetryRefusedDeletes();
@@ -729,7 +731,11 @@ absl::Status DirCacheFS::ReconcileHoldRow(InodeId id) {
 
 void DirCacheFS::KeepForDeadConnections(std::vector<DeadConnection> connections,
                                         const FileDescriptor &fusectl) {
-  if (ctx_.dead_held.empty()) {
+  if (connections.empty()) {
+    EndPriorHiddenNames();
+    return;
+  }
+  if (ctx_.dead_held.empty() && !HasPriorHiddenNames()) {
     // Nothing to let go at their going (StartRun kept no file: none was
     // open or written and unforgotten when those runs ended, or the machine
     // has rebooted since), so nothing is tracked, and their rows go now. (A
@@ -791,6 +797,7 @@ void DirCacheFS::CheckDeadConnections() {
     return true;
   });
   if (!dead_connections_.empty()) return;
+  EndPriorHiddenNames();
   // DeadGone (formal/dcfs_steps.tla): every open and mapping of the dead
   // mounts has ended. Which connection held which file is not recorded, so
   // the kept files wait for the last connection: a conservative stand-in
@@ -944,64 +951,251 @@ std::optional<FileDescriptor> DirCacheFS::HoldForRemoval(InodeId id) {
   return *std::move(fd);
 }
 
-absl::Status DirCacheFS::RemoveName(const Credentials &caller, InodeId parent,
-                                    std::string_view name, InodeId child,
-                                    bool is_dir,
-                                    const absl::StatusOr<CachedAttr> &before,
-                                    std::optional<FileDescriptor> &held) {
-  if (is_dir) return UnlinkAt(ctx_, caller, parent, name, AT_REMOVEDIR);
-  if (!ctx_.hidden_files.has_value()) {
-    return UnlinkAt(ctx_, caller, parent, name, 0);
+std::optional<FileLosingName> DirCacheFS::BeforeRemoval(InodeId directory,
+                                                        InodeId id) {
+  if (!ctx_.hidden_files.has_value()) return std::nullopt;
+  absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+  absl::StatusOr<CachedAttr> directory_row = GetAttr(ctx_, directory);
+  if (row.ok() && directory_row.ok()) {
+    return FileLosingName{.id = id,
+                          .before = *std::move(row),
+                          .directory = *std::move(directory_row),
+                          .is_open = HasOpenFiles(id)};
   }
-  HiddenFiles &hidden_files = *ctx_.hidden_files;
-  if (before.ok() &&
-      MayUnlinkPlainly(hidden_files, parent, name, *before, child)) {
-    return UnlinkAt(ctx_, caller, parent, name, 0);
+  // A rename to a new name replaces nothing.
+  if (!absl::IsNotFound(row.status())) {
+    LOG(WARNING) << "could not read the rows of inode " << id
+                 << ", which may be about to lose a name, and of its directory "
+                 << directory << ": " << row.status() << ", "
+                 << directory_row.status();
   }
-  ASSIGN_OR_RETURN(bool hidden,
-                   HideAt(ctx_, hidden_files, caller, parent, name, child));
-  if (!hidden) return UnlinkAt(ctx_, caller, parent, name, 0);
-  if (!before.ok() || !lookups_.Counted(child).has_value()) {
-    return absl::OkStatus();
+  return std::nullopt;
+}
+
+void DirCacheFS::HoldByHiddenName(const FileLosingName &file,
+                                  std::optional<FileDescriptor> &held) {
+  if (!ctx_.hidden_files.has_value()) return;
+  const HiddenFiles &hidden_files = *ctx_.hidden_files;
+  uint64_t ino = file.before.backing_ino;
+  if (!lookups_.Counted(file.id).has_value() ||
+      hidden_files.LinksOf(ino) == 0) {
+    return;
   }
-  absl::StatusOr<FileDescriptor> fd =
-      OpenHidden(ctx_, hidden_files, before->backing_ino);
+  absl::StatusOr<FileDescriptor> fd = OpenHidden(ctx_, hidden_files, ino);
   if (fd.ok()) {
     held = *std::move(fd);
   } else {
-    LOG(WARNING) << "removed inode " << child
+    LOG(WARNING) << "removed inode " << file.id
                  << " cannot be held for the kernel's remaining references to "
                     "it, which will get ESTALE: "
                  << fd.status();
   }
+}
+
+absl::Status DirCacheFS::PrepareNames(
+    std::initializer_list<InodeId> directories) {
+  for (InodeId directory : directories) {
+    // Missing row -> ESTALE; see RequireAttr().
+    RETURN_IF_ERROR(RequireAttr(directory).status());
+    RETURN_IF_ERROR(SettleNamesIn(ctx_, directory));
+    if (!ctx_.hidden_files.has_value()) continue;
+    for (const HiddenFiles::HiddenName &hidden :
+         ctx_.hidden_files->WaitingIn(directory)) {
+      RemoveHiddenName(hidden);
+    }
+  }
+  return absl::OkStatus();
+}
+
+void DirCacheFS::NamesChanged(std::initializer_list<InodeId> directories) {
+  if (!ctx_.hidden_files.has_value()) return;
+  for (InodeId directory : directories) ctx_.hidden_files->DropTime(directory);
+}
+
+absl::Status DirCacheFS::RemoveName(
+    const Credentials &caller, InodeId parent, std::string_view name,
+    InodeId child, bool is_dir, absl::optional_ref<const FileLosingName> file,
+    std::optional<FileDescriptor> &held) {
+  if (is_dir) {
+    return RemoveDirectory(parent, file, [&] {
+      return UnlinkAt(ctx_, caller, parent, name, AT_REMOVEDIR);
+    });
+  }
+  if (!ctx_.hidden_files.has_value() || !file.has_value()) {
+    return UnlinkAt(ctx_, caller, parent, name, 0);
+  }
+  HiddenFiles &hidden_files = *ctx_.hidden_files;
+  if (MayUnlinkPlainly(hidden_files, parent, name, file->before, child)) {
+    return UnlinkAt(ctx_, caller, parent, name, 0);
+  }
+  hidden_files.BeginChange();
+  absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
+  ASSIGN_OR_RETURN(bool hidden,
+                   HideAt(ctx_, hidden_files, caller, parent, name, *file));
+  if (!hidden) return UnlinkAt(ctx_, caller, parent, name, 0);
+  HoldByHiddenName(*file, held);
+  return absl::OkStatus();
+}
+
+absl::Status DirCacheFS::RemoveDirectory(
+    InodeId parent, absl::optional_ref<const FileLosingName> directory,
+    absl::FunctionRef<absl::Status()> remove) {
+  absl::Status removed = remove();
+  if (!ctx_.hidden_files.has_value() || !directory.has_value()) return removed;
+  HiddenFiles &hidden_files = *ctx_.hidden_files;
+  // A server may say either of a rename over it.
+  if (CarriedErrno(removed) == ENOTEMPTY || CarriedErrno(removed) == EEXIST) {
+    absl::StatusOr<bool> emptied =
+        EmptyOfHiddenNames(hidden_files, parent, *directory);
+    LogIfFailed(emptied.status(),
+                "taking the hidden names of removed files out of a directory");
+    if (!emptied.value_or(false)) return removed;
+    removed = remove();
+  }
+  if (!removed.ok()) return removed;
+  // Else each run would leave a note of every directory that it removed.
+  absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx_, directory->id);
+  LogIfFailed(
+      row.ok() ? hidden_files.ForgetDirectory(row->handle) : row.status(),
+      "forgetting the note of a removed directory");
+  return removed;
+}
+
+absl::StatusOr<bool> DirCacheFS::EmptyOfHiddenNames(
+    HiddenFiles &hidden_files, InodeId parent,
+    const FileLosingName &directory) {
+  ASSIGN_OR_RETURN(std::optional<std::vector<HiddenFiles::HiddenName>> names,
+                   OnlyHiddenNamesIn(ctx_, directory.id));
+  if (!names.has_value()) return false;
+  hidden_files.BeginChange();
+  absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
+  // The directories' rows are unknown for the removal already.
+  DropKernelAttrs(std::to_array({parent, directory.id}),
+                  "the move of hidden names");
+  RETURN_IF_ERROR(
+      KeepTimeOf(ctx_, hidden_files, directory.id, directory.before));
+  RETURN_IF_ERROR(KeepTimeOf(ctx_, hidden_files, parent, directory.directory));
+  std::vector<HiddenFiles::HiddenName> waiting =
+      hidden_files.WaitingIn(directory.id);
+  // Those that no program needs first, whatever becomes of the others.
+  absl::c_stable_partition(*names, [&](const HiddenFiles::HiddenName &name) {
+    return absl::c_linear_search(waiting, name);
+  });
+  for (const HiddenFiles::HiddenName &hidden : *names) {
+    ASSIGN_OR_RETURN(
+        Mutation mutation,
+        BeginHiddenNameChange(ctx_, /*directories=*/{}, hidden.ino));
+    absl::Cleanup end_mutation = [&mutation] { mutation.End(); };
+    DropKernelAttrs(mutation.Ids(), "the move of a hidden name");
+    RETURN_IF_ERROR(
+        absl::c_linear_search(waiting, hidden)
+            ? RemoveHiddenAt(ctx_, hidden_files, hidden.ino, hidden.name)
+            : MoveHiddenTo(ctx_, hidden_files, hidden, parent));
+  }
+  return true;
+}
+
+absl::Status DirCacheFS::RenameName(
+    const Credentials &caller, const RenamedNames &names, unsigned int flags,
+    const RenamePlan &plan, absl::optional_ref<const FileLosingName> dst,
+    std::optional<FileDescriptor> &held_dst) {
+  auto rename = [&] {
+    return RenameAt(ctx_, caller, names.parent, names.name, names.newparent,
+                    names.newname, flags);
+  };
+  // NFS refuses each flag.
+  if (!ctx_.hidden_files.has_value() || !dst.has_value() || flags != 0 ||
+      !plan.replaced) {
+    return rename();
+  }
+  if (S_ISDIR(dst->before.st.st_mode)) {
+    return RemoveDirectory(names.newparent, dst, rename);
+  }
+  HiddenFiles &hidden_files = *ctx_.hidden_files;
+  hidden_files.BeginChange();
+  absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
+  RETURN_IF_ERROR(ReplaceAt(ctx_, hidden_files, caller, names, *dst));
+  HoldByHiddenName(*dst, held_dst);
   return absl::OkStatus();
 }
 
 void DirCacheFS::RemoveHiddenNames(uint64_t ino) {
   if (!ctx_.hidden_files.has_value()) return;
-  HiddenFiles &hidden_files = *ctx_.hidden_files;
-  for (const NameInDirectory &name : hidden_files.NamesOf(ino)) {
-    absl::Status removed = [&]() -> absl::Status {
-      ASSIGN_OR_RETURN(Mutation mutation,
-                       BeginAttrChange(ctx_, name.directory));
-      absl::Cleanup end = [&] { mutation.End(); };
-      // Before the server is asked: a program of a dead mount hears of no later
-      // change.
-      DropKernelAttrs(mutation.Ids(), "the removal of a hidden name");
-      ctx_.events->MutationSyscallStarting(ctx_);
-      absl::Status unlinked = RemoveHiddenAt(ctx_, hidden_files, ino, name);
-      MutationReturned(mutation, unlinked, /*journaled=*/true);
-      return unlinked;
-    }();
-    if (!removed.ok()) {
-      LOG(WARNING) << "could not remove " << EscapeBytes(name.name)
-                   << " in directory " << name.directory
-                   << ", which keeps the space of a removed file: " << removed;
-      continue;
-    }
-    NoteBestEffort("refresh after the removal of a hidden name",
-                   RefreshAttrsOf(name.directory));
+  for (const NameInDirectory &name : ctx_.hidden_files->NamesOf(ino)) {
+    RemoveHiddenName({.ino = ino, .name = name});
   }
+}
+
+void DirCacheFS::RemoveHiddenName(const HiddenFiles::HiddenName &hidden) {
+  if (!ctx_.hidden_files.has_value()) return;
+  HiddenFiles &hidden_files = *ctx_.hidden_files;
+  absl::Status removed = TryRemoveHiddenName(hidden_files, hidden);
+  if (removed.ok()) return;
+  hidden_files.Wait(hidden.ino, hidden.name);
+  LOG(WARNING) << "could not remove " << EscapeBytes(hidden.name.name)
+               << " in directory " << hidden.name.directory
+               << ", which keeps a removed file: " << removed;
+}
+
+absl::Status DirCacheFS::TryRemoveHiddenName(
+    HiddenFiles &hidden_files, const HiddenFiles::HiddenName &hidden) {
+  // It may be the only name of a file that is to have its own back.
+  RETURN_IF_ERROR(SettleTakenName(ctx_, hidden_files));
+  InodeId directory = hidden.name.directory;
+  ASSIGN_OR_RETURN(CachedAttr before, GetAttr(ctx_, directory));
+  InodeId directories[] = {directory};
+  ASSIGN_OR_RETURN(Mutation mutation,
+                   BeginHiddenNameChange(ctx_, directories, hidden.ino));
+  hidden_files.BeginChange();
+  absl::Cleanup end = [&] {
+    hidden_files.EndChange();
+    mutation.End();
+  };
+  // Before the server is asked: a program of a dead mount hears of no later
+  // change.
+  DropKernelAttrs(mutation.Ids(), "the removal of a hidden name");
+  RETURN_IF_ERROR(KeepTimeOf(ctx_, hidden_files, directory, before));
+  ctx_.events->MutationSyscallStarting(ctx_);
+  absl::Status unlinked =
+      RemoveHiddenAt(ctx_, hidden_files, hidden.ino, hidden.name);
+  MutationReturned(mutation, unlinked, /*journaled=*/true);
+  return unlinked;
+}
+
+bool DirCacheFS::HasPriorHiddenNames() const {
+  return ctx_.hidden_files.has_value() && ctx_.hidden_files->HasPrior();
+}
+
+void DirCacheFS::EndPriorHiddenNames() {
+  if (!ctx_.hidden_files.has_value()) return;
+  HiddenFiles &hidden_files = *ctx_.hidden_files;
+  for (const HiddenFiles::HiddenName &hidden : hidden_files.EndPrior()) {
+    absl::StatusOr<bool> shown = HasShownName(ctx_, hidden);
+    // One that cannot be asked of waits too.
+    LogIfFailed(shown.status(), "asking for the names of a removed file");
+    if (shown.value_or(true)) {
+      hidden_files.Wait(hidden.ino, hidden.name);
+    } else {
+      RemoveHiddenName(hidden);
+    }
+  }
+}
+
+void DirCacheFS::LeaveHiddenNames() {
+  if (!ctx_.hidden_files.has_value()) return;
+  HiddenFiles &hidden_files = *ctx_.hidden_files;
+  if (mount_gone_) {
+    for (const HiddenFiles::HiddenName &hidden : hidden_files.Names()) {
+      RemoveHiddenName(hidden);
+    }
+  }
+  for (InodeId directory : hidden_files.DirectoriesWithTimes()) {
+    NoteBestEffort("giving a directory its modification time back at the stop",
+                   StatNode(ctx_, directory).status());
+  }
+  if (!hidden_files.Names().empty()) return;
+  LogIfFailed(hidden_files.ForgetDirectories(),
+              "forgetting the notes of hidden names");
 }
 
 absl::Status DirCacheFS::RetireRemoved(InodeId id,
@@ -2286,8 +2480,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     InodeId parent, std::string_view name,
     absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)> do_create,
     bool open_for_write) {
-  // Missing row -> ESTALE; see RequireAttr().
-  RETURN_IF_ERROR(RequireAttr(parent).status());
+  RETURN_IF_ERROR(PrepareNames({parent}));
 
   // Phase 1: mark (parent, name) unknown before touching the backing
   // filesystem, so a crash between here and phase 3 leaves "unknown"
@@ -2324,6 +2517,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     RefreshAfterFailure(std::to_array({parent}));
     return created;
   }
+  NamesChanged({parent});
 
   // Phase 3, one transaction (row F1513; RecordNewChild): the new
   // child and `parent`'s attributes, the dentry and the attributes only if
@@ -2403,6 +2597,10 @@ bool SameCtime(absl::optional_ref<const StatxTimeSet> after,
 // Whether `update` sets an access time, explicitly or to now.
 bool SetsAtime(const AttrUpdate &update) {
   return update.request.changes.atime || update.request.changes.atime_now;
+}
+
+bool SetsMtime(const AttrUpdate &update) {
+  return update.request.changes.mtime || update.request.changes.mtime_now;
 }
 
 // Whether `update` is a truncate that carries FATTR_KILL_SUIDGID.
@@ -2597,6 +2795,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
     RestoreStampUnlessTaken(id, update, current);
     return AfterFailedSet(id, std::move(set_status));
   }
+  if (SetsMtime(update)) NamesChanged({id});
 
   // Phase 3, at most one transaction (row F1513; AttrChangePhase3), then
   // the reply; a failure is logged, never replied (audit-races F7).
@@ -3083,8 +3282,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   if (IsStub(parent)) {
     return RefuseStub(req, parent, is_dir ? "rmdir" : "unlink");
   }
-  // Missing row -> ESTALE; see RequireAttr().
-  RETURN_IF_ERROR(RequireAttr(parent).status());
+  RETURN_IF_ERROR(PrepareNames({parent}));
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
 
   // The child's id is needed for phase 3 (its row's fate depends on its
@@ -3108,7 +3306,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   }
   RET_CHECK_EQ(child.kind, LookupResult::Kind::kFound);
   std::vector<std::string> names = {std::string(name)};
-  absl::StatusOr<CachedAttr> before = GetAttr(ctx_, child.id);
+  std::optional<FileLosingName> before = BeforeRemoval(parent, child.id);
 
   // Phase 1: mark (parent, name) unknown and mark the attributes that are
   // about to change (the parent's mtime/ctime/nlink, the child's
@@ -3143,6 +3341,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
     RefreshAfterFailure(std::to_array({parent}));
     return absl::StatusBuilder(std::move(unlinked));
   }
+  NamesChanged({parent, child.id});
 
   // Phase 3, one transaction (row F1513; see Removal). The unlink has
   // happened: from here on each failure is logged and leaves what it did
@@ -3241,9 +3440,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
     return RefuseStub(req, newparent, "rename", EXDEV);
   }
 
-  // Missing row -> ESTALE for both parents; see RequireAttr().
-  RETURN_IF_ERROR(RequireAttr(parent).status());
-  RETURN_IF_ERROR(RequireAttr(newparent).status());
+  RETURN_IF_ERROR(PrepareNames({parent, newparent}));
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
 
   // Resolve the source and the destination, then phase 1: phase 3 links
@@ -3292,6 +3489,8 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   std::vector<std::string> names = {std::string(name)};
   std::vector<std::string> newnames = {std::string(newname)};
 
+  std::optional<FileLosingName> dst_before = BeforeRemoval(newparent, dst.id);
+
   // Phase 1, one transaction: mark both names unknown, and every attribute
   // set the plan says the rename changes.
   ASSIGN_OR_RETURN(Mutation mutation,
@@ -3315,8 +3514,12 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // for RENAME_NOREPLACE, ...) the error is returned unchanged, after a
   // best-effort re-resolve (see ReresolveAfterFailure).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status renamed =
-      RenameAt(ctx_, caller, parent, name, newparent, newname, flags);
+  absl::Status renamed = RenameName(caller,
+                                    {.parent = parent,
+                                     .name = name,
+                                     .newparent = newparent,
+                                     .newname = newname},
+                                    flags, *plan, dst_before, held_dst);
   // Model: RenameSyscall.
   MutationReturned(mutation, renamed, /*journaled=*/!plan->does_nothing);
   if (!renamed.ok()) {
@@ -3326,6 +3529,8 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
     RefreshAfterFailure(std::to_array({parent, newparent}));
     return absl::StatusBuilder(std::move(renamed));
   }
+  // And that of a directory that was replaced goes with it.
+  NamesChanged({parent, newparent, dst.id});
 
   // The rename has happened: from here on each failure is logged and
   // leaves what it did not record unknown, never replied (audit-races F7).
@@ -3585,7 +3790,7 @@ absl::Status DirCacheFS::ForgetRemoved(InodeId id) {
 absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
                                      InodeId newparent,
                                      std::string_view newname) {
-  RETURN_IF_ERROR(RequireAttr(newparent).status());
+  RETURN_IF_ERROR(PrepareNames({newparent}));
   auto removed = removed_.Find(src);
   RET_CHECK(removed != removed_.end()) << "LinkRemoved of inode " << src;
   const FileDescriptor &fd = removed->second.fd;
@@ -3618,6 +3823,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
     RefreshAfterFailure(std::to_array({newparent}));
     return absl::StatusBuilder(std::move(linked));
   }
+  NamesChanged({newparent});
   // Phase 3, one transaction (row F1513): the object's row back under its
   // nodeid, the name linked to it, the row dirty, newparent's attributes
   // (RecordRelinked). The link exists: from here on a
@@ -3700,6 +3906,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
 
   // Missing row -> ESTALE, as above; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(src).status());
+  RETURN_IF_ERROR(PrepareNames({newparent}));
 
   // Phase 1: mark (newparent, newname) unknown, and the attributes the
   // link changes (src's nlink/ctime, newparent's mtime/ctime/size).
@@ -3730,6 +3937,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
     NoteBestEffort("refresh after a failed link", RefreshAttrsOf(src));
     return absl::StatusBuilder(std::move(linked));
   }
+  NamesChanged({newparent});
 
   // Phase 3, one transaction (row F1513): the new dentry, the bumped nlink
   // and newparent's attributes (its mtime and ctime, and on some

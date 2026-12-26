@@ -42,6 +42,7 @@
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
@@ -80,6 +81,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_files.h"
+#include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
@@ -745,8 +747,8 @@ absl::StatusOr<bool> IsHiddenFile(Context &ctx, const FileDescriptor &dir_fd,
   ASSIGN_OR_RETURN(file.handle, FileHandle::FromFd(fd));
   ASSIGN_OR_RETURN(file.directory, FileHandle::FromFd(dir_fd));
   if (!IsHiddenName(ctx.hidden_files->key(), name, file)) return false;
-  ctx.hidden_files->Add(file.ino,
-                        {.directory = dir, .name = std::string(name)});
+  ctx.hidden_files->Found(file.ino,
+                          {.directory = dir, .name = std::string(name)});
   return true;
 }
 
@@ -768,6 +770,7 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
     InodeId dir, std::string_view name, std::optional<RefusedBoundary> &refused,
     absl::FunctionRef<void(const NameProbe &)> on_read) {
   refused.reset();
+  RETURN_IF_ERROR(SettleNamesIn(ctx, dir));
   // Everything below reads through this one fd, so all of it describes the
   // same object even if `name` is replaced meanwhile.
   absl::StatusOr<FileDescriptor> child =
@@ -1475,6 +1478,7 @@ absl::StatusOr<FileDescriptor> OpenNodeToServe(Context &ctx, InodeId id,
 namespace {
 
 absl::StatusOr<DirectoryToList> OpenToList(Context &ctx, InodeId dir) {
+  RETURN_IF_ERROR(SettleNamesIn(ctx, dir));
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
       OpenNodeBy(ctx, dir, O_RDONLY | O_DIRECTORY, OpenBy::kHandleQuietly));
@@ -2958,6 +2962,17 @@ namespace {
 absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
                                  InodeId dir, const FileDescriptor &up_fd);
 
+// The row of the directory `fd`, made if it has none, and whether it has the
+// directory's attributes now. `what` says which it is, for an error.
+struct FoundDirectory {
+  InodeId id = 0;
+  bool filled = false;
+};
+absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx,
+                                               const FillSnapshot &snapshot,
+                                               const FileDescriptor &fd,
+                                               std::string_view what);
+
 }  // namespace
 
 absl::StatusOr<InodeId> ParentOf(
@@ -2986,29 +3001,42 @@ namespace {
 
 absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
                                  InodeId dir, const FileDescriptor &up_fd) {
-  ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(up_fd, "", AT_EMPTY_PATH, kAttrMask));
-  RETURN_IF_ERROR(
-      RefuseReservedIno(stx, absl::StrCat("the parent of directory ", dir)));
+  ASSIGN_OR_RETURN(
+      FoundDirectory parent,
+      RecordDirectory(ctx, snapshot, up_fd,
+                      absl::StrCat("the parent of directory ", dir)));
+  if (parent.id == kRootInode) return kRootInode;
+  VLOG(1) << "directory " << dir
+          << ": dentry unknown, resolved its parent from the backing "
+             "filesystem";
+  // Model: a whole getattr fill of the parent (see formal/README.md).
+  ctx.events->ParentRecorded(ctx, dir, parent.id, snapshot.seq, parent.filled);
+  return parent.id;
+}
+
+absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx,
+                                               const FillSnapshot &snapshot,
+                                               const FileDescriptor &fd,
+                                               std::string_view what) {
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
+  RETURN_IF_ERROR(RefuseReservedIno(stx, what));
   // The clone holds no mount below SOURCE, and a subvolume is a stub that is
   // never entered, so ".." is on `dir`'s filesystem; `dir` is not the root,
   // so ".." is at most the root.
   ASSIGN_OR_RETURN(CachedAttr root_attr, GetAttr(ctx, kRootInode));
-  if (root_attr.backing_ino == stx.stx_ino) return kRootInode;
+  if (root_attr.backing_ino == stx.stx_ino) {
+    return FoundDirectory{.id = kRootInode};
+  }
   BackingCall(ctx, "FileHandle::FromFd, ReadGeneration");
-  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(up_fd));
+  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(fd));
   ASSIGN_OR_RETURN(uint64_t gen,
-                   GenerationOf(ctx.filesystem, up_fd, stx.stx_mode));
-  VLOG(1) << "directory " << dir
-          << ": dentry unknown, resolved its parent from the backing "
-             "filesystem";
-  InodeId parent = 0;
-  bool filled = false;
+                   GenerationOf(ctx.filesystem, fd, stx.stx_mode));
+  FoundDirectory found;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, handle, stx, gen));
-    filled = CanFill(ctx, snapshot, row.id) && !MayStoreUnseen(ctx, row.id) &&
-             StatxTimesAreTimes(stx);
-    if (!filled) {
+    found.filled = CanFill(ctx, snapshot, row.id) &&
+                   !MayStoreUnseen(ctx, row.id) && StatxTimesAreTimes(stx);
+    if (!found.filled) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
     }
     // Step 23.11: a row inserted here is born dirty, whatever the
@@ -3019,16 +3047,14 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
     // whose phase 3 never ran is what is left: rare, and the mark is cheap
     // (docs/design.md, "Born-dirty create").
     if (row.created) {
-      const InodeId born[] = {row.id};
+      InodeId born[] = {row.id};
       RETURN_IF_ERROR(MarkDirty(ctx, born));
     }
     RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
-    parent = row.id;
+    found.id = row.id;
     return absl::OkStatus();
   }));
-  // Model: a whole getattr fill of the parent (see formal/README.md).
-  ctx.events->ParentRecorded(ctx, dir, parent, snapshot.seq, filled);
-  return parent;
+  return found;
 }
 
 bool SameDevice(const struct statx &a, const struct statx &b) {
@@ -3674,16 +3700,298 @@ absl::Status UnlinkAt(Context &ctx, const Credentials &caller, InodeId parent,
 
 namespace {
 
-// Whether `name` in `dir_fd` holds the object of `handle`.
-absl::StatusOr<bool> Holds(Context &ctx, const FileDescriptor &dir_fd,
-                           std::string_view name, const FileHandle &handle) {
+// Has the client ask the server again for each name in `dir_fd`: what it has of
+// them may be from before a call that the server did, and that it was told
+// failed.
+// Pinned: NfsFactsTest.NamesAfterAStatxOfTheDirectoryAreTheServers
+absl::Status AskForNamesAgain(Context &ctx, const FileDescriptor &dir_fd) {
+  BackingCall(ctx, "statx");
+  return BackingStatx(dir_fd, "", AT_EMPTY_PATH | AT_STATX_FORCE_SYNC,
+                      STATX_CTIME)
+      .status();
+}
+
+// The handle of what `name` in `dir_fd` holds, or nullopt.
+absl::StatusOr<std::optional<FileHandle>> HeldBy(Context &ctx,
+                                                 const FileDescriptor &dir_fd,
+                                                 std::string_view name) {
   BackingCall(ctx, "openat, FileHandle::FromFd");
   absl::StatusOr<FileDescriptor> fd =
       BackingOpenat(dir_fd, name, O_PATH | O_NOFOLLOW);
-  if (ErrnoOf(fd.status()) == ENOENT) return false;
+  if (ErrnoOf(fd.status()) == ENOENT) return std::nullopt;
   RETURN_IF_ERROR(fd.status());
-  ASSIGN_OR_RETURN(FileHandle there, FileHandle::FromFd(*fd));
-  return there == handle;
+  return FileHandle::FromFd(*fd);
+}
+
+// Keeps the modification time of the directory `dir` before dcfs changes it by
+// itself (rule 7). `before` is its row from before phase 1 of that.
+absl::Status KeepTime(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
+                      const CachedAttr &before, const FileDescriptor &dir_fd) {
+  if (hidden_files.KeptTime(before.backing_ino).has_value()) {
+    return absl::OkStatus();
+  }
+  std::optional<StatxTimeSet> times = before.times;
+  if (!before.valid) {
+    BackingCall(ctx, "statx");
+    ASSIGN_OR_RETURN(struct statx stx,
+                     BackingStatx(dir_fd, "", AT_EMPTY_PATH, kAttrMask));
+    times = StatxTimes(stx);
+  }
+  if (times.has_value()) {
+    hidden_files.KeepTime(before.backing_ino, dir, times->mtime);
+  }
+  return absl::OkStatus();
+}
+
+// A hidden name for a file, from before the server is asked for it.
+struct NewHiddenName {
+  FileDescriptor dir_fd;
+  HiddenNameFile file;
+  std::string name;
+};
+
+// Notes for a later run that directory `dir`, open as `dir_fd`, will have a
+// hidden name of a file, which has another name if `linked`: its handle.
+// nullopt if that cannot be done and the file has: its count would then stay
+// one too high after a power loss.
+absl::StatusOr<std::optional<FileHandle>> NoteHiddenNameIn(
+    Context &ctx, HiddenFiles &hidden_files, InodeId dir,
+    const FileDescriptor &dir_fd, bool linked) {
+  // As a later run will read it.
+  BackingCall(ctx, "FileHandle::FromFd");
+  ASSIGN_OR_RETURN(FileHandle directory, FileHandle::FromFd(dir_fd));
+  absl::Status noted =
+      hidden_files.Note(directory, linked ? sqlite3::Durability::kSync
+                                          : sqlite3::Durability::kNormal);
+  if (noted.ok()) return directory;
+  LOG(WARNING) << "could not note that directory " << dir
+               << " will hold a removed file, which a run after a kill may "
+                  "then not find: "
+               << noted;
+  if (linked) return std::nullopt;
+  return directory;
+}
+
+// One for `child` in `parent`, noted there. nullopt if NoteHiddenNameIn is. The
+// row's count is never below the file's (schema.sql).
+absl::StatusOr<std::optional<NewHiddenName>> PrepareHiddenName(
+    Context &ctx, HiddenFiles &hidden_files, InodeId parent,
+    const FileLosingName &child) {
+  ASSIGN_OR_RETURN(AttrAndHandle row, GetAttrAndHandle(ctx, child.id));
+  ASSIGN_OR_RETURN(FileDescriptor dir_fd,
+                   OpenNode(ctx, parent, O_RDONLY | O_DIRECTORY));
+  RETURN_IF_ERROR(KeepTime(ctx, hidden_files, parent, child.directory, dir_fd));
+  ASSIGN_OR_RETURN(std::optional<FileHandle> directory,
+                   NoteHiddenNameIn(ctx, hidden_files, parent, dir_fd,
+                                    row.attr.st.st_nlink > 1));
+  if (!directory.has_value()) return std::nullopt;
+  HiddenNameFile file = {.ino = row.attr.backing_ino,
+                         .handle = std::move(row.handle),
+                         .directory = *std::move(directory)};
+  std::string name = hidden_files.Make(file, child.id, parent,
+                                       absl::Uniform<uint64_t>(ctx.rng));
+  return NewHiddenName{.dir_fd = std::move(dir_fd),
+                       .file = std::move(file),
+                       .name = std::move(name)};
+}
+
+// Whether the file of `name` in `parent` has the hidden name `hidden` after
+// `asked`, the answer to the call that was to give it. The server may have done
+// that call though it says no: it started again, say, and the client sent the
+// call twice. An error if it cannot be asked, or has neither name: the hidden
+// one then stays known.
+absl::StatusOr<bool> IsHidden(Context &ctx, HiddenFiles &hidden_files,
+                              InodeId parent, std::string_view name,
+                              const NewHiddenName &hidden,
+                              const absl::Status &asked) {
+  if (asked.ok()) return true;
+  NameInDirectory hidden_name = {.directory = parent, .name = hidden.name};
+  hidden_files.Doubt(hidden.file.ino, hidden_name);
+  RETURN_IF_ERROR(AskForNamesAgain(ctx, hidden.dir_fd));
+  ASSIGN_OR_RETURN(std::optional<FileHandle> there,
+                   HeldBy(ctx, hidden.dir_fd, hidden.name));
+  if (there == hidden.file.handle) {
+    hidden_files.EndDoubt(hidden.file.ino, hidden_name);
+    return true;
+  }
+  ASSIGN_OR_RETURN(there, HeldBy(ctx, hidden.dir_fd, name));
+  if (there != hidden.file.handle) return asked;
+  hidden_files.Remove(hidden.file.ino, hidden_name);
+  return false;
+}
+
+// Renames `name` to `hidden`, as `caller`: IsHidden of that.
+absl::StatusOr<bool> RenameToHidden(Context &ctx, HiddenFiles &hidden_files,
+                                    const Credentials &caller, InodeId parent,
+                                    std::string_view name,
+                                    const NewHiddenName &hidden) {
+  BackingCall(ctx, "renameat2");
+  absl::Status renamed = AsCaller(caller, [&] {
+    return BackingRenameat2(hidden.dir_fd, name, hidden.dir_fd, hidden.name, 0);
+  });
+  return IsHidden(ctx, hidden_files, parent, name, hidden, renamed);
+}
+
+// Gives the file `child` of `name` in `parent` a hidden name beside it, as dcfs
+// itself: the caller, who may replace the name, may not be let link the file
+// (proc(5), protected_hardlinks). nullopt if that is refused: the file goes
+// without.
+absl::StatusOr<std::optional<NewHiddenName>> LinkToHidden(
+    Context &ctx, HiddenFiles &hidden_files, InodeId parent,
+    std::string_view name, const FileLosingName &child) {
+  ASSIGN_OR_RETURN(std::optional<NewHiddenName> hidden,
+                   PrepareHiddenName(ctx, hidden_files, parent, child));
+  if (!hidden.has_value()) return std::nullopt;
+  BackingCall(ctx, "linkat");
+  absl::Status linked =
+      BackingLinkat(hidden->dir_fd, name, hidden->dir_fd, hidden->name, 0);
+  ASSIGN_OR_RETURN(bool is_hidden,
+                   IsHidden(ctx, hidden_files, parent, name, *hidden, linked));
+  if (!is_hidden) return std::nullopt;
+  return hidden;
+}
+
+// After a rename over `name` in `parent`, whose file had got the hidden name
+// `hidden`, failed as `renamed` says: OK if the server had done it all the
+// same. Else the file has its name, and loses the hidden one.
+absl::Status AfterRefusedRename(Context &ctx, HiddenFiles &hidden_files,
+                                InodeId parent, std::string_view name,
+                                const NewHiddenName &hidden,
+                                absl::Status renamed) {
+  RETURN_IF_ERROR(AskForNamesAgain(ctx, hidden.dir_fd));
+  ASSIGN_OR_RETURN(std::optional<FileHandle> there,
+                   HeldBy(ctx, hidden.dir_fd, name));
+  if (there.has_value() && there != hidden.file.handle) return absl::OkStatus();
+  // Nothing has the name: not by this rename, which leaves it one file's or the
+  // other's.
+  if (!there.has_value()) return renamed;
+  NameInDirectory hidden_name = {.directory = parent, .name = hidden.name};
+  if (absl::Status removed =
+          RemoveHiddenAt(ctx, hidden_files, hidden.file.ino, hidden_name);
+      !removed.ok()) {
+    LOG(WARNING)
+        << "could not remove a hidden name that a refused rename made: "
+        << removed;
+    hidden_files.Wait(hidden.file.ino, hidden_name);
+  }
+  return renamed;
+}
+
+// The name that was taken is a file's again, for good.
+void GiveBack(HiddenFiles &hidden_files) {
+  if (absl::Status given = hidden_files.GiveBack(); !given.ok()) {
+    LOG(WARNING) << "could not note that a file need not get its name back: "
+                 << given;
+  }
+}
+
+// Takes `name` in `parent` from the file `child` for the moment before another
+// gets it, noted for a run after a kill. False if that cannot be done and it
+// has the name still.
+absl::StatusOr<bool> TakeName(Context &ctx, HiddenFiles &hidden_files,
+                              const Credentials &caller, InodeId parent,
+                              std::string_view name,
+                              const FileLosingName &child) {
+  ASSIGN_OR_RETURN(std::optional<NewHiddenName> hidden,
+                   PrepareHiddenName(ctx, hidden_files, parent, child));
+  if (!hidden.has_value()) return false;
+  HiddenFiles::Unreturned unreturned = {
+      .name = {.directory = parent, .name = std::string(name)},
+      .hidden_name = hidden->name,
+      .ino = hidden->file.ino};
+  if (absl::Status taken =
+          hidden_files.Take(std::move(unreturned), hidden->file.directory);
+      !taken.ok()) {
+    LOG(WARNING) << "could not note that a file is to get its name back: "
+                 << taken;
+    hidden_files.Remove(hidden->file.ino,
+                        {.directory = parent, .name = hidden->name});
+    return false;
+  }
+  ASSIGN_OR_RETURN(bool is_hidden, RenameToHidden(ctx, hidden_files, caller,
+                                                  parent, name, *hidden));
+  if (!is_hidden) GiveBack(hidden_files);
+  return is_hidden;
+}
+
+// After a rename over `taken` failed: whether its file has the name back. If
+// not, the other file has it, as the server had done the rename all the same.
+// After an error the note of it stays.
+absl::StatusOr<bool> ReturnName(Context &ctx, HiddenFiles &hidden_files,
+                                const HiddenFiles::Unreturned &taken) {
+  hidden_files.BeginChange();
+  absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
+  InodeId parent = taken.name.directory;
+  std::string_view name = taken.name.name;
+  ASSIGN_OR_RETURN(FileDescriptor dir_fd,
+                   OpenNode(ctx, parent, O_RDONLY | O_DIRECTORY));
+  RETURN_IF_ERROR(AskForNamesAgain(ctx, dir_fd));
+  ASSIGN_OR_RETURN(std::optional<FileHandle> there, HeldBy(ctx, dir_fd, name));
+  if (there.has_value()) return false;
+  BackingCall(ctx, "renameat2");
+  absl::Status renamed =
+      BackingRenameat2(dir_fd, taken.hidden_name, dir_fd, name, 0);
+  if (!renamed.ok()) {
+    RETURN_IF_ERROR(AskForNamesAgain(ctx, dir_fd));
+    ASSIGN_OR_RETURN(there, HeldBy(ctx, dir_fd, name));
+    if (!there.has_value()) return renamed;
+  }
+  hidden_files.Remove(taken.ino,
+                      {.directory = parent, .name = taken.hidden_name});
+  return true;
+}
+
+// What a rename over the name that was taken comes to, which answered
+// `renamed`.
+absl::Status AfterTakenName(Context &ctx, HiddenFiles &hidden_files,
+                            absl::Status renamed) {
+  std::optional<HiddenFiles::Unreturned> taken = hidden_files.unreturned();
+  RET_CHECK(taken.has_value());
+  if (!renamed.ok()) {
+    ASSIGN_OR_RETURN(bool returned, ReturnName(ctx, hidden_files, *taken));
+    if (!returned) renamed = absl::OkStatus();
+  }
+  GiveBack(hidden_files);
+  return renamed;
+}
+
+// Has the doubts about hidden names of the file `ino` settled by the server.
+absl::Status SettleDoubts(Context &ctx, HiddenFiles &hidden_files,
+                          uint64_t ino) {
+  for (const NameInDirectory &name : hidden_files.DoubtedOf(ino)) {
+    ASSIGN_OR_RETURN(AttrAndHandle dir, GetAttrAndHandle(ctx, name.directory));
+    BackingCall(ctx, "open_by_handle_at");
+    ASSIGN_OR_RETURN(
+        FileDescriptor dir_fd,
+        dir.handle.OpenQuietly(ctx.mounts, O_RDONLY | O_DIRECTORY));
+    RETURN_IF_ERROR(AskForNamesAgain(ctx, dir_fd));
+    ASSIGN_OR_RETURN(std::optional<FileHandle> there,
+                     HeldBy(ctx, dir_fd, name.name));
+    if (there.has_value()) {
+      hidden_files.EndDoubt(ino, name);
+    } else {
+      hidden_files.Remove(ino, name);
+    }
+  }
+  return absl::OkStatus();
+}
+
+// Gives the directory `fd`, whose attributes are `stx`, the modification time
+// `modified`, that of the last change which a program made in it, and its
+// attributes from then.
+absl::StatusOr<struct statx> PutTimeBack(Context &ctx, const FileDescriptor &fd,
+                                         const struct statx &stx,
+                                         absl::Time modified) {
+  struct timespec times[] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+                             absl::ToTimespec(modified)};
+  BackingCall(ctx, "utimensat, statx");
+  if (absl::Status put = FutimensOPath(fd, times); !put.ok()) {
+    LOG(WARNING) << "could not give a directory its modification time back, "
+                    "which the removal of a hidden name moved: "
+                 << put;
+    return stx;
+  }
+  return BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask);
 }
 
 }  // namespace
@@ -3698,45 +4006,65 @@ bool MayUnlinkPlainly(const HiddenFiles &hidden_files, InodeId parent,
 
 absl::StatusOr<bool> HideAt(Context &ctx, HiddenFiles &hidden_files,
                             const Credentials &caller, InodeId parent,
-                            std::string_view name, InodeId child) {
-  ASSIGN_OR_RETURN(AttrAndHandle file, GetAttrAndHandle(ctx, child));
-  ASSIGN_OR_RETURN(FileDescriptor parent_fd,
-                   OpenNode(ctx, parent, O_RDONLY | O_DIRECTORY));
-  // As a later run will read it.
-  BackingCall(ctx, "FileHandle::FromFd");
-  ASSIGN_OR_RETURN(FileHandle directory, FileHandle::FromFd(parent_fd));
-  uint64_t ino = file.attr.backing_ino;
-  // Whether it may have another name (the row's count is never below the
-  // file's, schema.sql): a power loss that took the note would leave its count
-  // one too high.
-  bool linked = file.attr.st.st_nlink > 1;
-  if (absl::Status noted =
-          hidden_files.Note(directory, linked ? sqlite3::Durability::kSync
-                                              : sqlite3::Durability::kNormal);
-      !noted.ok()) {
-    LOG(WARNING) << "could not note that directory " << parent
-                 << " will hold a removed file, which a run after a kill may "
-                    "then not find: "
-                 << noted;
-    if (linked) return false;
+                            std::string_view name, const FileLosingName &file) {
+  ASSIGN_OR_RETURN(std::optional<NewHiddenName> hidden,
+                   PrepareHiddenName(ctx, hidden_files, parent, file));
+  if (!hidden.has_value()) return false;
+  return RenameToHidden(ctx, hidden_files, caller, parent, name, *hidden);
+}
+
+absl::Status SettleTakenName(Context &ctx, HiddenFiles &hidden_files) {
+  std::optional<HiddenFiles::Unreturned> taken = hidden_files.unreturned();
+  if (!taken.has_value()) return absl::OkStatus();
+  RETURN_IF_ERROR(ReturnName(ctx, hidden_files, *taken).status());
+  return hidden_files.GiveBack();
+}
+
+absl::Status SettleNamesIn(Context &ctx, InodeId dir) {
+  if (!ctx.hidden_files.has_value()) return absl::OkStatus();
+  HiddenFiles &hidden_files = *ctx.hidden_files;
+  const std::optional<HiddenFiles::Unreturned> &taken =
+      hidden_files.unreturned();
+  if (!taken.has_value() || taken->name.directory != dir) {
+    return absl::OkStatus();
   }
-  std::string hidden = hidden_files.Make(
-      {.ino = ino, .handle = file.handle, .directory = std::move(directory)},
-      parent, absl::Uniform<uint64_t>(ctx.rng));
-  BackingCall(ctx, "renameat2");
-  absl::Status renamed = AsCaller(caller, [&] {
-    return BackingRenameat2(parent_fd, name, parent_fd, hidden, 0);
-  });
-  if (renamed.ok()) return true;
-  // The server may have done it all the same: it started again, say, and the
-  // client sent the call twice. If it cannot be asked, or has neither name, the
-  // hidden one stays known.
-  ASSIGN_OR_RETURN(bool is_hidden, Holds(ctx, parent_fd, hidden, file.handle));
-  if (is_hidden) return true;
-  ASSIGN_OR_RETURN(bool is_shown, Holds(ctx, parent_fd, name, file.handle));
-  if (!is_shown) return renamed;
-  hidden_files.Remove(ino, {.directory = parent, .name = hidden});
-  return false;
+  return SettleTakenName(ctx, hidden_files);
+}
+
+absl::Status ReplaceAt(Context &ctx, HiddenFiles &hidden_files,
+                       const Credentials &caller, const RenamedNames &names,
+                       const FileLosingName &file) {
+  hidden_files.BeginChange();
+  absl::Cleanup end = [&hidden_files] { hidden_files.EndChange(); };
+  const auto &[parent, name, newparent, newname] = names;
+  bool opened_by_it = hidden_files.MayBeOpenBy(
+      file.id, {.directory = newparent, .name = std::string(newname)});
+  if (opened_by_it && (file.is_open || file.before.st.st_nlink > 1)) {
+    ASSIGN_OR_RETURN(bool taken, TakeName(ctx, hidden_files, caller, newparent,
+                                          newname, file));
+    if (taken) {
+      absl::Status renamed =
+          RenameAt(ctx, caller, parent, name, newparent, newname, 0);
+      return AfterTakenName(ctx, hidden_files, std::move(renamed));
+    }
+  }
+  std::optional<NewHiddenName> hidden;
+  if (!file.before.valid || file.before.st.st_nlink <= 1) {
+    ASSIGN_OR_RETURN(hidden,
+                     LinkToHidden(ctx, hidden_files, newparent, newname, file));
+  }
+  absl::Status renamed =
+      RenameAt(ctx, caller, parent, name, newparent, newname, 0);
+  if (renamed.ok() || !hidden.has_value()) return renamed;
+  return AfterRefusedRename(ctx, hidden_files, newparent, newname, *hidden,
+                            std::move(renamed));
+}
+
+absl::Status KeepTimeOf(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
+                        const CachedAttr &before) {
+  ASSIGN_OR_RETURN(FileDescriptor dir_fd,
+                   OpenNode(ctx, dir, O_RDONLY | O_DIRECTORY));
+  return KeepTime(ctx, hidden_files, dir, before, dir_fd);
 }
 
 absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx,
@@ -3760,6 +4088,203 @@ absl::Status RemoveHiddenAt(Context &ctx, HiddenFiles &hidden_files,
   if (!removed.ok() && ErrnoOf(removed) != ENOENT) return removed;
   hidden_files.Remove(ino, name);
   return absl::OkStatus();
+}
+
+namespace {
+
+// Whether `status`, of a call on a directory, says that it was removed. The
+// client opens one that it still has in memory without asking the server.
+bool SaysRemoved(const absl::Status &status) {
+  return ErrnoOf(status) == ESTALE || ErrnoOf(status) == ENOENT;
+}
+
+// The directory of `handle`, which a run before this one noted, or nullopt if
+// the server has none any more.
+absl::StatusOr<std::optional<InodeId>> NotedDirectoryRow(
+    Context &ctx, const FileHandle &handle) {
+  FillSnapshot snapshot = BeginFill(ctx);
+  BackingCall(ctx, "open_by_handle_at");
+  absl::StatusOr<FileDescriptor> fd =
+      handle.OpenQuietly(ctx.mounts, O_RDONLY | O_DIRECTORY);
+  if (ErrnoOf(fd.status()) == ESTALE) return std::nullopt;
+  RETURN_IF_ERROR(fd.status());
+  absl::StatusOr<FoundDirectory> found =
+      RecordDirectory(ctx, snapshot, *fd, "a directory of hidden names");
+  if (SaysRemoved(found.status())) return std::nullopt;
+  RETURN_IF_ERROR(found.status());
+  return found->id;
+}
+
+// Has a name given back that an earlier run took from its file, and did not
+// say that another has it.
+absl::Status ReturnNameTakenBefore(Context &ctx, HiddenFiles &hidden_files) {
+  ASSIGN_OR_RETURN(std::optional<TakenName> taken, hidden_files.TakenBefore());
+  if (!taken.has_value()) return absl::OkStatus();
+  ASSIGN_OR_RETURN(std::optional<InodeId> dir,
+                   NotedDirectoryRow(ctx, taken->directory));
+  if (!dir.has_value()) return hidden_files.GiveBack();
+  ASSIGN_OR_RETURN(CachedAttr before, GetAttr(ctx, *dir));
+  RETURN_IF_ERROR(KeepTimeOf(ctx, hidden_files, *dir, before));
+  // No file is known by its hidden name yet, so the number is of none.
+  hidden_files.Resume({.name = {.directory = *dir, .name = taken->name},
+                       .hidden_name = taken->hidden_name});
+  return SettleTakenName(ctx, hidden_files);
+}
+
+// Every name in the directory `opened`, from the server.
+absl::StatusOr<std::vector<ListedName>> NamesNow(
+    Context &ctx, const DirectoryToList &opened) {
+  RETURN_IF_ERROR(AskForNamesAgain(ctx, opened.fd()));
+  absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
+  std::vector<ListedName> names;
+  for (bool more = true; more;) {
+    ASSIGN_OR_RETURN(more, ReadNames(ctx, opened, std::span<uint64_t>(buf),
+                                     /*first_place=*/0, names));
+  }
+  return names;
+}
+
+// Those of `names`, all that `opened` has, directory `dir`, that are hidden,
+// known from here on.
+absl::StatusOr<std::vector<HiddenFiles::HiddenName>> HiddenAmong(
+    Context &ctx, const DirectoryToList &opened, InodeId dir,
+    std::span<const ListedName> names) {
+  std::vector<HiddenFiles::HiddenName> hidden;
+  for (const ListedName &listed : names) {
+    if (!MayBeHiddenName(listed.name)) continue;
+    BackingCall(ctx, "openat, statx");
+    ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(opened.fd(), listed.name,
+                                                      O_PATH | O_NOFOLLOW));
+    ASSIGN_OR_RETURN(bool is_hidden,
+                     IsHiddenFile(ctx, opened.fd(), dir, listed.name, fd));
+    if (!is_hidden) continue;
+    hidden.push_back(
+        {.ino = listed.ino, .name = {.directory = dir, .name = listed.name}});
+  }
+  return hidden;
+}
+
+// The hidden names in directory `dir`: none if it was removed.
+absl::StatusOr<std::vector<HiddenFiles::HiddenName>> HiddenNamesIn(
+    Context &ctx, InodeId dir) {
+  ASSIGN_OR_RETURN(DirectoryToList opened, OpenToList(ctx, dir));
+  absl::StatusOr<std::vector<ListedName>> names = NamesNow(ctx, opened);
+  if (SaysRemoved(names.status())) {
+    return std::vector<HiddenFiles::HiddenName>();
+  }
+  RETURN_IF_ERROR(names.status());
+  return HiddenAmong(ctx, opened, dir, *names);
+}
+
+}  // namespace
+
+absl::Status FindHiddenNamesOfEarlierRuns(Context &ctx,
+                                          HiddenFiles &hidden_files,
+                                          std::string_view boot_id) {
+  RETURN_IF_ERROR(ReturnNameTakenBefore(ctx, hidden_files))
+      << "giving a file the name back that dcfs took from it";
+  ASSIGN_OR_RETURN(std::vector<NotedDirectory> noted,
+                   hidden_files.Directories());
+  // Whether a run of this boot noted each.
+  absl::flat_hash_map<FileHandle, bool> of_this_boot;
+  for (const NotedDirectory &note : noted) {
+    of_this_boot[note.directory] |= note.boot_id == boot_id;
+  }
+  for (const NotedDirectory &note : noted) {
+    const FileHandle &handle = note.directory;
+    // Noted by several runs, it is looked at once.
+    auto looked = of_this_boot.extract(handle);
+    if (looked.empty()) continue;
+    ASSIGN_OR_RETURN(std::optional<InodeId> dir, NotedDirectoryRow(ctx, handle),
+                     _ << "looking for the hidden names of removed files");
+    std::vector<HiddenFiles::HiddenName> hidden;
+    if (dir.has_value()) {
+      ASSIGN_OR_RETURN(hidden, HiddenNamesIn(ctx, *dir),
+                       _ << "looking for the hidden names of removed files in "
+                            "directory "
+                         << *dir);
+    }
+    if (hidden.empty()) {
+      RETURN_IF_ERROR(hidden_files.ForgetDirectory(handle));
+      continue;
+    }
+    // Those of another boot wait as they are: no program has the files, and
+    // their removal would move the directory's times by itself.
+    if (!looked.mapped()) continue;
+    for (const HiddenFiles::HiddenName &name : hidden) {
+      hidden_files.KeepPrior(name);
+    }
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::optional<std::vector<HiddenFiles::HiddenName>>>
+OnlyHiddenNamesIn(Context &ctx, InodeId dir) {
+  ASSIGN_OR_RETURN(DirectoryToList opened, OpenToList(ctx, dir));
+  ASSIGN_OR_RETURN(std::vector<ListedName> names, NamesNow(ctx, opened));
+  ASSIGN_OR_RETURN(std::vector<HiddenFiles::HiddenName> hidden,
+                   HiddenAmong(ctx, opened, dir, names));
+  if (hidden.size() < names.size()) return std::nullopt;
+  return hidden;
+}
+
+absl::Status MoveHiddenTo(Context &ctx, HiddenFiles &hidden_files,
+                          const HiddenFiles::HiddenName &hidden, InodeId to) {
+  const auto &[ino, from] = hidden;
+  ASSIGN_OR_RETURN(FileDescriptor from_fd,
+                   OpenNode(ctx, from.directory, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor to_fd,
+                   OpenNode(ctx, to, O_RDONLY | O_DIRECTORY));
+  BackingCall(ctx, "openat, statx, FileHandle::FromFd");
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(from_fd, from.name, O_PATH | O_NOFOLLOW));
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(fd, "", AT_EMPTY_PATH, STATX_NLINK));
+  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(fd));
+  ASSIGN_OR_RETURN(
+      std::optional<FileHandle> directory,
+      NoteHiddenNameIn(ctx, hidden_files, to, to_fd, stx.stx_nlink > 1));
+  if (!directory.has_value()) {
+    return FailedPreconditionErrorBuilder()
+           << "directory " << to << " could not be noted";
+  }
+  HiddenNameFile file = {.ino = ino,
+                         .handle = std::move(handle),
+                         .directory = *std::move(directory)};
+  NameInDirectory moved = {
+      .directory = to,
+      .name = MakeHiddenName(hidden_files.key(), file,
+                             absl::Uniform<uint64_t>(ctx.rng))};
+  hidden_files.Add(ino, moved);
+  BackingCall(ctx, "renameat2");
+  absl::Status renamed =
+      BackingRenameat2(from_fd, from.name, to_fd, moved.name, 0);
+  if (!renamed.ok()) {
+    hidden_files.Doubt(ino, from);
+    hidden_files.Doubt(ino, moved);
+    RETURN_IF_ERROR(AskForNamesAgain(ctx, from_fd));
+    ASSIGN_OR_RETURN(std::optional<FileHandle> there,
+                     HeldBy(ctx, from_fd, from.name));
+    if (there.has_value()) {
+      hidden_files.EndDoubt(ino, from);
+      hidden_files.Remove(ino, moved);
+      return renamed;
+    }
+    hidden_files.EndDoubt(ino, moved);
+  }
+  hidden_files.Move(ino, from, moved);
+  return absl::OkStatus();
+}
+
+absl::StatusOr<bool> HasShownName(Context &ctx,
+                                  const HiddenFiles::HiddenName &hidden) {
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   OpenNode(ctx, hidden.name.directory, O_PATH | O_DIRECTORY));
+  BackingCall(ctx, "openat, statx");
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(dir, hidden.name.name, O_PATH | O_NOFOLLOW));
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
+  return stx.stx_nlink > 0;
 }
 
 absl::Status RenameAt(Context &ctx, const Credentials &caller, InodeId parent,
@@ -3807,10 +4332,17 @@ absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id) {
   return RemovedRead{.stx = *stx};
 }
 
-absl::StatusOr<struct statx> StatFd(const Context &ctx,
-                                    const FileDescriptor &fd) {
+absl::StatusOr<struct statx> StatFd(Context &ctx, const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+  if (!ctx.hidden_files.has_value()) return stx;
+  HiddenFiles &hidden_files = *ctx.hidden_files;
+  RETURN_IF_ERROR(SettleDoubts(ctx, hidden_files, stx.stx_ino));
+  if (std::optional<absl::Time> kept = hidden_files.KeptTime(stx.stx_ino);
+      kept.has_value() && !hidden_files.Changing()) {
+    ASSIGN_OR_RETURN(stx, PutTimeBack(ctx, fd, stx, *kept));
+    hidden_files.DropTimeOf(stx.stx_ino);
+  }
   return WithoutHiddenLinks(ctx, stx);
 }
 

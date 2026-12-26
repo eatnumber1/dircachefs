@@ -2173,6 +2173,20 @@ absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
   });
 }
 
+absl::StatusOr<Mutation> BeginHiddenNameChange(
+    Context &ctx, std::span<const InodeId> directories, uint64_t ino) {
+  std::vector<InodeId> ids(directories.begin(), directories.end());
+  ASSIGN_OR_RETURN(Statement * find, Query(ctx, kSqlFindMatchingInodes, ino));
+  RETURN_IF_ERROR(find->ForEachRow([&](Statement &row) -> absl::Status {
+    ids.push_back(row.Column<int64_t>(0));
+    return absl::OkStatus();
+  }));
+  return BeginMutation(ctx, ids, [&]() -> absl::Status {
+    for (InodeId id : ids) RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+    return absl::OkStatus();
+  });
+}
+
 absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
                                      const SideEffectXattrs &xattrs) {
   InodeId ids[] = {id};

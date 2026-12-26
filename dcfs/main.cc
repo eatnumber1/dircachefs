@@ -811,9 +811,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   FileDescriptor device;
   // From the time that the start counts the rows' ages from (Startup).
   DirCacheFS fs(ctx, opts, ctx.dirty.moved_at);
-  if (!dead_connections.empty()) {
-    fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
-  }
+  fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
   // The mount's data (fusewire/fuse_mount.h): dcfs's own options, then
   // dcfs.context's label. What the kernel shows for the mount (mountinfo,
   // df, findmnt) is the spec as written, with the type fuse.dcfs.

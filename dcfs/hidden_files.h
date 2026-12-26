@@ -6,15 +6,18 @@
 // names by listing (formal/nfs_removal.tla, rule 8: `mine`).
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
@@ -50,20 +53,93 @@ class HiddenFiles {
   absl::StatusOr<std::vector<NotedDirectory>> Directories() {
     return notes_.Directories();
   }
+  // There is no hidden name in `directory` any more, or in any.
+  absl::Status ForgetDirectory(const FileHandle &directory) {
+    return notes_.Forget(directory);
+  }
+  absl::Status ForgetDirectories();
 
-  // A hidden name for `file` in the directory whose nodeid is `directory`,
-  // known from here on: before the server is asked for it.
-  std::string Make(const HiddenNameFile &file, int64_t directory,
+  // A name that is taken from its file for a moment (HiddenNameNotes::Take):
+  // `name` of the file `ino`, which has `hidden_name` until it gets it back. An
+  // error leaves it as it was.
+  struct Unreturned {
+    NameInDirectory name;
+    std::string hidden_name;
+    uint64_t ino = 0;
+
+    friend bool operator==(const Unreturned &, const Unreturned &) = default;
+  };
+  absl::Status Take(Unreturned taken, const FileHandle &directory);
+  absl::Status GiveBack();
+  const std::optional<Unreturned> &unreturned() const { return unreturned_; }
+  // The note of one that a run before this one took, and that name again.
+  absl::StatusOr<std::optional<TakenName>> TakenBefore() {
+    return notes_.Taken();
+  }
+  void Resume(Unreturned taken) { unreturned_ = std::move(taken); }
+
+  // A hidden name for `file`, whose nodeid is `id`, in the directory whose
+  // nodeid is `directory`, known from here on: before the server is asked for
+  // it.
+  std::string Make(const HiddenNameFile &file, int64_t id, int64_t directory,
                    uint64_t random);
 
   // Neither does anything if it is so already.
   void Add(uint64_t ino, NameInDirectory name);
   void Remove(uint64_t ino, const NameInDirectory &name);
+  // The server has `to`, a hidden name that was added, in place of `from`:
+  // whoever has the file by the one has it by the other.
+  void Move(uint64_t ino, const NameInDirectory &from,
+            const NameInDirectory &to);
+  // The server has the hidden name. If this run does not know it, a run before
+  // it made it, and it waits (Wait).
+  void Found(uint64_t ino, const NameInDirectory &name);
 
   // The hidden names of the file `ino`: links that the server counts, and that
   // no program is told of.
   std::vector<NameInDirectory> NamesOf(uint64_t ino) const;
   uint64_t LinksOf(uint64_t ino) const;
+
+  // The server may not have the hidden name, or has it after all.
+  void Doubt(uint64_t ino, NameInDirectory name);
+  void EndDoubt(uint64_t ino, const NameInDirectory &name);
+  std::vector<NameInDirectory> DoubtedOf(uint64_t ino) const;
+
+  // No program needs the hidden name. It waits for the next change that a
+  // program makes in its directory, whose times its removal moves (rule 5).
+  void Wait(uint64_t ino, const NameInDirectory &name);
+  struct HiddenName {
+    uint64_t ino = 0;
+    NameInDirectory name;
+
+    friend auto operator<=>(const HiddenName &, const HiddenName &) = default;
+  };
+  std::vector<HiddenName> WaitingIn(int64_t directory) const;
+
+  // The hidden names of runs before this one, whose programs may have the files
+  // for as long as the FUSE connections of those live. None of them waits.
+  void KeepPrior(const HiddenName &hidden);
+  bool HasPrior() const { return !prior_.empty(); }
+  absl::btree_set<HiddenName> EndPrior() { return std::exchange(prior_, {}); }
+
+  // Every hidden name.
+  std::vector<HiddenName> Names() const;
+
+  // The modification time of a directory from before a change of dcfs's own,
+  // which it is to get back (rule 7), and is given only if none is kept: the
+  // directory's number is `ino`, its nodeid `directory`. None is kept once a
+  // program has made a change, whose time is the right one.
+  void KeepTime(uint64_t ino, int64_t directory, absl::Time modified);
+  std::optional<absl::Time> KeptTime(uint64_t ino) const;
+  void DropTime(int64_t directory);
+  void DropTimeOf(uint64_t ino) { times_.erase(ino); }
+  // None is given back from the one to the other, while dcfs makes a change
+  // that is to move it. They nest.
+  void BeginChange() { ++changes_; }
+  void EndChange() { --changes_; }
+  bool Changing() const { return changes_ > 0; }
+  // The directories that are to get theirs back, by nodeid.
+  std::vector<int64_t> DirectoriesWithTimes() const;
 
   // The names by which dcfs has opened a file since the kernel last forgot it:
   // a program may have it open or mapped on what the client knows by that name
@@ -73,6 +149,7 @@ class HiddenFiles {
   void OpenedByAny(int64_t id);
   bool MayBeOpenBy(int64_t id, const NameInDirectory &name) const;
   void Renamed(int64_t id, const NameInDirectory &from, NameInDirectory to);
+  // The kernel forgot it. Its hidden names wait from here on.
   void Forgotten(int64_t id);
 
  private:
@@ -81,12 +158,29 @@ class HiddenFiles {
     bool any = false;
   };
 
+  void EndWait(const HiddenName &hidden);
+
   HiddenNameNotes notes_;
   std::string boot_id_;
   uint32_t connection_ = 0;
   // By inode number: no set is empty.
-  absl::flat_hash_map<uint64_t, absl::btree_set<NameInDirectory>> files_;
+  absl::btree_map<uint64_t, absl::btree_set<NameInDirectory>> files_;
   absl::flat_hash_map<int64_t, Opens> opens_;
+  // The files that were given a hidden name, by nodeid.
+  absl::flat_hash_map<int64_t, uint64_t> inos_;
+  // By inode number.
+  absl::flat_hash_map<uint64_t, absl::btree_set<NameInDirectory>> doubted_;
+  // By the directory's nodeid.
+  absl::flat_hash_map<int64_t, absl::btree_set<HiddenName>> waiting_;
+  absl::btree_set<HiddenName> prior_;
+  struct Time {
+    int64_t directory = 0;
+    absl::Time modified;
+  };
+  // By the directory's inode number.
+  absl::btree_map<uint64_t, Time> times_;
+  int changes_ = 0;
+  std::optional<Unreturned> unreturned_;
 };
 
 }  // namespace dcfs

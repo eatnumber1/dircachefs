@@ -593,12 +593,57 @@ class DirCacheFS : private Bookkeeping {
   // on that in `held` (`before`: its row from before phase 1).
   absl::Status RemoveName(const Credentials &caller, InodeId parent,
                           std::string_view name, InodeId child, bool is_dir,
-                          const absl::StatusOr<CachedAttr> &before,
+                          absl::optional_ref<const FileLosingName> file,
                           std::optional<FileDescriptor> &held);
+  // `remove`, a call that removes `directory`, which `parent` holds. If the
+  // server says that it is not empty, over the hidden names of removed files
+  // alone, those go or move to `parent`, and it is called again
+  // (formal/nfs_removal.tla, rule 14).
+  absl::Status RemoveDirectory(
+      InodeId parent, absl::optional_ref<const FileLosingName> directory,
+      absl::FunctionRef<absl::Status()> remove);
+  // Whether nothing is left in it: false if it has another name.
+  absl::StatusOr<bool> EmptyOfHiddenNames(HiddenFiles &hidden_files,
+                                          InodeId parent,
+                                          const FileLosingName &directory);
+  // The renameat2 of a rename as `plan` says, whose new name is `dst`'s; the
+  // same for a file that it replaces.
+  absl::Status RenameName(const Credentials &caller, const RenamedNames &names,
+                          unsigned int flags, const RenamePlan &plan,
+                          absl::optional_ref<const FileLosingName> dst,
+                          std::optional<FileDescriptor> &held_dst);
+  // `id`, which has a name in `directory`, for RemoveName and RenameName,
+  // before phase 1: nullopt if it has no row, or no removed file is hidden
+  // here.
+  std::optional<FileLosingName> BeforeRemoval(InodeId directory, InodeId id);
+  // A descriptor on a hidden name of `file`, in `held`, if it has one and the
+  // kernel has the nodeid.
+  void HoldByHiddenName(const FileLosingName &file,
+                        std::optional<FileDescriptor> &held);
+
+  // Before phase 1 of a change that a program makes to names in `directories`:
+  // an error if one has no row (RequireAttr) or if dcfs could not give back a
+  // name that it took in it. The hidden names that wait for such a change go.
+  absl::Status PrepareNames(std::initializer_list<InodeId> directories);
+  // After it, or a set of a modification time: the directories' times are of
+  // that change.
+  void NamesChanged(std::initializer_list<InodeId> directories);
   // The hidden names of the file `ino`, which no program has any more, go. No
   // program changed their directories, whose times move (formal/nfs_removal.
   // tla, rules 5 and 7).
   void RemoveHiddenNames(uint64_t ino);
+  // Those that runs before this one left on this boot, once none of their
+  // connections lives.
+  bool HasPriorHiddenNames() const;
+  void EndPriorHiddenNames();
+  // DESTROY's: with the mount gone, no program has any file, and the hidden
+  // names go. Else they stay for the next start. The directories get their
+  // times back.
+  void LeaveHiddenNames();
+  // One of them. If it cannot be removed, it waits.
+  void RemoveHiddenName(const HiddenFiles::HiddenName &hidden);
+  absl::Status TryRemoveHiddenName(HiddenFiles &hidden_files,
+                                   const HiddenFiles::HiddenName &hidden);
 
   // The EntryReply for `id`: current cached attributes (refreshed
   // first if not valid), nodeid = id, generation = the row's fuse_gen, and

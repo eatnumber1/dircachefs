@@ -932,6 +932,11 @@ absl::StatusOr<Mutation> BeginAtimeSet(Context &ctx, InodeId id,
 // says. Dirty: id.
 absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
                                          const SideEffectXattrs &xattrs = {});
+// A change that dcfs makes for itself to a hidden name of the file with the
+// inode number `ino` in `directories` (dcfs/hidden_names.h): marks their
+// attributes and the file's, if it has a row, unknown. Dirty: the same.
+absl::StatusOr<Mutation> BeginHiddenNameChange(
+    Context &ctx, std::span<const InodeId> directories, uint64_t ino);
 // A writable open of `id` (DirCacheFS::BeginWriting): BeginAttrChange, and
 // in the same phase 1 the copy in its held_inodes row, if any, forgotten
 // (formal/dcfs_atime.tla, FOpenW): the writes move the attributes, so the

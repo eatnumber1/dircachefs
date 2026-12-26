@@ -90,8 +90,7 @@ dcfs/backing.cc|LogRefusedBoundary|pointer_without_nullability|1
 dcfs/backing.cc|LookupOrPopulate|readability-avoid-nested-conditional-operator|1
 dcfs/backing.cc|LookupOrPopulate|readability-function-cognitive-complexity|28
 dcfs/backing.cc|OpenToResolve|pointer_without_nullability|1
-dcfs/backing.cc|ParentOf|capturing_mutating_lambda|1
-dcfs/backing.cc|ParentOf|const_local_value|3
+dcfs/backing.cc|ParentOf|const_local_value|2
 dcfs/backing.cc|ParentOf|pointer_without_nullability|1
 dcfs/backing.cc|PopulateDirectory|const_local_value|4
 dcfs/backing.cc|PopulateDirectory|pointer_without_nullability|2
@@ -425,7 +424,7 @@ dcfs/main.cc|RaiseFileLimit|const_local_value|1
 dcfs/main.cc|ReadProcValue|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/main.cc|ReadProcValue|pointer_without_nullability|1
 dcfs/main.cc|RunDaemon|const_local_value|1
-dcfs/main.cc|RunDaemon|readability-function-cognitive-complexity|21
+dcfs/main.cc|RunDaemon|readability-function-cognitive-complexity|20
 dcfs/metadata_cache.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 dcfs/metadata_cache.cc|BeginAttrChange|const_local_value|1
 dcfs/metadata_cache.cc|BeginCreate|const_local_value|2
