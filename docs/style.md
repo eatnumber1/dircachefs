@@ -40,9 +40,8 @@ author may decline a review finding on an Abseil tip with a reason. [details](/d
 
 ### 1.1 Enforced mechanically
 
-- Format C and C++ with the repository's `.clang-format` (Google style, pointers
-  as `int *p`) by `bazel run //tools:format`; //tools:format_test refuses an
-  unformatted file. [details](/docs/rules/style/formatting-enforced.md)
+- `bazel run //tools:format` must format each C file and each C++ file.
+  `.clang-format` must match the Google style with `PointerAlignment: Right`. [details](/docs/rules/style/formatting-enforced.md)
 - A reformat commit may use the `style:` prefix. `.git-blame-ignore-revs` must
   list each reformat commit. [details](/docs/rules/style/reformat-commit.md)
 - An author must fix a clang-tidy finding in the code. When no fix exists, the
@@ -84,12 +83,13 @@ author may decline a review finding on an Abseil tip with a reason. [details](/d
   may convert a `char*` string. [details](/docs/rules/style/no-char-pointer-strings.md)
 - An author should use `constexpr`, a function or a template instead of a
   macro. An author must not add a macro without the approval of russ. [details](/docs/rules/style/macros-discouraged.md)
-- Locals are non-const by default: no `const` on a local value (it stays on
-  references and pointers to data owned elsewhere, and on `constexpr`). [details](/docs/rules/style/locals-non-const.md)
+- Code must not declare a `const` local value. A reference to foreign data may
+  be `const`. [details](/docs/rules/style/locals-non-const.md)
 - Only the main file of a program may define a flag. Only the main file of a
   program may read a flag. [details](/docs/rules/style/flags-in-main-only.md)
-- No function pointers or pointers to members for callables: `absl::FunctionRef`
-  when called within the call, `absl::AnyInvocable` when stored. [details](/docs/rules/style/no-function-pointers.md)
+- Code must not use a function pointer or a member pointer for a callable. Code
+  must take a callable as an `absl::FunctionRef`. Code must store a callable as
+  an `absl::AnyInvocable`. [details](/docs/rules/style/no-function-pointers.md)
 - Code must not use `std::function`, `std::unordered_*`, `std::map`,
   `std::set`, `std::bind`, `std::to_string`, `std::sto*` or `std::chrono`. [details](/docs/rules/style/banned-std-names.md)
 - Code must use Abseil instead of a libc string function. [details](/docs/rules/style/banned-libc-strings.md)
@@ -97,9 +97,8 @@ author may decline a review finding on an Abseil tip with a reason. [details](/d
   must convert the time of a C struct at the read of the C struct. [details](/docs/rules/style/absl-time.md)
 - When Abseil has a utility, an author must not write a duplicate helper. A
   reviewer must run the Abseil checklist on each code change. [details](/docs/rules/style/reach-for-abseil.md)
-- Use Abseil's container algorithms on a range (`absl::c_copy(in, out)`), not a
-  `std::` algorithm on an iterator pair
-  (`std::copy(in.begin(), in.end(), out)`); applies to tests too. [details](/docs/rules/style/absl-container-algorithms.md)
+- Code must use an `absl::c_*` algorithm instead of a `std::` algorithm on an
+  iterator pair. [details](/docs/rules/style/absl-container-algorithms.md)
 - Code must hold a fixed-size buffer in an `absl::FixedArray`. [details](/docs/rules/style/fixed-arrays.md)
 - An ADL hook must be a hidden friend. [details](/docs/rules/style/adl-hooks-hidden-friends.md)
 - A class may inherit only from a pure virtual interface. A fake must hold the
@@ -110,37 +109,17 @@ author may decline a review finding on an Abseil tip with a reason. [details](/d
   a module must state the purpose of the module. [details](/docs/rules/style/module-layout.md)
 - A tracked file must not contain a non-ASCII character. A vendored file may
   contain a non-ASCII character. [details](/docs/rules/style/ascii-only.md)
-- No exceptions: no `throw` or `catch`, `-fno-exceptions` throughout the build
-  (external source builds too), and a status dropped on purpose is
-  `.IgnoreError()`. A dependency that needs exceptions is listed with its reason
-  and the step that removes them. //tools/warnings:no_exceptions_test checks the
-  build flags. [details](/docs/rules/style/no-exceptions.md)
+- Code must not throw or catch an exception. Bazel must build C++ with
+  `-fno-exceptions`. [details](/docs/rules/style/no-exceptions.md)
 - When a caller needs the returned value of a function, the function must carry
   `[[nodiscard]]`. A `Status` function must not carry `[[nodiscard]]`. [details](/docs/rules/style/nodiscard.md)
 - A row id must be an `int64_t`. A node id, a generation or a backing inode
   number must be a `uint64_t`. A size must be a `size_t`. An offset must be an
   `off_t`. A flag or an errno must be an `int`. [details](/docs/rules/style/integer-types.md)
 - Code must make a span of a foreign pointer with `dcfs::SpanOf`. [details](/docs/rules/style/span-of-factory.md)
-- **Ownership**: an owned descriptor is a `FileDescriptor` (`bedrock/fd.h`),
-  passed by value to hand it over; a borrowed one is a `const FileDescriptor &`
-  parameter, and an optional borrowed one an
-  `absl::optional_ref<const FileDescriptor>` (russ, 2026-10-20: "dcfs/backing.cc
-  uses ints for FDs. Use FileDescriptor."). A call that returns a new descriptor
-  returns a `FileDescriptor`. The `*at` calls take a `DirFd` (a borrowed
-  descriptor, or `DirFd::kCwd`; an int cannot be one). The `int` is for the
-  syscall layer: the constructor from a number, `FileDescriptor::operator*` and
-  `Release` take a passkey (`bedrock/fd_raw.h`) that only `FdAccess` makes (its
-  members are public until `RealSyscalls` exists, and `fcntl` with `F_DUPFD` is
-  refused in `syscalls::fcntl`), and `tools/style_matchers/raw_fd_access.query`
-  reports a call of `operator*`, `Release`, `FdAccess::Get` or `Release`,
-  `syscalls::call_with_fd` or the testonly number helpers outside the files that
-  hold the passkey (the syscall layer, the FUSE request, the tests' helpers and
-  the six tests that need a number); the build graph pins who may declare a
-  dependency on `bedrock/fd_raw.h` (`dcfs/fd_raw_users.txt`). A number that a
-  libc hook or a library owns is a `BorrowedFd`, which never closes it; a
-  descriptor that lives as long as the process is `Leak`ed. Scope-exit work is
-  `absl::Cleanup` (16 uses). Of the product only `bedrock/syscalls.cc` calls
-  `close()` by hand.
+- Code must hold an owned descriptor in a `FileDescriptor`. Code must pass a
+  borrowed descriptor as a `const FileDescriptor &`. Only the syscall layer may
+  use a raw descriptor. [details](/docs/rules/style/ownership.md)
 - A switch over a dcfs enum must name each enumerator. A switch over a dcfs
   enum must not have a `default`. A switch over a foreign type must have a
   `default`. [details](/docs/rules/style/exhaustive-switches.md)
@@ -180,26 +159,8 @@ A syscall wrapper must make a single syscall. A syscall wrapper must carry the
 name of the manpage. The return type of a syscall wrapper must state whether
 the syscall fails. [details](/docs/rules/style/syscall-wrappers.md)
 
-**Prefer pidfds over plain pids** (russ, 2026-10-18). A child or daemon is
-held as an owned pidfd (a `FileDescriptor`, from `clone3` with
-`CLONE_PIDFD` or `pidfd_open`), signalled with `pidfd_send_signal`, and
-waited on with `waitid(P_PIDFD)` or `poll`. A `pid_t` is only for printing
-or for an API that takes nothing else. A pidfd names one process for its
-lifetime (no pid-reuse race), has no in-band `0` or `-1` meaning "all" or
-"none" (the `kill(0, SIGKILL)` bug), and is an event to wait on (no timers,
-1.11). There are three sources: `clone3(CLONE_PIDFD)`, `pidfd_open(2)`, and
-`open("/proc/<pid>", O_RDONLY|O_DIRECTORY)`, which `pidfd_send_signal(2)`
-names with the other two. Only `clone3` has no window: each other source
-learns the pid first and opens it after, and the pid can be reused in
-between. The uses differ. Checked against the Linux 7.3-rc7 source
-(`~/Sources/linux`; older kernels are not checked): `pidfd_send_signal`
-accepts a `/proc/<pid>` fd (`kernel/signal.c:4074`, which falls back to
-`tgid_pidfd_to_pid` at `fs/proc/base.c:3408`), but `waitid(P_PIDFD)`
-(`kernel/exit.c:1786`) and `poll` need a pidfs fd, because `pidfd_get_pid`
-(`kernel/pid.c:594`) and `pidfd_pid` (`fs/pidfs.c:725`) return `-EBADF` for
-any other file. A proc directory has no `poll` operation, and a file with
-none reports ready at once (`include/linux/poll.h:80`). So a `/proc/<pid>`
-fd is for signalling only: wait on a `clone3` or `pidfd_open` fd.
+Code must hold a process as a pidfd. Code must signal a process through the
+pidfd. Code must await a process through the pidfd. [details](/docs/rules/style/pidfds-over-pids.md)
 
 Code must not make a raw syscall outside a syscall wrapper. Code must not use
 `std::filesystem` or a file stream. When a syscall lacks a syscall wrapper, an
@@ -210,38 +171,9 @@ must be in `dcfs/testonly/`. [details](/docs/rules/style/syscall-helpers-not-in-
 
 ### 1.6 Errors
 
-**Error handling on one page** (distilled 2026-10-11 from the week's rulings;
-each line points at the rule that carries it):
-1. A `Status` is a message to the caller, who may inspect it and decide; that
-   is its purpose. So anything the caller must not be able to override is
-   not conveyed as a `Status`: a thread that now runs as the wrong user
-   exits at once, the one crash dcfs has (1.6b); every other fatal end is a
-   chain of failed `Status` returned up to `main()`. Status for the
-   recoverable; never another crash.
-2. A failure is handled where it is found, and its message is written
-   there; the next thing starts after a blank line (1.6a). Undo is an
-   `absl::Cleanup` beside the thing it undoes, cancelled at the commit point.
-3. Two failures are never joined: return the first; the second is reported
-   only when the first succeeded (1.6a, ruling 4).
-4. No code handles a failure that cannot happen (1.10a). A failure that a
-   configuration we may adopt makes possible is handled once, by the wrapper
-   that owns the knowledge, which then returns a `Status` (1.5: `setfsuid`).
-5. The errno a client sees is the backing's contract (1.12): dcfs forwards
-   what the backing answered (`ErrnoToStatus`, logged at no level) and marks
-   what it decided itself (`ProducedErrnoToStatus`, logged at ERROR); it
-   never invents an errno for its own convenience, and atomicity promised by
-   the syscall is kept however many internal retries that costs.
-6. Every error path is tested as a happy path is (`AGENTS.md`, coverage;
-   the `-Wl,--wrap` fakes), and a test asserts only what is under test:
-   infrastructure failures in a test crash it (`CHECK_OK`), they are not
-   test failures (1.6b). `CHECK_OK` for setup is a rule of thumb, not a
-   firm ruling (russ, 2026-10-17: "I'll agree with the reviewer that it's a
-   matter of taste. My rule about CHECK_OK for infrastructure was meant to
-   be a rule-of-thumb rather than a firm ruling."): `ASSERT_THAT(...,
-   IsOk())` on a setup line is also fine, reviewers flag neither, and
-   nothing is converted for it.
-7. The wrapper's signature says whether a call can fail (1.5): a `Status`
-   return that the compiler will not let anyone drop, or no `Status` at all.
+When a second call fails, code must return the first failure. Code must build
+an errno of the backing filesystem with `ErrnoToStatus`. Code must build an
+errno of dcfs with `ProducedErrnoToStatus`. A test must cover each error path. [details](/docs/rules/style/error-handling-one-page.md)
 
 The backing layer must be free functions. The backing layer must not have a
 `Backing` class. [details](/docs/rules/style/no-backing-class.md)
@@ -249,28 +181,8 @@ The backing layer must be free functions. The backing layer must not have a
 A function must return an error as an `absl::Status` or a `StatusOr`. Code must
 not use `errno` outside a syscall wrapper. [details](/docs/rules/style/status-only-error-channel.md)
 
-**Propagate with Abseil's macros, by their short names** (russ,
-2026-10-10): `RETURN_IF_ERROR` and `ASSIGN_OR_RETURN`, which
-`absl/status/status_macros.h` defines as aliases of `ABSL_RETURN_IF_ERROR`
-and `ABSL_ASSIGN_OR_RETURN` when `ABSL_DEFINE_UNQUALIFIED_STATUS_MACROS`
-is set; `//bedrock:status` sets it as a Bazel `defines` so every dependent
-gets it, and `bedrock/status.h` fails the build if it is missing (25.15).
-Never the `ABSL_` form (25.17 swept the 835 uses on 2026-10-10; the
-repo-shape rule `absl_prefixed_status_macros` keeps them out). The tree defines no propagation macros. Its
-own macros are `RET_CHECK`, `RET_CHECK_EQ/NE/GT/OK` (`bedrock/ret_check.h`, 68
-uses): they return a `kInternal` `StatusBuilder` and take `<<` context. Use
-`RET_CHECK` where a `Status` can be returned. Where it cannot (a libfuse
-callback, startup), a crash is still not the answer: the no-intentional-
-crashes rule applies (1.6b; `CHECK`, `LOG(FATAL)`, `abort`
-are out of production code, each needs russ's case-by-case approval). A
-value its source guarantees gets no check at all (1.10a): dcfs's libfuse
-callbacks (`fuse_ops.cc`, deleted with them) dereferenced the
-`fuse_file_info` and userdata libfuse hands it, with a
-comment saying where each comes from (25.9 had turned its 23
-`CHECK_NE(ptr, nullptr)` into unreachable `RET_CHECK`s; 25.9b deleted
-them). A failure a callback cannot return is handled in place, once:
-`FuseRequest::ReplyNone` (FORGET has no reply to carry an error) refuses a
-second reply and logs it. Never `assert`.
+Code must forward an error with `RETURN_IF_ERROR` or `ASSIGN_OR_RETURN`. Code
+must not use the `ABSL_` form of a status macro. [details](/docs/rules/style/propagate-with-macros.md)
 
 Code must build a `Status` with `dcfs::ErrnoToStatus` or a builder of
 `bedrock/status.h`. [details](/docs/rules/style/statusbuilder.md)
@@ -375,26 +287,8 @@ obvious step. [details](/docs/rules/style/comments-explain-why.md)
 
 - Code should express a precondition with a type instead of a comment. A
   comment must not repeat a type or a name. [details](/docs/rules/style/comments-self-explanatory.md)
-- **Document timeless invariants, footguns, and deliberate omissions.** Comments
-  are strictly reserved for things the type system cannot express:
-  - *Deliberate design omissions*: Why an obvious method or capability was
-    intentionally excluded. `ReadOne` (dcfs/metadata_cache.cc) stops after the
-    first row and does not step a second time to check for the end: a step per
-    lookup is what the budget counts (test/qemu/guest/syscall_budgets.txt), and
-    a lookup whose result cannot have more rows does not need it.
-  - *Concurrency & memory-ordering protocols*: dcfs is single-threaded today
-    (docs/design.md). When threads or coroutines arrive, a non-obvious memory
-    order or lock-ordering protocol gets its comment here, naming the other
-    side of the pairing.
-  - *Subtle kernel / hardware caveats*: Traps, signal safety, or platform
-    behaviors. `setfsuid(2)` reports no failure and returns the previous fsuid,
-    so `fsuid()` passes -1 (which changes nothing) and reads the value back
-    (bedrock/syscalls.h); `setfsuid()` checks that read-back.
-  - *Permanent bug workarounds*: Workarounds for infrastructure defects citing
-    permanent trackers. Where the defect is a filesystem's behavior with no
-    tracker, say what it does and what dcfs does about it: ext4 casefold
-    (`chattr +F`) makes lookups case-insensitive, so dcfs refuses the
-    `FS_IOC_SETFLAGS` that sets it (dcfs/dir_cache_fs.cc, step 23.7).
+- A comment must state a fact that a type does not express. A comment should
+  state a deliberate omission, a lock order or a kernel trap. [details](/docs/rules/style/comments-invariants.md)
 - A docstring must not repeat the name of the function. [details](/docs/rules/style/no-echo-docstrings.md)
 - The comment of a function must describe the function for each caller. The
   comment of a call must state the reason for the call. [details](/docs/rules/style/comments-lower-layer.md)
@@ -516,50 +410,10 @@ the approval and the reason. [details](/docs/rules/style/no-retry-loops.md)
 - An author must not write a duplicate test. When an upstream test duplicates a
   dcfs test, the author must delete the dcfs test. When a dcfs test subsumes an
   upstream test, an author must not run the upstream test. [details](/docs/rules/style/test-each-behaviour-one-way.md)
-- **Killing the machine is the one definition of power failure for dcfs.**
-  russ, 2026-12-11, choosing between an in-guest approximation of power loss
-  and a real kill: "Ok, your recommendation. Clean dcfs stop before the disk
-  discards, with machine kill as the only power-failure definition." The
-  machine is the QEMU or the User-Mode Linux process.
-
-  A test in which the disk discards writes while the guest keeps running is
-  not a power-failure test of dcfs. There dcfs is stopped cleanly before the
-  disk starts discarding, and the test is of the backing filesystem's
-  recovery underneath dcfs and of dcfs restarting over a recovered backing.
-
-  (The reason, from the Product session, 2026-12-11, not russ's words:) a
-  discarding device still acknowledges the writes it drops, which real power
-  loss never shows, and a second, approximate definition would test one
-  behaviour two ways ([test each behaviour one
-  way](/docs/rules/style/test-each-behaviour-one-way.md)).
-
-  Two related rulings, russ's words, for the device-backed xfstests runner
-  (planned; not built). On dcfs's cache when xfstests unmounts: "Agreed,
-  keep the cache across clean unmounts and wipe it when xfstests re-makes
-  the filesystem." On a backing rolled back behind the cache: "Agreed. Roll
-  back both where the test is about crashes, and wipe the cache otherwise."
-
-  **Mechanically:** none yet.
-- **A guest test declares what it needs from its environment; an environment
-  declares what it provides; where a test runs follows from the two.** The
-  decision of 2026-12-11. On the CPUs a test gets, russ: "Drop them to one
-  CPU, except for tests which can leverage multiple cores to run faster or
-  ones where behavior may differ. For those, just stop forcing them local."
-
-  Today (on main) a test that must stay on this machine carries Bazel's
-  `no-remote-exec` tag, and two checks keep the tag honest:
-  `//tools:no_remote_exec_accel_test` and
-  `//tools:no_remote_exec_budgets_test` (`test/qemu/README.md`, "Under
-  `--config=remote`"). The needs list, `test/qemu/test_needs.txt`, says what
-  each guest test needs, and `test/qemu/need_kernel_config.txt` says which
-  kernel options each need implies.
-
-  **Mechanically:** `//tools:test_needs_test` checks the needs list against
-  the tree both ways (a derived need with no row fails, and a row with nothing
-  behind it fails) and the table against the vocabulary; it also checks the
-  generated `//tools:guest_tests_without_needs.txt`, the guest tests that
-  need nothing beyond a baseline kernel. Nothing yet places a test in an
-  environment from its needs: the tag still decides.
+- A power-failure test must kill the machine. Before a disk discards a write in
+  a running guest, the test must stop dcfs. [details](/docs/rules/style/power-failure-is-machine-kill.md)
+- `test/qemu/test_needs.txt` must list the needs of each guest test. An
+  environment must list the features of the environment. [details](/docs/rules/style/test-says-what-it-needs.md)
 
 ## 3. Bazel
 
@@ -580,9 +434,8 @@ the approval and the reason. [details](/docs/rules/style/no-retry-loops.md)
   state the source, the checksum and the update procedure of the pin. [details](/docs/rules/style/third-party-by-bazel.md)
 - A commit must not add a binary file without the approval of russ.
   `tools/approved_binaries.txt` must list each binary file. [details](/docs/rules/style/no-binary-blobs.md)
-- Unmodified third-party code we carry is a row of `tools/carried_copies.txt`
-  and exempt from our rules; to change a copy, mark its row `modified` in the
-  same commit: it is then ours, test first. [details](/docs/rules/style/carried-third-party.md)
+- `tools/carried_copies.txt` must list each carried copy. An unmodified carried
+  copy may break a rule. A modified carried copy must follow each rule. [details](/docs/rules/style/carried-third-party.md)
 - A pin must carry a comment on the purpose of the pin. A build must not
   rewrite `MODULE.bazel.lock`. [details](/docs/rules/style/module-bazel-pins.md)
 - The repository must not contain a second copy of a library. Bazel must build
@@ -627,45 +480,11 @@ format each script. [details](/docs/rules/style/google-shell-applies.md)
   data file from an argument. A Python test must run on the host. [details](/docs/rules/style/python-tests.md)
 - A Python function must take the environment and the clock as a parameter. A
   Python test must not patch an injectable dependency. [details](/docs/rules/style/python-tests-inject-environment.md)
-- **Python releases what it acquired in a `with`, a `finally` or a handler that
-  catches everything** (Python's terms for
-  [releasing on a function's own error paths](/docs/rules/style/release-on-own-error-paths.md);
-  Main, message 677: "in Python, try/finally or except-and-release"). The
-  release is in a `with` block, a `try`/`finally` (when success releases too),
-  or a handler that catches every exception, a bare `except:` or
-  `except BaseException:`, and re-raises. `except Exception:` is narrower: it
-  misses `KeyboardInterrupt`, `SystemExit` and `GeneratorExit`. So is any named
-  class, or a tuple without `BaseException`:
-  `except FileNotFoundError: self.proxy.stop(); raise` leaves the proxy running
-  on a `FileExistsError`. So the seed's narrowing of `except OSError` to
-  `except FileNotFoundError` around `self.proxy.stop()` is a finding (Main's
-  reading, message 677).
-
-  Mechanized: not yet. Row F1099 is a check for a release call under such a
-  narrower handler that then raises; it covers one shape of the rule, so
-  `mechanized:` stays `none` (`tools/rules_gen.py`), the rule stays in the
-  reviewer indexes, and this paragraph names the check once it lands.
-- **Host tooling has a style, and it is reviewed; where the guides are
-  silent, the reviewer decides instead of asking russ** (`tools/`,
-  `.github/ci`, the harness scripts). russ, 2026-10-17: "I don't care at
-  all about pure style questions in host tooling", and, correcting a
-  reading of that as "no style": "Just because I don't care about style in
-  tools doesn't mean you shouldn't. I want *some* style. I just don't care
-  what it is. That's why I adopted the Google shell style guide!" So the
-  Google Python and Shell guides and this section apply to host tools as
-  to everything else, and reviewers check them. A question the guides do
-  not settle is decided by the reviewer, consistently with the code around
-  it, and recorded here if it will recur; it is not put to russ. The
-  exception is C++ in tools, tests and harnesses: russ, 2026-10-17, "I
-  don't care about style in tools *except* for C++. Because C++ style
-  applies to our entire C++ codebase, if there's a style question it might
-  benefit our prod code too!" A C++ style question the guides leave open
-  goes to russ wherever the code lives.
-  Correctness rules apply as always: a Claude Code hook always exits 0,
-  for instance, since exit 2 blocks a prompt or a Stop (the hooks reference,
-  https://code.claude.com/docs/en/hooks, "Exit code 2 behavior"), but for
-  an `asyncRewake` hook's exit 2, which is how it wakes the session ("Run
-  hooks in the background").
+- Python code must release a resource in a `with`, a `finally` or an `except
+  BaseException` handler. [details](/docs/rules/style/python-release-on-error.md)
+- Host tooling must follow the Google style guide of the language. When the
+  Google style guide lacks an answer, the reviewer must decide a style question
+  on host tooling. russ must decide a style question on C++. [details](/docs/rules/style/host-tooling-has-style.md)
 - A Python test must create a scratch directory with
   `tempfile.TemporaryDirectory`. Python code must open a text file with
   `encoding="utf-8"`. The name of a Python test file must end with `_test.py`.

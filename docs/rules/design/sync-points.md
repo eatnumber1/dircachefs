@@ -13,6 +13,12 @@ index_order: 140
 index_text: FSYNC and FSYNCDIR are a file's sync points; the periodic sync point makes each filesystem's cheapest proof that what a dirty row stands for is on the disk, and clears a row only by it (russ, 2026-10-18, 2026-12-23).
 ---
 
+A sync point must remove a dirty row only after a durability proof. A
+durability proof must not depend on a time. When a write fails, the sync point
+must keep the dirty row.
+
+<!-- background -->
+
 A sync point is a point where something is made durable. The **periodic
 sync point** makes sure that what old enough dirty rows stand for is on the
 backing's disk, takes those rows out of the dirty set, then makes the

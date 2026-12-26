@@ -14,8 +14,9 @@ index_with: std-optional-string-view
 index_label: no function pointers (russ, 2026-10-11)
 ---
 
-No function pointers or pointers to members for callables: `absl::FunctionRef`
-when called within the call, `absl::AnyInvocable` when stored.
+Code must not use a function pointer or a member pointer for a callable. Code
+must take a callable as an `absl::FunctionRef`. Code must store a callable as
+an `absl::AnyInvocable`.
 
 <!-- background -->
 

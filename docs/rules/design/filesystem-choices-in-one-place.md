@@ -13,8 +13,8 @@ index_order: 308
 index_text: What dcfs does differently for one file system stands in one place, beside a generic way that works on any (russ, 2026-12-23).
 ---
 
-**What dcfs does differently for one backing file system stands in one place,
-as an exception to a generic way that works on any.**
+dcfs must work on each POSIX filesystem. Code must keep the choices for a
+specific filesystem in one place.
 
 <!-- background -->
 

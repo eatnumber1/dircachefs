@@ -31,6 +31,9 @@ term acquired resource
 term action
 term address
 term ADL hook
+term affected tests
+term AGPL library
+term algorithm
 term another component : component
 term another file : file
 term another range : range
@@ -60,9 +63,11 @@ term behaviour change
 term binary
 term binary file
 term blank line
+term block
 term block comment : comment
 term blocks
 term boolean
+term borrowed descriptor
 term boundary
 term branch
 term brief
@@ -79,27 +84,34 @@ term C header
 term C struct
 term C++
 term C++ binary
+term C++ file
 term C++ test helper
 term cache
 term cache database
 term cache function
+term cached fact
 term call
 term call site
+term callable
 term caller
 term calls
 term CamelCase
 term cancellation test
 term capability
+term carried copy
 term cast
 term change
 term changed model step
+term changed record
 term cheapest environment
 term check
 term checked-in code : code
 term checkout
 term checksum
 term choice
+term choices
 term CI
+term claim
 term clang-format
 term clang-tidy finding
 term class
@@ -129,6 +141,7 @@ term cost
 term count
 term coverage baseline
 term coverage run
+term CPU
 term crash
 term credential
 term data file
@@ -146,18 +159,22 @@ term decision
 term defect
 term definition
 term deleted subject
+term deliberate omission
 term dependency
 term dependency list
 term descriptor
 term design
 term design decision
+term design invariant
 term design parameter
 term destructive action
 term destructor
 term difference
 term directory
+term dirty inode
 term dirty row
 term disabled guest check
+term disk
 term distant region
 term distribution
 term Docker daemon
@@ -171,6 +188,8 @@ term documented API
 term documented feature
 term duplicate helper
 term duplicate test
+term durability
+term durability proof
 term durable state
 term durable text
 term duration
@@ -189,11 +208,13 @@ term errno
 term error
 term error branch
 term error handling
+term error path
 term estimate
 term event
 term events
 term evidence
 term exact count
+term exception
 term exempt Bazel client
 term existing code path
 term existing Python tool
@@ -215,6 +236,7 @@ term fallible startup step
 term fallible syscall
 term fast-forward
 term feature
+term features
 term fifth virtio device
 term file
 term file handle
@@ -224,6 +246,8 @@ term filesystem
 term finding
 term finished backing syscall
 term first deployment
+term first failure
+term first line
 term first parameter
 term first person
 term fix
@@ -234,23 +258,30 @@ term follow-up
 term follow-up row
 term force
 term foreign container
+term foreign data
 term foreign Docker image
 term foreign pointer
 term foreign process
 term foreign type
 term forged-request harness
+term form
 term forward compatibility
 term free functions
+term full asan suite
 term full sentences
 term function
+term function pointer
 term FUSE limitation
 term FUSE operation
 term generation
 term Google Markdown style guide
 term Google Python style guide
 term Google shell style guide
+term Google style
 term Google style guide
+term GPL file
 term GPL header
+term GPL library
 term growing list
 term guessed pronoun
 term guest
@@ -259,6 +290,7 @@ term guest filesystem
 term guest script
 term guest test : dcfs test
 term handled failure
+term handler
 term hang guard
 term happy path
 term hash table element
@@ -270,13 +302,18 @@ term helper
 term hidden friend
 term history gate
 term host
+term host acceptance check
 term host script
+term host software
 term host test
 term host tool
+term host tooling
+term host-only property
 term hyphens
 term ignored field
 term image
 term important field
+term imported source file
 term impossible case
 term include block
 term indirect dependency
@@ -284,15 +321,22 @@ term infallible syscall
 term INIT flag
 term initializer
 term injectable dependency
+term inode
+term inode number
 term input
+term inputs
 term installed credential
 term intent
 term interrupted read
+term interrupted request
 term interrupted syscall
 term interruption
 term interruption point
 term invariant
+term invariant hook
 term item
+term iterator pair
+term jobs
 term kernel
 term kernel citation
 term kernel citations
@@ -300,12 +344,16 @@ term kernel fact
 term kernel header
 term kernel headers
 term kernel patch
+term kernel trap
 term kernel version
 term kernel-facts test
 term key
 term kind
 term knob
+term known birth time
+term known generation
 term KVM
+term label
 term lane
 term language
 term larger design
@@ -316,6 +364,7 @@ term later check
 term later CI wave
 term layout
 term LGPL header
+term LGPL library
 term libc string function
 term library
 term library default
@@ -326,11 +375,15 @@ term limitation
 term Limitations section
 term limits
 term line
+term linked label
 term linked library
 term list
 term live lane
+term live lanes
 term load
 term local style rule
+term local value
+term lock order
 term log
 term log line
 term log string
@@ -358,6 +411,8 @@ term measured duration
 term measured number
 term mechanism
 term member
+term member pointer
+term memory
 term message
 term meter
 term metric
@@ -366,6 +421,7 @@ term missing privilege
 term mock
 term model
 term model step
+term modified carried copy
 term module
 term most useful answer
 term mount
@@ -376,6 +432,7 @@ term name
 term named helper
 term namespace
 term narrowest scope
+term needs
 term nested
 term nested namespace
 term new check
@@ -383,16 +440,19 @@ term new guest script
 term new home
 term new line
 term new mechanism
+term new state
 term new test
 term new test helper
 term new tip
 term new tool
+term new work
 term newer kernel
 term newest stable kernel
 term node id
 term non-ASCII character
 term normal code paths
 term normal operation
+term note
 term number
 term object
 term observable state
@@ -405,6 +465,8 @@ term old mechanism
 term old option
 term old procedure
 term older kernel
+term one place
+term one-off run
 term opcode
 term operation
 term operation selector
@@ -417,6 +479,7 @@ term orphan process
 term outcome
 term output
 term output base
+term owned descriptor
 term parallel tool
 term parameter
 term part
@@ -425,6 +488,7 @@ term pass
 term path
 term period
 term PID
+term pidfd
 term pin
 term pinned external source
 term pipe
@@ -436,8 +500,10 @@ term policy
 term poll
 term polling loop
 term ported test
+term POSIX filesystem
 term POSIX macro
 term POSIX shell
+term power-failure test
 term precondition
 term prefix
 term printed file name
@@ -474,6 +540,7 @@ term Python test file
 term Python tool
 term question
 term range
+term raw descriptor
 term raw syscall
 term reachable case
 term read
@@ -490,12 +557,15 @@ term reference document
 term reformat commit
 term region
 term replacement
+term reply
 term report
 term repository
 term request
 term request layer
 term requirements
+term resource
 term restriction
+term result
 term return
 term return type
 term returned error
@@ -504,11 +574,14 @@ term review
 term review finding
 term reviewed tool
 term root
+term row
 term row id
 term rule
 term ruling
 term run
 term run time
+term running guest
+term sanitizer
 term schema
 term schema step
 term scope
@@ -517,10 +590,13 @@ term scratch file
 term scratch script
 term script
 term script check
+term second call
 term second copy
 term second step
+term self-contained software
 term self-matching pattern
 term sentence case
+term separate Bazel target
 term service
 term setting
 term setup
@@ -543,6 +619,7 @@ term single commit
 term single dependency
 term single syscall
 term single test target
+term single transaction
 term singleton
 term situation
 term size
@@ -552,6 +629,8 @@ term snake case
 term source
 term source file
 term span
+term SPDX header
+term specific filesystem
 term speed
 term spin-up
 term SQL statement
@@ -565,9 +644,11 @@ term stateful component
 term statement
 term statement cursor
 term statistical method
+term status macro
 term step
 term string
 term style
+term style question
 term style rule
 term suppression
 term surviving subject
@@ -578,7 +659,10 @@ term symlink target
 term sync
 term sync point
 term syscall
+term syscall failure
 term syscall helper
+term syscall layer
+term syscall library
 term syscall wrapper
 term syscall wrappers
 term tag
@@ -591,6 +675,7 @@ term test helper
 term test hook
 term test script
 term test suite
+term test-only build
 term test-only code
 term test-only conditional
 term test-only feature
@@ -622,6 +707,8 @@ term type
 term typed value
 term UAPI definition
 term unbounded retry loop
+term unchecked claim
+term unclean stop
 term unclear case
 term uncommitted change
 term uncommitted code
@@ -633,6 +720,7 @@ term unique lookup
 term unit
 term unknown INIT flag
 term unknown opcode
+term unmodified carried copy
 term unobserved result
 term unquoted line
 term unsubsumed check : check
@@ -661,6 +749,8 @@ term workaround
 term working memory
 term wrapped object
 term wrapper
+term write
+term write-through protocol
 term writeback
 term wrong answer
 term xattr name
@@ -671,17 +761,20 @@ verb allow allows
 verb announce announces
 verb answer answers
 verb approve approves
+verb await awaits
 verb break breaks
 verb build builds
 verb cache caches
 verb call calls
 verb carry carries
+verb catch catches
 verb change changes
 verb check checks
 verb choose chooses
 verb cite cites
 verb come comes
 verb commit commits
+verb compare compares
 verb consume consumes
 verb contain contains
 verb convert converts
@@ -702,16 +795,30 @@ verb define defines
 verb delete deletes
 verb depend depends
 verb describe describes
+verb discard discards
 verb drop drops
+verb forget forgets
 verb grant grants
+verb inject injects
+verb install installs
+verb interleave interleaves
+verb kill kills
+verb limit limits
+verb link links
 verb lose loses
+verb model models
+verb pass passes
 verb pin pins
 verb rebuild rebuilds
+verb record records
 verb release releases
 verb replace replaces
 verb serialize serializes
 verb serve serves
+verb store stores
+verb stream streams
 verb test tests
+verb throw throws
 verb tie ties
 verb understand understands
 verb unmount unmounts
@@ -820,12 +927,16 @@ state alone
 state atomic
 state conditional
 state degraded
+state durably
 state first
+state interruptible
 state irreproducible
 state linked
 state nested
 state new
 state once
+state statically
 state twice
+state unchecked
 state unclear
 state unknown

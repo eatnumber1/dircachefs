@@ -13,6 +13,11 @@ index_order: 370
 index_with: error-handling-one-page
 ---
 
+Code must forward an error with `RETURN_IF_ERROR` or `ASSIGN_OR_RETURN`. Code
+must not use the `ABSL_` form of a status macro.
+
+<!-- background -->
+
 **Propagate with Abseil's macros, by their short names** (russ,
 2026-10-10): `RETURN_IF_ERROR` and `ASSIGN_OR_RETURN`, which
 `absl/status/status_macros.h` defines as aliases of `ABSL_RETURN_IF_ERROR`

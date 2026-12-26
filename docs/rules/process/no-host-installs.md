@@ -13,6 +13,13 @@ index_order: 755
 index_text: Repository tooling is hermetic: every dependency, Python packages included, comes in through Bazel. One-off runs may use software already on the host, or software installed fully self-contained under ~/.cache/dcfs and deleted when the one-off ends; any other new host software needs russ's OK first (russ, 2026-10-24: "the repository needs to be hermetic (sans bazel dependencies). So if you need pip, it comes in via bazel"; "one-off runs of something is ok to use the host. But don't install new software without talking to me").
 ---
 
+The repository must fetch each dependency through Bazel. An agent must not
+install host software without the approval of russ. An agent may install
+self-contained software in `~/.cache/dcfs` for a one-off run. After the one-off
+run, the agent must delete the self-contained software.
+
+<!-- background -->
+
 The repository is hermetic. Its tooling takes every dependency through Bazel,
 Python packages included (`rules_python` `pip.parse` from a hashed lock), so
 no repository command needs software the build did not fetch. russ,

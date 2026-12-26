@@ -13,6 +13,12 @@ index_order: 240
 index_text: Sanitizer runs do not block a step (russ, 2026-10-06).
 ---
 
+When a commit changes C++, the author must run the affected tests with
+`--config=asan`. A change must not wait for the full asan suite. When a
+sanitizer finds a defect, an agent must fix the defect before new work.
+
+<!-- background -->
+
 ASan (and later UBSan) suites are slow, so they are not part of a step's
 "done" criteria:
 - A step's agent runs the step's own tests (plain and, if the step

@@ -13,9 +13,9 @@ index_order: 580
 index_text: Every file `spdx_wanted` selects has an SPDX header (step 7.8) naming an allowed licence; ours is `PolyForm-Noncommercial-1.0.0` (russ, 2026-11-18: "All code that I own in dcfs should be relicensed to PolyForm Noncommercial 1.0.0"), any other, MIT included, is listed in `tools/third_party_files.txt`.
 ---
 
-Every source file has an SPDX header on line 1 (line 2 after a shebang): ours is
-`PolyForm-Noncommercial-1.0.0`; imported code keeps its licence and is listed in
-`tools/third_party_files.txt`.
+The first line of a source file must be an SPDX header. The SPDX header of the
+code of russ must name `PolyForm-Noncommercial-1.0.0`.
+`tools/third_party_files.txt` must list each imported source file.
 
 <!-- background -->
 
@@ -35,4 +35,3 @@ other than `PolyForm-Noncommercial-1.0.0`, MIT included, is listed in
 whole licence expression (ids joined by `AND`, `OR` or `WITH`), and a file
 whose expression has a GPL or LGPL id anywhere in it, inside parentheses
 too, must have role test-only there.
-

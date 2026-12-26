@@ -14,8 +14,8 @@ index_with: std-optional-string-view
 index_label: non-const locals (russ, 2026-10-11)
 ---
 
-Locals are non-const by default: no `const` on a local value (it stays on
-references and pointers to data owned elsewhere, and on `constexpr`).
+Code must not declare a `const` local value. A reference to foreign data may
+be `const`.
 
 <!-- background -->
 

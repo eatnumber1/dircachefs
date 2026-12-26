@@ -13,6 +13,11 @@ index_order: 190
 index_text: Prefer pidfds over plain pids (russ, 2026-10-18).
 ---
 
+Code must hold a process as a pidfd. Code must signal a process through the
+pidfd. Code must await a process through the pidfd.
+
+<!-- background -->
+
 **Prefer pidfds over plain pids** (russ, 2026-10-18). A child or daemon is
 held as an owned pidfd (a `FileDescriptor`, from `clone3` with
 `CLONE_PIDFD` or `pidfd_open`), signalled with `pidfd_send_signal`, and

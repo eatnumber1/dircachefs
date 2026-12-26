@@ -13,6 +13,11 @@ index_order: 80
 index_text: Runtime invariant checks run while tests run.
 ---
 
+A test-only build of dcfs must check each design invariant. The shipped binary
+must not contain an invariant hook.
+
+<!-- background -->
+
 The rules this document states in prose are also checked while tests run
 (step 26.2), in a testonly build of the daemon and in the forged-request
 harness, never in what ships. Every layer calls hooks through

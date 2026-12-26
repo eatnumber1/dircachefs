@@ -109,20 +109,9 @@ have a file of the item. [details](/docs/rules/process/no-conflict-files.md)
 
 ## Sanitizer runs do not block steps (russ, 2026-10-06)
 
-ASan (and later UBSan) suites are slow, so they are not part of a step's
-"done" criteria:
-- A step's agent runs the step's own tests (plain and, if the step
-  touches C++, those targets under `--config=asan`) and the plain full
-  suite, then reports. It does not wait for a full ASan suite.
-- The orchestrator merges on a green plain suite and starts the full ASan
-  suite on the merged commit in the background (in a lane checked out at
-  `main`), while lanes move on to their next steps.
-- A sanitizer failure becomes the next step for that area, test first,
-  ahead of new work. Every sync point requires the full ASan suite green
-  on the commit being synced.
-- While a long Bazel command runs, an agent may do non-Bazel work (reading,
-  writing code or docs for the same step); one checkout runs one Bazel
-  command at a time.
+When a commit changes C++, the author must run the affected tests with
+`--config=asan`. A change must not wait for the full asan suite. When a
+sanitizer finds a defect, an agent must fix the defect before new work. [details](/docs/rules/process/sanitizers-do-not-block.md)
 
 ## Parallelism and budget
 
@@ -133,29 +122,8 @@ nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
 - Phases run in order; the status table in `README.md` is the source of
   truth. Steps inside a phase may run in parallel only if they touch
   disjoint files.
-- **There is no limit on the number of lanes or agents running at
-  once** (russ, 2026-10-31: "I think this means we can remove the limit on
-  number of lanes running at a time?", after the lane launcher landed).
-  What holds the load now is Bazel's own limits (`--jobs`, `--local_test_jobs`
-  and `--local_resources` in each lane's `user.bazelrc` and `.bazelrc`) and
-  the remote executors, which run every build and test but three light tests
-  that read the checkout. The wrapper (`tools/agents/bazel_gate.py`) admits
-  nothing and queues nothing: it checks disk space and supervises (russ,
-  2026-12-19: "Delete the queue."). The old limit (at most two building
-  agents plus two non-building ones, then about three lanes) is deleted.
-
-  What stays:
-
-  - **The per-lane `user.bazelrc` caps**: `--jobs=4`,
-    `--local_test_jobs=2`, 20 GB of build memory and
-    `--local_resources=cpu=4` for the build. They limit the width of one
-    command (a capped lane cannot start more than one 4-worker TLC beside
-    a guest), which nothing else does (time analysis 2026-10-18,
-    `docs/plan/notes/time-analysis-2026-10-18.md` section 7: a lane
-    without the cap ran uncapped and agents spent 40% of their active
-    hours in Bazel on an oversubscribed host).
-  - Shut down agents, background loops and Bazel servers that are no longer
-    needed.
+- A rule must not limit the number of the live lanes. The `user.bazelrc` of a
+  lane must limit the jobs, the CPU and the memory of the lane. [details](/docs/rules/process/parallelism-and-budget.md)
 Each Bazel command must run through `tools/agents/bazel_gate.py`.
 `tools/repo_shape_bazel_clients.txt` must list each exempt Bazel client with
 the reason. [details](/docs/rules/process/every-bazel-client-through-the-gate.md)
@@ -229,26 +197,10 @@ Before an agent chooses an option, the agent must check whether a property
 needs the option. [details](/docs/rules/process/binary-choice-needed.md)
 A design must be the simplest design that proves the property. The author of a
 larger design must state the reason for the larger design. [details](/docs/rules/process/simplest-design-proves-property.md)
-**A property that exists only on the maintainer's host (its kernel policy, its
-devices, its real caches) is checked there, by a host acceptance check. Every
-other property stays in QEMU guests.** The "tests run in QEMU guests" rule
-(AGENTS.md) keeps its force for everything else.
-
-A host acceptance check:
-
-- is unprivileged, and writes only its own scratch directory;
-- is opt-in: it is not in `bazel test //...` and not in CI;
-- is triggered by changes to the inputs it checks, and says which inputs
-  those are;
-- records the commit it ran on and its result, in a file the merge record cites.
-
-Why: russ asked for this as a general rule, not a one-off exception, on
-2026-10-28, when the Debian lane rootfs slice 2 needed a host check for a
-property no guest can show. russ agreed with the rule adjustments on
-2026-10-29.
-
-How to apply: before a check is written for the host, name the host-only
-property. If a guest or a host-static test can show it, use that instead.
+Only a host-only property may have a host acceptance check. A host acceptance
+check must not need a privilege. A host acceptance check must not run in CI. A
+host acceptance check must name the inputs of the check. A host acceptance
+check must record the commit and the result. [details](/docs/rules/process/host-acceptance-check.md)
 
 ## The formal model (russ, 2026-10-29)
 
@@ -277,24 +229,8 @@ Standing preferences russ gave in conversation, collected here from notes (2026-
   propose pre-push or pre-merge gates for them, do not hedge a "push or not"
   answer on untested large tests: say push, watch CI and dispatch fixes for
   any failure. Revisit when dcfs ships.)
-A claim about what the code, the tests or the plan do cites a file and symbol
-read in that turn (a finding or report that describes one commit cites
-file:line; see [cite by symbol](/docs/rules/style/cite-by-symbol.md)); one not
-read is said to be unchecked. Notes, handoffs and audits are leads, not
-sources: they go stale. Before proposing or
-withdrawing a step, a test or a rule, search the code, the tests and the
-plan for the evidence against it (the existing test, the step that already
-did it) and cite what was found or that nothing was. A plan change waits
-until the claim behind it is checked. The checking is silent: answers to russ
-use what was read without reporting it (russ, 2026-10-23: "You don't
-have to tell me what you checked. Just do it silently and use that
-knowledge to guide your answers to me."); citations go in the plan entry
-or the commit, not the chat. Why (2026-10-23, after russ asked
-whether a failed credential restore should poison the cache's database):
-step 25.104 was queued without searching the tests, which already covered
-the case through `setgroups` (25.9b), then withdrawn on an audit note's
-claim that `setfsuid` reports no failure, which 25.15 had made untrue; it
-was reinstated a turn later. russ: "Why do you keep messing up here?"
+Before an agent states a claim, the agent must read the source of the claim. An
+agent must mark each unchecked claim. A note must not be the source of a claim. [details](/docs/rules/process/check-before-claiming.md)
 When a failure is irreproducible, an agent must improve the debug output before
 the pass. [details](/docs/rules/process/nonreproducible-failure-ratchet.md)
 - An author may move a test to a later CI wave. When a test finds a bug before
@@ -324,26 +260,10 @@ the pass. [details](/docs/rules/process/nonreproducible-failure-ratchet.md)
 
 ## Host installs (russ, 2026-10-24)
 
-The repository is hermetic. Its tooling takes every dependency through Bazel,
-Python packages included (`rules_python` `pip.parse` from a hashed lock), so
-no repository command needs software the build did not fetch. russ,
-2026-10-24: "the repository needs to be hermetic (sans bazel dependencies).
-So if you need pip, it comes in via bazel".
-
-A one-off run, outside the build, may use software already on the host. russ,
-2026-10-24: "one-off runs of something is ok to use the host. But don't
-install new software without talking to me".
-
-A one-off may also install software fully self-contained under
-`~/.cache/dcfs` (a venv, an unpacked binary). russ, 2026-10-24: "fully
-self-contained software installation in ~/.cache/dcfs for one-offs is
-allowed". The install is deleted when the one-off ends, and the agent's report
-says it was deleted. russ, 2026-10-24: "... but make sure to clean it up after
-the one-off!"
-
-Any other new host software needs russ's OK first: a system `pip install`, an
-`apt` package, anything under `~/.local`, a global binary. Stop and ask
-russ.
+The repository must fetch each dependency through Bazel. An agent must not
+install host software without the approval of russ. An agent may install
+self-contained software in `~/.cache/dcfs` for a one-off run. After the one-off
+run, the agent must delete the self-contained software. [details](/docs/rules/process/no-host-installs.md)
 
 ## Repository-changing tools (russ, 2026-10-24)
 

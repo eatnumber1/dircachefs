@@ -13,6 +13,12 @@ index_order: 110
 index_text: Every mutation is three phases: mark unknown durably, make the backing syscall, record the result.
 ---
 
+Before the backing syscall of a mutation, dcfs must mark each changed record
+unknown. Before the reply of a mutation, dcfs must record the new state in a
+single transaction.
+
+<!-- background -->
+
 Every mutation runs in three phases:
 
 ```

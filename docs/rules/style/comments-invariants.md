@@ -13,6 +13,11 @@ index_order: 460
 index_with: comments-self-explanatory
 ---
 
+A comment must state a fact that a type does not express. A comment should
+state a deliberate omission, a lock order or a kernel trap.
+
+<!-- background -->
+
 **Document timeless invariants, footguns, and deliberate omissions.** Comments
 are strictly reserved for things the type system cannot express:
 - *Deliberate design omissions*: Why an obvious method or capability was

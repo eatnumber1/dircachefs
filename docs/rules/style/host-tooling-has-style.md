@@ -13,6 +13,12 @@ index_order: 630
 index_text: Host tooling has a style and is reviewed (russ, 2026-10-17: "I want *some* style. I just don't care what it is."); Python follows Google's guide.
 ---
 
+Host tooling must follow the Google style guide of the language. When the
+Google style guide lacks an answer, the reviewer must decide a style question
+on host tooling. russ must decide a style question on C++.
+
+<!-- background -->
+
 **Host tooling has a style, and it is reviewed; where the guides are
 silent, the reviewer decides instead of asking russ** (`tools/`,
 `.github/ci`, the harness scripts). russ, 2026-10-17: "I don't care at

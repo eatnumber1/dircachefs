@@ -13,6 +13,11 @@ index_order: 430
 index_text: Parallelism and budget: no limit on the number of lanes or agents running (Bazel's own limits and the remote executors hold the load; nothing queues); per-lane command caps stay (russ, 2026-10-31).
 ---
 
+A rule must not limit the number of the live lanes. The `user.bazelrc` of a
+lane must limit the jobs, the CPU and the memory of the lane.
+
+<!-- background -->
+
 **There is no limit on the number of lanes or agents running at
 once** (russ, 2026-10-31: "I think this means we can remove the limit on
 number of lanes running at a time?", after the lane launcher landed).

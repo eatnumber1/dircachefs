@@ -14,6 +14,11 @@ index_order: 216
 index_text: In Python a function releases what it acquired in a `with`, a `finally`, or a handler that catches everything and re-raises; a release that only `except Exception` or a narrower handler reaches is a finding (Main's reading of russ's "Add the rule", 2026-11-18, message 677).
 ---
 
+Python code must release a resource in a `with`, a `finally` or an `except
+BaseException` handler.
+
+<!-- background -->
+
 **Python releases what it acquired in a `with`, a `finally` or a handler that
 catches everything** (Python's terms for
 [releasing on a function's own error paths](/docs/rules/style/release-on-own-error-paths.md);

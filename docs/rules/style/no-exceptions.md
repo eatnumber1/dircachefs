@@ -14,11 +14,8 @@ index_with: std-optional-string-view
 index_label: no exceptions
 ---
 
-No exceptions: no `throw` or `catch`, `-fno-exceptions` throughout the build
-(external source builds too), and a status dropped on purpose is
-`.IgnoreError()`. A dependency that needs exceptions is listed with its reason
-and the step that removes them. //tools/warnings:no_exceptions_test checks the
-build flags.
+Code must not throw or catch an exception. Bazel must build C++ with
+`-fno-exceptions`.
 
 <!-- background -->
 

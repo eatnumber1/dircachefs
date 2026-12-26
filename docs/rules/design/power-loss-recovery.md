@@ -14,6 +14,12 @@ index_order: 130
 index_with: daemon-crash-safe
 ---
 
+dcfs must commit a dirty row durably before the backing syscall. Only a sync
+point may remove a dirty row. After an unclean stop, recovery must forget each
+cached fact of a dirty inode.
+
+<!-- background -->
+
 This is harder. SQLite runs in WAL mode at `synchronous=NORMAL`, so an
 ordinary commit is not fsynced, and the backing filesystem commits its
 journal on its own schedule. Each comes back as some prefix of what was

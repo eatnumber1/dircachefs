@@ -13,6 +13,11 @@ index_order: 320
 index_text: Killing the machine (the QEMU or User-Mode Linux process) is the one definition of power failure for dcfs; a test whose disk discards writes while the guest runs stops dcfs cleanly first (russ, 2026-12-11).
 ---
 
+A power-failure test must kill the machine. Before a disk discards a write in
+a running guest, the test must stop dcfs.
+
+<!-- background -->
+
 **Killing the machine is the one definition of power failure for dcfs.**
 russ, 2026-12-11, choosing between an in-guest approximation of power loss
 and a real kill: "Ok, your recommendation. Clean dcfs stop before the disk

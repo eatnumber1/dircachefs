@@ -13,6 +13,11 @@ index_order: 30
 index_with: protocol-change-updates-model
 ---
 
+`formal/dcfs.tla` must model the write-through protocol. A request of the model
+must interleave at each backing syscall.
+
+<!-- background -->
+
 `formal/dcfs.tla` is a TLA+ model of the write-through protocol described
 above: the three phases of a mutation, fills and their guards
 (`CanFill`, `Mutation::Owns`, the completeness epoch), the durable dirty set

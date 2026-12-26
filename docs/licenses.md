@@ -580,11 +580,9 @@ Debian package names `/usr/share/common-licenses/LGPL-2.1` and carries no
 copy); SQLite has no text to carry. The three glibc start-up objects v0.1.0
 shipped as files are not in the bundle (question 4 below).
 
-No AGPL, GPL or LGPL is statically linked into a shipped binary (the host's
-glibc is dynamic), so check a library's licence before choosing it. Declare each
-linked label in `tools/licenses.json`, and a GPL-derived file inside the
-repository by its own label, since the check otherwise takes it for ours.
-//tools:gpl_link_test refuses the rest. [details](/docs/rules/licenses/gpl-no-linking.md)
+A shipped binary must not link an AGPL library, a GPL library or an LGPL
+library statically. `tools/licenses.json` must list each linked label. The
+label of a GPL file must be a label of the file. [details](/docs/rules/licenses/gpl-no-linking.md)
 
 A shipped binary may use an LGPL header only for a layout, a number, a short
 macro or a short inline function. An author must not patch or copy an LGPL
@@ -595,9 +593,9 @@ may add the third-party test-only code. [details](/docs/rules/licenses/test-only
 
 ## Our own tree
 
-Every source file has an SPDX header on line 1 (line 2 after a shebang): ours is
-`PolyForm-Noncommercial-1.0.0`; imported code keeps its licence and is listed in
-`tools/third_party_files.txt`. [details](/docs/rules/licenses/spdx-licenses.md)
+The first line of a source file must be an SPDX header. The SPDX header of the
+code of russ must name `PolyForm-Noncommercial-1.0.0`.
+`tools/third_party_files.txt` must list each imported source file. [details](/docs/rules/licenses/spdx-licenses.md)
 
 Outside the gate, by design, so that no header is required or checked
 there, though some carry one: Markdown, `*.txt` lists,

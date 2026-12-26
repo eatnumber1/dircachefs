@@ -13,9 +13,8 @@ index_order: 40
 index_text: Format with the repository's `.clang-format`; clang-tidy and the matchers (its custom checks) run on our code and their findings are errors.
 ---
 
-Format C and C++ with the repository's `.clang-format` (Google style, pointers
-as `int *p`) by `bazel run //tools:format`; //tools:format_test refuses an
-unformatted file.
+`bazel run //tools:format` must format each C file and each C++ file.
+`.clang-format` must match the Google style with `PointerAlignment: Right`.
 
 <!-- background -->
 

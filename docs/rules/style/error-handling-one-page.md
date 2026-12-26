@@ -13,6 +13,12 @@ index_order: 340
 index_text: Errors are `absl::Status`/`StatusOr` only, built with `StatusBuilder` and propagated with the short macros.
 ---
 
+When a second call fails, code must return the first failure. Code must build
+an errno of the backing filesystem with `ErrnoToStatus`. Code must build an
+errno of dcfs with `ProducedErrnoToStatus`. A test must cover each error path.
+
+<!-- background -->
+
 **Error handling on one page** (distilled 2026-10-11 from the week's rulings;
 each line points at the rule that carries it):
 1. A `Status` is a message to the caller, who may inspect it and decide; that

@@ -14,6 +14,12 @@ index_with: std-optional-string-view
 index_label: ownership: a descriptor is a `FileDescriptor`; a raw `int` only at the libc doors (russ, 2026-10-20)
 ---
 
+Code must hold an owned descriptor in a `FileDescriptor`. Code must pass a
+borrowed descriptor as a `const FileDescriptor &`. Only the syscall layer may
+use a raw descriptor.
+
+<!-- background -->
+
 **Ownership**: an owned descriptor is a `FileDescriptor` (`bedrock/fd.h`),
 passed by value to hand it over; a borrowed one is a `const FileDescriptor &`
 parameter, and an optional borrowed one an

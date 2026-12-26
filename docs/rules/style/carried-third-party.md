@@ -13,9 +13,8 @@ index_order: 590
 index_text: Unmodified third-party code we carry copies of is exempt from our rules; if we modify it, all of it matches our rules, with TDD (russ, 2026-10-19: "However, if we need to modify the code at all, it must all be changed to match our rules (including TDD testing!!!!).").
 ---
 
-Unmodified third-party code we carry is a row of `tools/carried_copies.txt`
-and exempt from our rules; to change a copy, mark its row `modified` in the
-same commit: it is then ours, test first.
+`tools/carried_copies.txt` must list each carried copy. An unmodified carried
+copy may break a rule. A modified carried copy must follow each rule.
 
 <!-- background -->
 

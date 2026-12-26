@@ -13,6 +13,13 @@ index_order: 10
 index_text: Behave like the backing, only faster: the same results, incremental and interruptible where the backing is (russ, 2026-10-17).
 ---
 
+The result of a FUSE operation must match the result of the backing filesystem.
+When the backing filesystem streams an answer, dcfs must stream the answer.
+When a backing syscall is interruptible, the FUSE operation must be
+interruptible.
+
+<!-- background -->
+
 The principle behind every operation: with dcfs out of the loop, what does
 the backing filesystem do for this operation, over time? dcfs does that,
 only faster. russ, 2026-10-10: "for each fuse operation, I prefer you

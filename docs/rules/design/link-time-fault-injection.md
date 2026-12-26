@@ -13,6 +13,11 @@ index_order: 200
 index_text: Syscall fault injection stays link-time (russ, 2026-10-16: "I agree. Revert it.").
 ---
 
+A test must inject a syscall failure with a `--wrap` fake. Each syscall library
+must be a separate Bazel target.
+
+<!-- background -->
+
 On 2026-10-12 russ approved replacing the link-time `-Wl,--wrap` fakes with
 an injected virtual `Syscalls` class; the
 implementation (one 90-method interface over the backing, process-local

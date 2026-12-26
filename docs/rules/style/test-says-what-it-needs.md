@@ -13,6 +13,11 @@ index_order: 330
 index_text: A guest test declares what it needs from its environment, an environment declares what it provides, and where a test runs follows from that; no test is forced local for its own sake (russ, 2026-12-11).
 ---
 
+`test/qemu/test_needs.txt` must list the needs of each guest test. An
+environment must list the features of the environment.
+
+<!-- background -->
+
 **A guest test declares what it needs from its environment; an environment
 declares what it provides; where a test runs follows from the two.** The
 decision of 2026-12-11. On the CPUs a test gets, russ: "Drop them to one

@@ -13,6 +13,12 @@ index_order: 60
 index_with: requests-cancellable
 ---
 
+dcfs must check for an interruption at each interruption point. An interruption
+point must come before a backing syscall. dcfs must answer an interrupted
+request with `EINTR`.
+
+<!-- background -->
+
 **Goal** (Phase 22, russ 2026-10-06): a process interrupted while it waits
 on dcfs (Ctrl+C, a signal, a timeout) gets its answer promptly, and the
 slow work dcfs was doing for it stops. The kernel sends `FUSE_INTERRUPT`

@@ -13,6 +13,11 @@ index_order: 100
 index_with: identity-model
 ---
 
+Before dcfs treats an object as the object of a row, dcfs must compare the
+inode number, the file handle, the known generation and the known birth time.
+
+<!-- background -->
+
 A row describes the same backing object only if all of these hold
 (`UpsertInode` when recording, `VerifyBackingIdentity` in
 `backing.cc` when reopening):

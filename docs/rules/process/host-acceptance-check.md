@@ -13,6 +13,13 @@ index_order: 790
 index_text: A property that exists only on the maintainer's host (kernel policy, devices, real caches) is checked by an unprivileged, opt-in host acceptance check that is triggered by changes to its inputs and records the commit and result; everything else stays in QEMU guests (russ, 2026-10-28: "Yes, this is ok with me to run the host acceptance check on the machine. Can we frame this as a general rule and not a one-off exception?").
 ---
 
+Only a host-only property may have a host acceptance check. A host acceptance
+check must not need a privilege. A host acceptance check must not run in CI. A
+host acceptance check must name the inputs of the check. A host acceptance
+check must record the commit and the result.
+
+<!-- background -->
+
 **A property that exists only on the maintainer's host (its kernel policy, its
 devices, its real caches) is checked there, by a host acceptance check. Every
 other property stays in QEMU guests.** The "tests run in QEMU guests" rule

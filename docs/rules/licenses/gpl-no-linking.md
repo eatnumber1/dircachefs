@@ -13,11 +13,9 @@ index_order: 585
 index_text: A shipped binary links no AGPL, GPL or LGPL (the kernel UAPI id GPL-2.0 WITH Linux-syscall-note apart) and no ledger or exemption admits one (russ, 2026-11-01: "GPL code is fine as long as we don't link against it"; LGPL: russ, 2026-11-02, "fails if any LGPL library gets linked in a static build"; the ledger of 2026-11-18 went on 2026-12-22 with its last row); every external repo or target declares its licence in `tools/licenses.json` and `//tools:gpl_link_test` walks the link inputs.
 ---
 
-No AGPL, GPL or LGPL is statically linked into a shipped binary (the host's
-glibc is dynamic), so check a library's licence before choosing it. Declare each
-linked label in `tools/licenses.json`, and a GPL-derived file inside the
-repository by its own label, since the check otherwise takes it for ours.
-//tools:gpl_link_test refuses the rest.
+A shipped binary must not link an AGPL library, a GPL library or an LGPL
+library statically. `tools/licenses.json` must list each linked label. The
+label of a GPL file must be a label of the file.
 
 <!-- background -->
 

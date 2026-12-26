@@ -13,6 +13,11 @@ index_order: 741
 index_text: A claim about the code cites a file and symbol read that turn (a report or finding, file:line); before proposing or withdrawing a step, search for the evidence against it; no plan change on an unchecked claim (russ, 2026-10-23).
 ---
 
+Before an agent states a claim, the agent must read the source of the claim. An
+agent must mark each unchecked claim. A note must not be the source of a claim.
+
+<!-- background -->
+
 A claim about what the code, the tests or the plan do cites a file and symbol
 read in that turn (a finding or report that describes one commit cites
 file:line; see [cite by symbol](/docs/rules/style/cite-by-symbol.md)); one not
