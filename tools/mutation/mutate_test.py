@@ -1300,6 +1300,304 @@ class ShardAndExitTest(unittest.TestCase):
         self.assertEqual(mutate.exit_code([], True), 0)
 
 
+class ReachRunTest(unittest.TestCase):
+    """`run --reach` over canned drop-branch mutants of one file, with a
+    fake bazel (python) that fails a test label when the tree holds
+    `KILL:LABEL`, fails to build when it holds BUILDFAIL, and logs each
+    `test` with its labels."""
+
+    SOURCE = "".join("int v%d = V%d;\n" % (i, i) for i in range(8))
+    FAKE = """#!/usr/bin/env python3
+import sys
+a = sys.argv[1:]
+log = open(%r, "a")
+if "test" not in a:
+    sys.exit(0)
+text = open("dcfs/a.cc").read()
+labels = [x for x in a if x.startswith("//")]
+log.write(" ".join(labels) + ("  keep_going" if "--keep_going" in a
+                               else "") + "\\n")
+if "BUILDFAIL" in text:
+    print("dcfs/a.cc:1:1: error: boom")
+    sys.exit(1)
+if "OTHERFAIL" in text and "--keep_going" in a:
+    print("other/b.cc:3:1: error: boom")
+    sys.exit(1)
+bad = [l for l in labels if "KILL:" + l in text]
+for l in bad:
+    print("FAIL: " + l)
+sys.exit(3 if bad else 0)
+"""
+    KNOWN = {"kinds": {"//dcfs:unit_test": "inside",
+                       "//dcfs:other_test": "inside",
+                       "//test:g1": "outside", "//test:g2": "outside"},
+             "outside": ["//test:g1", "//test:g2"],
+             "usual": ["//dcfs:other_test", "//dcfs:unit_test"],
+             "not_run": {"medium": 0, "large": 0, "enormous": 0}}
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {
+            "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto",
+            "GIT_CONFIG_VALUE_0": "false", "GIT_CONFIG_KEY_1": "gc.auto",
+            "GIT_CONFIG_VALUE_1": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.dir = tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR"))
+        self.repo = os.path.join(self.dir, "repo")
+        os.makedirs(os.path.join(self.repo, "dcfs"))
+        with open(os.path.join(self.repo, "dcfs/a.cc"), "w") as f:
+            f.write(self.SOURCE)
+        for cmd in (["init", "-q"], ["add", "."],
+                    ["-c", "user.name=t", "-c", "user.email=t@t", "commit",
+                     "-qm", "x"]):
+            subprocess.run(["git", *cmd], cwd=self.repo, check=True)
+        self.calls = os.path.join(self.dir, "calls.log")
+        self.bazel = os.path.join(self.dir, "fakebazel")
+        with open(self.bazel, "w") as f:
+            f.write(self.FAKE % self.calls)
+        os.chmod(self.bazel, os.stat(self.bazel).st_mode | stat.S_IXUSR)
+        self.gate, _ = write_standin_gate(self.dir)
+        self.mutants = os.path.join(self.dir, "mutants.json")
+        self.reach = os.path.join(self.dir, "reach.json")
+
+    def write(self, specs, reach):
+        """specs: (line, word, replacement) of the condition `Vn` of line
+        n (from 0): `never` needs the true side. reach: {line: {side:
+        [tests]}}."""
+        tests = sorted({t for sides in reach.values()
+                        for ts in sides.values() for t in ts})
+        lines = {"dcfs/a.cc:%d" % n: {
+            side: [tests.index(t) for t in ts]
+            for side, ts in sides.items()} for n, sides in reach.items()}
+        with open(self.reach, "w") as f:
+            json.dump({"tests": tests, "unknown": [], "lines": lines}, f)
+        ms = []
+        for i, (n, word, replacement) in enumerate(specs, 1):
+            start = self.SOURCE.index("V%d" % n)
+            ms.append({
+                "id": i, "file": "dcfs/a.cc", "function": "f", "line": n,
+                "operator": "drop-branch", "target": "//dcfs:a",
+                "op": "drop-branch %s if" % word, "start": start,
+                "end": start + 2, "replacement": replacement,
+                "before": "V%d" % n})
+        with open(self.mutants, "w") as f:
+            json.dump(ms, f)
+
+    def run_reach(self, batch=20, tweak=None):
+        args = mutate.argparse.Namespace(
+            workspace=self.repo, mutants=self.mutants,
+            result=os.path.join(self.dir, "res.json"), sample=0, seed=1,
+            only="", shard="", timeout=60,
+            killers="//dcfs:other_test //dcfs:unit_test",
+            fail_on_survivor=False, show_output=False, survivors_out="",
+            bazel=self.bazel, gate=self.gate, equivalent="", baseline=True,
+            baseline_timeout=60, summary_out="", reach=self.reach,
+            batch=batch, free_disk=lambda path: mutate.DISK_FLOOR_BYTES)
+        if tweak:
+            tweak(args)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(mutate, "kinds_of_tests",
+                               return_value=self.KNOWN), redirect_stdout(
+                                   out), redirect_stderr(err):
+            rc = mutate.run(args)
+        self.err = err.getvalue()
+        return rc, {r["id"]: r for r in read_json(args.result)}, out.getvalue()
+
+    def calls_after_baseline(self):
+        return read_lines(self.calls)[2:]
+
+    def test_the_tests_that_saw_the_side_run_first_and_a_kill_is_a_kill(self):
+        self.write([(0, "never", "KILL://test:g2")],
+                   {0: {"true": ["//test:g2", "//dcfs:unit_test"],
+                        "false": ["//test:g1"]}})
+        rc, got, _ = self.run_reach()
+        r = got[1]
+        self.assertEqual((r["status"], r["killer"], r["killer_kind"]),
+                         ("killed", "//test:g2", "outside"))
+        # Only the test that saw the true side ran: not g1, not the usual.
+        self.assertEqual(self.calls_after_baseline()[0], "//test:g2")
+
+    def test_the_other_side_is_the_one_an_always_true_mutant_needs(self):
+        self.write([(0, "always", "KILL://test:g1")],
+                   {0: {"true": ["//test:g2"], "false": ["//test:g1"]}})
+        self.assertEqual(self.run_reach()[1][1]["killer"], "//test:g1")
+        self.assertEqual(self.calls_after_baseline()[0], "//test:g1")
+
+    def test_a_kill_by_a_test_linking_the_library_takes_the_outside_part(
+            self):
+        # A runs the outside test that saw the side (g1), which passes, then
+        # the unit test, which kills; g2, which did not see it, has not run.
+        self.write([(0, "never", "KILL://dcfs:unit_test"),
+                    (1, "never", "KILL://dcfs:unit_test KILL://test:g2")],
+                   {0: {"true": ["//test:g1", "//dcfs:unit_test"]},
+                    1: {"true": ["//test:g1", "//dcfs:unit_test"]}})
+        rc, got, _ = self.run_reach()
+        self.assertEqual((got[1]["killer"], got[1]["killer_kind"]),
+                         ("//dcfs:unit_test", "inside"))
+        # g2 fails with the second mutant: the outside part of B finds it.
+        self.assertEqual((got[2]["killer"], got[2]["killer_kind"]),
+                         ("//test:g2", "outside"))
+        self.assertTrue(got[1]["outside_ran"])
+        self.assertEqual(got[1]["outside_confirmed_in"], 1)
+
+    def test_a_mutant_no_test_reaches_is_judged_by_every_test(self):
+        self.write([(0, "never", "KILL://dcfs:other_test")],
+                   {0: {"true": [], "false": ["//test:g1"]}})
+        rc, got, _ = self.run_reach()
+        self.assertEqual((got[1]["status"], got[1]["killer"]),
+                         ("killed", "//dcfs:other_test"))
+
+    def test_survivors_are_confirmed_in_a_batch_and_say_how_large(self):
+        specs = [(n, "never", "ok") for n in range(3)]
+        specs.append((3, "never", "KILL://dcfs:other_test"))
+        self.write(specs, {})
+        rc, got, out = self.run_reach(batch=4)
+        self.assertEqual([got[i]["status"] for i in sorted(got)],
+                         ["survived"] * 3 + ["killed"])
+        # [0 1 2 3] red, [0 1] passes, [2 3] red, [2] passes, [3] is red.
+        self.assertEqual([got[i].get("confirmed_in") for i in (1, 2, 3)],
+                         [2, 2, 1])
+        self.assertEqual(got[4]["killer"], "//dcfs:other_test")
+        self.assertEqual(got[4]["killer_kind"], "inside")
+        self.assertIn("(confirmed in a batch of 2)", out)
+
+    def test_a_batch_that_does_not_build_is_split(self):
+        specs = [(0, "never", "ok"), (1, "never", "BUILDFAIL"),
+                 (2, "never", "ok")]
+        self.write(specs, {})
+        rc, got, _ = self.run_reach()
+        self.assertEqual([got[i]["status"] for i in (1, 2, 3)],
+                         ["survived", "invalid", "survived"])
+
+    def test_all_pass_in_one_batch_costs_one_run_of_the_whole_set(self):
+        self.write([(n, "always", "ok") for n in range(4)], {})
+        rc, got, _ = self.run_reach()
+        self.assertEqual([r["confirmed_in"] for r in got.values()], [4] * 4)
+        runs = [c for c in self.calls_after_baseline() if "keep_going" in c]
+        self.assertEqual(len(runs), 2)  # the outside tests, the usual set
+        self.assertIn("//test:g1 //test:g2", runs[0])
+        self.assertIn("//dcfs:unit_test", runs[1])
+
+    def test_mutants_of_one_condition_or_overlapping_text_never_share_a_tree(
+            self):
+        def m(start, end):
+            return {"file": "f.cc", "start": start, "end": end}
+        a, b, c, d = m(0, 10), m(0, 10), m(5, 8), m(10, 12)
+        got = mutate.batches([a, b, c, d], 20)
+        self.assertEqual([len(x) for x in got], [2, 1, 1])
+        self.assertEqual(got[0], [a, d])
+        for batch in got:
+            for x in batch:
+                for y in batch:
+                    self.assertTrue(x is y or not mutate.overlap(x, y))
+        self.assertEqual(
+            [len(x) for x in mutate.batches([m(i, i + 1) for i in range(5)],
+                                            2)], [2, 2, 1])
+
+    def test_the_two_mutants_of_a_condition_are_judged_in_other_batches(self):
+        self.write([(0, "never", "ok"), (0, "always", "ok")], {})
+        rc, got, _ = self.run_reach()
+        self.assertEqual([r["confirmed_in"] for r in got.values()], [1, 1])
+
+    def test_the_tree_is_whole_again_after_a_batch(self):
+        self.write([(0, "never", "ok"), (2, "never", "ok")], {})
+        self.run_reach()
+        with open(os.path.join(self.repo, "dcfs/a.cc")) as f:
+            self.assertEqual(f.read(), self.SOURCE)
+
+    def test_an_outside_part_that_ends_in_an_error_leaves_the_kill_of_a(
+            self):
+        self.write([(0, "never", "KILL://dcfs:unit_test OTHERFAIL")],
+                   {0: {"true": ["//test:g1", "//dcfs:unit_test"]}})
+        rc, got, out = self.run_reach()
+        r = got[1]
+        self.assertEqual((r["status"], r["killer"], r["killer_kind"]),
+                         ("killed", "//dcfs:unit_test", "inside"))
+        self.assertTrue(r["outside_unknown"])
+        self.assertIn("outside tests not known", out)
+
+    def test_what_a_batch_settled_is_written_before_the_next_batch(self):
+        self.write([(0, "never", "ok"), (1, "never", "ok")], {})
+        real, calls = mutate.run_phases, []
+
+        def run_phases(*a, **kw):
+            if kw.get("keep_going"):
+                calls.append(1)
+                if len(calls) == 2:
+                    raise RuntimeError("stopped in B")
+            return real(*a, **kw)
+        with mock.patch.object(mutate, "run_phases", run_phases):
+            with self.assertRaises(RuntimeError):
+                self.run_reach(batch=1)
+        got = {r["id"]: r for r in read_json(os.path.join(
+            self.dir, "res.json"))}
+        self.assertEqual(got[1].get("outside_confirmed_in"), 1)
+        self.assertNotIn("outside_confirmed_in", got[2])
+
+    def test_the_time_budget_also_ends_phase_b(self):
+        self.write([(0, "never", "ok"), (1, "never", "ok")], {})
+        times = iter([0, 0, 0])  # phase A twice, B's first batch
+        rc, got, out = self.run_reach(batch=1, tweak=lambda a: (
+            setattr(a, "deadline", 1000),
+            setattr(a, "clock", lambda: next(times, 2000))))
+        self.assertEqual(got[1]["outside_confirmed_in"], 1)
+        # Both are unconfirmed: the first has had only the outside part.
+        self.assertEqual(got[1]["status"], "unconfirmed")
+        self.assertEqual(got[2]["status"], "unconfirmed")
+        self.assertNotIn("outside_confirmed_in", got[2])
+        self.assertIn("2 not run (time budget)", self.err)
+
+    def test_the_disk_floor_ends_phase_b_and_counts_the_unconfirmed(self):
+        self.write([(0, "never", "ok"), (1, "never", "ok")], {})
+        floors = iter([mutate.DISK_FLOOR_BYTES] * 3)
+        rc, got, out = self.run_reach(batch=1, tweak=lambda a: setattr(
+            a, "free_disk", lambda path: next(floors, 0)))
+        self.assertEqual(got[2]["status"], "unconfirmed")
+        self.assertIn("2 not run (disk nearly full)", self.err)
+        self.assertEqual(rc, 2)
+
+    def test_a_disk_that_is_free_again_does_not_go_on(self):
+        # Going on would run the usual killers of a mutant whose outside
+        # tests were left out, and call it a survivor.
+        self.write([(0, "never", "ok")], {})
+        floors = iter([mutate.DISK_FLOOR_BYTES, 0])  # phase A, phase B
+        rc, got, out = self.run_reach(tweak=lambda a: setattr(
+            a, "free_disk",
+            lambda path: next(floors, mutate.DISK_FLOOR_BYTES)))
+        self.assertEqual(got[1]["status"], "unconfirmed")
+        self.assertFalse(got[1]["outside_ran"])
+        self.assertEqual(rc, 2)
+
+    def test_a_batch_holds_every_mutant_and_the_pragma_once(self):
+        self.write([(0, "never", "AA"), (2, "never", "BB")], {})
+        ms = read_json(self.mutants)
+        with mutate.applied(self.repo, ms):
+            text = read_text(os.path.join(self.repo, "dcfs/a.cc"))
+        self.assertEqual(text.count("#pragma"), 1)
+        self.assertIn("int v0 = AA;", text)
+        self.assertIn("int v2 = BB;", text)
+        self.assertIn("int v1 = V1;", text)
+
+    def test_the_line_with_no_branch_records_is_judged_by_those_that_ran(
+            self):
+        known = {"outside": ["//test:g1"], "usual": ["//dcfs:unit_test"]}
+        reach = {"tests": ["//test:g1", "//dcfs:unit_test"],
+                 "lines": {"dcfs/a.cc:3": {"ran": [1]},
+                           "dcfs/a.cc:4": {"true": [0], "false": [1],
+                                           "ran": [0, 1]}}}
+        never = {"file": "dcfs/a.cc", "line": 3, "op": "drop-branch never if"}
+        self.assertEqual(mutate.reached(reach, known, never),
+                         ([], ["//dcfs:unit_test"]))
+        never["line"] = 4
+        self.assertEqual(mutate.reached(reach, known, never),
+                         (["//test:g1"], []))
+        never["op"] = "drop-branch always if"
+        self.assertEqual(mutate.reached(reach, known, never),
+                         ([], ["//dcfs:unit_test"]))
+        never["line"] = 99
+        self.assertEqual(mutate.reached(reach, known, never), ([], []))
+
+
 class RunEndToEndTest(unittest.TestCase):
     """`run` over a canned mutants file in a throwaway git repository, with a
     fake bazel whose verdict is in the mutated file: KILL fails a test (exit 3),

@@ -47,10 +47,19 @@ py_library(
         "arid.py",
         "mutate.py",
         "operators.py",
+        "reach.py",
         "scope_graph.py",
         "tla_operators.py",
     ],
     imports = ["."],
+)
+
+py_test(
+    name = "reach_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reach_test.py"],
+    deps = [":mutate_lib"],
 )
 
 py_test(

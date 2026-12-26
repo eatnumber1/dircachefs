@@ -11,6 +11,8 @@
   mutate.py changed  --range A..B [--max-mutants 30] --result result.json
                      [--fail-on-survivor] [--survivors-out FILE]
   mutate.py report   RESULT.json...
+  mutate.py reach    --testlogs D --bep FILE --out reach.json
+  mutate.py run ... --reach reach.json [--batch N]
   mutate.py generate --group K/7 --out mutants.json   (the rotation)
   mutate.py rotation --group K/7 --shards-dir D --groups-dir G ...
 
@@ -43,6 +45,15 @@ range touches (git diff hunks mapped to the AST's functions) are mutated, at
 most --max-mutants of them (deterministic selection by the same hash, the
 operators taking turns; the surplus is reported as "not run").
 
+`reach` reads the per-test lcov files of one `bazel coverage` run (reach.py)
+and writes, for each line of dcfs/, the tests that saw a true side, a false
+side, and that ran it. `run --reach` then judges each drop-branch mutant in
+two phases: the tests that saw the side it needs first (a kill there is a
+kill), and what they do not kill in batches of --batch mutants in one tree,
+the whole set of tests once each with --keep_going, split in two while red
+until each red has its mutant. A survivor is confirmed by every test, in a
+batch of a size the report names.
+
 `report` merges result files and prints the per-operator table and the
 survivors grouped by function (the scheduled job's summary).
 
@@ -68,6 +79,7 @@ minutes; `changed --lang tla` mutates the definitions a git range touches.
 
 import argparse
 import collections
+import contextlib
 import hashlib
 import json
 import os
@@ -81,6 +93,7 @@ import time
 
 import arid as arid_lib
 import operators
+import reach as reach_lib
 import scope_graph
 import tla_operators as tla
 
@@ -1024,13 +1037,20 @@ def one_line(text, limit=70):
     return text if len(text) <= limit else text[:limit - 3] + "..."
 
 
+def confirmed_in(r):
+    """What `run --reach` says of a survivor: how many mutants its last
+    confirming run had in the tree."""
+    n = r.get("confirmed_in")
+    return "" if not n else " (confirmed in a batch of %d)" % n
+
+
 def survivor_line(r):
     """`SURVIVOR file:line in function: operator: old -> new`."""
     if r.get("operator") == "drop-branch":
         # The replacement is the condition kept and made constant.
-        return "SURVIVOR %s:%d in %s: %s: `%s`" % (
+        return "SURVIVOR %s:%d in %s: %s: `%s`%s" % (
             r["file"], r["line"], r["function"], r["op"],
-            one_line(r["before"], 100))
+            one_line(r["before"], 100), confirmed_in(r))
     diff = tla.token_diff if r.get("lang") == "tla" else operators.token_diff
     old, new = diff(r["before"], r["replacement"])
     return "SURVIVOR %s:%d in %s: %s: `%s` -> `%s`" % (
@@ -1155,17 +1175,20 @@ def jobs_flags(args):
     return [f"--jobs={jobs}", f"--local_test_jobs={jobs}"]
 
 
-def run_phases(args, src, phases, timeout, startup=()):
+def run_phases(args, src, phases, timeout, startup=(), keep_going=False):
     """(exit status, output) of the killer phases in order, stopping at the
     first that does not pass; OUT_OF_TIME for one that takes over `timeout`.
     No call names a disk cache: all use the one `.bazelrc` sets, for Bazel
-    runs every action again when --disk_cache changes between builds."""
+    runs every action again when --disk_cache changes between builds.
+    `keep_going` runs every test that can run, so that one invocation names
+    all that fail (a batch of mutants)."""
     rc, tail = 0, ""
     for killers in phases:
         try:
             p = subprocess.run(
                 bazel_command(args) + list(startup) + [
-                    *TEST, "--notest_keep_going", "--test_output=errors",
+                    *TEST, "--keep_going" if keep_going
+                    else "--notest_keep_going", "--test_output=errors",
                     *jobs_flags(args)] + killers,
                 cwd=src, capture_output=True, timeout=timeout)
             rc = p.returncode
@@ -1351,7 +1374,8 @@ def notices(lang, m):
 def kinds_of_tests(args, src, startup, library):
     """{kinds: {test: kind} of the killers' tests and the small outside
     ones, outside: the small outside tests to run first, not_run: {size:
-    how many tests that run a daemon the usual killers never run}} for the
+    how many tests that run a daemon the usual killers never run, usual: the
+    usual killers}} for the
     library `//dcfs:x`, from one query of the build graph."""
     daemons = query_labels(args, src, startup, DAEMON_QUERY)
     small = OUTSIDE_TESTS % ("set(%s)" % " ".join(daemons))
@@ -1379,7 +1403,7 @@ def kinds_of_tests(args, src, startup, library):
         not_run[size] = len(query_labels(
             args, src, startup, "%s except attr(tags, \"\\bmanual\\b\", %s)"
             % (found, found)))
-    return {"kinds": kinds, "not_run": not_run,
+    return {"kinds": kinds, "not_run": not_run, "usual": sorted(killers),
             "outside": [t for t in outside if kinds[t] == "outside"]}
 
 
@@ -1430,7 +1454,7 @@ def format_who_noticed(results):
     lines = [] if nobody else ["== nobody notices (0)"]
     for tests, some in by_tests.items():
         lines.append("== nobody notices (%d) %s" % (len(some), tests))
-        lines += ["  " + where(r) for r in some]
+        lines += ["  " + where(r) + confirmed_in(r) for r in some]
     ran = any(r.get("outside_ran") for r in mine)
     lines.append("== only tests that link the library notice (%d)%s" % (
         len(inside), "" if ran else "; no outside test was run"))
@@ -1439,7 +1463,8 @@ def format_who_noticed(results):
         how = ("killed by %s; not counted" % r["killer"] if found is None
                else "%d test%s" % (len(found), "" if len(found) == 1
                                    else "s"))
-        lines.append("  %s: %s" % (where(r), how))
+        lines.append("  %s: %s%s" % (where(r), how, "; outside tests not "
+                     "known to pass" if r.get("outside_unknown") else ""))
     lines.append("== tests of the finished daemon notice (%d)" % len(outside))
     lines += ["  %s: %s" % (where(r), r["killer"]) for r in outside]
     if other:
@@ -1495,6 +1520,261 @@ def count_inside_killers(args, src, startup, tests, timeout):
     return failing_tests((p.stdout + p.stderr).decode("utf-8", "replace"))
 
 
+# ---- --reach: the tests that can notice first (russ, 2026-12-25) -----------
+#
+# Phase A, for each mutant: the tests that saw the side of its condition the
+# mutant needs (reach.py), outside tests first, then the usual killers. A kill
+# there is a kill. What A does not kill goes to phase B, in batches: the
+# mutants of a batch in one tree and the whole set of tests once, with
+# --keep_going. All pass: no test notices any of them. Some fail: the batch is
+# split in two, and so on, until each red has its mutant. A is only an order:
+# a mutant that survives it is judged by every test, so what A leaves out
+# (a line without data, a test whose file was refused) costs time, not a
+# verdict.
+
+TRACE_TEST = "//dcfs:dir_cache_fs_trace_test"
+# Mutants confirmed in one tree: the size the brief for --reach named
+# (russ's session, 2026-12-25); `--batch` changes it.
+DEFAULT_BATCH = 20
+
+
+def load_reach(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def reached(reach, known, m):
+    """(outside tests, usual killers) of `known` (`kinds_of_tests`) that saw
+    the side of the condition of `m` which the mutant needs: the true side
+    for one that makes it always false, the false side for the other. A line
+    without branch records is judged by the tests that ran it."""
+    info = reach["lines"].get("%s:%d" % (m["file"], m["line"]), {})
+    side = "true" if " never " in m["op"] else "false"
+    seen = {reach["tests"][i] for i in info.get(side, info.get("ran", ()))}
+    return ([t for t in known["outside"] if t in seen],
+            [t for t in known["usual"] if t in seen])
+
+
+def judge_reached(args, src, startup, phases, known, m, reach, timeout):
+    """(rc, tail, kind, outside_ran, complete) of phase A: the outside tests
+    that saw the side, then the usual killers that did. `complete` is that
+    every outside test has run, so that a kill by a test linking the
+    library needs no more outside tests. `phases` is the usual set, of which
+    only the labels of the usual killers that saw the side are run."""
+    outside, usual = reached(reach, known, m)
+    ran = [outside_phase(outside)] if outside else []
+    small = [t for t in usual if t != TRACE_TEST]
+    if small:
+        ran.append(["--config=fast"] + small)
+    if TRACE_TEST in usual:
+        ran.append([TRACE_TEST])
+    rc, tail = run_phases(args, src, ran, timeout, startup) if ran else (
+        0, "")
+    complete = len(outside) == len(known["outside"])
+    if rc != 3:
+        return rc, tail, None, bool(outside), complete
+    status, killer = judge(rc, tail, m)
+    return (rc, tail, known["kinds"].get(killer) or "unknown",
+            bool(outside), complete)
+
+
+def overlap(a, b):
+    return a["file"] == b["file"] and (
+        a["start"] < b["end"] and b["start"] < a["end"]
+        or (a["start"], a["end"]) == (b["start"], b["end"]))
+
+
+def batches(mutants, size):
+    """The mutants in lists of at most `size`, none holding two mutants of
+    one condition or of overlapping text (they could not be in one tree)."""
+    left, out = list(mutants), []
+    while left:
+        batch, rest = [], []
+        for m in left:
+            if len(batch) < size and not any(overlap(m, b) for b in batch):
+                batch.append(m)
+            else:
+                rest.append(m)
+        out.append(batch)
+        left = rest
+    return out
+
+
+@contextlib.contextmanager
+def applied(src, mutants):
+    """The mutants written into the tree `src` (the ones of one file from
+    the last to the first, for their offsets are those of the original);
+    the files as they were afterwards. The pragma that `drop-branch` needs
+    stands once at the head of a file."""
+    originals = {}
+    try:
+        for path in sorted({m["file"] for m in mutants}):
+            full = os.path.join(src, path)
+            with open(full, "rb") as f:
+                originals[full] = f.read()
+            text = originals[full].decode("latin-1")
+            mine = sorted((m for m in mutants if m["file"] == path),
+                          key=lambda m: -m["start"])
+            for m in mine:
+                if text[m["start"]:m["end"]] != m["before"]:
+                    fail("mutant %d no longer matches %s (regenerate)" % (
+                        m["id"], m["file"]))
+                text = text[:m["start"]] + m["replacement"] + text[m["end"]:]
+            if any(m.get("operator") == operators.DropBranch.name
+                   for m in mine):
+                text = operators.UNREACHABLE_PRAGMA + text
+            with open(full, "wb") as f:
+                f.write(text.encode("latin-1"))
+        yield
+    finally:
+        for full, original in originals.items():
+            with open(full, "wb") as f:
+                f.write(original)
+
+
+class Limits:
+    """What ends a run early, asked before each mutant of phase A and each
+    batch of phase B: the time budget (`args.deadline`), the disk floor and,
+    after each, the trim of the Bazel disk cache. What is not run is
+    counted once by mutant id."""
+
+    def __init__(self, args, scratch, disk_cache, kept, save):
+        self.args, self.scratch = args, scratch
+        self.disk_cache, self.kept, self.save = disk_cache, kept, save
+        self.clock = getattr(args, "clock", time.time)
+        self.free = getattr(args, "free_disk", free_disk)
+        self.unrun = {"time": set(), "disk": set()}
+
+    def stop(self, ids):
+        """True, and the mutants `ids` counted as not run, when the budget
+        is spent or the disk is short."""
+        deadline = getattr(self.args, "deadline", None)
+        if deadline is not None and self.clock() >= deadline:
+            self.unrun["time"].update(ids)
+            print("time budget spent: %d mutants not run" % len(
+                self.unrun["time"]), file=sys.stderr)
+            return True
+        # Short once is short for the rest of the run: a later part would
+        # take a mutant whose earlier part was left out for a survivor.
+        if self.unrun["disk"] or self.free(self.scratch) < DISK_FLOOR_BYTES:
+            self.unrun["disk"].update(ids)
+            print("less than %d GiB of disk free: %d mutants not run" % (
+                DISK_FLOOR_BYTES // 1024**3, len(self.unrun["disk"])),
+                file=sys.stderr)
+            return True
+        return False
+
+    def trim(self):
+        if self.disk_cache:
+            trim_disk_cache(self.disk_cache, self.kept)
+
+    def settled(self):
+        """A batch of phase B is done: trim, and write the results."""
+        self.trim()
+        self.save()
+
+
+def settle(args, src, startup, items, phases_of, timeout, verdict, limits):
+    """Run the tests of `phases_of(items)` on a tree holding all the mutants
+    of `items`; `verdict(item, outcome)` gets ("pass", batch size) for each
+    when all pass, else the batch is split until a mutant is alone, and gets
+    ("red", rc, tail, confirmed) for it: `confirmed` is that the first test
+    it failed fails again with its cached result ignored. A run that
+    `limits` stops leaves its mutants as they are."""
+    mutants = [d["m"] for d in items]
+    if limits.stop([m["id"] for m in mutants]):
+        return
+    t = time.time()
+    with applied(src, mutants):
+        rc, tail = run_phases(args, src, phases_of(items), timeout, startup,
+                              keep_going=True)
+        confirmed = True
+        if rc != 0 and len(items) == 1:
+            status, killer = judge(rc, tail, mutants[0])
+            if status == "killed" and killer:
+                confirmed = confirm_kill(args, src, startup, killer, timeout)
+    print("batch of %d mutants (ids %s): %s (%.0fs)" % (
+        len(items), ",".join(str(m["id"]) for m in mutants[:5]) + (
+            ",..." if len(mutants) > 5 else ""),
+        "all pass" if rc == 0 else "exit %d" % rc, time.time() - t),
+        file=sys.stderr)
+    for d in items:
+        d["r"]["seconds"] = round(
+            d["r"]["seconds"] + (time.time() - t) / len(items), 1)
+    if rc == 0:
+        for d in items:
+            verdict(d, ("pass", len(items)))
+    elif len(items) == 1:
+        verdict(items[0], ("red", rc, tail, confirmed))
+    limits.settled()
+    if rc != 0 and len(items) > 1:
+        half = len(items) // 2
+        for part in (items[:half], items[half:]):
+            settle(args, src, startup, part, phases_of, timeout, verdict,
+                   limits)
+
+
+def confirm_deferred(args, src, startup, library_kinds, phases, deferred,
+                     timeout, limits):
+    """Phase B. First the outside tests of every mutant that has not run all
+    of them (a survivor of A, or one that only a test linking the library
+    killed in A), then the usual killers of the survivors: two runs of a
+    batch instead of one, but a mutant that an outside test kills is out of
+    the second. A survivor says in how large a batch it was confirmed."""
+    kinds = {t: k for known in library_kinds.values()
+             for t, k in known["kinds"].items()}
+
+    def verdict(d, outcome, name):
+        r = d["r"]
+        if name == "outside":
+            r["outside_ran"] = True
+        if outcome[0] == "pass":
+            r["confirmed_in" if name == "usual" else "outside_confirmed_in"
+              ] = outcome[1]
+            if name == "usual":
+                r["status"] = "survived"
+            else:
+                r.pop("outside_unknown", None)
+            return
+        _, rc, tail, confirmed = outcome
+        status, killer = judge(rc, tail, d["m"])
+        if r["status"] == "killed" and not (
+                status == "killed" and killer and confirmed):
+            # A valid kill of A: only a confirmed kill replaces it. An
+            # error, or a failure that did not repeat, says nothing of the
+            # outside tests.
+            r["outside_unknown"] = True
+            return
+        r.pop("outside_unknown", None)
+        if status == "killed" and killer and not confirmed:
+            status = "flaky"
+        r.update(status=status, killer=killer)
+        if status == "killed":
+            r["killer_kind"] = kinds.get(killer) or "unknown"
+            r["killers"] = None
+        if status == "error":
+            r["tail"] = tail[-1500:]
+
+    def outside_of(items):
+        return sorted({t for d in items
+                       for t in library_kinds[d["m"]["target"]]["outside"]})
+
+    steps = (
+        ("outside", [d for d in deferred
+                     if library_kinds[d["m"]["target"]]["outside"]],
+         lambda items: [outside_phase(outside_of(items))]),
+        ("usual", None, lambda items: phases))
+    for name, items, phases_of in steps:
+        if items is None:  # the survivors that no outside test killed
+            items = [d for d in deferred
+                     if d["usual"] and d["r"]["status"] == "unconfirmed"]
+        for batch in batches([d["m"] for d in items], args.batch):
+            ids = {m["id"] for m in batch}
+            settle(args, src, startup,
+                   [d for d in items if d["m"]["id"] in ids], phases_of,
+                   timeout, lambda d, o: verdict(d, o, name), limits)
+
+
 def run(args):
     workspace = os.path.abspath(args.workspace)
     mutants = json.load(open(args.mutants))
@@ -1533,11 +1813,19 @@ def run(args):
     # Its own output base, inside the scratch tree: removed with it.
     startup = ["--output_base=" + os.path.join(scratch, "base")]
     started = time.time()
-    clock = getattr(args, "clock", time.time)
-    free = getattr(args, "free_disk", free_disk)
-    not_run_time = 0
-    not_run_disk = 0
+    limits = None
+
+    def save():
+        with open(args.result, "w") as f:
+            json.dump(results, f, indent=1)
+
     library_kinds = {}  # target -> kinds_of_tests, asked at the first need
+    reach = load_reach(args.reach) if getattr(args, "reach", "") else None
+    deferred = []  # what phase A of --reach left to phase B
+    if reach:
+        if getattr(args, "count_killers", False):
+            fail("--reach does not count killers: leave out --count-killers")
+        args.outside_tests = True  # the three lists need the outside tests
     try:
         os.makedirs(src)
         copy_tree(workspace, src)
@@ -1571,41 +1859,27 @@ def run(args):
             fail("no entry of a disk cache in %s after the baseline: name "
                  "the directory of --disk_cache" % disk_cache)
         started = time.time()
+        limits = Limits(args, scratch, disk_cache, kept, save)
         for i, m in enumerate(mutants, 1):
-            deadline = getattr(args, "deadline", None)
-            if deadline is not None and clock() >= deadline:
-                not_run_time = len(mutants) - i + 1
-                print("time budget spent: %d mutants not run" % not_run_time,
-                      file=sys.stderr)
+            if limits.stop([x["id"] for x in mutants[i - 1:]]):
                 break
-            if free(scratch) < DISK_FLOOR_BYTES:
-                not_run_disk = len(mutants) - i + 1
-                print("less than %d GiB of disk free: %d mutants not run" % (
-                    DISK_FLOOR_BYTES // 1024**3, not_run_disk),
-                    file=sys.stderr)
-                break
-            path = os.path.join(src, m["file"])
-            with open(path, "rb") as f:
-                original = f.read()
-            text = original.decode("latin-1")
-            if text[m["start"]:m["end"]] != m["before"]:
-                fail("mutant %d no longer matches %s (regenerate)" % (
-                    m["id"], m["file"]))
-            mutated = operators.mutated_source(
-                text, m.get("operator"), m["start"], m["end"],
-                m["replacement"])
-            with open(path, "wb") as f:
-                f.write(mutated.encode("latin-1"))
             t = time.time()
             kind, outside_ran, killers = None, False, None
-            try:
+            complete = True
+            with applied(src, [m]):
                 if notices(lang, m):
                     if m["target"] not in library_kinds:
                         library_kinds[m["target"]] = kinds_of_tests(
                             args, src, startup, m["target"])
-                    rc, tail, kind, outside_ran = judge_by_kind(
-                        args, src, startup, phases,
-                        library_kinds[m["target"]], m, args.timeout)
+                    if reach:
+                        rc, tail, kind, outside_ran, complete = (
+                            judge_reached(args, src, startup, phases,
+                                          library_kinds[m["target"]], m,
+                                          reach, args.timeout))
+                    else:
+                        rc, tail, kind, outside_ran = judge_by_kind(
+                            args, src, startup, phases,
+                            library_kinds[m["target"]], m, args.timeout)
                 else:
                     rc, tail = run_phases(args, src, phases, args.timeout,
                                           startup)
@@ -1622,13 +1896,22 @@ def run(args):
                         [t for t, k in library_kinds[
                             m["target"]]["kinds"].items() if k == "inside"],
                         args.timeout)
-            finally:
-                with open(path, "wb") as f:
-                    f.write(original)
-            if disk_cache:
-                trim_disk_cache(disk_cache, kept)
-            r = dict(m, status=status, seconds=round(time.time() - t, 1),
+            limits.trim()
+            # What phase A of --reach did not settle: a mutant no reaching
+            # test noticed, or one only a test linking the library did
+            # while some of the outside tests have not run.
+            wait = bool(reach and notices(lang, m) and (
+                status == "survived"
+                or (status == "killed" and kind == "inside"
+                    and not complete)))
+            r = dict(m, status="unconfirmed" if wait and status == "survived"
+                     else status, seconds=round(time.time() - t, 1),
                      killer=killer)
+            if wait:
+                if status == "killed":
+                    r["outside_unknown"] = True  # until B has run them
+                deferred.append({"m": m, "r": r,
+                                 "usual": status == "survived"})
             if kind and status == "killed":
                 r["killer_kind"] = kind
                 r["killers"] = killers  # None: not counted (see above)
@@ -1658,10 +1941,14 @@ def run(args):
                 i, len(mutants), m["id"], m["file"], m["line"], m["op"],
                 status, r["seconds"], " by " + killer if killer else ""),
                 file=sys.stderr)
-            with open(args.result, "w") as f:
-                json.dump(results, f, indent=1)
+            save()
+        if deferred:
+            confirm_deferred(args, src, startup, library_kinds, phases,
+                             deferred, args.timeout, limits)
     finally:
         cleanup(args, src, startup, scratch)
+    not_run_time = len(limits.unrun["time"]) if limits else 0
+    not_run_disk = len(limits.unrun["disk"]) if limits else 0
     wall = time.time() - started
     if not mutants:
         with open(args.result, "w") as f:
@@ -2080,10 +2367,26 @@ def main(argv=None):
                    help="for the mutants of drop-branch: run first the small "
                    "tests that only run the finished daemon (//test/...), to "
                    "tell who notices; they are not among the usual killers")
+    r.add_argument("--reach", default="", metavar="FILE",
+                   help="the output of `reach`: run first the tests that saw "
+                   "the side of its condition that a drop-branch mutant "
+                   "needs, then confirm the survivors in batches (implies "
+                   "--outside-tests)")
+    r.add_argument("--batch", type=int, default=DEFAULT_BATCH, metavar="N",
+                   help="with --reach: mutants confirmed in one tree")
     add_tier(r)
     r.add_argument("--time-budget", type=int, default=0, metavar="MIN",
                    help="wall-clock minutes after which no further mutant "
                    "is started (0: none)")
+    ra = sub.add_parser("reach", help="which tests saw which side of each "
+                        "condition (the input of `run --reach`)")
+    ra.add_argument("--testlogs", required=True, metavar="DIR",
+                    help="the coverage run's testlogs directory")
+    ra.add_argument("--bep", required=True, metavar="FILE",
+                    help="its --build_event_json_file: only the labels of "
+                    "its test summaries are read")
+    ra.add_argument("--workspace", default=workspace)
+    ra.add_argument("--out", required=True)
     c = sub.add_parser("changed", help="per-push mode (see the docstring)")
     add_lang(c)
     add_tier(c)
@@ -2150,6 +2453,8 @@ def main(argv=None):
         return 0
     if a.cmd == "report":
         return report(a)
+    if a.cmd == "reach":
+        return reach_lib.main(a)
     if a.cmd == "rotation":
         return rotation(a)
     if a.cmd == "changed":

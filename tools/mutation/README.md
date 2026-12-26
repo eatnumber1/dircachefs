@@ -155,6 +155,37 @@ Reading the summary, under "Who notices":
 - **tests of the finished daemon notice**: an end-to-end test sees it, with
   the first one that did.
 
+### Reach: the tests that can notice first
+
+A mutant's build is cheap; the cost is the tests: one that nothing kills runs
+every guest (about 2,850 test-seconds). A mutant that makes a condition always
+false can be noticed only by a test in which the condition was true at least
+once, one that makes it always true only by a test in which it was false. So:
+
+1. One `bazel coverage` run of the small tests that run a daemon and the usual
+   killers, with `--build_event_json_file=BEP`; then `mutate.py reach` with
+   `--testlogs` (the run's testlogs directory), `--bep` and
+   `--out`. Only the tests the run's event file names are read (an output
+   base keeps the `coverage.dat` of tests the last run did not run, with other
+   line numbers); the labels are the only thing read of the file, which holds
+   the command line. A test with no usable file (sharded, skipped, a file with
+   a line past the end of its file in the tree, or none of `dcfs/` that ran)
+   is `unknown`: never in phase A, always in B. A UML twin takes the lines of
+   its QEMU target. A line's conditions are a union: a test is never left out
+   wrongly.
+
+2. `run --reach reach.json` (implies `--outside-tests`; `--batch N`, default
+   20). Phase A, per mutant: the outside tests that saw the needed side, then
+   the usual killers that did. A kill is a kill. What A does not kill, and
+   what only a test linking the library killed while some outside tests have
+   not run, goes to phase B: batches of mutants in one tree (no two of one
+   condition or of overlapping text), the outside tests once with
+   `--keep_going`, then, for the survivors, the usual killers. A batch that
+   passes: none of its mutants is noticed ("survived", and the report says
+   `confirmed in a batch of N`). A red one is split in two until each red has
+   its mutant; a batch that does not build is split the same way. A is only an
+   order: what it misses costs time and never a verdict.
+
 ## Arid nodes
 
 `arid.txt` lists, with a reason per rule, where a mutant is noise and none is
