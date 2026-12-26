@@ -3686,6 +3686,8 @@ TEST_F(NfsFactsTest, ALateRemoveMovesTheTimeAProgramSet) {
     ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/", name, "/keep"), "x"),
                 IsOk());
     ASSERT_THAT(set_time(d), IsOk());
+    ASSERT_THAT(Settle(d), IsOk());
+    Pin(absl::StrCat("late.", kind, ".set_again"), time_kept(name), "kept");
     ASSERT_THAT(ReleaseHolder(holder), IsOk());
     ASSERT_THAT(Settle(d), IsOk());
     Pin(absl::StrCat("late.", kind, ".released"), time_kept(name), "moved");
@@ -3699,6 +3701,7 @@ TEST_F(NfsFactsTest, ALateRemoveMovesTheTimeAProgramSet) {
                                DirFd::Cwd(), absl::StrCat(d, "/h"), 0),
               IsOk());
   ASSERT_THAT(set_time(d), IsOk());
+  Pin("late.own_rename.set_again", time_kept("d_nobody"), "kept");
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d, "/h"), 0), IsOk());
   Pin("late.own_rename", time_kept("d_nobody"), "moved");
 }
