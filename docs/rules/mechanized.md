@@ -22,6 +22,7 @@
 | [Spaces vs. Tabs](/docs/rules/google/cpp-spaces-vs-tabs.md) | `//tools:format_test` |
 | [Template Parameter Names](/docs/rules/google/cpp-template-parameter-names.md) | `//tools:style_checks_test` |
 | [Type Names](/docs/rules/google/cpp-type-names.md) | `//tools:style_checks_test` |
+| [From a header under the LGPL, only what its licence leaves unrestricted](/docs/rules/licenses/lgpl-header-layouts.md) | `//tools/licence_use:tree_test` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
 | [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test` |
 | [Coverage baseline](/docs/rules/process/coverage-baseline.md) | `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
