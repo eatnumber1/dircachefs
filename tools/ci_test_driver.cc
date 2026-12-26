@@ -501,7 +501,7 @@ absl::StatusOr<std::vector<std::string>> ProfileArgs(std::string_view profile,
                                                      CiHost &host) {
   std::string directory = std::filesystem::path(profile).parent_path().string();
   RETURN_IF_ERROR(host.MakeDirectories(directory.empty() ? "." : directory));
-  // The label and primary output let tools/ci_profile.py tell a third-party
+  // The label and primary output let tools/ci_profile.cc tell a third-party
   // action from ours. The compact execution log (zstd; 0.9 MB for a fast-tier
   // run) shows what each spawn ran and whether it hit the cache.
   std::string_view base = profile;
