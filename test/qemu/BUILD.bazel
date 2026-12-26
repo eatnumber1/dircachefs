@@ -6647,7 +6647,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/nfs_server.cc"],
     hdrs = ["guest/nfs_server.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//examples/loopback:__pkg__"],
     deps = [
         "//bedrock:ret_check",
         "//bedrock:status",
@@ -6730,6 +6730,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/cthon04_fixture.cc"],
     hdrs = ["guest/cthon04_test.h"],
+    visibility = ["//examples/loopback:__pkg__"],
     deps = CTHON04_TEST_DEPS,
 )
 
