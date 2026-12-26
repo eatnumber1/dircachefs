@@ -10072,6 +10072,48 @@ cc_test(
     ],
 )
 
+# Runs a shard of pjdfstest in a directory of any file system, for a guest test
+# in C++ (guest/pjdfstest.sh is dcfs's own).
+cc_library(
+    name = "pjdfstest",
+    testonly = 1,
+    srcs = ["guest/pjdfstest.cc"],
+    hdrs = ["guest/pjdfstest.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":spawn",
+        "//dcfs:status",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "pjdfstest_runner_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/pjdfstest_test.cc"],
+    data = [_BUSYBOX],
+    env = {"PJDFSTEST_BUSYBOX": "$(location %s)" % _BUSYBOX},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":pjdfstest",
+        ":test_environment_value",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Step 17.1: self-check of the xfstests gate (guest/xfstests_lib.sh): the real
 # functions over canned results and lists, each kind of breach rejected.
 cc_test(
