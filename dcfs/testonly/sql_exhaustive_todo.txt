@@ -140,8 +140,6 @@ attrs_valid) VALUES (1, ?, ?, ?, ?, 0, 0)
 SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE
 'sqlite\_%' ESCAPE '\'
 | todo
-SELECT inode, inode NOT IN (SELECT id FROM inodes) FROM dirty ORDER BY inode
-| todo
 SELECT format('dirty.carried of row %d is %d', inode, carried) FROM dirty WHERE
 carried NOT IN (0, 1) UNION ALL SELECT format('dirty.reason of row %d is %s',
 inode, reason) FROM dirty WHERE reason NOT IN ('mutation', 'atime', 'store')

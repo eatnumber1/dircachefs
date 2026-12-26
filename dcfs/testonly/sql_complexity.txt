@@ -14,7 +14,7 @@
 # them: a mend of the text lowers all four rows.
 # fsck's Inspect is a list of checks one after the other, not one logic.
 # shrink-only: bar-count
-dcfs/fsck.cc|Inspect|sql_function|13
+dcfs/fsck.cc|Inspect|sql_function|12
 dcfs/metadata_cache.cc|ClearCoveredNew|sql_function|11
 dcfs/metadata_cache.cc|ListCoveredNew|sql_function|11
 dcfs/metadata_cache.cc|RecoverDirty|sql_function|8

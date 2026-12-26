@@ -235,28 +235,17 @@ Finding Inspect(const std::string &path) {
                                 absl::StrJoin(*flags, ", ")));
   }
 
-  // One pass over the dirty set: how many rows, and the first few that name
-  // an inode which does not exist.
-  size_t dirty = 0;
-  std::vector<std::string> missing;
+  // Only counted: a row may outlive its inode (schema.sql, dirty).
+  int64_t dirty = 0;
   absl::Status read = [&]() -> absl::Status {
-    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                     db.Prepared(kSqlFsckInspectDirty));
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlCountDirty));
     return stmt->ForEachRow([&](sqlite3::Statement &row) {
-      ++dirty;
-      if (row.Column<int>(1) != 0 && missing.size() < kMostNamed) {
-        missing.push_back(row.Column<std::string>(0));
-      }
+      dirty = row.Column<int64_t>(0);
       return absl::OkStatus();
     });
   }();
   if (!read.ok()) {
     return Failed("dirty set unreadable", read);
-  }
-  if (!missing.empty()) {
-    return Corrupt(
-        absl::StrCat("the dirty set names inodes that do not exist (",
-                     absl::StrJoin(missing, ", "), ")"));
   }
   absl::StatusOr<bool> clean = GetCleanShutdown(db);
   if (!clean.ok()) {

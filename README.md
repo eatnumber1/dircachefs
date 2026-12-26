@@ -1329,16 +1329,14 @@ sixth field, systemd does not (see [Running under systemd](#running-under-system
 1. **The backing filesystem**: dcfs serves a directory, so there is no device
    to check; it notes that and goes on.
 2. **The cache database**: that no daemon holds it (reported, never waited
-   for), SQLite's `integrity_check`, the schema version, that every stored
-   flag is 0 or 1, and the dirty set
-   (every dirty row names an inode that exists, and a clean-shutdown flag
-   goes with no file held open for writing). A dirty set left by a crash or
-   by a clean shutdown is not an error: the next mount recovers or keeps
-   it. A cache that is corrupt is **rebuilt, not repaired**: with `-a`, `-p` or
-   `-y` the file (with its `-wal` and `-shm`) is deleted and one line on the
-   standard error says that the next mount starts cold; with `-n`, or with no
-   mode flag, it is only
-   reported. Before a repair, unmount every dcfs mount of the source, or
+   for), SQLite's `integrity_check`, the schema version, that every stored flag
+   is 0 or 1, and that a clean-shutdown flag goes with no file held open for
+   writing. A dirty set left by a crash or by a clean shutdown is not an error:
+   the next mount recovers or keeps it. A cache that is corrupt is **rebuilt,
+   not repaired**: with `-a`, `-p` or `-y` the file (with its `-wal` and `-shm`)
+   is deleted and one line on the standard error says that the next mount starts
+   cold; with `-n`, or with no mode flag, it is only reported.
+   Before a repair, unmount every dcfs mount of the source, or
    reboot, as before any deletion of the database
    ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)).
    A cache that could not be checked for another reason (its disk did not

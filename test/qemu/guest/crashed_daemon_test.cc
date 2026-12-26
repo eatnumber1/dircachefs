@@ -398,15 +398,20 @@ absl::Status RunSql(const std::string &path, std::string_view sql) {
   return db.Close();
 }
 
-// How many rows held_mounts has in the cache database at `path`.
-absl::StatusOr<int64_t> HeldMountRows(const std::string &path) {
+// The number that `sql` counts in the cache database at `path`.
+absl::StatusOr<int64_t> CountRows(const std::string &path,
+                                  std::string_view sql) {
   sqlite3::ConnectionFactory factory = {.path = path, .vfs_name = ""};
   ASSIGN_OR_RETURN(sqlite3::Connection db, factory.Open());
-  ASSIGN_OR_RETURN(
-      sqlite3::Statement count,
-      sqlite3::Statement::Prepare(db, "SELECT count(*) FROM held_mounts"));
+  ASSIGN_OR_RETURN(sqlite3::Statement count,
+                   sqlite3::Statement::Prepare(db, sql));
   RETURN_IF_ERROR(count.Step().status());
   return count.Column<int64_t>(0);
+}
+
+// How many rows held_mounts has in the cache database at `path`.
+absl::StatusOr<int64_t> HeldMountRows(const std::string &path) {
+  return CountRows(path, "SELECT count(*) FROM held_mounts");
 }
 
 // A stop takes its own connection out of held_mounts only if its mount's
@@ -868,10 +873,10 @@ TEST_F(CrashedDaemonTest, FsckKeepsACorruptCacheWhileItsMountLives) {
   auto fsck = [&](std::string_view flag,
                   std::string_view sql) -> absl::StatusOr<ProgramRun> {
     RETURN_IF_ERROR(WriteFile(cache, left.bytes));
-    // A dirty row of no inode: corrupt, in a table of its own.
     RETURN_IF_ERROR(RunSql(
-        cache, absl::StrCat("INSERT INTO dirty (inode, seq) VALUES (9999, 1); ",
-                            sql)));
+        cache,
+        absl::StrCat("UPDATE inodes SET xattrs_complete = 2 WHERE id = 1; ",
+                     sql)));
     std::vector<std::string> argv = {"fsck.dcfs", std::string(flag), "-o",
                                      absl::StrCat("dcfs.cache_db=", cache),
                                      src_};
@@ -887,7 +892,8 @@ TEST_F(CrashedDaemonTest, FsckKeepsACorruptCacheWhileItsMountLives) {
     absl::StatusOr<ProgramRun> kept = fsck(flag, "");
     ASSERT_THAT(kept, IsOkAndHolds(exits(4)));
     EXPECT_THAT(kept->output,
-                AllOf(HasSubstr("is corrupt (the dirty set names inodes"),
+                AllOf(HasSubstr("is corrupt (holds a flag dcfs never "
+                                "writes: inodes.xattrs_complete of row 1"),
                       HasSubstr("not deleted"),
                       HasSubstr("in /sys/fs/fuse/connections, is still there"),
                       HasSubstr("first unmount every dcfs mount of this "
@@ -905,6 +911,36 @@ TEST_F(CrashedDaemonTest, FsckKeepsACorruptCacheWhileItsMountLives) {
               StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(fsck("-y", ""), IsOkAndHolds(exits(1)));
   EXPECT_FALSE(cache_there());
+}
+
+// A removal and an unmount before the next sync point leave a dirty row whose
+// inode row is gone. That is no damage: `fsck -y` must keep the cache, and with
+// it the handles of the source's NFS clients.
+TEST_F(CrashedDaemonTest, FsckFindsNoFaultAfterARemoval) {
+  std::string mnt = "/mnt";
+  std::string cache = "/cache/removed.db";
+  ASSERT_THAT(WriteFile(src_ + "/gone", "gone"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DcfsMount> daemon,
+      DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+  ASSERT_THAT(syscalls::unlink(mnt + "/gone"), IsOk());
+  ASSERT_THAT(daemon->Unmount(), IsOk());
+  // Else a sync point came first, and the rest shows nothing.
+  ASSERT_THAT(CountRows(cache,
+                        "SELECT count(*) FROM dirty "
+                        "WHERE inode NOT IN (SELECT id FROM inodes)"),
+              IsOkAndHolds(1));
+
+  for (std::string_view flag : {"-n", "-y"}) {
+    SCOPED_TRACE(flag);
+    std::vector<std::string> argv = {"fsck.dcfs", std::string(flag), "-o",
+                                     absl::StrCat("dcfs.cache_db=", cache),
+                                     src_};
+    ASSERT_OK_AND_ASSIGN(ProgramRun fsck,
+                         RunProgram(kDcfsBinary, argv, Capture::kOutput));
+    EXPECT_EQ(fsck.wait_status, W_EXITCODE(0, 0)) << fsck.output;
+    EXPECT_THAT(syscalls::stat(cache), IsOk());
+  }
 }
 
 // The helper given a symbolic link to the mount point, which names no mount as

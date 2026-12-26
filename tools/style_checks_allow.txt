@@ -391,7 +391,7 @@ dcfs/fsck.cc|FsckMain|const_local_value|2
 dcfs/fsck.cc|FstabOptions|const_local_value|1
 dcfs/fsck.cc|FstabOptions|performance-no-automatic-move|1
 dcfs/fsck.cc|Inspect|capturing_mutating_lambda|2
-dcfs/fsck.cc|Inspect|readability-function-cognitive-complexity|28
+dcfs/fsck.cc|Inspect|readability-function-cognitive-complexity|23
 dcfs/fsck.cc|ParseFsckArgs|readability-function-cognitive-complexity|18
 dcfs/fsck.cc|RunChecker|pointer_without_nullability|1
 dcfs/fsck_test.cc|<file scope>|pointer_without_nullability|2
@@ -402,7 +402,7 @@ dcfs/fsck_test.cc|<file scope>|misc-include-cleaner|1
 dcfs/fsck_test.cc|Create|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fsck_test.cc|Install|const_local_value|1
 dcfs/fsck_test.cc|Install|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/fsck_test.cc|TEST|const_local_value|16
+dcfs/fsck_test.cc|TEST|const_local_value|15
 dcfs/fsck_test.cc|TEST_F|const_local_value|7
 dcfs/fsck_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fsck_test.cc|TestFile|concurrency-mt-unsafe|1

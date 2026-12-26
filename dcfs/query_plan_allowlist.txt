@@ -120,7 +120,7 @@ EXISTS (SELECT 1 FROM dentries WHERE dentries.inode = inodes.id AND state =
 | Scans partial index inodes_unlinked, the rows with no link left, a few.
 
 SELECT COUNT(*) FROM dirty
-| A failed sync point's WARNING and a carrying start's log line count it.
+| A failed sync point's WARNING, a carrying start's log line and fsck count it.
 
 SELECT COUNT(*) FROM dirty WHERE carried = 0
 | Scans table dirty to check if crash recovery has any dirty inodes.
@@ -165,9 +165,6 @@ SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?
 SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE
 'sqlite\_%' ESCAPE '\'
 | A fresh start lists the catalog's tables, which has no user indexes.
-
-SELECT inode, inode NOT IN (SELECT id FROM inodes) FROM dirty ORDER BY inode
-| Fsck inspects all rows in table dirty to verify referential integrity.
 
 SELECT format('dirty.carried of row %d is %d', inode, carried) FROM dirty WHERE
 carried NOT IN (0, 1) UNION ALL SELECT format('dirty.reason of row %d is %s',

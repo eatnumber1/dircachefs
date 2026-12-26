@@ -476,25 +476,29 @@ TEST(CheckCacheDatabaseTest, ADatabaseADaemonHoldsIsReportedNotWaitedFor) {
   }
 }
 
-TEST(CheckCacheDatabaseTest, ADirtyRowForAMissingInodeIsCorrupt) {
-  const std::string path =
+// What a removal leaves until a sync point: the object's inode row is gone, its
+// dirty row is not (schema.sql, dirty).
+TEST(CheckCacheDatabaseTest, ADirtyRowMayOutliveItsInode) {
+  std::string path =
       MakeCache("fsck_dirty_missing.db",
                 "INSERT INTO dirty (inode, seq) VALUES (9999, 1);");
-  CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
-  EXPECT_EQ(report.status, kFsckUncorrected) << Joined(report);
-  EXPECT_THAT(Joined(report), HasSubstr("9999"));
-  report = CheckCacheDatabase(path, FsckMode::kRepair);
-  EXPECT_EQ(report.status, kFsckCorrected) << Joined(report);
-  EXPECT_FALSE(Exists(path));
+  for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
+    CacheReport report = CheckCacheDatabase(path, mode);
+    EXPECT_EQ(report.status, kFsckOk) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("stopped cleanly with 1 dirty"));
+    EXPECT_TRUE(Exists(path));
+  }
 }
 
-// Every such row is as corrupt: three are named.
-TEST(CheckCacheDatabaseTest, ThreeMissingInodesAreNamed) {
+// Every damaged row is as corrupt: three are named.
+TEST(CheckCacheDatabaseTest, ThreeDamagedRowsAreNamed) {
   ExpectCorruptThenRebuilt(
       MakeCache("fsck_dirty_many.db",
-                "INSERT INTO dirty (inode, seq) "
-                "VALUES (91, 1), (92, 1), (93, 1), (94, 1);"),
-      "names inodes that do not exist (91, 92, 93))");
+                "PRAGMA ignore_check_constraints = ON;"
+                "INSERT INTO dirty (inode, seq, carried) "
+                "VALUES (91, 1, 2), (92, 1, 2), (93, 1, 2), (94, 1, 2);"),
+      "never writes: dirty.carried of row 91 is 2, dirty.carried of row 92 is "
+      "2, dirty.carried of row 93 is 2)");
 }
 
 // FinishRun marks a clean shutdown only with no file held open for writing
@@ -811,9 +815,8 @@ TEST(CheckCacheDatabaseTest, DamageThatPassesIsNoDamage) {
 // reason that is no damage: one of them may still live. Only the boot id's read
 // may fail: the mounts are then read whatever the boot (HeldMountsOfThisBoot).
 TEST(CheckCacheDatabaseTest, AnUnreadRecordOfEarlierMountsKeepsTheCache) {
-  constexpr std::string_view kMissing =
-      "INSERT INTO dirty (inode, seq) VALUES (9999, 1);";
-  std::string path = MakeCache("fsck_unread_mounts.db", std::string(kMissing));
+  constexpr std::string_view kDamage = "UPDATE inodes SET xattrs_complete = 2;";
+  std::string path = MakeCache("fsck_unread_mounts.db", std::string(kDamage));
   g_steps = 0;
   EXPECT_EQ(CheckCacheDatabase(path, FsckMode::kReport).status,
             kFsckUncorrected);
@@ -830,7 +833,7 @@ TEST(CheckCacheDatabaseTest, AnUnreadRecordOfEarlierMountsKeepsTheCache) {
       EXPECT_THAT(Joined(*report), HasSubstr("but not deleted"));
     } else {
       ++deleted;
-      MakeCache("fsck_unread_mounts.db", std::string(kMissing));
+      MakeCache("fsck_unread_mounts.db", std::string(kDamage));
     }
   }
   EXPECT_GT(kept, kStepsOfAnOpen);
@@ -842,10 +845,10 @@ TEST(CheckCacheDatabaseTest, AnUnreadRecordOfEarlierMountsKeepsTheCache) {
 TEST(CheckCacheDatabaseTest, ADamagedRecordOfEarlierMountsKeepsNoCache) {
   ExpectCorruptThenRebuilt(
       MakeCache("fsck_damaged_mounts.db",
-                "INSERT INTO dirty (inode, seq) VALUES (9999, 1);"
+                "UPDATE inodes SET xattrs_complete = 2;"
                 "PRAGMA ignore_check_constraints = ON;"
                 "INSERT INTO held_mounts (connection) VALUES (-1);"),
-      "9999");
+      "inodes.xattrs_complete of row 1 is 2");
 }
 
 // A cache that its open refuses though it is whole: SQLite cannot put it in
@@ -1195,7 +1198,7 @@ TEST_F(FsckFaultTest, ALockThatCannotBeTakenIsReported) {
 // Whether an earlier mount lives cannot be told without fusectl: the corrupt
 // cache that records one stays. One that records none needs no fusectl.
 TEST_F(FsckFaultTest, ACorruptCacheStaysIfItsMountsCannotBeLookedAt) {
-  std::string damage = "INSERT INTO dirty (inode, seq) VALUES (9999, 1);";
+  std::string damage = "UPDATE inodes SET xattrs_complete = 2;";
   std::string held =
       MakeCache("fsck_fault_fusectl.db",
                 absl::StrCat(damage, "INSERT INTO held_mounts VALUES (7);"));
