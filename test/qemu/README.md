@@ -2576,7 +2576,8 @@ ext4, xfs and btrfs.
   differential
   `third_party/pynfs/README.md` specifies; the runner is
   `//third_party/pynfs:runner`, the map of what each test asserts is in
-  that README). The suite speaks the protocol itself, so there is no
+  that README; `//examples/loopback` runs the same guests on its file
+  system). The suite speaks the protocol itself, so there is no
   kernel NFS client in the checked path at all; the one client mount is
   the runner's grace wait. One backing (ext4).
 

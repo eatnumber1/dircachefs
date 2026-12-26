@@ -312,6 +312,23 @@ TEST(UmlGuestTest, ATestWithNoOwnSourceIsAProblem) {
                                               "script was found")));
 }
 
+// A program of the guest's image, which qemu_test's guest_binary names by its
+// path, is no script of the tree and no missing source.
+TEST(UmlGuestTest, AProgramOfTheImageHasNoOwnSource) {
+  absl::btree_map<std::string, GuestRule> rules =
+      ReadGuestGraph(RuleXml("cc_test", "//t:p_uml",
+                             ListXml("args", "string",
+                                     {"--label", "//t:p_uml", "--needs",
+                                      "--provides", "--e2e", "/opt/program"})));
+  ASSERT_TRUE(dcfs::IsUmlGuestTest(rules.at("//t:p_uml")));
+  dcfs::GuestReader reader("/nowhere", {});
+  std::vector<std::string> problems;
+  EXPECT_THAT(
+      dcfs::ExistingGuestOwnFiles("//t:p_uml", rules, reader, &problems),
+      IsEmpty());
+  EXPECT_THAT(problems, IsEmpty());
+}
+
 TEST(CpusTest, TheCountOfTheCpuTagOrOne) {
   GuestRule rule;
   EXPECT_EQ(dcfs::GuestCpus(rule), 1);

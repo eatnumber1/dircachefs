@@ -58,9 +58,9 @@ DCFS = guest_filesystem(
         "checked": "//dcfs:main_static_checked",
     },
     images = {
-        "plain": ":initramfs",
-        "checked": ":initramfs_checked",
-        "none": ":initramfs_no_dcfs",
-        "sanitized": ":initramfs_sanitized",
+        "plain": "//test/qemu:initramfs",
+        "checked": "//test/qemu:initramfs_checked",
+        "none": "//test/qemu:initramfs_no_dcfs",
+        "sanitized": "//test/qemu:initramfs_sanitized",
     },
 )

@@ -31,10 +31,10 @@ def _build_impl(ctx):
 
 def _image_impl(ctx):
     env = unittest.begin(ctx)
-    asserts.equals(env, ":initramfs", fs_image(DCFS, "plain"))
-    asserts.equals(env, ":initramfs_checked", fs_image(DCFS, "checked"))
-    asserts.equals(env, ":initramfs_no_dcfs", fs_image(DCFS, "none"))
-    asserts.equals(env, ":initramfs_sanitized", fs_image(DCFS, "sanitized"))
+    asserts.equals(env, "//test/qemu:initramfs", fs_image(DCFS, "plain"))
+    asserts.equals(env, "//test/qemu:initramfs_checked", fs_image(DCFS, "checked"))
+    asserts.equals(env, "//test/qemu:initramfs_no_dcfs", fs_image(DCFS, "none"))
+    asserts.equals(env, "//test/qemu:initramfs_sanitized", fs_image(DCFS, "sanitized"))
     asserts.equals(env, "//other:initramfs", fs_image(_PLAIN_ONLY, "plain"))
     return unittest.end(env)
 

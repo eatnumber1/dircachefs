@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The pynfs differential runs in several guests (BUILD.bazel, PYNFS_SHARDS):
-// every code of third_party/pynfs/locking_tests.txt is in exactly one of
-// them, and each guest is given its shard's codes. A code in no shard would
-// run nowhere, and the runner judges only the codes a guest asks for.
+// The pynfs differential runs in several guests (PYNFS_SHARDS of
+// third_party/pynfs/pynfs_test.bzl): every code of
+// third_party/pynfs/locking_tests.txt is in exactly one of them, and each
+// guest is given its shard's codes. A code in no shard would run nowhere, and
+// the runner judges only the codes a guest asks for.
 // Environment, from BUILD.bazel: PYNFS_LIST, PYNFS_BASELINE, PYNFS_SHARDS,
 // PYNFS_SHARD_ARGS.
 #include <cstddef>

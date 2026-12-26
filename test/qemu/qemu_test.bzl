@@ -183,9 +183,15 @@ def scripts_cpio(script, ram_disks, systemd, helpers):
             they are the ones the scripts name.
 
     Returns:
-        The label of the archive, relative to the calling package.
+        The label of the archive.
     """
     name = scripts_cpio_name(script, ram_disks, systemd)
+
+    # Only //test/qemu has guest scripts. A test of another package runs a
+    # program of its image, so its archive holds no script: the one that
+    # //test/qemu:rootfs_program_test has too.
+    if native.package_name() != "test/qemu":
+        return "//test/qemu:%s.cpio.gz" % name
     cmd = " ".join([
         "$(location //test/qemu:make_scripts_archive)",
         "--list=$(location :" + name + ".list)",
@@ -221,6 +227,7 @@ def scripts_cpio(script, ram_disks, systemd, helpers):
             ],
             outs = [name + ".cpio.gz", name + ".list"],
             cmd = cmd,
+            visibility = ["//examples/loopback:__pkg__"],
             tools = ["//test/qemu:make_scripts_archive"],
         )
     return ":" + name + ".cpio.gz"

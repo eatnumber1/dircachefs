@@ -105,7 +105,7 @@ commits, and the tag pynfs-0.5 is not in the old repository. (Checked
    the guest file-reader tests (`//third_party/pynfs:pynfs_file_test`) and
    the suite with its differential (`//test/qemu:pynfs_test`). New, renamed or
    removed codes change what runs: update `locking_tests.txt` (the runner's
-   default request), `PYNFS_SHARDS` in test/qemu/BUILD.bazel (which guest
+   default request), `PYNFS_SHARDS` in pynfs_test.bzl (which guest
    runs the code; `//test/qemu:pynfs_shards_test` fails on a code in none
    or in two), and `baseline.txt` for each failure that is knfsd's,
    the kernel's or the suite's own and the same on both exports (its why
@@ -181,7 +181,7 @@ outcome is therefore expected to be identical on both exports.
 The runner is four guests, //test/qemu:pynfs_0_test_uml to pynfs_3_test_uml
 (UML with time-travel=ext, no QEMU run), and
 //test/qemu:pynfs_test is the suite of them: PYNFS_SHARDS in
-test/qemu/BUILD.bazel gives each its test codes (the `dcfs_pynfs_codes=`
+pynfs_test.bzl gives each its test codes (the `dcfs_pynfs_codes=`
 kernel word), and //test/qemu:pynfs_shards_test holds that every code of
 locking_tests.txt is in exactly one of them and every baseline entry is of
 a listed code. Each guest boots the pynfs image with a
@@ -221,7 +221,9 @@ every code of the map's group tables below, reclaim and reboot
 included; the reboot codes drive pynfs's st_reboot.py, which asks its
 --serverhelper to bounce knfsd. A kernel-command-line word
 `dcfs_pynfs_codes=<comma-separated>` asks for a subset the same way
-(qemu_test's cmdline= carries it) and overrides the list. Both runs pass
+(qemu_test's cmdline= carries it) and overrides the list. The word
+`dcfs_pynfs_daemon=<program>` names the program of another file system in the
+image to run in place of dcfs, as `<program> /src /mnt`. Both runs pass
 --maketree (the tree of special object types the LOCKT-on-special-file
 tests need, and the /tmp directory the suite runs in) and --rundeps (the
 locking tests depend on st_open.testOpen, CODE: MKFILE, which the list
