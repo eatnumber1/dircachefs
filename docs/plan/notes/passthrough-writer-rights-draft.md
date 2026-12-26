@@ -173,7 +173,12 @@ mode"](https://patchwork.kernel.org/project/linux-fsdevel/patch/20210118192748.5
 3. A writer's credentials stay referenced until the file is closed or
    another writer comes, their keyrings with them. Say so in the message.
 4. Search the linux-fsdevel and fuse-devel archives again. One web search on
-   2026-12-26 found no such proposal.
+   2026-12-26 found no such proposal for the writer's rights. The struct is
+   moving, though: Joanne Koong's series "fuse: extend passthrough to inode
+   operations" (v2, 2026-05-16, still discussed on 2026-09-15) changes
+   `struct fuse_backing_map`, and Amir Goldstein proposed a new registration
+   call there. Read that thread first: the flag may have to go where the
+   series puts its own.
 
 ## What dcfs does once a kernel has it
 
