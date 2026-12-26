@@ -8,8 +8,7 @@
 #   ignoreUntil = 2026-12-31               # expiry date: the ignore ends then
 #   reason      = "why this does not affect dcfs, and what would end it"
 #
-# `tools/sbom/sbom.py check-ignores` (CI job `osv`, and the Bazel test
-# //tools/sbom:sbom_test) fails when an entry has no reason, no date, or a
+# The CI job `osv` and the test //tools/sbom:osv_inputs_test fail when an entry has no reason, no date, or a
 # date in the past, so an ignore always comes back for review.
 #
 #

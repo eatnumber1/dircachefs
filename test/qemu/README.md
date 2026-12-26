@@ -1228,7 +1228,7 @@ gate is disabled.
 | required kernel options | `//third_party/linux:qemu_6_18_config_test` |
 | man_page_test (man page sections/flags) | its own cases over canned pages |
 | flags_consistency_test (README/main.cc match) | its own cases over canned files |
-| sbom_test (pins have SBOM entries) | `//tools/sbom:sbom_test` (test_every_pin_has_an_entry, test_pins_json_entry_removed_fails) |
+| sbom_test (pins have SBOM entries) | `//tools/sbom:sbom_test` (EveryPinHasAnEntry, AnEntryThatWasRemovedIsRefused) |
 | ownership_test (Debian image root ownership) | `//third_party/debian:mkrootfs_test` (its `--skip-ownership` control image must be user-owned, the real one root-owned) |
 | rootfs_invariant_test (Debian rootfs matches tar) | `//third_party/debian:rootfs_invariant_self_check` (imports the real `header_problems`) |
 | the C++ toolchain is the pinned clang (7.1) | `//tools:toolchain_test` (its own cases: a gcc and a wrong-version clang info file must be rejected) |

@@ -176,7 +176,5 @@ tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1
 tools/mutation/mutate_tla_test.py 1
 tools/mutation/README.md 8
 tools/reproducible_build.sh 1
-tools/sbom/sbom.py 1
-tools/sbom/sbom_test.py 5
 tools/style_checks.bzl 6
 tools/style_fix.py 2

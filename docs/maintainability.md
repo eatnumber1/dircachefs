@@ -630,7 +630,7 @@ Short, because it is largely infrastructure.
   `//tools:shipped_deps_test` compares them with `dcfs/shipped_deps.txt`, and
   `//tools/sbom:sbom_test` checks the SBOM against the same list. Adding a
   linked dependency is thus a reviewed edit.
-- **SBOM and vulnerability scan.** `tools/sbom/sbom.py` writes CycloneDX 1.5
+- **SBOM and vulnerability scan.** `//tools/sbom:sbom` writes CycloneDX 1.5
   SBOMs of the pins; the CI `osv` job scans the shipped one with OSV-Scanner
   and fails on any finding not in `osv-scanner.toml` (which carries expiring
   ignores) and on an expired ignore. The test-only pins are scanned

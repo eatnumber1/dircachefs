@@ -1150,6 +1150,7 @@ cc_library(
         "//third_party/google_styleguide:__pkg__",
         "//third_party/sqlite_src:__pkg__",
         "//third_party/tcl:__pkg__",
+        "//tools/sbom:__pkg__",
     ],
     deps = [
         "//bedrock:status",
@@ -2466,12 +2467,48 @@ cc_test(
     ],
 )
 
+# The calls of MODULE.bazel.
+cc_library(
+    name = "module_file",
+    srcs = ["module_file.cc"],
+    hdrs = ["module_file.h"],
+    visibility = ["//tools/sbom:__pkg__"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "module_file_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["module_file_test.cc"],
+    deps = [
+        ":module_file",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The findings the vulnerability scanner is told to ignore: osv-scanner.toml.
 cc_library(
     name = "osv_ignores",
     srcs = ["osv_ignores.cc"],
     hdrs = ["osv_ignores.h"],
-    visibility = ["//tools/badges:__pkg__"],
+    visibility = [
+        "//tools/badges:__pkg__",
+        "//tools/sbom:__pkg__",
+    ],
     deps = [
         "//bedrock:status",
         "@absl//absl/base:no_destructor",
@@ -3312,6 +3349,7 @@ py_test(
         "$(rootpaths //tools/fuse_extract:style_findings)",
         "$(rootpaths //tools/parser_proof:style_findings)",
         "$(rootpaths //tools/release:style_findings)",
+        "$(rootpaths //tools/sbom:style_findings)",
         "$(rootpaths //third_party/abseil_tips:style_findings)",
         "$(rootpaths //third_party/debian:style_findings)",
         "$(rootpaths //third_party/google_styleguide:style_findings)",
@@ -3346,6 +3384,7 @@ py_test(
         "//tools/fuse_extract:style_findings",
         "//tools/parser_proof:style_findings",
         "//tools/release:style_findings",
+        "//tools/sbom:style_findings",
         "//third_party/abseil_tips:style_findings",
         "//third_party/debian:style_findings",
         "//third_party/google_styleguide:style_findings",
@@ -3529,6 +3568,7 @@ py_test(
         "$(locations //tools/fuse_extract:all_cxx_sources)",
         "$(locations //tools/parser_proof:all_cxx_sources)",
         "$(locations //tools/release:all_cxx_sources)",
+        "$(locations //tools/sbom:all_cxx_sources)",
         "$(locations //tools/mutation:all_cxx_sources)",
         "$(locations //tools/warnings:all_cxx_sources)",
         "$(locations :all_cxx_sources)",
@@ -3552,6 +3592,7 @@ py_test(
         "//tools/fuse_extract:all_cxx_sources",
         "//tools/parser_proof:all_cxx_sources",
         "//tools/release:all_cxx_sources",
+        "//tools/sbom:all_cxx_sources",
         "//tools/mutation:all_cxx_sources",
         "//tools/warnings:all_cxx_sources",
     ],
@@ -4511,6 +4552,7 @@ cc_library(
         "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/release:__pkg__",
+        "//tools/sbom:__pkg__",
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -4714,6 +4756,7 @@ cc_library(
     visibility = [
         "//test/qemu:__pkg__",
         "//tools/release:__pkg__",
+        "//tools/sbom:__pkg__",
     ],
     deps = ["@absl//absl/status:statusor"],
 )
@@ -4726,6 +4769,7 @@ cc_library(
     visibility = [
         "//test/qemu:__pkg__",
         "//tools/release:__pkg__",
+        "//tools/sbom:__pkg__",
     ],
     deps = [
         ":command_runner",
@@ -5929,6 +5973,7 @@ TREE_CHECKS = [
     "//tools/release:bundle_test",
     "//tools/release:notices_test",
     "//tools/sbom:sbom_test",
+    "//tools/sbom:sbom_tool_test",
     "//tools:shipped_deps_self_check_test",
     "//tools:shipped_deps_test",
     "//tools:shipped_sources_test",

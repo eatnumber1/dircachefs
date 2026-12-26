@@ -6,7 +6,6 @@
 # shrink-only: count
 
 .github/ci/noisy.sh 1
-.github/ci/osv.sh 1
 .github/ci/prepare.sh 2
 bedrock/escape.h 1
 bench/dcfs_bench.cc 1
