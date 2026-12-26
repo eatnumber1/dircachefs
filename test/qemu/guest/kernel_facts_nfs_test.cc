@@ -53,6 +53,7 @@
 #include "absl/base/thread_annotations.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_map.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -1982,6 +1983,98 @@ TEST_F(NfsFactsTest, ARenameThatFailsAtTheServerStillSillyRenamedTheTarget) {
   Pin("silly.failing_rename.held_file_reads",
       Describe(ReopenAndRead(holder.fd)), "OK");
   ASSERT_THAT(ReleaseHolder(holder), IsOk());
+}
+
+// An open by handle takes the newest dentry of the file
+// (fs/exportfs/expfs.c:exportfs_decode_fh_raw takes what nfs_fh_to_dentry
+// gives, and that is fs/dcache.c:__d_find_any_alias, the head of the inode's
+// list), not the one of the name whose handle it is. A new dentry is one of a
+// name that was not cached: a lookup or a link makes one, but not a lookup of
+// a cached name, nor a rename, which moves the dentry (nfs_rename: d_move). An
+// unlink of the newest one's name leaves a .nfs name while the file is open;
+// one of another name leaves none.
+TEST_F(NfsFactsTest, AnOpenByHandleIsOnTheNewestDentry) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor mount_fd,
+      BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+  struct Case {
+    std::string_view name;
+    // What happens in the directory after the lookups of "b", "c" and "a", in
+    // this order: that of the names and that of the links are others.
+    absl::AnyInvocable<absl::Status(const std::string &dir) const> then;
+    std::string_view newest;
+    std::string_view other;
+  };
+  auto move = [](std::string_view from) {
+    return [from](const std::string &dir) {
+      return BackingRenameat2(DirFd::Cwd(), absl::StrCat(dir, "/", from),
+                              DirFd::Cwd(), absl::StrCat(dir, "/renamed"), 0);
+    };
+  };
+  Case cases[] = {
+      {.name = "lookups",
+       .then = [](const std::string &) { return absl::OkStatus(); },
+       .newest = "a",
+       .other = "b"},
+      {.name = "oldest_looked_up_again",
+       .then =
+           [](const std::string &dir) {
+             return Fresh(absl::StrCat(dir, "/b")).status();
+           },
+       .newest = "a",
+       .other = "b"},
+      {.name = "oldest_renamed",
+       .then = move("b"),
+       .newest = "a",
+       .other = "renamed"},
+      {.name = "newest_renamed",
+       .then = move("a"),
+       .newest = "renamed",
+       .other = "b"},
+      {.name = "linked",
+       .then =
+           [](const std::string &dir) {
+             return BackingLinkat(DirFd::Cwd(), absl::StrCat(dir, "/b"),
+                                  DirFd::Cwd(), absl::StrCat(dir, "/new"), 0);
+           },
+       .newest = "new",
+       .other = "a"},
+  };
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    std::string dir = absl::StrCat("newest_", c.name);
+    std::string at_server = absl::StrCat(ServerDir(), "/", dir);
+    ASSERT_THAT(MakeFiles(at_server, {"a"}), IsOk());
+    for (std::string_view link : {"b", "c"}) {
+      ASSERT_THAT(
+          BackingLinkat(DirFd::Cwd(), absl::StrCat(at_server, "/a"),
+                        DirFd::Cwd(), absl::StrCat(at_server, "/", link), 0),
+          IsOk());
+    }
+    std::string d = absl::StrCat(nfs, "/", dir);
+    ASSERT_OK_AND_ASSIGN(Handle handle, Handle::Of(absl::StrCat(d, "/b")));
+    ASSERT_THAT(Fresh(absl::StrCat(d, "/c")), IsOk());
+    ASSERT_THAT(Fresh(absl::StrCat(d, "/a")), IsOk());
+    ASSERT_THAT(c.then(d), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor held, handle.Open(mount_fd, O_RDONLY));
+    ASSERT_OK_AND_ASSIGN(std::string where, WhereIs(held));
+    Pin(absl::StrCat(dir, ".open_is_at"), where.substr(where.rfind('/') + 1),
+        c.newest);
+    using Row =
+        std::tuple<std::string_view, std::string_view, std::string_view>;
+    for (const auto &[which, name, outcome] :
+         {Row("other", c.other, "count+0 silly_name=no"),
+          Row("newest", c.newest, "count+1 silly_name=new")}) {
+      ASSERT_OK_AND_ASSIGN(std::string unlinked, RemovalOutcome(nfs, d, [&] {
+                             return BackingUnlinkat(
+                                 DirFd::Cwd(), absl::StrCat(d, "/", name), 0);
+                           }));
+      Pin(absl::StrCat(dir, ".unlink_of_", which), unlinked, outcome);
+    }
+    ASSERT_THAT(held.Close(), IsOk());
+    ASSERT_THAT(Settle(d), IsOk());
+  }
 }
 
 // The count says what was made for a name that is held: a hard link of a file
@@ -4149,6 +4242,114 @@ TEST_F(NfsFactsTest, OpenByHandleOfADotNfsFile) {
     ASSERT_OK_AND_ASSIGN(std::string where, WhereIs(*opened));
     Fact(absl::StrCat("m3c.", name, ".readlink"), where);
   }
+}
+
+// The names in `dir` with the inode number that the listing gives each.
+absl::StatusOr<std::vector<std::pair<std::string, uint64_t>>> InodesListed(
+    std::string_view dir) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  std::vector<char> buf(size_t{kPage});
+  std::vector<std::pair<std::string, uint64_t>> listed;
+  while (true) {
+    ASSIGN_OR_RETURN(ssize_t size,
+                     BackingGetdents64(fd, buf.data(), buf.size()));
+    if (size == 0) return listed;
+    RETURN_IF_ERROR(ForEachDirent(
+        std::span<const char>(buf).first(static_cast<size_t>(size)),
+        [&](uint64_t ino, std::string_view name) {
+          listed.emplace_back(name, ino);
+        }));
+  }
+}
+
+// After a statx of a directory that asks the server the client's names in it
+// are the server's, though the client had others from before and is within the
+// time for which it trusts them (a directory that changed has another
+// verifier: fs/nfs/dir.c:nfs_check_verifier): a listing has them, with the
+// files' numbers as a statx gives them (nfs_do_filldir and
+// fs/nfs/inode.c:nfs_fhget both take the server's fileid), and a lookup finds
+// the file that was put in another's place, also where the other one lives on.
+// (Of a directory with a file system mounted on it at the server a listing
+// gives the number of what is below.)
+TEST_F(NfsFactsTest, NamesAfterAStatxOfTheDirectoryAreTheServers) {
+  for (const auto &[version, protocol] :
+       {std::pair<std::string_view, NfsClientVersion>("v4_1",
+                                                      NfsClientVersion::kV41),
+        std::pair<std::string_view, NfsClientVersion>(
+            "v4_2", NfsClientVersion::kV42)}) {
+    SCOPED_TRACE(version);
+    ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(protocol));
+    std::string name = absl::StrCat("listed_", version);
+    std::string at_server = absl::StrCat(ServerDir(), "/", name);
+    std::string dir = absl::StrCat(nfs, "/", name);
+    ASSERT_THAT(MakeFiles(at_server, {"a", "b", "c"}), IsOk());
+    ASSERT_THAT(
+        BackingLinkat(DirFd::Cwd(), absl::StrCat(at_server, "/a"), DirFd::Cwd(),
+                      absl::StrCat(at_server, "/kept"), 0),
+        IsOk());
+    ASSERT_THAT(InodesListed(dir), IsOk());
+    ASSERT_OK_AND_ASSIGN(Handle a, Handle::Of(absl::StrCat(dir, "/a")));
+    ASSERT_OK_AND_ASSIGN(Handle b, Handle::Of(absl::StrCat(dir, "/b")));
+
+    ASSERT_THAT(
+        BackingRenameat2(DirFd::Cwd(), absl::StrCat(at_server, "/b"),
+                         DirFd::Cwd(), absl::StrCat(at_server, "/a"), 0),
+        IsOk());
+    ASSERT_THAT(BackingOpenat(DirFd::Cwd(), absl::StrCat(at_server, "/d"),
+                              O_WRONLY | O_CREAT, 0600),
+                IsOk());
+
+    ASSERT_THAT(Fresh(dir), IsOk());
+    // Before the listing, which would mend the client's names by itself
+    // (fs/nfs/dir.c:nfs_prime_dcache).
+    ASSERT_OK_AND_ASSIGN(Handle now, Handle::Of(absl::StrCat(dir, "/a")));
+    EXPECT_FALSE(now.SameBytes(a));
+    EXPECT_TRUE(now.SameBytes(b));
+    ASSERT_OK_AND_ASSIGN(auto listed, InodesListed(dir));
+    std::vector<std::string> names;
+    for (const auto &[file, ino] : listed) {
+      names.push_back(file);
+      ASSERT_OK_AND_ASSIGN(struct statx seen,
+                           Fresh(absl::StrCat(dir, "/", file)));
+      EXPECT_EQ(seen.stx_ino, ino) << file;
+      ASSERT_OK_AND_ASSIGN(struct statx there,
+                           Fresh(absl::StrCat(at_server, "/", file)));
+      EXPECT_EQ(there.stx_ino, ino) << file;
+    }
+    EXPECT_THAT(names, testing::UnorderedElementsAre("a", "c", "d", "kept"));
+  }
+}
+
+// The server gives the number of a removed file to a new one (ext4 at once),
+// and the new file's handle is another: it has the generation of the inode
+// (fs/ext4/ialloc.c:__ext4_new_inode, a random number). The client's handle has
+// the server's in it (fs/nfs/export.c:nfs_encode_fh), so that a mount of its
+// own (nosharecache) gives the same one.
+TEST_F(NfsFactsTest, AReusedNumberHasAnotherHandle) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  ASSERT_OK_AND_ASSIGN(std::string other,
+                       MountExport(NfsClientVersion::kV41, "nosharecache"));
+  ASSERT_THAT(MakeFiles(absl::StrCat(ServerDir(), "/d"), {"f"}), IsOk());
+  std::string at_server = absl::StrCat(ServerDir(), "/d/f");
+  std::string path = absl::StrCat(nfs, "/d/f");
+  ASSERT_OK_AND_ASSIGN(struct statx before, Fresh(path));
+  ASSERT_OK_AND_ASSIGN(Handle handle, Handle::Of(path));
+  ASSERT_OK_AND_ASSIGN(Handle by_other,
+                       Handle::Of(absl::StrCat(other, "/d/f")));
+  Pin("reused.handle_by_another_mount",
+      by_other.SameBytes(handle) ? "same" : "another", "same");
+
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), at_server, 0), IsOk());
+  ASSERT_THAT(BackingOpenat(DirFd::Cwd(), at_server, O_WRONLY | O_CREAT, 0600),
+              IsOk());
+  ASSERT_THAT(Fresh(absl::StrCat(nfs, "/d")), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct statx after, Fresh(path));
+  Pin("reused.number", after.stx_ino == before.stx_ino ? "same" : "another",
+      "same");
+  ASSERT_OK_AND_ASSIGN(Handle reused, Handle::Of(path));
+  Pin("reused.handle", reused.SameBytes(handle) ? "same" : "another",
+      "another");
 }
 
 // What nfsd counts of one operation: the number of the operation in its

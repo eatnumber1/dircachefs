@@ -6330,6 +6330,7 @@ cc_library(
         "//dcfs:subprocess",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/synchronization",
     ],
 )
