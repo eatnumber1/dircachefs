@@ -13,10 +13,10 @@
 namespace dcfs {
 
 // The glibc floor: the highest GLIBC_ version the shipped binary requires.
-// The one place it is written; README.md, "Building", cites kGlibcFloor.
+// The one place it is written; docs/manual.md, "Installing", cites kGlibcFloor.
 // shipped_glibc_test wants equality, not "at most": a lower measured value
-// means the README can state a lower floor, and a higher one is a new
-// requirement on the installing host that the README must state before it
+// means the manual can state a lower floor, and a higher one is a new
+// requirement on the installing host that the manual must state before it
 // ships.
 inline constexpr std::string_view kGlibcFloor = "2.38";
 

@@ -132,7 +132,8 @@ shard; neither is done until a `cold` run measures the shards.
   (`test/env/BUILD.bazel`, `docs/design.md`, "Test against the minimum
   supported kernel").
 - **Host tools.** `.github/ci/prepare.sh` installs the packages of
-  [Host requirements](../README.md#host-requirements) explicitly and the pinned
+  [Host requirements](contributing.md#host-requirements) explicitly and the
+  pinned
   Bazelisk (sha256-checked).
 
 ## Running CI locally with act

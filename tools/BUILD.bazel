@@ -464,7 +464,7 @@ py_test(
 
 # F1627: every shipped binary (SHIPPED_BINARIES) names libc.so.6 and only
 # glibc's libraries dynamically, and the shipped //dcfs:main's highest GLIBC_
-# symbol version is the floor the README states (kGlibcFloor in
+# symbol version is the floor the manual states (kGlibcFloor in
 # shipped_glibc_test.cc). Read with the pinned llvm-readelf. Like
 # banned_symbols_test it is about the unsanitized shipped binaries, which a
 # sanitizer or coverage build is not.

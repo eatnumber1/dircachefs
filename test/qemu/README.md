@@ -1107,7 +1107,8 @@ lists the tests of a size or tag and runs them with `--shard=I/N`:
   `noisy`, `sanitizers-weekly` and `xfstests-sanitizers-weekly`.
   `docs/testing.md`, "Test tiers and where they run", has the table.
 - `.github/ci/prepare.sh` makes `/dev/kvm` usable when the runner has it and
-  installs the host tools (README.md, "Host requirements"). Tests that run
+  installs the host tools (`docs/contributing.md`, "Host requirements"). Tests
+  that run
   under TCG are visible in the log: `run-qemu.sh` prints `using tcg` and
   `.github/ci/accelerator.sh` counts them.
 - Without KVM `ci_test_driver` leaves out the xfs and btrfs shards of the

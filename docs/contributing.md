@@ -8,9 +8,18 @@ that does it.
 
 ## 1. Prerequisites
 
-- **Bazel**, through [bazelisk](https://github.com/bazelbuild/bazelisk): the
-  repository pins Bazel in `.bazelversion`, and Bazel fetches and builds
-  every dependency and toolchain (`README.md`, "Requirements").
+- **Bazel**, through
+  [bazelisk](https://github.com/bazelbuild/bazelisk) (the repository pins
+  Bazel 9.2.0 in `.bazelversion`). Every library dependency (Abseil,
+  SQLite) is fetched and built by Bazel; dcfs makes its own FUSE mount, so
+  no libfuse is needed, at build or run time. Nor is a host compiler,
+  linker, or C library header or static library: the compiler is LLVM's
+  release and the glibc and kernel headers are a pinned Debian sysroot
+  (`third_party/llvm/README.md`).
+- **Network access** once per pin. QEMU, its qboot firmware,
+  the guest's busybox and the mkfs tools (`mke2fs`, `mkfs.xfs`,
+  `mkfs.btrfs`) are all pinned and built by Bazel, not installed on the
+  host.
 - **Access to `/dev/kvm`** for the QEMU test guests. Join the group with
   `sudo usermod -aG kvm "$USER"` and log in again. The guests inherit the
   groups of Bazel's long-lived server, so run `bazel shutdown` if a server
@@ -19,10 +28,25 @@ that does it.
   emulation and run 2 to 9 times slower (`docs/running-tests.md`, "One-time
   setup").
 - **Root.** dcfs runs as root and has no
-  unprivileged mode (`README.md`, "Requirements"); the tests run in QEMU
+  unprivileged mode (`docs/manual.md`, "Requirements"); the tests run in QEMU
   guests, so your own account stays unprivileged.
-- The host tools listed in `README.md`, "Host requirements", and in
-  `docs/running-tests.md`, "One-time setup".
+- The host tools below, and those of `docs/running-tests.md`, "One-time
+  setup".
+
+### Host requirements
+
+Bazel builds everything else, but a few build and test steps still use the
+host's tools. This is the complete list, kept honest by running the whole
+suite in a fresh GitHub-runner-like container (`act`, see
+[CI](ci.md)); `.github/ci/prepare.sh` installs these
+packages on a CI runner, and `cpio` besides, which nothing uses any more
+(`test/qemu/scripts/mkinitramfs.sh` packs with busybox's own).
+
+| Package (Debian/Ubuntu) | Used by | Why it is not hermetic yet |
+|---|---|---|
+| `libc6` 2.36 or newer, `bash`, `coreutils` (`mktemp`, `realpath`, `rm`) | running the pinned clang, lld and llvm-nm (their ELF interpreter is the host's), and the toolchain's `cc_wrapper.sh` | the release's binaries are glibc programs and Bazel's own actions run on the host's shell and libc; everything else they need (libstdc++, libgcc_s, zlib, libxml2, ICU, liblzma; the glibc headers and static libraries and the Linux UAPI headers the targets build against) is pinned and fetched by Bazel (`third_party/llvm/README.md`, step 7.1b) |
+| `python3` | the `osv` CI job's SBOM generator (`.github/ci/osv.sh`); Bazel's own Python is hermetic | universal on build hosts |
+| `coreutils` (`truncate`), `curl`, `xz-utils`, `git` | scratch-disk images, fetching, archives | universal on build hosts |
 
 ## 2. The main checkout
 
@@ -106,3 +130,8 @@ for the rules the code is held to. Run Bazel from inside your lane, never
 from the main checkout for a lane's work: a Bazel command started in the
 main checkout builds the main checkout. Agents start Bazel through
 `python3 -I tools/agents/bazel_gate.py bazel ...` (`tools/agents/README.md`).
+
+Format changes with `bazel run //tools:format` (the pinned clang-format)
+before sending them; `bazel test --config=fast //tools:format_test` fails on
+an unformatted file. To make `git blame` skip the one-time reformat
+(7.6a), run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.

@@ -24,7 +24,7 @@ All commands run as root (`sudo -i`).
    grep FUSE_PASSTHROUGH /boot/config-$(uname -r)
    ```
 
-   Expect `CONFIG_FUSE_PASSTHROUGH=y`. README "Requirements" says dcfs
+   Expect `CONFIG_FUSE_PASSTHROUGH=y`. Manual "Requirements" says dcfs
    needs Linux 6.12 or later (passthrough and `FS_IOC_GETFSUUID` came in
    6.9). Not tested
    on Ubuntu's 7.0 kernel; the QEMU tests run dcfs's own guest kernels.
@@ -50,7 +50,7 @@ All commands run as root (`sudo -i`).
    lines in step 3 order that.
 5. The filesystem under `/var/lib/dcfs` (russ's OS disk) keeps the cache
    database's crash contract: xfs, btrfs (NOCOW is fine) or ext4 with a
-   journal mounted `data=ordered` (README "Requirements"). dcfs checks at
+   journal mounted `data=ordered` (manual "Requirements"). dcfs checks at
    each start and logs a WARNING naming the violation, then starts; the
    line is in the journal (manual "What the log messages mean"):
 
@@ -65,7 +65,7 @@ All commands run as root (`sudo -i`).
 ## 2. Install dcfs
 
 There is no package. dcfs is built from source with Bazel and copied into
-place by hand (README "Building"). On a build machine with the repository:
+place by hand (manual "Installing"). On a build machine with the repository:
 
 ```bash
 bazel build //dcfs:main //man:dcfs.8
@@ -78,12 +78,13 @@ sudo install -m 0644 bazel-bin/man/dcfs.8 /usr/local/share/man/man8/
 ```
 
 `main` is the one to carry to another machine: it links glibc dynamically,
-so the target needs glibc 2.38 or later and Linux 6.12 or later (README
-"Building"). The links are the
+so the target needs glibc 2.38 or later and Linux 6.12 or later (manual
+"Installing"). The links are the
 names `mount`, systemd and `fsck` look for; `umount.fuse.dcfs` makes
-"unmounted" mean "the daemon has stopped". The README also lists an
+"unmounted" mean "the daemon has stopped". The manual also lists an
 optional `/sbin/umount.fuse` link: skip it if the machine has its own.
-The Bazel build needs the host packages of README "Host requirements".
+The Bazel build needs the host packages of `docs/contributing.md`, "Host
+requirements".
 Not tested as a sequence on Ubuntu 24.04. `TEST` runs the test-only static build
 with these links in the guest image.
 

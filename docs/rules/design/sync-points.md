@@ -203,8 +203,9 @@ v6.18) and virtiofs (`fs/fuse/virtio_fs.c:virtio_fs_get_tree`), not on a
 `/dev/fuse` mount like dcfs's.) A caller's `syncfs(2)` of a dcfs mount
 therefore returns 0 and makes nothing on the backing durable, and so would a
 read-only remount of it, but that the helper asks the daemon for a sync point
-after it (*A read-only remount syncs*, under the mount helper; README.md,
-limitations; row F1643): `sync_filesystem` (`fs/sync.c`, Linux v6.12 and
+after it (*A read-only remount syncs*, under the mount helper;
+docs/limitations.md;
+row F1643): `sync_filesystem` (`fs/sync.c`, Linux v6.12 and
 v7.3-rc7), which `syncfs` runs and so does the remount
 (`fs/fuse/inode.c:fuse_reconfigure`; `fs/super.c:reconfigure_super` runs none
 itself, each filesystem's reconfigure does, as `__ext4_remount` and
@@ -264,7 +265,7 @@ commits wait for its next request. What a power loss can take away in that
 window is cache rows only, which recovery reads again from the backing.
 The one effect a user can see is on inode rows minted then (by lookups and
 listings): an NFS client holding a handle to one gets `ESTALE` after the
-restart (README, "Shutdown, crashes and restarts").
+restart (manual, "Shutdown, crashes and restarts").
 
 The request that finds the periodic sync point due does not wait for it
 (row F3061): a `GETATTR` answered from the cache would otherwise wait for a
@@ -330,8 +331,8 @@ backing before it caches anything, as every fresh database does: the
 dirty marks of the backing's changes went aside with the old one
 (`cache_state.sync_owed`; `formal/durability.tla`'s `UnsyncedIsDirty`).
 Files the dead mount still holds open are not kept unknown by that start,
-whose database has no `held_mounts` row (row F1607; README,
-"Limitations"). A power loss
+whose database has no `held_mounts` row (row F1607; docs/limitations.md). A
+power loss
 before the rename is an ordinary one: recovery stops at the gap, which
 lies after the last durable point that succeeded, and nothing after the
 failure was promised durable. `formal/durability.tla` models it

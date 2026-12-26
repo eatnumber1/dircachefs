@@ -105,3 +105,47 @@ across hosts as well (only one host has been measured).
 They are identical with nothing special: the
 toolchain redacts `__DATE__`/`__TIME__`, compiles with paths relative to the
 execroot, and the man page carries no date.
+
+## Coverage
+
+```sh
+bazel coverage --config=presubmit //...      # or a single test: bazel coverage //dcfs:status_test
+```
+
+Clang's source-based coverage (the pinned toolchain's `coverage` feature) of
+the project's code (`dcfs/`, `bench/`, `tools/`; not the tests and not external
+repositories), unit and end-to-end tests alike. The combined lcov report is
+`bazel-out/_coverage/_coverage_report.dat` (`$(bazel info output_path)/_coverage/`);
+a test's own is `bazel-testlogs/<package>/<test>/coverage.dat`. Render one
+with `genhtml` if you want a browsable view. How it works: the guest runs the
+instrumented binaries, which write `.profraw` files to `/cov`; `guest/init`
+tars them onto an extra virtio disk, `run-qemu.sh` merges them
+(`llvm-profdata`) and exports lcov (`llvm-cov`) into Bazel's `COVERAGE_DIR`
+(`test/qemu/README.md`, "Coverage"). The profiles are written in LLVM's
+continuous mode (`%c`, counters mapped into the profile file), so a daemon
+that a test SIGTERMs or SIGKILLs still leaves a complete profile; only a guest
+that is itself cut off (a power-cut test ending the VM) loses its processes'.
+The report covers the small and medium tiers only (`--config=presubmit`):
+the large and enormous tests, and the trace-validation tests, are not in it.
+CI publishes it as the `coverage-lcov` artifact (dcfs, bench and tools only);
+the gate below runs only there. The baseline (small and medium tiers) is
+`dcfs/coverage_baseline.txt`: today 97.69% of the lines and 85.16% of the
+branches of `dcfs/*.cc`.
+
+The gate (`//tools:coverage_gate_tool`, run by `.github/ci/coverage.sh`
+in the CI coverage job only, not in the local tiers): `dcfs/*.cc` line and
+branch coverage of the published report must not fall below the committed
+baseline `dcfs/coverage_baseline.txt` (`lines 97.69` and `branches 85.16` today,
+two decimals). Below it on either, the job fails with the numbers. Above it by
+0.1 or more on either, the job passes and prints (and adds to the job summary) a
+note, `raise dcfs/coverage_baseline.txt to X / Y`: the baseline only moves up,
+in a later commit, and a rise never turns a push red (0.1 is the tolerance for
+noise). That commit cites the run in its message, as `Coverage-run:` with the
+two values and where the run is, and `gated_files_tool` (the
+coverage-baseline check) refuses a change of the baseline at merge that
+lowers a value or raises one to anything but a cited run.
+`bench/` and `tools/` (`fhtest.c` and `testutil.c` are test helpers) are
+printed, not gated. Self-check:
+`//tools:coverage_gate_test` runs the gate over canned lcovs below,
+equal to, within tolerance of and above a canned baseline (above passes with
+the note).

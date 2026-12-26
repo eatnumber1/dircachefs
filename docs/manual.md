@@ -1,9 +1,152 @@
 <!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 # The dcfs manual
 
-For whoever runs dcfs. The man page dcfs(8) is made from this page and from
-[Limitations](limitations.md). [README](../README.md) has the requirements and
-how to build and install dcfs.
+For whoever runs dcfs. The man page dcfs(8) is made from this page, from
+"Usage" on, and from [Limitations](limitations.md).
+
+## Requirements
+
+- **Root.** dcfs reopens cached objects with `open_by_handle_at(2)`
+  (`CAP_DAC_READ_SEARCH`), mounts FUSE and registers passthrough files
+  (`CAP_SYS_ADMIN`), and switches to each caller's filesystem credentials.
+  There is no unprivileged mode: `mount.dcfs` refuses to run as another user
+  and says why (see [Responsibilities](#responsibilities-of-the-administrator)),
+  and refuses to run as the root of a user namespace other than the
+  host's, whose capabilities do not count where the kernel asks for them.
+  It also refuses to run as a root without every capability in its
+  effective and permitted sets (a container's default set, or a bounding
+  set something dropped from), and names each one missing: dcfs uses
+  `CAP_FSETID`, `CAP_SYS_PTRACE` and others itself, and a backing call it
+  makes for a caller carries the caller's own capabilities, which only a
+  daemon holding them can give it (`docs/design.md`, "Caller
+  credentials").
+- **Linux 6.12 or later** (russ, 2026-10-18: the minimum is 6.12 LTS). The
+  kernel facts dcfs needs, `FS_IOC_GETFSUUID` (filesystem identity) and FUSE
+  passthrough (`CONFIG_FUSE_PASSTHROUGH`), came in v6.9 and in no earlier
+  release (`include/uapi/linux/fs.h` and `fs/fuse/passthrough.c` at the Linux
+  v6.8 and v6.9 tags). The tests run on dcfs's own builds of kernel.org's 6.12
+  and 6.18, and the newest stable release for the kernel facts
+  (`KERNELS` in `test/env/kernel.bzl`; `third_party/linux/README.md`); every
+  kernel between two tested ones is assumed to work (`docs/design.md`, "Test
+  against the minimum supported kernel"). dcfs does not compare the release
+  at start: a kernel without `FUSE_CAP_HANDLE_KILLPRIV_V2` is refused (see
+  [Limitations](limitations.md)), and `dcfs/backing_filesystem.h` reads the
+  release only to know whether a stopped ext4 or xfs fails a `syncfs`. dcfs
+  declares its backing's own stack depth to the kernel, worked out at
+  startup (no setting): over ext4, xfs or btrfs it is itself at depth 1,
+  so overlayfs (Docker's overlay storage, for one) can use a directory of
+  dcfs as a layer. The kernel refuses passthrough for a backing whose depth
+  is too high (a backing on overlayfs on another overlayfs:
+  `fs/fuse/backing.c`, `fs/fuse/inode.c`, Linux v7.3-rc7), and dcfs then
+  serves that file's reads and writes itself, as it does on a kernel that
+  never grants passthrough; then nothing can stack on dcfs either
+  (`docs/design.md`, "The stack depth dcfs declares").
+  Optional: `CONFIG_CROSS_MEMORY_ATTACH` (`process_vm_readv(2)`), needed
+  only to forward `FS_IOC_SHUTDOWN` (dcfs reads the caller's flag with
+  it). Without it a privileged caller's `FS_IOC_SHUTDOWN` is answered
+  `ENOTTY` and nothing else changes (`docs/design.md`, "Stopping the
+  backing filesystem"). Yama's `ptrace_scope` 3, or another security
+  module, can refuse even root's `process_vm_readv`; a privileged caller
+  then gets `EPERM`.
+  In a container, the seccomp filter must allow `fchmodat2(2)` (Linux 6.6),
+  as Docker's current default does: with one that does not know the call,
+  every `chmod` through dcfs fails, with `ENOSYS` or `EPERM`.
+- **fusectl, which dcfs mounts for itself.** At its start dcfs mounts the
+  FUSE control filesystem detached (`fsopen`, `fsconfig`, `fsmount`: no
+  mount point, in no mount table) and holds it for its whole run; through
+  it the start tells whether the dead mount of an earlier run still has
+  its FUSE connection (row F1630). Whether `/sys/fs/fuse/connections` is
+  mounted does not matter. fusectl comes with `CONFIG_FUSE_FS` (the fuse
+  module registers it) and needs `CAP_SYS_ADMIN`; if the mount fails, dcfs
+  does not start, and says which call failed and why
+  (`bedrock/fusectl.h`; `kernel_facts_fusectl_test`).
+- **A backing filesystem that supports file handles
+  (`name_to_handle_at`) and a stable filesystem identity.** ext4, xfs and
+  btrfs are all tested (step 5.2: every e2e test runs on all three). ext4
+  and xfs report that identity through `FS_IOC_GETFSUUID` directly; btrfs
+  does not answer `FS_IOC_GETFSUUID` (it sets `sb->s_uuid`,
+  `fs/btrfs/disk-io.c:open_ctree`, but never `sb->s_uuid_len`, and the
+  generic ioctl returns `ENOTTY` when that is 0,
+  `fs/ioctl.c:ioctl_getfsuuid`; Linux v7.3-rc7), so dcfs falls back to
+  `BTRFS_IOC_FS_INFO`'s `fsid` field there instead -- the same UUID
+  `btrfs filesystem show`/`blkid` report, reached through a btrfs-specific
+  ioctl rather than the generic one. ZFS is not supported until OpenZFS
+  implements `FS_IOC_GETFSUUID`; dcfs refuses to start on it.
+- **A cache filesystem that keeps the cache database's crash contract**
+  (the filesystem that holds `dcfs.cache_db`, not the backing pool). The
+  cache's recovery after a power loss rests on what its filesystem does
+  with the WAL SQLite keeps (`formal/cachefs_wal.tla`, `CrashSound`; "The
+  cache filesystem's WAL" in `formal/README.md`). The model holds on
+  **xfs**, on **btrfs** (copy-on-write, and NOCOW or `nodatacow` too: such
+  a file is written in place, as on xfs, and its size becomes durable only
+  after its data, `btrfs_finish_one_ordered`) and on **ext4 with a journal
+  that orders data before metadata** (`data=ordered`, the default, or
+  `data=journal`). It does not hold on **ext4 mounted `data=writeback`** or
+  **without a journal**: a size can become durable before its data, a block
+  shows what it held before, and a commit a crash had lost can come back
+  (`formal/limitations/cachefs_wal_ext4_writeback.cfg` and
+  `cachefs_wal_ext4_nojournal.cfg`). Nothing else is modelled. A **tmpfs**
+  cache cannot outlive a crash, so dcfs starts cold and says nothing. At
+  every start dcfs reads the filesystem type of the cache database
+  (`fstatfs`) and, on ext4, its data mode (the `options` file of its device
+  under `/proc/fs/ext4`, which lists the defaults too; the device's name
+  comes from `/sys/dev/block`), from the cache disk's metadata alone, never
+  the backing pool. It does not refuse to start outside the contract: it
+  logs one WARNING (see "What the log messages mean") and serves, and a
+  power loss can then leave a torn or stale cache database that dcfs
+  serves wrongly (`cache_fs_regime_test`; russ, 2026-12-16, row F1564: "Warn
+  and start", and 2026-12-17: "Warn, except tmpfs"). A cache on another
+  dcfs mount, which is FUSE, warns and runs (`ACacheOnAnotherDcfsWarnsAndRuns`).
+
+## Installing
+
+The daemon is `bazel-bin/dcfs/main`: glibc linked dynamically, everything
+else (libc++, Abseil, SQLite) static. It runs on a host with
+**Linux 6.12 or later** and **glibc 2.38 or later** (`kGlibcFloor` in
+`tools/shipped_glibc_test.cc`, which measures the binary's highest required
+`GLIBC_` symbol version and its dynamic dependencies: glibc's `libc.so.6`,
+`libm.so.6` and the loader, nothing else). A host with an older glibc, or
+without glibc (Alpine and other musl systems), cannot run it. The fully
+static `//dcfs:main_static` is for the test initramfs only, not for
+installing.
+
+```bash
+sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs
+sudo ln -s /usr/local/bin/dcfs /sbin/mount.dcfs    # mount -t dcfs runs this
+sudo ln -s /usr/local/bin/dcfs /sbin/mount.fuse.dcfs    # and this, on a remount
+sudo ln -s /usr/local/bin/dcfs /sbin/umount.fuse.dcfs   # systemd's unmounts run this: it waits for the daemon
+sudo ln -s /usr/local/bin/dcfs /sbin/fsck.dcfs     # fsck on a dcfs line runs this
+sudo ln -s /usr/local/bin/dcfs /sbin/umount.fuse    # optional: a plain `umount PATH` waits too (below)
+```
+
+The kernel does not wait for the daemon of a plain FUSE mount, so `umount`
+would return while the daemon is still closing its cache database. The unmount
+helper makes "unmounted" mean "stopped", which `systemctl restart`,
+`umount X && mount X` and a reboot depend on: dcfs's binary installed under
+the helper's name runs `umount -i` (same flags, same messages, same exit
+status) and, for a
+dcfs mount whose last mount that unmount removed, then waits, with no timeout,
+until the daemon has exited: it waits for the lock the daemon holds on its lock
+file in `/run/dcfs` until the kernel tears it down (russ, 2026-12-12: "Change
+the main path to the simpler flock version"). A daemon that stops in order lets
+go of its cache database before that, so the next start finds it free; for a
+killed daemon the database may still be locked for an instant after (see
+[Limitations](limitations.md)). For a mount that is not dcfs's it does nothing
+more. Like `umount(8)`, it writes nothing on success; `umount -v` makes it say,
+with the prefix `umount.fuse.dcfs:`, which mount it unmounts and that it waits
+for its daemon to exit.
+
+`umount(8)` looks for `umount.<type>`, and which type it uses depends on how
+it found the mount. When the mount is looked up in `/proc/self/mountinfo`
+(`umount -c`, which systemd runs, or a path that is in `/etc/fstab`) the type is
+`fuse.dcfs` and it runs `umount.fuse.dcfs`, which only dcfs's mounts use. A
+plain `umount PATH` asks `statfs(2)`, which has no subtype, so it looks for
+`umount.fuse`, which would run for every FUSE mount on the machine, dcfs's or
+not (it behaves as `umount -i` for the others, and nothing more). That is why
+`umount.fuse` is the administrator's choice: install it for plain `umount` to
+wait; if the machine has a `umount.fuse` of its own, do not, and dcfs works
+without it (systemd's stops wait; see [Limitations](limitations.md) for what
+does not).
 
 ## Usage
 
@@ -883,7 +1026,7 @@ the lines in file order, so put parents before the children mounted inside
 them. Restart one instance with `umount /data/sub && mount /data/sub`
 (`umount` returns when the daemon has let go of its cache database, if
 `umount.fuse` is installed; `umount -c /data/sub` always does, see
-[Building](../README.md#building)); unmount a tree with `umount -R /data`.
+[Installing](#installing)); unmount a tree with `umount -R /data`.
 
 **With systemd**, `systemd-fstab-generator` turns each line into a mount unit at
 boot and at `systemctl daemon-reload`;
@@ -1115,7 +1258,7 @@ says.
 ### Checking a dcfs filesystem
 
 `fsck.dcfs` is what `fsck(8)` runs for a `dcfs` fstab line (install it like the
-other helpers, [Building](../README.md#building)); `fsck -A` runs it for a
+other helpers, [Installing](#installing)); `fsck -A` runs it for a
 non-zero sixth field, systemd does not (see [Running under
 systemd](#running-under-systemd): use `0` there and run it by hand). It checks
 the cache database:
@@ -1255,7 +1398,7 @@ sudo mount -a      # or per instance, parents first
 
 `/sbin/mount.dcfs`, `/sbin/mount.fuse.dcfs`, `/sbin/umount.fuse.dcfs`,
 `/sbin/fsck.dcfs` (and `/sbin/umount.fuse`, if you chose it) are symbolic links
-to the binary (see [Building](../README.md#building)) and need no change.
+to the binary (see [Installing](#installing)) and need no change.
 Unmounting shuts the daemon down cleanly (see "Shutdown, crashes and
 restarts"), so the cache is kept, by a version with a newer schema than the
 database's too, which brings the database up to its own at the first start, in

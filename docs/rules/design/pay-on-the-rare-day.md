@@ -28,7 +28,7 @@ the order:
    - it happens only when the cache is lost;
    - keeping it would cost spin-ups in daily use;
    - dcfs falls back to what the backing filesystem itself says;
-   - the README says so.
+   - `docs/limitations.md` says so.
 
 While the cache is there, dcfs
 [behaves like the backing](/docs/rules/design/behave-like-backing.md), and this

@@ -11,8 +11,8 @@
 #      and .gitignore ignores).
 #
 # Everything else the build needs is fetched and built by Bazel. What the
-# build and the tests still take from the host is listed in README.md under
-# "Host requirements" and installed by the workflow before this runs.
+# build and the tests still take from the host is listed in docs/contributing.md
+# under "Host requirements" and installed by the workflow before this runs.
 set -euo pipefail
 
 SUDO=""
@@ -39,8 +39,8 @@ if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
 fi
 
 # --- 0. Host tools ----------------------------------------------------------
-# What the build and the tests still take from the host (README.md, "Host
-# requirements"). GitHub's hosted image has most of it already; `act`'s
+# What the build and the tests still take from the host (docs/contributing.md,
+# "Host requirements"). GitHub's hosted image has most of it already; `act`'s
 # runner image lacked flex, bison, cpio and ninja, which is how they were
 # found (Phase 5.2). Packages named here and not in a fresh runner are
 # non-hermetic dependencies: make one hermetic, then drop it from this list.

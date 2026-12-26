@@ -170,7 +170,7 @@ not do. The [manual](manual.md) says how to run it.
   and `fs/fuse/virtio_fs.c:virtio_fs_ctx_set_defaults`, Linux v7.3-rc7), so
   `umount -i`, `fusermount -u`, a program calling `umount2`, a plain
   `umount PATH` without the optional `umount.fuse` link (see
-  [Building](../README.md#building)), and an installation without any link
+  [Installing](manual.md#installing)), and an installation without any link
   return while the daemon is still closing the cache database, for a moment. A
   `mount` of the same instance in that moment fails with
   `Cache database ... is in use by another dcfs process` (exit status 32), and
@@ -204,8 +204,9 @@ not do. The [manual](manual.md) says how to run it.
   Without `fusectl`, then, a mount of the same cache database started right
   after an unmount can find the earlier daemon still finishing and fail with
   "cache database ... is in use by another dcfs process"; run the mount again
-  once it has exited. dcfs works without `fusectl`; it works better with it,
-  and systemd mounts it whenever the fuse module loads. The limitation goes
+  once it has exited. The helper needs `fusectl` mounted at that path (the
+  daemon mounts its own), and systemd mounts it there whenever the fuse module
+  loads. The limitation goes
   when the kernel can tell the daemon to finish before `umount` returns
   (`docs/plan/notes/kernel-patches.md`, patch 6).
 - **A mount started while the daemon of an earlier mount with the same device
@@ -825,10 +826,10 @@ not do. The [manual](manual.md) says how to run it.
   (255-byte names, 4095-byte symlink targets, 1023 on xfs) it accepts or
   rejects the same way. Wherever dcfs prints one in a log line or error
   message it escapes it (`\n`, `\xff`; see `bedrock/escape.h`), so a name
-  with a newline cannot forge a log line. The escaping of mount points and
-  sources in `mountinfo`, `/etc/fstab` and `exports(5)` text (octal
-  escapes) does not exist yet: it arrives with the NFS export tooling
-  (plan phase 15). The paths given on the command line (SOURCE, the
+  with a newline cannot forge a log line. dcfs writes no
+  `/etc/fstab` or `exports(5)` text, so a space or another special character
+  in a path there is yours to escape in octal (`\040`). The paths given on the
+  command line (SOURCE, the
   mount point, `dcfs.cache_db`) are not escaped in startup messages yet.
 - **Generation 0 objects.** dcfs reads the backing inode generation
   (`FS_IOC_GETVERSION`) only for regular files and directories; symlinks,

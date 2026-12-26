@@ -4,8 +4,9 @@
 # dcfs design
 
 This document describes how dcfs works and why, for reviewers and for
-whoever implements the next stage. The README covers building and using
-dcfs; this covers the reasoning. Where something is planned but not built,
+whoever implements the next stage. The README covers building
+dcfs and `docs/manual.md` using it; this covers the reasoning. Where something
+is planned but not built,
 it says so.
 
 File and function names refer to the source tree: `dcfs/schema.sql`,
@@ -219,7 +220,7 @@ the order:
    - it happens only when the cache is lost;
    - keeping it would cost spin-ups in daily use;
    - dcfs falls back to what the backing filesystem itself says;
-   - the README says so.
+   - `docs/limitations.md` says so.
 
 While the cache is there, dcfs
 [behaves like the backing](/docs/rules/design/behave-like-backing.md), and this
@@ -904,7 +905,7 @@ v0.3 is replaced without a look at whose it is.
 
 Step 14.10's design; row F1628 builds it. The identity and the proof at the
 start are built; the rest is not, so `main.cc` still refuses an NFS SOURCE, and
-README says network backings are unsupported. russ (2026-10-16): a network
+the manual says network backings are unsupported. russ (2026-10-16): a network
 backing is supported for an administrator who can guarantee exclusive access,
 which the write-through protocol needs whatever the filesystem.
 
@@ -1037,14 +1038,14 @@ change times does by chance. A filesystem without change times gives another
 time for one: squashfs and erofs the modification time that the image has
 (`fs/squashfs/inode.c`, `fs/erofs/inode.c`), so two images made alike are equal.
 And a copy that keeps change times, a block-level replica, is equal in all
-(`limitations/ident_net_same_identity`). README's requirement excludes the
+(`limitations/ident_net_same_identity`). The manual's requirement excludes the
 three: a fsid that is unique and fixed per export, across every server.
 
 The check is a guard against the likely mistakes (a database pointed at
 another export or server, an export re-made with another fsid), not a
 guarantee.
 What the administrator guarantees for a network backing, and dcfs cannot
-check, is below; README's text of it comes with step 14.10b (today README
+check, is below; the manual's text of it comes with step 14.10b (today it
 says only that network backings are not supported):
 
 - **Exclusive access**: no other client, and nothing on the server,
@@ -1057,7 +1058,7 @@ says only that network backings are not supported):
   `fsid=`, or a filesystem with a UUID; exports(5) asks for a unique one).
   This is also what makes the server's handles persistent; a server that
   hands out volatile handles cannot give it.
-- **No replacement while dcfs runs**: README is to say (russ, 2026-10-17):
+- **No replacement while dcfs runs**: the manual is to say (russ, 2026-10-17):
   "NFS failover to a replica under a running dcfs is not recommended. The
   replica answers with the same address, filesystem id and, for a
   block-level copy, the same file handles, so dcfs cannot tell that the
@@ -1069,7 +1070,7 @@ says only that network backings are not supported):
   before the filesystem is mounted on it (knfsd's `mountpoint` export
   option). russ confirmed the three guarantees on 2026-10-17.
 
-README also lists two requirements on the server, which dcfs relies on and
+The manual also lists two requirements on the server, which dcfs relies on and
 cannot check (review of 14.10, 2026-10-17):
 
 - **The server's handle changes when an inode number is reused.** knfsd
@@ -1090,11 +1091,11 @@ Two things are deliberately not required (russ, 2026-10-17):
   into `EIO` or `ETIMEDOUT` after the timeout, which is a backing error
   like any other: a mutation's records are unknown before its syscall and
   re-probed after, whatever the syscall's answer (the tri-state rule), and
-  an error never forgets a row (below). README says nothing about hard or
+  an error never forgets a row (below). The manual says nothing about hard or
   soft.
 - *A `sync` export.* With an `async` export the server answers before a
   change is stable, so after a server crash the cache may list changes the
-  server lost: the cache recorded what the server acknowledged. README says
+  server lost: the cache recorded what the server acknowledged. The manual says
   so, and that after such a crash the administrator probably wants to
   delete the cache database (a cold cache is always correct). With a `sync`
   export (knfsd's default) a change the server acknowledged survives its
@@ -1461,7 +1462,7 @@ would break the promise that `st_ino` is the backing inode number.
   serves it as an empty directory of its own, refuses changes in it with
   `EROFS`, and records nothing of what is below it, which an NFS client may
   still have handles of (`dcfs/mountpoints.h`, `formal/names_below.tla`;
-  README, "Binding a raw directory over its name"; and
+  dcfs(8), "Binding a raw directory over its name"; and
   [Handles below a mountpoint name](#handles-below-a-mountpoint-name)).
 
 ### Boundary stubs
@@ -1539,7 +1540,8 @@ over it goes: they decide nothing, as everything inside the stub is refused.
 Once listed, a stub stays one and a directory a directory until the directory
 above is listed again (`AnAutomountPointStaysAStubUntilTheNextListing`), over
 restarts too. A server that exports another filesystem below SOURCE, or no
-longer does, changes the backing behind dcfs, so README asks that all of them
+longer does, changes the backing behind dcfs, so the manual asks that all of
+them
 are mounted and exported before SOURCE is served, and that the cache is deleted
 after a change. A look at the stubs at each start would find only the export
 that went, and not the worse case of one that came, at a request for each.
@@ -1592,7 +1594,7 @@ start. The clone is another mount and does not keep SOURCE's own mount busy.
 dcfs also holds a descriptor on SOURCE as opened in the caller's mount
 namespace (russ, 2026-12-10: "Keep it. Hold a descriptor on the original
 mount."), so unmounting SOURCE while dcfs runs still fails with `EBUSY`
-(`fs/namespace.c:do_umount`, Linux v6.18), as README.md says, and the unmount
+(`fs/namespace.c:do_umount`, Linux v6.18), as the manual says, and the unmount
 order above (children first, dcfs before the mounts it requires) still
 guards the disk. The model checks it as `SourceBusyWhileServing`
 (`MC_ident_mounts.cfg`; `known_bugs/ident_source_not_held` is the clone
@@ -2118,8 +2120,9 @@ never expires (`enospc_cache_test` showed it); on `EEXIST` the kernel drops it
 (`fuse_invalidate_entry`, `fs/fuse/dir.c`, Linux 6.6), so the next lookup
 asks dcfs, which resolves the name (unknown since phase 1). A caller that
 retries on `EEXIST` with another name (`mkstemp`) can leave an empty
-object per retry on the backing filesystem while only phase 3 fails (the
-README's limitation); dcfs does not fail later creates in phase 1 for it,
+object per retry on the backing filesystem while only phase 3 fails (a
+limitation of `docs/limitations.md`); dcfs does not fail later creates in phase
+1 for it,
 since a cache disk that cannot record phase 3 rarely lets the next
 phase 1's durable commit through, and that ends the loop with `ENOSPC`. A create whose
 row was recorded but whose attributes cannot be refreshed is replied as
@@ -2764,8 +2767,9 @@ v6.18) and virtiofs (`fs/fuse/virtio_fs.c:virtio_fs_get_tree`), not on a
 `/dev/fuse` mount like dcfs's.) A caller's `syncfs(2)` of a dcfs mount
 therefore returns 0 and makes nothing on the backing durable, and so would a
 read-only remount of it, but that the helper asks the daemon for a sync point
-after it (*A read-only remount syncs*, under the mount helper; README.md,
-limitations; row F1643): `sync_filesystem` (`fs/sync.c`, Linux v6.12 and
+after it (*A read-only remount syncs*, under the mount helper;
+docs/limitations.md;
+row F1643): `sync_filesystem` (`fs/sync.c`, Linux v6.12 and
 v7.3-rc7), which `syncfs` runs and so does the remount
 (`fs/fuse/inode.c:fuse_reconfigure`; `fs/super.c:reconfigure_super` runs none
 itself, each filesystem's reconfigure does, as `__ext4_remount` and
@@ -2825,7 +2829,7 @@ commits wait for its next request. What a power loss can take away in that
 window is cache rows only, which recovery reads again from the backing.
 The one effect a user can see is on inode rows minted then (by lookups and
 listings): an NFS client holding a handle to one gets `ESTALE` after the
-restart (README, "Shutdown, crashes and restarts").
+restart (manual, "Shutdown, crashes and restarts").
 
 The request that finds the periodic sync point due does not wait for it
 (row F3061): a `GETATTR` answered from the cache would otherwise wait for a
@@ -2891,8 +2895,8 @@ backing before it caches anything, as every fresh database does: the
 dirty marks of the backing's changes went aside with the old one
 (`cache_state.sync_owed`; `formal/durability.tla`'s `UnsyncedIsDirty`).
 Files the dead mount still holds open are not kept unknown by that start,
-whose database has no `held_mounts` row (row F1607; README,
-"Limitations"). A power loss
+whose database has no `held_mounts` row (row F1607; docs/limitations.md). A
+power loss
 before the rename is an ordinary one: recovery stops at the gap, which
 lies after the last durable point that succeeded, and nothing after the
 failure was promised durable. `formal/durability.tla` models it
@@ -4162,9 +4166,9 @@ start on the same boot and mount trusts the rows and reads nothing
   is closed at once). A program that opens the backing file in that moment,
   even for reading, waits until it is given up, an instant later, or gets
   `EWOULDBLOCK` with `O_NONBLOCK`. That is acceptable since only a program
-  that goes behind dcfs opens it, which dcfs assumes there is none of (README,
-  "Limitations"). dcfs would then be told by a signal that ends a process by
-  default (`SIGIO`), so it asks for one that does not (`F_SETSIG`).
+  that goes behind dcfs opens it, which dcfs assumes there is none of
+  (`docs/limitations.md`). dcfs would then be told by a signal that ends a
+  process by default (`SIGIO`), so it asks for one that does not (`F_SETSIG`).
 
 **What is still not covered.**
 
@@ -4585,7 +4589,8 @@ too: there is nothing to answer.
 A stub and a `dcfs.mountpoints` name need none of this: they are answered
 without the disk. But a snapshot's placeholder is made from its parent's
 attributes at each walk; when those cannot be read the kernel gets the instance
-it holds (`DirCacheFS::PlaceholderAttr`). A daemon that has died answers nothing (README, "Limitations").
+it holds (`DirCacheFS::PlaceholderAttr`). A daemon that has died answers nothing
+(`docs/limitations.md`).
 `test/qemu/guest/fault_lookup_test.cc:MountOverANameTest` shows each beside the
 native answer.
 
@@ -5534,7 +5539,7 @@ Abseil logging flags (`kSettableFlags`: `stderrthreshold`, `minloglevel`, `v`
 and `vmodule`; dcfs defines none of its own). An unknown `dcfs.`
 option is an error that lists the known ones. Native options are refused:
 dcfs makes no underlying mount to give them to. `flags_consistency_test`
-keeps the settable flags and the README's tables equal.
+keeps the settable flags and the manual's tables equal.
 
 For dcfs there is no underlying mount to give native options
 to, so they are refused (exit 1) rather than ignored: a silent `noatime`
@@ -5743,7 +5748,7 @@ Without `-v` the threshold is WARNING, as the daemon's: a healthy unmount writes
 nothing, as umount(8) does (`crashed_daemon_test`), which xfstests' golden
 output needs too. `-v` also goes on to the inner `umount -i`.
 
-**A cache database under the mount being unmounted** (README advises against
+**A cache database under the mount being unmounted** (the manual advises against
 it, but nothing refuses it) does not keep the mount busy: the helper holds
 only the lock file, in `/run/dcfs`, and fusectl's directories.
 
@@ -5882,7 +5887,7 @@ fstab, so you can do fsck via fstab on a filesystem that's set up via dcfs").
 `fsck -A` runs `fsck.<type> FLAGS SOURCE` for a line whose passno is not 0, with
 the type of the fstab line, `dcfs` (verified for a directory SOURCE in
 `mount_dcfs_systemd_test`); systemd's generator makes `systemd-fsck@` units for
-device paths only, so it never runs it for a dcfs line (the README says passno 0
+device paths only, so it never runs it for a dcfs line (the manual says passno 0
 there); dcfs installs `fsck.dcfs` by the argv[0] dispatch like its other
 helpers. It receives only the device and fsck's flags, so it finds its line (and
 the `dcfs.` options) through `findmnt --fstab` run as a child; `-o OPTIONS`
@@ -6624,7 +6629,7 @@ variants stay out of the gate. A noisy guest keeps the kernel's defaults.
 
 ## Known gaps
 
-These are known and accepted for now; the README's Limitations section
+These are known and accepted for now; `docs/limitations.md`
 lists the user-visible ones.
 
 - **Access times of directories and symlinks are the cache's.** See

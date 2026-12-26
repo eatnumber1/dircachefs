@@ -103,8 +103,9 @@ never expires (`enospc_cache_test` showed it); on `EEXIST` the kernel drops it
 (`fuse_invalidate_entry`, `fs/fuse/dir.c`, Linux 6.6), so the next lookup
 asks dcfs, which resolves the name (unknown since phase 1). A caller that
 retries on `EEXIST` with another name (`mkstemp`) can leave an empty
-object per retry on the backing filesystem while only phase 3 fails (the
-README's limitation); dcfs does not fail later creates in phase 1 for it,
+object per retry on the backing filesystem while only phase 3 fails (a
+limitation of `docs/limitations.md`); dcfs does not fail later creates in phase
+1 for it,
 since a cache disk that cannot record phase 3 rarely lets the next
 phase 1's durable commit through, and that ends the loop with `ENOSPC`. A create whose
 row was recorded but whose attributes cannot be refreshed is replied as
