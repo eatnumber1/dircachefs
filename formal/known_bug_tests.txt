@@ -245,6 +245,8 @@ unmapped: reval_casefold_passed_through
 unmapped: reval_no_recheck
 unmapped: reval_no_write_fd
 unmapped: reval_recheck_if_changed
+reval_shared_fd_writes | //test/qemu:per_open_flags_test_ext4 PerOpenFlagsTest.AProgramRunsFromTheBackingUnlessWrittenPassthrough
+reval_write_fd_beside_passthrough | //test/qemu:per_open_flags_test_ext4 PerOpenFlagsTest.AProgramRunsFromTheBackingOnceWrittenPassthrough
 unmapped: reval_write_fd_last_writer
 unmapped: reval_write_fd_never_dropped
 unmapped: spinup_getattr_reads_backing

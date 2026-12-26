@@ -280,6 +280,7 @@ stripped(
         "guest/syscall_traces_fsync.golden",
         "guest/syscall_traces_lookup.golden",
         "guest/syscall_traces_touch.golden",
+        "guest/syscall_traces_write.golden",
     ],
     outs = [name + ".cpio.gz"],
     testonly = 1,
@@ -8691,8 +8692,9 @@ TRACE_DAEMON_FAULTS = {
         trace = "life/e2e_3a_2fcache_2fdcfs.db@3",
         event = "\"ev\":\"forget\",\"n\":2,",
     ),
-    # The immutable flag hidden from the re-check: g's file trace, at the
-    # writable open that went through (reval.tla: it must be refused).
+    # The backing's refusal of a writable open hidden: g's file trace, at the
+    # writable open of the immutable file that went through (reval.tla: it
+    # must be refused).
     "recheck_blind": dict(
         trace = "reval/e2e_3a_2fcache_2fdcfs.db@4",
         event = "\"ev\":\"open\",\"mode\":\"w\",\"shared\":true,\"errno\":0",
@@ -11499,9 +11501,11 @@ qemu_cc_test(
     srcs = ["guest/destroy_open_file_test.cc"],
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
+    modules = ["overlay"],
     # testutil: waitcount waits on the daemon's counters file.
     data = ["//tools/base:testutil"],
     deps = [
+        ":backing_probes",
         ":daemon_costs",
         ":guest",
         "//bedrock:backing_syscalls",
@@ -11954,7 +11958,9 @@ qemu_cc_test(
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
         "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         "//dcfs/testonly:process",
         "//dcfs/testonly:syscalls_extra",
         "@absl//absl/cleanup",

@@ -232,7 +232,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|1
 dcfs/dir_cache_fs.cc|DirCacheFS::NoteBackingAccess|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Open|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|readability-function-cognitive-complexity|22
+dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|readability-function-cognitive-complexity|19
 dcfs/dir_cache_fs.cc|DirCacheFS::Readlink|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|readability-function-cognitive-complexity|30
 dcfs/dir_cache_fs.cc|DirCacheFS::RefreshAttrsOf|pointer_without_nullability|1
@@ -804,7 +804,7 @@ dcfs/testonly/syscalls_extra.cc|UnixAddress|status_without_builder|1
 dcfs/testonly/syscalls_extra.h|<file scope>|pointer_without_nullability|7
 dcfs/testonly/syscalls_extra_test.cc|SecondByteOf|pointer_without_nullability|2
 dcfs/testonly/trace_recorder.cc|Compare|pointer_without_nullability|1
-dcfs/testonly/trace_recorder.cc|FdJson|readability-avoid-nested-conditional-operator|2
+dcfs/testonly/trace_recorder.cc|FdJson|readability-avoid-nested-conditional-operator|1
 dcfs/testonly/trace_recorder.cc|ModeOf|pointer_without_nullability|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::After|const_local_value|5
 dcfs/testonly/trace_recorder.cc|TraceRecorder::After|readability-function-cognitive-complexity|34

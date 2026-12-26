@@ -1183,25 +1183,20 @@ class DirCacheFS : private Bookkeeping {
   // shared by every OpenFile of the inode regardless of each open's own
   // access mode.
   struct BackingFile {
+    // O_RDONLY, whatever the opens ask: an open file that may write keeps a
+    // program from starting from the backing's own path (ETXTBSY:
+    // include/linux/fs.h:get_write_access, Linux v7.3-rc7), as natively only a
+    // program that has the file open for writing does.
     FileDescriptor fd;
     // The registration made when this BackingFile was, whose id every open of
     // the inode is answered with; none if the kernel did not grant
     // FUSE_PASSTHROUGH or refused the file -- every open of this inode is
     // then declined, and Read()/Write() serve the data themselves, through
-    // `fd` (WriteFd() for a write) or the open's own descriptor (IoFd).
+    // `fd` (`write_fd` for a write) or the open's own descriptor (IoFd).
     std::optional<BackingId> backing_id;
     // Whether EndPassthrough has ended the registration: the kernel opened
     // the backing file itself for each open of this one.
     bool passthrough_ended = false;
-    // Whether `fd` was opened O_RDWR (true) or MakeBackingFile had to fall
-    // back to O_RDONLY (false: an immutable/append-only file, or a
-    // read-only backing filesystem -- see MakeBackingFile). A write through
-    // a read-only `fd` (a declined write without kOwnFdFlags, or
-    // Fallocate()) then fails with whatever the real syscall reports
-    // (typically EBADF), exactly as it would against the backing filesystem
-    // directly; a declined Write() through the open's own descriptor (IoFd,
-    // for O_DIRECT or O_NOATIME) has that open's access mode.
-    bool writable = false;
     // Number of writable OpenFile handles currently referencing this
     // BackingFile (a subset of `refs`). While it is nonzero the inode is in
     // open_for_write_ and its cached attributes stay unknown (see
@@ -1212,11 +1207,10 @@ class DirCacheFS : private Bookkeeping {
     // fd. Reaches 0 exactly when the Release() of the last of them runs,
     // which is when this BackingFile itself is torn down.
     int refs = 0;
-    // When `fd` is read-only but a later writable open was allowed (the
-    // file was immutable when `fd` was opened, or is append-only): the
-    // descriptor of such an open, for what dcfs writes itself (review L1).
-    // The first one's, unless it was opened O_APPEND and a later one was
-    // not (review L-a); dropped when writable_refs reaches 0.
+    // While there is a writable open and KeepsWriteFd: the descriptor of such
+    // an open, for what dcfs writes itself (review L1). The first one's,
+    // unless it was opened O_APPEND and a later one was not (review L-a);
+    // dropped when writable_refs reaches 0.
     std::optional<FileDescriptor> write_fd = std::nullopt;
     bool write_fd_appends = false;
     // Whether the last REMOVEXATTR of this inode while writable_refs > 0
@@ -1229,9 +1223,10 @@ class DirCacheFS : private Bookkeeping {
     // The file as the first of the writable opens there are now found it, for
     // whether they have stored anything (Release).
     std::optional<struct statx> before_writes = std::nullopt;
-    // The descriptor for declined writes without kOwnFdFlags, fallocate and
-    // copy_file_range: a reference into this entry, valid until its map
-    // next changes.
+    // The descriptor for what dcfs writes for an open that may write, where
+    // KeepsWriteFd: a reference into this entry, valid until its map next
+    // changes. (`fd`, which a write answers EBADF, for any other: the kernel
+    // sends no write of one.)
     const FileDescriptor &WriteFd() const {
       return write_fd.has_value() ? *write_fd : fd;
     }
@@ -1260,6 +1255,8 @@ class DirCacheFS : private Bookkeeping {
   // unless this was the `last`. (Not of a mapping that outlives the last close:
   // README.md, "Limitations".) No I/O.
   void HearWriteError(InodeId id, const FileDescriptor &fd, bool last);
+  // The same of an error heard already, `unheard`; OK does nothing.
+  void RecordWriteError(InodeId id, const absl::Status &unheard, bool last);
   // The undo of a failing writable open (OPEN's or CREATE's) whose
   // BackingFile `file` has no writable ref of this run left: no Release
   // will come for it, so its writes end as a last release's would, and
@@ -1305,7 +1302,7 @@ class DirCacheFS : private Bookkeeping {
   // The descriptor a declined READ or WRITE of `open` goes through, given
   // the request's flags (fi.flags, the file's f_flags at the request:
   // test/qemu/guest/kernel_facts_test.cc:FuseRequestFactsTest). With none of
-  // kOwnFdFlags, the inode's shared descriptor (WriteFd for a write); with
+  // kOwnFdFlags, the inode's shared descriptor (write_fd for a write); with
   // some, `open`'s own, reopened from the shared one with them, the request's
   // access mode and O_APPEND, as the kernel opens its backing file on the
   // passthrough path (fs/fuse/passthrough.c:fuse_passthrough_open, Linux
@@ -1317,34 +1314,44 @@ class DirCacheFS : private Bookkeeping {
       bool write);
 
   // Opens a fresh shared backing descriptor for `id` (not yet in
-  // backing_files_) and registers it for passthrough: O_RDWR if possible,
-  // falling back to O_RDONLY only for a failure that specifically means
-  // "this object cannot be opened for writing" (EACCES/EROFS/EPERM/ETXTBSY) --
-  // anything else (e.g. ESTALE) is returned unchanged, exactly as a single
-  // OpenNode call would report it. The returned BackingFile has refs == 0
-  // and writable_refs == 0; the caller (Open()/Create()) sets those.
+  // backing_files_), O_RDONLY, and registers it for passthrough. The returned
+  // BackingFile has refs == 0 and writable_refs == 0; the caller
+  // (Open()/Create()) sets those.
   absl::StatusOr<BackingFile> MakeBackingFile(InodeId id);
 
   // What an open's reply says of `file`'s registration: its id, or none.
   static std::optional<int32_t> IdOf(const BackingFile &file);
 
-  // For a writable OPEN or CREATE with `flags` that joins `shared`, a
-  // read-only shared backing file (MakeBackingFile's fallback), which
-  // cannot carry dcfs's own writes: `shared` reopened with this open's
-  // access mode (the backing filesystem's may_open check), which becomes
-  // the inode's write descriptor if there is none yet or the one there
-  // appends and this one does not.
-  absl::Status ReopenToWrite(BackingFile &shared, int flags);
+  // Whether dcfs keeps a write descriptor of `file` while it is open for
+  // writing. Not with passthrough: each writer then has an open file of the
+  // kernel's, which goes before its close(2) returns (fs/fuse/file.c:
+  // fuse_prepare_release, Linux v7.3-rc7), where dcfs's would stay until the
+  // RELEASE, which close(2) does not wait for, and keep the program just
+  // written from starting. Without passthrough it is all that tells the
+  // backing of a writer; and where the backing tells a write's error at the
+  // close, all that hears it (Flush).
+  bool KeepsWriteFd(const BackingFile &file) const;
 
-  // For a writable OPEN of `id` with `open_flags` that joins a shared backing
-  // file whose descriptor `fd` is read-write: EPERM where may_open() would
-  // refuse it. The backing filesystem allowed writing when `fd` was opened, and
-  // cannot be remounted read-only while it is open (a writer blocks that), so
-  // only an immutable or append-only flag set since can refuse. One
-  // FS_IOC_GETFLAGS reads them from the inode in memory: no disk I/O, and no
-  // open file the backing filesystem would notice.
-  absl::Status CheckFlagsAllowWriting(InodeId id, const FileDescriptor &fd,
-                                      int open_flags);
+  // `shared` opened again for writing with `flags` (O_ACCMODE, O_APPEND and
+  // O_NONBLOCK, not to wait for a lease's holder, are looked at): the same
+  // object, with the backing filesystem's own open-time checks (may_open).
+  absl::StatusOr<FileDescriptor> OpenToWrite(const BackingFile &shared,
+                                             int flags);
+
+  // `refused`, what a writable open of `fd`'s file got, saying for the log
+  // which flag of the file refuses it (fs/namei.c:may_open, Linux v7.3-rc7), if
+  // the backing says that one does.
+  absl::Status NameRefusingFlag(const FileDescriptor &fd,
+                                const absl::Status &refused);
+
+  // For a writable OPEN with `flags`: whether the backing filesystem allows it
+  // now. The descriptor that says so becomes the inode's write descriptor if
+  // one is kept (KeepsWriteFd) and there is none yet, or the one there
+  // appends and this one does not. (On a filesystem without the flags that
+  // could refuse a later one, only the first asks:
+  // BackingFilesystem::has_inode_flags.)
+  absl::Status ReopenToWrite(InodeId id, BackingFile &shared, int flags);
+
   // One more open of `file` writes; the first notes what the file was before
   // (BackingFile::before_writes).
   void CountWriter(InodeId id, BackingFile &file);
@@ -1352,7 +1359,7 @@ class DirCacheFS : private Bookkeeping {
   // A CREATE of `id` with `flags`, after RecordNewChild: a new shared
   // backing file for it (MakeBackingFile), or, if `joins`, the one other
   // opens hold (a name a hard link made behind dcfs's back; row F3013),
-  // given a write descriptor if needed (ReopenToWrite); then its reference
+  // given a write descriptor if one is kept (ReopenToWrite); then its reference
   // counted: the passthrough backing id the reply carries, and whether
   // this create put `id` in open_files_held_ (GiveBackFailedOpen's
   // `held_here`).

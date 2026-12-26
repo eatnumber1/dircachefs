@@ -1436,7 +1436,7 @@ void LearnAtimeFlag(Context &ctx, InodeId id, const FileDescriptor &fd) {
   absl::Status asked = BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status();
   int err = ErrnoOf(asked);
   ctx.owner_is_mapped.erase(id);
-  // (A filesystem without these flags: CheckFlagsAllowWriting's errnos.)
+  // (Those of a filesystem without these flags are no failure.)
   if (err != ENOTTY && err != EOPNOTSUPP && err != EINVAL) {
     WarnUncached(ctx, id, asked,
                  "could not read the flags of a directory, whose access time a "

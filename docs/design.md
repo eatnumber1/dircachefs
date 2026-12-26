@@ -3266,13 +3266,36 @@ kernel refuses a second, different backing file for one inode (`EBUSY` in
 `fuse_inode_uncached_io_start`), and every registration
 creates a new kernel-side backing object even for the same descriptor. So
 dcfs keeps one `BackingFile` per inode, shared by every open of it,
-registered once: opened `O_RDWR` if possible, falling back to `O_RDONLY`
-only for `EACCES`, `EROFS`, `EPERM` or `ETXTBSY` (an immutable file, a
-read-only filesystem, the file of a program that runs from the backing
-itself, as one started before dcfs was mounted over it). Whether a given
-open may write is still decided by the kernel from the FUSE file's own
-mode; a read-only open cannot write through a shared mapping even though
-the backing descriptor is `O_RDWR`.
+registered once, and opened `O_RDONLY` whatever the opens ask. An open file
+that may write keeps a program from starting from the backing's own path
+(`ETXTBSY`: include/linux/fs.h:get_write_access, Linux v7.3-rc7), as natively
+only a program that has the file open for writing does (F3096). The kernel opens
+its own backing file for each passthrough open with that open's flags, from the
+registered file's path, so a read-only registration carries writes.
+
+dcfs keeps a write descriptor beside it (`BackingFile::write_fd`), until the
+last writable open's RELEASE, only where it must
+(`DirCacheFS::KeepsWriteFd`):
+
+- without passthrough, for the writes dcfs makes itself. RELEASE is
+  asynchronous, so there a program just written may be refused with `ETXTBSY`
+  for a moment after its writer's close(2) has returned;
+- where a write's error may be told at the close
+  (`BackingFilesystem::flushes_at_close`: NFS, and any filesystem dcfs has no
+  choices of its own for), for `Flush` to close and hear it. If another
+  descriptor that may write is closed beside it, the error that close is told is
+  recorded for the writers', as nobody else would hear it. NFS has no flag that
+  could refuse a later open (`BackingFilesystem::has_inode_flags`), so there no
+  other is opened: its close would wait until the server has the writers' data
+  (fs/nfs/nfs4file.c:nfs4_file_flush).
+
+Elsewhere the kernel's own open files alone say who writes, and they go before
+a writer's close(2) returns (fs/fuse/file.c:fuse_prepare_release). There
+`fallocate` and `copy_file_range`, which passthrough does not carry, open a
+write descriptor for the one call and close it before the reply. If the file was
+made append-only since it was opened, that open is refused for a copy, which the
+kernel then makes itself (dcfs answers `EOPNOTSUPP`).
+
 Passthrough is granted per backing file. The kernel refuses it when the
 backing filesystem's stack depth is at or above the connection's
 `max_stack_depth`, with `ELOOP` from `fuse_backing_open`
@@ -4234,22 +4257,16 @@ Step 23.4.
 - **Writable opens and the flags.** The backing filesystem decides at open
   time whether a file may be written (immutable, append-only, a read-only
   filesystem), and the kernel's check on the FUSE side does not see those
-  flags. Since every open of an inode shares one backing descriptor, which
-  may predate a `chattr +i` or be read-only only because `O_RDWR` was
-  refused while this open's `O_WRONLY | O_APPEND` would be allowed,
-  `DirCacheFS::Open` checks every writable open that shares an existing
-  descriptor. If that descriptor is read-write, the backing filesystem
-  allowed writing when it was opened and cannot be remounted read-only
-  while it is open, so only an immutable or append-only flag set since
-  can refuse the open, through dcfs or behind its back (review L-b): one
-  `FS_IOC_GETFLAGS` on the shared descriptor reads the flags from the
-  inode in memory (one syscall, no disk I/O, no open file the backing
-  filesystem would see), and the open is refused with `EPERM` as
-  `may_open` would (immutable, or append-only without `O_APPEND`). If it
-  is read-only, the shared descriptor is reopened through `/proc/self/fd`
-  with the open's access mode, refused as the backing filesystem refuses
-  it. When the shared descriptor is read-only and the open is allowed, that
-  reopened descriptor becomes the inode's write descriptor (the first
+  flags. So `DirCacheFS::Open` asks the backing at every writable open: the
+  shared descriptor is reopened through `/proc/self/fd` with the open's access
+  mode, `O_APPEND` and `O_NONBLOCK` (without which it waits for the holder of a
+  lease, as natively), and refused as the backing filesystem refuses it,
+  whether a flag was set through dcfs or behind its back (review L-b). It costs
+  one open and close, no disk I/O; a program that watches the backing file with
+  inotify sees them. Only after an `EPERM` does dcfs read the flags, to name
+  the one that refuses in the log. Over NFS, which has no such flags, only the
+  first writer's open asks (above: "One backing file per inode").
+  Where dcfs keeps a write descriptor, that reopened one becomes it (the first
   writer's; an `O_APPEND` one gives way to one without, review L-a, because
   `copy_file_range` refuses an `O_APPEND` destination; it
   goes with the last writable open), which fallback writes without
@@ -6533,16 +6550,17 @@ table, the projection and the action coverage in `formal/README.md`
 
 A second model, `formal/reval.tla`, covers what dcfs reuses across a
 change of the backing filesystem's state that should have invalidated it:
-a file's shared backing descriptor and its access mode, the write
-descriptor beside a read-only one, the cached mode the kernel's
+a file's shared backing descriptor, the write descriptor beside it, who
+keeps the file's program from starting, the cached mode the kernel's
 `default_permissions` check reads, and cached negative entries and
 complete listings. Its invariant: a dcfs open succeeds exactly when the
 backing filesystem would allow it at that moment, nothing dcfs holds
 grants more than that (an open descriptor keeps the rights it was granted
 with, as in POSIX), and every write dcfs makes has a descriptor that can
 carry it. Variants put back Phase 23's bugs of this kind (the shared
-descriptor reused without the GETFLAGS re-check, `chattr +F` forwarded,
-the missing write descriptor and the one handed to the last writer). The
+descriptor reused without a re-check, `chattr +F` forwarded, the missing
+write descriptor and the one handed to the last writer) and F3096's (a shared
+descriptor that may write keeps the file's program from starting). The
 fix that was declined, re-checking only after a flag change through dcfs,
 holds under exclusive access and fails without it; with changes behind
 dcfs's back the model also shows what does not survive whatever the fix
@@ -6688,9 +6706,9 @@ first answer rather than copy its rule).
 The two sentences on caches and side effects above are the author's
 reasoning. dcfs exists to answer without asking the backing, so
 "ask the owner" read literally would contradict caching; the line is facts
-versus policy. The audit's immutable-flag check
-(`DirCacheFS::OpenInode`'s `FS_IOC_GETFLAGS` check, dcfs/dir_cache_fs.cc)
-applies copied policy to facts, and a FIFO or device is not opened to
+versus policy. The audit's immutable-flag check in `DirCacheFS::OpenInode`
+applied copied policy to facts (a writable open now asks the backing, F3096),
+and a FIFO or device is not opened to
 learn whether truncate fails (`ApplySize`, dcfs/backing.cc).
 
 Weighing it against the I/O and syscall budgets (the author's reasoning, not

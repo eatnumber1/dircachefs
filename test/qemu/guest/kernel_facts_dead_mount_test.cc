@@ -453,11 +453,22 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
   }
   EXPECT_THAT(Drain(notify, names), IsOkAndHolds(IsEmpty()));
   EXPECT_EQ(Result(writer.Close()), "ENOTCONN");
-  EXPECT_THAT(Drain(notify, names), IsOkAndHolds(ElementsAre("close_write w")));
+  // The writer's own passthrough backing file. A stopping daemon ended its
+  // registrations (DirCacheFS::EndPassthrough), so the open file had the last
+  // reference to the registered one (O_RDONLY, whoever opens the file:
+  // fs/fuse/iomode.c:fuse_inode_uncached_io_end), which went in the close too.
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> at_writer,
+                       Drain(notify, names));
+  if (stop == Stop::kKill) {
+    EXPECT_THAT(at_writer, ElementsAre("close_write w"));
+  } else {
+    EXPECT_THAT(at_writer,
+                UnorderedElementsAre("close_write w", "close_nowrite w"));
+  }
   EXPECT_EQ(Result(reader.Close()), "ENOTCONN");
   // The reader's passthrough backing file first, in the close itself. The
   // reader's was the dead mount's last reference: its superblock goes, and
-  // with each inode the backing file the daemon registered for it (O_RDWR:
+  // with each inode the backing file the daemon registered for it (O_RDONLY:
   // fs/fuse/inode.c:fuse_free_inode, fs/fuse/backing.c:fuse_backing_put).
   // That close comes after an RCU grace period, from the delayed fput
   // (fs/file_table.c:fput), so whether it is queued yet is not pinned.
@@ -468,19 +479,17 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
     EXPECT_EQ(at_reader.front(), "close_nowrite r")
         << absl::StrJoin(at_reader, ", ");
   } else {
-    // A stopping daemon ended its registrations (DirCacheFS::EndPassthrough),
-    // so the open files had the last references to the registered ones
-    // (fs/fuse/iomode.c:fuse_inode_uncached_io_end), and each went in its
-    // file's close.
-    EXPECT_THAT(at_reader,
-                UnorderedElementsAre("close_write r", "close_nowrite r"));
+    // The reader's own and the registered one, as the writer's above; two like
+    // events in a row are one in the queue
+    // (fs/notify/inotify/inotify_fsnotify.c:inotify_merge, Linux v7.3-rc7).
+    EXPECT_THAT(at_reader, ElementsAre("close_nowrite r"));
   }
   // That last reference gone, the superblock is killed in the close itself
   // (the detached mount's last mntput runs cleanup_mnt as task work before
   // the close returns), and the connection's directory with it.
   EXPECT_EQ(Result(BackingFstatat(DirFd::kCwd, connection).status()), "ENOENT");
   for (size_t i = 1; stop == Stop::kKill && i < at_reader.size(); ++i) {
-    EXPECT_THAT(at_reader[i], AnyOf("close_write r", "close_write w"))
+    EXPECT_THAT(at_reader[i], AnyOf("close_nowrite r", "close_nowrite w"))
         << absl::StrJoin(at_reader, ", ");
   }
   EXPECT_THAT(again->Unmount(), IsOk());

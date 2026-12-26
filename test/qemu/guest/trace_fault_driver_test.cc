@@ -65,8 +65,8 @@ TEST(TraceFaultDriverTest, LookupsForgetsARefusedOpenAndAnEntryAgain) {
     ASSERT_OK_AND_ASSIGN(FileDescriptor read_write,
                          syscalls::open(Mnt("d/g"), O_RDWR | O_CREAT, kMode));
     ASSERT_THAT(SetFlags(read_write, FS_IMMUTABLE_FL), IsOk());
-    // EPERM from dcfs's re-check of a writable open on a shared read-write
-    // descriptor; a fault that blinds it lets the open through.
+    // EPERM from the backing, which dcfs asks at each writable open; a fault
+    // that hides the refusal lets the open through.
     syscalls::open(Mnt("d/g"), O_WRONLY).IgnoreError();
     ASSERT_THAT(SetFlags(read_write, 0), IsOk());
   }

@@ -1994,6 +1994,10 @@ REVAL_KNOWN_BUGS = {
     # Not a historical bug: the write fd kept past the last writer (the
     # invariant that rules it out came with review of 12.3).
     "reval_write_fd_never_dropped": "Invariant WriteFdOnlyBesideWriters is violated",
+    # Row F3096: a reader's open kept a program from starting.
+    "reval_shared_fd_writes": "Invariant ExecRefusedOnlyWhileWritten is violated",
+    # Not a historical bug: the write fd kept where passthrough needs none.
+    "reval_write_fd_beside_passthrough": "Invariant WriteFdOnlyBesideWriters is violated",
 }
 
 [
@@ -3882,7 +3886,7 @@ ROOT_TESTS = {
     for test, failure in ROOT_TESTS.items()
 ]
 
-# A writable open sharing a read-write fd, refused (EPERM).
+# A writable open beside another, refused (EPERM).
 REFUSED_WRITABLE_OPEN = "\"ev\":\"open\",\"mode\":\"w\",\"shared\":true,\"errno\":1,"
 
 # RevalTrace.tla's own tests: files' traces recorded by
@@ -3922,7 +3926,7 @@ REVAL_TRACE_TESTS = {
         "reval_recheck_if_changed",
         REFUSED_WRITABLE_OPEN,
     ),
-    # AnAppendingWriterKeepsTheFirstWritersFd: a read-only shared fd, an
+    # AnAppendingWriterKeepsTheFirstWritersFd: a reader's shared fd, an
     # O_WRONLY open (write fd "plain"), an O_WRONLY|O_APPEND one (still
     # "plain"), writes: valid; the variant that hands the write fd to the
     # last writer is rejected at the O_APPEND open.

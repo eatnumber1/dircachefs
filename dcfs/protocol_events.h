@@ -289,8 +289,7 @@ struct NameProbe {
 struct SharedFd {
   enum class WriteFd { kNone, kPlain, kAppend };
   bool held = false;                  // some open of the file is outstanding
-  bool writable = false;              // the shared descriptor was opened O_RDWR
-  WriteFd write_fd = WriteFd::kNone;  // the write fd beside a read-only one
+  WriteFd write_fd = WriteFd::kNone;  // the write fd beside it, if one is kept
   int refs = 0;                       // the outstanding opens
   int writable_refs = 0;              // ... that may write
 };

@@ -1711,6 +1711,19 @@ recovery protocol, concurrency, and the test strategy.
   Ctrl-C ends the wait) before mounting. `umount.fuse.dcfs` removes the race
   for the unmounts that use it (systemd's mount units, `umount -c`, and plain
   `umount` with the `umount.fuse` link).
+- **A program just written may be "Text file busy" for a moment, on some
+  sources.** Linux starts no program whose file is open for writing. Where
+  the kernel does not grant passthrough, or the source is NFS or a filesystem
+  that dcfs serves the generic way (it says so at the start), dcfs itself holds
+  a file open for writing until it hears that the last writer has closed it,
+  which the kernel tells it only after that writer's `close` has returned. In
+  that moment, starting the program from the source's own path, not through
+  dcfs, fails with `ETXTBSY`; a moment later it starts. Elsewhere it
+  starts at once, as without dcfs.
+  On those sources each file open for writing also takes two of the daemon's
+  file descriptors, not one, so where dcfs cannot raise its limit of open files
+  (in a container, say; it warns at the start), half as many files can be open
+  for writing.
 - **dcfs aborts if it is refused `CLOCK_REALTIME`.** Each log line takes its
   time from Abseil, which ends the process when that read fails. No kernel dcfs
   runs on refuses it; a seccomp policy of the administrator's could.

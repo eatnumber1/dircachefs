@@ -2027,7 +2027,7 @@ const char *ModeOf(int flags) {
 
 std::string FdJson(const SharedFd &fd) {
   using WriteFd = SharedFd::WriteFd;
-  const char *sfd = !fd.held ? "none" : fd.writable ? "rw" : "ro";
+  const char *sfd = fd.held ? "ro" : "none";
   const char *wfd = fd.write_fd == WriteFd::kNone    ? "none"
                     : fd.write_fd == WriteFd::kPlain ? "plain"
                                                      : "append";

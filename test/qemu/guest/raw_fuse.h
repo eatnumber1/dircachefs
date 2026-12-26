@@ -220,6 +220,8 @@ class RawFuse {
   // Makes the next request COPY_FILE_RANGE_64 answered ENOSYS, as a server
   // that does not know it (the kernel then asks with COPY_FILE_RANGE).
   void RefuseWideCopyOnce() { refuse_wide_copy_ = true; }
+  // From now on every copy is answered EOPNOTSUPP.
+  void DeclineCopies() { decline_copies_ = true; }
 
   // Calls `act` when the next request of `opcode` is to be answered, once: true
   // if it has answered it (Send, Fail), false for the server's own answer.
@@ -647,6 +649,8 @@ class RawFuse {
       if (r.width == CopyWidth::kWide && s.refuse_wide_copy_) {
         s.refuse_wide_copy_ = false;
         s.Fail(h.unique, ReplyError::Of<ENOSYS>());
+      } else if (s.decline_copies_) {
+        s.Fail(h.unique, ReplyError::Of<EOPNOTSUPP>());
       } else {
         s.Send(h.unique, EncodeCopied(r.width, r.length));
       }
@@ -706,6 +710,7 @@ class RawFuse {
   bool unmounted_ = false;
   bool refuse_wide_copy_ = false;
   Intercept on_next_;
+  bool decline_copies_ = false;
   pid_t caller_thread_ = 0;
   SessionState state_ = SessionState::kAwaitingInit;
   absl::btree_map<uint64_t, Node> nodes_;

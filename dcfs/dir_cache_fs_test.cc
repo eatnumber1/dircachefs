@@ -252,6 +252,12 @@ std::deque<int> &OpenByHandleFailures() {
   return *errs;
 }
 
+// The errno every open_by_handle_at that asks to write fails with (0: none).
+int &OpenByHandleToWriteFailure() {
+  static int err = 0;
+  return err;
+}
+
 // The hook the next open_by_handle_at runs (once).
 absl::AnyInvocable<void()> &OpenByHandleHook() {
   static auto *hook = new absl::AnyInvocable<void()>();
@@ -679,6 +685,13 @@ int &WriteReopenFailure() {
   return err;
 }
 
+// The hook the next reopen of a descriptor that may write runs (once), given
+// the flags it asks with.
+absl::AnyInvocable<void(int flags)> &WriteReopenHook() {
+  static absl::NoDestructor<absl::AnyInvocable<void(int flags)>> hook;
+  return *hook;
+}
+
 // Whether a call is to fail with `err`, 0 for none: then sets errno to it.
 bool FailsWith(int err) {
   if (err != 0) errno = err;
@@ -715,6 +728,9 @@ int TakeReopenFailure(std::string_view path, int flags) {
   if (!OpenatFailsOf().empty() && path == OpenatFailsOf()) return EIO;
   if (!absl::StartsWith(path, "/proc/self/fd/")) return 0;
   if ((flags & O_PATH) != 0) return std::exchange(PathReopenFailure(), 0);
+  if ((flags & O_ACCMODE) != O_RDONLY) {
+    if (auto hook = std::exchange(WriteReopenHook(), {}); hook) hook(flags);
+  }
   return std::exchange((flags & O_ACCMODE) == O_RDONLY ? ReadReopenFailure()
                                                        : WriteReopenFailure(),
                        0);
@@ -948,6 +964,10 @@ int __wrap_open_by_handle_at(int mount_fd, struct file_handle *handle,
       errno = err;
       return -1;
     }
+  }
+  if ((flags & O_ACCMODE) != O_RDONLY &&
+      dcfs::FailsWith(dcfs::OpenByHandleToWriteFailure())) {
+    return -1;
   }
   return __real_open_by_handle_at(mount_fd, handle, flags);
 }
@@ -1634,6 +1654,29 @@ class FileSizeLimit {
   absl::StatusOr<syscalls::SignalHandler> ignored_ = SIG_DFL;
 };
 
+// While it lives this process may have `files` files open (RLIMIT_NOFILE).
+class OpenFileLimit {
+ public:
+  explicit OpenFileLimit(rlim_t files) {
+    absl::StatusOr<struct rlimit> got = syscalls::getrlimit(RLIMIT_NOFILE);
+    EXPECT_THAT(got, IsOk());
+    saved_ = got.ok() ? *got : saved_;
+    struct rlimit changed = {.rlim_cur = files,
+                             .rlim_max = std::max(files, saved_.rlim_max)};
+    EXPECT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, changed), IsOk());
+  }
+  OpenFileLimit(const OpenFileLimit &) = delete;
+  OpenFileLimit &operator=(const OpenFileLimit &) = delete;
+  OpenFileLimit(OpenFileLimit &&) = delete;
+  OpenFileLimit &operator=(OpenFileLimit &&) = delete;
+  ~OpenFileLimit() {
+    EXPECT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, saved_), IsOk());
+  }
+
+ private:
+  struct rlimit saved_{};
+};
+
 // chattr +a (`on`) or -a of the file at `path` on the backing filesystem.
 absl::Status SetAppendOnly(const std::string &path, bool on) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
@@ -1827,6 +1870,7 @@ class DirCacheFSTest : public ::testing::Test {
     }
     OpenByHandleHook() = {};
     OpenByHandleFailures().clear();
+    OpenByHandleToWriteFailure() = 0;
     NameToHandleHook() = {};
     SyncfsHook() = {};
     SyncfsFailure() = 0;
@@ -1848,6 +1892,7 @@ class DirCacheFSTest : public ::testing::Test {
     Nfs4AclFailures().clear();
     RootOpenFailure() = 0;
     WriteReopenFailure() = 0;
+    WriteReopenHook() = {};
     StatxHook() = {};
     GetxattrSizedHook() = {};
     ListxattrSizedHook() = {};
@@ -4378,43 +4423,51 @@ TEST_F(DirCacheFSTest, WritableOpenOfAnImmutableFileIsRefused) {
   }
 }
 
-// A filesystem that has no such flags refuses nothing, whichever way it says
-// so; one that cannot read them fails the open. An append-only file opens for
-// appending alone.
+// The refusal is the backing's own, whatever a read of the flags, which only
+// names the reason in the log, answers; and a file no flag of which refuses
+// the open is not asked for them. An append-only file opens for appending
+// alone.
 TEST_F(DirCacheFSTest, WhatTheFlagsOfASharedFileSayOfAWritableOpen) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
-  int append_only = FS_APPEND_FL;
-  std::string flags;
-  AppendBytes(flags, append_only);
+  int flags = 0;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
+  absl::Cleanup unflag = [&] {
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
+  };
   struct Case {
+    int flag = 0;
     int err = 0;
-    std::optional<std::string> answer = std::nullopt;
     int open_flags = O_WRONLY;
     int expected = 0;
   };
-  std::vector<Case> cases = {
-      {.err = ENOTTY},
-      {.err = EOPNOTSUPP},
-      {.err = EINVAL},
-      {.err = EIO, .expected = -EIO},
-      {.answer = flags, .expected = -EPERM},
-      {.answer = flags, .open_flags = O_WRONLY | O_APPEND},
-  };
-  for (const Case &c : cases) {
-    SCOPED_TRACE(absl::StrCat("errno ", c.err, " open flags ", c.open_flags));
-    FsIoctl() = {.enabled = true,
-                 .cmd = FS_IOC_GETFLAGS,
-                 .err = c.err,
-                 .answer = c.answer};
+  for (const Case &c : std::vector<Case>{
+           {.err = EIO},
+           {.flag = FS_IMMUTABLE_FL, .err = ENOTTY, .expected = -EPERM},
+           {.flag = FS_IMMUTABLE_FL, .err = EIO, .expected = -EPERM},
+           {.flag = FS_APPEND_FL, .err = EIO, .expected = -EPERM},
+           {.flag = FS_APPEND_FL,
+            .err = EIO,
+            .open_flags = O_WRONLY | O_APPEND},
+       }) {
+    SCOPED_TRACE(absl::StrCat("flag ", c.flag, " errno ", c.err, " open flags ",
+                              c.open_flags));
+    int changed = flags | c.flag;
+    ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &changed), IsOk());
+    OutOfBand(f);
+    FsIoctl() = {.enabled = true, .cmd = FS_IOC_GETFLAGS, .err = c.err};
     auto [again, again_fh] = Open(f, c.open_flags);
-    EXPECT_EQ(FsIoctl().calls, 1);
+    EXPECT_EQ(FsIoctl().calls, c.expected == 0 ? 0 : 1);
     FsIoctl() = {};
     EXPECT_EQ(again.error, c.expected);
     if (again.error == 0) EXPECT_EQ(Release(f, again_fh).error, 0);
+    ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
+    OutOfBand(f);
   }
   EXPECT_EQ(Release(f, fh).error, 0);
 }
@@ -15768,15 +15821,17 @@ absl::StatusOr<rlim_t> LimitThatLeaves(int free) {
 
 // A file the backing gives dcfs for reading and not for writing (EACCES: an NFS
 // server that maps root to nobody, of a file others may read) is opened for
-// reading.
+// reading, and refused to a writer as the backing refuses it.
 TEST_F(DirCacheFSTest, AFileTheBackingDeniesForWritingIsOpenedForReading) {
   WriteFile(Path("f"), "data");
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  OpenByHandleFailures() = {EACCES};
+  OpenByHandleToWriteFailure() = EACCES;
   auto [reader, fh] = Open(f, O_RDONLY);
   EXPECT_EQ(reader.error, 0);
-  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  WriteReopenFailure() = EACCES;
+  EXPECT_EQ(Open(f, O_WRONLY).first.error, -EACCES);
+  EXPECT_EQ(WriteReopenFailure(), 0) << "the backing was asked";
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
@@ -16263,10 +16318,12 @@ TEST_F(DirCacheFSTest, LastForgetWithoutAHeldDescriptorMarksUnknown) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
+  // Before the open: the release closes the open's write descriptor before it
+  // would open one to hold.
+  ASSERT_OK_AND_ASSIGN(int lowest_free, LowestFreeDescriptor());
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
   ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
-  ASSERT_OK_AND_ASSIGN(int lowest_free, LowestFreeDescriptor());
   struct rlimit tight = saved;
   tight.rlim_cur = static_cast<rlim_t>(lowest_free);
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
@@ -17441,6 +17498,232 @@ TEST_F(DirCacheFSTest, ACloseIsOfTheDescriptorThatWrites) {
   EXPECT_NE(FailedClosesFlags() & O_ACCMODE, O_RDONLY);
   EXPECT_EQ(Release(f, writer).error, 0);
   EXPECT_EQ(Release(f, reader).error, 0);
+}
+
+// ... and is the only one that is closed while there is a writer: any other's
+// close would send the writers' data and be told its error in their place
+// (fs/nfs/nfs4file.c:nfs4_file_flush, Linux v7.3-rc7). So neither a later open
+// for writing nor an fallocate opens one, with passthrough too. (An open can be
+// refused by a file's mode alone there: BackingFilesystem::has_inode_flags.)
+TEST_F(DirCacheFSTest, NoOtherCloseIsToldAWritersError) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ctx_.filesystem.flushes_at_close = true;
+  ctx_.filesystem.has_inode_flags = false;
+  Passthrough().enabled = true;
+  auto [appends, appender] = Open(f, O_WRONLY | O_APPEND);
+  ASSERT_EQ(appends.error, 0);
+  ASSERT_EQ(Passthrough().asked, 1);
+
+  BackingCalls calls;
+  observers_->Add(&calls);
+  auto [opened, writer] = Open(f, O_WRONLY);
+  ASSERT_EQ(opened.error, 0);
+  EXPECT_EQ(Fallocate(f, writer, 0, 0, 1).error, 0);
+  EXPECT_THAT(calls.calls, Not(Contains("ReopenFd")));
+  observers_->Remove(&calls);
+
+  CloseFailure() = ENOSPC;
+  EXPECT_EQ(Flush(f, appender).error, -ENOSPC);
+  EXPECT_NE(FailedClosesFlags() & O_ACCMODE, O_RDONLY);
+  EXPECT_EQ(Release(f, appender).error, 0);
+  EXPECT_EQ(Release(f, writer).error, 0);
+}
+
+// A filesystem dcfs has no choices of its own for may have both the flags and a
+// close that tells a write's error (an overlayfs's is its upper layer's:
+// fs/overlayfs/file.c:ovl_flush, Linux v7.3-rc7). There each open for writing
+// asks, an append-only file opens for appending alone, and the error that the
+// asking open's close is told is the writers' at theirs.
+TEST_F(DirCacheFSTest, AnOpenForWritingAsksWhereAClosesErrorCounts) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ctx_.filesystem.flushes_at_close = true;
+  int flags = 0;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
+  absl::Cleanup unflag = [&] {
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
+  };
+  int append_only = flags | FS_APPEND_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
+  OutOfBand(f);
+
+  auto [appends, appender] = Open(f, O_WRONLY | O_APPEND);
+  ASSERT_EQ(appends.error, 0);
+  EXPECT_EQ(Open(f, O_WRONLY).first.error, -EPERM);
+
+  CloseFailure() = ENOSPC;
+  auto [also_appends, other] = Open(f, O_WRONLY | O_APPEND);
+  ASSERT_EQ(also_appends.error, 0);
+  ASSERT_EQ(CloseFailure(), 0) << "nothing was closed";
+  EXPECT_EQ(Flush(f, appender).error, -ENOSPC);
+  EXPECT_EQ(Release(f, appender).error, 0);
+  EXPECT_EQ(Release(f, other).error, 0);
+}
+
+// ... and no error but the close's: with one descriptor left, which the asking
+// open takes, nothing says that data was lost.
+TEST_F(DirCacheFSTest, AnOpenForWritingWithTheLastDescriptorLosesNoData) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ctx_.filesystem.flushes_at_close = true;
+  auto [first, writer] = Open(f, O_WRONLY);
+  ASSERT_EQ(first.error, 0);
+  ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
+  struct rlimit tight = saved;
+  ASSERT_OK_AND_ASSIGN(tight.rlim_cur, LimitThatLeaves(1));
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
+  auto [second, other] = Open(f, O_WRONLY);
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, saved), IsOk());
+  ASSERT_EQ(second.error, 0);
+  EXPECT_EQ(Flush(f, writer).error, 0);
+  EXPECT_EQ(Release(f, writer).error, 0);
+  EXPECT_EQ(Release(f, other).error, 0);
+}
+
+// With passthrough an fallocate and a copy open the file for the one call, and
+// the backing decides anew. A file made append-only since the program opened it
+// still preallocates; a copy to it dcfs leaves to the kernel (EOPNOTSUPP),
+// whose open file may write where a new one may not. An immutable one takes
+// neither.
+TEST_F(DirCacheFSTest, AFlagSetSinceTheOpenDecidesAnAllocationAndACopy) {
+  WriteFile(Path("f"), "data");
+  WriteFile(Path("source"), "copy");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId source, Id("source"));
+  Passthrough().enabled = true;
+  auto [reads, reader] = Open(source, O_RDONLY);
+  ASSERT_EQ(reads.error, 0);
+  auto [writes, writer] = Open(f, O_RDWR);
+  ASSERT_EQ(writes.error, 0);
+  int flags = 0;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
+                       BackingOpenat(DirFd::kCwd, Path("f"), O_RDONLY));
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
+  absl::Cleanup unflag = [&] {
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
+  };
+  auto set = [&](int flag) {
+    int with = flags | flag;
+    return BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &with).status();
+  };
+
+  ASSERT_THAT(set(FS_APPEND_FL), IsOk());
+  EXPECT_EQ(Fallocate(f, writer, 0, 0, 1).error, 0);
+  EXPECT_EQ(CopyFileRange(source, reader, f, writer, 4), -EOPNOTSUPP);
+
+  ASSERT_THAT(set(FS_IMMUTABLE_FL), IsOk());
+  EXPECT_EQ(Fallocate(f, writer, 0, 0, 1).error, -EPERM);
+  EXPECT_EQ(CopyFileRange(source, reader, f, writer, 4), -EPERM);
+
+  EXPECT_EQ(ReadWholeFile(Path("f")), "data");
+  EXPECT_EQ(Release(f, writer).error, 0);
+  EXPECT_EQ(Release(source, reader).error, 0);
+}
+
+// Without passthrough the write descriptor of an appending open, which a copy
+// may not go to, gives way to that of a later open that does not append.
+TEST_F(DirCacheFSTest, ACopyGoesToAFileThatAnAppenderOpenedFirst) {
+  WriteFile(Path("f"), "data");
+  WriteFile(Path("source"), "copy");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId source, Id("source"));
+  auto [reads, reader] = Open(source, O_RDONLY);
+  ASSERT_EQ(reads.error, 0);
+  auto [appends, appender] = Open(f, O_WRONLY | O_APPEND);
+  ASSERT_EQ(appends.error, 0);
+  auto [writes, writer] = Open(f, O_WRONLY);
+  ASSERT_EQ(writes.error, 0);
+  EXPECT_EQ(CopyFileRange(source, reader, f, writer, 4), 4);
+  EXPECT_EQ(ReadWholeFile(Path("f")), "copy");
+  EXPECT_EQ(Release(f, writer).error, 0);
+  EXPECT_EQ(Release(f, appender).error, 0);
+  EXPECT_EQ(Release(source, reader).error, 0);
+}
+
+// An O_TMPFILE open whose file dcfs cannot open again to read (one descriptor
+// for the directory and one for the file are left, and no third) fails, and
+// leaves nothing open.
+TEST_F(DirCacheFSTest, ATmpfileWithoutADescriptorToReadItFails) {
+  Start();
+  ASSERT_EQ(Tmpfile(kRootInode, O_RDWR).reply.error, 0);
+  ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
+  struct rlimit tight = saved;
+  ASSERT_OK_AND_ASSIGN(tight.rlim_cur, LimitThatLeaves(2));
+  int before = OpenFdCount();
+  BackingCalls calls;
+  observers_->Add(&calls);
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
+  Created created = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, saved), IsOk());
+  observers_->Remove(&calls);
+  EXPECT_EQ(created.reply.error, -EMFILE);
+  EXPECT_THAT(calls.calls, Contains("ReopenFd"));
+  EXPECT_EQ(OpenFdCount(), before);
+}
+
+// An open for writing waits for the holder of a lease on the file to give it
+// up, as natively, unless the program asked not to wait (O_NONBLOCK:
+// fs/locks.c:__break_lease, Linux v7.3-rc7).
+TEST_F(DirCacheFSTest, AnOpenForWritingWaitsForALeaseUnlessAskedNotTo) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor holder,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  // (The signal of the lease's break would end the test.)
+  ASSERT_THAT(syscalls::fcntl<F_SETSIG>(holder, SignalIgnoredByDefault()),
+              IsOk());
+  ASSERT_THAT(syscalls::fcntl<F_SETLEASE>(holder, F_RDLCK), IsOk());
+  EXPECT_EQ(Open(f, O_WRONLY | O_NONBLOCK).first.error, -EAGAIN);
+  // The holder, for an open that will wait.
+  WriteReopenHook() = [&](int flags) {
+    if ((flags & O_NONBLOCK) != 0) return;
+    EXPECT_THAT(syscalls::fcntl<F_SETLEASE>(holder, F_UNLCK), IsOk());
+  };
+  auto [open, fh] = Open(f, O_WRONLY);
+  EXPECT_EQ(open.error, 0);
+  if (open.error == 0) EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// An open of access mode 3, which may neither read nor write
+// (include/linux/fs.h:OPEN_FMODE, Linux v7.3-rc7) but is asked for both rights,
+// does not carry the writes of another.
+TEST_F(DirCacheFSTest, AWriterBesideAnOpenOfModeThreeWrites) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [neither, neither_fh] = Open(f, O_ACCMODE);
+  ASSERT_EQ(neither.error, 0);
+  auto [writes, writer] = Open(f, O_WRONLY);
+  ASSERT_EQ(writes.error, 0);
+  EXPECT_EQ(Write(f, writer, "x", 0).error, 0);
+  EXPECT_EQ(Release(f, writer).error, 0);
+  EXPECT_EQ(Release(f, neither_fh).error, 0);
+  EXPECT_EQ(ReadWholeFile(Path("f")), "x");
+}
+
+// A server that refuses root a file's writing, and not its reading, is named in
+// the log, once.
+TEST_F(DirCacheFSTest, AServerThatRefusesRootAWriteIsLogged) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ctx_.filesystem.checks_the_requester = true;
+  AllLogCapture capture;
+  WriteReopenFailure() = EACCES;
+  EXPECT_EQ(Open(f, O_WRONLY).first.error, -EACCES);
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError, "no_root_squash"), 1)
+      << capture.Dump();
 }
 
 // An xattr that the filesystem makes from other attributes
@@ -25277,7 +25560,8 @@ TEST_F(DirCacheFSTest, EveryOpenOfAFileOpenAlreadyHasItsBackingId) {
 // file counting both opens, with the one passthrough registration, which
 // the reply carries and the last release, not the first, closes. The
 // release of the open that made the shared file comes first, and the
-// create's open still writes through it.
+// create's open still changes the file through it (an fallocate: the kernel
+// makes a write itself, fs/fuse/file.c:fuse_file_write_iter, Linux v7.3-rc7).
 TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateJoinsTheOpenFile) {
   WriteFile(Path("f"));
   Start();
@@ -25313,16 +25597,15 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateJoinsTheOpenFile) {
   ASSERT_EQ(Release(f, reader_fh).error, 0);
   EXPECT_THAT(Passthrough().closed, IsEmpty());
   EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 1));
-  EXPECT_EQ(Write(f, created.fh, "x", 0).error, 0);
+  EXPECT_EQ(Fallocate(f, created.fh, 0, 0, 3).error, 0);
   ASSERT_EQ(Release(f, created.fh).error, 0);
   EXPECT_THAT(Passthrough().closed, ElementsAre(registered));
   EXPECT_FALSE(fs_->HasOpenFiles(f));
-  EXPECT_EQ(ReadWholeFile(Path("f")), "x");
+  EXPECT_EQ(ReadWholeFile(Path("f")), std::string(3, '\0'));
 }
 
 // ... and joins it as a writable OPEN does when the shared backing file
-// is read-only (an append-only file, which dcfs's O_RDWR open of it may
-// not write: MakeBackingFile's fallback): a descriptor of the create's
+// has no write descriptor (its only open reads): a descriptor of the create's
 // mode (O_APPEND) becomes the inode's write descriptor, through which dcfs
 // serves the writes the kernel does not pass through (here every one: no
 // passthrough). If that descriptor cannot be had (its reopen fails), the
@@ -25650,6 +25933,80 @@ TEST_F(DirCacheFSTest, FailedOpensGiveBackThePassthroughIdOnlyWhenTheyOwnIt) {
   EXPECT_THAT(Passthrough().closed, ElementsAre(100, 101));
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
   OutOfBand(f);
+}
+
+// Whether an open file of `path` may write: then the kernel gives no read lease
+// (fs/locks.c:check_conflicting_open, Linux v7.3-rc7), nor lets its program
+// start.
+absl::StatusOr<bool> HasAWriter(const std::string &path) {
+  ASSIGN_OR_RETURN(FileDescriptor reader,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+  absl::Status leased = syscalls::fcntl<F_SETLEASE>(reader, F_RDLCK);
+  if (StatusToErrno(leased) == EAGAIN) return true;
+  RETURN_IF_ERROR(leased);
+  RETURN_IF_ERROR(syscalls::fcntl<F_SETLEASE>(reader, F_UNLCK));
+  return false;
+}
+
+// A create's own open says that the file may be written. dcfs opens the file
+// again for writing only where it keeps that descriptor: not with passthrough.
+TEST_F(DirCacheFSTest, OnlyWithoutPassthroughACreateOpensTheFileToWriteToo) {
+  Start();
+  for (bool passthrough : {true, false}) {
+    SCOPED_TRACE(passthrough);
+    Passthrough().enabled = passthrough;
+    BackingCalls calls;
+    observers_->Add(&calls);
+    Created created = Create(kRootInode, passthrough ? "passed" : "declined",
+                             O_RDWR | O_CREAT);
+    observers_->Remove(&calls);
+    ASSERT_EQ(created.reply.error, 0);
+    EXPECT_EQ(absl::c_count(calls.calls, "ReopenFd"), passthrough ? 0 : 1);
+    EXPECT_EQ(Release(created.id, created.fh).error, 0);
+  }
+}
+
+// Where the kernel opens the backing file for each open itself (passthrough,
+// here the harness's, which opens nothing), dcfs holds nothing that may write,
+// however the file came to be open for writing and after an fallocate or a copy
+// that the kernel left to dcfs, too;
+// without passthrough it does until the last RELEASE.
+TEST_F(DirCacheFSTest, OnlyWithoutPassthroughDcfsHoldsAFileForWriting) {
+  WriteFile(Path("opened"));
+  WriteFile(Path("source"), "data");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId opened, Id("opened"));
+  ASSERT_OK_AND_ASSIGN(InodeId source, Id("source"));
+  for (bool passthrough : {true, false}) {
+    std::string_view suffix = passthrough ? "passed" : "declined";
+    SCOPED_TRACE(suffix);
+    Passthrough().enabled = passthrough;
+    std::string created_name = absl::StrCat("created_", suffix);
+    std::string unnamed_name = absl::StrCat("unnamed_", suffix);
+    auto [source_open, source_fh] = Open(source, O_RDONLY);
+    ASSERT_EQ(source_open.error, 0);
+    auto [open, open_fh] = Open(opened, O_RDWR);
+    ASSERT_EQ(open.error, 0);
+    Created created = Create(kRootInode, created_name, O_RDWR | O_CREAT);
+    ASSERT_EQ(created.reply.error, 0);
+    Created unnamed = Tmpfile(kRootInode, O_RDWR);
+    ASSERT_EQ(unnamed.reply.error, 0);
+    ASSERT_EQ(Link(unnamed.id, kRootInode, unnamed_name).error, 0);
+    for (const auto &[name, id, fh] :
+         {std::tuple{std::string("opened"), opened, open_fh},
+          std::tuple{created_name, created.id, created.fh},
+          std::tuple{unnamed_name, unnamed.id, unnamed.fh}}) {
+      SCOPED_TRACE(name);
+      EXPECT_THAT(HasAWriter(Path(name)), IsOkAndHolds(!passthrough));
+      EXPECT_EQ(Fallocate(id, fh, 0, 0, 1).error, 0);
+      EXPECT_THAT(HasAWriter(Path(name)), IsOkAndHolds(!passthrough));
+      EXPECT_EQ(CopyFileRange(source, source_fh, id, fh, 4), 4);
+      EXPECT_THAT(HasAWriter(Path(name)), IsOkAndHolds(!passthrough));
+      EXPECT_EQ(Release(id, fh).error, 0);
+      EXPECT_THAT(HasAWriter(Path(name)), IsOkAndHolds(false));
+    }
+    EXPECT_EQ(Release(source, source_fh).error, 0);
+  }
 }
 
 // A failing open whose passthrough id cannot be given back logs that once,
@@ -28824,7 +29181,7 @@ const InterruptCase kInterruptCases[] = {
     {.scenario = "getattr_held", .run = 0},
     {.scenario = "opendir", .run = 3},
     {.scenario = "create", .run = 4},
-    {.scenario = "create_file", .run = 8},
+    {.scenario = "create_file", .run = 9},
     {.scenario = "unlink", .run = 4},
     {.scenario = "rename", .run = 8},
     {.scenario = "rename_whiteout", .run = 8},
@@ -29183,12 +29540,13 @@ std::string ErrnoName(int err) { return ErrnoToErrorName(err); }
 
 // The errnos to fail `call` with: EIO, and those the code branches on for
 // it (backing.cc, dir_cache_fs.cc, device_id.cc): ENOENT (a probe's
-// openat: the name vanished), EACCES (MakeBackingFile's read-only
-// fallback), ESTALE and EPERM (OpenNode's open_by_handle_at), ENODATA,
+// openat: the name vanished), EACCES (a server that refuses the requester),
+// EPERM (ReopenToWrite: the flag that refuses it), ESTALE and EPERM
+// (OpenNode's open_by_handle_at), ENODATA,
 // EOPNOTSUPP and ERANGE (the xattr reads and their retry). EEXIST, ENOSPC
 // and ENAMETOOLONG have no branch: EIO stands for them.
 std::vector<int> ErrnosFor(std::string_view call) {
-  if (call == "openat") return {EIO, ENOENT, EACCES};
+  if (call == "openat") return {EIO, ENOENT, EACCES, EPERM};
   if (call == "open_by_handle_at") return {EIO, ESTALE, EPERM};
   if (call == "getxattr" || call == "listxattr" || call == "fgetxattr" ||
       call == "flistxattr") {
@@ -30617,6 +30975,11 @@ class SlopeRun : public DirCacheFSTest {
     InodeId parent = sub.value_or(kRootInode);
     std::vector<InodeId> ids;
     std::vector<uint64_t> handles;
+    // A release's files are all open first, each with a shared and a write
+    // descriptor (no passthrough here); the daemon raises its limit too
+    // (dcfs/main.cc:RaiseFileLimit).
+    constexpr rlim_t kFiles = 4096;
+    OpenFileLimit limit(kFiles);
     if (existing && op != "cold-lookup") {
       for (int i = 0; i < n; ++i) {
         auto [lookup, entry] = Lookup(parent, absl::StrCat("f", i));
@@ -30797,7 +31160,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 1,
-     .backing_a = 14,
+     .backing_a = 15,
      .backing_b = 64},
     {.op = "mkdir",
      .steps_a = 43,
@@ -30851,7 +31214,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 1,
-     .backing_a = 17,
+     .backing_a = 18,
      .backing_b = 64},
     {.op = "mkdir-sub",
      .steps_a = 44,
@@ -30916,7 +31279,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .transactions_b = 0,
      .durable_a = 1,
      .durable_b = 0,
-     .backing_a = 7,
+     .backing_a = 8,
      .backing_b = 0,
      .sizes = kTmpfileSizes},
     {.op = "close-tmpfile",

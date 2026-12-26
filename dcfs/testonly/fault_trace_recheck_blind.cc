@@ -1,49 +1,42 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for the guests' trace validation of files (formal/reval.tla,
-// test/qemu/BUILD.bazel's TRACE_DAEMON_FAULTS): every FS_IOC_GETFLAGS of a
-// backing descriptor answers without FS_IMMUTABLE_FL, so DirCacheFS::Open's
-// re-check of a writable open on a shared read-write descriptor lets an
-// open of an immutable file through, as reval.tla's BugNoRecheck does.
-// Linked, with -Wl,--wrap of IoctlFd (its mangled name, see
-// dcfs/BUILD.bazel), only into //dcfs:main_static_traced_fault_recheck_blind,
-// whose file trace reval.tla must reject at that open.
+// test/qemu/BUILD.bazel's TRACE_DAEMON_FAULTS): a reopen for writing that the
+// backing refuses with EPERM (an immutable file) answers with a descriptor
+// that reads, so DirCacheFS::ReopenToWrite lets a writable open of an
+// immutable file through, as reval.tla's BugNoRecheck does. Linked, with
+// -Wl,--wrap of ReopenFd (its mangled name, see dcfs/BUILD.bazel), only into
+// //dcfs:main_static_traced_fault_recheck_blind, whose file trace reval.tla
+// must reject at that open.
 
-#include <linux/fs.h>
+#include <fcntl.h>
 
-#include <cstddef>
-#include <string>
-#include <string_view>
+#include <cerrno>
 
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
-#include "bedrock/span_of.h"
+#include "bedrock/status.h"
 
 namespace dcfs {
 
-absl::StatusOr<std::string>
-RealIoctlFd(const FileDescriptor &fd, unsigned int cmd, std::string_view in, size_t out_size) asm(
-    "__real__ZN4dcfs7IoctlFdERKNS_14FileDescriptorEjNSt3__117basic_string_"
-    "viewIcNS3_11char_traitsIcEEEEm");
+absl::StatusOr<FileDescriptor> RealReopenFd(
+    const FileDescriptor &fd,
+    int flags) asm("__real__ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
-absl::StatusOr<std::string>
-WrapIoctlFd(const FileDescriptor &fd, unsigned int cmd, std::string_view in, size_t out_size) asm(
-    "__wrap__ZN4dcfs7IoctlFdERKNS_14FileDescriptorEjNSt3__117basic_string_"
-    "viewIcNS3_11char_traitsIcEEEEm");
+absl::StatusOr<FileDescriptor> WrapReopenFd(
+    const FileDescriptor &fd,
+    int flags) asm("__wrap__ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi");
 // NOLINTEND(misc-use-internal-linkage)
 
-absl::StatusOr<std::string> WrapIoctlFd(const FileDescriptor &fd,
-                                        unsigned int cmd, std::string_view in,
-                                        size_t out_size) {
-  absl::StatusOr<std::string> out = RealIoctlFd(fd, cmd, in, out_size);
-  if (cmd != FS_IOC_GETFLAGS || !out.ok() || out->size() < sizeof(int)) {
-    return out;
+absl::StatusOr<FileDescriptor> WrapReopenFd(const FileDescriptor &fd,
+                                            int flags) {
+  absl::StatusOr<FileDescriptor> opened = RealReopenFd(fd, flags);
+  if ((flags & O_ACCMODE) == O_RDONLY ||
+      StatusToErrno(opened.status()) != EPERM) {
+    return opened;
   }
-  int flags = Load<int>(*out);
-  flags &= ~FS_IMMUTABLE_FL;
-  Store(*out, flags);
-  return out;
+  return RealReopenFd(fd, O_RDONLY | O_CLOEXEC);
 }
 
 }  // namespace dcfs

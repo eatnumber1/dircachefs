@@ -11,7 +11,6 @@
 // and v6.18), so the files stay open here.
 #include <fcntl.h>
 #include <linux/capability.h>
-#include <linux/fs.h>
 // include-cleaner looks for the SIG* macros in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <signal.h>
@@ -49,7 +48,6 @@
 #include "absl/strings/strip.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
-#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
@@ -61,6 +59,7 @@
 #include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
 
@@ -953,44 +952,33 @@ TEST(DeadWriterTest, AnOwnReleaseLeavesTheFileKept) {
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
-// chattr +a (`on`) or -a of `path` on the backing filesystem.
-absl::Status SetAppendOnly(const std::string &path, bool on) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
-  int flags = 0;
-  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
-  flags = on ? (flags | FS_APPEND_FL) : (flags & ~FS_APPEND_FL);
-  return BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status();
-}
-
-// D4: that release drops this run's writer state all the same. On an
-// append-only file the shared backing descriptor is read-only (O_RDWR is
-// refused), so a writable open of this run gets a descriptor of its own
-// (BackingFile::write_fd), which goes when its last writable open is
-// released, while a reader keeps the shared backing file.
+// D4: that release drops this run's writer state all the same. Without
+// passthrough (an overlayfs over an overlayfs: backing_probes.h, Overlay) a
+// writable open of this run has dcfs keep a descriptor that writes
+// (BackingFile::write_fd) beside the shared read-only one. It goes when the
+// file's last writable open is released, while a reader keeps the shared
+// backing file.
 TEST(DeadWriterTest, AnOwnReleaseClosesItsWriteDescriptor) {
   ASSERT_THAT(MountFusectlAtSys(), IsOk());
   MountSpec spec = DeadWriterSpec("d4");
   std::string counters = "/tmp/d4-counters";
+  std::string root = absl::StrCat(TestTmp(), "/d4_overlays");
+  std::string base = absl::StrCat(root, "/base");
+  ASSERT_THAT(Mkdir(root), IsOk());
+  ASSERT_THAT(Mkdir(base), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string one, Overlay(root, "one", base));
+  ASSERT_OK_AND_ASSIGN(spec.source, Overlay(root, "two", one));
   std::string w = absl::StrCat(spec.source, "/w");
-  ASSERT_THAT(Mkdir(spec.source), IsOk());
   ASSERT_THAT(WriteStringToFile(w, "ab"), IsOk());
-  ASSERT_THAT(SetAppendOnly(w, true), IsOk());
-  // Whatever fails below: the next test's backing file is writable.
-  absl::Cleanup writable = [&w] {
-    EXPECT_THAT(SetAppendOnly(w, false), IsOk());
-  };
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor writer,
-      LeaveAWriter(spec, "w", O_WRONLY | O_APPEND, Stop::kDestroy));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                       LeaveAWriter(spec, "w", O_WRONLY, Stop::kDestroy));
   ASSERT_THAT(CountInto(counters), IsOk());
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
                        DcfsMount::Start(spec));
   std::string served = absl::StrCat(spec.mountpoint, "/w");
   ASSERT_OK_AND_ASSIGN(FileDescriptor reader, syscalls::open(served, O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor own,
-                       syscalls::open(served, O_WRONLY | O_APPEND));
-  // The shared descriptor (read-only) and this run's write descriptor.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor own, syscalls::open(served, O_WRONLY));
+  // The shared descriptor and this run's write descriptor.
   ASSERT_THAT(DaemonFdsOn(*again, w), IsOkAndHolds(2));
   ASSERT_THAT(CloseAndWaitForRelease(own, counters, *again), IsOk());
   EXPECT_THAT(DaemonFdsOn(*again, w), IsOkAndHolds(1));

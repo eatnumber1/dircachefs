@@ -251,26 +251,15 @@ strace_budget budget-rename rename
 
 # WRITE-THROUGH: dd opens for write, writes, closes. With passthrough the
 # writes bypass dcfs (no read/write line at all): the trace is the open
-# (the handle reopen O_RDWR, BeginWriting's reads), the write's
-# security.capability read (the kernel's GETXATTR: see FSYNC below) and the
-# last writable release (attributes read for the row lifetime, the held
+# (the handle reopen O_RDONLY, then an open for writing that asks the backing
+# whether it may and is closed at once, F3096; BeginWriting's reads), the
+# write's security.capability read (the kernel's GETXATTR: see FSYNC below)
+# and the last writable release (attributes read for the row lifetime, the held
 # O_PATH descriptor taken; the flush records nothing; no xattr read, as that
 # GETXATTR completed the recorded set: row F3014),
 # "Attributes while a file is open for writing".
 strace_op write dd if=/dev/zero of="$MNT/wr" bs=4096 count=4 conv=notrunc
-strace_golden write write <<'EOT'
-open_by_handle_at(backing)
-statx(backing)
-openat(procfd)
-ioctl(backing)
-close(backing)
-statx(backing)
-getxattr(procfd) !ENODATA
-statx(backing)
-sync_file_range(backing)
-openat(procfd)
-close(backing)
-EOT
+strace_golden write write </tests/syscall_traces_write.golden
 strace_budget budget-write write
 
 # FSYNC of a written file: first two GETATTRs, each a statx of the held
@@ -309,7 +298,7 @@ strace_op touch touch "$MNT/chm"
 strace_golden touch touch </tests/syscall_traces_touch.golden
 
 # READ (step 23.8): cat opens, reads and closes. The open reopens the file by
-# handle (open_by_handle_at O_RDWR, the identity check: statx, generation)
+# handle (open_by_handle_at O_RDONLY, the identity check: statx, generation)
 # and holds it, its attributes unknown (a cache write, no backing call); the
 # read goes through passthrough (no line); the FLUSH records nothing; the
 # last RELEASE reads the attributes through the held descriptor (statx), the

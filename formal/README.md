@@ -2059,8 +2059,8 @@ but the trace does not follow one yet).
   link-time fault (`//dcfs`'s `TRACE_DAEMON_WRAPS`), and passes only if
   validation rejects the trace of the kind it breaks: `forget_one_more`
   (a FORGET takes a lookup more) a nodeid's at its `forget`,
-  `recheck_blind` (the immutable flag hidden from the re-check of a
-  writable open) a file's at that `open`, `generation_moves` (a lookup
+  `recheck_blind` (the backing's refusal of a writable open of an
+  immutable file hidden) a file's at that `open`, `generation_moves` (a lookup
   gives its row a new generation) an identity's at its next `reply`.
   `//test/qemu:trace_daemon_unfaulted_test` runs the same driver on the
   unfaulted daemon, whose every trace must be valid. The driver drops the
@@ -3588,18 +3588,19 @@ By hand, as above, with `MCreval` (or a variant module) instead of `MC`:
 | `bF` | F's permission state on the backing filesystem: `w` (its mode bits and ACL let the caller write), `imm`, `app` (`FS_IMMUTABLE_FL`, `FS_APPEND_FL`) | the backing file |
 | `cF` | dcfs's cached attributes of F: `valid`, and `w` | `inodes.attrs_valid`, the cached mode and owner |
 | `kAttr` | the kernel's cached attributes of F (model-only: no event observes them) | the FUSE inode's attributes, kept until dropped (`kKernelCacheTimeout` is infinite) |
-| `sfd` | F's shared backing fd: none, `"rw"` (opened `O_RDWR`) or `"ro"`; `chg` is only for `BugRecheckOnlyIfChanged` | `DirCacheFS::BackingFile::fd`, `writable` |
-| `wfd` | the write fd beside a read-only shared fd: none, `"plain"`, `"append"` | `BackingFile::write_fd`, `write_fd_appends` |
-| `hs` | dcfs's open handles of F: mode (`"r"`, `"w"`, `"wa"`: with `O_APPEND`), and whether the backing filesystem's flags (`fl`) and mode (`ml`) allowed it when it was granted | `open_files_` |
+| `sfd` | F's shared backing fd: none or `"ro"`; `pt`: the kernel's own open files alone say who writes F (passthrough, on a filesystem that tells no write error at a close); `chg` is only for `BugRecheckOnlyIfChanged` | `DirCacheFS::BackingFile::fd`, `KeepsWriteFd` |
+| `wfd` | the write fd beside the shared fd, without `pt`: none, `"plain"`, `"append"` | `BackingFile::write_fd`, `write_fd_appends` |
+| `hs` | dcfs's open handles of F: `"open"`, or `"closing"` (the program's close(2) has returned, its RELEASE has not come); mode (`"r"`, `"w"`, `"wa"`: with `O_APPEND`), and whether the backing filesystem's flags (`fl`) and mode (`ml`) allowed it when it was granted | `open_files_` |
 | `lastOpen`, `writeErr` | history: the last OPEN's outcome (who refused it, if anyone, and what the backing filesystem would have said at that moment), and whether a write through dcfs went wrong | (checking only) |
 | `bD`, `cD` | D on the backing filesystem (its casefold flag, the names stored in it: `"a"` and `"A"`, which casefold makes one), and dcfs's cached answer for each name (a complete listing records the names it did not list as absent) | the backing directory; `dentries`, `children_complete` |
 | `changes` | changes of the backing state so far (the bound) | (checking only) |
 
 | Action | What it does | dcfs |
 |---|---|---|
-| `Open(h, m)` | The kernel's `default_permissions` check (its cached attributes, or a GETATTR that dcfs answers from its cache or a fresh statx); then a fresh shared fd (`O_RDWR` as root, `O_RDONLY` if the flags refuse it), or the existing one: if read-write, the GETFLAGS re-check (EPERM on immutable, or append-only without `O_APPEND`); if read-only, a reopen with the open's mode, which becomes the write fd (the first writer's, replaced only by one without `O_APPEND`). A writable open marks F's attributes unknown | `DirCacheFS::Open`, `MakeBackingFile`, `BeginWriting` |
+| `Open(h, m)` | The kernel's `default_permissions` check (its cached attributes, or a GETATTR that dcfs answers from its cache or a fresh statx); then a fresh shared fd (`O_RDONLY`), or the existing one. A writable open reopens it with the open's mode, which the backing filesystem may refuse (EPERM on immutable, or append-only without `O_APPEND`); without `pt` that becomes the write fd (the first writer's, replaced only by one without `O_APPEND`). A writable open marks F's attributes unknown | `DirCacheFS::Open`, `MakeBackingFile`, `BeginWriting` |
+| `Close(h)` | The program's last close(2) of `h` returns: with passthrough the kernel's own open file is gone; dcfs has heard nothing | |
 | `Release(h)` | The last writable release reads F's attributes from the fd (for the last FORGET) and drops the write fd; the last release closes the shared fd | `DirCacheFS::Release`, `EndWriting`, `ReadAttrsFromFd` |
-| `Write(h)` | dcfs writes for an open through `WriteFd()` (EBADF with none; an appending one for an open without `O_APPEND` writes at the end) | `Write` (fallback), `Fallocate`, `CopyFileRange` |
+| `Write(h)` | dcfs writes for an open through the write fd, or with `pt` through one opened for the call (EBADF with none; an appending one for an open without `O_APPEND` writes at the end) | `Write` (fallback), `Fallocate`, `CopyFileRange` |
 | `Getattr` | A GETATTR when the kernel has nothing cached | `Getattr`, `FreshAttr` |
 | `Chmod(v)` | A chmod through dcfs (refused by the backing filesystem on an immutable or append-only file); the reply goes into the kernel's cache | `Setattr` |
 | `SetFlags(imm, app)` | `FS_IOC_SETFLAGS` of F through dcfs | `Ioctl` |
@@ -3615,7 +3616,9 @@ By hand, as above, with `MCreval` (or a variant module) instead of `MC`:
 | `OpenModeExact`, `OpenModeNeverGrantsMore` | invariant | The kernel's check, which reads cached attributes, refuses exactly when F's mode does; never grants what the mode refuses |
 | `HeldFlagsLegit`, `HeldModeLegit` | invariant | Every writable open dcfs holds was allowed when it was granted |
 | `WriteFdHeld`, `WriteFdKeepsOffsets`, `WritesUseAWritableFd` | invariant | With a writable open, dcfs has a descriptor that can carry its writes, one that does not append if some writable open does not; every write went through one |
-| `WriteFdOnlyBesideWriters` | invariant | The write fd exists only beside writable opens over a read-only shared fd (it goes with the last writable release) |
+| `WriteFdOnlyBesideWriters` | invariant | The write fd exists only beside writable opens, without `pt` (it goes with the last writable release) |
+| `ExecRefusedWhileWritten` | invariant | While a program has F open for writing, an exec of F from the backing's own path is refused (ETXTBSY), as natively |
+| `ExecRefusedOnlyWhileWritten` | invariant | ... and at no other time; without `pt`, not before the last writer's RELEASE, which close(2) does not wait for |
 | `DirCacheNeverWrong` | invariant | A cached answer for a name of D agrees with a lookup on the backing directory |
 | `CachedModeCurrent`, `KernelModeCurrent` | invariant | dcfs's and the kernel's cached mode agree with F's |
 | `NothingGrantsMore` | invariant | `OpenExact`, `HeldFlagsLegit`, `HeldModeLegit`, `WritesUseAWritableFd` and `DirCacheNeverWrong`: the phase's invariant |
@@ -3628,23 +3631,22 @@ go wrong.
 `OutOfBand` is a constant. dcfs requires exclusive access
 (`docs/design.md`, "Assumptions"), so the real configuration has it
 FALSE; with it TRUE, the model says what breaks without that rule. The
-flags part does not break (`MC_reval_oob.cfg`): the GETFLAGS re-check and
-the reopen ask the backing file, so they see a `chattr` made by anyone.
+flags part does not break (`MC_reval_oob.cfg`): the reopen asks the backing
+file, so it sees a `chattr` made by anyone.
 The mode part and D's cached answers do (`limitations/`).
 
 ### Configurations
 
-Distinct states from TLC's report (run of 2026-10-07 on russ's machine, 2
-workers; a violating run's count varies a little with the workers'
-order). `MCreval.tla` adds the symmetry of the handles, for safety
-checking only.
+Distinct states from TLC's report (run of 2026-12-26 on russ's machine; a
+violating run's count varies a little with the workers' order).
+`MCreval.tla` adds the symmetry of the handles, for safety checking only.
 
 | Configuration | Test (tier) | Checks | States | Time |
 |---|---|---|---|---|
-| `MC_reval.cfg` | `reval_test` (medium) | 2 handles, 3 changes, through dcfs only; every invariant | 69,104 | ~15 s |
-| `MC_reval_oob.cfg` | `reval_oob_test` (medium) | as above with `OutOfBand`; the flags part: `OpenFlagsExact`, `HeldFlagsLegit`, `WriteFd*`, `WritesUseAWritableFd` | 442,736 | ~45-70 s |
-| `MC_reval_liveness.cfg` | `reval_liveness_test` (medium) | 2 changes, no symmetry; `CachedDecisionsConverge` and `NothingGrantsMore`. A smoke check: without `OutOfBand` the safety invariants already force the property in every state, so it holds trivially here; its content is `limitations/out_of_band_stale` | 67,632 | ~20 s |
-| `known_bugs/reval_recheck_if_changed_exclusive.cfg` | `reval_recheck_if_changed_exclusive_test` (medium) | `BugRecheckOnlyIfChanged` without `OutOfBand`: no violation | 69,104 | ~15 s |
+| `MC_reval.cfg` | `reval_test` (medium) | 2 handles, 3 changes, through dcfs only; every invariant | 192,688 | ~8 s |
+| `MC_reval_oob.cfg` | `reval_oob_test` (medium) | as above with `OutOfBand`; the flags part: `OpenFlagsExact`, `HeldFlagsLegit`, `WriteFd*`, `WritesUseAWritableFd` | 1,008,072 | ~17 s |
+| `MC_reval_liveness.cfg` | `reval_liveness_test` (medium) | 2 changes, no symmetry; `CachedDecisionsConverge` and `NothingGrantsMore`. A smoke check: without `OutOfBand` the safety invariants already force the property in every state, so it holds trivially here; its content is `limitations/out_of_band_stale` | 223,936 | ~11 s |
+| `known_bugs/reval_recheck_if_changed_exclusive.cfg` | `reval_recheck_if_changed_exclusive_test` (medium) | `BugRecheckOnlyIfChanged` without `OutOfBand`: no violation | 192,688 | ~8 s |
 
 Coverage (`-coverage 1` on `MC_reval.cfg`): every action fires. `Write`,
 `Getattr`, `LookupD` and `ListD` add no distinct state there (a write
@@ -3659,12 +3661,14 @@ Each is a test that passes only if TLC reports the expected violation
 
 | Variant | Bug | Expected | The counterexample |
 |---|---|---|---|
-| `known_bugs/reval_no_recheck` | a writable open sharing a read-write fd took the fd's mode (before step 23.7; review L-b) | `OpenFlagsExact` | open `O_WRONLY` (shared fd `O_RDWR`); `chattr +i` through dcfs; open `O_WRONLY` granted |
+| `known_bugs/reval_no_recheck` | a writable open beside a writer was not asked about again (before step 23.7; review L-b) | `OpenFlagsExact` | open `O_WRONLY`; `chattr +i` through dcfs; open `O_WRONLY` granted |
 | `known_bugs/reval_recheck_if_changed` | the declined fix: re-check only after a flag change through dcfs; with `OutOfBand` | `OpenFlagsExact` | open `O_WRONLY`; `chattr +a` (and `chmod a-w`) behind dcfs's back; open `O_WRONLY` granted |
 | `known_bugs/reval_casefold_passed_through` | `SETFLAGS` changing `FS_CASEFOLD_FL` forwarded (review M1) | `DirCacheNeverWrong` | `a` cached absent; `chattr +F` of the empty D; create `A`; `a` still absent while the backing finds `A` |
-| `known_bugs/reval_no_write_fd` | no write fd beside a read-only shared fd (review L1) | `WriteFdHeld` | open `O_WRONLY \| O_APPEND` of an append-only file: the shared fd falls back to `O_RDONLY`, the open is allowed, nothing can carry its writes |
+| `known_bugs/reval_no_write_fd` | no write fd beside the shared fd (review L1) | `WriteFdHeld` | open `O_WRONLY` without passthrough: the open is allowed, nothing can carry its writes |
 | `known_bugs/reval_write_fd_last_writer` | each writable open replaced the write fd (review L-a) | `WriteFdKeepsOffsets` | a read-only shared fd; open `O_WRONLY` (write fd plain); open `O_WRONLY \| O_APPEND`: the write fd appends, for both |
 | `known_bugs/reval_write_fd_never_dropped` | not historical: the write fd kept past the last writable release (before `WriteFdOnlyBesideWriters`, such a model passed every configuration; only trace validation caught it) | `WriteFdOnlyBesideWriters` | a read-only shared fd; open `O_WRONLY` (a write fd); release it with the read-only open still there: the write fd stays |
+| `known_bugs/reval_shared_fd_writes` | the shared fd was opened `O_RDWR` (F3096) | `ExecRefusedOnlyWhileWritten` | open `O_RDONLY`: an exec of F from the backing's own path is refused |
+| `known_bugs/reval_write_fd_beside_passthrough` | not historical: the write fd kept with passthrough too, until the RELEASE | `WriteFdOnlyBesideWriters` | open `O_WRONLY` with passthrough: a write fd is there, which outlives the program's close(2) |
 | `limitations/out_of_band_mode` | `OutOfBand`: a chmod behind dcfs's back | `OpenModeNeverGrantsMore` | the kernel has F's attributes cached (writable); `chmod a-w` on the backing file; open `O_WRONLY` granted (dcfs's own cached mode does the same once the kernel asks it, and dcfs opens as root) |
 | `limitations/out_of_band_casefold` | `OutOfBand`: `chattr +F` behind dcfs's back | `DirCacheNeverWrong` | as the casefold bug, with the flag set directly on the backing directory |
 | `limitations/out_of_band_stale` | `OutOfBand`: nothing revalidates a cached record | `CachedDecisionsConverge` (liveness) | a change behind dcfs's back, after which nothing has to happen that invalidates the stale cached mode |
@@ -3693,7 +3697,7 @@ trace leaves `bF.w` free.
 | `oob` | the test (`TraceRecorder::NoteOutOfBand`), after changing the backing file directly | `T_OutOfBand`: any change of F's mode and flags |
 
 Each `open` and `release` line carries the shared backing fd the code left
-(`fd`: none, `rw` or `ro`, the write fd, the outstanding opens and writable
+(`fd`: none or `ro`, the write fd, the outstanding opens and writable
 opens), which the model's must equal. What no event observes, and stays
 model-only: the kernel's cached attributes and every permission decision
 it takes from them, dcfs's cached mode (a file's `attrs_valid` changes at
@@ -3744,7 +3748,7 @@ For example, against `BugNoRecheck`:
 
 ```
 trace_validate: rejected: reval/t@2: the model explains 3 of 10 events; the first it cannot (event 4):
-  {"i":5,"c":"FileOpened","ev":"open","mode":"w","shared":true,"errno":1,"fd":{"sfd":"rw","wfd":"none","refs":1,"wrefs":1}}
+  {"i":5,"c":"FileOpened","ev":"open","mode":"w","shared":true,"errno":1,"fd":{"sfd":"ro","wfd":"plain","refs":1,"wrefs":1}}
 ```
 
 ## The lifetime model

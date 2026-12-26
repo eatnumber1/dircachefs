@@ -278,6 +278,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_reval_no_recheck_test": "small",  # 9,441
     "known_bug_reval_no_write_fd_test": "small",  # 1,356
     "known_bug_reval_recheck_if_changed_test": "small",  # 23,551
+    "known_bug_reval_shared_fd_writes_test": "small",
+    "known_bug_reval_write_fd_beside_passthrough_test": "small",
     "known_bug_reval_write_fd_last_writer_test": "small",  # 46,077
     "known_bug_reval_write_fd_never_dropped_test": "small",  # 4,352
     "known_bug_spinup_getattr_reads_backing_test": "small",  # 5

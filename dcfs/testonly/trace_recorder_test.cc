@@ -648,9 +648,9 @@ TEST_F(TraceRecorderTest, IoctlOfADirectoryIsAGetattrOrAnAttributeChange) {
 
 constexpr InodeId kFile = 50;
 
-SharedFd ReadWrite(int refs, int writable_refs) {
+SharedFd WithWriteFd(int refs, int writable_refs) {
   return {.held = true,
-          .writable = true,
+          .write_fd = SharedFd::WriteFd::kPlain,
           .refs = refs,
           .writable_refs = writable_refs};
 }
@@ -661,18 +661,18 @@ SharedFd ReadWrite(int refs, int writable_refs) {
 TEST_F(TraceRecorderTest, FileTraceBeginsAtAnOpenWithoutASharedFd) {
   StartTrace(/*files=*/false);
   recorder_->FileOpened(ctx_, kFile, O_RDWR, /*shared=*/false, absl::OkStatus(),
-                        ReadWrite(1, 1));
+                        WithWriteFd(1, 1));
   EXPECT_THAT(FileLines(kFile), IsEmpty());
 
   StartTrace(/*files=*/true);
   recorder_->FileOpened(ctx_, kFile, O_RDONLY, /*shared=*/true,
-                        absl::OkStatus(), ReadWrite(2, 1));
+                        absl::OkStatus(), WithWriteFd(2, 1));
   recorder_->NoteOutOfBand(kFile);
   EXPECT_THAT(FileLines(kFile), IsEmpty());
 
   constexpr InodeId kOther = 51;
   recorder_->FileOpened(ctx_, kOther, O_WRONLY | O_APPEND, /*shared=*/false,
-                        absl::OkStatus(), ReadWrite(1, 1));
+                        absl::OkStatus(), WithWriteFd(1, 1));
   recorder_->NoteOutOfBand(kOther);
   recorder_->FileReleased(ctx_, kOther, /*writable=*/true, {});
   const std::vector<std::string> lines = FileLines(kOther);
@@ -680,7 +680,7 @@ TEST_F(TraceRecorderTest, FileTraceBeginsAtAnOpenWithoutASharedFd) {
   EXPECT_THAT(lines[0], HasSubstr("\"ev\":\"begin\""));
   EXPECT_THAT(lines[1], AllOf(HasSubstr("\"ev\":\"open\",\"mode\":\"wa\""),
                               HasSubstr("\"shared\":false,\"errno\":0"),
-                              HasSubstr("{\"sfd\":\"rw\",\"wfd\":\"none\","
+                              HasSubstr("{\"sfd\":\"ro\",\"wfd\":\"plain\","
                                         "\"refs\":1,\"wrefs\":1}")));
   EXPECT_THAT(lines[2], HasSubstr("\"ev\":\"oob\""));
   EXPECT_THAT(lines[3], AllOf(HasSubstr("\"ev\":\"release\",\"writable\":true"),
@@ -692,14 +692,14 @@ TEST_F(TraceRecorderTest, FileTraceBeginsAtAnOpenWithoutASharedFd) {
 TEST_F(TraceRecorderTest, FileOpenFailingOtherwiseThanEpermIsCut) {
   StartTrace(/*files=*/true);
   recorder_->FileOpened(ctx_, kFile, O_RDWR, /*shared=*/false, absl::OkStatus(),
-                        ReadWrite(1, 1));
+                        WithWriteFd(1, 1));
   recorder_->FileOpened(ctx_, kFile, O_WRONLY, /*shared=*/true,
-                        ErrnoToStatus(EPERM, "immutable"), ReadWrite(1, 1));
+                        ErrnoToStatus(EPERM, "immutable"), WithWriteFd(1, 1));
   EXPECT_THAT(FileLines(kFile),
               Contains(HasSubstr("\"mode\":\"w\",\"shared\":true,"
                                  "\"errno\":1,")));
   recorder_->FileOpened(ctx_, kFile, O_WRONLY, /*shared=*/true,
-                        ErrnoToStatus(ESTALE, "gone"), ReadWrite(1, 1));
+                        ErrnoToStatus(ESTALE, "gone"), WithWriteFd(1, 1));
   recorder_->FileReleased(ctx_, kFile, /*writable=*/true, {});
   const std::vector<std::string> lines = FileLines(kFile);
   ASSERT_FALSE(lines.empty());
@@ -714,7 +714,7 @@ TEST_F(TraceRecorderTest, FileOpenFailingOtherwiseThanEpermIsCut) {
 TEST_F(TraceRecorderTest, FileRequestsBecomeLinesOfItsTrace) {
   StartTrace(/*files=*/true);
   recorder_->FileOpened(ctx_, kFile, O_RDWR, /*shared=*/false, absl::OkStatus(),
-                        ReadWrite(1, 1));
+                        WithWriteFd(1, 1));
   FileRequest({.op = Op::kIoctl,
                .ino = kFile,
                .flags = FS_IOC_SETFLAGS,
@@ -1402,9 +1402,9 @@ TEST_F(TraceRecorderTest, APathOfAFileWithTwoNamesIsTheFirstInOrder) {
   ASSERT_THAT(LinkDentry(ctx_, d1, "a", f), IsOk());
   StartTrace(/*files=*/true);
   recorder_->FileOpened(ctx_, f, O_RDWR, /*shared=*/false, absl::OkStatus(),
-                        ReadWrite(1, 1));
+                        WithWriteFd(1, 1));
   recorder_->FileOpened(ctx_, f, O_WRONLY, /*shared=*/true,
-                        ErrnoToStatus(ESTALE, "gone"), ReadWrite(1, 1));
+                        ErrnoToStatus(ESTALE, "gone"), WithWriteFd(1, 1));
   EXPECT_THAT(FileLines(f), Contains(AllOf(HasSubstr("\"ev\":\"cut\""),
                                            HasSubstr("\"path\":\"/d1/a\""))));
 }
@@ -1437,9 +1437,9 @@ TEST_F(TraceRecorderTest, ACutLineCarriesThePathWhereItsTraceBegan) {
   ASSERT_THAT(LinkDentry(ctx_, d1, "f", f), IsOk());
   StartTrace(/*files=*/true);
   recorder_->FileOpened(ctx_, f, O_RDWR, /*shared=*/false, absl::OkStatus(),
-                        ReadWrite(1, 1));
+                        WithWriteFd(1, 1));
   recorder_->FileOpened(ctx_, f, O_WRONLY, /*shared=*/true,
-                        ErrnoToStatus(ESTALE, "gone"), ReadWrite(1, 1));
+                        ErrnoToStatus(ESTALE, "gone"), WithWriteFd(1, 1));
   EXPECT_THAT(FileLines(f), Contains(AllOf(HasSubstr("\"ev\":\"cut\""),
                                            HasSubstr("\"path\":\"/d1/f\""))));
   ASSERT_THAT(InvalidateInode(ctx_, f), IsOk());

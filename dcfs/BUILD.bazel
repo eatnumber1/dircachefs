@@ -4306,9 +4306,8 @@ TRACE_DAEMON_WRAPS = {
         "IKNS_9ForgetOneELm18446744073709551615EEE",
     ],
     "recheck_blind": [
-        # IoctlFd(const FileDescriptor &, unsigned, string_view, size_t).
-        "_ZN4dcfs7IoctlFdERKNS_14FileDescriptorEjNSt3__117basic_string_" +
-        "viewIcNS3_11char_traitsIcEEEEm",
+        # ReopenFd(const FileDescriptor &, int).
+        "_ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi",
     ],
     "generation_moves": [
         # LookupOrPopulate.

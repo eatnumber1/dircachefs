@@ -271,6 +271,9 @@
 //test/qemu:deployment_systemd_test | systemd_image | runner flag --systemd-image (the cloud image with the NFS userland, three boots)
 //test/qemu:deployment_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:deployment_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:destroy_open_file_test | module_overlay | the modules bundle has overlay
+//test/qemu:destroy_open_file_test_6_12 | module_overlay | the modules bundle has overlay
+//test/qemu:destroy_open_file_test_latest | module_overlay | the modules bundle has overlay
 //test/qemu:destroy_test | io_counters | guest/destroy.sh:125 compares the disk's sectors-read counter for a verdict
 //test/qemu:dio_alignment_test | io_counters | guest/dio_alignment_test.cc:116 reads a block device's stat file for the sectors it read and wrote
 //test/qemu:dio_alignment_test | module_btrfs | the modules bundle has btrfs

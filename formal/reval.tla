@@ -54,7 +54,8 @@
 (*  - The kernel's attribute cache (kAttr) is model-only: no protocol     *)
 (*    event observes it, and trace validation leaves it free.             *)
 (*  - dcfs's own writes (fallback writes, fallocate, copy_file_range) go  *)
-(*    through BackingFile::WriteFd(); passthrough writes are the kernel's *)
+(*    through the write fd, or with passthrough through one opened for    *)
+(*    the call and closed in it; passthrough writes are the kernel's      *)
 (*    and are allowed by the FUSE file's own mode, which is the open's.   *)
 (*    A write is not re-checked against the flags (POSIX: an open         *)
 (*    descriptor keeps its rights); where the kernel does check at write  *)
@@ -73,9 +74,11 @@ CONSTANTS
     BugNoRecheck,             \* a writable open reuses the shared fd's mode
     BugRecheckOnlyIfChanged,  \* ... only after a flag change through dcfs
     BugCasefoldPassedThrough, \* SETFLAGS changing FS_CASEFOLD_FL is forwarded
-    BugNoWriteFd,             \* no write fd beside a read-only shared fd
+    BugNoWriteFd,             \* no write fd beside the shared fd
     BugWriteFdLastWriter,     \* each writable open replaces the write fd
-    BugWriteFdNeverDropped    \* the last writable release keeps the write fd
+    BugWriteFdNeverDropped,   \* the last writable release keeps the write fd
+    BugSharedFdWrites,        \* the shared fd is O_RDWR, a reader's too
+    BugWriteFdBesidePassthrough \* ... and with passthrough it is kept as well
 
 None == "none"
 
@@ -97,8 +100,6 @@ BStates == [w : BOOLEAN, imm : BOOLEAN, app : BOOLEAN]
 FlagsAllow(b, m) == Writes(m) => (~b.imm /\ (b.app => m = "wa"))
 \* Its permission check on the mode (generic_permission), for the caller.
 ModeAllows(b, m) == Writes(m) => b.w
-\* Whether dcfs's own open O_RDWR (as root: no mode check) succeeds.
-RootRW(b) == FlagsAllow(b, "w")
 
 -----------------------------------------------------------------------------
 (* The backing directory D.                                                *)
@@ -116,8 +117,8 @@ VARIABLES
     bF,        \* F's backing permission state (BStates)
     cF,        \* dcfs's cached attributes of F: [valid, w] (attrs_valid, mode)
     kAttr,     \* the kernel's cached attributes of F: [valid, w]; model-only
-    sfd,       \* F's shared backing fd: [st: "none", "rw" or "ro", chg]
-    wfd,       \* the write fd beside a read-only sfd: None, "plain", "append"
+    sfd,       \* F's shared backing fd, O_RDONLY: [st: "none" or "ro", chg, pt]
+    wfd,       \* the write fd beside it: None, "plain", "append"
     hs,        \* hs[h]: dcfs's open handle h of F
     lastOpen,  \* the outcome of the last OPEN of F (history)
     writeErr,  \* "none", or how a write through dcfs went wrong (history)
@@ -127,12 +128,18 @@ VARIABLES
 
 \* sfd.chg: a flag change went through dcfs since sfd was opened. The code
 \* keeps no such thing; BugRecheckOnlyIfChanged's re-check would need it.
+\* sfd.pt: whether the kernel's own files alone say who writes F: it granted
+\* passthrough (BackingFile::backing_id, one answer for all the opens there
+\* are), and the backing tells no write error at a close (flushes_at_close,
+\* NFS: there dcfs keeps its write fd to hear them, passthrough or not).
 \* (Every variable keeps one type: TLC cannot compare a string with a
 \* record, hence NoFd and NoOpen rather than None.)
-\* hs[h] = [st: "open" or "closed", m: its mode, fl, ml: whether the
-\* backing filesystem's flags and mode allowed it when it was granted].
+\* hs[h] = [st: "open", "closing" (the program's close(2) has returned, and
+\* dcfs has not had the RELEASE, which close(2) does not wait for) or
+\* "closed", m: its mode, fl, ml: whether the backing filesystem's flags and
+\* mode allowed it when it was granted].
 \* lastOpen = [m: mode, by: who refused it ("granted": nobody; "kernel": the
-\* default_permissions check, EACCES; "dcfs": the GETFLAGS re-check, EPERM;
+\* default_permissions check, EACCES;
 \* "backing": the backing filesystem's own open, EPERM; "-": no OPEN yet),
 \* fl, ml: whether the backing filesystem's flags and mode allowed it at
 \* that moment].
@@ -144,26 +151,38 @@ vars == <<bF, cF, kAttr, sfd, wfd, hs, lastOpen, writeErr, bD, cD, changes>>
 Unknown == [valid |-> FALSE, w |-> FALSE]
 Known(v) == [valid |-> TRUE, w |-> v]
 Closed == [st |-> "closed", m |-> "r", fl |-> TRUE, ml |-> TRUE]
-NoFd == [st |-> "none", chg |-> FALSE]
+NoFd == [st |-> "none", chg |-> FALSE, pt |-> FALSE]
 NoOpen == [m |-> "r", by |-> "-", fl |-> TRUE, ml |-> TRUE]
 Held(s) == s.st # "none"
-RW(s) == s.st = "rw"
 
-OpenHandles == {h \in Handles : hs[h].st = "open"}
+\* The opens dcfs counts: until their RELEASE.
+OpenHandles == {h \in Handles : hs[h].st # "closed"}
 \* The writable opens: while there is one, F is in Context::open_for_write
 \* and its cached attributes stay unknown (DirCacheFS::BeginWriting).
 Writers == {h \in OpenHandles : Writes(hs[h].m)}
+\* Those a program still has.
+ProgramWriters == {h \in Writers : hs[h].st = "open"}
+\* Whether an exec of F from the backing's own path is refused (ETXTBSY): an
+\* open file on it may write (include/linux/fs.h:get_write_access). dcfs's own
+\* may be one; with passthrough each writer's is the kernel's, which closes it
+\* before close(2) returns (fs/fuse/file.c:fuse_prepare_release, Linux
+\* v7.3-rc7).
+BackingBusy ==
+    \/ wfd # None
+    \/ BugSharedFdWrites /\ Held(sfd)
+    \/ sfd.pt /\ ProgramWriters # {}
 
 TypeOK ==
     /\ bF \in BStates
     /\ cF \in {Unknown} \cup {Known(v) : v \in BOOLEAN}
     /\ kAttr \in {Unknown} \cup {Known(v) : v \in BOOLEAN}
-    /\ sfd \in [st : {"none", "rw", "ro"}, chg : BOOLEAN]
+    /\ sfd \in [st : {"none", "ro"}, chg : BOOLEAN, pt : BOOLEAN]
     /\ wfd \in {None, "plain", "append"}
     /\ hs \in [Handles -> {Closed} \cup
-                 [st : {"open"}, m : Modes, fl : BOOLEAN, ml : BOOLEAN]]
+                 [st : {"open", "closing"}, m : Modes,
+                  fl : BOOLEAN, ml : BOOLEAN]]
     /\ lastOpen \in [m : Modes,
-                     by : {"-", "granted", "kernel", "dcfs", "backing"},
+                     by : {"-", "granted", "kernel", "backing"},
                      fl : BOOLEAN, ml : BOOLEAN]
     /\ writeErr \in {"none", "ebadf", "appends"}
     /\ bD \in [cf : BOOLEAN, ents : SUBSET Names]
@@ -191,14 +210,15 @@ KernelAfterAsk ==
     IF kAttr.valid THEN kAttr
     ELSE IF Writers = {} THEN Known(Served) ELSE Unknown
 
-\* Whether a writable open sharing a read-write fd asks the backing
-\* filesystem again (the GETFLAGS re-check of step 23.7, review L-b).
+\* Whether a writable open beside another one asks the backing filesystem
+\* again (review L-b): the code does, by its own reopen, wherever F can have
+\* the flags modelled here (BackingFilesystem::has_inode_flags; NFS has none).
 Recheck(s) ==
     /\ ~BugNoRecheck
     /\ BugRecheckOnlyIfChanged => s.chg
 
-\* The write fd after an allowed writable open in mode m beside a read-only
-\* shared fd: the first writer's, replaced only by one without O_APPEND
+\* The write fd after an allowed writable open in mode m of a file without
+\* passthrough: the first writer's, replaced only by one without O_APPEND
 \* (review L-a).
 WfdAfter(m) ==
     IF BugNoWriteFd THEN wfd
@@ -219,28 +239,24 @@ OpenF(h, m) ==
            c1 == CacheAfterAsk
            k1 == KernelAfterAsk
            fresh == ~Held(sfd)
-           \* The shared fd this open uses: one made now (MakeBackingFile:
-           \* O_RDWR as root, falling back to O_RDONLY if the flags refuse
-           \* it), or the one already there.
-           rw == IF fresh THEN RootRW(bF) ELSE RW(sfd)
            by == CASE Writes(m) /\ ~Decision -> "kernel"
                    [] ~Writes(m) -> "granted"
-                   \* An O_RDWR open made for this one: the backing
-                   \* filesystem just allowed writing.
-                   [] rw /\ fresh -> "granted"
-                   \* A read-write fd that was already there: the GETFLAGS
-                   \* re-check (EPERM as may_open would), unless skipped.
-                   [] rw -> IF Recheck(sfd) /\ ~fl THEN "dcfs" ELSE "granted"
-                   \* A read-only one: reopened through /proc/self/fd with
-                   \* this open's mode, which the backing filesystem checks.
+                   \* Beside a writer whose rights are enough for this open,
+                   \* unless it asks again.
+                   [] /\ \E g \in Writers : hs[g].m \in {"w", m}
+                      /\ ~Recheck(sfd) -> "granted"
+                   \* The shared fd reopened through /proc/self/fd with this
+                   \* open's mode, which the backing filesystem checks.
                    [] OTHER -> IF fl THEN "granted" ELSE "backing"
        IN /\ lastOpen' = [m |-> m, by |-> by, fl |-> fl, ml |-> ml]
           /\ kAttr' = k1
           /\ IF by = "granted"
-             THEN /\ sfd' = IF ~fresh THEN sfd
-                            ELSE [st |-> IF rw THEN "rw" ELSE "ro",
-                                  chg |-> FALSE]
-                  /\ wfd' = IF Writes(m) /\ ~rw THEN WfdAfter(m) ELSE wfd
+             THEN \E pt \in BOOLEAN :
+                  /\ sfd' = IF ~fresh THEN sfd
+                            ELSE [st |-> "ro", chg |-> FALSE, pt |-> pt]
+                  /\ wfd' = IF /\ Writes(m)
+                               /\ ~sfd'.pt \/ BugWriteFdBesidePassthrough
+                            THEN WfdAfter(m) ELSE wfd
                   /\ hs' = [hs EXCEPT ![h] = [st |-> "open", m |-> m,
                                                fl |-> fl, ml |-> ml]]
                   \* A writable open is phase 1 of the writes through it
@@ -252,12 +268,20 @@ OpenF(h, m) ==
                   /\ cF' = c1
     /\ UNCHANGED writeErr
 
+\* The program's last close(2) of handle h returns: with passthrough the
+\* kernel has let go of its backing file; dcfs has done nothing yet.
+CloseF(h) ==
+    /\ hs[h].st = "open"
+    /\ hs' = [hs EXCEPT ![h].st = "closing"]
+    /\ UNCHANGED <<bF, cF, kAttr, sfd, wfd, lastOpen, writeErr>>
+
 \* A RELEASE of handle h (DirCacheFS::Release). The last writable one is
 \* the end of the writes (EndWriting, then a read of the fd for the last
-\* FORGET: ReadAttrsFromFd) and drops the write fd; the last one closes the shared fd, refreshing
-\* unknown attributes from it first.
+\* FORGET: ReadAttrsFromFd) and drops the write fd; the last one closes the
+\* shared fd, refreshing unknown attributes from it first.
+\* (From "open" too: a trace does not see the close.)
 ReleaseF(h) ==
-    /\ hs[h].st = "open"
+    /\ hs[h].st # "closed"
     /\ UNCHANGED bF
     /\ LET rest == OpenHandles \ {h}
            lastWriter == Writes(hs[h].m) /\ \A g \in rest : ~Writes(hs[g].m)
@@ -268,15 +292,18 @@ ReleaseF(h) ==
           /\ sfd' = IF rest = {} THEN NoFd ELSE sfd
     /\ UNCHANGED <<kAttr, lastOpen, writeErr>>
 
-\* dcfs writes for handle h through BackingFile::WriteFd() (a fallback
-\* WRITE, FALLOCATE, COPY_FILE_RANGE): the shared fd if read-write, else
-\* the write fd. None: EBADF (review L1). An O_APPEND one for an open
+\* dcfs writes for handle h (a fallback WRITE, FALLOCATE, COPY_FILE_RANGE):
+\* through the write fd, or with passthrough through one opened for the call
+\* in the handle's mode. None: EBADF (review L1). An O_APPEND one for an open
 \* without O_APPEND: copy_file_range refuses it and pwrite lands at the
-\* end (review L-a).
+\* end (review L-a). (Not modelled: the flags may refuse the call's open where
+\* the handle keeps its rights, a chattr +a since. The code sees to that.)
 WriteF(h) ==
     /\ hs[h].st = "open" /\ Writes(hs[h].m)
     /\ UNCHANGED bF
-    /\ LET fd == IF RW(sfd) THEN "rw" ELSE wfd
+    /\ LET fd == IF sfd.pt
+                 THEN IF hs[h].m = "wa" THEN "append" ELSE "plain"
+                 ELSE wfd
        IN writeErr' = CASE fd = None -> "ebadf"
                         [] fd = "append" /\ hs[h].m = "w" -> "appends"
                         [] OTHER -> writeErr
@@ -385,6 +412,7 @@ Change == changes < MaxChanges /\ changes' = changes + 1
 Open(h, m) == OpenF(h, m) /\ UNCHANGED <<dirVars, changes>>
 Release(h) == ReleaseF(h) /\ UNCHANGED <<dirVars, changes>>
 Write(h) == WriteF(h) /\ UNCHANGED <<dirVars, changes>>
+Close(h) == CloseF(h) /\ UNCHANGED <<dirVars, changes>>
 Getattr == GetattrF /\ UNCHANGED <<dirVars, changes>>
 Chmod(v) ==
     /\ v # bF.w /\ Change /\ ChmodF(v) /\ UNCHANGED dirVars
@@ -423,7 +451,7 @@ OutOfBandChange ==
 
 Next ==
     \/ \E h \in Handles, m \in Modes : Open(h, m)
-    \/ \E h \in Handles : Release(h) \/ Write(h)
+    \/ \E h \in Handles : Close(h) \/ Release(h) \/ Write(h)
     \/ Getattr \/ Expire \/ EvictF
     \/ \E v \in BOOLEAN : Chmod(v)
     \/ \E imm, app \in BOOLEAN : SetFlags(imm, app)
@@ -464,17 +492,21 @@ HeldModeLegit == \A h \in Writers : hs[h].ml
 \* Every write dcfs made for an open went through a descriptor that can
 \* carry it, at the offset asked for.
 WritesUseAWritableFd == writeErr = "none"
-\* The state behind it: with a writable open, dcfs has a descriptor to
-\* write through, and one that does not append if some writable open does
-\* not.
+\* The state behind it: with a writable open and no passthrough, dcfs has a
+\* descriptor to write through, and one that does not append if some writable
+\* open does not.
 WriteFdHeld ==
-    Writers # {} => (RW(sfd) \/ (Held(sfd) /\ wfd # None))
-\* ... and only then: the write fd exists only beside writable opens over a
-\* read-only shared fd (it goes with the last writable release).
-WriteFdOnlyBesideWriters == wfd # None => (sfd.st = "ro" /\ Writers # {})
+    (Writers # {} /\ ~sfd.pt) => (Held(sfd) /\ wfd # None)
+\* ... and only then: it goes with the last writable release.
+WriteFdOnlyBesideWriters == wfd # None => (~sfd.pt /\ Writers # {})
 WriteFdKeepsOffsets ==
-    (sfd.st = "ro" /\ \E h \in Writers : hs[h].m = "w")
-      => wfd = "plain"
+    (~sfd.pt /\ \E h \in Writers : hs[h].m = "w") => wfd = "plain"
+\* An exec of F from the backing is refused while a program has F open for
+\* writing, and only then, as natively. Where dcfs keeps a write fd (~sfd.pt),
+\* it is refused up to the RELEASE too, for a moment after the last close(2).
+ExecRefusedWhileWritten == ProgramWriters # {} => BackingBusy
+ExecRefusedOnlyWhileWritten ==
+    BackingBusy => (IF sfd.pt THEN ProgramWriters # {} ELSE Writers # {})
 \* A cached answer for a name of D agrees with a lookup on the backing
 \* directory (negative entries and complete listings included).
 DirCacheNeverWrong ==

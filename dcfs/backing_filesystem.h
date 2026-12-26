@@ -114,6 +114,12 @@ struct BackingFilesystem {
   // btrfs and tmpfs have no such operation.
   bool flushes_at_close = true;
 
+  // Whether a file may be append-only or immutable (FS_APPEND_FL and
+  // FS_IMMUTABLE_FL), which refuses opens for writing that its mode allows.
+  // Generically it may. An NFS client has no such flags: it sets neither
+  // S_APPEND nor S_IMMUTABLE (fs/nfs, Linux v6.12, v6.18, v7.3-rc7).
+  bool has_inode_flags = true;
+
   // Whether FS_IOC_GETVERSION gives an inode's generation. Generically asked,
   // and unknown where it is no request of the filesystem's; an NFS client has
   // none, and the open that the question needs is a request to the server for

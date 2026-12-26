@@ -800,6 +800,39 @@ TEST(KernelFactsFuseRequestsTest, ACopyIsDecodedWhicheverWidthTheKernelSends) {
   }
 }
 
+// A copy answered EOPNOTSUPP is made by the kernel, with WRITEs, and the next
+// copy is asked for again: only ENOSYS turns the request off for the mount
+// (fs/fuse/file.c:fuse_copy_file_range and __fuse_copy_file_range, Linux
+// v7.3-rc7).
+TEST(KernelFactsFuseRequestsTest, ADeclinedCopyIsTheKernels) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("declined_copies", {}));
+  constexpr size_t kLength = 1000;
+  constexpr int kCopies = 2;
+  fuse->DeclineCopies();
+  auto copy = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor from,
+                     BackingOpenat(DirFd::kCwd, fuse->In("f"), O_RDONLY));
+    ASSIGN_OR_RETURN(FileDescriptor to,
+                     BackingOpenat(DirFd::kCwd, fuse->In("g"), O_RDWR));
+    for (int i = 0; i < kCopies; ++i) {
+      ASSIGN_OR_RETURN(size_t copied,
+                       BackingCopyFileRange(from, 0, to, kPage, kLength, 0));
+      if (copied != kLength) return InternalErrorBuilder() << "a short copy";
+    }
+    return absl::OkStatus();
+  };
+  ASSERT_THAT(fuse->Serve(copy), IsOk());
+  std::vector<DecodedRequest> all = fuse->Decoded();
+  EXPECT_THAT(FindAll<CopyFileRangeRequest>(all), ::testing::SizeIs(kCopies));
+  size_t written = 0;
+  for (const auto &[header, write] : FindAll<WriteRequest>(all)) {
+    EXPECT_EQ(header.nodeid, kOtherFile);
+    written += write.data.size();
+  }
+  EXPECT_EQ(written, kCopies * kLength);
+}
+
 // ---------------------------------------------------------------------------
 // FORGET and BATCH_FORGET
 // ---------------------------------------------------------------------------

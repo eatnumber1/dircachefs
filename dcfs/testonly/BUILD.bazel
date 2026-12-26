@@ -686,7 +686,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
-        "//bedrock:span_of",
+        "//bedrock:status",
         "//bedrock:syscalls",
         "@absl//absl/status:statusor",
     ],

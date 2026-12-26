@@ -127,6 +127,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       break;
     case NFS_SUPER_MAGIC:
       fs.has_generations = false;
+      fs.has_inode_flags = false;
       fs.derived_xattrs = "system.nfs4_";
       fs.mount_flags_rule_atime = false;
       fs.attributes_come_with_names = true;
