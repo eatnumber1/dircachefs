@@ -13,6 +13,11 @@ index_order: 290
 index_text: Namespaces are flat (russ, 2026-10-07) and `dcfs` names are not qualified inside `dcfs` (russ, 2026-10-10).
 ---
 
+Code must be in `namespace dcfs`. Only the syscall wrappers and the SQLite
+wrappers may use a nested namespace.
+
+<!-- background -->
+
 All code is in `namespace dcfs`, flat: no nested namespaces, with two
 exceptions, `dcfs::syscalls` (its wrappers keep their libc names and so need
 the qualifier) and `dcfs::sqlite3` (the SQLite wrapper layer). Call them as

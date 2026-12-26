@@ -14,6 +14,11 @@ index_order: 80
 index_with: include-what-you-use
 ---
 
+Code must not copy a UAPI definition. When a kernel header lacks a UAPI
+definition, an author must change the pin of the kernel headers.
+
+<!-- background -->
+
 **No copies of UAPI definitions.** The pinned sysroot's headers
 (`<linux/fs.h>` and the rest of trixie's linux-libc-dev, step 7.1b, and the
 headers of the -dev packages pinned into the sysroot) are the only source of a

@@ -13,6 +13,11 @@ index_order: 780
 index_text: Before ruling a binary choice, check whether either option is needed at all (russ, 2026-10-29: "I agree with your rule adjustments.").
 ---
 
+Before an agent chooses an option, the agent must check whether a property
+needs the option.
+
+<!-- background -->
+
 **Before a binary choice is ruled, check whether either option is needed.** A
 choice between two mechanisms is often a choice between two things nothing
 needs, so the ruling should first ask whether the property needs either one.

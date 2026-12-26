@@ -13,6 +13,11 @@ index_order: 700
 index_text: No test-only things in production code (russ, 2026-10-09), and no test peers.
 ---
 
+Production code must not contain a test-only feature. When a test needs a knob,
+the knob must be a documented feature with a production default.
+
+<!-- background -->
+
 russ, 2026-10-09: "don't add test-only things to prod code. If a test needs
 a knob in the prod code, make that knob a real feature of the class /
 method. There should be zero `// only use in tests` style comments." This is

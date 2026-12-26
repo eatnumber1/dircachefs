@@ -14,6 +14,12 @@ index_order: 270
 index_text: Every branch names its reachable cause, and code nothing uses any more, including rows and text that agents read, is deleted, not kept for history (russ, 2026-10-10 and 2026-11-20).
 ---
 
+Each conditional must handle a reachable case. When the reachable case is
+unclear, a comment must name the reachable case. An author must delete code for
+an impossible case.
+
+<!-- background -->
+
 russ, 2026-10-10, on `GetGroups`'s "another thread cannot change ours, but
 be exact anyway" retry: "The loop in this method is obviously wrong and the
 comment even says so ... it's unnecessary code, and writing unnecessary

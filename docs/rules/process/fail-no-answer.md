@@ -13,6 +13,11 @@ index_order: 746
 index_text: A check that fails gives no answer, and a check that did not run, or ran on nothing, gives no answer either (russ, 2026-10-24: "I agree. Do it."; russ, 2026-10-30: "OK").
 ---
 
+When a check does not decide, a tool must not report a pass or a verdict. When
+a check has no input, the check must fail.
+
+<!-- background -->
+
 **A check that fails gives no answer.** A check that didn't run, or ran on
 nothing, gives no answer either. A pass is an answer only when the check ran
 over its input and decided.

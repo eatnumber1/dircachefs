@@ -13,9 +13,9 @@ index_order: 160
 index_text: No raw syscalls anywhere (russ, 2026-10-07: a firm rule); one thin wrapper per syscall, named for its manpage.
 ---
 
-No raw syscalls anywhere: call the `syscalls::` wrappers
-(`bedrock/syscalls.h`, `Backing*` for the backing filesystem), no
-`std::filesystem` or file stream; add a missing wrapper, never go around it.
+Code must not make a raw syscall outside a syscall wrapper. Code must not use
+`std::filesystem` or a file stream. When a syscall lacks a syscall wrapper, an
+author must add the syscall wrapper.
 
 <!-- background -->
 

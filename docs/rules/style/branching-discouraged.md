@@ -13,6 +13,11 @@ index_order: 300
 index_with: one-abstraction-over-variants
 ---
 
+An author should choose the design without a conditional. Production code
+must not contain a test-only conditional.
+
+<!-- background -->
+
 **Branching is discouraged, not forbidden**: sometimes a branch is
 necessary. Every branch is another path to understand and to test
 separately, so look for the shape that needs none before writing one:

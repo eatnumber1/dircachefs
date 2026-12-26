@@ -13,6 +13,11 @@ index_order: 90
 index_text: Identity comes from the backing filesystem, and a row matches a backing object only if inode, generation, handle and birth time agree.
 ---
 
+The row id of an object must be the node id of the object. The database must
+not use a row id twice. A backing identifier must not be a key.
+
+<!-- background -->
+
 ### Node ids
 
 Each backing object dcfs has seen has one row in `inodes`. The row id

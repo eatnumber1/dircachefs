@@ -13,6 +13,11 @@ index_order: 320
 index_text: Express invariants in the type system, not in comments (russ, 2026-10-17: "It's easy to ignore a comment. The compiler enforces types.").
 ---
 
+Code must express an invariant with a type instead of a comment. Code must hold
+an optional value in a `std::optional`.
+
+<!-- background -->
+
 Express invariants in the type system, not in comments. A field meaningful
 only for some kinds or states is modelled with types (a distinct kind, or
 a separate type per state that carries only its own fields, such as a

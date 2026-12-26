@@ -14,6 +14,13 @@ index_with: do-thing-handle-return
 index_note: (orchestrator ruling, 2026-10-10)
 ---
 
+When a function repeats the error handling of several calls, a helper must
+handle the calls. When a second step is conditional, a helper must make the
+second step. When a destructor ends the work of a scope, code must not end
+the work before an early return.
+
+<!-- background -->
+
 **Rulings from the first style review (25.15; orchestrator's rulings,
 2026-10-10, under russ's "use your judgement"; russ may override any):**
 1. When one function handles the same failure after several calls, the

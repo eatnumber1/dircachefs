@@ -13,9 +13,9 @@ index_order: 120
 index_with: never-lower-coverage
 ---
 
-Never lower `dcfs/coverage_baseline.txt`; a raise merges only with a commit
-line `Coverage-run: lines X branches Y (CI run ID or URL)` that cites a run
-with those values, to two decimals.
+When a commit raises the coverage baseline, the commit must carry a
+`Coverage-run` line. The coverage baseline must match the coverage run of the
+`Coverage-run` line.
 
 <!-- background -->
 

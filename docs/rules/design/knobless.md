@@ -13,6 +13,11 @@ index_order: 307
 index_text: A setting exists only with russ's approval; otherwise dcfs decides from what it can observe (russ, 2026-11-14: "I want all settings to come to me to approve. I want dcfs to be as "knbless" as possible. In nearly all cases we can decide better than the user can.").
 ---
 
+dcfs must not have a setting without the approval of russ. dcfs must choose a
+value from an observed fact instead of a setting.
+
+<!-- background -->
+
 **dcfs is as knobless as possible: a setting exists only with russ's approval,
 and otherwise dcfs decides from what it can observe.** russ, 2026-11-14 (US
 Pacific): "I want all settings to come to me to approve. I want dcfs to be as

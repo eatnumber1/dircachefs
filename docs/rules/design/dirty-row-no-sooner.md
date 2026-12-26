@@ -13,6 +13,10 @@ index_order: 145
 index_text: A dirty row never drives a sync point's sync before the kernel would write that state back by itself (russ, 2026-11-17: "yes agreed to that rule.").
 ---
 
+A dirty row must not start a sync before the writeback of the kernel.
+
+<!-- background -->
+
 **A dirty row never drives a sync point's sync before the kernel
 would write that state back by itself.** A sync (`fsync`, a commit of the
 filesystem, `syncfs`) makes the backing filesystem write what it holds, at

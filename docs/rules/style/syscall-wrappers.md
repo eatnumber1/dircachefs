@@ -13,6 +13,12 @@ index_order: 170
 index_with: no-raw-syscalls
 ---
 
+A syscall wrapper must make a single syscall. A syscall wrapper must carry the
+name of the manpage. The return type of a syscall wrapper must state whether
+the syscall fails.
+
+<!-- background -->
+
 One thin wrapper per documented Linux syscall or libc call, named for its
 manpage in lower case (`man 2 openat`, `man 3 ...`; `syscalls::setxattr`; the
 `Backing*` twin of a wrapper that reaches the backing filesystem is the

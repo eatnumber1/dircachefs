@@ -13,9 +13,9 @@ index_order: 50
 index_with: formatting-enforced
 ---
 
-Fix a clang-tidy finding (//tools:style_checks_test) in the code; only where
-impossible `NOLINT(check)` with a reason, never of a `custom-` matcher; add no
-line to `tools/style_checks_allow.txt`.
+An author must fix a clang-tidy finding in the code. When no fix exists, the
+author may use `NOLINT` with a reason. A commit must not grow
+`tools/style_checks_allow.txt`.
 
 <!-- background -->
 

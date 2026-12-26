@@ -13,13 +13,9 @@ index_order: 390
 index_with: status-messages
 ---
 
-Always put the whole failed Status into the message that replaces it
-(`absl::StrCat("open ", path, ": ", status)`, `LOG(...) << status`), never
-`status.message()`, and never rebuild a Status from its parts; serialize one
-only with `SerializeStatus`/`ParseStatus`. A Status that is itself the answer
-(an fsck finding, a benchmark skip) goes through `StatusToString`, and fixed
-text is never used where a failed Status is in hand. The matchers status_dropped
-and status_message refuse part of this.
+When a message replaces a `Status`, the message must hold the `Status`.
+Code must not use `status.message()`. Code must serialize a `Status` with
+`SerializeStatus`.
 
 <!-- background -->
 

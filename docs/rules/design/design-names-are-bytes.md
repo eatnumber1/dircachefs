@@ -13,6 +13,11 @@ index_order: 100
 index_with: names-are-bytes
 ---
 
+dcfs must treat a file name, a symlink target or an xattr name as bytes. dcfs
+must not decode a file name, a symlink target or an xattr name.
+
+<!-- background -->
+
 A name (a directory entry, a symlink target, an xattr name) is a sequence
 of bytes: any byte but NUL, and but `/` in a name. dcfs never decodes,
 normalizes, folds or reorders one, because nothing about a Linux

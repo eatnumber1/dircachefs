@@ -13,9 +13,8 @@ index_order: 360
 index_with: error-handling-one-page
 ---
 
-A status is built with `dcfs::ErrnoToStatus` or a builder of
-`bedrock/status.h`, never `absl::ErrnoToStatus` or an `absl::...Error` (russ:
-not `StrCat`).
+Code must build a `Status` with `dcfs::ErrnoToStatus` or a builder of
+`bedrock/status.h`.
 
 <!-- background -->
 

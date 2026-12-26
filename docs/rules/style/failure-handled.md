@@ -13,7 +13,8 @@ index_order: 395
 index_with: status-messages
 ---
 
-If a signature allows failure, it is handled: returned, logged or decided on.
+Code must handle each failure of a call. Code must not drop a failure with
+`IgnoreError()`, a `void` cast or `.value_or()`.
 
 <!-- background -->
 

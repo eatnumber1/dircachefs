@@ -14,9 +14,8 @@ index_with: std-optional-string-view
 index_label: flags only in main (russ, 2026-10-11)
 ---
 
-Define and read flags (`ABSL_FLAG`, `absl::GetFlag`) only in a program's main
-file, and pass values down as parameters: a library, a header and a test
-source have none.
+Only the main file of a program may define a flag. Only the main file of a
+program may read a flag.
 
 <!-- background -->
 

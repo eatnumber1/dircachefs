@@ -13,9 +13,9 @@ index_order: 238
 index_with: std-optional-string-view
 ---
 
-Keep no address of an element of a `flat_hash_*` or `btree_*` table: it
-moves. Use `absl::flat_hash_map` mostly; `node_hash_*` only for stable keys
-too, with a comment saying why.
+Code must not keep the address of a hash table element. Code should use
+`absl::flat_hash_map`. When a key needs a stable address, code may use
+`absl::node_hash_map` with a comment.
 
 <!-- background -->
 

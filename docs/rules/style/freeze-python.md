@@ -13,10 +13,7 @@ index_order: 645
 index_text: Python is frozen: no new Python tool, existing tools may grow (russ, 2026-10-25); by Main's reading, a list of the Python files only shrinks as ports land.
 ---
 
-No new Python tool: a new tool is C++, and the Python that exists and its
-tests may grow. A reviewer refuses a line added to
-`tools/repo_shape_python_files.txt`, since a check sees only the tree;
-repo_shape:python_frozen refuses a new file or target that is not listed.
+An author must not add a Python tool. An existing Python tool may grow.
 
 <!-- background -->
 

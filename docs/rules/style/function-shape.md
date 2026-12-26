@@ -13,6 +13,10 @@ index_order: 400
 index_text: A function that does several things is guards, then one straight line of effects; the signature says whether it can fail; program output is `absl::PrintF` (russ, 2026-10-10).
 ---
 
+A reader should understand a region of code without a distant region of code.
+
+<!-- background -->
+
 **The principle behind every rule in this section** (russ, 2026-10-11):
 "the region of code you should have to read to understand that same
 region of code should be as small as possible. If I have to look far

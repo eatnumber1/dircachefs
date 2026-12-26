@@ -14,10 +14,8 @@ index_order: 158
 index_text: Run a test only through Bazel (`python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`), never a `*_test.py`, `*_test.sh` or test binary directly, nor `pytest` or `python3 -m unittest`; `tools/agents/bash_guard.py` refuses it (Main's ruling in F796, 2026-11-07).
 ---
 
-Run a test only through Bazel
-(`python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`), never a test
-script or binary, `pytest` or `python3 -m unittest` directly; bash_guard refuses
-it.
+An agent must run a test through Bazel. An agent must not run a test script, a
+test binary or `pytest` outside Bazel.
 
 <!-- background -->
 

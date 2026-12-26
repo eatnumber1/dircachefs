@@ -14,9 +14,8 @@ index_with: pointer-nullability
 index_note: (russ, 2026-10-10)
 ---
 
-No `std::function`, `std::unordered_*`, `std::map`/`set`, `std::bind`,
-`std::to_string`, `std::sto*` or `std::chrono`; the finding names each
-Abseil replacement.
+Code must not use `std::function`, `std::unordered_*`, `std::map`,
+`std::set`, `std::bind`, `std::to_string`, `std::sto*` or `std::chrono`.
 
 <!-- background -->
 

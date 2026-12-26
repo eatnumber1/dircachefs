@@ -13,6 +13,11 @@ index_order: 145
 index_text: A measure that decides a design or gates a merge is an exact count that host load cannot move; wall-clock time is reported, never decides (russ, 2026-11-07, on 25.28f.1: "Remember, it must not be load dependent"; for which reports: "Only deciding measures").
 ---
 
+A deciding measure must be an exact count. A deciding measure must not depend
+on the load of the host.
+
+<!-- background -->
+
 **A measure that decides is one that host load cannot move** (russ,
 2026-11-07, on 25.28f.1's benchmark: "Remember, it must not be load
 dependent"; asked whether that covers every performance report: "Only

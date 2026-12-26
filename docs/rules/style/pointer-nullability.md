@@ -14,9 +14,8 @@ index_text: Narrowing Google's C++ rules, split out of larger rules:
 index_note: (russ, 2026-10-10)
 ---
 
-Every pointer says whether it may be null, with `absl_nonnull` or
-`absl_nullable`; one that may not be null is usually a
-reference.
+Each pointer must carry `absl_nonnull` or `absl_nullable`. Code should use a
+reference instead of an `absl_nonnull` pointer.
 
 <!-- background -->
 

@@ -13,6 +13,11 @@ index_order: 690
 index_with: commit-subject
 ---
 
+A commit body must state the reason of the change. Each unquoted line of a
+commit body must fit 72 columns.
+
+<!-- background -->
+
 **Commit body**: wrapped at 72, says why. A bug fix or behavior change
 quotes the failing-first run under a "Failing first" heading, then the
 model and test results. Lines the body quotes byte for byte from a capture,

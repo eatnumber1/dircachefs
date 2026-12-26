@@ -15,14 +15,8 @@ index_text: One copy of each library, at most (russ, 2026-10-24: "Our repository
 index_label: style 3
 ---
 
-The repository has at most one copy of any library it links or loads
-(repo_shape:one_copy_of_each_library refuses a second without a row in
-`tools/repo_shape_one_copy.txt`), and one ABI: each library in a linked binary
-is compiled once, from source, against the one libc++ with the same
-ABI-relevant settings (libc++ ABI version and hardening, `-fno-exceptions`,
-RTTI, `-funsigned-char`, `LLVM_ENABLE_ABI_BREAKING_CHECKS`, `NDEBUG`,
-`-fPIC`); only the toolchain's own runtimes are prebuilt. No check enforces
-the ABI part yet (F432): review does.
+The repository must not contain a second copy of a library. Bazel must build
+each linked library from source with the ABI settings of the repository.
 
 <!-- background -->
 

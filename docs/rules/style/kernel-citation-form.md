@@ -14,9 +14,9 @@ index_with: comments-explain-why
 index_note: (russ, 2026-10-17; russ, 2026-11-16, relayed by Brooks)
 ---
 
-Cite a kernel file as path:symbol with the kernel version, never a line;
-a comment that cites one says `Pinned: Suite.Case` or
-`Read, not pinned: WHAT`, and the reference stays.
+A kernel citation must name the path, the symbol and the kernel version. A
+kernel citation must not name a line. A kernel citation must state whether a
+test pins the kernel fact.
 
 <!-- background -->
 
@@ -77,4 +77,3 @@ the list. `//tools:kernel_pins_test` reads the build graph: the case exists,
 a target that holds it reaches no label of `tools/kernel_fact_dcfs.txt`
 by any edge of `//tools:test_graph`, and such a target runs on each kernel of
 `KERNEL_RELEASES`, before a landing or every night.
-

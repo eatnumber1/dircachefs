@@ -13,6 +13,13 @@ index_order: 320
 index_text: FUSE-only machinery is a fallback with an expiry (russ, 2026-10-11).
 ---
 
+The workaround for a FUSE limitation must come before the kernel patch. The
+comment of a workaround must name the kernel patch that replaces the
+workaround. When the production kernel contains the kernel patch, an author
+must delete the workaround.
+
+<!-- background -->
+
 Some of what dcfs ships exists only because it is a FUSE daemon standing
 in for a filesystem: the umount helper and its per-mount lock files (the
 kernel does not wait for a plain `fuse` daemon at unmount), the fusectl

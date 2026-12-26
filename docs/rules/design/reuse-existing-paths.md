@@ -14,6 +14,11 @@ index_order: 305
 index_text: Reuse the paths you have; don't restate another component's rules (russ, 2026-10-25).
 ---
 
+When an existing code path handles a situation, code must not add a branch for
+the situation. Code must not copy a limit or a policy of another component.
+
+<!-- background -->
+
 When a new situation can be handled by a code path that already exists
 and is tested, route it there instead of adding a branch that detects the
 situation. When another component (a library, the kernel, a service) owns

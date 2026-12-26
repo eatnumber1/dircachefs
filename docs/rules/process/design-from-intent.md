@@ -13,6 +13,12 @@ index_order: 745
 index_text: A design, or a change to a rule or gate, states its intent and the costs russ named, lists its requirements, models the property before the mechanism, and is checked against the intent; a second occurrence of a problem class is a design trigger, not a patch (russ, 2026-10-29: "it's making design like code").
 ---
 
+A design must state the intent, the requirements, the property and the check.
+The model of the property must come before the code. The author must check the
+design against the intent instead of a metric.
+
+<!-- background -->
+
 **A design, or a change to a rule or a gate, starts from its intent.** Before
 the mechanism, write four things, each in a sentence or a short list:
 

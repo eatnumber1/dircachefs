@@ -13,6 +13,12 @@ index_order: 470
 index_text: dcfs never unmounts itself: on a backing failure or a signal it leaves a dead mount until the administrator's umount, and a start that fails leaves no mount (russ, 2026-12-11).
 ---
 
+dcfs must not unmount a dcfs mount. After a backing failure, dcfs must leave
+the dead mount. After a signal, dcfs must leave the dead mount. Before the
+mount, dcfs must run each fallible startup step.
+
+<!-- background -->
+
 **dcfs never unmounts itself; the administrator's `umount` is the way a
 dcfs mount goes away.** russ, 2026-12-11: "On a backing failure do not
 unmount. We can be a dead mount until the administrator intervenes." And:

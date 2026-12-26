@@ -14,6 +14,10 @@ index_order: 215
 index_text: A function that acquires a resource releases it on its own error paths (russ, 2026-11-18: "Add the rule"; its scope, every resource in C++ and Python, is Main's reading, message 677); a fault that only today's callers mask is still a finding (Main's reading, message 677).
 ---
 
+When a function fails, the function must release each acquired resource.
+
+<!-- background -->
+
 **A function releases what it acquired on its own error paths** (russ,
 2026-11-18: "Add the rule", answering "Should we add a rule making this a
 finding?" about one Python handler narrowed around a release; the scope below,

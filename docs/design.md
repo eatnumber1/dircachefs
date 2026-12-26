@@ -196,127 +196,15 @@ it can be measured (`docs/style.md` 1.12).
     continuing decision for that live object, not an exception that ends
     at 25.40; it ends with the object's lifetime.
 
-**Pay on the rare day, not on the normal day.** Where goals conflict, this is
-the order:
+dcfs must not return a wrong answer. dcfs must not add a spin-up to normal
+operation. After a loss of the cache, dcfs may lose a usage fact. The README
+must state each lost usage fact. [details](/docs/rules/design/pay-on-the-rare-day.md)
 
-1. **Never wrong about what a file is, or whether it is safe.** Its contents,
-   name, size, owner and permissions, which file a handle means, and whether
-   what was written is on the disk. No spin-up saved is worth an error here,
-   on a rare day either: an `fsync` that says OK after a failed write, because
-   the cache that remembered the failure was deleted, is a defect.
-2. **No spin-up in normal daily operation** that the backing filesystem alone
-   would not need.
-3. **How a file was used,** once the cache is lost. This may suffer if all of
-   these hold:
-   - it happens only when the cache is lost;
-   - keeping it would cost spin-ups in daily use;
-   - dcfs falls back to what the backing filesystem itself says;
-   - `docs/limitations.md` says so.
-
-While the cache is there, dcfs
-[behaves like the backing](/docs/rules/design/behave-like-backing.md), and this
-rule excuses nothing. Each new case under 3 goes to russ before it is built.
-
-The one case so far: the access times that dcfs stamps for directories and
-symlinks live only in its cache (row F3150). russ, 2026-12-25: "it's ok with me
-because (1) cache loss should be rare, and (2) the alternative would involve
-writing to the disk, which would spin it up in the course of normal daily
-operation, and avoiding those "normal daily operation spinups" is more
-important to me than atime inaccuracy in the case of cache loss (as long as we
-document it)."
-
-Cache loss is rare only if an upgrade is none: an update
-[keeps the cache](/docs/rules/design/no-backcompat.md).
-
-- **Each FUSE operation keeps the backing's contract.** russ, 2026-10-10:
-  "for each fuse operation, I prefer you implement the same contract that
-  the backing fs implements. If it's ERANGE-on-races with the backing store,
-  then ERANGE-on-races for us. If the syscall is supposed to be atomic (like
-  `rename`), then ours _must_ be atomic (even if that means an infinite retry
-  loop internally)." So the question for any race is: what does the syscall
-  promise its caller on a native filesystem? `listxattr`/`getxattr` promise
-  nothing across a concurrent writer and answer ERANGE; dcfs answers ERANGE.
-  `rename` promises atomicity (rename(2): "If newpath already exists, it
-  will be atomically replaced, so that there is no point at which another
-  process attempting to access newpath will find it missing"; a rename
-  either happened or did not); dcfs's own bookkeeping may never turn that
-  into an EAGAIN or a partial answer, so an internal conflict is resolved
-  by waiting or by retrying without bound, never reported. `readdir`
-  promises no snapshot (POSIX readdir: "If a file is removed from or added
-  to the directory after the most recent call to opendir() or rewinddir(),
-  whether a subsequent call to readdir() returns an entry for that file is
-  unspecified"; getdents64(2) says nothing about consistency across calls):
-  entries added or removed during a listing may or may not appear, and dcfs
-  owes no more. `unlink` has no atomicity claim here: neither unlink(2) nor
-  POSIX promises more than that the name is removed, so a stronger claim
-  needs a source or a native differential test first. Every contract claim
-  cites its source where it is written (POSIX text, a man page, or the
-  kernel code path) and, where it can be measured, a native differential
-  test (the same operations with dcfs out of the loop) backs it: an
-  unsourced claim of atomicity is how a whole-directory snapshot got built
-  where `getdents64` streams pages. A comment at each such site names the
-  contract it keeps and where it is written. Behaving like the backing, only
-  faster, is `docs/design.md`'s "Behave like the backing, only faster"; 22.7
-  (streamed directory population) builds on this paragraph. A claim about
-  what a signal does inside one syscall (EINTR when a signal arrives during
-  the call) may rest on the kernel code path alone when no deterministic
-  native test can place the signal, since a racy test would break
-  load-agnosticism; the citation names the kernel path and its version
-  (ruling of 2026-10-18, from the 22.5 round 3 style review).
+- When a syscall is atomic, the FUSE operation of the syscall must be atomic. [details](/docs/rules/design/fuse-op-keeps-backing-contract.md)
 - When an interrupted read has a partial result, dcfs must return the partial
   result. [details](/docs/rules/design/most-useful-result.md)
-- **An error is worse for a caller than a cache miss.** russ, 2026-11-17, ruling
-  on one such case (a backing `statx` time whose nanoseconds are 1e9 or more,
-  which dcfs cannot cache): "Log a warning and return the
-  raw value uncached", and then: "I'd like to generalize that ruling I just made
-  into something that can get added to our philosophy rules. The reason I ruled
-  that way is because errors are more harmful to callers than non-caching."
-
-  russ, 2026-11-17, on whether a failed durable point should still fail an
-  `FSYNC`: "Shallowly, an fsync that reports success after dcfs's cache
-  failed to become durable would be acceptable because that maintains the
-  "behave like the backing" property. However a failed cache fsync means
-  that a power loss or other later access can serve incorrect stale data
-  from the cache, which breaks our correctness property. So failing an fsync
-  if dcfs's cache fails to become durable is the correct choice."
-
-  (A reading, 2026-11-17, not russ's words:)
-  - When dcfs cannot cache what the backing filesystem reported (a value it
-    cannot store, or a refresh it cannot record), it serves the backing's
-    answer uncached: it commits nothing of what it could not cache, and logs a
-    WARNING (an ERROR where the cause is the cache's own failure to record), at
-    most one such line per minute for the whole daemon (one limit shared by
-    every case: `backing.h:MayWarnUncached`). A value it cannot store, and an
-    old one, go out with an attribute timeout of 0. The backing's own answer
-    that only the record failed for keeps the usual timeout: the kernel's copy
-    of it is as right as one the cache holds too
-    (`DirCacheFS::ReplyTimeoutFor`).
-  - An entry reply's entry timeout stays dcfs's usual one, forever
-    (`dir_cache_fs.cc:kKernelCacheTimeout`): what dcfs could not cache is
-    attributes, and the entry timeout covers the name's binding to the
-    nodeid, which is the backing's at the reply. When it expires the kernel
-    asks only whether the name still leads to the same nodeid and generation
-    (fs/fuse/dir.c:fuse_dentry_revalidate (Linux v6.18.68)). dcfs drops what
-    it changes from the kernel's caches before it replies ([the kernel's
-    cache timeouts](/docs/design.md#the-kernels-cache-timeouts)), so apart
-    from a change made outside dcfs, which dcfs does not support, that
-    answer does not change. A link of a removed file the kernel still holds
-    (an `O_TMPFILE` file) whose record failed (`DirCacheFS::LinkRemoved`)
-    leaves the object with no row, but a lookup of the name after the kernel
-    has dropped its dentry finds the object its removed record holds and
-    gives the same nodeid its row back (row F1632; `UpsertInode`,
-    formal/ident.tla:OneObjectOneNodeid). A zero entry timeout costs a
-    LOOKUP at every walk of a name and catches nothing.
-  - dcfs fails a request only where the backing failed it, where answering
-    success would let the cache later serve something wrong, or where dcfs
-    has no correct answer to give. A failed durable point is the second
-    kind, so it still fails an `FSYNC` or `FSYNCDIR` with `EIO`
-    ([sync points](/docs/rules/design/sync-points.md)). A handle whose row
-    is gone gets `ESTALE`
-    ([identity match](/docs/rules/design/identity-match.md)), and a request
-    dcfs stopped gets `EINTR`
-    ([cancellation](/docs/rules/design/design-cancellation.md)): the third
-    kind.
+- When dcfs does not cache an answer, dcfs must return the answer instead of an
+  error. When dcfs does not cache an answer, dcfs must log a warning. [details](/docs/rules/design/error-worse-than-miss.md)
 
 ### Bounded memory
 
@@ -341,73 +229,17 @@ directory. dcfs must not hold a whole directory. [details](/docs/rules/design/bo
   outside it at each start and serves (row F1564; russ, 2026-12-16: "Warn
   and start"; 2026-12-17: "Warn, except tmpfs", as a tmpfs cache does not
   outlive the crash).
-- **Test against the minimum supported kernel.** The minimum supported kernel
-  is Linux 6.12 LTS (russ, 2026-10-18). Under the idea that the kernel is
-  backwards compatible, testing against the minimum should make it safe to
-  use dcfs with more recent kernels than we test with (russ, 2026-10-18).
-
-  **Kernels between two tested kernels are assumed to work.** When kernel X
-  and kernel Y are both tested, every kernel between X and Y is assumed to
-  work (russ, 2026-12-16; his words are in the commit that recorded this).
-  The tested kernels are the project's own builds from kernel.org, each a
-  test environment (`test/env/kernel.bzl`): 6.12 (the minimum), 6.18 (the
-  default, every test) and the newest stable release (`latest`). The other
-  two run a variant of each guest test, in CI alone: the push set on every
-  push to main, every variant nightly (russ, 2026-12-22: "run only against
-  6.18 in normal development, and use CI to detect regressions against other
-  kernel versions"). So every release from 6.12 to the newest stable one is
-  covered by the assumption, 7.0 among them.
-
-  What makes the assumption checkable is that a kernel fact which changes
-  between X and Y is a test of its own on both sides: the kernel facts
-  tests run on each tested kernel and say what each kernel does, with the
-  release where the fact changes cited from the kernel's history (btrfs
-  `drop_caches` evicting metadata from 6.16; a checksummed btrfs O_DIRECT
-  write staying direct from 7.3). A kernel between X and Y is assumed to
-  behave as the tested kernel on its side of each such change. Its limit:
-  a change that appears in a release between two tested kernels and is
-  reverted before the later one is not seen by any test; so is a stable
-  backport into a tested series after its pin.
-
-  The kernel headers stay the sysroot's Debian trixie `linux-libc-dev` 6.12:
-  they match the 6.12 minimum by major.minor, and the UAPI is stable within a
-  series (russ, 2026-10-19: "Yes. Keep the Debian 6.12 headers.";
-  [kernel headers match the test
-  kernel](/docs/rules/style/kernel-headers-match-test-kernel.md)). The one
-  exception to the headers rule is `USER_NS_INIT_INO`, copied as the constant
-  `kInitUserNamespaceInode` in `bedrock/proc_status.cc` because the 6.12 headers
-  predate it (russ, 2026-10-18).
-- A dcfs built for an older kernel keeps working on newer kernels while the
-  kernel keeps its compatibility promise: the FUSE code reads a longer struct by
-  the part it knows (where nothing follows it), answers an unknown opcode
-  `ENOSYS`, grants no INIT flag it does not know, accepts a newer minor and
-  replies its own, and never refuses a kernel for its release being newer.
-  fuse_wire_test, fuse_init_policy_test and session_loop_test refuse all but the
-  last. [details](/docs/rules/design/older-build-newer-kernel.md)
-- **Undocumented kernel behaviour only when nothing else serves** (russ,
-  2026-11-30, in the step 24.8 discussion: "As a general rule,
-  it's ok to rely on kernel facts (1) only when no documented API is
-  available for that feature, (2) there's no redesign available to us that
-  avoids the undocumented feature (or alternatively no redesign available
-  that doesn't compromise on other requirements such as not adding
-  additional I/O), and (3) robust kernel facts tests get built.").
-
-  How to apply (a reading, 2026-11-30, not russ's words): a kernel
-  fact here is a behaviour of the kernel that no documented API promises,
-  such as ext4 committing the whole journal on a directory's fsync, or which
-  descriptor receives a one-time `EIO`. A paragraph of `docs/design.md`, or
-  of a step's design note under `docs/plan/notes/`, that relies on one links
-  this rule and says why each of the three holds: the
-  documented API it looked for, the redesigns it weighed, if any, and the
-  requirement each would cost, and the case that pins the behaviour, named
-  as `test/qemu/guest/kernel_facts_test.cc:CASE` ([kernel invariants are
-  pinned](/docs/rules/style/kernel-invariants-pinned.md); the case cites
-  the kernel as [how to cite the
-  kernel](/docs/rules/style/kernel-citation-form.md) says). The check that
-  each such paragraph names a case that exists is row F1291. Paragraphs
-  that relied on one before this rule, such as the sync point's fsync of a
-  source's root ("Sync points", `docs/design.md`), are brought under it by
-  row F1297, which lists each and adds its link, its reasons and its case.
+- CI must run each guest test on the minimum supported kernel and the newest
+  stable kernel. A kernel in the range of the tested kernels is a tested
+  kernel. [details](/docs/rules/design/test-minimum-kernel.md)
+- A dcfs build for an older kernel must work on a newer kernel. dcfs must
+  accept a longer struct from the kernel. dcfs must answer an unknown opcode
+  with `ENOSYS`. dcfs must not grant an unknown INIT flag. dcfs must not refuse
+  a newer kernel. [details](/docs/rules/design/older-build-newer-kernel.md)
+- When a documented API serves, dcfs must not depend on undocumented kernel
+  behaviour. When a redesign serves, dcfs must not depend on undocumented
+  kernel behaviour. When dcfs depends on undocumented kernel behaviour, the
+  design must state the reason. [details](/docs/rules/design/undocumented-kernel-behaviour.md)
 - When dcfs lacks a privilege, dcfs must refuse to start. dcfs must not contain
   a fallback for a missing privilege. [details](/docs/rules/design/root-required.md)
 - **Kernel features.**
@@ -568,54 +400,8 @@ Rules that keep the layering honest:
 
 ## Identity model
 
-### Node ids
-
-Each backing object dcfs has seen has one row in `inodes`. The row id
-(`INTEGER PRIMARY KEY AUTOINCREMENT`, 64-bit) is dcfs's identity for the
-object and is the FUSE node id. `AUTOINCREMENT` means an id is never handed
-out twice by a database that keeps its committed state. The root is row 1
-(`FUSE_ROOT_ID`), created with the database.
-
-Backing identifiers never serve as keys. They are recorded on the row:
-
-| Column | Meaning |
-|---|---|
-| `backing_ino` | The backing inode number. |
-| `backing_gen` | The backing inode generation (`FS_IOC_GETVERSION`), 0 if unknown. |
-| `handle_type`, `handle` | The backing file handle from `name_to_handle_at`. |
-| `btime_s`, `btime_ns` | The birth time, when the filesystem reports one. |
-
-Rows are unique on `(backing_ino, backing_gen)`, so hard links to one backing
-file share one row. The filesystem is no part of a row: a database serves
-one, which the start compares with SOURCE's (see [Filesystem
-identity](#filesystem-identity-and-submounts)).
-
-### Generations
-
-The FUSE generation dcfs reports for a node is `inodes.fuse_gen`, a
-uniformly random, nonzero 32-bit value drawn when the row is created
-(`UpsertInode`, from `Context::rng`). The root reports 0. The pair
-`(node id, generation)` is what the kernel puts in an NFS file handle.
-
-Why random rather than a counter: under `synchronous=NORMAL`, a power loss
-can roll back the last few committed transactions, including a row insert
-whose `(id, gen)` was already given to the kernel and on to an NFS client.
-`AUTOINCREMENT` would then hand the same id out again. With a counter the
-next row would also get the same generation (since `id - gen` would be
-constant), and the client's old handle would resolve to an unrelated new
-object. With a random generation the reissued id gets a fresh generation,
-and the old handle gets `ESTALE`, except with probability 2^-32 per
-reissued id. The same argument covers a deleted and rebuilt database, whose
-ids restart from 2.
-
-### What users see
-
-`st_ino` is the backing inode number, so hard-link-aware tools (`tar`,
-`rsync`, `cp -a`, `find`) behave as they would on the backing filesystem.
-The kernel does not require `st_ino` to equal the node id. Directory
-listings report the same numbers as `d_ino`, `.` and `..` included (`..`
-of the root is the root itself, as for a mount's root). `st_dev` is the
-FUSE mount's.
+The row id of an object must be the node id of the object. The database must
+not use a row id twice. A backing identifier must not be a key. [details](/docs/rules/design/identity-model.md)
 
 ### Matching a row to a backing object
 
@@ -806,13 +592,9 @@ which is safe.
 
 ## File descriptors and handles, never paths
 
-After startup the daemon holds no path strings: reach objects through held
-descriptors and stored handles (`*at` calls, `open_by_handle_at`), so that dcfs
-can be mounted over the directory it caches. A backing mount fd is a real
-directory descriptor (`O_RDONLY|O_DIRECTORY`), not `O_PATH`, which
-`open_by_handle_at` rejects with `EBADF`; where a syscall rejects `O_PATH`
-descriptors, reopen through `/proc/self/fd/N`. repo_shape:fds_never_paths and
-the qemu fds_never_paths_test refuse a path use after the mount. [details](/docs/rules/design/fds-never-paths.md)
+After startup, dcfs must not hold a path. dcfs must reach an object through a
+held descriptor or a file handle. A backing mount descriptor must not be an
+`O_PATH` descriptor. [details](/docs/rules/design/fds-never-paths.md)
 
 ## Filesystem identity and submounts
 
@@ -2489,51 +2271,8 @@ or mount SOURCE read-only (step 11.5b).
 
 ### Recovery rebuilds state
 
-**Recovery rebuilds the state the previous run had, as far as dcfs can
-observe it, and from then on runs the normal code paths** (russ,
-2026-12-07, on step 25.28g's crash repair, row F1414: "The guiding
-principle here being to reconstruct as much state as possible and use
-normal code paths as much as possible. (e.g. minimize branching)"; asked
-whether later recovery work is held to it, russ said "Yes"). The state includes:
-
-- the dirty set, the `dirty` table
-  ([power-loss recovery](/docs/rules/design/power-loss-recovery.md));
-- the open files, the inodes with an open handle
-  (`dcfs/context.h:Context::open_files`);
-- the held descriptors of written files
-  (`dcfs/dir_cache_fs.h:DirCacheFS::written_`;
-  [mmap after close](/docs/design.md#mmap-after-close-held-fd-workaround)).
-
-A removed object's descriptor is not in it: the previous run's exit
-closed it, and with no link left there is nothing to reopen.
-
-The rule binds recovery work that a change adds or changes from
-2026-12-07 on: a recovery-only branch that such a change adds or changes,
-a path that only recovery takes, needs a stated reason why that state
-cannot be rebuilt. Today's recovery
-(`dcfs/metadata_cache.h:RecoverDirty`,
-`dcfs/backing.cc:ProbeRecoveredRows`) keeps the dirty rows and rebuilds
-no opens or held descriptors; 25.28g's crash repair is the first work
-held to the rule (row F1414).
-
-(The binding to work from 2026-12-07 on is a reading, 2026-12-07, row
-F1414, of russ's "Yes" to the question about later recovery work.
-The words quoted above are russ's.)
-
-russ gave two examples, on 25.28g:
-
-- "a file close event from a previous dcfs should be treated the same way
-  as a file close event from this dcfs, for the purposes of dirty
-  handling."
-- "Another option is to open all the already-opened files so as to pin
-  their inodes in memory, stat them if desired at that time (during
-  init), then treat the connection close as the close event for the files
-  as normal."
-
-Why (a reading, not russ's words): a branch taken only after a
-crash runs rarely, so its bugs are found late, and each one is a second
-implementation of a rule the normal path already keeps. Rebuilt state
-lets the tested path do the work.
+Recovery must rebuild each observable state of the earlier run. After recovery,
+dcfs must run the normal code paths. [details](/docs/rules/design/recovery-rebuilds-state.md)
 
 ### Sync points
 
@@ -2866,70 +2605,7 @@ failures, and `known_bugs/durability_poisoned_run_goes_on` shows the run
 that served on violating the bound. `test/qemu/guest/poison_cache_test.cc`
 fails the WAL's fsync under the daemon.
 
-**A dirty row never drives a sync point's sync before the kernel
-would write that state back by itself.** A sync (`fsync`, a commit of the
-filesystem, `syncfs`) makes the backing filesystem write what it holds, at
-once. The rule was put to russ with
-each kind of dirt named: "For a mutation that's the kernel's ordinary
-writeback; for a lazytime timestamp it's the expiry". russ answered on
-2026-11-17: "yes agreed to that rule."
-
-Reading (b) is recorded in rows F1038 and F1062, and russ's answer above
-agreed to it.
-
-- **A mutation's row** waits for the kernel's ordinary writeback of dirty
-  data (`vm.dirty_expire_centisecs`). When the backing writes its metadata
-  is the backing's own: ext4's journal commits every 5 s by default
-  (`JBD2_DEFAULT_MAX_COMMIT_AGE` in jbd2's header, Linux v6.8), sooner
-  than the data, and that is not dcfs forcing it. The flusher looks once a
-  `vm.dirty_writeback_centisecs`, so a row is old enough once it is older than
-  `vm.dirty_expire_centisecs` and one such period (`WritebackSettings::Wait`,
-  `OldEnough`; `formal/known_bugs/writeback_clock_young`), and the sync timer
-  comes 10 s after that; with the period at
-  0, the kernel's periodic writeback off, dcfs runs no periodic sync point
-  (russ, 2026-12-18: "No periodic sync"), only one a due row drives, at
-  most once an expiry. Row F1062 holds russ's words of 2026-11-15.
-- **An access time on a `lazytime` mount** (an `atime` row; on any other mount
-  the kernel writes it as it does the rest, and so does dcfs) waits for
-  the dirtytime expiry (`dirtytime_expire_seconds`; at 0 every such row is
-  due at once, as the kernel's next periodic flush then writes back every
-  lazytime inode, `fs/fs-writeback.c:queue_io`, Linux v7.3-rc7), which
-  `DirCacheFS::SyncDue` keeps
-  ([sync points](/docs/rules/design/sync-points.md)).
-- **A new kind of dirty row** must say when the kernel would write its
-  state back, and drives no sync before then.
-
-**A write through another proc mount raises no event on dcfs's watch.**
-dcfs reads the three settings at its start and watches each file for
-`IN_MODIFY` to notice a change (`WritebackWatch` in `dcfs/backing.h`),
-which it reads before its next request. Every proc mount is a superblock
-of its own (`fs/proc/root.c:proc_get_tree`, `get_tree_nodev`, Linux v6.18)
-and makes its own inodes for `/proc/sys`
-(`fs/proc/proc_sysctl.c:proc_sys_make_inode`), so a write through a second
-proc mount, such as a container's `/proc`, changes the setting but raises
-nothing on the watch (a bind mount of `/proc/sys` shares the inode and does
-raise it). russ accepted this gap on 2026-12-11, and again on 2026-12-18
-("Inotify anyway"): dcfs keeps the value it read last, and a missed
-increase of the expiry makes it sync sooner than the kernel, which costs
-spin-ups, not correctness (`formal/durability.tla`'s `NoEarlySyncfs`;
-`limitations/durability_missed_change.cfg`). A dropped dentry would make a
-new inode too; dcfs holds each file open, which keeps its dentry in use
-(`fs/dcache.c:dentry_lru_isolate`). The facts are pinned by
-`SysctlInotifyTest` in `test/qemu/guest/kernel_facts_test.cc`.
-
-The rule does not cover a client's own `FSYNC` or `FSYNCDIR`, which the
-caller asked for. The stop makes no sync, and neither does a start, except
-the first one of a fresh cache (russ, 2026-12-22: "avoiding spinups during
-shutdown"; [Sync points](/docs/rules/design/sync-points.md)): the rows a
-clean stop leaves are carried to the next start on the same boot and
-instance and drive its sync points under this rule, their age counted from
-that start.
-
-The rule is tested on a simulated clock that counts the syncs a
-dirty row drives (`ClockTest.AMutationsRowDrivesNoSyncfsBeforeTheKernelsExpiry`
-and `APeriodOfZeroRunsNoPeriodicSyncPoint` in `dcfs/dir_cache_fs_test.cc`;
-row F1063), and modelled (`formal/durability.tla`'s `NoEarlySyncfs`, which
-`known_bugs/durability_sync_before_expiry` violates).
+A dirty row must not start a sync before the writeback of the kernel. [details](/docs/rules/design/dirty-row-no-sooner.md)
 
 ### Why not `synchronous=FULL` everywhere
 
@@ -3129,81 +2805,8 @@ one has unknown.
 
 ### Rules that hold now so that coroutines need no redesign
 
-The planned architecture (not built) runs requests as C++ coroutines
-over io_uring, with several requests in flight on one thread and several
-threads. Every backing syscall becomes a suspension point, and so might
-every SQLite call if SQLite's I/O moves onto the ring through a custom
-VFS. The code already follows the rules that make that safe:
-
-- **One SQLite connection per thread (per ring), shared by its
-  coroutines.** Transactions never span a suspension point: backing I/O
-  first, then one short synchronous transaction. Connection pooling is only
-  needed if transactions must span awaits, which write-through never
-  requires.
-- **Fill guards** (`BeginFill`, `CanFill`, `Mutation`;
-  `FillGuards` in `dcfs/context.h`). A *fill* reads the backing filesystem
-  and then records what it read as present: an attribute refresh, an xattr
-  refresh, a directory population. Without a guard, a fill that read before
-  a mutation's syscall landed could commit after the mutation's phase 3,
-  overwriting the fresh state with stale state forever. The guard:
-  - a logical clock `seq`, advanced by every mutation's phase 1 and end;
-  - `inflight[id]`: how many mutations of the inode are between phase 1
-    and their end;
-  - `touched[id]`: `seq` at the latest phase 1 or end of a mutation of the
-    inode (pruned past `max_touched` entries, 65536 by default, by raising
-    a `floor` below which every snapshot is invalid; also the end of a
-    file's writable open, `EndWrites`);
-  - a fill takes a snapshot of `seq` before its first syscall, and may
-    record something about inode `id` only if, at commit time and in the
-    commit's transaction, no mutation of `id` is in flight and none began
-    or ended since the snapshot. Otherwise it records nothing and answers
-    its own caller from what it read.
-
-  The guard lives in memory, not in the database: it protects only
-  in-process concurrency (a crash makes everything a mutation touched
-  unknown through the dirty set anyway), and a fill must be able to check
-  rows it did not know about when it started (a population's children).
-- **Compare-and-set completeness.** A directory listing is recorded as
-  complete only if no mutation of the directory interfered (the fill guard)
-  and its `epoch` did not move while it was reading (something else, such
-  as an invalidation or an out-of-band reconciliation, cleared its
-  completeness meanwhile).
-- **Mutations own their phase-3 writes** only while no overlapping
-  mutation of the same inode exists (`Mutation::Owns`).
-- **A sync point clears only what its sync covers**: the row of an object whose
-  sync began after its last change, with no mutation of it since or under way
-  (see
-  [Sync points](#sync-points)).
-- **A check and what it vouches for have no suspension point between
-  them.** A directory listing is taken from the cache right after the
-  completeness check (`DirCacheFS::ListCached`), and everything that needs
-  a syscall comes after.
-- **A mutation's resolve holds until its syscall.** `Rename` and
-  `RemoveChild` (unlink, rmdir) resolve their names (which may take
-  syscalls) before phase 1, and phase 3 settles the rows of the ids they
-  resolved, while `Mutation::Owns` only notices overlaps from phase 1 on.
-  What a name holds changes only with a change of its parent's entries,
-  and the kernel holds each parent's lock from before it sends the request
-  until the reply (`fs/namei.c`: `__start_renaming`'s `lock_rename`,
-  `filename_unlinkat`'s and `filename_rmdir`'s `start_dirop`; Linux
-  v7.3-rc7), so the syscall acts on the ids resolved, with coroutines too.
-  Phase 1 refuses nothing (the invariant checker's no-phase-1-refusal;
-  `formal/known_bugs/rename_stale_source.tla` is what a change of the
-  entries in between would do). Until step 24.11 `Rename` and
-  `RemoveChild` checked their resolve in phase 1 and resolved again.
-- **Credential switches never span a suspension point.** `AsCaller` wraps
-  exactly one synchronous syscall, and the switch is per thread (see
-  [Caller credentials](#caller-credentials)).
-- **Replies can be deferred.** A `FuseRequest` is neither copied nor moved;
-  it owns exactly one reply, and libfuse allows replying from any thread.
-
-Places still marked `TODO(coroutines)`: `ListCached` populates an
-incomplete directory once and replies `EAGAIN` when a concurrent request
-kept that population from being recorded (nothing can today), and a
-boundary whose stub a listing or probe could not record is `EAGAIN` the
-same way (`WithStub`, `dcfs/backing.cc`); a coroutine would wait for the
-mutation instead. The status macros embed `return` and will need
-`co_return` variants.
+Each thread must have an SQLite connection of the thread. A transaction must
+not cross a suspension point. [details](/docs/rules/design/coroutine-ready-rules.md)
 
 ## Cancellation
 
@@ -5443,31 +5046,8 @@ contents bypass the cache.
 
 ## File names are bytes
 
-A name (a directory entry, a symlink target, an xattr name) is a sequence
-of bytes: any byte but NUL, and but `/` in a name. dcfs never decodes,
-normalizes, folds or reorders one, because nothing about a Linux
-filesystem allows it to. WTF-8 and similar schemes were rejected: they
-round-trip ill-formed UTF-16, not arbitrary bytes (a lone `0xFF` has no
-WTF-8 form).
-
-- **Storage.** Names, targets and xattr names are `BLOB` columns, bound as
-  blobs and ordered by `memcmp`; in C++ they are `std::string` and
-  `std::string_view`, never `char *`. The only C strings made from them
-  are the arguments of the backing syscalls and of libfuse's reply
-  functions, where a NUL cannot occur anyway.
-- **Printing.** A name must never reach a log line, an error message or
-  any other text raw: a name can contain a newline (forging a log line),
-  terminal control characters, or invalid UTF-8. `EscapeBytes`
-  (`bedrock/escape.h`) is the one escaping for logs and error text: printable
-  ASCII stays, `\`, `"`, newline, carriage return and tab get a backslash
-  escape, and every other byte becomes `\xNN`. `UnescapeBytes` is its exact
-  inverse. Every call site that prints a name, a symlink target or an xattr
-  name goes through it. `mountinfo`, `fstab` and `exports(5)` use a
-  different, octal escaping (`\040`), with functions of its own:
-  mountinfo's is read by `UnescapeMountinfoPath` (`dcfs/mounts_below.h`).
-- **Tests.** `names_test` runs a corpus built from where a name can
-  break rather than from every byte value; see the table under
-  [Test strategy](#end-to-end-suites-and-what-each-proves).
+dcfs must treat a file name, a symlink target or an xattr name as bytes. dcfs
+must not decode a file name, a symlink target or an xattr name. [details](/docs/rules/design/design-names-are-bytes.md)
 
 ## Startup and shutdown
 
@@ -6146,34 +5726,9 @@ attributes, and reads of files opened before; what needs the daemon (a new
 name, an open, a listing, `statfs`) gets `ENOTCONN`
 (`kernel_facts_dead_mount_test`, `DeadMountFactsTest`).
 
-**dcfs never unmounts itself; the administrator's `umount` is the way a
-dcfs mount goes away.** russ, 2026-12-11: "On a backing failure do not
-unmount. We can be a dead mount until the administrator intervenes." And:
-"Yes, on a signal just leave a dead mount."
-
-So when the backing fails, and when dcfs is stopped by a signal, the mount
-stays in place and dead until the administrator unmounts it.
-
-**A start that fails leaves nothing.** A dead mount left by a start that
-failed would be there while mount(8) reports the failure, and systemd would
-count the mount unit mounted. russ chose, 2026-12-11, "Option 1", which was
-put to him as: do everything that can fail before the mount, so a failed start
-leaves nothing. So a start attaches its mount last (row F1453): the mount is
-made detached, everything that can fail is done on it, the FUSE handshake
-included, and the mount wrapper attaches it as its last step ("The wrapper",
-"A mount attached last"). A start that fails before that closes the mount's
-descriptor, and the mount goes with it.
-
-A daemon that leaves a dead mount leaves its lock file in `/run/dcfs` too, as
-a killed daemon does, so that the administrator's umount waits for it to
-exit.
-
-**Mechanically:** `PrepareDaemonFiles` and `PublishDaemonFiles`
-(`dcfs/umount_helper.h`; `umount_helper_test`'s `PrepareDaemonFilesTest`
-and `PublishDaemonFilesTest`); `formal/instance.tla` checks the start's
-order (`FailedLeavesNothing`, with the known bug
-`instance_attach_first`) and the dead mount's files
-(`instance_dead_mount_removes_files`).
+dcfs must not unmount a dcfs mount. After a backing failure, dcfs must leave
+the dead mount. After a signal, dcfs must leave the dead mount. Before the
+mount, dcfs must run each fallible startup step. [details](/docs/rules/design/dcfs-never-unmounts.md)
 
 ### Daemonization (mount.dcfs)
 
@@ -6788,31 +6343,10 @@ from the forged-request harness are validated against it
 
 ## FUSE-only machinery is a fallback with an expiry (russ, 2026-10-11)
 
-Some of what dcfs ships exists only because it is a FUSE daemon standing
-in for a filesystem: the umount helper and its per-mount lock files (the
-kernel does not wait for a plain `fuse` daemon at unmount), the fusectl
-dependence of that helper, the handle work that connectable handles would
-make unnecessary. russ: this was always the intent, the timeline is just
-long. The rule (russ, 2026-10-11, corrected the same day): a corner that
-exists only because we are a FUSE daemon gets its workaround first, in
-wrapper code or as a documented limitation, because the kernel's
-timelines are so long that filing the patch last in our own order adds
-no time to when it lands; the patch (`docs/plan/notes/kernel-patches.md`)
-is sent after everything else is done, and the workaround is written to
-be deleted: a comment at its top naming the patch that retires it, no new
-features once the patch is sent, deletion when the production kernel has
-it. The
-synchronous `FUSE_DESTROY` opt-in (patch 6) retires the most at once: the
-umount helper, the lock files, the fusectl dependence and the
-mount-after-unmount limitation.
-
-Over-mounting is not FUSE-only machinery and stays: dcfs opens SOURCE as a
-directory before mounting and never uses a path again, so `mount -t dcfs ...
-/srv/media /srv/media` hides the backing under dcfs, which is also the hygiene
-property russ values (nothing reaches the backing except through the daemon's
-descriptor). Production mounts the disk by fstab at a raw path and serves it
-from there (the native-type capture that once mounted the block device itself
-was deleted in plan step 15.11).
+The workaround for a FUSE limitation must come before the kernel patch. The
+comment of a workaround must name the kernel patch that replaces the
+workaround. When the production kernel contains the kernel patch, an author
+must delete the workaround. [details](/docs/rules/design/fuse-only-fallback.md)
 
 ## Syscall fault injection stays link-time (russ, 2026-10-16)
 
@@ -6838,115 +6372,14 @@ injected through `Context` with no global default other than the one
 
 ## General design guidance
 
-When a new situation can be handled by a code path that already exists
-and is tested, route it there instead of adding a branch that detects the
-situation. When another component (a library, the kernel, a service) owns
-a limit or a policy, don't copy that limit into your own code to predict
-its answer. Give it the true input and handle its response through the
-path you already have for that response. The owner stays the single
-source of truth, there's one less path to test, and when the owner's
-rules change, your code follows without an edit. A cache remembers the
-owner's answers; it does not copy the owner's deciders: a cached fact the
-owner reported is the owner's answer, a copied limit or permission rule
-predicts an answer the owner never gave. Asking must not have a side
-effect that a refusal would not undo; where it would, decide first.
-
-Why: russ, 2026-10-25, on dcfs's FUSE stack depth (follow-up F169 in
-docs/plan/followups/): "I would set the real stack depth and let our
-'passthrough rejected' path trigger instead." Then, on the same
-question: "Stylistically, I'm thinking of two things: 1) reusing our
-existing code paths for this new use case, and 2) forwards compatibility
-is a very low priority, but is nice-to-have." He called it "our new style
-rule" (2026-10-25) and answered "I agree" when asked whether it was the
-right guidance. The conditions below are the author's reading of the
-rule: the existing path must actually receive the case (the response
-reaches it and is handled correctly there) and asking must not cost
-meaningfully more than predicting would (if it does, remember the owner's
-first answer rather than copy its rule).
-
-The two sentences on caches and side effects above are the author's
-reasoning. dcfs exists to answer without asking the backing, so
-"ask the owner" read literally would contradict caching; the line is facts
-versus policy. The audit's immutable-flag check in `DirCacheFS::OpenInode`
-applied copied policy to facts (a writable open now asks the backing, F3096),
-and a FIFO or device is not opened to
-learn whether truncate fails (`ApplySize`, dcfs/backing.cc).
-
-Weighing it against the I/O and syscall budgets (the author's reasoning, not
-recorded as russ's agreement): an extra call that lands only on the refusal
-path, and that the caller's own request would have made on the bare
-backing, is the backing's own cost and acceptable. An extra call on the
-success path is a meaningful cost the budgets exist to stop, and the answer
-is to remember the owner's first answer, not to copy its rule. The effect
-classes of backing calls that would make this checkable are follow-up F177
-(docs/plan/followups/); the checks that would mechanize the rule are F170
-and F171.
-
-Worked example: dcfs declares its backing's real stack depth to libfuse
-(max_backing_stack_depth) rather than checking it against the kernel's
-FILESYSTEM_MAX_STACK_DEPTH; a declaration the kernel will not accept
-leaves passthrough off (fs/fuse/inode.c:1434-1441, Linux v6.18) and
-backing opens fail with EPERM (fs/fuse/backing.c:92-94), which the existing
-passthrough-rejected path handles like ELOOP.
+When an existing code path handles a situation, code must not add a branch for
+the situation. Code must not copy a limit or a policy of another component. [details](/docs/rules/design/reuse-existing-paths.md)
 
 Forward compatibility must not justify a cost. Forward compatibility may break
 a tie. [details](/docs/rules/design/forward-compatibility-tiebreaker.md)
 
-**dcfs is as knobless as possible: a setting exists only with russ's approval,
-and otherwise dcfs decides from what it can observe.** russ, 2026-11-14 (US
-Pacific): "I want all settings to come to me to approve. I want dcfs to be as
-"knbless" as possible. In nearly all cases we can decide better than the user
-can."
-
-(A reading, 2026-11-17, not russ's words:)
-- A setting is one that a shipped dcfs binary (built from a target under `dcfs/`
-  that is not `testonly`, with the libraries its Bazel target depends on, Abseil
-  and libfuse among them; the C library and the toolchain's runtime are not
-  among them) defines or reads: a flag, a mount option dcfs acts on itself
-  (one with the `dcfs.` prefix, or one of mount(8)'s generic flags the helper
-  applies: `nosuid`, `nodev`, `noexec`, their opposites and `ro`; libfuse's
-  options are no longer passed through), an environment variable or a file,
-  that a user or an administrator can set or change to alter what dcfs does.
-  Any other mount option without the `dcfs.` prefix is not a setting: dcfs
-  makes no backing mount, so `mount.dcfs` refuses such an option, or ignores
-  it (mount(8)'s own, such as `nofail` and `x-*`, and any on a remount);
-  `remount` itself is mount(8)'s request, not a setting. Nor is state dcfs
-  observes in the kernel or the
-  backing, such as the backing mount's atime flags it reads with statvfs, nor a
-  knob of the tests, the harness, `bench/` or `tools/`. Before you add a setting
-  or change what one does, ask russ, with what it decides and why dcfs cannot
-  decide it from the backing, the kernel or its own state.
-- Abseil's flags are approved as groups (russ, 2026-11-14: "All the debugging
-  and logging flags can stay, and anything else from Abseil."). russ's answer
-  for each of today's settings is its row in tools/approved_settings.txt; a
-  row marked "unreviewed, seeded 2026-12-10" still awaits his ruling.
-- tools/approved_settings.txt lists the approved settings, and the
-  approved_settings check of tools/repo_shape.py (run by
-  //tools:shipped_sources_test) fails on a row whose setting is no longer
-  read, and on a setting it does not list: an ABSL_FLAG or
-  a `FLAGS_` global, a getenv or environ, a `dcfs.` mount option, one of
-  mount(8)'s generic flags the helper reads (a row `option nosuid`; russ,
-  2026-12-21: "the mount helper may apply mount's generic flags to make our
-  mount stricter, yes.") or a helper's command-line argument in the sources of
-  the shipped binaries and of everything they depend on. It does not see a
-  file dcfs reads, the C library linked into
-  `main` (glibc reads GLIBC_TUNABLES, the MALLOC_ variables, TZ and
-  others itself; its sources are not among those scanned) or a setting read
-  any other way; the correctness review (`dcfs-reviewer`) does.
-- Whole classes are permitted (russ, 2026-12-22: "Blanket exception for glibc
-  knobs. Those are permitted to stay." and "LLVM's C++ runtime is also a
-  permitted set of knobs."): the rows `class glibc` and `class llvm_runtime` of
-  tools/approved_settings.txt. Passing the environment on to a child dcfs execs
-  is no setting of dcfs (russ, 2026-12-22: "pass-through is permitted. Turning
-  a different program's knob that's not part of dcfs is not a dcfs knob, even
-  if the setting passes through dcfs"). The link-level ban on getenv and
-  environ (tools/banned_symbols.txt) enforces the rest: an object that reads
-  the environment needs an approved row. An object that only copies the
-  environment to hand it to a child's exec has an `environ` allow line in
-  that file with the reason "pass-through to a child's exec (russ,
-  2026-12-22)", and the approved_settings scan excuses the one word `environ`
-  in its source (not `__environ`, a getenv, /proc/PID/environ or main's
-  envp, and no second use); nothing else is excused.
+dcfs must not have a setting without the approval of russ. dcfs must choose a
+value from an observed fact instead of a setting. [details](/docs/rules/design/knobless.md)
 
 **What dcfs does differently for one backing file system stands in one place,
 as an exception to a generic way that works on any.** [details](/docs/rules/design/filesystem-choices-in-one-place.md)

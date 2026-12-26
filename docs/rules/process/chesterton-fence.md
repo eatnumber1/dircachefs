@@ -13,6 +13,12 @@ index_order: 271
 index_text: Before proposing to remove, widen or change a restriction, find the mechanism that enforces it, the rule file it enforces and that rule's reasoning, and say what was found in the proposal; a refusal's source is traced, never assumed from its wording, and what cannot be traced is named "not traced" (russ, 2026-11-18: "a reminder to apply chesterton's fence"; the form is Main's, row F1075).
 ---
 
+Before an agent proposes a change to a restriction, the agent must find the
+mechanism, the rule and the reason of the restriction. The proposal must name
+each untraced part.
+
+<!-- background -->
+
 **Before an agent proposes to remove, widen or change a restriction (a rule, a
 hook's refusal, a permission, a guard or a check), it finds the mechanism that
 enforces it, the rule file that mechanism enforces and that rule's reasoning,

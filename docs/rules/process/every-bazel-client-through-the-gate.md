@@ -13,11 +13,9 @@ index_order: 431
 index_text: Every Bazel invocation in the repository's tools, CI and tests goes through the Bazel wrapper, so its disk-space check holds (russ, 2026-10-31: "Ok to your rule", relayed by Main; the queue was deleted by russ, 2026-12-19).
 ---
 
-Every script, tool, CI step and test runs Bazel as
-`python3 -I tools/agents/bazel_gate.py bazel ...`; a file that cannot is listed
-with its reason in `tools/repo_shape_bazel_clients.txt`. repo_shape does not see
-a command held in a variable or built from a string, nor any `*_test` file:
-route those by hand.
+Each Bazel command must run through `tools/agents/bazel_gate.py`.
+`tools/repo_shape_bazel_clients.txt` must list each exempt Bazel client with
+the reason.
 
 <!-- background -->
 

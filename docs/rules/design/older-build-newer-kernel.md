@@ -13,13 +13,10 @@ index_order: 61
 index_text: A dcfs built for an older kernel keeps working on newer kernels, so long as the kernel keeps its backwards compatibility promise (russ, 2026-12-22).
 ---
 
-A dcfs built for an older kernel keeps working on newer kernels while the
-kernel keeps its compatibility promise: the FUSE code reads a longer struct by
-the part it knows (where nothing follows it), answers an unknown opcode
-`ENOSYS`, grants no INIT flag it does not know, accepts a newer minor and
-replies its own, and never refuses a kernel for its release being newer.
-fuse_wire_test, fuse_init_policy_test and session_loop_test refuse all but the
-last.
+A dcfs build for an older kernel must work on a newer kernel. dcfs must
+accept a longer struct from the kernel. dcfs must answer an unknown opcode
+with `ENOSYS`. dcfs must not grant an unknown INIT flag. dcfs must not refuse
+a newer kernel.
 
 <!-- background -->
 

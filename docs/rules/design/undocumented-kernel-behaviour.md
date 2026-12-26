@@ -14,6 +14,13 @@ index_order: 65
 index_text: A design relies on kernel facts only when no documented API gives the feature, no redesign avoids it without costing another requirement, and robust kernel facts tests are built (russ, 2026-11-30).
 ---
 
+When a documented API serves, dcfs must not depend on undocumented kernel
+behaviour. When a redesign serves, dcfs must not depend on undocumented
+kernel behaviour. When dcfs depends on undocumented kernel behaviour, the
+design must state the reason.
+
+<!-- background -->
+
 **Undocumented kernel behaviour only when nothing else serves** (russ,
 2026-11-30, in the step 24.8 discussion: "As a general rule,
 it's ok to rely on kernel facts (1) only when no documented API is

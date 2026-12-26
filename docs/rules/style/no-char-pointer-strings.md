@@ -14,9 +14,8 @@ index_with: pointer-nullability
 index_note: (russ, 2026-10-11 and 2026-10-23)
 ---
 
-No `char *` for strings: `std::string` owned, `std::string_view` unowned;
-convert at once at an entry point (`argv`, a callback) and back only at an
-exit (`syscalls.h`, `sqlite.cc`).
+Code must not use `char*` for a string. Only an entry point or an exit point
+may convert a `char*` string.
 
 <!-- background -->
 

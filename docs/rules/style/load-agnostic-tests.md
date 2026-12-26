@@ -13,6 +13,12 @@ index_order: 140
 index_text: A test's verdict does not depend on host load or speed (russ, 2026-10-17: "in general for all our tests I'm interested in them being load-agnostic").
 ---
 
+The verdict of a test must not depend on the load or the speed of the host. A
+test must decide from a count of events or an event. A test may use a time
+only as a hang guard.
+
+<!-- background -->
+
 **A test's verdict does not depend on host load or speed** (russ,
 2026-10-17: "in general for all our tests I'm interested in them being
 load-agnostic"). It counts events (syscalls, requests, I/O operations,

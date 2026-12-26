@@ -13,6 +13,11 @@ index_order: 70
 index_text: Rules that hold now so that coroutines need no redesign.
 ---
 
+Each thread must have an SQLite connection of the thread. A transaction must
+not cross a suspension point.
+
+<!-- background -->
+
 The planned architecture (not built) runs requests as C++ coroutines
 over io_uring, with several requests in flight on one thread and several
 threads. Every backing syscall becomes a suspension point, and so might

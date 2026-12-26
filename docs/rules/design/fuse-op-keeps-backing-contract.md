@@ -13,6 +13,10 @@ index_order: 20
 index_text: Each FUSE operation keeps the contract the backing syscall gives its caller (russ, 2026-10-10).
 ---
 
+When a syscall is atomic, the FUSE operation of the syscall must be atomic.
+
+<!-- background -->
+
 **Each FUSE operation keeps the backing's contract.** russ, 2026-10-10:
 "for each fuse operation, I prefer you implement the same contract that
 the backing fs implements. If it's ERANGE-on-races with the backing store,

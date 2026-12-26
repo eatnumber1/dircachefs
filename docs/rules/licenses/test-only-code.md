@@ -14,6 +14,11 @@ index_order: 586
 index_text: Third-party test-only code may be checked into the repository, still pinned, as long as no GPL code reaches the dcfs binary (russ, 2026-11-19: "checking in other licensed code into the repo is allowed"); in Main's reading (2026-11-19, row F1133) its licence must allow distribution, and code with no licence or a restrictive notice is not checked in.
 ---
 
+When the licence of third-party test-only code allows distribution, a commit
+may add the third-party test-only code.
+
+<!-- background -->
+
 **Third-party test-only code may be checked into the repository, as long as
 the linking rules hold: no GPL code in the dcfs binary** (russ, 2026-11-19, on
 CrashMonkey for row F422: "Pin it, test-only. For test-only things, make sure

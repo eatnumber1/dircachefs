@@ -13,6 +13,11 @@ index_order: 420
 index_text: Conventions derived from the tree, not ratified rules: these texts had no marker, date or ruling before the split, so none is russ's ratified wording:
 ---
 
+Only `dcfs/backing.cc`, the lower layers of `dcfs/backing.cc` and the startup
+in `main.cc` may make a backing syscall.
+
+<!-- background -->
+
 **Syscalls that can reach the backing filesystem, i.e. anything given a
 backing fd, file handle or name, are made only in `backing.cc`**, where
 the idle guarantees are reasoned about, and in the lower layers it is

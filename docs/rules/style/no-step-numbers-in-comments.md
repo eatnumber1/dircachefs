@@ -14,6 +14,11 @@ index_order: 510
 index_text: A comment makes sense without opening another file (russ, 2026-12-22): no plan-step number in a code comment, nor a follow-up row's sub-step form such as F207.2; a module docstring names its plan step as python-modules says (plan step 25.45 item 4, 2026-10-18, the entry's words, not russ's; sub-step forms and the docstring boundary by Church, the rules foreman, 2026-11-06).
 ---
 
+A reader must understand a comment without another file. A comment must not
+name a plan step.
+
+<!-- background -->
+
 **A comment stands alone: a reader understands it without opening another
 file** (russ, 2026-12-22, on step numbers that open test comments: it "is
 actually about long-distance jumps. If a reader needs to open another file to

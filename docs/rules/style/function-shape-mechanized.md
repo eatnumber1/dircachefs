@@ -14,9 +14,8 @@ index_with: adl-hooks-hidden-friends
 index_label: Function shape: the checks
 ---
 
-Function shape: no `else` after a return, cognitive complexity of at most 15
-(never raise it without russ), a `Status` local declared with its initializer,
-no `if (x.ok())` holding 3+ statements.
+Code must not have an `else` after a return. The complexity of a function
+must not exceed 15. Code must declare a `Status` with an initializer.
 
 <!-- background -->
 

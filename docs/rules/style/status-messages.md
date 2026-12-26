@@ -13,6 +13,12 @@ index_order: 380
 index_text: A Status is never dropped from a message (russ, 2026-10-17: "*ALWAYS* include the Status"), and messages follow the accumulation rules.
 ---
 
+The function that creates an error must name the failed operation. A function
+that forwards an error must describe the failed call. A function that forwards
+an error must not repeat the arguments of the failed call.
+
+<!-- background -->
+
 **Messages (russ's rules for accumulating Status messages).** A status
 gathers text as it travels up the call chain, joined as `first; added;
 added`, so each function adds only what the reader above it cannot know.

@@ -77,92 +77,8 @@ by fast-forward. [details](/docs/rules/process/main-checkout-never-dirty.md)
 
 ## Docs are code
 
-russ, 2026-11-20, relayed in Main 835: "I'd also like a rule and a
-mechanical heuristic that prevents us introducing such confict-files. Can
-you propose some language for a rule?" Main proposed the text below, from
-the headline to the end of the Why paragraph, and russ answered "I agree";
-Main corrected the Why's figures on 2026-11-20 (row F1193).
-
-**No file every change must edit.** A reviewed branch stays valid while
-main moves, so no file may be one that independent changes routinely all
-edit.
-
-- Per-item state lives one file per item, as rows (F853) and review
-  findings already do: allowlists, ledgers, registries and ratchet entries.
-- A derived file is never committed by a branch; land generates it on the
-  merged tree.
-- A total is computed, not stored: a count, a list of everything, or an
-  index is derived from the per-item files.
-- A document grows per subject (one file per tool or rule), not as one
-  file every change to the area appends to.
-
-When a change needs a new shared file, its author says why independent
-changes won't routinely edit it, or splits it.
-
-Why: a shared file turns unrelated changes into conflicting ones; each
-conflict forces a rebase, which changes the patch and resets every review
-on it. On 2026-11-20, tools/agents/README.md had been touched by commits
-of 87 distinct steps in 14 days (Main's count, 2026-11-20), and every rule
-branch regenerated its topic's guide page and index, the authors' guide
-and one reviewer index per audience.
-
-How it applies today (Church's reading, row F1193, not russ's or Main's
-words): russ asked for a rule against introducing such files, so a change
-may neither add one nor turn a file into one. The author says why in the
-commit that adds the file; for a list-shaped `.txt` or `.tsv` under
-`tools/` or `docs/`, row F1196's check 3 will read it. The files already
-shared are split by the conflict-files redesign russ agreed to on
-2026-11-20 (relayed in Main 834: "I agree to all your recommendations for
-conflict-files redesign."), whose items Main 834 gives Hopper and Church
-(items 1 and 4 are quoted in row F1193): `tools/agents/README.md` among
-them, the generated rule documents and the append-only allowlists and
-ratchets.
-
-(Church's reading, row F1193, not russ's or Main's words:) For review
-findings the item is the review, for good: they are one file
-per review, not per finding (russ,
-2026-11-13: "One file per finding will generate a TON of files").
-
-(Church's reading, row F1193, not russ's or Main's words:) The bullets
-are the redesign's end state, so until its rows land:
-
-- the single files that live rules or checks have agents edit stay as they
-  are, among them the allowlists, registries, ratchets, ledgers and tables
-  (the `tools/repo_shape_*.txt` lists, `dcfs/coverage_baseline.txt` and
-  `docs/plan/deciding-grants.tsv`) and the shared documents
-  (`tools/agents/README.md`, which `direct_invocation_test.py` checks for
-  each script, `docs/plan/log.md` and the Limitations list of `README.md`,
-  which `tools/repo_shape.py` checks with `disabled_checks_listed`), each
-  under its own rule.
-  Row F1195 (Hopper, Main 834's item 4) moves the lists it names to one
-  file per entry; another moves when its own row says how, whether that
-  row is for an item of the redesign Main 834 gives or for a file that
-  row F1196's check finds to be a conflict file;
-- a branch commits every derived file whose check requires it today,
-  among them `//tools:rules_gen`'s output, which `tools/repo_shape.py`
-  (`rule_indexes_stale`) checks, until land generates those documents on
-  the merged tree (row F1194, Hopper, Main 834's item 1); and the
-  `.clang-tidy` lines `//tools:approved_macros -- --write` writes, the
-  `docs/rules/google/` stubs `//tools:google_stubs -- --write` writes,
-  `MODULE.bazel.lock` and `third_party/debian/debs.lock` (checked by
-  `//third_party/debian:version_check_test`), which no row moves into land
-  yet.
-  (`dcfs/shipped_deps.txt` is not derived: it is a golden that a new
-  shipped dependency edits on purpose.)
-
-What a rule branch regenerates depends on the rule (`tools/rules_gen.py`,
-`generate`): its topic's document where the topic has one (`GUIDES`),
-the topic index its `index:` key names, the authors' guide when its
-audience has author, a reviewer index for each reviewing audience when it
-is not mechanized, `docs/rules/mechanized.md` when it is, and a slice page
-for each slice it is in. A Google stub has no topic document and no
-`index:` key, but it is in the authors' guide and the reviewer index of
-each audience it has, which `//tools:google_stubs -- --write` rewrites
-with it. The Why's list is Main's summary of the common case.
-
-The mechanical heuristics are Hopper's, row F1196 (Main 835's checks 1 to
-3); until they land `mechanized:` stays `none`, and the reviewer
-checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
+A file must not need an edit for each change. Each item of a growing list must
+have a file of the item. [details](/docs/rules/process/no-conflict-files.md)
 
 ## Running tests
 
@@ -187,9 +103,9 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
   large-tier failures by
   [red CI until ship](/docs/rules/process/red-ci-until-ship.md), russ,
   2026-10-17: "Until we ship, a red CI is not a problem.").
-- Never lower `dcfs/coverage_baseline.txt`; a raise merges only with a commit
-  line `Coverage-run: lines X branches Y (CI run ID or URL)` that cites a run
-  with those values, to two decimals. [details](/docs/rules/process/coverage-baseline.md)
+- When a commit raises the coverage baseline, the commit must carry a
+  `Coverage-run` line. The coverage baseline must match the coverage run of the
+  `Coverage-run` line. [details](/docs/rules/process/coverage-baseline.md)
 
 ## Sanitizer runs do not block steps (russ, 2026-10-06)
 
@@ -240,11 +156,9 @@ nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
     hours in Bazel on an oversubscribed host).
   - Shut down agents, background loops and Bazel servers that are no longer
     needed.
-Every script, tool, CI step and test runs Bazel as
-`python3 -I tools/agents/bazel_gate.py bazel ...`; a file that cannot is listed
-with its reason in `tools/repo_shape_bazel_clients.txt`. repo_shape does not see
-a command held in a variable or built from a string, nor any `*_test` file:
-route those by hand. [details](/docs/rules/process/every-bazel-client-through-the-gate.md)
+Each Bazel command must run through `tools/agents/bazel_gate.py`.
+`tools/repo_shape_bazel_clients.txt` must list each exempt Bazel client with
+the reason. [details](/docs/rules/process/every-bazel-client-through-the-gate.md)
 - **No backward compatibility until the first deployment** (russ,
   2026-10-10/11): moved to `docs/design.md`, "Assumptions".
 - Work on a test or a model must come before work on a feature. A failing test
@@ -286,39 +200,14 @@ What every agent that works a step does, wherever its brief is silent:
 - An agent must not report an unobserved result. A report must quote the
   command and the output. [details](/docs/rules/process/report-only-observed.md)
 
-**Before an agent proposes to remove, widen or change a restriction (a rule, a
-hook's refusal, a permission, a guard or a check), it finds the mechanism that
-enforces it, the rule file that mechanism enforces and that rule's reasoning,
-and says what it found in the proposal. A refusal's source is established by
-tracing it, never assumed from its wording; a part that cannot be traced is
-named "not traced", never guessed.** russ, 2026-11-18: "Please add to
-somewhere appropriate (maybe philosophy or design, or the prompt for you the
-orchestrator) a reminder to apply chesterton's fence." The form above is Main's
-(row F1075).
-
-It holds for authors as well as for the orchestrator (Main's reading, row
-F1075). A report that proposes to change the restriction carries the trace, and
-the proposal starts from it. A restriction found to be wrong is changed at its
-home (its rule file, or the mechanism's own configuration where no rule file
-governs it) through review, never by a route around it.
-
-Why: on 2026-11-18 Main explained a permission block as Claude Code's
-working-directory boundary and proposed widening permissions. The block was
-dcfs's own `tools/agents/bash_guard.py`, enforcing
-[no pkill self](/docs/rules/agents/no-pkill-self.md) on an unanchored
-`pgrep -f` pattern, and that fence is right; it was found only by tracing each
-denial to its source (Main's account, row F1075).
-
-Mechanized: none. A denial that names its rule and the rule's file makes the
-trace cheap. Whether a proposal came after a trace is review's: the
-[coder checklist](/docs/rules/checklist-coder.md) asks it of a report.
+Before an agent proposes a change to a restriction, the agent must find the
+mechanism, the rule and the reason of the restriction. The proposal must name
+each untraced part. [details](/docs/rules/process/chesterton-fence.md)
 
 - An agent must not write a file outside the lane of the agent. [details](/docs/rules/process/stay-in-lane.md)
 
-Run a test only through Bazel
-(`python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`), never a test
-script or binary, `pytest` or `python3 -m unittest` directly; bash_guard refuses
-it. [details](/docs/rules/process/no-direct-test-run.md)
+An agent must run a test through Bazel. An agent must not run a test script, a
+test binary or `pytest` outside Bazel. [details](/docs/rules/process/no-direct-test-run.md)
 
 An agent must not signal a foreign process. An agent may signal an orphan
 process. An agent must signal a process by the PID of the process. [details](/docs/rules/process/kill-only-your-own.md)
@@ -327,48 +216,8 @@ process. An agent must signal a process by the PID of the process. [details](/do
   delete the output base of a live lane. When a run uses an output base,
   Integration must not delete the output base. [details](/docs/rules/process/bazel-output-bases.md)
 
-- **Keep build and test output out of the context window** (russ, 2026-10-18:
-  "In general both pieces of advice are to keep bazel & test output out of the
-  context window."). The two suggestions below are from an outside review russ
-  shared on 2026-10-18.
-  - Lanes run Bazel with `--config=agent`, so agents see only warnings,
-    errors, failing tests and the exit status
-    ([style 3](/docs/rules/style/everything-through-bazel.md)).
-  - The edit-compile-debug loop builds and tests only the targets it changes
-    (`bazel test --config=agent //dcfs:foo_test`, or the one guest test), never
-    `bazel test //...` or a repo-wide clang-tidy or style-checks run. Once before
-    reporting, it runs the tiers its brief names (usually `--config=fast` for
-    the affected packages plus `//tools/...`, and `--config=presubmit` for the
-    affected targets); the coverage run is CI's unless the brief asks. That is
-    the loop and the report, not what lands a change: the history gate runs
-    every test of the tree at the tip, with no hand-picked targets ([how a range
-    lands](/docs/rules/process/landing.md);
-    [broken main](/docs/rules/process/broken-main-blocks-merges.md)). The README
-    test-tier rows describe the tiers, not this loop
-    ([`test/qemu/README.md`](/test/qemu/README.md#test-tiers)).
-  - The edit loop checks style with
-    `bazel run //tools:style_check -- <changed files or targets>` (clang-tidy
-    and the matchers on those translation units, with the allowlist and
-    configuration of the repo-wide test; a file that passes it passes
-    `//tools:style_checks_test`). The repo-wide style test runs once before
-    reporting, not after each edit: uncached it cost 8 to 10 minutes, and the
-    17.2e final round ran it about 12 times in its edit loop.
-  - Before the gate, run `bazel test //tools:tree_checks`: it runs every test
-    that judges the whole tree (style, format, repo shape, raw syscalls, the
-    users lists, the test graph), including those a brief does not name, and a
-    test of that kind that is missing from it fails
-    `//tools:tree_checks_tree_test`. The test finds them in the build graph, not
-    by name: a test whose `srcs` and `data` reach the source files of three or
-    more packages (filegroups expanded, nothing else) is in the suite or has a
-    row and a reason in `tools/tree_wide_tests.txt`, a list that only shrinks,
-    for a test that reads the files it names and not the tree. Such a test's
-    result is changed by files all over the tree and its cache key by most
-    commits, which is why the suite runs them together; the line is three
-    because the tests break there (788 span two packages, 7 span three,
-    2026-12-17).
-  - Never pipe Bazel through `tail` or `head` in an `&&` chain
-    ([`rule-no-pipe-bazel`](/docs/rules/process/no-pipe-bazel.md)).
-  - A subagent returns a summary, not raw output.
+- An agent must run Bazel with `--config=agent`. When an agent debugs a change,
+  the agent must not build the whole tree. [details](/docs/rules/process/quiet-output.md)
 - A text may use a masculine pronoun for russ. A reviewer must not report a
   guessed pronoun. [details](/docs/rules/process/russ-pronouns.md)
 
@@ -376,18 +225,8 @@ process. An agent must signal a process by the PID of the process. [details](/do
 
 A test must cover a production path. A test must run in the cheapest
 environment that shows the property. [details](/docs/rules/process/cheapest-environment.md)
-**Before a binary choice is ruled, check whether either option is needed.** A
-choice between two mechanisms is often a choice between two things nothing
-needs, so the ruling should first ask whether the property needs either one.
-
-Why: the Debian rootfs debate weighed a guest image against a host extract
-path. Neither was needed for the property that mattered (that the extract
-writes a tree that matches the tar). russ agreed with the rule adjustments on
-2026-10-29.
-
-How to apply: the reviewer asks, for each option in a choice, which property
-it is the only way to check. If neither is, the answer is to drop both, and a
-ruling on which to keep waits.
+Before an agent chooses an option, the agent must check whether a property
+needs the option. [details](/docs/rules/process/binary-choice-needed.md)
 A design must be the simplest design that proves the property. The author of a
 larger design must state the reason for the larger design. [details](/docs/rules/process/simplest-design-proves-property.md)
 **A property that exists only on the maintainer's host (its kernel policy, its
@@ -413,99 +252,20 @@ property. If a guest or a host-static test can show it, use that instead.
 
 ## The formal model (russ, 2026-10-29)
 
-- Model everything stateful or concurrent in `formal/`, in the same change as
-  the code or in an earlier model step, and cross-check each model against the
-  traces the real code emits (a model that adds or changes actions gets its own
-  `*Trace.tla`). List each component in `tools/repo_shape_models.txt` with its
-  model and trace spec, or a `gap:` line with the reason;
-  repo_shape:formal_model_registry refuses a listed component with neither. [details](/docs/rules/process/formal-model-everything.md)
+- A model in `formal/` must cover each stateful component. A component must not
+  land before the model of the component. A trace test must check each model
+  against the real code. [details](/docs/rules/process/formal-model-everything.md)
 
 ## Designs start from intent (russ, 2026-10-29)
 
-**A design, or a change to a rule or a gate, starts from its intent.** Before
-the mechanism, write four things, each in a sentence or a short list:
-
-1. The intent: the goal it serves, and the costs russ named for it.
-2. The requirements: what any solution must meet. They come from the intent,
-   not from the first mechanism that comes to mind.
-3. The property: the intended property, modelled before the code that enforces
-   it, in `formal/`, under
-   [formal model everything](/docs/rules/process/formal-model-everything.md).
-4. The check: the proposal is checked against the intent, not against the
-   number it moves. A patch that makes a count or a metric pass without meeting
-   the intent is a proxy, and it is rejected.
-
-A second occurrence of a problem class is a design trigger. The second patch to
-the same class is not written; the class gets a design from its intent first.
-
-Why: on 2026-10-29 the merge-count deadlock of `merge_lane` got proxy patches:
-folding ledger commits into the count, a warning at 12, a push schedule, and a
-large-tier run per merge. Each one optimized the count, not its intent, which
-was that a bounded number of code merges land on main without a verified
-large-tier pass (the bound was deleted on 2026-10-30, russ's ruling). russ
-then had to state the requirements himself. Asked for the better first
-answer, russ wrote: "What can we change to make it so that you would have
-suggested a better solution the first time?" On documents as code: "documents
-are code, and in this case, it's making design like code". And: "The more we
-can lean into that, the better our designs will be. But I still need from you
-sufficient abstraction for you to not lose sight of what we're trying to
-achieve."
-
-How to apply: a design, or a rule or gate change, carries its four items in its
-design note before it is built. A review by a
-different model family checks the simplest form and whether the proposal is a
-proxy for the goal.
-
-For a stateful or concurrent mechanism, the model is the first draft of the
-design, and a design is not ready for russ to ratify until its model checks
-its intent properties. A model's environment is the target architecture's,
-not today's code: every assumption that holds only today (serialized
-directory operations, for one) is listed in that model's README as
-temporary, with the plan step that removes it (or "none numbered yet")
-([where dcfs is going](/docs/design.md#where-dcfs-is-going)).
-
-Every model's properties include the intent's liveness, not only the
-mechanism's safety, and its environment includes every failure from incident
-history. The test regime was designed in prose first, and russ found two
-hazards in it (the time bound, and the deadlock under the maximum unverified
-changes) that a model with intent liveness and a realistic environment would
-have shown. The existing gate models are separate and mechanism-only, and the
-model of the since-deleted bound on unverified merges had no red-main state
-(russ, 2026-10-30: "OK", agreeing to Main's proposal).
+A design must state the intent, the requirements, the property and the check.
+The model of the property must come before the code. The author must check the
+design against the intent instead of a metric. [details](/docs/rules/process/design-from-intent.md)
 
 ## Checks that give no answer (russ, 2026-10-24, 2026-10-30)
 
-**A check that fails gives no answer.** A check that didn't run, or ran on
-nothing, gives no answer either. A pass is an answer only when the check ran
-over its input and decided.
-
-Why: russ, 2026-10-24, on a check that could not tell whether a path exists:
-"A failure to check whether a path exists does not mean that the path does not
-exist ... I agree. Do it." russ, 2026-10-30: "OK", extending the rule to a check
-that did not run or ran on nothing. Four cases from 2026-10-29 are that failure,
-each a degenerate input read as a pass or a verdict: test.sh passed an empty
-listing (CI's full job passed with zero targets from 2026-10-23, F299);
-test_first reported "every test passed" when a size filter dropped them all;
---sizes without --shard silently filtered to small; and a missing completion
-marker was read as a review failure.
-
-Scope: verdicts, meaning what a check reports where a wrong answer silently
-lets something through: gates, test results, review verdicts, and evidence of a
-pass.
-
-How to apply: a verdict function's tests enumerate its degenerate inputs (empty,
-zero, missing, an error, all filtered, didn't run), and each of them yields "no
-answer", never a pass.
-
-`mechanized: none`: the rule's scope is every verdict, and a check covers one
-verdict each; only checks that exist today are listed under it. One exists
-(the evidence check of the pre-merge record went with that record, russ,
-2026-12-19: "Delete it"). The CI test driver (`//tools:ci_test_driver`) exits
-1 when the listing of a shard fails or is empty, and never runs `bazel test` on
-it
-(`listing_is_empty` and `query_fails` in `tools/ci_driver_cases.cc`). The
-planned check is F230 (test_first: zero selected targets is no answer). Each
-check's failure message names this file.
+When a check does not decide, a tool must not report a pass or a verdict. When
+a check has no input, the check must fail. [details](/docs/rules/process/fail-no-answer.md)
 
 ## What russ asked for in conversation
 
@@ -544,47 +304,8 @@ the pass. [details](/docs/rules/process/nonreproducible-failure-ratchet.md)
   send a credential. A tool may send a credential to the service of the
   credential. Only the tool of an installed credential may read the installed
   credential. [details](/docs/rules/process/keys-stay-on-this-machine.md)
-- **Everything goes in the repository except what russ enumerated** (russ,
-  2026-11-07: "I've enumerated what I don't want in the repo, and everything
-  else should be."). (Main's list, 2026-11-07:) out of the repository are keys
-  and credentials ([keys stay on this
-  machine](/docs/rules/process/keys-stay-on-this-machine.md)). (Main's reading,
-  2026-11-07:) the rule is about the project's durable state; it does not move
-  caches, records a re-run re-derives (Bazel outputs, merge evidence, session
-  ids), scratch that still serves its one task. The maintainer's
-  `*.local.md` machine files stay out too (`AGENTS.local.md`, in russ's words:
-  "gitignored and never committed"). Anything else goes in the repository
-  without asking russ whether it may; what a change to it needs (review, gated
-  files, a binary blob's approval) is unchanged.
-
-  dcfs's host config (its systemd user units, its crontab lines and its files
-  under `~/.config`), other than the exclusions above, is generated from the
-  repository too (russ, 2026-11-07, confirming Main's statement of it: "Yes
-  that's correct"), and installed by a reviewed installer, as
-  the git hooks are by `bazel run //tools:install_hooks`. A hand edit is
-  only a stopgap, with a follow-up row to bring it into the repository. Neither
-  the edit nor the installer needs a separate approval from russ. The rules
-  that keep a decision his still apply: user-level settings and every trust
-  entry, [binary
-  blobs](/docs/rules/style/no-binary-blobs.md) and [new host
-  software](/docs/rules/process/no-host-installs.md). An
-  installer writes only what dcfs owns: `~/.config/dcfs/`, `dcfs-*` systemd
-  units and dcfs's own cron lines (russ, 2026-11-07: "... also remember that
-  ~/.config is more than just dcfs. It's config for my entire user and
-  everything I do on the machine. So you do want to apply some care when
-  touching it."). (Main's decision, 2026-11-07:) an edit to shared tool config
-  under `~/.config` (git config, say) also changes russ's own use of those tools, so it merges only dcfs's keys, never
-  overwrites the file, keeps a backup, is reported to russ and never adds a
-  permission or trust entry.
-
-  **Open work is a row, and durable guidance is in the repository.** russ,
-  2026-12-11: "Make sure to keep a task list (we have a follow-ups directory
-  of tasks)". Each session's open work is a row in `docs/plan/followups/`.
-  And: "Remember that everything should be going into the repository, not your
-  private memory". A ruling of russ's goes into a rule file under
-  `docs/rules/`, verbatim, not only into a session's memory or `AGENTS.md`
-  (russ, 2026-12-11: "Make new rules if appropriate in the repository.
-  Don't just add to AGENTS.md").
+- An agent must keep the durable state of the project in the repository. The
+  repository must not contain a cache, a machine file or a scratch file. [details](/docs/rules/process/default-to-the-repo.md)
 - Before an agent reports a fix, the agent must observe the outcome of the fix. [details](/docs/rules/process/outcome-not-mechanism.md)
 - An agent must not skip a check for speed. Before an agent changes a state,
   the agent must check the state. [details](/docs/rules/process/no-hurry.md)

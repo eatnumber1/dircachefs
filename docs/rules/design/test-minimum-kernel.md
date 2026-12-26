@@ -13,6 +13,12 @@ index_order: 60
 index_text: Test the minimum supported kernel and the newest; every kernel between two tested kernels is assumed to work (russ, 2026-10-18, 2026-12-16).
 ---
 
+CI must run each guest test on the minimum supported kernel and the newest
+stable kernel. A kernel in the range of the tested kernels is a tested
+kernel.
+
+<!-- background -->
+
 **Test against the minimum supported kernel.** The minimum supported kernel
 is Linux 6.12 LTS (russ, 2026-10-18). Under the idea that the kernel is
 backwards compatible, testing against the minimum should make it safe to

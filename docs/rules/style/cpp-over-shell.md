@@ -13,10 +13,8 @@ index_order: 600
 index_text: Minimize shell: new tools are C++ (russ, 2026-10-11/17); host scripts are bash and guest scripts busybox sh.
 ---
 
-A new tool, test or check is written in C++, not shell; an existing Python tool
-and its tests may grow, and shell is only for what must be shell. When the shell
-ratchet blocks a change, rewrite the shell it touches into C++; do not design
-around the ban. repo_shape:shell_in_the_tree refuses new shell.
+An author must write a new tool, a new test or a new check in C++. When a check
+refuses a shell change, the author must rewrite the shell in C++.
 
 <!-- background -->
 

@@ -13,6 +13,11 @@ index_order: 190
 index_text: Keep build and test output out of the context window: lanes run Bazel with `--config=agent`, the inner loop tests only changed targets, a subagent returns a summary (russ, 2026-10-18: "In general both pieces of advice are to keep bazel & test output out of the context window.").
 ---
 
+An agent must run Bazel with `--config=agent`. When an agent debugs a change,
+the agent must not build the whole tree.
+
+<!-- background -->
+
 **Keep build and test output out of the context window** (russ, 2026-10-18:
 "In general both pieces of advice are to keep bazel & test output out of the
 context window."). The two suggestions below are from an outside review russ

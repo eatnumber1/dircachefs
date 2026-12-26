@@ -14,8 +14,7 @@ index_with: std-optional-string-view
 index_label: `absl::FixedArray`, not `std::vector`, for a buffer sized once (russ, 2026-10-10)
 ---
 
-A buffer whose size is known when it is made and never changes is an
-`absl::FixedArray`, not `std::vector<T> v(n)` or `std::string(n, '\0')`.
+Code must hold a fixed-size buffer in an `absl::FixedArray`.
 
 <!-- background -->
 

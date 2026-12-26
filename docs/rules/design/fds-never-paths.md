@@ -13,13 +13,9 @@ index_order: 120
 index_with: no-paths-after-startup
 ---
 
-After startup the daemon holds no path strings: reach objects through held
-descriptors and stored handles (`*at` calls, `open_by_handle_at`), so that dcfs
-can be mounted over the directory it caches. A backing mount fd is a real
-directory descriptor (`O_RDONLY|O_DIRECTORY`), not `O_PATH`, which
-`open_by_handle_at` rejects with `EBADF`; where a syscall rejects `O_PATH`
-descriptors, reopen through `/proc/self/fd/N`. repo_shape:fds_never_paths and
-the qemu fds_never_paths_test refuse a path use after the mount.
+After startup, dcfs must not hold a path. dcfs must reach an object through a
+held descriptor or a file handle. A backing mount descriptor must not be an
+`O_PATH` descriptor.
 
 <!-- background -->
 

@@ -13,6 +13,11 @@ index_order: 135
 index_text: Recovery rebuilds the state the previous run had (such as its dirty set, open files and written files' held descriptors), as far as dcfs can observe it, and from then on runs the normal code paths, minimizing branching; a recovery-only branch that a change adds or changes from 2026-12-07 on (Church's reading, 2026-12-07, row F1414, of russ's "Yes" to Brooks's question about later recovery work) states why that state cannot be rebuilt (russ, 2026-12-07, row F1414: "reconstruct as much state as possible and use normal code paths as much as possible. (e.g. minimize branching)").
 ---
 
+Recovery must rebuild each observable state of the earlier run. After recovery,
+dcfs must run the normal code paths.
+
+<!-- background -->
+
 **Recovery rebuilds the state the previous run had, as far as dcfs can
 observe it, and from then on runs the normal code paths** (russ,
 2026-12-07, on step 25.28g's crash repair, row F1414: "The guiding
