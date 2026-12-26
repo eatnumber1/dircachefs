@@ -45,6 +45,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "bench/error_reporter.h"
 #include "bench/flags.h"
 #include "bench/helper.h"
@@ -183,8 +184,8 @@ bool StartDcfs(const std::string &name, const std::string &src,
   BackingMkdirat(DirFd::Cwd(), mnt, kDirMode).IgnoreError();
   if (!d->Start(Cfg().dcfs, src, db, mnt, flags) ||
       !d->WaitMounted(kMountTimeoutSec)) {
-    fprintf(stderr, "dcfs %s did not mount (see /tmp/dcfs-bench.log)\n",
-            name.c_str());
+    absl::FPrintF(stderr, "dcfs %s did not mount (see /tmp/dcfs-bench.log)\n",
+                  name);
     return false;
   }
   ByName()[name] = d.get();

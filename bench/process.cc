@@ -159,8 +159,8 @@ void BenchDropCaches(int what) {
   if (!fd.ok()) return;
   char c = static_cast<char>('0' + what);
   if (absl::StatusOr<size_t> n = BackingWrite(*fd, &c, 1); !n.ok() || *n != 1) {
-    fprintf(stderr, "drop_caches: wrote %zu of 1 byte: %s\n",
-            n.ok() ? *n : size_t{0}, n.status().ToString().c_str());
+    absl::FPrintF(stderr, "drop_caches: wrote %zu of 1 byte: %s\n",
+                  n.ok() ? *n : size_t{0}, n.status().ToString());
   }
 }
 

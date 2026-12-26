@@ -55,8 +55,6 @@ constexpr size_t kDmAlign = 8;
 constexpr size_t kIoctlBufBytes = 16384;
 // chosen: the delay target's parameter string ("<device> 0 <ms>") fits.
 constexpr size_t kParamsBytes = 256;
-// chosen: room for "/dev/dm-N" with a 10-digit minor.
-constexpr size_t kNodeNameBytes = 64;
 // chosen: wait up to 5 s for the node (100 polls, 50 ms apart), for devtmpfs.
 constexpr int kNodePolls = 100;
 constexpr int64_t kNodePollMicros = 50'000;
@@ -106,7 +104,7 @@ void Init(DmBuffer &buffer, const std::string &name) {
   absl::SNPrintF(buffer.io.name, sizeof buffer.io.name, "%s", name);
 }
 
-bool Exists(const char *path) {
+bool Exists(const std::string &path) {
   return BackingFstatat(DirFd::Cwd(), path).ok();
 }
 
@@ -175,8 +173,7 @@ std::string CreateDelayDevice(const std::string &name,
   }
   std::move(*control_fd).Close().IgnoreError();
 
-  char node[kNodeNameBytes];
-  snprintf(node, sizeof node, "/dev/dm-%u", minor(dev));
+  std::string node = absl::StrFormat("/dev/dm-%u", minor(dev));
   for (int i = 0; i < kNodePolls && !Exists(node); ++i) {
     BenchSleepMicros(kNodePollMicros);
   }

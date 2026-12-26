@@ -51,29 +51,22 @@ bench/dcfs_bench.cc|Cycle|const_local_value|2
 bench/dcfs_bench.cc|Cycle|readability-isolate-declaration|1
 bench/dcfs_bench.cc|RegisterBenchmarks|const_local_value|1
 bench/dcfs_bench.cc|RegisterBenchmarks|pointer_without_nullability|4
-bench/dcfs_bench.cc|StartDcfs|cert-err33-c|1
 bench/dcfs_bench.cc|WalkDir|capturing_mutating_lambda|1
 bench/dcfs_bench.cc|WalkDir|misc-no-recursion|1
 bench/dcfs_bench.cc|WriteMiB|status_dropped|2
 bench/dcfs_bench.cc|main|pointer_without_nullability|1
 bench/dm_delay.cc|Check|pointer_without_nullability|1
-bench/dm_delay.cc|CreateDelayDevice|cert-err33-c|1
 bench/dm_delay.cc|CreateDelayDevice|const_local_value|1
-bench/dm_delay.cc|CreateDelayDevice|program_output|1
-bench/dm_delay.cc|Exists|pointer_without_nullability|1
 bench/dm_delay.cc|OpenControl|const_local_value|1
 bench/error_reporter.cc|SetBenchIterations|pointer_without_nullability|1
 bench/error_reporter.h|<file scope>|pointer_without_nullability|1
 bench/flags.cc|TakeFlag|pointer_without_nullability|1
 bench/flags.cc|TakeNumberFlag|pointer_without_nullability|1
 bench/flags.h|ReadNumber|pointer_without_nullability|1
-bench/helper.cc|RunBenchHelper|program_output|1
 bench/process.cc|<file scope>|modernize-deprecated-headers|1
 bench/process.cc|BenchDcfsProcess::Start|status_dropped|1
 bench/process.cc|BenchDcfsProcess::WaitMounted|misc-include-cleaner|1
-bench/process.cc|BenchDropCaches|cert-err33-c|1
 bench/process.cc|BenchDropCaches|status_dropped|1
-bench/process.cc|BenchDropCaches|program_output|1
 bench/process.cc|BenchIsMounted|const_local_value|1
 bench/process.cc|BenchIsMounted|readability-use-anyofallof|1
 bench/process.cc|BenchIsMounted|status_dropped|1
@@ -81,17 +74,7 @@ bench/process.cc|BenchRssBytes|status_dropped|1
 bench/process.cc|BenchSleepMicros|const_local_value|1
 bench/process.cc|BenchSleepMicros|google-runtime-int|1
 bench/process.h|<file scope>|google-runtime-int|1
-bench/tree.cc|BenchBigPath|cert-err33-c|1
-bench/tree.cc|BenchBigPath|program_output|1
-bench/tree.cc|BenchEntryPath|cert-err33-c|1
-bench/tree.cc|BenchEntryPath|program_output|1
-bench/tree.cc|MakeBenchTree|cert-err33-c|1
-bench/tree.cc|MakeBenchTree|program_output|1
-bench/tree.cc|MkdirP|cert-err33-c|1
-bench/tree.cc|MkdirP|program_output|1
-bench/tree.cc|WriteFile|cert-err33-c|2
 bench/tree.cc|WriteFile|const_local_value|1
-bench/tree.cc|WriteFile|program_output|2
 bench/tree.h|BenchDeepPath|pointer_without_nullability|1
 dcfs/absolute_paths_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/asan_runtime_test.cc|DeleteScalar|pointer_without_nullability|1
@@ -1665,9 +1648,7 @@ tools/process_runner_test.cc|TEST|const_local_value|4
 bench/dcfs_bench.cc|RegisterBenchmarks|char_pointer_string|2
 bench/dcfs_bench.cc|RegisterBenchmarks|function_pointer|3
 bench/dcfs_bench.cc|StartDcfs|char_pointer_string|1
-bench/dcfs_bench.cc|StartDcfs|program_output|1
 bench/dm_delay.cc|Check|char_pointer_string|1
-bench/dm_delay.cc|Exists|char_pointer_string|1
 bench/dm_delay.cc|OpenControl|status_dropped|1
 bench/tree.h|BenchDeepPath|char_pointer_string|1
 dcfs/backing_fault_test.cc|<file scope>|char_pointer_string|7
