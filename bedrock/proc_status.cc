@@ -6,7 +6,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -19,6 +18,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/capability_set.h"
+#include "bedrock/mountinfo.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 
@@ -130,20 +130,15 @@ absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id) {
 }
 
 absl::StatusOr<bool> ListsIdmappedOverlay(std::string_view mountinfo) {
-  // A line's fields: the sixth is the mount's options, then come optional ones,
-  // "-", and the type.
-  constexpr size_t kMountOptions = 5;
   for (std::string_view line :
        absl::StrSplit(mountinfo, '\n', absl::SkipWhitespace())) {
-    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
-    auto separator = absl::c_find(fields, "-");
-    if (separator - fields.begin() <= ptrdiff_t{kMountOptions} ||
-        fields.end() - separator < 2) {
+    std::optional<MountinfoLine> mount = ParseMountinfoLine(line);
+    if (!mount.has_value()) {
       return InvalidArgumentErrorBuilder() << "Not a mountinfo line: " << line;
     }
     std::vector<std::string_view> options =
-        absl::StrSplit(fields[kMountOptions], ',');
-    if (*std::next(separator) == "overlay" &&
+        absl::StrSplit(mount->mount_options, ',');
+    if (mount->type == "overlay" &&
         absl::c_linear_search(options, "idmapped")) {
       return true;
     }

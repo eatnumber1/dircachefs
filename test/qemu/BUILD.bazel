@@ -1306,6 +1306,7 @@ cc_library(
     srcs = ["guest/spinup_ratchet_judge.cc"],
     hdrs = ["guest/spinup_ratchet_judge.h"],
     deps = [
+        "//bedrock:mountinfo",
         "//bedrock:status",
         "@absl//absl/base:nullability",
         "@absl//absl/algorithm:container",
@@ -1546,6 +1547,7 @@ cc_library(
     srcs = ["guest/flush_devices.cc"],
     hdrs = ["guest/flush_devices.h"],
     deps = [
+        "//bedrock:mountinfo",
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
@@ -9930,6 +9932,7 @@ cc_library(
     deps = [
         "//dcfs:mount_dcfs",
         "//dcfs:mounts_below",
+        "//bedrock:mountinfo",
         "//bedrock:status",
         "@absl//absl/status",
         "@absl//absl/status:statusor",

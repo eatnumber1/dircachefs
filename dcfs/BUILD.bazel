@@ -1402,6 +1402,7 @@ cc_library(
       ":exit_status",
       ":mount_flags",
       ":mounts_below",
+      "//bedrock:mountinfo",
       "//bedrock:status",
       "@absl//absl/algorithm:container",
       "@absl//absl/flags:reflection",
@@ -3054,6 +3055,7 @@ cc_library(
     srcs = ["mounts_below.cc"],
     hdrs = ["mounts_below.h"],
     deps = [
+      "//bedrock:mountinfo",
       "//bedrock:escape",
       "//bedrock:proc_file",
       "//bedrock:status",

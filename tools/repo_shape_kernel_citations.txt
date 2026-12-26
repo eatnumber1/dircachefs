@@ -24,7 +24,7 @@ dcfs/backing_test.cc 4
 dcfs/dir_cache_fs.cc 12
 dcfs/dir_cache_fs_test.cc 10
 dcfs/metadata_cache_test.cc 2
-dcfs/mount_dcfs.cc 3
+dcfs/mount_dcfs.cc 1
 dcfs/proc_status_test.cc 1
 dcfs/syscalls_test.cc 3
 dcfs/testonly/backing_fixture.h 2
