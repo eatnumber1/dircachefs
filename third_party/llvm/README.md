@@ -4,7 +4,7 @@ Every C and C++ target, in the target and the exec configuration alike, is
 built by clang, linked by lld against a statically linked libc++ (with
 libc++abi, libunwind and compiler-rt's builtins), all from LLVM's own
 release tarball, against a glibc sysroot of pinned Debian packages.
-`MODULE.bazel` registers it with `toolchains_llvm`; `.bazelrc` sets
+`toolchain.bzl` configures it with `toolchains_llvm`; `.bazelrc` sets
 `BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1`, so the build never falls back to a host
 compiler. `//tools:toolchain_test` checks the compiler and its version and
 `//tools:toolchain_hermetic_test` that nothing it finds outside the
@@ -12,8 +12,8 @@ workspace is the host's (below).
 
 ## What `@dcfs_llvm` is
 
-One repository (`llvm.bzl`, step 7.1b), handed to `toolchains_llvm` as its
-`toolchain_root` and `sysroot`:
+One repository (`llvm.bzl`, step 7.1b), handed to `toolchains_llvm` by
+`toolchain.bzl` as its toolchain root and `sysroot`:
 
 - LLVM's release (clang, lld, libc++, compiler-rt, llvm-ar and the other
   tools), laid out as `toolchains_llvm`'s `BUILD.llvm_repo` expects.
@@ -34,9 +34,9 @@ One repository (`llvm.bzl`, step 7.1b), handed to `toolchains_llvm` as its
   (`--unwindlib=libunwind`) as link-only flags, so a configure script's probe
   (liburing's) sees the same headers and links the same way as the build.
   `clang++.cfg` adds `-stdlib=libc++`. The files are inputs of compile and
-  link actions (the `clang_cfg` filegroup, given to `toolchains_llvm` as
-  `extra_compiler_files` and `extra_linker_files`), so sandboxed actions read
-  them like a raw `$(CC)` in a genrule does: a compile with `--copt=-v` prints
+  link actions (the `clang_cfg` filegroup, which `llvm.bzl` adds to the
+  `clang` filegroup of `toolchains_llvm`'s BUILD template), so sandboxed
+  actions read them like a raw `$(CC)` in a genrule does: a compile with `--copt=-v` prints
   `Configuration file: external/+llvm_distribution+dcfs_llvm/bin/clang.cfg`.
   `--unwindlib=libunwind` is in the file only; `toolchain_hermetic_test`
   checks that clang reads this file and no other.
@@ -169,10 +169,34 @@ toolchain reaches `runtime_libs`. What remains:
 The liburing patch in `third_party/` exists because of this toolchain; see
 its README.
 
+## From another module
+
+`toolchains_llvm`'s own `llvm` extension stops in every module but the root
+one, so `toolchain.bzl` has an extension that calls the repository rule under
+it. A module that depends on this one registers the toolchain in its own
+`MODULE.bazel`:
+
+```starlark
+llvm = use_extension("@dircachefs//third_party/llvm:toolchain.bzl", "toolchain")
+use_repo(llvm, "llvm_toolchain")
+register_toolchains("@llvm_toolchain//:all")
+```
+
+Without those lines Bazel may pick the machine's compiler: it takes the
+toolchains of the root module first and then those of its dependencies in
+order, and `rules_cc` registers what it detects on the machine.
+
+Only the root module's overrides apply, so nothing here may need a patch of
+`toolchains_llvm`. It had one: `extra_compiler_files` made each .cfg file and
+library an umbrella of the toolchain's module map, and clang warned about each
+in every compile. The files now come through the `clang` filegroup, which the
+map does not list. `//tools/warnings:umbrella_fixture` fails to compile if the
+map lists a file again.
+
 ## Updating the pins
 
 LLVM: change `url`, `sha256` and `strip_prefix` of `llvm_distribution` in
-`MODULE.bazel`, `llvm_version` of the `toolchains_llvm` tag and
+`MODULE.bazel`, `llvm_version` in `toolchain.bzl` and
 `llvm_major_version`, and the `llvm-raw` source archive (below: its URL,
 sha256 and `strip_prefix`; `source_overlay_test` fails unless its tag is the
 toolchain's); the version must be one `toolchains_llvm` lists for
@@ -245,12 +269,12 @@ Nothing in the tools is built from it yet: the only target is
 - The overlay's `select()`s name `@llvm_zlib//:zlib-ng`, `@llvm_zstd//:zstd`
   and `@pfm//:pfm_external` / `:pfm_system`, and Bazel resolves the labels of
   every branch when it loads the package. Each is an empty `cc_library` in a
-  `new_local_repository` stub of `MODULE.bazel` (all three point at the empty
-  `stub/` directory), never a second zlib, zstd or libpfm
+  stub repository that `MODULE.bazel` makes with `empty_libraries.bzl`, never
+  a second zlib, zstd or libpfm
   (`docs/rules/style/one-copy-of-each-library.md`);
   `tools/repo_shape_libraries.txt` lists each as supplying no library, and
-  `source_overlay_test` fails if a stub is not empty or `stub/` holds more
-  than its README.
+  `source_overlay_test` reads the BUILD file of each stub and fails if one
+  is not empty.
 - `overlay.bzl`'s `llvm_library` carries the switches that make the overlay
   take the empty branches (`llvm_enable_zlib=false`, `llvm_enable_zstd=false`,
   `pfm=disable`) in an outgoing transition. Flags in `.bazelrc` would do the

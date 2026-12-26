@@ -38,8 +38,6 @@ py_test(
 
 # The pinned llvm-project source is the toolchain's release, by tag, and the
 # overlay's dependency stubs are empty (README.md, "The source overlay").
-# The stub directory is declared whole (every file under stub/), and the test
-# lists it in the runfiles: a file added there is an input that fails it.
 py_test(
     name = "source_overlay_test",
     size = "small",
@@ -49,15 +47,22 @@ py_test(
         "pins=$(location //tools/sbom:pins.json)",
         "bazelrc=$(location //:.bazelrc)",
         "overlay=$(location overlay.bzl)",
-        "stub=$(location stub/README.md)",
+        "toolchain=$(location toolchain.bzl)",
         "support_test=$(location support_test.cc)",
+        "llvm_zlib=$(location @llvm_zlib//:BUILD.bazel)",
+        "llvm_zstd=$(location @llvm_zstd//:BUILD.bazel)",
+        "pfm=$(location @pfm//:BUILD.bazel)",
     ],
-    data = glob(["stub/**"]) + [
+    data = [
         "overlay.bzl",
         "support_test.cc",
+        "toolchain.bzl",
         "//:.bazelrc",
         "//:MODULE.bazel",
         "//tools/sbom:pins.json",
+        "@llvm_zlib//:BUILD.bazel",
+        "@llvm_zstd//:BUILD.bazel",
+        "@pfm//:BUILD.bazel",
     ],
     main = "source_overlay_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,

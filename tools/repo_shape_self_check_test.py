@@ -86,8 +86,8 @@ ONE_COPY_PINS = (
 # call that configures it, and a stub for a repository it names.
 LLVM_OVERLAY_CALL = 'llvm_configure(name = "llvm-project", targets = ["X86"])\n'
 LLVM_STUB_CALL = (
-    'new_local_repository(\n    name = "llvm_zlib",\n'
-    '    path = "third_party/llvm/stub",\n    build_file_content = "",\n)\n')
+    'empty_libraries(\n    name = "llvm_zlib",\n'
+    '    libraries = ["zlib-ng"],\n)\n')
 LLVM_OVERLAY_ROWS = (
     "repository:llvm-project | - | outside | the overlay of the source\n"
     "repository:llvm_zlib | - | outside | an empty stub\n")
@@ -5040,7 +5040,7 @@ class OneCopyOfEachLibraryTest(unittest.TestCase):
 
     def test_an_overlay_and_a_stub_are_pins_that_need_a_row(self):
         # llvm_configure lays the overlay over the llvm-raw source, and
-        # new_local_repository makes a stub of a repository the overlay names:
+        # empty_libraries makes a stub of a repository the overlay names:
         # neither is an http_archive, but each is a repository that could
         # carry a library.
         for call, pin in (

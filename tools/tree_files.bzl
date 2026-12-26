@@ -58,7 +58,6 @@ TREE_PACKAGES = [
     "third_party/sqlite_src",
     "third_party/tcl",
     "third_party/tlaplus",
-    "third_party/toolchains_llvm",
     "third_party/xfstests",
     "third_party/xfsprogs",
     "tools",

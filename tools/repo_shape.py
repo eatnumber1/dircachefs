@@ -6396,11 +6396,11 @@ PROVIDER_KINDS = ("module", "repository", "toolchain", "toolchain-deb",
                   "rootfs-deb")
 NO_LIBRARY = "-"
 # MODULE.bazel calls that make a repository with no sources of its own: a stub
-# (new_local_repository, for a dependency that a switched-off overlay still
+# (empty_libraries, for a dependency that a switched-off overlay still
 # names) and an overlay (llvm_configure, which lays BUILD files over another
 # pin's source). Each is a provider that needs a row, and none supplies a
 # library: the library is the pin whose source it is, or nothing.
-SOURCELESS_CALLS = {"new_local_repository": "a stub",
+SOURCELESS_CALLS = {"empty_libraries": "a stub",
                     "llvm_configure": "an overlay"}
 PLAN_PHASES_GLOB = "docs/plan/phases/*.md"
 PLAN_STEP_RE = re.compile(r"^\d+(?:\.\d+)?[0-9a-z]*$")
