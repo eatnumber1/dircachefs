@@ -3384,9 +3384,10 @@ still refused.
   `io_<kind>_<metric>` (dcfs/testonly/io_counts.h): `kind` is `cache`
   (what SQLite asks of its VFS: a shim over the default VFS counts xRead,
   xWrite, xSync and xTruncate) or `backing` (the daemon's own pread, pwrite,
-  preadv, pwritev, copy_file_range, fsync, fdatasync, syncfs, ftruncate and
-  fallocate, counted by link-time `--wrap`, SQLite's own muted; a few small
-  reads and syncs of procfs and the counters are in it), and the metrics are
+  preadv, pwritev, copy_file_range, fsync, fdatasync, syncfs, ftruncate,
+  truncate and fallocate, counted by link-time `--wrap`, SQLite's own muted; a
+  few small reads and syncs of procfs and the counters are in it), and the
+  metrics are
   `read_calls`, `read_bytes`, `write_calls`, `write_bytes`, `sync_calls` and
   `resize_calls`, in the checking daemon only (plain build). The daemon
   reads and writes backing file data with pread and pwrite (`ReadFile` and

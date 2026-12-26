@@ -798,14 +798,10 @@ dcfs/testonly/io_counts_vfs.cc|Truncate|pointer_without_nullability|1
 dcfs/testonly/io_counts_vfs.cc|Unfetch|pointer_without_nullability|2
 dcfs/testonly/io_counts_vfs.cc|Unlock|pointer_without_nullability|1
 dcfs/testonly/io_counts_vfs.cc|Write|pointer_without_nullability|2
-dcfs/testonly/io_counts_wraps.cc|<file scope>|pointer_without_nullability|8
+dcfs/testonly/io_counts_wraps.cc|<file scope>|pointer_without_nullability|4
 dcfs/testonly/io_counts_wraps.cc|__wrap_copy_file_range|pointer_without_nullability|2
-dcfs/testonly/io_counts_wraps.cc|__wrap_pread|pointer_without_nullability|1
 dcfs/testonly/io_counts_wraps.cc|__wrap_pread64|pointer_without_nullability|1
-dcfs/testonly/io_counts_wraps.cc|__wrap_preadv|pointer_without_nullability|1
-dcfs/testonly/io_counts_wraps.cc|__wrap_pwrite|pointer_without_nullability|1
 dcfs/testonly/io_counts_wraps.cc|__wrap_pwrite64|pointer_without_nullability|1
-dcfs/testonly/io_counts_wraps.cc|__wrap_pwritev|pointer_without_nullability|1
 dcfs/testonly/lifetime_walk.cc|<file scope>|pointer_without_nullability|3
 dcfs/testonly/lifetime_walk.cc|FakeFd|pointer_without_nullability|1
 dcfs/testonly/lifetime_walk.cc|Successor|pointer_without_nullability|1
@@ -1739,6 +1735,8 @@ dcfs/fsck_test.cc|<file scope>|char_pointer_string|1
 dcfs/fsck_test.cc|TEST|char_pointer_string|3
 dcfs/fsck_test.cc|TestFile|char_pointer_string|2
 dcfs/fsck_test.cc|__wrap_unlinkat|char_pointer_string|1
+dcfs/testonly/io_counts_wraps.cc|<file scope>|char_pointer_string|1
+dcfs/testonly/io_counts_wraps.cc|__wrap_truncate64|char_pointer_string|1
 dcfs/main.cc|Main|char_pointer_string|1
 dcfs/main.cc|PlainMain|char_pointer_string|2
 dcfs/main.cc|ReadProcValue|char_pointer_string|1
