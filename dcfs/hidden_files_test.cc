@@ -85,13 +85,41 @@ TEST(HiddenFilesTest, MakesANameThatItKnowsAndNotesItsDirectory) {
   EXPECT_THAT(files.WaitingIn(2), ElementsAre(HiddenFiles::HiddenName{
                                       .ino = 1, .name = In(2, name)}));
   EXPECT_THAT(files.WaitingIn(1), IsEmpty());
+  EXPECT_THAT(files.Marked(), ElementsAre(2, kId));
+  EXPECT_TRUE(files.IsMarked(2));
+  EXPECT_TRUE(files.IsMarked(kId));
   files.Remove(1, In(2, name));
   EXPECT_THAT(files.WaitingIn(2), IsEmpty());
+  EXPECT_THAT(files.Marked(), IsEmpty());
+  EXPECT_FALSE(files.IsMarked(2));
+  EXPECT_FALSE(files.IsMarked(kId));
   EXPECT_THAT(
       files.Directories(),
       IsOkAndHolds(ElementsAre(NotedDirectory{.directory = file.directory,
                                               .boot_id = "boot",
                                               .connection = kConnection})));
+}
+
+// A name of an earlier run waits, unless a program of its mount may have it.
+TEST(HiddenFilesTest, TakesInANameThatItFinds) {
+  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
+  HiddenFiles::HiddenName found = {.ino = 1, .name = In(2, "a")};
+  EXPECT_TRUE(files.Found(1, found.name));
+  EXPECT_FALSE(files.Found(1, found.name));
+  EXPECT_THAT(files.WaitingIn(2), ElementsAre(found));
+  EXPECT_THAT(files.Marked(), ElementsAre(2));
+  files.KeepPrior(found);
+  EXPECT_THAT(files.WaitingIn(2), IsEmpty());
+  // Moved, it is what it was.
+  constexpr int64_t kMovedTo = 3;
+  HiddenFiles::HiddenName moved = {.ino = 1, .name = In(kMovedTo, "b")};
+  files.Add(1, moved.name);
+  files.Move(1, found.name, moved.name);
+  EXPECT_THAT(files.Names(), ElementsAre(moved));
+  EXPECT_THAT(files.Marked(), ElementsAre(kMovedTo));
+  EXPECT_TRUE(files.HasPrior());
+  EXPECT_THAT(files.EndPrior(), ElementsAre(moved));
+  EXPECT_FALSE(files.HasPrior());
 }
 
 TEST(HiddenFilesTest, DoubtsANameUntilItIsSettledOrGone) {
