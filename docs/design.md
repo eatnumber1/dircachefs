@@ -5344,10 +5344,9 @@ one file.
 **Option split** (decision 6; `dcfs/mount_dcfs.{h,cc}`, pure functions with
 unit tests). Options are not shared: each belongs to the layer it
 configures. `dcfs.<name>` is dcfs's own options
-(`ro`, `foreground`, `cache_db`, `context`, `mountpoints`; `cache_dir`
-is refused until the instance identity exists) and the settable Abseil
-logging flags (`kSettableFlags`: `stderrthreshold`, `minloglevel`, `v` and
-`vmodule`; dcfs defines none of its own). An unknown `dcfs.`
+(`ro`, `foreground`, `cache_db`, `context`, `mountpoints`) and the settable
+Abseil logging flags (`kSettableFlags`: `stderrthreshold`, `minloglevel`, `v`
+and `vmodule`; dcfs defines none of its own). An unknown `dcfs.`
 option is an error that lists the known ones. Native options are refused:
 dcfs makes no underlying mount to give them to. `flags_consistency_test`
 keeps the settable flags and the README's tables equal.

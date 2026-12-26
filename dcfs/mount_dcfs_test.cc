@@ -452,12 +452,17 @@ TEST(SplitHelperOptionsTest, CacheDb) {
                                  Optional(Eq("/cache/a.db")))));
 }
 
-// Step 15.3 owns the cache path derived from the instance identity; until
-// then dcfs.cache_dir is refused rather than silently ignored.
-TEST(SplitHelperOptionsTest, CacheDirIsNotYetSupported) {
+// dcfs names no database itself: an fstab line that asks it to is refused as
+// a usage error that lists dcfs.cache_db.
+TEST(SplitHelperOptionsTest, CacheDirIsAnUnknownOption) {
+  constexpr std::string_view kOption = "dcfs.cache_dir=/var/cache/dcfs";
+  absl::StatusOr<HelperOptions> split =
+      SplitHelperOptions(Strings{std::string(kOption)});
   EXPECT_THAT(
-      SplitHelperOptions(Strings{"dcfs.cache_dir=/var/cache/dcfs"}),
-      StatusIs(absl::StatusCode::kUnimplemented, HasSubstr("dcfs.cache_dir")));
+      split, StatusIs(absl::StatusCode::kInvalidArgument,
+                      AllOf(HasSubstr(absl::StrCat("Unknown option ", kOption)),
+                            HasSubstr("dcfs.cache_db"))));
+  EXPECT_EQ(ExitStatusFor(split.status()), 1);
 }
 
 // The underlying mount is made by the administrator; dcfs makes no mount of its

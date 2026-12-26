@@ -698,7 +698,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   const HelperArgs &args = request.args;
   const HelperOptions &options = request.options;
   if (!options.cache_db.has_value()) {
-    // Step 15.3 derives a default from the instance identity.
     return MarkUsageError(InvalidArgumentErrorBuilder()
                           << "dcfs.cache_db is required (the cache "
                              "database's path)");

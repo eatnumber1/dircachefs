@@ -26,14 +26,14 @@ dcfs/fork_split.h 1
 dcfs/fsck.h 1
 dcfs/fsck_test.cc 1
 dcfs/fuse_request_channel_test.cc 1
-dcfs/main.cc 2
+dcfs/main.cc 1
 dcfs/metadata_cache.cc 2
 dcfs/metadata_cache.h 5
 dcfs/metadata_cache_test.cc 5
 dcfs/migrate_test.cc 2
 dcfs/mount_dcfs.cc 1
-dcfs/mount_dcfs.h 5
-dcfs/mount_dcfs_test.cc 4
+dcfs/mount_dcfs.h 3
+dcfs/mount_dcfs_test.cc 3
 dcfs/mounts_below_test.cc 1
 dcfs/proc_status.h 1
 dcfs/protocol_events.h 10
