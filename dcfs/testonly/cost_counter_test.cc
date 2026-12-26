@@ -376,6 +376,25 @@ TEST_F(CostCounterTest, ARequestIsEndedAtItsEndNotItsBegin) {
               ::absl_testing::IsOkAndHolds(counter.Text()));
 }
 
+// testutil's barrier waits for its 0, which says something only if the file
+// says 1 before that.
+TEST_F(CostCounterTest, WorkIsLeftFromARequestsBeginUntilTheDaemonSaysNone) {
+  CostCounter counter(dir_, "c");
+  ASSERT_THAT(counter.Publish(), IsOk());
+  auto file_says = [&](std::string_view line) {
+    EXPECT_THAT(ReadFileToString(CountersPath()),
+                ::absl_testing::IsOkAndHolds(::testing::HasSubstr(line)));
+  };
+  file_says("\nwork_left 0\n");
+  Request(counter, Op::kGetattr, [&] { file_says("\nwork_left 1\n"); });
+  file_says("\nwork_left 1\n");
+  // A sync point goes on between requests.
+  counter.DaemonWorked(ctx_, /*work_left=*/true);
+  file_says("\nwork_left 1\n");
+  counter.DaemonWorked(ctx_, /*work_left=*/false);
+  file_says("\nwork_left 0\n");
+}
+
 // The counts of the ended requests are by opcode, and Reset starts them
 // over with the rest.
 TEST_F(CostCounterTest, EndedCountsAreByOpcode) {

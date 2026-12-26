@@ -49,6 +49,10 @@ using ::testing::UnorderedElementsAreArray;
 
 constexpr std::string_view kMnt = "/mnt/dcfs";
 constexpr std::string_view kCounters = "/tmp/counters";
+// Not a count of what happened but of the work the daemon has to do now: 0 or
+// not by when it is read, so no reading of it is judged.
+// //dcfs/testonly:cost_counter_test has its values.
+constexpr std::string_view kWorkLeft = "work_left";
 constexpr mode_t kMode = 0644;
 constexpr mode_t kPrivate = 0600;
 
@@ -67,8 +71,6 @@ const std::pair<std::string_view, std::string_view> kStill[] = {
     {"ok.BATCH_FORGET", "FUSE has no reply for it"},
     {"dead_connections_gone", "//test/qemu:destroy_open_file_test"},
     {"root_lookups", "//test/qemu:kernel_facts_fuse_test, by a file handle"},
-    {"work_left",
-     "0 whenever a wait has ended; //dcfs/testonly:cost_counter_test"},
 };
 
 std::vector<std::string> StillNames() {
@@ -101,6 +103,7 @@ absl::StatusOr<absl::btree_set<std::string>> StillZero(
       return InvalidArgumentErrorBuilder() << "no number: " << line;
     }
     if (value != 0) moved.emplace(kv.first);
+    if (kv.first == kWorkLeft) continue;
     // A sanitizer's build does not count these.
     if (!kDaemonCounts && kv.first.starts_with("io.")) continue;
     if (!moved.contains(kv.first)) zero.emplace(kv.first);
