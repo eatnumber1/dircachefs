@@ -20,6 +20,7 @@ ext4_acl | CONFIG_EXT4_FS_POSIX_ACL=y
 ext4_security | CONFIG_EXT4_FS_SECURITY=y
 fscrypt | CONFIG_FS_ENCRYPTION=y
 fuse_passthrough | CONFIG_FUSE_PASSTHROUGH=y (6.9 or later)
+ia32_emulation | CONFIG_IA32_EMULATION=y
 kprobes | CONFIG_BPF_SYSCALL=y, CONFIG_DEBUG_INFO_BTF=y, CONFIG_FUNCTION_TRACER=y, CONFIG_KPROBE_EVENTS=y, CONFIG_SECURITY=y (tracefs comes with it: KPROBE_EVENTS selects TRACING; BTF: pahole and python3, declared in qemu_kernel.bzl, for resolve_btfids; F1541)
 module_btrfs | CONFIG_BTRFS_FS=y
 module_dm_delay | CONFIG_DM_DELAY=y

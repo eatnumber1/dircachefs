@@ -15,11 +15,13 @@
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/utsname.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -187,6 +189,43 @@ absl::Status CheckCrossMemoryAttach() {
   }
   return absl::OkStatus();
 }
+
+#ifdef __x86_64__
+// getpid(2) made as an i386 program makes it: `int $0x80`, with the number of
+// arch/x86/entry/syscalls/syscall_32.tbl in eax. The gate exists only with
+// CONFIG_IA32_EMULATION; without it the instruction is a SIGSEGV.
+int GetpidByInt80() {
+  constexpr int kI386Getpid = 20;  // 64-bit programs' 20 is writev(2)
+  int result = kI386Getpid;
+  // The kernel's entry may change r8 to r11, which an i386 program lacks.
+  asm volatile("int $0x80"
+               : "+a"(result)
+               :
+               : "r8", "r9", "r10", "r11", "cc", "memory");
+  return result;
+}
+
+// ia32_emulation: a system call of the i386 table works from a 64-bit program
+// (arch/x86/Kconfig:IA32_EMULATION). A child makes it, since the kernel
+// without the option kills whoever does, and the init's death is a panic.
+absl::Status CheckIa32Emulation() {
+  ASSIGN_OR_RETURN(pid_t child, dcfs::syscalls::fork());
+  if (child == 0) {
+    dcfs::syscalls::_exit(GetpidByInt80() == dcfs::syscalls::getpid() ? 0 : 1);
+  }
+  ASSIGN_OR_RETURN(dcfs::syscalls::WaitIdResult ended,
+                   dcfs::syscalls::waitid(child, WEXITED));
+  if (ended.code != CLD_EXITED) {
+    return dcfs::InternalErrorBuilder()
+           << "int $0x80 ended its process with signal " << ended.status;
+  }
+  if (ended.status != 0) {
+    return dcfs::InternalErrorBuilder()
+           << "the i386 getpid is not the process's pid";
+  }
+  return absl::OkStatus();
+}
+#endif  // __x86_64__
 
 // proc_children: /proc/PID/task/TID/children is there
 // (fs/proc/Kconfig:PROC_CHILDREN); the process's first thread's TID is its
@@ -439,6 +478,9 @@ constexpr NeedCheck kNeedChecks[] = {
      .check = CheckFuseIoUring,
      .since_minor = kLinux618},
     {.name = "FUSE_PASSTHROUGH", .check = CheckFusePassthrough},
+#ifdef __x86_64__
+    {.name = "IA32_EMULATION", .check = CheckIa32Emulation},
+#endif
     {.name = "KPROBES", .check = CheckKprobes},
     {.name = "SHRINKER_DEBUG",
      .check = CheckShrinkerDebug,

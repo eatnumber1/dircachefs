@@ -159,6 +159,7 @@
 6.12.122 fs/fuse/inode.c:process_init_reply asks `min(fm->sb->s_bdi->ra_pages, ra_pages)`, 2 times
 6.12.122 fs/fuse/inode.c:process_init_reply asks `min_t(unsigned int, fc->max_pages_limit, max_t(unsigned int, arg->max_pages, 1))`, 2 times
 6.12.122 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec asks `i < count`
+6.12.122 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old asks `i < count`
 6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl asks `DIV_ROUND_UP(max(in_size, out_size), PAGE_SIZE)`, 2 times
 6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl asks `ap.num_pages < max_pages`
 6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl asks `in_size`
@@ -355,6 +356,7 @@
 6.18.68 fs/fuse/inode.c:process_init_reply asks `min(fm->sb->s_bdi->ra_pages, ra_pages)`, 2 times
 6.18.68 fs/fuse/inode.c:process_init_reply asks `min_t(unsigned int, fc->max_pages_limit, max_t(unsigned int, arg->max_pages, 1))`, 2 times
 6.18.68 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec asks `i < count`
+6.18.68 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old asks `i < count`
 6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl asks `DIV_ROUND_UP(max(in_size, out_size), PAGE_SIZE)`, 2 times
 6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl asks `ap.num_folios < max_pages`
 6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl asks `in_size`
@@ -528,6 +530,7 @@
 7.3.9 fs/fuse/inode.c:process_init_reply asks `min(fm->sb->s_bdi->ra_pages, ra_pages)`, 2 times
 7.3.9 fs/fuse/inode.c:process_init_reply asks `min_t(unsigned int, fc->max_pages_limit, max_t(unsigned int, arg->max_pages, 1))`, 2 times
 7.3.9 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec asks `i < count`
+7.3.9 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old asks `i < count`
 7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl asks `DIV_ROUND_UP(max(in_size, out_size), PAGE_SIZE)`, 2 times
 7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl asks `ap.num_folios < max_pages`
 7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl asks `in_size`

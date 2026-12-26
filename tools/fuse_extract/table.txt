@@ -356,7 +356,9 @@
 6.12.122 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec reply#1 if `count * sizeof(struct fuse_ioctl_iovec) != transferred` | then returns -EIO | else returns -EIO or 0 | for=FUSE_IOCTL
 6.12.122 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec reply#2 if `fiov[i].base != (unsigned long) fiov[i].base || fiov[i].len != (unsigned long) fiov[i].len` | then returns -EIO | else returns -EIO or 0 | for=FUSE_IOCTL
-6.12.122 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old reply#1 if `count * sizeof(struct iovec) != transferred` | then returns -EIO | else returns 0 | for=FUSE_IOCTL
+6.12.122 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec reply#3 if `is_compat && (ptr_to_compat(dst[i].iov_base) != fiov[i].base || (compat_size_t) dst[i].iov_len != fiov[i].len)` | then returns -EIO | else returns -EIO or 0 | for=FUSE_IOCTL
+6.12.122 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old reply#1 if `count * sizeof(struct compat_iovec) == transferred` | then returns -EINVAL or 0 | else returns -EIO or 0 | for=FUSE_IOCTL
+6.12.122 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old reply#2 if `count * sizeof(struct iovec) != transferred` | then returns -EIO | else returns 0 | for=FUSE_IOCTL
 6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl copy: not the daemon's memory, given to copy_page_from_iter, copy_page_to_iter, iov_iter_init, iov_length
 6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl reply#1 if `max_pages > fm->fc->max_pages` | then returns -ENOMEM | else goes on | for=FUSE_IOCTL
 6.12.122 fs/fuse/ioctl.c:fuse_do_ioctl reply#2 if `in_iovs > FUSE_IOCTL_MAX_IOV || out_iovs > FUSE_IOCTL_MAX_IOV || in_iovs + out_iovs > FUSE_IOCTL_MAX_IOV`, which is `in_iovs > 256 || out_iovs > 256 || in_iovs + out_iovs > 256` | then returns -ENOMEM | else goes on | for=FUSE_IOCTL
@@ -675,7 +677,9 @@
 6.18.68 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec reply#1 if `count * sizeof(struct fuse_ioctl_iovec) != transferred` | then returns -EIO | else returns -EIO or 0 | for=FUSE_IOCTL
 6.18.68 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec reply#2 if `fiov[i].base != (unsigned long) fiov[i].base || fiov[i].len != (unsigned long) fiov[i].len` | then returns -EIO | else returns -EIO or 0 | for=FUSE_IOCTL
-6.18.68 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old reply#1 if `count * sizeof(struct iovec) != transferred` | then returns -EIO | else returns 0 | for=FUSE_IOCTL
+6.18.68 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec reply#3 if `is_compat && (ptr_to_compat(dst[i].iov_base) != fiov[i].base || (compat_size_t) dst[i].iov_len != fiov[i].len)` | then returns -EIO | else returns -EIO or 0 | for=FUSE_IOCTL
+6.18.68 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old reply#1 if `count * sizeof(struct compat_iovec) == transferred` | then returns -EINVAL or 0 | else returns -EIO or 0 | for=FUSE_IOCTL
+6.18.68 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old reply#2 if `count * sizeof(struct iovec) != transferred` | then returns -EIO | else returns 0 | for=FUSE_IOCTL
 6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl copy: not the daemon's memory, given to copy_folio_from_iter, copy_folio_to_iter, iov_iter_init, iov_length
 6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl reply#1 if `max_pages > fm->fc->max_pages` | then returns -ENOMEM | else goes on | for=FUSE_IOCTL
 6.18.68 fs/fuse/ioctl.c:fuse_do_ioctl reply#2 if `in_iovs > FUSE_IOCTL_MAX_IOV || out_iovs > FUSE_IOCTL_MAX_IOV || in_iovs + out_iovs > FUSE_IOCTL_MAX_IOV`, which is `in_iovs > 256 || out_iovs > 256 || in_iovs + out_iovs > 256` | then returns -ENOMEM | else goes on | for=FUSE_IOCTL
@@ -992,7 +996,9 @@
 7.3.9 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec reply#1 if `count * sizeof(struct fuse_ioctl_iovec) != transferred` | then returns -EIO | else returns -EIO or 0 | for=FUSE_IOCTL
 7.3.9 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec reply#2 if `fiov[i].base != (unsigned long) fiov[i].base || fiov[i].len != (unsigned long) fiov[i].len` | then returns -EIO | else returns -EIO or 0 | for=FUSE_IOCTL
-7.3.9 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old reply#1 if `count * sizeof(struct iovec) != transferred` | then returns -EIO | else returns 0 | for=FUSE_IOCTL
+7.3.9 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec reply#3 if `is_compat && (ptr_to_compat(dst[i].iov_base) != fiov[i].base || (compat_size_t) dst[i].iov_len != fiov[i].len)` | then returns -EIO | else returns -EIO or 0 | for=FUSE_IOCTL
+7.3.9 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old reply#1 if `count * sizeof(struct compat_iovec) == transferred` | then returns -EINVAL or 0 | else returns -EIO or 0 | for=FUSE_IOCTL
+7.3.9 fs/fuse/ioctl.c:fuse_copy_ioctl_iovec_old reply#2 if `count * sizeof(struct iovec) != transferred` | then returns -EIO | else returns 0 | for=FUSE_IOCTL
 7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl copy: not the daemon's memory, given to copy_folio_from_iter, copy_folio_to_iter, iov_iter_init, iov_length
 7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl reply#1 if `max_pages > fm->fc->max_pages` | then returns -ENOMEM | else goes on | for=FUSE_IOCTL
 7.3.9 fs/fuse/ioctl.c:fuse_do_ioctl reply#2 if `in_iovs > FUSE_IOCTL_MAX_IOV || out_iovs > FUSE_IOCTL_MAX_IOV || in_iovs + out_iovs > FUSE_IOCTL_MAX_IOV`, which is `in_iovs > 256 || out_iovs > 256 || in_iovs + out_iovs > 256` | then returns -ENOMEM | else goes on | for=FUSE_IOCTL

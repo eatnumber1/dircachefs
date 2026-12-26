@@ -1,18 +1,18 @@
 # The boots behind kOverheads (guest_margin.h): one line for each measured
 # memory and CPU count, `MEM_MIB CPUS <the kernel's "Memory:" line>`.
 # Measured 2026-12-17, again 2026-12-19 after CONFIG_CROSS_MEMORY_ATTACH (row
-# F1442) and 2026-12-25 after CONFIG_VM_EVENT_COUNTERS (every page count of
-# kOverheads the same both times), on the remote
-# executors (QEMU TCG, microvm) on our kernel
+# F1442), 2026-12-25 after CONFIG_VM_EVENT_COUNTERS and 2026-12-26 after
+# CONFIG_IA32_EMULATION (row F4100; every page count of kOverheads the same
+# each time), on the remote executors (QEMU TCG, microvm) on our kernel
 # 6.18.68 (//third_party/linux:qemu_6_18) with transparent huge pages and
 # HugeTLB (CONFIG_TRANSPARENT_HUGEPAGE and CONFIG_HUGETLBFS, the thp need),
 # kprobes, BTF and the function tracer, and the magic sysrq key
 # (CONFIG_MAGIC_SYSRQ, which a hung guest's dump needs) built in (9520K of
-# kernel code before the first, 11824K with all), each a guest that only boots
+# kernel code before the first, 11910K with all), each a guest that only boots
 # (guest/boot.sh's image, with `ignore_loglevel` and a guest script that prints
 # dmesg's "Memory:" line). Its initramfs the kernel frees as "Freeing initrd
-# memory: 23940K" in every boot:
-# Freeing initrd memory: 23940K
+# memory: 22148K" in every boot:
+# Freeing initrd memory: 22148K
 # The pages of kOverheads are
 #   (reserved K - freed K) / 4 + (MEM_MIB * 1024 K - total K) / 4
 # where freed is the line above and total is the number after the slash of the
@@ -27,7 +27,7 @@
 # with the kernel built now, so a change of the kernel's options (every option
 # a need provided by every kernel adds) is red until the boots are measured
 # again and this line and the table of guest_margin.h are updated with them.
-# Kernel build: 6.18.68 config-fnv1a64=a710ca69c14c6f82
+# Kernel build: 6.18.68 config-fnv1a64=c28150fb803b1c9a
 #
 # The pairs do not rise steadily: 320 and 384 MiB at one CPU read the same
 # (57296K reserved) and so do 448 and 512 (59344K), as the memmap is allocated
@@ -36,18 +36,18 @@
 # of that boot sees `nproc` 2.
 # Measurements of boots, not a list of tolerated findings.
 # shrink-only: no
-256 1 Memory: 204400K/261752K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 54864K reserved, 0K cma-reserved)
-256 2 Memory: 203976K/261752K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 55052K reserved, 0K cma-reserved)
-288 1 Memory: 235120K/294520K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 56912K reserved, 0K cma-reserved)
-320 1 Memory: 267488K/327288K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 57296K reserved, 0K cma-reserved)
-320 2 Memory: 267024K/327288K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 57484K reserved, 0K cma-reserved)
-384 1 Memory: 333024K/392824K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 57296K reserved, 0K cma-reserved)
-384 3 Memory: 332560K/392824K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 57484K reserved, 0K cma-reserved)
-448 1 Memory: 396492K/458360K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 59344K reserved, 0K cma-reserved)
-512 1 Memory: 462028K/523896K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 59344K reserved, 0K cma-reserved)
-576 1 Memory: 524732K/589432K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 62160K reserved, 0K cma-reserved)
-704 1 Memory: 653756K/720504K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 64208K reserved, 0K cma-reserved)
-896 2 Memory: 847576K/917112K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 66444K reserved, 0K cma-reserved)
-1024 1 Memory: 977060K/1048184K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 68304K reserved, 0K cma-reserved)
-1024 2 Memory: 976600K/1048184K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 68492K reserved, 0K cma-reserved)
-1984 1 Memory: 1942148K/2031224K available (11824K kernel code, 2287K rwdata, 7352K rodata, 1320K init, 344K bss, 86224K reserved, 0K cma-reserved)
+256 1 Memory: 206176K/261752K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 53072K reserved, 0K cma-reserved)
+256 2 Memory: 205752K/261752K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 53260K reserved, 0K cma-reserved)
+288 1 Memory: 236896K/294520K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 55120K reserved, 0K cma-reserved)
+320 1 Memory: 269264K/327288K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 55504K reserved, 0K cma-reserved)
+320 2 Memory: 268800K/327288K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 55692K reserved, 0K cma-reserved)
+384 1 Memory: 334800K/392824K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 55504K reserved, 0K cma-reserved)
+384 3 Memory: 334336K/392824K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 55692K reserved, 0K cma-reserved)
+448 1 Memory: 398268K/458360K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 57552K reserved, 0K cma-reserved)
+512 1 Memory: 463804K/523896K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 57552K reserved, 0K cma-reserved)
+576 1 Memory: 526508K/589432K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 60368K reserved, 0K cma-reserved)
+704 1 Memory: 655532K/720504K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 62416K reserved, 0K cma-reserved)
+896 2 Memory: 849352K/917112K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 64652K reserved, 0K cma-reserved)
+1024 1 Memory: 978836K/1048184K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 66512K reserved, 0K cma-reserved)
+1024 2 Memory: 978376K/1048184K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 66700K reserved, 0K cma-reserved)
+1984 1 Memory: 1943924K/2031224K available (11910K kernel code, 2288K rwdata, 7448K rodata, 1332K init, 332K bss, 84432K reserved, 0K cma-reserved)
