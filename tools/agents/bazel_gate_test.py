@@ -566,7 +566,7 @@ class SupervisorTest(unittest.TestCase):
         executable, log = self.logging_client()
         top, base = self.workspace()
         (top / "tools").mkdir()
-        startup = ["--output_base=%s-coverage" % base, "--max_idle_secs=900"]
+        startup = ["--output_base=%s-coverage" % base, "--max_idle_secs=5400"]
         links = "--symlink_prefix=bazel-coverage-"
         for where, args, seen in (
                 (top, ["coverage", "--config=presubmit", "//..."],

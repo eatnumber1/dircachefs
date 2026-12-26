@@ -319,13 +319,14 @@ def test_limit_refusal(argv):
 
 # What keeps coverage and the sanitizers apart. The links are the workspace's
 # bazel-coverage-out and so on: diff_coverage_run.py and history_gate_main.cc
-# read the report through them. The server ends after 15 minutes idle: a
-# landing's coverage analysis takes 4 s on a live server and took 150 to 440 s
-# on a new one, and of 38 restarts on 2026-12-24, at 300 s, 22 came within 30
-# minutes of the last server's end. Half an hour was too long: at 14:20 that
-# day 23 servers held 42 GB of the machine's 62, eight of them these, and its
-# load was 200.
-APART_IDLE_SECS = 900
+# read the report through them. A landing's coverage analysis takes 4 s on a
+# live server and took 150 to 440 s on a new one, so a coverage server stays for
+# 90 minutes idle: at 15, the four lanes that land began 26 times with a new one
+# in the first 13 hours of 2026-12-26, 17 of them within 75 minutes of the last
+# one's end. One holds 1 to 2.5 GB, so a lane that does not land ends its own
+# after the run. A sanitizer's ends after 15 minutes: at 14:20 on 2026-12-24, 23
+# servers held 42 GB of the machine's 62, and its load was 200.
+APART_IDLE_SECS = {"coverage": 5400, "sanitizer": 900}
 SANITIZERS = ("asan", "ubsan", "msan")
 
 
@@ -376,7 +377,7 @@ def apart(argv, directory):
         "bazel_gate: a sanitizer's build has its own output base: its logs "
         "are in %stestlogs, not bazel-testlogs" % links)
     return ["--output_base=%s" % base,
-            "--max_idle_secs=%d" % APART_IDLE_SECS, *argv[:at + 1],
+            "--max_idle_secs=%d" % APART_IDLE_SECS[kind], *argv[:at + 1],
             "--symlink_prefix=" + links, *argv[at + 1:]], said
 
 

@@ -136,8 +136,9 @@ measured: the wrapper refuses it, and Bazel may not be run another way.
 The only flags it ever adds are a run's `--script_path` and those that give a
 `coverage` command, and one with `--config=asan`, `ubsan` or `msan`, an output
 base of its own (`apart`): `--output_base` (the lane's own, with `-coverage` or
-`-sanitizer` after it), `--max_idle_secs=900` and
-`--symlink_prefix=bazel-coverage-` or `bazel-sanitizer-`. So a sanitizer's logs
+`-sanitizer` after it), `--max_idle_secs` (90 minutes for coverage, which every
+landing runs, and 15 for a sanitizer) and `--symlink_prefix=bazel-coverage-` or
+`bazel-sanitizer-`. So a sanitizer's logs
 are in `bazel-sanitizer-testlogs`, which the wrapper says each time;
 `bazel-testlogs` stays the plain build's. On a GitHub runner a sanitizer's job
 keeps the default base, where its toolchain is. One server holds the analysis of
