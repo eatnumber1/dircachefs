@@ -1621,8 +1621,14 @@ class StartFaultTest : public BackingFaultTest {
     RemoveDb();
   }
 
-  // The power loss: the backing never got what the run before changed.
-  void LoseTheChanges() {
+  // The power loss: the backing never got what the run before changed. If
+  // `held` is given, something else has "lost" open: its handle finds it, with
+  // no link.
+  void LoseTheChanges(FileDescriptor *absl_nullable held = nullptr) {
+    if (held != nullptr) {
+      ASSERT_OK_AND_ASSIGN(*held,
+                           BackingOpenat(DirFd::Cwd(), Path("lost"), O_RDONLY));
+    }
     ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("dir"), kBefore, 0), IsOk());
     ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("lost"), AT_REMOVEDIR),
                 IsOk());
@@ -1810,106 +1816,35 @@ void StartFaultSweepTest::ARecoveringStartSweep(Part part) {
   EXPECT_GT(started_over_a_fault_, 0) << "the re-read is best effort";
 }
 
-// Fails no SQLite call of a start before its decision about the rows that say
-// ESTALE, which the start says it begins: the calls before it are
-// ARecoveringStartThatCannotReadItsCacheServesNoLie's.
-class DecisionBegins final : public absl::LogSink {
- public:
-  DecisionBegins() {
-    GetFaultState().sqlite_counting = false;
-    absl::AddLogSink(this);
-  }
-  DecisionBegins(const DecisionBegins &) = delete;
-  DecisionBegins &operator=(const DecisionBegins &) = delete;
-  DecisionBegins(DecisionBegins &&) = delete;
-  DecisionBegins &operator=(DecisionBegins &&) = delete;
-  ~DecisionBegins() override { absl::RemoveLogSink(this); }
-  void Send(const absl::LogEntry &entry) override {
-    if (absl::StrContains(entry.text_message(), "to see which are gone")) {
-      GetFaultState().sqlite_seen.clear();
-      GetFaultState().sqlite_counting = true;
-    }
-  }
-};
-
-// A start that finds rows of objects that are gone (row F3078): the removal of
-// "lost" cut by the crash, and a file's row that no name holds. With the
-// listing of "clean" forgotten it lists it; then, or with every directory
-// listed before, it knows the whole tree; with "clean" a closed mountpoint, the
-// whole tree but that. Whatever call fails from there on, no live object's row
-// goes, and the next start forgets lost's.
+// A start on the boot of the run that died, which finds the row of an object
+// that has no link left (row F3078: "lost").
+// Whatever call fails, no live object's row goes, and lost's goes by the end of
+// the next start.
 void StartFaultSweepTest::AStartThatForgetsSweep(Part part) {
-  constexpr std::string_view kNameless =
-      "SELECT COUNT(*) FROM inodes WHERE backing_ino = 1000000";
-  constexpr std::string_view kRows = "SELECT COUNT(*) FROM inodes WHERE id <= ";
-  LoseTheChanges();
-  std::string listed = cache_;
-  enum class Clean { kForgotten, kListed, kMountpoint };
-  for (Clean clean : {Clean::kForgotten, Clean::kListed, Clean::kMountpoint}) {
-    SCOPED_TRACE(static_cast<int>(clean));
-    InodeId last = 0;
-    {
-      RemoveDb();
-      ASSERT_THAT(WriteStringToFile(kDb, listed), IsOk());
-      ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Open());
-      MountFds mounts;
-      Context ctx{.db = db, .mounts = mounts, .rng = bitgen_};
-      ASSERT_OK_AND_ASSIGN(last, ReadNumber(db, "SELECT MAX(id) FROM inodes"));
-      ASSERT_OK_AND_ASSIGN(Mutation phase1,
-                           BeginRemove(ctx, kRootInode, "lost", lost_));
-      phase1.End();
-      ASSERT_THAT(db.Exec("UPDATE directories SET children_complete = 1"),
-                  IsOk());
-      if (clean != Clean::kListed) {
-        ASSERT_THAT(
-            db.Exec("UPDATE directories SET children_complete = 0, epoch = 1 "
-                    "WHERE inode = (SELECT inode FROM dentries "
-                    "WHERE name = CAST('clean' AS BLOB))"),
-            IsOk());
-      }
-      if (clean == Clean::kMountpoint) {
-        ASSERT_THAT(db.Exec("UPDATE cache_state SET closed_mountpoints = "
-                            "(SELECT inode FROM dentries "
-                            "WHERE name = CAST('clean' AS BLOB))"),
-                    IsOk());
-      }
-      ASSERT_THAT(db.Exec("INSERT INTO inodes (backing_ino, backing_gen, "
-                          "fuse_gen, mode, nlink) "
-                          "VALUES (1000000, 1, 1, 33188, 2)"),
-                  IsOk());
-      ASSERT_THAT(db.Checkpoint(), IsOk());
-      ASSERT_THAT(db.Close(), IsOk());
-      ASSERT_OK_AND_ASSIGN(cache_, ReadFileToString(kDb));
-    }
-    std::vector<int64_t> nameless_left;
-    std::string live_rows = absl::StrCat(kRows, last, " AND id != ", lost_);
-    ForEachSqliteCall(
-        /*clean=*/false,
-        [&](Context &ctx) {
-          if (clean == Clean::kMountpoint) {
-            ctx.mountpoints.names.insert("clean");
-          }
-          DecisionBegins decision_begins;
-          return StartOn(ctx, kNextBoot);
-        },
-        [&](sqlite3::Connection &db, const absl::Status &) {
-          // Every row the run before had but lost's.
-          EXPECT_THAT(ReadNumber(db, live_rows), IsOkAndHolds(last - 1));
-          ExpectTheNextStartServesTheTruth(db, kNextBoot);
-          EXPECT_THAT(ReadNumber(db, live_rows), IsOkAndHolds(last - 1));
-          EXPECT_THAT(ReadNumber(db, absl::StrCat("SELECT COUNT(*) FROM inodes "
-                                                  "WHERE id = ",
-                                                  lost_)),
-                      IsOkAndHolds(0));
-          // (A start that could not list a directory again leaves the tree not
-          // known whole, for the next too.)
-          ASSERT_OK_AND_ASSIGN(int64_t nameless, ReadNumber(db, kNameless));
-          nameless_left.push_back(nameless);
-        },
-        part);
-    // The last run, of which no call failed, and only with the tree whole.
-    EXPECT_EQ(nameless_left.back(), clean == Clean::kMountpoint ? 1 : 0);
+  FileDescriptor held;
+  LoseTheChanges(&held);
+  std::string live_rows;
+  int64_t live = 0;
+  {
+    ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Open());
+    ASSERT_OK_AND_ASSIGN(int64_t last,
+                         ReadNumber(db, "SELECT MAX(id) FROM inodes"));
+    live_rows = absl::StrCat("SELECT COUNT(*) FROM inodes WHERE id <= ", last,
+                             " AND id != ", lost_);
+    ASSERT_OK_AND_ASSIGN(live, ReadNumber(db, live_rows));
   }
+  ForEachSqliteCall(
+      /*clean=*/false, [&](Context &ctx) { return StartOn(ctx, kBoot); },
+      [&](sqlite3::Connection &db, const absl::Status &) {
+        EXPECT_THAT(ReadNumber(db, live_rows), IsOkAndHolds(live));
+        ExpectTheNextStartServesTheTruth(db, kBoot);
+        EXPECT_THAT(ReadNumber(db, live_rows), IsOkAndHolds(live));
+        EXPECT_THAT(ReadNumber(db, absl::StrCat("SELECT COUNT(*) FROM inodes "
+                                                "WHERE id = ",
+                                                lost_)),
+                    IsOkAndHolds(0));
+      },
+      part);
 }
 
 // The parts of the two sweeps, each a test (part i of kSweepParts: the calls
@@ -1966,6 +1901,36 @@ TEST_F(StartFaultTest, ATrustingStartThatCannotReadItsCacheLosesNoRow) {
                     IsOkAndHolds(testing::IsSupersetOf({kRootInode, dir_})));
         ExpectTheNextStartServesTheTruth(db, kBoot);
       });
+}
+
+// A start with a name of dcfs.mountpoints that has a changed file below it.
+// Whatever call fails, the name is noted only if all below it is forgotten, and
+// the file's mark stays.
+TEST_F(StartFaultTest, AMountpointInACacheThatFailsIsNotNoted) {
+  auto note = [&](Context &ctx) -> absl::Status {
+    FaultState &st = GetFaultState();
+    st.sqlite_counting = false;
+    RETURN_IF_ERROR(StartOn(ctx, kBoot));
+    ASSIGN_OR_RETURN(LookupResult clean,
+                     CachedLookup(ctx, kRootInode, "clean"));
+    ASSIGN_OR_RETURN(LookupResult changed,
+                     CachedLookup(ctx, clean.id, "changed"));
+    ctx.mountpoints.names = {"clean"};
+    st.sqlite_counting = true;
+    absl::Status noted = NoteMountpoint(ctx, "clean", clean.id);
+    st.sqlite_counting = false;
+    EXPECT_EQ(ctx.mountpoints.Covers(clean.id), noted.ok());
+    EXPECT_THAT(HasMutationMark(ctx, changed.id), IsOkAndHolds(true));
+    if (noted.ok()) {
+      EXPECT_THAT(FindBelow(ctx, clean.id),
+                  IsOkAndHolds(testing::Field(&CachedBelow::names, 0)));
+    }
+    return noted;
+  };
+  ForEachSqliteCall(/*clean=*/true, note,
+                    [&](sqlite3::Connection &db, const absl::Status &) {
+                      ExpectTheNextStartServesTheTruth(db, kBoot);
+                    });
 }
 
 // A stop with a file still held for a writer is never recorded clean,

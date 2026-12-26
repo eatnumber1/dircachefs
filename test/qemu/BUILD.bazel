@@ -6575,6 +6575,101 @@ qemu_cc_test(
     ],
 )
 
+# The removals of the two tests below, and the daemon held in one.
+cc_library(
+    name = "cut_removal",
+    testonly = 1,
+    srcs = ["guest/cut_removal.cc"],
+    hdrs = ["guest/cut_removal.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":cthon04_fixture",
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//dcfs:file_handle",
+        "//bedrock:ret_check",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# What a start after a power loss shows of a removal that the daemon had not
+# recorded, on the disk or not, beside the backing filesystem
+# (guest/removal_power_loss_test.cc). sdb is TEST_TMPDIR, sdc the backing
+# filesystem, sdd the cache's.
+[qemu_cc_test(
+    name = "removal_power_loss_test_" + suffix,
+    size = "small",
+    srcs = ["guest/removal_power_loss_test.cc"],
+    dcfs = True,
+    dmsetup = True,
+    tags = fs_tags,
+    disks = [
+        ("sdb", "ext4", "64M"),
+        fs_disk(("sdc", fstype, "320M"), journal),
+        ("sdd", "ext4", "64M"),
+    ],
+    local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+    mem = 320,  # As fault_lookup_test's.
+    modules = ["dm_flakey"],
+    # Holds the daemon at the end of the backing's syscall.
+    strace = True,
+    deps = [
+        ":cut_removal",
+        ":fault_disk",
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//dcfs:file_handle",
+        "//bedrock:ret_check",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "removal_power_loss_test",
+    SUPPORTED_FILESYSTEMS,
+)]
+
+# What programs and NFS clients see of a removal that a crash of the daemon cut
+# short, beside the backing filesystem (guest/cut_removal_test.cc). Disks and
+# mem as nfs_source_test's.
+[qemu_cc_test(
+    name = "cut_removal_test_" + suffix,
+    size = "small",
+    srcs = ["guest/cut_removal_test.cc"],
+    dcfs = True,
+    tags = fs_tags,
+    disks = [fs_disk(("sda", fstype, "320M"), journal)],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs3"],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    # Holds the daemon at the end of the backing's syscall.
+    strace = True,
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":cut_removal",
+        "@absl//absl/container:btree",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "cut_removal_test",
+    SUPPORTED_FILESYSTEMS,
+)]
+
 # What dcfs believes after a removal over NFS (guest/nfs_removal_test.cc).
 qemu_cc_test(
     name = "nfs_removal_test",
@@ -11432,6 +11527,8 @@ qemu_cc_test(
         ":fault_disk",
         ":guest",
         "//bedrock:backing_syscalls",
+        "//dcfs:file_handle",
+        "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",

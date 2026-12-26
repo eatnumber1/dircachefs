@@ -128,7 +128,7 @@ absl::Status ForgetSynced(Context &ctx, const RowKey & /*key*/) {
 }
 
 absl::Status ForgetClosedMountpoints(Context &ctx, const RowKey & /*key*/) {
-  return SetClosedMountpoints(ctx.db, {});
+  return Run(ctx, "UPDATE cache_state SET closed_mountpoints = ''");
 }
 
 absl::Status ForgetPinSweep(Context &ctx, const RowKey & /*key*/) {
@@ -214,8 +214,7 @@ ForgetList MakeForgetList() {
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"sync_owed"},
                               .forget = ForgetSynced});
-  // The next start closes them again: a syncfs and a scan, no wrong answer
-  // (mountpoints.cc, NoteMountpointsInCache).
+  // Nothing reads it (schema.sql).
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"closed_mountpoints"},
                               .forget = ForgetClosedMountpoints});
@@ -314,11 +313,9 @@ ForgetList MakeForgetList() {
       {.table = "kept_rows",
        .columns = {"inode"},
        .predicate = "1",
-       .reason = "it is what a recovering start asks about an object a "
-                 "removal may have taken: no function forgets it",
-       .harm = "DOUBTFUL (the table goes with schema 22): the start no longer "
-               "asks whether the object is "
-               "gone, so a removed file's name may stay unknown"});
+       .reason = "nothing reads or writes the table any more: no function "
+                 "forgets it",
+       .harm = "none (the table goes with schema 22)"});
   list.kept.push_back(
       {.table = "subvolumes",
        .columns = Joined(StubIdentityColumns(), AttrColumns()),

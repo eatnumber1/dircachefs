@@ -972,12 +972,14 @@ Confirmed(r, named) ==
     /\ Resolve(r) = Estale
     /\ IF named THEN Answering \/ BugUnconfirmedEstale
        ELSE "nameless_estale_believed" \in SubvolBugs
-\* The start's decision of a recovered row whose handle says ESTALE, its names
-\* made unknown or dropped (ForgetGoneRows): it goes only if a removal took
-\* the object's only link and no name the cache lost holds it, each asked, so
-\* never while the backing does not answer (gone_rows.tla, NotedGone and
-\* NoLiveRowGoes, which has the names).
-ProbedGone(r) == Resolve(r) = Estale /\ Answering
+\* The start's decision of a recovered row (ProbeRecoveredRow): it goes if its
+\* handle reaches another object. One whose handle reaches none stays: its object
+\* may be there and not readable, and a client's handle needs the row. With
+\* Target it needs none, and there the row goes: after a power loss it may stand
+\* where a new object with its number belongs.
+ProbedGone(r) ==
+    /\ Resolve(r) = Estale /\ Answering
+    /\ Target \/ Decode(rows[r]) # None
 
 \* A request on nodeid r that reaches the backing filesystem (a refresh, an
 \* open, ParentOf) and resolves to a confirmed ESTALE: the row goes

@@ -1077,7 +1077,6 @@ void DirCacheFS::ReadRemoval(Removal &removal, bool is_dir,
   // failed. The removal took one link all the same, and the row's count is
   // never below the object's (schema.sql, inodes.nlink): with one or none
   // left on it the object is gone, or lives on only through dcfs's open.
-  // (formal/gone_rows.tla, Phase3Unread.)
   absl::StatusOr<CachedAttr> row = GetAttr(ctx_, removal.id);
   // A row that cannot be read stays: a leftover one is harmless.
   LogPhase3Failure(op, row.status());

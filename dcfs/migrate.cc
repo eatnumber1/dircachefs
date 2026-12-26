@@ -17,12 +17,9 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
-#include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
-#include "bedrock/escape.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
@@ -520,35 +517,6 @@ absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db) {
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed) {
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlSetSyncOwed));
   RETURN_IF_ERROR(stmt->Bind(1, owed));
-  RETURN_IF_ERROR(stmt->ExecuteOnce());
-  RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
-  return absl::OkStatus();
-}
-
-absl::StatusOr<std::vector<int64_t>> GetClosedMountpoints(
-    sqlite3::Connection &db) {
-  ASSIGN_OR_RETURN(std::string ids, ReadCacheState<std::string>(
-                                        db, kSqlGetClosedMountpoints,
-                                        [](sqlite3::Statement &row) {
-                                          return row.Column<std::string>(0);
-                                        }));
-  std::vector<int64_t> closed;
-  for (std::string_view id : absl::StrSplit(ids, ',', absl::SkipEmpty())) {
-    int64_t dir = 0;
-    if (!absl::SimpleAtoi(id, &dir)) {
-      return InvalidArgumentErrorBuilder()
-             << "cache_state.closed_mountpoints is " << EscapeBytes(ids);
-    }
-    closed.push_back(dir);
-  }
-  return closed;
-}
-
-absl::Status SetClosedMountpoints(sqlite3::Connection &db,
-                                  std::span<const int64_t> closed) {
-  ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                   db.Prepared(kSqlSetClosedMountpoints));
-  RETURN_IF_ERROR(stmt->Bind(1, absl::StrJoin(closed, ",")));
   RETURN_IF_ERROR(stmt->ExecuteOnce());
   RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
   return absl::OkStatus();

@@ -389,10 +389,10 @@ TEST_F(ForgetFunctionTest, AStampedDirectoryOrSymlinkKeepsItsRowAFileDoesNot) {
 
 // Each fact of the one row goes to what makes a start or a sweep do more.
 TEST_F(ForgetFunctionTest, TheCacheStateFactsGoToTheSafeSide) {
-  int64_t closed[] = {kRootInode};
   ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
   ASSERT_THAT(SetSyncOwed(db_, false), IsOk());
-  ASSERT_THAT(SetClosedMountpoints(db_, closed), IsOk());
+  ASSERT_THAT(db_.Exec("UPDATE cache_state SET closed_mountpoints = '1'"),
+              IsOk());
   ASSERT_OK_AND_ASSIGN(int64_t dropped, GetSubvolumeRowsDropped(ctx_));
   ASSERT_THAT(ForgetCleanShutdown(ctx_, {}), IsOk());
   ASSERT_THAT(ForgetSynced(ctx_, {}), IsOk());
@@ -400,7 +400,11 @@ TEST_F(ForgetFunctionTest, TheCacheStateFactsGoToTheSafeSide) {
   ASSERT_THAT(ForgetPinSweep(ctx_, {}), IsOk());
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
-  EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds(IsEmpty()));
+  // The old value is not there: the update finds no row of it.
+  ASSERT_THAT(
+      db_.Exec("DELETE FROM cache_state WHERE closed_mountpoints = '1'"),
+      IsOk());
+  EXPECT_EQ(db_.Changes(), 0);
   EXPECT_THAT(GetSubvolumeRowsDropped(ctx_), IsOkAndHolds(dropped + 1));
 }
 

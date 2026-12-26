@@ -3783,7 +3783,6 @@ WRAP_BINARIES = [
     "//test/qemu:waitexit_test_bin",
     "//dcfs/testonly:sql_exhaustive_check_test",
     "//dcfs/testonly:sql_exhaustive_dirty_test",
-    "//dcfs/testonly:sql_exhaustive_forgotten_test",
     "//dcfs/testonly:sql_exhaustive_held_mounts_test",
     "//dcfs/testonly:sql_exhaustive_identity_test",
     "//dcfs/testonly:sql_exhaustive_names_test",

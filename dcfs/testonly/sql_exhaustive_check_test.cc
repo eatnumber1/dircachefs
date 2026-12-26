@@ -106,6 +106,16 @@ TEST(SqlCheck, ReportsAnOutcomeWhoseAlternativesAreNoneRight) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("; or OK (8)")));
 }
 
+// A function that takes for granted that a hold with a copy has one is asked
+// only of the databases where it is so: without the precondition the check
+// finds one where it is not.
+TEST(SqlCheck, ThePreconditionLeavesOutTheDatabasesItIsFalseFor) {
+  SqlEntry entry = EntryOf("HeldCopy");
+  EXPECT_THAT(ProblemsOf(entry), IsEmpty());
+  entry.precondition = nullptr;
+  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
+}
+
 TEST(SqlCheck, TheSecondScopeFindsWhatTheFirstCannot) {
   // A name from another directory to an inode below needs a third inode;
   // without the second scope the mutant of the trigger that makes it unknown
@@ -583,74 +593,11 @@ TEST(SqlPlants, XattrsRecordedWholeThatSaysYes) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
-// A removal that is never the only link.
-TEST(SqlPlants, OnlyLinkRemovedThatSaysNo) {
-  SqlEntry entry =
-      PlantedEntry("OnlyLinkRemoved", [](const std::vector<SqlCells> &) {
-        return std::vector<SqlCells>{{int64_t{0}}};
-      });
-  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
-}
-
-// A tree that is known whole whatever the rows say.
-TEST(SqlPlants, IsTreeKnownWholeThatSaysYes) {
-  SqlEntry entry =
-      PlantedEntry("IsTreeKnownWhole", [](const std::vector<SqlCells> &) {
-        return std::vector<SqlCells>{{int64_t{1}}};
-      });
-  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
-}
-
-// A list of the forgotten listings that finds none.
-TEST(SqlPlants, ListForgottenListingsThatFindsNone) {
-  SqlEntry entry = PlantedEntry(
-      "ListForgottenListings",
-      [](const std::vector<SqlCells> &) { return std::vector<SqlCells>{}; });
-  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
-}
-
-// A list of nameless rows that finds none.
-TEST(SqlPlants, ListNamelessRowsThatFindsNone) {
-  SqlEntry entry = PlantedEntry(
-      "ListNamelessRows",
-      [](const std::vector<SqlCells> &) { return std::vector<SqlCells>{}; });
-  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
-}
-
-// A forgetting that answers a row: the statement's effect is what is compared,
-// and the function that returns a row for nothing differs from what it says.
-TEST(SqlPlants, ForgetEveryRemovalThatAnswers) {
-  SqlEntry entry =
-      PlantedEntry("ForgetEveryRemoval", [](const std::vector<SqlCells> &) {
-        return std::vector<SqlCells>{{int64_t{1}}};
-      });
-  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
-}
-
 // A list of the held mounts that is not in order: reversed.
 TEST(SqlPlants, ListHeldMountsThatIsReversed) {
   SqlEntry entry =
       PlantedEntry("ListHeldMounts", [](std::vector<SqlCells> rows) {
         return std::vector<SqlCells>{rows.rbegin(), rows.rend()};
-      });
-  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
-}
-
-// A function that takes the root's row for granted is asked only of the
-// databases that have it: without the precondition the check finds the
-// database with none.
-TEST(SqlCheck, ThePreconditionLeavesOutTheDatabasesItIsFalseFor) {
-  SqlEntry entry = EntryOf("HasNamelessRow");
-  EXPECT_THAT(ProblemsOf(entry), IsEmpty());
-  entry.precondition = nullptr;
-  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
-}
-
-// A count of the rows with no name that is never above the root's.
-TEST(SqlPlants, HasNamelessRowThatSaysNo) {
-  SqlEntry entry =
-      PlantedEntry("HasNamelessRow", [](const std::vector<SqlCells> &) {
-        return std::vector<SqlCells>{{int64_t{0}}};
       });
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }

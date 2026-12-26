@@ -446,12 +446,6 @@ absl::StatusOr<int64_t> DirEpoch(Context &ctx, InodeId dir);
 // none; an existing row, and so its completeness, is left alone. Used when
 // a directory is discovered, so that re-discovering an already-populated
 // one does not throw its listing away. NotFound if no row for `dir`.
-//
-// One discovered by a recovering start's re-read (Context::rereading), or while
-// a row is kept that a start could not decide (ListKeptRows), may be one that
-// a power loss gave back and whose row went with its removal: it begins as one
-// whose listing was forgotten (epoch 1), so that such a start asks it
-// (ListForgottenListings; formal/gone_rows.tla, RecordedAt).
 absl::Status EnsureDirectory(Context &ctx, InodeId dir);
 
 // Forgets every dentry of `dir`, positive, negative or refused, whose name
@@ -690,13 +684,21 @@ absl::Status DeleteInode(Context &ctx, InodeId id);
 absl::Status DeleteInode(Context &ctx, InodeId id,
                          absl::FunctionRef<void()> deleted);
 
+// What the cache has below a directory (FindBelow).
+struct CachedBelow {
+  // The inode rows that its names lead to, recursively, each once.
+  std::vector<InodeId> rows;
+  // How many names it has itself, whatever the cache knows of them.
+  size_t names = 0;
+};
+absl::StatusOr<CachedBelow> FindBelow(Context &ctx, InodeId dir);
+
 // dcfs.mountpoints (Context::mountpoints): forgets every cached row below
-// the directory `dir`: the inode rows its names lead to, recursively, with
+// the directory `dir`: the inode rows its names lead to (FindBelow), with
 // what hangs from them (InvalidateInode), and `dir`'s own names, leaving its
 // listing incomplete; `dir`'s row and the name that leads to it stay. One
-// transaction. The dirty rows of the inodes forgotten stay, until a sync
-// point's syncfs and ClearDirty, as every dirty row of a forgotten inode does
-// (RecoverDirty): the backing changes they stand for may not be durable yet.
+// transaction. Precondition: no name below leads to a dirty file, whose mark
+// must stay (NoteMountpoint).
 // The number of inode rows and names forgotten.
 absl::StatusOr<int64_t> ForgetBelow(Context &ctx, InodeId dir);
 
@@ -704,8 +706,9 @@ absl::StatusOr<int64_t> ForgetBelow(Context &ctx, InodeId dir);
 // SOURCE's root (Context::mountpoints), the first time in this run after
 // forgetting the cached rows below it (ForgetBelow), and says how many at
 // INFO: a cache built before the option, or while its mount was missing,
-// keeps no row or pin there. A name that is not a mountpoint, an id already
-// noted and 0 do nothing. A failed ForgetBelow leaves `id` unnoted.
+// keeps no row or pin there, but the row of a file that is dirty, with
+// nothing known of it, not even a name. A name that is not a mountpoint, an id
+// already noted and 0 do nothing. A failed ForgetBelow leaves `id` unnoted.
 absl::Status NoteMountpoint(Context &ctx, std::string_view name, InodeId id);
 
 // The row of the backing object whose handle, generation and statx these
@@ -1099,6 +1102,8 @@ absl::Status ClearCovered(Context &ctx, std::span<const InodeId> ids);
 // `error` is what it was told, which the kernel then tells no descriptor of
 // dcfs's again: dcfs tells the opens (TellWriteError).
 absl::Status MarkSyncFailed(Context &ctx, InodeId id, int error);
+// MarkSyncFailed's part for the row alone: no open is told of an error.
+absl::Status MarkFailed(Context &ctx, InodeId id);
 // ... and of every dirty directory, after a crash of the daemon where its fsync
 // may have been told of a failure (FsyncTellsOnce) that it had not marked yet
 // (formal/known_bugs/writeback_dir_crash_forgets_failed; a written file's row
@@ -1150,9 +1155,7 @@ struct RowsToRecover {
   // StartRun adds the files that were held (ListHeld), whose attributes are
   // unknown as well.
   std::vector<InodeId> accessed;
-  // Whether the last run ended uncleanly (StartRun); and whether it died on
-  // this boot (LastRun::kDied).
-  bool unclean = false;
+  // Whether the last run died on this boot (LastRun::kDied).
   bool last_run_died = false;
 };
 absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx);
@@ -1323,65 +1326,6 @@ absl::StatusOr<int64_t> ForgetUnnamedRows(Context &ctx);
 // link off the row's count, whatever its attributes (schema.sql,
 // inodes.nlink). Inside the caller's transaction.
 absl::Status CountLinkOff(Context &ctx, InodeId id);
-
-// Whether a removal's phase 1 found the name it removes to be `id`'s only link
-// (schema.sql, inodes.removing_only_link), and no name of it is known since.
-// NotFound if `id` has no row.
-absl::StatusOr<bool> OnlyLinkRemoved(Context &ctx, InodeId id);
-
-// The rows that a recovering start says OnlyLinkRemoved of and could not
-// decide, for the next: `ids`' among them from now on, dirty or not. Whatever
-// finds a name of the object takes it out.
-absl::Status KeepUndecided(Context &ctx, std::span<const InodeId> ids);
-absl::StatusOr<std::vector<InodeId>> ListKeptRows(Context &ctx);
-
-// At the end of a recovering start's decision: no recovered row but the kept
-// ones, and none of `reached` (kept by an earlier start), says OnlyLinkRemoved
-// any more, since its object was reached.
-absl::Status ForgetRemovalsOfTheReached(Context &ctx,
-                                        std::span<const InodeId> reached);
-
-// No row says OnlyLinkRemoved any more. Before what is cached below a new
-// directory of dcfs.mountpoints is forgotten: the unknown name of an object can
-// be there, and no later start would look. A scan of the inodes table.
-absl::Status ForgetEveryRemoval(Context &ctx);
-
-// Whether an fsync of a directory in the dirty set has failed on this boot, or
-// may have (DirtyNeeds::kFailed), or of something that outlived its inode row.
-// A scan of the dirty table.
-absl::StatusOr<bool> HasFailedDirectory(Context &ctx);
-
-// Closes the directories `mountpoints` of dcfs.mountpoints, and no others: no
-// name below them is cached, and nothing changes there any more, not by a power
-// loss either, so they are not asked for a name the cache lost
-// (ListForgottenListings). One closed before that is not among them is asked
-// again. (formal/gone_rows.tla, Close.) One transaction.
-absl::Status CloseOnly(Context &ctx, std::span<const InodeId> mountpoints);
-
-// The directories, at most `limit`, that may hold a name the cache lost track
-// of: their listing is not complete, and a recovery forgot it once or a name
-// in it is unknown (formal/gone_rows.tla, Asked); but for the closed ones
-// (CloseOnly).
-absl::StatusOr<std::vector<InodeId>> ListForgottenListings(Context &ctx,
-                                                           size_t limit);
-
-// Whether every directory that has a name is listed whole, with no name in it
-// unknown (formal/gone_rows.tla, WholeKnown). Then a row no name holds is of an
-// object that is gone. Never with a directory of dcfs.mountpoints, which is not
-// listed: a file may have another link there.
-absl::StatusOr<bool> IsTreeKnownWhole(Context &ctx);
-
-// Whether any row but the root's has no name: two counts, each a scan of an
-// index. After InitRoot: the root has its row (nothing deletes it), which the
-// first count includes and no name leads to.
-absl::StatusOr<bool> HasNamelessRow(Context &ctx);
-
-// The rows after `after`, at most `limit`, in inode order, that no name holds
-// and no program had open when a run ended (held_inodes). A scan of the inodes
-// table.
-absl::StatusOr<std::vector<InodeId>> ListNamelessRows(Context &ctx,
-                                                      InodeId after,
-                                                      size_t limit);
 
 }  // namespace dcfs
 

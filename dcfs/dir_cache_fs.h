@@ -1102,7 +1102,7 @@ class DirCacheFS : private Bookkeeping {
   // again.
   void SettleRemoval(Removal &removal, bool recorded);
   // Tries the deletes of refused_deletes_ again, each once: at the next
-  // removal and at the stop (formal/gone_rows.tla, retry).
+  // removal and at the stop.
   void RetryRefusedDeletes();
 
   // RetireRemoved's two halves. In the cache: `id`'s row deleted, with the
@@ -1583,8 +1583,8 @@ class DirCacheFS : private Bookkeeping {
   absl::flat_hash_set<InodeId> tmpfiles_;
 
   // Removed objects whose row's delete the database refused
-  // (RetryRefusedDeletes). A crash loses them: the next start then finds the
-  // rows (dcfs/backing.cc, ForgetGoneRows).
+  // (RetryRefusedDeletes). A crash loses them: the next start then probes the
+  // rows, which are dirty (dcfs/backing.cc, ProbeRecoveredRows).
   absl::flat_hash_set<InodeId> refused_deletes_;
 
   // See design.md "mmap after close" (held-fd workaround).

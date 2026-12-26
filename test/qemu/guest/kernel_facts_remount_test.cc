@@ -31,6 +31,7 @@
 //
 // One target per filesystem; DCFS_BACKING_FSTYPE (BUILD.bazel) names it.
 
+#include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/mount.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
@@ -53,9 +54,11 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/file_handle.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fault_disk.h"
@@ -216,6 +219,43 @@ TEST_F(RemountFactsTest, AReconfigureLeavesTheMountsFlagAndSetattrClearsIt) {
   options = SrcOptions();
   ASSERT_THAT(options.status(), IsOk());
   EXPECT_THAT(options->first, StartsWith("rw"));
+}
+
+// An open by handle of a live file whose inode cannot be read says ESTALE, as
+// one of a removed file does (fs/exportfs/expfs.c:exportfs_decode_fh_raw, Linux
+// v6.18): dcfs's start cannot tell the two apart by it (dcfs/backing.cc,
+// ProbeRecoveredRow).
+TEST_F(RemountFactsTest, AnUnreadableFilesHandleSaysEstale) {
+  ASSERT_THAT(Mkdir(Path("")), IsOk());
+  // The file's inode is far from all that a mount reads, on either side
+  // (fault_lookup_test.cc, kPaddingFilesPerSide).
+  constexpr int kPaddingFilesPerSide = 3000;
+  FileHandle handle;
+  for (std::string_view side : {"/before", "/after"}) {
+    ASSERT_THAT(Mkdir(Path(side)), IsOk());
+    for (int i = 0; i < kPaddingFilesPerSide; ++i) {
+      ASSERT_THAT(WriteFile(absl::StrCat(Path(side), "/", i)), IsOk());
+    }
+    if (side == "/after") break;
+    ASSERT_THAT(WriteFile(Path("/f"), kData), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                         BackingOpenat(DirFd::Cwd(), Path("/f"), O_PATH));
+    ASSERT_OK_AND_ASSIGN(handle, FileHandle::FromFd(file));
+  }
+  ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
+  mounted_ = false;
+  ASSERT_THAT(DropKernelCaches(), IsOk());
+  ASSERT_THAT(MountFs(*disk_), IsOk());
+  mounted_ = true;
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor mount,
+                         BackingOpenat(DirFd::Cwd(), kSrc, O_RDONLY));
+    ASSERT_THAT(disk_->ErrorReads(), IsOk());
+    EXPECT_EQ(StatusToErrno(handle.OpenOn(mount, O_RDONLY).status()), ESTALE);
+    ASSERT_THAT(disk_->Heal(), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor file, handle.OpenOn(mount, O_RDONLY));
+    EXPECT_THAT(ReadAllFromBacking(file), IsOkAndHolds(std::string(kData)));
+  }
 }
 
 }  // namespace
