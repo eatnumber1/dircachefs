@@ -1007,6 +1007,43 @@ TEST(FormatLostTests, NamesEveryLostTestOnALineOfItsOwn) {
             "  //a:t7\n  //a:t8\n  //a:t9\n  //a:t10\n  //a:t11");
 }
 
+// The options that only the coverage build has: coverage's own lines and those
+// of the configurations they name, however deep.
+TEST(CoverageOptions, AreCoveragesLinesAndThoseOfTheConfigsTheyName) {
+  EXPECT_THAT(
+      CoverageOptions("build --copt=-O2\n"
+                      "coverage  --config=cov # why\n"
+                      "#coverage --copt=-g\n"
+                      "build:cov --config=deep\n"
+                      "test:deep --copt=-g\n"
+                      "build:other --copt=-g\n"
+                      "coverage:asan --config=asan\n"
+                      "build:asan --copt=-g\n"
+                      "\n"
+                      "\tcoverage \\\n--copt=-O1"),
+      ::testing::ElementsAre("coverage --config=cov", "build:cov --config=deep",
+                             "test:deep --copt=-g", "coverage --copt=-O1"));
+  EXPECT_THAT(CoverageOptions(""), ::testing::IsEmpty());
+}
+
+// A configuration is found whichever line comes first, and two that name each
+// other end the search.
+TEST(CoverageOptions, FindAConfigurationInAnyOrder) {
+  EXPECT_THAT(CoverageOptions("build:b --config=a\nbuild:a --config=b\n"
+                              "coverage --config=a\n"),
+              ::testing::ElementsAre("build:b --config=a", "build:a --config=b",
+                                     "coverage --config=a"));
+}
+
+TEST(CoverageOptions, TheRealBazelrcNamesItsCoverageBuild) {
+  absl::StatusOr<std::string> text =
+      ReadFileToString(RequiredVariable("BAZELRC"));
+  ASSERT_TRUE(text.ok()) << text.status();
+  EXPECT_THAT(
+      CoverageOptions(*text),
+      ::testing::Contains("build:coverage_build --collect_code_coverage"));
+}
+
 // The calls of MODULE.bazel that fetch the model checker: found by their
 // `name`, whole, without comments, whichever line of one changes.
 TEST(NamedCalls, AreTheCallsThatNameOneOfTheNames) {

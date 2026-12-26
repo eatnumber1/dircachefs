@@ -70,6 +70,10 @@
 //     --nobuild over the tests AFTER runs. A tree that cannot be analysed
 //     fails CI's coverage job, which no build of the tests of a changed tools/
 //     file reads (F1609). It runs in CI's modes and with --local too;
+//   - CI's coverage set (docs/coverage.md, "The coverage set"), only for a
+//     range that changes an option of the coverage build in .bazelrc
+//     (dcfs::CoverageOptions): every other stage runs the plain build, or the
+//     tests of the changed lines alone. Not in CI's modes;
 //   - diff coverage, a subset of CI's check by construction (docs/coverage.md,
 //     "Diff coverage"): for the changed .cc, .h and .c files of tools/
 //     (not tools/agents/ nor tools/kernel_bugs/), .cc and .h files of dcfs/
@@ -930,6 +934,11 @@ class Gate {
   std::vector<std::string> RecordRepos() const;
   bool AnalyzerDependents();
   bool CoverageAnalysis();
+  bool CoverageOptionsAt(const std::string &rev,
+                         std::vector<std::string> *absl_nonnull options);
+  bool CoverageOptionsChanged(bool *absl_nonnull changed);
+  bool CoverageSet();
+  bool TakeCoverageSet(int code, const std::string &output);
   void RefuseFailedCoverage(const std::vector<std::string> &judged,
                             const std::vector<std::string> &tests,
                             const std::string &output);
@@ -3398,6 +3407,85 @@ bool Gate::CoverageAnalysis() {
   return true;
 }
 
+// The options of the coverage build in .bazelrc at `rev`, none if it has no
+// such file. False once a failure ended the gate.
+bool Gate::CoverageOptionsAt(const std::string &rev,
+                             std::vector<std::string> *absl_nonnull options) {
+  GitResult names = Git({"ls-tree", "--name-only", rev, "--", ".bazelrc"});
+  GitResult text = {.code = 0, .out = ""};
+  if (names.code == 0 && !names.out.empty()) {
+    text = Git({"show", absl::StrCat(rev, ":.bazelrc")});
+  }
+  if (names.code != 0 || text.code != 0) {
+    return Die(absl::StrCat("git cannot read .bazelrc at ", Short(rev),
+                            " (exit ", std::max(names.code, text.code),
+                            "); fix: run the gate again"));
+  }
+  *options = dcfs::CoverageOptions(text.out);
+  return true;
+}
+
+// Whether the range changes an option that only the coverage build has. False
+// once a failure ended the gate.
+bool Gate::CoverageOptionsChanged(bool *absl_nonnull changed) {
+  std::vector<std::string> before;
+  std::vector<std::string> after;
+  if (!CoverageOptionsAt(base_, &before) || !CoverageOptionsAt(tip_, &after)) {
+    return false;
+  }
+  *changed = before != after;
+  return true;
+}
+
+// CI's coverage set (the header): the tests of .github/ci/coverage.sh, all of
+// them, for a range that changes the options they are built with. A test that
+// fails and a target that does not build there refuse the range; any other
+// exit is no verdict. CI's modes leave it to the coverage job.
+bool Gate::CoverageSet() {
+  if (!mode_.empty()) return true;
+  bool changed = false;
+  if (!CoverageOptionsChanged(&changed)) return false;
+  if (!changed) return true;
+  std::int64_t started = Monotonic();
+  std::vector<std::string> flags = CoverageTestFlags();
+  flags.insert(flags.begin(), "--build_tests_only");
+  std::string output;
+  int code = 0;
+  if (!RunCoverage({"//..."}, flags, &output, &code)) return false;
+  StageTime("coverage set", Monotonic() - started);
+  return code == 0 || TakeCoverageSet(code, output);
+}
+
+// What a coverage set that ended with `code` and printed `output` says: the
+// targets that did not build and the tests that failed refuse the range. False
+// once there is no verdict: Bazel names none.
+bool Gate::TakeCoverageSet(int code, const std::string &output) {
+  for (const std::string &line : SplitLines(output)) {
+    if (dcfs::IsShownLine(line)) Warn(line);
+  }
+  if (!NoKey(output)) return false;
+  std::vector<std::string> failed;
+  if (code == kBazelBuildFailed) failed = dcfs::FailedBuilds(output);
+  if (code == kBazelBuildFailed || code == kBazelTestsFailed) {
+    absl::c_move(dcfs::FailedTargets(output), std::back_inserter(failed));
+  }
+  if (failed.empty()) {
+    return Die(
+        absl::StrCat(kCoverageNoVerdict, " (", ExitReason(code, output), ")"));
+  }
+  std::string link = dcfs::InvocationLink(output);
+  refusals_.push_back(absl::StrCat(
+      "the range changes the options of the coverage build (.bazelrc), and "
+      "CI's coverage set fails at ",
+      Short(tip_), ": ", absl::StrJoin(failed, ", "),
+      link.empty() ? "" : absl::StrCat(" (", link, ")"),
+      "; fix: run `bazel coverage --config=presubmit --build_tests_only ",
+      absl::StrJoin(failed, " "),
+      "` and fix the change; if it fails under coverage on main too, that is "
+      "a red test on main, and is fixed first (AGENTS.md)"));
+  return true;
+}
+
 // Group 2 (the header): the run set, the analyzer's dependents and the tree
 // checks. A refusal is said whole when it is found and the group goes on, so
 // that the session has every refusal of it.
@@ -3415,13 +3503,18 @@ bool Gate::Group2() {
   return true;
 }
 
-// The analysis of the tree under coverage and diff coverage. A tree that cannot
-// be analysed cannot be measured either: diff coverage would fail on the same
-// analysis, and nothing it says is a verdict. False once there is no verdict; a
+// The analysis of the tree under coverage, CI's coverage set and diff coverage.
+// A tree that cannot be analysed cannot be measured either: diff coverage would
+// fail on the same analysis, and nothing it says is a verdict. Nor is it run
+// after a set that failed, whose tests hold its own. False once there is no
+// verdict; a
 // refusal is in refusals_.
 bool Gate::CoverageStages() {
   size_t before = refusals_.size();
   if (!CoverageAnalysis()) return false;
+  ReportNew();
+  if (refusals_.size() != before) return true;
+  if (!CoverageSet()) return false;
   ReportNew();
   if (refusals_.size() != before) return true;
   if (beside_tests_ && !QueryOnCoverageServer()) return false;

@@ -275,6 +275,63 @@ std::vector<std::string> NamedCalls(
   return calls;
 }
 
+namespace {
+
+using Words = std::vector<std::string>;
+
+// The words of each line of `text`, a .bazelrc, without comments and empty
+// lines; a line that a backslash continues is one.
+std::vector<Words> RcLines(std::string_view text) {
+  std::vector<Words> lines;
+  std::string joined = absl::StrReplaceAll(text, {{"\\\n", ""}});
+  for (std::string_view line : Lines(joined)) {
+    Words words = absl::StrSplit(line.substr(0, line.find('#')),
+                                 absl::ByAnyChar(" \t"), absl::SkipEmpty());
+    if (!words.empty()) lines.push_back(std::move(words));
+  }
+  return lines;
+}
+
+// Whether the line `words` is of the command `coverage`, or of any command for
+// one of `configs`.
+bool IsCoverageLine(const Words &words,
+                    const absl::btree_set<std::string> &configs) {
+  size_t colon = words.front().find(':');
+  if (colon == std::string::npos) return words.front() == "coverage";
+  return configs.contains(words.front().substr(colon + 1));
+}
+
+// The configurations that `words` names.
+Words ConfigsOf(const Words &words) {
+  Words configs;
+  for (std::string_view word : words) {
+    if (absl::ConsumePrefix(&word, "--config=")) configs.emplace_back(word);
+  }
+  return configs;
+}
+
+}  // namespace
+
+std::vector<std::string> CoverageOptions(std::string_view text) {
+  std::vector<Words> lines = RcLines(text);
+  // The configurations named so far; each round over the lines adds those that
+  // the ones before it name, and the last adds none.
+  absl::btree_set<std::string> configs;
+  std::vector<std::string> options;
+  size_t known = 0;
+  do {
+    known = configs.size();
+    options.clear();
+    for (const Words &words : lines) {
+      if (!IsCoverageLine(words, configs)) continue;
+      options.push_back(absl::StrJoin(words, " "));
+      Words named = ConfigsOf(words);
+      configs.insert(named.begin(), named.end());
+    }
+  } while (configs.size() != known);
+  return options;
+}
+
 std::vector<std::string> MissingInputs(std::string_view output) {
   constexpr std::string_view kMarker = "missing input file '";
   std::vector<std::string> files;

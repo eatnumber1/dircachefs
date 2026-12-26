@@ -4357,6 +4357,175 @@ TEST_F(CoverageAnalysisTest, ASigtermEndsTheAnalysisAndPutsTheCheckoutBack) {
   EXPECT_EQ(Head(), branch) << "a SIGTERM left the checkout off its branch";
 }
 
+// A range that changes an option of the coverage build (.bazelrc) runs CI's
+// coverage set: the tests beside it are the plain build's, and diff coverage
+// runs those of the changed lines alone (F4090).
+class CoverageOptionsTest : public CoverageAnalysisTest {
+ protected:
+  void SetUp() override {
+    CoverageAnalysisTest::SetUp();
+    Change("options", [&] {
+      Put(".bazelrc",
+          "build --copt=-O2\ncoverage --config=cov\nbuild:cov --copt=-g\n");
+    });
+    base_ = Rev("HEAD");
+  }
+
+  // Commits `line` at the end of .bazelrc.
+  void AddOption(std::string_view line) {
+    Change("an option", [&] { Append(".bazelrc", absl::StrCat(line, "\n")); });
+    Forget();
+  }
+};
+
+TEST_F(CoverageOptionsTest, AChangedOneRunsTheSetOfCi) {
+  AddOption("build:cov --copt=-O1");
+  Result run = Passes();
+  EXPECT_EQ(Log(".coverage"),
+            absl::StrCat(
+                Rev("HEAD"),
+                " --config=remote --keep_going --config=presubmit"
+                " --combined_report=lcov --skip_incompatible_explicit_targets"
+                " --build_tests_only --test_summary=short"
+                " --test_output=errors"
+                " --ui_event_filters=+info,+error,+warning -- //...\n"));
+  EXPECT_THAT(run.out, HasSubstr("history gate: time: coverage set "));
+  EXPECT_THAT(AfterLog(), HasSubstr("//x:every_test"));
+}
+
+TEST_F(CoverageOptionsTest, ARangeThatChangesNoneDoesNotRunIt) {
+  AddOption("# a comment\nbuild:other --copt=-g");
+  Result run = Passes();
+  EXPECT_EQ(Log(".coverage"), "");
+  EXPECT_THAT(run.out, Not(HasSubstr("coverage set")));
+}
+
+// The first .bazelrc of a tree is a change of every option, and so is the
+// removal of the last.
+TEST_F(CoverageOptionsTest, AFileThatComesOrGoesIsAChange) {
+  Change("no options", [&] { Remove({Path(".bazelrc")}); });
+  Forget();
+  Passes();
+  EXPECT_THAT(Log(".coverage"), HasSubstr(" -- //...\n"));
+  base_ = Rev("HEAD");
+  AddOption("coverage --copt=-g");
+  Passes();
+  EXPECT_THAT(Log(".coverage"), HasSubstr(" -- //...\n"));
+}
+
+TEST_F(CoverageOptionsTest, ATestThatFailsThereRefusesTheRange) {
+  AddOption("build:cov --copt=-O1");
+  Refuses(absl::StrCat(
+              "history gate: REFUSED: the range changes the options of the "
+              "coverage build (.bazelrc), and CI's coverage set fails at ",
+              Short(),
+              ": //x:guest_test (https://x.example/invocation/9); fix: run "
+              "`bazel coverage --config=presubmit --build_tests_only "
+              "//x:guest_test` and fix the change; if it fails under coverage "
+              "on main too, that is a red test on main, and is fixed first "
+              "(AGENTS.md)\n"),
+          {{"FAKE_COVERAGE_STATUS", "3"},
+           {"FAKE_COVERAGE_OUT",
+            "//x:guest_test   FAILED in 0.1s\nINFO: Streaming build results "
+            "to: https://x.example/invocation/9"}});
+}
+
+TEST_F(CoverageOptionsTest, ASigtermEndsTheSetAndPutsTheCheckoutBack) {
+  AddOption("build:cov --copt=-O1");
+  std::string branch = Head();
+  std::string fifo = absl::StrCat(root_, "/coverage_fifo");
+  Run("mkfifo", {fifo});
+  Result run =
+      Exec(ScriptPathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
+           {{"FAKE_COVERAGE_HANG", "1"}, {"FIXTURE_FIFO", fifo}});
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("gate_exit=143 tool_alive=0"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr(" -- //...\n"));
+  EXPECT_THAT(run.out, Not(HasSubstr("time: coverage set ")));
+  EXPECT_EQ(Head(), branch) << "a SIGTERM left the checkout off its branch";
+}
+
+// Options a target does not build with are the range's defect too; the tests
+// that failed beside it are named with it. Of Bazel's output only the lines
+// that say so are shown.
+TEST_F(CoverageOptionsTest, ATargetThatDoesNotBuildThereRefusesTheRange) {
+  AddOption("build:cov --copt=-O1");
+  Result run =
+      Refuses(": //x:lib, //x:guest_test; fix: run ",
+              {{"FAKE_COVERAGE_STATUS", "1"},
+               {"FAKE_COVERAGE_OUT",
+                "ERROR: /w/x/BUILD:1:1: Compiling a.cc failed: (Exit 1): clang "
+                "failed (from cc_library rule target //x:lib)\n"
+                "a.cc:3:1: note: noise of the compiler\n"
+                "//x:guest_test   FAILED in 0.1s\n"
+                "ERROR: Build did NOT complete successfully"}});
+  EXPECT_THAT(run.out, HasSubstr("\nERROR: Build did NOT complete"));
+  EXPECT_THAT(run.out, Not(HasSubstr("noise of the compiler")));
+}
+
+TEST_F(CoverageOptionsTest, ARunThatGivesNoVerdictIsNoVerdict) {
+  AddOption("build:cov --copt=-O1");
+  for (std::string_view code : {"1", "2", "4", "34"}) {
+    Result run = Expect(
+        2, absl::StrCat("the coverage run gave no verdict (bazel exit ", code),
+        {base_, "HEAD"}, {{"FAKE_COVERAGE_STATUS", std::string(code)}});
+    EXPECT_THAT(run.out, Not(HasSubstr("REFUSED"))) << code;
+  }
+  Expect(2, "no BuildBuddy key: run with --local", {base_, "HEAD"},
+         {{"FAKE_COVERAGE_STATUS", "1"},
+          {"FAKE_COVERAGE_OUT", "ERROR: PERMISSION_DENIED: Missing API key"}});
+}
+
+// A set that failed is the verdict: diff coverage would run its tests again.
+TEST_F(CoverageOptionsTest, DiffCoverageFollowsASetThatPassed) {
+  Change("a widget",
+         [&] { Put("tools/widget.cc", "int Widget() { return 1; }\n"); });
+  AddOption("build:cov --copt=-O1");
+  Vars widget = {{"FAKE_RDEPS", "//tools:widget.cc=//tools:widget_test"}};
+  Passes(widget);
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //...\n"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test\n"));
+  Forget();
+  widget.emplace_back("FAKE_COVERAGE_STATUS", "3");
+  widget.emplace_back("FAKE_COVERAGE_OUT", "//x:guest_test   FAILED in 0.1s");
+  Refuses("CI's coverage set fails at", widget);
+  EXPECT_THAT(Log(".coverage"), Not(HasSubstr("//tools:widget_test")));
+}
+
+// A .bazelrc that git cannot read, on either side, would read as one with no
+// options, and an unchanged one: that is no verdict.
+TEST_F(CoverageOptionsTest, AGitThatCannotReadTheOptionsIsNoVerdict) {
+  AddOption("build:cov --copt=-O1");
+  std::string tip = Rev("HEAD");
+  for (const std::string &rev : {base_, tip}) {
+    for (const std::string &condition :
+         {absl::StrCat("'ls-tree' in sys.argv and '", rev,
+                       "' in sys.argv and '.bazelrc' in sys.argv"),
+          absl::StrCat("'", rev, ":.bazelrc' in sys.argv")}) {
+      Expect(2,
+             absl::StrCat("history gate: git cannot read .bazelrc at ",
+                          rev.substr(0, kShortId),
+                          " (exit 128); fix: run the gate again"),
+             {base_, "HEAD"}, GitFailingWhen(condition));
+    }
+  }
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+TEST_F(CoverageOptionsTest, CiModesLeaveItToTheCoverageJob) {
+  AddOption("build:cov --copt=-O1");
+  Git({"update-ref", "refs/remotes/origin/main", base_});
+  Succeeds({"--pushed", base_, "HEAD"});
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+// `--before-tests` names the refusal before a landing does.
+TEST_F(CoverageOptionsTest, BeforeTestsRunsItToo) {
+  AddOption("build:cov --copt=-O1");
+  Succeeds({"--before-tests", base_, "HEAD"});
+  EXPECT_THAT(Log(".coverage"), HasSubstr(" -- //...\n"));
+}
+
 // A git that cannot list the files of the range is no verdict: the range
 // would read as changing no C++ file, and pass without diff coverage.
 TEST_F(CoverageAnalysisTest, AGitThatCannotListTheChangedFilesIsNoVerdict) {

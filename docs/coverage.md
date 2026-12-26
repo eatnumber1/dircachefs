@@ -66,6 +66,22 @@ no verdict. CI's modes and `--local` run it as they run diff coverage. What
 analysis cannot see stays for CI: a data file missing at run time under
 coverage.
 
+## The coverage set
+
+The history gate's test run is the plain build's, and diff coverage runs only
+the tests of the changed lines, so a range that changes the options of the
+coverage build could break a test that only CI's coverage job runs (on
+2026-12-25 three did, F4090). For such a range the gate runs that job's tests,
+`bazel coverage --config=presubmit --build_tests_only -- //...`, after the
+analysis. The options are the lines of `.bazelrc` for the command `coverage`
+and for every configuration they name with `--config=`, at any depth
+(`CoverageOptions` in `tools/history_gate.h`); comments do not count. A test
+that fails and a target that does not build refuse the range. It took 348 s for
+2481 tests, 462 of them run (2026-12-25), and 2 of 346 landings would have run
+it. CI's modes leave it to the coverage job. An option of every build changes
+the coverage build too, and the gate judges it by the plain build alone; the
+total against the baseline stays CI's.
+
 ## Diff coverage
 
 The coverage gate compares only the total with the baseline, so a new

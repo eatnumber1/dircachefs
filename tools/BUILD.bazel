@@ -1388,10 +1388,12 @@ cc_test(
         "testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl",
         "testdata/run_set/bazel_9_2_0_nobuild.jsonl",
         "testdata/run_set/bazel_9_2_0_test_filters.jsonl",
+        "//:.bazelrc",
         "//:MODULE.bazel",
     ],
     env = {
         "AFTER_LOST_INPUTS": "$(rootpath testdata/after_attempts/bazel_9_2_0_lost_inputs.log)",
+        "BAZELRC": "$(rootpath //:.bazelrc)",
         "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
         "RUN_SET_EVENTS": "$(rootpath testdata/run_set/bazel_9_2_0_nobuild.jsonl)",
         "RUN_SET_EVENTS_EXPLICIT": "$(rootpath testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl)",

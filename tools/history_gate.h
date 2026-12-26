@@ -169,6 +169,14 @@ std::vector<std::string> MissingInputs(std::string_view output);
 std::vector<std::string> NamedCalls(std::string_view text,
                                     const std::vector<std::string_view> &names);
 
+// The options of the coverage build in `text`, a .bazelrc, in order: the lines
+// of the command `coverage`, and those of any command for a configuration that
+// these name by `--config=`, at any depth. A line's words are joined by one
+// space, a line that a backslash continues is one line, and comments are none.
+// An option of every build is not among them, nor is one of `coverage:NAME`
+// for a NAME that they do not name.
+std::vector<std::string> CoverageOptions(std::string_view text);
+
 // The test roots of `text`, the contents of tools/test_roots.bzl, as Bazel
 // targets (`//PACKAGE:every_test`): the strings of TEST_ROOT_PACKAGES.
 std::vector<std::string> ReadRoots(std::string_view text);
