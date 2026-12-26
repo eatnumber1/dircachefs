@@ -1,4 +1,4 @@
-# The direct dependents of //bedrock:backing_syscalls (tools/backing_syscalls_users.py).
+# The direct dependents of //bedrock:backing_syscalls (//tools:backing_syscalls_users_test).
 # A new line is a deliberate, reviewed edit: docs/style.md 1.8.
 # shrink-only: lines
 

@@ -27,7 +27,7 @@ docs/plan/notes/clone-detection-prior-art-2026-10-24.md 7
 docs/plan/notes/coverage-baseline-2026-10-08.md 6
 docs/plan/notes/coverage-determinism-2026-10-08.md 8
 docs/plan/notes/coverage-fork-artifacts-2026-10-09.md 9
-docs/plan/notes/crash-hoare-logic-2026-10-25.md 36
+docs/plan/notes/crash-hoare-logic-2026-10-25.md 35
 docs/plan/notes/dashboard-design-2026-10-23.md 20
 docs/plan/notes/dcfs-tla-split-2026-11-06.md 5
 docs/plan/notes/deciding-reviewer-shadow-2026-10-26.md 2

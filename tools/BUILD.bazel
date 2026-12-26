@@ -501,54 +501,78 @@ cc_test(
     ],
 )
 
-# ---- Step 26.7: who may depend on the backing-reaching syscalls ---------
+# ---- Who may depend on some targets of //dcfs ----------------------------
 
 # //dcfs:backing_syscalls_users (the direct dependents of
 # //bedrock:backing_syscalls) against dcfs/backing_syscalls_users.txt: the
-# layering rule of docs/style.md 1.8 as a golden of the build graph.
-py_library(
-    name = "backing_syscalls_users_lib",
-    srcs = ["backing_syscalls_users.py"],
-    imports = ["."],
-)
-
-py_test(
+# layering rule of docs/style.md 1.8 as a golden of the build graph. The request
+# layer never names a backing syscall.
+cc_test(
     name = "backing_syscalls_users_test",
     size = "small",
     timeout = "short",
-    srcs = ["backing_syscalls_users_test.py"],
-    args = [
-        "graph=$(location //dcfs:backing_syscalls_users)",
-        "golden=$(location //dcfs:backing_syscalls_users.txt)",
-    ],
+    srcs = ["dependents_golden_test.cc"],
     data = [
         "//dcfs:backing_syscalls_users",
         "//dcfs:backing_syscalls_users.txt",
     ],
-    deps = [":backing_syscalls_users_lib"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "GOLDEN": "$(rootpath //dcfs:backing_syscalls_users.txt)",
+        "GRAPH": "$(rootpath //dcfs:backing_syscalls_users)",
+        "MESSAGE": "a target that depends on //bedrock:backing_syscalls is " +
+            "a deliberate edit of dcfs/backing_syscalls_users.txt " +
+            "(docs/style.md 1.8: only backing, its lower layers, " +
+            "startup and tests may reach the backing filesystem " +
+            "through syscalls)",
+        "NEVER_ALLOWED": "//dcfs:dir_cache_fs //dcfs:metadata_cache",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
-
-# ---- Step 26.46: who may take a flock ------------------------------------
 
 # //dcfs:flock_users (the direct dependents of //dcfs:syscalls_flock) against
 # dcfs/flock_users.txt: a cache database is locked only through
-# //dcfs:instance_lock.
-py_test(
+# //dcfs:instance_lock, the one definition of what a new instance needs from the
+# one before it, so the umount helper waits for nothing but what the next start
+# checks. The daemon and fsck take the lock through it too.
+cc_test(
     name = "flock_users_test",
     size = "small",
     timeout = "short",
-    srcs = ["flock_users_test.py"],
-    args = [
-        "graph=$(location //dcfs:flock_users)",
-        "golden=$(location //dcfs:flock_users.txt)",
-    ],
+    srcs = ["dependents_golden_test.cc"],
     data = [
         "//dcfs:flock_users",
         "//dcfs:flock_users.txt",
     ],
-    deps = [":backing_syscalls_users_lib"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "GOLDEN": "$(rootpath //dcfs:flock_users.txt)",
+        "GRAPH": "$(rootpath //dcfs:flock_users)",
+        "MESSAGE": "a target that depends on //dcfs:syscalls_flock is a " +
+            "deliberate edit of dcfs/flock_users.txt: a cache " +
+            "database is locked only through //dcfs:instance_lock " +
+            "(dcfs/instance_lock.h); fix: use InstanceLock; only a " +
+            "reviewed new user is added to the list; see " +
+            "docs/rules/style/flock-gate.md",
+        "NEVER_ALLOWED": "//dcfs:main //dcfs:fsck",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Every C++ target of this repository outside //bedrock that a target of
@@ -651,21 +675,37 @@ cc_test(
 
 # //dcfs:fd_raw_users (the direct dependents of //bedrock:fd_raw, the passkey of
 # FileDescriptor's number) against dcfs/fd_raw_users.txt.
-py_test(
+cc_test(
     name = "fd_raw_users_test",
     size = "small",
     timeout = "short",
-    srcs = ["fd_raw_users_test.py"],
-    args = [
-        "graph=$(location //dcfs:fd_raw_users)",
-        "golden=$(location //dcfs:fd_raw_users.txt)",
-    ],
+    srcs = ["dependents_golden_test.cc"],
     data = [
         "//dcfs:fd_raw_users",
         "//dcfs:fd_raw_users.txt",
     ],
-    deps = [":backing_syscalls_users_lib"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "GOLDEN": "$(rootpath //dcfs:fd_raw_users.txt)",
+        "GRAPH": "$(rootpath //dcfs:fd_raw_users)",
+        "MESSAGE": "a target that depends on //bedrock:fd_raw is a " +
+            "deliberate " +
+            "edit of dcfs/fd_raw_users.txt: only the syscall layer " +
+            "and the adapters of the libc boundary read a " +
+            "descriptor's number (docs/style.md 1.2), and " +
+            "tools/style_matchers/raw_fd_access.query lists their " +
+            "files",
+        "NEVER_ALLOWED": "//dcfs:main //dcfs:backing",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # ---- Step 26.13: repository-shape tests ---------------------------------
@@ -3116,32 +3156,56 @@ cc_test(
     ],
 )
 
-# Step 25.84: .bazelrc enables the downloader config, and the config rewrites
-# libpfm's dead registry mirror. Also .bazelrc's bounds on a Bazel server's
-# memory (2026-12-19).
-py_test(
+# .bazelrc enables the downloader's configuration, which rewrites libpfm's dead
+# registry mirror. Also .bazelrc's bounds on a Bazel server's memory.
+cc_test(
     name = "downloader_config_test",
     size = "small",
     timeout = "short",
-    srcs = ["downloader_config_test.py"],
-    args = ["bazelrc=$(rootpath //:.bazelrc)"],
+    srcs = ["downloader_config_test.cc"],
     data = [
         "bazel_downloader.cfg",
         "//:.bazelrc",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "BAZELRC": "$(rootpath //:.bazelrc)",
+        "DOWNLOADER_CONFIG": "$(rootpath bazel_downloader.cfg)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
 )
 
 # The checked-in .gitignore ignores a lane's private .review/,
 # checked in a fresh repository so no local exclude passes it.
-py_test(
+cc_test(
     name = "gitignore_test",
     size = "small",
     timeout = "short",
-    srcs = ["gitignore_test.py"],
-    args = ["gitignore=$(rootpath //:.gitignore)"],
+    srcs = ["gitignore_test.cc"],
     data = ["//:.gitignore"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {"GITIGNORE": "$(rootpath //:.gitignore)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # ---- Step 25.21: zero-token style checks --------------------------------
@@ -5698,35 +5762,41 @@ cc_test(
     ],
 )
 
-# ---- Step 25.32: Abseil Tip of the Week citations -----------------------
-
-py_library(
-    name = "totw_citations_lib",
-    srcs = ["totw_citations.py"],
-    imports = ["."],
-)
+# ---- Abseil Tip of the Week citations -----------------------------------
 
 # Every TotW number cited in docs/style.md, docs/abseil-utilities.md,
 # docs/design.md and the C++ is a published tip of the pinned archive
-# (third_party/abseil_tips), and the check's unit tests. The documents and
-# the C and C++ files are the test's declared data (:all_cpp_files).
-py_test(
+# (third_party/abseil_tips). The documents and the C and C++ files are the
+# test's declared data (:all_cpp_files).
+cc_test(
     name = "totw_citations_test",
     size = "small",
     timeout = "moderate",
-    srcs = ["totw_citations_test.py"],
-    args = [
-        "anchor=$(location //:tree_build)",
-        "index=$(location //third_party/abseil_tips:index.tsv)",
-    ],
+    srcs = ["totw_citations_test.cc"],
     data = [
         ":all_cpp_files",
         "//:docs_for_totw",
-        "//:tree_build",
         "//third_party/abseil_tips:index.tsv",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":totw_citations_lib"],
+    env = {"TIPS_INDEX": "$(rootpath //third_party/abseil_tips:index.tsv)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
+        ":test_environment",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
 )
 
 # `bazel test //tools:tree_checks` runs every check that judges the whole tree.

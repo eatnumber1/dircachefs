@@ -22,7 +22,7 @@ class CiDiffCoverageTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
         # git(1), ENVIRONMENT: these replace system/global config, without
-        # reading or changing the developer's config (tools/gitignore_test.py).
+        # reading or changing the developer's config (tools/gitignore_test.cc).
         self.env = {
             "PATH": os.environ["PATH"],
             "HOME": tmp.name,
