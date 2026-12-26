@@ -49,6 +49,18 @@ struct OpenGhost {
   // How often the writes ended (EndWrites).
   int writes_ended = 0;
 
+  // What a transaction has written beside the hold's row: that the kernel may
+  // have stored to the file unseen, and the attributes that were read of it.
+  struct Recorded {
+    bool store = false;
+    bool attrs = false;
+  };
+  Recorded recorded;
+  int transactions = 0;
+
+  // The answer of the last statx of a descriptor (StatFd).
+  struct statx stx{};
+
   // The reply: how many, and what it said.
   int replies = 0;
   uint64_t handle = 0;

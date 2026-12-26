@@ -195,9 +195,13 @@ absl::Status OpenTransaction(sqlite3::Connection &,
                              sqlite3::Durability) {
   if (OpenFails("begin")) return AnyErrno();
   bool held = g_open.held;
+  OpenGhost::Recorded recorded = g_open.recorded;
+  ++g_open.transactions;
   absl::Status status = body();
+  --g_open.transactions;
   if (status.ok() && !OpenFails("commit")) return status;
   g_open.held = held;
+  g_open.recorded = recorded;
   return status.ok() ? AnyErrno() : status;
 }
 
@@ -257,7 +261,8 @@ RawStatx OpenStatx(const int &fd) __asm__(
     "_ZN4dcfs6StatFdERKNS_14FileDescriptorE");
 RawStatx OpenStatx(const int &fd) {
   CheckIsOpen(fd);
-  RawStatx raw = {.status = Inlined(0), .value = AnyStatx()};
+  g_open.stx = AnyStatx();
+  RawStatx raw = {.status = Inlined(0), .value = g_open.stx};
   if (Either("statx")) raw.status = Inlined(AnyErrno().raw_code());
   return raw;
 }

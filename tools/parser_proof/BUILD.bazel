@@ -2527,6 +2527,29 @@ cc_library(
 )
 
 cc_library(
+    name = "forget_ghost",
+    hdrs = ["forget_ghost.h"],
+)
+
+cc_library(
+    name = "forget_stubs",
+    srcs = ["proof_only/forget_stubs.cc"],
+    deps = [
+        ":forget_ghost",
+        ":io_ghost",
+        ":open_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
     name = "open_file_state",
     testonly = True,
     srcs = ["open_file_state.cc"],
@@ -3023,6 +3046,287 @@ call_proof(
             "  if (removed_.Contains(id)) return {};\n" +
             "  absl::StatusOr<struct statx> read = ReadAttrsFromFd",
             "  absl::StatusOr<struct statx> read = ReadAttrsFromFd",
+        ),
+    ],
+)
+
+# The symbols that forget_stubs.cc defines.
+FORGET_STUBS = [
+    "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
+    "_ZN4dcfs10StatxTimesERK5statx",
+    "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
+    "_ZN4dcfs11FuseRequest9ReplyNoneEv",
+    "_ZN4dcfs12AdvanceGuardERNS_7ContextEl",
+    "_ZN4dcfs13LifetimeTableINS_14FileDescriptorENS_10CachedAttrEE4StepENSt" +
+    "3__17variantIJNS3_12EntryRepliedENS3_17WritableOpenBeganENS3_12RowGive" +
+    "nBackENS3_11RecordNamedENS3_12LastReleasedENS3_10HoldResultENS3_7Retir" +
+    "edENS3_6ForgotENS3_11ForgotBatchENS3_13TmpfileUndoneENS3_9DestroyedEEE" +
+    "E",
+    "_ZN4dcfs14EndWrittenHoldERNS_7ContextEl",
+    "_ZN4dcfs15MarkUnseenStoreERNS_7ContextEl",
+    "_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_12FillSnapshotERK5statx",
+    "_ZN4dcfs18RecordNamedRemovedERNS_7ContextEljRKNS_14FileDescriptorENS_1" +
+    "4ReinstatedHoldE",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs8GetXattrERNS_7ContextElNSt3__117basic_string_viewIcNS2_11char" +
+    "_traitsIcEEEE",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    "_ZN4dcfs9WithStatxENS_10CachedAttrERK5statx",
+]
+
+call_proof(
+    name = "forget_less",
+    source = "proof_only/harness_forget.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["GIVES=kLess"],
+    stubs = [
+        ":forget_stubs",
+        ":log_stubs",
+        ":open_stubs",
+    ],
+    replaced = OPEN_STUBS + FORGET_STUBS,
+    deps = OPEN_DEPS + [
+        ":forget_ghost",
+        "//fusewire:fuse_wire",
+    ],
+    plants = [
+        (
+            "written_file_let_go",
+            "written-gone",
+            "  if (DropLookups(lookups_, id, nlookup)) {\n",
+            "  if (DropLookups(lookups_, id, nlookup) || " +
+            "written_.Contains(id)) {\n",
+        ),
+        (
+            "record_let_go",
+            "record-gone",
+            "  if (DropLookups(lookups_, id, nlookup)) {\n",
+            "  if (DropLookups(lookups_, id, nlookup) || " +
+            "removed_.Contains(id)) {\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "forget_all",
+    source = "proof_only/harness_forget.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["GIVES=kAll"],
+    stubs = [
+        ":forget_stubs",
+        ":log_stubs",
+        ":open_stubs",
+    ],
+    replaced = OPEN_STUBS + FORGET_STUBS,
+    deps = OPEN_DEPS + [
+        ":forget_ghost",
+        "//fusewire:fuse_wire",
+    ],
+    plants = [
+        (
+            "record_left",
+            "record-left",
+            "    ForgetRecord(id, ReinstatedHold::kNone);\n" +
+            "    placeholders_.erase(id);\n" +
+            "    walks_",
+            "    placeholders_.erase(id);\n" +
+            "    walks_",
+        ),
+        (
+            "written_file_left",
+            "written-left",
+            "    ReconcileWritten(ids);\n" +
+            "    bad_time",
+            "    ReconcileWritten(std::span(ids).first(0));\n" +
+            "    bad_time",
+        ),
+        (
+            "guard_not_advanced",
+            "snapshot-before-the-guard",
+            "    AdvanceGuard(ctx_, id);\n" +
+            "    absl::StatusOr<CachedAttr> cached",
+            "    absl::StatusOr<CachedAttr> cached",
+        ),
+        (
+            "unread_file_let_go",
+            "hold-as-the-entry",
+            "        // record's, below).\n" +
+            "        written_.Add(id);\n",
+            "        // record's, below).\n",
+        ),
+        (
+            "undeleted_file_let_go",
+            "hold-as-the-entry",
+            "        LogPhase3Failure(\"FORGET reconciliation\", " +
+            "deleted);\n" +
+            "        written_.Add(id);\n",
+            "        LogPhase3Failure(\"FORGET reconciliation\", " +
+            "deleted);\n",
+        ),
+        (
+            "unrecorded_file_let_go",
+            "hold-as-the-entry",
+            "    for (const Forgotten &f : forgotten) written_.Add(f.id);\n",
+            "",
+        ),
+        (
+            "file_of_no_link_recorded",
+            "recorded-what-was-not-read",
+            "    if (fresh.has_value() && fresh->stx_nlink == 0) {\n",
+            "    if (fresh.has_value() && fresh->stx_nlink == 0 && " +
+            "released.has_value()) {\n",
+        ),
+        (
+            "times_that_are_none_recorded",
+            "recorded-times-that-are-none",
+            "      LogBadTimes(id, WithStatx(*cached, *fresh));\n" +
+            "      fresh = std::nullopt;\n",
+            "      LogBadTimes(id, WithStatx(*cached, *fresh));\n",
+        ),
+        (
+            "fields_not_compared",
+            "store-not-marked",
+            "        *released == WrittenFiles::StoreFields::Of(*fresh) " +
+            "&&\n",
+            "",
+        ),
+        (
+            "capability_not_asked",
+            "store-not-marked",
+            "        *released == WrittenFiles::StoreFields::Of(*fresh) " +
+            "&&\n" +
+            "        absl::IsNotFound(GetXattr(ctx_, id, " +
+            "kCapabilityXattr).status());\n",
+            "        *released == WrittenFiles::StoreFields::Of(*fresh);\n",
+        ),
+        (
+            "written_hold_not_ended",
+            "hold-as-the-entry",
+            "  return EndWrittenHold(ctx, id);\n",
+            "  return absl::OkStatus();\n",
+        ),
+        (
+            "named_object_let_go",
+            "named-without-a-row",
+            "  if (removed.named) RecordNamedRow(id, removed, hold);\n",
+            "  if (removed.named && removed.row.valid) RecordNamedRow(id, " +
+            "removed, hold);\n",
+        ),
+        (
+            "named_objects_hold_left",
+            "named-objects-hold-left",
+            "    if (hold == ReinstatedHold::kNone) {\n" +
+            "      AdvanceGuard",
+            "    if (hold != ReinstatedHold::kNone) {\n" +
+            "      AdvanceGuard",
+        ),
+        (
+            "file_of_a_link_deleted",
+            "deleted-without-a-look",
+            "    if (fresh.has_value() && fresh->stx_nlink == 0) {\n",
+            "    if (fresh.has_value() && fresh->stx_nlink <= 1) {\n",
+        ),
+        (
+            "written_hold_ended_outside",
+            "statement-outside",
+            "  if (!recorded.ok()) {\n" +
+            "    // A failed commit (SQLITE_FULL",
+            "  for (const Forgotten &f : forgotten) {\n" +
+            "    recorded.Update(EndWrittenHold(ctx_, f.id));\n" +
+            "  }\n" +
+            "  if (!recorded.ok()) {\n" +
+            "    // A failed commit (SQLITE_FULL",
+        ),
+    ],
+)
+
+call_proof(
+    name = "forget_too_many",
+    source = "proof_only/harness_forget.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["GIVES=kTooMany"],
+    stubs = [
+        ":forget_stubs",
+        ":log_stubs",
+        ":open_stubs",
+    ],
+    replaced = OPEN_STUBS + FORGET_STUBS,
+    deps = OPEN_DEPS + [
+        ":forget_ghost",
+        "//fusewire:fuse_wire",
+    ],
+    plants = [
+        (
+            "undercount_not_the_last",
+            "written-left",
+            "                 << \" counted\";\n" +
+            "    } else if",
+            "                 << \" counted\";\n" +
+            "      return false;\n" +
+            "    } else if",
+        ),
+    ],
+)
+
+call_proof(
+    name = "forget_uncounted",
+    source = "proof_only/harness_forget.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["GIVES=kUncounted"],
+    stubs = [
+        ":forget_stubs",
+        ":log_stubs",
+        ":open_stubs",
+    ],
+    replaced = OPEN_STUBS + FORGET_STUBS,
+    deps = OPEN_DEPS + [
+        ":forget_ghost",
+        "//fusewire:fuse_wire",
+    ],
+    plants = [
+        (
+            "nothing_given_back_not_the_last",
+            "written-left",
+            "      last = true;\n" +
+            "    }\n" +
+            "  }\n" +
+            "  return last;\n",
+            "      last = n != 0;\n" +
+            "    }\n" +
+            "  }\n" +
+            "  return last;\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "forget_the_rest_again",
+    source = "proof_only/harness_forget.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["GIVES=kTheRestAgain"],
+    stubs = [
+        ":forget_stubs",
+        ":log_stubs",
+        ":open_stubs",
+    ],
+    replaced = OPEN_STUBS + FORGET_STUBS,
+    deps = OPEN_DEPS + [
+        ":forget_ghost",
+        "//fusewire:fuse_wire",
+    ],
+    plants = [
+        (
+            "batch_not_reconciled",
+            "written-left",
+            "  ReconcileWritten(dropped);\n",
+            "  ReconcileWritten(std::span(dropped).first(0));\n",
+        ),
+        (
+            "batch_keeps_the_record",
+            "record-left",
+            "      ForgetRecord(id, ReinstatedHold::kNone);\n" +
+            "      placeholders_",
+            "      placeholders_",
         ),
     ],
 )
